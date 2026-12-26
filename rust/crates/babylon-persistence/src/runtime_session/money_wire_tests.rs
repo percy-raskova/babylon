@@ -1,4 +1,4 @@
-use super::{RuntimeSessionResponse, RuntimeSessionScope};
+use super::{PeopleThere, RuntimeSessionResponse, RuntimeSessionScope};
 use crate::organizer_runtime::{HoldingCount, HoldingPage};
 use crate::organizer_runtime::{
     OrganizerAidFunding, OrganizerAidOrdinaryOffer, OrganizerAidTransportPreview,
@@ -7,7 +7,8 @@ use crate::organizer_runtime::{
 };
 use babylon_kernel::clock::CampaignDuration;
 use babylon_practice_contract::{
-    OrganizerAidKind, OrganizerGiftConsent, OrganizerLandlord, OrganizerStandingWork, OrganizerView,
+    OrganizerAidKind, OrganizerGiftConsent, OrganizerLandlord, OrganizerStandingWork,
+    OrganizerStrikeTerms, OrganizerView,
 };
 use serde_json::Value;
 use uuid::Uuid;
@@ -81,6 +82,7 @@ fn reply(payer: i128, gift: i128, price: i128) -> RuntimeSessionResponse {
             contradictions: None,
             locals: Vec::new(),
             allies: Vec::new(),
+            people_there: Vec::new(),
             engagement: None,
             body: OrganizerBodyDisclosure::Unavailable,
             body_scope: OrganizerBodyScope {
@@ -217,6 +219,32 @@ fn a_landlords_money_survives_the_tagged_reply() {
         value["snapshot"]["view"]["landlords"][0]["sitting_rent_micros"],
         "780000000"
     );
+    let read: RuntimeSessionResponse = serde_json::from_slice(&bytes).expect("the reply is read");
+    assert_eq!(read, expected);
+}
+
+#[test]
+fn workplace_counts_travel_with_coalition_partners_and_stay_absent_before_the_first_close() {
+    let mut expected = reply(42, 3, 7);
+    let opening = serde_json::to_value(&expected).expect("the opening serializes");
+    assert!(opening["snapshot"].get("people_there").is_none());
+    let RuntimeSessionResponse::OrganizerStatus { snapshot, .. } = &mut expected else {
+        unreachable!()
+    };
+    snapshot.view.period = 1;
+    snapshot.body_scope.period = 1;
+    snapshot.allies = vec![4, 9];
+    snapshot.people_there.push(PeopleThere {
+        workplace: OrganizerStrikeTerms {
+            site_id: [3; 32],
+            unit_id: [12; 32],
+        },
+        at_work: 1_000,
+        left_out: 220,
+        met: 50,
+        came_over: 8,
+    });
+    let bytes = serde_json::to_vec(&expected).expect("the reply serializes");
     let read: RuntimeSessionResponse = serde_json::from_slice(&bytes).expect("the reply is read");
     assert_eq!(read, expected);
 }

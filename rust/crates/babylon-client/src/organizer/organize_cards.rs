@@ -11,6 +11,7 @@ use super::strike_cards::Chance;
 use super::ui::ActionButton;
 use super::ui::{self, DetailControls, OrganizerAction};
 use super::{strike_fund, OrganizerClient, OrganizerInspector};
+use crate::human_numbers;
 use crate::navigation::Navigation;
 use crate::observer::ObserverSession;
 use crate::observer_io::ObserverSet;
@@ -19,7 +20,7 @@ use crate::observer_ui::ObserverFontRole;
 use crate::tooltip;
 use babylon_interface::kit::{TooltipBodyRequested, TooltipSystems};
 use babylon_interface::theme::{CardStock, Glyph, InterfaceFonts, SheetLight, Theme};
-use babylon_persistence::runtime_session::OrganizerView;
+use babylon_persistence::runtime_session::{OrganizerView, PeopleThere};
 use babylon_practice_contract::{OrganizerChoice, OrganizerInquiry};
 use bevy::prelude::*;
 
@@ -42,6 +43,14 @@ const RULES: &Rules = &[
         ],
     ),
     (
+        "Who can be won",
+        &[
+            "An hour's pay here buys most workers more hours of the world's labour than they give for it. They have something to lose, so meeting them isn't enough.",
+            "Those the transfer from abroad misses have nothing to lose. Once we've come through a fight with the police, the ones our members meet at work come over.",
+            "We count them from the pay that employers report, so people paid off the books or under the legal minimum aren't in it. There are more than we count.",
+        ],
+    ),
+    (
         "What members do there",
         &[
             "Each period they talk to the people they work beside, who then weigh joining us.",
@@ -61,6 +70,8 @@ const RULES: &Rules = &[
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Shown {
     lead: String,
+    /// Where the most people work whom the transfer from abroad misses.
+    left_out: Option<String>,
     cost: String,
     cards: Vec<Sheet>,
 }
@@ -69,7 +80,9 @@ pub(super) struct Shown {
 impl Shown {
     /// Every word of the board, a card to a line.
     pub(super) fn words(&self) -> String {
-        let mut words = vec![self.lead.clone(), self.cost.clone()];
+        let mut words = vec![self.lead.clone()];
+        words.extend(self.left_out.clone());
+        words.push(self.cost.clone());
         words.extend(self.cards.iter().map(Sheet::words));
         words.join("\n")
     }
@@ -90,6 +103,10 @@ fn card(view: &OrganizerView, places: &[Place], place: &Place) -> Sheet {
     let mut lines = Vec::new();
     if let Some(members) = place.members {
         lines.push((Glyph::People, organize_sites::with_us(members)));
+    }
+    if let Some(there) = &place.people {
+        lines.push((Glyph::Factory, organize_sites::left_out(there)));
+        lines.extend(organize_sites::met(there).map(|met| (Glyph::Speech, met)));
     }
     lines.push(match (&place.known, place.disclosed) {
         (Some((_, verdict)), _) => (Glyph::Barricade, format!("{verdict}.")),
@@ -142,8 +159,8 @@ fn card(view: &OrganizerView, places: &[Place], place: &Place) -> Sheet {
 
 /// The county's workplaces as the cards lie: the one the headline names first, so that its controls are in sight,
 /// then the reading's order.
-fn places(view: &OrganizerView) -> Vec<organize_sites::Place> {
-    let mut places = organize_sites::places(view);
+fn places(view: &OrganizerView, people: &[PeopleThere]) -> Vec<Place> {
+    let mut places = organize_sites::places(view, people);
     let named =
         organize_sites::known_win(view).or_else(|| organize_sites::first_to_investigate(view));
     if let Some(at) = places
@@ -189,9 +206,16 @@ fn why_there(view: &OrganizerView) -> &'static str {
 /// What the board shows of the live period, or `None` where there is nowhere else to organize.
 pub(super) fn shown(client: &OrganizerClient, session: &ObserverSession) -> Option<Shown> {
     let view = strike_fund::live_view(client, session)?;
-    let places = places(view);
+    let places = places(view, &client.people_there);
     (!places.is_empty()).then(|| Shown {
         lead: lead(view),
+        left_out: organize_sites::most_left_out(&places).map(|(place, missed)| {
+            format!(
+                "The transfer from abroad misses more people at {} than anywhere else here: {} of them.",
+                place.name,
+                human_numbers::grouped(missed.into())
+            )
+        }),
         cost: format!(
             "{}Investigating takes {} of our organizer-hours, and organizing takes {}.",
             why_there(view),
@@ -251,6 +275,9 @@ fn lay_head(head: &mut ChildSpawnerCommands, shown: &Shown) {
     head.spawn(ui::text(organize_sites::QUESTION, 14.0, theme::GRAY));
     head.spawn(ui::text(&shown.lead, 25.0, theme::PAPER))
         .insert(ObserverFontRole::Display);
+    if let Some(left_out) = &shown.left_out {
+        head.spawn(ui::text(left_out, 16.0, theme::PAPER));
+    }
     rule_boxes::headings(head, RULE, RULES);
     head.spawn(ui::text(&shown.cost, 14.0, theme::GRAY));
     sheets::lay(head, FOUR_IN_A_ROW, &shown.cards);

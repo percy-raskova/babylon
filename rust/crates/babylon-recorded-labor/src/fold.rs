@@ -169,7 +169,7 @@ pub fn fold_period(
         return Err(RecordedLaborError::DiscontinuousPeriod);
     }
     let (opening_recorded, opening_positions) = check_opening(book, catalog, view.before)?;
-    let mut frame = Frame::carrying(book.clone(), carry).storing_as(&catalog.storing_shares);
+    let mut frame = Frame::carrying(book.clone(), carry).storing_as(&catalog.trades);
     auxiliary::aid_arrivals(&mut frame, view)?;
     circulation::freight_arrivals(&mut frame, view)?;
     production::execute(&mut frame, catalog, view)?;

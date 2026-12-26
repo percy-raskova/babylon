@@ -1,319 +1,46 @@
-//! The class orientation's own rules: where a household lands from what it shows.
+//! The class orientation's own rules: what a household group shows, and what its leaning deals the Contact decks.
 
-use super::{Corner, Movement, OrientationReceipts, PoolCount, Share, Standing};
+use super::{Movement, OrientationReceipts, PoolCount};
 use crate::class_orientation;
 use crate::class_reading::HouseholdStake;
+use crate::leaning::{GroupLeaning, Leaning, Part};
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
     CommonHarvestReceipt, FinalDemandPrincipal, FinalDemandPrincipalId, GoodId,
     HouseholdConsumptionReceipt, HouseholdDemandReceipt, MarketClearingReceipt, MarketMoment,
     OrderId, PublicAccountId, PublicProgramKey, PublicProgramReceipt, SiteId, UnitId,
 };
-use babylon_practice_contract::{EngagementInformant, EngagementSanctuary};
-use std::collections::{BTreeMap, BTreeSet};
+use babylon_practice_contract::{
+    EngagementInformant, EngagementSanctuary, OrganizationMemberId, OrganizerMemberContactHours,
+    OrganizerMemberContacts, OrganizerPrisonHours, OrganizerPrisonWork, OrganizerStrikeTerms,
+};
+use std::collections::BTreeMap;
 
 fn principal(byte: u8) -> FinalDemandPrincipalId {
     FinalDemandPrincipalId::from_bytes([byte; 32])
 }
 
-/// A proven movement with one member household whose members gave `organization` hours against
-/// four paid hours of repression, paying `provision` to that household.
-fn movement(organization: u64, provision: u128) -> Movement {
-    Movement {
-        members: BTreeSet::from([principal(1)]),
-        proven: true,
-        organization_hours: organization,
-        repression_hours: 4,
-        workplaces: BTreeMap::new(),
-        provision: BTreeMap::from([(principal(1), provision)]),
-        concessions: vec![],
-    }
-}
-
-fn goes_along(rent_share: u128) -> Standing {
-    Standing {
-        clears: true,
-        shortfall: Some(0),
-        rent_share,
-        ..Standing::default()
-    }
-}
-
-fn went_without(shortfall: u128) -> Standing {
-    Standing {
-        clears: false,
-        shortfall: Some(shortfall),
-        ..Standing::default()
-    }
-}
-
 #[test]
-fn a_household_that_clears_with_no_movement_goes_along_as_a_liberal() {
-    let corner = class_orientation::orient(&goes_along(0), principal(1), None, Corner::Unread, 0)
-        .expect("the arithmetic stays in range");
-    assert_eq!(corner, Corner::Liberal);
-}
-
-#[test]
-fn a_household_that_went_without_and_has_no_proven_way_out_is_stranded() {
-    for movement in [
-        None,
-        Some(Movement {
-            proven: false,
-            ..movement(4, 1_000)
-        }),
-    ] {
-        let corner = class_orientation::orient(
-            &went_without(10),
-            principal(1),
-            movement.as_ref(),
-            Corner::Liberal,
-            0,
-        )
-        .expect("the arithmetic stays in range");
-        assert_eq!(corner, Corner::Stranded);
-    }
-}
-
-#[test]
-fn a_household_without_an_edge_to_the_movement_cannot_reach_revolution() {
-    let corner = class_orientation::orient(
-        &went_without(10),
-        principal(2),
-        Some(&movement(4, 1_000)),
-        Corner::Unread,
-        0,
-    )
-    .expect("the arithmetic stays in range");
-    assert_eq!(corner, Corner::Stranded);
-}
-
-#[test]
-fn proven_provision_that_covers_the_shortfall_after_repression_makes_a_revolutionary() {
-    // Three of four members stand: a provision of 40 is worth 30, which covers a shortfall of 30
-    // and not one of 31.
-    let reached = class_orientation::orient(
-        &went_without(30),
-        principal(1),
-        Some(&movement(3, 40)),
-        Corner::Unread,
-        0,
-    );
-    assert_eq!(
-        reached.expect("the arithmetic stays in range"),
-        Corner::Revolutionary
-    );
-    let short = class_orientation::orient(
-        &went_without(31),
-        principal(1),
-        Some(&movement(3, 40)),
-        Corner::Unread,
-        0,
-    );
-    assert_eq!(
-        short.expect("the arithmetic stays in range"),
-        Corner::Stranded
-    );
-}
-
-#[test]
-fn a_service_shortfall_or_an_unpriced_good_cannot_be_covered_by_money_yet() {
-    let service = Standing {
-        short_of_service: true,
-        ..went_without(0)
-    };
-    let unpriced = Standing {
-        shortfall: None,
-        ..went_without(0)
-    };
-    for standing in [service, unpriced] {
-        let corner = class_orientation::orient(
-            &standing,
-            principal(1),
-            Some(&movement(4, 1_000)),
-            Corner::Unread,
-            0,
-        )
-        .expect("the arithmetic stays in range");
-        assert_eq!(corner, Corner::Stranded);
-    }
-}
-
-#[test]
-fn when_both_clear_the_tie_goes_to_the_order() {
-    // Going along keeps a margin of 10 and a rent share of 20; the movement pays exactly 20.
-    let standing = Standing {
-        margin: 10,
-        ..goes_along(20)
-    };
-    let tie = class_orientation::orient(
-        &standing,
-        principal(1),
-        Some(&movement(4, 20)),
-        Corner::Unread,
-        20,
-    )
-    .expect("the arithmetic stays in range");
-    assert_eq!(tie, Corner::Liberal);
-    let more = class_orientation::orient(
-        &standing,
-        principal(1),
-        Some(&movement(4, 21)),
-        Corner::Unread,
-        20,
-    )
-    .expect("the arithmetic stays in range");
-    assert_eq!(more, Corner::Revolutionary);
-}
-
-#[test]
-fn a_falling_rent_share_turns_a_household_that_goes_along_fascist_and_it_stays_while_it_has_one() {
-    let fell = class_orientation::orient(&goes_along(90), principal(1), None, Corner::Liberal, 100)
-        .expect("the arithmetic stays in range");
-    assert_eq!(fell, Corner::Fascist);
-    let stays = class_orientation::orient(&goes_along(95), principal(1), None, Corner::Fascist, 90)
-        .expect("the arithmetic stays in range");
-    assert_eq!(stays, Corner::Fascist);
-    let gone = class_orientation::orient(&goes_along(0), principal(1), None, Corner::Fascist, 95)
-        .expect("the arithmetic stays in range");
-    assert_eq!(
-        gone,
-        Corner::Fascist,
-        "a rent share that fell to nothing still fell"
-    );
-    let after = class_orientation::orient(&goes_along(0), principal(1), None, Corner::Fascist, 0)
-        .expect("the arithmetic stays in range");
-    assert_eq!(after, Corner::Liberal);
-}
-
-#[test]
-fn a_fascist_household_crosses_only_once_its_rent_share_no_longer_covers_it() {
-    // It spends 10 beyond its needs on a rent share of 50: it goes along only with its rent.
-    let held = Standing {
-        margin: 10,
-        ..goes_along(50)
-    };
-    let movement = movement(4, 1_000);
-    let corner =
-        class_orientation::orient(&held, principal(1), Some(&movement), Corner::Fascist, 50)
-            .expect("the arithmetic stays in range");
-    assert_eq!(corner, Corner::Fascist);
-    // Once it goes without, the gate opens.
-    let fell = class_orientation::orient(
-        &went_without(10),
-        principal(1),
-        Some(&movement),
-        Corner::Fascist,
-        50,
-    )
-    .expect("the arithmetic stays in range");
-    assert_eq!(fell, Corner::Revolutionary);
-    // So it does once it would keep its needs without its rent.
-    let free = Standing {
-        margin: 1_000,
-        ..goes_along(50)
-    };
-    let crossed =
-        class_orientation::orient(&free, principal(1), Some(&movement), Corner::Fascist, 50)
-            .expect("the arithmetic stays in range");
-    assert_eq!(crossed, Corner::Revolutionary);
-}
-
-#[test]
-fn a_fascist_household_that_no_longer_needs_its_rent_returns_to_the_order_once_the_rent_holds() {
-    let free = Standing {
-        margin: 100,
-        ..goes_along(50)
-    };
-    assert_eq!(
-        class_orientation::orient(&free, principal(1), None, Corner::Fascist, 50)
-            .expect("the arithmetic stays in range"),
-        Corner::Liberal
-    );
-}
-
-#[test]
-fn the_social_wage_counts_on_the_side_of_going_along() {
-    let standing = Standing {
-        social_wage: 30,
-        ..goes_along(0)
-    };
-    let corner = class_orientation::orient(
-        &standing,
-        principal(1),
-        Some(&movement(4, 30)),
-        Corner::Unread,
-        0,
-    )
-    .expect("the arithmetic stays in range");
-    assert_eq!(corner, Corner::Liberal);
-}
-
-#[test]
-fn the_rent_share_is_the_wages_that_command_hours_beyond_those_given_plus_distributions() {
+fn the_rent_share_is_the_pay_beyond_their_own_hours_plus_distributions() {
     let stake = HouseholdStake {
-        wages: 1_000,
-        commanded: 4_000,
-        given: 3_000,
+        gain: 100,
         distributions: 7,
-        transfers: 0,
+        transfers: 50,
+        ..HouseholdStake::default()
     };
-    assert_eq!(
-        class_orientation::rent_share(&stake).expect("the arithmetic stays in range"),
-        257
-    );
-    let exploited = HouseholdStake {
-        commanded: 3_000,
-        given: 4_000,
+    assert_eq!(class_orientation::rent_share(&stake), Ok(107));
+    let most = HouseholdStake {
+        gain: u128::MAX,
         ..stake
     };
-    assert_eq!(
-        class_orientation::rent_share(&exploited).expect("the arithmetic stays in range"),
-        7
-    );
+    assert!(class_orientation::rent_share(&most).is_err());
 }
 
 #[test]
-fn every_corner_keeps_its_stored_code() {
-    for corner in [
-        Corner::Unread,
-        Corner::Liberal,
-        Corner::Revolutionary,
-        Corner::Fascist,
-        Corner::Stranded,
-    ] {
-        assert_eq!(Corner::from_code(corner.code()), Some(corner));
-    }
-    assert_eq!(Corner::from_code(5), None);
-}
-
-#[test]
-fn a_share_of_persons_rounds_down_and_the_larger_share_wins_exactly() {
-    let third = Share { part: 1, whole: 3 };
-    let half = Share { part: 2, whole: 4 };
-    assert_eq!(
-        third.max(half).expect("the arithmetic stays in range"),
-        half
-    );
-    assert_eq!(
-        half.max(third).expect("the arithmetic stays in range"),
-        half
-    );
-    assert_eq!(third.of(10).expect("the arithmetic stays in range"), 3);
-    assert_eq!(
-        Share::default()
-            .of(10)
-            .expect("the arithmetic stays in range"),
-        0
-    );
-    assert_eq!(
-        class_orientation::unmet_share(5, 0),
-        Share { part: 5, whole: 5 }
-    );
-    assert_eq!(
-        class_orientation::unmet_share(0, 0),
-        Share { part: 0, whole: 1 }
-    );
+fn a_need_with_nothing_required_counts_whole() {
+    let part = |part, whole| Part { part, whole };
+    assert_eq!(class_orientation::unmet_share(5, 0), part(5, 5));
+    assert_eq!(class_orientation::unmet_share(0, 0), part(0, 1));
 }
 
 #[test]
@@ -331,37 +58,28 @@ fn the_movement_survives_by_its_hours_over_the_hours_spent_against_it() {
 }
 
 #[test]
-fn the_persons_standing_with_the_movement_are_those_whose_corner_is_revolutionary() {
-    let count = |along, without| {
-        class_orientation::standing_with_the_movement(90, 30, (along, without))
-            .expect("thirty of ninety went without")
-    };
-    assert_eq!(count(Corner::Revolutionary, Corner::Revolutionary), 90);
-    assert_eq!(count(Corner::Liberal, Corner::Revolutionary), 30);
-    assert_eq!(count(Corner::Revolutionary, Corner::Stranded), 60);
-    assert_eq!(count(Corner::Liberal, Corner::Stranded), 0);
-    assert!(
-        class_orientation::standing_with_the_movement(10, 11, (Corner::Liberal, Corner::Liberal))
-            .is_err(),
-        "more persons went without than the membership holds"
-    );
-}
-
-#[test]
-fn the_persons_who_would_inform_are_the_fascist_corner_and_half_the_liberal_one() {
-    assert_eq!(class_orientation::informing(40, 0).expect("counts"), 40);
+fn the_persons_who_would_inform_are_those_who_took_the_offer_and_half_of_those_who_go_along() {
+    assert_eq!(class_orientation::informing(40, 0), Ok(40));
     assert_eq!(
-        class_orientation::informing(0, 31).expect("counts"),
-        15,
-        "half of the liberal persons, rounded down: some won't"
+        class_orientation::informing(0, 31),
+        Ok(15),
+        "half of those who go along, rounded down: some won't"
     );
-    assert_eq!(class_orientation::informing(10, 20).expect("counts"), 20);
+    assert_eq!(class_orientation::informing(10, 20), Ok(20));
     assert!(class_orientation::informing(u64::MAX, 2).is_err());
-    let mut pool = PoolCount::default();
-    pool.add(90, 30, (Corner::Liberal, Corner::Revolutionary))
-        .expect("thirty of ninety went without");
-    pool.add(50, 10, (Corner::Fascist, Corner::Stranded))
-        .expect("ten of fifty went without");
+    let pool = PoolCount::of(&GroupLeaning {
+        holding: Leaning {
+            liberal: 50,
+            fascist: 40,
+            stranded: 10,
+            ..Leaning::default()
+        },
+        nothing_to_lose: Leaning {
+            liberal: 10,
+            revolutionary: 30,
+            ..Leaning::default()
+        },
+    });
     assert_eq!(
         pool,
         PoolCount {
@@ -370,10 +88,6 @@ fn the_persons_who_would_inform_are_the_fascist_corner_and_half_the_liberal_one(
             fascist: 40,
             liberal: 60,
         }
-    );
-    assert_eq!(
-        class_orientation::informing(pool.fascist, pool.liberal).expect("counts"),
-        70
     );
 }
 
@@ -399,9 +113,12 @@ fn a_pools_cards_carry_the_county_it_lives_in_and_a_pool_in_no_county_deals_none
         BTreeMap::from([(principal(1), *b"26163"), (principal(3), *b"26125")]),
         "a principal abroad lives in no county"
     );
-    let mut pool = PoolCount::default();
-    pool.add(90, 30, (Corner::Fascist, Corner::Revolutionary))
-        .expect("thirty of ninety went without");
+    let pool = PoolCount {
+        all: 90,
+        revolutionary: 30,
+        fascist: 60,
+        liberal: 0,
+    };
     let (mut sanctuary, mut informants) = (Vec::new(), Vec::new());
     for byte in [1, 2, 3] {
         pool.deal(principal(byte), &counties, &mut sanctuary, &mut informants)
@@ -444,15 +161,86 @@ fn a_pools_cards_carry_the_county_it_lives_in_and_a_pool_in_no_county_deals_none
     );
 }
 
-/// A household that needs 28 units of food and got 8 at a shop that asks 4 a unit, where the shortage bid the
-/// price up to `paid`: where it lands with a movement that brought it `provision` and that it is a member of, while
-/// the State's program paid it `aid`.
-fn after_a_shortage(paid: i128, aid: i128, provision: u128) -> Corner {
-    fed_in_a_shortage(paid, aid, &movement(4, provision), 0)
+#[test]
+fn those_who_went_without_are_the_largest_share_of_any_one_need_and_programs_are_the_social_wage() {
+    let need = |good: u8, unmet: u64| HouseholdConsumptionReceipt {
+        period: 6,
+        principal_id: principal(1),
+        good_id: GoodId::from_bytes([good; 32]),
+        unit_id: UnitId::from_bytes([5; 32]),
+        required_quantity: 28,
+        available_quantity: 28 - unmet,
+        consumed_quantity: 28 - unmet,
+        unmet_quantity: unmet,
+        closing_quantity: 0,
+    };
+    let programs = [PublicProgramReceipt {
+        period: 6,
+        public_account: PublicAccountId::from_bytes([7; 32]),
+        program: PublicProgramKey::new("dependency_food_aid").expect("a program's name"),
+        recipient: principal(1),
+        rank: 0,
+        covered_persons: 10,
+        due: Currency::from_micro_units(30),
+        paid: Currency::from_micro_units(30),
+        unfunded: Currency::from_micro_units(0),
+    }];
+    let standings = class_orientation::standings(&OrientationReceipts {
+        stakes: &BTreeMap::new(),
+        consumption: &[need(1, 4), need(2, 20), need(3, 0)],
+        services: &[],
+        demand: &[],
+        markets: &[],
+        harvests: &[],
+        tiers: &[],
+        programs: &programs,
+        labor_use: &[],
+        movement: None,
+        residents: &[],
+        unhoused: &BTreeMap::new(),
+    })
+    .expect("the arithmetic stays in range");
+    let shown = standings[&principal(1)];
+    assert_eq!(
+        shown.without,
+        Part {
+            part: 20,
+            whole: 28
+        }
+    );
+    assert_eq!(shown.social_wage, 30);
+    let mut housed = shown;
+    class_orientation::go_without_a_home(&mut housed, Some(&(1, 10)));
+    assert_eq!(housed.without, shown.without, "the hungry hold more");
+    class_orientation::go_without_a_home(&mut housed, Some(&(9, 10)));
+    assert_eq!(housed.without, Part { part: 9, whole: 10 });
 }
 
-/// The same household where `movement` stands and `grown` units of the 8 it got came from common land.
-fn fed_in_a_shortage(paid: i128, aid: i128, movement: &Movement, grown: u64) -> Corner {
+#[test]
+fn the_observer_reads_each_leaning_in_the_order_of_the_counts() {
+    let leaning = Leaning {
+        liberal: 7,
+        revolutionary: 5,
+        fascist: 3,
+        stranded: 1,
+    };
+    let paired: Vec<_> = class_orientation::LEANINGS
+        .into_iter()
+        .zip(leaning.counts())
+        .collect();
+    assert_eq!(
+        paired,
+        [
+            ("class/liberal", 7),
+            ("class/revolutionary", 5),
+            ("class/fascist", 3),
+            ("class/stranded", 1),
+        ]
+    );
+}
+
+/// A household that received food from common land while its shop sold at a shortage price.
+fn fed_in_a_shortage(paid: i128, grown: u64) -> super::Standing {
     let (shop, food, unit) = (
         SiteId::from_bytes([3; 32]),
         GoodId::from_bytes([4; 32]),
@@ -509,17 +297,7 @@ fn fed_in_a_shortage(paid: i128, aid: i128, movement: &Movement, grown: u64) -> 
         served_bidders: 1,
     };
     let markets = if paid > 4 { vec![short] } else { vec![] };
-    let programs = [PublicProgramReceipt {
-        period: 6,
-        public_account: PublicAccountId::from_bytes([7; 32]),
-        program: PublicProgramKey::new("dependency_food_aid").expect("a program's name"),
-        recipient: principal(1),
-        rank: 0,
-        covered_persons: 10,
-        due: Currency::from_micro_units(aid),
-        paid: Currency::from_micro_units(aid),
-        unfunded: Currency::from_micro_units(0),
-    }];
+
     let standings = class_orientation::standings(&OrientationReceipts {
         stakes: &stakes,
         consumption: &consumption,
@@ -527,77 +305,99 @@ fn fed_in_a_shortage(paid: i128, aid: i128, movement: &Movement, grown: u64) -> 
         demand: &demand,
         markets: &markets,
         tiers: &[],
-        programs: &programs,
+        programs: &[],
         harvests: &[harvest],
         labor_use: &[],
-        movement: Some(movement),
+        movement: None,
         residents: &[],
         unhoused: &BTreeMap::new(),
     })
     .expect("the arithmetic stays in range");
-    class_orientation::orient(
-        &standings[&principal(1)],
-        principal(1),
-        Some(movement),
-        Corner::Stranded,
-        0,
-    )
-    .expect("the arithmetic stays in range")
+    standings[&principal(1)]
 }
 
 #[test]
-fn aid_that_covers_the_need_wins_a_household_over_in_a_shortage() {
-    // It went without 20 units, which cost 80 to bring it. The aid covers them, whatever the few that the shop
-    // had left were bid up to.
-    for paid in [4, 14, 5_000_000] {
-        assert_eq!(
-            after_a_shortage(paid, 0, 80),
-            Corner::Revolutionary,
-            "{paid}"
-        );
-        assert_eq!(after_a_shortage(paid, 0, 79), Corner::Stranded, "{paid}");
-    }
-}
-
-/// The food aid and the pensions the country pays the people of its dependencies (ADR403) are on the other side of
-/// the scales: they would be lost. They count as the money they are, beside a need that counts at the shop's posted
-/// price, so a shortage makes neither look larger.
-#[test]
-fn a_dependencys_federal_aid_counts_as_the_money_it_is_in_a_shortage_too() {
-    for paid in [4, 14, 5_000_000] {
-        assert_eq!(
-            after_a_shortage(paid, 30, 110),
-            Corner::Revolutionary,
-            "{paid}"
-        );
-        assert_eq!(after_a_shortage(paid, 30, 109), Corner::Stranded, "{paid}");
-    }
-}
-
-#[test]
-fn food_from_common_land_wins_over_whoever_it_feeds_at_the_shops_own_price() {
-    // It took 8 units grown on common land, worth 32 at the shop's asking price, and went without 20 worth 80. Nobody
-    // in the household is a member, and nothing else reached it: 48 more would have covered it.
-    let strangers = |proven, provision| Movement {
-        members: BTreeSet::new(),
-        proven,
-        ..movement(4, provision)
+fn food_from_common_land_reaches_nonmembers_at_the_shops_posted_price() {
+    let group = super::GroupPeople {
+        memberships: vec![],
+        people: 5,
+        holding: 5,
     };
-    assert_eq!(
-        fed_in_a_shortage(14, 0, &strangers(true, 48), 8),
-        Corner::Revolutionary
-    );
-    assert_eq!(
-        fed_in_a_shortage(14, 0, &strangers(true, 47), 8),
-        Corner::Stranded
-    );
-    // Without the food the movement does not reach it, and an unproven movement reaches nobody.
-    assert_eq!(
-        fed_in_a_shortage(14, 0, &strangers(true, 80), 0),
-        Corner::Stranded
-    );
-    assert_eq!(
-        fed_in_a_shortage(14, 0, &strangers(false, 48), 8),
-        Corner::Stranded
-    );
+    let mut movement = Movement {
+        came_through: true,
+        organization_hours: 4,
+        repression_hours: 4,
+        provision: BTreeMap::from([(principal(1), 8)]),
+        ..Movement::default()
+    };
+    let covered = |standing: &super::Standing, movement: &Movement| {
+        super::provided_for(Some(movement), principal(1), standing, &group).expect("in range")
+    };
+    for paid in [4, 14] {
+        let mut shown = fed_in_a_shortage(paid, 8);
+        shown.rent_share = 50;
+        assert_eq!(shown.grown, 32);
+        assert_eq!(
+            shown.without,
+            Part {
+                part: 20,
+                whole: 28
+            }
+        );
+        let amounts = super::weighed(&shown, 0, Some(&movement), principal(1)).expect("in range");
+        assert_eq!(amounts.strike_pay, 40);
+        assert_eq!(amounts.rent_share, 50);
+        assert_eq!(
+            covered(&shown, &movement),
+            4,
+            "forty covers four shares of ten"
+        );
+        movement.organization_hours = 2;
+        assert_eq!(covered(&shown, &movement), 2);
+        movement.organization_hours = 4;
+        movement.came_through = false;
+        assert_eq!(covered(&shown, &movement), 0);
+        movement.came_through = true;
+        shown.grown = 0;
+        shown.rent_share = 5;
+        assert_eq!(covered(&shown, &movement), 0, "no food and no members");
+    }
+}
+
+#[test]
+fn hours_sent_away_from_the_workplace_do_not_count_as_meeting_its_workers() {
+    let mut movement = Movement::default();
+    let mut contacts = OrganizerMemberContacts {
+        workplace: OrganizerStrikeTerms {
+            site_id: [1; 32],
+            unit_id: [2; 32],
+        },
+        receipt_id: [3; 32],
+        hours: vec![OrganizerMemberContactHours {
+            member: OrganizationMemberId::from_bytes([4; 32]),
+            household: [5; 32],
+            hours: 6,
+        }],
+        households_reached: 3,
+        at_doors: true,
+        at_prison: None,
+        on_common_land: false,
+    };
+    let site = SiteId::from_bytes([1; 32]);
+    movement.record_contacts(&contacts);
+    contacts.at_doors = false;
+    contacts.on_common_land = true;
+    movement.record_contacts(&contacts);
+    contacts.on_common_land = false;
+    contacts.at_prison = Some(OrganizerPrisonWork {
+        prison: 1,
+        to: OrganizerPrisonHours::Study,
+    });
+    movement.record_contacts(&contacts);
+    assert_eq!(movement.reached_at(site), 0);
+    contacts.at_prison = None;
+    movement.record_contacts(&contacts);
+    assert_eq!(movement.reached_at(site), 3);
+    assert_eq!(movement.organization_hours, 24);
+    assert_eq!(movement.workplaces[&site].given, 24);
 }

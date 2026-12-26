@@ -12,8 +12,8 @@
 //! every total stays in hours.
 
 use super::composition::{HoursComposition, SiteKind};
+use super::period_orders::{self, Orders};
 use super::recipe_hours::{Holders, RecipeHours, RecipeHoursError, Unvalued};
-use crate::class_wage_hours::{self, Orders};
 use babylon_material_circuit::{
     AccountId, CapacitySupply, EquipmentCohortId, InstallationId, MaterialCatalog,
     MaterialCircuitState, MaterialCircuitTransition, MoneyTransferReceipt, ProcessId,
@@ -192,7 +192,7 @@ impl ProfitRateReading {
         self.close_records(
             catalog,
             &PeriodRecords {
-                view: class_wage_hours::view_of(before, transition),
+                view: period_orders::view_of(before, transition),
                 money_transfers: &transition.money_transfers,
                 wage_accruals: &transition.wage_accruals,
             },
@@ -438,8 +438,7 @@ pub(crate) fn to_households(
         if !matches!(moved.to, LaborNode::HouseholdStock { .. }) {
             continue;
         }
-        let order =
-            class_wage_hours::order_of(orders, moved).map_err(|_| ProfitRateError::Unordered)?;
+        let order = period_orders::order_of(orders, moved)?;
         let mix = paid
             .get(&order)
             .ok_or(ProfitRateError::Claim(ClaimError::Unpaid))?;

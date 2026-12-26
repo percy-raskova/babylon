@@ -373,7 +373,7 @@ fn a_purchase_row_for_a_want_alone_survives_the_rebase() {
         site_logistics_nodes: vec![],
         process_outputs: vec![],
         input_coefficients: vec![],
-        storing_shares: vec![],
+        trades: vec![],
         labor_coefficients: vec![],
         commodities: vec![storable(1), storable(2)],
         supplier_routes: vec![],
@@ -454,7 +454,7 @@ fn rebase_gives_every_row_of_a_shared_need_the_same_cap() {
         site_logistics_nodes: vec![],
         process_outputs: vec![],
         input_coefficients: vec![],
-        storing_shares: vec![],
+        trades: vec![],
         labor_coefficients: vec![],
         commodities: vec![CommodityDefinition {
             good_id: good,

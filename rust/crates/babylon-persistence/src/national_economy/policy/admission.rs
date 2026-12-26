@@ -33,7 +33,8 @@ use crate::national_economy::companies::{
 use babylon_kernel::content_digest;
 use babylon_kernel::geography::CountyGeoid;
 use babylon_material_circuit::{
-    CommodityKind, HouseholdNeedBasis, PayFightWeighings, ServiceStage, UnitId, MEMBER_DUES_BPS,
+    CommodityKind, HouseholdNeedBasis, PayFightWeighings, ServiceStage, TradeTerms, UnitId,
+    MEMBER_DUES_BPS,
 };
 use babylon_practice_contract::{
     BodyTerms, CountyElectionCalendar, GovernmentError, Nomination, Party, PartyLine, PartyTerms,
@@ -101,6 +102,7 @@ struct RawPolicy {
     stocks_by_trade: Option<RawStocksByTrade>,
     unpaid_work: Option<RawUnpaidWork>,
     value_accounts: Option<RawValueAccounts>,
+    pay_by_trade: Option<RawPayByTrade>,
     /// The figures of a player's mods, each file a row (ADR460).
     #[serde(default)]
     mod_figures: Vec<RawModFigures>,
@@ -566,6 +568,14 @@ struct RawHouseholdTime {
 struct RawValueAccounts {
     evidence_class: String,
     making_bps: BTreeMap<String, u16>,
+}
+
+/// The `[pay_by_trade]` table as written (ADR425).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawPayByTrade {
+    evidence_class: String,
+    cents_an_hour: BTreeMap<String, Vec<u32>>,
 }
 
 /// The `[unpaid_work]` table as written (ADR461): one survey for each place.
@@ -1544,6 +1554,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         mechanization: mechanization(raw.mechanization.take(), raw.economy_adjustment.as_ref())?,
         stocks_by_trade: stocks_by_trade(raw.stocks_by_trade.take(), raw.mod_figures, trades)?,
         value_accounts: value_accounts(raw.value_accounts.take(), trades)?,
+        pay_by_trade: pay_by_trade(raw.pay_by_trade.take(), trades)?,
         pay_fight_weighings: pay_fight_weighings(raw.economy_adjustment.as_ref()),
         member_dues_bps: member_dues_bps(raw.economy_adjustment.as_ref()),
         map_basis: keys.map_basis,
@@ -2051,6 +2062,37 @@ fn value_accounts(
         return Err(refused());
     }
     Ok(Some(GameValueAccounts { making_bps }))
+}
+
+/// How each trade's people are paid beside one another, lowest first (ADR425).
+///
+/// # Errors
+/// `Evidence` for a table that is not `Derived`; `Profile("pay_by_trade")` for a trade missing or unknown, a list
+/// longer than the catalog holds, a pay of nothing, or pays out of order.
+fn pay_by_trade(
+    raw: Option<RawPayByTrade>,
+    trades: TradeSet,
+) -> Result<BTreeMap<EconomicFunction, Vec<u32>>, Error> {
+    let refused = || Error::Profile("pay_by_trade".to_owned());
+    let Some(raw) = raw else {
+        return Ok(BTreeMap::new());
+    };
+    if raw.evidence_class != "Derived" {
+        return Err(Error::Evidence);
+    }
+    let mut spreads = BTreeMap::new();
+    for (key, pay) in raw.cents_an_hour {
+        let trade = trades.from_source_key(&key).ok_or_else(refused)?;
+        if pay.is_empty() || !TradeTerms::is_a_spread(&pay) {
+            return Err(refused());
+        }
+        spreads.insert(trade, pay);
+    }
+    if spreads.len() == trades.functions().len() {
+        Ok(spreads)
+    } else {
+        Err(refused())
+    }
 }
 
 /// The place a survey names when it is the country the game is played in.

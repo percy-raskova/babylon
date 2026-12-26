@@ -51,7 +51,7 @@ fn member(name: &str, fields: &[(&str, f64)]) -> StoredMember {
     }
 }
 
-/// A class membership: persons, hours, income, then hours commanded.
+/// A class membership that nobody has read the leaning of: persons, hours, income, then hours commanded.
 fn class_member(name: &str, amounts: [f64; 4]) -> StoredMember {
     member(
         name,
@@ -60,8 +60,10 @@ fn class_member(name: &str, amounts: [f64; 4]) -> StoredMember {
             ("class/hours", amounts[1]),
             ("class/income", amounts[2]),
             ("class/hours-commanded", amounts[3]),
-            ("class/hours-unknown", 0.0),
-            ("class/units-unmeasured", 0.0),
+            ("class/liberal", 0.0),
+            ("class/revolutionary", 0.0),
+            ("class/fascist", 0.0),
+            ("class/stranded", 0.0),
         ],
     )
 }
@@ -116,13 +118,13 @@ fn anchor(name: &str) -> StoredMember {
     member(name, &[])
 }
 
-/// A workforce membership: employed, reserve, hours, then wages.
+/// A workforce membership: employed, left out of the transfer, hours, then wages.
 fn worker(name: &str, amounts: [f64; 4]) -> StoredMember {
     member(
         name,
         &[
             ("workforce/employed", amounts[0]),
-            ("workforce/reserve", amounts[1]),
+            ("workforce/left-out", amounts[1]),
             ("workforce/hours", amounts[2]),
             ("workforce/wages", amounts[3]),
         ],
@@ -201,7 +203,7 @@ fn stored() -> StoredClassGraph {
             (
                 ClassRelation::Proletariat,
                 "h1",
-                [10.0, 400.0, 5.0 * MILLION, 3.0 * MILLION],
+                [10.0, 400.0, 5.0 * MILLION, 3.0],
             ),
             (
                 ClassRelation::Proletariat,
@@ -211,7 +213,7 @@ fn stored() -> StoredClassGraph {
             (
                 ClassRelation::LabourAristocracy,
                 "h3",
-                [2.0, 80.0, 9.0 * MILLION, 90.0 * MILLION],
+                [2.0, 80.0, 9.0 * MILLION, 90.0],
             ),
             (ClassRelation::Lumpen, "h2", [1.0, 0.0, 0.0, 0.0]),
             (
@@ -239,6 +241,7 @@ fn stored() -> StoredClassGraph {
         ],
         owners: owner_edges,
         rents: BTreeMap::new(),
+        given: BTreeMap::new(),
         bodies: BTreeMap::new(),
     }
 }
@@ -273,12 +276,11 @@ fn a_class_node_sums_its_households_exactly() {
             hours: 500,
             income_micros: 7_000_000,
             hours_commanded_micros: 3_000_000,
-            hours_unknown_micros: 0,
-            units_unmeasured_micros: 0,
+            hours_given_micros: None,
             imperial_rent_micros: None,
             survival: None,
             banded: None,
-            // Memberships written before the orientation carry no corner: not yet read.
+            // Memberships written before the first period is read carry no leaning.
             orientation: ClassOrientation {
                 unread: 14,
                 ..ClassOrientation::default()
@@ -304,7 +306,7 @@ fn a_workforce_group_sums_only_this_countys_memberships() {
                 workplaces: 1,
                 households: 1,
                 employed: 1,
-                reserve: 0,
+                left_out: 0,
                 hours: 40,
                 wages_micros: 1_000_000,
             },
@@ -316,7 +318,7 @@ fn a_workforce_group_sums_only_this_countys_memberships() {
                 workplaces: 1,
                 households: 1,
                 employed: 2,
-                reserve: 0,
+                left_out: 0,
                 hours: 80,
                 wages_micros: 9_000_000,
             },
@@ -329,7 +331,7 @@ fn a_workforce_group_sums_only_this_countys_memberships() {
                 workplaces: 2,
                 households: 2,
                 employed: 12,
-                reserve: 1,
+                left_out: 1,
                 hours: 460,
                 wages_micros: 6_000_000,
             },
@@ -515,6 +517,22 @@ fn an_amount_that_is_not_a_nonnegative_integer_refuses_the_reading() {
 }
 
 #[test]
+fn a_workforce_cannot_leave_out_more_people_than_it_employs() {
+    let mut rows = stored();
+    rows.workforces[0].members[1]
+        .values
+        .insert("workforce/left-out".to_owned(), 9.0_f64.to_bits());
+    assert_eq!(
+        super::aggregate(wayne(), &rows, &workplaces()),
+        Err(ObserverEconomyError::InvalidProjection)
+    );
+    assert_eq!(
+        super::aggregate_public(wayne(), &rows, &workplaces()),
+        Err(ObserverEconomyError::InvalidProjection)
+    );
+}
+
+#[test]
 fn a_sum_past_its_range_refuses_the_reading() {
     let mut rows = stored();
     for home in [0, 1] {
@@ -642,7 +660,7 @@ fn a_named_owner_takes_the_label_of_its_company_in_the_roster() {
     );
 }
 
-/// The stored imperial rent of each class body of Wayne, in millionths of an hour.
+/// Stored hours of each class body of Wayne.
 fn rents(amounts: [f64; 6]) -> BTreeMap<String, u64> {
     ClassRelation::ALL
         .into_iter()
@@ -657,13 +675,25 @@ fn rents(amounts: [f64; 6]) -> BTreeMap<String, u64> {
 }
 
 #[test]
-fn a_class_node_reads_the_imperial_rent_of_its_body() {
+fn a_class_node_reads_the_imperial_rent_and_the_hours_given_of_its_body() {
     let mut rows = stored();
-    rows.rents = rents([0.0, 7.0 * MILLION + 1.0, 0.0, 0.0, 0.0, 0.0]);
+    rows.rents = rents([0.0, 7.0, 0.0, 0.0, 0.0, 0.0]);
+    rows.given = rents([5.0, 9.0, 0.0, 0.0, 0.0, 0.0]);
     let graph = super::aggregate(wayne(), &rows, &workplaces()).expect("the stored rows are whole");
     assert_eq!(
         graph.classes.map(|node| node.imperial_rent_micros),
-        [Some(0), Some(7_000_001), Some(0), Some(0), Some(0), Some(0)]
+        [Some(0), Some(7_000_000), Some(0), Some(0), Some(0), Some(0)]
+    );
+    assert_eq!(
+        graph.classes.map(|node| node.hours_given_micros),
+        [
+            Some(5_000_000),
+            Some(9_000_000),
+            Some(0),
+            Some(0),
+            Some(0),
+            Some(0)
+        ]
     );
 }
 
@@ -815,25 +845,28 @@ fn the_public_reading_refuses_what_the_full_reading_refuses() {
     );
 }
 
+/// Write how each membership's persons lean, as `[liberal, revolutionary, fascist, stranded]` of its persons.
+fn lean(stored: &mut StoredClassGraph, by_household: impl Fn(&str, f64) -> [f64; 4]) {
+    for member in stored.classes.iter_mut().flat_map(|edge| &mut edge.members) {
+        let persons = f64::from_bits(member.values["class/persons"]);
+        for (field, count) in super::LEANINGS
+            .into_iter()
+            .zip(by_household(&member.name, persons))
+        {
+            member.values.insert(field.to_owned(), count.to_bits());
+        }
+    }
+}
+
 #[test]
 fn the_public_reading_withholds_where_persons_survive() {
     let mut stored = stored();
-    for edge in &mut stored.classes {
-        for member in &mut edge.members {
-            for (field, value) in [
-                ("class/corner", 1.0_f64),
-                ("class/corner-without", 4.0),
-                ("class/without", 0.0),
-            ] {
-                member.values.insert(field.to_owned(), value.to_bits());
-            }
-        }
-    }
+    lean(&mut stored, |_, persons| [persons, 0.0, 0.0, 0.0]);
     let full =
         super::aggregate(wayne(), &stored, &workplaces()).expect("the stored rows are whole");
     assert!(
         full.classes[0].orientation.liberal > 0,
-        "the full reading counts the corners"
+        "the full reading counts how they lean"
     );
     let public = super::aggregate_public(wayne(), &stored, &workplaces())
         .expect("the stored rows are whole");
@@ -844,58 +877,52 @@ fn the_public_reading_withholds_where_persons_survive() {
 }
 
 #[test]
-fn a_class_node_counts_its_persons_by_where_their_households_survive() {
+fn a_class_node_counts_its_persons_by_how_they_survive() {
     let mut stored = stored();
-    for edge in &mut stored.classes {
-        for member in &mut edge.members {
-            // h2's persons all went without, and no provision reaches them.
-            let (corner, without) = match member.name.as_str() {
-                "h1" => (1.0_f64, 0.0),
-                "h2" => (1.0, f64::from_bits(member.values["class/persons"])),
-                _ => (3.0, 0.0),
-            };
-            for (field, value) in [
-                ("class/corner", corner),
-                ("class/corner-without", 4.0),
-                ("class/without", without),
-            ] {
-                member.values.insert(field.to_owned(), value.to_bits());
-            }
-        }
-    }
+    // One of h1's persons stands with the movement and two are stranded; h2's four all went without.
+    lean(&mut stored, |household, persons| match household {
+        "h1" if persons >= 3.0 => [persons - 3.0, 1.0, 0.0, 2.0],
+        "h1" => [persons, 0.0, 0.0, 0.0],
+        "h2" => [0.0, 0.0, 0.0, persons],
+        _ => [0.0, 0.0, persons, 0.0],
+    });
     let graph =
         super::aggregate(wayne(), &stored, &workplaces()).expect("the stored rows are whole");
-    let proletariat = graph.classes[0].orientation;
-    assert_eq!(proletariat.unread, 0);
     assert_eq!(
-        proletariat.liberal + proletariat.stranded,
-        graph.classes[0].persons
+        graph.classes[0].orientation,
+        ClassOrientation {
+            unread: 0,
+            liberal: 7,
+            revolutionary: 1,
+            fascist: 0,
+            stranded: 6,
+        }
     );
-    assert_eq!(proletariat.stranded, 4, "h2's four persons went without");
-    assert_eq!(proletariat.order_holds(), proletariat.liberal);
+    assert_eq!(graph.classes[0].orientation.order_holds(), 7);
     assert_eq!(graph.classes[1].orientation.fascist, 2);
     assert_eq!(graph.classes[1].orientation.order_holds(), 2);
+    // The county's second household has four workers and one person in the lumpen class.
+    assert_eq!(
+        graph.groups[1].orientation,
+        ClassOrientation {
+            stranded: 5,
+            ..ClassOrientation::default()
+        }
+    );
+    assert_eq!(graph.groups[0].orientation.revolutionary, 1);
+    assert_eq!(graph.groups[0].orientation.stranded, 2);
+    assert_eq!(graph.groups[0].orientation.liberal, 7);
 }
 
 #[test]
-fn a_corner_that_is_no_corner_refuses_the_reading() {
-    let mut stored = stored();
-    let member = &mut stored.classes[0].members[0];
-    member
-        .values
-        .insert("class/corner".to_owned(), 5.0_f64.to_bits());
-    assert!(super::aggregate(wayne(), &stored, &workplaces()).is_err());
-}
-
-#[test]
-fn more_persons_without_than_the_membership_has_refuses_the_reading() {
-    let mut stored = stored();
-    let member = &mut stored.classes[0].members[0];
-    let persons = f64::from_bits(member.values["class/persons"]);
-    member
-        .values
-        .insert("class/without".to_owned(), (persons + 1.0).to_bits());
-    assert!(super::aggregate(wayne(), &stored, &workplaces()).is_err());
+fn counts_that_do_not_come_to_the_memberships_persons_refuse_the_reading() {
+    for by in [-1.0, 1.0] {
+        let mut stored = stored();
+        lean(&mut stored, |_, persons| {
+            [(persons + by).max(0.0), 0.0, 0.0, 0.0]
+        });
+        assert!(super::aggregate(wayne(), &stored, &workplaces()).is_err());
+    }
 }
 
 /// One class body as the orientation stores it: what its households weighed this period, from

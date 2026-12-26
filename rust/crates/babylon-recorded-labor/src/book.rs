@@ -4,7 +4,7 @@ use crate::model::{
     LaborBasis, LaborDisposition, LaborEdge, LaborId, LaborNode, ReceiptRef, RecordedLaborError,
     MICROS_PER_HOUR,
 };
-use babylon_material_circuit::StoringShare;
+use babylon_material_circuit::TradeTerms;
 use std::collections::BTreeMap;
 use std::result::Result as StdResult;
 
@@ -65,12 +65,19 @@ impl Frame {
             storing: BTreeMap::new(),
         }
     }
-    /// This frame with a catalog's shares: at the workplaces they name, only a part of the hours goes into goods.
+    /// This frame with a catalog's trades: at the workplaces of some, only a part of the hours goes into goods.
     #[must_use]
-    pub fn storing_as(mut self, shares: &[StoringShare]) -> Self {
-        self.storing = shares
+    pub fn storing_as(mut self, trades: &[TradeTerms]) -> Self {
+        self.storing = trades
             .iter()
-            .map(|row| (LaborId(row.site_id.as_bytes()), row.bps))
+            .filter_map(|trade| Some((trade, trade.making_bps?)))
+            .filter(|(_, bps)| *bps < TradeTerms::WHOLE_BPS)
+            .flat_map(|(trade, bps)| {
+                trade
+                    .sites
+                    .iter()
+                    .map(move |site| (LaborId(site.as_bytes()), bps))
+            })
             .collect();
         self
     }
@@ -232,8 +239,8 @@ impl Frame {
             return 0;
         };
         let (rest, whole) = (
-            u64::from(StoringShare::WHOLE_BPS.saturating_sub(*bps)),
-            u64::from(StoringShare::WHOLE_BPS),
+            u64::from(TradeTerms::WHOLE_BPS.saturating_sub(*bps)),
+            u64::from(TradeTerms::WHOLE_BPS),
         );
         // rest <= whole and hours % whole < whole, so neither product leaves its range.
         (hours / whole) * rest + (hours % whole) * rest / whole

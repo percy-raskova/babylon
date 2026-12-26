@@ -26,8 +26,8 @@ pub struct HomeMeasures {
     pub needs_paid_micros: u64,
     /// The counties' people who went without a needed good.
     pub went_without: u64,
-    /// The imperial rent of every class of the country, in millionths of an hour.
-    pub rent_micro_hours: u64,
+    /// The imperial rent of every class of the country, in hours.
+    pub rent_hours: u64,
 }
 
 /// Who holds a region's government (ADR333 W4, ADR334 V1).
@@ -162,7 +162,7 @@ fn region(graph: &impl GraphSubstrate, node: NodeId) -> Result<RegionAbroad> {
                 at_work: read(labour_access::OPEN_AT_WORK)?,
                 needs_paid_micros: read(labour_access::OPEN_NEEDS_PAID)?,
                 went_without: read(labour_access::OPEN_WENT_WITHOUT)?,
-                rent_micro_hours: read(labour_access::OPEN_RENT)?,
+                rent_hours: read(labour_access::OPEN_RENT)?,
             },
             cause: match read(labour_access::CAUSE)? {
                 0 => None,
@@ -233,7 +233,7 @@ pub(crate) fn read(graph: &impl GraphSubstrate, period: u64) -> Result<Option<Ab
             at_work: whole(graph, country, labour_access::AT_WORK)?,
             needs_paid_micros: whole(graph, country, labour_access::NEEDS_PAID)?,
             went_without: whole(graph, country, labour_access::WENT_WITHOUT)?,
-            rent_micro_hours: rent,
+            rent_hours: rent,
         },
         regions,
     }))

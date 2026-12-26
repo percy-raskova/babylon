@@ -2,9 +2,8 @@
 //!
 //! Three tables from the graph's `CLASS` hyperedges alone: the country's six relations, one
 //! place's six relations, and the places with the most lumpen persons. Persons and hours on the
-//! clock print as the reading wrote them. Income, hours brought back through wages, hours of
-//! unknown kind and units never measured are stored in millionths and print in whole dollars,
-//! hours and units, rounded toward zero.
+//! clock, and the hours that wages command over the world, print as the reading wrote them. Income
+//! is stored in millionths and prints in whole dollars, rounded toward zero.
 use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_graph::substrate::{GraphSubstrate, HyperedgeId, NodeId};
 use std::collections::BTreeMap;
@@ -19,7 +18,7 @@ pub const RELATIONS: [&str; 6] = [
     "OWNERSHIP",
     "PUBLIC_REVENUE",
 ];
-/// The first two relations sell labour power, so only they carry hours back through wages.
+/// The first two relations sell labour power, so only their pay commands hours.
 const WAGE_SELLING: usize = 2;
 const LUMPEN: usize = 3;
 const MILLION: u128 = 1_000_000;
@@ -31,8 +30,6 @@ pub struct Amounts {
     hours: u128,
     income: u128,
     commanded: u128,
-    unknown: u128,
-    unmeasured: u128,
 }
 
 impl Amounts {
@@ -41,27 +38,23 @@ impl Amounts {
         self.hours += other.hours;
         self.income += other.income;
         self.commanded += other.commanded;
-        self.unknown += other.unknown;
-        self.unmeasured += other.unmeasured;
     }
 
     fn row(&self, relation: usize) -> String {
         let wage_only = |value: u128| {
             if relation < WAGE_SELLING {
-                (value / MILLION).to_string()
+                value.to_string()
             } else {
                 "-".to_owned()
             }
         };
         format!(
-            "  {:<20}{:>14}{:>16}{:>18}{:>18}{:>16}{:>18}",
+            "  {:<20}{:>14}{:>16}{:>18}{:>18}",
             RELATIONS[relation],
             self.persons,
             self.hours,
             self.income / MILLION,
             wage_only(self.commanded),
-            wage_only(self.unknown),
-            wage_only(self.unmeasured),
         )
     }
 }
@@ -119,8 +112,6 @@ fn member_amounts(graph: &HypergraphStore, hyperedge: HyperedgeId) -> Amounts {
             hours: amount("class/hours"),
             income: amount("class/income"),
             commanded: amount("class/hours-commanded"),
-            unknown: amount("class/hours-unknown"),
-            unmeasured: amount("class/units-unmeasured"),
         });
     }
     sum
@@ -162,8 +153,8 @@ fn table(title: String, classes: &[Amounts; 6]) -> Vec<String> {
     let mut lines = vec![
         title,
         format!(
-            "  {:<20}{:>14}{:>16}{:>18}{:>18}{:>16}{:>18}",
-            "relation", "persons", "hours", "income $", "commanded h", "unknown h", "unmeasured u"
+            "  {:<20}{:>14}{:>16}{:>18}{:>18}",
+            "relation", "persons", "hours", "income $", "commanded h"
         ),
     ];
     lines.extend(

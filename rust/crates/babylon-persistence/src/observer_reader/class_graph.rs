@@ -9,10 +9,8 @@
 //! the county's households alone. A link counts the households two nodes share and apportions
 //! no person, hour or money amount between them.
 //!
-//! Every amount is the exact integer the class reading stored. Persons and hours on the clock
-//! are whole; income, wages, distributions, hours brought back through wages, hours of unknown
-//! kind and units never measured are millionths. An amount that is not a nonnegative integer
-//! refuses the whole reading instead of rounding.
+//! Persons and hours on the clock are whole numbers. The reading expresses money and
+//! hours commanded or given in millionths. It refuses inexact or negative stored amounts.
 
 use super::{ObserverEconomyError, ObserverEconomyReader};
 use crate::economic_catalog::EconomicProjectionView;
@@ -107,12 +105,12 @@ pub struct ClassNode {
     pub hours: u64,
     /// Income in millionths of the currency unit.
     pub income_micros: u64,
-    /// Hours brought back through wages, in millionths of an hour.
+    /// The hours that their wages command over the world, in millionths of an hour: what their pay buys at the
+    /// world's average pay of an hour given (ADR425).
     pub hours_commanded_micros: u64,
-    /// Hours of unknown kind, in millionths of an hour.
-    pub hours_unknown_micros: u64,
-    /// Units never measured, in millionths of a unit.
-    pub units_unmeasured_micros: u64,
+    /// The hours its households gave for those wages, on the clock and at home, in millionths of an hour, as the
+    /// class reading stored them on the class's body (ADR425). `None` for a period kept before the bodies held them.
+    pub hours_given_micros: Option<u64>,
     /// The hours the class commands through wages past the hours it gives, in millionths of an
     /// hour, as `economics/class-fundamental-theorem` stored it on the class's body (ADR365).
     /// `None` for a period kept before the class bodies were seeded.
@@ -172,21 +170,19 @@ pub struct ClassSurvival {
     pub movement: MovementStanding,
 }
 
-/// A relation's persons by where their households survive this period (ledger 1.2, ADR366).
-///
-/// A world saved before the orientation was read carries no corner, and its persons read as not
-/// yet read.
+/// How the people in a relation lean this period (ADR425). Before the first close, all
+/// four counts are zero and everyone is unread.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ClassOrientation {
-    /// Persons in households the orientation has not read.
+    /// Persons the orientation has not read.
     pub unread: u64,
-    /// Persons in households that go along while their rent is not threatened.
+    /// Persons who go along, and it holds.
     pub liberal: u64,
-    /// Persons in households that survive with the movement.
+    /// Persons who survive with the movement.
     pub revolutionary: u64,
-    /// Persons in households that go along while their rent is threatened.
+    /// Persons who lost ground and took the fascist offer to win it back.
     pub fascist: u64,
-    /// Persons in households that went without and have no proven way out.
+    /// Persons who went without or lost ground and have no proven way out.
     pub stranded: u64,
 }
 
@@ -198,25 +194,26 @@ impl ClassOrientation {
         self.liberal.saturating_add(self.fascist)
     }
 
-    /// Adds the persons of `other`, corner by corner.
-    fn gather(&mut self, other: &Self) -> Reading<()> {
-        add(&mut self.unread, other.unread)?;
-        add(&mut self.liberal, other.liberal)?;
-        add(&mut self.revolutionary, other.revolutionary)?;
-        add(&mut self.fascist, other.fascist)?;
-        add(&mut self.stranded, other.stranded)
-    }
-
-    fn add(&mut self, corner: u64, persons: u64) -> Reading<()> {
-        let total = match corner {
-            0 => &mut self.unread,
-            1 => &mut self.liberal,
-            2 => &mut self.revolutionary,
-            3 => &mut self.fascist,
-            4 => &mut self.stranded,
-            _ => return Err(REFUSED),
-        };
-        add(total, persons)
+    /// Add one membership's persons by how they lean (ADR425). The four counts come to all of its persons, or are all
+    /// nothing before the first period is read.
+    fn add(&mut self, member: &StoredMember) -> Reading<()> {
+        let persons = amount(&member.values, PERSONS)?;
+        let mut read = 0;
+        for (field, total) in LEANINGS.into_iter().zip([
+            &mut self.liberal,
+            &mut self.revolutionary,
+            &mut self.fascist,
+            &mut self.stranded,
+        ]) {
+            let count = amount(&member.values, field)?;
+            add(total, count)?;
+            add(&mut read, count)?;
+        }
+        match read {
+            0 => add(&mut self.unread, persons),
+            all if all == persons => Ok(()),
+            _ => Err(REFUSED),
+        }
     }
 }
 
@@ -245,7 +242,8 @@ pub struct WorkforceGroup {
     /// The county's households with a nonzero membership in one of those workplaces.
     pub households: u64,
     pub employed: u64,
-    pub reserve: u64,
+    /// Of the employed, those whom the transfer misses: paid at or below their household group's line (ADR425).
+    pub left_out: u64,
     /// Hours on the clock, whole.
     pub hours: u64,
     /// Wages in millionths of the currency unit.
@@ -312,7 +310,7 @@ pub struct HouseholdGroup {
     pub hours: u64,
     /// What it was paid for its labour, in millionths of the currency unit.
     pub wages_micros: u64,
-    /// Hours brought back through wages, in millionths of an hour.
+    /// Hours commanded by the group's wages at the world average pay, in millionths of an hour.
     pub hours_commanded_micros: u64,
     /// What the order pays it beyond its own labour, its share of profit with it, in millionths
     /// of the currency unit. `None` for a period kept before the orientation was read.
@@ -453,6 +451,8 @@ pub struct StoredClassGraph {
     /// The stored bits of `class-body/imperial-rent`, by the local name of each class body of
     /// the county; empty for a period kept before the class bodies were seeded.
     pub rents: BTreeMap<String, u64>,
+    /// The stored bits of `class-body/hours-given` in the same way.
+    pub given: BTreeMap<String, u64>,
     /// Each class body of the county that the orientation weighed on, by its local name, with
     /// those fields alone; empty for a period kept before it did.
     pub bodies: BTreeMap<String, StoredBody>,
@@ -474,21 +474,19 @@ const RELATION: &str = "class/relation";
 const COUNTY_FIPS: &str = "class/county-fips";
 const BANDED: &str = "class/banded";
 const PERSONS: &str = "class/persons";
-const CORNER: &str = "class/corner";
-const CORNER_WITHOUT: &str = "class/corner-without";
-const WITHOUT: &str = "class/without";
+/// A membership's persons by how they lean, in the order of [`ClassOrientation`].
+const LEANINGS: [&str; 4] = babylon_tick::class_orientation::LEANINGS;
 const RENT_SHARE: &str = "class/rent-share";
 const CLASS_HOURS: &str = "class/hours";
 const INCOME: &str = "class/income";
 const COMMANDED: &str = "class/hours-commanded";
-const UNKNOWN: &str = "class/hours-unknown";
-const UNMEASURED: &str = "class/units-unmeasured";
 const EMPLOYED: &str = "workforce/employed";
-const RESERVE: &str = "workforce/reserve";
+const LEFT_OUT: &str = "workforce/left-out";
 const WORKFORCE_HOURS: &str = "workforce/hours";
 const WAGES: &str = "workforce/wages";
 const DISTRIBUTIONS: &str = "owners/distributions";
 const IMPERIAL_RENT: &str = "class-body/imperial-rent";
+const GIVEN: &str = "class-body/hours-given";
 const BODY_MOVEMENT: &str = "class-body/movement";
 /// The orientation's figures of a body: each field of [`SurvivalWeighing`] with its field of
 /// the period before, money first.
@@ -554,6 +552,11 @@ fn money(member: &StoredMember, field: &str) -> Reading<u64> {
     u64::try_from(*member.money.get(field).ok_or(REFUSED)?).map_err(|_| REFUSED)
 }
 
+/// Whole hours in millionths of an hour.
+fn micros(hours: u64) -> Reading<u64> {
+    hours.checked_mul(1_000_000).ok_or(REFUSED)
+}
+
 fn add(total: &mut u64, value: u64) -> Reading<()> {
     *total = total.checked_add(value).ok_or(REFUSED)?;
     Ok(())
@@ -608,13 +611,11 @@ fn read_class<'a>(
             (CLASS_HOURS, &mut node.hours),
             (INCOME, &mut node.income_micros),
             (COMMANDED, &mut node.hours_commanded_micros),
-            (UNKNOWN, &mut node.hours_unknown_micros),
-            (UNMEASURED, &mut node.units_unmeasured_micros),
         ] {
-            let value = if field == INCOME {
-                money(member, field)?
-            } else {
-                amount(&member.values, field)?
+            let value = match field {
+                INCOME => money(member, field)?,
+                COMMANDED => micros(amount(&member.values, field)?)?,
+                _ => amount(&member.values, field)?,
             };
             add(total, value)?;
             any |= value != 0;
@@ -622,9 +623,7 @@ fn read_class<'a>(
         if any {
             standing.insert(home);
         }
-        let persons = amount(&member.values, PERSONS)?;
-        node.orientation
-            .gather(&member_orientation(member, persons)?)?;
+        node.orientation.add(member)?;
     }
     node.households = count(standing.len())?;
     Ok((node, standing))
@@ -638,8 +637,7 @@ const fn empty_class(relation: ClassRelation) -> ClassNode {
         hours: 0,
         income_micros: 0,
         hours_commanded_micros: 0,
-        hours_unknown_micros: 0,
-        units_unmeasured_micros: 0,
+        hours_given_micros: None,
         imperial_rent_micros: None,
         survival: None,
         banded: None,
@@ -658,28 +656,28 @@ fn body_name(county: CountyGeoid, relation: ClassRelation) -> String {
     format!("class-body-{}-{}", county.as_str(), relation.tag())
 }
 
-/// The imperial rent of each class from its body, or none at all for a period without bodies.
+/// One whole number of hours of each class from its body, in millionths, or none at all for a period without bodies.
 ///
-/// A county whose bodies stand at all holds one for each class: a missing body, or a rent that
+/// A county whose bodies stand at all holds one for each class: a missing body, or an amount that
 /// is not a nonnegative integer, refuses the reading.
-fn read_rents(
+fn body_hours(
     county: CountyGeoid,
-    rents: &BTreeMap<String, u64>,
-    nodes: &mut [ClassNode; 6],
-) -> Reading<()> {
-    if rents.is_empty() {
-        return Ok(());
+    stored: &BTreeMap<String, u64>,
+) -> Reading<Option<BTreeMap<&'static str, u64>>> {
+    if stored.is_empty() {
+        return Ok(None);
     }
-    if rents.len() != ClassRelation::ALL.len() {
+    if stored.len() != ClassRelation::ALL.len() {
         return Err(REFUSED);
     }
-    for node in nodes {
-        let bits = rents
-            .get(&body_name(county, node.relation))
-            .ok_or(REFUSED)?;
-        node.imperial_rent_micros = Some(exact_integer(*bits)?);
-    }
-    Ok(())
+    ClassRelation::ALL
+        .into_iter()
+        .map(|relation| {
+            let bits = stored.get(&body_name(county, relation)).ok_or(REFUSED)?;
+            Ok((relation.tag(), micros(exact_integer(*bits)?)?))
+        })
+        .collect::<Reading<_>>()
+        .map(Some)
 }
 
 /// A body's money from its exact lane, or a refusal: absent, negative or past `u64`.
@@ -807,7 +805,7 @@ struct GroupSum<'a> {
     workplaces: u64,
     homes: BTreeSet<&'a str>,
     employed: u64,
-    reserve: u64,
+    left_out: u64,
     hours: u64,
     wages: u64,
 }
@@ -833,15 +831,18 @@ fn read_workforces<'a>(
         let mut staffed = false;
         for member in members {
             let employed = amount(&member.values, EMPLOYED)?;
-            let reserve = amount(&member.values, RESERVE)?;
+            let left_out = amount(&member.values, LEFT_OUT)?;
+            if left_out > employed {
+                return Err(REFUSED);
+            }
             let hours = amount(&member.values, WORKFORCE_HOURS)?;
             let wages = money(member, WAGES)?;
-            if employed == 0 && reserve == 0 && hours == 0 && wages == 0 {
+            if employed == 0 && hours == 0 && wages == 0 {
                 continue;
             }
             let sum = groups.entry(key).or_default();
             add(&mut sum.employed, employed)?;
-            add(&mut sum.reserve, reserve)?;
+            add(&mut sum.left_out, left_out)?;
             add(&mut sum.hours, hours)?;
             add(&mut sum.wages, wages)?;
             sum.homes.insert(member.name.as_str());
@@ -904,7 +905,17 @@ fn sums<'a>(
     workplaces: &BTreeMap<&str, (EconomicFunction, WorkplacePlacement)>,
 ) -> Reading<Sums<'a>> {
     let mut classes = read_classes(county, &stored.classes)?;
-    read_rents(county, &stored.rents, &mut classes.nodes)?;
+    let rents = body_hours(county, &stored.rents)?;
+    let given = body_hours(county, &stored.given)?;
+    for node in &mut classes.nodes {
+        let of = |hours: &Option<BTreeMap<&str, u64>>| {
+            hours
+                .as_ref()
+                .and_then(|hours| hours.get(node.relation.tag()).copied())
+        };
+        node.imperial_rent_micros = of(&rents);
+        node.hours_given_micros = of(&given);
+    }
     read_survivals(county, &stored.bodies, &mut classes.nodes)?;
     let groups = read_workforces(&stored.workforces, &classes.homes, workplaces)?;
     let owners = read_owners(&stored.owners, &classes.homes)?;
@@ -913,23 +924,6 @@ fn sums<'a>(
         groups,
         owners,
     })
-}
-
-/// The persons of one membership by where they survive: those who go along, then those who went
-/// without. A world saved before the orientation carries none of its fields: not yet read.
-fn member_orientation(member: &StoredMember, persons: u64) -> Reading<ClassOrientation> {
-    let stored = |field| {
-        member
-            .values
-            .get(field)
-            .map_or(Ok(0), |bits| exact_integer(*bits))
-    };
-    let without = stored(WITHOUT)?;
-    let along = persons.checked_sub(without).ok_or(REFUSED)?;
-    let mut orientation = ClassOrientation::default();
-    orientation.add(stored(CORNER)?, along)?;
-    orientation.add(stored(CORNER_WITHOUT)?, without)?;
-    Ok(orientation)
 }
 
 /// The household groups with a person in any class, in name order.
@@ -971,13 +965,11 @@ fn read_groups(county: CountyGeoid, edges: &[StoredHyperedge]) -> Reading<Vec<Ho
             if persons != 0 {
                 group.classes.push((relation, persons));
             }
-            group
-                .orientation
-                .gather(&member_orientation(member, persons)?)?;
+            group.orientation.add(member)?;
             add(&mut group.hours, amount(&member.values, CLASS_HOURS)?)?;
             add(
                 &mut group.hours_commanded_micros,
-                amount(&member.values, COMMANDED)?,
+                micros(amount(&member.values, COMMANDED)?)?,
             )?;
             let income = money(member, INCOME)?;
             match relation {
@@ -1051,7 +1043,7 @@ fn workforce_group(key: WorkforceGroupKey, sum: &GroupSum<'_>) -> Reading<Workfo
         workplaces: sum.workplaces,
         households: count(sum.homes.len())?,
         employed: sum.employed,
-        reserve: sum.reserve,
+        left_out: sum.left_out,
         hours: sum.hours,
         wages_micros: sum.wages,
     })
@@ -1452,14 +1444,17 @@ impl<'g> KeptGraph<'g> {
             .into_iter()
             .map(|relation| body_name(county, relation))
             .collect();
-        let rents = self
-            .graph
-            .rows()
-            .node_f64()
-            .iter()
-            .filter(|(local_name, qname, _)| qname == IMPERIAL_RENT && bodies.contains(local_name))
-            .map(|(local_name, _, bits)| (local_name.clone(), *bits))
-            .collect();
+        let of = |field: &str| {
+            self.graph
+                .rows()
+                .node_f64()
+                .iter()
+                .filter(|(local_name, qname, _)| qname == field && bodies.contains(local_name))
+                .map(|(local_name, _, bits)| (local_name.clone(), *bits))
+                .collect()
+        };
+        let rents = of(IMPERIAL_RENT);
+        let given = of(GIVEN);
         let bodies = self.weighed_bodies(&bodies);
         let workforces = self.holding("workforce", WORKFORCE, &homes);
         let owners = self.holding("owners", OWNERS, &homes);
@@ -1470,6 +1465,7 @@ impl<'g> KeptGraph<'g> {
             workforces,
             owners,
             rents,
+            given,
             bodies,
         })
     }

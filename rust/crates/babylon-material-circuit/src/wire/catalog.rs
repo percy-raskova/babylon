@@ -217,9 +217,10 @@ const RESTART_ORDERS_CATALOG_SCHEMA_VERSION: u16 = 54;
 /// and ADR380 R4).
 const REFUSED_SERVICES_CATALOG_SCHEMA_VERSION: u16 = 55;
 
-/// The version for workplaces whose hours do not all go into goods (ADR322 H2). It follows the other tail
-/// versions. The shares follow every other tail, including any processes kept to their own maker.
-const STORING_SHARES_CATALOG_SCHEMA_VERSION: u16 = 60;
+/// A catalog naming its trades (ADR322 H2, ADR425) writes this version after the other tail versions.
+/// Trades follow every other tail, including any processes kept to their own maker. Version 60 remains
+/// reserved for the earlier storing-share rows, which held just a site and its share.
+const TRADES_CATALOG_SCHEMA_VERSION: u16 = 63;
 
 /// `company_portfolios`: nothing is drawn for a company's machines (ADR421). The version of the
 /// catalog's own bytes, where it holds the terms companies choose by.
@@ -647,7 +648,7 @@ fn flag_versions(policy: &MarketClearingPolicy) -> [(bool, u16); 25] {
 /// # Errors
 /// Returns the first row-bound refusal.
 /// The versions of the tails written right after the domain bytes: handling blocks (10), want scales (11), then
-/// shares of custom (12) and storing shares (60). Each says whether its tail follows the body.
+/// shares of custom (12) and trades (63). Each says whether its tail follows the body.
 fn append_tail_versions(
     out: &mut Vec<u8>,
     catalog: &MaterialCatalogDefinition,
@@ -723,8 +724,8 @@ fn append_tail_versions(
     if shares {
         out.extend_from_slice(&SHARED_CUSTOM_CATALOG_SCHEMA_VERSION.to_be_bytes());
     }
-    if !catalog.storing_shares.is_empty() {
-        out.extend_from_slice(&STORING_SHARES_CATALOG_SCHEMA_VERSION.to_be_bytes());
+    if !catalog.trades.is_empty() {
+        out.extend_from_slice(&TRADES_CATALOG_SCHEMA_VERSION.to_be_bytes());
     }
     (blocks, scales, shares)
 }
@@ -809,7 +810,7 @@ pub(crate) fn bytes(catalog: &MaterialCatalogDefinition) -> Result<Vec<u8>, Mate
 }
 
 /// The tails after the body, in order: handling blocks, want scales and shares where their versions were written,
-/// then mechanization ranges, public debt terms, processes kept to their own maker and finally storing shares.
+/// then mechanization ranges, public debt terms, processes kept to their own maker and finally trades.
 fn append_tails(
     out: &mut Vec<u8>,
     catalog: &MaterialCatalogDefinition,
@@ -842,16 +843,33 @@ fn append_tails(
             },
         )?;
     }
-    if !catalog.storing_shares.is_empty() {
-        super::state::append_bounded_rows(
-            out,
-            &catalog.storing_shares,
-            crate::MAX_MATERIAL_CIRCUIT_ROWS,
-            |b, row| {
-                b.extend_from_slice(&row.site_id.as_bytes());
-                b.extend_from_slice(&row.bps.to_be_bytes());
-            },
-        )?;
+    if !catalog.trades.is_empty() {
+        append_trades(out, catalog)?;
     }
     Ok(())
+}
+
+/// The count of trades and, for each trade, whether it makes value in the accounts, its share (zero
+/// if absent), whether it sells a service, its pay by part and its workplaces. Each list starts with
+/// its count as u32.
+fn append_trades(
+    out: &mut Vec<u8>,
+    catalog: &MaterialCatalogDefinition,
+) -> Result<(), MaterialCircuitError> {
+    super::state::try_append_bounded_rows(
+        out,
+        &catalog.trades,
+        crate::MAX_MATERIAL_CIRCUIT_ROWS,
+        |bytes, trade| {
+            bytes.push(u8::from(trade.making_bps.is_some()));
+            bytes.extend_from_slice(&trade.making_bps.unwrap_or(0).to_be_bytes());
+            bytes.push(u8::from(trade.sells_a_service));
+            super::state::append_rows(bytes, &trade.pay, |b, pay| {
+                b.extend_from_slice(&pay.to_be_bytes());
+            })?;
+            super::state::append_rows(bytes, &trade.sites, |b, site| {
+                b.extend_from_slice(&site.as_bytes());
+            })
+        },
+    )
 }

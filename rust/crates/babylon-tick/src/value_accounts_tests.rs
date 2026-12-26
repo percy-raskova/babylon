@@ -1,30 +1,29 @@
-use super::{ValueAccountsError, ValueReceipts, ValueTerms};
+use super::{ValueAccountsError, ValueReceipts};
 use crate::value_accounts;
 use crate::value_price::LabourAndMoney;
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
     AccountId, FinalDemandPrincipalId, HouseholdTimeReceipt, IncomeReceipt, IncomeStatement,
-    LaborCompensation, MemberLaborUseReceipt, ShiftId, SiteId, StaffingMemberId, UnitId,
-    WageAccrualReceipt,
+    LaborCompensation, MemberLaborUseReceipt, ShiftId, SiteId, StaffingMemberId, TradeTerms,
+    UnitId, WageAccrualReceipt,
 };
-use std::collections::BTreeMap;
 
-const HOUR: u64 = 1_000_000;
+pub(crate) const HOUR: u64 = 1_000_000;
 
-fn money(micros: i128) -> Currency {
+pub(crate) fn money(micros: i128) -> Currency {
     Currency::from_micro_units(micros)
 }
 
-fn site(key: u8) -> SiteId {
+pub(crate) fn site(key: u8) -> SiteId {
     SiteId::from_bytes([key; 32])
 }
 
-fn home(key: u8) -> FinalDemandPrincipalId {
+pub(crate) fn home(key: u8) -> FinalDemandPrincipalId {
     FinalDemandPrincipalId::from_bytes([key; 32])
 }
 
 /// A member who made for 30 hours, handled for 5, kept machines for 3 and set them up for 2, and stood idle for 10.
-fn day(key: u8) -> MemberLaborUseReceipt {
+pub(crate) fn day(key: u8) -> MemberLaborUseReceipt {
     MemberLaborUseReceipt {
         member_id: StaffingMemberId::from_bytes([key; 32]),
         site_id: site(key),
@@ -51,7 +50,7 @@ fn day(key: u8) -> MemberLaborUseReceipt {
     }
 }
 
-fn wage(key: u8) -> WageAccrualReceipt {
+pub(crate) fn wage(key: u8) -> WageAccrualReceipt {
     WageAccrualReceipt {
         shift: ShiftId::from_bytes([key; 32]),
         employer: AccountId::Site(site(key)),
@@ -62,7 +61,7 @@ fn wage(key: u8) -> WageAccrualReceipt {
     }
 }
 
-fn unpaid(key: u8, hours: u64) -> HouseholdTimeReceipt {
+pub(crate) fn unpaid(key: u8, hours: u64) -> HouseholdTimeReceipt {
     HouseholdTimeReceipt {
         principal_id: home(key),
         period: 1,
@@ -79,7 +78,7 @@ fn unpaid(key: u8, hours: u64) -> HouseholdTimeReceipt {
 }
 
 /// A workplace that sold for `sold` and used up `cost`, wages and supplies and wear, in what it sold.
-fn sold(key: u8, sold: i128, cost: i128) -> IncomeReceipt {
+pub(crate) fn sold(key: u8, sold: i128, cost: i128) -> IncomeReceipt {
     let zero = money(0);
     let earned = money(sold - cost);
     IncomeReceipt {
@@ -156,13 +155,19 @@ fn receipts(books: &Books) -> ValueReceipts<'_> {
     }
 }
 
-/// The mill makes value in every hour and the bank in none; no price pays for the school, so it is not named.
-fn terms() -> BTreeMap<SiteId, ValueTerms> {
-    let of = |making_bps, sells_a_service| ValueTerms {
+/// The mill makes value in every hour and the bank in none; no price pays for the school, so it stands in no account.
+fn terms() -> [TradeTerms; 3] {
+    [
+        (MILL, Some(10_000), false),
+        (BANK, Some(0), true),
+        (SCHOOL, None, true),
+    ]
+    .map(|(key, making_bps, sells_a_service)| TradeTerms {
         making_bps,
         sells_a_service,
-    };
-    [(site(MILL), of(10_000, false)), (site(BANK), of(0, true))].into()
+        pay: vec![],
+        sites: vec![site(key)],
+    })
 }
 
 fn member(hours: u64, money_micros: i128) -> LabourAndMoney {

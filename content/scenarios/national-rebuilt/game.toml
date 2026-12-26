@@ -308,6 +308,30 @@ source = "The ILO's averages for Southern Asia (164), South-Eastern Asia and the
 evidence_class = "Designed"
 making_bps = { business_services = 7586, capital_goods = 10000, construction_housing = 8183, consumer_goods = 10000, distribution_transport = 10000, energy_utilities = 10000, extraction = 10000, food = 10000, household_services = 10000, leisure_hospitality = 10000, manufacturing = 10000 }
 
+# How each trade's people are paid beside one another (ADR425): the hourly pay of forty equal parts of them, lowest
+# first, in cents. The money flows pay everyone at a workplace its average. The class rules read its people along this
+# spread, so that an average above the line hides nobody below it; only the shape counts, since the workplace's own
+# wages set the level. Every country has the same shapes. Made of what the BLS publishes for May 2023 (OEWS): the
+# occupations of each industry with their median and mean pay, and the percentiles of the eighty that matter most here,
+# whose shape the others borrow from the nearest in pay. It leaves out part-year work and pay off the books, so it
+# counts the lowest paid low.
+[pay_by_trade]
+evidence_class = "Derived"
+
+[pay_by_trade.cents_an_hour]
+business_services = [1238, 1421, 1554, 1655, 1746, 1838, 1936, 2030, 2125, 2212, 2292, 2382, 2469, 2561, 2651, 2734, 2820, 2909, 3009, 3100, 3203, 3322, 3445, 3585, 3722, 3880, 4056, 4256, 4481, 4737, 5010, 5333, 5715, 6136, 6579, 7183, 7998, 9141, 10651, 18067]
+capital_goods = [1378, 1594, 1709, 1803, 1889, 1963, 2034, 2096, 2158, 2217, 2281, 2344, 2407, 2474, 2541, 2609, 2680, 2753, 2825, 2906, 3006, 3102, 3214, 3330, 3465, 3601, 3765, 3952, 4148, 4370, 4617, 4885, 5216, 5611, 6033, 6569, 7256, 8243, 9843, 14447]
+construction_housing = [1241, 1414, 1535, 1624, 1691, 1749, 1804, 1854, 1910, 1961, 2009, 2059, 2107, 2150, 2194, 2240, 2285, 2341, 2401, 2462, 2533, 2612, 2687, 2770, 2862, 2942, 3071, 3198, 3356, 3519, 3702, 3909, 4163, 4464, 4753, 5151, 5761, 6580, 8015, 12776]
+consumer_goods = [1288, 1439, 1526, 1598, 1662, 1719, 1765, 1811, 1857, 1901, 1943, 1999, 2047, 2102, 2157, 2201, 2260, 2313, 2374, 2436, 2505, 2581, 2669, 2743, 2826, 2918, 3012, 3103, 3231, 3385, 3548, 3723, 4000, 4326, 4697, 5201, 5844, 6645, 7973, 11735]
+distribution_transport = [1044, 1174, 1274, 1330, 1381, 1424, 1468, 1514, 1554, 1597, 1636, 1674, 1709, 1743, 1780, 1824, 1874, 1924, 1981, 2042, 2083, 2135, 2203, 2249, 2314, 2393, 2475, 2561, 2661, 2783, 2923, 3066, 3234, 3462, 3615, 3885, 4372, 5012, 6186, 10942]
+energy_utilities = [1869, 2148, 2326, 2466, 2587, 2686, 2776, 2855, 2934, 3026, 3107, 3184, 3260, 3338, 3418, 3478, 3550, 3628, 3712, 3799, 3904, 4019, 4132, 4252, 4374, 4501, 4627, 4809, 5007, 5244, 5513, 5799, 6126, 6518, 6976, 7468, 8149, 9195, 10928, 18064]
+extraction = [1525, 1699, 1792, 1885, 1992, 2077, 2158, 2235, 2296, 2360, 2420, 2489, 2552, 2615, 2680, 2747, 2805, 2868, 2926, 2993, 3069, 3151, 3244, 3344, 3435, 3538, 3658, 3783, 3942, 4111, 4284, 4516, 4762, 5095, 5493, 5941, 6435, 7164, 8755, 14588]
+food = [1001, 1118, 1197, 1264, 1313, 1360, 1402, 1437, 1473, 1512, 1545, 1580, 1616, 1648, 1679, 1711, 1740, 1769, 1800, 1835, 1874, 1915, 1959, 2018, 2069, 2128, 2192, 2255, 2330, 2438, 2547, 2696, 2848, 2979, 3181, 3505, 3832, 4375, 5429, 9721]
+household_services = [1097, 1284, 1389, 1466, 1533, 1600, 1653, 1703, 1749, 1801, 1858, 1914, 1975, 2033, 2098, 2167, 2211, 2273, 2342, 2417, 2500, 2590, 2696, 2791, 2901, 3006, 3126, 3271, 3427, 3604, 3784, 3983, 4224, 4515, 4853, 5303, 5909, 6796, 8203, 13498]
+leisure_hospitality = [853, 958, 1017, 1064, 1108, 1158, 1201, 1233, 1267, 1292, 1321, 1343, 1369, 1399, 1424, 1450, 1483, 1510, 1537, 1574, 1596, 1628, 1661, 1685, 1715, 1747, 1782, 1835, 1856, 1916, 1978, 2077, 2178, 2336, 2451, 2679, 2920, 3464, 3927, 7043]
+manufacturing = [1288, 1439, 1526, 1598, 1662, 1719, 1765, 1811, 1857, 1901, 1943, 1999, 2047, 2102, 2157, 2201, 2260, 2313, 2374, 2436, 2505, 2581, 2669, 2743, 2826, 2918, 3012, 3103, 3231, 3385, 3548, 3723, 4000, 4326, 4697, 5201, 5844, 6645, 7973, 11735]
+public_provisioning = [1444, 1650, 1788, 1889, 1962, 2032, 2092, 2156, 2217, 2273, 2333, 2387, 2442, 2487, 2535, 2584, 2641, 2703, 2761, 2838, 2924, 3008, 3094, 3196, 3277, 3378, 3518, 3657, 3833, 4027, 4220, 4447, 4717, 5081, 5396, 5796, 6428, 7181, 8562, 13979]
+
 # The other ways fuel and ore may go (ADR470). The game counts coal, ore, oil and gas as one good, the output of a
 # minute of extraction, which goes as dry bulk. Without this it had only the railways, barges and ore docks: northern
 # Alaska's oil could not leave its county though the reference holds the pipeline to Valdez and the tankers beyond,

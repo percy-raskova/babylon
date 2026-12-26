@@ -1,7 +1,8 @@
 //! What the households of the counties got for their money in one period (ADR461), as lines of print for a play of
 //! the game: for each product, the money paid, the part of it that was wages, the hours of labour in it and the
 //! part of those hours worked abroad; what crosses from one country to another as goods, services and profit; the two classes that sell their labour; and each region's public accounts.
-//! The hours are the class layer's own ledger's. The hours worked abroad are what is left when a second ledger,
+//! The hours are a ledger's that this print keeps from the play's opening (ADR322 H1): the opening's stocks at their
+//! recipe hours, then each period's work. The hours worked abroad are what is left when a second ledger,
 //! where no hour is worked abroad but the few that install machines, is taken from it.
 use super::economy_health;
 use super::value_lines::country_name;
@@ -20,7 +21,8 @@ use babylon_recorded_labor::{
     Purses, ReceiptView,
 };
 use babylon_tick::material_replay::MaterialReplaySession;
-use babylon_tick::material_world::{ClassHoursRegister, MaterialTickReceipts};
+use babylon_tick::material_world::MaterialTickReceipts;
+use babylon_tick::profit_rate::RecipeHours;
 use std::collections::{BTreeMap, BTreeSet};
 
 type Session = MaterialReplaySession<HypergraphStore>;
@@ -28,18 +30,14 @@ type Session = MaterialReplaySession<HypergraphStore>;
 /// The world as a period opens.
 pub struct BasketOpen {
     state: MaterialCircuitState,
-    book: Book,
-    purses: Purses,
 }
 
 impl BasketOpen {
     pub fn read(live: &Session) -> Option<Self> {
         let world = live.material();
-        let ledger = world.class_hours()?;
+        world.class_hours()?;
         Some(Self {
             state: world.state().clone(),
-            book: ledger.book().clone(),
-            purses: ledger.purses().clone(),
         })
     }
 }
@@ -51,6 +49,8 @@ pub struct Basket {
     abroad: BTreeSet<SiteId>,
     /// The catalog in which a batch abroad takes one hour, the least a recipe may take.
     at_home: Option<MaterialCatalog>,
+    /// The hours in every stock, and each household's money by kind.
+    whole: Option<(Book, Purses)>,
     /// The hours worked at home in every stock.
     book: Option<Book>,
 }
@@ -76,6 +76,15 @@ fn hours(micro_hours: u128) -> f64 {
     real(micro_hours.cast_signed()) / 1e6
 }
 
+/// The hours in the opening's stocks, each at what its recipe takes.
+fn opening_book(catalog: &MaterialCatalog, state: &MaterialCircuitState) -> Result<Book, String> {
+    let recipes = RecipeHours::of_catalog(catalog, state).map_err(|e| format!("{e:?}"))?;
+    let (book, _) = recipes
+        .opening_book(catalog, state)
+        .map_err(|e| format!("{e:?}"))?;
+    Ok(book)
+}
+
 impl Basket {
     pub fn read(opening: &EconomicOpening, value: &ValueOpening) -> Self {
         Self {
@@ -98,6 +107,7 @@ impl Basket {
                 .map(|row| row.site_id)
                 .collect(),
             at_home: None,
+            whole: None,
             book: None,
         }
     }
@@ -169,11 +179,16 @@ impl Basket {
                 }
             }
             let at_home = MaterialCatalog::try_new(definition).map_err(|e| shown(&e))?;
-            let register =
-                ClassHoursRegister::open(&at_home, &open.state).map_err(|e| shown(&e))?;
-            self.book = Some(register.book().clone());
+            self.book = Some(opening_book(&at_home, &open.state)?);
             self.at_home = Some(at_home);
         }
+        let (book, mut purses) = match self.whole.take() {
+            Some(whole) => whole,
+            None => (
+                opening_book(catalog, &open.state)?,
+                Purses::open(&open.state).map_err(|e| shown(&e))?,
+            ),
+        };
         let handling: Vec<_> = receipts
             .handling
             .iter()
@@ -191,12 +206,11 @@ impl Basket {
             let view = view(&open.state, after, receipts, handling);
             labor::fold_period(book, catalog, &view, Carry::Hours).map_err(|e| shown(&e))
         };
-        let whole = fold(catalog, &open.book, &receipts.handling)?;
-        let (Some(at_home), Some(book)) = (&self.at_home, &self.book) else {
+        let whole = fold(catalog, &book, &receipts.handling)?;
+        let (Some(at_home), Some(home_book)) = (&self.at_home, &self.book) else {
             return Err("no second ledger".to_owned());
         };
-        let part = fold(at_home, book, &handling)?;
-        let mut purses = open.purses.clone();
+        let part = fold(at_home, home_book, &handling)?;
         let paid = purses
             .follow(&receipts.money_transfers)
             .map_err(|e| shown(&e))?;
@@ -239,6 +253,7 @@ impl Basket {
         }
         self.book = Some(part.closing);
         let across = self.across((&open.state, after), receipts, &whole);
+        self.whole = Some((whole.closing, purses));
         Ok((rows, across))
     }
 }
@@ -419,7 +434,7 @@ fn view<'a>(
 /// The two classes of the counties that sell their labour: persons, hours, pay, and what the pay brought back.
 fn classes(period: u64, live: &Session) -> Vec<String> {
     let graph = live.graph_session().graph();
-    let mut sums = [[0.0_f64; 5]; 2];
+    let mut sums = [[0.0_f64; 4]; 2];
     for class in graph.hyperedges("CLASS") {
         let relation = graph
             .hyperedge_attribute(class, "class/relation")
@@ -442,21 +457,19 @@ fn classes(period: u64, live: &Session) -> Vec<String> {
             row[2] += graph
                 .membership_attribute_currency(class, member, "class/income")
                 .map_or(0.0, |amount| real(amount.micro_units()) / 1e6);
-            row[3] += read("class/hours-commanded") / 1e6;
-            row[4] += read("class/hours-unknown") / 1e6;
+            row[3] += read("class/hours-commanded");
         }
     }
     ["proletariat", "labour_aristocracy"]
         .iter()
         .zip(sums)
-        .map(|(name, [persons, given, pay, back, unknown])| {
+        .map(|(name, [persons, given, pay, commanded])| {
             format!(
-                "VALUE {period} CLASS {name}: persons {:.3} million; gave {:.4}, pay {:.3} thousand million dollars, pay brought back {:.4}, money of the opening {:.4} (thousand million hours)",
+                "VALUE {period} CLASS {name}: persons {:.3} million; gave {:.4}, pay {:.3} thousand million dollars, which commands {:.4} over the world (thousand million hours)",
                 persons / 1e6,
                 given / 1e9,
                 pay / 1e9,
-                back / 1e9,
-                unknown / 1e9,
+                commanded / 1e9,
             )
         })
         .collect()
@@ -520,7 +533,7 @@ mod tests {
     fn places(countries: BTreeMap<AccountId, Option<EconomicLocation>>) -> Places {
         Places::read(&ValueOpening {
             countries,
-            terms: BTreeMap::new(),
+            trades: Vec::new(),
             holders: BTreeMap::new(),
             people: BTreeMap::new(),
         })

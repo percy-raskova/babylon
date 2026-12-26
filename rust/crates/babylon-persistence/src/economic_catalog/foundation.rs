@@ -264,28 +264,15 @@ impl CapturedEconomicCatalog {
             .and_then(|source| NationalGamePolicy::from_captured_bytes(source.bytes()).ok())
     }
 
-    /// The class layer's ledger as the campaign opens (PER-412): the opening's stock valued at its recipe hours
-    /// and every household's money of no recorded kind, exactly where the captured national policy seeds the
-    /// class hypergraph (`[class_hypergraph]`), the one setting that also gives the graph its `CLASS`
-    /// hyperedges; absent otherwise, so such a world keeps its bytes. Each close refuses a graph and a register
+    /// What the class layer remembers as the campaign opens (PER-412, ADR425): nothing, exactly where the captured
+    /// national policy seeds the class hypergraph (`[class_hypergraph]`), the one setting that also gives the graph its
+    /// `CLASS` hyperedges; absent otherwise, so such a world keeps its bytes. Each close refuses a graph and a register
     /// that disagree.
-    ///
-    /// # Errors
-    /// `Foundation` when the opening's recipes do not solve or its stock does not value.
-    pub(crate) fn initial_class_hours(
-        &self,
-        catalog: &MaterialCatalog,
-        state: &MaterialCircuitState,
-    ) -> Result<Option<ClassHoursRegister>, EconomicCatalogError> {
+    pub(crate) fn initial_class_hours(&self) -> Option<ClassHoursRegister> {
         let CapturedSources::National(sources) = &self.sources else {
-            return Ok(None);
+            return None;
         };
-        if !sources.class_hypergraph {
-            return Ok(None);
-        }
-        ClassHoursRegister::open(catalog, state)
-            .map(Some)
-            .map_err(|_| EconomicCatalogError::Foundation)
+        sources.class_hypergraph.then(ClassHoursRegister::default)
     }
 
     /// Derive the one immutable definition set and opening its sources authorize.

@@ -7,7 +7,7 @@ use crate::national_economy::NationalGamePolicy;
 
 use super::{
     collection_preview, material_preview, AbroadPage, ContradictionsPage, HoldingPage, LandPage,
-    OrganizationLocal, OrganizerCollectionPreview, PrisonsPage,
+    OrganizationLocal, OrganizerCollectionPreview, PeopleThere, PrisonsPage,
 };
 
 use babylon_practice_contract::{
@@ -161,6 +161,11 @@ pub struct OrganizerSnapshot {
     /// The partners that stand in one coalition with the organization, by their ids, in ascending order (ADR423).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub allies: Vec<u64>,
+    /// The people at each workplace of the county where the organization may organize, and whom the transfer from
+    /// abroad misses there (ADR425). Absent on the wire where there is none: before the first close, for a world
+    /// without the class layer, and on a disclosure made from a register alone, which has no graph.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub people_there: Vec<PeopleThere>,
     /// The engagement the next period would deal at the organization's workplace (Contact).
     /// Absent where the campaign has no agitation terms, and on a disclosure made from a register
     /// alone, which has no replay identity to key the dice with.
@@ -432,6 +437,7 @@ pub(crate) fn captured_organizer_snapshot(
         contradictions: None,
         locals: Vec::new(),
         allies: Vec::new(),
+        people_there: Vec::new(),
         engagement: None,
         view,
         pending,
@@ -849,6 +855,30 @@ impl DurableMaterialRuntime {
         Ok(())
     }
 
+    /// Read the county, the organization's ties and the people it can reach from this same close.
+    fn disclose_graph_readings(
+        &self,
+        snapshot: &mut OrganizerSnapshot,
+    ) -> Result<(), RuntimeSessionErrorCode> {
+        let graph_session = self.session().graph_session();
+        snapshot.land = super::land::read(graph_session.graph(), snapshot.view.period)?;
+        snapshot.prisons = super::prisons::read(graph_session.graph(), snapshot.view.period)?;
+        self.disclose_holding(snapshot)?;
+        snapshot.contradictions = Some(super::contradictions::read(self.session())?);
+        snapshot.locals = super::locals::read(self.session())?;
+        snapshot.allies = super::locals::allies(self.session())?;
+        if snapshot.view.period > 0 {
+            snapshot.people_there = super::people_there::read(
+                graph_session.graph(),
+                graph_session.stable_resolver(),
+                self.session().labor(),
+                self.session().material().class_hours(),
+                &snapshot.view.county_workplaces,
+            )?;
+        }
+        Ok(())
+    }
+
     /// Read the controlled organization and its durable pending ruling.
     /// # Errors
     /// Refuses unavailable authority, stale storage or malformed accepted inputs.
@@ -925,12 +955,7 @@ impl DurableMaterialRuntime {
         )?;
         snapshot.body_scope.source = Some(source);
         snapshot.abroad = super::abroad::read(graph_session.graph(), snapshot.view.period)?;
-        snapshot.land = super::land::read(graph_session.graph(), snapshot.view.period)?;
-        snapshot.prisons = super::prisons::read(graph_session.graph(), snapshot.view.period)?;
-        self.disclose_holding(&mut snapshot)?;
-        snapshot.contradictions = Some(super::contradictions::read(self.session())?);
-        snapshot.locals = super::locals::read(self.session())?;
-        snapshot.allies = super::locals::allies(self.session())?;
+        self.disclose_graph_readings(&mut snapshot)?;
         if let Some(terms) = register
             .organizer_config()
             .and_then(|config| config.agitation)

@@ -6,7 +6,7 @@ use crate::{
     Position, ReceiptRef, MICROS_PER_HOUR, MICROS_PER_UNIT,
 };
 use babylon_material_circuit::{
-    GoodId, MerchantHandlingReceipt, OrderId, OutboundOrderId, SiteId, StoringShare, UnitId,
+    GoodId, MerchantHandlingReceipt, OrderId, OutboundOrderId, SiteId, TradeTerms, UnitId,
 };
 use std::collections::BTreeMap;
 
@@ -165,9 +165,11 @@ fn a_hand_over_is_recorded_with_its_handling() {
 
 /// A frame in which site 1 stores 7,586 of every 10,000 hours.
 fn mostly_storing() -> Frame {
-    Frame::new(Book::new()).storing_as(&[StoringShare {
-        site_id: SiteId::from_bytes([1; 32]),
-        bps: 7_586,
+    Frame::new(Book::new()).storing_as(&[TradeTerms {
+        making_bps: Some(7_586),
+        sells_a_service: true,
+        pay: vec![],
+        sites: vec![SiteId::from_bytes([1; 32])],
     }])
 }
 
@@ -247,4 +249,30 @@ fn hours_that_enter_no_good_end_at_the_workplace_for_each_kind_of_work() {
         );
         assert_eq!(crate::loss_place(node(1), sink, family), None);
     }
+}
+
+#[test]
+fn every_site_of_a_zero_share_trade_releases_all_hours_but_public_provision_keeps_them() {
+    let trade = |making_bps, sites: &[u8]| TradeTerms {
+        making_bps,
+        sells_a_service: false,
+        pay: vec![],
+        sites: sites
+            .iter()
+            .map(|id| SiteId::from_bytes([*id; 32]))
+            .collect(),
+    };
+    let mut frame = Frame::new(Book::new()).storing_as(&[
+        trade(Some(0), &[1, 2]),
+        trade(None, &[3]),
+        trade(Some(TradeTerms::WHOLE_BPS), &[4]),
+    ]);
+    for (site, kept) in [(1, 0), (2, 0), (3, 5), (4, 5)] {
+        let stored = frame
+            .direct(work(site), node(site), 5, receipt())
+            .expect("five hours given");
+        assert_eq!(stored.recorded_micro_hours, kept * MICROS_PER_HOUR);
+    }
+    assert_eq!(frame.direct_micro_hours, 20 * MICROS_PER_HOUR);
+    assert_eq!(frame.released_micro_hours, 10 * MICROS_PER_HOUR);
 }

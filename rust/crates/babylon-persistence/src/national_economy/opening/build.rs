@@ -324,7 +324,8 @@ impl<'a> Builder<'a> {
         household_time::wire(&mut builder, time_controls)?;
         sort_principals(&mut builder);
         if let Some(accounts) = &policy.value_accounts {
-            builder.opening.policies.storing_shares = accounts.storing_shares(&builder.opening);
+            builder.opening.policies.trades =
+                accounts.trades(&builder.opening, &policy.pay_by_trade);
         }
         wire_wants(&mut builder)?;
         builder
@@ -453,7 +454,7 @@ impl<'a> Builder<'a> {
                 policies: CatalogPolicies {
                     company_portfolios: None,
                     company_payouts: vec![],
-                    storing_shares: vec![],
+                    trades: vec![],
                     aid_mandates: Vec::new(),
                     household_time: HouseholdTimeAccounting::NotModeled,
                     household_time_policy: Vec::new(),

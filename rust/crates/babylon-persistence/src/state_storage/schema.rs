@@ -28,11 +28,11 @@ const COUNTY_FRAME_DOMAIN: &[u8] = b"babylon.material-world-register.county-revi
 const PAY_FIGHT_REGISTER_DOMAIN: &[u8] = b"babylon.material-world-register.pf\0";
 /// The domain of the pay fight's frame: the book and the next period's orders.
 const PAY_FIGHT_FRAME_DOMAIN: &[u8] = b"babylon.material-world-register.pay-fight.v1\0";
-/// A register with the class layer's ledger (PER-412).
+/// A version 11 register with class memory (PER-412, ADR425).
 const CLASS_HOURS_REGISTER_DOMAIN: &[u8] = b"babylon.material-world-register.ch\0";
-/// The domain of the class layer's ledger frame: the book, the purses and the windows.
-const CLASS_HOURS_FRAME_DOMAIN: &[u8] = b"babylon.material-world-register.class-hours.v1\0";
-/// The domain of the reference that stands for the ledger's frame in a register's stored form.
+/// The v2 frame holds household group and workplace memory.
+const CLASS_HOURS_FRAME_DOMAIN: &[u8] = b"babylon.material-world-register.class-hours.v2\0";
+/// The stored form names the class-hours frame by its length and SHA-256.
 const CLASS_HOURS_REFERENCE_DOMAIN: &[u8] =
     babylon_tick::material_world::CLASS_HOURS_REFERENCE_DOMAIN;
 const STATE_DOMAIN: &[u8] = babylon_material_circuit::MATERIAL_CIRCUIT_STATE_DOMAIN_BYTES;
@@ -404,8 +404,8 @@ fn offer(c: &mut Cursor<'_>) -> Result<(), StorageError> {
 /// its domain leads the next frame, then the county review frame; in version 10 the company and the
 /// county review frames each when its domain leads the next frame, then the pay fight's frame; in
 /// version 11 the company, the county review and the pay fight's frames each when its domain leads the
-/// next frame, then the class layer's ledger frame, or in a stored form its reference. Answers where the
-/// ledger's frame (or its reference) starts, its eight-byte length first, in version 11.
+/// next frame, then the class-hours frame or its stored reference. For version 11, return the start
+/// of that frame or reference, including its eight-byte length prefix.
 fn trailing_frames(
     register: &mut Cursor<'_>,
     version: usize,
@@ -540,7 +540,7 @@ pub(super) fn sections(bytes: &[u8]) -> Result<Vec<Section>, StorageError> {
         end: class_hours.unwrap_or(register.pos),
         count: None,
     });
-    // The class layer's ledger frame is its own section, which a period stores by reference (PER-412).
+    // Section 80 stores the class-hours frame by reference (PER-412).
     if let Some(class_hours) = class_hours {
         parser.sections.push(Section {
             id: layout::CLASS_HOURS_SECTION,
@@ -717,8 +717,7 @@ mod trailing_frame_tests {
         assert!(walk(10, &[pay_fight(), class_hours()].concat()).is_err());
     }
 
-    /// The walk names where the ledger's frame starts, its length first, wherever the others lead it; a
-    /// stored form's reference stands in the same place.
+    /// The class-hours frame and its stored reference start at the same offset, length first.
     #[test]
     fn the_walk_names_where_the_ledger_or_its_reference_starts() {
         let reference = framed(&[CLASS_HOURS_REFERENCE_DOMAIN, &[0; 40]].concat());

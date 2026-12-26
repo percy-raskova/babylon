@@ -18,8 +18,9 @@ use babylon_persistence::runtime_session::{
     OrganizerBodyScope, OrganizerBodySource, OrganizerChoice, OrganizerCollectionPreview,
     OrganizerCollectionResolution, OrganizerCommand, OrganizerCommitment, OrganizerEngagementOffer,
     OrganizerFight, OrganizerKnownAidPartner, OrganizerMaterialAidPreview, OrganizerPreview,
-    OrganizerRefusal, OrganizerSnapshot, OrganizerView, PrisonsPage, RuntimeSessionRequest,
-    RuntimeSessionScope, CITY_PD_ENCOUNTER_SCHEMA_VERSION, RUNTIME_SESSION_PROTOCOL_VERSION,
+    OrganizerRefusal, OrganizerSnapshot, OrganizerView, PeopleThere, PrisonsPage,
+    RuntimeSessionRequest, RuntimeSessionScope, CITY_PD_ENCOUNTER_SCHEMA_VERSION,
+    RUNTIME_SESSION_PROTOCOL_VERSION,
 };
 
 use bevy::prelude::*;
@@ -323,6 +324,8 @@ pub(crate) struct OrganizerClient {
     pub(super) locals: Vec<OrganizationLocal>,
     /// The partners in one coalition with the organization, as the viewed period closed (ADR423).
     pub(super) allies: Vec<u64>,
+    /// The people at each workplace of the county at the viewed period, and whom the transfer misses there (ADR425).
+    pub(super) people_there: Vec<PeopleThere>,
     /// God mode's full read of the county's government, for the readings of the government.
     pub(super) government_read: GovernmentRead,
 }
@@ -906,6 +909,7 @@ impl OrganizerClient {
             super::contradictions::held(snapshot.contradictions, context.observation.perspective);
         self.locals = snapshot.locals;
         self.allies = snapshot.allies;
+        self.people_there = snapshot.people_there;
         if context.observation.tick == context.durable_tick {
             self.contact.follow(snapshot.engagement.as_ref());
             self.engagement = snapshot.engagement;

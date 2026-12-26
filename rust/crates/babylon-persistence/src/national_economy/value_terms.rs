@@ -5,8 +5,7 @@ use super::{GameAbroadPolitics, GameValueAccounts};
 use crate::economic_catalog::EconomicOpening;
 use babylon_kernel::economic_identity::EconomicFunction;
 use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
-use babylon_material_circuit::{AccountId, SiteId, StoringShare};
-use babylon_tick::value_accounts::ValueTerms;
+use babylon_material_circuit::{AccountId, SiteId, TradeTerms};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -81,8 +80,8 @@ impl World {
 /// What the accounts know of an opening.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ValueOpening {
-    /// Every workplace that sells.
-    pub terms: BTreeMap<SiteId, ValueTerms>,
+    /// Every trade's terms, with its workplaces.
+    pub trades: Vec<TradeTerms>,
     /// The country of every workplace, household, institution and company; none inside for the United States.
     pub countries: BTreeMap<AccountId, Option<EconomicLocation>>,
     /// Who holds every country abroad. The United States is held by its own owners.
@@ -100,42 +99,33 @@ impl GameValueAccounts {
         politics: Option<&GameAbroadPolitics>,
     ) -> ValueOpening {
         ValueOpening {
-            terms: self.terms(opening),
+            trades: opening.policies.trades.clone(),
             countries: countries(opening),
             holders: holders(politics),
             people: people(opening),
         }
     }
 
-    /// Every workplace of the opening that sells, with the part of its trade's hours that makes value. A workplace of a
-    /// trade the accounts do not name, public provision, is left out.
-    fn terms(&self, opening: &EconomicOpening) -> BTreeMap<SiteId, ValueTerms> {
-        opening
-            .sites
-            .iter()
-            .filter_map(|site| {
-                let making_bps = *self.making_bps.get(&site.function)?;
-                Some((
-                    site.site_id,
-                    ValueTerms {
-                        making_bps,
-                        sells_a_service: sells_a_service(site.function),
-                    },
-                ))
-            })
-            .collect()
-    }
-
-    /// The workplaces whose hours do not all go into what they make, for the catalog: the hours in a good count
-    /// the same part of each trade's work as the accounts do (ADR322 H2). A whole trade needs no row.
+    /// Every trade's terms and the workplaces they hold for, for the catalog: how much of its hours makes value
+    /// (ADR322 H2), and how its workplaces' people are paid beside one another (ADR425). A trade the accounts do not
+    /// name, public provision, makes none that a price pays for.
     #[must_use]
-    pub fn storing_shares(&self, opening: &EconomicOpening) -> Vec<StoringShare> {
-        self.terms(opening)
+    pub fn trades(
+        &self,
+        opening: &EconomicOpening,
+        pay_by_trade: &BTreeMap<EconomicFunction, Vec<u32>>,
+    ) -> Vec<TradeTerms> {
+        let mut sites: BTreeMap<EconomicFunction, Vec<SiteId>> = BTreeMap::new();
+        for site in &opening.sites {
+            sites.entry(site.function).or_default().push(site.site_id);
+        }
+        sites
             .into_iter()
-            .filter(|(_, terms)| terms.making_bps < StoringShare::WHOLE_BPS)
-            .map(|(site_id, terms)| StoringShare {
-                site_id,
-                bps: terms.making_bps,
+            .map(|(function, sites)| TradeTerms {
+                making_bps: self.making_bps.get(&function).copied(),
+                sells_a_service: sells_a_service(function),
+                pay: pay_by_trade.get(&function).cloned().unwrap_or_default(),
+                sites,
             })
             .collect()
     }

@@ -7,7 +7,7 @@ use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_material_circuit::{
     AccountId, AdjustmentReceipt, CircuitAccounting, MaterialCircuitState, PublicAccountId,
-    PublicDebtEvent, PublicTransferTreatment,
+    PublicBudgetReceipt, PublicDebtEvent, PublicTransferTreatment,
 };
 use babylon_persistence::economic_catalog::{self, CapturedEconomicCatalog};
 use babylon_persistence::identity::CampaignId;
@@ -181,6 +181,16 @@ fn step(
     Ok((receipts, accepted.is_some(), county))
 }
 
+fn household_relief(public: PublicAccountId, rows: &[PublicBudgetReceipt]) -> i128 {
+    rows.iter()
+        .filter(|r| {
+            r.public_account == public
+                && r.treatment == PublicTransferTreatment::HouseholdIncomeSupport
+        })
+        .map(|r| r.paid.micro_units())
+        .sum()
+}
+
 fn ledger(
     period: u64,
     live: &MaterialReplaySession<HypergraphStore>,
@@ -221,12 +231,7 @@ fn ledger(
     let (force_asked, force_paid) = row(PublicTransferTreatment::AgencyPayroll);
     let (visit_asked, visit_paid) = row(PublicTransferTreatment::AgencyAppropriation);
     let (grant_asked, grant_paid) = row(PublicTransferTreatment::ProviderOperatingGrant);
-    let relief: i128 = receipts
-        .public_budgets
-        .iter()
-        .filter(|r| r.public_account == public && r.priority > 0)
-        .map(|r| r.paid.micro_units())
-        .sum();
+    let relief = household_relief(public, &receipts.public_budgets);
     let cash = economy
         .book
         .cash(AccountId::Public(public))
@@ -335,4 +340,45 @@ fn wayne_s_county_books_over_the_periods() {
         ));
     }
     assert_eq!(faults, 0, "money is the opening's at every close");
+}
+
+#[test]
+fn wayne_relief_counts_paid_household_support_only() {
+    use babylon_kernel::currency::Currency;
+    use babylon_material_circuit::FinalDemandPrincipalId;
+    use PublicTransferTreatment::{FederalGrantReturn, HouseholdIncomeSupport, StateGrantReturn};
+
+    let county = PublicAccountId::from_bytes([1; 32]);
+    let other = PublicAccountId::from_bytes([2; 32]);
+    let support = PublicBudgetReceipt {
+        period: 1,
+        public_account: county,
+        recipient: AccountId::Household(FinalDemandPrincipalId::from_bytes([3; 32])),
+        treatment: HouseholdIncomeSupport,
+        priority: 1,
+        requested: Currency::from_micro_units(7),
+        paid: Currency::from_micro_units(5),
+        unfunded: Currency::from_micro_units(2),
+    };
+    let returned = |treatment, target| PublicBudgetReceipt {
+        recipient: AccountId::Public(target),
+        treatment,
+        priority: u32::MAX,
+        paid: support.requested,
+        unfunded: Currency::from_micro_units(0),
+        ..support.clone()
+    };
+    let rows = [
+        returned(FederalGrantReturn, PublicAccountId::from_bytes([4; 32])),
+        returned(StateGrantReturn, other),
+        PublicBudgetReceipt {
+            public_account: other,
+            ..support.clone()
+        },
+        support,
+    ];
+    for row in &rows {
+        row.validate().expect("valid payment");
+    }
+    assert_eq!(household_relief(county, &rows), 5);
 }

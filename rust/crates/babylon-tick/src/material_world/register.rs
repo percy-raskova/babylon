@@ -6,6 +6,7 @@ use super::aid_receipt;
 use super::campaign_fee;
 use super::city_pd::{self, CityPdRegister, CityPdRegisterError};
 use super::city_pd_detention;
+use super::city_pd_hours::OfficeHours;
 use super::class_hours::{self, ClassHoursError, ClassHoursRegister};
 use super::collection_receipt;
 use super::county_law;
@@ -1495,6 +1496,10 @@ impl MaterialWorldRegister {
             }
             _ => Vec::new(),
         };
+        let city_pd_office_hours = match self.city_pd.as_ref() {
+            Some(pd) => OfficeHours::at_close(&pd.config, &self.state, &transition)?,
+            None => None,
+        };
         let register = Self::from_candidate(catalog, transition.state, sections)?;
         Ok(PreparedMaterialWorld {
             pay_fight_receipts,
@@ -1507,6 +1512,7 @@ impl MaterialWorldRegister {
             partner_reports,
             city_pd_paid_opening: super::engagement::paid_bps(self.city_pd.as_ref(), &self.state),
             city_pd_opening: self.city_pd.clone(),
+            city_pd_office_hours,
             county_review_opening: self.county_review.clone(),
             county_labor_facts,
             public_venue_opening: self.public_venue.clone(),
@@ -1706,6 +1712,7 @@ pub struct PreparedMaterialWorld {
     organizer_collection_fact: Option<OrganizerCollectionFact>,
     partner_reports: Vec<(u64, OrganizerPartnerFacts)>,
     city_pd_opening: Option<CityPdRegister>,
+    pub(super) city_pd_office_hours: Option<OfficeHours>,
     /// The share of City PD's payroll the county had paid as the period opened, in basis points: what the offer of the
     /// period's fight was dealt from, before this period's opening pays again.
     city_pd_paid_opening: u16,

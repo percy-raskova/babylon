@@ -6,7 +6,8 @@
 //! pays its rows, an account short of what it must pay in the period sells bonds to the businesses of its own
 //! place out of their cash above their payroll floor, in proportion to that cash, as far as its room allows: its
 //! bound (a number of periods of its receipts, at the last year's average) less what it owes. It then pays City PD's visit first, then the
-//! claim it protects, then its other first-class rows, then the claim it does not protect, then relief. What it
+//! claim it protects. When creditors come first, the force shares the next cut with the other offices.
+//! A county protecting its force pays its other offices before creditors. Relief comes last. What it
 //! does not pay of the interest due stays owed as arrears; a period in which it does not pay all of it is a
 //! skip, and each skip of the last 13 periods adds a step to its rate, never past the legal highest rate. Cash
 //! above one period of its rows repays principal. Last it is charged the period's interest, due at the next
@@ -510,7 +511,7 @@ pub(crate) fn split(amount: i128, weights: &[i128]) -> Result<Vec<i128>> {
 /// # Errors
 /// `FinancialInvariant` for a negative amount or weight, or an amount with no weight to place it by;
 /// `Arithmetic` on overflow.
-fn proportional(amount: i128, weights: &[i128]) -> Result<Vec<i128>> {
+pub(super) fn proportional(amount: i128, weights: &[i128]) -> Result<Vec<i128>> {
     let total = weights
         .iter()
         .try_fold(0_i128, |sum, w| sum.checked_add(*w))
@@ -578,8 +579,8 @@ pub(crate) fn idle_cash(
         .collect()
 }
 
-/// Where a row stands in a short account's order (ADR362 R5): City PD's visit, the claim protected, the other
-/// first-class rows, the claim not protected, then the rest.
+/// City PD's visit stays first. A county protecting creditors pays its offices together after service.
+/// In a county protecting its force, service comes after the other offices (ADR362 R5).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Place {
     Visit = 0,
@@ -605,7 +606,7 @@ pub(crate) fn place_of_row(row: &PublicAllocation, protects: DebtOrder) -> Place
 pub(crate) const fn place_of_force(protects: DebtOrder) -> Place {
     match protects {
         DebtOrder::Force => Place::Protected,
-        DebtOrder::Creditors => Place::Unprotected,
+        DebtOrder::Creditors => Place::FirstClass,
     }
 }
 
@@ -742,7 +743,7 @@ pub(crate) fn sell(
 /// `protects` pays them. Returns the rows' payments in the rows' order and the service's.
 ///
 /// # Errors
-/// `Arithmetic` on overflow.
+/// `FinancialInvariant` for mismatched rows and offers or invalid shares. `Arithmetic` on overflow.
 pub(crate) fn ordered_payments(
     rows: &[PublicAllocation],
     offers: &[Currency],
@@ -750,6 +751,9 @@ pub(crate) fn ordered_payments(
     free: i128,
     protects: DebtOrder,
 ) -> Result<(Vec<i128>, i128)> {
+    if rows.len() != offers.len() {
+        return Err(MaterialCircuitError::FinancialInvariant);
+    }
     // The service stands as the last entry, after the rows.
     let mut order: Vec<(Place, usize)> = rows
         .iter()
@@ -761,11 +765,35 @@ pub(crate) fn ordered_payments(
     order.sort_by_key(|&(place, _)| place);
     let mut paid = vec![0_i128; rows.len() + 1];
     let mut remaining = free.max(0);
-    for (_, at) in order {
-        let asked = offers.get(at).map_or(service, |offer| offer.micro_units());
-        let amount = asked.min(remaining).max(0);
-        remaining -= amount;
-        paid[at] = amount;
+    let shares = protects == DebtOrder::Creditors
+        && rows.iter().any(|row| {
+            row.priority == 0 && row.treatment == PublicTransferTreatment::AgencyPayroll
+        });
+    for group in order.chunk_by(|a, b| a.0 == b.0) {
+        if shares && group[0].0 == Place::FirstClass {
+            // The council has already borrowed all it can. Divide what is
+            // left after service over actual offers, including their caps.
+            let weights: Vec<_> = group
+                .iter()
+                .map(|&(_, i)| offers[i].micro_units())
+                .collect();
+            let full = weights
+                .iter()
+                .try_fold(0_i128, |sum, &w| sum.checked_add(w))
+                .ok_or(MaterialCircuitError::Arithmetic)?;
+            if remaining < full {
+                for (&(_, at), amount) in group.iter().zip(split(remaining, &weights)?) {
+                    paid[at] = amount;
+                }
+                break;
+            }
+        }
+        for &(_, at) in group {
+            let asked = offers.get(at).map_or(service, |offer| offer.micro_units());
+            let amount = asked.min(remaining).max(0);
+            remaining -= amount;
+            paid[at] = amount;
+        }
     }
     let service_paid = paid.pop().ok_or(MaterialCircuitError::Arithmetic)?;
     Ok((paid, service_paid))

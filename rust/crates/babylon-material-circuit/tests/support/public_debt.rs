@@ -289,11 +289,11 @@ fn a_debt_claim_is_listed_as_its_holder_s_claim_on_the_public_account() {
 fn a_short_county_that_protects_its_creditors_pays_them_before_city_pd_s_force() {
     let (catalog, state) = world(&short(DebtOrder::Creditors), true);
     let t = advance(&catalog, &state);
-    // 33: the visit 5, the service 3, the grant 10, the force the 15 left, relief nothing.
+    // Of 33 the visit takes 5, service 3, leaving 25 shared 1 to 2. The grant gets the last micro-unit.
     assert_eq!(
         paid(&t),
-        [dollars(5), dollars(10), dollars(15), 0],
-        "the force takes the cut"
+        [dollars(5), 8_333_334, 16_666_666, 0],
+        "the force and the office take the same proportionate cut"
     );
     assert_eq!(
         events(&t),
@@ -305,6 +305,8 @@ fn a_short_county_that_protects_its_creditors_pays_them_before_city_pd_s_force()
     );
     let after = book(&t.state);
     assert_eq!((after.rate_bps, after.skips), (400, 0));
+    assert_eq!(after.force_share(), Some((16_666_666, dollars(20))));
+    assert_eq!(after.last.service_paid, money(dollars(3)));
     assert_eq!(total(&t.state), total(&state), "money is exact");
 }
 
@@ -370,7 +372,8 @@ fn a_short_county_borrows_its_lenders_idle_cash_as_far_as_its_room() {
     );
     let t = advance(&catalog, &state);
     assert_eq!(events(&t)[0], (PublicDebtEvent::Sold, dollars(10)));
-    assert_eq!(paid(&t), [dollars(5), dollars(10), dollars(5), 0]);
+    assert_eq!(paid(&t), [dollars(5), dollars(5), dollars(10), 0]);
+    assert_eq!(total(&t.state), total(&state));
 }
 
 #[test]

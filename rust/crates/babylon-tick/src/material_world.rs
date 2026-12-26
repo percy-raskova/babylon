@@ -12,6 +12,7 @@ mod campaign_slates_tests;
 mod city_pd;
 pub mod city_pd_detention;
 pub(crate) mod city_pd_execution;
+mod city_pd_hours;
 pub mod city_pd_stoppage;
 #[cfg(test)]
 mod county_debt_bind_tests;
@@ -77,6 +78,8 @@ pub use class_hours::{
     ClassHoursError, ClassHoursRegister, GroupMemory, WorkplaceMemory, PERSON, REMEMBERED_PERIODS,
     YEAR_PERIODS,
 };
+#[cfg(test)]
+pub(crate) mod cadre_strike_tests;
 #[cfg(test)]
 mod organize_at_tests;
 mod pay_fight;

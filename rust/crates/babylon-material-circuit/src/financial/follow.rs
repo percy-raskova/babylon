@@ -315,6 +315,18 @@ pub(super) fn row_offers(
     caps: Option<&[Option<Currency>]>,
     kept_back: Option<KeptBack>,
 ) -> Result<Vec<RowOffer>> {
+    row_offers_after_returns(budget, rows, caps, kept_back, super::zero())
+}
+
+/// Only the part of the capped offers that remains after the return can
+/// augment support. The book's excess is based on its original free cash.
+pub(super) fn row_offers_after_returns(
+    budget: Currency,
+    rows: &[PublicAllocation],
+    caps: Option<&[Option<Currency>]>,
+    kept_back: Option<KeptBack>,
+    reserved: Currency,
+) -> Result<Vec<RowOffer>> {
     let mut sized: Vec<RowOffer> = offers(budget, rows)?
         .into_iter()
         .zip(rows)
@@ -324,6 +336,9 @@ pub(super) fn row_offers(
         })
         .collect();
     let Some(caps) = caps else {
+        if reserved != super::zero() {
+            return Err(MaterialCircuitError::FinancialInvariant);
+        }
         return Ok(sized);
     };
     if caps.len() != rows.len() {
@@ -337,12 +352,16 @@ pub(super) fn row_offers(
             row.requested = row.requested.min(*cap);
         }
     }
+    if reserved < super::zero() || reserved > left {
+        return Err(MaterialCircuitError::FinancialInvariant);
+    }
     if let Some(KeptBack { free, kept }) = kept_back {
         let offered = sized
             .iter()
             .try_fold(kept, |sum, row| super::add(sum, row.offer))?;
         left = super::sub(free, offered)?;
     }
+    left = super::available(left.max(super::zero()), reserved)?;
     let support: Vec<usize> = (0..rows.len())
         .filter(|&i| rows[i].treatment == PublicTransferTreatment::HouseholdIncomeSupport)
         .collect();

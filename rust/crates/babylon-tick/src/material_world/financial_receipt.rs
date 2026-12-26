@@ -109,6 +109,8 @@ pub(super) fn decode_public_budgets(
             [2] => PublicTransferTreatment::ProviderOperatingGrant,
             [3] => PublicTransferTreatment::AgencyAppropriation,
             [4] => PublicTransferTreatment::AgencyPayroll,
+            [5] => PublicTransferTreatment::FederalGrantReturn,
+            [6] => PublicTransferTreatment::StateGrantReturn,
             _ => return Err(MaterialWorldError::Wire),
         },
         priority: u32::from_be_bytes(c.take()?),
@@ -542,5 +544,215 @@ mod restart_tests {
             Err(MaterialWorldError::Wire)
         );
         assert_eq!(verdict(&[restart(70)], &[]), Err(MaterialWorldError::Wire));
+    }
+}
+
+#[cfg(test)]
+mod grant_return_tests {
+    use super::*;
+    use babylon_material_circuit::MoneyPosting;
+    use PublicTransferTreatment::{FederalGrantReturn, StateGrantReturn};
+
+    const TICK: u64 = 7;
+    const RECIPIENT: usize = 8 + 32;
+    const TREATMENT: usize = RECIPIENT + 33;
+    const PRIORITY: usize = TREATMENT + 1;
+
+    fn public(byte: u8) -> PublicAccountId {
+        PublicAccountId::from_bytes([byte; 32])
+    }
+
+    fn grant(treatment: PublicTransferTreatment) -> PublicBudgetReceipt {
+        PublicBudgetReceipt {
+            period: TICK,
+            public_account: public(1),
+            recipient: AccountId::Public(public(if treatment == FederalGrantReturn {
+                2
+            } else {
+                3
+            })),
+            treatment,
+            priority: u32::MAX,
+            requested: Currency::from_micro_units(9),
+            paid: Currency::from_micro_units(9),
+            unfunded: Currency::from_micro_units(0),
+        }
+    }
+
+    fn posting(row: &PublicBudgetReceipt) -> MoneyTransferReceipt {
+        MoneyTransferReceipt {
+            purpose: MoneyTransferPurpose::Cash(CashTransferPurpose::PublicTransfer),
+            debit: MoneyPosting {
+                location: MoneyLocation::Cash(AccountId::Public(row.public_account)),
+                delta: Currency::from_micro_units(-row.paid.micro_units()),
+            },
+            credit: MoneyPosting {
+                location: MoneyLocation::Cash(row.recipient),
+                delta: row.paid,
+            },
+        }
+    }
+
+    fn reconcile(rows: &[PublicBudgetReceipt], cash: &[MoneyTransferReceipt]) -> Result<()> {
+        validate(
+            rows,
+            &[],
+            &[],
+            &[],
+            &[],
+            OpeningPostings::of(&[], &[]),
+            cash,
+        )
+    }
+
+    fn encode(row: &PublicBudgetReceipt) -> Result<Vec<u8>> {
+        let mut bytes = Vec::new();
+        encode_public_budgets(std::slice::from_ref(row), TICK, &mut bytes)?;
+        Ok(bytes)
+    }
+
+    fn decode(bytes: &[u8]) -> Result<PublicBudgetReceipt> {
+        decode_public_budgets(&mut ReceiptCursor { bytes, position: 0 }, TICK)
+    }
+
+    #[test]
+    fn grant_returns_keep_the_budget_width_and_match_public_cash() {
+        for (tag, treatment) in [(5, FederalGrantReturn), (6, StateGrantReturn)] {
+            let row = grant(treatment);
+            let mut bytes = encode(&row).expect("funded return");
+            assert_eq!(bytes.len(), 126);
+            assert_eq!(bytes.len(), PUBLIC_BUDGETS_BYTES);
+            assert_eq!(bytes[RECIPIENT], 4); // Public account
+            assert_eq!(bytes[TREATMENT], tag);
+            assert_eq!(bytes[PRIORITY..PRIORITY + 4], u32::MAX.to_be_bytes());
+            let cash = posting(&row);
+            monetary_receipt::encode_transfer(&cash, &mut bytes).expect("public posting");
+            let mut cursor = ReceiptCursor {
+                bytes: &bytes,
+                position: 0,
+            };
+            let receipt = decode_public_budgets(&mut cursor, TICK).expect("return");
+            assert_eq!(cursor.position, PUBLIC_BUDGETS_BYTES);
+            let paid = monetary_receipt::decode_transfer(&mut cursor).expect("posting");
+            assert_eq!(cursor.position, bytes.len());
+            assert_eq!(receipt, row);
+            assert_eq!(paid, cash);
+            assert_eq!(reconcile(&[receipt], &[paid]), Ok(()));
+        }
+    }
+
+    #[test]
+    fn returns_refuse_bad_parties_priority_partial_funding_and_wrong_period() {
+        for treatment in [FederalGrantReturn, StateGrantReturn] {
+            let row = grant(treatment);
+            for bad in [
+                PublicBudgetReceipt {
+                    recipient: AccountId::Public(row.public_account),
+                    ..row.clone()
+                },
+                PublicBudgetReceipt {
+                    recipient: AccountId::Site(SiteId::from_bytes([2; 32])),
+                    ..row.clone()
+                },
+                PublicBudgetReceipt {
+                    priority: u32::MAX - 1,
+                    ..row.clone()
+                },
+                PublicBudgetReceipt {
+                    paid: Currency::from_micro_units(8),
+                    unfunded: Currency::from_micro_units(1),
+                    ..row.clone()
+                },
+                PublicBudgetReceipt {
+                    requested: Currency::from_micro_units(0),
+                    paid: Currency::from_micro_units(0),
+                    ..row.clone()
+                },
+                PublicBudgetReceipt {
+                    period: TICK + 1,
+                    ..row.clone()
+                },
+            ] {
+                assert_eq!(encode(&bad), Err(MaterialWorldError::Wire));
+            }
+        }
+    }
+
+    #[test]
+    fn malformed_return_bytes_and_every_truncated_prefix_are_refused() {
+        for treatment in [FederalGrantReturn, StateGrantReturn] {
+            let bytes = encode(&grant(treatment)).expect("funded return");
+            for end in 0..bytes.len() {
+                assert_eq!(decode(&bytes[..end]), Err(MaterialWorldError::Wire));
+            }
+            for (offset, value) in [
+                (TREATMENT, 0),
+                (TREATMENT, 4),
+                (TREATMENT, 7),
+                (TREATMENT, 255),
+                (RECIPIENT, 1),
+                (PRIORITY, 0),
+                (7, 8),
+            ] {
+                let mut bad = bytes.clone();
+                bad[offset] = value;
+                assert_eq!(decode(&bad), Err(MaterialWorldError::Wire));
+            }
+            let mut bad = bytes.clone();
+            bad[8..RECIPIENT].copy_from_slice(&bytes[RECIPIENT + 1..TREATMENT]);
+            assert_eq!(decode(&bad), Err(MaterialWorldError::Wire));
+            let mut partial = bytes;
+            partial[PRIORITY + 4 + 2 * 16 - 1] = 8;
+            partial[PUBLIC_BUDGETS_BYTES - 1] = 1;
+            assert_eq!(decode(&partial), Err(MaterialWorldError::Wire));
+        }
+    }
+
+    #[test]
+    fn grant_returns_require_the_correct_payer_recipient_amount_and_purpose() {
+        for treatment in [FederalGrantReturn, StateGrantReturn] {
+            let row = grant(treatment);
+            let cash = posting(&row);
+            let rows = std::slice::from_ref(&row);
+            assert_eq!(reconcile(rows, &[]), Err(MaterialWorldError::Wire));
+            assert_eq!(
+                reconcile(&[], std::slice::from_ref(&cash)),
+                Err(MaterialWorldError::Wire)
+            );
+            let mut bad = cash.clone();
+            bad.debit.location = MoneyLocation::Cash(AccountId::Public(public(4)));
+            assert_eq!(reconcile(rows, &[bad]), Err(MaterialWorldError::Wire));
+            let mut bad = cash.clone();
+            bad.credit.location = MoneyLocation::Cash(AccountId::Public(public(4)));
+            assert_eq!(reconcile(rows, &[bad]), Err(MaterialWorldError::Wire));
+            let mut bad = cash.clone();
+            bad.debit.delta = Currency::from_micro_units(-8);
+            assert_eq!(
+                reconcile(rows, std::slice::from_ref(&bad)),
+                Err(MaterialWorldError::Wire)
+            );
+            bad.credit.delta = Currency::from_micro_units(8);
+            assert_eq!(reconcile(rows, &[bad]), Err(MaterialWorldError::Wire));
+            let mut bad = cash;
+            bad.purpose = MoneyTransferPurpose::Cash(CashTransferPurpose::Tax);
+            assert_eq!(reconcile(rows, &[bad]), Err(MaterialWorldError::Wire));
+        }
+    }
+
+    #[test]
+    fn matching_cash_does_not_excuse_reordered_or_duplicate_returns() {
+        let federal = grant(FederalGrantReturn);
+        let state = grant(StateGrantReturn);
+        let cash = [posting(&federal), posting(&state)];
+        assert_eq!(reconcile(&[federal.clone(), state.clone()], &cash), Ok(()));
+        assert_eq!(
+            reconcile(&[state, federal.clone()], &cash),
+            Err(MaterialWorldError::Wire)
+        );
+        let double = [posting(&federal), posting(&federal)];
+        assert_eq!(
+            reconcile(&[federal.clone(), federal], &double),
+            Err(MaterialWorldError::Wire)
+        );
     }
 }

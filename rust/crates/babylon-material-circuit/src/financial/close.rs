@@ -45,6 +45,15 @@ struct BookedFunding<'a> {
     lenders: &'a [SiteId],
     policies: &'a [ReplenishmentPolicy],
 }
+/// One account's offers are sized only after earlier payers have paid.
+struct FundingPlan<'a> {
+    budget: &'a super::PublicBudget,
+    rows: &'a [PublicAllocation],
+    caps: Option<&'a [Option<Currency>]>,
+    free: Currency,
+    debt: Option<(&'a PublicDebtTerms, &'a mut DebtBook)>,
+    policies: &'a [ReplenishmentPolicy],
+}
 /// A claim on a public account: a standing row or a program's due.
 enum Source<'a> {
     Standing(&'a PublicAllocation),
@@ -129,6 +138,7 @@ impl FinancialClose {
         costs: &mut CostClose,
         movements: &mut Vec<MoneyTransferReceipt>,
         food_aid: &[FoodAidClaim],
+        grants: Option<&crate::GrantOpening>,
     ) -> Result<Self> {
         let mut result = Self {
             public_budgets: vec![],
@@ -140,7 +150,7 @@ impl FinancialClose {
             debt: vec![],
         };
         result.contribute(state, costs, movements)?;
-        result.public_funding(catalog, state, costs, movements, food_aid)?;
+        result.public_funding(catalog, state, costs, movements, food_aid, grants)?;
         Ok(result)
     }
     fn contribute(
@@ -200,6 +210,7 @@ impl FinancialClose {
         costs: &mut CostClose,
         movements: &mut Vec<MoneyTransferReceipt>,
         food_aid: &[FoodAidClaim],
+        grants: Option<&crate::GrantOpening>,
     ) -> Result<()> {
         // What the programs owe is read from the state as the period opens, before any payment.
         let dues = match &state.accounting {
@@ -231,6 +242,17 @@ impl FinancialClose {
             .recurring
             .as_deref()
             .map_or(&[][..], |r| r.replenishment.as_slice());
+        let mut returns = grants
+            .filter(|_| covers)
+            .map(|opening| {
+                let people = &e
+                    .recurring
+                    .as_ref()
+                    .ok_or(MaterialCircuitError::FinancialInvariant)?
+                    .households;
+                super::grant_returns::Returns::new(opening, people)
+            })
+            .transpose()?;
         // Allocations are sorted by account, so each account's rows are contiguous and keep that order.
         let allocations = &e.financial.public_allocations;
         for budget in &e.financial.public_budgets {
@@ -252,33 +274,23 @@ impl FinancialClose {
                 costs: &mut *costs,
                 movements: &mut *movements,
             };
-            let debt = terms.zip(
-                e.financial
-                    .debt_books
-                    .iter_mut()
-                    .find(|b| b.public_account() == account),
-            );
             match budget.rule {
-                PublicSpendingRule::CappedInOrder if follows && debt.is_some() => {
-                    let (terms, book) = debt.ok_or(MaterialCircuitError::FinancialInvariant)?;
-                    let borrower = terms.borrowers.iter().find(|b| b.account == account);
-                    let passes_on = borrower.is_some_and(|b| b.passes_on);
-                    let kept_back = Some(kept_back(passes_on, book, rows, free)?);
-                    let offers =
-                        follow::row_offers(budget.period_cap, rows, caps.as_deref(), kept_back)?;
-                    let lenders = borrower.map_or(&[][..], |b| b.lenders.as_slice());
-                    let books = BookedFunding {
-                        terms,
-                        book,
-                        lenders,
+                PublicSpendingRule::CappedInOrder if follows => {
+                    let debt = terms.zip(
+                        e.financial
+                            .debt_books
+                            .iter_mut()
+                            .find(|b| b.public_account() == account),
+                    );
+                    let plan = FundingPlan {
+                        budget,
+                        rows,
+                        caps: caps.as_deref(),
+                        free,
+                        debt,
                         policies,
                     };
-                    self.fund_with_book(&mut run, rows, &offers, free, books)?;
-                }
-                PublicSpendingRule::CappedInOrder if follows => {
-                    let offers =
-                        follow::row_offers(budget.period_cap, rows, caps.as_deref(), None)?;
-                    self.fund_from_receipts(&mut run, rows, &offers, free)?;
+                    self.fund_following(&mut run, plan, returns.as_mut())?;
                 }
                 PublicSpendingRule::CappedInOrder => {
                     self.fund_capped(&mut run, rows, budget.period_cap.min(free))?;
@@ -289,8 +301,101 @@ impl FinancialClose {
                 }
             }
         }
+        if let Some(pool) = returns {
+            let mut run = FundingRun {
+                period,
+                book: &mut e.book,
+                costs,
+                movements,
+            };
+            self.pay_returns(&mut run, pool)?;
+        }
         self.programs
             .sort_by(|a, b| (&a.program, a.recipient).cmp(&(&b.program, b.recipient)));
+        Ok(())
+    }
+    /// Protect the account's bills and the principal repaid out of its excess
+    /// before reserving a return. New credit never contributes to the pool.
+    fn fund_following(
+        &mut self,
+        run: &mut FundingRun<'_>,
+        plan: FundingPlan<'_>,
+        returns: Option<&mut super::grant_returns::Returns<'_>>,
+    ) -> Result<()> {
+        let FundingPlan {
+            budget,
+            rows,
+            caps,
+            free,
+            debt,
+            policies,
+        } = plan;
+        let reserved = if let (Some(pool), Some(caps)) = (returns, caps) {
+            let protected = match &debt {
+                Some((_, book)) => super::add(book.owed()?, standing_of(rows)?)?,
+                None => super::zero(),
+            };
+            pool.reserve(rows, caps, budget.period_cap, free, protected)?
+        } else {
+            super::grant_returns::none()
+        };
+        let spendable = super::sub(free, reserved.funded)?;
+        let books = debt.map(|(terms, book)| {
+            let borrower = terms
+                .borrowers
+                .iter()
+                .find(|b| b.account == budget.public_account);
+            let lenders = borrower.map_or(&[][..], |b| b.lenders.as_slice());
+            let passes_on = borrower.is_some_and(|b| b.passes_on);
+            (
+                BookedFunding {
+                    terms,
+                    book,
+                    lenders,
+                    policies,
+                },
+                passes_on,
+            )
+        });
+        let kept = books
+            .as_ref()
+            .map(|(books, passes_on)| kept_back(*passes_on, books.book, rows, free))
+            .transpose()?;
+        let withheld = if kept.is_some() {
+            reserved.funded
+        } else {
+            reserved.nominal
+        };
+        let offers = if withheld == super::zero() {
+            follow::row_offers(budget.period_cap, rows, caps, kept)?
+        } else {
+            follow::row_offers_after_returns(budget.period_cap, rows, caps, kept, withheld)?
+        };
+        match books {
+            Some((books, _)) => self.fund_with_book(run, rows, &offers, spendable, books),
+            None => self.fund_from_receipts(run, rows, &offers, spendable),
+        }
+    }
+
+    fn pay_returns(
+        &mut self,
+        run: &mut FundingRun<'_>,
+        pool: super::grant_returns::Returns<'_>,
+    ) -> Result<()> {
+        for receipt in pool.receipts(run.period)? {
+            let sender = AccountId::Public(receipt.public_account);
+            run.movements.push(run.book.transfer_cash(
+                sender,
+                receipt.recipient,
+                receipt.paid,
+                CashTransferPurpose::PublicTransfer,
+            )?);
+            run.costs
+                .public_transfer(sender, receipt.recipient, receipt.paid)?;
+            self.public_budgets.push(receipt);
+        }
+        self.public_budgets
+            .sort_by_key(|r| (r.public_account, r.priority, r.recipient, r.treatment));
         Ok(())
     }
     /// Today's loop: the rows in their order, each paid what is left of the cap and the free cash.

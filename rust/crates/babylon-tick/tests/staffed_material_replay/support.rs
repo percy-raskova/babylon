@@ -1225,28 +1225,54 @@ pub(crate) fn staffed_admission_refuses_every_native_field_in_early_late_and_unt
     }
 }
 
-#[test]
-pub(crate) fn removing_the_staffed_subject_is_refused_by_the_existing_shape_verb_loader() {
-    let source = r#"
+/// A rule that removes a node the opening put in the graph, by the node it names.
+fn removal(effect: &str) -> String {
+    format!(
+        r#"
 (rule zz-staffing/remove-owner
   :role mechanic :evidence designed
-  :material-basis "fixture preserves the existing graph-shape loading boundary"
+  :material-basis "a rule takes out what the engine opened"
   :fuel 64
   (anchor :after metabolism)
   (bindings (binding employed :field social-class/employed-population))
   (when #t)
-  (effects (remove-node self)))
-"#;
-    {
-        let labor = staffed_labor();
-        let result = try_session(source, labor);
-        let Err(MaterialReplayError::Graph(ReplayTickError::Preparation { message })) = result
-        else {
-            panic!("the existing shape-verb gate must refuse before a session is created");
-        };
-        assert!(message.contains("remove-node"), "{message}");
-        assert!(message.contains("graph-shape verbs"), "{message}");
-    }
+  (effects {effect}))
+"#
+    )
+}
+
+#[test]
+pub(crate) fn a_rule_that_removes_its_staffed_subject_does_not_load() {
+    let error = try_session(&removal("(remove-node self)"), staffed_labor())
+        .err()
+        .expect("no rule brings a class node in, so none may take one out");
+    let MaterialReplayError::Graph(ReplayTickError::MaterialBase(
+        MaterialBaseError::OpeningElementRemoval { rule_id, node_type },
+    )) = &error
+    else {
+        panic!("refused for another reason: {error:?}");
+    };
+    assert_eq!(rule_id, "zz-staffing/remove-owner");
+    assert_eq!(node_type, "SOCIAL_CLASS");
+}
+
+#[test]
+pub(crate) fn a_period_that_would_lose_an_opening_element_is_refused_whole() {
+    let source = removal("(for-each (nodes NodeType/SOCIAL_CLASS) :as other (remove-node other))");
+    let session = try_session(&source, staffed_labor()).expect("the rule loads");
+    let actions = OrderedPracticeActionBatch::empty(
+        session.graph_session().session_identity().clone(),
+        session.completed_tick() + 1,
+    )
+    .expect("the empty authored batch constructs");
+    let error = session
+        .prepare_advance(&actions)
+        .err()
+        .expect("the period is refused before it is offered");
+    assert!(
+        format!("{error:?}").contains("opened with the world"),
+        "{error:?}"
+    );
 }
 
 #[test]

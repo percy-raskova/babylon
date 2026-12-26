@@ -166,7 +166,12 @@ fn committed_organizer_events_read_back_only_to_the_full_observer() {
 /// Every act names its actor and its target, and the campaign holds a name for each.
 fn assert_named(names: &CampaignNames, act: &CausalEvent) {
     let actor = act.actor.expect("an act has an actor");
-    assert!(names.actor(actor).is_some(), "{actor:?} has no name");
+    // The owners of a workplace that no company owns go by its name.
+    let name = match actor {
+        EventActor::Business(site) => names.site(site),
+        EventActor::Organization(_) | EventActor::StateApparatus(_) => names.actor(actor),
+    };
+    assert!(name.is_some(), "{actor:?} has no name");
     match act.target.expect("an act has a target") {
         EventTarget::Actor(actor) => {
             assert!(names.actor(actor).is_some(), "{actor:?} has no name");

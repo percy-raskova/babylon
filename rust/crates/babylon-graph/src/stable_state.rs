@@ -6,6 +6,7 @@ use std::collections::TryReserveError;
 use babylon_kernel::content_digest::Sha256Stream;
 use babylon_kernel::currency::Currency;
 
+use crate::allocator_state::AllocatorCursors;
 use crate::stable_element::StableIdentityError;
 use crate::stable_element::{StableElementKey, StableElementResolver};
 use crate::stable_stored_form;
@@ -61,6 +62,7 @@ struct Listings {
     hyperedge_f64: Vec<(HyperedgeId, String, f64)>,
     membership_f64: Vec<(HyperedgeId, NodeId, String, f64)>,
     membership_currency: Vec<(HyperedgeId, NodeId, String, Currency)>,
+    cursors: Option<AllocatorCursors>,
 }
 
 /// Typed stable graph rows in the same canonical order as the identity bytes.
@@ -75,6 +77,7 @@ pub struct StableGraphStateRows {
     hyperedge_f64: Vec<StableGraphHyperedgeF64Row>,
     membership_f64: Vec<StableMembershipF64Row>,
     membership_currency: Vec<StableMembershipCurrencyRow>,
+    cursors: Option<AllocatorCursors>,
 }
 
 /// Owned stable graph rows loaded from an external typed store.
@@ -103,6 +106,9 @@ pub struct StableGraphStateRowsInput {
     /// Stable Currency membership-value rows, written as section 0x0A only
     /// when there is at least one.
     pub membership_currency: Vec<StableMembershipCurrencyRow>,
+    /// The next identities of the graph's allocators, written as section 0x0B only when they are past the highest
+    /// live element: something minted in play is gone again, and its identity is not given twice.
+    pub cursors: Option<AllocatorCursors>,
 }
 
 impl StableGraphStateRows {
@@ -158,6 +164,12 @@ impl StableGraphStateRows {
     #[must_use]
     pub fn membership_currency(&self) -> &[StableMembershipCurrencyRow] {
         &self.membership_currency
+    }
+
+    /// The allocators' next identities, where they are past the highest live element.
+    #[must_use]
+    pub const fn cursors(&self) -> Option<AllocatorCursors> {
+        self.cursors
     }
 }
 
@@ -287,6 +299,7 @@ pub fn compose_stable_graph_state_from_rows(
         hyperedge_f64: input.hyperedge_f64,
         membership_f64: input.membership_f64,
         membership_currency: input.membership_currency,
+        cursors: input.cursors,
     };
     validate_loaded_rows(&mut rows)?;
     seal_rows(copy_stable_string("stable graph scenario", scenario)?, rows)
@@ -427,7 +440,8 @@ fn validate_loaded_rows(rows: &mut StableGraphStateRows) -> Result<(), StableIde
 }
 
 fn collect_listings<G: CanonicalState>(graph: &G) -> Listings {
-    Listings {
+    let cursors = graph.allocator_cursors();
+    let mut listings = Listings {
         nodes: graph.all_nodes(),
         node_f64: graph.all_attributes(),
         edges: graph.all_edges(),
@@ -437,7 +451,12 @@ fn collect_listings<G: CanonicalState>(graph: &G) -> Listings {
         hyperedge_f64: graph.all_hyperedge_attributes(),
         membership_f64: graph.all_membership_attributes(),
         membership_currency: graph.all_membership_currency_attributes(),
+        cursors: None,
+    };
+    if cursors != AllocatorCursors::after(&listings.nodes, &listings.hyperedges) {
+        listings.cursors = Some(cursors);
     }
+    listings
 }
 
 fn validate_listing_bounds(value: &Listings) -> Result<(), StableIdentityError> {
@@ -561,6 +580,7 @@ fn resolve_rows(
         hyperedge_f64: resolve_hyperedge_f64(&value.hyperedge_f64, resolver)?,
         membership_f64: resolve_membership_f64(&value.membership_f64, resolver)?,
         membership_currency: resolve_membership_currency(&value.membership_currency, resolver)?,
+        cursors: value.cursors,
     };
     sort_and_validate(&mut rows)?;
     Ok(rows)
@@ -954,6 +974,11 @@ fn write_identity(
     if !rows.membership_currency.is_empty() {
         append_membership_currency(output, &rows.membership_currency)?;
     }
+    if let Some(cursors) = rows.cursors {
+        output.put(&[0x0b])?;
+        output.put(&cursors.next_node.to_be_bytes())?;
+        output.put(&cursors.next_hyperedge.to_be_bytes())?;
+    }
     Ok(())
 }
 
@@ -1245,6 +1270,7 @@ mod tests {
                 )],
                 membership_f64: Vec::new(),
                 membership_currency: Vec::new(),
+                cursors: None,
             },
         )
         .expect("the authored rows compose one canonical state")
@@ -1265,6 +1291,7 @@ mod tests {
             hyperedge_f64: rows.hyperedge_f64().to_vec(),
             membership_f64,
             membership_currency: Vec::new(),
+            cursors: None,
         }
     }
 

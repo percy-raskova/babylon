@@ -200,6 +200,11 @@ impl Manifest {
         CardinalityCeilings::new(ceilings, max_members)
     }
 
+    /// Every row with its `EnumType/MEMBER` key, in no order.
+    pub fn rows(&self) -> impl Iterator<Item = (&str, &CeilingRow)> {
+        self.rows.iter().map(|(key, row)| (key.as_str(), row))
+    }
+
     /// One row, by `EnumType/MEMBER` key.
     #[must_use]
     pub fn row(&self, key: &str) -> Option<&CeilingRow> {
@@ -370,6 +375,41 @@ pub fn check_rule_against_manifest(rule: &SExpr, manifest: &Manifest) -> Result<
         }
     }
     check_invariant_and_the(rule, manifest)
+}
+
+/// Refuse a rule that mints a type `manifest` gives no room to grow, and one that changes an `:invariant` type.
+///
+/// A world's own census bounds every type nothing mints, so this asks for a row only where a rule mints.
+///
+/// # Errors
+///
+/// [`ManifestError::MissingRow`], [`ManifestError::InvariantStructuralVerb`] and
+/// [`ManifestError::TheAgainstNonSingleton`].
+pub fn check_rule_room(rule: &SExpr, manifest: &Manifest) -> Result<(), ManifestError> {
+    check_minted_types(rule, manifest)?;
+    check_invariant_and_the(rule, manifest)
+}
+
+fn check_minted_types(expr: &SExpr, manifest: &Manifest) -> Result<(), ManifestError> {
+    let SExpr::List(items) = expr else {
+        return Ok(());
+    };
+    if let [SExpr::Atom(Atom::Symbol(head)), SExpr::Atom(Atom::EnumRef { enum_type, member }), ..] =
+        items.as_slice()
+    {
+        let row = format!("{enum_type}/{member}");
+        if matches!(head.as_str(), "add-node" | "add-edge" | "add-hyperedge")
+            && manifest.row(&row).is_none()
+        {
+            return Err(ManifestError::MissingRow {
+                row,
+                used_as: "mints",
+            });
+        }
+    }
+    items
+        .iter()
+        .try_for_each(|child| check_minted_types(child, manifest))
 }
 
 fn check_invariant_and_the(rule: &SExpr, manifest: &Manifest) -> Result<(), ManifestError> {

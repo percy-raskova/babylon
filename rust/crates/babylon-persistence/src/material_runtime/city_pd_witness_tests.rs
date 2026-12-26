@@ -456,16 +456,21 @@ fn assert_hidden_restore(
 }
 
 pub(super) fn p1_contact_source(register: &MaterialWorldRegister) -> [u8; 32] {
+    contact_source(register, 1)
+}
+
+/// The public record of the contact that completed in `period`.
+pub(super) fn contact_source(register: &MaterialWorldRegister, period: u64) -> [u8; 32] {
     register
         .public_venue()
         .expect("public venue")
         .records
         .iter()
         .find(|record| {
-            record.period == 1
+            record.period == period
                 && matches!(record.kind, PublicVenueRecordKind::ContactCompleted { .. })
         })
-        .expect("actual P1 organizer contact")
+        .expect("the period's organizer contact")
         .source_id
 }
 

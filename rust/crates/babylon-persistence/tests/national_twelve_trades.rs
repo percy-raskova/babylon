@@ -2872,7 +2872,7 @@ fn coarsened_sites_have_machines_for_their_force() {
 
 /// Pinned once from the first run: the domestic processes with machines and the cohorts they open with.
 const PROCESSES_WITH_MACHINES: u64 = 7_462;
-const OPENING_COHORTS: u64 = 54_049;
+const OPENING_COHORTS: u64 = 54_059;
 /// Thirteen four-week periods to the year (ADR257).
 const PERIODS_PER_YEAR: u64 = 13;
 

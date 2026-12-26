@@ -16,13 +16,11 @@ impl NationalGraph {
     pub(super) fn from_compiler(compiler: &str) -> Self {
         if matches!(
             compiler,
-            "national-world-v8"
-                | "national-world-v9"
+            "national-world-v9"
                 | "national-world-v10"
                 | "national-world-v11"
                 | "national-world-v12"
                 | "national-world-v13"
-                | "national-company-scale-v1"
                 | "national-company-scale-v2"
                 | "national-company-scale-v3"
                 | "national-company-scale-v4"
@@ -189,6 +187,12 @@ pub(super) fn national_organizer_rules(graph: NationalGraph, classes: ClassTheor
     rules.extend_from_slice(include_bytes!(
         "../../../../../content/scenarios/national/organizer-cycle.bsl"
     ));
+    if graph == NationalGraph::Companies {
+        rules.push(b'\n');
+        rules.extend_from_slice(ORGANIZATION_LOCALS);
+        rules.push(b'\n');
+        rules.extend_from_slice(ORGANIZATION_COALITION);
+    }
     rules
 }
 
@@ -308,6 +312,15 @@ impl ClassTheory {
 /// The theory rules on the class bodies, in the roster exactly when the class hypergraph is on.
 pub(super) const CLASS_THEORY: &[u8] =
     include_bytes!("../../../../../content/scenarios/national/class-theory.bsl");
+
+/// The rules by which the organization founds and dissolves its locals (ADR423), in the roster with the organizer's
+/// own on the company graph, whose declarations hold their fields and ties.
+pub(super) const ORGANIZATION_LOCALS: &[u8] =
+    include_bytes!("../../../../../content/scenarios/national/organization-locals.bsl");
+
+/// The rule that keeps the organization and the partners whose agreements hold as one coalition (ADR423).
+pub(super) const ORGANIZATION_COALITION: &[u8] =
+    include_bytes!("../../../../../content/scenarios/national/organization-coalition.bsl");
 
 /// The rules by which a region abroad breaks away (ADR392), in the roster where the defines give the regions a
 /// politics.

@@ -35,7 +35,8 @@ F = Fraction
 # share of its pay, not a flat figure of the organizer section (ADR348 R5); and the organizer's
 # neighbourhood names the county commission district it votes in (ADR364 R4).
 FACT_LINES_SHA256 = "0ce653990e2c874956df07ac48c0dd3e2248fe427e03ca21f7ff78c1adc1bcf1"
-HAND_MADE_SHA256 = "c0a9fa1e24d448bc8d740af4872b560fb84449f32cf87614781f4e86ad644946"
+# ADR421 replaces the four portfolio settings in [companies] with money_cost_ppm.
+HAND_MADE_SHA256 = "ac864aefb48e7a17d2d26070e5a9e79b43b57e21654c624fcbfc2c72e7fefa28"
 TEMPLATE_TEXT = mk.TEMPLATE.read_text(encoding="utf-8")
 SETTINGS = r.Settings()
 

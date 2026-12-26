@@ -105,3 +105,6 @@ pub(crate) use tick_runner::{
 pub(crate) use tick_runner::{HashBoundary, PreparedEventBatchSink};
 
 pub mod public_venue;
+
+#[cfg(test)]
+mod late_food;

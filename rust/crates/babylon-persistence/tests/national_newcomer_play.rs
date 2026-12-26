@@ -17,14 +17,13 @@ use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_persistence::economic_catalog::{self, CapturedEconomicCatalog};
 use babylon_persistence::identity::CampaignId;
 use babylon_practice_contract::{
-    EngagementBook, EngagementCard, EngagementLane, EngagementResult, EngagementSetup,
-    OrganizerAllocation, OrganizerChoice, OrganizerCommand, OrganizerCommitment,
-    OrganizerEngagement, OrganizerHearingOffer, OrganizerInquiry, OrganizerMeetingOrder,
-    OrganizerStrikeForecast, OrganizerStrikeTerms, OrganizerView, TreeNodeId, ENGAGEMENT_HAND_MAX,
-    ENGAGEMENT_PLAY_MAX, ENGAGEMENT_UNUSED,
+    EngagementBook, EngagementLane, EngagementResult, OrganizerAllocation, OrganizerChoice,
+    OrganizerCommand, OrganizerCommitment, OrganizerEngagement, OrganizerHearingOffer,
+    OrganizerInquiry, OrganizerMeetingOrder, OrganizerStrikeForecast, OrganizerStrikeTerms,
+    OrganizerView, TreeNodeId, ENGAGEMENT_HAND_MAX, ENGAGEMENT_PLAY_MAX, ENGAGEMENT_UNUSED,
 };
 use babylon_tick::material_replay::MaterialReplaySession;
-use babylon_tick::material_world::{self, StrikeForecastReceipts};
+use babylon_tick::material_world::{self, EngagementOffer, StrikeForecastReceipts};
 use babylon_tick::replay_session::ReplayCommitDisposition;
 use uuid::Uuid;
 
@@ -121,7 +120,8 @@ fn already_won(view: &OrganizerView, workplace: OrganizerStrikeTerms) -> bool {
 
 /// The strongest hand of the deck by the player's own guess: the State's deck as the county shows it, against dice of
 /// the player's own and never the period's. With the chance in a hundred of coming through.
-fn best_hand(deck: &[EngagementCard], state: &[EngagementCard]) -> (u32, Vec<u8>) {
+fn best_hand(offer: &EngagementOffer) -> Option<(u32, OrganizerEngagement)> {
+    let deck = &offer.deck;
     let lane = |lane: EngagementLane| {
         let mut held: Vec<usize> = (0..deck.len())
             .filter(|&at| deck[at].lane() == lane)
@@ -134,7 +134,7 @@ fn best_hand(deck: &[EngagementCard], state: &[EngagementCard]) -> (u32, Vec<u8>
         lane(EngagementLane::Eyes),
         lane(EngagementLane::Word),
     );
-    let mut best = (0, Vec::new());
+    let mut best = (0, None);
     for s in 0..=street.len().min(ENGAGEMENT_HAND_MAX) {
         for e in 0..=eyes.len().min(ENGAGEMENT_HAND_MAX - s) {
             for w in 0..=word.len().min(ENGAGEMENT_HAND_MAX - s - e) {
@@ -147,16 +147,29 @@ fn best_hand(deck: &[EngagementCard], state: &[EngagementCard]) -> (u32, Vec<u8>
                 if hand.is_empty() {
                     continue;
                 }
-                let cards: Vec<EngagementCard> = hand.iter().map(|&at| deck[at]).collect();
+                let mut picked = [ENGAGEMENT_UNUSED; ENGAGEMENT_HAND_MAX];
+                for (slot, at) in picked.iter_mut().zip(hand) {
+                    *slot = u8::try_from(at).expect("a deck position fits in a hand");
+                }
+                let engagement = OrganizerEngagement {
+                    site: offer.site,
+                    deck: offer.deck_digest,
+                    hand: picked,
+                    plays: [ENGAGEMENT_UNUSED; ENGAGEMENT_PLAY_MAX],
+                    auto: true,
+                };
+                // Use the disclosed file and the patrols answering this hand's cadre.
+                // Guess with independent dice, never the period's key.
+                let mut setup = babylon_practice_contract::engagement_setup(
+                    &engagement,
+                    deck,
+                    &offer.state,
+                    [0x5a; 32],
+                )
+                .expect("the hand names distinct cards from this offer");
                 let mut through = 0_u32;
                 for guess in 0..400_u32 {
-                    let mut key = [0x5a_u8; 32];
-                    key[..4].copy_from_slice(&guess.to_be_bytes());
-                    let setup = EngagementSetup {
-                        movement_hand: cards.clone(),
-                        state_deck: state.to_vec(),
-                        key,
-                    };
+                    setup.key[..4].copy_from_slice(&guess.to_be_bytes());
                     through += u32::from(
                         babylon_practice_contract::replay_engagement(&setup, &[], true)
                             .ok()
@@ -165,17 +178,12 @@ fn best_hand(deck: &[EngagementCard], state: &[EngagementCard]) -> (u32, Vec<u8>
                     );
                 }
                 if through > best.0 {
-                    best = (
-                        through,
-                        hand.iter()
-                            .filter_map(|&at| u8::try_from(at).ok())
-                            .collect(),
-                    );
+                    best = (through, Some(engagement));
                 }
             }
         }
     }
-    (best.0 / 4, best.1)
+    best.1.map(|hand| (best.0 / 4, hand))
 }
 
 /// Whether an ask at the workplace is sure to win and is not won yet.
@@ -376,25 +384,11 @@ impl Player {
             return None;
         }
         let offer = live.engagement_offer(site).ok()??;
-        let (odds, picked) = best_hand(
-            &offer.deck,
-            &babylon_practice_contract::state_deck(&offer.state),
-        );
+        let (odds, engagement) = best_hand(&offer)?;
         self.odds = odds;
         if odds < env("PLAY_ODDS").unwrap_or(20) {
             return None;
         }
-        let mut hand = [ENGAGEMENT_UNUSED; ENGAGEMENT_HAND_MAX];
-        for (slot, at) in hand.iter_mut().zip(picked) {
-            *slot = at;
-        }
-        let engagement = OrganizerEngagement {
-            site,
-            deck: offer.deck_digest,
-            hand,
-            plays: [ENGAGEMENT_UNUSED; ENGAGEMENT_PLAY_MAX],
-            auto: true,
-        };
         Some((OrganizerChoice::Engage(engagement), FIGHT))
     }
 

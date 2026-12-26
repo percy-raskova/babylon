@@ -3,7 +3,8 @@
 use babylon_graph::stable_state::{self, StableGraphState};
 use babylon_material_circuit::CircuitAccounting;
 use babylon_practice_contract::{
-    MemberSlice, OrganizationMember, OrganizationMemberId, OrganizerStrikeTerms,
+    BenefitKind, MemberSlice, MembershipBenefit, OrganizationBrought, OrganizationMember,
+    OrganizationMemberId, OrganizerStrikeTerms,
 };
 use babylon_tick::roster_graph;
 
@@ -113,6 +114,19 @@ fn join(
             },
             period,
         );
+        // Once wages are paid a slice with no benefit can leave over dues before we exercise the local.
+        // Give each joining household a recent $10,000 strike payment in this fixture (ADR348).
+        book.brought.push(OrganizationBrought {
+            member: member.id,
+            benefit: MembershipBenefit {
+                source_receipt: member.id.to_bytes(),
+                period,
+                kind: BenefitKind::StrikePay,
+                money_micros: i128::from(households) * 10_000_000_000,
+            },
+        });
+        book.brought
+            .sort_by_key(|row| (row.member, row.benefit.period, row.benefit.source_receipt));
         joined = Some(member.id);
         book.roster = book.roster.with_member(member).expect("the slice joins");
     });
@@ -129,7 +143,7 @@ fn a_local_stands_where_three_members_work_grows_with_them_and_ends_when_they_le
 
     let [first, second] = two_workplaces(&session);
     let slice = join(&mut session, first, 3);
-    join(&mut session, second, 2);
+    let other = join(&mut session, second, 2);
     detention::advance_ordering(&mut session, None);
     let founded = locals(&session);
     let [local] = founded.as_slice() else {
@@ -155,6 +169,17 @@ fn a_local_stands_where_three_members_work_grows_with_them_and_ends_when_they_le
 
     // Two more join there; the local that stands counts them, and no second one is founded.
     detention::advance_ordering(&mut session, None);
+    let book = session
+        .material()
+        .organizer_state()
+        .and_then(|state| state.organization.as_ref())
+        .expect("a book");
+    for member in [slice, other] {
+        assert!(
+            book.roster.member(member).is_some(),
+            "the paid slice stayed"
+        );
+    }
     let more = join(&mut session, first, 2);
     detention::advance_ordering(&mut session, None);
     assert_eq!(
@@ -171,6 +196,7 @@ fn a_local_stands_where_three_members_work_grows_with_them_and_ends_when_they_le
                 .roster
                 .without_member(member)
                 .expect("the slice leaves");
+            book.brought.retain(|row| row.member != member);
         });
     }
     detention::advance_ordering(&mut session, None);

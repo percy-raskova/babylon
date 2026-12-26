@@ -698,7 +698,7 @@ mod tests {
     /// digest of the world it opens in, which moved when the Minor Outlying Islands opened with nobody (ADR473).
     /// Removing the old company weights changes the configuration under ADR421. The roster stays the same.
     const WAYNE_OPENING_DIGESTS: [&str; 2] = [
-        "0eb2e71091e4971020fade4ae9de61aa34e77ce9b4af55856a2b35eb4d293545",
+        "6529d5661b8501dc7c56409028513414fe2141d02c4547ddecf85a489164f987",
         "74fa0cef3b0c238fa88890b2f856c6435784a07480dc649570968e3e6d0b20ab",
     ];
 

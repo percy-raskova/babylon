@@ -40,7 +40,7 @@ const DEFINES: &[u8] = include_bytes!("../../../../content/scenarios/national/de
 /// nobody (ADR473: 64acf624).
 /// ADR420 and ADR421 change the company type and how it orders machines. ADR423 adds locals and a coalition.
 const SHIPPED_FIRST_WORLD_HASH: &str =
-    "64acf624b65cf0486a75d6a8cb32771a224db4dff526337fb1b9a0e6416b1d47";
+    "41721abda3648de18e148f6d2797fd6bae63657fa0b6dc7edbc191a37e3cbab9";
 
 /// Whether the campaign's defines turn the class hypergraph on.
 #[derive(Clone, Copy, PartialEq, Eq)]

@@ -35,7 +35,7 @@ use uuid::Uuid;
 /// The Minor Outlying Islands opening with nobody (ADR473) then moved it.
 /// A business now acts as an organization and carries its cost of money and order (ADR420 and ADR421).
 const SHIPPED_GRAPH_DIGEST: &str =
-    "1574e4ad948c35e76ccd084b65656ddb240f53e181d214c8c543c03d3a24e295";
+    "a9583c459826221c7c7839a223d1fa73a6e24572409fcd743550a1989188dd57";
 
 const DEFINES: &[u8] = include_bytes!("../../../../../content/scenarios/national/defines.toml");
 

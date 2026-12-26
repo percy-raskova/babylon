@@ -5151,10 +5151,12 @@ fn a_table_that_does_not_fit_the_opening_is_refused() {
 /// Budgets of public workplaces abroad at their own region's prices (ADR471 G1) then moved the foundation's alone.
 /// The Minor Outlying Islands, whose residents nobody has counted, opening with nobody (ADR473) then moved both.
 /// Offices, care and leisure taking their fuel through the power supplier (ADR510) then moved both.
+/// The company's cost of money replaces its old portfolio settings (ADR421), which moves both digests.
+/// The new ages of machines at the largest businesses change the foundation too (D261225-machine-ages).
 const DEALT_OPENING_CATALOG_DIGEST: &str =
-    "b26f2d6daf29e21c8f172254378869803d26939ed2cb8b1239c390c760e96d15";
+    "170578099446078b880d060001947e67d0cc7b5ddc6fe683834a8947184c72fc";
 const DEALT_OPENING_FOUNDATION_DIGEST: &str =
-    "7beee36537761e4481b5b74eea2608b349a43055548687ed2bfb7967e7613c0b";
+    "94e1ba5fb189298ad54ce5b9c880b7ffb39b9b75dbc63625a97d34785916632a";
 
 /// Task 13, step 1: a side file with no demand row compiles every byte of Task 12's opening, catalog and state.
 #[test]

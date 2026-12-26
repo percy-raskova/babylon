@@ -274,8 +274,7 @@ fn no_figure_stands_beside_phi_before_the_class_rules() {
 
 #[test]
 fn the_plate_keeps_phis_place_and_gives_its_number() {
-    let mut standing = Standing::of(&plates::county());
-    standing.phi_counts = true;
+    let standing = Standing::of(&measured_county());
     let (part, _, words) = wells::names(&standing)
         .into_iter()
         .find(|(_, tip, _)| *tip == StandingTip::Body(BodyKind::Phi))
@@ -348,4 +347,91 @@ fn a_well_takes_the_ink_of_its_side_as_far_as_it_is_deep_and_an_empty_side_none(
     assert!(ink(WellKind::GoingAlong) > 0.05);
     assert!(ink(WellKind::Fascism) > 0.05);
     assert!(ink(WellKind::Movement) < 0.02, "nobody stands there");
+}
+
+fn rent_on_the_plate(graph: &CountyClassGraph) -> String {
+    wells::names(&Standing::of(graph))
+        .into_iter()
+        .find(|(_, tip, _)| *tip == StandingTip::Body(BodyKind::Phi))
+        .expect("the county's rent")
+        .2
+}
+
+fn measured_county() -> CountyClassGraph {
+    let mut graph = plates::county();
+    for (class, group) in graph.classes.iter_mut().zip(&graph.groups) {
+        class.hours = group.hours;
+        class.hours_commanded_micros = group.hours_commanded_micros;
+    }
+    for class in &mut graph.classes {
+        class.hours_given_micros = Some(class.hours * 1_000_000);
+        class.imperial_rent_micros = Some(0);
+    }
+    // The second class gives 400 hours on the clock and 100 at home.
+    // Its wages command 600. The first class commands less than it gives.
+    graph.classes[1].hours_given_micros = Some(500_000_000);
+    graph.classes[1].imperial_rent_micros = Some(100_000_000);
+    graph
+}
+
+#[test]
+fn the_plate_distinguishes_household_shares_from_the_transfer_between_workers() {
+    let mut graph = measured_county();
+    let reading = Standing::of(&graph);
+    let words = reading.body_lines(BodyKind::Phi);
+    assert!(
+        words
+            .iter()
+            .any(|line| line.contains("200 hours") && line.contains("profit")),
+        "{words:?}"
+    );
+    let lines = reading.particle_lines(&reading.particles[1]);
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.contains("200 hours") && line.contains("profit")),
+        "{lines:?}"
+    );
+    // ADR500 counts what goes to households. ADR425 counts only the wage transfer.
+    graph.groups[1].rent_share_micros = Some(250_000_000);
+    assert_eq!(rent_on_the_plate(&graph), "Φ, imperial rent\n100 hours");
+    for item in [words, Standing::of(&graph).body_lines(BodyKind::Phi)] {
+        assert!(
+            item.iter()
+                .any(|line| line.contains("100 hours") && line.contains("workers")),
+            "{item:?}"
+        );
+    }
+}
+
+#[test]
+fn recorded_zero_rent_is_distinct_from_an_incomplete_reading() {
+    let mut graph = measured_county();
+    graph.classes[1].hours_given_micros = Some(600_000_000);
+    graph.classes[1].imperial_rent_micros = Some(0);
+    graph.groups[1].rent_share_micros = Some(0);
+    assert_eq!(rent_on_the_plate(&graph), "Φ, imperial rent\n0 hours");
+    graph.classes[0].hours_given_micros = None;
+    assert_eq!(rent_on_the_plate(&graph), "Φ, imperial rent");
+    let mut graph = measured_county();
+    graph.classes[5].imperial_rent_micros = None;
+    assert_eq!(rent_on_the_plate(&graph), "Φ, imperial rent");
+    let mut graph = measured_county();
+    graph.groups[0].rent_share_micros = None;
+    assert_eq!(rent_on_the_plate(&graph), "Φ, imperial rent");
+}
+
+#[test]
+fn unwaged_households_are_paid_in_money_only() {
+    let mut graph = measured_county();
+    graph.groups[2].rent_share_micros = Some(75_000_000);
+    let reading = Standing::of(&graph);
+    let lines = reading.particle_lines(&reading.particles[2]);
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.contains("75") && line.contains("Nobody there is paid a wage")),
+        "{lines:?}"
+    );
+    assert_eq!(rent_on_the_plate(&graph), "Φ, imperial rent\n200 hours");
 }

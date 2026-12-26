@@ -160,11 +160,25 @@ pub(crate) struct Well {
     pub(crate) hours: u64,
 }
 
-/// Whether the class rules set the hours of Φ. Until they do (PER-425), Φ hangs over the plate with no figure beside
-/// it: what the game reads today is not yet the hours the world's average pay buys. The hours are still summed and
-/// still set its size. The class rules store the hours each class gave on its body, so once they are in this is a
-/// reading of the period and not a constant.
-pub(crate) const CLASS_RULES_IN: bool = false;
+/// The wage transfer between workers (ADR425 C1.1), separate from the shares on
+/// the lines (ADR500 T4). The reader checks the foundation and
+/// the workforce record. Require hours given and rent from every class.
+/// Do not promote a partial reading to a county total.
+fn worker_transfer_hours(graph: &CountyClassGraph) -> Option<u64> {
+    if graph.groups.is_empty()
+        || graph
+            .groups
+            .iter()
+            .any(|group| group.rent_share_micros.is_none())
+    {
+        return None;
+    }
+    let micros = graph.classes.iter().try_fold(0_u128, |sum, class| {
+        class.hours_given_micros?;
+        Some(sum + u128::from(class.imperial_rent_micros?))
+    })?;
+    u64::try_from(micros / 1_000_000).ok()
+}
 
 /// A side that commands hours of work.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -267,8 +281,8 @@ pub(crate) struct Tie {
 /// The other side of the class plate, for one committed full reading.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Standing {
-    /// Whether a figure of Φ shows: see [`CLASS_RULES_IN`].
-    pub(crate) phi_counts: bool,
+    /// Hours transferred between workers, where both readings are complete.
+    worker_transfer: Option<u64>,
     pub(crate) wells: [Well; 3],
     pub(crate) bodies: Vec<Body>,
     pub(crate) particles: Vec<Particle>,
@@ -505,7 +519,7 @@ impl Standing {
         }
         let balls = balls(&particles, depths_of(&wells));
         Self {
-            phi_counts: CLASS_RULES_IN,
+            worker_transfer: worker_transfer_hours(graph),
             balls,
             wells,
             bodies,
@@ -656,12 +670,13 @@ impl Standing {
             .find(|body| body.kind == kind)
             .map_or(0, |body| body.hours);
         let mut lines = vec![match kind {
-            BodyKind::Phi if !self.phi_counts => {
-                "Hands the county's people more than their own labor, profit included.".to_owned()
-            }
-            BodyKind::Phi => format!(
-                "Hands the county's people {} a turn beyond their own labor, profit included.",
-                hours(commanded.into())
+            BodyKind::Phi => self.worker_transfer.map_or_else(
+                || "The household total is unknown for this turn.".to_owned(),
+                |transfer| format!(
+                    "Household shares buy {} this turn, including profit. The transfer between workers alone is {}.",
+                    hours(commanded.into()),
+                    hours(transfer.into()),
+                ),
             ),
             BodyKind::Businesses | BodyKind::State | BodyKind::Organization => format!(
                 "Commands {} of work a turn. Its size shows them.",
@@ -669,8 +684,7 @@ impl Standing {
             ),
         }];
         lines.push(match kind {
-            BodyKind::Phi => "Its lines run to each group it pays. The game reads it as the \
-                              labor in what their pay buys."
+            BodyKind::Phi => "Each line shows what the group's share buys at its own wage. Groups without wages show money only."
                 .to_owned(),
             BodyKind::Businesses => {
                 "The hours worked in the workplaces that the State doesn't run.".to_owned()
@@ -689,7 +703,7 @@ impl Standing {
     /// What a body is called on the plate, over the hours it commands. Φ has no figure before the class rules set it.
     pub(crate) fn body_name(&self, body: &Body) -> String {
         let name = body.kind.name();
-        if body.kind == BodyKind::Phi && !self.phi_counts {
+        if body.kind == BodyKind::Phi && self.worker_transfer.is_none() {
             return name.to_owned();
         }
         format!("{name}\n{}", hours(body.hours.into()))
@@ -718,19 +732,19 @@ impl Standing {
         lines.push(format!("Class: {}", classes.join(", ")));
         if particle.hours != 0 {
             lines.push(format!(
-                "They give {} and their pay buys {}",
+                "They work {} on the clock and their pay buys {}",
                 hours(particle.hours.into()),
                 hours(u128::from(particle.hours_commanded_micros) / 1_000_000)
             ));
         }
         for pull in &particle.pulls {
-            if pull.from == BodyKind::Phi && !self.phi_counts {
+            if pull.from == BodyKind::Phi && self.worker_transfer.is_none() {
                 lines.push("The order pays them more than their own labor".to_owned());
                 continue;
             }
             let money = human_numbers::currency_to_dollar(pull.money_micros.into());
             let what = match pull.from {
-                BodyKind::Phi => "beyond their own labor",
+                BodyKind::Phi => "beyond their own labor, including profit",
                 BodyKind::State | BodyKind::Businesses | BodyKind::Organization => {
                     "in public money"
                 }

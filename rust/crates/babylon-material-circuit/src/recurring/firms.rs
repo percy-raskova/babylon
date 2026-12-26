@@ -606,7 +606,9 @@ fn restock_at_market_price(
             let allowed = part
                 .checked_add(group.carry)
                 .ok_or(MaterialCircuitError::Arithmetic)?;
-            available[slot] = Some(allowed);
+            // When the soonest maker comes first, leave every shortfall for the pass
+            // over routes. Carrying it here would give the next seller first refusal.
+            available[slot] = (!moved::soonest_first(market.catalog)).then_some(allowed);
             position.desired = position.desired.min(allowed).min(policy.maximum_purchase);
         }
         let purse = spendable(state, &accepted.owing, policy)?;

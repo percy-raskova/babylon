@@ -24,49 +24,49 @@ pub(crate) fn resolve(
     opening_sources: &[AdmittedPublicVenueSource],
     rng: RngSeedContext<'_>,
     odds: Option<&CityPdRecordedOdds>,
-) -> Result<(), MaterialWorldError> {
+) -> Result<(), String> {
     let mut pd = candidate
         .city_pd_opening()
         .cloned()
-        .ok_or(MaterialWorldError::Wire)?;
+        .ok_or_else(|| "missing opening register".to_owned())?;
     let decision = pd
         .state
         .last_decision
         .clone()
-        .ok_or(MaterialWorldError::Wire)?;
+        .ok_or_else(|| "missing opening decision".to_owned())?;
     let attendance = candidate.agency_attendance().to_vec();
     let mut venue = candidate
         .register()
         .public_venue()
         .cloned()
-        .ok_or(MaterialWorldError::Wire)?;
+        .ok_or_else(|| "missing venue history".to_owned())?;
     match &decision.decision {
         CityPdDecision::NoCases | CityPdDecision::NoFunds { .. } | CityPdDecision::Waited => {
             if !attendance.is_empty() {
-                return Err(MaterialWorldError::Wire);
+                return Err("unexpected attendance without a visit".to_owned());
             }
         }
         // A detention is decided beside the visit, on the detention record, never in its place.
-        CityPdDecision::Detain(_) => return Err(MaterialWorldError::Wire),
+        CityPdDecision::Detain(_) => return Err("detention in the visit slot".to_owned()),
         CityPdDecision::Selected(intent) => {
             let [funding] = attendance.as_slice() else {
-                return Err(MaterialWorldError::Wire);
+                return Err("expected one attendance record for the selected visit".to_owned());
             };
             let index = pd
                 .state
                 .cases
                 .iter()
                 .position(|case| case.case_id == intent.case_id)
-                .ok_or(MaterialWorldError::Wire)?;
+                .ok_or_else(|| "missing selected case".to_owned())?;
             let original_case = pd.state.cases[index].clone();
             if original_case.status != CityPdCaseStatus::Open
                 || intent.resolve_period != candidate.register().completed_tick()
             {
-                return Err(MaterialWorldError::Wire);
+                return Err("closed case or wrong visit period".to_owned());
             }
             let mut receipt = new_receipt(&pd.config, intent, funding);
             if funding.outcome == AgencyAttendanceOutcome::Paid {
-                let published = crate::public_venue::publish_paid_visit(
+                let published = crate::public_venue::checked_paid_visit(
                     &venue.policy,
                     &pd.config,
                     intent,
@@ -74,10 +74,12 @@ pub(crate) fn resolve(
                     funding,
                     candidate.receipt_bytes(),
                 )
-                .map_err(|_| MaterialWorldError::Wire)?;
+                .map_err(|error| error.to_string())?;
                 venue.records.push(published.record().clone());
                 venue.records.sort_by_key(|row| (row.period, row.source_id));
-                venue.validate().map_err(|_| MaterialWorldError::Wire)?;
+                venue
+                    .validate()
+                    .map_err(|error| format!("venue history: {error}"))?;
                 receipt.shift_receipt_id = Some(published.shift_evidence_id());
                 receipt.payment_receipt_id = Some(published.payment_evidence_id());
                 receipt.player_witness_evidence_id = crate::public_venue::read_public_visit(
@@ -85,29 +87,32 @@ pub(crate) fn resolve(
                     candidate
                         .register()
                         .organizer_config()
-                        .ok_or(MaterialWorldError::Wire)?
+                        .ok_or_else(|| "missing organizer configuration".to_owned())?
                         .controlled_actor_id,
                     &published,
                 )
-                .map_err(|_| MaterialWorldError::Wire)?;
+                .map_err(|error| format!("player witness: {error}"))?;
                 let sources = crate::public_venue::read_public_venue_sources(
                     &venue,
                     pd.config.actor_id,
                     &published,
                     opening_sources,
                 )
-                .map_err(|_| MaterialWorldError::Wire)?;
-                record_acquisitions(&mut pd, &mut receipt, sources, intent.resolve_period)?;
+                .map_err(|error| format!("venue sources: {error}"))?;
+                record_acquisitions(&mut pd, &mut receipt, sources, intent.resolve_period)
+                    .map_err(|error| format!("recording acquisitions: {error}"))?;
                 // The visit closes its case only when it documented something new; otherwise the
                 // case stays open and City PD returns to the venue the next period it can pay for.
                 if receipt.closes_its_case() {
                     pd.state.cases[index].status = CityPdCaseStatus::Closed;
                 }
                 pd.state.cases.sort_by_key(|case| case.case_id);
-                candidate.set_public_venue(catalog, venue, resolver)?;
+                candidate
+                    .set_public_venue(catalog, venue, resolver)
+                    .map_err(|error| format!("binding venue history: {error}"))?;
             }
             let receipt = babylon_practice_contract::finalize_city_pd_receipt(receipt)
-                .map_err(|_| MaterialWorldError::Wire)?;
+                .map_err(|error| format!("finalizing visit receipt: {error}"))?;
             pd.attempts.push(CityPdAttempt {
                 decision: decision.clone(),
                 funding: funding.clone(),
@@ -129,13 +134,16 @@ fn close_period(
     mut pd: CityPdRegister,
     rng: RngSeedContext<'_>,
     odds: Option<&CityPdRecordedOdds>,
-) -> Result<(), MaterialWorldError> {
+) -> Result<(), String> {
     let period = candidate.register().completed_tick();
     let subject = detention_subject(candidate);
-    resolve_detentions(candidate, &mut pd, rng, period, subject.as_ref())?;
-    open_stoppage_case(candidate, &mut pd, period, subject.as_ref())?;
+    resolve_detentions(candidate, &mut pd, rng, period, subject.as_ref())
+        .map_err(|error| format!("resolving detentions: {error}"))?;
+    open_stoppage_case(candidate, &mut pd, period, subject.as_ref())
+        .map_err(|error| format!("opening stoppage case: {error}"))?;
     file_detention_outcome(candidate, &mut pd, period)?;
-    let roll = visit_roll(odds, rng, &pd.config, period)?;
+    let roll = visit_roll(odds, rng, &pd.config, period)
+        .map_err(|error| format!("rolling next visit: {error}"))?;
     let forces = *candidate.forces();
     pd.decide_next(
         catalog,
@@ -147,8 +155,11 @@ fn close_period(
             forces: &forces,
             roll,
         },
-    )?;
-    candidate.set_city_pd(catalog, pd, resolver)
+    )
+    .map_err(|error| format!("next decision: {error}"))?;
+    candidate
+        .set_city_pd(catalog, pd, resolver)
+        .map_err(|error| format!("binding City PD register: {error}"))
 }
 
 /// Recorded odds (Amendment AN) roll on the period's one keyed draw; without them the rotation
@@ -251,10 +262,10 @@ fn file_detention_outcome(
     candidate: &PreparedMaterialWorld,
     pd: &mut CityPdRegister,
     period: u64,
-) -> Result<(), MaterialWorldError> {
+) -> Result<(), String> {
     let before = candidate
         .city_pd_opening()
-        .ok_or(MaterialWorldError::Wire)?;
+        .ok_or_else(|| "missing opening detention register".to_owned())?;
     let outcomes = crate::city_pd_period_events::detention_outcome_events(
         before,
         pd,
@@ -262,7 +273,7 @@ fn file_detention_outcome(
         candidate.register().organizer_config(),
         period,
     )
-    .map_err(|_| MaterialWorldError::Wire)?;
+    .map_err(|error| format!("detention outcome events: {error}"))?;
     let mut began: Vec<_> = pd
         .detention
         .iter_mut()
@@ -270,13 +281,17 @@ fn file_detention_outcome(
         .filter(|row| row.detention.from_period == period)
         .collect();
     if began.len() != outcomes.len() {
-        return Err(MaterialWorldError::Wire);
+        return Err(format!(
+            "{} new detentions but {} outcomes",
+            began.len(),
+            outcomes.len()
+        ));
     }
     for (member, outcome) in outcomes {
         let row = began
             .iter_mut()
             .find(|row| row.detention.participant_id == member)
-            .ok_or(MaterialWorldError::Wire)?;
+            .ok_or_else(|| "detention outcome without a matching member".to_owned())?;
         row.outcome_event = Some(outcome);
     }
     Ok(())

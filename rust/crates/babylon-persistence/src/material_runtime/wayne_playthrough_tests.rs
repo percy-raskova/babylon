@@ -552,6 +552,15 @@ fn world_record(economies: &Economies, receipts: &MaterialTickReceipts) -> Value
         "hours": hours.iter().map(|(economy, hours)| ((*economy).to_owned(), json!(hours.to_string()))).collect::<Map<_, _>>(),
         "wages_micros": wages.iter().map(|(economy, wages)| ((*economy).to_owned(), json!(wages.to_string()))).collect::<Map<_, _>>(),
         "owner_payouts_across": payouts.iter().map(|((from, to), paid)| json!([from, to, paid.to_string()])).collect::<Vec<_>>(),
+        // Orders describe intentions. These are hours withheld at the close,
+        // including whole groups. Keep the full workplace identity for the join.
+        "strike_hours": receipts.withheld.iter()
+            .map(|row| json!({
+                "site": row.site_id.as_bytes(),
+                "hours": row.withheld_hours,
+                "rolls": row.rolls_hours,
+            }))
+            .collect::<Vec<_>>(),
         "shortage_prices": shortage_prices(receipts),
     })
 }
@@ -1820,13 +1829,13 @@ fn wayne_playthrough() {
         });
         writeln!(out, "{record}").expect("the period is written");
         out.flush().expect("the record is flushed");
+        assert!(!failed, "period {period} could not advance: {committed:?}");
         println!(
             "PLAY period {period} -> {} choice={} why=\"{why}\" advance {advance_s:.1}s turn {:.1}s",
             period + 1,
             serde_json::to_string(&choice).unwrap_or_default(),
             turn.elapsed().as_secs_f64()
         );
-        assert!(!failed, "the period was refused: {committed:?}");
     }
     // The last close's snapshot, so the record holds what the player sees after the final period.
     if let Ok(snapshot) = runtime.organizer_snapshot() {

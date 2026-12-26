@@ -1,5 +1,6 @@
 //! Evidence joins for the independently published public workplace desk.
 //! The caller must provide evidence from an admitted committed period.
+use crate::material_world::{MaterialTickReceipts, MaterialWorldError};
 use babylon_kernel::content_digest;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::{
@@ -810,12 +811,68 @@ pub fn publish_paid_visit(
     funding: &AgencyObservationFundingReceipt,
     receipt_bytes: &[u8],
 ) -> Result<PaidVisitPublication, PublicVenueEvidenceError> {
+    checked_paid_visit(policy, config, intent, case, funding, receipt_bytes)
+        .map_err(|failure| failure.evidence())
+}
+
+/// A refused shift is distinct from a material close that did not decode. Keep the
+/// public evidence contract while identifying the failed check for the tick runner.
+#[derive(Debug)]
+pub(crate) enum PaidVisitRefusal {
+    Selection(PublicVenueEvidenceError),
+    Receipts(MaterialWorldError),
+    Payment(PublicVenueEvidenceError),
+}
+
+impl PaidVisitRefusal {
+    const fn evidence(&self) -> PublicVenueEvidenceError {
+        match self {
+            Self::Selection(error) | Self::Payment(error) => *error,
+            Self::Receipts(_) => PublicVenueEvidenceError::InvalidPaidEvidence,
+        }
+    }
+}
+
+impl Display for PaidVisitRefusal {
+    fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
+        match self {
+            Self::Selection(error) => write!(f, "visit selection: {error}"),
+            Self::Receipts(error) => write!(f, "decoding the visit's material receipts: {error}"),
+            Self::Payment(error) => write!(f, "visit payment: {error}"),
+        }
+    }
+}
+
+pub(crate) fn checked_paid_visit(
+    policy: &PublicVenuePolicy,
+    config: &CityPdConfig,
+    intent: &CityPdIntent,
+    case: &CityPdCase,
+    funding: &AgencyObservationFundingReceipt,
+    receipt_bytes: &[u8],
+) -> Result<PaidVisitPublication, PaidVisitRefusal> {
+    validate_paid_selection(policy, config, intent, case, funding)
+        .map_err(PaidVisitRefusal::Selection)?;
+    let decoded = visit_receipts(receipt_bytes)?;
+    join_paid_visit(policy, config, intent, case, funding, &decoded)
+        .map_err(PaidVisitRefusal::Payment)
+}
+
+fn visit_receipts(bytes: &[u8]) -> Result<MaterialTickReceipts, PaidVisitRefusal> {
+    crate::material_world::decode_material_receipts(bytes).map_err(PaidVisitRefusal::Receipts)
+}
+
+fn join_paid_visit(
+    policy: &PublicVenuePolicy,
+    config: &CityPdConfig,
+    intent: &CityPdIntent,
+    case: &CityPdCase,
+    funding: &AgencyObservationFundingReceipt,
+    decoded: &MaterialTickReceipts,
+) -> Result<PaidVisitPublication, PublicVenueEvidenceError> {
     use babylon_material_circuit::{AccountId, MoneyLocation, MoneyTransferPurpose};
     use PublicVenueEvidenceError::{InvalidPaidEvidence as Invalid, InvalidPolicy};
-    validate_paid_selection(policy, config, intent, case, funding)?;
     let input = &funding.input;
-    let decoded =
-        crate::material_world::decode_material_receipts(receipt_bytes).map_err(|_| Invalid)?;
     if decoded.resolve_tick != intent.resolve_period {
         return Err(Invalid);
     }
@@ -1468,4 +1525,25 @@ pub fn public_visit_access_identity(
         b"babylon.public-venue.player-access.v1",
         &[&visit_core_id, &source_id, &reader_actor_id.to_be_bytes()],
     )
+}
+
+#[cfg(test)]
+mod paid_visit_tests {
+    use super::{PaidVisitRefusal, PublicVenueEvidenceError};
+    use crate::material_world::MaterialWorldError;
+
+    #[test]
+    fn visit_distinguishes_malformed_material_receipts_from_invalid_payments() {
+        let invalid = PublicVenueEvidenceError::InvalidPaidEvidence;
+        let receipts = super::visit_receipts(&[]).expect_err("the empty close is not a receipt");
+        let payment = PaidVisitRefusal::Payment(invalid);
+        assert!(matches!(
+            receipts,
+            PaidVisitRefusal::Receipts(MaterialWorldError::Wire)
+        ));
+        assert_eq!(receipts.evidence(), invalid);
+        assert_eq!(payment.evidence(), invalid);
+        assert!(receipts.to_string().contains("material receipts"));
+        assert!(payment.to_string().contains("visit payment"));
+    }
 }

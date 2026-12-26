@@ -102,6 +102,42 @@ impl CapturedEconomicCatalog {
         };
         result.map_err(EconomicCatalogError::from)
     }
+    /// The strike playtest uses the admitted national seed and rules with extra test fields.
+    /// Keep its graph identity distinct from the campaign whose catalog supplied the seed.
+    #[cfg(test)]
+    pub(crate) fn strike_test_graph(
+        &self,
+        opening: &ReplayTickSession<HypergraphStore>,
+        declarations: &str,
+    ) -> Result<ReplayTickSession<HypergraphStore>> {
+        let CapturedSources::National(sources) = &self.sources else {
+            panic!("the strike fixture uses the national campaign");
+        };
+        let instances = super::graph::national_seed(
+            &self.input.scenario_id,
+            &self.opening,
+            sources,
+            self.input.organizer.as_ref(),
+            self.input.city_pd.as_ref(),
+        )?;
+        let mut content = opening.content_digest().clone();
+        content.defines_hash = babylon_kernel::content_digest::sha256_of(
+            &[content.defines_hash.as_slice(), declarations.as_bytes()].concat(),
+        );
+        ReplayTickSession::new_with_graph_seed(
+            declarations,
+            self.prelude()?,
+            self.source_text(K::Rules)?,
+            HypergraphStore::new(),
+            opening.session_identity().clone(),
+            opening.rng_seed(),
+            content,
+            opening.reference_digest(),
+            self.material_geography()?,
+            &instances,
+        )
+        .map_err(EconomicCatalogError::from)
+    }
     fn material_geography(&self) -> Result<MaterialState> {
         let geography = match &self.sources {
             CapturedSources::Michigan(_) => MaterialGeography::MichiganControl {

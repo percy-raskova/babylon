@@ -19,7 +19,8 @@
 //! 1, 2, 3 and 6 read. `BABYLON_PLAYTHROUGH_WORLD=on` also reads each close's receipts economy by economy (the
 //! hours worked, the wages accrued and the owners' payouts across a border, criterion 6): it prepares each period
 //! once more before the runtime does, so a period takes about twice as long, and records whether the receipts it
-//! read are the ones the runtime committed.
+//! read are the ones the runtime committed. If the scenario declares STRIKE, the report compares each
+//! committed period's graph with the strikes reconstructed from the receipts.
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
@@ -28,6 +29,7 @@ use std::io::Write as _;
 use std::time::Instant;
 
 use babylon_bsl::structural_verbs::CollectingSink;
+use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_graph::stable_element::StableElementKey;
 use babylon_graph::substrate::GraphSubstrate;
 use babylon_kernel::currency::Currency;
@@ -47,6 +49,7 @@ use babylon_practice_contract::{
     TreeKind, ENGAGEMENT_HAND_MAX, ENGAGEMENT_PLAY_MAX, ENGAGEMENT_READINESS_UNITS,
     ENGAGEMENT_UNUSED, ORGANIZER_MAX_ASKED_STEPS,
 };
+use babylon_tick::material_replay::MaterialReplaySession;
 use babylon_tick::material_staffing::EMPLOYED_POPULATION;
 use babylon_tick::material_world::{self, CityPdRegister, MaterialTickReceipts};
 use postgres::Config;
@@ -56,6 +59,7 @@ use uuid::Uuid;
 use super::DurableMaterialRuntime;
 use crate::economic_catalog::{self, CapturedEconomicCatalog, EconomicOpening};
 use crate::identity::CampaignId;
+use crate::organizer_runtime::strike_ledger::{self, StrikeLedger};
 use crate::organizer_runtime::{OrganizerEngagementOffer, OrganizerSnapshot};
 
 /// The campaign of every run: each run has its own database.
@@ -670,6 +674,25 @@ fn prepared_receipts(
     )
     .map_err(|error| format!("the workplaces' hours: {error:?}"))?;
     Ok((receipts, candidate.identity().receipt_digest()))
+}
+
+/// A resumed or incomplete run lacks the full receipt history. Keep the graph reading
+/// and leave the comparison unknown until a complete playthrough verifies it.
+fn strikes_record(
+    ledger: Option<&StrikeLedger>,
+    session: &MaterialReplaySession<HypergraphStore>,
+) -> Value {
+    let told = strike_ledger::on_the_graph(session);
+    json!({
+        "as_the_books_tell": ledger.map(|book| told == book.strikes()),
+        "strikes": told.iter().map(|strike| json!({
+            "began": strike.began,
+            "turns": strike.turns,
+            "end": strike.end,
+            "groups": strike.parts.len(),
+            "hours": strike.parts.values().map(|(hours, _)| hours).sum::<u64>(),
+        })).collect::<Vec<_>>(),
+    })
 }
 
 fn truncated(text: String, limit: usize) -> String {
@@ -1847,6 +1870,11 @@ fn wayne_playthrough() {
         campaign,
     )
     .expect("the national game captures");
+    let read_strikes = read_world
+        && captured
+            .scenario_source()
+            .expect("the campaign's graph")
+            .contains("HyperedgeType/STRIKE");
     let sites = wayne_sites(captured.opening());
     let economies = Economies::read(captured.opening());
     let foundation = captured
@@ -1913,6 +1941,8 @@ fn wayne_playthrough() {
         ..Player::default()
     };
     let mut nonce = 1_u64;
+    let mut ledger =
+        (read_strikes && runtime.session().completed_tick() == 0).then(StrikeLedger::default);
     loop {
         let turn = Instant::now();
         let snapshot = match runtime.organizer_snapshot() {
@@ -2005,13 +2035,27 @@ fn wayne_playthrough() {
         let advance = Instant::now();
         let actions = runtime.next_action_batch().expect("the period's actions");
         let world = read_world.then(|| prepared_receipts(&runtime, &actions));
+        if let Some(Ok((receipts, _))) = &world {
+            if let Some(book) = &mut ledger {
+                book.period(runtime.session().material(), &receipts.withheld);
+            }
+        } else {
+            ledger = None;
+        }
         let advance = if read_world { Instant::now() } else { advance };
         let committed = runtime.advance_and_commit(&mut CollectingSink::default(), &actions);
         let advance_s = advance.elapsed().as_secs_f64();
         let world = world.map(|prepared| match (prepared, &committed) {
             (Ok((receipts, digest)), Ok(tick)) => {
                 let mut record = world_record(&economies, &receipts);
-                record["receipts_match"] = json!(digest == tick.receipt_digest());
+                let matches = digest == tick.receipt_digest();
+                record["receipts_match"] = json!(matches);
+                if !matches {
+                    ledger = None;
+                }
+                if read_strikes {
+                    record["strikes"] = strikes_record(ledger.as_ref(), runtime.session());
+                }
                 record
             }
             (Ok(_), Err(_)) => json!({"receipts_match": false, "error": "the period was refused"}),

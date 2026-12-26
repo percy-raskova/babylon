@@ -213,9 +213,8 @@ fn round2_storage_refuses_payment_before_reservation() {
 #[test]
 fn common_harvest_and_cadre_survive_typed_storage_together() {
     use babylon_material_circuit::{
-        close_material_period_with_orders, common_harvests_of, off_the_job_of, CircuitAccounting,
-        CommonHarvestOrder, OffTheJobOrder, PeriodOrders, PublicBudget, PublicSpendingRule,
-        StaffingMemberId,
+        CircuitAccounting, CommonHarvestOrder, OffTheJobOrder, PeriodOrders, PublicBudget,
+        PublicSpendingRule, StaffingMemberId,
     };
 
     let (catalog, mut opening) = control::opening_with_cash(20_000_000_000, 0);
@@ -256,10 +255,12 @@ fn common_harvest_and_cadre_survive_typed_storage_together() {
             .to_vec(),
         ..PeriodOrders::none(1)
     };
-    let result = close_material_period_with_orders(&catalog, &opening, None, &orders)
-        .expect("the ordered period closes")
-        .finish_with_workforce(&catalog, control::labor(2), control::members(2))
-        .expect("the next workforce opens");
+    let result = babylon_material_circuit::close_material_period_with_orders(
+        &catalog, &opening, None, &orders,
+    )
+    .expect("the ordered period closes")
+    .finish_with_workforce(&catalog, control::labor(2), control::members(2))
+    .expect("the next workforce opens");
     let canonical = material_world::encode_material_receipts(&catalog, 1, &result)
         .expect("the real close has canonical receipts");
     let admitted = AdmittedReceipts::new(&canonical, None).expect("typed admission");
@@ -283,8 +284,14 @@ fn common_harvest_and_cadre_survive_typed_storage_together() {
             .sum::<u64>(),
         12
     );
-    assert_eq!(decoded.common_harvests, common_harvests_of(&result.orders));
-    assert_eq!(decoded.off_the_job, off_the_job_of(&result.orders));
+    assert_eq!(
+        decoded.common_harvests,
+        babylon_material_circuit::common_harvests_of(&result.orders)
+    );
+    assert_eq!(
+        decoded.off_the_job,
+        babylon_material_circuit::off_the_job_of(&result.orders)
+    );
     let [paid, looking] = decoded.off_the_job.as_slice() else {
         panic!("both roster entries must survive the close");
     };

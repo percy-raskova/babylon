@@ -6,6 +6,8 @@
 //! has no identity while the rule is read. Its name stands for a slot instead, and a slot is good for the only two
 //! places a new element is named again in the same list: an end of an edge and a member of a hyperedge.
 
+mod roster;
+
 use std::collections::BTreeMap;
 
 use crate::evaluator::{EvalCode, EvalEnv, EvalError, Value};
@@ -196,11 +198,20 @@ impl EffectExecutor<'_> {
                 let hyperedge_type = Self::enum_member(hyperedge_type)?.to_owned();
                 refuse_membership_fields(self.types, &hyperedge_type)
                     .map_err(structural_verbs::plain)?;
-                let members = members
-                    .iter()
-                    .skip(1)
-                    .map(|member| self.named_node(member, env, host, fuel))
-                    .collect::<Result<Vec<_>, _>>()?;
+                let members = match members.first() {
+                    Some(SExpr::Atom(Atom::Symbol(head))) if head == "members-where" => {
+                        roster::select(members, env, host, fuel)?
+                    }
+                    Some(SExpr::Atom(Atom::Symbol(head))) if head == "members" => members[1..]
+                        .iter()
+                        .map(|member| self.named_node(member, env, host, fuel))
+                        .collect::<Result<Vec<_>, _>>()?,
+                    _ => {
+                        return Err(structural_verbs::plain(
+                            "add-hyperedge needs members or members-where",
+                        ))
+                    }
+                };
                 let fields = self.real_inits(verb, inits, env, host, fuel)?;
                 let stem = self.declare(name, None, env)?;
                 Ok(ShapeChange::AddHyperedge {
@@ -588,12 +599,27 @@ impl ShapeChecker<'_> {
             (
                 "add-hyperedge",
                 [_, hyperedge_type, SExpr::Atom(Atom::Symbol(name)), SExpr::List(members), inits @ ..],
-            ) if members.len() > 1
-                && matches!(&members[0], SExpr::Atom(Atom::Symbol(head)) if head == "members") =>
-            {
+            ) => {
                 refuse_membership_fields(self.types, enum_operand(verb, hyperedge_type)?)?;
-                for member in &members[1..] {
-                    self.named(member, scope)?;
+                match members.first() {
+                    Some(SExpr::Atom(Atom::Symbol(head))) if head == "members-where" => {
+                        roster::parse(members)?;
+                        for operand in &members[2..] {
+                            self.expression(operand)?;
+                        }
+                    }
+                    Some(SExpr::Atom(Atom::Symbol(head)))
+                        if head == "members" && members.len() > 1 =>
+                    {
+                        for member in &members[1..] {
+                            self.named(member, scope)?;
+                        }
+                    }
+                    _ => {
+                        return Err(
+                            "add-hyperedge requires members or members-where (§2.8)".to_owned()
+                        )
+                    }
                 }
                 self.inits(inits)?;
                 declare(verb, name, scope)
@@ -628,6 +654,9 @@ impl ShapeChecker<'_> {
             SExpr::List(items) => {
                 let mut rest = items.as_slice();
                 if let Some(SExpr::Atom(Atom::Symbol(head))) = items.first() {
+                    if head=="members-where" {
+                        return Err("members-where stands only as the roster of add-hyperedge".to_owned());
+                    }
                     if SHAPE_VERBS.contains(&head.as_str()) {
                         return Err(format!(
                             "({head} …) changes the graph's shape and stands only as an effect, under guard or \
@@ -732,6 +761,9 @@ mod tests {
             "(add-node NodeType/ORGANIZATION local) (update-node local organization/members (set 1))",
             "(add-node NodeType/ORGANIZATION local) (emit EventType/FOUNDED (local 1) (who local))",
             "(add-node NodeType/ORGANIZATION local) (remove-node local)",
+            // A minted slot is still unavailable to any pre-state query.
+            "(add-node NodeType/ORGANIZATION local) (add-hyperedge HyperedgeType/FRONT f \
+                (members-where NodeType/ORGANIZATION (nodes NodeType/ORGANIZATION) (= it local)))",
         ] {
             let refusal = check(effects).expect_err(effects);
             assert!(refusal.contains("minted name local"), "{effects}: {refusal}");

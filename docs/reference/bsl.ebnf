@@ -591,10 +591,13 @@ update-op   ::= "(" "add"   expr ")"                          /* §2.8 */
                    estate reaches for — is E-PARSE-015 (§3.8 item 1). */
 
 members     ::= "(" "members" member-item+ ")"                /* §2.8 */
-                /* `+` makes a zero-member hyperedge unexpressible; the
-                   upper end is the declared `:max-members` (§3.7),
-                   checked STATICALLY because the list length is fixed in
-                   the source text (E-LOAD-042). */
+              | "(" "members-where" enum-ref query elem-name?
+                                    cond ")"
+                /* A rule may select live nodes with nodes, neighbors or
+                   members-of. The NodeType filters before the condition.
+                   The list length or query ceiling must fit :max-members
+                   (E-LOAD-042). An empty selection is E-EVAL-031.
+                   D230 refuses minting a tie with membership fields. */
 
 member-item ::= expr                                          /* §2.8 */
               | "(" "member" enum-ref expr field-init* ")"

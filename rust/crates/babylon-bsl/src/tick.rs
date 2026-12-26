@@ -1724,6 +1724,72 @@ mod tests {
     }
 
     #[test]
+    fn members_where_preserves_minted_slots_names_and_the_pre_state() {
+        use babylon_graph::memory::MemoryGraph;
+        use babylon_graph::substrate::{GraphSubstrate, HyperedgeId, NodeId};
+
+        let mut graph = MemoryGraph::new();
+        let site = graph.add_node("TERRITORY").expect("site");
+        graph
+            .update_node(site, "territory/heat", 3.0)
+            .expect("heat");
+        let past = graph.add_node("TERRITORY").expect("past");
+        graph
+            .remove_node(past)
+            .expect("leave a gap in the allocator");
+        let mut fixture = Fixture::new(
+            HashMap::from([(
+                "territory/heat".to_owned(),
+                territory_field(FieldKind::Extensive),
+            )]),
+            HashMap::new(),
+        );
+        fixture.ceilings = CardinalityCeilings::new(
+            HashMap::from([("NodeType/TERRITORY".to_owned(), 2)]),
+            HashMap::from([("HyperedgeType/FRONT".to_owned(), 2)]),
+        );
+        let rule = r#"(rule geography/organize
+          :role mechanic :evidence derived :material-basis "the actor remembers the previous territory"
+          :fuel 256
+          (bindings (binding heat :field territory/heat))
+          (effects
+            (add-node NodeType/TERRITORY local (territory/heat heat))
+            (add-hyperedge HyperedgeType/FRONT listed (members self local))
+            (add-hyperedge HyperedgeType/FRONT acting
+              (members-where NodeType/TERRITORY (nodes NodeType/TERRITORY)
+                (> (field-of it territory/heat) 0)))))"#;
+        let bound = fixture.load(rule, "organize.bsl").static_bound;
+        let loaded = fixture.load(&rule.replace("256", &bound.to_string()), "organize.bsl");
+        let outcome = super::run_fixture_rule(
+            &loaded,
+            &fixture.types,
+            &fixture.enums,
+            &crate::intrinsic_host::EmptyIntrinsicHost,
+            &mut graph,
+            &mut CollectingSink::default(),
+            &fixture.intrinsics,
+            &DefinesEnv::new(),
+            1,
+            None,
+            &test_session(),
+            None,
+        )
+        .expect("the static bound covers both roster forms");
+        let names = outcome.shape.expect("the sealed names advance");
+        assert_eq!(names.node_handle_by_local_name("local-m2"), Ok(NodeId(2)));
+        assert_eq!(
+            names.hyperedge_handle_by_local_name("listed-m0"),
+            Ok(HyperedgeId(0))
+        );
+        assert_eq!(
+            names.hyperedge_handle_by_local_name("acting-m1"),
+            Ok(HyperedgeId(1))
+        );
+        assert_eq!(graph.members_of(HyperedgeId(0)), Ok(vec![site, NodeId(2)]));
+        assert_eq!(graph.members_of(HyperedgeId(1)), Ok(vec![site]));
+    }
+
+    #[test]
     fn observed_write_attribution_uses_the_governed_loaded_rule_identity() {
         use babylon_graph::memory::MemoryGraph;
         use babylon_graph::substrate::GraphSubstrate;

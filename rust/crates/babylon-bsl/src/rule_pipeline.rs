@@ -1219,6 +1219,59 @@ mod shape_verb_tests {
     }
 
     #[test]
+    fn members_where_checks_payload_scope_and_ceiling_at_load() {
+        let mut ctx = load_ctx();
+        ctx.types = Box::leak(Box::new(TypeEnv {
+            membership_fields: BTreeMap::from([("front/hours".to_owned(), "TERRITORY".to_owned())]),
+            fields: HashMap::new(),
+            exemptions: &[],
+        }));
+        ctx.ceilings = Box::leak(Box::new(CardinalityCeilings::new(
+            HashMap::from([("NodeType/TERRITORY".to_owned(), 3)]),
+            HashMap::from([
+                ("HyperedgeType/FRONT".to_owned(), 3),
+                ("HyperedgeType/COUNCIL".to_owned(), 3),
+                ("HyperedgeType/PAIR".to_owned(), 2),
+            ]),
+        )));
+        let load = |kind: &str, roster: &str| {
+            super::load_rule(
+                &format!(
+                    r#"(rule geography/mint :role mechanic :evidence derived :material-basis "x" :fuel 128
+              (bindings)
+              (effects (guard #t (add-hyperedge HyperedgeType/{kind} action {roster}))))"#
+                ),
+                &ctx,
+            )
+        };
+        let roster = "(members-where NodeType/TERRITORY (nodes NodeType/TERRITORY) :as g (= g g))";
+        load("COUNCIL", roster).expect("named query");
+        assert_eq!(
+            load("PAIR", roster).expect_err("over ceiling").spec_code(),
+            Some("E-LOAD-042")
+        );
+        assert!(matches!(
+            load("FRONT", roster),
+            Err(LoadError::MisplacedShapeVerb(_))
+        ));
+        assert!(load(
+            "COUNCIL",
+            "(members-where NodeType/TERRITORY (edges EdgeType/ROAD) #t)"
+        )
+        .is_err());
+
+        for (invalid, code) in [
+            ("(members-where NodeType/TERRITORY (nodes NodeType/TERRITORY))", "E-PARSE-042"),
+            ("(members-where EdgeType/ROAD (nodes NodeType/TERRITORY) #t)", "E-TYPE-011"),
+            ("(members-where NodeType/TERRITORY (neighbors g EdgeType/ROAD :in NodeType/TERRITORY) :as g #t)", "E-TYPE-012"),
+            ("(members-where NodeType/TERRITORY (nodes NodeType/TERRITORY) #t (front/hours 1))","E-PARSE-042"),
+        ] {
+            let err=load("COUNCIL",invalid).expect_err("malformed roster refused");
+            assert_eq!(err.spec_code(), Some(code),"{invalid} gave {err}");
+        }
+    }
+
+    #[test]
     fn a_membership_field_through_a_hyperedge_form_refuses_at_load() {
         let mut ctx = load_ctx();
         ctx.types = Box::leak(Box::new(TypeEnv {

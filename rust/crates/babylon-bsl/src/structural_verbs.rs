@@ -3878,6 +3878,71 @@ mod tests {
     }
 
     #[test]
+    fn members_where_uses_pre_state_even_when_the_underlying_act_changes() {
+        let mut world = membership_world();
+        world
+            .run(
+                "(effects
+            (update-membership n1 g2 nation/mass (set 0))
+            (add-hyperedge HyperedgeType/CELL acting
+              (members-where NodeType/SOCIAL_CLASS (members-of n1 HyperedgeType/NATION) :as group
+                (> (membership-field-of n1 group nation/mass) 4))))",
+            )
+            .expect("one group passed the condition before the update");
+        let tie = world.graph.hyperedges("CELL")[1];
+        let ben = world.graph.nodes("SOCIAL_CLASS")[1];
+        assert_eq!(world.graph.members_of(tie), Ok(vec![ben]));
+        assert_eq!(world.mass("n1", "g2").to_bits(), 0_f64.to_bits());
+    }
+
+    #[test]
+    fn members_where_keeps_each_workplaces_incoming_neighbors_separate() {
+        let mut world = membership_world();
+        let groups = world.graph.nodes("SOCIAL_CLASS");
+        for (name, workers) in [
+            ("plant", vec![groups[0], groups[2]]),
+            ("mill", vec![groups[1]]),
+        ] {
+            let site = world.graph.add_node("WORKPLACE").expect("workplace");
+            world.bindings.insert(name.to_owned(), Value::NodeRef(site));
+            for group in workers {
+                world
+                    .graph
+                    .add_edge("STRUCK", group, site, 1.0)
+                    .expect("strike at this site");
+            }
+        }
+        world.run("(effects
+            (add-hyperedge HyperedgeType/CELL first
+              (members-where NodeType/SOCIAL_CLASS (neighbors plant EdgeType/STRUCK :in NodeType/SOCIAL_CLASS) #t))
+            (add-hyperedge HyperedgeType/CELL second
+              (members-where NodeType/SOCIAL_CLASS (neighbors mill EdgeType/STRUCK :in NodeType/SOCIAL_CLASS) #t)))")
+            .expect("the two ties are made from the same opening graph");
+        let cells = world.graph.hyperedges("CELL");
+        assert_eq!(
+            world.graph.members_of(cells[1]),
+            Ok(vec![groups[0], groups[2]])
+        );
+        assert_eq!(world.graph.members_of(cells[2]), Ok(vec![groups[1]]));
+    }
+
+    #[test]
+    fn members_where_refuses_an_empty_result_before_applying_any_changes() {
+        let mut world = membership_world();
+        let err = world
+            .run(
+                "(effects
+            (remove-node g3)
+            (add-hyperedge HyperedgeType/CELL empty
+              (members-where NodeType/SOCIAL_CLASS (nodes NodeType/PERIPHERY) #t)))",
+            )
+            .expect_err("query without a matching member must fail");
+        assert_eq!(err.code, Some(EvalCode::ExistenceDiscipline));
+        assert_eq!(world.graph.nodes("SOCIAL_CLASS").len(), 3);
+        assert_eq!(world.graph.hyperedges("CELL").len(), 1);
+    }
+
+    #[test]
     fn update_membership_under_each_update_op() {
         let mut world = membership_world();
         for (op, expected) in [
@@ -4154,6 +4219,27 @@ mod tests {
             2_000_000,
             "a refusal writes nothing"
         );
+    }
+
+    #[test]
+    fn members_where_filters_workplaces_before_reading_household_fields() {
+        let mut world = money_world();
+        world
+            .run(
+                "(effects (add-hyperedge HyperedgeType/COMMITTEE selected
+          (members-where NodeType/HOUSEHOLD (members-of staff HyperedgeType/WORKFORCE)
+            (> (membership-field-of staff it workforce/employed) 0))))",
+            )
+            .expect("the workplace has no employed field and must be skipped before the condition");
+        let tie = world.graph.hyperedges("COMMITTEE")[0];
+        assert_eq!(world.graph.members_of(tie), Ok(vec![world.home]));
+        assert!(world
+            .run(
+                "(effects (add-hyperedge HyperedgeType/WORKFORCE forbidden
+          (members-where NodeType/HOUSEHOLD (nodes NodeType/HOUSEHOLD) #t)))"
+            )
+            .is_err());
+        assert_eq!(world.graph.hyperedges("WORKFORCE").len(), 2);
     }
 
     #[test]

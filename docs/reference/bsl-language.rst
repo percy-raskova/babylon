@@ -1718,6 +1718,8 @@ the static bound of §3.7 is computable.
                    | "(" "set"   <expr> ")"
                    | "(" "scale" <expr> ")"
    <members>     ::= "(" "members" <member-item>+ ")"
+                   | "(" "members-where" <enum-ref> <query> <elem-name>?
+                         <cond> ")"
    <member-item> ::= <expr>
                    | "(" "member" <enum-ref> <expr> <field-init>* ")"
    <field-init>  ::= "(" <qname> <expr> ")"
@@ -1781,13 +1783,11 @@ machine does not admit from its current one is ``E-EVAL-030``, and a store
 outside the target field's declared range is ``E-EVAL-020`` (§3.3) — never a
 clamp, never a silent no-op.
 
-``add-hyperedge``'s ``<enum-ref>`` is a ``HyperedgeType`` member, its ``<expr>``
-is the new hyperedge's id (as ``add-node``'s is a node id), and ``<members>``
-names its member nodes. The grammar's ``<member-item>+`` makes a **zero-member
-hyperedge unexpressible**; the upper end is the declared ``:max-members``
-ceiling of §3.7, checked statically. A member item is a bare ``<expr>`` where
-the hyperedge type carries no membership payload, and the annotated ``member``
-form where it does — the Amendment AG ruling below.
+The first operand of ``add-hyperedge`` names the ``HyperedgeType``. The second
+is the symbol used to name the new tie (D230). A rule can list members with
+``members`` or select them with ``members-where``. In either case the type
+must declare enough room for the whole roster (§3.7). The mint-time restriction
+on membership payloads still applies (§2.12).
 
 **[draft ruling — Phase 1 review]** *Id operands are effect-list-scoped
 names* (implementation-discovered, 2026-07-30, Phase 1 Task 16). The id
@@ -1992,6 +1992,33 @@ not exist, adding a hyperedge id that already exists, naming a member node that
 does not exist, and naming the **same member twice** in one ``<members>`` list
 are all ``E-EVAL-031``. Members are a set; a duplicate is an authoring bug, and
 it is never silently deduplicated.
+
+**Choosing members by an act on record.** The following effect groups the
+households that struck at this workplace during the given turn. It reads an
+existing record of the act.
+
+.. code-block:: scheme
+
+   (guard (exists (neighbors self EdgeType/STRUCK :in NodeType/HOUSEHOLD)
+            (= (field-of (edge-between EdgeType/STRUCK it self) struck/turn) now))
+     (add-hyperedge HyperedgeType/PICKET together
+       (members-where NodeType/HOUSEHOLD
+         (neighbors self EdgeType/STRUCK :in NodeType/HOUSEHOLD) :as worker
+         (= (field-of (edge-between EdgeType/STRUCK worker self) struck/turn) now))
+       (picket/turn now)))
+
+The query must yield nodes through ``nodes``, ``neighbors`` or ``members-of``.
+The declared ``NodeType`` filters the results before the condition runs. A
+workplace in a workforce therefore never enters a test of a household field.
+The condition is required and can refer to the current node as ``it`` or by
+its ``:as`` name. A name introduced here is local to the condition.
+
+The rule reads the graph as it stood before any of its changes. A node minted
+in the same effect list can stand in a listed roster under D230 but cannot
+enter a query. An empty selection raises ``E-EVAL-031``. Guard the effect with
+``exists`` when the selection may be empty. A query may read an existing
+membership field. D230 still refuses minting a tie of any type that declares
+membership fields.
 
 **Prohibited.** There is no I/O, no time source other than a ``:tick``
 binding, no
@@ -3276,6 +3303,7 @@ and are **pinned by conformance vector; revising them is a vector re-bless**
    cost(select-max | select-min)                         ; §2.7, R9 C5
                                 = 2 + cost(query)
                                     + ceiling(query) × cost(score)
+   cost(members-where)          = cost(query) + ceiling(query) × cost(cond)
    cost(for-each)                                        ; §2.8, R9 C6
                                 = 2 + cost(query)
                                     + ceiling(query) × Σ cost(effect-items)
@@ -3354,7 +3382,8 @@ mandates is also the one whose static bound stays computable at national scale.
 the Power-of-10 Rule 2 claim is a static property rather than a dynamic trap.
 An ``add-hyperedge`` whose ``<members>`` list is longer than the declared
 ``:max-members`` is ``E-LOAD-042`` — the list's length is fixed in the source
-text, so that check is **static**, not a runtime one. A hydration that
+text. For ``members-where`` the load check uses the full query ceiling,
+even if the condition might keep only a few members. A hydration that
 exceeds a declared ceiling — including a hydrated hyperedge carrying more
 members than ``:max-members`` — is itself a III.11 load failure
 (``E-LOAD-041``). The runtime meter of §4.5 remains as the backstop.
@@ -4790,7 +4819,7 @@ AST — a property implementations should exercise as a round-trip property test
 ``update-node``, ``update-edge``,
 ``add-node``, ``remove-node``, ``add-edge``, ``remove-edge``,
 ``add-hyperedge``, ``update-hyperedge``, ``remove-hyperedge``, ``members``,
-``member``, ``membership-field-of``, ``update-membership``,
+``members-where``, ``member``, ``membership-field-of``, ``update-membership``,
 ``emit``, ``add``, ``sub``, ``set``, ``scale``, ``anchor``, ``deffield``,
 ``intrinsic``, ``manifest``, ``ceiling``, ``rung``, ``adjunction``,
 ``defenum``, ``defvocabulary``), plus the synthetic tag ``opt`` for a

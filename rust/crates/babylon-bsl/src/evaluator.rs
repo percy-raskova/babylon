@@ -528,10 +528,10 @@ pub(crate) fn require_graph<'a>(
 /// `add-edge`, `remove-edge`, `add-hyperedge`, `remove-hyperedge`) plus
 /// `emit`. Those eleven, plus the probability kernel's `choose`, `guard` and
 /// `for-each`, the four update-ops
-/// (`add`/`sub`/`set`/`scale`), and the two list forms (`members`,
-/// `member`) — 20 in all. (`update-membership`, `member` and `membership-field-of` joined
+/// (`add`/`sub`/`set`/`scale`), and the three roster forms (`members`,
+/// `members-where`, `member`) — 21 in all. (`update-membership`, `member` and `membership-field-of` joined
 /// `RESERVED_FORM_TAGS` with #653, closing the reservation gap this paragraph once filed.)
-const EFFECT_POSITION_ONLY: [&str; 20] = [
+const EFFECT_POSITION_ONLY: [&str; 21] = [
     "choose",
     "guard",
     "for-each",
@@ -551,6 +551,7 @@ const EFFECT_POSITION_ONLY: [&str; 20] = [
     "set",
     "scale",
     "members",
+    "members-where",
     "member",
 ];
 

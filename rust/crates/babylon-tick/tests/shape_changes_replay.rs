@@ -305,3 +305,59 @@ fn a_coalition_is_the_partners_whose_agreements_hold_and_ends_with_the_last_of_t
     play(&mut session);
     assert_eq!(coalition(&session), [[""; 0]; 0]);
 }
+
+#[test]
+fn a_query_roster_reopens_and_follows_the_agreements_that_remain() {
+    // Rebuild the group from the current agreements each period. Include the organizer
+    // in a live coalition and stop creating ties once the last agreement lapses.
+    let rules = format!(
+        r#"{LAPSE}
+(rule organization/roster
+  :role mechanic :evidence designed :material-basis "a test world: only current agreements count"
+  :fuel 1000
+  (anchor :after ooda)
+  (bindings (binding members :field organization/members))
+  (when (> members 0))
+  (effects
+    (for-each (hyperedges-of self HyperedgeType/COALITION) :as old
+      (remove-hyperedge old))
+    (guard (exists (neighbors self EdgeType/CONTACT :out NodeType/ORGANIZATION)
+             (= (field-of it organization/in-agreement) 1))
+      (add-hyperedge HyperedgeType/COALITION coalition
+        (members-where NodeType/ORGANIZATION (nodes NodeType/ORGANIZATION) :as partner
+          (or (= partner self) (= (field-of partner organization/in-agreement) 1)))))))"#
+    );
+    let open = || session_of("shape/queried", COALITION_SCENARIO, &rules);
+    let mut original = open();
+    play(&mut original);
+    assert_eq!(coalition(&original), [["committee", "neighbors", "ours"]]);
+
+    let saved = original.stable_graph_state().expect("the graph encodes");
+    let decoded = StableGraphState::decode(saved.stored_bytes()).expect("the graph decodes");
+    let mut resumed = open();
+    resumed
+        .restore_full_checkpoint(
+            original.completed_tick(),
+            &decoded,
+            &original
+                .current_material_state_rows()
+                .expect("material rows"),
+            original
+                .world_registers()
+                .expect("registers")
+                .canonical_bytes(),
+        )
+        .expect("the query roster reopens");
+    assert_eq!(resumed.stable_graph_state().as_ref(), Ok(&saved));
+    for expected in [vec![vec!["committee", "ours"]], vec![]] {
+        let next = play(&mut original);
+        let replay = play(&mut resumed);
+        assert_eq!(coalition(&resumed), expected);
+        assert_eq!(replay.tick_content_hash(), next.tick_content_hash());
+        assert_eq!(resumed.graph().state_hash(), original.graph().state_hash());
+        assert_eq!(
+            resumed.graph().allocator_cursors(),
+            original.graph().allocator_cursors()
+        );
+    }
+}

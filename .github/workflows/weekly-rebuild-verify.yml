@@ -54,3 +54,194 @@ jobs:
           print(f"registry={want}\nrebuilt ={got}")
           sys.exit(0 if want == got else 1)
           EOF
+
+  card-window:
+    name: Check keyboard play on the standalone card table
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/test/PER-425-card-window'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: 4baafcdf37c277995b6c4b8e14d186b3639d7f3b
+          persist-credentials: false
+      - name: Prepare Rust and a private virtual display
+        run: |
+          test "$(git rev-parse HEAD)" = 4baafcdf37c277995b6c4b8e14d186b3639d7f3b
+          tools/install_ci_apt_packages.sh libasound2-dev libudev-dev libwayland-dev \
+            libxkbcommon-dev libxkbcommon-x11-0 libx11-6 libxi6 libxrandr2 libxcursor1 \
+            xvfb libvulkan1 mesa-vulkan-drivers python3-xlib python3-pil
+          CHANNEL="$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust/rust-toolchain.toml)"
+          rustup toolchain install "$CHANNEL" --profile minimal --no-self-update
+      - name: Build the locked client
+        working-directory: rust
+        env:
+          CARGO_INCREMENTAL: "0"
+          CARGO_PROFILE_DEV_DEBUG: "0"
+        run: cargo build --locked -p babylon-client --bin babylon-client
+      - name: Play Knock on doors at Homeowners and end the turn
+        run: |
+          cat > "$RUNNER_TEMP/card_window.py" <<'PY'
+          #!/usr/bin/python3
+          """Run inside tools/run_on_virtual_display.sh. A human checks the five captured frames."""
+          import os
+          from pathlib import Path
+          import subprocess
+          import sys
+          import tempfile
+          import time
+
+          from PIL import Image, ImageChops
+          from Xlib import X, XK, display, error, protocol
+          from Xlib.ext import xtest
+
+
+          def wait_for_window(connection, process):
+              name = connection.intern_atom("_NET_WM_NAME")
+              for _ in range(360):
+                  if process.poll() is not None:
+                      raise RuntimeError(f"Client exited during startup ({process.returncode})")
+                  for window in connection.screen().root.query_tree().children:
+                      try:
+                          if window.get_attributes().map_state != X.IsViewable:
+                              continue
+                          title = window.get_full_property(name, X.AnyPropertyType)
+                          if title and title.value.decode("utf-8", "replace") == "Babylon — the card table":
+                              return window
+                      except error.BadWindow:
+                          continue
+                  time.sleep(0.25)
+              raise TimeoutError("No visible card-table window after 90 seconds")
+
+
+          def capture(window):
+              geo = window.get_geometry()
+              if geo.depth != 24 or (geo.width, geo.height) != (1366, 768):
+                  raise RuntimeError(f"Expected 1366x768 on a 24-bit Xvfb screen, got {geo}")
+              data = window.get_image(0, 0, geo.width, geo.height, X.ZPixmap, 0xFFFFFFFF).data
+              return Image.frombytes("RGB", (geo.width, geo.height), data, "raw", "BGRX")
+
+
+          def activity(image, region):
+              histogram = image.crop(region).convert("L").histogram()
+              return sum(histogram[32:])
+
+
+          def play(connection, process, out):
+              window = wait_for_window(connection, process)
+              window.set_input_focus(X.RevertToParent, X.CurrentTime)
+              window.warp_pointer(8, 8)
+              connection.sync()
+              print(f"Card window {window.id:#x} on {os.environ['DISPLAY']}", flush=True)
+              # Only compare the UI panes, outside the animated board. Cue text is checked by eye.
+              status = (8, 5, 215, 123)
+              reading = (8, 125, 215, 535)
+              hand = (180, 575, 1186, 755)
+              stages = [
+                  ("01-opening", None, 8, [reading, hand]),
+                  ("02-knock", "4", 2, [reading]),
+                  ("03-homeowners", "Tab", 2, [reading]),
+                  ("04-played", "Return", 4, [status, hand]),
+                  ("05-next-turn", "e", 9, [status, hand]),
+              ]
+              previous = None
+              for stem, key, pause, regions in stages:
+                  if key:
+                      if connection.get_input_focus().focus != window:
+                          raise RuntimeError("Card table lost X11 keyboard focus")
+                      code = connection.keysym_to_keycode(XK.string_to_keysym(key))
+                      if not code:
+                          raise RuntimeError(f"No X11 keycode for {key}")
+                      xtest.fake_input(connection, X.KeyPress, code)
+                      connection.sync()
+                      time.sleep(0.1)
+                      xtest.fake_input(connection, X.KeyRelease, code)
+                      connection.sync()
+                  time.sleep(pause)
+                  for _ in range(50):
+                      if process.poll() is not None:
+                          raise RuntimeError(f"Client exited during {stem} ({process.returncode})")
+                      frame = capture(window)
+                      delta = frame if previous is None else ImageChops.difference(previous, frame)
+                      pixels = [activity(delta, box) for box in regions]
+                      if all(count > 35 for count in pixels):
+                          if previous is None:
+                              # Initial texture upload and two timed events can outlast window creation.
+                              time.sleep(4)
+                              frame = capture(window)
+                          break
+                      time.sleep(0.5)
+                  else:
+                      frame.save(out / f"failed-{stem}.png")
+                      raise RuntimeError(f"{stem}: UI did not change in expected panes ({pixels})")
+                  frame.save(out / f"{stem}.png")
+                  print(f"{stem} key={key} active pixels={pixels}", flush=True)
+                  previous = frame
+              window.send_event(protocol.event.ClientMessage(
+                  window=window, client_type=connection.intern_atom("WM_PROTOCOLS"),
+                  data=(32, [connection.intern_atom("WM_DELETE_WINDOW"), X.CurrentTime, 0, 0, 0])))
+              connection.sync()
+              if process.wait(timeout=30) != 0:
+                  raise RuntimeError(f"Client failed on close ({process.returncode})")
+              print("Native window and input checks passed. Inspect all five images for the expected text.")
+
+
+          def main():
+              if len(sys.argv) != 3:
+                  raise SystemExit("Usage: card_smoke.py CLIENT_PATH NEW_OUTPUT_PATH")
+              if not (os.getenv("DISPLAY", "").startswith(":") and
+                      Path(os.getenv("VK_DRIVER_FILES", "")).name.startswith("lvp_icd") and
+                      os.getenv("ALSA_CONFIG_PATH") and not os.getenv("WAYLAND_DISPLAY")):
+                  raise SystemExit("Run under the repository's private Xvfb/lavapipe wrapper")
+              binary = Path(sys.argv[1]).resolve(strict=True)
+              out = Path(sys.argv[2])
+              out.mkdir(parents=True)
+              connection = display.Display()
+              if not connection.has_extension("XTEST"):
+                  raise RuntimeError("XTEST unavailable")
+              with tempfile.TemporaryDirectory() as runtime, (out / "client.log").open("wb") as log:
+                  env = dict(os.environ, XDG_RUNTIME_DIR=runtime, XDG_STATE_HOME=runtime,
+                             WGPU_BACKEND="vulkan", WINIT_X11_SCALE_FACTOR="1", RUST_BACKTRACE="1")
+                  process = subprocess.Popen([str(binary), "--card-table", "cards"], env=env,
+                                             stdout=log, stderr=subprocess.STDOUT)
+                  try:
+                      play(connection, process, out)
+                  finally:
+                      if process.poll() is None:
+                          process.terminate()
+                          try:
+                              process.wait(timeout=5)
+                          except subprocess.TimeoutExpired:
+                              process.kill()
+                              process.wait()
+                      connection.close()
+
+
+          if __name__ == "__main__":
+              main()
+          PY
+          tools/run_on_virtual_display.sh -- /usr/bin/python3 "$RUNNER_TEMP/card_window.py" \
+            rust/target/debug/babylon-client "$RUNNER_TEMP/card-frames"
+      - name: Show the five game frames for review
+        if: always()
+        run: |
+          if [[ -d "$RUNNER_TEMP/card-frames" ]]; then
+            cd "$RUNNER_TEMP/card-frames"
+            if [[ -f client.log ]]; then tail -n 50 client.log; fi
+            /usr/bin/python3 - <<'PY'
+          import base64
+          import io
+          from pathlib import Path
+          from PIL import Image
+          for path in sorted(Path.cwd().glob("*.png")):
+              with Image.open(path) as im, io.BytesIO() as buf:
+                  im.save(buf, format="JPEG", quality=85, subsampling=0)
+                  data = base64.b64encode(buf.getvalue()).decode("ascii")
+              print("FRAME", path.name, len(data))
+              for index in range(0, len(data), 2000):
+                  print("JPEG", data[index:index+2000])
+              print("END", path.name)
+          PY
+          fi

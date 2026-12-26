@@ -63,6 +63,10 @@ pub struct RegionStanding {
     pub hours_back: u64,
     /// Of the goods they needed, at the prices shops posted, the part they went without, in basis points.
     pub needs_unmet_bps: u64,
+    /// Of the food its worst-off households needed, the part they went without, in basis points.
+    pub food_short_bps: u64,
+    /// Its people who died of hunger (ADR393).
+    pub starved: u64,
     /// The hours its movement fielded, those sent from abroad included. Not public.
     pub movement_hours: u64,
     /// The hours that movements holding other regions sent it. Not public.
@@ -190,6 +194,8 @@ fn region(graph: &impl GraphSubstrate, node: NodeId) -> Result<RegionAbroad> {
             hours_given: read(labour_access::HOURS_GIVEN)?,
             hours_back: read(labour_access::HOURS_BACK)?,
             needs_unmet_bps: read(labour_access::NEEDS_UNMET_BPS)?,
+            food_short_bps: read(labour_access::FOOD_SHORT_BPS)?,
+            starved: read(labour_access::STARVED)?,
             movement_hours: read(labour_access::MOVEMENT_HOURS)?,
             aid_hours: read(labour_access::AID_HOURS)?,
             police_hours: read(labour_access::POLICE_HOURS)?,

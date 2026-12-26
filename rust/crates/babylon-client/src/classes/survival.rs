@@ -14,7 +14,8 @@
 //! panel says that its figures are withheld and shows none.
 
 use babylon_persistence::observer_reader::{
-    ClassNode, ClassOrientation, ClassRelation, ClassSurvival, MovementStanding, SurvivalWeighing,
+    ClassBreakup, ClassNode, ClassOrientation, ClassRelation, ClassSurvival, MovementStanding,
+    SurvivalWeighing,
 };
 use bevy::prelude::*;
 
@@ -213,6 +214,7 @@ pub(crate) fn panel_text(class: &ClassNode, withheld: bool) -> String {
         lines.extend(sides(survival));
         lines.push(corners(&class.orientation));
         lines.push(moved(survival));
+        lines.extend(survival.breakup.as_ref().and_then(breaking_up));
         lines.push(SUMS.to_owned());
     } else {
         lines.push(NOT_WEIGHED.to_owned());
@@ -392,10 +394,30 @@ fn moved(survival: &ClassSurvival) -> String {
     }
 }
 
+/// What the class lost since the period before, or nothing where it lost neither persons nor rent.
+fn breaking_up(breakup: &ClassBreakup) -> Option<String> {
+    let persons = human_numbers::grouped(breakup.fell_out.into());
+    let hours = human_numbers::micro_hours_to_hour(breakup.imperial_rent_lost_micros.into());
+    match (breakup.fell_out > 0, breakup.imperial_rent_lost_micros > 0) {
+        (true, true) => Some(format!(
+            "Breaking up: {persons} fewer persons than the period before, and {hours} fewer hours of \
+             imperial rent."
+        )),
+        (true, false) => Some(format!(
+            "Breaking up: {persons} fewer persons than the period before."
+        )),
+        (false, true) => Some(format!(
+            "Its bribe is thinning: {hours} fewer hours of imperial rent than the period before, and \
+             no fewer persons yet."
+        )),
+        (false, false) => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use babylon_persistence::observer_reader::{
-        ClassNode, ClassOrientation, ClassRelation, ClassSurvival, MovementStanding,
+        ClassBreakup, ClassNode, ClassOrientation, ClassRelation, ClassSurvival, MovementStanding,
         SurvivalWeighing,
     };
 
@@ -449,6 +471,7 @@ mod tests {
             now: weighing(),
             before,
             won_raise_in_rent_micros: 125 * DOLLAR,
+            breakup: None,
             movement,
         }))
     }
@@ -515,6 +538,30 @@ mod tests {
     }
 
     #[test]
+    fn the_panel_says_what_the_class_lost_and_is_silent_where_it_lost_nothing() {
+        let lost = |fell_out, hours: u64| {
+            let mut class = weighed(MovementStanding::Proven, None);
+            let survival = class.survival.as_mut().expect("the class was weighed");
+            survival.breakup = Some(ClassBreakup {
+                fell_out,
+                imperial_rent_lost_micros: hours * 1_000_000,
+            });
+            panel_text(&class, false)
+        };
+        assert!(lost(8_860, 1_200).contains(
+            "Breaking up: 8,860 fewer persons than the period before, and 1,200 fewer hours of \
+             imperial rent."
+        ));
+        assert!(lost(8_860, 0).contains("Breaking up: 8,860 fewer persons than the period before."));
+        assert!(lost(0, 1_200).contains(
+            "Its bribe is thinning: 1,200 fewer hours of imperial rent than the period before, and \
+             no fewer persons yet."
+        ));
+        let whole = lost(0, 0);
+        assert!(!whole.contains("Breaking up") && !whole.contains("bribe is thinning"));
+    }
+
+    #[test]
     fn an_unproven_or_absent_movement_says_no_household_can_turn() {
         let unproven = panel_text(&weighed(MovementStanding::Unproven, None), false);
         assert!(unproven.contains(
@@ -536,6 +583,7 @@ mod tests {
             },
             before: None,
             won_raise_in_rent_micros: 0,
+            breakup: None,
             movement: MovementStanding::Proven,
         }));
         let text = panel_text(&class, false);

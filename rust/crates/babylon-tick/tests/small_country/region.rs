@@ -11,9 +11,6 @@ use babylon_graph::stable_element::StableElementKey;
 use babylon_graph::substrate::GraphSubstrate;
 use babylon_kernel::economic_location::ForeignCounterpart;
 use babylon_material_circuit::AdjustmentReceipt;
-use babylon_practice_contract::{
-    OrganizerConfig, OrganizerHouseholdBinding, OrganizerTimeBindingMode,
-};
 use babylon_tick::labour_access;
 use babylon_tick::material_world::{self, MaterialTickReceipts};
 use std::collections::BTreeMap;
@@ -85,23 +82,6 @@ fn elements(opening: &[(&str, u64)]) -> String {
     region + &format!(")\n(node body NodeType/CLASS_BODY (class-body/imperial-rent {RENT}r))")
 }
 
-/// The organizer with the hours that the first place's utility workers have left.
-fn organizer() -> OrganizerConfig {
-    let mut config = country::organizer();
-    let home = Household::Workers(Workplace::ALL[0]).principal().as_bytes();
-    config.time_binding = OrganizerTimeBindingMode::Household {
-        bindings: config
-            .participants
-            .iter()
-            .map(|row| OrganizerHouseholdBinding {
-                contributor_id: row.contributor_id,
-                principal_id: home,
-            })
-            .collect(),
-    };
-    config
-}
-
 struct Country {
     live: Session,
     sink: CollectingSink,
@@ -119,7 +99,7 @@ impl Country {
                 abroad: Some(REGION),
                 ..Additions::default()
             },
-            organizer(),
+            country::resident_organizer(),
         );
         Self {
             live,

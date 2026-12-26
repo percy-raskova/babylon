@@ -145,6 +145,12 @@ impl HouseholdLifecycleBook {
             .map(|i| &self.positions[i])
     }
 }
+/// The persons of one household account that a rule decided have died of hunger (ADR393).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StarvedHousehold {
+    pub principal_id: FinalDemandPrincipalId,
+    pub persons: u64,
+}
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HouseholdLifecycleReceipt {
     pub principal_id: FinalDemandPrincipalId,

@@ -41,6 +41,8 @@ fn region(region: ForeignCounterpart, tonnes: u64, loss: Option<(u64, u64)>) -> 
             hours_given: 1_000_000,
             hours_back: 530_000,
             needs_unmet_bps: 2_340,
+            food_short_bps: 2_730,
+            starved: 0,
             movement_hours: 40_000,
             aid_hours: 10_000,
             police_hours: 200_000,
@@ -252,6 +254,36 @@ fn needs_that_were_met_are_told_as_met() {
 }
 
 #[test]
+fn a_region_tells_who_died_of_hunger() {
+    let mut row = region(ForeignCounterpart::India, 230_000, None);
+    let mut told = |short, starved| {
+        row.standing.food_short_bps = short;
+        row.standing.starved = starved;
+        abroad::card(&row, 3, false).figures.swap_remove(3)
+    };
+    for (short, starved, says) in [
+        (0, 0, "There was food enough for everyone, and nobody died of hunger."),
+        (
+            5_000,
+            0,
+            "Its worst-off households had 50 of every 100 meals they needed. Nobody died of hunger: a body lasts for weeks on too little, and the poorest go first.",
+        ),
+        (
+            0,
+            18_500,
+            "18,500 people there died of hunger, though there was food enough for everyone. The poorest get too little of it.",
+        ),
+        (
+            9_000,
+            1,
+            "1 person there died of hunger. Its worst-off households had 10 of every 100 meals they needed, and the poorest of them had the least.",
+        ),
+    ] {
+        assert_eq!(told(short, starved), says);
+    }
+}
+
+#[test]
 fn the_full_view_tells_how_near_a_movement_is_to_winning() {
     let row = region(ForeignCounterpart::Mexico, 230_000, None);
     let full = abroad::card(&row, 3, true);
@@ -265,6 +297,7 @@ fn the_full_view_tells_how_near_a_movement_is_to_winning() {
             "It sent us 230,000 tonnes in period 3.",
             "Of every 100 hours people there worked, 47 went to others.",
             "Of every $100 of goods they needed, they went without $23.",
+            "Its worst-off households had 73 of every 100 meals they needed. Nobody died of hunger: a body lasts for weeks on too little, and the poorest go first.",
             "For every 100 hours of police, its movement has 20. It wins past 53.",
             "Of every 100 hours the movement has, 25 come from revolutions abroad.",
         ]

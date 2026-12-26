@@ -16,7 +16,7 @@ mod view_parts;
 pub use bills::{AllBillsReading, BillStanding, SiteBillsReading};
 pub(crate) use closing_view::{ClosedView, ClosingPeriod, GameViews, ViewFounding};
 pub use county_books::CountyBooks;
-pub use household::HouseholdPeriodReport;
+pub use household::{AgeCounts, HouseholdPeriodReport, HouseholdPopulationReport};
 pub use saved_readings::{FrameEvidence, SavedReadings, SiteReadings};
 pub use saved_view::{Keeper, SavedView, SavedViews, Wanted};
 pub use site_procurement::{
@@ -29,10 +29,11 @@ pub use class_graph::rent_history::{
     CountyRentCache, RentHistory as CountyRentHistory, RentHours as CountyRentHours,
 };
 pub use class_graph::{
-    ClassLink, ClassLinkTarget, ClassNode, ClassOrientation, ClassRelation, ClassSurvival,
-    CountyClassGraph, HouseholdGroup, HouseholdTie, MovementStanding, OtherOwners, OwnerNode,
-    OwnersAggregate, PublicClassGraph, PublicClassLink, PublicLinkTarget, SurvivalWeighing,
-    WorkforceGroup, WorkforceGroupKey, WorkplacePlacement, NAMED_OWNERS, PUBLIC_UNITS,
+    ClassBreakup, ClassLink, ClassLinkTarget, ClassNode, ClassOrientation, ClassRelation,
+    ClassSurvival, CountyClassGraph, HouseholdGroup, HouseholdTie, MovementStanding, OtherOwners,
+    OwnerNode, OwnersAggregate, PublicClassGraph, PublicClassLink, PublicLinkTarget,
+    SurvivalWeighing, WorkforceGroup, WorkforceGroupKey, WorkplacePlacement, NAMED_OWNERS,
+    PUBLIC_UNITS,
 };
 
 pub use company_decision::CompanyDecisionReport;

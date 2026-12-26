@@ -27,7 +27,7 @@ use babylon_material_circuit::{
     StaffingMemberBinding, StaffingPoolBinding, SupplierTransport,
 };
 use babylon_practice_contract::{
-    OrganizerConfig, OrganizerPeriodJournal, OrganizerTimeBindingMode,
+    OrganizerConfig, OrganizerHouseholdBinding, OrganizerPeriodJournal, OrganizerTimeBindingMode,
 };
 use babylon_tick::labour_access;
 use babylon_tick::material_replay::MaterialReplaySession;
@@ -126,12 +126,27 @@ pub(crate) fn open_with_pay_fight(
         .collect();
     if let Some(region) = added.abroad {
         trade_with(region, &mut goods, &mut state);
+    }
+    if matches!(
+        organizer.time_binding,
+        OrganizerTimeBindingMode::Household { .. }
+    ) {
+        let CircuitAccounting::Monetary(economy) = &mut state.accounting else {
+            panic!("the country holds money");
+        };
+        let owner = if added.abroad.is_some() {
+            Place::A
+        } else {
+            Place::B
+        };
+        company_farm(&mut goods, economy, owner);
         accounts.extend(
             goods
                 .company_payouts
                 .iter()
                 .map(|row| AccountId::Company(row.company)),
         );
+        count_people(&mut goods, economy);
     }
     let catalog = MaterialCatalog::try_new(goods).expect("the goods weigh a kilogram a unit");
     open_accounts(&mut state, &accounts);
@@ -339,7 +354,32 @@ fn open_again_every_period(
     }));
 }
 
-/// The people are counted, and nobody is born or dies.
+/// A lifecycle close checks sales against the company ledger. The second farm belongs
+/// to a company whose owners live at home when it trades from abroad.
+fn company_farm(
+    goods: &mut MaterialCatalogDefinition,
+    economy: &mut MonetaryCircuit,
+    owner: Place,
+) {
+    let farm = Workplace {
+        place: Place::B,
+        kind: Kind::Farm,
+    }
+    .site_id();
+    let company = CompanyId::from_bytes([98; 32]);
+    for claim in &mut economy.financial.ownership {
+        if claim.issuer_site_id == farm {
+            claim.beneficiary = AccountId::Company(company);
+        }
+    }
+    goods.company_payouts.push(CompanyPayoutPolicy {
+        company,
+        earnings_bps: 10_000,
+        claims: vec![(AccountId::Household(Household::Owner(owner).principal()), 1)],
+    });
+}
+
+/// The household counts have no background births or deaths.
 fn count_people(goods: &mut MaterialCatalogDefinition, economy: &mut MonetaryCircuit) {
     let mut people = Vec::new();
     for cohort in &economy
@@ -437,22 +477,6 @@ fn trade_with(
     let CircuitAccounting::Monetary(economy) = &mut state.accounting else {
         panic!("the country holds money");
     };
-    // The region's farm belongs to a company, whose profit goes to the owners in the country.
-    let company = CompanyId::from_bytes([98; 32]);
-    for claim in &mut economy.financial.ownership {
-        if claim.issuer_site_id == farm {
-            claim.beneficiary = AccountId::Company(company);
-        }
-    }
-    goods.company_payouts.push(CompanyPayoutPolicy {
-        company,
-        earnings_bps: 10_000,
-        claims: vec![(
-            AccountId::Household(Household::Owner(Place::A).principal()),
-            1,
-        )],
-    });
-    count_people(goods, economy);
     let orders = &mut economy
         .recurring
         .as_mut()
@@ -521,6 +545,23 @@ fn open_accounts(state: &mut MaterialCircuitState, accounts: &[AccountId]) {
         costs.equipment,
     )
     .expect("the stocks keep their cost");
+}
+
+/// The organizer with the hours that the first place's utility workers have left.
+pub(crate) fn resident_organizer() -> OrganizerConfig {
+    let mut config = organizer();
+    let home = Household::Workers(Workplace::ALL[0]).principal().as_bytes();
+    config.time_binding = OrganizerTimeBindingMode::Household {
+        bindings: config
+            .participants
+            .iter()
+            .map(|row| OrganizerHouseholdBinding {
+                contributor_id: row.contributor_id,
+                principal_id: home,
+            })
+            .collect(),
+    };
+    config
 }
 
 /// The organizer of the aid fixture with its own time and no aid.

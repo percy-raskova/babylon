@@ -776,6 +776,16 @@ opening_records_receipts:
       9: advance_return
       10: delivery_payment
       11: restock_sizing
+      12: bill
+      13: public_debt
+      14: starvation
+    bill: Creditor site 32, debtor site 32, bill event u8 and positive amount i128 in micro-units.
+      The two sites must differ.
+    public_debt: Public account 32, holder site 32, public debt event u8 and positive amount i128 in micro-units.
+    starvation: Household principal 32 and four u64 counts of deaths from hunger, for ages under 16,
+      16 to 17, 18 to 64 and 65 or older. Each row records at least one death. Rows follow principal
+      order without duplicates. Each count is at most that household's deaths in the same age band
+      on its lifecycle receipt.
     advance_return: Order 32, maker 32, buyer 32, units u64, advance per unit i128. The money under the
       identity of the order's return in the period, reserved from the maker's cash and settled to the buyer,
       is each exactly the units at the advance of one.
@@ -821,8 +831,12 @@ order_receipts:
     row: Member 32, workplace 32, payee 32, the member's hours on the rolls u64, the hours withheld u64. The
       period is the register's. Rows are in member order, no member twice, and no more withheld than on the
       rolls.
-    join: The member has a staffing receipt at the row's workplace and payee, whose hours on the rolls are the
-      row's; its labor use offered the hours on the rolls less those withheld.
+    join: The member's labor use names the same workplace and payee. Its available hours equal rolls_hours
+      less withheld_hours. Where staffing receipts exist, the matching member has the same workplace and
+      payee. Add employed_removed from attrition to the staffing receipt's opening_employed, multiply by
+      hours_per_person, then subtract the member's total off_the_job hours to obtain rolls_hours.
+      Only the stop decision caps the strike at the hours still on the job after attrition. The receipt
+      records hours actually withheld in the period.
   rates:
     row: Workplace 32, unit 32, the rate before i128 micro-units, the rate after i128 micro-units, the employment
       rows changed u32 (PF1). The period is the register's. Rows are in workplace and unit order, no pair twice,

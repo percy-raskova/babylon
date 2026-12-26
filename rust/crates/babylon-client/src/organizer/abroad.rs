@@ -270,6 +270,7 @@ fn figures(row: &RegionAbroad, period: u64, full: bool) -> Vec<String> {
             format!("Of every $100 of goods they needed, they went without ${short}.")
         }
     });
+    lines.push(hunger(standing));
     if full && standing.holder == RegionHolder::RulersOnACut {
         lines.push(format!(
             "For every 100 hours of police, its movement has {}. It wins past {}.",
@@ -284,6 +285,26 @@ fn figures(row: &RegionAbroad, period: u64, full: bool) -> Vec<String> {
         }
     }
     lines
+}
+
+/// Who died of hunger in a region (ADR393). Its poorest go first, so some can die where there is enough for everyone.
+fn hunger(standing: RegionStanding) -> String {
+    let meals = 100 - in_a_hundred(standing.food_short_bps, 10_000).min(100);
+    let worst = format!("Its worst-off households had {meals} of every 100 meals they needed");
+    let dead = match standing.starved {
+        1 => "1 person there".to_owned(),
+        dead => format!("{} people there", human_numbers::grouped(u128::from(dead))),
+    };
+    match (standing.starved, standing.food_short_bps) {
+        (0, 0) => "There was food enough for everyone, and nobody died of hunger.".to_owned(),
+        (0, _) => format!(
+            "{worst}. Nobody died of hunger: a body lasts for weeks on too little, and the poorest go first."
+        ),
+        (_, 0) => format!(
+            "{dead} died of hunger, though there was food enough for everyone. The poorest get too little of it."
+        ),
+        _ => format!("{dead} died of hunger. {worst}, and the poorest of them had the least."),
+    }
 }
 
 /// Of every 100 hours a movement needs to take its region, those it has: its region changes hands past 100.

@@ -80,6 +80,13 @@
   ; The fundamental theorem on the class (economics/class-fundamental-theorem): the hours its
   ; wages command beyond the hours it gave, zero when they command no more.
   (deffield class-body/imperial-rent real extensive)
+  ; The labour aristocracy's break-up (ADR394), which decomposition/labour-aristocracy writes on that
+  ; class's body: the persons and the micro-hours of imperial rent it lost since the period before, and the
+  ; rule's memory of both.
+  (deffield class-body/fell-out int extensive)
+  (deffield class-body/imperial-rent-lost real extensive)
+  (deffield class-body/persons-before int extensive)
+  (deffield class-body/imperial-rent-before real extensive)
   ; What the households whose persons stand in the class weighed this period, as the class
   ; orientation compares them (ADR366): each household's figures whole, summed over the class's
   ; households, in micro-units. Going along keeps the rent share, the social wage and the part of a
@@ -129,6 +136,10 @@
   ; Of the goods the region's people needed in that period, at the prices shops posted, the part they went without,
   ; in basis points. No rule reads it.
   (deffield region/needs-unmet-bps int intensive)
+  ; Of the food that the region's worst-off household account needed in it, the part it went without, in basis
+  ; points, and the region's people who died of hunger in it (ADR393). No rule reads them.
+  (deffield region/food-short-bps int intensive)
+  (deffield region/starved int extensive)
   ; Who holds the region's government (ADR333 W4, ADR334 V1): 1 its own owners, 2 rulers on a cut of what
   ; leaves, 3 its working people, through their movement. The scenario opens it and a break changes it.
   (deffield region/holder int intensive)
@@ -168,6 +179,45 @@
   (deffield country/at-work int extensive)
   (deffield country/needs-paid int intensive)
   (deffield country/went-without int extensive)
+  ; Hunger (ADR393): the part of a household's food need the last close left unmet, how unevenly its class shares
+  ; (seeded abroad), and the persons the rule vitality/hunger decided have starved. Then what the rule remembers of
+  ; each of the class's sixteen ranks, poorest first: the days its hunger has run, and how many of every ten persons
+  ; are left. A household that never went that hungry carries none of the last three.
+  (deffield household/food-short-bps int intensive)
+  (deffield household/food-spread-bps int intensive)
+  (deffield household/starved int extensive)
+  (deffield household/hunger-days-01 real intensive)
+  (deffield household/hunger-days-02 real intensive)
+  (deffield household/hunger-days-03 real intensive)
+  (deffield household/hunger-days-04 real intensive)
+  (deffield household/hunger-days-05 real intensive)
+  (deffield household/hunger-days-06 real intensive)
+  (deffield household/hunger-days-07 real intensive)
+  (deffield household/hunger-days-08 real intensive)
+  (deffield household/hunger-days-09 real intensive)
+  (deffield household/hunger-days-10 real intensive)
+  (deffield household/hunger-days-11 real intensive)
+  (deffield household/hunger-days-12 real intensive)
+  (deffield household/hunger-days-13 real intensive)
+  (deffield household/hunger-days-14 real intensive)
+  (deffield household/hunger-days-15 real intensive)
+  (deffield household/hunger-days-16 real intensive)
+  (deffield household/hunger-left-01 int intensive)
+  (deffield household/hunger-left-02 int intensive)
+  (deffield household/hunger-left-03 int intensive)
+  (deffield household/hunger-left-04 int intensive)
+  (deffield household/hunger-left-05 int intensive)
+  (deffield household/hunger-left-06 int intensive)
+  (deffield household/hunger-left-07 int intensive)
+  (deffield household/hunger-left-08 int intensive)
+  (deffield household/hunger-left-09 int intensive)
+  (deffield household/hunger-left-10 int intensive)
+  (deffield household/hunger-left-11 int intensive)
+  (deffield household/hunger-left-12 int intensive)
+  (deffield household/hunger-left-13 int intensive)
+  (deffield household/hunger-left-14 int intensive)
+  (deffield household/hunger-left-15 int intensive)
+  (deffield household/hunger-left-16 int intensive)
   ; The farmland of one place (ADR440): a state, the Caribbean dependencies or a region abroad. Its code is the
   ; state's FIPS code, 72 for the Caribbean, or 100 and the region's code. It opens with its acres, how fast the
   ; opening's work wears it against how fast soil forms (in millionths) and the pounds that form on an acre in a

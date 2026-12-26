@@ -71,6 +71,7 @@ use crate::economic_content::{EconomicContentAdmission, EconomicContentHandle};
 use crate::michigan_content::MichiganContentPreset;
 use crate::michigan_economy::MichiganEconomyError;
 use crate::michigan_material::MichiganMaterialError;
+use crate::national_economy;
 use crate::runtime;
 use crate::runtime::CapturedCampaignFoundation;
 use crate::semantic_batches;
@@ -614,7 +615,7 @@ impl MaterialRuntimeFoundation {
             self.spec.duration,
             self.labor,
         )?
-        .with_food(crate::national_economy::commodity_good_id("food"))
+        .with_food(national_economy::commodity_good_id("food"))
         .with_forces(self.forces)?
         .with_county_government(self.county_government)?;
         Ok((session, views))

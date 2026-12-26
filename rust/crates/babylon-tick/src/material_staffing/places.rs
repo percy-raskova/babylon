@@ -203,6 +203,7 @@ pub fn apply_place_staffing(
             &members,
             composition.places(),
             contracted,
+            &attrition,
         )
         .map_err(MaterialStaffingError::Place)?;
     if placed.receipts.len() != opening.workplaces.len()

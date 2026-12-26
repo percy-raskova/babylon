@@ -999,6 +999,7 @@ fn a_class_node_reads_what_its_households_weighed_from_its_body() {
         Some(ClassSurvival {
             now: weighing(100, 30, 40),
             won_raise_in_rent_micros: 103,
+            breakup: None,
             movement: MovementStanding::Proven,
             before: Some(SurvivalWeighing {
                 comforts_micros: 94,
@@ -1012,6 +1013,36 @@ fn a_class_node_reads_what_its_households_weighed_from_its_body() {
         Some(None),
         "a body the period before left nothing on has no period before"
     );
+}
+
+#[test]
+fn a_class_node_reads_what_its_class_lost_from_its_body() {
+    let read = |fields: &[(&str, f64)]| {
+        let mut rows = stored();
+        rows.bodies = weighed_bodies();
+        let body = rows
+            .bodies
+            .get_mut("class-body-26163-proletariat")
+            .expect("the fixture holds it");
+        for (field, value) in fields {
+            body.values.insert((*field).into(), value.to_bits());
+        }
+        super::aggregate(wayne(), &rows, &workplaces())
+            .map(|graph| graph.classes[0].survival.expect("weighed").breakup)
+    };
+    let both = [
+        ("class-body/fell-out", 300.0),
+        ("class-body/imperial-rent-lost", 3_500.0),
+    ];
+    assert_eq!(
+        read(&both).expect("the stored rows are whole"),
+        Some(super::ClassBreakup {
+            fell_out: 300,
+            imperial_rent_lost_micros: 3_500,
+        })
+    );
+    assert_eq!(read(&[]).expect("nothing was lost or read"), None);
+    assert!(read(&both[..1]).is_err(), "half a reading is no reading");
 }
 
 #[test]

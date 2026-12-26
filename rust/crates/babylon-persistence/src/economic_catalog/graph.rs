@@ -18,6 +18,7 @@ use babylon_practice_contract::CityPdConfig;
 use babylon_practice_contract::OrganizerConfig;
 use babylon_tick::company_graph;
 use babylon_tick::farmland;
+use babylon_tick::hunger;
 use babylon_tick::labour_access::{self, Holder};
 use babylon_tick::material_staffing::STANDING_FIELDS;
 use babylon_tick::roster_graph;
@@ -149,6 +150,8 @@ fn region_nodes(
                     attribute(labour_access::HOURS_BACK, 0)?,
                     attribute(labour_access::STATE_HOURS, 0)?,
                     attribute(labour_access::NEEDS_UNMET_BPS, 0)?,
+                    attribute(labour_access::FOOD_SHORT_BPS, 0)?,
+                    attribute(labour_access::STARVED, 0)?,
                     attribute(labour_access::HOLDER, holder as u64)?,
                     attribute(labour_access::MEMBERS, members)?,
                     attribute(labour_access::MOVEMENT_HOURS, 0)?,
@@ -390,7 +393,7 @@ pub(super) fn national_seed(
         return Err(EconomicCatalogError::Opening("extra workplace memory"));
     }
     for household in &opening.households {
-        let fields = household_fields(household, sources.homes.as_ref())?;
+        let fields = household_fields(household, sources)?;
         nodes.push(node(scope, &household.subject, "HOUSEHOLD", fields)?);
     }
     for pool in &opening.staffing {
@@ -446,21 +449,30 @@ pub(super) fn national_seed(
     GraphSeed::try_new(nodes, edges, hyperedges).map_err(EconomicCatalogError::from)
 }
 
-/// A household's opening fields: its persons and households, and where the country has homes, whose they are.
+/// A household's opening fields: its persons and households; where the country has homes, whose they are; and abroad,
+/// how unevenly its region shares its food (ADR393 H2).
 fn household_fields(
     household: &EconomicHouseholdSeed,
-    homes: Option<&HomesOpening>,
+    sources: &NationalSources,
 ) -> Result<Vec<SeedAttribute>> {
     let mut fields = vec![
         attribute("household/persons", household.persons)?,
         attribute("household/households", household.households)?,
     ];
-    if let Some(homes) = homes {
+    if let Some(homes) = &sources.homes {
         fields.extend(
             homes
                 .household(household.principal_id)
                 .map_err(EconomicCatalogError::NationalOpening)?,
         );
+    }
+    // The rules that read hunger are in the roster with the theory rules on the class bodies.
+    if let (true, EconomicLocation::Foreign(region)) =
+        (sources.class_hypergraph, household.location)
+    {
+        if let Some(&spread) = sources.food_spread_bps.get(&region) {
+            fields.push(attribute(hunger::FOOD_SPREAD, spread.into())?);
+        }
     }
     Ok(fields)
 }

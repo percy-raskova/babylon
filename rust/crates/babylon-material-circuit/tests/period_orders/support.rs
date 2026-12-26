@@ -167,6 +167,7 @@ pub(crate) fn close_under_contracts(
             &period.members,
             &doubled::places(),
             contracted,
+            &[],
         )
         .map_err(Refused::Place)?;
     let transition = closed

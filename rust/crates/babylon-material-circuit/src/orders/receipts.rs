@@ -5,8 +5,8 @@ use super::model::{
     WageShareOrder,
 };
 use crate::{
-    FinalDemandPrincipalId, GoodId, MaterialCircuitError, SiteId, StaffingMemberId, StaffingPoolId,
-    UnitId,
+    FinalDemandPrincipalId, GoodId, MaterialCircuitError, ResidentWorkforceAttrition, SiteId,
+    StaffingMemberId, StaffingPoolId, StaffingState, UnitId,
 };
 use babylon_kernel::currency::Currency;
 use std::collections::BTreeMap;
@@ -233,6 +233,73 @@ pub struct WageShareReceipt {
     pub transfer_ordinal: Option<u32>,
 }
 
+/// The stop rule (PF2) applies to the workers still on the rolls after the household
+/// close. Their withheld hours cannot exceed the hours they still hold. The period's
+/// receipts, pay decision and restart test keep the hours actually withheld.
+pub(crate) fn withheld_for_staffing(
+    receipts: &[OrderReceipt],
+    attrition: &[ResidentWorkforceAttrition],
+    staffing: &StaffingState,
+) -> Result<BTreeMap<SiteId, u64>, MaterialCircuitError> {
+    let mut sites = withheld_by_site(receipts)?;
+    if sites.is_empty() || attrition.is_empty() {
+        return Ok(sites);
+    }
+    let mut losses = BTreeMap::new();
+    for loss in attrition {
+        loss.validate()
+            .map_err(|_| MaterialCircuitError::PayrollInvariant)?;
+        if losses.insert(loss.member_id, loss).is_some() {
+            return Err(MaterialCircuitError::PayrollInvariant);
+        }
+    }
+    for receipt in receipts {
+        let OrderReceipt::Withheld(row) = receipt else {
+            continue;
+        };
+        let Some(loss) = losses.get(&row.member_id) else {
+            continue;
+        };
+        if loss.employed_removed == 0 {
+            continue;
+        }
+        // The receipt excludes cadre time (ADR505). Dividing it by the whole
+        // roster would give a shorter workday and can refuse a valid strike.
+        let pools = staffing.pools();
+        let index = pools
+            .binary_search_by_key(&loss.pool_id, |pool| pool.binding().pool_id())
+            .map_err(|_| MaterialCircuitError::PayrollInvariant)?;
+        let binding = pools[index].binding();
+        let hours = binding.policy().hours_per_person();
+        let scheduled = loss
+            .opening_employed
+            .checked_mul(hours)
+            .ok_or(MaterialCircuitError::Arithmetic)?;
+        if row.payee != loss.principal_id
+            || row.site_id != binding.site_id()
+            || row.rolls_hours > scheduled
+            || row.withheld_hours > row.rolls_hours
+        {
+            return Err(MaterialCircuitError::PayrollInvariant);
+        }
+        // Only the hours still on the job can be withheld. Keep any hours
+        // already committed to the organization out of the count.
+        let removed_hours = loss
+            .employed_removed
+            .checked_mul(hours)
+            .ok_or(MaterialCircuitError::Arithmetic)?;
+        let surviving = row.rolls_hours.saturating_sub(removed_hours);
+        let excess = row.withheld_hours.saturating_sub(surviving);
+        let total = sites
+            .get_mut(&row.site_id)
+            .ok_or(MaterialCircuitError::PayrollInvariant)?;
+        *total = total
+            .checked_sub(excess)
+            .ok_or(MaterialCircuitError::Arithmetic)?;
+    }
+    Ok(sites)
+}
+
 /// The hours withheld at each workplace in a close's order receipts (PF2): the sum of its `Withheld` receipts.
 ///
 /// # Errors
@@ -250,4 +317,125 @@ pub(crate) fn withheld_by_site(
         }
     }
     Ok(sites)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{withheld_by_site, withheld_for_staffing, OrderReceipt, WithheldReceipt};
+    use crate::{
+        FinalDemandPrincipalId, MaterialCircuitError, ResidentWorkforceAttrition, SiteId,
+        StaffingMemberId, StaffingPolicy, StaffingPoolBinding, StaffingPoolId, StaffingPoolState,
+        StaffingState, StaffingWorkSource, UnitId,
+    };
+
+    fn survivors(site: SiteId, pool: StaffingPoolId) -> StaffingState {
+        let binding = StaffingPoolBinding::try_new(
+            pool,
+            site,
+            UnitId::from_bytes([7; 32]),
+            2,
+            StaffingPolicy::one_period(10).expect("ten hours"),
+            vec![StaffingWorkSource::Maintenance(site)],
+        )
+        .expect("one workplace");
+        let state = StaffingPoolState::try_new(binding, 2, 0, 0).expect("two workers remain");
+        StaffingState::try_new(48, vec![state]).expect("one pool")
+    }
+
+    #[test]
+    fn only_the_member_who_lost_workers_has_fewer_strikers() {
+        let site = SiteId::from_bytes([1; 32]);
+        let row = WithheldReceipt {
+            period: 48,
+            site_id: site,
+            member_id: StaffingMemberId::from_bytes([2; 32]),
+            payee: FinalDemandPrincipalId::from_bytes([3; 32]),
+            rolls_hours: 40,
+            withheld_hours: 40,
+        };
+        let other = WithheldReceipt {
+            member_id: StaffingMemberId::from_bytes([4; 32]),
+            payee: FinalDemandPrincipalId::from_bytes([5; 32]),
+            withheld_hours: 10,
+            ..row
+        };
+        let loss = ResidentWorkforceAttrition {
+            principal_id: row.payee,
+            pool_id: StaffingPoolId::from_bytes([6; 32]),
+            member_id: row.member_id,
+            opening_employed: 4,
+            opening_reserve: 0,
+            employed_removed: 2,
+            reserve_removed: 0,
+        };
+        let staffing = survivors(site, loss.pool_id);
+        let orders = [OrderReceipt::Withheld(row), OrderReceipt::Withheld(other)];
+        let actual = withheld_by_site(&orders).expect("the period's hours");
+        let staff = withheld_for_staffing(&orders, std::slice::from_ref(&loss), &staffing)
+            .expect("the remaining employees");
+        assert_eq!((actual[&site], staff[&site]), (50, 30));
+        let partial = [OrderReceipt::Withheld(WithheldReceipt {
+            withheld_hours: 15,
+            ..row
+        })];
+        assert_eq!(
+            withheld_for_staffing(&partial, std::slice::from_ref(&loss), &staffing)
+                .expect("the strike fits the remaining roster")[&site],
+            15
+        );
+        assert_eq!(
+            withheld_for_staffing(&orders, &[loss.clone(), loss], &staffing),
+            Err(MaterialCircuitError::PayrollInvariant),
+            "a member cannot lose its workers twice"
+        );
+    }
+
+    #[test]
+    fn hours_given_to_an_organization_are_never_counted_as_hours_on_strike() {
+        let site = SiteId::from_bytes([1; 32]);
+        let loss = ResidentWorkforceAttrition {
+            principal_id: FinalDemandPrincipalId::from_bytes([3; 32]),
+            pool_id: StaffingPoolId::from_bytes([6; 32]),
+            member_id: StaffingMemberId::from_bytes([2; 32]),
+            opening_employed: 4,
+            opening_reserve: 0,
+            employed_removed: 2,
+            reserve_removed: 0,
+        };
+        // Four people at ten hours each. One works for the organization, so
+        // the original strike receipt covers three people. Two jobs are lost.
+        let receipt = |hours| {
+            OrderReceipt::Withheld(WithheldReceipt {
+                period: 48,
+                site_id: site,
+                member_id: loss.member_id,
+                payee: loss.principal_id,
+                rolls_hours: hours,
+                withheld_hours: hours,
+            })
+        };
+        let staffing = survivors(site, loss.pool_id);
+        let losses = std::slice::from_ref(&loss);
+        assert_eq!(
+            withheld_for_staffing(&[receipt(41)], losses, &staffing),
+            Err(MaterialCircuitError::PayrollInvariant),
+            "no more than four ten-hour shifts"
+        );
+        let wrong_site = survivors(SiteId::from_bytes([8; 32]), loss.pool_id);
+        assert_eq!(
+            withheld_for_staffing(&[receipt(30)], losses, &wrong_site),
+            Err(MaterialCircuitError::PayrollInvariant),
+            "another workplace cannot supply the schedule"
+        );
+        for (on_job, expected) in [(30, 10), (20, 0), (0, 0), (40, 20)] {
+            let rows = [receipt(on_job)];
+            let kept =
+                withheld_for_staffing(&rows, losses, &staffing).expect("valid crew and losses");
+            assert_eq!(kept[&site], expected, "{on_job} hours on the job");
+            assert_eq!(
+                withheld_by_site(&rows).expect("original hours")[&site],
+                on_job
+            );
+        }
+    }
 }

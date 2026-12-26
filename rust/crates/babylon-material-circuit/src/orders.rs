@@ -22,10 +22,10 @@ pub use model::{
     OffTheJobOrder, OrganizationPaymentOrder, PeriodOrders, RateOrder, ShareDuesOrder,
     StaffingOrder, StaffingOrderKind, WageShareOrder, WithheldHoursOrder, WithheldOrder,
 };
-pub(crate) use receipts::withheld_by_site;
 pub use receipts::{
     common_harvests_of, off_the_job_of, AboveRollsReceipt, CommonHarvestReceipt, FloorHeld,
     FloorReceipt, FundPaymentReceipt, OffTheJobReceipt, OrderReceipt, OrganizationPaymentReceipt,
     RateReceipt, StaffingOrderReceipt, WageShareReceipt, WithheldReceipt,
 };
+pub(crate) use receipts::{withheld_by_site, withheld_for_staffing};
 pub(crate) use validate::validate;

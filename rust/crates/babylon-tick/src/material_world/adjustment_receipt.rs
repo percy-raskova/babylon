@@ -1,15 +1,15 @@
 //! What the adjustment rules did at a close, in receipt format 23: one family of one width, each row a kind,
 //! its period and its fields, padded with zeros. The rows keep the order in which the rules acted.
-use super::monetary_receipt;
+use super::{lifecycle_receipt, monetary_receipt};
 use super::{MaterialWorldError, ReceiptCursor};
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
     AccountId, AdjustmentReceipt, AdvanceReturnReceipt, BillEvent, BillReceipt,
     DeliveryPaymentReceipt, FinalDemandPrincipalId, GoodId, GoodsOfferReceipt, HiringBoundReceipt,
-    HiringLimit, OrderId, OwnerSpareReceipt, PlaceMoveReceipt, PublicAccountId, PublicDebtEvent,
-    PublicDebtReceipt, RestartReceipt, RestartTest, RestingPriceReceipt, RestingPriceToCostReceipt,
-    RestockSizingReceipt, SiteId, StaffingMemberId, StaffingMemberReceipt, StaffingPoolId,
-    StopHold, StopReceipt, UnitId,
+    HiringLimit, HouseholdLifecycleReceipt, OrderId, OwnerSpareReceipt, PlaceMoveReceipt,
+    PublicAccountId, PublicDebtEvent, PublicDebtReceipt, RestartReceipt, RestartTest,
+    RestingPriceReceipt, RestingPriceToCostReceipt, RestockSizingReceipt, SiteId, StaffingMemberId,
+    StaffingMemberReceipt, StaffingPoolId, StarvationReceipt, StopHold, StopReceipt, UnitId,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::result::Result as StdResult;
@@ -40,6 +40,7 @@ fn period_of(row: &AdjustmentReceipt) -> u64 {
         AdjustmentReceipt::RestockSizing(r) => r.period,
         AdjustmentReceipt::Bill(r) => r.period,
         AdjustmentReceipt::PublicDebt(r) => r.period,
+        AdjustmentReceipt::Starvation(r) => r.period,
     }
 }
 
@@ -80,6 +81,7 @@ fn rule(row: &AdjustmentReceipt, tick: u64) -> Result<()> {
         }
         AdjustmentReceipt::Bill(r) => r.amount.micro_units() > 0 && r.creditor != r.debtor,
         AdjustmentReceipt::PublicDebt(r) => r.amount.micro_units() > 0,
+        AdjustmentReceipt::Starvation(r) => r.deaths.persons().is_ok_and(|dead| dead > 0),
     };
     if lawful && Some(period_of(row)) == period {
         Ok(())
@@ -130,24 +132,26 @@ fn put_product(out: &mut Vec<u8>, site: SiteId, good: GoodId, unit: UnitId) {
     out.extend_from_slice(&unit.as_bytes());
 }
 
+fn put_hiring_bound(r: &HiringBoundReceipt, out: &mut Vec<u8>) {
+    out.extend_from_slice(&r.site_id.as_bytes());
+    out.extend_from_slice(&r.unit_id.as_bytes());
+    out.extend_from_slice(&r.asked_hours.to_be_bytes());
+    out.extend_from_slice(&r.bound_hours.to_be_bytes());
+    out.push(match r.limit {
+        HiringLimit::None => 0,
+        HiringLimit::Capacity => 1,
+        HiringLimit::Inputs => 2,
+        HiringLimit::Money => 3,
+        HiringLimit::Other => 4,
+    });
+}
+
 fn put_fields(row: &AdjustmentReceipt, out: &mut Vec<u8>) {
     if let Some((parties, tag, amount)) = claim_fields(row) {
         put_claim(out, parties, tag, amount);
     }
     match row {
-        AdjustmentReceipt::HiringBound(r) => {
-            out.extend_from_slice(&r.site_id.as_bytes());
-            out.extend_from_slice(&r.unit_id.as_bytes());
-            out.extend_from_slice(&r.asked_hours.to_be_bytes());
-            out.extend_from_slice(&r.bound_hours.to_be_bytes());
-            out.push(match r.limit {
-                HiringLimit::None => 0,
-                HiringLimit::Capacity => 1,
-                HiringLimit::Inputs => 2,
-                HiringLimit::Money => 3,
-                HiringLimit::Other => 4,
-            });
-        }
+        AdjustmentReceipt::HiringBound(r) => put_hiring_bound(r, out),
         AdjustmentReceipt::PlaceMove(r) => {
             out.extend_from_slice(&r.host_pool.as_bytes());
             out.extend_from_slice(&r.host_member.as_bytes());
@@ -229,6 +233,10 @@ fn put_fields(row: &AdjustmentReceipt, out: &mut Vec<u8>) {
         }
         // Written by `claim_fields` before the match.
         AdjustmentReceipt::Bill(_) | AdjustmentReceipt::PublicDebt(_) => {}
+        AdjustmentReceipt::Starvation(r) => {
+            out.extend_from_slice(&r.principal_id.as_bytes());
+            lifecycle_receipt::append_ages(out, &r.deaths);
+        }
     }
 }
 
@@ -247,6 +255,7 @@ const fn kind(row: &AdjustmentReceipt) -> u8 {
         AdjustmentReceipt::RestockSizing(_) => 11,
         AdjustmentReceipt::Bill(_) => 12,
         AdjustmentReceipt::PublicDebt(_) => 13,
+        AdjustmentReceipt::Starvation(_) => 14,
     }
 }
 
@@ -492,6 +501,11 @@ pub(super) fn decode(cursor: &mut ReceiptCursor<'_>, tick: u64) -> Result<Adjust
             },
             amount: money(cursor)?,
         }),
+        14 => AdjustmentReceipt::Starvation(StarvationReceipt {
+            period,
+            principal_id: FinalDemandPrincipalId::from_bytes(cursor.take()?),
+            deaths: lifecycle_receipt::ages(cursor)?,
+        }),
         _ => return Err(MaterialWorldError::Wire),
     };
     let pad = cursor
@@ -604,6 +618,37 @@ pub(super) fn validate(
     Ok(())
 }
 
+/// The dead of hunger against the period's resident accounts: each account has one row at most, in the
+/// order of the accounts, and its dead of hunger are among all its dead, age by age (ADR393).
+///
+/// # Errors
+/// `Wire` for a row out of order, of an account without residents, or with more dead than the account lost.
+pub(super) fn validate_starvation(
+    rows: &[AdjustmentReceipt],
+    accounts: &[HouseholdLifecycleReceipt],
+) -> Result<()> {
+    let mut last = None;
+    for row in rows {
+        let AdjustmentReceipt::Starvation(row) = row else {
+            continue;
+        };
+        let at = accounts
+            .binary_search_by_key(&row.principal_id, |account| account.principal_id)
+            .map_err(|_| MaterialWorldError::Wire)?;
+        let (dead, all) = (row.deaths, accounts[at].deaths);
+        if last.is_some_and(|last| last >= row.principal_id)
+            || dead.under_16 > all.under_16
+            || dead.age_16_17 > all.age_16_17
+            || dead.age_18_64 > all.age_18_64
+            || dead.age_65_plus > all.age_65_plus
+        {
+            return Err(MaterialWorldError::Wire);
+        }
+        last = Some(row.principal_id);
+    }
+    Ok(())
+}
+
 /// One seller's product: the site, the good and the unit.
 type Product = (SiteId, GoodId, UnitId);
 
@@ -661,6 +706,7 @@ impl Rests {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use babylon_material_circuit::ResidentAges;
 
     fn every_kind() -> Vec<AdjustmentReceipt> {
         let site_id = SiteId::from_bytes([1; 32]);
@@ -761,7 +807,21 @@ mod tests {
                 advance_per_unit: Currency::from_micro_units(50),
             }),
             public_debt_row(),
+            AdjustmentReceipt::Starvation(starved(4)),
         ]
+    }
+
+    fn starved(adults: u64) -> StarvationReceipt {
+        StarvationReceipt {
+            period: 5,
+            principal_id: FinalDemandPrincipalId::from_bytes([14; 32]),
+            deaths: ResidentAges {
+                under_16: 1,
+                age_16_17: 0,
+                age_18_64: adults,
+                age_65_plus: 2,
+            },
+        }
     }
 
     fn public_debt_row() -> AdjustmentReceipt {
@@ -815,6 +875,40 @@ mod tests {
             .collect();
         assert_eq!(decoded, rows);
         assert_eq!(cursor.position, bytes.len());
+    }
+
+    #[test]
+    fn the_dead_of_hunger_are_among_the_dead_of_their_account() {
+        let deaths = starved(4).deaths;
+        let account = |deaths| HouseholdLifecycleReceipt {
+            principal_id: starved(4).principal_id,
+            period: 5,
+            opening: deaths,
+            closing: ResidentAges::default(),
+            births: 0,
+            deaths,
+            reached_16: 0,
+            reached_18: 0,
+            reached_65: 0,
+            opening_households: 1,
+            closing_households: 0,
+        };
+        let check = |rows: &[u64], accounts: &[HouseholdLifecycleReceipt]| {
+            let rows: Vec<_> = rows
+                .iter()
+                .map(|adults| AdjustmentReceipt::Starvation(starved(*adults)))
+                .collect();
+            validate_starvation(&rows, accounts)
+        };
+        assert_eq!(check(&[4], &[account(deaths)]), Ok(()));
+        assert_eq!(check(&[3], &[account(deaths)]), Ok(()));
+        for (rows, accounts) in [
+            (&[5][..], vec![account(deaths)]),
+            (&[4, 4], vec![account(deaths)]),
+            (&[4], vec![]),
+        ] {
+            assert_eq!(check(rows, &accounts), Err(MaterialWorldError::Wire));
+        }
     }
 
     #[test]

@@ -113,6 +113,7 @@ fn close(
             &period.members,
             &doubled::places(),
             &BTreeSet::new(),
+            &[],
         )
         .expect("the staffing");
     Ok((

@@ -754,6 +754,30 @@ fn close_struck_period(
             .expect("the employer's count"),
         dues_paid: receipts.wage_shares.iter().map(|row| row.amount).collect(),
     };
+    for row in &receipts.member_labor_use {
+        if members.contains(&row.payee) {
+            println!(
+                "ATTEND t={} target={} available={} planned={} attended={} unplanned={} unfunded={} idle={} wages={}",
+                row.period, (row.site_id, row.unit_id) == key, row.available_hours, row.planned_hours,
+                row.attended_hours, row.unplanned_hours, row.unattended_hours, row.idle_hours, row.accrued_wages.micro_units()
+            );
+        }
+    }
+    for row in &receipts.staffing_members {
+        if members.contains(&row.member.household_id()) {
+            println!(
+                "ROLLS t={} target={} open={} hires={} separations={} close={} hours_each={} next={}",
+                row.period, (row.site_id, row.unit_id) == key, row.opening_employed, row.hires,
+                row.separations, row.closing_employed, row.hours_per_person, row.next_opening_hours
+            );
+        }
+    }
+    let crew: Vec<_> = receipts.member_labor_use.iter().filter(|row| (row.site_id, row.unit_id) == key).collect();
+    let away: u64 = receipts.off_the_job.iter().filter(|row| row.site_id == key.0 && members.contains(&row.household)).map(|row| row.hours).sum();
+    println!("CREW t={} offered={} planned={} paid={} withheld={} others={} cadre={} dues={:?} ask_cost={}",
+        register.state().period - 1, crew.iter().map(|r| r.available_hours).sum::<u64>(),
+        crew.iter().map(|r| r.planned_hours).sum::<u64>(), crew.iter().map(|r| r.attended_hours).sum::<u64>(),
+        closed.member_withheld, closed.other_withheld, away, closed.dues_paid, closed.employer_count.micro_units());
     let strikes = ledger.map(|ledger| {
         ledger.period(opening, &receipts.withheld);
         ledger.strikes()

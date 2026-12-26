@@ -511,7 +511,7 @@ pub(crate) fn split(amount: i128, weights: &[i128]) -> Result<Vec<i128>> {
 /// # Errors
 /// `FinancialInvariant` for a negative amount or weight, or an amount with no weight to place it by;
 /// `Arithmetic` on overflow.
-fn proportional(amount: i128, weights: &[i128]) -> Result<Vec<i128>> {
+pub(super) fn proportional(amount: i128, weights: &[i128]) -> Result<Vec<i128>> {
     let total = weights
         .iter()
         .try_fold(0_i128, |sum, w| sum.checked_add(*w))

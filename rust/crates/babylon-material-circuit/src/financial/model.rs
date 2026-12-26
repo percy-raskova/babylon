@@ -91,6 +91,10 @@ pub enum PublicTransferTreatment {
     AgencyAppropriation = 3,
     /// The payroll of a public agency's force, paid to the site that employs it (ADR362 R7).
     AgencyPayroll = 4,
+    /// Receipt only. A county returns unused federal office money to the national fund.
+    FederalGrantReturn = 5,
+    /// Receipt only. A county's contribution to a state pool exceeds its resident share.
+    StateGrantReturn = 6,
 }
 /// Lower captured priority numbers are funded first. Identity breaks ties.
 /// Capital support instead uses a finite `CapitalContributionOrder`; spending a

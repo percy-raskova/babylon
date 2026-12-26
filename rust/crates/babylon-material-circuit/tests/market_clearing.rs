@@ -73,3 +73,6 @@ mod market_inputs;
 mod hands_where_they_pay;
 #[path = "market_clearing/need_budget.rs"]
 mod need_budget;
+
+#[path = "market_clearing/grant_returns.rs"]
+mod grant_returns;

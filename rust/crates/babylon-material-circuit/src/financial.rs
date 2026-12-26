@@ -5,9 +5,12 @@ mod company;
 mod cut;
 mod debt;
 pub(crate) mod follow;
+mod grant_opening;
+mod grant_returns;
 mod kept;
 pub use company::validate_company_distributions;
 pub(crate) use company::{validate_company_accounts, validate_company_policy};
+pub use grant_opening::{GrantOpening, GrantOrigin, GrantPopulation};
 
 mod layoffs;
 

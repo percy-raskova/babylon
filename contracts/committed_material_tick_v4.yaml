@@ -367,7 +367,7 @@ receipts:
     - tag: 24
       fields: [period, public_account, recipient, treatment_u8, priority_u32, requested, paid, unfunded]
       width: 126
-      meaning: funded_current_public_allocation_and_explicit_shortfall
+      meaning: public_allocation_with_explicit_shortfall_or_fully_paid_grant_return
     - tag: 25
       fields: [period, payer, public_recipient, tax_basis_u8, rate_bps_u16, taxable_amount, assessed, collected,
                uncollected]
@@ -505,6 +505,13 @@ receipts:
   complete_receipt_maximum_bytes: 1006175097
   complete_receipt_maximum_basis: Sum the 37 row widths times their limits and add 380 bytes of framing.
     The budget counts 262144 procurement rows even though that family can hold up to 524288 rows.
+  public_transfer_treatment_tag:
+    household_income_support: 1
+    provider_operating_grant: 2
+    agency_appropriation: 3
+    agency_payroll: 4
+    federal_grant_return: 5
+    state_grant_return: 6
   compensation_tag: {wage: 1, working_owner: 2, unpaid_family: 3}
   ordering:
     families: Tags 1 through 37 appear exactly once in declared order, including empty families.
@@ -533,6 +540,8 @@ receipts:
     household_services: Strict increasing unique principal_good_unit.
     service_markets: Strict increasing unique site_good_unit.
     service_outputs: Strict increasing unique site_good_unit.
+    public_budgets: Strictly increasing by public_account, priority, recipient and treatment.
+      Each public_account, recipient and treatment combination occurs once at most.
 
   validation:
     - Aid commitment identity matches mandate ID and dispatch period; receipts retain explicit payer and goods owners.
@@ -626,6 +635,9 @@ receipts:
     - Closing retained earnings equal opening retained earnings plus net income less distributions paid.
     - Closing contributed capital equals opening contributed capital plus contributions received.
     - Financial receipts use exact current periods, closed tags, nonnegative partitions and canonical unique keys.
+    - Public budget treatment tags 5 and 6 are receipt-only. A return must go to a different public account
+      at priority 4294967295 with requested equal to paid, paid positive and unfunded zero. It uses the same
+      public_transfer cash purpose as a standing allocation. The captured public allocation accepts only tags 1 to 4.
     - Tax assessment equals floor of captured taxable amount times the rate; collected plus uncollected equals
       assessment.
     - Each distribution issuer group proves share totals, common declared amount and exact stable remainder allocation.
@@ -642,6 +654,12 @@ receipts:
       declared direction.
   service_price_decision_tag: {fixed: 1, hold: 2, funded_unmet: 3, cost_pressure: 4, spare_capacity: 5, priced_out: 6}
   interpretation:
+    public_budgets: >-
+      In family 24 a federal grant return sends unused federal grant money to the national fund.
+      A state grant return moves a county's excess contribution to another public account in the same
+      state according to resident shares. The close keeps any share due to the payer in its own account.
+      Verifying the grant origin and destination requires replay against the authenticated campaign.
+      A public cash posting alone cannot distinguish the two return treatments.
     native_quantity: Identified good-unit quantity; gram reservations use the captured mass coefficient.
     handling_need: Resource-feasible work before opening labor limits actual outbound movement.
     final_fulfillment: A finite demand-account credit, without a freight lot or claim of actual consumption.

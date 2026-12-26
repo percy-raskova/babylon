@@ -61,7 +61,7 @@ use babylon_kernel::content_digest;
 use babylon_material_circuit::{
     AgencyAttendanceInput, AidResolveInput, AidTransport, CircuitAccounting, ClosedMaterialPeriod,
     CollectionResolveInput, CompanyPortfolioSelection, FinalDemandPrincipalId, GoodId,
-    MaterialCatalog, MaterialCircuitError, MaterialCircuitTransition, OrderReceipt,
+    GrantOpening, MaterialCatalog, MaterialCircuitError, MaterialCircuitTransition, OrderReceipt,
     OrganizationAccountId, PayStepReceipt, PeriodCloseInputs, PeriodOrderError, PeriodOrders,
     UnitId, WithheldReceipt,
 };
@@ -238,6 +238,8 @@ pub(crate) struct MaterialBaseInputs<'a> {
     pub(crate) city_pd_odds: Option<&'a CityPdRecordedOdds>,
     /// The good that is food; only a graph with food stamps reads it (ADR404).
     pub(crate) food: Option<GoodId>,
+    /// Immutable grant origins and resident bindings from the admitted campaign.
+    pub(crate) grant_opening: Option<&'a GrantOpening>,
 }
 impl MaterialBaseInputs<'_> {
     fn agency_inputs(
@@ -428,17 +430,21 @@ impl MaterialBaseInputs<'_> {
                     PeriodOrderError::StaffingWithoutSeekers,
                 ));
             }
-            return Ok(
-                babylon_material_circuit::close_material_period_with_portfolios(
-                    self.catalog,
-                    self.opening.state(),
-                    inputs.aid,
-                    inputs.collections,
-                    inputs.agency,
-                    inputs.previous,
-                    inputs.selections,
-                )?,
-            );
+            // Keep the portfolio close's inputs in worlds without workplace search.
+            let support = PeriodCloseInputs {
+                aid: inputs.aid,
+                collections: inputs.collections,
+                agency: inputs.agency,
+                previous: inputs.previous,
+                selections: inputs.selections,
+                grant_opening: inputs.grant_opening,
+                ..PeriodCloseInputs::none()
+            };
+            return Ok(babylon_material_circuit::close_material_period_with_inputs(
+                self.catalog,
+                self.opening.state(),
+                &support,
+            )?);
         }
         let standing = material_staffing::read_standing(graph, context, self.labor)?;
         let inputs = PeriodCloseInputs {
@@ -702,6 +708,7 @@ impl MaterialBaseInputs<'_> {
                 grounds: farmland.grounds(),
                 kept_at: access.kept_at(),
                 food_aid: &food_aid,
+                grant_opening: self.grant_opening,
             },
             orders.as_deref(),
         )?;
@@ -1171,6 +1178,8 @@ pub struct MaterialReplaySession<G> {
     /// The good that is food (ADR404): captured content, held beside the register as the catalog is, never in
     /// its bytes.
     food: Option<GoodId>,
+    /// Derived from the campaign's captured content. A checkpoint restore keeps the same roster.
+    grant_opening: Option<Box<GrantOpening>>,
 }
 /// Fully prepared candidate; dropping it publishes nothing.
 pub struct PreparedMaterialTick<G> {
@@ -1255,12 +1264,21 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
             forces: Box::default(),
             county_government: None,
             food: None,
+            grant_opening: None,
         })
     }
     /// The session told which good is food, which a graph with food stamps needs (ADR404).
     #[must_use]
     pub const fn with_food(mut self, food: GoodId) -> Self {
         self.food = Some(food);
+        self
+    }
+
+    /// Bind the grant origins and resident cohorts derived from the admitted campaign.
+    /// The financial close reads the current populations from each period's opening.
+    #[must_use]
+    pub fn with_grant_opening(mut self, grant_opening: GrantOpening) -> Self {
+        self.grant_opening = Some(Box::new(grant_opening));
         self
     }
 
@@ -1478,6 +1496,7 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
                 county_government: self.county_government.as_ref(),
                 city_pd_odds,
                 food: self.food,
+                grant_opening: self.grant_opening.as_deref(),
             },
         )?;
         if self.material.city_pd().map(|pd| &pd.config)

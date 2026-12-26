@@ -8,7 +8,7 @@ use super::economy_health;
 use super::money_circuit;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::{
-    AccountId, MaterialCircuitState, PublicAccountId, PublicSpendingRule,
+    AccountId, MaterialCircuitState, PublicAccountId, PublicBudgetReceipt, PublicSpendingRule,
 };
 use std::collections::BTreeMap;
 
@@ -19,6 +19,8 @@ struct Group {
     cash: i128,
     received: i128,
     spent: i128,
+    returns_in: i128,
+    returns_out: i128,
     /// The sum of the caps the close leaves (the next period's budgets under the flag of PER-380).
     caps: i128,
     /// The sum of the standing rows' amounts.
@@ -26,6 +28,37 @@ struct Group {
     /// Accounts whose cap is under the sum of their standing rows' amounts, and accounts without cash.
     under_rows: usize,
     without_cash: usize,
+}
+
+impl Group {
+    fn grant_returns(&self) -> String {
+        if self.returns_in == 0 && self.returns_out == 0 {
+            return String::new();
+        }
+        format!(
+            " grant returns in {} out {}",
+            money_circuit::bn(self.returns_in),
+            money_circuit::bn(self.returns_out),
+        )
+    }
+}
+
+/// Only a grant return has a public recipient. Keep both legs out of ordinary spending and revenue,
+/// including transfers between two counties in the same group.
+fn budget_payments(
+    rows: &[PublicBudgetReceipt],
+    group_of: &BTreeMap<PublicAccountId, usize>,
+    groups: &mut [Group; 4],
+) {
+    for row in rows {
+        let paid = row.paid.micro_units();
+        if let AccountId::Public(recipient) = row.recipient {
+            groups[group_of[&row.public_account]].returns_out += paid;
+            groups[group_of[&recipient]].returns_in += paid;
+        } else if let Some(&index) = group_of.get(&row.public_account) {
+            groups[index].spent += paid;
+        }
+    }
 }
 
 const NAMES: [&str; 4] = [
@@ -37,7 +70,7 @@ const NAMES: [&str; 4] = [
 
 /// One line for the close just stepped: for each group that has an account, its accounts, their cash, what
 /// they received (taxes collected for them and payouts to them), what they spent (standing rows and programs
-/// paid), the standing rows' amounts and the caps the close leaves, in thousand millions of dollars, then the
+/// paid), any grant returns in and out, the standing rows and caps in thousand millions of dollars, then the
 /// accounts whose cap is under their rows' amounts and the accounts without cash.
 pub fn line(state: &MaterialCircuitState, stepped: &BenchPeriod) -> String {
     let economy = economy_health::economy(state);
@@ -104,23 +137,22 @@ pub fn line(state: &MaterialCircuitState, stepped: &BenchPeriod) -> String {
             add(account, |g| &mut g.received, paid.micro_units());
         }
     }
-    for row in &receipts.public_budgets {
-        add(row.public_account, |g| &mut g.spent, row.paid.micro_units());
-    }
     for row in &stepped.public_programs {
         add(row.public_account, |g| &mut g.spent, row.paid.micro_units());
     }
+    budget_payments(&receipts.public_budgets, &group_of, &mut groups);
     let parts: Vec<String> = NAMES
         .iter()
         .zip(&groups)
         .filter(|(_, group)| group.accounts > 0)
         .map(|(name, group)| {
             format!(
-                "{name} ({} accounts) cash {} received {} spent {} standing rows {} caps left {} with {} accounts' caps under their rows and {} accounts without cash",
+                "{name} ({} accounts) cash {} received {} spent {}{} standing rows {} caps left {} with {} accounts' caps under their rows and {} accounts without cash",
                 group.accounts,
                 money_circuit::bn(group.cash),
                 money_circuit::bn(group.received),
                 money_circuit::bn(group.spent),
+                group.grant_returns(),
                 money_circuit::bn(group.rows),
                 money_circuit::bn(group.caps),
                 group.under_rows,
@@ -132,4 +164,59 @@ pub fn line(state: &MaterialCircuitState, stepped: &BenchPeriod) -> String {
         "public accounts (thousand millions of dollars): {}",
         parts.join("; ")
     )
+}
+
+#[test]
+fn grant_returns_are_two_sided_and_separate_from_spending_and_revenue() {
+    use babylon_kernel::currency::Currency;
+    use babylon_material_circuit::{
+        PublicTransferTreatment::{FederalGrantReturn, ProviderOperatingGrant, StateGrantReturn},
+        SiteId,
+    };
+
+    let county = PublicAccountId::from_bytes([1; 32]);
+    let neighbor = PublicAccountId::from_bytes([2; 32]);
+    let fund = PublicAccountId::from_bytes([3; 32]);
+    let group_of = BTreeMap::from([(county, 0), (neighbor, 0), (fund, 3)]);
+    let mut groups: [Group; 4] = std::array::from_fn(|_| Group::default());
+    let payment = |treatment, recipient, priority, micros| PublicBudgetReceipt {
+        period: 1,
+        public_account: county,
+        recipient,
+        treatment,
+        priority,
+        requested: Currency::from_micro_units(micros),
+        paid: Currency::from_micro_units(micros),
+        unfunded: Currency::from_micro_units(0),
+    };
+    let rows = [
+        payment(
+            ProviderOperatingGrant,
+            AccountId::Site(SiteId::from_bytes([4; 32])),
+            0,
+            5,
+        ),
+        payment(StateGrantReturn, AccountId::Public(neighbor), u32::MAX, 7),
+        payment(FederalGrantReturn, AccountId::Public(fund), u32::MAX, 11),
+    ];
+    for row in &rows {
+        row.validate().expect("valid payment");
+    }
+    budget_payments(&rows, &group_of, &mut groups);
+    let counties = &groups[0];
+    assert_eq!((counties.spent, counties.received), (5, 0));
+    assert_eq!((counties.returns_in, counties.returns_out), (7, 18));
+    let national = &groups[3];
+    assert_eq!((national.spent, national.received), (0, 0));
+    assert_eq!((national.returns_in, national.returns_out), (11, 0));
+    assert_eq!(groups[1].grant_returns(), "");
+    let visible = Group {
+        returns_in: 7_000_000_000_000_000,
+        returns_out: 18_000_000_000_000_000,
+        ..Group::default()
+    };
+    assert_eq!(
+        visible.grant_returns(),
+        " grant returns in 7.000 out 18.000"
+    );
 }

@@ -45,6 +45,7 @@ fn shop() -> (MaterialCatalog, MaterialCircuitState) {
         }],
         process_outputs: vec![],
         input_coefficients: vec![],
+        storing_shares: vec![],
         labor_coefficients: vec![],
         commodities: vec![CommodityDefinition {
             good_id: food(),

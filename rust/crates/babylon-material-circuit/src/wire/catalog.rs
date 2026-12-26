@@ -217,11 +217,15 @@ const RESTART_ORDERS_CATALOG_SCHEMA_VERSION: u16 = 54;
 /// and ADR380 R4).
 const REFUSED_SERVICES_CATALOG_SCHEMA_VERSION: u16 = 55;
 
+/// The version for workplaces whose hours do not all go into goods (ADR322 H2). It follows the other tail
+/// versions. The shares follow every other tail, including any processes kept to their own maker.
+const STORING_SHARES_CATALOG_SCHEMA_VERSION: u16 = 60;
+
 /// `company_portfolios`: nothing is drawn for a company's machines (ADR421). The version of the
 /// catalog's own bytes, where it holds the terms companies choose by.
 const COMPANY_RANKING_CATALOG_SCHEMA_VERSION: u16 = 62;
 
-/// The bytes of a market policy's public debt terms, written last where it carries them: the base rate, the step,
+/// The bytes of a market policy's public debt terms, where it carries them: the base rate, the step,
 /// the highest rate and the bound's periods as u32; the opening debt as i128; then the count of borrowers as u32 and each
 /// borrower's account, its lenders, counted as u32, in order, and whether it passes on what it holds, as one byte.
 fn append_public_debt(
@@ -643,7 +647,7 @@ fn flag_versions(policy: &MarketClearingPolicy) -> [(bool, u16); 25] {
 /// # Errors
 /// Returns the first row-bound refusal.
 /// The versions of the tails written right after the domain bytes: handling blocks (10), want scales (11), then
-/// shares (12). Each says whether its tail follows the body.
+/// shares of custom (12) and storing shares (60). Each says whether its tail follows the body.
 fn append_tail_versions(
     out: &mut Vec<u8>,
     catalog: &MaterialCatalogDefinition,
@@ -718,6 +722,9 @@ fn append_tail_versions(
     let shares = has_shares(catalog);
     if shares {
         out.extend_from_slice(&SHARED_CUSTOM_CATALOG_SCHEMA_VERSION.to_be_bytes());
+    }
+    if !catalog.storing_shares.is_empty() {
+        out.extend_from_slice(&STORING_SHARES_CATALOG_SCHEMA_VERSION.to_be_bytes());
     }
     (blocks, scales, shares)
 }
@@ -802,8 +809,7 @@ pub(crate) fn bytes(catalog: &MaterialCatalogDefinition) -> Result<Vec<u8>, Mate
 }
 
 /// The tails after the body, in order: handling blocks, want scales and shares where their versions were written,
-/// then the mechanization ranges where the switch is set, the public debt terms, and the processes that keep to
-/// their own maker of machines while the way to it is open.
+/// then mechanization ranges, public debt terms, processes kept to their own maker and finally storing shares.
 fn append_tails(
     out: &mut Vec<u8>,
     catalog: &MaterialCatalogDefinition,
@@ -826,15 +832,26 @@ fn append_tails(
     append_mechanization(out, catalog)?;
     append_public_debt(out, catalog)?;
     let kept = kept_to_own_maker(catalog);
-    if kept.is_empty() {
-        return Ok(());
+    if !kept.is_empty() {
+        super::state::append_bounded_rows(
+            out,
+            &kept,
+            crate::MAX_MATERIAL_CIRCUIT_ROWS,
+            |b, process| {
+                b.extend_from_slice(&process.as_bytes());
+            },
+        )?;
     }
-    super::state::append_bounded_rows(
-        out,
-        &kept,
-        crate::MAX_MATERIAL_CIRCUIT_ROWS,
-        |b, process| {
-            b.extend_from_slice(&process.as_bytes());
-        },
-    )
+    if !catalog.storing_shares.is_empty() {
+        super::state::append_bounded_rows(
+            out,
+            &catalog.storing_shares,
+            crate::MAX_MATERIAL_CIRCUIT_ROWS,
+            |b, row| {
+                b.extend_from_slice(&row.site_id.as_bytes());
+                b.extend_from_slice(&row.bps.to_be_bytes());
+            },
+        )?;
+    }
+    Ok(())
 }

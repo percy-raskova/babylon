@@ -162,6 +162,7 @@ pub(in crate::adjustment) mod fixture {
             site_logistics_nodes: vec![],
             process_outputs: vec![],
             input_coefficients: vec![],
+            storing_shares: vec![],
             labor_coefficients: vec![],
             commodities: vec![storable(1), storable(2), service(3), service(4)],
             supplier_routes: vec![],

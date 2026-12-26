@@ -2478,7 +2478,7 @@ CREATE TABLE babylon_state.labor_node_identity_v1 (
     kind text NOT NULL CHECK(kind IN ('site_stock','household_stock','work','household_work','maintenance','process','sink','commercial_freight','aid_freight','equipment','installation')),
     entity_id bytea CHECK(octet_length(entity_id)=32),
     product_key integer,
-    purpose text CHECK(purpose IN ('agency_observation','aid_freight_loss','final_demand_outlay','freight_loss','household_consumption','household_service_use','maintenance_expiry','unallocated_service_expiry','unused_service_expiry','organizer_cash_collection')),
+    purpose text CHECK(purpose IN ('agency_observation','aid_freight_loss','final_demand_outlay','freight_loss','household_consumption','household_service_use','maintenance_expiry','unallocated_service_expiry','unused_service_expiry','organizer_cash_collection','stores_nothing')),
     scope_key integer,scope_revision integer,location_key text,point_revision integer,
     physical_scope babylon_state.labor_physical_scope_v1,
     process_id bytea CHECK(octet_length(process_id)=32),route_id bytea CHECK(octet_length(route_id)=32),

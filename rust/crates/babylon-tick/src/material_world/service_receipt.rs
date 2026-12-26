@@ -611,6 +611,7 @@ mod engine_test {
                     quantity_per_batch: 2,
                 }],
                 input_coefficients: vec![],
+                storing_shares: vec![],
                 labor_coefficients: vec![LaborCoefficient {
                     process_id: process,
                     unit_id: labor,

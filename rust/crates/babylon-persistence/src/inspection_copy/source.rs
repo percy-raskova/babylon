@@ -10,7 +10,7 @@ struct SourceSchema {
     marker: &'static str,
     footprints: [&'static str; 4],
 }
-const SOURCES: [SourceSchema; 18] = [
+const SOURCES: [SourceSchema; 19] = [
     // 2824cf38eb5c26fd721f1bf28c50989091448491, 155 catalog objects.
     SourceSchema {
         marker: "f984e7ee59fa650fc470f884b4663a6fc773c44ed4494254727273e50093d071",
@@ -205,6 +205,16 @@ const SOURCES: [SourceSchema; 18] = [
             "9aa8cb579fc9f3368a5c0612c1410b957ca4bfd83d6516b837728ffe621a3861",
         ],
     },
+    // cf46d45a9 (ADR322 H2): the last layout before the labor ledger admitted stores_nothing.
+    SourceSchema {
+        marker: BEFORE_STORES_NOTHING,
+        footprints: [
+            "01818287f2e641b3fc61c7a2046af33f11c130a41fbac33fad1a1a9861bce65e",
+            "c1a420d904deb4d1d197e59b8e913574b0deac644ea7f68783391637d252e8bf",
+            "a6828cb2162f7d869180162aec8f938e4d99013e52df7383695f3a146c37a938",
+            "d29270a61b8d6f32fedb7ff085a3bf2a35e4fb9e8f4fc2e561b7518549e06eea",
+        ],
+    },
 ];
 /// The marker and the four ACL footprints of the layout this build installs (owner, reader,
 /// observer, reader and observer: the order of the fixtures `current_schema` embeds).
@@ -217,13 +227,13 @@ const SOURCES: [SourceSchema; 18] = [
 /// constants to the new layout's values. No live test restores a predecessor any longer: only a
 /// campaign at its founding crosses. Run the live focus `money_journal` for any such change.
 #[cfg(test)]
-const CURRENT_MARKER: &str = "859fecb219d6e3c74747797b7f650fd7cb9c204b6a8f695bb584a9c9ca11b31d";
+const CURRENT_MARKER: &str = "48c91f9f2d012b6b2b3d49972472b4bf772448c2a6663ef6e5b9b645b4ac0f0d";
 #[cfg(test)]
 const CURRENT_FOOTPRINTS: [&str; 4] = [
-    "01818287f2e641b3fc61c7a2046af33f11c130a41fbac33fad1a1a9861bce65e",
-    "c1a420d904deb4d1d197e59b8e913574b0deac644ea7f68783391637d252e8bf",
-    "a6828cb2162f7d869180162aec8f938e4d99013e52df7383695f3a146c37a938",
-    "d29270a61b8d6f32fedb7ff085a3bf2a35e4fb9e8f4fc2e561b7518549e06eea",
+    "505f6ad967ec5f86a597183128e7c284175c1d12cf25a73067fab5e030e84d4d",
+    "594211e37d1330b65d8c4d1cfe4465a35d552baed4ade80be855dce5a963da22",
+    "1f3bfec9562f0957d0ab6dd8baa621e2a4f04ab04d3fc4ab39316957664adf05",
+    "11ca1cabb69dded39af6d9688932168ec749c4d3024112594c3f0cc4b29368ff",
 ];
 const INTEL: &str = "c3eac28a2cc8dcc019a4d1158d1e22c79737113927816086ca7d268f7ad77184";
 
@@ -296,12 +306,21 @@ const BEFORE_BLOCK_NODES: &str = "c4774b8d725513205cc7eba978047105c018d6143807b6
 /// The layout of records stored while the game plays, the last before the stored graph wrote each
 /// name once (ADR467). It holds every table the current layout holds.
 const BEFORE_NAMES_ONCE: &str = "2d067cabe89ed15d04112844d00c5406b7ccf9591102c96a9df38c5db35e4bae";
+/// The layout with each graph name stored once, before the ledger gained an end for hours
+/// that go into no good (ADR322 H2). It holds every table the current layout holds.
+const BEFORE_STORES_NOTHING: &str =
+    "859fecb219d6e3c74747797b7f650fd7cb9c204b6a8f695bb584a9c9ca11b31d";
 /// The predecessors that hold every table the current layout holds.
-const WITH_EVERY_TABLE: [&str; 3] = [BEFORE_RENT, BEFORE_BLOCK_NODES, BEFORE_NAMES_ONCE];
+const WITH_EVERY_TABLE: [&str; 4] = [
+    BEFORE_RENT,
+    BEFORE_BLOCK_NODES,
+    BEFORE_NAMES_ONCE,
+    BEFORE_STORES_NOTHING,
+];
 
 /// The table the layout of the player's continuation past the verdict period added (ADR370).
 const CONTINUATION: &str = "babylon_state.material_campaign_continuation_v1";
-/// The tables the layout of named actors added (ADR420); only the last three admitted predecessors have them.
+/// The tables the layout of named actors added (ADR420); only the last four admitted predecessors have them.
 const NAMES: [&str; 2] = ["babylon_state.actor_v1", "babylon_state.workplace_v1"];
 
 /// Whether the layout an admitted marker names holds the table. Decided by the marker alone.
@@ -436,7 +455,7 @@ mod tests {
                 "babylon_state.graph_hyperedge_member_v1"
             ));
         }
-        assert_eq!(WITHOUT_MEMBER_VALUES.len(), SOURCES.len() - 13);
+        assert_eq!(WITHOUT_MEMBER_VALUES.len(), SOURCES.len() - 14);
         for marker in WITHOUT_MEMBER_VALUES {
             assert!(SOURCES.iter().any(|s| s.marker == marker));
         }
@@ -456,7 +475,7 @@ mod tests {
                     || source.marker == BEFORE_CONTINUATION
                     || source.marker == BEFORE_NAMES
                     || WITH_EVERY_TABLE.contains(&source.marker),
-                "only the last eight admitted predecessors stored history checkpoints"
+                "only the last nine admitted predecessors stored history checkpoints"
             );
         }
         assert!(!carries(BEFORE_HISTORY_CHECKPOINT, HISTORY_CHECKPOINT));
@@ -470,6 +489,7 @@ mod tests {
             BEFORE_RENT,
             BEFORE_BLOCK_NODES,
             BEFORE_NAMES_ONCE,
+            BEFORE_STORES_NOTHING,
         ] {
             assert!(
                 !carries(marker, MEMBER_MONEY),
@@ -506,7 +526,7 @@ mod tests {
     }
 
     #[test]
-    fn no_predecessor_but_the_last_eleven_carries_the_causal_event_tables() {
+    fn no_predecessor_but_the_last_twelve_carries_the_causal_event_tables() {
         for table in CAUSAL_EVENT_TABLES {
             for source in &SOURCES {
                 assert_eq!(
@@ -520,7 +540,7 @@ mod tests {
                         || source.marker == BEFORE_CONTINUATION
                         || source.marker == BEFORE_NAMES
                         || WITH_EVERY_TABLE.contains(&source.marker),
-                    "{table} came with the causal event layout, the last eleven predecessors"
+                    "{table} came with the causal event layout, the last twelve predecessors"
                 );
             }
             assert!(
@@ -531,7 +551,7 @@ mod tests {
     }
 
     #[test]
-    fn only_the_last_three_predecessors_carry_the_names_and_the_last_four_the_continuation() {
+    fn only_the_last_four_predecessors_carry_the_names_and_the_last_five_the_continuation() {
         for source in &SOURCES {
             for table in NAMES {
                 assert_eq!(

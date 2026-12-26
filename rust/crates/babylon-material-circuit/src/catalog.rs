@@ -19,8 +19,8 @@ use crate::{
     HouseholdPurchaseShare, HouseholdTimePolicy, InputOutputCoefficient, LaborCoefficient,
     MaintenanceBinding, MaterialCircuitError, MerchantHandling, MerchantHandlingCoefficient,
     ProcessOutput, ProductiveEquipment, RollingProcessSupply, RouteStage, ServiceInputPolicy,
-    SiteLogisticsNode, SupplierRoute, SupplierTransport, MAX_HOUSEHOLD_NEEDS, MAX_HOUSEHOLD_WANTS,
-    MAX_INPUT_COEFFICIENTS, MAX_MATERIAL_CIRCUIT_ROWS, MAX_SUPPLIER_ROUTES,
+    SiteLogisticsNode, StoringShare, SupplierRoute, SupplierTransport, MAX_HOUSEHOLD_NEEDS,
+    MAX_HOUSEHOLD_WANTS, MAX_INPUT_COEFFICIENTS, MAX_MATERIAL_CIRCUIT_ROWS, MAX_SUPPLIER_ROUTES,
 };
 use std::collections::BTreeMap;
 
@@ -34,6 +34,8 @@ pub struct MaterialCatalogDefinition {
     pub process_outputs: Vec<ProcessOutput>,
     pub input_coefficients: Vec<InputOutputCoefficient>,
     pub labor_coefficients: Vec<LaborCoefficient>,
+    /// The workplaces whose hours do not all go into what they make. One this does not name stores them all.
+    pub storing_shares: Vec<StoringShare>,
     pub commodities: Vec<CommodityDefinition>,
     pub supplier_routes: Vec<SupplierRoute>,
     pub route_stages: Vec<RouteStage>,
@@ -127,6 +129,16 @@ impl MaterialCatalogDefinition {
         }
     }
 
+    /// The part of a workplace's hours that goes into what it makes, in ten-thousandths (ADR322 H2).
+    #[must_use]
+    pub fn storing_bps(&self, site: SiteId) -> u16 {
+        self.storing_shares
+            .binary_search_by_key(&site, |row| row.site_id)
+            .map_or(StoringShare::WHOLE_BPS, |index| {
+                self.storing_shares[index].bps
+            })
+    }
+
     /// Exact grams per native unit for one declared commodity.
     ///
     /// # Errors
@@ -145,6 +157,7 @@ impl MaterialCatalogDefinition {
             (self.process_outputs.len(), MAX_MATERIAL_CIRCUIT_ROWS),
             (self.input_coefficients.len(), MAX_INPUT_COEFFICIENTS),
             (self.labor_coefficients.len(), MAX_MATERIAL_CIRCUIT_ROWS),
+            (self.storing_shares.len(), MAX_MATERIAL_CIRCUIT_ROWS),
             (self.commodities.len(), MAX_MATERIAL_CIRCUIT_ROWS),
             (self.supplier_routes.len(), MAX_SUPPLIER_ROUTES),
             (self.route_stages.len(), MAX_MATERIAL_CIRCUIT_ROWS),
@@ -188,6 +201,7 @@ impl MaterialCatalogDefinition {
                     (row.process_id, row.good_id, row.unit_id)
                 })
                 || crate::transition::has_duplicate(&self.labor_coefficients, |row| row.process_id)
+                || crate::transition::has_duplicate(&self.storing_shares, |row| row.site_id)
                 || crate::transition::has_duplicate(&self.commodities, |row| {
                     (row.good_id, row.unit_id)
                 })
@@ -306,6 +320,13 @@ impl MaterialCatalogDefinition {
             return Err(MaterialCircuitError::ProcessInvariant);
         }
         if self.process_outputs.len() != self.labor_coefficients.len() {
+            return Err(MaterialCircuitError::ProcessInvariant);
+        }
+        if self
+            .storing_shares
+            .iter()
+            .any(|row| row.bps >= StoringShare::WHOLE_BPS || self.site_node(row.site_id).is_none())
+        {
             return Err(MaterialCircuitError::ProcessInvariant);
         }
         for row in &self.handling_coefficients {
@@ -534,6 +555,7 @@ impl MaterialCatalogDefinition {
         self.process_outputs.sort();
         self.input_coefficients.sort();
         self.labor_coefficients.sort();
+        self.storing_shares.sort();
         self.commodities
             .sort_by_key(|row| (row.good_id, row.unit_id));
         self.supplier_routes.sort();
@@ -629,6 +651,7 @@ mod tests {
             site_logistics_nodes: vec![],
             process_outputs: vec![],
             input_coefficients: vec![],
+            storing_shares: vec![],
             labor_coefficients: vec![],
             commodities: vec![storable(1), storable(2)],
             supplier_routes: vec![],
@@ -1784,7 +1807,7 @@ mod tests {
     /// byte between.
     #[test]
     fn keeping_to_one_s_own_maker_writes_version_fifty_three_and_a_tail_of_processes() {
-        let keeping = |others_only_while_shut| {
+        let keeping = |others_only_while_shut, store_less| {
             let mut definition = with_machines();
             let CapacitySupply::Rolling(rows) = &mut definition.capacity_policy else {
                 panic!("the catalog runs on machines");
@@ -1802,9 +1825,15 @@ mod tests {
                 cash_floor: Currency::from_micro_units(0),
                 others_only_while_shut,
             });
+            if store_less {
+                definition.storing_shares.push(StoringShare {
+                    site_id: SiteId::from_bytes([5; 32]),
+                    bps: 7_586,
+                });
+            }
             crate::wire::catalog_definition_bytes(&definition).expect("bytes")
         };
-        let (plain, kept) = (keeping(false), keeping(true));
+        let (plain, kept) = (keeping(false, false), keeping(true, false));
         let head = crate::wire::MATERIAL_CATALOG_DOMAIN_BYTES.len() + 1;
         let tail = 4 + 32;
         assert_eq!(kept[head..head + 2], 53_u16.to_be_bytes());
@@ -1814,6 +1843,16 @@ mod tests {
             kept[kept.len() - tail..kept.len() - 32],
             1_u32.to_be_bytes()
         );
+
+        // A share follows every other tail, whether or not any process keeps to its own maker.
+        for (own, mut expected) in [(false, plain), (true, kept)] {
+            let at = head + if own { 2 } else { 0 };
+            expected.splice(at..at, 60_u16.to_be_bytes());
+            expected.extend_from_slice(&1_u32.to_be_bytes());
+            expected.extend_from_slice(&[5; 32]);
+            expected.extend_from_slice(&7_586_u16.to_be_bytes());
+            assert_eq!(keeping(own, true), expected);
+        }
     }
 
     fn range(n: u8, d: u16, g: u16, max_steps: u16) -> MechanizationRange {
@@ -2187,6 +2226,66 @@ mod tests {
                 .wants_of(FinalDemandPrincipalId::from_bytes([5; 32]))
                 .len(),
             0
+        );
+    }
+
+    /// `base` with sites 1 and 2 placed, and the shares given.
+    fn storing(rows: &[(u8, u16)]) -> MaterialCatalogDefinition {
+        MaterialCatalogDefinition {
+            site_logistics_nodes: [1, 2]
+                .map(|n| SiteLogisticsNode {
+                    site_id: SiteId::from_bytes([n; 32]),
+                    node_id: LogisticsNodeId::from_bytes([n; 32]),
+                })
+                .to_vec(),
+            storing_shares: rows
+                .iter()
+                .map(|&(site, bps)| StoringShare {
+                    site_id: SiteId::from_bytes([site; 32]),
+                    bps,
+                })
+                .collect(),
+            ..base()
+        }
+    }
+
+    #[test]
+    fn storing_shares_are_read_by_site_and_written_last() {
+        let site = |n| SiteId::from_bytes([n; 32]);
+        let whole = MaterialCatalog::try_new(storing(&[])).expect("valid");
+        let catalog = MaterialCatalog::try_new(storing(&[(2, 0), (1, 7_586)])).expect("valid");
+        assert_eq!(whole.storing_bps(site(1)), StoringShare::WHOLE_BPS);
+        assert_eq!(catalog.storing_bps(site(1)), 7_586);
+        assert_eq!(catalog.storing_bps(site(2)), 0);
+        let (plain, bytes) = (
+            crate::wire::catalog_bytes(&whole).expect("bytes"),
+            crate::wire::catalog_bytes(&catalog).expect("bytes"),
+        );
+        let mut tail = 2_u32.to_be_bytes().to_vec();
+        for (n, bps) in [(1_u8, 7_586_u16), (2, 0)] {
+            tail.extend_from_slice(&[n; 32]);
+            tail.extend_from_slice(&bps.to_be_bytes());
+        }
+        assert!(bytes.ends_with(&tail));
+        assert_eq!(bytes.len(), plain.len() + tail.len() + 2, "and its version");
+        assert_ne!(catalog.catalog_digest(), whole.catalog_digest());
+    }
+
+    #[test]
+    fn a_storing_share_is_below_whole_at_a_placed_site_and_named_once() {
+        let refused =
+            |rows: &[(u8, u16)]| MaterialCatalog::try_new(storing(rows)).expect_err("refused");
+        assert_eq!(
+            refused(&[(1, 10_000)]),
+            MaterialCircuitError::ProcessInvariant
+        );
+        assert_eq!(
+            refused(&[(3, 5_000)]),
+            MaterialCircuitError::ProcessInvariant
+        );
+        assert_eq!(
+            refused(&[(1, 5_000), (1, 6_000)]),
+            MaterialCircuitError::DuplicateRow
         );
     }
 }

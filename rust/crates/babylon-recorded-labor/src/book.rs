@@ -1,8 +1,10 @@
 //! A proportional withdrawal carries a floor share; the last unit carries the residual.
 use crate::losses;
 use crate::model::{
-    LaborBasis, LaborEdge, LaborNode, ReceiptRef, RecordedLaborError, MICROS_PER_HOUR,
+    LaborBasis, LaborDisposition, LaborEdge, LaborId, LaborNode, ReceiptRef, RecordedLaborError,
+    MICROS_PER_HOUR,
 };
+use babylon_material_circuit::StoringShare;
 use std::collections::BTreeMap;
 use std::result::Result as StdResult;
 
@@ -41,6 +43,8 @@ pub struct Frame {
     pub direct_micro_hours: u128,
     pub released_micro_hours: u128,
     carry: Carry,
+    /// The workplaces whose hours do not all go into goods, with the part that does, in ten-thousandths.
+    storing: BTreeMap<LaborId, u16>,
 }
 impl Frame {
     /// A frame that carries hours.
@@ -58,7 +62,17 @@ impl Frame {
             direct_micro_hours: 0,
             released_micro_hours: 0,
             carry,
+            storing: BTreeMap::new(),
         }
+    }
+    /// This frame with a catalog's shares: at the workplaces they name, only a part of the hours goes into goods.
+    #[must_use]
+    pub fn storing_as(mut self, shares: &[StoringShare]) -> Self {
+        self.storing = shares
+            .iter()
+            .map(|row| (LaborId(row.site_id.as_bytes()), row.bps))
+            .collect();
+        self
     }
     #[must_use]
     pub fn quantity(&self, node: LaborNode) -> u64 {
@@ -186,11 +200,45 @@ impl Frame {
         Ok(())
     }
     /// Direct work: posts `hours` as micro-hours under `Carry::Hours`, and nothing under
-    /// `Carry::OpeningUnits`; the edge is written either way.
+    /// `Carry::OpeningUnits`; the edge is written either way. Returns what goes into `dest`.
+    ///
+    /// Where the workplace's hours do not all go into goods, the rest, in whole hours, is posted to an end of its own
+    /// and released there (ADR322 H2): every hour stays given, and no good carries one of these.
     ///
     /// # Errors
     /// `Arithmetic` when the posted total overflows.
     pub fn direct(
+        &mut self,
+        workplace: LaborNode,
+        dest: LaborNode,
+        hours: u64,
+        receipt: ReceiptRef,
+    ) -> Result<LaborBasis> {
+        let lost = self.stores_nothing(workplace, hours);
+        let basis = self.post(workplace, dest, hours - lost, receipt)?;
+        if lost > 0 {
+            let sink = LaborNode::sink(LaborDisposition::StoresNothing);
+            let given = self.post(workplace, sink, lost, receipt)?;
+            self.release_basis(given)?;
+        }
+        Ok(basis)
+    }
+    /// The whole hours of `hours` at `workplace` that go into no good.
+    fn stores_nothing(&self, workplace: LaborNode, hours: u64) -> u64 {
+        let LaborNode::Work { site, .. } = workplace else {
+            return 0;
+        };
+        let Some(bps) = self.storing.get(&site) else {
+            return 0;
+        };
+        let (rest, whole) = (
+            u64::from(StoringShare::WHOLE_BPS.saturating_sub(*bps)),
+            u64::from(StoringShare::WHOLE_BPS),
+        );
+        // rest <= whole and hours % whole < whole, so neither product leaves its range.
+        (hours / whole) * rest + (hours % whole) * rest / whole
+    }
+    fn post(
         &mut self,
         workplace: LaborNode,
         dest: LaborNode,

@@ -2,11 +2,11 @@
 use crate::circulation::{Handling, Handoff};
 use crate::fold;
 use crate::{
-    Book, Carry, Frame, Handed, LaborBasis, LaborNode, LaborReceiptFamily, Position, ReceiptRef,
-    MICROS_PER_UNIT,
+    Book, Carry, Frame, Handed, LaborBasis, LaborDisposition, LaborNode, LaborReceiptFamily,
+    Position, ReceiptRef, MICROS_PER_HOUR, MICROS_PER_UNIT,
 };
 use babylon_material_circuit::{
-    GoodId, MerchantHandlingReceipt, OrderId, OutboundOrderId, SiteId, UnitId,
+    GoodId, MerchantHandlingReceipt, OrderId, OutboundOrderId, SiteId, StoringShare, UnitId,
 };
 use std::collections::BTreeMap;
 
@@ -161,4 +161,90 @@ fn a_hand_over_is_recorded_with_its_handling() {
             basis,
         }]
     );
+}
+
+/// A frame in which site 1 stores 7,586 of every 10,000 hours.
+fn mostly_storing() -> Frame {
+    Frame::new(Book::new()).storing_as(&[StoringShare {
+        site_id: SiteId::from_bytes([1; 32]),
+        bps: 7_586,
+    }])
+}
+
+#[test]
+fn hours_that_store_nothing_are_given_and_reach_no_good() {
+    let mut frame = mostly_storing();
+    let (here, elsewhere) = (node(1), node(2));
+    let stored = frame
+        .direct(work(1), here, 10_000, receipt())
+        .expect("posted");
+    let whole = frame
+        .direct(work(2), elsewhere, 10_000, receipt())
+        .expect("posted");
+    assert_eq!(stored.recorded_micro_hours, 7_586 * MICROS_PER_HOUR);
+    assert_eq!(whole.recorded_micro_hours, 10_000 * MICROS_PER_HOUR);
+    assert_eq!(frame.direct_micro_hours, 20_000 * MICROS_PER_HOUR);
+    assert_eq!(frame.released_micro_hours, 2_414 * MICROS_PER_HOUR);
+    let sink = LaborNode::sink(LaborDisposition::StoresNothing);
+    let edges: Vec<_> = frame
+        .edges
+        .iter()
+        .map(|edge| (edge.source, edge.destination, edge.quantity))
+        .collect();
+    assert_eq!(
+        edges,
+        [
+            (work(1), here, 7_586),
+            (work(1), sink, 2_414),
+            (work(2), elsewhere, 10_000),
+        ]
+    );
+}
+
+#[test]
+fn hours_that_store_nothing_are_whole_hours_and_never_more_than_their_share() {
+    for (hours, lost) in [
+        (0, 0),
+        (4, 0),
+        (5, 1),
+        (u64::MAX, 4_453_044_019_393_485_759),
+    ] {
+        let mut frame = mostly_storing();
+        let stored = frame
+            .direct(work(1), node(1), hours, receipt())
+            .expect("posted");
+        assert_eq!(
+            frame.released_micro_hours,
+            lost * MICROS_PER_HOUR,
+            "{hours}"
+        );
+        assert_eq!(
+            stored.recorded_micro_hours,
+            (u128::from(hours) - lost) * MICROS_PER_HOUR
+        );
+    }
+}
+
+#[test]
+fn hours_that_enter_no_good_end_at_the_workplace_for_each_kind_of_work() {
+    for family in [
+        LaborReceiptFamily::Production,
+        LaborReceiptFamily::Handling,
+        LaborReceiptFamily::Maintenance,
+        LaborReceiptFamily::Installation,
+        LaborReceiptFamily::Aid,
+    ] {
+        let mut frame = mostly_storing();
+        let stored = frame
+            .direct(work(1), node(1), 5, ReceiptRef::new(family, 0))
+            .expect("the workplace gives five hours");
+        let sink = LaborNode::sink(LaborDisposition::StoresNothing);
+        assert_eq!(stored.recorded_micro_hours, 4 * MICROS_PER_HOUR);
+        assert_eq!(frame.released_micro_hours, MICROS_PER_HOUR);
+        assert_eq!(
+            crate::loss_place(work(1), sink, family),
+            Some(crate::LossPlace::AtSource)
+        );
+        assert_eq!(crate::loss_place(node(1), sink, family), None);
+    }
 }

@@ -5,7 +5,7 @@ use super::{GameAbroadPolitics, GameValueAccounts};
 use crate::economic_catalog::EconomicOpening;
 use babylon_kernel::economic_identity::EconomicFunction;
 use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
-use babylon_material_circuit::{AccountId, SiteId};
+use babylon_material_circuit::{AccountId, SiteId, StoringShare};
 use babylon_tick::value_accounts::ValueTerms;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -122,6 +122,20 @@ impl GameValueAccounts {
                         sells_a_service: sells_a_service(site.function),
                     },
                 ))
+            })
+            .collect()
+    }
+
+    /// The workplaces whose hours do not all go into what they make, for the catalog: the hours in a good count
+    /// the same part of each trade's work as the accounts do (ADR322 H2). A whole trade needs no row.
+    #[must_use]
+    pub fn storing_shares(&self, opening: &EconomicOpening) -> Vec<StoringShare> {
+        self.terms(opening)
+            .into_iter()
+            .filter(|(_, terms)| terms.making_bps < StoringShare::WHOLE_BPS)
+            .map(|(site_id, terms)| StoringShare {
+                site_id,
+                bps: terms.making_bps,
             })
             .collect()
     }

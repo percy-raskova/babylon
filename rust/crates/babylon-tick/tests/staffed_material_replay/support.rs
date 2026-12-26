@@ -189,6 +189,7 @@ pub(crate) fn opening() -> Materials {
             unit_id: unit(2),
             quantity_per_batch: 2,
         }],
+        storing_shares: vec![],
         labor_coefficients: vec![LaborCoefficient {
             process_id: process(),
             unit_id: unit(1),

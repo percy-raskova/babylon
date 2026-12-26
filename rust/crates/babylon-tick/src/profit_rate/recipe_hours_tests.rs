@@ -2,7 +2,7 @@
 
 use super::{Installed, Recipe, RecipeHours, RecipeHoursError, Upkeep};
 use babylon_circuit_worlds::{doubled, ids, Good, World};
-use babylon_material_circuit::{GoodId, ProcessId, UnitId};
+use babylon_material_circuit::{GoodId, MaterialCatalog, ProcessId, StoringShare, UnitId};
 use babylon_recorded_labor::{self as labor, Carry, MICROS_PER_HOUR};
 
 fn good(byte: u8) -> (GoodId, UnitId) {
@@ -154,4 +154,37 @@ fn the_doubled_world_opening_is_valued_at_its_recipes() {
         );
     }
     assert_eq!(unvalued.positions, 0, "every good of the scene is made");
+}
+
+#[test]
+fn a_workplace_that_stores_half_its_hours_makes_goods_of_half_the_hours() {
+    let figures = World::scene().opening_figures();
+    let whole = doubled::catalog(&figures).expect("the scene's catalog");
+    let state = doubled::opening_state().expect("the scene's opening");
+    let key = (Good::Power.good_id(), ids::goods_unit());
+    let mut definition = whole.clone().into_definition();
+    definition.storing_shares = whole
+        .process_outputs
+        .iter()
+        .filter(|row| (row.good_id, row.unit_id) == key)
+        .map(|row| StoringShare {
+            site_id: row.site_id,
+            bps: 5_000,
+        })
+        .collect();
+    let half = MaterialCatalog::try_new(definition).expect("the shares are admitted");
+    assert_ne!(whole.catalog_digest(), half.catalog_digest());
+    let hours = |catalog, good: Good| {
+        RecipeHours::of_catalog(catalog, &state)
+            .expect("the recipes solve")
+            .good((good.good_id(), ids::goods_unit()))
+            .expect("made")
+    };
+    let power = hours(&whole, Good::Power);
+    assert_eq!(hours(&half, Good::Power), power / 2);
+    assert_eq!(
+        hours(&half, Good::Care),
+        MICROS_PER_HOUR + power / 2,
+        "care keeps its own hour and takes less in its power"
+    );
 }

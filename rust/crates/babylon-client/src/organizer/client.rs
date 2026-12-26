@@ -835,6 +835,18 @@ impl OrganizerClient {
         Ok(())
     }
 
+    fn apply_campaign_duration(session: &mut ObserverSession, snapshot: &OrganizerSnapshot) {
+        session.duration = Some(snapshot.duration);
+        if session.phase == SessionPhase::Ready
+            && snapshot
+                .duration
+                .horizon(snapshot.continued)
+                .complete(session.viewed_tick)
+        {
+            session.complete();
+        }
+    }
+
     pub(crate) fn status(
         &mut self,
         request_id: u64,
@@ -862,15 +874,7 @@ impl OrganizerClient {
             self.initialize_draft(*session.campaign.as_uuid(), &snapshot);
         }
         self.clear_review();
-        session.duration = Some(snapshot.duration);
-        if session.phase == SessionPhase::Ready
-            && snapshot
-                .duration
-                .horizon(snapshot.continued)
-                .complete(session.viewed_tick)
-        {
-            session.complete();
-        }
+        Self::apply_campaign_duration(session, &snapshot);
         let new_city_pd_notice = self.new_city_pd_notice(&snapshot, &context);
         let new_detention = context.observation.tick == context.durable_tick
             && super::detention::is_new(self.view.as_ref(), &snapshot.view, context.durable_tick);

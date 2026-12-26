@@ -756,6 +756,43 @@ fn the_opening_view_names_no_node_though_the_state_holds_its_root() {
         .contains("state_nodes_used"));
 }
 
+/// The second act gives City PD a reason to detain. Its file and its decision page agree.
+fn assert_detention_choice(
+    session: &Session,
+    record: &CityPdDetentionRecord,
+    supporter: OrganizationMemberId,
+) {
+    assert_eq!(record.watch, None);
+    let pending = record
+        .pending
+        .as_ref()
+        .expect("City PD decides the detention once the acts outrun the yield");
+    let row = pending.ranking[0];
+    assert_eq!(row.participant_id, supporter.to_bytes());
+    assert_eq!((row.new_ties, row.new_acts), (1, 2));
+    let page = contradictions_of(session);
+    assert_eq!(page.documented, pending.ranking);
+    assert!(page.owners.is_empty(), "no call stands");
+    let city = &page.sheets[0];
+    assert_eq!(city.actor, SheetActor::Force(ForceKind::CityPd));
+    assert_eq!(city.options[0].act, SheetAct::Wait);
+    let chosen: Vec<_> = city.options.iter().filter(|row| row.chosen).collect();
+    let [chosen] = chosen.as_slice() else {
+        panic!("one act is chosen: {city:?}");
+    };
+    assert_eq!(
+        (chosen.act, chosen.price, chosen.barred),
+        (
+            SheetAct::Detain {
+                member: supporter.to_bytes()
+            },
+            Some(record.terms.price),
+            None
+        )
+    );
+    assert_eq!(page.police, None, "this campaign keeps no class bodies");
+}
+
 #[test]
 #[allow(
     clippy::too_many_lines,
@@ -896,35 +933,7 @@ fn city_pd_watches_a_member_a_captured_record_names_then_detains_after_a_second_
     name_supporter(&mut session, supporter, second_record);
     contact(&mut session);
     let record = record_of(&session);
-    assert_eq!(record.watch, None);
-    let pending = record
-        .pending
-        .as_ref()
-        .expect("City PD decides the detention once the acts outrun the yield");
-    let row = pending.ranking[0];
-    assert_eq!(row.participant_id, supporter.to_bytes());
-    assert_eq!((row.new_ties, row.new_acts), (1, 2));
-    let page = contradictions_of(&session);
-    assert_eq!(page.documented, pending.ranking);
-    assert!(page.owners.is_empty(), "no call stands");
-    let city = &page.sheets[0];
-    assert_eq!(city.actor, SheetActor::Force(ForceKind::CityPd));
-    assert_eq!(city.options[0].act, SheetAct::Wait);
-    let chosen: Vec<_> = city.options.iter().filter(|row| row.chosen).collect();
-    let [chosen] = chosen.as_slice() else {
-        panic!("one act is chosen: {city:?}");
-    };
-    assert_eq!(
-        (chosen.act, chosen.price, chosen.barred),
-        (
-            SheetAct::Detain {
-                member: supporter.to_bytes()
-            },
-            Some(record.terms.price),
-            None
-        )
-    );
-    assert_eq!(page.police, None, "this campaign keeps no class bodies");
+    assert_detention_choice(&session, &record, supporter);
 
     // The detention begins the period after, and the member's ties go cold from that period.
     let began = last_watch + 2;

@@ -1,56 +1,121 @@
-name: Weekly — Rebuild-Verify Reference DB
+name: National mechanization and interfirm credit
 
-# ADR181 R3(ii): per-leg split of the monolithic nightly. Weekly tempo.
-# The byte-identity contract is defined ONLY under the pinned sqlite (the
-# builder hard-gates on PINNED_SQLITE_VERSION). The ordinary native project
-# interpreter comes from the exact standalone URL and SHA in mise.lock.
-# Its SQLite version must match the builder and the product manifest.
-
+# Temporary branch runner only. Do not merge this workflow replacement.
 on:
-  schedule:
-    - cron: "0 6 * * 3"  # Wednesday 06:00 UTC
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: nightly-rebuild-verify
+  group: mechanization-credit-${{ github.sha }}
   cancel-in-progress: false
 
+env:
+  CARGO_TERM_COLOR: never
+  BABYLON_TICK_PERIODS: "175"
+
 jobs:
-  rebuild-verify:
-    name: Rebuild-Verify Reference DB (byte-identity, native pinned interpreter)
-    if: vars.CI_REFDB_READY == 'true'
+  trial:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/test/PER-388-mechanization-credit'
+    name: Machines ${{ matrix.machines }}, bills ${{ matrix.credit }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      matrix:
+        machines: ["false", "true"]
+        credit: ["false", "true"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: dev
-      - uses: ./.github/actions/bootstrap-python
-      # The manifest-driven step of this action fetches every `artifacts:`
-      # entry + schema.sql into their dist/ homes — exactly what
-      # build_reference_db.py reads.
-      - uses: ./.github/actions/fetch-reference-db
-      - name: Rebuild under the pinned interpreter and compare product SHA
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Install pinned Rust toolchain
         run: |
-          # Post-cutover the product block is load-bearing — its absence is a
-          # manifest regression, not a pre-cutover state (III.11: fail loud).
-          if ! grep -q '^product:' data-artifacts.yaml; then
-            echo "::error::data-artifacts.yaml has no product block — manifest regression"
-            exit 1
-          fi
-          uv run --frozen python tools/build_reference_db.py --out /tmp/rebuilt.sqlite
-          uv run --frozen python - <<'EOF'
-          import hashlib
-          import pathlib
-          import sys
+          CHANNEL="$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust/rust-toolchain.toml)"
+          rustup toolchain install "$CHANNEL" --profile minimal --no-self-update
 
-          import yaml
+      - name: Restore release cargo cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target/.rustc_info.json
+            rust/target/release/.cargo-lock
+            rust/target/release/.fingerprint
+            rust/target/release/build
+            rust/target/release/deps
+          key: nightly-playthrough-${{ runner.os }}-release-${{ hashFiles('rust/Cargo.lock', 'rust/rust-toolchain.toml', 'rust/Cargo.toml') }}-${{ github.sha }}
+          restore-keys: |
+            nightly-playthrough-${{ runner.os }}-release-${{ hashFiles('rust/Cargo.lock', 'rust/rust-toolchain.toml', 'rust/Cargo.toml') }}-
 
-          want = yaml.safe_load(pathlib.Path("data-artifacts.yaml").read_text())["product"]["sha256"]
-          got = hashlib.sha256(pathlib.Path("/tmp/rebuilt.sqlite").read_bytes()).hexdigest()
-          print(f"registry={want}\nrebuilt ={got}")
-          sys.exit(0 if want == got else 1)
-          EOF
+      - name: Check both treatments and settlement accounting
+        run: |
+          set -euo pipefail
+          cargo +1.99.1 test --manifest-path rust/Cargo.toml --release --locked \
+            -p babylon-persistence --test mechanization_credit
+
+      - name: Close 175 consecutive periods of the national campaign
+        timeout-minutes: 315
+        env:
+          BABYLON_MACHINES: ${{ matrix.machines }}
+          BABYLON_BILLS: ${{ matrix.credit }}
+        run: |
+          set -euo pipefail
+          log="arm-${BABYLON_MACHINES}-${BABYLON_BILLS}.log"
+          printf 'trial head=%s\n' "$GITHUB_SHA" > "$log"
+          cargo +1.99.1 test --manifest-path rust/Cargo.toml --release --locked \
+            -p babylon-persistence --test mechanization_credit national_mechanization_and_credit -- \
+            --exact --ignored --nocapture --test-threads=1 2>&1 | tee -a "$log"
+          grep -F 'test result: ok. 1 passed;' "$log"
+          grep -F 'PER388 qualified' "$log"
+          test "$(grep -c 'PER388 row ' "$log")" -eq "$BABYLON_TICK_PERIODS"
+
+      - name: Save all available period evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: arm-${{ matrix.machines }}-${{ matrix.credit }}
+          path: arm-*.log
+          if-no-files-found: error
+          retention-days: 14
+
+  compare:
+    needs: trial
+    if: success() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/test/PER-388-mechanization-credit'
+    name: Compare 700 complete periods across the four runs
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: arm-*
+          path: evidence
+          merge-multiple: true
+
+      - name: Verify all four arms, then compare
+        run: |
+          set -euo pipefail
+          for log in evidence/arm-*.log; do
+            grep -Fx "trial head=$GITHUB_SHA" "$log"
+          done
+          python3 tools/mechanization_compare.py evidence "$BABYLON_TICK_PERIODS" | tee comparison.md
+          cat comparison.md >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: national-comparison
+          path: |
+            comparison.md
+            trial.csv
+          if-no-files-found: error
+          retention-days: 14

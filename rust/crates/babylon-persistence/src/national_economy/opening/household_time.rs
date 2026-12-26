@@ -8,9 +8,60 @@ use babylon_material_circuit::AccountId;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::{
     FinalDemandPrincipalId, HouseholdKind, HouseholdNeedBasis, HouseholdTimeAccounting,
-    HouseholdTimeBook, HouseholdTimeCommitment, HouseholdTimePolicy, HouseholdUnmetTimeBurden,
+    HouseholdTimeBasis, HouseholdTimeBook, HouseholdTimeCommitment, HouseholdTimePolicy,
+    HouseholdUnmetTimeBurden,
 };
 use std::collections::BTreeMap;
+
+/// The day of an eligible person of one household, and the first claims on it.
+struct DayTerms {
+    hours: u64,
+    protected: HouseholdTimeCommitment,
+    routine: HouseholdTimeCommitment,
+}
+
+/// The day of one household's people: longer by its survey's hours where one covers it, so that what is left over to
+/// give stays the same to the hour (ADR461).
+fn day_terms(builder: &Builder<'_>, household: &EconomicHouseholdSeed) -> Result<DayTerms> {
+    let time = &builder.policy.household_time;
+    let per_basis = |basis, hours_per_basis| HouseholdTimeCommitment {
+        basis,
+        hours_per_basis,
+    };
+    if household.kind == HouseholdKind::CollectiveResidence {
+        let basis = HouseholdTimeBasis::Persons;
+        return Ok(DayTerms {
+            hours: time.hours_per_eligible_person,
+            protected: per_basis(basis, time.collective_protected_hours_per_person),
+            routine: per_basis(basis, time.collective_provisioning_hours_per_person),
+        });
+    }
+    let basis = HouseholdTimeBasis::Households;
+    let protected = time.ordinary_protected_hours_per_household;
+    let provisioning = time.ordinary_provisioning_hours_per_household;
+    let Some(work) = &time.unpaid_work else {
+        return Ok(DayTerms {
+            hours: time.hours_per_eligible_person,
+            protected: per_basis(basis, protected),
+            routine: per_basis(basis, provisioning),
+        });
+    };
+    let surveyed = work
+        .hours_at(household.location)
+        .ok_or(NationalOpeningError::Policy)?;
+    // The hours the day already kept for housework stay kept.
+    let kept = protected
+        .checked_add(provisioning)
+        .ok_or(NationalOpeningError::Arithmetic)?;
+    Ok(DayTerms {
+        hours: time
+            .hours_per_eligible_person
+            .checked_add(surveyed)
+            .ok_or(NationalOpeningError::Arithmetic)?,
+        protected: per_basis(basis, kept),
+        routine: per_basis(HouseholdTimeBasis::EligiblePersons, surveyed),
+    })
+}
 
 pub(super) fn wire(
     builder: &mut Builder<'_>,
@@ -33,30 +84,8 @@ pub(super) fn wire(
             .ok_or(NationalOpeningError::Identity)?;
         let force = workforce.get(&household.principal_id).copied().unwrap_or(0);
         let eligible = eligibility(builder, household, key, force, domestic)?;
-        let (basis, protected, provisioning) = match household.kind {
-            HouseholdKind::Ordinary => (
-                HouseholdNeedBasis::Households,
-                builder
-                    .policy
-                    .household_time
-                    .ordinary_protected_hours_per_household,
-                builder
-                    .policy
-                    .household_time
-                    .ordinary_provisioning_hours_per_household,
-            ),
-            HouseholdKind::CollectiveResidence => (
-                HouseholdNeedBasis::Persons,
-                builder
-                    .policy
-                    .household_time
-                    .collective_protected_hours_per_person,
-                builder
-                    .policy
-                    .household_time
-                    .collective_provisioning_hours_per_person,
-            ),
-        };
+        let terms = day_terms(builder, household)?;
+        super::quantity(eligible, terms.hours)?;
         let mut burdens = Vec::new();
         for (key, hours) in &builder.policy.household_time.unmet_hours_per_unit {
             let need = builder
@@ -81,15 +110,9 @@ pub(super) fn wire(
             principal_id: household.principal_id,
             labor_unit_id: builder.labor_unit,
             eligible_persons: eligible,
-            hours_per_eligible_person: builder.policy.household_time.hours_per_eligible_person,
-            protected: HouseholdTimeCommitment {
-                basis,
-                hours_per_basis: protected,
-            },
-            routine_provisioning: HouseholdTimeCommitment {
-                basis,
-                hours_per_basis: provisioning,
-            },
+            hours_per_eligible_person: terms.hours,
+            protected: terms.protected,
+            routine_provisioning: terms.routine,
             unmet_burdens: burdens,
         });
     }

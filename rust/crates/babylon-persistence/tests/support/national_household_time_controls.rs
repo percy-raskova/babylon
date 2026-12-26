@@ -1,7 +1,7 @@
 //! Source age controls reach the admitted material account, not only authoring text.
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::HouseholdTimePolicy;
-use babylon_material_circuit::{CircuitAccounting, HouseholdNeedBasis, HouseholdTimeAccounting};
+use babylon_material_circuit::{CircuitAccounting, HouseholdTimeAccounting, HouseholdTimeBasis};
 use babylon_persistence::economic_catalog::EconomicHouseholdSeed;
 use babylon_persistence::economic_catalog::EconomicOpening;
 use babylon_persistence::national_economy::NationalGamePolicy;
@@ -103,9 +103,9 @@ fn assert_household_time(
     assert_eq!(
         time.protected.basis,
         if collective {
-            HouseholdNeedBasis::Persons
+            HouseholdTimeBasis::Persons
         } else {
-            HouseholdNeedBasis::Households
+            HouseholdTimeBasis::Households
         }
     );
     assert_eq!(time.routine_provisioning.basis, time.protected.basis);

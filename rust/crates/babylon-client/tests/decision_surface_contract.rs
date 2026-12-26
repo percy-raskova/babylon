@@ -286,6 +286,7 @@ fn production_observation() -> babylon_persistence::production_observation::Prod
         national_observed_contexts: Vec::new(),
         process_attributions: Vec::new(),
         workplace_causes: Vec::new(),
+        value_against_price: None,
         provenance: vec!["Designed read-only test fixture".into()],
     }
 }

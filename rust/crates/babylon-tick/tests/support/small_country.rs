@@ -19,7 +19,7 @@ use babylon_kernel::tick_content_hash::RefDigest;
 use babylon_material_circuit::{
     AccountId, CapacitySupply, CashAccount, CircuitAccounting, CommodityKind, CompanyId,
     CompanyPayoutPolicy, CorridorCapacity, HistoricalCostBook, HouseholdLifecycleBook,
-    HouseholdLifecycleRates, HouseholdNeedBasis, HouseholdTimeAccounting, HouseholdTimeBook,
+    HouseholdLifecycleRates, HouseholdTimeAccounting, HouseholdTimeBasis, HouseholdTimeBook,
     HouseholdTimeCommitment, HouseholdTimePolicy, InstalledProcessCapacity, InstitutionLocation,
     LogisticsNodeId, MaterialCatalog, MaterialCatalogDefinition, MaterialCircuitState,
     MonetaryBook, MonetaryCircuit, OrganizationAccountId, ResidentAges, RollingCapacitySupply,
@@ -334,7 +334,7 @@ fn count_people(goods: &mut MaterialCatalogDefinition, economy: &mut MonetaryCir
         .households
     {
         let nothing = || HouseholdTimeCommitment {
-            basis: HouseholdNeedBasis::Persons,
+            basis: HouseholdTimeBasis::Persons,
             hours_per_basis: 0,
         };
         goods.household_time_policy.push(HouseholdTimePolicy {

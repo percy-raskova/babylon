@@ -15,6 +15,8 @@ use super::provider_plans::ProviderFacts;
 use super::public_accounts;
 use super::region_politics;
 use super::site_money;
+use super::value_basket::{Basket, BasketOpen};
+use super::value_lines::{ValueCarried, ValueFacts};
 use super::where_it_stops::{self, StopsCarried, StopsOpen};
 use super::work_limits::{self, Customers, LimitFacts, RunOpen};
 use babylon_bsl::structural_verbs::CollectingSink;
@@ -73,6 +75,10 @@ pub struct TickReaders {
     plans: PlanFacts,
     equipment: EquipmentFacts,
     providers: ProviderFacts,
+    /// Value against price (ADR461), where the game keeps accounts of it.
+    value: Option<ValueFacts>,
+    value_carried: ValueCarried,
+    basket: Option<Basket>,
     carried: Carried,
     holders_carried: HolderCarried,
     stops_carried: StopsCarried,
@@ -150,6 +156,9 @@ impl TickReaders {
             holders,
             plans: PlanFacts::read(catalog),
             equipment: EquipmentFacts::read(catalog),
+            value: None,
+            value_carried: ValueCarried::default(),
+            basket: None,
             carried: Carried::default(),
             holders_carried: HolderCarried::default(),
             stops_carried: StopsCarried::default(),
@@ -157,6 +166,13 @@ impl TickReaders {
             nameplates: BTreeMap::new(),
             customers: Customers::default(),
         }
+    }
+
+    /// Also print value against price as each period closes.
+    pub fn with_value(mut self, value: Option<ValueFacts>, basket: Option<Basket>) -> Self {
+        self.value = value;
+        self.basket = basket;
+        self
     }
 
     /// The tables of the opening.
@@ -196,6 +212,7 @@ impl TickReaders {
         observe: impl FnOnce(&MaterialTickReceipts),
     ) -> Result<(), String> {
         let started = Instant::now();
+        let basket_open = self.basket.as_ref().and_then(|_| BasketOpen::read(live));
         let state = live.material().state();
         let opens = Opens {
             run: RunOpen::read(state),
@@ -226,6 +243,11 @@ impl TickReaders {
         say(&self.cause_lines(period, &receipts));
         say(&[people_line(period, &receipts)]);
         let stepped = stepped(period, receipts, started.elapsed());
+        if let Some(basket) = &mut self.basket {
+            let (lines, crossed) = basket.close(basket_open, period, &stepped.receipts, live);
+            say(&lines);
+            self.value_carried.trade = crossed;
+        }
         self.tables(period, &opens, &stepped, live);
         Ok(())
     }
@@ -260,6 +282,9 @@ impl TickReaders {
         )]);
         say(&[region_politics::rent_line(live)]);
         reader(|| region_politics::lines(live));
+        if let Some(value) = &self.value {
+            say(&value.close(stepped, state, &mut self.value_carried, live));
+        }
         reader(|| self.providers.close(&self.holders, stepped, state));
         reader(|| site_money::close(stepped, state));
         reader(|| bills_reading::close(&self.holders, stepped, state));

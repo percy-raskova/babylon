@@ -33,7 +33,7 @@ pub const ADJUSTED_GOODS_MAKERS: u8 = 8;
 /// worked, so a struck workplace does not pay for services no one is at work to use (PER-395), and workplaces'
 /// standing orders for services served before anyone bids, so no workplace is outbid for its inputs (PER-395), and
 /// employers who move pay by a step: a cut where the workplace loses money and seekers would take its jobs, a
-/// raise where it cannot fill them (ADR323 PF4, PER-385), makers who close the gap to their buffer in parts
+/// raise where it cannot fill them and loses none (ADR323 PF4 and ADR474, PER-385), makers who close the gap to their buffer in parts
 /// (ADR379), owners who restart a stopped workplace at the size they can pay (ADR380), operating grants that cover
 /// a provider's shortfall alone, the rest of a public account's budget offered to its household support, and
 /// owners paid without a period cap (ADR381), and workplaces that save for a machine only what they still lack

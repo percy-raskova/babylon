@@ -173,21 +173,16 @@ Alerts` fails on an alert that the target branch does not have.
 CodeQL gates pull requests to `main`: the exact-head aggregate must succeed and
 its pull-request analysis must have no open findings. Scans after pushes to
 `dev` and `main`, weekly scans, and manual scans refresh security findings
-asynchronously. Verified asynchronous CodeQL checks do not delay merges to
-`dev`; known open findings on the default branch still block all merges.
+asynchronously. Those later scans do not delay merges to `dev`.
 Dependency and workflow security checks remain part of the development gate.
 
-**Proposal of 25 December 2026. It is not a rule until the Director decides.**
-This page and `AGENTS.md` disagree on a merge to `dev` while an old alert is
-open. This page blocks it. `AGENTS.md` permits it through the REST endpoint.
-One of these two rules can replace both texts:
+The Director decided on 25 December 2026 which alert stops a merge to `dev`:
+"New only". A merge waits for the scan of its own pull request, and `New
+Security Alerts` must pass. An old alert that is open on `dev` does not block
+the merge.
 
-1. No merge while an alert is open on `dev`.
-2. A merge uses the scan of its own pull request. `New Security Alerts` must
-   pass. An old alert on `dev` does not block the merge.
-
-Claude recommends rule 2. A false alarm then stops one pull request and not
-all of them. Until the Director decides, the two texts stay as they are.
+Each merge to `dev` also needs the Director's approval of that pull request by
+its number. Green checks do not replace the approval.
 
 Copilot review evidence is advisory. An absent, stale, incomplete,
 identity-mismatched, or API-failed review does not block a merge. A top-level

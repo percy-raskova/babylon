@@ -5,7 +5,8 @@
 //! passes. After each close the engine writes the grams that passed (`region/shipped-grams`). A rule in the
 //! causal schedule before the material period may set `region/limited` and `region/limit-grams`, and the period's
 //! dispatch then sends no more than that from the region. The engine decides nothing here: it measures and it
-//! enforces, and only a rule limits.
+//! enforces, and only a rule limits. A rule may also set `region/profits-stay`: while it stands, the part of the
+//! region's workplaces' payouts that falls to owners outside the region goes to the households that work in them.
 //!
 //! So that the player can see what the loss does at home, one `COUNTRY` node holds what each close left there:
 //! the counties' people at work, what a person paid for needed goods and how many went without. While a region is open its node keeps
@@ -49,6 +50,8 @@ pub const SHIPPED_GRAMS: &str = "region/shipped-grams";
 pub const LIMITED: &str = "region/limited";
 /// The most grams the region sends in a period while it is limited.
 pub const LIMIT_GRAMS: &str = "region/limit-grams";
+/// 1 while the region's workplaces pay no owner outside it, else 0.
+pub const PROFITS_STAY: &str = "region/profits-stay";
 /// The period in which the limit now on the region began, 0 while it is open.
 pub const LIMITED_SINCE: &str = "region/limited-since";
 /// The grams the region sent in its last open period.
@@ -211,7 +214,7 @@ pub enum LabourAccessError {
     Country(MaterialStaffingError),
     /// A measure of the country does not fit its integer, or a receipt of the period does not add up.
     Measure,
-    /// A `region/limited` that is neither 0 nor 1.
+    /// A `region/limited` or a `region/profits-stay` that is neither 0 nor 1.
     Limit(ForeignCounterpart),
     /// The closed period has no such lane, or the lane sent more than it held.
     Lane(ForeignCounterpart),
@@ -225,10 +228,11 @@ struct RegionLane {
     limited: bool,
 }
 
-/// What each region may send in the period in hand.
+/// What each region may send in the period in hand, goods and profits.
 pub(crate) struct LabourAccess {
     regions: Vec<RegionLane>,
     limits: Vec<SharedCapacitySupply>,
+    kept_at: Vec<EconomicLocation>,
 }
 
 /// What a closed period left at home, as the country's node keeps it.
@@ -499,6 +503,11 @@ impl LabourAccess {
     pub(crate) fn limits(&self) -> &[SharedCapacitySupply] {
         &self.limits
     }
+
+    /// The regions whose workplaces pay no owner outside them this period.
+    pub(crate) fn kept_at(&self) -> &[EconomicLocation] {
+        &self.kept_at
+    }
 }
 
 /// Read each region's limit from the graph as the rules of the period left it. A catalog without the regions'
@@ -511,6 +520,7 @@ pub(crate) fn read(
     let mut access = LabourAccess {
         regions: Vec::new(),
         limits: Vec::new(),
+        kept_at: Vec::new(),
     };
     let CapacitySupply::Rolling(supply) = &catalog.capacity_policy else {
         return Ok(access);
@@ -528,11 +538,15 @@ pub(crate) fn read(
         let key = region_key(context.resolver.scenario_scope(), region);
         let node = material_staffing::resolve_node(graph, context, &key, REGION).map_err(fail)?;
         let read = |field| material_staffing::read_stock(graph, node, field, &context);
-        let limited = match read(LIMITED).map_err(fail)? {
-            0 => false,
-            1 => true,
-            _ => return Err(LabourAccessError::Limit(region)),
+        let switch = |field| match read(field).map_err(fail)? {
+            0 => Ok(false),
+            1 => Ok(true),
+            _ => Err(LabourAccessError::Limit(region)),
         };
+        let limited = switch(LIMITED)?;
+        if switch(PROFITS_STAY)? {
+            access.kept_at.push(EconomicLocation::Foreign(region));
+        }
         if limited {
             access.limits.push(SharedCapacitySupply {
                 corridor_id: lane,

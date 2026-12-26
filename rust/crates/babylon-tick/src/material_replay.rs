@@ -58,11 +58,11 @@ use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_kernel::clock::CampaignDuration;
 use babylon_kernel::content_digest;
 use babylon_material_circuit::{
-    AccountId, AgencyAttendanceInput, AidResolveInput, AidTransport, CircuitAccounting,
-    ClosedMaterialPeriod, CollectionResolveInput, CompanyPortfolioSelection,
-    FinalDemandPrincipalId, GoodId, MaterialCatalog, MaterialCircuitError,
-    MaterialCircuitTransition, OrderReceipt, OrganizationAccountId, PayStepReceipt,
-    PeriodCloseInputs, PeriodOrderError, PeriodOrders, UnitId, WithheldReceipt,
+    AgencyAttendanceInput, AidResolveInput, AidTransport, CircuitAccounting, ClosedMaterialPeriod,
+    CollectionResolveInput, CompanyPortfolioSelection, FinalDemandPrincipalId, GoodId,
+    MaterialCatalog, MaterialCircuitError, MaterialCircuitTransition, OrderReceipt,
+    OrganizationAccountId, PayStepReceipt, PeriodCloseInputs, PeriodOrderError, PeriodOrders,
+    UnitId, WithheldReceipt,
 };
 use babylon_practice_contract::{
     CityPdRecordedOdds, OrderedPracticeActionBatch, OrganizerCommitment, PeriodEvents,
@@ -654,7 +654,7 @@ impl MaterialBaseInputs<'_> {
             Around {
                 movement,
                 unhoused,
-                broken_away: &access.broken_away(self.opening.state()),
+                access,
             },
         )
     }
@@ -718,7 +718,7 @@ impl MaterialBaseInputs<'_> {
             self.food,
         )?;
         // After payments and staffing close, the period's relations are read into the
-        // class hypergraph (ADR342). Without the class layer this reads and writes nothing.
+        // class hypergraph (ADR342). Regions also use the transfer without a class layer.
         let home = Home::read(&access, self.opening.state(), &transition)?;
         let unhoused = homes.as_ref().map(Homes::unhoused).unwrap_or_default();
         let movement = self.movement(&transition);
@@ -833,8 +833,8 @@ struct Around<'a> {
     movement: Option<&'a Movement>,
     /// Each household group's households without a home, of all its households.
     unhoused: &'a BTreeMap<FinalDemandPrincipalId, (u64, u64)>,
-    /// The accounts of the regions that broke away.
-    broken_away: &'a BTreeSet<AccountId>,
+    /// The regions that need a reading and the lanes they have closed.
+    access: &'a LabourAccess,
 }
 
 /// The class reading of one closed period, read from the transition's receipts, and how each household group leans
@@ -850,33 +850,31 @@ fn read_classes(
     around: Around<'_>,
 ) -> Result<ClassReadingClose, MaterialBaseError> {
     let refused = |error| MaterialBaseError::ClassReading(error);
-    // The ledger stands in the register exactly where the graph carries the class layer; without
-    // either nothing is folded, read or oriented, so the period's bytes are unchanged.
-    let ledger = match (class_reading::has_class_layer(graph), opening.class_hours()) {
-        (false, None) => {
-            return Ok((
-                Vec::new(),
-                None,
-                Vec::new(),
-                Vec::new(),
-                TransferReading::default(),
-            ));
-        }
-        (true, Some(ledger)) => ledger,
-        _ => return Err(refused(ClassReadingError::Ledger)),
+    let ledger = opening.class_hours();
+    if class_reading::has_class_layer(graph) != ledger.is_some() {
+        return Err(refused(ClassReadingError::Ledger));
+    }
+    // Both class orientation and the politics of a region need the hours given and returned.
+    // Read the transfer once, even when a scenario carries just one of the two layers.
+    let reading = if ledger.is_some() || around.access.has_regions() {
+        transfer::read(
+            &TransferReceipts {
+                labor_use: &transition.member_labor_use,
+                wages: &transition.wage_accruals,
+                household_time: &transition.household_time,
+                staffing: &transition.staffing_members,
+                households: &transition.household_lifecycle,
+                broken_away: &around.access.broken_away(opening.state()),
+            },
+            &catalog.trades,
+        )
+        .map_err(|error| refused(ClassReadingError::Transfer(error)))?
+    } else {
+        TransferReading::default()
     };
-    let reading = transfer::read(
-        &TransferReceipts {
-            labor_use: &transition.member_labor_use,
-            wages: &transition.wage_accruals,
-            household_time: &transition.household_time,
-            staffing: &transition.staffing_members,
-            households: &transition.household_lifecycle,
-            broken_away: around.broken_away,
-        },
-        &catalog.trades,
-    )
-    .map_err(|error| refused(ClassReadingError::Transfer(error)))?;
+    let Some(ledger) = ledger else {
+        return Ok((Vec::new(), None, Vec::new(), Vec::new(), reading));
+    };
     let read = class_reading::apply_class_reading(
         graph,
         context,

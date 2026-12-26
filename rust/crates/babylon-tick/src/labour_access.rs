@@ -505,6 +505,11 @@ pub(crate) struct Closed<'a> {
 }
 
 impl LabourAccess {
+    /// A region needs the transfer reading even in a world without a class ledger.
+    pub(crate) fn has_regions(&self) -> bool {
+        !self.regions.is_empty()
+    }
+
     /// The workplaces and households of the regions that no goods come from any more.
     pub(crate) fn broken_away(&self, opening: &MaterialCircuitState) -> BTreeSet<AccountId> {
         let shut: BTreeSet<_> = self

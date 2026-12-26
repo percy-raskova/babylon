@@ -620,6 +620,13 @@ fn ordered_wage_changes_and_withheld_hours_reconcile_together() {
         .expect("site statements balance");
     projection::validate_completed_labor(&catalog, opening, state, &receipt)
         .expect("the effective rate and withheld hours both apply");
+    let (physical, after, mut evidence, control) = committed_pair(shared_opening());
+    evidence.rates.push(receipt.rates[0]);
+    assert_eq!(
+        projection::validate_completed_labor(&control, &physical, &after, &evidence),
+        Err(ProductionProjectionError::History),
+        "a country without money cannot issue a wage order"
+    );
     let changes: [fn(&mut MaterialTickReceipts); 9] = [
         |r| r.rates.clear(),
         |r| r.rates[0].old_rate = r.rates[0].new_rate,

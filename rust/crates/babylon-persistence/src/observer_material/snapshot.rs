@@ -1301,21 +1301,21 @@ fn production_resume(
     };
     let history = resume_history(transaction, campaign, expected, stored, &bytes)?;
     drop(bytes);
-    let bound = authenticate_history_period(transaction, campaign, expected, &history)?;
+    let bound =
+        authenticate_history_period(transaction, campaign, expected, &history)?.history_checkpoint;
     if history.anchor.map(|anchor| anchor.digest) != bound {
         return Err(ObserverEconomyError::InvalidProjection);
     }
     Ok(Some(history))
 }
 
-/// Authenticate the history's current period through the complete single-period reader and
-/// return the history checkpoint digest its envelope binds.
-fn authenticate_history_period(
+/// Authenticate the history's current period through the complete single-period reader.
+fn authenticate_history_period<'w>(
     transaction: &mut impl GenericClient,
     campaign: CampaignId,
-    expected: &EconomicContentAdmission,
-    history: &MaterialHistory,
-) -> Result<Option<[u8; 32]>, ObserverEconomyError> {
+    expected: &'w EconomicContentAdmission,
+    history: &'w MaterialHistory,
+) -> Result<StoredMaterialTick<'w>, ObserverEconomyError> {
     let stored = material_runtime::read_observer_material_tick(
         transaction,
         campaign,
@@ -1339,7 +1339,39 @@ fn authenticate_history_period(
     {
         return Err(ObserverEconomyError::InvalidProjection);
     }
-    Ok(stored.history_checkpoint)
+    Ok(stored)
+}
+
+/// Visit consecutive committed graphs once, releasing each graph after its projection.
+/// A cold read can resume at the first requested close. Its bound checkpoint and
+/// adjacent period are checked by the same reader that authenticates staffing.
+pub(crate) fn visit_graph_window(
+    transaction: &mut impl GenericClient,
+    campaign: CampaignId,
+    expected: &EconomicContentAdmission,
+    first: u64,
+    last: u64,
+    mut project: impl FnMut(&StoredMaterialTick<'_>) -> Result<(), ObserverEconomyError>,
+) -> Result<(), ObserverEconomyError> {
+    if first == 0 || first > last {
+        return Err(ObserverEconomyError::TickAbsent);
+    }
+    let mut history = history_for_read(transaction, campaign, first, expected, &mut None)?;
+    {
+        let (current, _) =
+            authenticated_history_endpoints(transaction, campaign, expected, &history, None)?;
+        project(&current)?;
+    }
+    let mut period = first;
+    while period < last {
+        for row in material_rows(transaction, campaign, period + 1, last)? {
+            period += 1;
+            history.append(campaign, expected, period, row)?;
+            let current = authenticate_history_period(transaction, campaign, expected, &history)?;
+            project(&current)?;
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn authenticated_history_endpoints<'w>(

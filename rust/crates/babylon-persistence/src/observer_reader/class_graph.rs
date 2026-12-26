@@ -1754,6 +1754,9 @@ fn full_reading(
     Ok(graph)
 }
 
+#[path = "rent_history.rs"]
+pub(super) mod rent_history;
+
 #[cfg(test)]
 #[path = "class_graph_tests.rs"]
 mod tests;

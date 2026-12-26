@@ -19,7 +19,9 @@ use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_persistence::economic_catalog::{self, CapturedEconomicCatalog};
 use babylon_persistence::material_runtime::MaterialRuntimeError;
 use babylon_persistence::michigan_material::MichiganMaterialCatalog;
-use babylon_persistence::observer_reader::{ClassRelation, CountyClassGraph};
+use babylon_persistence::observer_reader::{
+    ClassRelation, CountyClassGraph, CountyRentCache, CountyRentHours,
+};
 use babylon_tick::material_world::ClassHoursReference;
 use postgres::Client;
 use std::collections::BTreeSet;
@@ -89,6 +91,18 @@ fn a_campaign_without_the_class_hypergraph_refuses_the_county_reading() {
     assert_eq!(
         read(1, &"0".repeat(64), &tick_hash),
         Err(ObserverEconomyError::SourceChanged)
+    );
+    assert_eq!(
+        observer.county_rent_for_frame(
+            campaign,
+            1,
+            wayne(),
+            &digest,
+            &tick_hash,
+            &mut CountyRentCache::default()
+        ),
+        Ok(None),
+        "a missing class layer cannot supply measured zero hours"
     );
     // A world without the class layer keeps no ledger keyframe (PER-412).
     let kept: i64 = target
@@ -314,12 +328,14 @@ fn the_class_game_keeps_three_periods_and_reads_wayne_from_the_last_two() {
     let mut runtime = DurableMaterialRuntime::create(&target.writer, campaign, foundation)
         .expect("the class game is created in the owned database");
     let observer = full_observer(&mut target);
+    let mut recorded = Vec::new();
     let mut hashes = Vec::new();
     for tick in 1..=3 {
         let tick_hash = commit_period(&mut runtime);
         let read = observer
             .county_class_graph_for_frame(campaign, tick, wayne(), &digest, &tick_hash)
             .unwrap_or_else(|error| panic!("period {tick} does not read Wayne: {error:?}"));
+        recorded.push(recorded_hours(&read));
         assert_eq!(read.county, wayne());
         assert_matches_session(&read, runtime.session().graph_session().graph());
         assert!(read.classes[0].persons > 0, "Wayne has a proletariat");
@@ -333,18 +349,7 @@ fn the_class_game_keeps_three_periods_and_reads_wayne_from_the_last_two() {
         );
         hashes.push(tick_hash);
     }
-    // Committing the third period dropped the first period's keyframe: the class
-    // reading is kept for the last two periods alone.
-    assert_eq!(
-        observer.county_class_graph_for_frame(campaign, 1, wayne(), &digest, &hashes[0]),
-        Err(ObserverEconomyError::ClassHypergraphPeriodNotKept)
-    );
-    for (tick, hash) in [(2, &hashes[1]), (3, &hashes[2])] {
-        let read = observer
-            .county_class_graph_for_frame(campaign, tick, wayne(), &digest, hash)
-            .unwrap_or_else(|error| panic!("period {tick} no longer reads Wayne: {error:?}"));
-        assert_eq!(read.county, wayne());
-    }
+    check_retained_graphs(&observer, campaign, &digest, &hashes);
     let tail = runtime.session().material();
     let tail_digest = tail.digest();
     let tail_bytes = tail.canonical_bytes().to_vec();
@@ -386,6 +391,7 @@ fn the_class_game_keeps_three_periods_and_reads_wayne_from_the_last_two() {
         rebuilt.canonical_bytes() == tail_bytes.as_slice(),
         "the reopen rebuilds the tail register exactly"
     );
+    check_rent_after_reopen(&observer, campaign, &digest, &hashes, &recorded);
     drop(reopened);
     // Past the guard, a tail without its ledger keyframe cannot be followed.
     writer
@@ -402,6 +408,62 @@ fn the_class_game_keeps_three_periods_and_reads_wayne_from_the_last_two() {
         "a tail without its ledger keyframe must refuse the reopen, got {:?}",
         result.as_ref().err()
     );
+}
+
+fn check_retained_graphs(
+    observer: &ObserverEconomyReader,
+    campaign: CampaignId,
+    digest: &str,
+    hashes: &[String],
+) {
+    // Committing the third period dropped the first period's keyframe: the class
+    // reading is kept for the last two periods alone.
+    assert_eq!(
+        observer.county_class_graph_for_frame(campaign, 1, wayne(), digest, &hashes[0]),
+        Err(ObserverEconomyError::ClassHypergraphPeriodNotKept)
+    );
+    for (tick, hash) in [(2, &hashes[1]), (3, &hashes[2])] {
+        let read = observer
+            .county_class_graph_for_frame(campaign, tick, wayne(), digest, hash)
+            .unwrap_or_else(|error| panic!("period {tick} no longer reads Wayne: {error:?}"));
+        assert_eq!(read.county, wayne());
+    }
+}
+
+/// The full class graph when the committed period still holds a keyframe.
+fn recorded_hours(reading: &CountyClassGraph) -> CountyRentHours {
+    let mut total = CountyRentHours::default();
+    for class in &reading.classes {
+        total.given += class.hours_given_micros.expect("recorded hours") / 1_000_000;
+        total.commanded += class.hours_commanded_micros / 1_000_000;
+        total.transfer += class.imperial_rent_micros.expect("recorded transfer") / 1_000_000;
+    }
+    total
+}
+
+/// The first close now survives only as authenticated node rows.
+fn check_rent_after_reopen(
+    reader: &ObserverEconomyReader,
+    campaign: CampaignId,
+    foundation: &str,
+    hashes: &[String],
+    recorded: &[CountyRentHours],
+) {
+    let mut cache = CountyRentCache::default();
+    let mut read = |tick_hash: &str| {
+        reader.county_rent_for_frame(campaign, 3, wayne(), foundation, tick_hash, &mut cache)
+    };
+    let cold = read(&hashes[2])
+        .expect("authenticated closes")
+        .expect("Wayne rent");
+    assert_eq!(cold.opening, recorded[0].transfer);
+    assert_eq!(cold.current, recorded[2]);
+    assert_eq!(
+        cold.loss, None,
+        "three closes cannot measure an annual fall"
+    );
+    assert_eq!(read(&hashes[1]), Err(ObserverEconomyError::SourceChanged));
+    assert_eq!(read(&hashes[2]), Ok(Some(cold)));
 }
 
 /// The ledger keyframes left after three periods: periods 2 and 3, and the tail's names the

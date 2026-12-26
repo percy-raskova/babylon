@@ -83,7 +83,8 @@ impl NationalSources {
         graph: NationalGraph,
     ) -> Result<(Self, EconomicOpening)> {
         let b = |kind| super::capture::source(input, kind);
-        let policy = NationalGamePolicy::from_captured_bytes(b(Kind::NationalGamePolicy)?)
+        let policy_bytes = b(Kind::NationalGamePolicy)?;
+        let policy = NationalGamePolicy::from_captured_bytes(policy_bytes)
             .map_err(|_| EconomicCatalogError::Source(Kind::NationalGamePolicy))?;
         validate_graph_sources(input, graph, &policy)?;
         let counties = NationalCountyReference::decode_pinned(b(Kind::NationalCounties)?)
@@ -149,9 +150,7 @@ impl NationalSources {
                 policy: &policy,
                 ages: ages.as_ref(),
                 pay: pay.as_ref(),
-                source_hash: babylon_kernel::content_digest::sha256_of(b(
-                    Kind::NationalGamePolicy,
-                )?),
+                source_hash: babylon_kernel::content_digest::sha256_of(policy_bytes),
             },
         )
         .map_err(EconomicCatalogError::NationalOpening)?;

@@ -3392,16 +3392,13 @@ fn the_adjusted_country_is_read_on_the_tick() {
     let name = std::env::var("BABYLON_TICK_SESSION")
         .unwrap_or_else(|_| "adjusted/national-tick".to_owned());
     let mut live = opened_session(captured_game(), &name);
-    let defines = String::from_utf8(game_defines()).expect("the game's defines are text");
-    let policy = NationalGamePolicy::parse(&defines).expect("the game's policy");
-    let value = policy.value_accounts.map(|accounts| {
-        let politics = policy.abroad_politics.as_ref();
-        ValueFacts::read(
-            opening.opening(),
-            accounts.open(opening.opening(), politics),
-        )
-    });
-    let basket = value.is_some().then(|| Basket::read(opening.opening()));
+    let EconomicSourceView::National { value, .. } = opening.view().sources else {
+        panic!("the tick readers need the national opening");
+    };
+    let basket = value.map(|accounts| Basket::read(opening.opening(), accounts));
+    let value = value
+        .cloned()
+        .map(|accounts| ValueFacts::read(opening.opening(), accounts));
     let mut readers =
         TickReaders::read(opening.opening(), live.catalog()).with_value(value, basket);
     drop(opening);
@@ -3465,9 +3462,6 @@ fn a_strike_moves_its_suppliers_and_buyers_on_the_tick() {
     }
 }
 
-/// The country a new national game plays, as the runs on the tick read it. `BABYLON_TICK_BILLS` (`on` or `off`)
-/// sets bills between businesses (PER-393) for a measuring run; unset, the game's own setting stands. `BABYLON_TICK_MODS`
-/// names a mods folder whose figures the game takes (ADR460).
 /// Every account that a payout of profit in the played country leaves or reaches has a country in the accounts of
 /// value against price (ADR461), so that no period's reading is refused for one.
 #[test]
@@ -3501,6 +3495,9 @@ fn every_payer_and_owner_of_profit_has_a_country() {
     assert_eq!(unplaced, Vec::<&AccountId>::new());
 }
 
+/// The country a new national game plays, as the runs on the tick read it. `BABYLON_TICK_BILLS` (`on` or `off`)
+/// sets bills between businesses (PER-393) for a measuring run; unset, the game's own setting stands. `BABYLON_TICK_MODS`
+/// names a mods folder whose figures the game takes (ADR460).
 fn captured_game() -> CapturedEconomicCatalog {
     captured_from(&game_defines())
 }

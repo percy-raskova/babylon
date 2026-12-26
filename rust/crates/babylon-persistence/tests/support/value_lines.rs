@@ -45,10 +45,15 @@ struct Sums {
     wages: f64,
 }
 
+/// The value and trade tables use the same key, including one per dependency.
+pub(super) fn country_name(location: Option<EconomicLocation>) -> String {
+    location.map_or_else(|| "united_states".to_owned(), place)
+}
+
 fn place(location: EconomicLocation) -> String {
     match location {
         EconomicLocation::County(_) => "united_states".to_owned(),
-        EconomicLocation::Dependency(_) => "dependencies".to_owned(),
+        EconomicLocation::Dependency(_) => location.to_string(),
         EconomicLocation::Foreign(region) => region.as_str().to_owned(),
     }
 }
@@ -166,7 +171,7 @@ impl ValueFacts {
         rows.places
             .iter()
             .filter_map(|row| {
-                let name = row.place.map_or_else(|| "united_states".to_owned(), place);
+                let name = country_name(row.place);
                 let crossed = trade.get(&name).copied().unwrap_or_default();
                 let own = row.labour_and_money()?;
                 let gain =

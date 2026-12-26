@@ -4,6 +4,7 @@
 //! The hours are the class layer's own ledger's. The hours worked abroad are what is left when a second ledger,
 //! where no hour is worked abroad but the few that install machines, is taken from it.
 use super::economy_health;
+use super::value_lines::country_name;
 use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_graph::substrate::GraphSubstrate;
 use babylon_kernel::economic_location::EconomicLocation;
@@ -13,6 +14,7 @@ use babylon_material_circuit::{
     OutboundOrderId, SiteId,
 };
 use babylon_persistence::economic_catalog::EconomicOpening;
+use babylon_persistence::national_economy::ValueOpening;
 use babylon_recorded_labor::{
     self as labor, Book, Carry, Claim, FoldedPeriod, LaborNode, LaborReceiptFamily, PeriodView,
     Purses, ReceiptView,
@@ -44,7 +46,7 @@ impl BasketOpen {
 
 pub struct Basket {
     goods: BTreeMap<GoodId, String>,
-    places: BTreeMap<AccountId, String>,
+    places: Places,
     homes: BTreeSet<FinalDemandPrincipalId>,
     abroad: BTreeSet<SiteId>,
     /// The catalog in which a batch abroad takes one hour, the least a recipe may take.
@@ -75,14 +77,14 @@ fn hours(micro_hours: u128) -> f64 {
 }
 
 impl Basket {
-    pub fn read(opening: &EconomicOpening) -> Self {
+    pub fn read(opening: &EconomicOpening, value: &ValueOpening) -> Self {
         Self {
             goods: opening
                 .commodity_labels
                 .iter()
                 .map(|row| (row.good_id, row.key.clone()))
                 .collect(),
-            places: places(opening),
+            places: Places::read(value),
             homes: opening
                 .households
                 .iter()
@@ -263,30 +265,25 @@ fn net_trade(across: &Across) -> BTreeMap<String, i128> {
     net
 }
 
-fn place(location: EconomicLocation) -> String {
-    match location {
-        EconomicLocation::County(_) => "united_states".to_owned(),
-        EconomicLocation::Dependency(_) => "dependencies".to_owned(),
-        EconomicLocation::Foreign(region) => region.as_str().to_owned(),
-    }
-}
+/// The same country for each payer and owner as on the value page, including companies.
+struct Places(BTreeMap<AccountId, String>);
 
-/// The country of every account the opening places.
-fn places(opening: &EconomicOpening) -> BTreeMap<AccountId, String> {
-    let sites = opening
-        .sites
-        .iter()
-        .map(|row| (AccountId::Site(row.site_id), place(row.location)));
-    let homes = opening
-        .households
-        .iter()
-        .map(|row| (AccountId::Household(row.principal_id), place(row.location)));
-    let institutions = opening
-        .institutions
-        .locations
-        .iter()
-        .map(|row| (row.account, place(row.location)));
-    sites.chain(homes).chain(institutions).collect()
+impl Places {
+    fn read(value: &ValueOpening) -> Self {
+        Self(
+            value
+                .countries
+                .iter()
+                .map(|(&account, &location)| (account, country_name(location)))
+                .collect(),
+        )
+    }
+
+    /// Two countries, or none where both accounts stand in one.
+    fn pair(&self, from: AccountId, to: AccountId) -> Option<(String, String)> {
+        let (from, to) = (self.0.get(&from)?, self.0.get(&to)?);
+        (from != to).then(|| (from.clone(), to.clone()))
+    }
 }
 
 impl Basket {
@@ -326,7 +323,7 @@ impl Basket {
                     let Some((from, to, goods)) = sides else {
                         continue;
                     };
-                    if let Some(pair) = self.pair(AccountId::Site(from), to) {
+                    if let Some(pair) = self.places.pair(AccountId::Site(from), to) {
                         let crossing = across.entry(pair).or_default();
                         if goods {
                             crossing.goods.1 += paid;
@@ -340,7 +337,7 @@ impl Basket {
                     MoneyLocation::Cash(from),
                     MoneyLocation::Cash(to),
                 ) => {
-                    if let Some(pair) = self.pair(from, to) {
+                    if let Some(pair) = self.places.pair(from, to) {
                         across.entry(pair).or_default().profit +=
                             real(row.credit.delta.micro_units()) / 1e6;
                     }
@@ -357,7 +354,7 @@ impl Basket {
                     let Some(lot) = lots.get(&sent.lot_id) else {
                         continue;
                     };
-                    if let Some(pair) = self.pair(
+                    if let Some(pair) = self.places.pair(
                         AccountId::Site(lot.source_site_id),
                         AccountId::Site(lot.destination_site_id),
                     ) {
@@ -368,8 +365,9 @@ impl Basket {
                 }
                 LaborReceiptFamily::ServicePerformance => {
                     let done = &receipts.service_performance[ordinal];
-                    if let Some(pair) =
-                        self.pair(AccountId::Site(done.provider_site_id), done.buyer)
+                    if let Some(pair) = self
+                        .places
+                        .pair(AccountId::Site(done.provider_site_id), done.buyer)
                     {
                         let crossing = across.entry(pair).or_default();
                         crossing.services.0 += held;
@@ -380,12 +378,6 @@ impl Basket {
             }
         }
         across
-    }
-
-    /// Two countries, or none where both accounts stand in one.
-    fn pair(&self, from: AccountId, to: AccountId) -> Option<(String, String)> {
-        let (from, to) = (self.places.get(&from)?, self.places.get(&to)?);
-        (from != to).then(|| (from.clone(), to.clone()))
     }
 }
 
@@ -514,4 +506,69 @@ fn public_accounts(period: u64, receipts: &MaterialTickReceipts, live: &Session)
             )
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{net_trade, Across, Crossing, Places};
+    use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart, UsDependency};
+    use babylon_material_circuit::{AccountId, CompanyId, FinalDemandPrincipalId, SiteId};
+    use babylon_persistence::national_economy::ValueOpening;
+    use std::collections::BTreeMap;
+
+    fn places(countries: BTreeMap<AccountId, Option<EconomicLocation>>) -> Places {
+        Places::read(&ValueOpening {
+            countries,
+            terms: BTreeMap::new(),
+            holders: BTreeMap::new(),
+            people: BTreeMap::new(),
+        })
+    }
+
+    #[test]
+    fn a_company_paying_a_foreign_owner_crosses_the_border_once() {
+        let site = AccountId::Site(SiteId::from_bytes([1; 32]));
+        let company = AccountId::Company(CompanyId::from_bytes([2; 32]));
+        let owner = AccountId::Household(FinalDemandPrincipalId::from_bytes([3; 32]));
+        let mexico = EconomicLocation::Foreign(ForeignCounterpart::Mexico);
+        let table = places(BTreeMap::from([
+            (site, None),
+            (company, None),
+            (owner, Some(mexico)),
+        ]));
+        assert_eq!(table.pair(site, company), None);
+        assert_eq!(
+            table.pair(company, owner),
+            Some(("united_states".to_owned(), "mexico".to_owned()))
+        );
+    }
+
+    #[test]
+    fn two_dependencies_keep_separate_trade_balances() {
+        let site = |key| AccountId::Site(SiteId::from_bytes([key; 32]));
+        let dependency = |id| Some(EconomicLocation::Dependency(id));
+        let table = places(BTreeMap::from([
+            (site(1), None),
+            (site(2), dependency(UsDependency::Guam)),
+            (site(3), dependency(UsDependency::PuertoRico)),
+        ]));
+        let mut across = Across::new();
+        for (from, to, micro_hours) in [(1, 2, 11), (3, 1, 7)] {
+            let pair = table
+                .pair(site(from), site(to))
+                .expect("the delivery crosses a border");
+            across.insert(
+                pair,
+                Crossing {
+                    micro_hours,
+                    ..Crossing::default()
+                },
+            );
+        }
+        let trade = net_trade(&across);
+        assert_eq!(trade["dependency:316"], 11);
+        assert_eq!(trade["dependency:630"], -7);
+        assert_eq!(trade["united_states"], -4);
+        assert_eq!(trade.values().sum::<i128>(), 0);
+    }
 }

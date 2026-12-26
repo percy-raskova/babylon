@@ -30,7 +30,7 @@ pub struct StrikeForecastReceipts {
     /// The period closed.
     period: u64,
     /// Each household group's workers at each workplace as the next period opens.
-    workers: Vec<GroupWorkers>,
+    workers: Result<Vec<GroupWorkers>, MaterialWorldError>,
     /// The wear of each workplace's machines in the period (ADR406).
     wear: Vec<(SiteId, Currency)>,
     /// What each maker's finished goods cover of what it sent in the period (ADR406 R3).
@@ -43,11 +43,7 @@ impl StrikeForecastReceipts {
     pub fn of(receipts: &MaterialTickReceipts) -> Self {
         Self {
             period: receipts.resolve_tick,
-            workers: receipts
-                .staffing_members
-                .iter()
-                .map(GroupWorkers::of)
-                .collect(),
+            workers: GroupWorkers::opening(&receipts.staffing_members, &receipts.adjustments),
             wear: receipts
                 .equipment_wear
                 .iter()
@@ -62,6 +58,12 @@ impl StrikeForecastReceipts {
                 })
                 .collect(),
         }
+    }
+
+    /// Only a forecast of the matching close needs the crew totals. Carry a
+    /// failed transfer through to the reader instead of showing a smaller crew.
+    pub(super) fn workers(&self) -> Result<&[GroupWorkers], MaterialWorldError> {
+        self.workers.as_deref().map_err(|&error| error)
     }
 
     /// The wear of the machines at `site_id` in the period: nothing where it has none.
@@ -140,7 +142,7 @@ pub fn county_forecasts(
 /// none at all where `receipts` are not of the period the register completed.
 ///
 /// # Errors
-/// `Arithmetic` on overflow.
+/// Refuses inconsistent transfers or arithmetic overflow.
 pub fn cadre_jobs(
     register: &MaterialWorldRegister,
     receipts: &StrikeForecastReceipts,
@@ -157,12 +159,13 @@ pub fn cadre_jobs(
     if receipts.period != register.completed_tick() {
         return Ok(jobs);
     }
+    let workers = receipts.workers()?;
     for member in book.roster.members() {
         let Some(slice) = member.slice.filter(|_| member.role == MemberRole::Cadre) else {
             continue;
         };
         if let Some((group, earns_micros)) =
-            pay_fight::job_of(economy, &receipts.workers, member.household, &slice)?
+            pay_fight::job_of(economy, workers, member.household, &slice)?
         {
             jobs.push(OrganizerCadreJob {
                 member: member.id,
@@ -194,7 +197,7 @@ fn forecasts_at(
         config,
         state,
         register.state(),
-        &receipts.workers,
+        receipts.workers()?,
         &BTreeSet::new(),
     )?;
     let off_the_job = section

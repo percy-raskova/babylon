@@ -6,14 +6,14 @@
 
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
-    AccountId, CircuitAccounting, FinalDemandPrincipalId, FundPaymentOrder, FundPaymentReceipt,
-    GaveWay, HouseholdDecision, IncomeReceipt, LaborCompensation, MaterialCatalog,
-    MaterialCircuitState, MaterialCircuitTransition, MemberDues, MemberLaborUseReceipt,
-    MemberShare, MonetaryCircuit, OffTheJobOrder, OffTheJobReceipt, OrderReceipt,
-    OrganizationAccountId, OrganizationPaymentOrder, PayFightAsked, PayFightBook, PayFightReading,
-    PayFightWeighings, PeriodOrders, RateOrder, Refused, ShareDuesOrder, SiteId, StaffingMemberId,
-    StaffingMemberReceipt, StockCover, StrikeCall, StrikeFund, UnitId, WageShareOrder,
-    WageShareReceipt, WithheldHoursOrder, WithheldOrder, WithheldReceipt,
+    AccountId, AdjustmentReceipt, CircuitAccounting, FinalDemandPrincipalId, FundPaymentOrder,
+    FundPaymentReceipt, GaveWay, HouseholdDecision, IncomeReceipt, LaborCompensation,
+    MaterialCatalog, MaterialCircuitState, MaterialCircuitTransition, MemberDues,
+    MemberLaborUseReceipt, MemberShare, MonetaryCircuit, OffTheJobOrder, OffTheJobReceipt,
+    OrderReceipt, OrganizationAccountId, OrganizationPaymentOrder, PayFightAsked, PayFightBook,
+    PayFightReading, PayFightWeighings, PeriodOrders, RateOrder, Refused, ShareDuesOrder, SiteId,
+    StaffingMemberId, StaffingMemberReceipt, StockCover, StrikeCall, StrikeFund, UnitId,
+    WageShareOrder, WageShareReceipt, WithheldHoursOrder, WithheldOrder, WithheldReceipt,
 };
 use babylon_practice_contract::{
     MemberSlice, OffTheJob, OrganizationContract, OrganizerChoice, OrganizerCommitment,
@@ -22,7 +22,7 @@ use babylon_practice_contract::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::MaterialWorldError;
+use super::{MaterialWorldError, PlaceMoves};
 
 /// The domain that leads the section's frame in the register.
 pub(super) const PAY_FIGHT_FRAME_DOMAIN: &[u8] = b"babylon.material-world-register.pay-fight.v1\0";
@@ -110,16 +110,26 @@ pub(super) struct GroupWorkers {
 }
 
 impl GroupWorkers {
-    /// A group's workers at a workplace as its staffing receipt shows them as the next period opens.
-    pub(super) const fn of(row: &StaffingMemberReceipt) -> Self {
-        Self {
-            member_id: row.member.member_id(),
-            household: row.member.household_id(),
-            site_id: row.site_id,
-            unit_id: row.unit_id,
-            workers: row.closing_employed,
-            hours_per_worker: row.hours_per_person,
-        }
+    /// The staffing rows precede moves. Read each crew after the transfers, just
+    /// as the labor book will count it when the next period opens.
+    pub(super) fn opening(
+        staffing: &[StaffingMemberReceipt],
+        adjustments: &[AdjustmentReceipt],
+    ) -> Result<Vec<Self>, MaterialWorldError> {
+        let moves = PlaceMoves::new(adjustments)?;
+        staffing
+            .iter()
+            .map(|row| {
+                Ok(Self {
+                    member_id: row.member.member_id(),
+                    household: row.member.household_id(),
+                    site_id: row.site_id,
+                    unit_id: row.unit_id,
+                    workers: moves.closing(row)?.0,
+                    hours_per_worker: row.hours_per_person,
+                })
+            })
+            .collect()
     }
 }
 
@@ -218,7 +228,7 @@ impl PayFightReceipts {
     /// share-dues orders the close took (`applied`).
     ///
     /// # Errors
-    /// `Wire` where the shares' receipts do not answer `applied`.
+    /// Refuses inconsistent dues or transfers and overflowing crew totals.
     pub(super) fn of(
         catalog: &MaterialCatalog,
         transition: &MaterialCircuitTransition,
@@ -242,11 +252,7 @@ impl PayFightReceipts {
                 .map(|row| (row.site_id, row.transferred))
                 .collect(),
             wage_shares,
-            workers: transition
-                .staffing_members
-                .iter()
-                .map(GroupWorkers::of)
-                .collect(),
+            workers: GroupWorkers::opening(&transition.staffing_members, &transition.adjustments)?,
             income: transition
                 .income
                 .iter()

@@ -13,6 +13,7 @@ use super::world_hash;
 use crate::material_replay::MaterialBaseError;
 use crate::material_world::organization_meeting::PeriodDetentions;
 use crate::rent_strike_count;
+use crate::strike_reading::StrikeRoom;
 use babylon_practice_contract::CountyGovernmentTerms;
 use babylon_practice_contract::OrganizerChoice;
 use babylon_practice_contract::OrganizerCommitment;
@@ -2579,6 +2580,10 @@ where
     let mut sanctuary = Vec::new();
     let mut informants = Vec::new();
     let organizer_catalog = material_base.as_ref().map(|inputs| inputs.catalog);
+    let strike_room = material_base
+        .as_ref()
+        .and_then(|_| StrikeRoom::declared(&prepared.room));
+    let mut strikes = strike_room.map(|_| crate::strike_reading::strike_ids(&working_graph));
     // The material cycle takes the inputs; the county's period after it still reads the
     // Commission's terms (ADR364).
     let county_government = material_base
@@ -2627,7 +2632,7 @@ where
                 resolver,
             };
             let mut close = inputs
-                .prepare(&mut working_graph, context, tick)
+                .prepare(&mut working_graph, context, strike_room, tick)
                 .map_err(|error| {
                     TickTransactionError::Replay(ReplayTickError::MaterialBase(error))
                 })?;
@@ -2660,6 +2665,12 @@ where
             audit_receipts.extend(close.need_writes);
             audit_receipts.extend(close.prison_writes);
             audit_receipts.extend(close.roster_writes);
+            if let Some(minted) = close.strikes {
+                shape = Some(resolver.advance(&working_graph, &minted).map_err(|error| {
+                    transaction_error(identity, format!("the period's strikes: {error:?}"))
+                })?);
+                strikes = Some(crate::strike_reading::strike_ids(&working_graph));
+            }
             audit_receipts.extend(close.class_writes);
             sanctuary = close.sanctuary;
             informants = close.informants;
@@ -3028,6 +3039,18 @@ where
             transaction_error(identity, format!("tick failed in rule {id}: {error}"))
         })?;
         if outcome.shape.is_some() {
+            // A remove-hyperedge target can come from a query. Only the material close
+            // may change the set of strike IDs, even if a rule replaces a cut tie.
+            if strikes
+                .as_ref()
+                .is_some_and(|ids| *ids != crate::strike_reading::strike_ids(&working_graph))
+            {
+                return Err(TickTransactionError::Replay(ReplayTickError::MaterialBase(
+                    crate::material_replay::MaterialBaseError::StrikeOwner {
+                        rule_id: id.clone(),
+                    },
+                )));
+            }
             check_room(&working_graph, &prepared.room).map_err(|error| {
                 transaction_error(identity, format!("tick failed in rule {id}: {error}"))
             })?;

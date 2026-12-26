@@ -35,7 +35,7 @@ use babylon_tick::material_staffing::{
     HouseholdNodeBinding, StaffingComposition, StaffingMemberNodeBinding, StaffingNodeBinding,
 };
 use babylon_tick::material_state::MaterialState;
-use babylon_tick::material_world::MaterialWorldRegister;
+use babylon_tick::material_world::{MaterialWorldRegister, PayFightRegister};
 use babylon_tick::replay_session::ReplayTickSession;
 use std::fmt::Write as _;
 
@@ -78,7 +78,7 @@ pub(crate) fn household_name(household: Household) -> String {
     format!("household-{}", household.principal().as_bytes()[0])
 }
 
-fn workplace_name(workplace: Workplace) -> String {
+pub(crate) fn workplace_name(workplace: Workplace) -> String {
     format!("workplace-{}", workplace.index())
 }
 
@@ -96,6 +96,15 @@ pub(crate) fn node(name: &str) -> StableElementKey {
 
 /// The country opened at its first period.
 pub(crate) fn open(added: &Additions<'_>, organizer: OrganizerConfig) -> Session {
+    open_with_pay_fight(added, organizer, None)
+}
+
+/// Open a country with the pay fight's book and the first period's orders when provided.
+pub(crate) fn open_with_pay_fight(
+    added: &Additions<'_>,
+    organizer: OrganizerConfig,
+    pay_fight: Option<PayFightRegister>,
+) -> Session {
     let world = World {
         rules: World::switches(&World::scene()).to_vec(),
         ..World::scene()
@@ -163,6 +172,12 @@ pub(crate) fn open(added: &Additions<'_>, organizer: OrganizerConfig) -> Session
             OrganizerPeriodJournal::empty(),
         )
         .expect("the register takes the organizer");
+    let register = match pay_fight {
+        None => register,
+        Some(section) => register
+            .with_pay_fight(&catalog, section, None)
+            .expect("the pay fight orders fit the opening"),
+    };
     MaterialReplaySession::new(
         graph,
         register,

@@ -35,6 +35,7 @@ use crate::replay_identity::{
     PreparedEnvironment, ReplayTickIdentityError, StableWorld, TickPayload, WorldRegisterManifest,
     WorldRegisterSet,
 };
+use crate::strike_reading::StrikeRoom;
 use crate::{EventRecord, PreparedRules, TickReport};
 use babylon_bsl::causal_contract;
 use babylon_bsl::evaluator::Value;
@@ -792,6 +793,17 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> ReplayT
         .map_err(|error| ReplayTickError::Preparation {
             message: error.to_string(),
         })?;
+        if let Some(room) = StrikeRoom::declared(&prepared.room) {
+            if prepared.rules.iter().any(|(_, loaded)| {
+                loaded.execution == babylon_bsl::rule_pipeline::RuleExecution::MaterialCycle
+            }) {
+                room.admit(&graph).map_err(|error| {
+                    ReplayTickError::MaterialBase(
+                        crate::material_replay::MaterialBaseError::Strikes(error),
+                    )
+                })?;
+            }
+        }
         let resolver = StableElementResolver::seal(
             &graph,
             &prepared.scenario_scope,
@@ -950,6 +962,21 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> ReplayT
                     error,
                 })
             })?;
+            if names_call(
+                &loaded.rule,
+                "add-hyperedge",
+                |target| matches!(target, Atom::EnumRef {enum_type, member} if enum_type == "HyperedgeType" && member == "STRIKE"),
+            ) || effects.iter().any(|effect| {
+                matches!(effect,
+                EffectSignature::HyperedgeField(field) | EffectSignature::MembershipField(field)
+                if crate::strike_reading::FIELDS.contains(&field.as_str()))
+            }) {
+                return Err(ReplayTickError::MaterialBase(
+                    MaterialBaseError::StrikeOwner {
+                        rule_id: rule_id.clone(),
+                    },
+                ));
+            }
             for effect in effects {
                 if let EffectSignature::NodeField(field) = effect {
                     if companies

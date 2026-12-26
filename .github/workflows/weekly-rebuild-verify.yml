@@ -1,4 +1,4 @@
-name: Post-merge strike recovery on dev and supplier routes
+name: Check supplier capacity during a national strike
 # Manual test branch only. Never merge this file.
 on:
   workflow_dispatch:
@@ -16,17 +16,15 @@ env:
 jobs:
   trial:
     name: ${{ matrix.trial }}
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/test/PER-429-compare-market-fixes'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/test/PER-429-full-row-recovery'
     runs-on: ubuntu-latest
     timeout-minutes: 310
     strategy:
       fail-fast: false
       matrix:
         include:
-          - trial: merged-dev-1480
-            revision: d466aaa4bf66772ce9e2b77e10de3239ccf30b91
-          - trial: supplier-routes-1479
-            revision: b4828578e54133c4fbbe037069911d0ad3fe3d12
+          - trial: available-supplier-rows
+            revision: d4ae440f1a900520dddacc831997814db8418334
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:

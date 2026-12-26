@@ -54,3 +54,62 @@ jobs:
           print(f"registry={want}\nrebuilt ={got}")
           sys.exit(0 if want == got else 1)
           EOF
+
+  record-opening-demand:
+    name: Record first-period demand for the trade stocks trial
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: 520522850d1815e3ed365daf9109dded3e50a245
+          persist-credentials: false
+
+      - name: Install pinned Rust toolchain
+        run: |
+          CHANNEL="$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust/rust-toolchain.toml)"
+          rustup toolchain install "$CHANNEL" --profile minimal --no-self-update
+
+      - name: Restore release cargo cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target/.rustc_info.json
+            rust/target/release/.cargo-lock
+            rust/target/release/.fingerprint
+            rust/target/release/build
+            rust/target/release/deps
+          key: "nightly-playthrough-${{ runner.os }}-release-${{ hashFiles('rust/Cargo.lock', \
+               'rust/rust-toolchain.toml', 'rust/Cargo.toml') }}-${{ hashFiles('rust/crates/**', \
+               '!rust/crates/**/target/**', 'rust/*.toml', 'rust/.cargo/**', 'contracts/**', \
+               'content/**', 'assets/**', 'src/babylon/data/reference/economy/**') }}"
+          restore-keys: "nightly-playthrough-${{ runner.os }}-release-${{ hashFiles('rust/Cargo.lock', \
+                        'rust/rust-toolchain.toml', 'rust/Cargo.toml') }}-\n"
+
+      - name: Record and verify the game table
+        working-directory: rust
+        timeout-minutes: 130
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 520522850d1815e3ed365daf9109dded3e50a245
+          cargo test --release -p babylon-persistence --test national_household_units --locked \
+            -- --ignored --exact --nocapture record_game_opening_demand
+          table=../content/scenarios/national-rebuilt/opening-game.toml
+          sha256sum "$table"
+          gzip -n -9 -c "$table" | base64 -w 112 | sed 's/^/DEMAND-TABLE /'
+          cargo test --release -p babylon-persistence --test national_household_units --locked \
+            -- --exact --nocapture the_committed_demand_is_what_the_game_s_first_period_buys
+      - name: Keep the measured table
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: opening-demand-trade-stocks
+          path: content/scenarios/national-rebuilt/opening-game.toml
+          if-no-files-found: error
+          retention-days: 7

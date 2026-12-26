@@ -1,9 +1,10 @@
-//! V17 identity of an already-authorized production presentation.
+//! V18 identity of an already-authorized production presentation.
+//! Merchant goods list their suppliers in the same way as production inputs (ADR460).
 //!
 //! Scope and the complete typed DTO are serialized as canonical JSON after the
 //! fixed domain/version. True multisets sort; events, geometry vertices and each
 //! route's physical edge sequence retain their semantic order. Serialization
-//! streams into the hash with an explicit byte ceiling. V17 also binds residence
+//! streams into the hash with an explicit byte ceiling. The evidence also binds residence
 //! kinds without inventing ordinary households for collective residents, household
 //! service needs and satisfaction, installation materials and work, and per-good
 //! quotes with committed direct costs. It also binds household stocks, consumption,

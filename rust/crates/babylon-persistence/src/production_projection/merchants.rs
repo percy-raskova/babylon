@@ -108,12 +108,22 @@ fn handling_accounts(
     let complete_rows = completed
         .map(|(_, receipt, facts)| handling_rows(catalog, receipt, facts))
         .transpose()?;
+    // Keep backup routes even before a merchant orders along them (ADR392 B13).
+    // Index only the goods a merchant handles.
+    let mut suppliers = BTreeMap::new();
     let mut coefficients_by_site = BTreeMap::<_, Vec<_>>::new();
     for row in &catalog.handling_coefficients {
+        suppliers.insert((row.site_id, row.good_id, row.unit_id), BTreeSet::new());
         coefficients_by_site
             .entry(row.site_id)
             .or_default()
             .push(row);
+    }
+    for route in &catalog.supplier_routes {
+        let key = (route.buyer_site_id, route.good_id, route.unit_id);
+        if let Some(makers) = suppliers.get_mut(&key) {
+            makers.insert(route.supplier_site_id);
+        }
     }
     catalog
         .merchants
@@ -128,6 +138,12 @@ fn handling_accounts(
                         return Err(ProductionProjectionError::State);
                     }
                     Ok(ProductionHandlingCoefficient {
+                        supplier_site_ids: suppliers
+                            .remove(&(row.site_id, row.good_id, row.unit_id))
+                            .ok_or(ProductionProjectionError::State)?
+                            .into_iter()
+                            .map(|id| michigan_economy::digest_hex(&id.as_bytes()))
+                            .collect(),
                         good_id: michigan_economy::digest_hex(&row.good_id.as_bytes()),
                         unit_id: michigan_economy::digest_hex(&row.unit_id.as_bytes()),
                         grams_per_unit: outbound::mass(catalog, row.good_id, row.unit_id)?,
@@ -460,6 +476,19 @@ mod tests {
             hours_per_unit,
             units,
         }
+    }
+
+    #[test]
+    fn a_shop_knows_its_suppliers_before_the_first_dispatch() {
+        let (catalog, state) = crate::production_projection::recurring_fixture::materials();
+        let accounts = super::handling_accounts(&catalog, &state, None).expect("the shop opens");
+        let makers = &accounts[0].coefficients[0].supplier_site_ids;
+        assert_eq!(
+            makers,
+            &[crate::michigan_economy::digest_hex(
+                &catalog.supplier_routes[1].supplier_site_id.as_bytes()
+            )]
+        );
     }
 
     #[test]

@@ -238,6 +238,7 @@ fn full_disclosure() -> ObserverEconomySnapshot {
             capacity_id: "handling-capacity".to_owned(),
             labor_unit_id: "labor".to_owned(),
             coefficients: vec![ProductionHandlingCoefficient {
+                supplier_site_ids: vec!["nearby".to_owned(), "reserve".to_owned()],
                 good_id: stock.good_id.clone(),
                 unit_id: stock.unit_id.clone(),
                 grams_per_unit: 10,
@@ -615,6 +616,11 @@ fn presentation_multisets_permute_without_changing_evidence_identity() {
             }
         }
     }
+    for merchant in &mut rows.merchant_handling_accounts {
+        for good in &mut merchant.coefficients {
+            good.supplier_site_ids.reverse();
+        }
+    }
     rows.routes.reverse();
     rows.physical_routes.reverse();
     for route in &mut rows.physical_routes {
@@ -842,6 +848,11 @@ fn duplicate_principals_and_row_bounds_refuse_instead_of_acquiring_a_digest() {
         |rows: &mut ProductionSnapshot| {
             rows.merchant_handling_accounts
                 .push(rows.merchant_handling_accounts[0].clone());
+        },
+        |rows: &mut ProductionSnapshot| {
+            let suppliers =
+                &mut rows.merchant_handling_accounts[0].coefficients[0].supplier_site_ids;
+            suppliers.push(suppliers[0].clone());
         },
         |rows: &mut ProductionSnapshot| {
             rows.final_demand_accounts
@@ -1385,9 +1396,9 @@ fn physical_definition_corruption_and_missing_references_refuse_full_evidence() 
 }
 
 #[test]
-fn evidence_v17_census_covers_every_normalized_production_field() {
-    assert_eq!(VERSION, 17);
-    assert_eq!(DOMAIN, b"babylon.production-observation-evidence.v17\0");
+fn evidence_v18_census_covers_every_normalized_production_field() {
+    assert_eq!(VERSION, 18);
+    assert_eq!(DOMAIN, b"babylon.production-observation-evidence.v18\0");
     let mut observation = committed();
     evidence::canonicalize_production(
         observation

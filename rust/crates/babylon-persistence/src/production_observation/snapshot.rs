@@ -583,6 +583,8 @@ pub struct ProductionMerchantHandlingAccount {
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProductionHandlingCoefficient {
+    /// Listed suppliers, including unused backup routes and temporarily closed corridors.
+    pub supplier_site_ids: Vec<String>,
     pub good_id: String,
     pub unit_id: String,
     pub grams_per_unit: u64,

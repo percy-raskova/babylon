@@ -2,157 +2,233 @@
 //! production snapshot, at the pace of the period that closed. It works out nothing the world keeps, and
 //! it says nothing of a period to come: a stock is set against what one more period like the last would use.
 
+use std::cmp::Ordering;
+use std::collections::BTreeMap;
+use std::num::NonZeroU128;
+
 use super::{ProductionInput, ProductionProcess, ProductionSite, ProductionSnapshot};
 
-/// Basis points of one period.
-const PERIOD_BPS: u128 = 10_000;
-
-/// A stock over what a period like the last uses of it, in basis points of a period. `None` where the last
-/// period used none, and where the figure does not fit.
-fn cover(stock: u64, per_batch: u64, batches: u64) -> Option<u64> {
-    let used = u128::from(per_batch).checked_mul(u128::from(batches))?;
-    let stock = u128::from(stock).checked_mul(PERIOD_BPS)?;
-    stock.checked_div(used)?.try_into().ok()
-}
-
-/// How long one supply lasts.
+/// A workplace's stock and one period's use. Keep the fraction exact until the card prints it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct SupplyCover<'a> {
-    /// The supply.
-    input: &'a ProductionInput,
-    /// How long it lasts, in basis points of a period.
-    turns_bps: u64,
+struct Cover {
+    stock: u64,
+    used: NonZeroU128,
 }
 
-/// The stored supply a process runs out of first at the pace of the period that closed, and how long it
-/// lasts: `None` for a process that planned no batches, and for one that uses no stored good. Among
-/// supplies that last as long, the first the recipe lists.
-#[must_use]
-fn first_supply_to_run_out(process: &ProductionProcess) -> Option<SupplyCover<'_>> {
-    let batches = process.planned_batches?;
-    process
-        .inputs
-        .iter()
-        .filter_map(|input| {
-            let turns_bps = cover(input.on_hand?, input.quantity_per_batch, batches)?;
-            Some(SupplyCover { input, turns_bps })
+impl Cover {
+    fn new(stock: u64, used: u128) -> Option<Self> {
+        Some(Self {
+            stock,
+            used: NonZeroU128::new(used)?,
         })
-        .min_by_key(|supply| supply.turns_bps)
+    }
+
+    fn compare(self, other: Self) -> Ordering {
+        let (a, b) = (u128::from(self.stock), u128::from(other.stock));
+        if a == 0 || b == 0 {
+            return a.cmp(&b);
+        }
+        // Compare use per unit of stock in reverse. Each remainder is smaller than its
+        // u64 stock, so even when a period's use exceeds u64 the cross products fit.
+        let (x, y) = (self.used.get(), other.used.get());
+        (y / b)
+            .cmp(&(x / a))
+            .then_with(|| ((y % b) * a).cmp(&((x % a) * b)))
+    }
+
+    fn periods(self) -> String {
+        let tenths = u128::from(self.stock) * 10 / self.used.get();
+        let unit = if tenths == 10 { "period" } else { "periods" };
+        format!("{}.{} {unit}", tenths / 10, tenths % 10)
+    }
 }
 
-/// How long what `site` holds of the process's own output lasts, set against what the process planned to
-/// make in the period that closed: `None` for a service, which is never held, and where nothing was planned.
-#[must_use]
-fn finished_goods_cover(site: &ProductionSite, process: &ProductionProcess) -> Option<u64> {
-    let stock = site.inventory.iter().find(|stock| {
-        (&stock.good_id, &stock.unit_id) == (&process.output_good_id, &process.output_unit_id)
-    })?;
-    cover(
-        stock.quantity,
-        process.output_per_batch,
-        process.planned_batches?,
-    )
+/// All lines in the workplace draw from one inventory per good and unit. A
+/// service has no inventory, and an idle line uses none of the common stock.
+fn first_supply_to_run_out(site: &ProductionSite) -> Option<(&ProductionInput, Cover)> {
+    let mut demand = BTreeMap::new();
+    for process in &site.processes {
+        let Some(batches @ 1..) = process.planned_batches else {
+            continue;
+        };
+        for input in &process.inputs {
+            let Some(stock) = input.on_hand else {
+                continue;
+            };
+            let key = (&input.good_id, &input.unit_id);
+            let (_, _, used) = demand.entry(key).or_insert((input, stock, 0_u128));
+            *used = used.checked_add(u128::from(input.quantity_per_batch) * u128::from(batches))?;
+        }
+    }
+    // BTreeMap order breaks ties by material identity, independent of recipe order.
+    demand
+        .into_values()
+        .filter_map(|(input, stock, used)| Some((input, Cover::new(stock, used)?)))
+        .min_by(|(_, a), (_, b)| a.compare(*b))
 }
 
-/// How long the customers of one workplace run on what they hold of its product.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+fn finished_goods_cover(site: &ProductionSite, process: &ProductionProcess) -> Option<Cover> {
+    let key = (&process.output_good_id, &process.output_unit_id);
+    let stock = site
+        .inventory
+        .iter()
+        .find(|stock| (&stock.good_id, &stock.unit_id) == key)?;
+    let planned = site
+        .processes
+        .iter()
+        .filter(|line| (&line.output_good_id, &line.output_unit_id) == key)
+        .try_fold(0_u128, |total, line| {
+            total.checked_add(
+                u128::from(line.output_per_batch) * u128::from(line.planned_batches.unwrap_or(0)),
+            )
+        })?;
+    Cover::new(stock.quantity, planned)
+}
+
+/// Shops have no production recipe. Their latest handling receipts give the units that
+/// actually left the shop. A supply route connects each shop to the maker of this good.
+fn merchant_sales<'a>(
+    snapshot: &'a ProductionSnapshot,
+    site: &ProductionSite,
+    process: &ProductionProcess,
+) -> Option<BTreeMap<&'a str, u128>> {
+    let mut sales = BTreeMap::new();
+    for account in &snapshot.merchant_handling_accounts {
+        let Some(completed) = &account.completed else {
+            continue;
+        };
+        if !account.coefficients.iter().any(|good| {
+            good.good_id == process.output_good_id
+                && good.unit_id == process.output_unit_id
+                && good.supplier_site_ids.contains(&site.id)
+        }) {
+            continue;
+        }
+        let sold = completed
+            .orders
+            .iter()
+            .filter(|order| {
+                order.good_id == process.output_good_id && order.unit_id == process.output_unit_id
+            })
+            .try_fold(0_u128, |sum, order| {
+                sum.checked_add(u128::from(order.handled_quantity))
+            })?;
+        sales.insert(account.site_id.as_str(), sold);
+    }
+    Some(sales)
+}
+
+/// The plans for this product draw from a single stock at each workplace.
+fn customer_cover(
+    buyer: &ProductionSite,
+    supplier: &str,
+    process: &ProductionProcess,
+    sold: u128,
+) -> Option<Cover> {
+    let mut used = sold;
+    let mut stock = None;
+    for buying in &buyer.processes {
+        let Some(batches) = buying.planned_batches else {
+            continue;
+        };
+        for input in &buying.inputs {
+            if input.good_id == process.output_good_id
+                && input.unit_id == process.output_unit_id
+                && input.supplier_site_ids.iter().any(|id| id == supplier)
+            {
+                stock = Some(input.on_hand?);
+                used =
+                    used.checked_add(u128::from(input.quantity_per_batch) * u128::from(batches))?;
+            }
+        }
+    }
+    if sold > 0 {
+        // The merchant projection counts a sold good absent from closing inventory as sold out.
+        stock = Some(
+            buyer
+                .inventory
+                .iter()
+                .find(|row| {
+                    row.good_id == process.output_good_id && row.unit_id == process.output_unit_id
+                })
+                .map_or(0, |row| row.quantity),
+        );
+    }
+    Cover::new(stock?, used)
+}
+
 struct CustomersCover<'a> {
-    /// The workplaces that may buy the product of it and used some in the period that closed.
     customers: usize,
-    /// Of them, those that hold less than one more period uses.
     under_one_period: usize,
-    /// How long the middle customer's stock lasts, in basis points of a period; of an even number, the
-    /// lower of the two in the middle.
-    middle_bps: u64,
-    /// The customer that runs out first, by its site; of several, the first in the snapshot's order.
+    middle: Cover,
     first: &'a ProductionSite,
-    /// How long the first one's stock lasts, in basis points of a period.
-    first_bps: u64,
+    earliest: Cover,
 }
 
-/// Every workplace that may buy the output of a process at `site`, read together: `None` where no other
-/// workplace used it in the period that closed.
-#[must_use]
+/// Each visible workplace counts once. For an even set use the lower middle reading.
 fn customers_cover<'a>(
     snapshot: &'a ProductionSnapshot,
     site: &ProductionSite,
     process: &ProductionProcess,
 ) -> Option<CustomersCover<'a>> {
-    let mut covers: Vec<(u64, &ProductionSite)> = snapshot
+    let sales = merchant_sales(snapshot, site, process)?;
+    let mut covers: Vec<_> = snapshot
         .sites
         .iter()
         .filter(|buyer| buyer.id != site.id)
         .filter_map(|buyer| {
-            let soonest = buyer
-                .processes
-                .iter()
-                .filter_map(|buying| Some((buying.planned_batches?, &buying.inputs)))
-                .flat_map(|(batches, inputs)| inputs.iter().map(move |input| (batches, input)))
-                .filter(|(_, input)| {
-                    (&input.good_id, &input.unit_id)
-                        == (&process.output_good_id, &process.output_unit_id)
-                        && input.supplier_site_ids.contains(&site.id)
-                })
-                .filter_map(|(batches, input)| {
-                    cover(input.on_hand?, input.quantity_per_batch, batches)
-                })
-                .min()?;
-            Some((soonest, buyer))
+            let sold = sales.get(buyer.id.as_str()).copied().unwrap_or(0);
+            Some((customer_cover(buyer, &site.id, process, sold)?, buyer))
         })
         .collect();
-    covers.sort_by_key(|(turns, _)| *turns);
-    let &(first_bps, first) = covers.first()?;
-    let middle_bps = covers.get((covers.len() - 1) / 2)?.0;
+    covers.sort_unstable_by(|(a, left), (b, right)| {
+        a.compare(*b).then_with(|| left.id.cmp(&right.id))
+    });
+    let &(earliest, first) = covers.first()?;
     Some(CustomersCover {
         customers: covers.len(),
         under_one_period: covers
             .iter()
-            .filter(|(turns, _)| u128::from(*turns) < PERIOD_BPS)
+            .filter(|(cover, _)| u128::from(cover.stock) < cover.used.get())
             .count(),
-        middle_bps,
+        middle: covers[(covers.len() - 1) / 2].0,
         first,
-        first_bps,
+        earliest,
     })
 }
 
-/// A length of time in tenths of a period, rounded down, so a stock never reads longer than it lasts.
-fn periods(turns_bps: u64) -> String {
-    let tenths = turns_bps / 1_000;
-    format!("{}.{} periods", tenths / 10, tenths % 10)
-}
-
 /// What the process at `site` holds against what it uses and makes, and what its customers hold, in words.
-fn process_lines(
+fn product_lines(
     snapshot: &ProductionSnapshot,
     site: &ProductionSite,
     process: &ProductionProcess,
 ) -> Vec<String> {
     let good = &process.output_good;
     let mut lines = Vec::new();
-    if let Some(first) = first_supply_to_run_out(process) {
-        lines.push(format!(
-            "Its supplies last {}; {} runs out first.",
-            periods(first.turns_bps),
-            first.input.good
-        ));
-    }
     if let Some(finished) = finished_goods_cover(site, process) {
         lines.push(format!(
             "It holds {} of finished {good}.",
-            periods(finished)
+            finished.periods()
         ));
     }
     if let Some(read) = customers_cover(snapshot, site, process) {
+        // A listed route may be a backup or temporarily closed (ADR392 B12–13).
+        // The closing inventory records no promise of another dispatch.
+        let verb = if read.under_one_period == 1 {
+            "has"
+        } else {
+            "have"
+        };
         lines.push(format!(
-            "Workplaces that can buy its {good}: {}. The middle one holds {} of {good}; {} hold less than one.",
+            "Among workplaces that list this supplier for {good}, {} of {} {verb} less than one period left. The middle one holds {}.",
+            read.under_one_period,
             read.customers,
-            periods(read.middle_bps),
-            read.under_one_period
+            read.middle.periods()
         ));
         lines.push(format!(
             "The first to run out is {}, which holds {}.",
             read.first.name,
-            periods(read.first_bps)
+            read.earliest.periods()
         ));
     }
     lines
@@ -166,10 +242,25 @@ pub fn stock_cover_lines(snapshot: &ProductionSnapshot, site_id: &str) -> Vec<St
     let Some(site) = snapshot.sites.iter().find(|site| site.id == site_id) else {
         return Vec::new();
     };
-    site.processes
-        .iter()
-        .flat_map(|process| process_lines(snapshot, site, process))
-        .collect()
+    let mut lines = Vec::new();
+    if let Some((input, first)) = first_supply_to_run_out(site) {
+        lines.push(format!(
+            "Its supplies last {}. It runs out of {} first.",
+            first.periods(),
+            input.good
+        ));
+    }
+    let mut products = BTreeMap::new();
+    for process in &site.processes {
+        if matches!(process.planned_batches, Some(1..)) {
+            let key = (&process.output_good_id, &process.output_unit_id);
+            products.entry(key).or_insert(process);
+        }
+    }
+    for product in products.into_values() {
+        lines.extend(product_lines(snapshot, site, product));
+    }
+    lines
 }
 
 #[cfg(test)]

@@ -83,7 +83,7 @@ fn abroad() -> AbroadPage {
             at_work: 1,
             needs_paid_micros: 1,
             went_without: 0,
-            rent_micro_hours: 1,
+            rent_hours: 1,
         },
         regions: vec![
             region(ForeignCounterpart::Mexico, RegionHolder::RulersOnACut, 25),

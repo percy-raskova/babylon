@@ -136,6 +136,7 @@ fn the_board_opens_the_government_with_the_law_its_status_and_the_row_that_preem
     campaign_tests::assert_lines(
         &body,
         &[
+            "Statewide ballot initiative · CLOSED · The campaign counts votes only in Wayne County. An initiative needs a count across Michigan.",
             "0 ayes · 15 nays · FAILED",
             "  Seat 1 · the incumbents · nay",
             "Not known: the county's ledger is not held: the organization holds no seat; a seat opens it.",

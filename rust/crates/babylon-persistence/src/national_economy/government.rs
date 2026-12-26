@@ -271,6 +271,8 @@ pub enum ClosedRoadKind {
     Legislature(LawJurisdiction),
     /// A new party of the organization's own.
     NewParty,
+    /// A statewide ballot initiative, closed until the campaign counts the state's electorate.
+    StatewideBallotInitiative,
 }
 
 /// A closed road and its reason.
@@ -748,6 +750,11 @@ fn closed_roads() -> Vec<ClosedRoad> {
         ClosedRoad {
             road: ClosedRoadKind::NewParty,
             reason: new_party,
+        },
+        // The legislative route, ruling 4. Winning a county seat cannot open a statewide vote.
+        ClosedRoad {
+            road: ClosedRoadKind::StatewideBallotInitiative,
+            reason: "The campaign counts votes only in Wayne County. An initiative needs a count across Michigan.".to_owned(),
         },
     ]
 }

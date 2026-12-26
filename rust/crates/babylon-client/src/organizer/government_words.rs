@@ -649,6 +649,7 @@ pub(super) fn election_law(text: &mut String, page: &CountyGovernmentPage) {
                 format!("The legislature of {}", jurisdiction_words(jurisdiction))
             }
             ClosedRoadKind::NewParty => "A new party of our own".into(),
+            ClosedRoadKind::StatewideBallotInitiative => "Statewide ballot initiative".into(),
         };
         let _ = write!(text, "\n{name} · CLOSED · {}", road.reason);
     }

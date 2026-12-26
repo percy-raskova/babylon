@@ -1,56 +1,117 @@
-name: Weekly — Rebuild-Verify Reference DB
-
-# ADR181 R3(ii): per-leg split of the monolithic nightly. Weekly tempo.
-# The byte-identity contract is defined ONLY under the pinned sqlite (the
-# builder hard-gates on PINNED_SQLITE_VERSION). The ordinary native project
-# interpreter comes from the exact standalone URL and SHA in mise.lock.
-# Its SQLite version must match the builder and the product manifest.
-
+name: Check hiring, supplier routes and staffing
+# Manual test branch only. Never merge this file.
 on:
-  schedule:
-    - cron: "0 6 * * 3"  # Wednesday 06:00 UTC
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: nightly-rebuild-verify
+  group: compare-staffing-${{ github.run_id }}
   cancel-in-progress: false
 
+env:
+  CARGO_TERM_COLOR: never
+
 jobs:
-  rebuild-verify:
-    name: Rebuild-Verify Reference DB (byte-identity, native pinned interpreter)
-    if: vars.CI_REFDB_READY == 'true'
+  trial:
+    name: ${{ matrix.trial }}
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/test/PER-429-compare-market-fixes'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 310
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - trial: household-moves
+            revision: 881497ca37bc65a3f0232d07431264dd8dfc116c
+          - trial: supplier-routes-1479
+            revision: 61a6e9e0cedc211356493cb8e27e4a256321a64d
+          - trial: service-bids-1480
+            revision: 8eedcc54efc1bf9426e73f46af58c5178947d1e6
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: dev
-      - uses: ./.github/actions/bootstrap-python
-      # The manifest-driven step of this action fetches every `artifacts:`
-      # entry + schema.sql into their dist/ homes — exactly what
-      # build_reference_db.py reads.
-      - uses: ./.github/actions/fetch-reference-db
-      - name: Rebuild under the pinned interpreter and compare product SHA
+          ref: ${{ matrix.revision }}
+          persist-credentials: false
+
+      - name: Install pinned Rust toolchain
         run: |
-          # Post-cutover the product block is load-bearing — its absence is a
-          # manifest regression, not a pre-cutover state (III.11: fail loud).
-          if ! grep -q '^product:' data-artifacts.yaml; then
-            echo "::error::data-artifacts.yaml has no product block — manifest regression"
-            exit 1
-          fi
-          uv run --frozen python tools/build_reference_db.py --out /tmp/rebuilt.sqlite
-          uv run --frozen python - <<'EOF'
-          import hashlib
-          import pathlib
+          CHANNEL="$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust/rust-toolchain.toml)"
+          rustup toolchain install "$CHANNEL" --profile minimal --no-self-update
+
+      - name: Restore release cargo cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target/.rustc_info.json
+            rust/target/release/.cargo-lock
+            rust/target/release/.fingerprint
+            rust/target/release/build
+            rust/target/release/deps
+          key: "nightly-playthrough-${{ runner.os }}-release-${{ hashFiles('rust/Cargo.lock', \
+               'rust/rust-toolchain.toml', 'rust/Cargo.toml') }}-${{ hashFiles('rust/crates/**', \
+               '!rust/crates/**/target/**', 'rust/*.toml', 'rust/.cargo/**', 'contracts/**', \
+               'content/**', 'assets/**', 'src/babylon/data/reference/economy/**') }}"
+          restore-keys: "nightly-playthrough-${{ runner.os }}-release-${{ hashFiles('rust/Cargo.lock', \
+                        'rust/rust-toolchain.toml', 'rust/Cargo.toml') }}-\n"
+
+      - name: Check the exact revision
+        env:
+          EXPECTED: ${{ matrix.revision }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          echo "Checking $EXPECTED"
+      - name: Reconcile home and workplace
+        if: matrix.trial == 'household-moves'
+        working-directory: rust
+        timeout-minutes: 90
+        run: |
+          set -euo pipefail
+          cargo test --release --locked -p babylon-tick --lib moving_a_person_keeps_their_household_and_residence -- --nocapture | tee "$RUNNER_TEMP/guard.log"
+          grep -Fq 'test result: ok. 1 passed; 0 failed;' "$RUNNER_TEMP/guard.log"
+          cargo test --release --locked -p babylon-persistence --lib adjusted_tests::work_and_home -- --nocapture | tee "$RUNNER_TEMP/table.log"
+          grep -Fq 'test result: ok. 4 passed; 0 failed;' "$RUNNER_TEMP/table.log"
+          cargo test --release --locked -p babylon-persistence --lib the_adjusted_country_s_staffing_accounts_carry_its_moves -- --ignored --nocapture | tee "$RUNNER_TEMP/staff.log"
+          grep -Fq 'test result: ok. 1 passed; 0 failed;' "$RUNNER_TEMP/staff.log"
+          test "$(grep -c 'WORK AND HOME ' "$RUNNER_TEMP/staff.log")" -eq 3
+      # ADR343 G8: the country's largest maker of materials stops for periods
+      # 6 to 11, long enough to outlast the finished goods it holds. Both runs
+      # play 32 periods under one session name, so they are the same run until
+      # the stoppage begins and the fade can be read well after it ends.
+      - name: Run the stoppage on the tick
+        if: matrix.trial != 'household-moves'
+        timeout-minutes: 280
+        env:
+          BABYLON_TICK_PERIODS: "32"
+          BABYLON_STRIKE_FROM: "6"
+          BABYLON_STRIKE_PERIODS: "6"
+          BABYLON_STRIKE_PICK: f6266937
+          BABYLON_TICK_SESSION: adjusted/national-tick
+        working-directory: rust
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/stoppage"
+          for BABYLON_STRIKE in on off; do
+            export BABYLON_STRIKE
+            echo "Start strike-$BABYLON_STRIKE"
+            cargo test --release -p babylon-persistence --test national_household_units --locked \
+              a_strike_moves_its_suppliers_and_buyers_on_the_tick -- --ignored --nocapture --exact \
+              | tee "$RUNNER_TEMP/stoppage/strike-$BABYLON_STRIKE.log"
+            grep -Fq 'test result: ok. 1 passed; 0 failed;' "$RUNNER_TEMP/stoppage/strike-$BABYLON_STRIKE.log"
+          done
+          cd ..
+          test "$(git hash-object tools/adr343_check.py)" = e2ec2fe0b4f88ebeaba65045456306c5ab14c3a4
+          PYTHONPATH=tools python3 - "$RUNNER_TEMP/stoppage" <<'PY'
           import sys
-
-          import yaml
-
-          want = yaml.safe_load(pathlib.Path("data-artifacts.yaml").read_text())["product"]["sha256"]
-          got = hashlib.sha256(pathlib.Path("/tmp/rebuilt.sqlite").read_bytes()).hexdigest()
-          print(f"registry={want}\nrebuilt ={got}")
-          sys.exit(0 if want == got else 1)
-          EOF
+          from pathlib import Path
+          from adr343_check import load_strike, criterion_4
+          logs = Path(sys.argv[1])
+          result = criterion_4(*(load_strike(logs/f"strike-{s}.log") for s in ("on", "off")))
+          print("ADR343 result", result)
+          if result.status != "PASS":
+              raise SystemExit(1)
+          PY

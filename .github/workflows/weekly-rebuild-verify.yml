@@ -1,56 +1,97 @@
-name: Weekly — Rebuild-Verify Reference DB
+name: Strike checkpoint trial
 
-# ADR181 R3(ii): per-leg split of the monolithic nightly. Weekly tempo.
-# The byte-identity contract is defined ONLY under the pinned sqlite (the
-# builder hard-gates on PINNED_SQLITE_VERSION). The ordinary native project
-# interpreter comes from the exact standalone URL and SHA in mise.lock.
-# Its SQLite version must match the builder and the product manifest.
-
+# Temporary branch-only runner. Keep this file out of the integration PR.
 on:
-  schedule:
-    - cron: "0 6 * * 3"  # Wednesday 06:00 UTC
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: nightly-rebuild-verify
+  group: strike-checkpoint-${{ github.run_id }}
   cancel-in-progress: false
 
+env:
+  CARGO_TERM_COLOR: never
+
 jobs:
-  rebuild-verify:
-    name: Rebuild-Verify Reference DB (byte-identity, native pinned interpreter)
-    if: vars.CI_REFDB_READY == 'true'
+  strike-checkpoint:
+    name: National pay fight and graph checkpoint
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/test/PER-210-strike-checkpoint'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: dev
-      - uses: ./.github/actions/bootstrap-python
-      # The manifest-driven step of this action fetches every `artifacts:`
-      # entry + schema.sql into their dist/ homes — exactly what
-      # build_reference_db.py reads.
-      - uses: ./.github/actions/fetch-reference-db
-      - name: Rebuild under the pinned interpreter and compare product SHA
+          ref: ${{ github.event_name == 'schedule' && 'dev' || github.sha }}
+          persist-credentials: false
+
+      - name: Install pinned Rust toolchain
         run: |
-          # Post-cutover the product block is load-bearing — its absence is a
-          # manifest regression, not a pre-cutover state (III.11: fail loud).
-          if ! grep -q '^product:' data-artifacts.yaml; then
-            echo "::error::data-artifacts.yaml has no product block — manifest regression"
-            exit 1
-          fi
-          uv run --frozen python tools/build_reference_db.py --out /tmp/rebuilt.sqlite
-          uv run --frozen python - <<'EOF'
-          import hashlib
-          import pathlib
-          import sys
+          CHANNEL="$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust/rust-toolchain.toml)"
+          rustup toolchain install "$CHANNEL" --profile minimal --no-self-update
 
-          import yaml
+      - name: Restore release cargo cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target/.rustc_info.json
+            rust/target/release/.cargo-lock
+            rust/target/release/.fingerprint
+            rust/target/release/build
+            rust/target/release/deps
+          key: "nightly-playthrough-${{ runner.os }}-release-${{ hashFiles('rust/Cargo.lock', \
+               'rust/rust-toolchain.toml', 'rust/Cargo.toml') }}-${{ hashFiles('rust/crates/**', \
+               '!rust/crates/**/target/**', 'rust/*.toml', 'rust/.cargo/**', 'contracts/**', \
+               'content/**', 'assets/**', 'src/babylon/data/reference/economy/**') }}"
+          restore-keys: "nightly-playthrough-${{ runner.os }}-release-${{ hashFiles('rust/Cargo.lock', \
+                        'rust/rust-toolchain.toml', 'rust/Cargo.toml') }}-\n"
 
-          want = yaml.safe_load(pathlib.Path("data-artifacts.yaml").read_text())["product"]["sha256"]
-          got = hashlib.sha256(pathlib.Path("/tmp/rebuilt.sqlite").read_bytes()).hexdigest()
-          print(f"registry={want}\nrebuilt ={got}")
-          sys.exit(0 if want == got else 1)
-          EOF
+      - name: Verify the two strike ledger tests
+        working-directory: rust
+        timeout-minutes: 75
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo "Running commit $GITHUB_SHA"
+          rustc -Vv
+          cargo test --release --locked -p babylon-persistence --lib -- \
+            --test-threads=1 --exact \
+            organizer_runtime::strike_ledger::a_win_splits_consecutive_periods_and_a_gap_starts_a_new_strike \
+            organizer_runtime::strike_ledger::withdrawing_at_one_workplace_does_not_end_another_call_or_cancel_a_win \
+            | tee "$RUNNER_TEMP/strike-ledger.log"
+          grep -Fq 'test result: ok. 2 passed; 0 failed; 0 ignored;' "$RUNNER_TEMP/strike-ledger.log"
+
+      - name: Test workplace locals and coalition membership
+        working-directory: rust
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          cargo test --release --locked -p babylon-persistence --lib -- \
+            --test-threads=1 a_local_stands_where_three_members_work_grows_with_them_and_ends_when_they_leave \
+            the_coalition_lasts_as_long_as_its_agreements | tee "$RUNNER_TEMP/strike-locals.log"
+          grep -Fq 'test result: ok. 2 passed; 0 failed; 0 ignored;' "$RUNNER_TEMP/strike-locals.log"
+
+      - name: Measure the class graph, foundation and keyframe
+        working-directory: rust
+        timeout-minutes: 18
+        run: |
+          set -euo pipefail
+          cargo test --release --locked -p babylon-persistence --lib -- \
+            --exact --nocapture --test-threads=1 economic_catalog::class_graph::tests::the_class_game_founds \
+            | tee "$RUNNER_TEMP/strike-size.log"
+          grep -Fq 'test result: ok. 1 passed; 0 failed; 0 ignored;' "$RUNNER_TEMP/strike-size.log"
+
+      - name: Run the national strike graph checkpoint test
+        working-directory: rust
+        timeout-minutes: 70
+        run: |
+          set -euo pipefail
+          test_name=organizer_runtime::pay_fight_tests::the_largest_call_survives_a_strike_graph_checkpoint
+          cargo test --release --locked -p babylon-persistence --lib -- \
+            --ignored --exact --nocapture --test-threads=1 "$test_name" \
+            | tee "$RUNNER_TEMP/strike-checkpoint.log"
+          grep -Fq 'test result: ok. 1 passed; 0 failed; 0 ignored;' "$RUNNER_TEMP/strike-checkpoint.log"

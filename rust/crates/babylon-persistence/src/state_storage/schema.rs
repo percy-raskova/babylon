@@ -461,6 +461,17 @@ fn trailing_frames(
         Err(StorageError::Framing)
     }
 }
+/// City PD's tag selects the plain register, the State tree or the tree with
+/// detention. Tags 4 through 6 append funded and normal hours to the same
+/// bodies. The tick decoder validates the contents against the campaign.
+fn city_pd_frame(frame: &[u8]) -> Result<(), StorageError> {
+    match frame {
+        [0] | [1..=3, ..] => Ok(()),
+        [4..=6, body @ ..] if body.len() > 2 * size_of::<u64>() => Ok(()),
+        _ => Err(StorageError::Framing),
+    }
+}
+
 pub(super) fn sections(bytes: &[u8]) -> Result<Vec<Section>, StorageError> {
     if bytes.len() > MAX_BYTES {
         return Err(StorageError::Bounds);
@@ -527,11 +538,7 @@ pub(super) fn sections(bytes: &[u8]) -> Result<Vec<Section>, StorageError> {
     let start = register.pos;
     let size = register.number(8)?;
     let frame = register.take(size)?;
-    // City PD's frame: 0 absent, 1 present, 2 present with the State's tree (ADR344 R3), 3 with the
-    // tree and the detention record (ADR344 R1).
-    if !matches!(frame.first(), Some(0..=3)) || (frame[0] == 0 && frame.len() != 1) {
-        return Err(StorageError::Framing);
-    }
+    city_pd_frame(frame)?;
     let class_hours = trailing_frames(&mut register, version)?;
     register.done()?;
     parser.sections.push(Section {
@@ -618,6 +625,25 @@ mod trailing_frame_tests {
         trailing_frames, Cursor, StorageError, CLASS_HOURS_FRAME_DOMAIN,
         CLASS_HOURS_REFERENCE_DOMAIN, COUNTY_FRAME_DOMAIN, PAY_FIGHT_FRAME_DOMAIN,
     };
+
+    #[test]
+    fn city_pd_office_hours_follow_each_present_frame() {
+        assert!(super::city_pd_frame(&[0]).is_ok());
+        assert!(super::city_pd_frame(&[0, 0]).is_err());
+        assert!(super::city_pd_frame(&[]).is_err());
+        for tag in 1..=3 {
+            let mut body = vec![tag, 1];
+            assert!(super::city_pd_frame(&body).is_ok());
+            body[0] += 3;
+            body.extend_from_slice(&24_u64.to_be_bytes());
+            body.extend_from_slice(&40_u64.to_be_bytes());
+            assert!(super::city_pd_frame(&body).is_ok());
+            assert!(super::city_pd_frame(&body[..body.len() - 1]).is_err());
+        }
+        for tag in 7..=u8::MAX {
+            assert!(super::city_pd_frame(&[tag; 18]).is_err());
+        }
+    }
 
     fn framed(body: &[u8]) -> Vec<u8> {
         let mut bytes = u64::try_from(body.len())

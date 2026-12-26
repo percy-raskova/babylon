@@ -201,6 +201,7 @@ fn match_cash(
 
 /// A transfer between governments is not a tax, owner payout or loan.
 fn debt(
+    catalog: &babylon_material_circuit::MaterialCatalog,
     opening: &MonetaryCircuit,
     closing: &MonetaryCircuit,
     receipts: &MaterialTickReceipts,
@@ -226,7 +227,26 @@ fn debt(
             *income.entry(a).or_default() += amount.micro_units();
         }
     }
-    let before = &opening.financial.debt_books;
+    // Wayne has an opening principal. Other borrowers first acquire zero-debt
+    // books at the funding step. Build the expected set from the policy alone.
+    let mut before = opening.financial.debt_books.clone();
+    if let Some(terms) = catalog
+        .market_clearing
+        .as_ref()
+        .and_then(|policy| policy.public_debt.as_ref())
+    {
+        for borrower in &terms.borrowers {
+            let account = borrower.account;
+            if let Err(at) = before
+                .binary_search_by_key(&account, babylon_material_circuit::DebtBook::public_account)
+            {
+                before.insert(
+                    at,
+                    babylon_material_circuit::DebtBook::opening(account, terms),
+                );
+            }
+        }
+    }
     let after = &closing.financial.debt_books;
     assert_eq!(before.len(), after.len());
     for (prior, book) in before.iter().zip(after) {
@@ -291,7 +311,6 @@ fn police(
         })
         .expect("agency payroll");
     report.police_grant = (payroll.paid.micro_units(), payroll.requested.micro_units());
-    assert_eq!(book.force_share(), Some(report.police_grant));
     let shift = opening
         .state()
         .labor
@@ -314,6 +333,16 @@ fn police(
     let normal = i128::from(shift.available.max(1));
     let used = i128::from(paid.min(shift.available));
     let (sent, asked) = report.police_grant;
+    if receipts.resolve_tick == 1 {
+        // The opening pays standing rows before there are any prior receipts.
+        // Neither the county ledger nor the force carries a fraction yet.
+        assert_eq!(book.force_share(), None);
+        assert_eq!(pd.paid_share(closing.state()), None);
+        assert_eq!((sent, used), (asked, normal), "first shift fully covered");
+        report.paid_share = (1, 1);
+        return;
+    }
+    assert_eq!(book.force_share(), Some(report.police_grant));
     let expected = if used * asked < normal * sent {
         (used, normal)
     } else {
@@ -348,7 +377,14 @@ fn advance(live: &mut Live, roster: &GrantOpening, period: u64) -> Report {
     let after = money(next);
     let transfers = budget_rows(before, roster, &receipts, &mut report);
     let payments = match_cash(before, after, &receipts, &transfers, &mut report);
-    debt(before, after, &receipts, payments, &mut report);
+    debt(
+        live.catalog(),
+        before,
+        after,
+        &receipts,
+        payments,
+        &mut report,
+    );
     police(frame, next, &receipts, &mut report);
     report.fund_cash = after
         .book

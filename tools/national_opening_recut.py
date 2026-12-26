@@ -121,6 +121,7 @@ class Economy:
     person_needs: tuple[str, ...]
     household_needs: tuple[str, ...]
     place_services: frozenset[str]
+    power_trade: str | None = None
 
 
 TWELVE: Final = Economy(
@@ -135,6 +136,7 @@ TWELVE: Final = Economy(
     person_needs=("food", "utility", "household_services"),
     household_needs=("materials", "housing"),
     place_services=frozenset({"housing", "household_services", "public_provision"}),
+    power_trade="energy_utilities",
 )
 
 _WORKERS_PER_MACHINE: Final[Mapping[str, int]] = MappingProxyType(
@@ -220,6 +222,23 @@ class Settings:
     # 7. Machines bought abroad net of the accounts' exports (the lead's call of 27 November for the
     # Director to check): the engine admits one maker of machines a process.
     machine_trade: MachineTrade = "net_of_exports"
+    # 8. The trades that buy no fuel or ore of their own (the land and raw materials design, approved
+    # 24 December; ADR510): the power trade buys what they used and sells it to them as utility.
+    fuel_through_power: frozenset[str] = frozenset(
+        {"business_services", "household_services", "leisure_hospitality"}
+    )
+    # The smallest batch a trade may be written in (ADR510 R5). The engine rounds the batches a machine runs in
+    # a period up to a whole number, so a smaller batch takes away most of the trade's room to spare: at 20,000
+    # units in place of 50,000 the power supplier's fell from 31 in 100 to 2. These are the batches the game
+    # opened with before ADR510, so that a change of what trades buy does not also change their machines' room.
+    batch_floor: Mapping[str, int] = field(
+        default_factory=lambda: {
+            "business_services": 20_000,
+            "energy_utilities": 50_000,
+            "leisure_hospitality": 5_000,
+            "manufacturing": 5_000,
+        }
+    )
     # The design's figures, never solved.
     tier_sizes: tuple[Fraction, Fraction, Fraction] = (
         Fraction(2, 5),
@@ -250,6 +269,7 @@ CHOICE_FIELDS: Final[tuple[str, ...]] = (
     "country_services",
     "shop_import_saving",
     "machine_trade",
+    "fuel_through_power",
 )
 
 
@@ -1006,10 +1026,14 @@ class _Cutter:
         for target in targets:
             self.route(row, product, target, value * self.surplus[target] / total)
 
-    def cut(self, trade: str, phi: Fraction) -> _Row:
+    def cut(self, trade: str, phi: Fraction, carried: Mapping[str, Fraction] | None = None) -> _Row:
+        """One product row. `carried` is the fuel the row's trade resells, by the trade that used it
+        (ADR510): it joins the row as that trade's use of this product, so it is routed like any use."""
         economy, settings = self.economy, self.settings
         product = economy.product[trade]
         row = _Row()
+        for buyer, value in sorted((carried or {}).items()):
+            self.route(row, product, buyer, value)
 
         def cell(column: str) -> Fraction:
             return Fraction(self.accounts["use"][trade].get(column, 0)) * phi
@@ -1062,6 +1086,22 @@ def _phi(accounts: Accounts, trade_product_row: str) -> Fraction | None:
     return Fraction(output + imports, total)
 
 
+def _through_power(
+    bought: dict[str, Fraction], settings: Settings, economy: Economy
+) -> dict[str, Fraction]:
+    """Takes the fuel of the trades that buy none of their own out of extraction's buyers and gives it
+    to the power trade, in place (ADR510). Returns what each of them used."""
+    if economy.power_trade is None:
+        return {}
+    carried = {
+        trade: bought.pop(trade) for trade in sorted(settings.fuel_through_power) if trade in bought
+    }
+    if carried:
+        power = economy.power_trade
+        bought[power] = bought.get(power, Fraction(0)) + sum(carried.values(), Fraction(0))
+    return carried
+
+
 def recut(accounts: Accounts, settings: Settings, economy: Economy = TWELVE) -> Recut:
     """The accounts re-cut to the game's buyers (model-spec 3). The settings are checked
     before a cell is read."""
@@ -1076,18 +1116,26 @@ def recut(accounts: Accounts, settings: Settings, economy: Economy = TWELVE) -> 
     moved: dict[tuple[str, str], Fraction] = {}
     dropped: dict[tuple[str, str], Fraction] = {}
     equipment = Fraction(0)
-    for trade in rows:
+    carried: dict[str, Fraction] = {}
+    # The power trade's row is cut after extraction's, whose fuel it may resell.
+    rows_in_order = [t for t in rows if t != economy.power_trade]
+    rows_in_order += [t for t in rows if t == economy.power_trade]
+    for trade in rows_in_order:
         phi = _phi(accounts, trade)
         if phi is None:
             inputs[trade], households[trade], dom[trade] = {}, Fraction(0), Fraction(0)
             continue
-        row = cutter.cut(trade, phi)
+        row = cutter.cut(trade, phi, carried if trade == economy.power_trade else None)
         spread = sum(row.spread.values(), Fraction(0))
         kept = row.kept()
         if kept == 0 and spread != 0:
             raise ReferenceBuildError(f"accounts_empty: {trade}")
         k = Fraction(1) if kept == 0 else 1 + spread / kept
         inputs[trade] = {t: v * k for t, v in row.inputs.items() if v != 0}
+        if trade == economy.extraction_trade:
+            carried = _through_power(inputs[trade], settings, economy)
+            for buyer, value in carried.items():
+                moved[("ADR510", buyer)] = value
         households[trade] = row.households * k
         if economy.product[trade] in settings.crossing:
             exports[trade] = row.exports * k

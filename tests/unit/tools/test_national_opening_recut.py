@@ -179,6 +179,37 @@ def test_a_stage_rule_follows_the_setting() -> None:
     assert not r.allowed(staged, SMALL, "food", SHOP)
 
 
+def test_offices_care_and_leisure_take_their_fuel_through_the_power_supplier() -> None:
+    """ADR510: no value is made or lost. The power trade buys the fuel and sells it on."""
+    accounts = r.read_accounts(ACCOUNTS)
+    settings = r.Settings()
+    own = r.recut(accounts, replace(settings, fuel_through_power=frozenset()))
+    through = r.recut(accounts, settings)
+    movers = ("business_services", "household_services", "leisure_hospitality")
+    fuel = {t: own.inputs["extraction"][t] for t in movers}
+    whole = sum(fuel.values())
+    assert whole > 0
+    assert not set(movers) & set(through.inputs["extraction"])
+    assert (
+        through.inputs["extraction"]["energy_utilities"]
+        == own.inputs["extraction"]["energy_utilities"] + whole
+    )
+    assert through.domestic_output["extraction"] == own.domestic_output["extraction"]
+    assert (
+        through.domestic_output["energy_utilities"]
+        == own.domestic_output["energy_utilities"] + whole
+    )
+    for mover in ("household_services", "leisure_hospitality"):
+        assert (
+            through.inputs["energy_utilities"][mover]
+            >= own.inputs["energy_utilities"][mover] + fuel[mover]
+        )
+    # An office is on the power supplier's own stage and buys no power (R1), so its fuel is spread
+    # over the supplier's customers with the rest of its power.
+    assert "business_services" not in through.inputs["energy_utilities"]
+    assert {t: through.moved[("ADR510", t)] for t in movers} == fuel
+
+
 def test_the_import_shares_of_the_committed_table() -> None:
     cut = r.recut(r.read_accounts(ACCOUNTS), r.Settings())
     bps = {trade: (share * 10_000).__floor__() for trade, share in cut.import_share.items()}

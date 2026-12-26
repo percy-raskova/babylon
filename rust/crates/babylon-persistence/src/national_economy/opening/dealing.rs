@@ -907,7 +907,8 @@ pub(super) struct Need {
     pub buyer: SiteId,
     pub key: String,
     pub required: u64,
-    pub buffer_periods: u64,
+    /// What the buyer holds and has on its way, in basis points of a period's use.
+    pub target_bps: u64,
 }
 
 /// The domestic makers of a good as stalls: every county site with persons at work.
@@ -1032,7 +1033,7 @@ fn restock_rows(
     let Some(shares) = shares else {
         return Ok(());
     };
-    let target = super::quantity(need.required, need.buffer_periods)?;
+    let target = super::stock_for(need.required, need.target_bps)?;
     let floor = markets::payroll(builder, need.buyer)?;
     for (maker, part) in caps(cap, shares)? {
         builder.add_procurement(ReplenishmentPolicy {
@@ -1095,7 +1096,7 @@ fn split(
                 supplier_site_id: supplier,
                 good_id: good.good_id,
                 unit_id: good.unit_id,
-                target_stock: super::quantity(need.required, need.buffer_periods)?,
+                target_stock: super::stock_for(need.required, need.target_bps)?,
                 maximum_purchase: abroad,
                 cash_floor: markets::payroll(builder, need.buyer)?,
             })?;
@@ -1189,7 +1190,7 @@ pub(super) fn deal_goods(
                     supplier_site_id: supplier,
                     good_id: good.good_id,
                     unit_id: good.unit_id,
-                    target_stock: super::quantity(row.need.required, row.need.buffer_periods)?,
+                    target_stock: super::stock_for(row.need.required, row.need.target_bps)?,
                     maximum_purchase: own_cap - beside,
                     cash_floor: markets::payroll(builder, row.need.buyer)?,
                 })?;
@@ -1304,7 +1305,7 @@ fn partner_rows(
             chosen.push(maker);
         }
     }
-    let target = super::quantity(need.required, need.buffer_periods)?;
+    let target = super::stock_for(need.required, need.target_bps)?;
     let floor = markets::payroll(builder, need.buyer)?;
     let mut written = 0;
     for partner in chosen {

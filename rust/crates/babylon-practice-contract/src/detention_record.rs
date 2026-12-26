@@ -214,9 +214,9 @@ pub struct DocumentedRecord {
     pub acquired_period: u64,
 }
 
-/// City PD held off at the close of a period because watching the
-/// best-documented member still yields records. It keeps the ranking, with
-/// each member's yield, so the full view can show whom it is watching and why.
+/// City PD held off at the close of a period because no member's public acts
+/// outrun what watching them yields. It keeps the ranking, with each member's
+/// two counts, so the full view can show whom it is watching and why.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DetentionWatch {
@@ -240,13 +240,27 @@ pub struct PendingDetention {
 }
 
 impl PendingDetention {
+    /// The member the decision detains, or none where it is not a detention.
+    #[must_use]
+    pub fn target(&self) -> Option<[u8; 32]> {
+        match &self.decision.decision {
+            CityPdDecision::Detain(intent) => Some(intent.target_member_id),
+            _ => None,
+        }
+    }
+
     /// The decision as [`detention::decide_detention`] made it.
     ///
     /// # Errors
     ///
-    /// Returns [`DetentionRecordError::Pending`] when the ranking is empty.
+    /// Returns [`DetentionRecordError::Pending`] when the ranking does not hold the member the
+    /// decision names.
     pub fn detention_decision(&self) -> Result<DetentionDecision, DetentionRecordError> {
-        let target = *self.ranking.first().ok_or(DetentionRecordError::Pending)?;
+        let target = self
+            .target()
+            .and_then(|target| self.ranking.iter().find(|row| row.participant_id == target))
+            .copied()
+            .ok_or(DetentionRecordError::Pending)?;
         Ok(DetentionDecision::Detain {
             target,
             ranking: self.ranking.clone(),
@@ -466,6 +480,30 @@ const fn pursued(last: u64, period: u64) -> bool {
     period.saturating_sub(last) < PUBLIC_ACT_MEMORY_PERIODS
 }
 
+/// For each member and each other person a captured record names beside them, the first period the
+/// file held one record that names both.
+fn first_named_together(
+    records: &[DocumentedRecord],
+) -> BTreeMap<(OrganizationMemberId, OrganizationMemberId), u64> {
+    let mut named = BTreeMap::<[u8; 32], Vec<&DocumentedRecord>>::new();
+    for row in records {
+        named.entry(row.record).or_default().push(row);
+    }
+    let mut first = BTreeMap::new();
+    for rows in named.values() {
+        for one in rows {
+            for other in rows.iter().filter(|other| other.member != one.member) {
+                let both = one.acquired_period.max(other.acquired_period);
+                first
+                    .entry((one.member, other.member))
+                    .and_modify(|period: &mut u64| *period = (*period).min(both))
+                    .or_insert(both);
+            }
+        }
+    }
+    first
+}
+
 /// The members City PD's file documents, one row a member in member order.
 ///
 /// Each lead is one documented tie of the member it names: loose talk is a
@@ -475,7 +513,10 @@ const fn pursued(last: u64, period: u64) -> bool {
 /// ranking adds the three with no weights, so a member's count is the number
 /// of leads and records that name them. A record the file gained in the
 /// [`DETENTION_WATCH_PERIODS`] periods that end with `period` also counts
-/// toward the member's recent records. `organizer` is the roster identity of
+/// toward the member's recent records. In the same periods the file's new acts
+/// of a member are the public activities it filed, and its new ties the
+/// contacts and commitments it filed and each person whom a record named beside
+/// the member there for the first time, counted once (ADR361 R1.1). `organizer` is the roster identity of
 /// the organization's organizer, whom the ranking leaves out.
 ///
 /// Someone the file has named in none of the [`PUBLIC_ACT_MEMORY_PERIODS`]
@@ -513,7 +554,15 @@ pub fn documented_participants(
             commitments: 0,
             public_activities: 0,
             recent_records: 0,
+            new_ties: 0,
+            new_acts: 0,
         }
+    };
+    let recent = |acquired: u64| {
+        acquired <= period
+            && acquired
+                .checked_add(DETENTION_WATCH_PERIODS)
+                .is_none_or(|end| end > period)
     };
     let add = |count: &mut u64| -> Result<(), DetentionRecordError> {
         *count = count.checked_add(1).ok_or(DetentionRecordError::File)?;
@@ -528,19 +577,30 @@ pub fn documented_participants(
             LiberalActKind::ActedWithoutDecision => &mut entry.public_activities,
             LiberalActKind::SkippedAssignedWork => &mut entry.commitments,
         })?;
+        if recent(row.acquired_period) {
+            add(match row.lead.kind {
+                LiberalActKind::LooseTalk | LiberalActKind::SkippedAssignedWork => {
+                    &mut entry.new_ties
+                }
+                LiberalActKind::ActedWithoutDecision => &mut entry.new_acts,
+            })?;
+        }
     }
     for row in records {
         let entry = members
             .entry(row.member.to_bytes())
             .or_insert_with(|| blank(row.member, row.organization_id));
         add(&mut entry.public_activities)?;
-        let recent = row.acquired_period <= period
-            && row
-                .acquired_period
-                .checked_add(DETENTION_WATCH_PERIODS)
-                .is_none_or(|end| end > period);
-        if recent {
+        if recent(row.acquired_period) {
             add(&mut entry.recent_records)?;
+            add(&mut entry.new_acts)?;
+        }
+    }
+    for ((member, _), first) in first_named_together(records) {
+        if recent(first) {
+            if let Some(entry) = members.get_mut(&member.to_bytes()) {
+                add(&mut entry.new_ties)?;
+            }
         }
     }
     let last = last_named(file, records);
@@ -578,7 +638,9 @@ fn validate_pending(
         money_micros: intent.price_micros,
     };
     let decision = pending.detention_decision()?;
-    let target = pending.ranking[0];
+    let DetentionDecision::Detain { target, .. } = decision else {
+        return Err(E::Pending);
+    };
     if pending.ranking.len() > CITY_PD_MAX_ROWS
         || terms_price.is_some_and(|terms| terms != price)
         || pending.available.money_micros < 0
@@ -593,8 +655,8 @@ fn validate_pending(
                 pending.available,
                 price,
             )
-        // A force detains only once watching no longer yields.
-        || detention::force_yields(kind, &pending.ranking)
+        // A force detains the one its own weighing gives, and only once that is somebody.
+        || detention::force_candidate(kind, &pending.ranking) != Some(target)
         || !ranked(&pending.ranking)
     {
         return Err(E::Pending);
@@ -602,10 +664,11 @@ fn validate_pending(
     Ok(())
 }
 
-/// Check `kind`'s watch: a force watches only while watching still yields.
+/// Check `kind`'s watch: a force watches only while its weighing gives nobody to detain.
 fn validate_watch(kind: ForceKind, watch: &DetentionWatch) -> Result<(), DetentionRecordError> {
     if watch.ranking.len() > CITY_PD_MAX_ROWS
-        || !detention::force_yields(kind, &watch.ranking)
+        || watch.ranking.is_empty()
+        || detention::force_candidate(kind, &watch.ranking).is_some()
         || !ranked(&watch.ranking)
     {
         return Err(DetentionRecordError::Watch);
@@ -626,7 +689,7 @@ fn validate_forces(record: &CityPdDetentionRecord) -> Result<(), DetentionRecord
     }
     let mut targets = BTreeSet::new();
     if let Some(pending) = &record.pending {
-        targets.insert(pending.ranking[0].participant_id);
+        targets.insert(pending.target());
     }
     for choice in &record.forces {
         if choice.force == ForceKind::CityPd {
@@ -636,7 +699,7 @@ fn validate_forces(record: &CityPdDetentionRecord) -> Result<(), DetentionRecord
             (Some(watch), None) => validate_watch(choice.force, watch)?,
             (None, Some(pending)) => {
                 validate_pending(choice.force, None, pending)?;
-                if !targets.insert(pending.ranking[0].participant_id) {
+                if !targets.insert(pending.target()) {
                     return Err(E::Pending);
                 }
             }

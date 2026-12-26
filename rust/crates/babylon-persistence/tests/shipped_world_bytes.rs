@@ -24,24 +24,30 @@ mod national_capture;
 // stored graph writes each name once (ADR467). The catalogs' and the configs' digests held.
 // The Minor Outlying Islands, whose residents nobody has counted, open with nobody (ADR473). That moved every
 // digest of an opening and the counts below, V11_FOUNDATION_DIGEST's too: the setting left the schemas they share.
-const CATALOG_DIGEST: &str = "7c9d13dbedf03924d2e50daab84985bc85e80f9292fe5977b85c77776efaa78d";
-const FOUNDATION_DIGEST: &str = "2930db4a972643353d5de2c5bbf2bd6b012963e09013b005d9aeb4c92b998590";
+// PER-425 moved the six world digests by design: a company is an organization of kind business (ADR420 R1), so its
+// node's type and fields changed in the structure that every compiler captures. It then moved all eight: what a
+// company lets its workplaces buy is no longer drawn (ADR421), so the weights of its old draw left the defines, which
+// every digest binds, and its node carries what money costs it and its order in their place. The six world digests
+// moved once more: the structure declares locals and a coalition, with the room rules have to found them (ADR423), and
+// every organization opens with its count of members. The two configs held.
+const CATALOG_DIGEST: &str = "873ff486b78686b5bc884b57670a64ba34ed37a2bfc1d0069002b654ebb557e4";
+const FOUNDATION_DIGEST: &str = "c1c2fb6aae227447fdfa1f788f96134d05b7b2eb834c64bcc36fa640cd6773bc";
 // What our members and the aid partners say of themselves in a campaign, written in plain words (PER-372),
 // moved the two campaign digests and nothing else: with the old words put back they hold.
 const CAMPAIGN_CATALOG_DIGEST: &str =
-    "52181058af9c783f3a464af76ed353a008d84f1205abd8ce632f6185b19c239a";
+    "4dfc4e980d48cfa10dd22925f7f4ec1752b2fb220b426bd73cb4b71330e23377";
 // The campaign's City PD opens holding the State's tree (ADR344 R3) and the detention act's authored terms
 // (ADR344 R1, PER-385), so its register frame carries the tree and the detention record.
 const CAMPAIGN_FOUNDATION_DIGEST: &str =
-    "35f461e6528bf615ad28a797528058ef31ff6fc2e77d9e7a2dea8523b8bbd3b9";
+    "b600bb721c9920a068f4b0645ddf6c4347674d090e0613eade34aca765f38348";
 const COUNTY_REVIEW_CONFIG_DIGEST: &str =
-    "da9c51ebabbc463965cdd778584ad8ca74ee781bd316674ab524037648151a9a";
+    "87dd330c80a29b6b702a40b15a01e3bedeec09956032b817775845cb581fe757";
 const CITY_PD_CONFIG_DIGEST: &str =
-    "1c72f800b93cd8a3fa93bc15a4d21df79be827f4c6f246bb3f926a1f1f29623d";
+    "183fb4fe3e85357d91822ea0fcf9b90b9e3b06cf3f729da9fdd3691224472bff";
 const V11_FOUNDATION_DIGEST: &str =
-    "2bd509a23e31ede07e91be660fea7b4d74454d34a1e218f7d10fe00eb89b9efb";
+    "053c44196218fa3b29b739abf6988d584ab0273faaa1c83c94d36f42da55fe71";
 const COMPANY_SCALE_FOUNDATION_DIGEST: &str =
-    "6aeb98a89a4d5445644beabbba5d134e90b2745da548cf4d9908f2ebebfad372";
+    "011422a7ca3880d42ddc7a8df2682a7c14ffca8a21755ca8c3e625aa0556ccbe";
 
 fn foundation_digest(catalog: CapturedEconomicCatalog) -> String {
     let foundation = catalog

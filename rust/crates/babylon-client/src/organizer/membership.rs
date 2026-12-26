@@ -4,7 +4,9 @@
 //! or a slice of a workplace's household group: a handful of its households, each one worker
 //! there. The meeting's notice carries both, so a reading that counts our members says how many
 //! households the slices hold, and never counts a slice of thirty households as one.
+use super::strike_sites;
 use crate::human_numbers;
+use babylon_persistence::runtime_session::{OrganizationLocal, OrganizerView};
 use babylon_practice_contract::{
     OrganizationMemberId, OrganizerMeetingNotice, OrganizerSliceNotice, OrganizerStrikeTerms,
 };
@@ -237,6 +239,37 @@ pub(super) fn left_news(
         );
     }
     Some(told.join(" "))
+}
+
+/// What the line "Locals ·" says: the locals the organization holds, each by its workplace with the members who
+/// worked there as the period opened (ADR423).
+pub(super) fn locals(view: &OrganizerView, locals: &[OrganizationLocal]) -> String {
+    if locals.is_empty() {
+        return "Locals · none yet. One stands at a workplace once three members work there".into();
+    }
+    let mut text = format!("Locals · {}", locals.len());
+    for local in locals {
+        let _ = write!(
+            text,
+            "\n- {} · {}",
+            strike_sites::place(view, local.workplace),
+            plural(local.members.into(), "member", "members")
+        );
+    }
+    text
+}
+
+/// What the line "Coalition ·" says: the partners that stand in one group with the organization while their agreements
+/// hold (ADR423).
+pub(super) fn coalition(view: &OrganizerView, allies: &[u64]) -> String {
+    if allies.is_empty() {
+        return "Coalition · none. A partner stands with us while its agreement holds".into();
+    }
+    let names: Vec<_> = allies
+        .iter()
+        .map(|ally| super::presentation::partner(view, *ally))
+        .collect();
+    format!("Coalition · with {}", names.join(" and "))
 }
 
 #[cfg(test)]

@@ -1,30 +1,20 @@
-//! One company's material evidence and actual BSL draw from one committed observer snapshot.
+//! One company's evidence and the order its script gave, from one committed observer snapshot.
 use super::{ObserverEconomyError, ObserverEconomyReader, ObserverMaterialCursor};
 use crate::economic_catalog::CapturedEconomicCatalog;
 use crate::identity::CampaignId;
 use crate::michigan_economy;
 use crate::national_economy::companies::CompanyKey;
 use crate::observer_material::ClosedFrame;
-use crate::runtime::RustPersistenceRuntimeError;
-use crate::semantic_batches;
-use crate::semantic_codec::ChoiceReceiptSemanticRow;
-use babylon_bsl::probability::MASS_NANOUNITS_PER_UNIT;
 use babylon_graph::stable_element::StableElementKey;
-use babylon_material_circuit::{CompanyCondition, CompanyId, CompanyPortfolioEvidence, SiteId};
-use babylon_tick::choice_receipt::ChoiceReceipt;
+use babylon_graph::stable_state::StableGraphNodeF64Row;
+use babylon_material_circuit::{CompanyId, CompanyPortfolioEvidence, SiteId};
 use babylon_tick::company_graph;
+use serde::ser::Error as _;
 use serde::{Serialize, Serializer};
 use serde_json::json;
 use std::collections::BTreeMap;
 
-const MEMBERS: [&str; 4] = [
-    "DEFER",
-    "REPLACEMENT_ONLY",
-    "MODEST_EXPANSION",
-    "LARGER_EXPANSION",
-];
-
-/// An authenticated material close and the kernel receipt for the same company and period.
+/// A company's workplaces as a period closed, and the order its script gave for the next.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CompanyDecisionReport {
     pub campaign: CampaignId,
@@ -32,67 +22,52 @@ pub struct CompanyDecisionReport {
     pub tick_content_hash: [u8; 32],
     pub company_label: String,
     pub evidence: CompanyPortfolioEvidence,
-    pub encounter_ordinal: u32,
-    pub selected_outcome: String,
-    pub draw_ticket: u64,
+    /// The least rate of profit of one period, in millionths, at which a workplace may buy machines.
+    pub least_rate_ppm: u64,
 }
 
+/// Each company's order as the period's graph holds it, by the company's name in the scenario: the period it
+/// was given in and its least rate.
 #[derive(Clone, Default)]
-pub(crate) struct CompanyDraws(BTreeMap<StableElementKey, CompanyDraw>);
-#[derive(Clone, Copy)]
-struct CompanyDraw {
-    encounter: u32,
-    ticket: u64,
-    selected: usize,
-    masses: [u64; 4],
+pub(crate) struct CompanyOrders(BTreeMap<String, CompanyOrder>);
+#[derive(Clone, Copy, Default)]
+struct CompanyOrder {
+    period: u64,
+    least_rate_ppm: u64,
 }
-impl CompanyDraws {
-    /// The draws among the choices of a period that is closing.
-    pub(crate) fn of_choices(
-        choices: &[ChoiceReceipt],
-    ) -> Result<Self, RustPersistenceRuntimeError> {
-        let mut draws = Self::default();
-        for choice in choices {
-            draws.retain(&semantic_batches::semantic_choice(choice))?;
+impl CompanyOrders {
+    /// The orders among the fields of a period's nodes.
+    ///
+    /// # Errors
+    /// Refuses a field that holds no whole number.
+    pub(crate) fn read(rows: &[StableGraphNodeF64Row]) -> Result<Self, ObserverEconomyError> {
+        let mut orders = Self::default();
+        for (node, field, bits) in rows {
+            if ![company_graph::ORDER_PERIOD, company_graph::LEAST_RATE].contains(&field.as_str()) {
+                continue;
+            }
+            let value = company_graph::whole_number(f64::from_bits(*bits))
+                .ok_or(ObserverEconomyError::InvalidProjection)?;
+            let order = orders.0.entry(node.clone()).or_default();
+            if field == company_graph::LEAST_RATE {
+                order.least_rate_ppm = value;
+            } else {
+                order.period = value;
+            }
         }
-        Ok(draws)
+        Ok(orders)
     }
 
-    /// Retain the same typed values encoded into the authenticated envelope.
-    pub(crate) fn retain(
-        &mut self,
-        row: &ChoiceReceiptSemanticRow,
-    ) -> Result<(), RustPersistenceRuntimeError> {
-        if row.rule_id != "company/portfolio-investment" {
-            return Ok(());
-        }
-        let invalid = RustPersistenceRuntimeError::CampaignConflict;
-        if row.sample != "company/investment-portfolio"
-            || row.slot != 0
-            || row.outcome_enum != "CompanyPortfolio"
-            || !row
-                .branches
-                .iter()
-                .map(|b| b.outcome_member.as_str())
-                .eq(MEMBERS)
-        {
-            return Err(invalid);
-        }
-        let selected = MEMBERS
-            .iter()
-            .position(|&member| member == row.selected_outcome)
-            .ok_or(RustPersistenceRuntimeError::CampaignConflict)?;
-        let masses = std::array::from_fn(|index| row.branches[index].mass_nanounits);
-        let draw = CompanyDraw {
-            encounter: row.encounter_ordinal,
-            ticket: row.draw_ticket,
-            selected,
-            masses,
+    /// The least rate that `company` ordered in `period`.
+    fn least_rate_ppm(&self, scope: &str, company: CompanyId, period: u64) -> Option<u64> {
+        let StableElementKey::Node { local_name, .. } = company_graph::company_key(scope, company)
+        else {
+            return None;
         };
-        if masses[selected] == 0 || self.0.insert(row.stable_carrier.clone(), draw).is_some() {
-            return Err(invalid);
-        }
-        Ok(())
+        self.0
+            .get(&local_name)
+            .filter(|order| order.period == period)
+            .map(|order| order.least_rate_ppm)
     }
 }
 
@@ -237,35 +212,24 @@ pub(super) fn decision(
         .map(|index| &rows[index])
         .filter(|row| row.period == close.register.completed_tick())
         .ok_or(ObserverEconomyError::InvalidProjection)?;
-    let carrier = company_graph::company_key(founding.scope, company);
-    let draw = close
-        .draws
-        .0
-        .get(&carrier)
+    let least_rate_ppm = close
+        .orders
+        .least_rate_ppm(founding.scope, company, evidence.period)
         .ok_or(ObserverEconomyError::InvalidProjection)?;
-    if draw.masses
-        != evidence
-            .weights
-            .map(|weight| u64::from(weight) * MASS_NANOUNITS_PER_UNIT)
-    {
-        return Err(ObserverEconomyError::InvalidProjection);
-    }
     Ok(Some(CompanyDecisionReport {
         campaign,
         foundation_sha256: close.identity.foundation_digest(),
         tick_content_hash: *close.identity.tick_content_hash().as_bytes(),
         company_label: key.label(),
         evidence: evidence.clone(),
-        encounter_ordinal: draw.encounter,
-        selected_outcome: MEMBERS[draw.selected].into(),
-        draw_ticket: draw.ticket,
+        least_rate_ppm,
     }))
 }
 
 impl ObserverEconomyReader {
-    /// Read all four investment alternatives, their evidence and the realized draw.
+    /// Read the company's ranking, its evidence and the order its script gave.
     /// # Errors
-    /// Refuses restricted credentials, missing captures, unknown companies and inconsistent receipts.
+    /// Refuses restricted credentials, missing captures, unknown companies and a missing order.
     pub fn company_decision_receipt(
         &self,
         campaign: CampaignId,
@@ -276,7 +240,7 @@ impl ObserverEconomyReader {
             .ok_or(ObserverEconomyError::CompanyDecisionAbsent)
     }
 
-    /// Inspect the investment draw of the captured parent of a selected site at this close.
+    /// Inspect the investment order of the captured parent of a selected site at this close.
     /// A known site without captured membership has no company decision.
     /// # Errors
     /// Refuses restricted credentials, unknown sites, missing periods, a changed frame or inconsistent evidence.
@@ -329,16 +293,9 @@ impl ObserverEconomyReader {
 impl Serialize for CompanyDecisionReport {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let evidence = &self.evidence;
-        let condition = match evidence.condition {
-            CompanyCondition::Loss => "loss",
-            CompanyCondition::Replacement => "replacement",
-            CompanyCondition::Spare => "spare",
-            CompanyCondition::UnmetDemand => "unmet_demand",
-            CompanyCondition::NoMatchingRow => "no_matching_row",
-        };
         let processes: Vec<_> = evidence
-            .processes
-            .iter()
+            .ranked()
+            .into_iter()
             .map(|process| {
                 json!({
                     "site": michigan_economy::digest_hex(&process.site.as_bytes()),
@@ -352,53 +309,36 @@ impl Serialize for CompanyDecisionReport {
                     "unit_price_micros": process.unit_price.micro_units().to_string(),
                     "free_cash_micros": process.free_cash.micro_units().to_string(),
                     "earnings_budget_micros": process.earnings_budget.micro_units().to_string(),
+                    "income_micros": process.income.micro_units().to_string(),
+                    "capital_micros": process.capital.micro_units().to_string(),
+                    "rate_of_profit_ppm": process.rate_ppm().map(|rate| rate.to_string()),
                 })
             })
             .collect();
-        let alternatives: Vec<_> = MEMBERS
+        let plan: Vec<_> = evidence
+            .plan(self.least_rate_ppm)
+            .map_err(|_| S::Error::custom("the company order does not add up"))?
             .iter()
-            .enumerate()
-            .map(|(index, member)| {
-                let plan: Vec<_> = evidence.plans[index]
-                    .iter()
-                    .map(|limit| {
-                        json!({
-                            "site": michigan_economy::digest_hex(&limit.site.as_bytes()),
-                            "process": michigan_economy::digest_hex(&limit.process.as_bytes()),
-                            "replacement_units": limit.replacement,
-                            "expansion_units": limit.expansion,
-                            "treasury_funding_micros": limit.funding.micro_units().to_string(),
-                        })
-                    })
-                    .collect();
+            .map(|limit| {
                 json!({
-                    "member": member,
-                    "feasible": evidence.feasible[index],
-                    "original_weight": evidence.original_weights[index],
-                    "eligible_weight": evidence.weights[index],
-                    "plan": plan,
+                    "site": michigan_economy::digest_hex(&limit.site.as_bytes()),
+                    "process": michigan_economy::digest_hex(&limit.process.as_bytes()),
+                    "replacement_units": limit.replacement,
+                    "expansion_units": limit.expansion,
+                    "treasury_funding_micros": limit.funding.micro_units().to_string(),
                 })
             })
-            .collect();
-        let history: Vec<_> = evidence
-            .history
-            .iter()
-            .map(|income| income.micro_units().to_string())
             .collect();
         json!({
-            "version": 1,
+            "version": 2,
             "campaign": self.campaign.as_uuid().to_string(),
             "resolve_tick": evidence.period,
             "foundation_sha256": michigan_economy::digest_hex(&self.foundation_sha256),
             "tick_content_hash": michigan_economy::digest_hex(&self.tick_content_hash),
             "company": michigan_economy::digest_hex(&evidence.company.as_bytes()),
-            "encounter_ordinal": self.encounter_ordinal,
-            "draw_ticket": self.draw_ticket.to_string(),
-            "selected_outcome": self.selected_outcome,
-            "alternatives": alternatives,
+            "least_rate_ppm": self.least_rate_ppm.to_string(),
+            "plan": plan,
             "evidence": {
-                "condition": condition,
-                "operating_income_micros": history,
                 "treasury_available_micros": evidence.treasury_available.micro_units().to_string(),
                 "processes": processes,
             }

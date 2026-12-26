@@ -114,7 +114,7 @@ envelope:
       # Version 11 names its class memory by reference as specified in class_hours_storage.
       payload: stored_form_of_the_captured_material_world_register_v7_to_v11
     - {tag: 8, name: material_receipts, count: 1, key: empty,
-       payload: captured_material_tick_receipts_v20_v21_or_v22_bytes}
+       payload: captured_material_tick_receipts_v20_to_v24_bytes}
     - {tag: 9, name: observer_history_checkpoint, count: zero_or_one, key: empty,
        payload: sha256_of_the_period_history_checkpoint_v1_bytes, present: only_when_the_period_stores_one}
   family_frame: u8_tag_then_u64_big_endian_count
@@ -502,9 +502,9 @@ receipts:
                     cash_granted: 7, cash_unfunded: 8, cash_receiving_refused: 9, food_receiving_refused: 10}
   aid_row_limit: 458752
   aid_row_limit_basis: Five fresh independent leg rows per mandate plus two arrival/loss rows per due lot.
-  complete_receipt_maximum_bytes: 925434745
-  complete_receipt_maximum_basis: Derived existing family bounds, Income521 times 327680, Aid387 times 458752,
-    Collection317 times one, AgencyPaid192 times one, plus complete framing.
+  complete_receipt_maximum_bytes: 1006175097
+  complete_receipt_maximum_basis: Sum the 37 row widths times their limits and add 380 bytes of framing.
+    The budget counts 262144 procurement rows even though that family can hold up to 524288 rows.
   compensation_tag: {wage: 1, working_owner: 2, unpaid_family: 3}
   ordering:
     families: Tags 1 through 37 appear exactly once in declared order, including empty families.
@@ -680,6 +680,7 @@ receipts:
   maximum_member_and_wage_accrual_rows: 131072
   maximum_procurement_rows: 524288
   maximum_income_account_rows: 131072
+  maximum_equipment_wear_rows: 524288
   maximum_aid_rows: 458752 # Five fresh leg rows plus two due-lot rows times 65536.
   maximum_collection_rows: 1 # One original authenticated collection ruling per period.
   maximum_agency_paid_rows: 1 # One selected agency shift per period.
@@ -691,8 +692,8 @@ receipts:
     Independent Designed close ceiling retained at 3M + 16N. The original sum does not cover
     every simultaneously maximal admitted family after named policy limits grow. A valid
     opening does not promise that every possible close fits this or the complete-byte ceiling.
-  maximum_complete_bytes: 925434745
-  maximum_complete_basis: closed_37_family_row_limits_times_codec_widths_plus_framing_380
+  maximum_complete_bytes: 1006175097
+  maximum_complete_basis: As calculated in complete_receipt_maximum_basis.
 company_receipts:
   version: 21
   activation: The captured material catalog has company payout policies.
@@ -703,10 +704,10 @@ company_receipts:
   families:
     - {tag: 38, name: company_distributions, width: 169, maximum_rows: 131072}
     - {tag: 39, name: company_basis_movements, width: 308, maximum_rows: 1769472}
-  maximum_complete_bytes: 947585922
+  maximum_complete_bytes: 1028326274
   maximum_complete_basis: V20 capacity plus the payout count times 169 and nine framing bytes.
     Both company families share this aggregate budget. Each retains its independent row limit.
-  maximum_stored_bytes: 947588276
+  maximum_stored_bytes: 1028328628
 household_lifecycle_receipts:
   version: 22
   activation: The closing material state carries household lifecycle positions.
@@ -719,7 +720,7 @@ household_lifecycle_receipts:
   population: Each row reconciles the opening, births, deaths and transfers in four age bands against the closing
     register. Age 16 establishes household time eligibility. Paid attendance is backed by a workforce member.
   workforce: Record unavoidable reductions in employed or reserve counts against the same opening member and pool.
-  maximum_complete_bytes: 947585922
+  maximum_complete_bytes: 1028326274
 opening_records_receipts:
   version: 23
   activation: The captured material catalog has a market policy, or the closing material state carries the
@@ -735,6 +736,8 @@ opening_records_receipts:
     - {tag: 44, name: household_tiers, width: 73, maximum_rows: 131072}
     - {tag: 45, name: public_programs, width: 165, maximum_rows: 65536}
     - {tag: 46, name: adjustments, width: 179, maximum_rows: 262144}
+  freight_row_limit: 262144
+  freight_row_limit_basis: In formats 23 and 24 each family from tag 2 through tag 6 can hold one row per freight lot.
   local_fulfillment_row_limit: 393216
   local_fulfillment_row_limit_basis: Formats 23 and 24 hold one local fulfillment (tag 8) for each household need
     row and each want row, MAX_HOUSEHOLD_NEEDS 131072 plus MAX_HOUSEHOLD_WANTS 262144 (ADR376). Formats 20 to 22
@@ -782,18 +785,20 @@ opening_records_receipts:
   maximum_stored_bytes: 1028328628
 order_receipts:
   version: 24
-  activation: The close had the orders of its period (ADR323) and the world writes format 23. A period without
-    orders writes its earlier format, byte for byte. Only hours withheld, rates set, payments from a fund, shares
-    of wages and organization payments are carried; a close with any other kind of order is refused.
+  activation: A period with orders (ADR323) requires a world that carries opening records. A close with an
+    order outside the seven families below is refused. A period without orders keeps its earlier format.
   domain: "babylon.material-tick-receipts.v24\0"
-  family_count: 51
-  layout: The 46 families of format 23 in their order and widths, followed by the five families below.
+  family_count: 53
+  layout: The 46 families of format 23 in their order and widths, followed by the seven families below.
+    Each tag appears once, including when its count is zero.
   families:
     - {tag: 47, name: withheld, width: 112, maximum_rows: 131072}
     - {tag: 48, name: rates, width: 100, maximum_rows: 65536}
     - {tag: 49, name: fund_payments, width: 84, maximum_rows: 65536}
     - {tag: 50, name: wage_shares, width: 102, maximum_rows: 65536}
     - {tag: 51, name: organization_payments, width: 85, maximum_rows: 65536}
+    - {tag: 52, name: common_harvests, width: 112, maximum_rows: 65536}
+    - {tag: 53, name: off_the_job, width: 188, maximum_rows: 65536}
   withheld:
     row: Member 32, workplace 32, payee 32, the member's hours on the rolls u64, the hours withheld u64. The
       period is the register's. Rows are in member order, no member twice, and no more withheld than on the
@@ -825,9 +830,22 @@ order_receipts:
       is a household or an organization.
     join: The transfer at the row's index among the period's money transfers is an organization payment that
       took the amount from the organization's cash and gave it to the payee's.
-  maximum_complete_bytes: 1028325774
-  maximum_complete_basis: The format 22 maximum less 500 bytes, as format 23 gives up the room of its new
-    families' longer stored headers.
+  common_harvests:
+    row: Household 32, good 32, unit 32, quantity u64, hours u64 (ADR441). The period is the register's.
+      Rows are in household, good and unit order, with no repeated key. Each quantity is positive.
+    join: The household's consumption row for the same good and unit shows at least the harvested quantity
+      available to use.
+  off_the_job:
+    row: Organization 32, person on its roster 32, staffing member 32, workplace 32, household 32, hours u64,
+      keep i128 micro-units, transfer index u32 (ADR505). The period is the register's. Rows are in organization
+      and person order, with no repeated pair. Hours are positive and keep is nonnegative. The index is
+      4294967295 exactly when keep is zero and no transfer was made.
+    join: The member's labor use names the same workplace and household. Hours off the job count toward the
+      member's total hours withheld from the rolls. For positive keep, the indexed mutual aid transfer moves
+      that amount from the organization's cash to the household's cash.
+  maximum_complete_bytes: 1028325674
+  maximum_complete_basis: The format 22 maximum less 600 bytes. Each of the twelve additional families uses
+    a 59-byte stored header in place of its 9-byte canonical header.
   maximum_stored_bytes: 1028328628
 persistence:
   material_rows: babylon_state.material_tick_v3

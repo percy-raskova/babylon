@@ -25,7 +25,7 @@ const HOUSEHOLD_DOMAIN: &[u8] = b"BabylonReceiptStorageV5\0";
 /// Receipt format 23: the families of format 22, then the opening's records and the adjustments.
 const OPENING_DOMAIN: &[u8] = b"BabylonReceiptStorageV6\0";
 /// Receipt format 24: the families of format 23, then what the orders of the period did (hours withheld, rates set,
-/// payments from a fund, shares of wages, organization payments).
+/// payments from a fund, shares of wages, organization payments, common harvests and people off the job).
 const ORDERS_DOMAIN: &[u8] = b"BabylonReceiptStorageV7\0";
 /// The storage domain of a receipt format.
 const fn storage_domain(format: MaterialReceiptFormat) -> &'static [u8] {
@@ -50,8 +50,8 @@ const fn storage_budget(format: MaterialReceiptFormat) -> usize {
         MaterialReceiptFormat::Site => {
             format.maximum_bytes() + DOMAIN.len() + 88 + format.widths().len() * 59
         }
-        // The largest register of format 23, stored raw, is no larger than format 22's: the format gives up
-        // the room of its new families' longer stored headers (`MaterialReceiptFormat::maximum_bytes`).
+        // Formats 23 and 24 use the same storage budget as format 22. Their canonical limits allow
+        // for the additional families' longer stored headers (`MaterialReceiptFormat::maximum_bytes`).
         MaterialReceiptFormat::Company
         | MaterialReceiptFormat::HouseholdLifecycle
         | MaterialReceiptFormat::OpeningRecords
@@ -1410,18 +1410,22 @@ mod tests {
     }
 
     #[test]
-    fn the_largest_format_23_register_stored_raw_fits_the_column() {
-        let format = MaterialReceiptFormat::OpeningRecords;
-        let families = format.widths().len();
-        assert_eq!(families, 46);
-        // Stored, each family's header is 59 bytes for the canonical 9, and the package's 88 after its
-        // domain for the canonical version and tick.
-        let raw = format.maximum_bytes() - (format.domain().len() + 12 + families * 9)
-            + OPENING_DOMAIN.len()
-            + 88
-            + families * 59;
-        assert!(raw <= storage_budget(format));
-        assert_eq!(storage_budget(format), MAX_RECEIPT_STORAGE_BYTES);
+    fn the_largest_format_23_and_24_registers_stored_raw_fit_the_column() {
+        for (format, families, maximum) in [
+            (MaterialReceiptFormat::OpeningRecords, 46, 1_028_326_024),
+            (MaterialReceiptFormat::Orders, 53, 1_028_325_674),
+        ] {
+            assert_eq!(format.widths().len(), families);
+            assert_eq!(format.maximum_bytes(), maximum);
+            // Stored, each family's header is 59 bytes for the canonical 9, and the package's 88 after its
+            // domain for the canonical version and tick.
+            let raw = format.maximum_bytes() - (format.domain().len() + 12 + families * 9)
+                + storage_domain(format).len()
+                + 88
+                + families * 59;
+            assert!(raw <= storage_budget(format));
+            assert_eq!(storage_budget(format), MAX_RECEIPT_STORAGE_BYTES);
+        }
     }
 
     /// Canonical bytes of format 24 with `rows` rows in each of its seven order families and none before them.
@@ -1449,6 +1453,10 @@ mod tests {
 
     #[test]
     fn order_receipts_round_trip_with_each_of_the_seven_order_families() {
+        assert_eq!(
+            &MaterialReceiptFormat::Orders.widths()[46..],
+            &[112, 100, 84, 102, 85, 112, 188]
+        );
         let canonical = order_receipts(2);
         let mut lookup = TypedLookup::default();
         let encoded = encode_opening(&canonical, &mut lookup).expect("format 24 is stored");

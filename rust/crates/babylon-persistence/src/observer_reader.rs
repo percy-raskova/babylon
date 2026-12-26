@@ -7,6 +7,7 @@ mod company_decision;
 mod county_books;
 mod government;
 mod household;
+mod rent_reader;
 mod saved_readings;
 mod saved_view;
 mod site_procurement;
@@ -24,6 +25,9 @@ pub use site_procurement::{
 };
 mod counties;
 
+pub use class_graph::rent_history::{
+    CountyRentCache, RentHistory as CountyRentHistory, RentHours as CountyRentHours,
+};
 pub use class_graph::{
     ClassLink, ClassLinkTarget, ClassNode, ClassOrientation, ClassRelation, ClassSurvival,
     CountyClassGraph, HouseholdGroup, HouseholdTie, MovementStanding, OtherOwners, OwnerNode,

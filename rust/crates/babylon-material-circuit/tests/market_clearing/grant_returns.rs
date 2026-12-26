@@ -1,19 +1,15 @@
 //! Two places in Michigan with one and three residents, and the fund in Washington.
 //! The first place pays a state office and the other pays a federal office.
-use super::{
-    service_support::{account, ServiceFixture, UTILITY},
-    support::{dollars, site},
-};
+use super::service_support::{self, ServiceFixture, UTILITY};
+use super::support;
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_identity::QcewOwnership as Owner;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::{
-    advance_material_circuit, close_material_period_with_inputs, decode_material_circuit_state,
-    encode_material_circuit_state, AccountId, CashAccount, CircuitAccounting, GrantOpening,
-    HistoricalCostBook, InstitutionLocation, MaterialCatalog, MaterialCircuitState,
-    MaterialCircuitTransition, MonetaryBook, MonetaryCircuit, PeriodCloseInputs, PublicAccountId,
-    PublicAllocation, PublicBudget, PublicSpendingRule, PublicTransferTreatment as Treatment,
-    TaxBasis, TaxPolicy,
+    AccountId, CashAccount, CircuitAccounting, GrantOpening, HistoricalCostBook,
+    InstitutionLocation, MaterialCatalog, MaterialCircuitState, MaterialCircuitTransition,
+    MonetaryBook, MonetaryCircuit, PeriodCloseInputs, PublicAccountId, PublicAllocation,
+    PublicBudget, PublicSpendingRule, PublicTransferTreatment as Treatment, TaxBasis, TaxPolicy,
 };
 
 fn public(n: u8) -> PublicAccountId {
@@ -46,8 +42,8 @@ fn books(s: &mut MaterialCircuitState) -> &mut MonetaryCircuit {
 
 fn local_rows(e: &mut MonetaryCircuit, n: u8) {
     let payer = public(n);
-    let office = AccountId::Site(site(n + 1));
-    let home = AccountId::Household(account(n));
+    let office = AccountId::Site(support::site(n + 1));
+    let home = AccountId::Household(service_support::account(n));
     for (source, basis) in [
         (office, TaxBasis::PositiveOperatingIncome),
         (home, TaxBasis::WageIncome),
@@ -76,7 +72,7 @@ fn local_rows(e: &mut MonetaryCircuit, n: u8) {
 
 fn fixture() -> (MaterialCatalog, MaterialCircuitState, GrantOpening) {
     let (catalog, mut state) = ServiceFixture::new(
-        &[dollars(100); 2],
+        &[support::dollars(100); 2],
         &[vec![(UTILITY, 1)], vec![(UTILITY, 1)]],
     )
     .build();
@@ -89,7 +85,7 @@ fn fixture() -> (MaterialCatalog, MaterialCircuitState, GrantOpening) {
         state
             .final_demand_principals
             .iter_mut()
-            .find(|x| x.id == account(n))
+            .find(|x| x.id == service_support::account(n))
             .expect("recipient")
             .location = place(n);
     }
@@ -121,7 +117,7 @@ fn fixture() -> (MaterialCatalog, MaterialCircuitState, GrantOpening) {
     }
     e.financial.public_allocations.push(PublicAllocation {
         public_account: public(2),
-        recipient: AccountId::Site(site(2)),
+        recipient: AccountId::Site(support::site(2)),
         treatment: Treatment::ProviderOperatingGrant,
         priority: 256,
         amount_per_period: cash(100),
@@ -132,14 +128,17 @@ fn fixture() -> (MaterialCatalog, MaterialCircuitState, GrantOpening) {
     let origins = GrantOpening::capture(
         public(2),
         &e.financial,
-        [(account(0), place(0)), (account(1), place(1))],
         [
-            (site(1), place(0), Some(Owner::StateGovernment)),
-            (site(2), place(1), Some(Owner::FederalGovernment)),
+            (service_support::account(0), place(0)),
+            (service_support::account(1), place(1)),
+        ],
+        [
+            (support::site(1), place(0), Some(Owner::StateGovernment)),
+            (support::site(2), place(1), Some(Owner::FederalGovernment)),
         ],
     )
     .expect("origins");
-    let mut next = advance_material_circuit(&catalog, &state)
+    let mut next = babylon_material_circuit::advance_material_circuit(&catalog, &state)
         .expect("first period")
         .state;
     // Model equal prior receipts. No new money is created.
@@ -160,7 +159,9 @@ fn play(
         grant_opening: opening,
         ..PeriodCloseInputs::none()
     };
-    let closed = close_material_period_with_inputs(catalog, state, &inputs).expect("settled");
+    let closed =
+        babylon_material_circuit::close_material_period_with_inputs(catalog, state, &inputs)
+            .expect("settled");
     let next = closed.next_period();
     let workers = money(state)
         .member_labor
@@ -212,8 +213,10 @@ fn capped_offices_return_only_once_and_no_new_receipt_is_spent_at_the_same_openi
     for r in &fixed.public_budgets {
         r.validate().expect("real payment");
     }
-    let saved = encode_material_circuit_state(&catalog, &opening).expect("saved");
-    let reopened = decode_material_circuit_state(&catalog, &saved).expect("reopened");
+    let saved =
+        babylon_material_circuit::encode_material_circuit_state(&catalog, &opening).expect("saved");
+    let reopened = babylon_material_circuit::decode_material_circuit_state(&catalog, &saved)
+        .expect("reopened");
     assert_eq!(fixed, play(&catalog, &reopened, Some(&roster)));
 }
 
@@ -282,8 +285,7 @@ fn a_partial_return_never_spends_the_same_amount_twice() {
     }
 }
 
-#[test]
-fn an_office_return_does_not_displace_principal_or_the_period_held_in_reserve() {
+fn indebted_fixture(principal: i128) -> (MaterialCatalog, MaterialCircuitState, GrantOpening) {
     use babylon_material_circuit::{DebtBook, PublicDebtBorrower, PublicDebtTerms};
     let (catalog, mut opening, roster) = fixture();
     let mut def = catalog.into_definition();
@@ -296,18 +298,29 @@ fn an_office_return_does_not_displace_principal_or_the_period_held_in_reserve() 
         opening_debt: cash(0),
         borrowers: vec![PublicDebtBorrower {
             account,
-            lenders: vec![site(1)],
+            lenders: vec![support::site(1)],
             passes_on: false,
         }],
     };
-    let book = DebtBook::seeded(account, &terms, cash(450), &[site(1)], &[1]).expect("principal");
+    let book = DebtBook::seeded(account, &terms, cash(principal), &[support::site(1)], &[1])
+        .expect("principal");
     books(&mut opening).financial.debt_books.push(book);
     let e = books(&mut opening);
     e.costs
         .open_public_debt(&e.financial.debt_books)
         .expect("matching claims");
     def.market_clearing.as_mut().expect("market").public_debt = Some(terms);
-    let catalog = MaterialCatalog::try_new(def).expect("holder");
+    (
+        MaterialCatalog::try_new(def).expect("holder"),
+        opening,
+        roster,
+    )
+}
+
+#[test]
+fn an_office_return_does_not_displace_principal_or_the_period_held_in_reserve() {
+    let (catalog, opening, roster) = indebted_fixture(450);
+    let account = public(1);
     let control = play(&catalog, &opening, None);
     let result = play(&catalog, &opening, Some(&roster));
     let debt = |t: &MaterialCircuitTransition| {
@@ -329,4 +342,103 @@ fn an_office_return_does_not_displace_principal_or_the_period_held_in_reserve() 
         money(&result.state).book.total_cash_and_reserves(),
         money(&opening).book.total_cash_and_reserves()
     );
+}
+
+#[test]
+fn interest_due_and_the_force_are_paid_in_order_before_an_unused_grant_returns() {
+    use babylon_material_circuit::{AdjustmentReceipt, DebtOrder, PublicDebtEvent};
+    use DebtOrder::{Creditors, Force};
+    let (catalog, mut opening, roster) = indebted_fixture(325);
+    let account = public(1);
+    // No idle money for principal in this close. The 325 at four percent
+    // yearly incurs one micro-unit of interest for the next opening.
+    let f = &mut books(&mut opening).financial;
+    f.public_allocations.push(PublicAllocation {
+        public_account: account,
+        recipient: AccountId::Site(support::site(2)),
+        treatment: Treatment::AgencyPayroll,
+        priority: 0,
+        amount_per_period: cash(60),
+    });
+    f.public_allocations.sort_by_key(|row| {
+        (
+            row.public_account,
+            row.priority,
+            row.recipient,
+            row.treatment,
+        )
+    });
+    f.public_budgets[1].cash_floor = cash(800);
+    let charged = babylon_material_circuit::advance_material_circuit(&catalog, &opening)
+        .expect("interest accrues");
+    assert!(charged.adjustments.iter().any(|row| matches!(
+        row, AdjustmentReceipt::PublicDebt(debt)
+            if debt.account == account && debt.event == PublicDebtEvent::Charged && debt.amount == cash(1)
+    )));
+    let mut due = charged.state;
+    let f = &mut books(&mut due).financial;
+    assert_eq!(f.debt_books[0].service_due().expect("interest"), cash(1));
+    // As in the fixture, model prior receipts without adding a cent.
+    f.public_budgets[0].period_cap = cash(200);
+    f.public_budgets[1].period_cap = cash(260);
+    for (order, free, payroll, service, repaid, returned, balance) in [
+        (Creditors, 60, 59, 1, 0, 0, 815),
+        (Force, 60, 60, 0, 0, 0, 815),
+        // 260 reserve + 100 support + 60 force + 1 interest + 325 principal
+        // leaves the first micro-unit of a federal return at 747 free.
+        (Creditors, 746, 60, 1, 325, 0, 389),
+        (Creditors, 747, 60, 1, 325, 1, 388),
+        (Creditors, 800, 60, 1, 325, 54, 335),
+    ] {
+        let f = &mut books(&mut due).financial;
+        f.public_budgets[1].cash_floor = cash(800 - free);
+        f.debt_books[0].protects = order;
+        let saved = babylon_material_circuit::encode_material_circuit_state(&catalog, &due)
+            .expect("save debt due");
+        let reopened = babylon_material_circuit::decode_material_circuit_state(&catalog, &saved)
+            .expect("reopen debt due");
+        let close = play(&catalog, &due, Some(&roster));
+        assert_eq!(close, play(&catalog, &reopened, Some(&roster)));
+        let after = money(&close.state);
+        let debt = &after.financial.debt_books[0];
+        assert_eq!(debt.last.sold, cash(0));
+        assert_eq!(debt.rate_bps, if service == 0 { 600 } else { 400 });
+        assert_eq!(debt.last.service_due, cash(1));
+        assert_eq!(debt.last.service_paid, cash(service));
+        assert_eq!(debt.last.repaid, cash(repaid));
+        assert_eq!(debt.force_share(), Some((payroll, 60)));
+        assert_eq!(paid(&close, Treatment::AgencyPayroll), payroll);
+        assert_eq!(
+            paid(&close, Treatment::HouseholdIncomeSupport),
+            if free == 60 { 100 } else { 200 }
+        );
+        assert_eq!(paid(&close, Treatment::FederalGrantReturn), returned);
+        assert_eq!(paid(&close, Treatment::StateGrantReturn), 75);
+        let event_total = |event| {
+            close
+                .adjustments
+                .iter()
+                .filter_map(|row| match row {
+                    AdjustmentReceipt::PublicDebt(r)
+                        if r.account == account && r.event == event =>
+                    {
+                        Some(r.amount.micro_units())
+                    }
+                    _ => None,
+                })
+                .sum::<i128>()
+        };
+        assert_eq!(event_total(PublicDebtEvent::Repaid), repaid);
+        assert_eq!(event_total(PublicDebtEvent::Paid), service);
+        assert_eq!(event_total(PublicDebtEvent::Overdue), 1 - service);
+        // The 75 from the neighboring county arrives after all these decisions.
+        assert_eq!(
+            after.book.cash(AccountId::Public(account)).expect("cash"),
+            cash(balance)
+        );
+        assert_eq!(
+            after.book.total_cash_and_reserves(),
+            money(&due).book.total_cash_and_reserves()
+        );
+    }
 }

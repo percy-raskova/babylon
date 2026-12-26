@@ -7,6 +7,10 @@
 //! periods (52 unless set) and `PRISON_SESSION` another session. `PRISON_WORLD=without` plays the same game without its
 //! jails and prisons, to read the people at work beside.
 //!
+//! To compare two supply policies, keep the prisons and use the same session, orders and place in both
+//! campaigns. Set `PRISON_PERIODS` to at least 64. From period 50 the shift lines pair each place's paid
+//! hours at the last close with the officers and the number needed to rise this period.
+//!
 //! `cargo test -p babylon-persistence --test national_prison_play -- --ignored --nocapture`
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_graph::hypergraph_store::HypergraphStore;
@@ -37,7 +41,7 @@ fn env<T: std::str::FromStr>(name: &str) -> Option<T> {
 }
 
 /// What the organization does with its members' hours.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Plan {
     None,
     Study,
@@ -46,7 +50,10 @@ enum Plan {
 }
 
 /// The fields a line reads of one place.
-const FIELDS: [&str; 17] = [
+const FIELDS: [&str; 20] = [
+    "officers-open",
+    "public-hours",
+    "public-hours-open",
     "held",
     "officers",
     "members",
@@ -95,6 +102,26 @@ fn places(game: &Live) -> BTreeMap<u16, Place> {
 
 fn sum(places: &BTreeMap<u16, Place>, field: &str) -> u64 {
     places.values().map(|place| place[field]).sum()
+}
+
+/// The doors rule reads the previous close. In particular, a cut at the end of period 50
+/// changes who is on duty in period 51, whatever the public offices can pay in period 51.
+fn check_shifts(period: u64, before: &BTreeMap<u16, Place>, now: &BTreeMap<u16, Place>) {
+    assert_eq!(before.len(), now.len(), "period {period}: place count");
+    for (code, place) in now {
+        let opening = &before[code];
+        let filled = opening["officers-open"];
+        let paid = opening["public-hours"];
+        let first = opening["public-hours-open"];
+        let expected = (filled * paid).checked_div(first).unwrap_or(filled);
+        assert_eq!(place["officers"], expected, "period {period}, place {code}");
+        if period >= 50 {
+            println!(
+                "SHIFT {period} place {code} hours {paid}/{first} officers {expected}/{filled} held {} organized {} rises-from {} standing {} since {}",
+                place["held"], place["members"], place["rises-from"], place["standing"], place["since"]
+            );
+        }
+    }
 }
 
 fn node(slug: &str) -> [u8; 32] {
@@ -296,6 +323,7 @@ fn a_year_of_play_with_the_jails_and_prisons() {
     .expect("a typed replay session");
     let mut before = places(&game);
     let prison = env("PRISON_PLACE").unwrap_or_else(|| most_crowded(&before).unwrap_or(0));
+    println!("PRISON PLAN session {session} order {plan:?} place {prison}");
     let nowhere: Place = FIELDS.into_iter().map(|field| (field, 0)).collect();
     let workplace = game
         .material()
@@ -316,6 +344,7 @@ fn a_year_of_play_with_the_jails_and_prisons() {
         );
         let at_work = advance(&mut game, accepted.as_ref());
         let now = places(&game);
+        check_shifts(period, &before, &now);
         // Those a settlement freed or the State killed stand on the node until the next: count this period's alone.
         let fresh = |field, standing| -> u64 {
             now.values()

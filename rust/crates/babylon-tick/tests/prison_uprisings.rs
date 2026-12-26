@@ -533,3 +533,51 @@ fn a_mod_organizes_a_prison() {
     world.close(2);
     assert_eq!(world.read("standing"), [1, 0]);
 }
+
+/// A late change to the public hours paid for, using the two pairs of Michigan averages from
+/// #1448 (tenths of a million, with 42 million at opening). This tests the prison rules given
+/// those hours. It does not exercise the supplier search that produced the averages.
+/// Each pair puts the eight nearest suppliers first, the longer reach second.
+#[test]
+fn the_hours_paid_for_at_the_fiftieth_close_set_the_next_shifts_and_rising_thresholds() {
+    const MOD: &str = r#"(rule mod-test/late-hours
+  :role mechanic
+  :evidence designed
+  :material-basis "After 50 full shifts the same number organize at four places, and the offices can pay for different hours."
+  :fuel 128
+  (anchor :after metabolism)
+  (bindings
+    (binding period :tick)
+    (binding code :field prison/code))
+  (when (= period 50))
+  (effects
+    (update-node self prison/members (set 250))
+    (update-node self prison/public-hours-open (set 420))
+    (update-node self prison/public-hours
+      (set (if (= code 1) 323 (if (= code 2) 384 (if (= code 3) 332 386)))))))
+"#;
+    let mut world = World::with_mod("prison/late-hours", &[QUIET; 4], MOD);
+    for period in 1..=50 {
+        world.close(period);
+        assert_eq!(world.read("officers"), [120; 4]);
+        assert_eq!(world.read("standing"), [0; 4]);
+    }
+    assert_eq!(world.read("members"), [250; 4]);
+    assert_eq!(world.read("public-hours"), [323, 384, 332, 386]);
+    // Each place gets its own organizing draw. At each rising, compare the number
+    // actually organized there with BOTH thresholds in its pair.
+    for (period, since) in [(51, [0, 0, 51, 0]), (52, [52, 0, 51, 0])] {
+        world.close(period);
+        assert_eq!(world.read("officers"), [92, 109, 94, 110]);
+        let threshold = world.read("rises-from");
+        assert_eq!(threshold, [212, 298, 221, 303]);
+        assert_eq!(world.read("since"), since);
+        assert_eq!(
+            world.read("standing"),
+            since.map(|start| u64::from(start > 0))
+        );
+        let place = if period == 51 { 2 } else { 0 };
+        let organized = world.read("rose-with")[place];
+        assert!((threshold[place]..threshold[place + 1]).contains(&organized));
+    }
+}

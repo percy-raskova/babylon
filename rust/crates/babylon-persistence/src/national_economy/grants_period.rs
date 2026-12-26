@@ -1,5 +1,6 @@
-//! Two short national campaigns use the same seed, opening and actions.
-//! Only the second session receives the experimental grant index.
+//! Short grant campaigns and an independent, opt-in 85-period budget experiment.
+#[path = "city_85.rs"]
+mod city;
 use crate::economic_catalog::{self, CapturedEconomicCatalog};
 use crate::identity::CampaignId;
 use babylon_bsl::structural_verbs::CollectingSink;
@@ -126,11 +127,13 @@ fn budget_rows(
             report.fund_paid += row.paid.micro_units();
         }
     }
-    for (state, amount) in states {
-        eprintln!(
-            "grant state {} paid={amount}",
-            std::str::from_utf8(&state).expect("FIPS")
-        );
+    if std::env::var_os("BABYLON_CITY85").is_none() {
+        for (state, amount) in states {
+            eprintln!(
+                "grant state {} paid={amount}",
+                std::str::from_utf8(&state).expect("FIPS")
+            );
+        }
     }
     transfers
 }
@@ -280,12 +283,13 @@ fn debt(
     assert!(payments.is_empty());
 }
 
-/// A police grant cannot buy more hours than the payroll office actually funded.
+/// Check the usable force fraction against each stage’s selected policy.
 fn police(
     opening: &MaterialWorldRegister,
     closing: &MaterialWorldRegister,
     receipts: &MaterialTickReceipts,
     report: &mut Report,
+    cap: bool,
 ) {
     let pd = closing.city_pd().expect("Wayne City PD");
     let config = &pd.config;
@@ -343,7 +347,7 @@ fn police(
         return;
     }
     assert_eq!(book.force_share(), Some(report.police_grant));
-    let expected = if used * asked < normal * sent {
+    let expected = if cap && used * asked < normal * sent {
         (used, normal)
     } else {
         (sent, asked)
@@ -352,7 +356,12 @@ fn police(
     assert_eq!(report.paid_share, expected);
 }
 
-fn advance(live: &mut Live, roster: &GrantOpening, period: u64) -> Report {
+fn advance(
+    live: &mut Live,
+    roster: &GrantOpening,
+    period: u64,
+    trial: Option<&city::Trial>,
+) -> Report {
     let frame = live.material();
     let actions = babylon_practice_contract::organizer_action_batch(
         frame.organizer_config().expect("organizer"),
@@ -385,12 +394,21 @@ fn advance(live: &mut Live, roster: &GrantOpening, period: u64) -> Report {
         payments,
         &mut report,
     );
-    police(frame, next, &receipts, &mut report);
+    police(
+        frame,
+        next,
+        &receipts,
+        &mut report,
+        trial.is_none_or(city::Trial::cap),
+    );
     report.fund_cash = after
         .book
         .cash(AccountId::Public(roster.fund))
         .expect("fund")
         .micro_units();
+    if let Some(trial) = trial {
+        trial.record(frame, next, &receipts, &report);
+    }
     drop(receipts);
     live.commit_prepared_and_publish(&mut CollectingSink::default(), tick, |_, _| {
         Ok::<_, &str>(ReplayCommitDisposition::Committed)
@@ -439,7 +457,7 @@ fn play(catalog: CapturedEconomicCatalog, periods: u64, returns: bool) -> Run {
     }
     let mut reports = Vec::new();
     for period in 1..=periods {
-        let report = advance(&mut live, &roster, period);
+        let report = advance(&mut live, &roster, period, None);
         eprintln!("grant trial returns={returns} period={period} {report:?}");
         reports.push(report);
     }

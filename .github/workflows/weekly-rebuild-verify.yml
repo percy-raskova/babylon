@@ -1,4 +1,4 @@
-name: National grant payments
+name: National city policies through turn 85
 
 # Temporary branch-only runner. Keep this file out of the integration PR.
 on:
@@ -8,22 +8,26 @@ permissions:
   contents: read
 
 concurrency:
-  group: office-grants-${{ github.run_id }}
+  group: city85-${{ github.run_id }}
   cancel-in-progress: false
 
 env:
   CARGO_TERM_COLOR: never
 
 jobs:
-  office-grants:
-    name: Compare national grants with and without refunds
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/test/ADR471-grant-payments'
+  city:
+    name: National city comparison (${{ matrix.stage }})
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/test/ADR471-city-85'
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        stage: [control, debt, hours, returns]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ github.event_name == 'schedule' && 'dev' || github.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Install pinned Rust toolchain
@@ -50,18 +54,68 @@ jobs:
           restore-keys: "nightly-playthrough-${{ runner.os }}-release-${{ hashFiles('rust/Cargo.lock', \
                         'rust/rust-toolchain.toml', 'rust/Cargo.toml') }}-\n"
 
-      - name: Compare two national runs through three complete periods
+      - name: Run one fixed campaign on an isolated copy of the selected policy
         env:
-          BABYLON_GRANT_PERIODS: "3"
+          BABYLON_CITY85: ${{ matrix.stage }}
         run: |
           set -euo pipefail
-          test_name=national_economy::grants::period::national_grants_redirect_only_backed_cash
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo "Testing $GITHUB_SHA stage $BABYLON_CITY85"
+          trial="$(mktemp -d "$RUNNER_TEMP/city85.XXXXXXXX")"
+          git checkout-index --all --prefix="$trial/"
+          export CARGO_TARGET_DIR="$GITHUB_WORKSPACE/rust/target"
+          cd "$trial"
+          debt=rust/crates/babylon-material-circuit/src/financial/debt.rs
+          pd=rust/crates/babylon-tick/src/material_world/city_pd_execution.rs
+          expected_debt=297b0dba825375ef2f8d421a80ac47a5215e54f5
+          expected_pd=fe06a244296c8d633538987af1c4d2a4118d90ff
+          test "$(git hash-object "$debt")" = "$expected_debt"
+          test "$(git hash-object "$pd")" = "$expected_pd"
+          if [ "$BABYLON_CITY85" = control ]; then
+            git apply .github/city85/control.patch
+            expected_debt=e9251e081f1ade54b5831f76dc3c164e9b929d84
+          fi
+          if [ "$BABYLON_CITY85" = control ] || [ "$BABYLON_CITY85" = debt ]; then
+            git apply .github/city85/uncapped.patch
+            expected_pd=24426ee2ba18f6c43d2d71c3e55f1e3ae26e1d87
+          fi
+          test "$(git hash-object "$debt")" = "$expected_debt"
+          test "$(git hash-object "$pd")" = "$expected_pd"
+          git hash-object "$debt" "$pd"
+          log="$RUNNER_TEMP/city85.log"
+          test_name=national_economy::grants::period::city::national_city_budget_eighty_five_turns
           cargo +1.99.1 test --locked --manifest-path rust/Cargo.toml --release \
               -p babylon-persistence --lib "$test_name" -- \
-              --exact --ignored --nocapture --test-threads=1 2>&1 | tee grant-payments.log
-          grep -F 'test result: ok. 1 passed;' grant-payments.log
-          for trial in false true; do
-            for period in 1 2 3; do
-              grep -F "grant trial returns=$trial period=$period " grant-payments.log
-            done
-          done
+              --exact --ignored --nocapture --test-threads=1 2>&1 | tee "$log"
+          grep -Fq 'test result: ok. 1 passed; 0 failed;' "$log"
+          test "$(grep -c "^CITY85 stage=$BABYLON_CITY85 period=" "$log")" -eq 85
+          grep -Fq "CITY85_PASS stage=$BABYLON_CITY85 turns=85" "$log"
+          {
+            echo "CITY85_SHA stage=$BABYLON_CITY85 sha=$GITHUB_SHA"
+            grep -E '^CITY85(_OPEN|_PASS)? stage=' "$log"
+          } > "$RUNNER_TEMP/$BABYLON_CITY85.txt"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: city85-${{ matrix.stage }}
+          path: ${{ runner.temp }}/${{ matrix.stage }}.txt
+          if-no-files-found: error
+          retention-days: 14
+
+  compare:
+    name: Compare 340 city budget records
+    needs: city
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: city85-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/city85
+      - name: Match openings, policies, periods and payments
+        run: python3 .github/city85/compare.py "$RUNNER_TEMP/city85" "$GITHUB_SHA"

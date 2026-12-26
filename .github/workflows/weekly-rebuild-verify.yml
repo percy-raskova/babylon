@@ -1,56 +1,79 @@
-name: Weekly — Rebuild-Verify Reference DB
+name: National staffing after the explanation change
 
-# ADR181 R3(ii): per-leg split of the monolithic nightly. Weekly tempo.
-# The byte-identity contract is defined ONLY under the pinned sqlite (the
-# builder hard-gates on PINNED_SQLITE_VERSION). The ordinary native project
-# interpreter comes from the exact standalone URL and SHA in mise.lock.
-# Its SQLite version must match the builder and the product manifest.
-
+# Temporary branch-only runner. Keep this file out of the integration PR.
 on:
-  schedule:
-    - cron: "0 6 * * 3"  # Wednesday 06:00 UTC
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: nightly-rebuild-verify
+  group: staffing-pages-${{ github.run_id }}
   cancel-in-progress: false
 
+env:
+  CARGO_TERM_COLOR: never
+
 jobs:
-  rebuild-verify:
-    name: Rebuild-Verify Reference DB (byte-identity, native pinned interpreter)
-    if: vars.CI_REFDB_READY == 'true'
+  staffing-pages:
+    name: Capture three work-change pages
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/test/ADR343-staffing-pages'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: dev
-      - uses: ./.github/actions/bootstrap-python
-      # The manifest-driven step of this action fetches every `artifacts:`
-      # entry + schema.sql into their dist/ homes — exactly what
-      # build_reference_db.py reads.
-      - uses: ./.github/actions/fetch-reference-db
-      - name: Rebuild under the pinned interpreter and compare product SHA
+          ref: ${{ github.event_name == 'schedule' && 'dev' || github.sha }}
+          persist-credentials: false
+
+      - name: Install pinned Rust toolchain
         run: |
-          # Post-cutover the product block is load-bearing — its absence is a
-          # manifest regression, not a pre-cutover state (III.11: fail loud).
-          if ! grep -q '^product:' data-artifacts.yaml; then
-            echo "::error::data-artifacts.yaml has no product block — manifest regression"
-            exit 1
-          fi
-          uv run --frozen python tools/build_reference_db.py --out /tmp/rebuilt.sqlite
-          uv run --frozen python - <<'EOF'
-          import hashlib
-          import pathlib
-          import sys
+          CHANNEL="$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust/rust-toolchain.toml)"
+          rustup toolchain install "$CHANNEL" --profile minimal --no-self-update
 
-          import yaml
+      - name: Restore release cargo cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target/.rustc_info.json
+            rust/target/release/.cargo-lock
+            rust/target/release/.fingerprint
+            rust/target/release/build
+            rust/target/release/deps
+          key: "nightly-playthrough-${{ runner.os }}-release-${{ hashFiles('rust/Cargo.lock', \
+               'rust/rust-toolchain.toml', 'rust/Cargo.toml') }}-${{ hashFiles('rust/crates/**', \
+               '!rust/crates/**/target/**', 'rust/*.toml', 'rust/.cargo/**', 'contracts/**', \
+               'content/**', 'assets/**', 'src/babylon/data/reference/economy/**') }}"
+          restore-keys: "nightly-playthrough-${{ runner.os }}-release-${{ hashFiles('rust/Cargo.lock', \
+                        'rust/rust-toolchain.toml', 'rust/Cargo.toml') }}-\n"
 
-          want = yaml.safe_load(pathlib.Path("data-artifacts.yaml").read_text())["product"]["sha256"]
-          got = hashlib.sha256(pathlib.Path("/tmp/rebuilt.sqlite").read_bytes()).hexdigest()
-          print(f"registry={want}\nrebuilt ={got}")
-          sys.exit(0 if want == got else 1)
-          EOF
+      - name: Capture a fall through the three God mode pages
+        timeout-minutes: 85
+        run: |
+          set -euo pipefail
+          # From the Babylon repository root with the test patch applied.
+          test_name=production_projection::adjusted_country_tests::god_mode_shows_the_first_national_decline
+          cargo +1.99.1 test --locked --manifest-path rust/Cargo.toml --release \
+              -p babylon-persistence --lib "$test_name" -- \
+              --exact --ignored --nocapture --test-threads=1 | tee explain-loss.log
+          # A zero-test Cargo run is a success status. Require the three pages, too.
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          log=Path('explain-loss.log').read_bytes()
+          cards=[b'country-work-change',b'county-work-change',b'business-work-change']
+          blocks=re.findall(rb'(?ms)^BEGIN (\S+) period=(\d+) county=(\d{5}) site=([^\s]+)\n(.+?)^END \1$',log)
+          if len(blocks)!=3 or [x[0] for x in blocks]!=cards or len({x[1:4] for x in blocks})!=1:
+              raise SystemExit("Expected three work-change cards for one period and one workplace")
+          if not 1<=int(blocks[0][1])<=16 or b'test result: ok. 1 passed;' not in log:
+              raise SystemExit("Did not capture a qualifying period and one passing test")
+          if not all(b"Staffing used " in block[4] and b"The target before transfers was " in block[4] for block in blocks):
+              raise SystemExit("missing staffing explanation in one or more scopes")
+          if any(b"no rule acted" in block[4] for block in blocks):
+              raise SystemExit("a missing cause was reported as known")
+          for card,period,county,site,body in blocks:
+              Path(card.decode()+'.txt').write_bytes(body)
+          PY

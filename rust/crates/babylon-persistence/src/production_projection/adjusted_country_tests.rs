@@ -15,6 +15,8 @@ use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_tick::choice_receipt::ChoiceReceiptRef;
 use babylon_tick::material_world;
 use babylon_tick::replay_session::ReplayCommitDisposition;
+use std::cmp::Reverse;
+use std::collections::BTreeMap;
 use uuid::Uuid;
 
 const DEFINES: &[u8] =
@@ -201,13 +203,102 @@ fn the_observer_projects_the_adjusted_country() {
 #[test]
 #[ignore = "PER-396: the adjusted country in memory, two foundations and a minute or more a period"]
 fn god_mode_reads_why_work_changed_in_the_adjusted_country() {
-    let periods = periods();
-    let admission = EconomicContentAdmission::from_foundation(adjusted_foundation())
-        .expect("the observer admits the adjusted country");
+    read_work_changes(adjusted_foundation, periods(), |period, _, production| {
+        for line in production_observation::work_change_lines(production, WorkChangeScope::Country)
+        {
+            println!("WORK-CHANGE p{period} {line}");
+        }
+        false
+    });
+}
+
+/// Reuse the ordinary national run's capture, session and seed. The observer
+/// and live session each need a fresh foundation for the same campaign.
+fn shipped_foundation() -> MaterialRuntimeFoundation {
+    CapturedEconomicCatalog::capture_national_campaign(
+        economic_catalog::national_game_catalog_input(),
+        CampaignId::from_uuid(Uuid::from_u128(0x0026_1631_7036)),
+    )
+    .expect("the shipped national campaign")
+    .create_foundation(
+        ReplaySessionId::try_from("adjusted/national-tick").expect("session identity"),
+        ReplaySeed::new(319),
+    )
+    .expect("the shipped country builds the foundation")
+}
+
+/// Capture for human review only. A successful capture makes no judgment
+/// about whether a player can explain the fall (ADR343, criterion 5).
+#[test]
+#[ignore = "ADR343: two national foundations and up to sixteen real periods"]
+fn god_mode_shows_the_first_national_decline() {
+    assert!(
+        read_work_changes(shipped_foundation, 16, print_decline),
+        "no national employment fall in the first sixteen committed periods"
+    );
+}
+
+/// Match the country card's scope and order. A workplace can have more than
+/// one staffing pool. Sum its net change before ranking it, with ties by ID.
+fn print_decline(
+    period: u64,
+    admission: &EconomicContentAdmission,
+    production: &mut ProductionSnapshot,
+) -> bool {
+    let mut domestic: BTreeMap<_, _> = production
+        .sites
+        .iter()
+        .filter_map(|site| Some((site.id.as_str(), (0_i128, site.county_geoid()?))))
+        .collect();
+    for account in &production.staffing_accounts {
+        if let (Some((loss, _)), Some(done)) = (
+            domestic.get_mut(account.site_id.as_str()),
+            &account.completed,
+        ) {
+            assert_eq!(done.period, period);
+            *loss += i128::from(done.opening_employed) - i128::from(account.employed);
+        }
+    }
+    if domestic.values().map(|(loss, _)| *loss).sum::<i128>() <= 0 {
+        return false;
+    }
+    let (site, (_, county)) = domestic
+        .into_iter()
+        .max_by_key(|(id, (loss, _))| (*loss, Reverse(*id)))
+        .expect("a national fall has a workplace");
+    let site = site.to_owned();
+    super::context::attach_observed_context(
+        admission.view(),
+        ObserverVisibility::FullObserver,
+        production,
+    )
+    .expect("the observer admits the full production context");
+    for (card, scope) in [
+        ("country-work-change", WorkChangeScope::Country),
+        ("county-work-change", WorkChangeScope::County(&county)),
+        ("business-work-change", WorkChangeScope::Workplace(&site)),
+    ] {
+        println!("\nBEGIN {card} period={period} county={county} site={site}");
+        for line in production_observation::work_change_lines(production, scope) {
+            println!("{line}");
+        }
+        println!("END {card}");
+    }
+    true
+}
+
+/// Visit the projection only after a successful commit and stop on selection.
+fn read_work_changes(
+    foundation: fn() -> MaterialRuntimeFoundation,
+    periods: u64,
+    mut selected: impl FnMut(u64, &EconomicContentAdmission, &mut ProductionSnapshot) -> bool,
+) -> bool {
+    let admission = EconomicContentAdmission::from_foundation(foundation())
+        .expect("the observer admits the country");
     let catalog = admission.material_catalog();
     let mut history = OrderHistory::from_opening(catalog, admission.initial_register().state())
         .expect("the order history opens");
-    let foundation = adjusted_foundation();
+    let foundation = foundation();
     let composition = foundation.labor().clone();
     let mut live = foundation.into_session().expect("a typed replay session");
     for period in 1..=periods {
@@ -270,15 +361,16 @@ fn god_mode_reads_why_work_changed_in_the_adjusted_country() {
             Some(&receipts),
         )
         .unwrap_or_else(|error| panic!("the staffing accounts refuse period {period}: {error:?}"));
-        for line in production_observation::work_change_lines(&production, WorkChangeScope::Country)
-        {
-            println!("WORK-CHANGE p{period} {line}");
-        }
         live.commit_prepared_and_publish(&mut CollectingSink::default(), tick, |_, _| {
             Ok::<_, &str>(ReplayCommitDisposition::Committed)
         })
         .expect("the period commits");
+        assert_eq!(live.material().completed_tick(), period);
+        if selected(period, &admission, &mut production) {
+            return true;
+        }
     }
+    false
 }
 
 /// The reader admits the shipped game's first two periods: from the second, its organization's members pay dues

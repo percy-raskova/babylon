@@ -187,7 +187,7 @@ pub(crate) fn one_paid() -> MaterialTickReceipts {
         ),
         (0, 0, 0)
     );
-    assert!(saved.wage_shares.is_empty());
+    assert_eq!(saved.wage_shares, []);
     saved
 }
 
@@ -199,6 +199,6 @@ fn when_the_fund_exactly_covers_both_cadre_nothing_is_left_for_strike_pay() {
         .off_the_job
         .iter()
         .all(|row| row.order.keep.micro_units() == keep && row.transfer_ordinal.is_some()));
-    assert!(saved.fund_payments.is_empty());
+    assert_eq!(saved.fund_payments, []);
     assert_eq!(saved.withheld[0].withheld_hours, 320);
 }

@@ -350,3 +350,16 @@ fn the_soonest_maker_gets_the_shortfall_in_either_order_of_the_named_makers() {
         assert_eq!(total(&opening), total(&closed.state));
     }
 }
+
+#[test]
+fn a_route_preference_alone_does_not_drop_a_short_makers_carry() {
+    let mut shares = fixture(false, [10, 1000], vec![buyer(1_000_000, 100)]);
+    shares.caps = vec![90, 60];
+    let (_, control) = close(&shares);
+    assert_eq!(rows(&control), [(60, 10), (60, 60)]);
+    shares.soonest = true;
+    let (opening, closed) = close(&shares);
+    assert_eq!(rows(&closed), rows(&control));
+    assert_eq!(total(&opening), total(&closed.state));
+    assert!(moved_asks(&closed).is_empty());
+}

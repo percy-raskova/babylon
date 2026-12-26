@@ -363,3 +363,41 @@ fn a_route_preference_alone_does_not_drop_a_short_makers_carry() {
     assert_eq!(total(&opening), total(&closed.state));
     assert_eq!(moved_asks(&closed), vec![]);
 }
+
+#[test]
+fn only_a_row_with_room_can_share_the_buyers_last_unit_of_cash() {
+    // Thirty and fifty units sell. The short maker's twenty are asked again,
+    // and the buyer can afford just one. Only the last of the two one-period
+    // rows has room. Splitting the ask with the full row loses both to rounding.
+    let makers = [(1000, 60, 1), (0, 40, 1), (1000, 100, 1)];
+    let (catalog, mut state) = by_periods(&makers, 81 * PRICE).build();
+    let CircuitAccounting::Monetary(economy) = &mut state.accounting else {
+        panic!("the fixture is monetary")
+    };
+    let recurring = economy.recurring.as_mut().expect("a recurring economy");
+    recurring.replenishment[0].target_stock = 30;
+    let closed = babylon_material_circuit::advance_material_circuit(&catalog, &state)
+        .expect("the fixture period closes");
+    assert_eq!(rows(&closed), vec![(30, 30), (20, 0), (51, 51)]);
+    assert_eq!(total(&state), total(&closed.state));
+    assert_eq!(reserved(&closed), 81 * PRICE);
+}
+
+#[test]
+fn a_full_earlier_row_does_not_impose_its_cash_floor_on_a_later_way() {
+    // The first maker ships the thirty its row can hold. Its cash floor would
+    // stop the buyer asking again. The next route has room and a zero floor.
+    let makers = [(1000, 60, 1), (0, 40, 1), (1000, 100, 2)];
+    let (catalog, mut state) = by_periods(&makers, 100 * PRICE).build();
+    let CircuitAccounting::Monetary(economy) = &mut state.accounting else {
+        panic!("the fixture is monetary")
+    };
+    let recurring = economy.recurring.as_mut().expect("a recurring economy");
+    recurring.replenishment[0].target_stock = 30;
+    recurring.replenishment[0].cash_floor = support::dollars(70 * PRICE);
+    let closed = babylon_material_circuit::advance_material_circuit(&catalog, &state)
+        .expect("the fixture period closes");
+    assert_eq!(rows(&closed), vec![(30, 30), (20, 0), (70, 70)]);
+    assert_eq!(total(&state), total(&closed.state));
+    assert_eq!(reserved(&closed), 100 * PRICE);
+}

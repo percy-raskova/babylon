@@ -395,7 +395,9 @@ impl Pass {
         if self.periods.is_empty() {
             return;
         }
-        open.retain(|&(index, _)| self.weight(index, policies) > 0);
+        // A full row has no ask. Drop it before choosing a distance or splitting
+        // the purse, so its weight and cash floor cannot cut another row's ask.
+        open.retain(|&(index, _)| self.weight(index, policies) > 0 && self.room_left(index) > 0);
         let periods = |index: &usize| self.periods.get(index).copied().unwrap_or(0);
         if let Some(least) = open.iter().map(|(index, _)| periods(index)).min() {
             open.retain(|(index, _)| periods(index) == least);

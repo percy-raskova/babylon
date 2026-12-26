@@ -1,84 +1,54 @@
 name: Weekly — Postgres Integration
+run-name: Wayne observer and client checks at 27cd2f7b8
 
-# ADR181 R3(ii): per-leg split of the monolithic nightly. Weekly tempo.
-# The Michigan rollover smoke has its own daily lane
-# (nightly-michigan-smoke.yml). This workflow exercises every current Rust
-# database, reference, reader, Archive and client contract against a fresh runtime.
-
+# Disposable verification branch only. Test the exact game revision, no release or cache writes.
 on:
-  schedule:
-    - cron: "0 6 * * 3"  # Wednesday 06:00 UTC
   workflow_dispatch:
-    inputs:
-      focus:
-        description: Run every database contract or select a focused database or session check
-        type: choice
-        default: all
-        options:
-          - all
-          - reader
-          - statewide_qualified
-          - organizer
-          - session_progress
 
 permissions:
   contents: read
 
 concurrency:
-  group: nightly-pg-integration
+  group: wayne-observer-${{ github.sha }}
   cancel-in-progress: false
 
 jobs:
-  runtime-contracts:
-    name: Fresh Rust PostgreSQL (${{ matrix.focus }})
+  history:
+    name: Wayne history through PostgreSQL
     runs-on: ubuntu-latest
     timeout-minutes: 105
-    strategy:
-      fail-fast: false
-      max-parallel: 4
-      matrix: >-
-        ${{ fromJSON(inputs.focus == 'statewide_qualified' &&
-          '{"focus":["statewide_qualified"]}' ||
-          inputs.focus == 'reader' && '{"focus":["reader"]}' ||
-          inputs.focus == 'organizer' && '{"focus":["organizer"]}' ||
-          inputs.focus == 'session_progress' && '{"focus":["session_progress"]}' ||
-          '{"focus":["runtime_smoke","reference_integrity","runtime","archive",
-          "reader","client","statewide_qualified","organizer","session_progress",
-          "city_pd_atomic","city_pd_history","city_pd_nonwitness"]}') }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ github.event_name == 'schedule' && 'dev' || github.sha }}
+          ref: 27cd2f7b861dc6cc5e86578e87481c99bc02e526
+          persist-credentials: false
       - uses: ./.github/actions/bootstrap-persistence
-        id: persistence-cache
         with:
-          cache-key: ${{ matrix.focus }}
+          cache-key: reader
       - uses: ./.github/actions/build-postgres
         id: postgres-image
-      - name: Current Rust PostgreSQL contract
-        timeout-minutes: 95
+      - name: Verify exact source, reader permissions and history by period
         env:
-          BABYLON_POSTGRES_LIVE_FOCUS: ${{ matrix.focus }}
+          BABYLON_POSTGRES_LIVE_FOCUS: class_graph
           BABYLON_POSTGRES_IMAGE_ID: ${{ steps.postgres-image.outputs.image-id }}
           BABYLON_TIMINGS: "1"
-        run: tools/run_rust_postgres.sh
-
-      - name: Save successful persistence cache
-        if: >-
-          success() && github.event_name != 'pull_request' &&
-          (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main') &&
-          steps.persistence-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        run: |
+          test "$(git rev-parse HEAD)" = "27cd2f7b861dc6cc5e86578e87481c99bc02e526"
+          tools/run_rust_postgres.sh
+  client:
+    name: Full client library with the locked dependencies
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          key: ${{ steps.persistence-cache.outputs.cache-key }}
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            rust/target/.rustc_info.json
-            rust/target/debug/.cargo-lock
-            rust/target/debug/.fingerprint
-            rust/target/debug/build
-            rust/target/debug/deps
-            rust/target/debug/babylon-runtime
-            rust/target/debug/babylon-runtime.d
+          ref: 27cd2f7b861dc6cc5e86578e87481c99bc02e526
+          persist-credentials: false
+      - uses: ./.github/actions/bootstrap-persistence
+        with:
+          cache-key: client
+      - name: Verify client including organizer socket tests
+        working-directory: rust
+        run: |
+          test "$(git rev-parse HEAD)" = "27cd2f7b861dc6cc5e86578e87481c99bc02e526"
+          cargo test --locked -p babylon-client --lib -- --test-threads=2

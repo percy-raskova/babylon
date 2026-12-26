@@ -1,0 +1,90 @@
+ADR503_a_member_becomes_cadre_by_a_year_of_work:
+  status: accepted
+  date: '2026-12-25'
+  title: A member becomes cadre by a year of the organization's own work beside someone who already is one, with one strike or street fight in it
+  issue: PER-210
+  evidence_class: Designed (the Director's pick; the one learner a teacher and the two hours are Claude's)
+  authority:
+    - >-
+      Director, 2026-12-25 02:29Z: "Build with both picks", answering "how your
+      people become cadre, and how long the police file on them lasts", whose
+      first pick was "a year's work beside a cadre, with one strike or fight in
+      it".
+    - >-
+      Director, 2026-12-25 03:09Z: "Regarding cadres and cadre labor and
+      reproducing cadres, I really think you should look up Lenin on
+      Professional Revolutionaries, as he had quite a bit to say on this
+      topic." The rule was read against that, and on the
+      three changes it suggested the Director picked, 2026-12-25 04:26Z,
+      "Full-time cadre", which comes on top of this rule and leaves it as it
+      is.
+    - >-
+      Director, 2026-12-25 04:55Z: "Cadre stay", answering whether cadre stay
+      when the raise they joined for lapses or weigh their dues like anyone.
+    - ADR302 (the roster of households and its roles) and ADR348 (the slices a crew joins as).
+  context: |
+    The roster has had a role for cadre, and a fight a card for them, since
+    Contact was built. No rule made any, so the organizer fought alone however
+    many members there were.
+
+    In the first long game played on R1 to R6 a member joined at turn 12 for a
+    raise the organization asked for at its workplace and became cadre at turn
+    25. At turn 28, a year after the last talk there, nobody asked for that
+    raise any more, and all 27 households of that workplace left over a year
+    of dues of about $800 each, the cadre with them.
+  decision: |
+    R1. The year. A member is cadre once it has 13 turns that count and a
+    strike or a street fight within them. A turn counts when the learner gave
+    the hours the organization assigned, or when the next meeting struggles
+    over the ones it skipped. A turn let slide does not count. A year worked
+    with no strike or fight waits for one.
+
+    R2. The teacher. The organizer and each cadre bring up one member at a
+    time, the longest learning first. Someone who is held neither teaches nor
+    learns, and the year waits.
+
+    R3. Who learns. The meeting's order names one supporter a turn. A member
+    who joined as a crew cannot learn as a crew: one household comes out of it
+    with an identity of its own, and no record names it yet, because a record
+    that names a crew names no one in it.
+
+    R4. The work. Learners and cadre give the same two hours a turn as any
+    member who is assigned work, within what their household has free, and
+    make no contacts with them. Whoever is held gives none, teaches nobody and
+    learns nothing that turn, whether a force decided it or a street fight
+    took them.
+
+    R5. What counts as practice. A strike counts while the call names the
+    member or stands at its workplace. A fight counts when the member was in
+    the hand. Both are read from the acts on record.
+
+    R6. What it leaves. The meeting's receipt says for every learner what the
+    turn did and for how many turns it has counted. The meeting shows of each
+    learner the turns worked, whether a strike or fight is still missing, and
+    what held up the last turn.
+
+    R7. Cadre stay. A cadre does not weigh dues against what membership
+    brings, so a raise that is asked no more does not take them. They still pay
+    dues on their wage. The organization loses a cadre only when a force takes
+    them or in a fight. The rest of the crew weighs as before, and so does
+    someone still learning.
+  alternatives_rejected:
+    - >-
+      Half a year or a quarter: cadre bring up cadre, so on paper a player has
+      32 at turn 52 with half a year and over 20,000 with a quarter, against 3
+      with a year.
+    - >-
+      Let cadre weigh their dues like anyone: a player keeps them by going
+      back to talk at their job every year, and loses a year of training to a
+      raise nobody asks for.
+    - >-
+      Count the hours and not the turns: a household with more free time would
+      come up faster for having it.
+    - >-
+      A list of who struck, kept for this rule: the acts on record already say.
+  consequences: |
+    The numbers that may move sit together: CADRE_TRAINING_TURNS and
+    CADRE_LEARNERS_PER_TEACHER beside the roster, and what counts as practice
+    in organizer/cadre.rs. Cadre who live off the organization are not in this
+    rule: they would leave the workplace and draw pay from its account. Study
+    does not count as practice, because the game holds none yet.

@@ -303,6 +303,9 @@ mod tests {
                 })
                 .collect(),
             left: Vec::new(),
+            cadre: Vec::new(),
+            learners: Vec::new(),
+            can_learn: Vec::new(),
         }
     }
 
@@ -381,6 +384,7 @@ mod tests {
                 unit_id: [22; 32],
                 households,
                 invited_period: 3,
+                apart: None,
             }),
             year_of_dues_micros: 500,
             brought_micros,

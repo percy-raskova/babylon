@@ -2268,6 +2268,8 @@ enum PublicAct {
     Candidacy,
     /// A canvass of the neighbourhood's doors.
     Canvass,
+    /// A fight with the State's forces in the street (ADR504 R3).
+    StreetFight,
 }
 
 impl PublicAct {
@@ -2290,6 +2292,7 @@ impl PublicAct {
                 Some((Self::Candidacy, OrganizerOutcome::CandidacyFiled))
             }
             OrganizerChoice::Canvass { .. } => Some((Self::Canvass, OrganizerOutcome::CanvassMade)),
+            OrganizerChoice::Engage(_) => Some((Self::StreetFight, OrganizerOutcome::Engaged)),
             OrganizerChoice::Inquiry(_)
             | OrganizerChoice::Collect
             | OrganizerChoice::LocalAid
@@ -2308,10 +2311,7 @@ impl PublicAct {
             | OrganizerChoice::DeclareCampaign { .. }
             | OrganizerChoice::SendMembers { .. }
             | OrganizerChoice::SendToPrison { .. }
-            | OrganizerChoice::MoveBill { .. }
-            // An engagement is fought, not published: City PD learns of it from the captives it
-            // takes, not from the venue.
-            | OrganizerChoice::Engage(_) => None,
+            | OrganizerChoice::MoveBill { .. } => None,
         }
     }
 
@@ -2323,6 +2323,7 @@ impl PublicAct {
             Self::WorkplaceContact => "workplace contact",
             Self::Candidacy => "candidacy",
             Self::Canvass => "canvass",
+            Self::StreetFight => "street fight",
         }
     }
 
@@ -2379,6 +2380,13 @@ impl PublicAct {
                 entries,
                 closed,
             },
+            Self::StreetFight => PublicVenueSourceProof::StreetFight {
+                config,
+                commitment,
+                organizer,
+                entries,
+                closed,
+            },
         }
     }
 }
@@ -2387,8 +2395,8 @@ impl PublicAct {
 /// admit the record as a source City PD may read from the next period on.
 ///
 /// The venue publishes a completed workplace contact, a held agitation, a called strike, a
-/// contact made at another workplace of the county (ADR360 R8), a filed candidacy and a canvass
-/// (elections and government design C.2): each is public from the period it happens, whatever the
+/// contact made at another workplace of the county (ADR360 R8), a filed candidacy, a canvass
+/// (elections and government design C.2) and a street fight that was not called off (ADR504 R3): each is public from the period it happens, whatever the
 /// State holds (ADR344 R4). Every other act, and one of these that did not happen, leaves the
 /// venue as it was.
 fn publish_organizer_act(
@@ -2414,7 +2422,9 @@ fn publish_organizer_act(
         .iter()
         .find(|receipt| receipt.commitment_id == Some(commitment.commitment_id))
         .ok_or_else(|| format!("public venue lacks the resolved {} receipt", act.name()))?;
-    if receipt.outcome != published {
+    if receipt.outcome != published
+        || (act == PublicAct::StreetFight && !entries.fought_in_the_street())
+    {
         return Ok(());
     }
     let organizer = register
@@ -2427,6 +2437,7 @@ fn publish_organizer_act(
         PublicAct::WorkplaceContact => crate::public_venue::publish_public_workplace_contact,
         PublicAct::Candidacy => crate::public_venue::publish_public_candidacy,
         PublicAct::Canvass => crate::public_venue::publish_public_canvass,
+        PublicAct::StreetFight => crate::public_venue::publish_public_street_fight,
     };
     let record = publish(
         &history.policy,

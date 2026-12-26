@@ -9,7 +9,6 @@
 
 use super::ui::OrganizerAction;
 use super::{OrganizerClient, OrganizerInspector};
-use crate::human_numbers;
 use crate::observer::ObserverSession;
 use babylon_persistence::runtime_session::{
     OrganizerChoice, OrganizerEngagementOffer, OrganizerFight, OrganizerView,
@@ -17,8 +16,9 @@ use babylon_persistence::runtime_session::{
 use babylon_practice_contract::{
     EngagementAct, EngagementCard, EngagementCardKind, EngagementFate, EngagementLane,
     EngagementOutcome, EngagementProgress, EngagementResult, EngagementSide, EngagementStatus,
-    EngagementWord, OrganizerEngagement, ENGAGEMENT_HAND_MAX, ENGAGEMENT_PASS, ENGAGEMENT_PLAY_MAX,
-    ENGAGEMENT_UNUSED,
+    EngagementWord, ForceKind, OrganizerEngagement, ENGAGEMENT_CADRE_PATROLS_MAX,
+    ENGAGEMENT_HAND_MAX, ENGAGEMENT_OUTSIDE_CARDS_MAX, ENGAGEMENT_PASS, ENGAGEMENT_PATROL_OFFICERS,
+    ENGAGEMENT_PLAY_MAX, ENGAGEMENT_RESERVE_PEOPLE_MAX, ENGAGEMENT_UNUSED,
 };
 use std::fmt::Write as _;
 
@@ -228,32 +228,88 @@ fn counted<N: std::fmt::Display + PartialEq + From<u8>>(count: N, noun: &str) ->
     format!("{count} {noun}{plural}")
 }
 
+/// Who the State can bring to a fight: the officers it draws from, and what more it holds for certain.
 pub(super) fn state_words(offer: &OrganizerEngagementOffer) -> String {
     let state = &offer.state;
-    let open_files = state.cases.iter().filter(|case| case.open).count();
-    let closed = state.cases.len() - open_files;
-    let reserves: u64 = state.reserves.iter().map(|(_, people)| *people).sum();
-    let mut text = format!(
-        "The State: 3 patrols, {}, {} on us, {} it tells stories with",
+    let city: u64 = babylon_practice_contract::state_deck(state)
+        .iter()
+        .filter(|card| card.kind == EngagementCardKind::Patrol)
+        .map(|card| card.people)
+        .sum();
+    let mut sides = vec![
+        format!("{} of City PD", counted(city, "officer")),
         counted(state.investigators.max(1), "investigator"),
-        counted(open_files, "open file"),
-        counted(closed, "closed case")
+    ];
+    sides.extend(state.outside.iter().map(|sent| {
+        let officers = sent.cards * sent.positions.min(ENGAGEMENT_RESERVE_PEOPLE_MAX);
+        format!(
+            "{} of the {}",
+            counted(officers, "officer"),
+            force_words(sent.force)
+        )
+    }));
+    let last = sides.pop().unwrap_or_default();
+    let mut text = format!(
+        "The State: {} and {last}. City PD sends {ENGAGEMENT_PATROL_OFFICERS} more for each of the first {ENGAGEMENT_CADRE_PATROLS_MAX} cadre we bring.",
+        sides.join(", ")
     );
-    if reserves > 0 {
-        let _ = write!(
-            text,
-            ", a reserve of {} it can call",
-            human_numbers::grouped(u128::from(reserves))
-        );
-    } else {
-        text.push_str(", no reserve left to call this period");
-    }
     if state.ultra_left {
         text.push_str(
             "\nWe have attacked more than we have organized lately: the county's Word opens against us.",
         );
     }
     text
+}
+
+const fn force_words(force: ForceKind) -> &'static str {
+    match force {
+        ForceKind::CityPd => "city police",
+        ForceKind::StatePolice => "state police",
+        ForceKind::Federal => "federal agents",
+    }
+}
+
+/// What City PD holds on us, the latest first, and the last period each thing counts (ADR504 R1).
+pub(super) fn file_words(offer: &OrganizerEngagementOffer) -> Vec<String> {
+    let mut cases = offer.state.cases.clone();
+    cases.sort_by_key(|case| (std::cmp::Reverse(case.observed_period), case.case_id));
+    if cases.is_empty() {
+        return vec!["Nothing on our file counts now.".into()];
+    }
+    let acts = match cases.iter().filter(|case| case.observed_receipt).count() {
+        0 => "no act of ours".to_owned(),
+        1 => "one act of ours".to_owned(),
+        acts => format!("{acts} acts of ours"),
+    };
+    let answered = cases.iter().filter(|case| case.brings_officers).count();
+    let who_comes = match answered {
+        0 => "No fight or strike is among it, so no officers come from outside the city.".into(),
+        1 => "One is a fight or a strike, and it brings officers from outside the city.".into(),
+        answered if answered <= ENGAGEMENT_OUTSIDE_CARDS_MAX => {
+            format!("{answered} are fights or strikes, and each brings officers from outside the city.")
+        }
+        answered => format!(
+            "{answered} are fights or strikes. {ENGAGEMENT_OUTSIDE_CARDS_MAX} of them bring officers from outside the city, and more bring no one else."
+        ),
+    };
+    let mut lines = vec![format!("On our file: {acts}. {who_comes}")];
+    if answered > 0 && offer.state.outside.is_empty() {
+        lines.push("Those officers are still away from the last fight.".into());
+    }
+    lines.extend(cases.iter().map(|case| {
+        let what = match (case.brings_officers, case.observed_receipt) {
+            (true, _) => "A fight or strike of ours",
+            (false, true) => "Another act of ours",
+            (false, false) => "A notice about us",
+        };
+        let closed = if case.open { "" } else { ", case closed," };
+        format!(
+            "{what}{closed} from period {}. It counts through period {}.",
+            case.observed_period,
+            case.last_period()
+        )
+    }));
+    lines
 }
 
 /// How the fight is decided, and what sealing the hand does.
@@ -506,10 +562,11 @@ pub(super) fn reading(client: &OrganizerClient, session: &ObserverSession) -> St
     };
     let table = &client.contact;
     let mut text = format!(
-        "{QUESTION}\n\n{} · period {} · against City PD\n{}\n",
+        "{QUESTION}\n\n{} · period {} · against City PD\n{}\n{}\n",
         site_name(view, offer.site),
         offer.period,
-        state_words(offer)
+        state_words(offer),
+        file_words(offer).join("\n")
     );
     match (table.stage, table.progress(offer, false)) {
         (ContactStage::Fighting, Some(progress)) => {
@@ -660,7 +717,9 @@ pub(super) fn perform(
 /// A deal of four cards at `site` for `period`, for the tests.
 #[cfg(test)]
 pub(super) fn dealt(period: u64, site: u64) -> OrganizerEngagementOffer {
-    use babylon_practice_contract::{EngagementCardKind, EngagementStateSide, EngagementStrength};
+    use babylon_practice_contract::{
+        EngagementCardKind, EngagementStateSide, EngagementStrength, ENGAGEMENT_PAID_WHOLE_BPS,
+    };
     let deck: Vec<EngagementCard> = [
         (EngagementCardKind::Organizer, EngagementStrength::Solid, 1),
         (EngagementCardKind::Supporter, EngagementStrength::Heavy, 6),
@@ -687,7 +746,8 @@ pub(super) fn dealt(period: u64, site: u64) -> OrganizerEngagementOffer {
             period,
             investigators: 1,
             cases: Vec::new(),
-            reserves: Vec::new(),
+            outside: Vec::new(),
+            paid_bps: ENGAGEMENT_PAID_WHOLE_BPS,
             ultra_left: false,
             informants: Vec::new(),
         },
@@ -709,6 +769,46 @@ mod tests {
         table.follow(Some(offer));
         table.hand = positions.to_vec();
         table
+    }
+
+    /// The table says who comes from outside for our acts, and of each thing on file the last period it counts.
+    #[test]
+    fn the_table_says_what_is_on_file_and_how_long_it_counts() {
+        use babylon_practice_contract::EngagementFileCase;
+        let mut offer = dealt(20, 9);
+        assert_eq!(file_words(&offer), ["Nothing on our file counts now."]);
+        let case =
+            |id: u8, observed_receipt, brings_officers, observed_period| EngagementFileCase {
+                case_id: [id; 32],
+                observed_receipt,
+                brings_officers,
+                open: true,
+                observed_period,
+            };
+        offer.state.cases = vec![case(1, false, false, 12), case(3, true, false, 13)];
+        assert_eq!(
+            file_words(&offer)[0],
+            "On our file: one act of ours. No fight or strike is among it, so no officers come from outside the city."
+        );
+        offer.state.cases.push(case(2, true, true, 14));
+        offer.state.outside = babylon_practice_contract::outside_forces(
+            &[(ForceKind::StatePolice, 3_856), (ForceKind::Federal, 900)],
+            1,
+            |_| 0,
+        );
+        assert_eq!(
+            file_words(&offer),
+            [
+                "On our file: 2 acts of ours. One is a fight or a strike, and it brings officers from outside the city.",
+                "A fight or strike of ours from period 14. It counts through period 26.",
+                "Another act of ours from period 13. It counts through period 25.",
+                "A notice about us from period 12. It counts through period 24.",
+            ]
+        );
+        assert_eq!(
+            state_words(&offer),
+            "The State: 6 officers of City PD, 1 investigator and 12 officers of the state police. City PD sends 2 more for each of the first 2 cadre we bring."
+        );
     }
 
     #[test]

@@ -20,8 +20,8 @@ use crate::services::ServiceInputPolicy;
 use crate::{
     AccountId, CircuitAccounting, GoodId, InputOutputCoefficient, LaborCoefficient,
     MaintenanceReceipt, MaterialCatalog, MaterialCircuitError, MaterialCircuitState,
-    MerchantHandlingCoefficient, MonetaryCircuit, ProcessId, ProcessOutput, RecurringEconomy,
-    ServicePerformanceReceipt, SiteId, UnitId,
+    MerchantHandlingCoefficient, MonetaryCircuit, OrderReceipt, ProcessId, ProcessOutput,
+    RecurringEconomy, ServicePerformanceReceipt, SiteId, UnitId,
 };
 
 /// One seller's product: the site, the good and the unit.
@@ -646,6 +646,7 @@ impl Reading<'_> {
 pub(crate) fn bound_hiring(
     catalog: &MaterialCatalog,
     state: &mut MaterialCircuitState,
+    orders: &[OrderReceipt],
     performance: &[ServicePerformanceReceipt],
     maintenance: Option<&MaintenanceReceipt>,
     next_period: u64,
@@ -675,7 +676,7 @@ pub(crate) fn bound_hiring(
             next_period,
             tables,
             market,
-            refused: refused(catalog, performance)?,
+            refused: refused(catalog, state, orders, performance)?,
         };
         let requests =
             crate::production::derive_shared_labor_requests(catalog, state, next_period)?;
@@ -728,6 +729,7 @@ pub(crate) fn rebound(
     catalog: &MaterialCatalog,
     state: &mut MaterialCircuitState,
     earlier: &HiringBound,
+    orders: &[OrderReceipt],
     performance: &[ServicePerformanceReceipt],
     maintenance: Option<&MaintenanceReceipt>,
 ) -> Result<HiringBound> {
@@ -753,7 +755,14 @@ pub(crate) fn rebound(
                 .ok_or(MaterialCircuitError::Arithmetic)?;
         }
     }
-    bound_hiring(catalog, state, performance, maintenance, next_period)
+    bound_hiring(
+        catalog,
+        state,
+        orders,
+        performance,
+        maintenance,
+        next_period,
+    )
 }
 
 /// What every provider of each service in the order of paying plans to make in the next period, by product: its
@@ -802,24 +811,33 @@ fn market_plans(
 }
 
 /// The units a workplace may count on of each service that it asked for in the closed period and did not get in full,
-/// where the policy asks (`hiring_reads_refused_services`): `counts_on` of what it asked its own providers and of
-/// what any provider performed for it.
+/// where the policy asks (`hiring_reads_refused_services`). A struck workplace still asks for the whole service
+/// so its provider plans for the return (PER-395). Only what it bid for and no provider delivered was refused.
 fn refused(
     catalog: &MaterialCatalog,
+    state: &MaterialCircuitState,
+    orders: &[OrderReceipt],
     performance: &[ServicePerformanceReceipt],
 ) -> Result<BTreeMap<Product, u64>> {
-    let read = catalog
+    let Some(policy) = catalog
         .market_clearing
         .as_ref()
-        .is_some_and(|policy| policy.hiring_reads_refused_services);
-    let mut rows: BTreeMap<Product, (u64, u64)> = BTreeMap::new();
-    for row in performance.iter().filter(|_| read) {
+        .filter(|policy| policy.hiring_reads_refused_services)
+    else {
+        return Ok(BTreeMap::new());
+    };
+    // The member rolls are still the opening's until the staffing finish, including on a restart's second pass.
+    let kept = if policy.services_follow_hours_worked {
+        crate::orders::kept_hours_by_site(state, orders)?
+    } else {
+        BTreeMap::new()
+    };
+    let mut rows: BTreeMap<Product, (u64, u64, u64)> = BTreeMap::new();
+    for row in performance {
         let AccountId::Site(buyer) = row.buyer else {
             continue;
         };
-        let (asked, got) = rows
-            .entry((buyer, row.good_id, row.unit_id))
-            .or_insert((0, 0));
+        let (asked, bid, got) = rows.entry((buyer, row.good_id, row.unit_id)).or_default();
         // An order at another provider asks again for what its own refused, so its own orders alone say what it asked.
         let own = crate::services::recurring_service_order_id(
             row.period,
@@ -832,6 +850,14 @@ fn refused(
             *asked = asked
                 .checked_add(row.requested_quantity)
                 .ok_or(MaterialCircuitError::Arithmetic)?;
+            // Apply the same floor to each provider's share as when bidding.
+            let units = match kept.get(&buyer) {
+                Some(&hours) => crate::services::kept_share(row.requested_quantity, hours)?,
+                None => row.requested_quantity,
+            };
+            *bid = bid
+                .checked_add(units)
+                .ok_or(MaterialCircuitError::Arithmetic)?;
         }
         *got = got
             .checked_add(row.performed_quantity)
@@ -839,8 +865,8 @@ fn refused(
     }
     Ok(rows
         .into_iter()
-        .filter(|(_, (asked, got))| got < asked)
-        .map(|(product, (asked, got))| (product, counts_on(asked, got)))
+        .filter(|(_, (_, bid, got))| got < bid)
+        .map(|(product, (asked, bid, got))| (product, (asked - bid) + counts_on(bid, got)))
         .collect())
 }
 

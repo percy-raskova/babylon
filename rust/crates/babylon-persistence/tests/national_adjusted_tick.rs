@@ -10,8 +10,8 @@ use babylon_graph::stable_element::StableElementKey;
 use babylon_graph::substrate::GraphSubstrate;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_material_circuit::{
-    CircuitAccounting, CommodityKind, GoodId, MaterialCatalog, MaterialCircuitState, ProcessId,
-    SiteId, UnitId, MAX_INSTALLED_EQUIPMENT_COHORTS,
+    CircuitAccounting, CommodityKind, CompanyProcessPlan, GoodId, MaterialCatalog,
+    MaterialCircuitState, ProcessId, SiteId, UnitId, MAX_INSTALLED_EQUIPMENT_COHORTS,
 };
 use babylon_persistence::economic_catalog::{self, CapturedEconomicCatalog};
 use babylon_persistence::identity::CampaignId;
@@ -543,8 +543,8 @@ fn parted(ours: &MaterialTickReceipts, theirs: &MaterialTickReceipts) -> Vec<Str
     lines
 }
 
-/// Each company's weights of the four portfolios at the last close and the one its node holds as drawn.
-fn portfolios_drawn(live: &MaterialReplaySession<HypergraphStore>) -> Vec<([u16; 4], u64)> {
+/// What each company puts into its workplaces after the last close, by the order its node holds.
+fn company_plans(live: &MaterialReplaySession<HypergraphStore>) -> Vec<Vec<CompanyProcessPlan>> {
     let graph = live.graph_session().graph();
     let resolver = live.graph_session().stable_resolver();
     let Some(register) = live.material().company_portfolios() else {
@@ -561,13 +561,11 @@ fn portfolios_drawn(live: &MaterialReplaySession<HypergraphStore>) -> Vec<([u16;
             let node = resolver
                 .node_handle_by_local_name(local_name)
                 .expect("the company's node");
-            let drawn =
-                GraphSubstrate::node_attribute(graph, node, company_graph::SELECTED_PORTFOLIO)
-                    .expect("the portfolio drawn");
-            (
-                row.weights,
-                format!("{drawn:.0}").parse().expect("a whole portfolio"),
-            )
+            let least_rate = GraphSubstrate::node_attribute(graph, node, company_graph::LEAST_RATE)
+                .ok()
+                .and_then(company_graph::whole_number)
+                .expect("the company's order");
+            row.plan(least_rate).expect("a company's plan")
         })
         .collect()
 }
@@ -597,7 +595,7 @@ fn receipts_of(live: &mut MaterialReplaySession<HypergraphStore>) -> MaterialTic
 }
 
 /// Two sessions of the same country and seed that differ in their names alone open the same, and are read
-/// side by side after it: each close's companies whose drawn portfolio differs, and the first row of each
+/// side by side after it: each close's companies whose plan differs, and the first row of each
 /// family of receipts that differs. A session's name keys every draw (ADR248), so the closes are read and not
 /// asserted. `BABYLON_TICK_PERIODS` sets the periods (three unless set).
 #[test]
@@ -616,11 +614,11 @@ fn two_names_of_one_country_are_read_side_by_side() {
     for period in 1..=periods {
         let (first, second) = (receipts_of(&mut ours), receipts_of(&mut theirs));
         let lines = parted(&first, &second);
-        let (drawn, other) = (portfolios_drawn(&ours), portfolios_drawn(&theirs));
-        let unlike: Vec<_> = drawn.iter().zip(&other).filter(|(a, b)| a != b).collect();
+        let (planned, other) = (company_plans(&ours), company_plans(&theirs));
+        let unlike: Vec<_> = planned.iter().zip(&other).filter(|(a, b)| a != b).collect();
         say(&format!(
-            "NAMES {period}: {} companies with weights; {} hold another portfolio or other weights under the other name; the first: {:?}",
-            drawn.len(),
+            "NAMES {period}: {} companies with a plan; {} plan otherwise under the other name; the first: {:?}",
+            planned.len(),
             unlike.len(),
             unlike.first(),
         ));

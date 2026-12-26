@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use babylon_graph::allocator_state::{AllocatorCursors, AllocatorState};
 use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_graph::memory::MemoryGraph;
 use babylon_graph::stable_element::{
@@ -507,6 +508,12 @@ impl StateFacts {
             membership_f64: graph.all_membership_attributes(),
             membership_currency: graph.all_membership_currency_attributes(),
         }
+    }
+}
+
+impl AllocatorState for StateFacts {
+    fn allocator_cursors(&self) -> AllocatorCursors {
+        AllocatorCursors::after(&self.all_nodes(), &self.all_hyperedges())
     }
 }
 

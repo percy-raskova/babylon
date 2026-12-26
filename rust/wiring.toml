@@ -175,7 +175,7 @@ kind = "rule-file"
 status = "live"
 producer = "content/scenarios/national/company-portfolio.bsl"
 consumer = "rust/crates/babylon-persistence/src/economic_catalog/preset.rs::national/company-portfolio.bsl"
-effect = "Companies choose where to invest (a 4-way sampled choice), the one BSL-authored mechanic in play."
+effect = "The least rate of profit at which a company's workplace may buy machines. Each buys with its own money, and one that made less buys none (ADR421)."
 
 [[subsystem]]
 id = "rule/national/organizer-cycle"
@@ -184,6 +184,22 @@ status = "live"
 producer = "content/scenarios/national/organizer-cycle.bsl"
 consumer = "rust/crates/babylon-persistence/src/economic_catalog/preset.rs::national/organizer-cycle.bsl"
 effect = "The player's organizer cards resolve each period."
+
+[[subsystem]]
+id = "rule/national/organization-locals"
+kind = "rule-file"
+status = "live"
+producer = "content/scenarios/national/organization-locals.bsl"
+consumer = "rust/crates/babylon-persistence/src/economic_catalog/preset.rs::national/organization-locals.bsl"
+effect = "The organization holds a local at each workplace where three of its members work, and loses it when they have gone (ADR423)."
+
+[[subsystem]]
+id = "rule/national/organization-coalition"
+kind = "rule-file"
+status = "live"
+producer = "content/scenarios/national/organization-coalition.bsl"
+consumer = "rust/crates/babylon-persistence/src/economic_catalog/preset.rs::national/organization-coalition.bsl"
+effect = "The organization and the partners whose agreements hold stand as one coalition, which ends with the agreements (ADR423)."
 
 [[subsystem]]
 id = "rule/national/state-opponent-cycle"
@@ -979,6 +995,14 @@ consumer = "rust/crates/babylon-client/src/organizer/event_page.rs::CampaignName
 effect = "One stored name for each actor and workplace of a campaign, by which the event page says who did what to whom (ADR420)."
 
 [[subsystem]]
+id = "feature/employer-acts"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-tick/src/workplace_events.rs::WorkplaceChanges"
+consumer = "rust/crates/babylon-client/src/organizer/event_page.rs::EMPLOYER_BOUGHT_MACHINES"
+effect = "What the county's employers decide about their workplaces, as acts with a name and a target: closing, reopening, ordering machines and choosing machines that need fewer hours (ADR420 R1)."
+
+[[subsystem]]
 id = "feature/class-hypergraph-screen"
 kind = "feature"
 status = "live"
@@ -1178,10 +1202,26 @@ effect = "City PD's visit is a roll on the odds of a pinned decision model, whic
 [[subsystem]]
 id = "feature/opposition-registry"
 kind = "feature"
-status = "not-built"
-effect = "The game's contradictions as first-class, measured oppositions (ADR361)."
-reason = "No Rust code on dev; the contradiction phase slots are empty."
-tracking = "PER-408"
+status = "live"
+producer = "rust/crates/babylon-kernel/src/opposition.rs::Reading"
+consumer = "rust/crates/babylon-practice-contract/src/detention.rs::watch_against_detain"
+effect = "The game's contradictions as measured oppositions (ADR361): City PD detains the first member whose public acts outrun the new ties that watching brings."
+
+[[subsystem]]
+id = "feature/organization-locals"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-persistence/src/organizer_runtime/locals.rs::OrganizationLocal"
+consumer = "rust/crates/babylon-client/src/organizer/membership.rs::OrganizationLocal"
+effect = "The organization's meeting lists its locals with their members, and god mode's contradictions reading shows each local's part of the fight with the police (ADR423)."
+
+[[subsystem]]
+id = "feature/contradictions-reading"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-persistence/src/organizer_runtime/contradictions.rs::ContradictionsPage"
+consumer = "rust/crates/babylon-client/src/organizer/contradictions.rs::ContradictionsPage"
+effect = "God mode's reading of four contradictions, with who leads and the gap, and the sheet of every force and owner: what it could do, what stopped it and what it chose (ADR422)."
 
 [[subsystem]]
 id = "feature/city-pd-paid-first"

@@ -3,15 +3,19 @@
 
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
-    CompanyId, Employer, FinalDemandPrincipalId, GaveWay, HouseholdDecision, SiteId, Stoppage,
-    StrikeCall, UnitId,
+    CompanyId, Employer, FinalDemandPrincipalId, GaveWay, HouseholdDecision, Refused, SiteId,
+    Stoppage, StrikeCall, UnitId,
 };
-use babylon_practice_contract::{EventCause, EventError, EventId, EventKind, EventLog};
+use babylon_practice_contract::{
+    EventActor, EventCause, EventError, EventId, EventKind, EventLog, EventTarget,
+};
 
 use crate::causal_events;
+use crate::company_graph;
 use crate::material_world::PayFightOutcomes;
 
 const PERIOD: u64 = 6;
+const SCOPE: &str = "economy/national-world";
 const CALL: EventId = EventId([7; 32]);
 
 fn site(id: u8) -> SiteId {
@@ -35,6 +39,24 @@ fn gave_way(site_id: SiteId, employer: Employer) -> GaveWay {
         count: money(5),
         year_of_ask: money(4),
         rate: money(26_000_000),
+    }
+}
+
+fn refused(site_id: SiteId, employer: Employer) -> Refused {
+    Refused {
+        period: PERIOD,
+        employer,
+        site_id,
+        unit_id: unit(),
+        count: money(4),
+        year_of_ask: money(5),
+    }
+}
+
+fn workplace(site_id: SiteId) -> EventTarget {
+    EventTarget::Workplace {
+        site_id: site_id.as_bytes(),
+        unit_id: unit().as_bytes(),
     }
 }
 
@@ -64,63 +86,66 @@ fn hex(byte: u8) -> String {
     format!("{byte:02x}").repeat(32)
 }
 
-fn written(outcomes: &PayFightOutcomes) -> Vec<Vec<String>> {
-    causal_events::pay_fight_events(outcomes, CALL, PERIOD, 4)
-        .expect("the outcomes are events")
-        .into_iter()
-        .map(|event| event.writes)
-        .collect()
-}
-
 #[test]
 fn a_close_that_decided_nothing_has_no_pay_fight_event() {
     assert_eq!(
-        causal_events::pay_fight_events(&PayFightOutcomes::default(), CALL, PERIOD, 0),
+        causal_events::pay_fight_events(&PayFightOutcomes::default(), CALL, SCOPE, PERIOD, 0),
         Ok(vec![]),
         "no weighing, no event"
     );
 }
 
 #[test]
-fn an_employer_that_gave_way_is_an_outcome_of_the_call_with_its_rate_order() {
-    let outcomes = PayFightOutcomes {
-        gave_way: vec![gave_way(
-            site(2),
-            Employer::Company(CompanyId::from_bytes([0xc1; 32])),
-        )],
-        ..PayFightOutcomes::default()
-    };
-    let events = causal_events::pay_fight_events(&outcomes, CALL, PERIOD, 4)
-        .expect("the outcome is an event");
-    assert_eq!(events.len(), 1);
-    let event = &events[0];
-    assert_eq!(event.kind, EventKind::Outcome);
-    assert_eq!((event.period, event.ordinal), (PERIOD, 4));
-    assert_eq!(
-        event.causes,
-        vec![EventCause::Event(CALL)],
-        "the call caused it"
+fn an_employers_answer_is_its_act_at_the_workplace_struck_and_the_call_caused_it() {
+    let company = CompanyId::from_bytes([0xc1; 32]);
+    let owner = company_graph::company_key(SCOPE, company)
+        .actor_id()
+        .map(EventActor::Organization);
+    assert!(
+        owner.is_some(),
+        "a company has one id like any organization"
     );
+    let events = causal_events::pay_fight_events(
+        &PayFightOutcomes {
+            gave_way: vec![gave_way(site(2), Employer::Company(company))],
+            refused: vec![refused(site(1), Employer::Owners(site(1)))],
+            ..PayFightOutcomes::default()
+        },
+        CALL,
+        SCOPE,
+        PERIOD,
+        4,
+    )
+    .expect("the answers are events");
+    let [won, lost] = events.as_slice() else {
+        panic!("one act for each answer: {events:?}");
+    };
+    for (event, ordinal) in [(won, 4), (lost, 5)] {
+        assert_eq!(event.kind, EventKind::Act);
+        assert_eq!((event.period, event.ordinal), (PERIOD, ordinal));
+        assert_eq!(event.causes, vec![EventCause::Event(CALL)]);
+    }
+    assert_eq!((won.actor, won.target), (owner, Some(workplace(site(2)))));
     assert_eq!(
-        event.writes,
+        won.writes,
         vec![
-            format!(
-                "pay-fight/GaveWay/{}/{}/Company/{}",
-                hex(2),
-                hex(0x90),
-                hex(0xc1)
-            ),
+            format!("pay-fight/GaveWay/{}/{}", hex(2), hex(0x90)),
             format!("pay-fight/RateOrder/{}/{}/26000000", hex(2), hex(0x90)),
         ],
-        "it names who gave way where, and the rate order written for the next period"
+        "it gives way there, and orders the rate for the next period"
     );
     assert_eq!(
-        written(&PayFightOutcomes {
-            gave_way: vec![gave_way(site(2), Employer::Owners(site(2)))],
-            ..PayFightOutcomes::default()
-        })[0][0],
-        format!("pay-fight/GaveWay/{}/{}/Owners", hex(2), hex(0x90)),
+        (lost.actor, lost.target),
+        (
+            Some(EventActor::Business(site(1).as_bytes())),
+            Some(workplace(site(1)))
+        ),
         "a workplace no company owns answers through its owners"
+    );
+    assert_eq!(
+        lost.writes,
+        vec![format!("pay-fight/Refused/{}/{}/4/5", hex(1), hex(0x90))],
+        "a refusal says what the strike has cost and a year of what is asked"
     );
 }
 
@@ -138,8 +163,9 @@ fn the_events_keep_the_weighings_order_whatever_order_the_rows_come_in() {
         ],
         called_period: Some(4),
         ended: Some(call(site(3))),
+        ..PayFightOutcomes::default()
     };
-    let events = causal_events::pay_fight_events(&outcomes, CALL, PERIOD, 4)
+    let events = causal_events::pay_fight_events(&outcomes, CALL, SCOPE, PERIOD, 4)
         .expect("the outcomes are events");
     let names: Vec<&str> = events
         .iter()
@@ -148,8 +174,8 @@ fn the_events_keep_the_weighings_order_whatever_order_the_rows_come_in() {
     assert_eq!(
         names,
         vec![
-            format!("pay-fight/GaveWay/{}/{}/Owners", hex(1), hex(0x90)),
-            format!("pay-fight/GaveWay/{}/{}/Owners", hex(3), hex(0x90)),
+            format!("pay-fight/GaveWay/{}/{}", hex(1), hex(0x90)),
+            format!("pay-fight/GaveWay/{}/{}", hex(3), hex(0x90)),
             format!("pay-fight/CallEnded/{}/{}", hex(3), hex(0x90)),
             format!("pay-fight/Stops/{}/{}/{}", hex(1), hex(0x90), hex(8)),
             format!("pay-fight/Stops/{}/{}/{}", hex(2), hex(0x90), hex(4)),
@@ -172,7 +198,11 @@ fn the_events_keep_the_weighings_order_whatever_order_the_rows_come_in() {
     );
     let mut log = EventLog::continuing([CALL]);
     for event in events {
-        assert_eq!(event.kind, EventKind::Outcome);
+        assert_eq!(
+            event.kind == EventKind::Act,
+            event.writes[0].starts_with("pay-fight/GaveWay"),
+            "an employer acts, and the engine writes the rest"
+        );
         log.append(event)
             .expect("each cause is the call or an earlier event of the period");
     }
@@ -189,11 +219,28 @@ fn rows_that_are_not_this_closes_are_refused() {
                 ..PayFightOutcomes::default()
             },
             CALL,
+            SCOPE,
             PERIOD,
             0
         ),
         Err(EventError::InputMismatch),
         "an employer gives way at the close it is weighed in"
+    );
+    let mut late = refused(site(1), Employer::Owners(site(1)));
+    late.period = PERIOD - 1;
+    assert_eq!(
+        causal_events::pay_fight_events(
+            &PayFightOutcomes {
+                refused: vec![late],
+                ..PayFightOutcomes::default()
+            },
+            CALL,
+            SCOPE,
+            PERIOD,
+            0
+        ),
+        Err(EventError::InputMismatch),
+        "and it refuses at that close"
     );
     let mut stale = decision(site(1), 8, Stoppage::Stops);
     stale.period = PERIOD;
@@ -204,6 +251,7 @@ fn rows_that_are_not_this_closes_are_refused() {
                 ..PayFightOutcomes::default()
             },
             CALL,
+            SCOPE,
             PERIOD,
             0
         ),
@@ -217,6 +265,7 @@ fn rows_that_are_not_this_closes_are_refused() {
                 ..PayFightOutcomes::default()
             },
             CALL,
+            SCOPE,
             PERIOD,
             0
         ),
@@ -233,6 +282,7 @@ fn rows_that_are_not_this_closes_are_refused() {
                 ..PayFightOutcomes::default()
             },
             CALL,
+            SCOPE,
             PERIOD,
             u32::MAX
         )

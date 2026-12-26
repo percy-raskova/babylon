@@ -46,6 +46,23 @@ fn aid_preview(payer: i128, gift: i128, price: i128) -> OrganizerMaterialAidPrev
     }
 }
 
+/// A holding whose money exceeds the range of a signed 64-bit integer.
+fn holding_page() -> HoldingPage {
+    HoldingPage {
+        period: 0,
+        county: "26163".into(),
+        hours: HoldingCount {
+            order: 564_640,
+            movement: 8,
+        },
+        food: None,
+        money: Some(HoldingCount {
+            order: i128::from(i64::MAX) * 4,
+            movement: 7,
+        }),
+    }
+}
+
 fn reply(payer: i128, gift: i128, price: i128) -> RuntimeSessionResponse {
     RuntimeSessionResponse::OrganizerStatus {
         request_id: 2,
@@ -60,19 +77,10 @@ fn reply(payer: i128, gift: i128, price: i128) -> RuntimeSessionResponse {
             abroad: None,
             land: None,
             prisons: None,
-            holding: Some(HoldingPage {
-                period: 0,
-                county: "26163".into(),
-                hours: HoldingCount {
-                    order: 564_640,
-                    movement: 8,
-                },
-                food: None,
-                money: Some(HoldingCount {
-                    order: i128::from(i64::MAX) * 4,
-                    movement: 7,
-                }),
-            }),
+            holding: Some(holding_page()),
+            contradictions: None,
+            locals: Vec::new(),
+            allies: Vec::new(),
             engagement: None,
             body: OrganizerBodyDisclosure::Unavailable,
             body_scope: OrganizerBodyScope {

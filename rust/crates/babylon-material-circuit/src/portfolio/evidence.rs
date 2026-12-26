@@ -1,4 +1,4 @@
-//! Material close facts for the next company's finite-kernel row.
+//! Material close facts for the companies' next orders.
 use super::model::{self, Result};
 use super::{CompanyPortfolioEvidence, CompanyPortfolioRegister, CompanyProcessEvidence};
 use crate::{
@@ -38,22 +38,22 @@ pub(super) fn members(
     Ok(roster)
 }
 impl CompanyPortfolioRegister {
-    /// Observe the completed period's realized operating income and productive evidence.
+    /// Observe what each workplace of each company earned in the completed period and the machines it asks for.
     /// # Errors
-    /// Refuses nonconsecutive histories, missing company membership or inconsistent receipt evidence.
+    /// Refuses missing company membership or inconsistent receipt evidence.
     pub fn observe(
         catalog: &MaterialCatalog,
         opening: &MaterialCircuitState,
         close: &MaterialCircuitTransition,
-        previous: Option<&Self>,
     ) -> Result<Self> {
-        let policy = catalog.company_portfolios.as_ref().ok_or(Invalid)?;
+        if catalog.company_portfolios.is_none() {
+            return Err(Invalid);
+        }
         let period = opening.period;
         if close.state.period
             != period
                 .checked_add(1)
                 .ok_or(MaterialCircuitError::Arithmetic)?
-            || (period > 1) != previous.is_some()
         {
             return Err(Invalid);
         }
@@ -68,27 +68,45 @@ impl CompanyPortfolioRegister {
             .iter()
             .map(|r| (r.issuer_site_id, r.cash_floor))
             .collect();
-        let mut income = BTreeMap::new();
-        let mut spendable = BTreeMap::new();
-        for (&site, &company) in &roster {
+        let mut sites = BTreeMap::new();
+        for &site in roster.keys() {
             let row = statements.get(&AccountId::Site(site)).ok_or(Invalid)?;
             if row.period != period {
                 return Err(Invalid);
             }
-            let current = income.entry(company).or_insert_with(model::zero);
-            *current = model::add(*current, row.statement.operating_income()?)?;
+            let income = row.statement.operating_income()?;
+            let spent = row
+                .statement
+                .sales
+                .checked_sub(income)
+                .map_err(|_| MaterialCircuitError::Arithmetic)?;
             let cash = m.book.cash(AccountId::Site(site))?;
             let floor = floors.get(&site).ok_or(Invalid)?;
-            spendable.insert(
+            sites.insert(
                 site,
-                Currency::from_micro_units(
-                    cash.micro_units()
-                        .saturating_sub(floor.micro_units())
-                        .max(0),
-                ),
+                SiteMoney {
+                    free_cash: Currency::from_micro_units(
+                        cash.micro_units()
+                            .saturating_sub(floor.micro_units())
+                            .max(0),
+                    ),
+                    income,
+                    capital: spent,
+                },
             );
         }
-        let mut processes = observe_processes(catalog, opening, close, &roster, &spendable)?;
+        for r in &close.investment {
+            let Some(money) = sites.get_mut(&r.site_id) else {
+                continue;
+            };
+            let machines = r
+                .unit_price
+                .micro_units()
+                .checked_mul(i128::from(r.installed_units))
+                .ok_or(MaterialCircuitError::Arithmetic)?;
+            money.capital = model::add(money.capital, Currency::from_micro_units(machines))?;
+        }
+        let mut processes = observe_processes(catalog, opening, close, &roster, &sites)?;
         let mut protected = BTreeMap::new();
         for r in &m.financial.contributions {
             if let AccountId::Company(parent) = r.contributor {
@@ -97,27 +115,8 @@ impl CompanyPortfolioRegister {
             }
         }
         let mut companies = Vec::with_capacity(catalog.company_payouts.len());
-        if previous.is_some_and(|v| v.companies.len() != catalog.company_payouts.len()) {
-            return Err(Invalid);
-        }
-        for (i, terms) in catalog.company_payouts.iter().enumerate() {
+        for terms in &catalog.company_payouts {
             let parent = terms.company;
-            let mut history = Vec::new();
-            if let Some(prior) = previous {
-                let r = prior.companies.get(i).ok_or(Invalid)?;
-                if r.company != parent || r.period.checked_add(1) != Some(period) {
-                    return Err(Invalid);
-                }
-                history.extend(
-                    r.history.iter().copied().skip(
-                        r.history
-                            .len()
-                            .saturating_add(1)
-                            .saturating_sub(usize::from(policy.history_periods)),
-                    ),
-                );
-            }
-            history.push(income.remove(&parent).ok_or(Invalid)?);
             let funds = m.book.cash(AccountId::Company(parent))?.micro_units();
             let protected = protected
                 .get(&parent)
@@ -128,14 +127,19 @@ impl CompanyPortfolioRegister {
             companies.push(CompanyPortfolioEvidence::from_close(
                 parent,
                 period,
-                history,
                 free,
                 processes.remove(&parent).unwrap_or_default(),
-                policy,
             )?);
         }
         Ok(Self { companies })
     }
+}
+
+/// One workplace's money at the close.
+struct SiteMoney {
+    free_cash: Currency,
+    income: Currency,
+    capital: Currency,
 }
 
 fn observe_processes(
@@ -143,7 +147,7 @@ fn observe_processes(
     opening: &MaterialCircuitState,
     close: &MaterialCircuitTransition,
     roster: &BTreeMap<SiteId, CompanyId>,
-    spendable: &BTreeMap<SiteId, Currency>,
+    sites: &BTreeMap<SiteId, SiteMoney>,
 ) -> Result<BTreeMap<CompanyId, Vec<CompanyProcessEvidence>>> {
     let investments: BTreeMap<_, _> = close
         .investment
@@ -189,6 +193,7 @@ fn observe_processes(
             continue;
         };
         let key = (site, output.process_id);
+        let money = sites.get(&site).ok_or(Invalid)?;
         let mut process = CompanyProcessEvidence {
             site,
             process: output.process_id,
@@ -199,8 +204,10 @@ fn observe_processes(
             replacement: 0,
             expansion: 0,
             unit_price: model::zero(),
-            free_cash: *spendable.get(&site).ok_or(Invalid)?,
+            free_cash: money.free_cash,
             earnings_budget: model::zero(),
+            income: money.income,
+            capital: money.capital,
         };
         if let Some(r) = investments.get(&key) {
             let purchased_expansion = r

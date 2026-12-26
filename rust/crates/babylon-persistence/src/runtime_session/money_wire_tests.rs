@@ -73,6 +73,9 @@ fn reply(payer: i128, gift: i128, price: i128) -> RuntimeSessionResponse {
                     movement: 7,
                 }),
             }),
+            contradictions: None,
+            locals: Vec::new(),
+            allies: Vec::new(),
             engagement: None,
             body: OrganizerBodyDisclosure::Unavailable,
             body_scope: OrganizerBodyScope {

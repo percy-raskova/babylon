@@ -27,6 +27,7 @@ use uuid::Uuid;
 
 use crate::economic_catalog::{self, CapturedEconomicCatalog, SourceArtifactKind};
 use crate::identity::CampaignId;
+use crate::organizer_runtime::{Barred, SheetAct};
 use crate::state_storage::{self, OpeningRegister, TypedLookup};
 
 type Session = MaterialReplaySession<HypergraphStore>;
@@ -369,13 +370,11 @@ fn the_national_close_weighs_the_organizers_call_and_the_register_is_stored_whol
         .expect("the foundation")
         .into_session()
         .expect("the session");
-    assert!(live
-        .material()
-        .canonical_bytes()
-        .starts_with(b"babylon.material-world-register.pf\0"));
+    assert!(live.material().pay_fight().is_some());
     let authority =
         OpeningRegister::from_opening(live.material()).expect("the store walks the opening");
     let call = call_at_the_workplace(1);
+    declare_the_line_that_opens_the_strike(&mut live, call);
     assert_eq!(
         refused(&live, call),
         Some(OrganizerRefusal::ReadinessShort),
@@ -408,6 +407,27 @@ fn the_national_close_weighs_the_organizers_call_and_the_register_is_stored_whol
     let read = stored_and_read_back(&live, &authority, closed);
     assert_eq!(read.canonical_bytes(), closed.canonical_bytes());
     assert_eq!(read.pay_fight(), Some(section));
+    live.commit_prepared_and_publish(&mut CollectingSink::default(), candidate, |_, _| {
+        Ok::<_, &'static str>(ReplayCommitDisposition::Committed)
+    })
+    .expect("the close is kept");
+    let page = super::contradictions::read(&live).expect("the contradictions read");
+    let [workplaces] = page.owners.as_slice() else {
+        panic!("one owner faces a call: {:?}", page.owners);
+    };
+    let [struck] = workplaces.as_slice() else {
+        panic!("a call stands at one workplace: {workplaces:?}");
+    };
+    assert_eq!(struck.workplace, terms);
+    assert!(struck.year_of_ask_micros > 0);
+    assert_eq!(struck.stoppages_micros, 0, "nobody has stopped yet");
+    let answer = page
+        .sheets
+        .iter()
+        .flat_map(|sheet| &sheet.options)
+        .find(|option| option.act == SheetAct::GiveWay(terms))
+        .expect("the owner may give way");
+    assert_eq!(answer.barred, Some(Barred::CostsLessThanTheAsk));
 }
 
 /// The game's foundation, closed one period with no choice of the organizer's standing.
@@ -824,9 +844,9 @@ fn assert_the_members_dues_fill_the_fund(closes: &[StruckClose]) {
     }
 }
 
-/// PF7 on the workplace's own profit (the Director's ruling of 2026-12-10): each period out adds to the employer's
-/// count, a period at work adds nothing, and the count stays under a year of what is asked, so it does not give
-/// way.
+/// PF7 on the workplace's own profit (the Director's ruling of 2026-12-10): each period in which anybody there is out
+/// adds to the employer's count, the organization's household or another, a period all work adds nothing, and the count
+/// stays under a year of what is asked, so it does not give way.
 fn assert_the_stoppage_costs_the_workplace_its_profit(
     closes: &[StruckClose],
     year_of_ask: Currency,
@@ -835,8 +855,8 @@ fn assert_the_stoppage_costs_the_workplace_its_profit(
     for closed in closes {
         assert_eq!(
             closed.employer_count > count,
-            closed.member_withheld > 0,
-            "each period out costs the employer, and only a period out"
+            closed.member_withheld + closed.other_withheld > 0,
+            "each period that anybody is out costs the employer, and only such a period"
         );
         count = closed.employer_count;
     }

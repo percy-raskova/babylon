@@ -24,6 +24,7 @@ fn movement(organization: u64, provision: u128) -> Movement {
         proven: true,
         organization_hours: organization,
         repression_hours: 4,
+        workplaces: BTreeMap::new(),
         provision: BTreeMap::from([(principal(1), provision)]),
         concessions: vec![],
     }

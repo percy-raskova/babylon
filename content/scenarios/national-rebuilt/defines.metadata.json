@@ -934,7 +934,7 @@
     },
     "census_text_sha256": "c04ae30cf1342d4906f9321f17716e0da6b732565419ac8bb859ddc4e5e679d9",
     "pay_sha256": "c88289b106d37a723ab0756e5127b1f71fa665e2b92ba50873d3bc5ed0f03267",
-    "template_sha256": "dca4d7bed759ef29481c4639b9846c0b8c5f85625e027485a80ef57e9fcc757b"
+    "template_sha256": "0aeddc9b686e32feb124a9ebcfdf8e08696e5c0745fd4c5e3f550ed4e6d5211f"
   },
   "issue": "PER-371",
   "jobs_as_written": {

@@ -38,6 +38,7 @@ const DEFINES: &[u8] = include_bytes!("../../../../content/scenarios/national/de
 /// forces' `[state_police]` and `[federal_force]` (ADR347, PER-411, #1231 at 09215e26b: 097cf075). Machines
 /// that stand idle in the first period now age too (ADR371: 035ffc43). The Minor Outlying Islands open with
 /// nobody (ADR473: 64acf624).
+/// ADR420 and ADR421 change the company type and how it orders machines. ADR423 adds locals and a coalition.
 const SHIPPED_FIRST_WORLD_HASH: &str =
     "64acf624b65cf0486a75d6a8cb32771a224db4dff526337fb1b9a0e6416b1d47";
 

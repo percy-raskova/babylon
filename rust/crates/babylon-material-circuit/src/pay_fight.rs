@@ -11,9 +11,9 @@ mod weighings;
 mod weighings_tests;
 
 pub use between_periods::{
-    weigh, Ask, Employer, GaveWay, HouseholdDecision, MemberDues, MemberShare, PayFightAsked,
-    PayFightBook, PayFightReading, PayFightWeighings, StrikeCall, StrikeFund, Weighed,
-    MEMBER_DUES_BPS, STOPPAGE_SHARE_BPS,
+    weigh, Ask, Employer, Employers, GaveWay, HouseholdDecision, MemberDues, MemberShare,
+    PayFightAsked, PayFightBook, PayFightReading, PayFightWeighings, Refused, StrikeCall,
+    StrikeFund, Weighed, MEMBER_DUES_BPS, STOPPAGE_SHARE_BPS,
 };
 pub use book_codec::PAY_FIGHT_BOOK_DOMAIN;
 pub use forecast::{

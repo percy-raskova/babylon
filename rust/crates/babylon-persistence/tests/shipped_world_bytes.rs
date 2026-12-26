@@ -24,6 +24,12 @@ mod national_capture;
 // stored graph writes each name once (ADR467). The catalogs' and the configs' digests held.
 // The Minor Outlying Islands, whose residents nobody has counted, open with nobody (ADR473). That moved every
 // digest of an opening and the counts below, V11_FOUNDATION_DIGEST's too: the setting left the schemas they share.
+// PER-425 moved the six world digests by design: a company is an organization of kind business (ADR420 R1), so its
+// node's type and fields changed in the structure that every compiler captures. It then moved all eight: what a
+// company lets its workplaces buy is no longer drawn (ADR421), so the weights of its old draw left the defines, which
+// every digest binds, and its node carries what money costs it and its order in their place. The six world digests
+// moved once more: the structure declares locals and a coalition, with the room rules have to found them (ADR423), and
+// every organization opens with its count of members. The two configs held.
 const CATALOG_DIGEST: &str = "7c9d13dbedf03924d2e50daab84985bc85e80f9292fe5977b85c77776efaa78d";
 const FOUNDATION_DIGEST: &str = "2930db4a972643353d5de2c5bbf2bd6b012963e09013b005d9aeb4c92b998590";
 // What our members and the aid partners say of themselves in a campaign, written in plain words (PER-372),

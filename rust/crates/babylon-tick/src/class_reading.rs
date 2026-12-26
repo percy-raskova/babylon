@@ -594,7 +594,7 @@ fn company_node(
         return Ok(*node);
     }
     let key = company_graph::company_key(context.resolver.scenario_scope(), company);
-    let node = material_staffing::resolve_node(graph, context, &key, "COMPANY")
+    let node = material_staffing::resolve_node(graph, context, &key, "ORGANIZATION")
         .map_err(ClassReadingError::Node)?;
     known.insert(company, node);
     Ok(node)
@@ -711,7 +711,7 @@ fn read_places(
 ) -> Result<Vec<PlaceReading>, ClassReadingError> {
     let mut owners = BTreeSet::new();
     for hyperedge in graph.hyperedges(OWNERS) {
-        owners.extend(relation_members(graph, hyperedge, "COMPANY")?.1);
+        owners.extend(relation_members(graph, hyperedge, "ORGANIZATION")?.1);
     }
     let mut places = Vec::new();
     for hyperedge in graph.hyperedges(CLASS) {
@@ -944,7 +944,7 @@ fn plan(
         return Err(ClassReadingError::Unplaced(WORKFORCE));
     }
     for hyperedge in graph.hyperedges(OWNERS) {
-        let (company, households) = relation_members(graph, hyperedge, "COMPANY")?;
+        let (company, households) = relation_members(graph, hyperedge, "ORGANIZATION")?;
         for household in households {
             let paid = amounts
                 .owners

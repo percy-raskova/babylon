@@ -70,6 +70,7 @@ fn graph() -> StableGraphState {
                     bits(5.0),
                 ),
             ],
+            cursors: None,
             membership_currency: vec![(
                 "workforce-b".into(),
                 "household-2".into(),
@@ -286,6 +287,7 @@ fn a_keyframe_whose_graph_differs_from_the_stored_digests_is_refused() {
             node_currency: changed_rows.node_currency().to_vec(),
             hyperedge_f64: changed_rows.hyperedge_f64().to_vec(),
             membership_f64: changed_rows.membership_f64().to_vec(),
+            cursors: None,
             membership_currency: vec![(
                 "workforce-b".into(),
                 "household-2".into(),

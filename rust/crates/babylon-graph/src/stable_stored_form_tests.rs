@@ -1,3 +1,4 @@
+use crate::allocator_state::AllocatorCursors;
 use crate::stable_element::StableIdentityError;
 use crate::stable_state::{self, StableGraphState, StableGraphStateRowsInput};
 
@@ -57,6 +58,10 @@ fn every_section() -> StableGraphStateRowsInput {
             let (edge, name, field) = member("shop", "market/sales");
             (edge, name, field, -9)
         }],
+        cursors: Some(AllocatorCursors {
+            next_node: 9,
+            next_hyperedge: 4,
+        }),
     }
 }
 
@@ -158,7 +163,20 @@ fn pinned() -> Vec<u8> {
 
 #[test]
 fn the_stored_form_is_pinned_byte_for_byte() {
-    assert_eq!(state().stored_bytes(), pinned());
+    // The next node, then the next hyperedge.
+    let cursors = [9_u64.to_be_bytes(), 4_u64.to_be_bytes()].concat();
+    assert_eq!(state().stored_bytes(), [pinned(), cursors].concat());
+}
+
+/// A world that no rule took anything out of keeps the bytes it had before rules could.
+#[test]
+fn a_state_with_no_cursors_ends_with_its_values() {
+    let mut rows = every_section();
+    rows.cursors = None;
+    let written =
+        stable_state::compose_stable_graph_state_from_rows("test/stored", rows).expect("the rows");
+    assert_eq!(written.stored_bytes(), pinned());
+    assert_eq!(StableGraphState::decode(&pinned()), Ok(written));
 }
 
 /// Nothing is lost: the rows, the scope and the identity read back are the ones written, zeros
@@ -262,11 +280,12 @@ fn a_row_with_no_owner_is_refused() {
 fn altered_bytes_never_read_as_the_state_that_was_written() {
     let written = state();
     let bytes = written.stored_bytes();
+    // The one cut that reads takes both cursors off, and leaves the state that never had them.
+    let whole_without_cursors = bytes.len() - 16;
     for cut in 0..bytes.len() {
-        assert!(
-            StableGraphState::decode(&bytes[..cut]).is_err(),
-            "cut {cut}"
-        );
+        let read = StableGraphState::decode(&bytes[..cut]);
+        assert_eq!(read.is_ok(), cut == whole_without_cursors, "cut {cut}");
+        assert_ne!(read, Ok(written.clone()), "cut {cut}");
     }
     let mut longer = bytes.to_vec();
     longer.push(0);

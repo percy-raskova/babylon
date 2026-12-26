@@ -1,4 +1,4 @@
-//! Canonical evidence stores physical and monetary inputs once. Captured policy reconstructs every branch.
+//! Canonical evidence stores physical and monetary inputs. The order's least rate and these give every purchase.
 use super::model::{self, Result};
 use super::{CompanyPortfolioEvidence, CompanyPortfolioRegister, CompanyProcessEvidence};
 use crate::{
@@ -9,7 +9,7 @@ use babylon_kernel::currency::Currency;
 use std::collections::{BTreeMap, BTreeSet};
 use MaterialCircuitError::CompanyPortfolioEvidence as Invalid;
 /// Captured version of canonical, length-bounded portfolio observations.
-pub const COMPANY_PORTFOLIO_DOMAIN: &[u8] = b"babylon.company-portfolio-evidence.v1\0";
+pub const COMPANY_PORTFOLIO_DOMAIN: &[u8] = b"babylon.company-portfolio-evidence.v2\0";
 impl CompanyPortfolioRegister {
     pub(super) fn validate(
         &self,
@@ -17,8 +17,8 @@ impl CompanyPortfolioRegister {
         state: &MaterialCircuitState,
         period: u64,
     ) -> Result<()> {
-        let policy = catalog.company_portfolios.as_ref().ok_or(Invalid)?;
-        if period == 0
+        if catalog.company_portfolios.is_none()
+            || period == 0
             || period.checked_add(1) != Some(state.period)
             || self.companies.len() != catalog.company_payouts.len()
         {
@@ -79,7 +79,12 @@ impl CompanyPortfolioRegister {
                     return Err(Invalid);
                 }
             }
-            let rebuilt = row.recompute(policy)?;
+            let rebuilt = CompanyPortfolioEvidence::from_close(
+                row.company,
+                row.period,
+                row.treasury_available,
+                row.processes.clone(),
+            )?;
             if rebuilt != *row {
                 return Err(Invalid);
             }
@@ -89,7 +94,7 @@ impl CompanyPortfolioRegister {
         }
         Ok(())
     }
-    /// Encode the source measurements needed for every alternative and its exact limits.
+    /// Encode the source measurements that every purchase follows from.
     /// # Errors
     /// Refuses oversized or inconsistent registers.
     pub fn canonical_bytes(
@@ -104,10 +109,6 @@ impl CompanyPortfolioRegister {
         count(&mut out, self.companies.len())?;
         for row in &self.companies {
             out.extend_from_slice(&row.company.as_bytes());
-            out.push(u8::try_from(row.history.len()).map_err(|_| Invalid)?);
-            for v in &row.history {
-                out.extend_from_slice(&v.micro_units().to_be_bytes());
-            }
             out.extend_from_slice(&row.treasury_available.micro_units().to_be_bytes());
             count(&mut out, row.processes.len())?;
             for r in &row.processes {
@@ -123,14 +124,20 @@ impl CompanyPortfolioRegister {
                 ] {
                     out.extend_from_slice(&v.to_be_bytes());
                 }
-                for v in [r.unit_price, r.free_cash, r.earnings_budget] {
+                for v in [
+                    r.unit_price,
+                    r.free_cash,
+                    r.earnings_budget,
+                    r.income,
+                    r.capital,
+                ] {
                     out.extend_from_slice(&v.micro_units().to_be_bytes());
                 }
             }
         }
         Ok(out)
     }
-    /// Rebuild all alternatives under the admitted policy and check their material owners and available funding.
+    /// Decode the measurements and check their material owners and available funding.
     /// # Errors
     /// Refuses stale periods, unexpected/unsorted owners, changed balances or noncanonical frames.
     pub fn decode(
@@ -139,7 +146,9 @@ impl CompanyPortfolioRegister {
         period: u64,
         bytes: &[u8],
     ) -> Result<Self> {
-        let policy = catalog.company_portfolios.as_ref().ok_or(Invalid)?;
+        if catalog.company_portfolios.is_none() {
+            return Err(Invalid);
+        }
         let mut read = Input(
             bytes
                 .strip_prefix(COMPANY_PORTFOLIO_DOMAIN)
@@ -158,14 +167,6 @@ impl CompanyPortfolioRegister {
             let company = CompanyId::from_bytes(read.take()?);
             if company != parent.company {
                 return Err(Invalid);
-            }
-            let [history_len] = read.take()?;
-            if history_len == 0 || history_len > policy.history_periods {
-                return Err(Invalid);
-            }
-            let mut history = Vec::new();
-            for _ in 0..history_len {
-                history.push(read.money()?);
             }
             let treasury = read.money()?;
             let num = read.count()?;
@@ -186,6 +187,8 @@ impl CompanyPortfolioRegister {
                     unit_price: read.money()?,
                     free_cash: read.money()?,
                     earnings_budget: read.money()?,
+                    income: read.money()?,
+                    capital: read.money()?,
                 });
             }
             if processes
@@ -195,7 +198,7 @@ impl CompanyPortfolioRegister {
                 return Err(Invalid);
             }
             companies.push(CompanyPortfolioEvidence::from_close(
-                company, period, history, treasury, processes, policy,
+                company, period, treasury, processes,
             )?);
         }
         if !read.0.is_empty() {

@@ -65,6 +65,15 @@ const RULES: &Rules = &[
         ],
     ),
     (
+        "Cadre who work for us full time",
+        &[
+            "Take a cadre off the job, and from the next period they give us the job's hours. We pay their household what the job paid.",
+            "The money comes out of the account that pays strikers. About fifty members' dues feed one.",
+            "If a force holds them, we go on paying, for no hours. When they are out they work for us again.",
+            "When the account can't cover it, they look for work for a period and go back to the job. They stay cadre.",
+        ],
+    ),
+    (
         "Why members stay",
         &[
             "They stay while we bring them more than a year of their dues. They count strike pay, a raise we're asking for, and a raise we've won while its contract runs.",
@@ -246,6 +255,11 @@ fn person(
                 None => "Cadre.".into(),
             },
         ));
+        lines.extend(
+            cadre::job_lines(view, notice, member)
+                .into_iter()
+                .map(|line| (Glyph::Coin, line)),
+        );
     }
     if let Some(row) = notice.learners.iter().find(|row| row.member == member) {
         lines.push((Glyph::Scroll, "Learning to be cadre.".into()));
@@ -258,7 +272,10 @@ fn person(
     let acts = if notice.can_learn.contains(&member) {
         vec![(cadre::NAME.into(), OrganizerAction::Train(member))]
     } else {
-        Vec::new()
+        cadre::job_control(notice, member)
+            .map(|label| (label.into(), OrganizerAction::Job(member)))
+            .into_iter()
+            .collect()
     };
     Sheet {
         ink: Ink::Red,

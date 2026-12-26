@@ -5,7 +5,8 @@
 use super::attendance::OrderedHours;
 use super::model::{PeriodOrders, ShareDuesOrder, WageShareOrder};
 use super::receipts::{
-    FundPaymentReceipt, OrderReceipt, OrganizationPaymentReceipt, RateReceipt, WageShareReceipt,
+    FundPaymentReceipt, OffTheJobReceipt, OrderReceipt, OrganizationPaymentReceipt, RateReceipt,
+    WageShareReceipt,
 };
 use crate::financial;
 use crate::valuation::CostClose;
@@ -107,11 +108,11 @@ fn pay_organizations(
     Ok(receipts)
 }
 
-/// The payments of the opening: an organization's own payments (bail, purchases) first, then strike pay, which has
-/// what is left.
+/// The payments of the opening: an organization's own payments (bail, purchases) first, then the keep of those it
+/// feeds (ADR505), then strike pay, which has what is left.
 ///
 /// # Errors
-/// As `pay_organizations` and `pay_funds`.
+/// As `pay_organizations`, `feed` and `pay_funds`.
 pub(crate) fn pay_at_opening(
     state: &mut MaterialCircuitState,
     costs: &mut CostClose,
@@ -119,7 +120,65 @@ pub(crate) fn pay_at_opening(
     money_transfers: &mut Vec<MoneyTransferReceipt>,
 ) -> Result<Vec<OrderReceipt>> {
     let mut receipts = pay_organizations(state, costs, orders, money_transfers)?;
+    receipts.extend(feed(state, costs, orders, money_transfers)?);
     receipts.extend(pay_funds(state, costs, orders, money_transfers)?);
+    Ok(receipts)
+}
+
+/// The keep of those an organization feeds off the job (ADR505), in key order, from the organization's account to
+/// their household's, as mutual aid; each receipt with the hours on the rolls they are off.
+///
+/// # Errors
+/// The monetary book's refusal, `RowLimit`, `PayrollInvariant` for a member with no terms or no labor row of the
+/// period, or `MonetaryInvariant` when the state holds no money.
+fn feed(
+    state: &mut MaterialCircuitState,
+    costs: &mut CostClose,
+    orders: &PeriodOrders,
+    money_transfers: &mut Vec<MoneyTransferReceipt>,
+) -> Result<Vec<OrderReceipt>> {
+    let period = state.period;
+    let mut receipts = Vec::with_capacity(orders.off_the_job.len());
+    for order in &orders.off_the_job {
+        let CircuitAccounting::Monetary(economy) = &mut state.accounting else {
+            return Err(MaterialCircuitError::MonetaryInvariant);
+        };
+        let terms = economy
+            .employment
+            .iter()
+            .find(|row| row.member_id == order.member_id)
+            .ok_or(MaterialCircuitError::PayrollInvariant)?;
+        let (site_id, household) = (terms.site_id, terms.payee);
+        let on_the_rolls = economy
+            .member_labor
+            .iter()
+            .find(|row| row.period == period && row.member_id == order.member_id)
+            .ok_or(MaterialCircuitError::PayrollInvariant)?
+            .available_hours;
+        let transfer_ordinal = if order.keep.micro_units() > 0 {
+            let ordinal = next_ordinal(money_transfers)?;
+            let sender = AccountId::Organization(order.organization);
+            let recipient = AccountId::Household(household);
+            money_transfers.push(economy.book.transfer_cash(
+                sender,
+                recipient,
+                order.keep,
+                CashTransferPurpose::MutualAid,
+            )?);
+            costs.cash_gift(sender, recipient, order.keep)?;
+            Some(ordinal)
+        } else {
+            None
+        };
+        receipts.push(OrderReceipt::OffTheJob(OffTheJobReceipt {
+            period,
+            order: *order,
+            site_id,
+            household,
+            hours: order.hours.min(on_the_rolls),
+            transfer_ordinal,
+        }));
+    }
     Ok(receipts)
 }
 

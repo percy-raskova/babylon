@@ -636,7 +636,7 @@ fn arrival_warning(client: &OrganizerClient, period: u64) -> Option<String> {
     ))
 }
 
-/// Who joined us, who left us and who became cadre at this period's meeting, with the way to the list of our people.
+/// Who joined us, who left us, who became cadre and who went off the job or back to it at this period's meeting, with the way to the list of our people.
 fn tell_members(scope: &Scope, live: Option<&OrganizerView>, period: u64, bulletin: &mut Bulletin) {
     let told = live.and_then(|view| {
         let notice = view.meeting.as_ref()?;
@@ -649,6 +649,7 @@ fn tell_members(scope: &Scope, live: Option<&OrganizerView>, period: u64, bullet
                 place,
             ),
             super::cadre::news(notice, period),
+            super::cadre::job_news(notice),
         ])
     });
     let news: Vec<String> = told.into_iter().flatten().flatten().collect();

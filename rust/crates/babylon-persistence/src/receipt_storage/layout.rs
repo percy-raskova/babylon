@@ -249,6 +249,14 @@ const FIELDS_52: &[Field] = &[
     f(32, K::Good),
     f(64, K::Unit),
 ];
+/// People off the job (format 24, ADR505): the organization, then after the person on its roster the member, its
+/// workplace and the household; the person, the hours, the keep and the index of its transfer are kept raw.
+const FIELDS_53: &[Field] = &[
+    f(0, K::OrganizationAccount),
+    f(64, K::StaffingMember),
+    f(96, K::Site),
+    f(128, K::FinalDemandPrincipal),
+];
 pub(super) fn fields(tag: u8) -> Result<&'static [Field]> {
     Ok(match tag {
         1 | 17 => FIELDS_1,
@@ -299,6 +307,7 @@ pub(super) fn fields(tag: u8) -> Result<&'static [Field]> {
         50 => FIELDS_50,
         51 => FIELDS_51,
         52 => FIELDS_52,
+        53 => FIELDS_53,
         _ => return Err(Error::Family),
     })
 }

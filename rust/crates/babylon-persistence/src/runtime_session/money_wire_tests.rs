@@ -144,6 +144,7 @@ fn reply(payer: i128, gift: i128, price: i128) -> RuntimeSessionResponse {
                 common_land: None,
                 pay_cuts: None,
                 county_forecast: Vec::new(),
+                cadre_jobs: Vec::new(),
                 prison_work: None,
             },
             pending: None,

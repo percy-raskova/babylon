@@ -43,6 +43,7 @@ use history::OrderHistory;
 
 fn delivery_receipts(order_id: OrderId) -> MaterialTickReceipts {
     MaterialTickReceipts {
+        off_the_job: vec![],
         agency_paid: vec![],
         collections: vec![],
         aid: vec![],

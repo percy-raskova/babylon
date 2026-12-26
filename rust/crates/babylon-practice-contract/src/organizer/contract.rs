@@ -1351,6 +1351,7 @@ pub fn organizer_view(
             .as_ref()
             .map_or_else(Vec::new, |book| book.investigated_workplaces.clone()),
         county_forecast: Vec::new(),
+        cadre_jobs: Vec::new(),
         organizing_demands: state
             .organization
             .as_ref()

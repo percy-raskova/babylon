@@ -113,12 +113,13 @@ pub use household_time::{
 };
 pub use model::*;
 pub use orders::{
-    common_harvests_of, period_orders_digest, wages_net_of_tax, AboveRollsCause, AboveRollsOrder,
-    AboveRollsReceipt, CommonHarvestOrder, CommonHarvestReceipt, FloorHeld, FloorOrder,
-    FloorReceipt, FundPaymentOrder, FundPaymentReceipt, OrderKind, OrderReceipt, OrderedCloseError,
-    OrganizationPaymentOrder, OrganizationPaymentReceipt, PeriodOrderError, PeriodOrders,
-    RateOrder, RateReceipt, ShareDuesOrder, StaffingOrder, StaffingOrderKind, StaffingOrderReceipt,
-    WageShareOrder, WageShareReceipt, WithheldHoursOrder, WithheldOrder, WithheldReceipt,
+    common_harvests_of, off_the_job_of, period_orders_digest, wages_net_of_tax, AboveRollsCause,
+    AboveRollsOrder, AboveRollsReceipt, CommonHarvestOrder, CommonHarvestReceipt, FloorHeld,
+    FloorOrder, FloorReceipt, FundPaymentOrder, FundPaymentReceipt, OffTheJobOrder,
+    OffTheJobReceipt, OrderKind, OrderReceipt, OrderedCloseError, OrganizationPaymentOrder,
+    OrganizationPaymentReceipt, PeriodOrderError, PeriodOrders, RateOrder, RateReceipt,
+    ShareDuesOrder, StaffingOrder, StaffingOrderKind, StaffingOrderReceipt, WageShareOrder,
+    WageShareReceipt, WithheldHoursOrder, WithheldOrder, WithheldReceipt,
 };
 pub use payments::{
     admit_material_purchase, member_shift_id, CircuitAccounting, EmploymentTerms,

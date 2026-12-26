@@ -120,6 +120,18 @@ pub(super) fn order(client: &OrganizerClient, view: &OrganizerView) -> Organizer
         train: draft
             .meeting_train
             .filter(|member| notice.can_learn.contains(member)),
+        full_time: draft
+            .meeting_full_time
+            .iter()
+            .copied()
+            .filter(|member| notice.can_go_full_time.contains(member))
+            .collect(),
+        back_to_work: draft
+            .meeting_back_to_work
+            .iter()
+            .copied()
+            .filter(|member| super::cadre::works_full_time(notice, *member))
+            .collect(),
     }
 }
 
@@ -192,6 +204,11 @@ pub(super) fn control_visible(
             open == OrganizerInspector::Meeting
                 && notice(client, session).is_some_and(|notice| notice.can_learn.contains(&member)),
         ),
+        OrganizerAction::Job(member) => Some(
+            open == OrganizerInspector::Meeting
+                && notice(client, session)
+                    .is_some_and(|notice| super::cadre::job_control(notice, member).is_some()),
+        ),
         _ => None,
     }
 }
@@ -211,6 +228,7 @@ pub(super) fn control_enabled(
             support_enabled(client, session, member, answer)
         }
         OrganizerAction::Train(member) => train_enabled(client, session, member),
+        OrganizerAction::Job(member) => job_enabled(client, session, member),
         _ => false,
     }
 }
@@ -230,6 +248,7 @@ pub(super) fn perform(
             perform_support(client, session, member, answer)
         }
         OrganizerAction::Train(member) => perform_train(client, session, member),
+        OrganizerAction::Job(member) => perform_job(client, session, member),
         _ => false,
     }
 }
@@ -268,6 +287,68 @@ fn perform_train(
     }
     .into();
     true
+}
+
+/// Whether the organizer can take this cadre off the job, or send them back to work, or take either back.
+fn job_enabled(
+    client: &OrganizerClient,
+    session: &ObserverSession,
+    member: OrganizationMemberId,
+) -> bool {
+    client.available(session)
+        && client.draft.is_some()
+        && notice(client, session)
+            .is_some_and(|notice| super::cadre::job_control(notice, member).is_some())
+}
+
+/// Puts the change of the cadre's job in the draft, or takes it out where the draft holds it. The review, if any, no
+/// longer matches the draft and is cleared.
+fn perform_job(
+    client: &mut OrganizerClient,
+    session: &ObserverSession,
+    member: OrganizationMemberId,
+) -> bool {
+    if !job_enabled(client, session, member) {
+        return false;
+    }
+    let sends_back =
+        notice(client, session).is_some_and(|notice| super::cadre::works_full_time(notice, member));
+    let Some(draft) = &mut client.draft else {
+        return false;
+    };
+    let named = if sends_back {
+        &mut draft.meeting_back_to_work
+    } else {
+        &mut draft.meeting_full_time
+    };
+    let added = named.insert(member);
+    if !added {
+        named.remove(&member);
+    }
+    client.clear_review();
+    client.message = match (added, sends_back) {
+        (false, _) => "Taken out of your draft. Their job stays as it is.",
+        (true, false) => {
+            "In your draft. They leave the job when the next ruling you review and confirm plays out."
+        }
+        (true, true) => {
+            "In your draft. After the next ruling you confirm, they spend a period looking for work."
+        }
+    }
+    .into();
+    true
+}
+
+/// Whether the change of a cadre's job stands: in the accepted ruling while one is accepted for the period, and in the
+/// draft until then.
+fn job_changes(client: &OrganizerClient, member: OrganizationMemberId) -> bool {
+    if let Some(commitment) = &client.commitment {
+        let order = &commitment.command.meeting;
+        return order.full_time.contains(&member) || order.back_to_work.contains(&member);
+    }
+    client.draft.as_ref().is_some_and(|draft| {
+        draft.meeting_full_time.contains(&member) || draft.meeting_back_to_work.contains(&member)
+    })
 }
 
 /// Whether the organizer can give this answer to a member's detention now. A historical view,
@@ -522,6 +603,13 @@ fn append_learning(text: &mut String, client: &OrganizerClient, notice: &Organiz
             member.party_name()
         );
     }
+    if let Some(line) = client
+        .view
+        .as_ref()
+        .and_then(|view| super::cadre::upkeep(view, notice, |member| job_changes(client, member)))
+    {
+        let _ = write!(text, "\n{line}");
+    }
 }
 
 fn append_rules(text: &mut String) {
@@ -547,6 +635,7 @@ pub(super) fn control_selected(action: OrganizerAction, client: &OrganizerClient
             support_answer(client, member) == answer
         }
         OrganizerAction::Train(member) => named_to_learn(client) == Some(member),
+        OrganizerAction::Job(member) => job_changes(client, member),
         _ => false,
     }
 }

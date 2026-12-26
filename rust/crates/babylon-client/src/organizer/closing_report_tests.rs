@@ -254,6 +254,8 @@ fn quiet_meeting() -> OrganizerMeetingNotice {
         cadre: Vec::new(),
         learners: Vec::new(),
         can_learn: Vec::new(),
+        full_time: Vec::new(),
+        can_go_full_time: Vec::new(),
     }
 }
 

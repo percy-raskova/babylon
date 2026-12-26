@@ -2731,6 +2731,8 @@ fn record_archive_request(
 
 fn navigation_draft() -> OrganizerDraft {
     OrganizerDraft {
+        meeting_full_time: BTreeSet::new(),
+        meeting_back_to_work: BTreeSet::new(),
         aid_allocation: OrganizerAllocation::None,
         collection_allocation: OrganizerAllocation::None,
         workplace_id: 91,
@@ -2747,6 +2749,7 @@ fn navigation_draft() -> OrganizerDraft {
 
 fn navigation_view() -> OrganizerView {
     OrganizerView {
+        cadre_jobs: vec![],
         doctrine: None,
         meeting: None,
         agitation: None,

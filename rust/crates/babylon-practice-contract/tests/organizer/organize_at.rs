@@ -332,6 +332,7 @@ fn a_slice_that_joins_at_a_county_workplace_makes_it_a_place_to_call() {
         }),
         asked_rise_micros_per_hour: None,
         demand_step_micros_per_hour: None,
+        off_the_job: None,
         contact_free_hours: 0,
     };
     let facts = [

@@ -179,6 +179,26 @@ impl CadreTraining {
     }
 }
 
+/// A cadre who is off the job (ADR505), and the first period of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum OffTheJob {
+    /// They work for the organization, which feeds their household.
+    FullTime { since: u64 },
+    /// They look for work, for one period, and nobody pays them.
+    Looking { since: u64 },
+}
+
+impl OffTheJob {
+    /// The first period of it.
+    #[must_use]
+    pub const fn since(self) -> u64 {
+        match self {
+            Self::FullTime { since } | Self::Looking { since } => since,
+        }
+    }
+}
+
 /// The households of a household group that one invitation reached at one workplace and unit,
 /// and that joined as a member of their own (ADR348 R1).
 ///
@@ -240,6 +260,9 @@ pub struct OrganizationMember {
     /// The period a year of work made the member cadre (ADR503). Not written for anyone else.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cadre_since: Option<u64>,
+    /// Whether the member is off the job: a cadre only (ADR505). Not written for anyone on it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub off_the_job: Option<OffTheJob>,
 }
 
 impl OrganizationMember {
@@ -262,6 +285,7 @@ impl OrganizationMember {
             slice: None,
             training: None,
             cadre_since: None,
+            off_the_job: None,
         }
     }
 
@@ -287,6 +311,7 @@ impl OrganizationMember {
             slice: Some(slice),
             training: None,
             cadre_since: None,
+            off_the_job: None,
         }
     }
 
@@ -329,6 +354,8 @@ pub enum OrganizationRosterError {
     /// turns than the year, or had its strike or fight before it began; or a member has a period it became cadre and
     /// is not one.
     MalformedTraining,
+    /// A member is off the job who is not a cadre out of a crew.
+    MalformedOffTheJob,
     /// The member named to learn is not a supporter, or is learning already.
     CannotLearn,
     /// A member's id is not the digest of (organization, household), or its map key differs.
@@ -421,7 +448,7 @@ impl OrganizationRoster {
     /// # Errors
     ///
     /// `ZeroOrganization`, `ZeroHoursCap`; then for each member in id order `ZeroHousehold`,
-    /// `DuplicateHousehold`, `MalformedSlice`, `MalformedTraining`, `MemberIdMismatch`, `HoursOverCap`
+    /// `DuplicateHousehold`, `MalformedSlice`, `MalformedTraining`, `MalformedOffTheJob`, `MemberIdMismatch`, `HoursOverCap`
     /// and `SecondOrganizer`; then `MissingOrganizer`; last `DuplicateHousehold` for a group that is
     /// a member whole and through a slice.
     pub fn new(
@@ -475,6 +502,11 @@ impl OrganizationRoster {
                 member.role != MemberRole::Cadre || since < member.joined_period
             }) {
                 return Err(OrganizationRosterError::MalformedTraining);
+            }
+            if member.off_the_job.is_some()
+                && (member.role != MemberRole::Cadre || member.slice.is_none())
+            {
+                return Err(OrganizationRosterError::MalformedOffTheJob);
             }
             if *key != member.id
                 || member.id
@@ -738,6 +770,26 @@ impl OrganizationRoster {
             }
         }
         Self::new(self.organization, self.hours_cap, members)
+    }
+
+    /// A roster on which each member `changes` names is on or off the job as it says (ADR505). A member who is not on
+    /// the roster, and one who is not a cadre out of a crew, is left as it was.
+    #[must_use]
+    pub fn with_off_the_job(
+        &self,
+        changes: &BTreeMap<OrganizationMemberId, Option<OffTheJob>>,
+    ) -> Self {
+        let mut next = self.clone();
+        for (id, now) in changes {
+            if let Some(member) = next
+                .members
+                .get_mut(id)
+                .filter(|member| member.role == MemberRole::Cadre && member.slice.is_some())
+            {
+                member.off_the_job = *now;
+            }
+        }
+        next
     }
 
     /// A roster that records that the commitment, receipt or public record `record` names the

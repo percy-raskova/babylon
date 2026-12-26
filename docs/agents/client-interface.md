@@ -511,8 +511,9 @@ Stage 3 built `Workspace`, its three rails and `Perspective`. These points say h
   card for each act and each unanswered detention, with its two answers under it, and a
   membership card for each member the notice names. "Pay support" and "Absorb" answer a
   detention, and the ruling's meeting order carries the supported members. A detention that
-  allows no support offers neither. Under the cards the reading adds up the answers and lists
-  each member's cold contacts.
+  allows no support offers neither. A member's card names them to learn (ADR503), and a cadre's
+  takes them off the job or sends them back, beside what the job pays (ADR505); the order carries
+  both. Under the cards the reading adds up the answers and lists each member's cold contacts.
 - **The events** (PER-381, ADR340) are the reading `OrganizerInspector::Events`. The board's
   "Events of the period" button opens it with `Navigate::Show`. It lists the events of the
   viewed period and what each came after. The read is the full observer's, so the reading

@@ -12,13 +12,13 @@ use std::collections::BTreeSet;
 
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
-    AskForecast, DeciderForecast, ForecastReading, PeriodForecast, SiteForecast, SiteId,
-    StockCover, UnitId,
+    AskForecast, CircuitAccounting, DeciderForecast, ForecastReading, PeriodForecast, SiteForecast,
+    SiteId, StockCover, UnitId,
 };
 use babylon_practice_contract::{
-    OrganizerConfig, OrganizerState, OrganizerStrikeAskForecast, OrganizerStrikeDeciderForecast,
-    OrganizerStrikeForecast, OrganizerStrikePeriodForecast, OrganizerStrikeTerms,
-    ORGANIZER_MAX_ASKED_STEPS,
+    MemberRole, OrganizerCadreJob, OrganizerConfig, OrganizerState, OrganizerStrikeAskForecast,
+    OrganizerStrikeDeciderForecast, OrganizerStrikeForecast, OrganizerStrikePeriodForecast,
+    OrganizerStrikeTerms, ORGANIZER_MAX_ASKED_STEPS,
 };
 
 use super::pay_fight::{self, GroupWorkers};
@@ -134,6 +134,46 @@ pub fn county_forecasts(
     })
 }
 
+/// What the job of each cadre who came out of a crew gives them in a period, in member order (ADR505): the hours one of
+/// their group has on the rolls at their workplace as the next period opens, and what those earn at the rate there. That
+/// is what the organization pays to have them full time. None for one whose group has nobody on the rolls there, and
+/// none at all where `receipts` are not of the period the register completed.
+///
+/// # Errors
+/// `Arithmetic` on overflow.
+pub fn cadre_jobs(
+    register: &MaterialWorldRegister,
+    receipts: &StrikeForecastReceipts,
+) -> Result<Vec<OrganizerCadreJob>, MaterialWorldError> {
+    let (Some(book), CircuitAccounting::Monetary(economy)) = (
+        register
+            .organizer_state()
+            .and_then(|state| state.organization.as_ref()),
+        &register.state().accounting,
+    ) else {
+        return Ok(Vec::new());
+    };
+    let mut jobs = Vec::new();
+    if receipts.period != register.completed_tick() {
+        return Ok(jobs);
+    }
+    for member in book.roster.members() {
+        let Some(slice) = member.slice.filter(|_| member.role == MemberRole::Cadre) else {
+            continue;
+        };
+        if let Some((group, earns_micros)) =
+            pay_fight::job_of(economy, &receipts.workers, member.household, &slice)?
+        {
+            jobs.push(OrganizerCadreJob {
+                member: member.id,
+                hours: group.hours_per_worker,
+                earns_micros,
+            });
+        }
+    }
+    Ok(jobs)
+}
+
 /// The forecast at each workplace `places` names for the campaign's config and state.
 fn forecasts_at(
     register: &MaterialWorldRegister,
@@ -157,6 +197,9 @@ fn forecasts_at(
         &receipts.workers,
         &BTreeSet::new(),
     )?;
+    let off_the_job = section
+        .orders()
+        .map_or(&[][..], |orders| orders.off_the_job.as_slice());
     let mut forecasts = Vec::new();
     for terms in places(config, state) {
         let (site_id, unit_id) = (
@@ -175,6 +218,7 @@ fn forecasts_at(
                 stock: stock.unwrap_or_default(),
                 fund: fund.as_ref(),
                 shares: &shares,
+                off_the_job,
             },
             1..=ORGANIZER_MAX_ASKED_STEPS,
         )

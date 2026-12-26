@@ -87,6 +87,7 @@ fn at_work(household: [u8; 32], slice: &MemberSlice, free: u64) -> OrganizationS
         offered: None,
         asked_rise_micros_per_hour: None,
         demand_step_micros_per_hour: Some(STEP_MICROS),
+        off_the_job: None,
         contact_free_hours: free,
     }
 }
@@ -500,6 +501,7 @@ fn only_the_hours_of_whole_contacts_are_taken_and_never_more_than_the_free_hours
         &[
             large,
             OrganizationSliceFacts {
+                off_the_job: None,
                 contact_free_hours: 0,
                 ..small
             },
@@ -515,6 +517,7 @@ fn only_the_hours_of_whole_contacts_are_taken_and_never_more_than_the_free_hours
         OrganizerChoice::PauseStanding,
         &[
             OrganizationSliceFacts {
+                off_the_job: None,
                 contact_free_hours: 3,
                 ..large
             },

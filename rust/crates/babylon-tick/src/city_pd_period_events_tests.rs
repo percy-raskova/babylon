@@ -67,6 +67,7 @@ fn meeting(detentions: Vec<OrganizerDetentionAnswerRow>) -> OrganizerMeetingRece
         detentions,
         member_contacts: vec![],
         learners: vec![],
+        full_time: vec![],
     }
 }
 

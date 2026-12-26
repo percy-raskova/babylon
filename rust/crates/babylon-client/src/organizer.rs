@@ -218,6 +218,7 @@ pub(crate) mod tests {
             investigated_workplaces: Vec::new(),
             organizing_demands: Vec::new(),
             county_forecast: Vec::new(),
+            cadre_jobs: Vec::new(),
             won_contracts: Vec::new(),
             common_land: None,
             pay_cuts: None,

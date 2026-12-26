@@ -6,15 +6,17 @@
 //! moved it, in household and organization order. A fifth family, organization payments (PER-385), holds what an
 //! organization paid an account that is not a household's (bail to the county) and the transfer that moved it, in
 //! organization and payee order. A sixth, the harvests from common land (ADR441), holds what each household took of
-//! the food grown there and the hours in it, by household, good and unit. A close with any other kind of order is refused before it is encoded.
+//! the food grown there and the hours in it, by household, good and unit. A seventh, people off the job (ADR505),
+//! holds whom an organization took off the job, their hours and the keep it paid, by organization and person. A close with any other kind of order is refused before it is encoded.
 use super::{MaterialWorldError, ReceiptCursor};
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
     AccountId, CashTransferPurpose, CommonHarvestReceipt, FinalDemandPrincipalId, FundPaymentOrder,
     FundPaymentReceipt, GoodId, HouseholdConsumptionReceipt, MemberLaborUseReceipt, MoneyLocation,
-    MoneyTransferPurpose, MoneyTransferReceipt, OrderReceipt, OrganizationAccountId,
-    OrganizationPaymentOrder, OrganizationPaymentReceipt, RateReceipt, SiteId, StaffingMemberId,
-    StaffingMemberReceipt, UnitId, WageShareOrder, WageShareReceipt, WithheldReceipt,
+    MoneyTransferPurpose, MoneyTransferReceipt, OffTheJobOrder, OffTheJobReceipt, OrderReceipt,
+    OrganizationAccountId, OrganizationPaymentOrder, OrganizationPaymentReceipt, RateReceipt,
+    SiteId, StaffingMemberId, StaffingMemberReceipt, UnitId, WageShareOrder, WageShareReceipt,
+    WithheldReceipt,
 };
 use std::collections::BTreeMap;
 use std::result::Result as StdResult;
@@ -41,7 +43,11 @@ pub const ORGANIZATION_PAYMENT_BYTES: usize = 32 + 1 + 32 + 16 + 4;
 /// One harvest row (ADR441): the household, the good, its unit, what it took and the hours in it.
 pub const COMMON_HARVEST_BYTES: usize = 3 * 32 + 2 * 8;
 
-/// The index a share row writes where nothing was owed and no transfer was made. The close makes no transfer with
+/// One row of people off the job (ADR505): the organization, the person on its roster, the member, its workplace, the household, the hours,
+/// the keep and the index of its transfer.
+pub const OFF_THE_JOB_BYTES: usize = 5 * 32 + 8 + 16 + 4;
+
+/// The index a share row or a row of people off the job writes where nothing was owed and no transfer was made. The close makes no transfer with
 /// this index.
 const NO_TRANSFER: u32 = u32::MAX;
 
@@ -58,7 +64,8 @@ pub(super) fn withheld_of(orders: &[OrderReceipt]) -> Result<Vec<WithheldReceipt
             | OrderReceipt::FundPayment(_)
             | OrderReceipt::WageShare(_)
             | OrderReceipt::OrganizationPayment(_)
-            | OrderReceipt::CommonHarvest(_) => {}
+            | OrderReceipt::CommonHarvest(_)
+            | OrderReceipt::OffTheJob(_) => {}
             OrderReceipt::AboveRolls(_) | OrderReceipt::Floor(_) | OrderReceipt::Staffing(_) => {
                 return Err(MaterialWorldError::Wire)
             }
@@ -401,7 +408,9 @@ pub(super) fn validate_family(rows: &[WithheldReceipt], tick: u64) -> Result<()>
     validate(rows, tick)
 }
 
-/// The hours each member withheld, from the rows. Each row names a member whose use of the period is at its
+/// The hours each member's people did not work, from the rows: withheld in a strike, and those of an organization's
+/// people off the job (`off`, ADR505), who are on no strike and whose hours the withheld rows leave out of the rolls.
+/// Each withheld row names a member whose use of the period is at its
 /// workplace and payee and offered the rolls' hours less those withheld; in a staffed world the member's
 /// staffing receipt is at the same workplace and payee too, and the workforce join checks its rolls.
 ///
@@ -409,6 +418,7 @@ pub(super) fn validate_family(rows: &[WithheldReceipt], tick: u64) -> Result<()>
 /// `Wire` when a row and the period's member receipts disagree.
 pub(super) fn validate_join(
     rows: &[WithheldReceipt],
+    off: &[OffTheJobReceipt],
     staffing: &[StaffingMemberReceipt],
     members: &[MemberLaborUseReceipt],
 ) -> Result<BTreeMap<StaffingMemberId, u64>> {
@@ -428,6 +438,18 @@ pub(super) fn validate_join(
             return Err(MaterialWorldError::Wire);
         }
         withheld.insert(row.member_id, row.withheld_hours);
+    }
+    for row in off {
+        let use_row = used
+            .get(&row.order.member_id)
+            .ok_or(MaterialWorldError::Wire)?;
+        if (use_row.site_id, use_row.payee) != (row.site_id, row.household) {
+            return Err(MaterialWorldError::Wire);
+        }
+        let hours = withheld.entry(row.order.member_id).or_insert(0);
+        *hours = hours
+            .checked_add(row.hours)
+            .ok_or(MaterialWorldError::Arithmetic)?;
     }
     Ok(withheld)
 }
@@ -540,6 +562,105 @@ pub(super) fn validate_organization_payment_join(
             || transfer.credit.location != MoneyLocation::Cash(row.order.payee)
             || transfer.debit.delta.micro_units() != taken
             || transfer.credit.delta != row.order.amount
+        {
+            return Err(MaterialWorldError::Wire);
+        }
+    }
+    Ok(())
+}
+
+/// A row's own rule: of the tick, at least one hour, the hours its order asked, a keep of nothing or more with a
+/// transfer exactly where there was one, organizations and members in increasing order.
+fn validate_off_the_job_rows(rows: &[OffTheJobReceipt], tick: u64) -> Result<()> {
+    let nothing = Currency::from_micro_units(0);
+    let key = |row: &OffTheJobReceipt| (row.order.organization, row.order.person);
+    if rows.iter().any(|row| {
+        row.period != tick
+            || row.hours == 0
+            || row.hours != row.order.hours
+            || row.order.keep < nothing
+            || row.transfer_ordinal.is_some() != (row.order.keep > nothing)
+            || row.transfer_ordinal == Some(NO_TRANSFER)
+    }) || rows.windows(2).any(|pair| key(&pair[0]) >= key(&pair[1]))
+    {
+        return Err(MaterialWorldError::Wire);
+    }
+    Ok(())
+}
+
+pub(super) fn encode_off_the_job(
+    rows: &[OffTheJobReceipt],
+    tick: u64,
+    out: &mut Vec<u8>,
+) -> Result<()> {
+    validate_off_the_job_rows(rows, tick)?;
+    for row in rows {
+        out.extend_from_slice(&row.order.organization.as_bytes());
+        out.extend_from_slice(&row.order.person);
+        out.extend_from_slice(&row.order.member_id.as_bytes());
+        out.extend_from_slice(&row.site_id.as_bytes());
+        out.extend_from_slice(&row.household.as_bytes());
+        out.extend_from_slice(&row.hours.to_be_bytes());
+        out.extend_from_slice(&row.order.keep.micro_units().to_be_bytes());
+        out.extend_from_slice(&row.transfer_ordinal.unwrap_or(NO_TRANSFER).to_be_bytes());
+    }
+    Ok(())
+}
+
+pub(super) fn decode_off_the_job(
+    cursor: &mut ReceiptCursor<'_>,
+    tick: u64,
+) -> Result<OffTheJobReceipt> {
+    let organization = OrganizationAccountId::from_bytes(cursor.take()?);
+    let person = cursor.take()?;
+    let member_id = StaffingMemberId::from_bytes(cursor.take()?);
+    let site_id = SiteId::from_bytes(cursor.take()?);
+    let household = FinalDemandPrincipalId::from_bytes(cursor.take()?);
+    let hours = cursor.u64()?;
+    let keep = Currency::from_micro_units(i128::from_be_bytes(cursor.take()?));
+    let ordinal = u32::from_be_bytes(cursor.take()?);
+    Ok(OffTheJobReceipt {
+        period: tick,
+        order: OffTheJobOrder {
+            organization,
+            person,
+            member_id,
+            hours,
+            keep,
+        },
+        site_id,
+        household,
+        hours,
+        transfer_ordinal: (ordinal != NO_TRANSFER).then_some(ordinal),
+    })
+}
+
+/// The family as a whole: its rows' own rule, and each keep's transfer among the period's is mutual aid that took
+/// it from the organization's cash and gave it to the household's.
+///
+/// # Errors
+/// `Wire` for a row against its rule or a transfer that does not show the keep.
+pub(super) fn validate_off_the_job(
+    rows: &[OffTheJobReceipt],
+    money: &[MoneyTransferReceipt],
+    tick: u64,
+) -> Result<()> {
+    validate_off_the_job_rows(rows, tick)?;
+    for row in rows {
+        let Some(ordinal) = row.transfer_ordinal else {
+            continue;
+        };
+        let transfer = usize::try_from(ordinal)
+            .ok()
+            .and_then(|index| money.get(index))
+            .ok_or(MaterialWorldError::Wire)?;
+        let keep = row.order.keep;
+        if transfer.purpose != MoneyTransferPurpose::Cash(CashTransferPurpose::MutualAid)
+            || transfer.debit.location
+                != MoneyLocation::Cash(AccountId::Organization(row.order.organization))
+            || transfer.credit.location != MoneyLocation::Cash(AccountId::Household(row.household))
+            || transfer.debit.delta.micro_units().checked_neg() != Some(keep.micro_units())
+            || transfer.credit.delta != keep
         {
             return Err(MaterialWorldError::Wire);
         }

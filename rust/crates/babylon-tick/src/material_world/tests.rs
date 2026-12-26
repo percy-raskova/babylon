@@ -1018,13 +1018,13 @@ fn format_24_carries_hours_withheld_after_the_families_of_format_23() {
     assert_eq!(format.version(), 24);
     assert_eq!(
         format.maximum_bytes(),
-        MAX_MATERIAL_TICK_RECEIPT_BYTES - 550
+        MAX_MATERIAL_TICK_RECEIPT_BYTES - 600
     );
     let opening = MaterialReceiptFormat::OpeningRecords.widths();
     assert_eq!(&format.widths()[..opening.len()], opening);
     assert_eq!(
         &format.widths()[opening.len()..],
-        &[112, 100, 84, 102, 85, 112]
+        &[112, 100, 84, 102, 85, 112, 188]
     );
     assert!(format.carries_opening_records() && format.carries_lifecycle());
     assert!(format.carries_orders());

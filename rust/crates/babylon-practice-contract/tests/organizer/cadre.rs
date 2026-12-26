@@ -33,8 +33,8 @@ pub(super) struct Game {
     pub(super) held: BTreeMap<OrganizationMemberId, (u64, u64)>,
     /// The members a street fight took, over the same periods.
     pub(super) taken: BTreeMap<OrganizationMemberId, (u64, u64)>,
-    /// Whether the organization's account covers the keep of its full-time cadre.
-    pub(super) money: bool,
+    /// Money available to keep the organization's full-time cadre in a period, in roster order.
+    pub(super) budget: i128,
     /// Whether the call the crews joined for still stands.
     raise_asked: bool,
 }
@@ -51,7 +51,7 @@ impl Game {
             busy: BTreeSet::new(),
             held: BTreeMap::new(),
             taken: BTreeMap::new(),
-            money: true,
+            budget: i128::MAX,
             raise_asked: true,
         }
     }
@@ -106,44 +106,63 @@ impl Game {
         &self,
         order: OrganizerMeetingOrder,
     ) -> Result<OrganizerCommitment, OrganizerError> {
-        let mut command =
-            support::command(&self.config, &self.state, OrganizerChoice::PauseStanding);
+        self.admit_choice(OrganizerChoice::PauseStanding, order)
+    }
+
+    fn admit_choice(
+        &self,
+        choice: OrganizerChoice,
+        order: OrganizerMeetingOrder,
+    ) -> Result<OrganizerCommitment, OrganizerError> {
+        let mut command = support::command(&self.config, &self.state, choice);
         command.meeting = order;
         practice_contract::admit_organizer(&self.config, &self.state, &command)
     }
 
     /// Play one period under `order` and return what it did for the learners.
     pub(super) fn play(&mut self, order: OrganizerMeetingOrder) -> Vec<OrganizerLearnerRow> {
-        let accepted = self.admit(order).expect("the order is admitted");
+        self.play_with(OrganizerChoice::PauseStanding, order)
+    }
+
+    pub(super) fn play_with(
+        &mut self,
+        choice: OrganizerChoice,
+        order: OrganizerMeetingOrder,
+    ) -> Vec<OrganizerLearnerRow> {
+        let accepted = self
+            .admit_choice(choice, order)
+            .expect("the order is admitted");
+        let mut cash = self.budget;
         let period = self.state.period + 1;
         let facts: Vec<OrganizationSliceFacts> = self
             .members()
             .filter_map(|member| {
                 let households = member.slice?.households;
+                let off = member.off_the_job.filter(|now| now.since() <= period);
+                let fed =
+                    matches!(off, Some(OffTheJob::FullTime { .. })) && cash >= PAY_A_HOUSEHOLD;
+                let keep_micros = if fed { PAY_A_HOUSEHOLD } else { 0 };
+                cash -= keep_micros;
                 Some(OrganizationSliceFacts {
                     member: member.id,
-                    pay_per_period_micros: i128::from(households) * PAY_A_HOUSEHOLD,
+                    pay_per_period_micros: if off.is_some() {
+                        0
+                    } else {
+                        i128::from(households) * PAY_A_HOUSEHOLD
+                    },
                     offered: None,
                     // A call worth staying for, so nobody leaves while it stands.
-                    asked_rise_micros_per_hour: self.raise_asked.then_some(5_000_000),
+                    asked_rise_micros_per_hour: (self.raise_asked && off.is_none())
+                        .then_some(5_000_000),
                     demand_step_micros_per_hour: None,
-                    off_the_job: member.off_the_job.filter(|now| now.since() <= period).map(
-                        |now| OrganizationOffTheJobFacts {
-                            hours: JOB_HOURS,
-                            keep_micros: if self.money && matches!(now, OffTheJob::FullTime { .. })
-                            {
-                                PAY_A_HOUSEHOLD
-                            } else {
-                                0
-                            },
-                        },
-                    ),
+                    off_the_job: off.map(|_| OrganizationOffTheJobFacts {
+                        hours: JOB_HOURS,
+                        keep_micros,
+                    }),
                     contact_free_hours: if self.busy.contains(&member.id) {
                         0
                     } else {
                         // A cadre who works for the organization full time has the job's hours free besides.
-                        let fed = self.money
-                            && matches!(member.off_the_job, Some(OffTheJob::FullTime { since }) if since <= period);
                         households * self.free + if fed { JOB_HOURS } else { 0 }
                     },
                 })
@@ -209,6 +228,37 @@ impl Game {
             self.state
         );
         resolved.journal.meeting.expect("met").learners
+    }
+
+    /// Restore the books from their canonical bytes. Period facts remain external inputs.
+    pub(super) fn reopen(&self) -> Self {
+        let config = practice_contract::decode_organizer_config(
+            &practice_contract::encode_organizer_config(&self.config).expect("save config"),
+        )
+        .expect("open config");
+        let state = practice_contract::decode_organizer_state(
+            &practice_contract::encode_organizer_state(&self.state).expect("save state"),
+        )
+        .expect("open state");
+        let journal = practice_contract::decode_organizer_journal(
+            &config,
+            &practice_contract::encode_organizer_journal(&config, &self.journal)
+                .expect("save journal"),
+        )
+        .expect("open journal");
+        practice_contract::validate_organizer_journal(&config, &state, &journal)
+            .expect("the saved books agree");
+        Self {
+            config,
+            state,
+            journal,
+            free: self.free,
+            busy: self.busy.clone(),
+            held: self.held.clone(),
+            taken: self.taken.clone(),
+            budget: self.budget,
+            raise_asked: self.raise_asked,
+        }
     }
 
     pub(super) fn quiet_turn(&mut self) -> Vec<OrganizerLearnerRow> {

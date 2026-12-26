@@ -5,13 +5,14 @@ use std::collections::BTreeSet;
 
 use babylon_practice_contract as practice_contract;
 use babylon_practice_contract::{
-    MemberRole, OffTheJob, OrganizationMemberId, OrganizerError, OrganizerFullTimeRow,
-    OrganizerFullTimeTurn, OrganizerMeetingOrder, OrganizerMeetingReceipt, OrganizerRefusal,
+    MemberRole, OffTheJob, OrganizationMemberId, OrganizerChoice, OrganizerError,
+    OrganizerFullTimeRow, OrganizerFullTimeTurn, OrganizerLearnerTurn, OrganizerMeetingOrder,
+    OrganizerMeetingReceipt, OrganizerOutcome, OrganizerRefusal, CADRE_TRAINING_TURNS,
 };
 
 use super::cadre::{Game, JOB_HOURS};
-use super::organization;
 use super::slices::PAY_A_HOUSEHOLD;
+use super::{agitation, growth, organization};
 
 fn take_off(member: OrganizationMemberId) -> OrganizerMeetingOrder {
     OrganizerMeetingOrder {
@@ -126,7 +127,7 @@ fn a_cadre_whose_keep_is_not_paid_looks_for_work_and_stays_cadre() {
     let cadre = game.bring_up_a_cadre();
     game.play(take_off(cadre));
     game.quiet_turn();
-    game.money = false;
+    game.budget = 0;
     game.quiet_turn();
     assert_eq!(
         met(&game).full_time,
@@ -146,7 +147,7 @@ fn a_cadre_whose_keep_is_not_paid_looks_for_work_and_stays_cadre() {
     game.quiet_turn();
     assert_eq!(met(&game).full_time, []);
     assert_eq!(hours_given(&game, cadre), (organization::ASSIGNED_HOURS, 0));
-    game.money = true;
+    game.budget = PAY_A_HOUSEHOLD;
     game.play(take_off(cadre));
     game.quiet_turn();
     assert_eq!(met(&game).full_time, [worked(cadre)]);
@@ -247,4 +248,161 @@ fn an_order_and_a_roster_with_everyone_on_the_job_keep_their_bytes() {
     let game = Game::new();
     let state = serde_json::to_string(&game.state).expect("written");
     assert!(!state.contains("off_the_job"));
+}
+
+/// The off-duty pair did no strike work. The full-time organizer is identifiable by
+/// the meeting's contacts, independently of the strike call at the old workplace.
+fn check_call(
+    game: &Game,
+    [paid, unpaid]: [OrganizationMemberId; 2],
+    learners: [OrganizationMemberId; 2],
+) {
+    assert_eq!(
+        met(game).full_time,
+        [
+            worked(paid),
+            OrganizerFullTimeRow {
+                turn: OrganizerFullTimeTurn::MoneyRanOut,
+                keep_micros: 0,
+                ..worked(unpaid)
+            },
+        ]
+    );
+    assert_eq!(
+        hours_given(game, paid),
+        (
+            organization::ASSIGNED_HOURS,
+            JOB_HOURS - organization::ASSIGNED_HOURS
+        )
+    );
+    assert_eq!(hours_given(game, unpaid), (organization::ASSIGNED_HOURS, 0));
+    assert_eq!(now(game, unpaid), None);
+    let call = game
+        .journal
+        .latest()
+        .expect("a period")
+        .receipts
+        .iter()
+        .find(|row| row.outcome == OrganizerOutcome::StrikeCalled)
+        .expect("the call was made");
+    let roster = &game.state.organization.as_ref().expect("a book").roster;
+    for id in learners.into_iter().chain([paid, unpaid]) {
+        let named = &roster.member(id).expect("on the roster").named_by;
+        assert_eq!(named.contains(&call.receipt_id), learners.contains(&id));
+    }
+    assert!(roster
+        .member(paid)
+        .expect("organizes full time")
+        .named_by
+        .contains(&met(game).receipt_id));
+}
+
+/// The younger learner needs a teacher beyond the organizer. Take both cadre out
+/// of the same saved period and the standing call alone must not count as work.
+fn check_without_teachers(
+    game: &Game,
+    teachers: [OrganizationMemberId; 2],
+    younger: OrganizationMemberId,
+) {
+    let mut short = game.reopen();
+    let from = short.state.period + 1;
+    for teacher in teachers {
+        short.held.insert(teacher, (from, from + 1));
+    }
+    let rows = short.quiet_turn();
+    let waiting = rows
+        .iter()
+        .find(|row| row.member == younger)
+        .expect("a learner");
+    assert_eq!(
+        (waiting.turn, waiting.turns),
+        (OrganizerLearnerTurn::NoTeacher, 1)
+    );
+}
+
+/// Two trained cadre leave their jobs, but the organization can keep only one. Its next two
+/// learners have both an organizer and a cadre beside them for a year with a standing strike call.
+#[test]
+fn a_strike_year_reopens_with_one_paid_cadre_and_one_returning_to_work() {
+    let mut game = Game::new();
+    for _ in 0..2 {
+        let member = game.name_from_the_crew();
+        game.fight_with(member);
+        for _ in 1..CADRE_TRAINING_TURNS {
+            game.quiet_turn();
+        }
+        assert!(game.cadre().contains(&member));
+    }
+    let [paid, unpaid] = game.cadre()[..] else {
+        panic!("two cadre, in roster order");
+    };
+    game.budget = PAY_A_HOUSEHOLD;
+    let rows = game.play_with(
+        OrganizerChoice::Agitate {
+            site: agitation::HEXAGON,
+        },
+        OrganizerMeetingOrder {
+            full_time: BTreeSet::from([paid, unpaid]),
+            train: Some(game.crew()),
+            ..OrganizerMeetingOrder::default()
+        },
+    );
+    let first = rows[0].member;
+    assert_eq!((rows[0].turns, rows[0].struggle), (1, None));
+
+    let rows = game.play_with(
+        OrganizerChoice::CallStrike {
+            workplace: Some(growth::THERE),
+            asked_steps: 1,
+        },
+        OrganizerMeetingOrder {
+            train: Some(game.crew()),
+            ..OrganizerMeetingOrder::default()
+        },
+    );
+    let second = rows
+        .iter()
+        .find(|row| row.member != first)
+        .expect("a second learner")
+        .member;
+    check_call(&game, [paid, unpaid], [first, second]);
+    check_without_teachers(&game, [paid, unpaid], second);
+    let mut resumed = game.reopen();
+    for turn in 2..=CADRE_TRAINING_TURNS {
+        let rows = game.quiet_turn();
+        assert_eq!(rows, resumed.quiet_turn());
+        assert_eq!(game.state, resumed.state);
+        assert_eq!(game.journal, resumed.journal);
+        assert_eq!(met(&game).full_time, [worked(paid)]);
+        let (assigned, contacts) = hours_given(&game, paid);
+        assert_eq!(assigned + contacts, JOB_HOURS);
+        assert!(game
+            .members()
+            .find(|member| member.id == unpaid)
+            .expect("retained")
+            .working_slice()
+            .is_some());
+        for (member, count) in [(first, turn + 1), (second, turn)] {
+            if count <= CADRE_TRAINING_TURNS {
+                let row = rows
+                    .iter()
+                    .find(|row| row.member == member)
+                    .expect("learning");
+                assert_eq!((row.turns, row.struggle), (count, Some(game.state.period)));
+            }
+            assert_eq!(
+                game.cadre().contains(&member),
+                count >= CADRE_TRAINING_TURNS
+            );
+        }
+    }
+    assert_eq!(game.cadre().len(), 4);
+    // Continue to the 52-period comparison point from another save after both promotions.
+    let mut promoted = game.reopen();
+    for _ in game.state.period..52 {
+        assert_eq!(game.quiet_turn(), promoted.quiet_turn());
+        assert_eq!(game.state, promoted.state);
+        assert_eq!(game.journal, promoted.journal);
+    }
+    assert_eq!(game.state.period, 52);
 }

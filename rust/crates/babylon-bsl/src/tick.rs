@@ -660,7 +660,7 @@ fn check_sources_servable(bindings: &[BindingDecl], defines: &DefinesEnv) -> Res
 /// served inside Pass 1 (`emit` never touches the graph; its payload
 /// evaluates against the same pre-state). An element minted in Pass 2 has no
 /// identity in Pass 1, so its name stands for a slot
-/// ([`crate::structural_verbs::shape`]).
+/// ([`crate::shape_verbs`]).
 ///
 /// # Errors
 ///

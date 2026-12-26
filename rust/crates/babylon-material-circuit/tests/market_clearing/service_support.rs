@@ -145,6 +145,8 @@ pub(crate) struct ServiceFixture {
     pub inputs_follow_labour: bool,
     /// Whether the policy serves workplaces' standing orders first (PER-395).
     pub workplaces_first: bool,
+    /// Limit service bids to the share of hours the workplace kept (PER-395).
+    pub services_follow_hours_worked: bool,
     /// A household's bid for a want spends at most the posted cost of what it asks (ADR389).
     pub want_budget: bool,
     /// No unit costs an account more than one of its households spends on it (ADR407).
@@ -187,6 +189,7 @@ impl ServiceFixture {
             second_price: second_posted(),
             inputs_follow_labour: false,
             workplaces_first: false,
+            services_follow_hours_worked: false,
         }
     }
 
@@ -480,7 +483,7 @@ impl ServiceFixture {
                     mechanize_on_reinvest: false,
                     mechanization: Vec::new(),
                     mechanization_industries: Vec::new(),
-                    services_follow_hours_worked: false,
+                    services_follow_hours_worked: self.services_follow_hours_worked,
                     hiring_reads_refused_services: self.service_inputs
                         == ServiceInputs::ReadingRefusals,
                     services_serve_workplaces_first: self.workplaces_first,

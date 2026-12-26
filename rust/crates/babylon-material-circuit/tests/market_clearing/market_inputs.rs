@@ -331,3 +331,99 @@ fn a_business_that_got_all_it_asked_for_is_bound_as_before() {
     assert_eq!(bound_of(&closes[0]), vec![(50, 50, HiringLimit::None)]);
     assert_eq!(closes.iter().map(made).collect::<Vec<_>>(), vec![50; 2]);
 }
+
+/// One business with 40 batches at 16 hours and one unit of utility each. The utility can make all
+/// 40 next period, even when it is short of hands in this one.
+fn striking_business() -> ServiceFixture {
+    let mut fixture = business(40);
+    fixture.business_hours = 16;
+    fixture.inputs_follow_labour = true;
+    fixture.service_inputs = ServiceInputs::ReadingRefusals;
+    fixture.services_follow_hours_worked = true;
+    fixture.workplaces_first = true;
+    fixture
+}
+
+/// Keep everyone on the rolls after the close so that the return tests the attendance plan itself.
+fn stoppage(fixture: &ServiceFixture, withheld_bps: u16) -> MaterialCircuitTransition {
+    use babylon_material_circuit::{
+        CircuitAccounting, PeriodOrders, StaffingMemberId, WithheldOrder,
+    };
+    let (catalog, opening) = fixture.build();
+    let mut orders = PeriodOrders::none(1);
+    if withheld_bps > 0 {
+        orders.withheld.push(WithheldOrder {
+            member_id: StaffingMemberId::from_bytes(support::site(BUSINESS).as_bytes()),
+            share_bps: withheld_bps,
+        });
+    }
+    let closed = babylon_material_circuit::close_material_period_with_orders(
+        &catalog, &opening, None, &orders,
+    )
+    .expect("the stoppage closes");
+    let CircuitAccounting::Monetary(economy) = opening.accounting else {
+        panic!("the business pays wages");
+    };
+    let labor = opening
+        .labor
+        .into_iter()
+        .filter(|row| row.period == 2)
+        .collect();
+    let members = economy
+        .member_labor
+        .into_iter()
+        .filter(|row| row.period == 2)
+        .collect();
+    closed
+        .finish_with_workforce(&catalog, labor, members)
+        .expect("the second period opens")
+}
+
+#[test]
+fn a_service_the_business_held_back_for_a_stoppage_was_not_refused() {
+    let fixture = striking_business();
+    for (share, bought) in [(0, 40), (5_000, 20), (10_000, 0)] {
+        let closed = stoppage(&fixture, share);
+        let own = bought_at(&closed, UTILITY);
+        // The provider still plans for all 40. The business bids for what the people who stayed can use.
+        assert_eq!((own[0].0, own[0].1, own[0].2), (40, bought, bought));
+        assert_eq!(bound_of(&closed), vec![(640, 640, HiringLimit::None)]);
+        let (catalog, _) = fixture.build();
+        let back = babylon_material_circuit::advance_material_circuit(&catalog, &closed.state)
+            .expect("the people go back");
+        let row = back
+            .member_labor_use
+            .iter()
+            .find(|row| row.site_id == support::site(BUSINESS))
+            .expect("the business's crew");
+        assert_eq!(
+            (row.available_hours, row.planned_hours, row.attended_hours),
+            (640, 640, 640)
+        );
+    }
+}
+
+#[test]
+fn a_partial_walkout_still_counts_what_the_provider_actually_refused() {
+    let mut fixture = striking_business();
+    fixture.utility_hours = Some(10);
+    let closed = stoppage(&fixture, 5_000);
+    let own = bought_at(&closed, UTILITY);
+    assert_eq!((own[0].0, own[0].1, own[0].2), (40, 10, 10));
+    // 20 held for the return, 10 delivered and half of the 10 refused give 35 batches.
+    assert_eq!(bound_of(&closed), vec![(640, 35 * 16, HiringLimit::Inputs)]);
+}
+
+#[test]
+fn another_provider_filling_the_partial_walkouts_bid_leaves_no_refusal() {
+    let mut fixture = striking_business();
+    fixture.utility_hours = Some(10);
+    fixture.second_utility = Some(100);
+    fixture.business_caps = (100, 0);
+    let closed = stoppage(&fixture, 5_000);
+    let own = bought_at(&closed, UTILITY);
+    let moved = bought_at(&closed, SECOND);
+    assert_eq!((own[0].0, own[0].1, own[0].2), (40, 10, 10));
+    assert_eq!((moved[0].0, moved[0].1, moved[0].2), (10, 10, 10));
+    assert_eq!(bound_of(&closed), vec![(640, 640, HiringLimit::None)]);
+}

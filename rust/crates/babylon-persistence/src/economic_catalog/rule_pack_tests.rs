@@ -270,8 +270,8 @@ fn the_game_keeps_its_class_theory_beside_its_prisons() {
         let text = std::str::from_utf8(&pack).expect("the rules are text");
         assert_eq!(
             text.matches("\n(intrinsic floor ").count(),
-            usize::from(abroad || held),
-            "a roster declares `floor` once"
+            1,
+            "a roster declares `floor` once, in hunger's rules"
         );
     }
     let none = rules(ClassTheory::Left);

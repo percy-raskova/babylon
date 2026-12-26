@@ -917,6 +917,7 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> ReplayT
     ) -> Result<(), ReplayTickError> {
         use crate::company_graph::{FIELDS, SELECTED_PORTFOLIO, SELECTION_PERIOD};
         use crate::food_stamps;
+        use crate::hunger;
         use crate::material_replay::portfolios::DECISION_RULE;
         use crate::material_replay::MaterialBaseError;
         use crate::material_staffing::{STAFFING_FIELDS, STANDING_FIELDS};
@@ -954,6 +955,16 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> ReplayT
                     {
                         return Err(ReplayTickError::MaterialBase(
                             MaterialBaseError::CompanyFieldOwner {
+                                rule_id: rule_id.clone(),
+                                field,
+                            },
+                        ));
+                    }
+                    if field == hunger::FOOD_SHORT
+                        || (field == hunger::STARVED && rule_id != hunger::DECISION_RULE)
+                    {
+                        return Err(ReplayTickError::MaterialBase(
+                            MaterialBaseError::HungerFieldOwner {
                                 rule_id: rule_id.clone(),
                                 field,
                             },

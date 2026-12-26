@@ -1,0 +1,19 @@
+; ENGINE FIXTURE, not game content: money held in fields. `on-the-line` has
+; exactly what the test asks of it, `below` has a little less, and nobody
+; lives in `empty`. The one constant has no `:cap`.
+(scenario social-class/engine-money
+  (defvocabulary NodeType (SOCIAL_CLASS))
+  (deffield social-class/population int extensive)
+  (deffield social-class/wealth currency extensive)
+  (deffield social-class/need currency intensive)
+  (deffield social-class/clears int intensive)
+  (defconst vitality/spendable 0.9r)
+  (node on-the-line NodeType/SOCIAL_CLASS
+    (social-class/population 10) (social-class/wealth 100$) (social-class/need 9$)
+    (social-class/clears 0))
+  (node below NodeType/SOCIAL_CLASS
+    (social-class/population 10) (social-class/wealth 99$) (social-class/need 9$)
+    (social-class/clears 1))
+  (node empty NodeType/SOCIAL_CLASS
+    (social-class/population 0) (social-class/wealth 5$) (social-class/need 9$)
+    (social-class/clears 0)))

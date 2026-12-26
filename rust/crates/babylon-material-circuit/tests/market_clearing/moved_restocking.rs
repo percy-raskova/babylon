@@ -326,3 +326,40 @@ fn a_maker_that_no_row_names_is_asked_over_the_buyer_s_way_to_it() {
     let (_, closed) = close(&fixture);
     assert_eq!(rows(&closed), vec![(100, 10)]);
 }
+
+#[test]
+fn the_soonest_maker_gets_the_shortfall_in_either_order_of_the_named_makers() {
+    // The two named makers are dealt 60 and 40. The second has room under its cap,
+    // but a maker one period nearer can send all 50 that the short maker cannot.
+    let short = (10, 90, 1);
+    let far = (1000, 60, 2);
+    let near = (1000, 0, 1);
+    for (makers, expected) in [
+        ([short, far, near], [(60, 10), (40, 40), (50, 50)]),
+        ([far, short, near], [(40, 40), (60, 10), (50, 50)]),
+    ] {
+        let mut fixture = by_periods(&makers, 1_000_000);
+        fixture.beside = vec![2];
+        let (opening, closed) = close(&fixture);
+        assert_eq!(rows(&closed), expected);
+        let target = closed.procurement[0].target_stock;
+        assert_eq!(
+            moved_asks(&closed),
+            vec![(closed.procurement[2].order_id, target, 50)]
+        );
+        assert_eq!(total(&opening), total(&closed.state));
+    }
+}
+
+#[test]
+fn a_route_preference_alone_does_not_drop_a_short_makers_carry() {
+    let mut shares = fixture(false, [10, 1000], vec![buyer(1_000_000, 100)]);
+    shares.caps = vec![90, 60];
+    let (_, control) = close(&shares);
+    assert_eq!(rows(&control), [(60, 10), (60, 60)]);
+    shares.soonest = true;
+    let (opening, closed) = close(&shares);
+    assert_eq!(rows(&closed), rows(&control));
+    assert_eq!(total(&opening), total(&closed.state));
+    assert_eq!(moved_asks(&closed), vec![]);
+}

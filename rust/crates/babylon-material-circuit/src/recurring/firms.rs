@@ -606,7 +606,11 @@ fn restock_at_market_price(
             let allowed = part
                 .checked_add(group.carry)
                 .ok_or(MaterialCircuitError::Arithmetic)?;
-            available[slot] = Some(allowed);
+            // Only the pass over routes may rank makers by travel time. Keep the
+            // carry when that pass is off, even if the catalog names a preference.
+            if accepted.moving.is_none() || !moved::soonest_first(market.catalog) {
+                available[slot] = Some(allowed);
+            }
             position.desired = position.desired.min(allowed).min(policy.maximum_purchase);
         }
         let purse = spendable(state, &accepted.owing, policy)?;

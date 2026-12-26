@@ -17,6 +17,7 @@ use crate::CompanyBasisMovement;
 use crate::CompanyPortfolioRegister;
 use crate::CompanyPortfolioSelection;
 use crate::HouseholdLifecycleReceipt;
+use crate::ResidentWorkforceAttrition;
 use crate::StarvedHousehold;
 
 use crate::agency_attendance::PendingAgency;
@@ -906,12 +907,20 @@ impl ClosedMaterialPeriod {
         members: &[PoolMembers],
         places: &[StaffingPlace],
     ) -> Result<PlaceStaffing, PlaceStaffingError> {
-        self.staff_in_places_under_contracts(catalog, opening, members, places, &BTreeSet::new())
+        self.staff_in_places_under_contracts(
+            catalog,
+            opening,
+            members,
+            places,
+            &BTreeSet::new(),
+            &[],
+        )
     }
 
     /// `staff_in_places` where a contract covers each workplace and unit of `contracted` at this close: where the
     /// catalog has employers move pay (PF4), none of those cuts its rate (PF11, ADR323 F6). The organization's book
-    /// keeps the contracts; the close knows only the workplaces they cover.
+    /// keeps the contracts. Pass the resident losses already taken from the staffing pools so the stop
+    /// rule counts only workers still there.
     ///
     /// # Errors
     /// As `staff_in_places`.
@@ -922,6 +931,7 @@ impl ClosedMaterialPeriod {
         members: &[PoolMembers],
         places: &[StaffingPlace],
         contracted: &BTreeSet<(SiteId, UnitId)>,
+        attrition: &[ResidentWorkforceAttrition],
     ) -> Result<PlaceStaffing, PlaceStaffingError> {
         refuse_unless_seeking(catalog, true)?;
         let bindings: Vec<StaffingPoolBinding> = opening
@@ -952,7 +962,7 @@ impl ClosedMaterialPeriod {
             }
             CircuitAccounting::PhysicalControl => (no_recipients, no_holders, 0, &[][..]),
         };
-        let stop = self.stop_round(catalog, opening, &wages)?;
+        let stop = self.stop_round(catalog, opening, &wages, attrition)?;
         let no_limits = BTreeMap::new();
         let rules = PlaceRules {
             recipients: &recipients,
@@ -1000,6 +1010,7 @@ impl ClosedMaterialPeriod {
         catalog: &MaterialCatalog,
         opening: &StaffingState,
         wages: &BTreeMap<SiteId, i128>,
+        attrition: &[ResidentWorkforceAttrition],
     ) -> Result<Option<StopRound>, PlaceStaffingError> {
         if !asks_for(catalog, AdjustmentRule::StopWithoutPay) {
             return Ok(None);
@@ -1009,7 +1020,7 @@ impl ClosedMaterialPeriod {
         else {
             return Err(MaterialCircuitError::MarketClearingInvariant.into());
         };
-        let withheld = crate::orders::withheld_by_site(&self.transition.orders)?;
+        let withheld = crate::orders::withheld_for_staffing(&self.transition.orders, attrition)?;
         let round = crate::adjustment::test_workplaces(
             economy,
             &self.transition.member_labor_use,

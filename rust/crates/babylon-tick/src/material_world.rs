@@ -12,6 +12,7 @@ mod campaign_slates_tests;
 mod city_pd;
 pub mod city_pd_detention;
 pub(crate) mod city_pd_execution;
+mod city_pd_hours;
 pub mod city_pd_stoppage;
 #[cfg(test)]
 mod county_debt_bind_tests;

@@ -129,7 +129,7 @@ fn funding_body(
         - arrears_after)
         .clamp(0, due);
     let share = after.force_share();
-    let budget = state_tree_turn::force_budget_paid(&pd.config, share)
+    let budget = state_tree_turn::force_budget_paid(&pd.config, pd.paid_share(next.state()))
         .map_err(|_| EventError::InputMismatch)?;
     let full = state_tree_turn::force_budget_paid(&pd.config, None)
         .map_err(|_| EventError::InputMismatch)?;

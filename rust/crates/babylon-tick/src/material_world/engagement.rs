@@ -19,7 +19,6 @@ use babylon_practice_contract::{
 };
 
 use super::doctrine_purchase;
-use super::state_tree_turn;
 use super::{CityPdRegister, MaterialWorldError};
 
 /// The county `config`'s organization fights its engagements in, as its five-digit FIPS code: its
@@ -39,13 +38,13 @@ pub(crate) fn engagement_county(
     doctrine_purchase::home_county(state, config).map(|county| county.geoid().as_bytes())
 }
 
-/// The share of City PD's payroll the county paid at the last opening, in basis points, as `circuit` closed: its patrols
+/// City PD's usable share at the last close, in basis points. Its patrols
 /// shrink with it (ADR504 R2). The whole where the campaign plays no City PD, or its county keeps no book of debts or
 /// has not paid the force's row yet.
 #[must_use]
 pub(crate) fn paid_bps(city_pd: Option<&CityPdRegister>, circuit: &MaterialCircuitState) -> u16 {
     city_pd
-        .and_then(|pd| state_tree_turn::force_share(&pd.config, circuit))
+        .and_then(|pd| pd.paid_share(circuit))
         .filter(|(paid, asked)| *asked > 0 && (0..=*asked).contains(paid))
         .and_then(|(paid, asked)| {
             // Rounded up, so a share that pays a whole officer never loses them to the rounding.

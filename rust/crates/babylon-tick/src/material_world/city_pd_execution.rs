@@ -137,6 +137,9 @@ fn close_period(
     file_detention_outcome(candidate, &mut pd, period)?;
     let roll = visit_roll(odds, rng, &pd.config, period)?;
     let forces = *candidate.forces();
+    // Engagements this period used the opening share. The tree now sees this
+    // close's hours and the next period opens with the same reading.
+    pd.office_hours = candidate.city_pd_office_hours;
     pd.decide_next(
         catalog,
         candidate.register().state(),

@@ -1,5 +1,7 @@
 //! Resolver-bound private opponent state for the material register.
 
+use super::city_pd_hours::OfficeHours;
+
 use babylon_graph::dossier::Dossier;
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_location::EconomicLocation;
@@ -59,6 +61,8 @@ pub struct CityPdRegister {
     /// plays the act (ADR344 R1). Absent, the register's bytes are those it had before the act
     /// existed. It is kept only beside the State's tree, whose node opens the act.
     pub detention: Option<CityPdDetentionRecord>,
+    /// The office's wage-paid fraction if it limits the force more than the county's grant.
+    pub(super) office_hours: Option<OfficeHours>,
 }
 
 /// Original admitted decision and actual detached outcome for one visit attempt.
@@ -79,6 +83,15 @@ pub(crate) struct CityPdPeriodInputs<'a> {
 }
 
 impl CityPdRegister {
+    /// City PD's usable share after both the county transfer and the office's payroll.
+    /// The county's book continues to report the actual money transferred.
+    #[must_use]
+    pub fn paid_share(&self, material: &MaterialCircuitState) -> Option<(i128, i128)> {
+        self.office_hours
+            .map(OfficeHours::share)
+            .or_else(|| super::state_tree_turn::force_share(&self.config, material))
+    }
+
     pub(crate) fn decide_next(
         &mut self,
         catalog: &MaterialCatalog,
@@ -119,7 +132,7 @@ impl CityPdRegister {
         if let Some(record) = &self.state_tree {
             let turn = super::state_tree_turn::state_tree_turn_paid(
                 &self.config,
-                super::state_tree_turn::force_share(&self.config, material),
+                self.paid_share(material),
                 forces,
                 &self.state.cases,
                 record,
@@ -286,6 +299,7 @@ impl CityPdRegister {
             attempts: vec![],
             state_tree: None,
             detention: None,
+            office_hours: None,
         };
         register.validate(catalog, material, 0, resolver)?;
         Ok(register)
@@ -300,6 +314,13 @@ impl CityPdRegister {
     ) -> Result<(), CityPdRegisterError> {
         babylon_practice_contract::validate_city_pd_config(&self.config)
             .map_err(|_| CityPdRegisterError::Binding)?;
+        if let Some(hours) = self.office_hours {
+            let grant = super::state_tree_turn::force_share(&self.config, material)
+                .ok_or(CityPdRegisterError::Payroll)?;
+            if completed_tick == 0 || !hours.binds(grant)? {
+                return Err(CityPdRegisterError::Payroll);
+            }
+        }
         self.validate_bindings()?;
         let balance = self.validate_accounts(catalog, material)?;
         self.validate_decision(material, completed_tick, resolver, balance)?;
@@ -799,6 +820,11 @@ pub(crate) fn encode(
         (Some(_), Some(_)) => 3,
         (None, Some(_)) => return Err(CityPdRegisterError::Framing),
     }];
+    // Tags 4, 5 and 6 carry the same sections plus the two office hour counts.
+    // Keep the earlier bytes exactly where the grant alone sets the budget.
+    if register.office_hours.is_some() {
+        output[0] += 3;
+    }
     section(
         &mut output,
         &babylon_practice_contract::encode_city_pd_config(&register.config)
@@ -871,6 +897,10 @@ pub(crate) fn encode(
                 .map_err(|_| CityPdRegisterError::Framing)?,
         )?;
     }
+    if let Some(hours) = register.office_hours {
+        append(&mut output, &hours.funded.to_be_bytes())?;
+        append(&mut output, &hours.normal.to_be_bytes())?;
+    }
     Ok(output)
 }
 
@@ -926,10 +956,11 @@ pub(crate) fn decode(
     }
     let resolver = resolver.ok_or(CityPdRegisterError::Binding)?;
     let mut cursor = Cursor { bytes, position: 0 };
-    let (with_tree, with_detention) = match cursor.array::<1>()? {
-        [1] => (false, false),
-        [2] => (true, false),
-        [3] => (true, true),
+    let [tag] = cursor.array::<1>()?;
+    let (with_tree, with_detention) = match tag {
+        1 | 4 => (false, false),
+        2 | 5 => (true, false),
+        3 | 6 => (true, true),
         _ => return Err(CityPdRegisterError::Framing),
     };
     let config = babylon_practice_contract::decode_city_pd_config(cursor.section()?)
@@ -984,6 +1015,14 @@ pub(crate) fn decode(
     } else {
         None
     };
+    let office_hours = if tag >= 4 {
+        Some(OfficeHours {
+            funded: u64::from_be_bytes(cursor.array()?),
+            normal: u64::from_be_bytes(cursor.array()?),
+        })
+    } else {
+        None
+    };
     if cursor.position != bytes.len() {
         return Err(CityPdRegisterError::Framing);
     }
@@ -998,6 +1037,7 @@ pub(crate) fn decode(
         attempts,
         state_tree,
         detention,
+        office_hours,
     };
     if encode(Some(&result), catalog, material, tick, Some(resolver))? != bytes {
         return Err(CityPdRegisterError::Framing);

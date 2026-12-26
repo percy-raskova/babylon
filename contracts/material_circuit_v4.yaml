@@ -1763,10 +1763,16 @@ financial_institutions:
     - Contributions require a captured claim, due period and positive amount; consume each due instruction once.
     - Acquired equity debits cash and raises contributor carrying basis and issuer contributed capital, never income.
     - Capture all contribution funding before credits; no same-phase circular funding.
-    - Without a budget rule (capped_in_order), public allocations consume cash above floor and finite current
-      appropriation in priority then canonical order; with cash_in_proportion, the budget's period_cap must be 0 and its
-      allocations and programs consume cash above floor, ranks lowest first, the first rank not covered cut in
-      proportion with the floor remainder going one micro-unit each in canonical order.
+    - A capped_in_order account without a debt book pays rows from cash above its floor within its current
+      appropriation, in priority and then canonical order. Under cash_in_proportion the budget's period_cap must be
+      zero. Allocations and programs draw cash above the floor, lowest ranks first. Divide the first short rank
+      proportionally, assigning leftover micro-units in canonical order.
+    - In a city with a debt book and a first-class AgencyPayroll row, the visit appropriation comes first after
+      borrowing. When creditors are protected, pay interest and arrears next. If cash falls short, share it across
+      the force payroll and other first-class offices in proportion to their capped offers. Give each leftover
+      micro-unit to the next eligible row in canonical order. A zero offer receives nothing. When the city protects
+      the force, keep payroll ahead of other offices and pay service after them. Relief stays last under both orders.
+      The force share in the debt book uses the payroll actually funded and the amount requested.
     - Household income support and provider operating grants produce paired expense and income only when paid.
     - Public capital support uses the separate finite contribution instruction and its equity claim.
     - One tax policy per payer, basis and public recipient. Without the extension, one tax policy per payer; with it,

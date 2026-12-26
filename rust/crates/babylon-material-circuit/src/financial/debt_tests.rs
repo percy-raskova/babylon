@@ -1,8 +1,8 @@
 use super::{DebtBook, DebtOrder, PublicDebtTerms};
 use crate::financial::debt;
 use crate::{
-    AccountId, OrganizationAccountId, PublicAccountId, PublicAllocation, PublicTransferTreatment,
-    SiteId,
+    AccountId, FinalDemandPrincipalId, MaterialCircuitError, OrganizationAccountId,
+    PublicAccountId, PublicAllocation, PublicTransferTreatment, SiteId,
 };
 use babylon_kernel::currency::Currency;
 
@@ -76,7 +76,7 @@ fn row(
 }
 
 #[test]
-fn the_order_puts_the_visit_first_and_the_claim_not_protected_after_the_grants() {
+fn the_visit_stays_first_and_the_force_shares_a_shortfall_after_creditors() {
     let site = AccountId::Site(SiteId::from_bytes([2; 32]));
     let rows = [
         row(site, PublicTransferTreatment::ProviderOperatingGrant, 0),
@@ -91,7 +91,7 @@ fn the_order_puts_the_visit_first_and_the_claim_not_protected_after_the_grants()
     // 25 for 30 of rows and 5 of service.
     assert_eq!(
         debt::ordered_payments(&rows, &offers, 5, 25, DebtOrder::Creditors),
-        Ok((vec![10, 0, 10], 5))
+        Ok((vec![5, 5, 10], 5))
     );
     assert_eq!(
         debt::ordered_payments(&rows, &offers, 5, 25, DebtOrder::Force),
@@ -314,4 +314,67 @@ fn the_bound_reads_a_year_of_receipts_so_one_poor_period_leaves_the_account_its_
     }
     assert_eq!(book.year.len(), 13);
     assert_eq!(book.receipts().micro_units(), 20, "the last period's");
+}
+
+#[test]
+fn a_short_city_shares_each_cut_between_the_force_and_its_other_offices_after_debt() {
+    let site = |n| AccountId::Site(SiteId::from_bytes([n; 32]));
+    let rows = [
+        row(site(2), PublicTransferTreatment::ProviderOperatingGrant, 0),
+        row(site(2), PublicTransferTreatment::AgencyPayroll, 0),
+        row(site(3), PublicTransferTreatment::ProviderOperatingGrant, 0),
+        row(site(4), PublicTransferTreatment::ProviderOperatingGrant, 0),
+        row(
+            AccountId::Household(FinalDemandPrincipalId::from_bytes([5; 32])),
+            PublicTransferTreatment::HouseholdIncomeSupport,
+            1,
+        ),
+    ];
+    let offers = [6, 9, 3, 0, 4].map(Currency::from_micro_units);
+    // At the credit limit, service consumes the first five. The funded fraction
+    // falls from full to zero. No money goes to the capped-out office.
+    for (cash, paid, service) in [
+        (27, [6, 9, 3, 0, 4], 5),
+        (24, [6, 9, 3, 0, 1], 5),
+        (23, [6, 9, 3, 0, 0], 5),
+        (17, [4, 6, 2, 0, 0], 5),
+        (11, [2, 3, 1, 0, 0], 5),
+        (5, [0, 0, 0, 0, 0], 5),
+        (3, [0, 0, 0, 0, 0], 3),
+    ] {
+        assert_eq!(
+            debt::ordered_payments(&rows, &offers, 5, cash, DebtOrder::Creditors),
+            Ok((paid.into(), service)),
+            "cash {cash}"
+        );
+    }
+    for cash in 0..=30 {
+        let (paid, debt) = debt::ordered_payments(&rows, &offers, 5, cash, DebtOrder::Creditors)
+            .expect("all rows fit");
+        assert_eq!(paid.iter().sum::<i128>() + debt, cash.min(27));
+        assert!(paid
+            .iter()
+            .zip(offers)
+            .all(|(&amount, offer)| (0..=offer.micro_units()).contains(&amount)));
+    }
+}
+
+#[test]
+fn without_a_force_row_a_short_account_keeps_its_grants_in_order() {
+    let rows = [2, 3].map(|tag| {
+        row(
+            AccountId::Site(SiteId::from_bytes([tag; 32])),
+            PublicTransferTreatment::ProviderOperatingGrant,
+            0,
+        )
+    });
+    let offers = [Currency::from_micro_units(10); 2];
+    assert_eq!(
+        debt::ordered_payments(&rows, &offers, 5, 17, DebtOrder::Creditors),
+        Ok((vec![10, 2], 5))
+    );
+    assert_eq!(
+        debt::ordered_payments(&rows, &offers[..1], 5, 17, DebtOrder::Creditors),
+        Err(MaterialCircuitError::FinancialInvariant)
+    );
 }

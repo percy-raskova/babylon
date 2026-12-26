@@ -6,7 +6,6 @@ use babylon_tick::material_world::MaterialWorldRegister;
 
 use super::super::ProductionProjectionError;
 use super::projection;
-use super::projection::{budgets, completed_totals};
 use crate::michigan_economy;
 use crate::production_observation::{CompletedProductionLabor, ProductionLaborAccount};
 use babylon_material_circuit::CapacityReservations;
@@ -216,12 +215,12 @@ fn multiplication_and_shared_sum_overflow_refuse_without_mutating_inputs() {
     let catalog = MaterialCatalog::try_new(definition).expect("valid definitions");
     let before = opening.clone();
     assert!(matches!(
-        completed_totals(
+        projection::completed_totals(
             &catalog,
             &opening,
             &receipt,
             None,
-            &budgets(&catalog, &opening)
+            &projection::budgets(&catalog, &opening)
                 .expect("the fixture call `budgets` succeeds for the authored inputs"),
             &super::super::equipment::EquipmentFacts::default()
         ),
@@ -241,12 +240,12 @@ fn multiplication_and_shared_sum_overflow_refuse_without_mutating_inputs() {
         row.produced_batches = 0;
     }
     assert!(matches!(
-        completed_totals(
+        projection::completed_totals(
             &catalog,
             &opening,
             &receipt,
             None,
-            &budgets(&catalog, &opening)
+            &projection::budgets(&catalog, &opening)
                 .expect("the fixture call `budgets` succeeds for the authored inputs"),
             &super::super::equipment::EquipmentFacts::default()
         ),
@@ -282,7 +281,7 @@ fn inconsistent_accounts_refuse_instead_of_publishing_negative_or_unattributed_t
     let mut duplicate_budget = opening.clone();
     duplicate_budget.labor.push(opening.labor[0].clone());
     assert_eq!(
-        budgets(&catalog, &duplicate_budget),
+        projection::budgets(&catalog, &duplicate_budget),
         Err(ProductionProjectionError::State)
     );
 }
@@ -502,4 +501,142 @@ fn hours_withheld_in_a_strike_stay_on_the_rolls_and_out_of_the_offer() {
     let (before, after) = (closed(&whole), closed(&struck));
     assert_eq!(after.used, before.used);
     assert_eq!(after.unused, before.unused + 5);
+}
+
+/// A zero public budget enables the receipt format recording orders, without funding wages.
+fn recurring_with_orders() -> Parts {
+    use babylon_kernel::currency::Currency;
+    use babylon_material_circuit::{
+        AccountId, CashAccount, HistoricalCostBook, MonetaryBook, PublicAccountId, PublicBudget,
+        PublicSpendingRule,
+    };
+
+    let (catalog, mut state) = crate::production_projection::recurring_fixture::materials();
+    let CircuitAccounting::Monetary(books) = &mut state.accounting else {
+        panic!("the recurring fixture keeps monetary books");
+    };
+    let public_account = PublicAccountId::from_bytes([9; 32]);
+    let zero = Currency::from_micro_units(0);
+    let mut cash = books.book.snapshot().accounts;
+    cash.push(CashAccount {
+        id: AccountId::Public(public_account),
+        cash: zero,
+    });
+    books.book = MonetaryBook::open(cash).expect("opens");
+    let costs = books.costs.snapshot();
+    books.costs = HistoricalCostBook::open(
+        &books.book,
+        costs.stocks,
+        costs.freight,
+        costs.equity,
+        costs.equipment,
+    )
+    .expect("costs");
+    books
+        .financial
+        .locations
+        .push(babylon_material_circuit::InstitutionLocation {
+            account: AccountId::Public(public_account),
+            location: "county:26163".parse().expect("Wayne"),
+        });
+    books.financial.public_budgets.push(PublicBudget {
+        public_account,
+        period_cap: zero,
+        cash_floor: zero,
+        rule: PublicSpendingRule::CashInProportion,
+    });
+    (catalog, state)
+}
+
+#[test]
+fn ordered_wage_changes_and_withheld_hours_reconcile_together() {
+    use babylon_kernel::currency::Currency;
+    use babylon_material_circuit::{LaborCompensation, PeriodOrders, RateOrder, WithheldOrder};
+
+    let (catalog, state) = recurring_with_orders();
+    let register = MaterialWorldRegister::try_new(&catalog, 0, state).expect("opens");
+    let opening = register.state();
+    let CircuitAccounting::Monetary(economy) = &opening.accounting else {
+        panic!("the recurring fixture keeps monetary books");
+    };
+    let term = &economy.employment[0];
+    let rate = Currency::from_micro_units(2);
+    let orders = PeriodOrders {
+        rates: vec![RateOrder {
+            site_id: term.site_id,
+            unit_id: term.unit_id,
+            rate,
+        }],
+        withheld: vec![WithheldOrder {
+            member_id: term.member_id,
+            share_bps: 5_000,
+        }],
+        ..PeriodOrders::none(opening.period)
+    };
+    let closed = babylon_material_circuit::close_material_period_with_orders(
+        &catalog, opening, None, &orders,
+    )
+    .expect("settlement and strike close");
+    let next = closed.next_period();
+    let mut labor: Vec<_> = opening
+        .labor
+        .iter()
+        .filter(|row| row.period == next)
+        .cloned()
+        .collect();
+    let mut members: Vec<_> = economy
+        .member_labor
+        .iter()
+        .filter(|row| row.period == next)
+        .cloned()
+        .collect();
+    // The successor has fewer hours on its rolls. Attendance belongs to the opening.
+    labor
+        .iter_mut()
+        .find(|r| r.site_id == term.site_id)
+        .expect("site")
+        .available = 1;
+    members
+        .iter_mut()
+        .find(|r| r.member_id == term.member_id)
+        .expect("member")
+        .available_hours = 1;
+    let transition = closed
+        .finish_with_workforce(&catalog, labor, members)
+        .expect("next period opens");
+    let bytes = material_world::encode_material_receipts(&catalog, opening.period, &transition)
+        .expect("receipts encode");
+    let receipt = material_world::decode_material_receipts(&bytes).expect("receipts decode");
+    let member = receipt
+        .member_labor_use
+        .iter()
+        .find(|r| r.member_id == term.member_id)
+        .expect("striker");
+    assert_eq!(member.compensation, LaborCompensation::Wage(rate));
+    assert_eq!(member.available_hours, 2);
+    assert_eq!(receipt.withheld[0].withheld_hours, 2);
+    let state = &transition.state;
+    crate::site_financial_statements::project_period(opening, state, &receipt)
+        .expect("site statements balance");
+    projection::validate_completed_labor(&catalog, opening, state, &receipt)
+        .expect("the effective rate and withheld hours both apply");
+    let changes: [fn(&mut MaterialTickReceipts); 9] = [
+        |r| r.rates.clear(),
+        |r| r.rates[0].old_rate = r.rates[0].new_rate,
+        |r| r.rates[0].rows += 1,
+        |r| r.rates[0].period += 1,
+        |r| r.rates.push(r.rates[0]),
+        |r| r.rates[0].new_rate = Currency::from_micro_units(3),
+        |r| r.rates[0].new_rate = Currency::from_micro_units(0),
+        |r| r.rates[0].site_id = SiteId::from_bytes([99; 32]),
+        |r| r.withheld.clear(),
+    ];
+    for change in changes {
+        let mut bad = receipt.clone();
+        change(&mut bad);
+        assert_eq!(
+            projection::validate_completed_labor(&catalog, opening, state, &bad),
+            Err(ProductionProjectionError::History)
+        );
+    }
 }

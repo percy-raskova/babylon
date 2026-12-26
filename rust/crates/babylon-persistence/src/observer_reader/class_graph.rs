@@ -170,6 +170,18 @@ pub struct ClassSurvival {
     /// commands hours beyond those given, paid out of imperial rent.
     pub won_raise_in_rent_micros: u64,
     pub movement: MovementStanding,
+    /// `None` for a period kept before the break-up was read (ADR394).
+    pub breakup: Option<ClassBreakup>,
+}
+
+/// What a class lost since the period before, as `decomposition/labour-aristocracy` stored it on the
+/// class's body (ADR394). Only the labour aristocracy ever loses either.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ClassBreakup {
+    /// The persons it held a period earlier beyond those it holds.
+    pub fell_out: u64,
+    /// The imperial rent it had a period earlier beyond what it has, in millionths of an hour.
+    pub imperial_rent_lost_micros: u64,
 }
 
 /// A relation's persons by where their households survive this period (ledger 1.2, ADR366).
@@ -510,6 +522,8 @@ const WEIGHED_HOURS: [(&str, &str); 2] = [
     ),
 ];
 const WON_IN_RENT: &str = "class-body/won-raise-in-rent";
+const FELL_OUT: &str = "class-body/fell-out";
+const RENT_LOST: &str = "class-body/imperial-rent-lost";
 
 /// The bits below the exponent of a binary64.
 const FRACTION_BITS: u64 = 52;
@@ -719,11 +733,20 @@ fn read_survival(body: &StoredBody) -> Reading<ClassSurvival> {
     } else {
         None
     };
+    let breakup = if body.values.contains_key(FELL_OUT) {
+        Some(ClassBreakup {
+            fell_out: amount(&body.values, FELL_OUT)?,
+            imperial_rent_lost_micros: amount(&body.values, RENT_LOST)?,
+        })
+    } else {
+        None
+    };
     Ok(ClassSurvival {
         now: weighing(body, |(now, _)| now)?,
         before,
         won_raise_in_rent_micros: body_money(body, WON_IN_RENT)?,
         movement,
+        breakup,
     })
 }
 
@@ -1401,6 +1424,8 @@ impl<'g> KeptGraph<'g> {
         let weighed = |qname: &str| {
             qname == BODY_MOVEMENT
                 || qname == WON_IN_RENT
+                || qname == FELL_OUT
+                || qname == RENT_LOST
                 || WEIGHED_MONEY
                     .iter()
                     .chain(&WEIGHED_HOURS)

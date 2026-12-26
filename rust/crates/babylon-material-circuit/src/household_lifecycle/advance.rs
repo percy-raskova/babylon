@@ -173,12 +173,15 @@ impl HouseholdLifecyclePosition {
         self.schedule(period, UNTIL_65[2], first[1])?;
         Ok(ages)
     }
-    pub(super) fn next(
+    /// The close of one account: its births, deaths and birthdays, then the persons `starved` by
+    /// hunger beyond those deaths. Returns the flows, every death counted, and the hunger deaths.
+    pub(super) fn advance(
         &mut self,
         rates: HouseholdLifecycleRates,
         period: u64,
         households: u64,
-    ) -> Result<HouseholdLifecycleReceipt> {
+        starved: u64,
+    ) -> Result<(HouseholdLifecycleReceipt, ResidentAges)> {
         self.validate(period)?;
         let opening = self.ages;
         let (births, birth_remainder) = fraction(
@@ -197,6 +200,11 @@ impl HouseholdLifecyclePosition {
                 self.death_remainders[i],
             )?;
             *n -= deaths[i];
+        }
+        let hunger = hunger_deaths(starved, alive)?;
+        for (i, dead) in hunger.into_iter().enumerate() {
+            alive[i] -= dead;
+            deaths[i] += dead;
         }
         let tracked = self.dated_survivors(period - 1, opening, deaths)?;
         let ages = self.birthdays(period, alive, tracked, births)?;
@@ -226,6 +234,20 @@ impl HouseholdLifecyclePosition {
         self.previous_households = households;
         self.ages = closing;
         self.birth_remainder = birth_remainder;
-        Ok(row)
+        Ok((row, ResidentAges::from_array(hunger)))
     }
+}
+
+/// The persons who died of hunger by age: `starved` shared over the living by their number in each
+/// band, never more than the living. No band is assumed to go hungry first.
+fn hunger_deaths(starved: u64, alive: [u64; 4]) -> Result<[u64; 4]> {
+    let living = ResidentAges::from_array(alive).persons()?;
+    let dead = starved.min(living);
+    if dead == 0 {
+        return Ok([0; 4]);
+    }
+    crate::staffing::proportional_shares(dead, &alive)
+        .map_err(|_| INVALID)?
+        .try_into()
+        .map_err(|_| INVALID)
 }

@@ -61,14 +61,6 @@ const SOLO_PACKS: &[(&str, &str, &str)] = &[
         include_str!("../../content/scenarios/dispossession-conformance.bscn"),
         include_str!("../../content/rules/dispossession.bsl"),
     ),
-    (
-        // #491 T5+T6 (the rung-ladder train): the pack's conformance test
-        // loads it solo, no prelude (`vitality_attrition_conformance.rs`'s
-        // `run_once(SCENARIO, RULE)`).
-        "vitality-attrition",
-        include_str!("../../content/scenarios/vitality-attrition-conformance.bscn"),
-        include_str!("../../content/rules/vitality-attrition.bsl"),
-    ),
 ];
 
 /// The one multi-file co-load that a committed test loads. Its `name` is a

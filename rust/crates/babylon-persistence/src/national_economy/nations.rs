@@ -231,3 +231,7 @@ mod replay;
 #[cfg(test)]
 #[path = "nations_tests.rs"]
 mod tests;
+
+#[path = "nations_records.rs"]
+mod records;
+pub use records::{WayneRecordEstimate, WayneRecordPolicy};

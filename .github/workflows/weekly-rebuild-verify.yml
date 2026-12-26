@@ -1,4 +1,4 @@
-name: Check hiring, supplier routes and staffing
+name: Post-merge strike recovery on dev and supplier routes
 # Manual test branch only. Never merge this file.
 on:
   workflow_dispatch:
@@ -23,12 +23,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - trial: household-moves
-            revision: 881497ca37bc65a3f0232d07431264dd8dfc116c
+          - trial: merged-dev-1480
+            revision: d466aaa4bf66772ce9e2b77e10de3239ccf30b91
           - trial: supplier-routes-1479
-            revision: 61a6e9e0cedc211356493cb8e27e4a256321a64d
-          - trial: service-bids-1480
-            revision: 8eedcc54efc1bf9426e73f46af58c5178947d1e6
+            revision: b4828578e54133c4fbbe037069911d0ad3fe3d12
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -65,25 +63,11 @@ jobs:
         run: |
           test "$(git rev-parse HEAD)" = "$EXPECTED"
           echo "Checking $EXPECTED"
-      - name: Reconcile home and workplace
-        if: matrix.trial == 'household-moves'
-        working-directory: rust
-        timeout-minutes: 90
-        run: |
-          set -euo pipefail
-          cargo test --release --locked -p babylon-tick --lib moving_a_person_keeps_their_household_and_residence -- --nocapture | tee "$RUNNER_TEMP/guard.log"
-          grep -Fq 'test result: ok. 1 passed; 0 failed;' "$RUNNER_TEMP/guard.log"
-          cargo test --release --locked -p babylon-persistence --lib adjusted_tests::work_and_home -- --nocapture | tee "$RUNNER_TEMP/table.log"
-          grep -Fq 'test result: ok. 4 passed; 0 failed;' "$RUNNER_TEMP/table.log"
-          cargo test --release --locked -p babylon-persistence --lib the_adjusted_country_s_staffing_accounts_carry_its_moves -- --ignored --nocapture | tee "$RUNNER_TEMP/staff.log"
-          grep -Fq 'test result: ok. 1 passed; 0 failed;' "$RUNNER_TEMP/staff.log"
-          test "$(grep -c 'WORK AND HOME ' "$RUNNER_TEMP/staff.log")" -eq 3
       # ADR343 G8: the country's largest maker of materials stops for periods
       # 6 to 11, long enough to outlast the finished goods it holds. Both runs
       # play 32 periods under one session name, so they are the same run until
       # the stoppage begins and the fade can be read well after it ends.
       - name: Run the stoppage on the tick
-        if: matrix.trial != 'household-moves'
         timeout-minutes: 280
         env:
           BABYLON_TICK_PERIODS: "32"
@@ -112,6 +96,9 @@ jobs:
           logs = Path(sys.argv[1])
           result = criterion_4(*(load_strike(logs/f"strike-{s}.log") for s in ("on", "off")))
           print("ADR343 result", result)
+          import os
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as report:
+              print("```", result, "```", sep="\n", file=report)
           if result.status != "PASS":
               raise SystemExit(1)
           PY

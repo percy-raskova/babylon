@@ -48,6 +48,16 @@ pub(super) fn has_entry(client: &OrganizerClient, session: &ObserverSession) -> 
     super::strike_fund::has_entry(client, session)
 }
 
+/// A workplace of the county by the name its record gives it.
+pub(super) fn place(view: &OrganizerView, terms: OrganizerStrikeTerms) -> String {
+    let named = view
+        .county_workplaces
+        .iter()
+        .any(|row| row.workplace == terms)
+        || view.other_strike_workplaces.contains(&terms);
+    workplace_name(view, named.then_some(terms))
+}
+
 /// Whether `workplace` is a place the view lets us call: our own (`None`), or another where the
 /// roster holds members (R1).
 fn offered(view: &OrganizerView, workplace: Option<OrganizerStrikeTerms>) -> bool {

@@ -2741,3 +2741,97 @@ fn the_neighbourhoods_district_is_one_of_the_commissions_seats() {
         "a game may write no district: its organizer then does not campaign"
     );
 }
+
+/// The game's defines, and its `[stocks_by_trade]` table (ADR460) from its header to the end of its block.
+fn defines_with_stocks_table() -> (String, String) {
+    let defines = game_defines();
+    let start = defines
+        .find("[stocks_by_trade]\n")
+        .expect("the game gives its stocks");
+    let end = defines[start..]
+        .find("\n\n")
+        .expect("another table follows the stocks")
+        + 1;
+    let table = defines[start..start + end].to_owned();
+    (defines, table)
+}
+
+/// ADR460: a trade orders up to the period a delivery takes and what it holds at a close, never less than the
+/// two periods every trade had, and keeps of its own product what its trade does.
+#[test]
+fn each_trade_keeps_the_stocks_its_trade_keeps_and_no_less_than_two_periods_of_supplies() {
+    let (defines, table) = defines_with_stocks_table();
+    let policy = NationalGamePolicy::parse(&defines).expect("the game's policy");
+    for trade in TradeSet::Twelve.functions() {
+        assert!(
+            policy.supplies_target_bps(*trade) >= 20_000,
+            "{trade:?} would run dry in a period when nothing has gone wrong"
+        );
+    }
+    let supplies = |trade| policy.supplies_target_bps(trade);
+    assert_eq!(supplies(EconomicFunction::Food), 20_000);
+    assert_eq!(supplies(EconomicFunction::Manufacturing), 23_557);
+    assert_eq!(supplies(EconomicFunction::CapitalGoods), 34_079);
+    let finished = |trade| policy.finished_stock_bps(trade);
+    assert_eq!(finished(EconomicFunction::ConsumerGoods), 4_737);
+    assert_eq!(finished(EconomicFunction::Manufacturing), 6_338);
+    assert_eq!(policy.shop_target_bps(), 20_000);
+
+    // Without the table every trade keeps what it did: two periods of supplies and one of its product.
+    let without = replace_once(&defines, &table, "");
+    let policy = NationalGamePolicy::parse(&without).expect("the table is not required");
+    assert_eq!(policy.stocks_by_trade, None);
+    for trade in TradeSet::Twelve.functions() {
+        assert_eq!(policy.supplies_target_bps(*trade), 20_000);
+        assert_eq!(policy.finished_stock_bps(*trade), 10_000);
+    }
+}
+
+#[test]
+fn the_stocks_by_trade_refuse_a_trade_out_of_place_and_a_figure_out_of_bounds() {
+    let (defines, table) = defines_with_stocks_table();
+    let refused = NationalGamePolicyError::Profile("stocks_by_trade".to_owned());
+    for (old, new) in [
+        // Under a period on hand a trade would stop with nothing wrong; over a year is no stock.
+        (
+            "supplies_bps = { business_services = 20366",
+            "supplies_bps = { business_services = 9999",
+        ),
+        (
+            "supplies_bps = { business_services = 20366",
+            "supplies_bps = { business_services = 130001",
+        ),
+        // A trade missing, one that keeps no table of its own, and one no country has.
+        (
+            "supplies_bps = { business_services = 20366, ",
+            "supplies_bps = { ",
+        ),
+        (
+            "supplies_bps = { ",
+            "supplies_bps = { distribution_transport = 10000, ",
+        ),
+        ("supplies_bps = { ", "supplies_bps = { smuggling = 10000, "),
+        // Finished goods are for makers of a stored good.
+        (
+            "finished_bps = { ",
+            "finished_bps = { business_services = 10000, ",
+        ),
+        (
+            "finished_bps = { capital_goods = 5764",
+            "finished_bps = { capital_goods = 0",
+        ),
+    ] {
+        expect_error_on(&replace_once(&defines, old, new), refused.clone());
+    }
+    let undated = replace_once(
+        &table,
+        "evidence_class = \"Derived\"",
+        "evidence_class = \"Observed\"",
+    );
+    expect_error_on(
+        &replace_once(&defines, &table, &undated),
+        NationalGamePolicyError::Evidence,
+    );
+    // The older country's defines keep one pace for every trade.
+    expect_error_on(&format!("{SOURCE}\n{table}"), refused);
+}

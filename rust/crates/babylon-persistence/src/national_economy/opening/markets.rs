@@ -239,9 +239,9 @@ fn post_offers(builder: &mut Builder<'_>) -> Result<()> {
                     minimum: price.minimum,
                     maximum: price.maximum,
                     step: price.step,
-                    target_stock: super::quantity(
-                        actor.planned_batches,
-                        pace::site_units(builder, &actor)?,
+                    target_stock: super::stock_for(
+                        super::quantity(actor.planned_batches, pace::site_units(builder, &actor)?)?,
+                        builder.policy.finished_stock_bps(actor.function),
                     )?,
                 },
                 CommodityKind::PeriodService { .. } => PricePolicy::ServiceResponsive {
@@ -385,7 +385,10 @@ fn reserve_retail_labor(builder: &mut Builder<'_>, site: SiteId, retail_hours: u
                 .kind,
             CommodityKind::Storable { .. }
         ) {
-            super::quantity(actor.planned_batches, recipe.output_units_per_batch)?
+            super::stock_for(
+                super::quantity(actor.planned_batches, recipe.output_units_per_batch)?,
+                builder.policy.finished_stock_bps(actor.function),
+            )?
         } else {
             0
         };
@@ -737,7 +740,7 @@ fn restock(
                 buyer: retailer,
                 key,
                 required,
-                buffer_periods: builder.policy.retailer_buffer_periods,
+                target_bps: builder.policy.shop_target_bps(),
             },
         )?;
     }
@@ -874,7 +877,7 @@ fn producers(
                         buyer: actor.site_id,
                         key,
                         required,
-                        buffer_periods: builder.policy.opening_input_periods,
+                        target_bps: builder.policy.supplies_target_bps(actor.function),
                     },
                 )?,
                 CommodityKind::PeriodService { .. } => {
@@ -1042,7 +1045,8 @@ pub(super) struct ProcurementNeed<'a> {
     pub(super) buyer: SiteId,
     pub(super) key: &'a str,
     pub(super) required: u64,
-    pub(super) buffer_periods: u64,
+    /// What the buyer holds and has on its way, in basis points of a period's use.
+    pub(super) target_bps: u64,
 }
 
 pub(super) fn primary_supplier(
@@ -1203,7 +1207,7 @@ pub(super) fn procure(
         buyer,
         key,
         required,
-        buffer_periods,
+        target_bps,
     } = need;
     let actor = builder
         .actors
@@ -1215,7 +1219,7 @@ pub(super) fn procure(
             buyer,
             key: key.to_owned(),
             required,
-            buffer_periods,
+            target_bps,
         });
         return Ok(());
     }
@@ -1238,7 +1242,7 @@ pub(super) fn procure(
     let domestic_cap = required
         .checked_sub(foreign_cap)
         .ok_or(NationalOpeningError::Arithmetic)?;
-    let target = super::quantity(required, buffer_periods)?;
+    let target = super::stock_for(required, target_bps)?;
     let floor = payroll(builder, buyer)?;
     for (supplier, cap) in [(primary, domestic_cap), (secondary, foreign_cap)] {
         if let Some(supplier) = supplier.filter(|_| cap > 0) {

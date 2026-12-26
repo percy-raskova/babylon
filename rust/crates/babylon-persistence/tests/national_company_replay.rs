@@ -1,6 +1,7 @@
-//! Real national finite-kernel decisions bind the following material close and its first cold restart.
+//! The companies' orders bind the following material close and its first cold restart.
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_graph::hypergraph_store::HypergraphStore;
+use babylon_graph::stable_element::StableElementKey;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_material_circuit::FinalDemandPrincipalId;
 use babylon_material_circuit::ResidentAges;
@@ -40,44 +41,46 @@ fn prepare(s: &MaterialReplaySession<HypergraphStore>) -> PreparedMaterialTick<H
     };
     s.prepare_advance(&a).expect("native closed period")
 }
-/// Join the actual choice carrier, independently decoded physical evidence and the authorized whole units.
-fn selected_limits(
+/// What each company's order lets it buy in the next period, from the order its script left on its node.
+fn ordered_limits(
     candidate: &PreparedMaterialTick<HypergraphStore>,
     register: &CompanyPortfolioRegister,
 ) -> BTreeMap<(SiteId, ProcessId), u64> {
-    let choices = &candidate.graph_report().report().choice_receipts;
-    let mut by_key: BTreeMap<_, _> = register
-        .companies
-        .iter()
-        .map(|r| {
-            (
-                company_graph::company_key("economy/national-world", r.company),
-                r,
-            )
-        })
-        .collect();
-    let mut limits = BTreeMap::new();
-    for choice in choices
-        .iter()
-        .filter(|r| r.rule_id() == "company/portfolio-investment")
-    {
-        let parent = by_key
-            .remove(choice.stable_carrier())
-            .expect("one sample per actual parent");
-        let ordinal = choice
-            .branches()
+    let graph = candidate.graph_report().result_stable_graph();
+    let field = |company, name: &str| {
+        let StableElementKey::Node { local_name, .. } =
+            company_graph::company_key("economy/national-world", company)
+        else {
+            panic!("a company's subject is a node");
+        };
+        let (_, _, bits) = graph
+            .rows()
+            .node_f64()
             .iter()
-            .position(|b| b.member == choice.selected_outcome())
-            .expect("selected branch in captured order");
-        assert_eq!(choice.branches().len(), 4);
-        assert!(parent.weights[ordinal] > 0);
-        assert!(parent.feasible[ordinal]);
-        assert_eq!(parent.period, 1);
-        for r in &parent.plans[ordinal] {
-            limits.insert((r.site, r.process), r.replacement + r.expansion);
+            .find(|(node, field, _)| *node == local_name && field == name)
+            .expect("the company's field");
+        company_graph::whole_number(f64::from_bits(*bits)).expect("a whole number")
+    };
+    let mut limits = BTreeMap::new();
+    for row in &register.companies {
+        assert_eq!(row.period, 1);
+        assert_eq!(field(row.company, company_graph::ORDER_PERIOD), 1);
+        let least_rate = field(row.company, company_graph::LEAST_RATE);
+        assert_eq!(
+            least_rate,
+            field(row.company, company_graph::MONEY_COST),
+            "the shipped script puts money in wherever it earns what it costs"
+        );
+        for plan in row.plan(least_rate).expect("a company's plan") {
+            let earned = row
+                .processes
+                .iter()
+                .find(|r| (r.site, r.process) == (plan.site, plan.process))
+                .expect("the plan's use");
+            assert!(earned.income.micro_units() >= 0, "no money goes to a loss");
+            limits.insert((plan.site, plan.process), plan.replacement + plan.expansion);
         }
     }
-    assert!(by_key.is_empty());
     limits
 }
 fn household_close(
@@ -118,7 +121,7 @@ fn household_close(
     closing
 }
 #[test]
-fn national_99_choices_bound_next_purchases_and_survive_full_checkpoint() {
+fn national_99_orders_bound_next_purchases_and_survive_full_checkpoint() {
     let capture =
         CapturedEconomicCatalog::capture(economic_catalog::national_catalog_input(), None)
             .expect("current company-enabled capture");
@@ -138,7 +141,7 @@ fn national_99_choices_bound_next_purchases_and_survive_full_checkpoint() {
         .company_portfolios()
         .expect("first observations");
     assert_eq!(register.companies.len(), 99);
-    let limits = selected_limits(&first, register);
+    let limits = ordered_limits(&first, register);
     let expected_first = *first.identity();
     let expected_choices = first.graph_report().report().choice_receipts.clone();
     live.commit_prepared_and_publish(&mut CollectingSink::default(), first, |_, _| {
@@ -149,14 +152,21 @@ fn national_99_choices_bound_next_purchases_and_survive_full_checkpoint() {
     let receipts = material_world::decode_material_receipts(second.material().receipt_bytes())
         .expect("period-two purchases");
     let mut compared = 0;
+    let mut bought = 0;
     for r in &receipts.investment {
         if members.contains(&r.site_id) {
             let limit = limits.get(&(r.site_id, r.process_id)).copied().unwrap_or(0);
             assert!(r.admitted_units <= limit);
+            bought += r.admitted_units;
             compared += 1;
         }
     }
     assert!(compared > 0);
+    // The machines are bought where they were allowed, whatever the country asked for in its second period.
+    println!(
+        "COMPANIES: allowed {}, bought {bought}",
+        limits.values().sum::<u64>()
+    );
     for row in &receipts.household_lifecycle {
         assert_eq!(
             first_demography.get(&row.principal_id),
@@ -190,9 +200,3 @@ fn national_99_choices_bound_next_purchases_and_survive_full_checkpoint() {
     assert_eq!(*resumed.identity(), expected_second);
     assert_eq!(resumed.identity().receipt_digest(), receipt_hash);
 }
-
-#[path = "support/company_scale.rs"]
-mod scale;
-
-#[path = "support/company_funded_expansion.rs"]
-mod funded_expansion;

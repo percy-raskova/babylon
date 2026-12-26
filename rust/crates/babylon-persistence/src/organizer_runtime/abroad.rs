@@ -7,6 +7,7 @@
 
 use babylon_graph::substrate::{GraphSubstrate, NodeId};
 use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
+use babylon_kernel::opposition::Sides;
 use babylon_tick::labour_access::{self, Cause, Holder};
 use serde::{Deserialize, Serialize};
 use std::result::Result as StdResult;
@@ -68,6 +69,24 @@ pub struct RegionStanding {
     pub aid_hours: u64,
     /// The hours of police that its government's taxes paid for. Not public.
     pub police_hours: u64,
+}
+
+impl RegionStanding {
+    /// The region's rulers against its movement (ADR420 R3): police hours times the hours back against the
+    /// movement's hours times the hours given. Where B leads, a region whose rulers live on a cut breaks away
+    /// (`imperial-rent/labour-access`). Hours back never count for more than the hours given, as in that rule.
+    #[must_use]
+    pub const fn sides(&self) -> Sides {
+        let back = if self.hours_back < self.hours_given {
+            self.hours_back
+        } else {
+            self.hours_given
+        };
+        Sides {
+            a: self.police_hours as u128 * back as u128,
+            b: self.movement_hours as u128 * self.hours_given as u128,
+        }
+    }
 }
 
 /// A region's limit: when it began, and how things stood in the region's last open period.

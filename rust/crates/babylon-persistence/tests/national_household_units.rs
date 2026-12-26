@@ -18,7 +18,7 @@ use babylon_material_circuit::{
 use babylon_persistence::economic_catalog;
 use babylon_persistence::economic_catalog::{
     CapturedEconomicCatalog, CatalogCapacity, CommodityLabel, CompiledEconomicOpening,
-    EconomicCatalogInput, EconomicOpening, SourceArtifact, SourceArtifactKind,
+    EconomicCatalogInput, EconomicOpening, ModRules, SourceArtifact, SourceArtifactKind,
 };
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::national_economy;
@@ -77,6 +77,8 @@ mod plan_terms;
 mod provider_plans;
 #[path = "support/public_accounts.rs"]
 mod public_accounts;
+#[path = "support/region_politics.rs"]
+mod region_politics;
 #[path = "support/reproduction.rs"]
 mod reproduction;
 #[path = "support/shared_custom_count.rs"]
@@ -3446,7 +3448,8 @@ fn a_strike_moves_its_suppliers_and_buyers_on_the_tick() {
 }
 
 /// The country a new national game plays, as the runs on the tick read it. `BABYLON_TICK_BILLS` (`on` or `off`)
-/// sets bills between businesses (PER-393) for a measuring run; unset, the game's own setting stands.
+/// sets bills between businesses (PER-393) for a measuring run; unset, the game's own setting stands. `BABYLON_TICK_MODS`
+/// names a mods folder whose figures the game takes (ADR460).
 fn captured_game() -> CapturedEconomicCatalog {
     captured_from(&game_defines())
 }
@@ -3464,11 +3467,26 @@ fn captured_game_with_orders_given() -> CapturedEconomicCatalog {
 }
 
 fn game_defines() -> Vec<u8> {
-    let defines = String::from_utf8(RecordedWorld::Game.defines(OPENING_GAME))
-        .expect("the game's defines are text");
-    let Ok(asked) = std::env::var("BABYLON_TICK_BILLS") else {
-        return defines.into_bytes();
+    let defines = with_bills_asked(RecordedWorld::Game.defines(OPENING_GAME));
+    let defines = match std::env::var("BABYLON_TICK_STOCKS").as_deref() {
+        Ok("off") => without_stocks_by_trade(&defines),
+        Ok("supplies") => with_supplies_alone(&defines),
+        _ => defines,
     };
+    let Some(folder) = std::env::var_os("BABYLON_TICK_MODS") else {
+        return defines;
+    };
+    ModRules::read_folder(Path::new(&folder))
+        .and_then(|mods| mods.compose_figures(&defines))
+        .expect("the folder's figures")
+}
+
+/// The defines with bills between businesses as `BABYLON_TICK_BILLS` asks.
+fn with_bills_asked(defines: Vec<u8>) -> Vec<u8> {
+    let Ok(asked) = std::env::var("BABYLON_TICK_BILLS") else {
+        return defines;
+    };
+    let defines = String::from_utf8(defines).expect("the game's defines are text");
     let (on, off) = ("\nbills = true\n", "\nbills = false\n");
     assert_eq!(
         defines.matches(on).count() + defines.matches(off).count(),
@@ -3481,6 +3499,46 @@ fn game_defines() -> Vec<u8> {
         other => panic!("BABYLON_TICK_BILLS is on or off, not {other}"),
     }
     .into_bytes()
+}
+
+/// The defines whose makers keep a whole period of what they make, as every maker did (ADR460): the trades still
+/// differ in their supplies.
+fn with_supplies_alone(defines: &[u8]) -> Vec<u8> {
+    let text = std::str::from_utf8(defines).expect("the game's defines are text");
+    let (before, rest) = text
+        .split_once("finished_bps = {")
+        .expect("the game writes the finished goods");
+    let (_, after) = rest.split_once('}').expect("the row ends");
+    let row = "capital_goods = 10000, consumer_goods = 10000, extraction = 10000, food = 10000, manufacturing = 10000";
+    format!("{before}finished_bps = {{ {row} }}{after}").into_bytes()
+}
+
+/// The defines without `[stocks_by_trade]` (ADR460): every trade keeps the same periods of stock.
+fn without_stocks_by_trade(defines: &[u8]) -> Vec<u8> {
+    let text = std::str::from_utf8(defines).expect("the game's defines are text");
+    let (lead, table) = text
+        .split_once("[stocks_by_trade]\n")
+        .expect("the game writes the table");
+    // The catalog captures the source bytes. Take the stock notes with the table and keep the next table's notes.
+    let (before, _) = lead
+        .rsplit_once("\n\n")
+        .expect("the stock notes start a paragraph");
+    let (_, after) = table
+        .split_once("\n\n")
+        .expect("the stock table ends a paragraph");
+    format!("{before}\n\n{after}").into_bytes()
+}
+
+#[test]
+fn removing_trade_stocks_keeps_the_other_tables_and_their_notes_byte_for_byte() {
+    let before = "[homes]\n\n";
+    let stocks = "# Stock notes\n[stocks_by_trade]\nevidence_class = \"Derived\"\n\n";
+    let after = "# Freight notes\n[freight.cargo.dry_bulk]\n";
+    let source = format!("{before}{stocks}{after}");
+    assert_eq!(
+        without_stocks_by_trade(source.as_bytes()),
+        format!("{before}{after}").into_bytes()
+    );
 }
 
 fn captured_from(defines: &[u8]) -> CapturedEconomicCatalog {
@@ -5151,10 +5209,12 @@ fn a_table_that_does_not_fit_the_opening_is_refused() {
 /// Budgets of public workplaces abroad at their own region's prices (ADR471 G1) then moved the foundation's alone.
 /// The Minor Outlying Islands, whose residents nobody has counted, opening with nobody (ADR473) then moved both.
 /// Offices, care and leisure taking their fuel through the power supplier (ADR510) then moved both.
+/// The company's cost of money replaces its old portfolio settings (ADR421), which moves both digests.
+/// The new ages of machines at the largest businesses change the foundation too (D261225-machine-ages).
 const DEALT_OPENING_CATALOG_DIGEST: &str =
-    "b26f2d6daf29e21c8f172254378869803d26939ed2cb8b1239c390c760e96d15";
+    "170578099446078b880d060001947e67d0cc7b5ddc6fe683834a8947184c72fc";
 const DEALT_OPENING_FOUNDATION_DIGEST: &str =
-    "7beee36537761e4481b5b74eea2608b349a43055548687ed2bfb7967e7613c0b";
+    "94e1ba5fb189298ad54ce5b9c880b7ffb39b9b75dbc63625a97d34785916632a";
 
 /// Task 13, step 1: a side file with no demand row compiles every byte of Task 12's opening, catalog and state.
 #[test]
@@ -5342,7 +5402,7 @@ const DEMAND_TEXT_SHA256: &str = "20ba5e1e5222dcbae296ee6b85af719080833375e65ee2
 
 /// The sha256 of the game's own side file's text, pinned as the rebuilt country's is.
 const GAME_DEMAND_TEXT_SHA256: &str =
-    "61d080fa6855e5e78d877e220c6fe9a507c9e5cc55bd16e7c0594d0000749d5d";
+    "28a414ac68c2b4f3f272bcd6b9141ce11e5ed4f3d5ce4601c26ffba35b6bcce7";
 
 /// The side file of the country a new national game plays (ADR373).
 const OPENING_GAME: &[u8] =

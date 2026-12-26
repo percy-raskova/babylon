@@ -847,9 +847,19 @@ fn members_struck_hours_under_an_anti_imperialist_call_count_as_hours_given_to_t
             workplace: None,
             line,
         });
-        Movement::read(&state, None, None, &StateForces::default(), &rows)
-            .expect("an organization")
-            .organization_hours
+        let movement = Movement::read(&state, None, None, &StateForces::default(), &rows)
+            .expect("an organization");
+        let there = movement
+            .workplaces
+            .get(&agency_control::site(agency_control::EMPLOYER))
+            .copied()
+            .unwrap_or_default();
+        assert_eq!(
+            (there.given, there.against),
+            (movement.organization_hours, 0),
+            "the hours were all struck at the one workplace"
+        );
+        movement.organization_hours
     };
     assert_eq!(organization(Some(StrikeLine::AntiImperialist)), 30);
     assert_eq!(organization(Some(StrikeLine::TradeUnion)), 0);

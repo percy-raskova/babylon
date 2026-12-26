@@ -368,7 +368,31 @@ pub fn load_scenario_with_seed(
     hydration.hyperedges(seed, &mut loaded, graph)?;
     loaded.node_content_ids = super::invert_content_ids(&hydration.nodes);
     loaded.hyperedge_content_ids = super::invert_hyperedge_content_ids(&hydration.hyperedges);
+    check_opening_room(&loaded)?;
     Ok(loaded)
+}
+
+/// Refuse an opening that holds more of a type than its own `(manifest …)` row allows.
+pub(super) fn check_opening_room(loaded: &LoadedScenario) -> Result<(), ScenarioError> {
+    for (kind, census) in [
+        ("NodeType", &loaded.node_types),
+        ("EdgeType", &loaded.edge_types),
+        ("HyperedgeType", &loaded.hyperedge_types),
+    ] {
+        for (member, count) in census {
+            let key = format!("{kind}/{member}");
+            if loaded
+                .room
+                .row(&key)
+                .is_some_and(|row| row.ceiling < *count)
+            {
+                return Err(super::err(format!(
+                    "the scenario opens with {count} of {key}, more than its manifest's ceiling"
+                )));
+            }
+        }
+    }
+    Ok(())
 }
 
 fn check_declaration_only(source: &str) -> Result<(), ScenarioError> {
@@ -381,7 +405,7 @@ fn check_declaration_only(source: &str) -> Result<(), ScenarioError> {
             return Err(super::err("native declarations require declaration forms"));
         };
         if !matches!(parts.first(), Some(SExpr::Atom(Atom::Symbol(tag)))
-            if matches!(tag.as_str(), "defenum" | "defvocabulary" | "deffield" | "defconst"))
+            if matches!(tag.as_str(), "defenum" | "defvocabulary" | "deffield" | "defconst" | "manifest"))
         {
             return Err(super::err(
                 "native graph source cannot contain authored instances",

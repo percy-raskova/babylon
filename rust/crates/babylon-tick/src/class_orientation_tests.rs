@@ -1,6 +1,6 @@
 //! The class orientation's own rules: what a household group shows, and what its leaning deals the Contact decks.
 
-use super::{Movement, OrientationReceipts, PoolCount};
+use super::{Movement, OrientationReceipts, PoolCount, Standing};
 use crate::class_orientation;
 use crate::class_reading::HouseholdStake;
 use crate::leaning::{GroupLeaning, Leaning, Part};
@@ -240,7 +240,7 @@ fn the_observer_reads_each_leaning_in_the_order_of_the_counts() {
 }
 
 /// A household that received food from common land while its shop sold at a shortage price.
-fn fed_in_a_shortage(paid: i128, grown: u64) -> super::Standing {
+fn fed_in_a_shortage(paid: i128, grown: u64) -> Standing {
     let (shop, food, unit) = (
         SiteId::from_bytes([3; 32]),
         GoodId::from_bytes([4; 32]),
@@ -330,7 +330,7 @@ fn food_from_common_land_reaches_nonmembers_at_the_shops_posted_price() {
         provision: BTreeMap::from([(principal(1), 8)]),
         ..Movement::default()
     };
-    let covered = |standing: &super::Standing, movement: &Movement| {
+    let covered = |standing: &Standing, movement: &Movement| {
         super::provided_for(Some(movement), principal(1), standing, &group).expect("in range")
     };
     for paid in [4, 14] {

@@ -4,8 +4,7 @@
 //! The hours are a ledger's that this print keeps from the play's opening (ADR322 H1): the opening's stocks at their
 //! recipe hours, then each period's work. The hours worked abroad are what is left when a second ledger,
 //! where no hour is worked abroad but the few that install machines, is taken from it.
-use super::economy_health;
-use super::value_lines::country_name;
+use super::{economy_health, value_lines};
 use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_graph::substrate::GraphSubstrate;
 use babylon_kernel::economic_location::EconomicLocation;
@@ -289,7 +288,7 @@ impl Places {
             value
                 .countries
                 .iter()
-                .map(|(&account, &location)| (account, country_name(location)))
+                .map(|(&account, &location)| (account, value_lines::country_name(location)))
                 .collect(),
         )
     }

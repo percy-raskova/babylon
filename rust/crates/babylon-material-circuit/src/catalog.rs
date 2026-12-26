@@ -631,7 +631,7 @@ impl MaterialCatalogDefinition {
 mod tests {
     use super::*;
     use crate::{
-        adjustment, AdjustmentRule, EquipmentDefinitionId, FinalDemandPrincipalId,
+        adjustment, AccountId, AdjustmentRule, EquipmentDefinitionId, FinalDemandPrincipalId,
         HouseholdNeedBasis, HouseholdWant, MarketClearingPolicy, MechanizationIndustry,
         MechanizationRange, ProcessId, SellerOpeningReach, WantTier,
     };
@@ -2294,7 +2294,7 @@ mod tests {
     fn trade_rows_have_their_own_version_before_the_company_body() {
         let catalog = |trades| {
             let mut definition = trading(trades);
-            let owner = crate::AccountId::Household(FinalDemandPrincipalId::from_bytes([9; 32]));
+            let owner = AccountId::Household(FinalDemandPrincipalId::from_bytes([9; 32]));
             definition.company_payouts = vec![CompanyPayoutPolicy {
                 company: crate::CompanyId::from_bytes([3; 32]),
                 earnings_bps: 10_000,

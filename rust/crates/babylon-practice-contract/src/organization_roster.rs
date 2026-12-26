@@ -18,6 +18,7 @@ use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::fmt::{Display, Formatter, Result as FmtResult};
 
+use babylon_kernel::clock::TICKS_PER_YEAR;
 use babylon_kernel::content_digest;
 use serde::{Deserialize, Serialize};
 
@@ -29,6 +30,9 @@ pub const ORGANIZATION_MEMBER_DOMAIN: &[u8] = b"babylon.org-member.v1";
 
 /// Canonical domain of the identity of a slice of a household group (ADR348).
 pub const ORGANIZATION_SLICE_DOMAIN: &[u8] = b"babylon.org-member-slice.v1";
+
+/// Canonical domain of the identity of one household that came out of a slice to learn (ADR503).
+pub const ORGANIZATION_APART_DOMAIN: &[u8] = b"babylon.org-member-apart.v1";
 
 /// A member's identity: SHA-256 over `domain || 0x00 || organization (u64 big-endian) ||
 /// household principal (32 bytes)`.
@@ -61,8 +65,21 @@ impl OrganizationMemberId {
     /// household (32 bytes) || site (32 bytes) || unit (32 bytes) || invited period (u64
     /// big-endian)`. A group is invited at most once a period at one workplace and unit, so each
     /// slice has its own identity.
+    ///
+    /// A household that came out of a slice (ADR503) is SHA-256 over `ORGANIZATION_APART_DOMAIN || 0x00 ||
+    /// organization || the slice's identity (32 bytes) || the period it came out`: an organization names at most one
+    /// member a period, so no two of them share it.
     #[must_use]
     pub fn derive_slice(organization: u64, household: [u8; 32], slice: &MemberSlice) -> Self {
+        if let Some(apart) = slice.apart {
+            let mut input = Vec::with_capacity(ORGANIZATION_APART_DOMAIN.len() + 1 + 8 + 32 + 8);
+            input.extend_from_slice(ORGANIZATION_APART_DOMAIN);
+            input.push(0);
+            input.extend_from_slice(&organization.to_be_bytes());
+            input.extend_from_slice(&apart.from.to_bytes());
+            input.extend_from_slice(&apart.period.to_be_bytes());
+            return Self(content_digest::sha256_of(&input));
+        }
         let mut input = Vec::with_capacity(ORGANIZATION_SLICE_DOMAIN.len() + 1 + 8 + 3 * 32 + 8);
         input.extend_from_slice(ORGANIZATION_SLICE_DOMAIN);
         input.push(0);
@@ -112,6 +129,76 @@ pub enum MemberRole {
     Supporter,
 }
 
+/// Where one household came out of its crew to learn an organizer's work (ADR503).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SliceApart {
+    /// The slice the household was one of.
+    pub from: OrganizationMemberId,
+    /// The period the organization named it.
+    pub period: u64,
+}
+
+/// The turns of work beside someone who already is cadre that make a member cadre (ADR503 R1): a year, the Director's
+/// pick of 2026-12-25.
+pub const CADRE_TRAINING_TURNS: u64 = TICKS_PER_YEAR;
+
+/// The members one teacher brings up at a time (ADR503 R2).
+pub const CADRE_LEARNERS_PER_TEACHER: usize = 1;
+
+/// The places to learn beside `cadre` cadre and the organizer, who teaches too.
+#[must_use]
+pub const fn cadre_places(cadre: usize) -> usize {
+    (cadre + 1) * CADRE_LEARNERS_PER_TEACHER
+}
+
+/// A member's year of work toward cadre (ADR503).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CadreTraining {
+    /// The period the organization named the member.
+    pub began: u64,
+    /// The turns that count: the work was done, or its absence struggled over, with a place beside a teacher.
+    pub turns: u64,
+    /// The last period since then in which a strike or a street fight had the member in it; none so far.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub struggle: Option<u64>,
+}
+
+impl CadreTraining {
+    /// The turns still to work.
+    #[must_use]
+    pub const fn turns_left(&self) -> u64 {
+        CADRE_TRAINING_TURNS.saturating_sub(self.turns)
+    }
+
+    /// Whether the year is worked and a strike or fight was in it.
+    #[must_use]
+    pub const fn is_complete(&self) -> bool {
+        self.turns_left() == 0 && self.struggle.is_some()
+    }
+}
+
+/// A cadre who is off the job (ADR505), and the first period of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum OffTheJob {
+    /// They work for the organization, which feeds their household.
+    FullTime { since: u64 },
+    /// They look for work, for one period, and nobody pays them.
+    Looking { since: u64 },
+}
+
+impl OffTheJob {
+    /// The first period of it.
+    #[must_use]
+    pub const fn since(self) -> u64 {
+        match self {
+            Self::FullTime { since } | Self::Looking { since } => since,
+        }
+    }
+}
+
 /// The households of a household group that one invitation reached at one workplace and unit,
 /// and that joined as a member of their own (ADR348 R1).
 ///
@@ -127,13 +214,22 @@ pub struct MemberSlice {
     pub households: u64,
     /// The period the organization invited the slice.
     pub invited_period: u64,
+    /// Where this is one household that came out of a slice to learn (ADR503). Not written for any other slice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub apart: Option<SliceApart>,
 }
 
 impl MemberSlice {
-    /// Whether the slice names a workplace and a unit and holds a household.
+    /// Whether the slice names a workplace and a unit and holds a household, and one alone where it came out of another
+    /// slice.
     #[must_use]
     pub fn is_well_formed(&self) -> bool {
-        self.site_id != [0; 32] && self.unit_id != [0; 32] && self.households > 0
+        self.site_id != [0; 32]
+            && self.unit_id != [0; 32]
+            && self.households > 0
+            && self
+                .apart
+                .is_none_or(|apart| self.households == 1 && apart.period > self.invited_period)
     }
 }
 
@@ -158,6 +254,15 @@ pub struct OrganizationMember {
     /// whole group has none, and its record is written as it was before slices existed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slice: Option<MemberSlice>,
+    /// The member's year of work toward cadre, while it lasts (ADR503). Not written for anyone else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub training: Option<CadreTraining>,
+    /// The period a year of work made the member cadre (ADR503). Not written for anyone else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cadre_since: Option<u64>,
+    /// Whether the member is off the job: a cadre only (ADR505). Not written for anyone on it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub off_the_job: Option<OffTheJob>,
 }
 
 impl OrganizationMember {
@@ -178,6 +283,9 @@ impl OrganizationMember {
             available_hours,
             named_by: BTreeSet::new(),
             slice: None,
+            training: None,
+            cadre_since: None,
+            off_the_job: None,
         }
     }
 
@@ -201,6 +309,20 @@ impl OrganizationMember {
             available_hours: 0,
             named_by: BTreeSet::new(),
             slice: Some(slice),
+            training: None,
+            cadre_since: None,
+            off_the_job: None,
+        }
+    }
+
+    /// Whether the organization assigns this member hours of its own work: every cadre and every supporter that is a
+    /// whole group or learning (ADR503). A crew gives its hours at its workplace.
+    #[must_use]
+    pub const fn is_assigned(&self) -> bool {
+        match self.role {
+            MemberRole::Organizer => false,
+            MemberRole::Cadre => true,
+            MemberRole::Supporter => self.slice.is_none() || self.training.is_some(),
         }
     }
 
@@ -225,9 +347,17 @@ pub enum OrganizationRosterError {
     /// Two members live in one household, or a group that is a member whole also has a slice on
     /// the roster.
     DuplicateHousehold,
-    /// A slice names no workplace or unit, holds no household, is the organizer or cadre, or
-    /// offers the organization practice hours.
+    /// A slice names no workplace or unit, holds no household, is the organizer, is cadre while it holds several
+    /// households, or offers the organization practice hours.
     MalformedSlice,
+    /// A member learns who is not a supporter or is a crew of several households, began before it joined, has more
+    /// turns than the year, or had its strike or fight before it began; or a member has a period it became cadre and
+    /// is not one.
+    MalformedTraining,
+    /// A member is off the job who is not a cadre out of a crew.
+    MalformedOffTheJob,
+    /// The member named to learn is not a supporter, or is learning already.
+    CannotLearn,
     /// A member's id is not the digest of (organization, household), or its map key differs.
     MemberIdMismatch,
     /// A member offers more hours than the per-member cap.
@@ -318,8 +448,8 @@ impl OrganizationRoster {
     /// # Errors
     ///
     /// `ZeroOrganization`, `ZeroHoursCap`; then for each member in id order `ZeroHousehold`,
-    /// `DuplicateHousehold`, `MalformedSlice`, `MemberIdMismatch`, `HoursOverCap` and
-    /// `SecondOrganizer`; then `MissingOrganizer`; last `DuplicateHousehold` for a group that is
+    /// `DuplicateHousehold`, `MalformedSlice`, `MalformedTraining`, `MalformedOffTheJob`, `MemberIdMismatch`, `HoursOverCap`
+    /// and `SecondOrganizer`; then `MissingOrganizer`; last `DuplicateHousehold` for a group that is
     /// a member whole and through a slice.
     pub fn new(
         organization: u64,
@@ -347,13 +477,36 @@ impl OrganizationRoster {
                 }
                 Some(slice) => {
                     if !slice.is_well_formed()
-                        || member.role != MemberRole::Supporter
+                        || member.role == MemberRole::Organizer
+                        || (member.role == MemberRole::Cadre && slice.households != 1)
                         || member.available_hours != 0
                     {
                         return Err(OrganizationRosterError::MalformedSlice);
                     }
                     sliced.insert(member.household);
                 }
+            }
+            if let Some(training) = &member.training {
+                if member.role != MemberRole::Supporter
+                    || member.slice_households().is_some_and(|crew| crew != 1)
+                    || training.began < member.joined_period
+                    || training.turns > CADRE_TRAINING_TURNS
+                    || training
+                        .struggle
+                        .is_some_and(|period| period < training.began)
+                {
+                    return Err(OrganizationRosterError::MalformedTraining);
+                }
+            }
+            if member.cadre_since.is_some_and(|since| {
+                member.role != MemberRole::Cadre || since < member.joined_period
+            }) {
+                return Err(OrganizationRosterError::MalformedTraining);
+            }
+            if member.off_the_job.is_some()
+                && (member.role != MemberRole::Cadre || member.slice.is_none())
+            {
+                return Err(OrganizationRosterError::MalformedOffTheJob);
             }
             if *key != member.id
                 || member.id
@@ -504,6 +657,141 @@ impl OrganizationRoster {
         Self::new(self.organization, self.hours_cap, members)
     }
 
+    /// The members learning, the longest first (by the period each was named, then identity).
+    #[must_use]
+    pub fn learning(&self) -> Vec<(&OrganizationMember, CadreTraining)> {
+        let mut rows: Vec<_> = self
+            .members
+            .values()
+            .filter_map(|member| member.training.map(|training| (member, training)))
+            .collect();
+        rows.sort_by_key(|(member, training)| (training.began, member.id));
+        rows
+    }
+
+    /// The places beside someone who can teach: the organizer's, and one beside each cadre `teaches` lets through
+    /// (ADR503 R2). Each brings up one member at a time.
+    #[must_use]
+    pub fn places_to_learn(&self, teaches: impl Fn(OrganizationMemberId) -> bool) -> usize {
+        cadre_places(
+            self.members
+                .values()
+                .filter(|member| member.role == MemberRole::Cadre && teaches(member.id))
+                .count(),
+        )
+    }
+
+    /// A roster on which the supporter `id` begins its year of work toward cadre in `period`, and who learns: the member
+    /// itself, or one household that comes out of it where it is a crew of several (ADR503 R3).
+    ///
+    /// The household that comes out starts with no record naming it: a record that names a crew names no one in it.
+    ///
+    /// # Errors
+    ///
+    /// `UnknownMember` when no member has `id`; `CannotLearn` for the organizer, a cadre or someone who is learning; then
+    /// the constructor's refusals.
+    pub fn with_learner(
+        &self,
+        id: OrganizationMemberId,
+        period: u64,
+    ) -> Result<(Self, OrganizationMemberId), OrganizationRosterError> {
+        let training = Some(CadreTraining {
+            began: period,
+            turns: 0,
+            struggle: None,
+        });
+        let mut members = self.members.clone();
+        let member = members
+            .get_mut(&id)
+            .ok_or(OrganizationRosterError::UnknownMember)?;
+        if member.role != MemberRole::Supporter || member.training.is_some() {
+            return Err(OrganizationRosterError::CannotLearn);
+        }
+        let learner = match &mut member.slice {
+            Some(crew) if crew.households > 1 => {
+                crew.households -= 1;
+                let apart = MemberSlice {
+                    households: 1,
+                    apart: Some(SliceApart { from: id, period }),
+                    ..*crew
+                };
+                let learner = OrganizationMember {
+                    training,
+                    ..OrganizationMember::slice_of(
+                        self.organization,
+                        member.household,
+                        apart,
+                        member.joined_period,
+                    )
+                };
+                let learner_id = learner.id;
+                if members.insert(learner_id, learner).is_some() {
+                    return Err(OrganizationRosterError::DuplicateHousehold);
+                }
+                learner_id
+            }
+            _ => {
+                member.training = training;
+                id
+            }
+        };
+        Ok((
+            Self::new(self.organization, self.hours_cap, members)?,
+            learner,
+        ))
+    }
+
+    /// A roster with `change` made to the year of work of each member in `learners`, then every member whose year is
+    /// complete made cadre from `period` (ADR503 R1). A member who is not learning is left as it was.
+    ///
+    /// # Errors
+    ///
+    /// The constructor's refusals.
+    pub fn with_training(
+        &self,
+        learners: &BTreeSet<OrganizationMemberId>,
+        period: u64,
+        change: impl Fn(&mut CadreTraining),
+    ) -> Result<Self, OrganizationRosterError> {
+        let mut members = self.members.clone();
+        for member in members.values_mut() {
+            if learners.contains(&member.id) {
+                if let Some(training) = &mut member.training {
+                    change(training);
+                }
+            }
+            if member
+                .training
+                .is_some_and(|training| training.is_complete())
+            {
+                member.role = MemberRole::Cadre;
+                member.training = None;
+                member.cadre_since = Some(period);
+            }
+        }
+        Self::new(self.organization, self.hours_cap, members)
+    }
+
+    /// A roster on which each member `changes` names is on or off the job as it says (ADR505). A member who is not on
+    /// the roster, and one who is not a cadre out of a crew, is left as it was.
+    #[must_use]
+    pub fn with_off_the_job(
+        &self,
+        changes: &BTreeMap<OrganizationMemberId, Option<OffTheJob>>,
+    ) -> Self {
+        let mut next = self.clone();
+        for (id, now) in changes {
+            if let Some(member) = next
+                .members
+                .get_mut(id)
+                .filter(|member| member.role == MemberRole::Cadre && member.slice.is_some())
+            {
+                member.off_the_job = *now;
+            }
+        }
+        next
+    }
+
     /// A roster that records that the commitment, receipt or public record `record` names the
     /// member `id`. Naming the same record twice changes nothing.
     ///
@@ -537,8 +825,8 @@ impl OrganizationRoster {
 /// neighborhood and aid partners, a hearing's claimants): they commit hours to those actors, so
 /// they are households the organization reaches, not members, as are the contact households of
 /// agreements, contact products and review positions. The opening therefore has no cadre and no
-/// supporter. Recruitment is the seam for both: a later Organize act on a social class adds a
-/// member through [`OrganizationRoster::with_member`].
+/// supporter. Recruitment adds supporters through [`OrganizationRoster::with_member`], and a year of work beside someone
+/// who already is cadre makes one of them cadre (ADR503).
 ///
 /// # Errors
 ///

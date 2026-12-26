@@ -300,7 +300,8 @@ pub(super) fn carry_closed(
 /// and at each other workplace of its county the campaign captured (ADR360 R7), read from `register` and
 /// `receipts`, where they are of the period the view is of. Receipts of another period, or none, disclose
 /// nothing, and so does a forecast the weighings' code refuses. The view carries every county workplace's; the
-/// player's known view shows one only once the organization has investigated it.
+/// player's known view shows one only once the organization has investigated it. What each cadre's job gives them, the
+/// price of having them full time (ADR505), is read the same way.
 pub(super) fn disclose_forecast(
     view: &mut OrganizerView,
     register: &MaterialWorldRegister,
@@ -314,6 +315,9 @@ pub(super) fn disclose_forecast(
     }
     if let Ok(rows) = material_world::county_forecasts(register, &receipts.forecast) {
         view.county_forecast = rows;
+    }
+    if let Ok(rows) = material_world::cadre_jobs(register, &receipts.forecast) {
+        view.cadre_jobs = rows;
     }
 }
 
@@ -367,6 +371,9 @@ pub(super) fn carry_forecast(expected: &mut OrganizerView, disclosed: &Organizer
             .county_forecast
             .clone_from(&disclosed.county_forecast);
     }
+    if expected.cadre_jobs.is_empty() {
+        expected.cadre_jobs.clone_from(&disclosed.cadre_jobs);
+    }
 }
 
 /// Whether the forecasts on a disclosed view are the ones `register` and `receipts` give. A view that carries
@@ -382,6 +389,9 @@ pub(super) fn forecast_answers(
         && (disclosed.county_forecast.is_empty()
             || material_world::county_forecasts(register, &receipts.forecast)
                 .is_ok_and(|rows| rows == disclosed.county_forecast))
+        && (disclosed.cadre_jobs.is_empty()
+            || material_world::cadre_jobs(register, &receipts.forecast)
+                .is_ok_and(|rows| rows == disclosed.cadre_jobs))
 }
 
 /// Whether the closed period's figures on a disclosed notice are those of `receipts`. A notice that carries
@@ -922,6 +932,7 @@ mod tests {
             unit_id: strike.unit_id,
             households,
             invited_period,
+            apart: None,
         };
         let organizer = OrganizationMember::new(1, [9; 32], 0, MemberRole::Organizer, 4);
         let members = [
@@ -977,6 +988,8 @@ mod tests {
             acts: vec![],
             detentions: vec![],
             member_contacts: vec![],
+            learners: vec![],
+            full_time: vec![],
         });
         let mut journal = OrganizerPeriodJournal::empty();
         journal.append(entries).expect("the journal");

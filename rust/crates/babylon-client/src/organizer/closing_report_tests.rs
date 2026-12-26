@@ -238,6 +238,27 @@ fn a_campaign_that_still_runs_has_no_closing_report() {
     );
 }
 
+/// A meeting with nothing to answer, of an organization of four members.
+fn quiet_meeting() -> OrganizerMeetingNotice {
+    OrganizerMeetingNotice {
+        items: Vec::new(),
+        struggle_hours_per_item: 2,
+        hours_available: 16,
+        slides: Vec::new(),
+        split_threshold: 3,
+        member_count: 4,
+        detentions: Vec::new(),
+        cold: Vec::new(),
+        slices: Vec::new(),
+        left: Vec::new(),
+        cadre: Vec::new(),
+        learners: Vec::new(),
+        can_learn: Vec::new(),
+        full_time: Vec::new(),
+        can_go_full_time: Vec::new(),
+    }
+}
+
 #[test]
 fn the_report_gives_what_the_last_reading_holds() {
     let mut app = complete();
@@ -262,18 +283,7 @@ fn the_report_gives_what_the_last_reading_holds() {
                 source_product_id: None,
             },
         ];
-        view.meeting = Some(OrganizerMeetingNotice {
-            items: Vec::new(),
-            struggle_hours_per_item: 2,
-            hours_available: 16,
-            slides: Vec::new(),
-            split_threshold: 3,
-            member_count: 4,
-            detentions: Vec::new(),
-            cold: Vec::new(),
-            slices: Vec::new(),
-            left: Vec::new(),
-        });
+        view.meeting = Some(quiet_meeting());
         view.strike = Some(OrganizerStrikeNotice {
             call: Some(OrganizerStrikeCall {
                 asked_steps: 2,

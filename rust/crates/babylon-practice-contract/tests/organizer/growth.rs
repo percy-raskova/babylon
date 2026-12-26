@@ -70,6 +70,7 @@ const fn slice_there(households: u64, invited_period: u64) -> MemberSlice {
         unit_id: THERE.unit_id,
         households,
         invited_period,
+        apart: None,
     }
 }
 
@@ -86,6 +87,7 @@ fn at_work(household: [u8; 32], slice: &MemberSlice, free: u64) -> OrganizationS
         offered: None,
         asked_rise_micros_per_hour: None,
         demand_step_micros_per_hour: Some(STEP_MICROS),
+        off_the_job: None,
         contact_free_hours: free,
     }
 }
@@ -499,6 +501,7 @@ fn only_the_hours_of_whole_contacts_are_taken_and_never_more_than_the_free_hours
         &[
             large,
             OrganizationSliceFacts {
+                off_the_job: None,
                 contact_free_hours: 0,
                 ..small
             },
@@ -514,6 +517,7 @@ fn only_the_hours_of_whole_contacts_are_taken_and_never_more_than_the_free_hours
         OrganizerChoice::PauseStanding,
         &[
             OrganizationSliceFacts {
+                off_the_job: None,
                 contact_free_hours: 3,
                 ..large
             },
@@ -585,6 +589,7 @@ fn a_held_slice_gives_no_contact_hours() {
         },
         &OrganizationDetentions {
             in_force: &held,
+            taken_in_fights: &[],
             support_hourly_micros: 0,
             state_support_hourly_micros: None,
             support_funds_micros: 0,
@@ -643,6 +648,7 @@ fn with_the_large_slice_held(
         },
         &OrganizationDetentions {
             in_force: &held,
+            taken_in_fights: &[],
             support_hourly_micros: city_hourly,
             state_support_hourly_micros: state_hourly,
             support_funds_micros: 0,

@@ -36,6 +36,8 @@ pub struct PeriodOrders {
     pub share_dues: Vec<ShareDuesOrder>,
     /// Key `(location, good_id, unit_id)` (ADR441).
     pub common_harvests: Vec<CommonHarvestOrder>,
+    /// Key `(organization, member_id)` (ADR505).
+    pub off_the_job: Vec<OffTheJobOrder>,
 }
 
 impl PeriodOrders {
@@ -55,6 +57,7 @@ impl PeriodOrders {
             withheld_hours: Vec::new(),
             share_dues: Vec::new(),
             common_harvests: Vec::new(),
+            off_the_job: Vec::new(),
         }
     }
 
@@ -72,6 +75,7 @@ impl PeriodOrders {
             && self.withheld_hours.is_empty()
             && self.share_dues.is_empty()
             && self.common_harvests.is_empty()
+            && self.off_the_job.is_empty()
     }
 }
 
@@ -239,4 +243,21 @@ pub struct CommonHarvestOrder {
     pub quantity: u64,
     /// The hours of work that grew it, which stay in the food as any work stays in what it makes.
     pub hours: u64,
+}
+
+/// People of an organization who are off the job (ADR505): the hours of `member_id`'s on the rolls that they do not
+/// work this period, for which the workplace owes them nothing, and the keep the organization pays their household at
+/// the opening, nothing for those who are looking for work. It is no strike: nothing is asked of the employer, and no count of a strike reads it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OffTheJobOrder {
+    /// The organization they are members of, which pays the keep.
+    pub organization: OrganizationAccountId,
+    /// Who they are on the organization's own roster, so that two of one group's people are two orders.
+    pub person: [u8; 32],
+    /// The household group's member at the workplace whose hours they were.
+    pub member_id: StaffingMemberId,
+    /// Their hours there, at least one; all of the member's where it has fewer.
+    pub hours: u64,
+    /// What the organization pays their household, never less than nothing.
+    pub keep: Currency,
 }

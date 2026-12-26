@@ -392,6 +392,11 @@ fn where_we_have_members_the_forecast_is_known_without_an_investigation() {
                 joined_period: view.period,
             }],
             left: Vec::new(),
+            cadre: Vec::new(),
+            learners: Vec::new(),
+            can_learn: Vec::new(),
+            full_time: Vec::new(),
+            can_go_full_time: Vec::new(),
         });
     }
     app.update();

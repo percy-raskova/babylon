@@ -133,7 +133,7 @@ fn the_board_opens_the_table_with_its_question_and_the_deal() {
         "{text}"
     );
     assert!(
-        text.contains("The State: 3 patrols, 1 investigator,"),
+        text.contains("The State: 6 officers of City PD and 1 investigator."),
         "{text}"
     );
     assert!(picks(&mut app, 0), "every card of the deck can be loaded");

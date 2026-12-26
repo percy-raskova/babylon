@@ -6,8 +6,8 @@ use super::OrganizerReportBasis;
 use super::StrikeLine;
 use super::{
     OrganizerAidBinding, OrganizerAidOption, OrganizerAidResolutionReceipt, OrganizerAidSupport,
-    OrganizerCollectionFact, OrganizerCollectionMandate, OrganizerCollectionResolution,
-    OrganizerPendingAidPractice,
+    OrganizerCadreJob, OrganizerCollectionFact, OrganizerCollectionMandate,
+    OrganizerCollectionResolution, OrganizerPendingAidPractice,
 };
 use super::{
     OrganizerHearingConfig, OrganizerHearingNotice, OrganizerHearingOffer, OrganizerHearingReceipt,
@@ -32,7 +32,7 @@ use super::{
 use super::{OrganizerCountyLandlord, OrganizerLandlord, OrganizerTenantAct};
 use super::{OrganizerPrisonNotice, OrganizerPrisonTerms, OrganizerPrisonWork};
 use crate::county_review::{ContactPreview, PositionKey};
-use crate::{EngagementBook, OrganizerEngagementRecord};
+use crate::{EngagementBook, EngagementOutcome, OrganizerEngagementRecord};
 use crate::{OrganizationMemberId, Road};
 
 use serde::{Deserialize, Serialize};
@@ -1093,6 +1093,16 @@ pub struct OrganizerPeriodJournalEntries {
 }
 
 impl OrganizerPeriodJournalEntries {
+    /// Whether the organization fought the State in the street this period: an engagement was fought and not called
+    /// off.
+    #[must_use]
+    pub fn fought_in_the_street(&self) -> bool {
+        self.engagement
+            .as_ref()
+            .and_then(OrganizerEngagementRecord::result)
+            .is_some_and(|result| result.outcome != EngagementOutcome::Aborted)
+    }
+
     /// Empty evidence for the supplied period.
     #[must_use]
     pub const fn new(period: u64) -> Self {
@@ -1337,6 +1347,11 @@ pub struct OrganizerView {
     /// written.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub county_forecast: Vec<OrganizerStrikeForecast>,
+    /// What the job of each cadre who came out of a crew gives them in a period, in member order (ADR505). The
+    /// contract leaves it empty; the session fills it from the register and the closed period's receipts, as it does
+    /// the forecasts. An empty list is not written.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cadre_jobs: Vec<OrganizerCadreJob>,
     /// The organizing demands that stand, in site and unit order (ADR363 R1): where a slice weighs a
     /// rise of one step of pay as what membership would bring before any call. An empty list is not
     /// written.

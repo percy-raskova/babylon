@@ -42,7 +42,6 @@ use babylon_graph::stable_element::StableElementResolver;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::AdjustmentReceipt;
 use babylon_material_circuit::AgencyObservationFundingReceipt;
-use babylon_material_circuit::CommonHarvestReceipt;
 use babylon_material_circuit::CompanyBasisMovement;
 use babylon_material_circuit::FundPaymentReceipt;
 use babylon_material_circuit::HouseholdLifecycleReceipt;
@@ -58,6 +57,7 @@ use babylon_material_circuit::RateReceipt;
 use babylon_material_circuit::ResidentWorkforceAttrition;
 use babylon_material_circuit::WageShareReceipt;
 use babylon_material_circuit::WithheldReceipt;
+use babylon_material_circuit::{CommonHarvestReceipt, OffTheJobReceipt};
 use babylon_practice_contract::CityPdCaseSource;
 use babylon_practice_contract::OrganizerChoice;
 use babylon_practice_contract::OrganizerPartnerFacts;
@@ -1054,6 +1054,8 @@ impl MaterialWorldRegister {
         super::engagement::offer(
             &self.state,
             self.city_pd.as_ref(),
+            self.public_venue(),
+            super::engagement::paid_bps(self.city_pd.as_ref(), &self.state),
             forces,
             rng,
             period,
@@ -1515,6 +1517,7 @@ impl MaterialWorldRegister {
             organizer_aid_support,
             organizer_collection_fact,
             partner_reports,
+            city_pd_paid_opening: super::engagement::paid_bps(self.city_pd.as_ref(), &self.state),
             city_pd_opening: self.city_pd.clone(),
             county_review_opening: self.county_review.clone(),
             county_labor_facts,
@@ -1721,6 +1724,9 @@ pub struct PreparedMaterialWorld {
     organizer_collection_fact: Option<OrganizerCollectionFact>,
     partner_reports: Vec<(u64, OrganizerPartnerFacts)>,
     city_pd_opening: Option<CityPdRegister>,
+    /// The share of City PD's payroll the county had paid as the period opened, in basis points: what the offer of the
+    /// period's fight was dealt from, before this period's opening pays again.
+    city_pd_paid_opening: u16,
     county_review_opening: Option<CountyReviewRegister>,
     county_labor_facts: Option<CountyLaborFacts>,
     public_venue_opening: Option<PublicVenueHistory>,
@@ -1888,6 +1894,8 @@ impl PreparedMaterialWorld {
         let offer = super::engagement::offer(
             &self.register.state,
             self.city_pd_opening.as_ref(),
+            self.public_venue_opening.as_ref(),
+            self.city_pd_paid_opening,
             &self.forces,
             rng,
             self.register.completed_tick,
@@ -2059,22 +2067,25 @@ impl PreparedMaterialWorld {
             Some(record) => city_pd_detention::held_in(record, next_period)?,
             None => BTreeSet::new(),
         };
-        let shares = match (
+        let payments = doctrine_purchase::merged(bail.into_iter().chain(purchase).chain(fee))?;
+        let (shares, off_the_job) = match (
             self.register.organizer_config(),
             self.register.organizer_state(),
         ) {
-            (Some(config), Some(state)) => pay_fight::member_shares(
-                config,
-                state,
-                &self.register.state,
-                &receipts.workers,
-                &held,
-            )?,
-            _ => Vec::new(),
+            (Some(config), Some(state)) => {
+                let (world, crews) = (&self.register.state, receipts.workers.as_slice());
+                (
+                    pay_fight::member_shares(config, state, world, crews, &held)?,
+                    // Keep comes after the period's other payments (ADR505 R3).
+                    pay_fight::off_the_job_orders(config, state, world, crews, &payments)?,
+                )
+            }
+            _ => (Vec::new(), Vec::new()),
         };
         let asks = PayFightAsks {
-            payments: doctrine_purchase::merged(bail.into_iter().chain(purchase).chain(fee))?,
+            payments,
             shares,
+            off_the_job,
             ..asks.clone()
         };
         let (next, mut outcomes) = pay_fight::weigh(
@@ -2821,6 +2832,11 @@ macro_rules! encode_receipt_family_rows {
                 $tick,
                 &mut $bytes,
             )?,
+            52 => super::order_receipt::encode_off_the_job(
+                &babylon_material_circuit::off_the_job_of(&$source.orders),
+                $tick,
+                &mut $bytes,
+            )?,
             _ => unreachable!("the material receipt family tags are closed"),
         }
     };
@@ -3045,6 +3061,7 @@ fn receipt_families(
             super::order_receipt::wage_shares_of(&transition.orders).len(),
             super::order_receipt::organization_payments_of(&transition.orders).len(),
             babylon_material_circuit::common_harvests_of(&transition.orders).len(),
+            babylon_material_circuit::off_the_job_of(&transition.orders).len(),
         ])
         .zip(format.widths().iter().copied())
         .collect();
@@ -3107,6 +3124,7 @@ fn validate_workforce_joins(
     )?;
     let withheld = super::order_receipt::validate_join(
         &super::order_receipt::withheld_of(&transition.orders)?,
+        &babylon_material_circuit::off_the_job_of(&transition.orders),
         &transition.staffing_members,
         &transition.member_labor_use,
     )?;
@@ -3235,6 +3253,11 @@ pub fn encode_material_receipts(
         &transition.household_consumption,
         tick,
     )?;
+    super::order_receipt::validate_off_the_job(
+        &babylon_material_circuit::off_the_job_of(&transition.orders),
+        &transition.money_transfers,
+        tick,
+    )?;
     encode_receipt_families(transition, &agency_paid, format, &families, tick)
 }
 
@@ -3269,6 +3292,9 @@ pub struct MaterialTickReceipts {
     /// What each household took of the food grown on common land this period (ADR441), in household, good and
     /// unit order; empty unless format 24.
     pub common_harvests: Vec<CommonHarvestReceipt>,
+    /// Organizations' people off the job this period and their keep (ADR505), in organization and person order;
+    /// empty unless format 24.
+    pub off_the_job: Vec<OffTheJobReceipt>,
     pub public_budgets: Vec<PublicBudgetReceipt>,
     pub taxes: Vec<TaxReceipt>,
     pub distributions: Vec<DistributionReceipt>,
@@ -3431,6 +3457,7 @@ pub fn decode_material_receipts(bytes: &[u8]) -> Result<MaterialTickReceipts, Ma
         wage_shares: Vec::new(),
         organization_payments: Vec::new(),
         common_harvests: Vec::new(),
+        off_the_job: Vec::new(),
     };
     for (index, &width) in format.widths().iter().enumerate() {
         let tag = u8::try_from(index + 1).map_err(|_| MaterialWorldError::Arithmetic)?;
@@ -3507,6 +3534,7 @@ pub fn decode_material_receipts(bytes: &[u8]) -> Result<MaterialTickReceipts, Ma
             50 => result.wage_shares.try_reserve_exact(count),
             51 => result.organization_payments.try_reserve_exact(count),
             52 => result.common_harvests.try_reserve_exact(count),
+            53 => result.off_the_job.try_reserve_exact(count),
 
             _ => return Err(MaterialWorldError::Wire),
         }
@@ -3553,6 +3581,13 @@ pub fn decode_material_receipts(bytes: &[u8]) -> Result<MaterialTickReceipts, Ma
                 52 => result
                     .common_harvests
                     .push(super::order_receipt::decode_common_harvest(
+                        &mut cursor,
+                        resolve_tick,
+                    )?),
+
+                53 => result
+                    .off_the_job
+                    .push(super::order_receipt::decode_off_the_job(
                         &mut cursor,
                         resolve_tick,
                     )?),
@@ -3868,8 +3903,14 @@ pub fn decode_material_receipts(bytes: &[u8]) -> Result<MaterialTickReceipts, Ma
         &result.household_consumption,
         resolve_tick,
     )?;
+    super::order_receipt::validate_off_the_job(
+        &result.off_the_job,
+        &result.money_transfers,
+        resolve_tick,
+    )?;
     let withheld = super::order_receipt::validate_join(
         &result.withheld,
+        &result.off_the_job,
         &result.staffing_members,
         &result.member_labor_use,
     )?;

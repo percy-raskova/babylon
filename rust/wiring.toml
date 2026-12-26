@@ -1071,6 +1071,14 @@ consumer = "rust/crates/babylon-tick/src/farmland.rs::common_harvest"
 effect = "The board The land sends the organization's members to tend common land and brings them back (ADR441). Each hour they give puts back the soil that an hour of the state's farm work wears, up to the most it can come back to, and grows food by hand that goes first to the county's households that would go without. A proven movement can win over whoever it feeds. The board says the hours given, the tons put back against those lost, and the food grown."
 
 [[subsystem]]
+id = "feature/full-time-cadre"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-client/src/organizer/meeting.rs::perform_job"
+consumer = "rust/crates/babylon-tick/src/material_world/pay_fight.rs::off_the_job_orders"
+effect = "The meeting takes a cadre off the job and sends them back (ADR505). Off it they give the organization the job's hours, most of them meeting people where their crew works, and the account that pays strikers pays their household what the job paid. Their card says what that costs. When the account can't cover it they look for work for a period, go back to the job and stay cadre, and the news says so."
+
+[[subsystem]]
 id = "feature/class-webs"
 kind = "feature"
 status = "live"

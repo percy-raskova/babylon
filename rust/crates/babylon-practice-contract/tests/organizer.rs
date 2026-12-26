@@ -4,6 +4,9 @@ mod agitation;
 #[path = "organizer/aid.rs"]
 mod aid;
 
+#[path = "organizer/cadre.rs"]
+mod cadre;
+
 #[path = "organizer/compact.rs"]
 mod compact;
 
@@ -48,6 +51,9 @@ mod organize_at;
 
 #[path = "organizer/tenants.rs"]
 mod tenants;
+
+#[path = "organizer/full_time.rs"]
+mod full_time;
 
 #[path = "organizer/growth.rs"]
 mod growth;

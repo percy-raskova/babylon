@@ -221,6 +221,72 @@ fn a_strike_call_record_names_the_organizer_receipt_alone() {
     );
 }
 
+/// ADR504 R3 (the Director's yes of 2026-12-25): a street fight goes on the public record as every act in the open does,
+/// and only a fight and a called strike bring officers from outside the city.
+#[test]
+fn a_street_fight_is_on_the_record_and_only_fights_and_strikes_bring_officers() {
+    use babylon_practice_contract::{PublicVenueRecord, PublicVenueRecordKind as Kind};
+    let policy = PublicVenuePolicy::new([1; 16], 2, 3, 4, [5; 16], 6, 3, [7; 32], [8; 32])
+        .expect("public venue fixture supplies valid evidence");
+    let organizer_receipt_id = [9; 32];
+    let fight = Kind::StreetFight {
+        organizer_receipt_id,
+    };
+    let record = PublicVenueRecord::from_policy(&policy, 3, fight.clone())
+        .expect("a fight of period 3 is a record");
+    let bytes = practice_contract::encode_public_venue_record(&policy, &record)
+        .expect("the record encodes");
+    assert!(std::str::from_utf8(&bytes)
+        .expect("JSON after the domain")
+        .contains("\"kind\":\"street_fight\",\"organizer_receipt_id\""));
+    assert_eq!(
+        practice_contract::decode_public_venue_record(&policy, &bytes).expect("it reads back"),
+        record
+    );
+    assert_eq!(fight.organizer_receipt_id(), Some(organizer_receipt_id));
+    assert!(PublicVenueRecord::from_policy(&policy, 0, fight.clone()).is_err());
+    let unnamed = Kind::StreetFight {
+        organizer_receipt_id: [0; 32],
+    };
+    assert!(PublicVenueRecord::from_policy(&policy, 3, unnamed).is_err());
+    let strike = Kind::StrikeCalled {
+        organizer_receipt_id,
+    };
+    assert_eq!(
+        [fight, strike].map(|kind| kind.brings_officers()),
+        [true; 2]
+    );
+    let known_but_unanswered = [
+        Kind::AuthoredInitialNotice,
+        Kind::ContactCompleted {
+            organizer_receipt_id,
+            contact_product_id: [4; 32],
+        },
+        Kind::PaidVisit {
+            visit_core_id: [4; 32],
+        },
+        Kind::AgitationHeld {
+            organizer_receipt_id,
+            site: HEX,
+        },
+        Kind::WorkplaceContactMade {
+            organizer_receipt_id,
+        },
+        Kind::MemberContactsMade {
+            organizer_receipt_id,
+        },
+        Kind::CandidacyFiled {
+            organizer_receipt_id,
+        },
+        Kind::CanvassMade {
+            organizer_receipt_id,
+        },
+    ];
+    for kind in known_but_unanswered {
+        assert!(!kind.brings_officers(), "{kind:?}");
+    }
+}
+
 /// ADR363 R2 (the Director's ruling of 2026-12-15): the contacts the organization's members make at their own
 /// workplaces are public organizing, so the venue keeps one record of them a period that names the meeting's
 /// receipt and nothing else, a record of another kind than the organizer's own contact.

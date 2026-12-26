@@ -38,6 +38,7 @@ fn fight(
     let setup = EngagementSetup {
         movement_hand: hand.to_vec(),
         state_deck: deck.to_vec(),
+        state_on_top: vec![],
         key: bytes,
     };
     babylon_practice_contract::replay_engagement(&setup, plays.unwrap_or(&[]), plays.is_none())

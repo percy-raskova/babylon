@@ -117,6 +117,21 @@ pub(super) fn order(client: &OrganizerClient, view: &OrganizerView) -> Organizer
             .map(|taken| taken.member)
             .filter(|member| draft.meeting_support.contains(member))
             .collect(),
+        train: draft
+            .meeting_train
+            .filter(|member| notice.can_learn.contains(member)),
+        full_time: draft
+            .meeting_full_time
+            .iter()
+            .copied()
+            .filter(|member| notice.can_go_full_time.contains(member))
+            .collect(),
+        back_to_work: draft
+            .meeting_back_to_work
+            .iter()
+            .copied()
+            .filter(|member| super::cadre::works_full_time(notice, *member))
+            .collect(),
     }
 }
 
@@ -139,6 +154,15 @@ pub(super) fn support_answer(
         .map_or(DetentionAnswer::Absorb, |draft| {
             draft.detention_answer(member)
         })
+}
+
+/// The member who begins a year of work toward cadre at the next meeting: the accepted ruling's while one is accepted for
+/// the period, and the draft's until then.
+pub(super) fn named_to_learn(client: &OrganizerClient) -> Option<OrganizationMemberId> {
+    match &client.commitment {
+        Some(commitment) => commitment.command.meeting.train,
+        None => client.draft.as_ref()?.meeting_train,
+    }
 }
 
 /// The answer that stands for one item: the accepted ruling's while one is accepted for the
@@ -176,6 +200,15 @@ pub(super) fn control_visible(
             open == OrganizerInspector::Meeting
                 && notice(client, session).is_some_and(|notice| awaits_answer(notice, member)),
         ),
+        OrganizerAction::Train(member) => Some(
+            open == OrganizerInspector::Meeting
+                && notice(client, session).is_some_and(|notice| notice.can_learn.contains(&member)),
+        ),
+        OrganizerAction::Job(member) => Some(
+            open == OrganizerInspector::Meeting
+                && notice(client, session)
+                    .is_some_and(|notice| super::cadre::job_control(notice, member).is_some()),
+        ),
         _ => None,
     }
 }
@@ -194,6 +227,8 @@ pub(super) fn control_enabled(
         OrganizerAction::DetentionAnswer(member, answer) => {
             support_enabled(client, session, member, answer)
         }
+        OrganizerAction::Train(member) => train_enabled(client, session, member),
+        OrganizerAction::Job(member) => job_enabled(client, session, member),
         _ => false,
     }
 }
@@ -212,8 +247,108 @@ pub(super) fn perform(
         OrganizerAction::DetentionAnswer(member, answer) => {
             perform_support(client, session, member, answer)
         }
+        OrganizerAction::Train(member) => perform_train(client, session, member),
+        OrganizerAction::Job(member) => perform_job(client, session, member),
         _ => false,
     }
+}
+
+/// Whether the organizer can name this member to learn now, or take the name back.
+pub(super) fn train_enabled(
+    client: &OrganizerClient,
+    session: &ObserverSession,
+    member: OrganizationMemberId,
+) -> bool {
+    client.available(session)
+        && client.draft.is_some()
+        && notice(client, session).is_some_and(|notice| notice.can_learn.contains(&member))
+}
+
+/// Names the member in the draft in place of anyone named before, or takes the name back where the draft holds it. The
+/// reviewed ruling, if any, no longer matches the draft, so the review is cleared.
+fn perform_train(
+    client: &mut OrganizerClient,
+    session: &ObserverSession,
+    member: OrganizationMemberId,
+) -> bool {
+    if !train_enabled(client, session, member) {
+        return false;
+    }
+    let Some(draft) = &mut client.draft else {
+        return false;
+    };
+    draft.meeting_train = (draft.meeting_train != Some(member)).then_some(member);
+    let named = draft.meeting_train.is_some();
+    client.clear_review();
+    client.message = if named {
+        "Named in your draft. The year of work begins with the next ruling you review and confirm."
+    } else {
+        "Nobody is named to learn."
+    }
+    .into();
+    true
+}
+
+/// Whether the organizer can take this cadre off the job, or send them back to work, or take either back.
+fn job_enabled(
+    client: &OrganizerClient,
+    session: &ObserverSession,
+    member: OrganizationMemberId,
+) -> bool {
+    client.available(session)
+        && client.draft.is_some()
+        && notice(client, session)
+            .is_some_and(|notice| super::cadre::job_control(notice, member).is_some())
+}
+
+/// Puts the change of the cadre's job in the draft, or takes it out where the draft holds it. The review, if any, no
+/// longer matches the draft and is cleared.
+fn perform_job(
+    client: &mut OrganizerClient,
+    session: &ObserverSession,
+    member: OrganizationMemberId,
+) -> bool {
+    if !job_enabled(client, session, member) {
+        return false;
+    }
+    let sends_back =
+        notice(client, session).is_some_and(|notice| super::cadre::works_full_time(notice, member));
+    let Some(draft) = &mut client.draft else {
+        return false;
+    };
+    let named = if sends_back {
+        &mut draft.meeting_back_to_work
+    } else {
+        &mut draft.meeting_full_time
+    };
+    let added = named.insert(member);
+    if !added {
+        named.remove(&member);
+    }
+    client.clear_review();
+    client.message = match (added, sends_back) {
+        (false, _) => "Taken out of your draft. Their job stays as it is.",
+        (true, false) => {
+            "In your draft. They leave the job when the next ruling you review and confirm plays out."
+        }
+        (true, true) => {
+            "In your draft. After the next ruling you confirm, they spend a period looking for work."
+        }
+    }
+    .into();
+    true
+}
+
+/// Whether the change of a cadre's job stands: in the accepted ruling while one is accepted for the period, and in the
+/// draft until then.
+fn job_changes(client: &OrganizerClient, member: OrganizationMemberId) -> bool {
+    if let Some(commitment) = &client.commitment {
+        let order = &commitment.command.meeting;
+        return order.full_time.contains(&member) || order.back_to_work.contains(&member);
+    }
+    client.draft.as_ref().is_some_and(|draft| {
+        draft.meeting_full_time.contains(&member) || draft.meeting_back_to_work.contains(&member)
+    })
 }
 
 /// Whether the organizer can give this answer to a member's detention now. A historical view,
@@ -337,6 +472,7 @@ pub(super) fn reading(
     append_agenda(&mut text, client, notice);
     append_detentions(&mut text, client, view, notice);
     append_cold(&mut text, notice);
+    append_learning(&mut text, client, notice);
     if god_mode == GodMode::On {
         append_rules(&mut text);
     }
@@ -445,6 +581,32 @@ fn append_cold(text: &mut String, notice: &OrganizerMeetingNotice) {
     let _ = write!(text, "\n{}", super::detention::COLD_RULE);
 }
 
+fn append_learning(text: &mut String, client: &OrganizerClient, notice: &OrganizerMeetingNotice) {
+    let _ = write!(text, "\n\n{}", super::cadre::standing(notice));
+    for row in &notice.learners {
+        let _ = write!(
+            text,
+            "\n{}: {}",
+            row.member.party_name(),
+            super::cadre::missing(row).join(" ")
+        );
+    }
+    if let Some(member) = named_to_learn(client) {
+        let _ = write!(
+            text,
+            "\n{} is named to begin at the next meeting.",
+            member.party_name()
+        );
+    }
+    if let Some(line) = client
+        .view
+        .as_ref()
+        .and_then(|view| super::cadre::upkeep(view, notice, |member| job_changes(client, member)))
+    {
+        let _ = write!(text, "\n{line}");
+    }
+}
+
 fn append_rules(text: &mut String) {
     text.push_str("\n\nGOD MODE · how an act is recognized");
     for kind in [
@@ -467,6 +629,8 @@ pub(super) fn control_selected(action: OrganizerAction, client: &OrganizerClient
         OrganizerAction::DetentionAnswer(member, answer) => {
             support_answer(client, member) == answer
         }
+        OrganizerAction::Train(member) => named_to_learn(client) == Some(member),
+        OrganizerAction::Job(member) => job_changes(client, member),
         _ => false,
     }
 }

@@ -14,11 +14,12 @@ use std::collections::BTreeSet;
 use babylon_kernel::replay::RngSeedContext;
 use babylon_material_circuit::MaterialCircuitState;
 use babylon_practice_contract::{
-    EngagementCard, EngagementStateSide, OrganizationMemberId, OrganizerConfig, OrganizerState,
-    StateForces,
+    EngagementCard, EngagementCityPd, EngagementStateSide, OrganizationMemberId, OrganizerConfig,
+    OrganizerState, PublicVenueHistory, StateForces, ENGAGEMENT_PAID_WHOLE_BPS,
 };
 
 use super::doctrine_purchase;
+use super::state_tree_turn;
 use super::{CityPdRegister, MaterialWorldError};
 
 /// The county `config`'s organization fights its engagements in, as its five-digit FIPS code: its
@@ -36,6 +37,24 @@ pub(crate) fn engagement_county(
     config: &OrganizerConfig,
 ) -> Option<[u8; 5]> {
     doctrine_purchase::home_county(state, config).map(|county| county.geoid().as_bytes())
+}
+
+/// The share of City PD's payroll the county paid at the last opening, in basis points, as `circuit` closed: its patrols
+/// shrink with it (ADR504 R2). The whole where the campaign plays no City PD, or its county keeps no book of debts or
+/// has not paid the force's row yet.
+#[must_use]
+pub(crate) fn paid_bps(city_pd: Option<&CityPdRegister>, circuit: &MaterialCircuitState) -> u16 {
+    city_pd
+        .and_then(|pd| state_tree_turn::force_share(&pd.config, circuit))
+        .filter(|(paid, asked)| *asked > 0 && (0..=*asked).contains(paid))
+        .and_then(|(paid, asked)| {
+            // Rounded up, so a share that pays a whole officer never loses them to the rounding.
+            paid.checked_mul(i128::from(ENGAGEMENT_PAID_WHOLE_BPS))
+                .and_then(|share| share.checked_add(asked - 1))
+                .map(|share| share / asked)
+        })
+        .and_then(|share| u16::try_from(share).ok())
+        .unwrap_or(ENGAGEMENT_PAID_WHOLE_BPS)
 }
 
 /// What an engagement at one site is dealt in one period.
@@ -56,7 +75,9 @@ pub struct EngagementOffer {
 }
 
 /// The engagement `config`'s organization would be dealt at `site` in `period`, from its
-/// `opening` book with the members of `held` held, City PD's opening register and `forces`; its
+/// `opening` book with the members of `held` held, City PD's opening register, the `venue` whose records say which
+/// acts on its file were fights and called strikes, the share of its payroll the county had
+/// paid as that register closed (`paid_bps`) and `forces`; its
 /// household cards are those of the site's county, read from `circuit` ([`engagement_county`]).
 ///
 /// # Errors
@@ -69,6 +90,8 @@ pub struct EngagementOffer {
 pub(crate) fn offer(
     circuit: &MaterialCircuitState,
     city_pd: Option<&CityPdRegister>,
+    venue: Option<&PublicVenueHistory>,
+    paid_bps: u16,
     forces: &StateForces,
     rng: RngSeedContext<'_>,
     period: u64,
@@ -91,8 +114,19 @@ pub(crate) fn offer(
             .iter()
             .any(|tag| tag.as_str() == babylon_practice_contract::INFORMANT_TAG)
         });
+    let answered: BTreeSet<[u8; 32]> = venue
+        .iter()
+        .flat_map(|history| &history.records)
+        .filter(|record| record.kind.brings_officers())
+        .map(|record| record.source_id)
+        .collect();
     let state = babylon_practice_contract::engagement_state_side(
-        city_pd.map(|pd| (&pd.config, pd.state.cases.as_slice())),
+        city_pd.map(|pd| EngagementCityPd {
+            config: &pd.config,
+            cases: &pd.state.cases,
+            answered: &answered,
+        }),
+        paid_bps,
         opening,
         forces,
         period,

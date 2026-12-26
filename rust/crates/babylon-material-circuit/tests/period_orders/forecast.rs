@@ -462,6 +462,7 @@ fn forecast_with_stock(
             stock,
             fund: Some(&held.fund),
             shares: &held.shares,
+            off_the_job: &[],
         },
         1..=8,
     )
@@ -804,6 +805,7 @@ fn reading_the_forecast_changes_nothing_the_weighings_read() {
                 stock: StockCover::default(),
                 fund: None,
                 shares: &[],
+                off_the_job: &[],
             },
             1..=8,
         ),
@@ -888,6 +890,7 @@ fn after_a_part_stoppage_the_forecast_asks_on_the_hours_worked_before_it() {
             stock: StockCover::default(),
             fund: Some(&held.fund),
             shares: &[],
+            off_the_job: &[],
         },
         1..=8,
     )
@@ -979,6 +982,7 @@ fn the_forecast_asks_on_the_hours_the_call_is_fixed_on() {
     let read = |book: &PayFightBook| {
         engine::forecast_strike(
             &ForecastReading {
+                off_the_job: &[],
                 book,
                 state: &state,
                 site_id: held.workplace.site_id(),

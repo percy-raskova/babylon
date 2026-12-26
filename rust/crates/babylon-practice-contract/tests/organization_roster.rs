@@ -302,6 +302,7 @@ fn slice(households: u64, invited_period: u64) -> MemberSlice {
         unit_id: [0x52; 32],
         households,
         invited_period,
+        apart: None,
     }
 }
 

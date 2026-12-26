@@ -751,16 +751,29 @@ impl StableElementResolver {
     /// The first element of the opening, by name, that is no longer live: a node before a hyperedge.
     #[must_use]
     pub fn opening_element_gone(&self) -> Option<&str> {
-        let gone = |name: &&String, live: &dyn Fn(&str) -> bool| !live(name.as_str());
+        self.missing_opening_element(None)
+    }
+
+    /// The first opening element removed by this advance alone, with nodes before hyperedges.
+    /// A settled resolver has no advance to report. Names lost earlier remain reserved.
+    #[must_use]
+    pub fn opening_element_removed(&self) -> Option<&str> {
+        self.missing_opening_element(Some(self.earlier.as_deref()?))
+    }
+
+    fn missing_opening_element(&self, before: Option<&Self>) -> Option<&str> {
         self.opening
             .nodes
             .iter()
-            .find(|name| gone(name, &|name| self.node_by_name.contains_key(name)))
+            .find(|name| {
+                !self.node_by_name.contains_key(*name)
+                    && before.is_none_or(|old| old.node_by_name.contains_key(*name))
+            })
             .or_else(|| {
-                self.opening
-                    .hyperedges
-                    .iter()
-                    .find(|name| gone(name, &|name| self.hyperedge_by_name.contains_key(name)))
+                self.opening.hyperedges.iter().find(|name| {
+                    !self.hyperedge_by_name.contains_key(*name)
+                        && before.is_none_or(|old| old.hyperedge_by_name.contains_key(*name))
+                })
             })
             .map(String::as_str)
     }

@@ -17,7 +17,6 @@ const EARLIER: Workplace = Workplace {
 };
 
 const FIELDS: &str = "
-    (manifest strike-room (ceiling HyperedgeType/STRIKE :ceiling 4 :max-members 3))
     (defenum StrikeEnd (STANDING WON CALLED_OFF WENT_BACK))
     (deffield strike/began int extensive)
     (deffield strike/turns int extensive)
@@ -28,14 +27,29 @@ const FIELDS: &str = "
 /// These hours are on the opening order. The material close must turn them
 /// into withholding receipts before the strike reader can see them.
 fn session(already_out: bool) -> Session {
+    open(
+        already_out.then_some(EARLIER),
+        &[PLANT],
+        Additions {
+            hyperedge_types: "STRIKE",
+            fields:
+                "(manifest strike-room (ceiling HyperedgeType/STRIKE :ceiling 4 :max-members 3))",
+            ..Additions::default()
+        },
+    )
+}
+
+fn open(earlier: Option<Workplace>, places: &[Workplace], added: Additions<'_>) -> Session {
     let mut orders = PeriodOrders::none(1);
-    orders.withheld_hours.push(WithheldHoursOrder {
-        member_id: PLANT.member_id(),
-        hours: 2,
-    });
+    for place in places {
+        orders.withheld_hours.push(WithheldHoursOrder {
+            member_id: place.member_id(),
+            hours: 2,
+        });
+    }
     let payment = PayFightRegister::try_new(PayFightBook::default(), Some(orders))
         .expect("a withholding order for the first period");
-    let previous = if already_out {
+    let previous = if let Some(home) = earlier {
         format!(
             "(hyperedge walkout HyperedgeType/STRIKE (members {}
           (member NodeType/HOUSEHOLD {} (strike/hours 4) (strike/turns-out 1))))
@@ -43,17 +57,16 @@ fn session(already_out: bool) -> Session {
           (hyperedge-attr walkout strike/turns 1)
           (hyperedge-attr walkout strike/end StrikeEnd/STANDING)",
             country::workplace_name(PLANT),
-            country::household_name(EARLIER.workers())
+            country::household_name(home.workers())
         )
     } else {
         String::new()
     };
     country::open_with_pay_fight(
         &Additions {
-            hyperedge_types: "STRIKE",
-            fields: FIELDS,
-            elements: &previous,
-            ..Additions::default()
+            fields: &format!("{}\n{FIELDS}", added.fields),
+            elements: &format!("{}\n{previous}", added.elements),
+            ..added
         },
         country::organizer(),
         Some(payment),
@@ -168,3 +181,6 @@ fn withheld_hours_mint_a_stable_strike_that_survives_a_checkpoint() {
 fn another_household_joins_by_replacing_the_strike_and_preserving_its_history() {
     check_strike_checkpoint(true);
 }
+
+#[path = "strike_groups.rs"]
+mod groups;

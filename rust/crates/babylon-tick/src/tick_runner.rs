@@ -3054,12 +3054,13 @@ where
             check_room(&working_graph, &prepared.room).map_err(|error| {
                 transaction_error(identity, format!("tick failed in rule {id}: {error}"))
             })?;
-            // The engine reads what the opening put in the graph every period, by name.
+            // No rule may remove an opening element. Check only this rule's advance:
+            // the material close can already have replaced an opening strike as people joined.
             let gone = outcome
                 .shape
                 .as_ref()
                 .filter(|_| organizer_catalog.is_some());
-            if let Some(name) = gone.and_then(StableElementResolver::opening_element_gone) {
+            if let Some(name) = gone.and_then(StableElementResolver::opening_element_removed) {
                 return Err(transaction_error(
                     identity,
                     format!("tick failed in rule {id}: {name} opened with the world, so no rule may remove it"),

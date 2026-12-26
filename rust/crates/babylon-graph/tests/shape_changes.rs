@@ -104,6 +104,39 @@ fn a_minted_element_is_named_after_its_stem_and_its_identity() {
 }
 
 #[test]
+fn each_advance_reports_only_the_opening_elements_it_removed() {
+    let mut world = opening();
+    world
+        .graph
+        .remove_hyperedge(world.coalition)
+        .expect("the front ends");
+    let first = world
+        .resolver
+        .advance(&world.graph, &MintedStems::default())
+        .expect("the front left");
+    assert_eq!(first.opening_element_removed(), Some("front"));
+    let settled = first.settled();
+    assert_eq!(settled.opening_element_removed(), None);
+    assert_eq!(settled.opening_element_gone(), Some("front"));
+
+    let local = world.graph.add_node("organization").expect("a node mints");
+    let next = settled
+        .advance(&world.graph, &stems(&[(local, "local")], &[]))
+        .expect("a local joins");
+    assert_eq!(next.opening_element_removed(), None);
+    assert_eq!(next.opening_element_gone(), Some("front"));
+
+    world
+        .graph
+        .remove_node(world.dock)
+        .expect("the dock closes");
+    let last = next
+        .advance(&world.graph, &MintedStems::default())
+        .expect("the dock left");
+    assert_eq!(last.opening_element_removed(), Some("dock"));
+}
+
+#[test]
 fn an_unnamed_mint_and_a_stem_for_a_live_element_are_refused() {
     let mut world = opening();
     let local = world.graph.add_node("organization").expect("a node mints");

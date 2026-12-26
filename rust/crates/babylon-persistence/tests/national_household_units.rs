@@ -5150,10 +5150,11 @@ fn a_table_that_does_not_fit_the_opening_is_refused() {
 /// old words put back in `national_economy/organizer.rs`, both hold.
 /// Budgets of public workplaces abroad at their own region's prices (ADR471 G1) then moved the foundation's alone.
 /// The Minor Outlying Islands, whose residents nobody has counted, opening with nobody (ADR473) then moved both.
+/// The ages of the machines of the largest businesses (ADR371 R7) then moved the foundation's alone.
 const DEALT_OPENING_CATALOG_DIGEST: &str =
     "0c50c99b3dba186bfc14a6c8f913b4eaf9ea36a26f54aacddde82ac333933616";
 const DEALT_OPENING_FOUNDATION_DIGEST: &str =
-    "73ad945e4e6590f40a610721c9137bd2a7ce6bede4f99f740702a28d28c61dc1";
+    "3233a76ec7aaa1d804ce542c13357d88089fea77e52bcbf62c1b5627ecf7079f";
 
 /// Task 13, step 1: a side file with no demand row compiles every byte of Task 12's opening, catalog and state.
 #[test]

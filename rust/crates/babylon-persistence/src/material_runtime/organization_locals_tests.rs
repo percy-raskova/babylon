@@ -127,6 +127,10 @@ fn join(
         });
         book.brought
             .sort_by_key(|row| (row.member, row.benefit.period, row.benefit.source_receipt));
+        // A member's workplace contacts can already have invited this exact slice.
+        // Its manual admission consumes that invitation, leaving other invitations intact.
+        book.pending_invitations
+            .retain(|invitation| invitation.member_id(organization) != member.id);
         joined = Some(member.id);
         book.roster = book.roster.with_member(member).expect("the slice joins");
     });

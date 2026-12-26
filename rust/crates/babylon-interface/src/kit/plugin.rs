@@ -13,7 +13,7 @@ use super::card_motion::{self, Motion};
 use super::tooltip::{
     self, TooltipBodyRequested, TooltipPageRequested, TooltipSettings, TooltipState, TooltipSystems,
 };
-use super::{cut_part, dialog, key, menu_list, view_badge};
+use super::{cut_part, dialog, imperial_rent, key, menu_list, view_badge};
 
 /// Adds `plugin` unless the app already carries it: Bevy panics on a
 /// duplicate plugin, and `DefaultPlugins` already holds most of these.
@@ -83,6 +83,7 @@ impl Plugin for KitPlugin {
                 Update,
                 card_motion::move_cards.after(InterfaceSystems::Follow),
             );
+        imperial_rent::install(app);
         // The keeper writes `InputFocus` and `InputFocusVisible`, which the follow
         // systems read: it runs before them, so a restored focus shows in the same update.
         app.add_systems(

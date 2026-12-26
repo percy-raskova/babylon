@@ -1,0 +1,91 @@
+ADR510_offices_care_and_leisure_buy_no_ore:
+  status: accepted
+  date: '2026-12-24'
+  title: Offices, care and leisure buy no fuel or ore of their own, and the power supplier buys what they used and sells it to them
+  issue: PER-405
+  evidence_class: Derived (BEA's 2024 use table, re-cut; which trades take their fuel this way is Designed)
+  authority:
+    - >-
+      Director, 2026-12-24, on the land and raw materials design, whose second step this is: "I approve of your
+      design." The design says that offices, clinics and cafes stop buying ore.
+    - >-
+      Director, 2026-07-16 (ADR075): full resolution where the data exists, honest grouping where it does not.
+    - >-
+      ADR465: the whole game plays on a computer with 16 GB of memory.
+  context: |
+    The good "resources" holds everything out of the ground: oil, gas, coal, ore, stone and timber. Every trade but
+    the shops used some of it, so every workplace of every trade kept a stock of it and a maker at home and one
+    abroad.
+
+    What an office, a clinic, a school or a cafe uses of it is gas for heat. BEA's 2024 table has the three trades
+    at 16.6 of 974 thousand million dollars of it, 1.7 in 100. They held 6,922 of its 17,226 restocking rows, 40 in
+    100. A cafe also shut when its ore ran out, which no cafe does.
+
+    The next steps of the design bring iron ore, steel, copper, chips, battery metals and oil as goods of their own.
+    Each brings rows, and the memory has no room for them beside these.
+  decision: |
+    R1. Business services, household services and leisure have no "resources" in their recipes. What the accounts say
+    they used is bought by the power trade, and the power trade's product carries it to them. No value is made or
+    lost: the power trade's costs and its output rise by the same sum (`_through_power` in
+    `tools/national_opening_recut.py`).
+
+    R2. Household services and leisure buy that much more power. Business services are made at the power supplier's
+    own stage and buy no power (ADR312, rule R1 of the re-cut), so their part is spread over the supplier's
+    customers, as the rest of their power already is.
+
+    R3. Public bodies, builders, farms and makers keep their own purchases. The accounts have them using more of it,
+    and for more than heat.
+
+    R4. The builder rounds household wants to whole units one product at a time. That rounding alone can leave a
+    tier's money over 1 in 100 off its size, and here it did, by 7 in 100,000. One product may then take its other
+    whole units: of those that put both tiers back in bounds, the one nearest what households buy. The check itself
+    is unchanged and still refuses.
+
+    R5. Four trades keep the batch they had: power 50,000 units, business services 20,000, materials and leisure
+    5,000 (`batch_floor`). The builder takes the smallest batch that is close, and with the new figures it took
+    smaller ones. The engine rounds the batches a machine runs in a period up to a whole number, so the batch sets
+    how much room a trade's machines have to spare. At 20,000 units the power supplier's fell from 31 in 100 to 2.
+  measured: |
+    The rebuilt opening, before and after: restocking rows 64,071 and 57,410, supplier routes 71,703 and 65,042,
+    route stages 10,030 and 9,694. Every balance of the accounts still closes within 1 in 1,000. Power costs 3.1 in
+    100 more a unit, and no other price moves by 1 in 100.
+
+    Games of 80 periods from two seeds, nobody acting, on the main branch that holds governments abroad (#1455) and
+    the table of day-one demand recorded with it, each played without this change and with it. This change records
+    the table again (ADR373, R3).
+
+    - At work at home in period 52: 156.7 million without and 159.1 with it in the first seed, 157.2 and 157.9 in the
+      second. In period 80: 150.0 and 149.7, 153.1 and 153.2. On average over periods 13 to 80 it adds 0.33 and 0.15
+      million. The two games of a seed are never more than 1.5 in 100 apart.
+    - Worst 13 periods -3.26 in 100 without and -3.61 with it, and -2.92 and -2.89. The limit is 15.
+    - The first region abroad breaks away in period 36 without and 35 with it, and in 52 and 53. All six are gone by
+      period 41 in the first seed, and by 57 and 56 in the second.
+    - The first prison uprising is in period 60 without and with it in the first seed. In the second it is in period
+      20 without, put down the period after, and in 64 with it. Without it the next one there is in period 62.
+    - Peak memory 4.00 GB without and 3.89 with it in the second seed. A period took 71 and 68 seconds, both games
+      side by side.
+
+    R5 was measured on the older main branch at 8144a01fd: without it the change cost 0.37 and 0.14 million jobs from
+    period 13, because about 80 of 636 power suppliers ran at full capacity each period, against 4 before. They were
+    short of machines, not of fuel or money.
+
+    `opening-custom.toml`, which only test worlds read, keeps its rows from before: its recorder did not settle on
+    the new numbers within its 40 rounds.
+  alternatives_rejected:
+    - >-
+      Drop the input and count it nowhere. Mines would lose 1.7 in 100 of their sales and the accounts would no
+      longer close.
+    - >-
+      Take it from the makers of equipment and of consumer goods too. They use under 1 in 1,000 of it. But both are
+      to be split by the next steps, which settle what each of the parts needs.
+    - >-
+      A looser check on the tiers in place of R4. It would pass a worse opening another time.
+  consequences: |
+    Power carries more of what the ground gives, so a mine or a gas field that stops now reaches offices and cafes
+    through their power supplier. The opening's numbers and its two recorded side files are new, so older saves do
+    not load.
+  related:
+    - ADR313_the_national_economy_opens_in_balance
+    - ADR373_the_game_opens_fitted_to_its_own_world
+    - ADR465_the_game_plays_on_a_sixteen_gigabyte_computer
+    - ADR470_fuel_goes_by_pipe_and_reaches_every_place

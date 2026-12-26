@@ -1329,3 +1329,96 @@ fn the_workplace_groups_come_once_each_in_principal_order() {
         );
     }
 }
+
+fn one_cadre_elsewhere(off: Option<practice_contract::OffTheJob>) -> OrganizationMember {
+    let one = MemberSlice {
+        site_id: ELSEWHERE.site_id,
+        ..slice(1, 1)
+    };
+    let mut cadre = OrganizationMember::slice_of(ORGANIZATION, [0xc3; 32], one, 1);
+    cadre.role = MemberRole::Cadre;
+    cadre.off_the_job = off;
+    cadre
+}
+
+#[test]
+fn only_the_cadre_working_there_is_named_by_a_strike_call() {
+    use practice_contract::OffTheJob;
+    for off in [
+        None,
+        Some(OffTheJob::FullTime { since: 2 }),
+        Some(OffTheJob::Looking { since: 2 }),
+    ] {
+        let (config, mut first, mut journal, _, crew) = slices_at_two_workplaces();
+        let book = first.state.organization.as_mut().expect("the book");
+        let cadre = one_cadre_elsewhere(off);
+        let id = cadre.id;
+        book.roster = book
+            .roster
+            .with_member(cadre)
+            .expect("a cadre beside the crew");
+        practice_contract::validate_organizer_pair(&config, &first.state).expect("a valid book");
+        let call = choose(&config, &first.state, call_at(Some(ELSEWHERE)));
+        let second = period_at(
+            &config,
+            &first.state,
+            &mut journal,
+            Some(&call),
+            &OrganizationWorkplace::none(),
+        );
+        let called = second
+            .journal
+            .receipts
+            .iter()
+            .find(|receipt| receipt.outcome == OrganizerOutcome::StrikeCalled)
+            .expect("a strike call");
+        let roster = &second.state.organization.as_ref().expect("the book").roster;
+        let named = |who| {
+            roster
+                .member(who)
+                .expect("remains a member")
+                .named_by
+                .contains(&called.receipt_id)
+        };
+        assert!(named(slice_id(SMALL, &crew)), "the crew is working");
+        assert_eq!(named(id), off.is_none(), "work status {off:?}");
+    }
+}
+
+#[test]
+fn a_cadre_away_from_a_job_cannot_open_a_strike_there_alone() {
+    use practice_contract::OffTheJob;
+    let (config, mut first, _, _, crew) = slices_at_two_workplaces();
+    let book = first.state.organization.as_mut().expect("the book");
+    let cadre = one_cadre_elsewhere(None);
+    let id = cadre.id;
+    book.roster = book
+        .roster
+        .without_member(slice_id(SMALL, &crew))
+        .expect("the crew leaves")
+        .with_member(cadre)
+        .expect("one cadre");
+    for off in [
+        Some(OffTheJob::FullTime { since: 2 }),
+        Some(OffTheJob::Looking { since: 2 }),
+        None,
+    ] {
+        let book = first.state.organization.as_mut().expect("the book");
+        book.roster = book.roster.with_off_the_job(&[(id, off)].into());
+        let choice = call_at(Some(ELSEWHERE));
+        let preview = practice_contract::preview_organizer(
+            &config,
+            &first.state,
+            &support::command(&config, &first.state, choice),
+        )
+        .expect("a preview");
+        assert_eq!(
+            preview.refusal,
+            off.map(|_| OrganizerRefusal::StrikeWorkplaceWithoutMembers)
+        );
+        assert_eq!(
+            practice_contract::strike_workplaces(&config, &first.state).contains(&ELSEWHERE),
+            off.is_none()
+        );
+    }
+}

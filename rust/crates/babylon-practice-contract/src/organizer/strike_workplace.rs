@@ -2,7 +2,7 @@
 //!
 //! The organization may call at its own workplace, the strike terms the campaign captured where
 //! the organizer's own household works, and at each other workplace and unit where it has
-//! members: where its roster holds a member slice, and where a household group on its roster
+//! members: where a member slice works, and where a household group on its roster
 //! whole is paid a wage with hours on the rolls as the period opens, which the book keeps from
 //! each close (ADR349 R10). A call names another workplace explicitly and its own by naming none,
 //! so a call at its own workplace keeps its bytes.
@@ -17,7 +17,7 @@ use super::{
 };
 
 /// The workplaces besides its own where the organization may call: each workplace and unit where
-/// its roster holds a member slice or a whole member group is paid a wage as the period opens
+/// a member slice works or a whole member group is paid a wage as the period opens
 /// (ADR349 R10), in site and unit order, once each. None where the campaign offers no call or
 /// keeps no book.
 #[must_use]
@@ -31,7 +31,11 @@ pub fn other_strike_workplaces(
     let places: BTreeSet<([u8; 32], [u8; 32])> = book
         .roster
         .members()
-        .filter_map(|member| member.slice.map(|slice| (slice.site_id, slice.unit_id)))
+        .filter_map(|member| {
+            member
+                .working_slice()
+                .map(|slice| (slice.site_id, slice.unit_id))
+        })
         .chain(
             book.whole_member_workplaces
                 .iter()

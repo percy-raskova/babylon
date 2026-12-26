@@ -10,7 +10,8 @@
 //! up to no more than the whole.
 //!
 //! A member counted at a workplace is a household of a slice (ADR348 R1), one worker there. A group on the
-//! roster whole works in many places and is counted once, on the organization alone.
+//! roster whole works in many places and is counted once, on the organization alone. A cadre off
+//! the job stays on the roster but leaves the workplace count until returning to work (ADR505).
 use crate::class_orientation::Movement;
 use crate::material_staffing::{
     self, MaterialStaffingError, StaffingComposition, StaffingEffectContext,
@@ -67,7 +68,7 @@ fn counts(roster: &OrganizationRoster) -> Option<(u64, BTreeMap<[u8; 32], u64>)>
     for member in roster.members() {
         let households = member.slice.map_or(1, |slice| slice.households);
         all = all.checked_add(households)?;
-        if let Some(slice) = member.slice {
+        if let Some(slice) = member.working_slice() {
             let there: &mut u64 = workplaces.entry(slice.site_id).or_default();
             *there = there.checked_add(households)?;
         }
@@ -175,4 +176,51 @@ fn write_changed(
         writes.push(write);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{counts, OrganizationRoster};
+    use babylon_practice_contract::{MemberRole, MemberSlice, OffTheJob, OrganizationMember};
+
+    #[test]
+    fn leaving_and_returning_to_work_changes_the_local_count_but_keeps_the_member() {
+        let organization = 3;
+        let organizer = OrganizationMember::new(organization, [1; 32], 1, MemberRole::Organizer, 1);
+        let workplace = MemberSlice {
+            site_id: [2; 32],
+            unit_id: [3; 32],
+            households: 2,
+            invited_period: 1,
+            apart: None,
+        };
+        let crew = OrganizationMember::slice_of(organization, [4; 32], workplace, 1);
+        let mut cadre = OrganizationMember::slice_of(
+            organization,
+            [5; 32],
+            MemberSlice {
+                households: 1,
+                ..workplace
+            },
+            1,
+        );
+        cadre.role = MemberRole::Cadre;
+        let id = cadre.id;
+        let members = [organizer, crew, cadre]
+            .into_iter()
+            .map(|m| (m.id, m))
+            .collect();
+        let mut roster = OrganizationRoster::new(organization, 8, members).expect("valid roster");
+        for (away, workers) in [
+            (None, 3),
+            (Some(OffTheJob::FullTime { since: 2 }), 2),
+            (Some(OffTheJob::Looking { since: 3 }), 2),
+            (None, 3),
+        ] {
+            roster = roster.with_off_the_job(&[(id, away)].into());
+            let (members, sites) = counts(&roster).expect("roster counts fit");
+            assert_eq!(members, 4);
+            assert_eq!(sites[&workplace.site_id], workers);
+        }
+    }
 }

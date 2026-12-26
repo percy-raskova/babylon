@@ -13,7 +13,7 @@
 //! - A strike call at the organization's own workplace names the members at the struck
 //!   workplace: the households of the organization's own bodies and of the workplace partner's
 //!   bodies, and every slice of a group that works there (ADR348 R7). A call at another workplace
-//!   names every slice there and the households whose bodies gave the call time (ADR349 R4).
+//!   names every slice at work there and the households whose bodies gave the call time (ADR349 R4).
 //! - An act of agitation names the organizer alone.
 
 use std::collections::BTreeSet;
@@ -104,7 +104,7 @@ pub(super) fn slices_at_the_strike(
     roster
         .members()
         .filter(|member| {
-            member.slice.is_some_and(|slice| {
+            member.working_slice().is_some_and(|slice| {
                 (slice.site_id, slice.unit_id) == (terms.site_id, terms.unit_id)
             })
         })

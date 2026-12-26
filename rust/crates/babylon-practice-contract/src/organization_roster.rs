@@ -326,6 +326,13 @@ impl OrganizationMember {
         }
     }
 
+    /// The workplace where this member currently works (ADR505). A cadre keeps the slice for
+    /// membership and the return to work, even while organizing full time or looking for work.
+    #[must_use]
+    pub fn working_slice(&self) -> Option<MemberSlice> {
+        self.slice.filter(|_| self.off_the_job.is_none())
+    }
+
     /// The households this member counts: a slice's own; `None` for a whole group, whose count
     /// its receipts hold.
     #[must_use]

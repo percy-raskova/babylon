@@ -574,27 +574,46 @@ impl PlaceMoves {
     }
 }
 
-/// The family against the period's member receipts: every move names two members of the period, nobody
-/// leaves a member's people looking for work who was not there, and a workplace has one stop row at most.
+/// Each move joins two members of one resident household. Only people looking for work can leave.
+/// A workplace has one stop row at most.
 ///
 /// # Errors
-/// `Wire` for a move of a member the period does not have, more persons moved than were looking, or two stop
-/// rows of one workplace.
+/// `Wire` for missing members, a different household or residence, more persons moved than were
+/// looking for work, or two stop rows at one workplace.
 pub(super) fn validate(
     rows: &[AdjustmentReceipt],
     members: &[StaffingMemberReceipt],
 ) -> Result<()> {
     let moves = PlaceMoves::new(rows)?;
-    let mut named: BTreeSet<_> = moves.left.keys().chain(moves.arrived.keys()).collect();
+    // Several cohorts can leave the same member. Resolve each endpoint once.
+    let mut named: BTreeMap<_, _> = moves
+        .left
+        .keys()
+        .chain(moves.arrived.keys())
+        .map(|&key| (key, None))
+        .collect();
     for receipt in members {
-        named.remove(&(receipt.pool_id, receipt.member.member_id()));
+        let key = (receipt.pool_id, receipt.member.member_id());
+        if let Some(slot) = named.get_mut(&key) {
+            *slot = Some((receipt.member.household_id(), receipt.member.residence()));
+        }
         moves.closing(receipt)?;
     }
-    if !named.is_empty() {
-        return Err(MaterialWorldError::Wire);
-    }
+    let home = |pool, member| {
+        named
+            .get(&(pool, member))
+            .copied()
+            .flatten()
+            .ok_or(MaterialWorldError::Wire)
+    };
     let mut stopped = BTreeSet::new();
     for row in rows {
+        if let AdjustmentReceipt::PlaceMove(r) = row {
+            let from = home(r.from_pool, r.from_member)?;
+            if from.0 != r.household_id || home(r.host_pool, r.host_member)? != from {
+                return Err(MaterialWorldError::Wire);
+            }
+        }
         if let AdjustmentReceipt::Stop(r) = row {
             if !stopped.insert(r.site_id) {
                 return Err(MaterialWorldError::Wire);
@@ -862,6 +881,42 @@ mod tests {
                 Err(MaterialWorldError::Wire)
             );
         }
+    }
+
+    #[test]
+    fn moving_a_person_keeps_their_household_and_residence() {
+        use babylon_material_circuit::StaffingMemberBinding;
+        let mut rows = every_kind();
+        let host = member(4, 5, 10, 0);
+        let from = member(6, 7, 2, 3);
+        let other = FinalDemandPrincipalId::from_bytes([9; 32]);
+        for (household, residence) in [
+            (other, host.member.residence()),
+            (
+                host.member.household_id(),
+                "county:26125".parse().expect("a county"),
+            ),
+        ] {
+            let mut wrong = host.clone();
+            wrong.member = StaffingMemberBinding::from_living_force(
+                host.member.member_id(),
+                household,
+                residence,
+                host.member.labor_force(),
+            );
+            assert_eq!(
+                validate(&rows, &[wrong, from.clone()]),
+                Err(MaterialWorldError::Wire)
+            );
+        }
+        let AdjustmentReceipt::PlaceMove(moved) = &mut rows[1] else {
+            panic!("the second row is a move");
+        };
+        moved.household_id = other;
+        assert_eq!(
+            validate(&rows, &[host, from]),
+            Err(MaterialWorldError::Wire)
+        );
     }
 
     #[test]

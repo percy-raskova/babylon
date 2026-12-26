@@ -1,4 +1,6 @@
 //! The staffing accounts of the adjusted country, whose people move between the pools of their place.
+mod work_and_home;
+
 use super::projection;
 use crate::economic_catalog::{self, CapturedEconomicCatalog};
 use crate::identity::CampaignId;
@@ -14,6 +16,44 @@ use uuid::Uuid;
 /// The periods read: people move between pools in each.
 const PERIODS: u64 = 3;
 
+fn opening_places(captured: &CapturedEconomicCatalog) -> work_and_home::Places {
+    let opening = captured.opening();
+    work_and_home::Places::new(
+        opening
+            .households
+            .iter()
+            .map(|h| (h.principal_id, h.location)),
+        opening.sites.iter().map(|s| (s.site_id, s.location)),
+    )
+    .expect("distinct households and sites")
+}
+
+fn check_work_and_home(
+    places: &work_and_home::Places,
+    receipts: &material_world::MaterialTickReceipts,
+    accounts: &[crate::production_observation::ProductionStaffingAccount],
+) {
+    let period = receipts.resolve_tick;
+    let work = places
+        .table(
+            period,
+            &receipts.staffing_members,
+            &receipts.member_labor_use,
+            &receipts.labor_use,
+            &receipts.adjustments,
+        )
+        .expect("residence and actual workplace reconcile");
+    let (employed, reserve) = work_and_home::totals(period, &work);
+    assert_eq!(
+        employed,
+        accounts.iter().map(|account| account.employed).sum::<u64>()
+    );
+    assert_eq!(
+        reserve,
+        accounts.iter().map(|account| account.reserve).sum::<u64>()
+    );
+}
+
 /// Each period's staffing accounts are projected from what a campaign stores: the graph before and after,
 /// the register, the staffing events and the receipts with their moves. The persons who moved are on the
 /// accounts, and every pool and member closes where the graph has it.
@@ -22,8 +62,10 @@ const PERIODS: u64 = 3;
 fn the_adjusted_country_s_staffing_accounts_carry_its_moves() {
     let input = economic_catalog::national_game_catalog_input();
     let campaign = CampaignId::from_uuid(Uuid::from_u128(0x0026_1631_7036));
-    let foundation = CapturedEconomicCatalog::capture_national_campaign(input, campaign)
-        .expect("the national campaign")
+    let captured = CapturedEconomicCatalog::capture_national_campaign(input, campaign)
+        .expect("the national campaign");
+    let places = opening_places(&captured);
+    let foundation = captured
         .create_foundation(
             ReplaySessionId::try_from("adjusted/national-staffing").expect("session identity"),
             ReplaySeed::new(319),
@@ -83,6 +125,7 @@ fn the_adjusted_country_s_staffing_accounts_carry_its_moves() {
             Some(&receipts),
         )
         .unwrap_or_else(|error| panic!("period {period} with {moved} moved: {error:?}"));
+        check_work_and_home(&places, &receipts, &accounts);
         let (mut arrived, mut left) = (0_u64, 0_u64);
         for done in accounts
             .iter()

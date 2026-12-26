@@ -65,6 +65,16 @@ jobs:
             | tee "$RUNNER_TEMP/strike-ledger.log"
           grep -Fq 'test result: ok. 2 passed; 0 failed; 0 ignored;' "$RUNNER_TEMP/strike-ledger.log"
 
+      - name: Measure the class graph, foundation and keyframe
+        working-directory: rust
+        timeout-minutes: 18
+        run: |
+          set -euo pipefail
+          cargo test --release --locked -p babylon-persistence --lib -- \
+            --exact --nocapture --test-threads=1 economic_catalog::class_graph::tests::the_class_game_founds \
+            | tee "$RUNNER_TEMP/strike-size.log"
+          grep -Fq 'test result: ok. 1 passed; 0 failed; 0 ignored;' "$RUNNER_TEMP/strike-size.log"
+
       - name: Run the national strike graph checkpoint test
         working-directory: rust
         timeout-minutes: 70

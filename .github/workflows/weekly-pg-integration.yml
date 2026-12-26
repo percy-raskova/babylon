@@ -17,6 +17,7 @@ on:
         options:
           - all
           - reader
+          - class_graph
           - statewide_qualified
           - organizer
           - session_progress
@@ -39,6 +40,7 @@ jobs:
       matrix: >-
         ${{ fromJSON(inputs.focus == 'statewide_qualified' &&
           '{"focus":["statewide_qualified"]}' ||
+          inputs.focus == 'class_graph' && '{"focus":["class_graph"]}' ||
           inputs.focus == 'reader' && '{"focus":["reader"]}' ||
           inputs.focus == 'organizer' && '{"focus":["organizer"]}' ||
           inputs.focus == 'session_progress' && '{"focus":["session_progress"]}' ||

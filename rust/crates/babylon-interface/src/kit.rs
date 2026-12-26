@@ -13,6 +13,7 @@ mod cut_part;
 pub mod dialog;
 pub mod first_focus;
 pub mod hud_bar;
+pub mod imperial_rent;
 pub mod key;
 pub mod key_hints;
 pub mod menu_list;
@@ -40,6 +41,7 @@ pub use dialog::{
 };
 pub use first_focus::FirstFocus;
 pub use hud_bar::{HudBar, HudBarSlots, ViewBadgeSlot};
+pub use imperial_rent::{imperial_rent, ImperialRent};
 pub use key::{Key, KeyKind};
 pub use key_hints::{KeyCap, KeyHint, KeyHints};
 pub use menu_list::{

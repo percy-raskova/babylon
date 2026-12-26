@@ -1,56 +1,189 @@
-name: Weekly — Rebuild-Verify Reference DB
-
-# ADR181 R3(ii): per-leg split of the monolithic nightly. Weekly tempo.
-# The byte-identity contract is defined ONLY under the pinned sqlite (the
-# builder hard-gates on PINNED_SQLITE_VERSION). The ordinary native project
-# interpreter comes from the exact standalone URL and SHA in mise.lock.
-# Its SQLite version must match the builder and the product manifest.
-
+name: Wayne strike, organizing and save comparison
 on:
-  schedule:
-    - cron: "0 6 * * 3"  # Wednesday 06:00 UTC
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: nightly-rebuild-verify
+  group: wayne-strike-line-${{ github.ref }}
   cancel-in-progress: false
 
+env:
+  CARGO_TERM_COLOR: never
+  PLAYTHROUGH_PERIODS: "52"
+
 jobs:
-  rebuild-verify:
-    name: Rebuild-Verify Reference DB (byte-identity, native pinned interpreter)
-    if: vars.CI_REFDB_READY == 'true'
+  newcomer:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/test/PER-425-strike-line'
+    name: Trade-union newcomer on PR ${{ matrix.pr }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 330
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - pr: 1475
+            revision: 1a20baae0fe68c69bd26d99802fcb57fb72f8ca4
+          - pr: 1476
+            revision: 283ff0c314841b2ba5280006ecd254e2e4edca07
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: dev
-      - uses: ./.github/actions/bootstrap-python
-      # The manifest-driven step of this action fetches every `artifacts:`
-      # entry + schema.sql into their dist/ homes — exactly what
-      # build_reference_db.py reads.
-      - uses: ./.github/actions/fetch-reference-db
-      - name: Rebuild under the pinned interpreter and compare product SHA
+          ref: ${{ matrix.revision }}
+          persist-credentials: false
+
+      - name: Verify the checked out game
+        env:
+          EXPECTED: ${{ matrix.revision }}
         run: |
-          # Post-cutover the product block is load-bearing — its absence is a
-          # manifest regression, not a pre-cutover state (III.11: fail loud).
-          if ! grep -q '^product:' data-artifacts.yaml; then
-            echo "::error::data-artifacts.yaml has no product block — manifest regression"
-            exit 1
-          fi
-          uv run --frozen python tools/build_reference_db.py --out /tmp/rebuilt.sqlite
-          uv run --frozen python - <<'EOF'
-          import hashlib
-          import pathlib
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+
+      - name: Install pinned Rust toolchain
+        run: |
+          CHANNEL="$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust/rust-toolchain.toml)"
+          rustup toolchain install "$CHANNEL" --profile minimal --no-self-update
+
+      - name: Restore release cargo cache
+        id: cargo-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target/.rustc_info.json
+            rust/target/release/.cargo-lock
+            rust/target/release/.fingerprint
+            rust/target/release/build
+            rust/target/release/deps
+          key: "nightly-playthrough-${{ runner.os }}-release-${{ hashFiles('rust/Cargo.lock', \
+               'rust/rust-toolchain.toml', 'rust/Cargo.toml') }}-${{ hashFiles('rust/crates/**', \
+               '!rust/crates/**/target/**', 'rust/*.toml', 'rust/.cargo/**', 'contracts/**', \
+               'content/**', 'assets/**', 'src/babylon/data/reference/economy/**') }}"
+          restore-keys: "nightly-playthrough-${{ runner.os }}-release-${{ hashFiles('rust/Cargo.lock', \
+                        'rust/rust-toolchain.toml', 'rust/Cargo.toml') }}-\n"
+
+      - uses: ./.github/actions/build-postgres
+        id: postgres-image
+
+      - name: Start the runtime PostgreSQL
+        env:
+          IMAGE_ID: ${{ steps.postgres-image.outputs.image-id }}
+        run: |
+          set -euo pipefail
+          conf="$PWD/docker/postgres/postgresql.ci.conf"
+          initdb="$PWD/docker/postgres/initdb"
+          docker run --detach --name babylon-playthrough-pg \
+            --publish 127.0.0.1:5433:5432 \
+            --mount type=volume,target=/var/lib/postgresql/data \
+            --mount "type=bind,source=$conf,target=/etc/postgresql/postgresql.conf,readonly" \
+            --mount "type=bind,source=$initdb,target=/docker-entrypoint-initdb.d,readonly" \
+            --shm-size=1g \
+            --env POSTGRES_USER=test --env POSTGRES_PASSWORD=test --env POSTGRES_DB=babylon_test \
+            "$IMAGE_ID" postgres -c config_file=/etc/postgresql/postgresql.conf
+          # The entrypoint's init server listens on its socket only; the TCP
+          # probe answers once the final server is up with its extensions.
+          for _ in $(seq 1 120); do
+            vector="$(PGPASSWORD=test PGCONNECT_TIMEOUT=1 psql -X -w -qAt -h 127.0.0.1 -p 5433 \
+              -U test -d template1 \
+              -c "SELECT extversion FROM pg_catalog.pg_extension WHERE extname = 'vector'" \
+              2>/dev/null || true)"
+            if [ "$vector" = "0.8.5" ]; then
+              echo "PostgreSQL ready"
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs --tail 100 babylon-playthrough-pg >&2
+          echo "PostgreSQL was not ready within 120 seconds" >&2
+          exit 1
+
+      - name: Bootstrap the runtime
+        timeout-minutes: 60
+        env:
+          BABYLON_RUNTIME_DSN: "dbname=babylon_test host=127.0.0.1 port=5433 user=test password=test"
+        working-directory: rust
+        run: |
+          cargo build --release -p babylon-persistence --bin babylon-runtime --locked
+          target/release/babylon-runtime bootstrap
+
+      - name: Play the Wayne organizer loop
+        timeout-minutes: 300
+        env:
+          BABYLON_RUNTIME_DSN: "dbname=babylon_test host=127.0.0.1 port=5433 user=test password=test"
+          BABYLON_PLAYTHROUGH_SESSION: adjusted/national-tick
+          BABYLON_PLAYTHROUGH_POLICY: newcomer
+          BABYLON_PLAYTHROUGH_LINE: trade-union
+          BABYLON_PLAYTHROUGH_WORLD: "on"
+        working-directory: rust
+        run: |
+          set -euo pipefail
+          case "$PLAYTHROUGH_PERIODS" in
+            "" | 0* | *[!0-9]*) echo "periods must be a positive whole number" >&2; exit 2 ;;
+          esac
+          export BABYLON_PLAYTHROUGH_PERIODS="$PLAYTHROUGH_PERIODS"
+          export BABYLON_PLAYTHROUGH_OUT="$RUNNER_TEMP/playthrough/record.jsonl"
+          mkdir -p "$RUNNER_TEMP/playthrough"
+          printf '%s\n' "$BABYLON_PLAYTHROUGH_SESSION" > "$RUNNER_TEMP/playthrough/session.txt"
+          cargo test --release -p babylon-persistence --lib --locked wayne_playthrough -- \
+            --ignored --nocapture --exact material_runtime::wayne_playthrough_tests::wayne_playthrough
+
+          export BABYLON_PLAYTHROUGH_RESUME=1
+          cargo test --release -p babylon-persistence --lib --locked wayne_playthrough -- \
+            --ignored --nocapture --exact material_runtime::wayne_playthrough_tests::wayne_playthrough
+
+      - name: Check all closes and compare the view after reopening
+        if: always()
+        run: |
+          python3 - "$RUNNER_TEMP/playthrough/record.jsonl" <<'PY'
+          import json
           import sys
-
-          import yaml
-
-          want = yaml.safe_load(pathlib.Path("data-artifacts.yaml").read_text())["product"]["sha256"]
-          got = hashlib.sha256(pathlib.Path("/tmp/rebuilt.sqlite").read_bytes()).hexdigest()
-          print(f"registry={want}\nrebuilt ={got}")
-          sys.exit(0 if want == got else 1)
-          EOF
+          with open(sys.argv[1], encoding="utf8") as f:
+              rows = [json.loads(line) for line in f]
+          def by_kind(kind):
+              return [r for r in rows if r["kind"] == kind]
+          opening, = by_kind("opening")
+          assert opening["policy"] == "newcomer" and opening["money"] is not None
+          assert opening["line"] == "trade-union" and opening["seed"] == 319
+          print("Newcomer", opening["session"], opening["line"], opening["seed"])
+          periods = by_kind("period")
+          print("Completed", len(periods), "periods")
+          calls, withheld = [], []
+          for row in periods:
+              turn = row["period"] + 1
+              book = row["recruit_close"]
+              county = row["county_close"]
+              refusals = {}
+              for p in row["previews"]:
+                  if p["label"].startswith("call-strike-"):
+                      what = p.get("error") or p.get("refusal") or "allowed"
+                      refusals[what] = refusals.get(what, 0) + 1
+              print("Decision", turn, row.get("choice_slug"), "readiness", county.get("readiness_after_fade"),
+                    "target", county.get("target_label"), "call options", refusals,
+                    "callable sites", county.get("other_strike_workplaces"), "households", book.get("slice_households"))
+              orders = book.get("orders_next") or {}
+              move = str(row["choice"]).lower().replace("_", "").replace("-", "")
+              if "callstrike" in move or book.get("strike_call"):
+                  calls.append(turn)
+              if orders.get("withheld_hours") or orders.get("withheld"):
+                  withheld.append(turn)
+              print(turn, "members", book["members"], "contracts", book.get("contracts"),
+                    "call", book["strike_call"], "next orders", orders,
+                    "cash", row["organization_cash_close"], "why", row["why"])
+          print("Adoptions", [r.get("choice_slug") for r in periods if r.get("choice_slug")])
+          print("Call periods", calls, "withholding orders", withheld)
+          assert [r["period"] for r in periods] == list(range(52))
+          assert all(r["money_close"] == opening["money"] for r in periods)
+          assert all(r["world_close"]["receipts_match"] for r in periods)
+          print("52 matching receipts and exact money balances")
+          resumed, = by_kind("resume")
+          assert resumed["completed"] == 52 and resumed["policy"] == "newcomer"
+          before, after = by_kind("final")
+          for state in (before, after):
+              state.pop("seconds_total")
+          assert before == after, [key for key in before if before[key] != after.get(key)]
+          print("View, organization cash, employment, land, City PD and regions match on reopen")
+          assert calls and any(t >= calls[0] and t < 52 for t in withheld), "no playable strike by turn 52"
+          PY

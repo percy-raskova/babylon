@@ -65,6 +65,7 @@ mod production;
 mod recurring;
 mod services;
 mod staffing;
+pub mod street;
 pub mod technique;
 pub use ground::{ProcessGround, MAX_HOURS_FACTOR_PPB};
 mod tiers;

@@ -13,6 +13,7 @@ use super::money_circuit::{self, Carried, CircuitFacts, CircuitOpen};
 use super::plan_terms::{self, PlanFacts, PlanOpen, PriceBase};
 use super::provider_plans::ProviderFacts;
 use super::public_accounts;
+use super::region_politics;
 use super::site_money;
 use super::where_it_stops::{self, StopsCarried, StopsOpen};
 use super::work_limits::{self, Customers, LimitFacts, RunOpen};
@@ -257,6 +258,8 @@ impl TickReaders {
                 .collect::<Vec<_>>()
                 .join("; ")
         )]);
+        say(&[region_politics::rent_line(live)]);
+        reader(|| region_politics::lines(live));
         reader(|| self.providers.close(&self.holders, stepped, state));
         reader(|| site_money::close(stepped, state));
         reader(|| bills_reading::close(&self.holders, stepped, state));

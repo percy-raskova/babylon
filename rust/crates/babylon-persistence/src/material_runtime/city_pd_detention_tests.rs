@@ -9,8 +9,8 @@ use babylon_material_circuit::MaterialCatalog;
 use babylon_practice_contract::{
     CausalEvent, CityPdDecision, CityPdDetentionRecord, ColdContacts, DecisionKind, Detention,
     DetentionDecisionBody, DetentionSupportBar, DetentionTerms, DocumentableLead, DocumentedLead,
-    DocumentedRecord, EventActor, EventCause, EventCost, EventKind, EventPractice, ForceKind,
-    HeldDetention, LiberalActKind, MemberRole, OrganizationBook, OrganizationMember,
+    DocumentedRecord, EventActor, EventCause, EventCost, EventKind, EventPractice, EventTarget,
+    ForceKind, HeldDetention, LiberalActKind, MemberRole, OrganizationBook, OrganizationMember,
     OrganizationMemberId, OrganizationRoster, OrganizerChoice, OrganizerStateNodeUse,
     OrganizerTimeBindingMode, OrganizerView, PendingDetention, PeriodEvents, TreeNodeId,
     COLD_CONTACT_PERIODS, DETAIN_KNOWN_ORGANIZERS, DETENTION_LENGTH_SLOT,
@@ -41,8 +41,8 @@ fn member(foundation: &MaterialRuntimeFoundation, household: u8) -> Organization
     OrganizationMemberId::derive(organizer.controlled_actor_id, [household; 32])
 }
 
-/// The national opening's City PD, playing the detention act with two members on file: the
-/// member of household 5 named by two leads and the member of household 3 by one.
+/// Household 3 ranks first with two leads. Only household 5 acted without giving City PD
+/// a new tie, so the detention skips the first member (ADR422 M2).
 fn filed_city_pd(foundation: &MaterialRuntimeFoundation) -> CityPdRegister {
     let pd = foundation
         .register
@@ -63,7 +63,7 @@ fn filed(foundation: &MaterialRuntimeFoundation, mut pd: CityPdRegister) -> City
     let record = pd.detention.as_mut().expect("the record just opened");
     record.file = [
         (3, LiberalActKind::LooseTalk, 1),
-        (5, LiberalActKind::ActedWithoutDecision, 2),
+        (3, LiberalActKind::LooseTalk, 2),
         (5, LiberalActKind::ActedWithoutDecision, 3),
     ]
     .into_iter()
@@ -228,7 +228,7 @@ fn an_opening_register_with_a_detention_in_force_reads_back_and_is_stored() {
 /// detention at the same close. Returns the decision's ranking digest.
 fn assert_adoption_and_detain_decision(
     session: &mut Session,
-    best: [u8; 32],
+    target: [u8; 32],
     pd_actor: u64,
     price: EventCost,
 ) -> [u8; 32] {
@@ -258,7 +258,7 @@ fn assert_adoption_and_detain_decision(
     let CityPdDecision::Detain(intent) = &pending.decision.decision else {
         panic!("a detention decision");
     };
-    assert_eq!(intent.target_member_id, best);
+    assert_eq!(intent.target_member_id, target);
     assert_eq!((intent.source_period, intent.resolve_period), (1, 2));
     assert_eq!(intent.price_hours, price.hours);
     assert_eq!(intent.price_micros, price.money_micros);
@@ -267,6 +267,7 @@ fn assert_adoption_and_detain_decision(
         2,
         "both filed members could be picked"
     );
+    assert_eq!(pending.ranking[1].participant_id, intent.target_member_id);
     assert!(record.held.is_empty(), "the length is not drawn yet");
     intent.ranking_digest
 }
@@ -274,7 +275,7 @@ fn assert_adoption_and_detain_decision(
 /// Period 2: the decision resolves and the length is drawn. Returns the held row and the events.
 fn assert_length_drawn_at_resolve(
     session: &mut Session,
-    best: [u8; 32],
+    target: [u8; 32],
 ) -> (HeldDetention, PeriodEvents) {
     // Period 2: the decision resolves and the length is drawn.
     let second = advance(session);
@@ -284,8 +285,21 @@ fn assert_length_drawn_at_resolve(
         panic!("one detention in force: {:?}", record.held);
     };
     let held = *held;
-    assert_eq!(held.detention.participant_id, best);
+    assert_eq!(held.detention.participant_id, target);
     assert_eq!(held.detention.from_period, 2);
+    let graph = session.graph_session();
+    let draw = babylon_practice_contract::draw_force_detention_length(
+        ForceKind::CityPd,
+        graph.session_identity(),
+        graph.rng_seed(),
+        2,
+        target,
+    )
+    .expect("the draw for the chosen member");
+    assert_eq!(
+        (held.drawn, held.detention.periods),
+        (draw.drawn, draw.periods)
+    );
     assert!((1..=DETENTION_LONGEST_PERIODS).contains(&held.detention.periods));
     assert!(held.detention.holds(2).expect("a small period"));
 
@@ -314,6 +328,13 @@ fn assert_act_and_outcome_filed(
     assert_eq!(act.period, 2);
     assert_eq!(act.actor, Some(EventActor::StateApparatus(pd_actor)));
     assert_eq!(act.practice, Some(EventPractice::TreeNode(detain_node())));
+    assert_eq!(
+        act.target,
+        Some(EventTarget::Member {
+            organization: held.detention.organization_id,
+            member: held.detention.participant_id,
+        })
+    );
     assert_eq!(act.cost, price);
     let outcome = second
         .events()
@@ -366,7 +387,7 @@ fn assert_act_and_outcome_filed(
 fn assert_register_round_trip_and_release(
     session: &mut Session,
     catalog: &MaterialCatalog,
-    best: [u8; 32],
+    target: [u8; 32],
     held: &HeldDetention,
 ) {
     // The register with the detention in force reads back to the same value and bytes.
@@ -389,7 +410,7 @@ fn assert_register_round_trip_and_release(
             record
                 .held
                 .iter()
-                .any(|row| row.detention.participant_id == best && row.detention.from_period == 2)
+                .any(|row| row.detention.participant_id == target && row.detention.from_period == 2)
         })
     {
         held_until = session.material().completed_tick();
@@ -401,17 +422,17 @@ fn assert_register_round_trip_and_release(
 #[test]
 fn the_state_adopts_the_node_then_city_pd_detains_and_the_length_is_drawn_at_resolve() {
     let foundation = fixture::national_foundation("national-city-pd-detention");
-    let best = member(&foundation, 5).to_bytes();
+    let target = member(&foundation, 5).to_bytes();
     let pd_actor = foundation.register.city_pd().expect("PD").config.actor_id;
     let register = register_with(&foundation, filed_city_pd(&foundation));
     let catalog = foundation.catalog.clone();
     let mut session = fixture::controlled_session(foundation, register, None);
 
     let ranking_digest =
-        assert_adoption_and_detain_decision(&mut session, best, pd_actor, TERMS.price);
-    let (held, second) = assert_length_drawn_at_resolve(&mut session, best);
+        assert_adoption_and_detain_decision(&mut session, target, pd_actor, TERMS.price);
+    let (held, second) = assert_length_drawn_at_resolve(&mut session, target);
     assert_act_and_outcome_filed(&second, &held, ranking_digest, pd_actor, TERMS.price);
-    assert_register_round_trip_and_release(&mut session, &catalog, best, &held);
+    assert_register_round_trip_and_release(&mut session, &catalog, target, &held);
 }
 
 /// The terms the Director approved by card on 2026-12-10 07:27Z, at the shipped ten-trade
@@ -470,7 +491,7 @@ fn the_shipped_campaign_opens_with_the_authored_detention_terms() {
 #[test]
 fn an_absorbed_detention_plays_to_its_release_under_the_shipped_terms() {
     let foundation = fixture::national_foundation("national-city-pd-shipped-detention");
-    let best = member(&foundation, 5).to_bytes();
+    let target = member(&foundation, 5).to_bytes();
     let shipped = foundation.register.city_pd().expect("PD").clone();
     let pd_actor = shipped.config.actor_id;
     let register = register_with(&foundation, filed(&foundation, shipped));
@@ -478,12 +499,12 @@ fn an_absorbed_detention_plays_to_its_release_under_the_shipped_terms() {
     let mut session = fixture::controlled_session(foundation, register, None);
 
     let price = SHIPPED_TERMS.price;
-    let ranking_digest = assert_adoption_and_detain_decision(&mut session, best, pd_actor, price);
-    let (held, second) = assert_length_drawn_at_resolve(&mut session, best);
+    let ranking_digest = assert_adoption_and_detain_decision(&mut session, target, pd_actor, price);
+    let (held, second) = assert_length_drawn_at_resolve(&mut session, target);
     assert_eq!(held.detention.supported_at, None);
     assert_act_and_outcome_filed(&second, &held, ranking_digest, pd_actor, price);
     // The release at the full drawn length is the absorbed detention: support ends one early.
-    assert_register_round_trip_and_release(&mut session, &catalog, best, &held);
+    assert_register_round_trip_and_release(&mut session, &catalog, target, &held);
 }
 
 #[test]

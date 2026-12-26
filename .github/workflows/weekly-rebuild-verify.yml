@@ -1,5 +1,5 @@
 name: Wayne strike audit
-run-name: Wayne strike hours and City PD at 402910ed5
+run-name: Wayne strike and receipts on PR 1482 and PR 1483
 on:
   workflow_dispatch:
 
@@ -16,7 +16,7 @@ env:
 
 jobs:
   newcomer:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/test/PER-425-wayne-strike-audit'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/test/PER-429-wayne-records'
     name: Trade-union newcomer on PR ${{ matrix.pr }}
     runs-on: ubuntu-latest
     timeout-minutes: 330
@@ -24,8 +24,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - pr: 1476
-            revision: 402910ed5ee5fdef7310b8ddbbcda69d14bc2f13
+          - pr: 1482
+            revision: d78b6dd7dad662e12a42b6f4405593d0e043701f
+          - pr: 1483
+            revision: d65767eabd59a570f2c3339fcc0e1001a374515d
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -38,6 +40,36 @@ jobs:
         run: |
           git rev-parse HEAD
           test "$(git rev-parse HEAD)" = "$EXPECTED"
+
+      - name: Record actual strike hours in the test module only
+        run: |
+          set -euo pipefail
+          harness=rust/crates/babylon-persistence/src/material_runtime/wayne_playthrough_tests.rs
+          test "$(git hash-object "$harness")" = eeefef0b6a6ced18ac5ede01471889e550871055
+          python3 - "$harness" <<'PY'
+          import sys
+          from pathlib import Path
+          harness = Path(sys.argv[1])
+          s = harness.read_text()
+          where = '        "shortage_prices": shortage_prices(receipts),'
+          assert s.count(where) == 1
+          s = s.replace(where, '''        // Orders describe intentions. These are hours withheld at the close,
+                  // including whole groups. Keep the full workplace identity for the join.
+                  "strike_hours": receipts.withheld.iter()
+                      .map(|row| json!({
+                          "site": row.site_id.as_bytes(),
+                          "hours": row.withheld_hours,
+                          "rolls": row.rolls_hours,
+                      }))
+                      .collect::<Vec<_>>(),
+          ''' + where)
+          s = s.replace('        assert!(!failed, "the period was refused: {committed:?}");\n', '')
+          s = s.replace('        println!(\n            "PLAY period', '        assert!(!failed, "period {period} could not advance: {committed:?}");\n        println!(\n            "PLAY period')
+          harness.write_text(s)
+          PY
+          test "$(git hash-object "$harness")" = 8830072a77ac13fe2a5175a2c72169df5804c936
+          test "$(git diff --name-only)" = "$harness"
+          git diff --check
 
       - name: Install pinned Rust toolchain
         run: |
@@ -157,6 +189,12 @@ jobs:
           calls, withheld = [], []
           for row in periods:
               turn = row["period"] + 1
+              world = row.get("world_close")
+              if not world or world.get("receipts_match") is not True:
+                  why = world.get("error", "receipt digest differed") if world else "missing world reading"
+                  print(f"Record problem on turn {turn}: {why}")
+              if row.get("money_close") != opening["money"]:
+                  print("Money changed on turn", turn)
               book = row["recruit_close"]
               county = row["county_close"]
               refusals = {}
@@ -195,8 +233,7 @@ jobs:
           assert not failed, "a period was refused"
           assert [r["period"] for r in periods] == list(range(52))
           assert all(r["money_close"] == opening["money"] for r in periods)
-          assert all(r["world_close"]["receipts_match"] for r in periods)
-          print("52 matching receipts and exact money balances")
+          bad_receipts = [r["resolves"] for r in periods if (r.get("world_close") or {}).get("receipts_match") is not True]
           resumed, = by_kind("resume")
           assert resumed["completed"] == 52 and resumed["policy"] == "newcomer"
           before, after = by_kind("final")
@@ -204,6 +241,8 @@ jobs:
               state.pop("seconds_total")
           assert before == after, [key for key in before if before[key] != after.get(key)]
           print("View, organization cash, employment, land, City PD and regions match on reopen")
+          assert not bad_receipts, f"Invalid world reading on turns {bad_receipts}"
+          print("52 matching receipts and exact money balances")
           assert calls and any(t >= calls[0] and t < 52 for t in withheld), "no playable strike by turn 52"
           assert actual, "no strike hours at the called workplace in the following close"
           PY

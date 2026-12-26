@@ -2,7 +2,7 @@
 //! #1393 c90e9a54, content/scenarios/national-rebuilt/game.toml, [nations] only.
 //! It is a test fixture and is never selected as a campaign default.
 
-use super::{WayneNationLedger, WayneNationPolicy};
+use super::{WayneNationLedger, WayneNationPolicy, WayneRecordPolicy};
 use crate::economic_catalog::{self, CapturedEconomicCatalog};
 use crate::identity::CampaignId;
 use babylon_bsl::structural_verbs::CollectingSink;
@@ -188,4 +188,89 @@ fn national_wayne_memberships_follow_living_people() {
     }
     assert_eq!(replay, ledger);
     check_register(&replay, &restored);
+}
+
+#[derive(Deserialize)]
+struct StreetFixture {
+    street: StreetTerms,
+}
+
+#[derive(Deserialize)]
+struct StreetTerms {
+    record: WayneRecordPolicy,
+}
+
+/// A capture before the first close, not a request to recalculate records
+/// from the next period's age bands. Existing prison rules remain in force.
+#[test]
+#[ignore = "capture the national campaign and restore one complete register"]
+fn national_street_groups_survive_one_saved_close() {
+    let table = toml::from_str::<Fixture>(include_str!("nations_wayne.toml"))
+        .expect("Wayne table")
+        .nations;
+    let policy = toml::from_str::<StreetFixture>(include_str!("nations_records.toml"))
+        .expect("ADR495 table")
+        .street
+        .record;
+    let captured = CapturedEconomicCatalog::capture_national_campaign(
+        economic_catalog::national_game_catalog_input(),
+        CampaignId::from_uuid(Uuid::from_u128(0x0026_1631_7036)),
+    )
+    .expect("national capture");
+    let ledger = table.capture(&captured).expect("county principals");
+    let foundation = captured
+        .create_foundation(
+            ReplaySessionId::try_from("adjusted/national-street").expect("session"),
+            ReplaySeed::new(319),
+        )
+        .expect("foundation");
+    let records = policy
+        .opening(&foundation, &table)
+        .expect("opening records");
+    let mut live = foundation.into_session().expect("campaign");
+    check_register(&ledger, live.material());
+    let (closed, rows) = advance(&mut live, &ledger);
+    assert_eq!(rows.len(), ledger.groups().len());
+    assert_eq!(ledger.advance(1, &rows).expect("receipt replay"), closed);
+    let frame = live.material();
+    let resolver = live.graph_session().stable_resolver();
+    // The compact form keeps a length and digest in place of the class ledger.
+    let compact = MaterialWorldRegister::decode_stored_form(
+        live.catalog(),
+        frame.stored_form().expect("compact form").into_owned(),
+        frame.digest(),
+        Some(resolver),
+    )
+    .expect("restore compact register");
+    assert_eq!(compact.digest(), frame.digest());
+    assert!(!compact.class_hours_kept());
+    assert!(compact.class_hours().is_none());
+    assert_eq!(
+        compact.class_hours_framed().expect("reference"),
+        frame.class_hours_framed().expect("frame")
+    );
+    check_register(&closed, &compact);
+    drop(compact);
+    // The full form can restore the ledger itself.
+    let full = MaterialWorldRegister::decode_external_with_resolver(
+        live.catalog(),
+        frame.canonical_bytes().to_vec(),
+        resolver,
+    )
+    .expect("restore full register");
+    assert_eq!(full.digest(), frame.digest());
+    assert!(full.class_hours_kept());
+    assert_eq!(full.class_hours(), frame.class_hours());
+    check_register(&closed, &full);
+    let classes = full.class_hours().expect("class ledger");
+    assert_eq!(records.len(), 6);
+    for id in records.keys() {
+        assert!(closed.groups().contains_key(id) && classes.groups.contains_key(id));
+    }
+    eprintln!(
+        "ADR495 saved {} street groups in {} class groups, {} Wayne lifecycle receipts",
+        records.len(),
+        classes.groups.len(),
+        rows.len()
+    );
 }

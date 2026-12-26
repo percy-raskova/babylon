@@ -168,9 +168,9 @@ pub fn in_force(
     Ok(held)
 }
 
-/// The members a force holds in `period`, read at the close before it: each whose detention in
-/// force still holds in `period`, and each a force decided to detain in `period`. No length is
-/// drawn here: a detention that begins in `period` holds in it, whatever its length.
+/// The members a force holds in `period`, read at the close before it: include those still
+/// detained by order or captured in an engagement, and those due to enter detention in `period`.
+/// A new detention holds for its first period regardless of the length drawn later.
 ///
 /// # Errors
 ///
@@ -181,7 +181,7 @@ pub(crate) fn held_in(
     period: u64,
 ) -> Result<BTreeSet<[u8; 32]>, CityPdRegisterError> {
     let mut held = BTreeSet::new();
-    for row in &record.held {
+    for row in record.held.iter().chain(&record.captured) {
         if holds(&row.detention, period)? {
             held.insert(row.detention.participant_id);
         }
@@ -1841,6 +1841,15 @@ mod tests {
         with_seed(|rng| {
             assert_eq!(in_force(&after, rng, 3).expect("in force"), Vec::new());
         });
+
+        // The dues calculation reads both sources of custody, but only during the hold.
+        let free = taken.detention.release_period().expect("a release period");
+        assert!(held_in(&after, 2).expect("before capture").is_empty());
+        assert_eq!(
+            held_in(&after, 3).expect("while captured"),
+            BTreeSet::from([supporter.to_bytes()])
+        );
+        assert!(held_in(&after, free).expect("released").is_empty());
 
         // Captured again while held, the member is held once.
         let again = with_seed(|rng| resolve(&after, rng, 3, &[], Some(&organization)))

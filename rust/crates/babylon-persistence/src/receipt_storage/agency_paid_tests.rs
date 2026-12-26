@@ -207,3 +207,87 @@ fn round2_storage_refuses_payment_before_reservation() {
         .is_err());
     assert_eq!(lookup.entries().len(), 0);
 }
+
+/// Last two families of format 24. A period with both kinds of order must survive typed
+/// admission as well as the byte-level storage controls.
+#[test]
+fn common_harvest_and_cadre_survive_typed_storage_together() {
+    use babylon_material_circuit::{
+        close_material_period_with_orders, common_harvests_of, off_the_job_of, CircuitAccounting,
+        CommonHarvestOrder, OffTheJobOrder, PeriodOrders, PublicBudget, PublicSpendingRule,
+        StaffingMemberId,
+    };
+
+    let (catalog, mut opening) = control::opening_with_cash(20_000_000_000, 0);
+    let AccountId::Organization(organization) = control::organization() else {
+        unreachable!()
+    };
+    let AccountId::Public(public_account) = control::public() else {
+        unreachable!()
+    };
+    let CircuitAccounting::Monetary(economy) = &mut opening.accounting else {
+        unreachable!()
+    };
+    // The paid world needs a public budget to carry orders in its canonical receipts.
+    economy.financial.public_budgets.push(PublicBudget {
+        public_account,
+        period_cap: control::money(0),
+        cash_floor: control::money(0),
+        rule: PublicSpendingRule::CashInProportion,
+    });
+    let orders = PeriodOrders {
+        common_harvests: vec![CommonHarvestOrder {
+            location: opening.final_demand_principals[0].location,
+            good_id: control::good(control::FOOD),
+            unit_id: control::unit(control::FOOD),
+            quantity: 4,
+            hours: 12,
+        }],
+        off_the_job: [(1, 3_840_000_000), (2, 0)]
+            .map(|(person, amount)| OffTheJobOrder {
+                organization,
+                person: [person; 32],
+                member_id: StaffingMemberId::from_bytes(
+                    control::site(control::EMPLOYER).as_bytes(),
+                ),
+                hours: 160,
+                keep: control::money(amount),
+            })
+            .to_vec(),
+        ..PeriodOrders::none(1)
+    };
+    let result = close_material_period_with_orders(&catalog, &opening, None, &orders)
+        .expect("the ordered period closes")
+        .finish_with_workforce(&catalog, control::labor(2), control::members(2))
+        .expect("the next workforce opens");
+    let canonical = material_world::encode_material_receipts(&catalog, 1, &result)
+        .expect("the real close has canonical receipts");
+    let admitted = AdmittedReceipts::new(&canonical, None).expect("typed admission");
+    let mut lookup = TypedLookup::default();
+    let stored = storage::encode(&admitted, &mut lookup).expect("order receipts are stored");
+    let (restored, decoded) = storage::decode_admitted(&stored, &lookup).expect("typed recovery");
+    assert_eq!(restored, canonical);
+    assert_eq!(
+        decoded
+            .common_harvests
+            .iter()
+            .map(|row| row.quantity)
+            .sum::<u64>(),
+        4
+    );
+    assert_eq!(
+        decoded
+            .common_harvests
+            .iter()
+            .map(|row| row.hours)
+            .sum::<u64>(),
+        12
+    );
+    assert_eq!(decoded.common_harvests, common_harvests_of(&result.orders));
+    assert_eq!(decoded.off_the_job, off_the_job_of(&result.orders));
+    let [paid, looking] = decoded.off_the_job.as_slice() else {
+        panic!("both roster entries must survive the close");
+    };
+    assert!(paid.transfer_ordinal.is_some());
+    assert!(looking.transfer_ordinal.is_none());
+}

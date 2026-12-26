@@ -24,7 +24,8 @@
 member_hours = 2
 recruit_hours = 4
 arrest_hours = 8
-police_bps = 230
+# Measurement branch only. Do not integrate this setting.
+police_bps = 10000
 opening_members_per_million = 1000
 rulers_on_a_cut = [
     "mexico",

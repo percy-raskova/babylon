@@ -156,6 +156,14 @@ pub fn lines(live: &MaterialReplaySession<HypergraphStore>) -> Vec<String> {
                     .is_eq()
             })
             .expect("a region's code");
+        assert_eq!(read("region/police-bps"), 10000.0);
+        assert_eq!(read("region/holder"), 2.0);
+        lines.push(format!(
+            "CONTROL {period} {} persons={} given={} back={} tax={} police={} members={} movement={} aid={}",
+            region.as_str(), read("region/persons"), read("region/hours-given"), read("region/hours-back"),
+            read("region/state-hours"), read("region/police-hours"), read("region/members"),
+            read("region/movement-hours"), read("region/aid-hours"),
+        ));
         let since = format!("{:.0}", read("region/limited-since"));
         if read("region/holder") > 2.0 && since == period.to_string() {
             lines.push(format!(

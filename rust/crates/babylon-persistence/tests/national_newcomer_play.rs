@@ -601,3 +601,66 @@ fn a_newcomer_plays_the_first_year() {
         }
     }
 }
+
+#[test]
+#[ignore = "ADR392 timing control. This branch uses the full foreign tax-hour budget."]
+fn no_break_control() {
+    use babylon_material_circuit::CircuitAccounting;
+
+    let captured = CapturedEconomicCatalog::capture_national_campaign(
+        economic_catalog::national_game_catalog_input(),
+        CampaignId::from_uuid(Uuid::from_u128(0x0026_1631_7036)),
+    )
+    .expect("the national campaign");
+    let name: String =
+        env("BABYLON_ELECTION_SESSION").unwrap_or_else(|| "adjusted/national-tick".to_owned());
+    let foundation = captured
+        .create_foundation(
+            ReplaySessionId::try_from(name.as_str()).expect("the session"),
+            ReplaySeed::new(319),
+        )
+        .expect("the foundation");
+    say(&format!(
+        "OPENING graph of {} bytes",
+        foundation.graph_foundation().canonical_bytes().len()
+    ));
+    let mut live = foundation.into_session().expect("a typed replay session");
+    let money = |live: &Live| {
+        let CircuitAccounting::Monetary(economy) = &live.material().state().accounting else {
+            panic!("expected a monetary campaign");
+        };
+        economy
+            .book
+            .total_cash_and_reserves()
+            .expect("the book totals")
+    };
+    let start = money(&live);
+    for period in 1..=85_u64 {
+        let actions = babylon_practice_contract::organizer_action_batch(
+            live.material().organizer_config().expect("organizer"),
+            live.material().organizer_state().expect("organizer state"),
+            None,
+            live.graph_session().session_identity().clone(),
+        )
+        .expect("nobody acts");
+        let tick = live
+            .prepare_advance_with_organizer(&actions, None)
+            .expect("the period closes");
+        live.commit_prepared_and_publish(&mut CollectingSink::default(), tick, |_, _| {
+            Ok::<_, &str>(ReplayCommitDisposition::Committed)
+        })
+        .expect("the period commits");
+        assert_eq!(period, live.completed_tick());
+        assert_eq!(money(&live), start, "money at {period}");
+        let mut regions = 0;
+        for line in region_politics::lines(&live) {
+            assert!(!line.starts_with("REGION-LEFT"), "{line}");
+            if line.starts_with("CONTROL ") {
+                regions += 1;
+            }
+            say(&line);
+        }
+        assert_eq!(regions, 6, "all six regions with a share");
+    }
+    say("NO BREAK CONTROL PASS 85");
+}

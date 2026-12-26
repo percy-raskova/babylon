@@ -1,0 +1,97 @@
+ADR504_the_police_bring_what_they_have_seen:
+  status: accepted
+  date: '2026-12-25'
+  title: The State brings to a fight what it knows, answers who the movement brings, and sends for help over each fight and strike it documented in the past year
+  issue: PER-210
+  evidence_class: >-
+    Designed (the Director's pick of a year, on odds the Director was shown);
+    the extra patrol for each of the first two cadre is set for play and has no
+    source
+  authority:
+    - >-
+      Director, 2026-12-25 02:29Z: "Build with both picks", answering a
+      question whose second pick was "an act stops counting against you after a
+      year", with the odds it gives: 17 in 100 alone, 65 with two cadre, 26
+      with two cadre and three acts on file.
+    - >-
+      Director, 2026-12-25 04:33Z: "that works", answering whether street
+      fights should go on the police file and only fights and strikes bring
+      officers from outside, while talks and agitation still tell the police
+      who the organization is. The odds the answer stands on, after a year of
+      organizing: 15 in 100 alone and 63 with two cadre, against 3 and 26.
+    - ADR347 (the state and federal forces; a growing file alone brings in the federal tier).
+    - The Contact design (the duel, the three patrols of two cards, officers away for two turns).
+  context: |
+    The State drew its six cards at random from patrols, files, informants and
+    one card for each outside force. So a thicker file crowded out officers
+    and helped the movement: three cadre came through 91 times in 100 with a
+    clean file and 98 with three acts on it. A force of thousands sent two
+    cards of twelve at most.
+
+    Then a played game showed what goes on file: every talk at work, public
+    agitation, called strike, candidacy and canvass, and no street fight. With
+    officers sent for every act on file, winning members cost the movement the
+    fight and fighting cost it nothing. A decent player's first fight was at
+    21 in 100, and the second, six turns of organizing later, at 1 in 100.
+  decision: |
+    R1. What they know. The six cards of the State's hand are drawn from
+    officers alone. The investigators, the open files, one story from the
+    closed ones, and the informants lie on top of the six, so knowing more
+    never costs the State an officer. A case counts in a fight for 13 turns,
+    the turn it was observed included, whether open or closed. The file itself
+    does not shrink: the case stays on it, and everything else that reads the
+    file, the federal tier among them, reads it as before.
+
+    R2. Who the movement brings, and who pays. City PD sends three patrols of
+    two officers, and one more for each of the first two cadre in the hand,
+    which also lies on top of the six. This number is set for play and has no
+    source. City PD's patrols shrink by the share of its hours the county did
+    not pay as the turn opened, and a part of an officer counts as one.
+
+    R3. What they have seen. A street fight goes on the public record as every
+    other act in the open does, under the organizer's receipt, and City PD's
+    next paid visit files it. A fight that was refused or called off does not.
+    Each street fight and each called strike documented in that year brings
+    one card of twelve officers from outside the city, up to four cards. Talks
+    at work, agitation, a candidacy and a canvass stay on file, tell the police
+    who the organization is, and bring nobody. The state police send the first, the federal agents the second, and
+    so on in turn. Two cases about one act bring one card. These officers are
+    on other payrolls and always come whole. Officers sent are away for two
+    turns, as before.
+
+    R4. What the table says. It says who the State can bring and why, and of
+    each thing on file whether it is a fight or strike, the turn it is from
+    and the last turn it counts.
+  alternatives_rejected:
+    - >-
+      Put the extra patrols among the cards drawn: they crowd out the outside
+      officers, which is the fault again.
+    - >-
+      One more patrol for every cadre: against informants a third cadre then
+      lowers the odds.
+    - >-
+      Officers for every act on file: it makes winning members the surest way
+      to lose a fight.
+    - >-
+      Name everyone who fought to the police: that is part of what a fight
+      costs, which the Director asked to see on paper first.
+    - >-
+      Charge the outside officers to Detroit: its paid hours are its own, and
+      the State and Washington pay theirs.
+  consequences: |
+    A test plays every step of the file against nobody up to four cadre. It
+    fails if a thicker file raises the odds, or if one of the first three cadre
+    lowers them while City PD is paid whole, by more than the count's own
+    noise. Where City PD is paid in part, two cadre are nearly sure and a third
+    may cost up to 5 points of it, because it takes a place in a hand of six.
+    After a year of talks and agitation a fight is at 15 in 100 alone, 31, 63
+    and 87 with one to three cadre; with one fight or strike on file as well,
+    9, 23, 38 and 58; with two, 4, 18, 29 and 45. A test holds these. They are for one open case
+    and no informants. In the long game played on this rule four or more cases
+    stay open from turn 15 and four pools inform, which makes it 13, 21, 42 and
+    59, then 6, 18, 29 and 42, then 5, 13, 21 and 35. That game's own fights
+    stood at 54 with three cadre and at 27 with two and a fight on file. A fight
+    on file is also a public act of the organization's, so it counts toward
+    what brings in the federal tier.
+    The movement's own proof still lasts for good once won: that it should
+    lapse after a year was not part of the pick.

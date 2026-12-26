@@ -117,6 +117,9 @@ pub(super) fn order(client: &OrganizerClient, view: &OrganizerView) -> Organizer
             .map(|taken| taken.member)
             .filter(|member| draft.meeting_support.contains(member))
             .collect(),
+        train: draft
+            .meeting_train
+            .filter(|member| notice.can_learn.contains(member)),
     }
 }
 
@@ -139,6 +142,15 @@ pub(super) fn support_answer(
         .map_or(DetentionAnswer::Absorb, |draft| {
             draft.detention_answer(member)
         })
+}
+
+/// The member who begins a year of work toward cadre at the next meeting: the accepted ruling's while one is accepted for
+/// the period, and the draft's until then.
+pub(super) fn named_to_learn(client: &OrganizerClient) -> Option<OrganizationMemberId> {
+    match &client.commitment {
+        Some(commitment) => commitment.command.meeting.train,
+        None => client.draft.as_ref()?.meeting_train,
+    }
 }
 
 /// The answer that stands for one item: the accepted ruling's while one is accepted for the
@@ -176,6 +188,10 @@ pub(super) fn control_visible(
             open == OrganizerInspector::Meeting
                 && notice(client, session).is_some_and(|notice| awaits_answer(notice, member)),
         ),
+        OrganizerAction::Train(member) => Some(
+            open == OrganizerInspector::Meeting
+                && notice(client, session).is_some_and(|notice| notice.can_learn.contains(&member)),
+        ),
         _ => None,
     }
 }
@@ -194,6 +210,7 @@ pub(super) fn control_enabled(
         OrganizerAction::DetentionAnswer(member, answer) => {
             support_enabled(client, session, member, answer)
         }
+        OrganizerAction::Train(member) => train_enabled(client, session, member),
         _ => false,
     }
 }
@@ -212,8 +229,45 @@ pub(super) fn perform(
         OrganizerAction::DetentionAnswer(member, answer) => {
             perform_support(client, session, member, answer)
         }
+        OrganizerAction::Train(member) => perform_train(client, session, member),
         _ => false,
     }
+}
+
+/// Whether the organizer can name this member to learn now, or take the name back.
+pub(super) fn train_enabled(
+    client: &OrganizerClient,
+    session: &ObserverSession,
+    member: OrganizationMemberId,
+) -> bool {
+    client.available(session)
+        && client.draft.is_some()
+        && notice(client, session).is_some_and(|notice| notice.can_learn.contains(&member))
+}
+
+/// Names the member in the draft in place of anyone named before, or takes the name back where the draft holds it. The
+/// reviewed ruling, if any, no longer matches the draft, so the review is cleared.
+fn perform_train(
+    client: &mut OrganizerClient,
+    session: &ObserverSession,
+    member: OrganizationMemberId,
+) -> bool {
+    if !train_enabled(client, session, member) {
+        return false;
+    }
+    let Some(draft) = &mut client.draft else {
+        return false;
+    };
+    draft.meeting_train = (draft.meeting_train != Some(member)).then_some(member);
+    let named = draft.meeting_train.is_some();
+    client.clear_review();
+    client.message = if named {
+        "Named in your draft. The year of work begins with the next ruling you review and confirm."
+    } else {
+        "Nobody is named to learn."
+    }
+    .into();
+    true
 }
 
 /// Whether the organizer can give this answer to a member's detention now. A historical view,
@@ -337,6 +391,7 @@ pub(super) fn reading(
     append_agenda(&mut text, client, notice);
     append_detentions(&mut text, client, view, notice);
     append_cold(&mut text, notice);
+    append_learning(&mut text, client, notice);
     if god_mode == GodMode::On {
         append_rules(&mut text);
     }
@@ -445,6 +500,25 @@ fn append_cold(text: &mut String, notice: &OrganizerMeetingNotice) {
     let _ = write!(text, "\n{}", super::detention::COLD_RULE);
 }
 
+fn append_learning(text: &mut String, client: &OrganizerClient, notice: &OrganizerMeetingNotice) {
+    let _ = write!(text, "\n\n{}", super::cadre::standing(notice));
+    for row in &notice.learners {
+        let _ = write!(
+            text,
+            "\n{}: {}",
+            row.member.party_name(),
+            super::cadre::missing(row).join(" ")
+        );
+    }
+    if let Some(member) = named_to_learn(client) {
+        let _ = write!(
+            text,
+            "\n{} is named to begin at the next meeting.",
+            member.party_name()
+        );
+    }
+}
+
 fn append_rules(text: &mut String) {
     text.push_str("\n\nGOD MODE · how an act is recognized");
     for kind in [
@@ -467,6 +541,7 @@ pub(super) fn control_selected(action: OrganizerAction, client: &OrganizerClient
         OrganizerAction::DetentionAnswer(member, answer) => {
             support_answer(client, member) == answer
         }
+        OrganizerAction::Train(member) => named_to_learn(client) == Some(member),
         _ => false,
     }
 }

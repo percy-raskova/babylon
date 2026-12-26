@@ -39,10 +39,13 @@ use babylon_material_circuit::{
     OrganizationAccountId, SiteId, StockCover, UnitId,
 };
 use babylon_practice_contract::{
-    OrderedPracticeActionBatch, OrganizerAidKind, OrganizerAllocation, OrganizerChoice,
-    OrganizerCommand, OrganizerHearingOffer, OrganizerInquiry, OrganizerMeetingOrder,
-    OrganizerPreview, OrganizerStrikeCall, OrganizerStrikeForecast, OrganizerStrikeTerms,
-    OrganizerView, PerceivedThreat, PositionKey, TreeKind, ORGANIZER_MAX_ASKED_STEPS,
+    EngagementCard, EngagementCardKind, EngagementLane, EngagementResult,
+    OrderedPracticeActionBatch, OrganizationMemberId, OrganizerAidKind, OrganizerAllocation,
+    OrganizerChoice, OrganizerCommand, OrganizerEngagement, OrganizerHearingOffer,
+    OrganizerInquiry, OrganizerMeetingOrder, OrganizerPreview, OrganizerStrikeCall,
+    OrganizerStrikeForecast, OrganizerStrikeTerms, OrganizerView, PerceivedThreat, PositionKey,
+    TreeKind, ENGAGEMENT_HAND_MAX, ENGAGEMENT_PLAY_MAX, ENGAGEMENT_UNUSED,
+    ORGANIZER_MAX_ASKED_STEPS,
 };
 use babylon_tick::material_staffing::EMPLOYED_POPULATION;
 use babylon_tick::material_world::{self, CityPdRegister, MaterialTickReceipts};
@@ -53,7 +56,7 @@ use uuid::Uuid;
 use super::DurableMaterialRuntime;
 use crate::economic_catalog::{self, CapturedEconomicCatalog, EconomicOpening};
 use crate::identity::CampaignId;
-use crate::organizer_runtime::OrganizerSnapshot;
+use crate::organizer_runtime::{OrganizerEngagementOffer, OrganizerSnapshot};
 
 /// The campaign of every run: each run has its own database.
 const CAMPAIGN: u128 = 0x0026_1631_7036;
@@ -700,6 +703,7 @@ fn view_record(snapshot: &OrganizerSnapshot) -> Value {
     }
     json!({
         "view": view,
+        "fights": serde_json::to_value(&snapshot.fights).unwrap_or(Value::Null),
         "city_pd_encounters": serde_json::to_value(&snapshot.city_pd_encounters).unwrap_or(Value::Null),
         "pending": snapshot.pending.is_some(),
         "aid": snapshot.aid.len(),
@@ -1013,6 +1017,116 @@ struct Player {
     base_turn: u64,
     /// Whether the organization has answered the county's hearing.
     heard: bool,
+    /// The period of the last fight it chose, and what it knew when it chose it.
+    fought: Option<(u64, Value)>,
+}
+
+/// The turn of the first fight, and the turns a player leaves between two.
+const FIRST_FIGHT: u64 = 8;
+const FIGHT_EVERY: u64 = 6;
+
+/// The last of the turns a decent player fights in whatever is on file. After it, only with a clean file, or for
+/// somebody whose year is nearly worked and had no strike or fight in it.
+const DECENT_LIES_LOW_AFTER: u64 = 14;
+
+/// How often `hand` comes through this offer, in a hundred, over dice of the player's own: the State's real dice are not
+/// in it.
+fn hand_odds(offer: &OrganizerEngagementOffer, hand: [u8; ENGAGEMENT_HAND_MAX]) -> u32 {
+    const FIGHTS: u32 = 400;
+    let engagement = sealed(offer, hand);
+    let through = (0..FIGHTS)
+        .filter(|fight| {
+            let mut key = [0x5a; 32];
+            key[..4].copy_from_slice(&fight.to_be_bytes());
+            let setup = babylon_practice_contract::engagement_setup(
+                &engagement,
+                &offer.deck,
+                &offer.state,
+                key,
+            )
+            .expect("the sealed hand is legal");
+            babylon_practice_contract::replay_engagement(&setup, &[], true)
+                .expect("a fight the engine plays finishes")
+                .result()
+                .is_some_and(EngagementResult::came_through)
+        })
+        .count();
+    u32::try_from(through).unwrap_or(FIGHTS) * 100 / FIGHTS
+}
+
+fn sealed(
+    offer: &OrganizerEngagementOffer,
+    hand: [u8; ENGAGEMENT_HAND_MAX],
+) -> OrganizerEngagement {
+    OrganizerEngagement {
+        site: offer.site,
+        deck: offer.deck_digest,
+        hand,
+        plays: [ENGAGEMENT_UNUSED; ENGAGEMENT_PLAY_MAX],
+        auto: true,
+    }
+}
+
+/// The hands worth weighing: the organizer, every cadre and learner up to `most`, then cards that see and cards that
+/// speak in every split, the strongest first, and what room is left for the street.
+fn hands_to_weigh(
+    offer: &OrganizerEngagementOffer,
+    learners: &BTreeSet<OrganizationMemberId>,
+) -> BTreeSet<[u8; ENGAGEMENT_HAND_MAX]> {
+    let ranked = |wanted: &dyn Fn(&EngagementCard) -> bool| {
+        let mut rows: Vec<usize> = (0..offer.deck.len())
+            .filter(|&at| wanted(&offer.deck[at]))
+            .collect();
+        rows.sort_by_key(|&at| std::cmp::Reverse(offer.deck[at].strength.weight()));
+        rows
+    };
+    let learns = |card: &EngagementCard| card.member.is_some_and(|id| learners.contains(&id));
+    let organizer = ranked(&|card| card.kind == EngagementCardKind::Organizer);
+    let learning = ranked(&learns);
+    let cadre = ranked(&|card| card.kind == EngagementCardKind::Cadre);
+    let others = |lane| {
+        ranked(&|card| {
+            card.lane() == lane
+                && !learns(card)
+                && !matches!(
+                    card.kind,
+                    EngagementCardKind::Organizer | EngagementCardKind::Cadre
+                )
+        })
+    };
+    let [street, word, eyes] = [
+        others(EngagementLane::Street),
+        others(EngagementLane::Word),
+        others(EngagementLane::Eyes),
+    ];
+    let mut hands = BTreeSet::new();
+    for most in 0..=cadre.len().min(4) {
+        let core: Vec<usize> = organizer
+            .iter()
+            .chain(&learning)
+            .chain(cadre.iter().take(most))
+            .copied()
+            .take(ENGAGEMENT_HAND_MAX)
+            .collect();
+        let room = ENGAGEMENT_HAND_MAX - core.len();
+        for see in 0..=room {
+            for speak in 0..=room - see {
+                let picked: Vec<usize> = core
+                    .iter()
+                    .chain(eyes.iter().take(see))
+                    .chain(word.iter().take(speak))
+                    .chain(street.iter().take(room - see - speak))
+                    .copied()
+                    .collect();
+                let mut hand = [ENGAGEMENT_UNUSED; ENGAGEMENT_HAND_MAX];
+                for (slot, at) in hand.iter_mut().zip(picked) {
+                    *slot = u8::try_from(at).expect("a deck position");
+                }
+                hands.insert(hand);
+            }
+        }
+    }
+    hands
 }
 
 fn open(
@@ -1445,6 +1559,9 @@ impl Player {
                 return (choice, allocation, "declare the line's next node");
             }
         }
+        if let Some(picked) = self.fights(snapshot) {
+            return picked;
+        }
         let standing = view.strike.and_then(|notice| notice.call);
         match (standing, self.strike_since) {
             (Some(call), None) => self.strike_since = Some(call.called_period),
@@ -1556,6 +1673,100 @@ impl Player {
         )
     }
 
+    /// Whether this turn is one the player fights, and with which hand. A newcomer goes every few turns whatever is on
+    /// file; a decent player fights twice early and then lies low until the file is clean.
+    fn fights(
+        &mut self,
+        snapshot: &OrganizerSnapshot,
+    ) -> Option<(OrganizerChoice, OrganizerAllocation, &'static str)> {
+        let offer = snapshot.engagement.as_ref()?;
+        let period = snapshot.view.period;
+        let newcomer = self.policy == NEWCOMER;
+        if period < FIRST_FIGHT
+            || self
+                .fought
+                .as_ref()
+                .is_some_and(|(last, _)| period < last + FIGHT_EVERY)
+        {
+            return None;
+        }
+        let meeting = snapshot.view.meeting.as_ref()?;
+        let learners: BTreeSet<OrganizationMemberId> = meeting
+            .learners
+            .iter()
+            .filter(|row| row.struggle.is_none())
+            .map(|row| row.member)
+            .collect();
+        let acts = offer
+            .state
+            .cases
+            .iter()
+            .filter(|case| case.observed_receipt)
+            .count();
+        let fights = offer
+            .state
+            .cases
+            .iter()
+            .filter(|case| case.brings_officers)
+            .count();
+        let needed = meeting
+            .learners
+            .iter()
+            .any(|row| row.struggle.is_none() && row.turns_left() <= 2);
+        if !newcomer && period > DECENT_LIES_LOW_AFTER && fights > 0 && !needed {
+            return None;
+        }
+        let (odds, hand) = hands_to_weigh(offer, &learners)
+            .into_iter()
+            .map(|hand| (hand_odds(offer, hand), hand))
+            .max()?;
+        let cards = |kind| {
+            hand.iter()
+                .filter_map(|at| offer.deck.get(usize::from(*at)))
+                .filter(|card| card.kind == kind)
+                .count()
+        };
+        let note = json!({
+            "period": period + 1,
+            "odds": odds,
+            "cadre": cards(EngagementCardKind::Cadre),
+            "learners": learners.len(),
+            "acts_on_file": acts,
+            "fights_and_strikes_on_file": fights,
+            "informants": offer.state.informants.len(),
+            "paid_bps": offer.state.paid_bps,
+            "hand": hand.iter().filter_map(|at| offer.deck.get(usize::from(*at)))
+                .map(|card| format!("{:?} {:?}", card.kind, card.strength)).collect::<Vec<_>>(),
+        });
+        println!("PLAY fight {note}");
+        self.fought = Some((period, note));
+        Some((
+            OrganizerChoice::Engage(sealed(offer, hand)),
+            OrganizerAllocation::None,
+            "fight the State at the workplace",
+        ))
+    }
+
+    /// The member the player brings up as cadre: one from a crew where we have one, since a strike there counts.
+    fn learner(view: &OrganizerView) -> Option<OrganizationMemberId> {
+        let meeting = view.meeting.as_ref()?;
+        let called = view
+            .strike
+            .and_then(|notice| notice.call)
+            .map(|call| call.workplace);
+        let mut open = meeting.can_learn.clone();
+        open.sort_by_key(|id| {
+            let row = meeting.slices.iter().find(|row| row.member == *id);
+            let at_the_strike = row.is_some_and(|row| {
+                called
+                    .flatten()
+                    .is_some_and(|called| called.site_id == row.site_id)
+            });
+            (!at_the_strike, row.is_none(), *id)
+        });
+        open.first().copied()
+    }
+
     /// The meeting's answers: pay support for every detained member the meeting answers while the account
     /// holds the price, and struggle over the first agenda item.
     fn meeting(snapshot: &OrganizerSnapshot, cash: Option<i128>) -> OrganizerMeetingOrder {
@@ -1573,6 +1784,7 @@ impl Player {
         if let Some(item) = meeting.items.first() {
             order.struggle.insert(item.id);
         }
+        order.train = Self::learner(&snapshot.view);
         order
     }
 }
@@ -1800,6 +2012,7 @@ fn wayne_playthrough() {
             "why": why,
             "allocation": serde_json::to_value(allocation).unwrap_or(Value::Null),
             "meeting": serde_json::to_value(&meeting).unwrap_or(Value::Null),
+            "fight": player.fought.as_ref().filter(|(at, _)| *at == period).map(|(_, note)| note),
             "submitted": match &submitted { Ok(r) => json!({"resolves": r}), Err(e) => json!({"error": e}) },
             "committed": match &committed { Ok(t) => json!({"tick": t}), Err(e) => json!({"error": e}) },
             "snapshot": view_record(&snapshot),

@@ -180,12 +180,16 @@ pub enum PublicVenueRecordKind {
     /// A canvass the organizer made at the doors of the neighbourhood hex (design B.6, C.2): it
     /// knocks in the open, so the record names the organizer's receipt and nothing else.
     CanvassMade { organizer_receipt_id: [u8; 32] },
+    /// A fight the organization had with the State's forces in the street and did not call off (ADR504 R3). It
+    /// happens in the open, so the record names the organizer's receipt and nothing else: who fought and how it
+    /// ended stay the organization's own record.
+    StreetFight { organizer_receipt_id: [u8; 32] },
 }
 
 impl PublicVenueRecordKind {
     /// The organizer's receipt for the act this record publishes: a completed contact, a held
-    /// agitation, a called strike, a contact made at another workplace, a filed candidacy or a
-    /// canvass; for the members' own contacts, the receipt of the meeting that reports them. None
+    /// agitation, a called strike, a contact made at another workplace, a filed candidacy, a
+    /// canvass or a street fight; for the members' own contacts, the receipt of the meeting that reports them. None
     /// for the desk's own notice and for City PD's check-in.
     #[must_use]
     pub const fn organizer_receipt_id(&self) -> Option<[u8; 32]> {
@@ -212,9 +216,20 @@ impl PublicVenueRecordKind {
             }
             | Self::CanvassMade {
                 organizer_receipt_id,
+            }
+            | Self::StreetFight {
+                organizer_receipt_id,
             } => Some(*organizer_receipt_id),
             Self::AuthoredInitialNotice | Self::PaidVisit { .. } => None,
         }
+    }
+
+    /// Whether the forces above City PD answer the act with officers once it is on file (ADR504 R3): a street
+    /// fight and a called strike. Talks, agitation, a filing and a canvass tell the police who the
+    /// organization is and bring nobody.
+    #[must_use]
+    pub const fn brings_officers(&self) -> bool {
+        matches!(self, Self::StreetFight { .. } | Self::StrikeCalled { .. })
     }
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -318,6 +333,9 @@ impl PublicVenueRecord {
                 organizer_receipt_id,
             }
             | PublicVenueRecordKind::CanvassMade {
+                organizer_receipt_id,
+            }
+            | PublicVenueRecordKind::StreetFight {
                 organizer_receipt_id,
             } if self.period > 0 && *organizer_receipt_id != [0; 32] => Ok(()),
             _ => Err(PublicVenueError::InvalidRecord),

@@ -1225,6 +1225,7 @@ mod tests {
             acts: vec![],
             detentions,
             member_contacts: vec![],
+            learners: vec![],
         }
     }
 

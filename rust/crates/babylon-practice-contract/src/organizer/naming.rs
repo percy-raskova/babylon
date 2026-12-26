@@ -93,7 +93,7 @@ fn giving_households(
 
 /// The slices on the roster of groups that work at the struck workplace and unit: the one the call
 /// names, or the campaign's own.
-fn slices_at_the_strike(
+pub(super) fn slices_at_the_strike(
     config: &OrganizerConfig,
     roster: &OrganizationRoster,
     workplace: Option<OrganizerStrikeTerms>,
@@ -171,7 +171,8 @@ fn named_members(
         (OrganizerChoice::Agitate { .. }, OrganizerOutcome::AgitationHeld)
         | (OrganizerChoice::Canvass { .. }, OrganizerOutcome::CanvassMade)
         | (OrganizerChoice::MeetTenants { .. }, OrganizerOutcome::TenantsMet)
-        | (OrganizerChoice::CallRentStrike { .. }, OrganizerOutcome::RentStrikeCalled) => {
+        | (OrganizerChoice::CallRentStrike { .. }, OrganizerOutcome::RentStrikeCalled)
+        | (OrganizerChoice::Engage(_), OrganizerOutcome::Engaged) => {
             return Ok(BTreeSet::from([roster.organizer().id]));
         }
         // A candidacy names the person who stands (design C.3).
@@ -189,6 +190,21 @@ fn named_members(
         .map(|household| OrganizationMemberId::derive(config.controlled_actor_id, household))
         .filter(|member| roster.member(*member).is_some())
         .collect())
+}
+
+/// The roster members the period's strike calls name, in member-identity order.
+pub(super) fn named_by_a_strike_call(
+    config: &OrganizerConfig,
+    entries: &OrganizerPeriodJournalEntries,
+    roster: &OrganizationRoster,
+) -> Result<BTreeSet<OrganizationMemberId>, OrganizerError> {
+    let mut named = BTreeSet::new();
+    for receipt in &entries.receipts {
+        if receipt.outcome == OrganizerOutcome::StrikeCalled {
+            named.extend(named_members(config, roster, receipt)?);
+        }
+    }
+    Ok(named)
 }
 
 /// `roster` with each member the period's organizer receipts involve named by that receipt.

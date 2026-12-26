@@ -189,6 +189,9 @@ fn fixture_with_slices(strike: Option<OrganizerStrikeNotice>) -> App {
             cold: Vec::new(),
             slices: vec![slice(1, 3), slice(2, 34)],
             left: Vec::new(),
+            cadre: Vec::new(),
+            learners: Vec::new(),
+            can_learn: Vec::new(),
         });
     }
     app.update();

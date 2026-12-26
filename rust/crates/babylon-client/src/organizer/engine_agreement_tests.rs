@@ -257,6 +257,7 @@ fn landlord(landlord: u64, organized: u64, striking: u64) -> OrganizerLandlord {
 fn quiet(period: u64) -> OrganizerPeriodJournalEntries {
     OrganizerPeriodJournalEntries {
         meeting: Some(OrganizerMeetingReceipt {
+            learners: vec![],
             receipt_id: [1; 32],
             period,
             decision_digest: [2; 32],

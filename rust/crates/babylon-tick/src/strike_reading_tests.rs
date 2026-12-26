@@ -172,6 +172,15 @@ impl World {
                 withheld_hours: *hours,
             })
             .collect();
+        self.read(period, &withheld, ended)
+    }
+
+    fn read(
+        &mut self,
+        period: u64,
+        withheld: &[WithheldReceipt],
+        ended: &dyn Fn(usize) -> StrikeEnd,
+    ) -> Result<StrikeReading, StrikeReadingError> {
         let place_of = |id: SiteId| {
             (0..PLACES.len())
                 .find(|place| site(*place) == id)
@@ -189,7 +198,7 @@ impl World {
             room,
             StrikeBooks {
                 period,
-                withheld: &withheld,
+                withheld,
                 ended: &|id| ended(place_of(id)),
             },
         )
@@ -257,6 +266,23 @@ fn went_back(_: usize) -> StrikeEnd {
 
 fn parts<const N: usize>(rows: [(usize, (u64, u64)); N]) -> BTreeMap<usize, (u64, u64)> {
     rows.into()
+}
+
+/// Paid employer and donor have the same identities as the plant and home-a.
+/// Pass through the stored withholding receipts unchanged. The separate
+/// hours off the job must not be read as hours on strike.
+#[test]
+fn only_the_remaining_crew_is_on_strike_after_the_fund_keeps_one_cadre() {
+    let receipts = crate::material_world::cadre_strike_tests::one_paid();
+    let mut world = World::new();
+    world
+        .read(2, &receipts.withheld, &went_back)
+        .expect("the strike reads");
+    assert_eq!(
+        world.strikes(),
+        [(0, 2, 1, "STANDING", parts([(0, (320, 1))]))],
+        "the two workers withhold their own hours"
+    );
 }
 
 #[test]

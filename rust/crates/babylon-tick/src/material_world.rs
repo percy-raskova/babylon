@@ -79,6 +79,8 @@ pub use class_hours::{
     YEAR_PERIODS,
 };
 #[cfg(test)]
+pub(crate) mod cadre_strike_tests;
+#[cfg(test)]
 mod organize_at_tests;
 mod pay_fight;
 #[cfg(test)]

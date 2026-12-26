@@ -55,7 +55,7 @@ fn donors_slice(households: u64) -> MemberSlice {
 
 /// How the book holds the donors' slice at the employer.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum DonorsSlice {
+pub(super) enum DonorsSlice {
     /// A member slice of one of the donors' households.
     Member,
     /// An invitation to a slice of two.
@@ -66,7 +66,7 @@ enum DonorsSlice {
 /// as a workplace of its county, with a book whose roster holds the organizer and, as `slice`
 /// says, a member slice of one of the donors' households at the employer or an invitation to a
 /// slice of two.
-fn organized(slice: DonorsSlice) -> (OrganizerConfig, OrganizerState) {
+pub(super) fn organized(slice: DonorsSlice) -> (OrganizerConfig, OrganizerState) {
     let (mut config, mut state) = pay_fight_tests::funded_organizer();
     config.strike = Some(retailer());
     config.dues = Some(OrganizerDuesTerms {
@@ -128,7 +128,13 @@ fn organized(slice: DonorsSlice) -> (OrganizerConfig, OrganizerState) {
 /// The paid world's first close, with what its receipts show of the donors as the next period
 /// opens: four workers at the employer, 160 hours each (the hand-built world staffs nobody).
 fn first_close() -> (MaterialCatalog, MaterialCircuitTransition, PayFightReceipts) {
-    let (catalog, world) = agency_control::opening_with_cash(20_000_000_000, 0);
+    first_close_with_cash(20_000_000_000)
+}
+
+pub(super) fn first_close_with_cash(
+    cash: i128,
+) -> (MaterialCatalog, MaterialCircuitTransition, PayFightReceipts) {
+    let (catalog, world) = agency_control::opening_with_cash(cash, 0);
     let transition = babylon_material_circuit::advance_material_circuit(&catalog, &world)
         .expect("the first close");
     let mut receipts =
@@ -179,7 +185,7 @@ fn weighed_orders(
 }
 
 /// The period the orders are given in, closed and finished with the fixture's hours.
-fn close_with(
+pub(super) fn close_with(
     catalog: &MaterialCatalog,
     opening: &MaterialCircuitState,
     orders: &PeriodOrders,
@@ -213,7 +219,7 @@ fn close_with(
         .expect("the period finishes")
 }
 
-fn total(state: &MaterialCircuitState) -> Currency {
+pub(super) fn total(state: &MaterialCircuitState) -> Currency {
     match &state.accounting {
         CircuitAccounting::Monetary(economy) => economy
             .book
@@ -224,7 +230,7 @@ fn total(state: &MaterialCircuitState) -> Currency {
 }
 
 /// The slice's 160 hours at $24, which the fund pays it for a period out.
-fn slice_strike_pay() -> Currency {
+pub(super) fn slice_strike_pay() -> Currency {
     agency_control::money(160 * 24_000_000)
 }
 
@@ -747,7 +753,7 @@ fn an_invited_slice_at_a_county_workplace_weighs_a_call_only_where_it_stands() {
 
 /// The donors' four households at the employer as a crew of two and two cadre who came out of it, `off` of them off the
 /// job from period 2 (ADR505), with the two cadre's identities in roster order.
-fn with_cadre_off_the_job(
+pub(super) fn with_cadre_off_the_job(
     state: &mut OrganizerState,
     actor: u64,
     off: [Option<OffTheJob>; 2],
@@ -784,7 +790,7 @@ fn with_cadre_off_the_job(
     ids
 }
 
-const FULL_TIME: Option<OffTheJob> = Some(OffTheJob::FullTime { since: 2 });
+pub(super) const FULL_TIME: Option<OffTheJob> = Some(OffTheJob::FullTime { since: 2 });
 
 /// ADR505: a cadre off the job is out of the crew's hours, its strike pay and its dues, and is paid what the job's
 /// hours earn, after the organization's other payments and in roster order, while its cash covers it. One it can't

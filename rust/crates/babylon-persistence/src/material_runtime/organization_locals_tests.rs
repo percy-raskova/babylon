@@ -111,6 +111,7 @@ fn join(
                 unit_id: workplace.unit_id,
                 households,
                 invited_period: period,
+                apart: None,
             },
             period,
         );

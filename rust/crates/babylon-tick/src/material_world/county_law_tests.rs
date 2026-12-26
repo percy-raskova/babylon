@@ -999,3 +999,172 @@ fn county_relief_in_force_pays_each_unit_of_the_session_at_its_price() {
         }
     }
 }
+
+/// A slate files for each of the seats it contests on a county pay floor.
+fn floor_campaign(
+    state: &CountyReviewState,
+    seats: u16,
+) -> (
+    babylon_practice_contract::Slate,
+    Vec<babylon_practice_contract::Candidacy>,
+    LawRow,
+) {
+    use babylon_practice_contract::{Candidacy, Filing, Programme, Reach, Road, Slate};
+    let rows: Vec<_> = state
+        .roster
+        .rows
+        .iter()
+        .map(|row| (row.key, row.households))
+        .collect();
+    let bill = floor(Lever::CountyPayFloor, 30_000_000, 54);
+    let campaign = Slate::new(
+        MOVER,
+        Programme::new(vec![bill.clone()]).expect("the county floor"),
+        (1..=seats).collect(),
+        Reach::county_wide(terms().terms.seats, &rows).expect("the workforce knows the slate"),
+    )
+    .expect("file a slate");
+    let filed: Vec<_> = campaign
+        .seats
+        .iter()
+        .map(|&seat| Candidacy {
+            organization: MOVER,
+            seat,
+            road: Road::WithoutAffiliation,
+            filing: Filing::Filed { period: 40 },
+        })
+        .collect();
+    (campaign, filed, bill)
+}
+
+/// Each district knows the floor the slate stands on. Close the
+/// government's steps through the same count and seating, with the electorate and
+/// its wages held fixed. The motion is made from a seat already held at opening.
+fn election_and_motion(seats: u16, reopen: &[u64]) -> CountyGovernment {
+    use babylon_practice_contract::{CountyCrewPay, OpeningCrew};
+    let terms = terms();
+    let (mut config, mut state, mut facts) = county_government_tests::period(1);
+    config.groups[0].opening_households = 30;
+    config.groups[0].roll_units = 0;
+    state.roster = babylon_practice_contract::opening_roster(
+        &config,
+        &[OpeningCrew {
+            crew: 0,
+            at_work: 30,
+            seeking: 0,
+        }],
+        &[],
+    )
+    .expect("a paid workforce across all districts");
+    let (campaign, filed, bill) = floor_campaign(&state, seats);
+    facts.groups[0].free_hours = 30;
+    for at in 1..=56 {
+        facts.period = at;
+        let held = super::county_government::hold_government(
+            Some(&terms),
+            &config,
+            &state,
+            &facts,
+            &[],
+            if at == 40 { &filed } else { &[] },
+            std::slice::from_ref(&campaign),
+            || {
+                Ok(vec![CountyCrewPay {
+                    crew: 0,
+                    hourly_micros: RATE_MICROS,
+                    wages_micros: 30 * 160 * RATE_MICROS,
+                }])
+            },
+        )
+        .expect("the county counts and seats");
+        state.government = county_law::hold_law(
+            Some(&terms),
+            held.government,
+            (at == 54).then(|| motion(bill.clone(), at)),
+            at,
+        )
+        .expect("the county hears the floor");
+        if at < 40 {
+            continue;
+        }
+        let government = state.government.as_ref().expect("the filed slate");
+        assert_eq!(
+            government.body.seats_held_by(MOVER),
+            if at < 53 { 0 } else { usize::from(seats) }
+        );
+        if at == 51 {
+            let pending = government
+                .waiting
+                .as_ref()
+                .expect("await the January seating");
+            assert_eq!((pending.counted_period, pending.seated_period), (51, 53));
+            assert_eq!(pending.count.seats.len(), usize::from(seats));
+            assert!(
+                pending.count.seats.iter().all(|seat| seat.winner == MOVER),
+                "{:?}",
+                pending.count.seats
+            );
+            let votes: u64 = pending
+                .count
+                .seats
+                .iter()
+                .flat_map(|seat| &seat.slates)
+                .map(|line| line.votes)
+                .sum();
+            assert!(votes >= u64::from(seats));
+            assert_eq!(held.votes.iter().map(|row| row.hours).sum::<u64>(), votes);
+        } else {
+            assert_eq!(held.votes, Vec::new());
+        }
+        if at == 54 {
+            assert_eq!(government.law.motion, Some(motion(bill.clone(), at)));
+        }
+        if at == 55 {
+            let record = government.law.roll_call.as_ref().expect("the vote");
+            assert_eq!(record.voted_period, 55);
+            let call = &record.roll_call;
+            assert_eq!((call.ayes, call.nays), (seats, 15 - seats));
+            assert!(call.passed && call.vetoed);
+            assert_eq!(call.overridden, seats >= 10);
+        }
+        if at <= 55 {
+            assert_eq!(
+                county_law::floor_in_force(Some(government), terms.county, at),
+                Ok(None)
+            );
+        }
+        if reopen.contains(&at) {
+            let bytes =
+                babylon_practice_contract::encode_county_review_state(&state).expect("save");
+            state = babylon_practice_contract::decode_county_review_state(&bytes).expect("reopen");
+        }
+    }
+    state.government.expect("the county remains")
+}
+
+#[test]
+fn a_floor_won_at_the_polls_still_needs_ten_seats_to_survive_the_veto() {
+    let eight = election_and_motion(8, &[51, 52, 53, 54, 55]);
+    assert_eq!(
+        county_law::floor_in_force(Some(&eight), terms().county, 56),
+        Ok(None)
+    );
+    assert_eq!(eight.law.enacted, Vec::new());
+    let ten = election_and_motion(10, &[51, 52, 53, 54, 55]);
+    assert_eq!(ten, election_and_motion(10, &[]));
+    let rate = county_law::floor_in_force(Some(&ten), terms().county, 56)
+        .expect("the register")
+        .expect("the law is in force");
+    assert_eq!(rate, 30_000_000);
+    // Apply the elected floor to the existing funded-workplace fixture.
+    let mut workplace = closed_world();
+    let hours: u64 = employer_rows(&workplace).iter().map(|(_, h)| *h).sum();
+    let before = grant(&workplace);
+    let lifts = county_law::floor_lifts(account(), rate, &workplace).expect("the funded workplace");
+    county_law::raise_grants(account(), &lifts, &mut workplace).expect("the grant rises");
+    assert!(hours > 0);
+    assert_eq!(
+        grant(&workplace) - before,
+        i128::from(hours) * (rate - RATE_MICROS)
+    );
+}

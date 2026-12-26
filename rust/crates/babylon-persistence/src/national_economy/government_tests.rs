@@ -528,6 +528,24 @@ fn law_reads_with_its_status_the_row_that_voids_it_and_whether_the_economy_reads
 }
 
 #[test]
+fn a_county_seat_cannot_open_a_statewide_ballot_initiative() {
+    let mut seated = CountyGovernment::standing(terms().opening_body().expect("the Commission"));
+    seated.body.seats[0].organization = ORGANIZATION;
+    for reader in [organization(), GovernmentReader::Full] {
+        for government in [None, Some(&seated)] {
+            let page = page(government, 1, &reader);
+            let reasons: Vec<_> = page
+                .closed_roads
+                .iter()
+                .filter(|road| road.road == ClosedRoadKind::StatewideBallotInitiative)
+                .map(|road| road.reason.as_str())
+                .collect();
+            assert_eq!(reasons, ["The campaign counts votes only in Wayne County. An initiative needs a count across Michigan."]);
+        }
+    }
+}
+
+#[test]
 fn a_page_reads_back_from_its_wire() {
     let government = at_the_primary();
     for reader in [organization(), GovernmentReader::Full] {

@@ -206,8 +206,18 @@ fn assert_matches_session(read: &CountyClassGraph, graph: &HypergraphStore) {
         read.households,
         u64::try_from(homes.len()).expect("a count")
     );
-    assert!(read.classes[0].persons > 0, "Wayne has a proletariat");
     let group_sum = |amount: fn(&_) -> u64| -> u64 { read.workforces.iter().map(amount).sum() };
+    // The old country has a single wage per workplace. The game splits pay by trade.
+    // In both openings the class totals must agree with the workforce rows (ADR425).
+    let [workers, aristocracy, _, _, owners, _] = &read.classes;
+    let waged = workers.persons + aristocracy.persons;
+    assert!(waged > 0, "Wayne has wage earners");
+    assert_eq!(workers.persons, group_sum(|group| group.left_out));
+    assert_eq!(waged + owners.persons, group_sum(|group| group.employed));
+    assert_eq!(
+        workers.income_micros + aristocracy.income_micros,
+        group_sum(|group| group.wages_micros)
+    );
     for (name, read_total) in [
         ("workforce/employed", group_sum(|group| group.employed)),
         ("workforce/left-out", group_sum(|group| group.left_out)),
@@ -266,6 +276,10 @@ fn the_country_with_classes_reads_wayne_as_its_committed_graph_holds_it() {
     assert_eq!(read.county, wayne());
     assert_matches_session(&read, runtime.session().graph_session().graph());
     assert_eq!(
+        read.classes[0].persons, 0,
+        "the ten-trade opening pays the workplace average and the transfer reaches every Wayne wage earner"
+    );
+    assert_eq!(
         observer.county_class_graph_for_frame(campaign, 1, wayne(), &digest, &"0".repeat(64)),
         Err(ObserverEconomyError::SourceChanged)
     );
@@ -308,6 +322,11 @@ fn the_class_game_keeps_three_periods_and_reads_wayne_from_the_last_two() {
             .unwrap_or_else(|error| panic!("period {tick} does not read Wayne: {error:?}"));
         assert_eq!(read.county, wayne());
         assert_matches_session(&read, runtime.session().graph_session().graph());
+        assert!(read.classes[0].persons > 0, "Wayne has a proletariat");
+        assert!(
+            read.classes[1].persons > 0,
+            "Wayne has a labour aristocracy"
+        );
         println!(
             "CLASS GAME DB {tick}: committed, Wayne read with {} households",
             read.households

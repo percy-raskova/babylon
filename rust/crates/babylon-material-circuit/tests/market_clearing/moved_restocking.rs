@@ -361,5 +361,5 @@ fn a_route_preference_alone_does_not_drop_a_short_makers_carry() {
     let (opening, closed) = close(&shares);
     assert_eq!(rows(&closed), rows(&control));
     assert_eq!(total(&opening), total(&closed.state));
-    assert!(moved_asks(&closed).is_empty());
+    assert_eq!(moved_asks(&closed), vec![]);
 }

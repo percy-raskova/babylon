@@ -13,8 +13,8 @@
 use std::fmt::Write as _;
 
 use babylon_persistence::national_economy::government::{
-    ClosedRoadKind, ContestPage, CountyGovernmentPage, CountyLedgerPage, Known, LawLine, NotHeld,
-    PrimaryPage,
+    ClosedRoadKind, ContestPage, CountyGovernmentPage, CountyLedgerPage, CountySpending, Known,
+    LawLine, NotHeld, PrimaryPage,
 };
 use babylon_persistence::runtime_session::{self, CountyReviewProjection};
 use babylon_practice_contract::{
@@ -655,6 +655,26 @@ pub(super) fn election_law(text: &mut String, page: &CountyGovernmentPage) {
     }
 }
 
+fn spending_words(text: &mut String, spending: &CountySpending) {
+    let money = human_numbers::money;
+    let _ = write!(text, "\n\nTurn {} · payments", spending.period);
+    if spending.rows.is_empty() {
+        text.push_str("\nThe county received no requests.");
+    }
+    let cuts = spending.rows.iter().filter(|row| row.cut_micros > 0);
+    let paid = spending.rows.iter().filter(|row| row.cut_micros == 0);
+    for row in cuts.chain(paid) {
+        let _ = write!(
+            text,
+            "\n{} · asked {} · paid {} · cut {}",
+            crate::household_names::plain(&row.label),
+            money(row.asked_micros),
+            money(row.paid_micros),
+            money(row.cut_micros),
+        );
+    }
+}
+
 fn ledger_words(ledger: &CountyLedgerPage) -> String {
     let money = human_numbers::money;
     let mut text = format!(
@@ -662,6 +682,11 @@ fn ledger_words(ledger: &CountyLedgerPage) -> String {
         money(ledger.cash_micros),
         money(ledger.spending_limit_micros)
     );
+    match &ledger.spending {
+        Some(spending) => spending_words(&mut text, spending),
+        None => text.push_str("\nNo closed payments to show yet."),
+    }
+    text.push_str("\n\nNext turn · standing amounts");
     for line in &ledger.lines {
         let _ = write!(
             text,
@@ -692,6 +717,9 @@ pub(super) fn ledger(text: &mut String, page: &CountyGovernmentPage) {
         Known::Held(ledger) => {
             let _ = write!(text, "\n{}", ledger_words(ledger));
         }
+        Known::NotHeld(NotHeld::CountyLedger) => text.push_str(
+            "\nWin a seat to see each request, payment and cut. Open County ledger for public totals.",
+        ),
         Known::NotHeld(refusal) => {
             let _ = write!(text, "\nNot known: {refusal}.");
         }

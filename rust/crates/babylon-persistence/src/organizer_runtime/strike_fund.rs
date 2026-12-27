@@ -6,8 +6,9 @@
 //! (PER-403). The register keeps none of them, so the runtime holds the two families of the last period it
 //! committed or restored, and the register cannot answer for those figures: the receipts do.
 
-use super::county_debt;
 use super::holding::HoldingReceipts;
+use super::{county_debt, county_review};
+use crate::national_economy::government::CountySpending;
 use babylon_material_circuit::{
     AccountId, CircuitAccounting, FundPaymentReceipt, MaterialCircuitState, OrganizationAccountId,
     WageShareReceipt,
@@ -130,6 +131,8 @@ pub(crate) struct ClosedFundReceipts {
     holding: Option<HoldingReceipts>,
     /// The county's payments at this close (ADR362 R8).
     pub(super) county: Option<CountyPayments>,
+    /// Requests behind the public totals. Only a held government ledger can show them.
+    pub(super) spending: Option<CountySpending>,
 }
 
 impl ClosedFundReceipts {
@@ -143,6 +146,7 @@ impl ClosedFundReceipts {
             pay: PayCutReceipts::of(receipts),
             holding: None,
             county: None,
+            spending: None,
         }
     }
 
@@ -157,6 +161,7 @@ impl ClosedFundReceipts {
         Ok(Self {
             holding: HoldingReceipts::of(register, receipts),
             county: county_debt::payments(register, receipts)?,
+            spending: county_review::spending(register, receipts)?,
             ..Self::of(receipts)
         })
     }
@@ -166,10 +171,10 @@ impl ClosedFundReceipts {
         self.holding.as_ref().filter(|_| self.period == period)
     }
 
-    /// A campaign that keeps the county's debt ledger or offers a strike
+    /// A campaign that keeps the county's ledger or offers a strike
     /// needs the same receipts both while playing and when reopened.
     pub(crate) fn kept_by(register: &MaterialWorldRegister) -> bool {
-        county_debt::account(register).is_some()
+        register.county_review().is_some()
             || (register.pay_fight().is_some()
                 && register
                     .organizer_config()

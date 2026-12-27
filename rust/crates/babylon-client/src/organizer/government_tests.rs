@@ -115,6 +115,7 @@ fn the_board_opens_the_government_with_the_law_its_status_and_the_row_that_preem
     );
     let body = campaign_tests::painted(&mut app, |part| matches!(part, TextPart::InspectorBody));
     assert_eq!(body, reading(&app));
+    assert!(!body.contains("Wayne General · asked"), "{body}");
     assert!(body.starts_with(government::QUESTION), "{body}");
     assert!(
         body.contains("the county (26163) · a pay floor for the employers in the county · $30.00 an hour from period 2 · PREEMPTED: void, by Michigan's row on no local labour rule for private employers (from period "),
@@ -139,7 +140,7 @@ fn the_board_opens_the_government_with_the_law_its_status_and_the_row_that_preem
             "Statewide ballot initiative · CLOSED · The campaign counts votes only in Wayne County. An initiative needs a count across Michigan.",
             "0 ayes · 15 nays · FAILED",
             "  Seat 1 · the incumbents · nay",
-            "Not known: the county's ledger is not held: the organization holds no seat; a seat opens it.",
+            "Win a seat to see each request, payment and cut. Open County ledger for public totals.",
         ],
     );
 }
@@ -157,6 +158,9 @@ fn a_seat_opens_the_county_s_ledger_and_our_seat_s_vote() {
         &body,
         &[
             "Cash · $5,000 · spending limit $9,000",
+            "Turn 3 · payments",
+            "Wayne General · asked $1,800 · paid $1,200 · cut $600.00",
+            "Next turn · standing amounts",
             "Wayne General · $2,000 · priority spending",
             "Municipal offices · $1,000 · priority spending",
             "    The office can spend $600.00. The county can refill it for next turn. It has $400.00 less than its operating budget.",

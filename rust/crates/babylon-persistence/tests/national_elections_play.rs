@@ -549,6 +549,7 @@ fn page(live: &Live) -> Option<CountyGovernmentPage> {
             ledger: CountyLedgerPage {
                 cash_micros: 0,
                 spending_limit_micros: 0,
+                spending: None,
                 lines: Vec::new(),
                 debt: None,
             },

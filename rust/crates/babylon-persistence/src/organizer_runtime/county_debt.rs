@@ -14,7 +14,7 @@ use babylon_tick::material_world::{
     MaterialWorldRegister,
 };
 
-use crate::national_economy::government::{CountyGovernmentPage, Known};
+use crate::national_economy::government::{CountyGovernmentPage, CountySpending, Known};
 
 use crate::runtime_session::RuntimeSessionErrorCode;
 
@@ -105,7 +105,7 @@ pub(crate) fn ledger(
 }
 
 /// The account whose ledger can carry payments in this campaign.
-pub(super) fn account(register: &MaterialWorldRegister) -> Option<PublicAccountId> {
+fn account(register: &MaterialWorldRegister) -> Option<PublicAccountId> {
     let county = register.county_review()?.config();
     let CircuitAccounting::Monetary(economy) = &register.state().accounting else {
         return None;
@@ -213,12 +213,17 @@ pub(crate) fn payments(
 }
 
 /// Only readers who already hold the ledger can see its payment figures.
-pub(crate) fn disclose_page(page: &mut CountyGovernmentPage, payments: Option<CountyPayments>) {
+pub(crate) fn disclose_page(
+    page: &mut CountyGovernmentPage,
+    payments: Option<CountyPayments>,
+    spending: Option<&CountySpending>,
+) {
     let Known::Held(ledger) = &mut page.ledger else {
         return;
     };
+    ledger.spending = spending.filter(|s| s.period == page.period).cloned();
     if let Some(debt) = &mut ledger.debt {
-        debt.payments = payments;
+        debt.payments = payments.filter(|p| p.period == page.period);
     }
 }
 

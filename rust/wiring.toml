@@ -1224,6 +1224,14 @@ consumer = "rust/crates/babylon-client/src/organizer/county_debt_ledger.rs::line
 effect = "The county ledger and closing report show actual payments, cuts, household relief and City PD hours after funding and workplace limits (ADR362 R8)."
 
 [[subsystem]]
+id = "feature/county-spending"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-persistence/src/organizer_runtime/county_review.rs::spending"
+consumer = "rust/crates/babylon-client/src/organizer/government_words.rs::spending_words"
+effect = "The Government ledger shows seat holders and full observers what each recipient requested, received and lost at the close, beside the next opening's plans (ADR364)."
+
+[[subsystem]]
 id = "feature/municipal-office"
 kind = "feature"
 status = "live"

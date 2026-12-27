@@ -84,7 +84,6 @@ pub(super) fn reading(
     words::law(&mut text, page);
     words::business(&mut text, page, names);
     words::election_law(&mut text, page);
-    words::ledger(&mut text, page);
     let seats = page
         .campaign
         .as_ref()
@@ -102,6 +101,7 @@ pub(super) fn reading(
                 .join(", ")
         );
     }
+    words::ledger(&mut text, page);
     text
 }
 

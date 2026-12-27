@@ -284,7 +284,7 @@ fn county_payments(snapshot: &OrganizerSnapshot) -> Option<CountyPayments> {
     snapshot.county_review.as_ref()?.debt.as_ref()?.payments
 }
 
-fn disclose_payments(snapshot: &mut OrganizerSnapshot, payments: Option<CountyPayments>) {
+fn disclose_totals(snapshot: &mut OrganizerSnapshot, payments: Option<CountyPayments>) {
     let payments = payments.filter(|p| p.period == snapshot.view.period);
     if let Some(debt) = snapshot
         .county_review
@@ -293,8 +293,14 @@ fn disclose_payments(snapshot: &mut OrganizerSnapshot, payments: Option<CountyPa
     {
         debt.payments = payments;
     }
+}
+
+fn disclose_payments(snapshot: &mut OrganizerSnapshot, closed: Option<&ClosedFundReceipts>) {
+    let payments = closed.and_then(|close| close.county);
+    disclose_totals(snapshot, payments);
     if let Some(page) = &mut snapshot.government {
-        county_debt::disclose_page(page, payments);
+        let spending = closed.and_then(|close| close.spending.as_ref());
+        county_debt::disclose_page(page, payments, spending);
     }
 }
 
@@ -366,10 +372,12 @@ pub(crate) fn closed_fund_answers(
     let held = snapshot
         .government
         .as_ref()
-        .and_then(|page| page.ledger.get().ok())
-        .and_then(|ledger| ledger.debt.as_ref());
+        .and_then(|page| page.ledger.get().ok());
     Ok(payments == county_payments(snapshot)
-        && held.is_none_or(|debt| debt.payments == payments)
+        && held.is_none_or(|ledger| {
+            ledger.spending == closed.spending
+                && ledger.debt.as_ref().and_then(|debt| debt.payments) == payments
+        })
         && super::strike_fund::closed_answers(
             config,
             register.pay_fight(),
@@ -393,7 +401,7 @@ pub(crate) fn disclose_closed_fund(
 ) -> Result<(), RuntimeSessionErrorCode> {
     let closed = ClosedFundReceipts::of_register(register, receipts)
         .map_err(|_| RuntimeSessionErrorCode::StorageRefused)?;
-    disclose_payments(snapshot, closed.county);
+    disclose_payments(snapshot, Some(&closed));
     if let Some(config) = register.organizer_config() {
         super::strike_fund::disclose_closed(
             &mut snapshot.view.strike,
@@ -416,7 +424,7 @@ pub(crate) fn carry_closed_fund(snapshot: &mut OrganizerSnapshot, shown: &Organi
     super::strike_fund::carry_forecast(&mut snapshot.view, &shown.view);
     super::strike_fund::carry_pay_cuts(&mut snapshot.view, &shown.view);
     if county_payments(snapshot).is_none() {
-        disclose_payments(snapshot, county_payments(shown));
+        disclose_totals(snapshot, county_payments(shown));
     }
 }
 
@@ -877,8 +885,7 @@ impl DurableMaterialRuntime {
             register,
             self.session().county_government(),
         )?;
-        let payments = self.closed_fund.as_ref().and_then(|closed| closed.county);
-        disclose_payments(snapshot, payments);
+        disclose_payments(snapshot, self.closed_fund.as_ref());
         Ok(())
     }
 

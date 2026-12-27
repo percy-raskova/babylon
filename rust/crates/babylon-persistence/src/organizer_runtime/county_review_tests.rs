@@ -2,7 +2,12 @@
 
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_graph::hypergraph_store::HypergraphStore;
+use babylon_kernel::currency::Currency;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
+use babylon_material_circuit::{
+    AccountId, FinalDemandPrincipalId, PublicAccountId, PublicBudgetReceipt,
+    PublicTransferTreatment, SiteId,
+};
 use babylon_practice_contract::OrganizerMeetingOrder;
 use babylon_practice_contract::{
     Band, ContactOutcome, CountyReviewConfig, CountyReviewCrew, CountyReviewGroup, GroupKind,
@@ -11,6 +16,7 @@ use babylon_practice_contract::{
     OrganizerReceipt, PayMode, PositionKey, SessionRecord, SessionRow,
 };
 use babylon_tick::material_replay::MaterialReplaySession;
+use babylon_tick::material_world::{CountyReviewRegisterError, MaterialWorldError};
 use babylon_tick::replay_session::ReplayCommitDisposition;
 use uuid::Uuid;
 
@@ -325,6 +331,55 @@ pub(crate) fn sample_config() -> CountyReviewConfig {
         content_digest: [6; 32],
         policy_source_digest: [7; 32],
     }
+}
+
+#[test]
+fn the_ledger_names_the_recipient_of_each_request_at_the_close() {
+    let config = sample_config();
+    let grant = PublicBudgetReceipt {
+        period: 2,
+        public_account: PublicAccountId::from_bytes(config.public_account_id),
+        recipient: AccountId::Site(SiteId::from_bytes([4; 32])),
+        treatment: PublicTransferTreatment::ProviderOperatingGrant,
+        priority: 0,
+        requested: Currency::from_micro_units(50),
+        paid: Currency::from_micro_units(30),
+        unfunded: Currency::from_micro_units(20),
+    };
+    let relief = PublicBudgetReceipt {
+        recipient: AccountId::Household(FinalDemandPrincipalId::from_bytes([2; 32])),
+        treatment: PublicTransferTreatment::HouseholdIncomeSupport,
+        priority: 1,
+        paid: Currency::from_micro_units(0),
+        unfunded: grant.requested,
+        ..grant
+    };
+    let other = PublicBudgetReceipt {
+        public_account: PublicAccountId::from_bytes([9; 32]),
+        ..grant
+    };
+    let rows = [other, grant.clone(), relief];
+    let spent = county_review::spending_rows(&config, 2, &rows).expect("close");
+    assert_eq!(spent.rows.len(), 2);
+    assert_eq!(spent.rows[0].label, "Wayne General");
+    assert_eq!(spent.rows[0].paid_micros, 30);
+    assert_eq!(spent.rows[1].label, "Hospital families (relief)");
+    assert_eq!(spent.rows[1].cut_micros, 50);
+    let empty = county_review::spending_rows(&config, 2, &[]).expect("no requests");
+    assert_eq!(empty.period, 2);
+    assert_eq!(empty.rows, []);
+    assert_eq!(
+        county_review::spending_rows(&config, 1, &rows),
+        Err(MaterialWorldError::PeriodMismatch)
+    );
+    let wrong = PublicBudgetReceipt {
+        treatment: PublicTransferTreatment::HouseholdIncomeSupport,
+        ..grant
+    };
+    assert_eq!(
+        county_review::spending_rows(&config, 2, &[wrong]),
+        Err(CountyReviewRegisterError::Receipt.into())
+    );
 }
 
 fn at_crew(mut row: SessionRow, crew: u32) -> SessionRow {

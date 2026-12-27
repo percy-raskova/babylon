@@ -8,8 +8,8 @@ use crate::observer::ObserverSession;
 use crate::organizer::government_read::GovernmentRead;
 use crate::organizer::{campaign, campaign_cards, workspace, OrganizerClient, OrganizerInspector};
 use babylon_persistence::national_economy::government::{
-    self, CountyGovernmentPage, CountyLedgerPage, GovernmentReader, GovernmentSources,
-    OrganizationKnowledge,
+    self, CountyGovernmentPage, CountyLedgerPage, CountyPaymentLine, CountySpending,
+    GovernmentReader, GovernmentSources, OrganizationKnowledge,
 };
 use babylon_practice_contract::{
     Band, BodyCount, Candidacy, CountyDebtOrder, CountyElectionCalendar, CountyGovernment,
@@ -196,6 +196,15 @@ pub(crate) fn page(
             ledger: CountyLedgerPage {
                 cash_micros: 5_000_000_000,
                 spending_limit_micros: 9_000_000_000,
+                spending: Some(CountySpending {
+                    period: LIVE,
+                    rows: vec![CountyPaymentLine {
+                        label: "Wayne General".to_owned(),
+                        asked_micros: 1_800_000_000,
+                        paid_micros: 1_200_000_000,
+                        cut_micros: 600_000_000,
+                    }],
+                }),
                 lines: vec![
                     LedgerLine {
                         kind: LedgerLineKind::PublicWorkplace,

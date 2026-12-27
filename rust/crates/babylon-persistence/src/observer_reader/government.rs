@@ -6,7 +6,7 @@ use crate::identity::CampaignId;
 use crate::national_economy::government::{
     self, CountyGovernmentPage, GovernmentPageError, GovernmentReader,
 };
-use crate::organizer_runtime::county_debt;
+use crate::organizer_runtime::{county_debt, county_review};
 
 impl ObserverEconomyReader {
     /// Read the county's government page at a committed close, in god mode: every count whole
@@ -63,7 +63,9 @@ impl ObserverMaterialCursor {
         if let Some(page) = &mut page {
             let payments = county_debt::payments(&close.register, &close.receipts)
                 .map_err(|_| ObserverEconomyError::Government(GovernmentPageError::Ledger))?;
-            county_debt::disclose_page(page, payments);
+            let spending = county_review::spending(&close.register, &close.receipts)
+                .map_err(|_| ObserverEconomyError::Government(GovernmentPageError::Ledger))?;
+            county_debt::disclose_page(page, payments, spending.as_ref());
         }
         Ok(page)
     }

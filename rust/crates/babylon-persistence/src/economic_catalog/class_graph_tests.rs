@@ -13,7 +13,8 @@ use crate::graph_keyframe::{GraphComponentDigests, GraphKeyframe};
 use crate::identity::CampaignId;
 use crate::material_envelope::{CommittedMaterialTickEnvelope, MAX_COMMITTED_MATERIAL_TICK_BYTES};
 use crate::material_runtime::MaterialRuntimeFoundation;
-use crate::organizer_runtime::{self, ClosedFundReceipts};
+use crate::national_economy::government::{self, GovernmentReader, Known, NotHeld};
+use crate::organizer_runtime::{self, ClosedFundReceipts, OrganizerSnapshot};
 use crate::runtime;
 use crate::state_storage::OpeningRegister;
 use babylon_bsl::scenario::LoadedScenario;
@@ -752,6 +753,75 @@ fn check_office(
     println!("Municipal office opened with {cash}, spent {spent}, received {paid} of {asked} and closed with {remaining} micros");
 }
 
+/// Read one close both as an organizer with no seats and as a full observer.
+fn check_requests(
+    live: &MaterialReplaySession<HypergraphStore>,
+    closed: &MaterialWorldRegister,
+    receipts: &MaterialTickReceipts,
+    snapshot: &mut OrganizerSnapshot,
+) {
+    let terms = live.county_government().expect("the commission");
+    organizer_runtime::disclose_government(snapshot, live.catalog(), closed, Some(terms))
+        .expect("organizer's government");
+    organizer_runtime::disclose_closed_fund(snapshot, closed, receipts).expect("payments");
+    let known = snapshot.government.as_ref().expect("public record");
+    assert_eq!(known.ledger.get(), Err(NotHeld::CountyLedger));
+
+    snapshot.government =
+        government::read_page(live.catalog(), closed, terms, &GovernmentReader::Full)
+            .expect("observer's government");
+    organizer_runtime::disclose_closed_fund(snapshot, closed, receipts).expect("payments");
+    assert!(organizer_runtime::closed_fund_answers(closed, receipts, snapshot).expect("receipts"));
+    let page = snapshot.government.as_mut().expect("the county");
+    let Known::Held(ledger) = &mut page.ledger else {
+        panic!("the full observer holds the ledger");
+    };
+    let spending = ledger.spending.as_mut().expect("closed payments");
+    let county = closed.county_review().expect("county").config();
+    let expected = receipts.public_budgets.iter().filter(|row| {
+        row.public_account.as_bytes() == county.public_account_id
+            && !matches!(
+                row.treatment,
+                PublicTransferTreatment::FederalGrantReturn
+                    | PublicTransferTreatment::StateGrantReturn
+            )
+    });
+    assert_eq!(spending.period, closed.completed_tick());
+    if spending.period == 1 {
+        for label in [
+            "Wayne County: Public provisioning (state)",
+            "Wayne County: Public provisioning (federal)",
+        ] {
+            assert!(
+                spending
+                    .rows
+                    .iter()
+                    .any(|row| row.label == label && row.paid_micros > 0),
+                "{label}"
+            );
+        }
+    }
+    assert!(spending
+        .rows
+        .iter()
+        .any(|row| row.label == "Municipal offices"));
+    assert!(spending
+        .rows
+        .iter()
+        .any(|row| row.label == "City PD payroll"));
+    assert!(spending
+        .rows
+        .iter()
+        .map(|row| (row.asked_micros, row.paid_micros, row.cut_micros))
+        .eq(expected.map(|row| (
+            row.requested.micro_units(),
+            row.paid.micro_units(),
+            row.unfunded.micro_units()
+        ))));
+    spending.rows[0].paid_micros += 1;
+    assert!(!organizer_runtime::closed_fund_answers(closed, receipts, snapshot).expect("receipts"));
+}
+
 /// Check the county totals from both the founded and the decoded campaign.
 /// An altered payment can pass a register check alone, never the receipt check.
 fn check_county_payments(
@@ -796,6 +866,7 @@ fn check_county_payments(
             .expect("register")
     );
     assert!(organizer_runtime::closed_fund_answers(closed, receipts, &snapshot).expect("receipts"));
+    check_requests(live, closed, receipts, &mut snapshot.clone());
     let debt = snapshot
         .county_review
         .as_mut()

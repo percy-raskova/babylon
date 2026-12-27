@@ -1,23 +1,27 @@
 //! The county review as the organizer's snapshot and previews show it.
 //!
-//! Everything here reads the committed register: the county's section, its account in the engine's
-//! books and the organizer's journal. The player's figures are earned by contact, so the keys the
+//! The committed register holds the county's section, its account and the organizer's journal.
+//! Payments come from the receipts of that same close. The player's figures are earned by contact, so the keys the
 //! organizer has made contact in come from the journal's receipts and from nowhere else.
 
 use std::fmt::Write as _;
 
 use babylon_material_circuit::{
     AccountId, CircuitAccounting, FinalDemandPrincipalId, MaterialCatalog, MonetaryCircuit,
-    PublicAccountId, PublicTransferTreatment, SiteId,
+    PublicAccountId, PublicBudgetReceipt, PublicTransferTreatment, SiteId,
 };
 use babylon_practice_contract::{
     ContactPreview, CountyReviewConfig, CountyReviewGroup, CountyReviewProjection, GroupKind,
     LedgerInput, LedgerLine, LedgerLineKind, OrganizerChoice, OrganizerCommand, OrganizerOutcome,
     OrganizerPeriodJournal, PositionKey, SessionRecord,
 };
-use babylon_tick::material_world::{CountyReviewRegister, MaterialWorldRegister};
+use babylon_tick::material_world::{
+    CountyReviewRegister, CountyReviewRegisterError, MaterialTickReceipts, MaterialWorldError,
+    MaterialWorldRegister,
+};
 
 use crate::archive::SemanticArchiveError;
+use crate::national_economy::government::{CountyPaymentLine, CountySpending};
 use crate::runtime_session::RuntimeSessionErrorCode;
 
 /// The label of a grant to a site that none of the county's crews works at.
@@ -203,6 +207,79 @@ fn group_of(
         .groups
         .iter()
         .find(|group| group.group_id == principal.as_bytes())
+}
+
+/// A session can replace the relief rolls before the player reads the ledger.
+/// Name each recipient from its receipt, never from the next opening's rows.
+pub(super) fn spending_rows(
+    config: &CountyReviewConfig,
+    period: u64,
+    receipts: &[PublicBudgetReceipt],
+) -> Result<CountySpending, MaterialWorldError> {
+    let account = PublicAccountId::from_bytes(config.public_account_id);
+    let mut rows = Vec::new();
+    for row in receipts.iter().filter(|r| r.public_account == account) {
+        if row.period != period {
+            return Err(MaterialWorldError::PeriodMismatch);
+        }
+        let label = match (row.treatment, row.recipient) {
+            (PublicTransferTreatment::HouseholdIncomeSupport, AccountId::Household(principal)) => {
+                let group =
+                    group_of(config, principal).ok_or(CountyReviewRegisterError::Receipt)?;
+                format!("{} (relief)", group.label)
+            }
+            (PublicTransferTreatment::ProviderOperatingGrant, AccountId::Site(site)) => {
+                workplace_label(config, site)
+                    .unwrap_or(UNNAMED_WORKPLACE)
+                    .to_owned()
+            }
+            (PublicTransferTreatment::CityOfficeGrant, AccountId::Public(_)) => {
+                "Municipal offices".to_owned()
+            }
+            (PublicTransferTreatment::AgencyPayroll, AccountId::Site(_)) => {
+                CITY_PD_PAYROLL.to_owned()
+            }
+            (PublicTransferTreatment::AgencyAppropriation, AccountId::Organization(_)) => {
+                CITY_PD_VISITS.to_owned()
+            }
+            // A return settles unused money between budgets. No recipient requested a grant.
+            (
+                PublicTransferTreatment::FederalGrantReturn
+                | PublicTransferTreatment::StateGrantReturn,
+                AccountId::Public(_),
+            ) => continue,
+            _ => return Err(CountyReviewRegisterError::Receipt.into()),
+        };
+        rows.push(CountyPaymentLine {
+            label,
+            asked_micros: row.requested.micro_units(),
+            paid_micros: row.paid.micro_units(),
+            cut_micros: row.unfunded.micro_units(),
+        });
+    }
+    Ok(CountySpending { period, rows })
+}
+
+/// The ledger's requests, where this campaign has a county.
+///
+/// # Errors
+/// Refuses a different close or a receipt that cannot belong to the county.
+pub(crate) fn spending(
+    register: &MaterialWorldRegister,
+    receipts: &MaterialTickReceipts,
+) -> Result<Option<CountySpending>, MaterialWorldError> {
+    let Some(county) = register.county_review() else {
+        return Ok(None);
+    };
+    if receipts.resolve_tick != register.completed_tick() {
+        return Err(MaterialWorldError::PeriodMismatch);
+    }
+    spending_rows(
+        county.config(),
+        receipts.resolve_tick,
+        &receipts.public_budgets,
+    )
+    .map(Some)
 }
 
 /// The county as the player sees it at the register's close, or nothing for a campaign with no

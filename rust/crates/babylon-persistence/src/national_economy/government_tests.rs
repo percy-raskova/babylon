@@ -13,8 +13,9 @@ use babylon_practice_contract::{
 };
 
 use super::{
-    ClosedRoadKind, CountyGovernmentPage, CountyLedgerPage, GovernmentKnowledge, GovernmentReader,
-    GovernmentSources, Known, NotHeld, OrganizationKnowledge,
+    ClosedRoadKind, CountyGovernmentPage, CountyLedgerPage, CountyPaymentLine, CountySpending,
+    GovernmentKnowledge, GovernmentReader, GovernmentSources, Known, NotHeld,
+    OrganizationKnowledge,
 };
 
 /// The holder of every seat as the game opens. A fixture.
@@ -214,6 +215,7 @@ fn ledger() -> CountyLedgerPage {
     CountyLedgerPage {
         cash_micros: 5_000_000_000,
         spending_limit_micros: 9_000_000_000,
+        spending: None,
         lines: vec![LedgerLine {
             kind: LedgerLineKind::PublicWorkplace,
             label: "Wayne General".to_owned(),
@@ -381,6 +383,42 @@ fn a_seat_opens_the_countys_ledger() {
     let unseated = CountyGovernment::standing(body_with(0));
     let known = page(Some(&unseated), 60, &organization());
     assert_eq!(known.ledger.get(), Err(NotHeld::CountyLedger));
+}
+
+#[test]
+fn only_a_held_ledger_carries_the_same_periods_requests() {
+    let close = CountySpending {
+        period: 60,
+        rows: vec![CountyPaymentLine {
+            label: "Hospital families (relief)".to_owned(),
+            asked_micros: 90,
+            paid_micros: 70,
+            cut_micros: 20,
+        }],
+    };
+    let seated = CountyGovernment::standing(body_with(1));
+    let unseated = CountyGovernment::standing(body_with(0));
+    let mut known = page(Some(&unseated), 60, &organization());
+    crate::organizer_runtime::county_debt::disclose_page(&mut known, None, Some(&close));
+    assert_eq!(known.ledger.get(), Err(NotHeld::CountyLedger));
+    assert!(!serde_json::to_string(&known)
+        .expect("organizer page")
+        .contains("Hospital families"));
+    for mut held in [
+        page(Some(&seated), 60, &organization()),
+        page(Some(&unseated), 60, &GovernmentReader::Full),
+    ] {
+        crate::organizer_runtime::county_debt::disclose_page(&mut held, None, Some(&close));
+        let bytes = serde_json::to_vec(&held).expect("ledger");
+        let read: CountyGovernmentPage = serde_json::from_slice(&bytes).expect("read");
+        assert_eq!(
+            read.ledger.get().expect("held").spending.as_ref(),
+            Some(&close)
+        );
+        held.period += 1;
+        crate::organizer_runtime::county_debt::disclose_page(&mut held, None, Some(&close));
+        assert_eq!(held.ledger.get().expect("held").spending, None);
+    }
 }
 
 #[test]

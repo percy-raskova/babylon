@@ -354,6 +354,7 @@ fn decode_public_allocations(c: &mut Cursor<'_>) -> Result<Vec<PublicAllocation>
                 3 => PublicTransferTreatment::AgencyAppropriation,
                 4 => PublicTransferTreatment::AgencyPayroll,
                 7 => PublicTransferTreatment::PlaceGrant,
+                8 => PublicTransferTreatment::CityOfficeGrant,
                 _ => return Err(MaterialCircuitError::WireEnum),
             },
             priority: b.u32()?,

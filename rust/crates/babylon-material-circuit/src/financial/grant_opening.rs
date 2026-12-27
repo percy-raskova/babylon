@@ -3,13 +3,13 @@
 use super::Result;
 use crate::{
     AccountId, FinalDemandPrincipalId, FinancialInstitutions, HouseholdCohort,
-    MaterialCircuitError, PublicAccountId, PublicSpendingRule, PublicTransferTreatment, SiteId,
-    TaxBasis,
+    MaterialCircuitError, PublicAccountId, PublicAllocation, PublicSpendingRule,
+    PublicTransferTreatment, SiteId, TaxBasis,
 };
 use babylon_kernel::economic_identity::QcewOwnership as Owner;
 use babylon_kernel::economic_location::EconomicLocation as Location;
 use babylon_kernel::geography::CountyGeoid;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use MaterialCircuitError::{Arithmetic, FinancialInvariant as Invalid};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -51,10 +51,17 @@ impl GrantOpening {
         sites: impl IntoIterator<Item = (SiteId, Location, Option<Owner>)>,
     ) -> Result<Self> {
         let places = places(fund, financial)?;
+        // A municipal office shares its county's residents. It has no
+        // separate claim on a state pool.
+        let municipal: BTreeSet<_> = financial
+            .public_allocations
+            .iter()
+            .filter_map(PublicAllocation::municipal_recipient)
+            .collect();
         let parts: Vec<_> = places
             .iter()
             .filter_map(|(&a, &p)| match p {
-                Location::County(c) if a != fund => Some((a, c.geoid())),
+                Location::County(c) if a != fund && !municipal.contains(&a) => Some((a, c.geoid())),
                 _ => None,
             })
             .collect();
@@ -207,7 +214,7 @@ fn origins(
         let AccountId::Site(site) = row.recipient else {
             return Err(Invalid);
         };
-        if offices.get(&site) != Some(&payer) || grants.insert(site, payer).is_some() {
+        if grants.insert(site, payer).is_some() {
             return Err(Invalid);
         }
     }
@@ -216,6 +223,14 @@ fn origins(
         let Some(payer) = grants.remove(&site) else {
             continue;
         };
+        let tax_office = *offices.get(&site).ok_or(Invalid)?;
+        if payer != tax_office
+            && (owner != Some(Owner::LocalGovernment)
+                || financial.city_office(tax_office) != Some(payer)
+                || places.get(&tax_office) != Some(&location))
+        {
+            return Err(Invalid);
+        }
         if places.get(&payer) != Some(&location) {
             return Err(Invalid);
         }

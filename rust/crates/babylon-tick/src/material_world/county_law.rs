@@ -274,8 +274,12 @@ fn economy(state: &MaterialCircuitState) -> Result<&MonetaryCircuit, MaterialWor
     Ok(economy)
 }
 
-fn is_grant(row: &PublicAllocation, account: PublicAccountId) -> bool {
-    row.public_account == account
+fn is_grant(
+    row: &PublicAllocation,
+    account: PublicAccountId,
+    office: Option<PublicAccountId>,
+) -> bool {
+    (row.public_account == account || Some(row.public_account) == office)
         && row.treatment == PublicTransferTreatment::ProviderOperatingGrant
 }
 
@@ -293,12 +297,13 @@ pub(super) fn floor_lifts(
     state: &MaterialCircuitState,
 ) -> Result<Vec<FloorLift>, MaterialWorldError> {
     let economy = economy(state)?;
+    let office = economy.financial.city_office(account);
     let funded = |site: SiteId| {
         economy
             .financial
             .public_allocations
             .iter()
-            .any(|row| is_grant(row, account) && row.recipient == AccountId::Site(site))
+            .any(|row| is_grant(row, account, office) && row.recipient == AccountId::Site(site))
     };
     let mut places: Vec<(SiteId, UnitId)> = economy
         .employment
@@ -363,17 +368,37 @@ pub(super) fn raise_grants(
     let CircuitAccounting::Monetary(economy) = &mut state.accounting else {
         return Err(CountyReviewRegisterError::Economy.into());
     };
+    let office = economy.financial.city_office(account);
     for lift in lifts {
         let row = economy
             .financial
             .public_allocations
             .iter_mut()
-            .find(|row| is_grant(row, account) && row.recipient == AccountId::Site(lift.site_id))
+            .find(|row| {
+                is_grant(row, account, office) && row.recipient == AccountId::Site(lift.site_id)
+            })
             .ok_or(CountyReviewRegisterError::Economy)?;
         row.amount_per_period = row
             .amount_per_period
             .checked_add(lift.grant_rise)
             .map_err(|_| CountyReviewRegisterError::Arithmetic)?;
+        // The county funds the rise once. Its transfer and the office's
+        // grant describe the two legs of the same wage obligation.
+        if row.public_account != account {
+            let city = row.public_account;
+            let amount = row.amount_per_period;
+            let transfer = economy
+                .financial
+                .public_allocations
+                .iter_mut()
+                .find(|r| {
+                    r.public_account == account
+                        && r.treatment == PublicTransferTreatment::CityOfficeGrant
+                        && r.recipient == AccountId::Public(city)
+                })
+                .ok_or(CountyReviewRegisterError::Economy)?;
+            transfer.amount_per_period = amount;
+        }
     }
     Ok(())
 }

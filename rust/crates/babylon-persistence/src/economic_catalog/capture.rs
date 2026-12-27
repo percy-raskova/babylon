@@ -104,7 +104,7 @@ impl CapturedEconomicCatalog {
         drop(codec::encode(&input, compiler)?);
         let local_detail = local_detail(&input)?;
         let spatial_detail = spatial_detail(&input, local_detail.as_ref())?;
-        let (sources, mut opening) = match input.geography {
+        let (mut sources, mut opening) = match input.geography {
             CatalogGeography::NationalCounties
             | CatalogGeography::NationalCountiesWithMichiganDetail => {
                 let (sources, opening) = NationalSources::admit(&input, graph)?;
@@ -119,7 +119,7 @@ impl CapturedEconomicCatalog {
             check_organizer(config, &input, national, &opening, (graph, compiler))?;
         }
         if let Some(config) = &input.city_pd {
-            let CapturedSources::National(national) = &sources else {
+            let CapturedSources::National(national) = &mut sources else {
                 return Err(EconomicCatalogError::Identity);
             };
             if input.organizer.is_none()
@@ -133,7 +133,7 @@ impl CapturedEconomicCatalog {
             {
                 return Err(EconomicCatalogError::Identity);
             }
-            crate::national_economy::city_pd::add_opening(&mut opening, config)?;
+            national.add_city_pd(&mut opening, config)?;
         }
         let county_review = match &input.county_review {
             None => None,
@@ -214,7 +214,7 @@ impl CapturedEconomicCatalog {
         }
         add_mod_figures(&mut input, mods)?;
         let mut catalog = Self::capture(input, None)?;
-        let CapturedSources::National(national) = &catalog.sources else {
+        let CapturedSources::National(national) = &mut catalog.sources else {
             return Err(EconomicCatalogError::Identity);
         };
         let graph = NationalGraph::from_compiler(catalog.compiler);
@@ -246,7 +246,7 @@ impl CapturedEconomicCatalog {
                 &catalog.opening,
                 &national.aid,
             )?;
-            crate::national_economy::city_pd::add_opening(&mut catalog.opening, &city_pd)?;
+            national.add_city_pd(&mut catalog.opening, &city_pd)?;
             catalog.input.city_pd = Some(city_pd);
             let county = assemble_county_review(
                 *campaign.canonical_bytes(),

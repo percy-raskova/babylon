@@ -659,8 +659,8 @@ pub(crate) fn acquired_evidence(
     Ok(Some(content_digest::sha256_of(&basis)))
 }
 
-/// The City PD's payroll is paid inside the grant of the public workplace that employs it, so that
-/// grant must cover it. No line is added; the payroll is named in the books, not paid twice.
+/// The county pays the force once, either within the workplace grant or
+/// through its own payroll line under public debt (ADR362 R7).
 fn validate_payroll_grant(
     config: &CityPdConfig,
     allocations: &[PublicAllocation],
@@ -668,29 +668,34 @@ fn validate_payroll_grant(
     let site = AccountId::Site(SiteId::from_bytes(config.payroll_site_account_id));
     let public = PublicAccountId::from_bytes(config.public_account_id);
     let mut grant = 0_i128;
-    let mut payroll_rows = 0_usize;
-    // Under public debt (ADR362 R7) the force's payroll is a row of its own, of the payroll's amount, beside the
-    // site's reduced grant; without it the grant covers the payroll.
-    for row in allocations.iter().filter(|row| {
-        row.public_account == public
-            && row.recipient == site
-            && matches!(
-                row.treatment,
-                PublicTransferTreatment::ProviderOperatingGrant
-                    | PublicTransferTreatment::AgencyPayroll
-            )
-    }) {
-        if row.treatment == PublicTransferTreatment::AgencyPayroll {
-            payroll_rows += 1;
-            if row.amount_per_period.micro_units() != config.payroll_micros {
-                return Err(CityPdRegisterError::Payroll);
+    let mut payroll = false;
+    let mut municipal = false;
+    for row in allocations
+        .iter()
+        .filter(|row| row.public_account == public)
+    {
+        match row.treatment {
+            PublicTransferTreatment::CityOfficeGrant => {
+                municipal = true;
+                continue;
             }
+            PublicTransferTreatment::AgencyPayroll => {
+                if payroll
+                    || row.recipient != site
+                    || row.amount_per_period.micro_units() != config.payroll_micros
+                {
+                    return Err(CityPdRegisterError::Payroll);
+                }
+                payroll = true;
+            }
+            PublicTransferTreatment::ProviderOperatingGrant if row.recipient == site => {}
+            _ => continue,
         }
         grant = grant
             .checked_add(row.amount_per_period.micro_units())
             .ok_or(CityPdRegisterError::Payroll)?;
     }
-    if grant < config.payroll_micros || payroll_rows > 1 {
+    if grant < config.payroll_micros || (municipal && !payroll) {
         return Err(CityPdRegisterError::Payroll);
     }
     Ok(())
@@ -1294,6 +1299,26 @@ mod tests {
         appropriation.treatment = PublicTransferTreatment::AgencyAppropriation;
         assert_eq!(
             validate_payroll_grant(&config, &[elsewhere, appropriation]),
+            Err(CityPdRegisterError::Payroll)
+        );
+    }
+
+    #[test]
+    fn a_municipal_office_cannot_move_the_force_to_another_employer() {
+        let (config, ..) = paid_fixture();
+        let mut grant = grant_line(&config, config.payroll_micros);
+        grant.treatment = PublicTransferTreatment::CityOfficeGrant;
+        grant.recipient = AccountId::Public(PublicAccountId::from_bytes([99; 32]));
+        let mut payroll = grant_line(&config, config.payroll_micros);
+        payroll.treatment = PublicTransferTreatment::AgencyPayroll;
+        assert_eq!(
+            validate_payroll_grant(&config, &[grant.clone(), payroll.clone()]),
+            Ok(())
+        );
+        payroll.recipient = AccountId::Site(SiteId::from_bytes([98; 32]));
+        let direct = grant_line(&config, config.payroll_micros);
+        assert_eq!(
+            validate_payroll_grant(&config, &[grant, payroll, direct]),
             Err(CityPdRegisterError::Payroll)
         );
     }

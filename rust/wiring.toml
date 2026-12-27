@@ -1216,6 +1216,14 @@ consumer = "rust/crates/babylon-practice-contract/src/detention.rs::watch_agains
 effect = "The game's contradictions as measured oppositions (ADR361): City PD detains the first member whose public acts outrun the new ties that watching brings."
 
 [[subsystem]]
+id = "feature/municipal-office"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-persistence/src/national_economy/city_pd.rs::CityOfficeGrant"
+consumer = "rust/crates/babylon-material-circuit/src/financial/close.rs::CityOfficeGrant"
+effect = "The county replenishes a separate municipal budget after its office pays the workplace. The force remains on the county debt order (ADR331 G1 and G9, ADR362 R7)."
+
+[[subsystem]]
 id = "feature/place-grants"
 kind = "feature"
 status = "live"

@@ -8,7 +8,8 @@ use babylon_kernel::economic_location::EconomicLocation;
 use babylon_kernel::geography::CountyGeoid;
 use babylon_material_circuit::{
     AccountId, CashAccount, DebtBook, InstitutionLocation, LaborCompensation,
-    OrganizationAccountId, PublicAccountId, PublicAllocation, PublicTransferTreatment, SiteId,
+    OrganizationAccountId, PublicAccountId, PublicAllocation, PublicBudget, PublicSpendingRule,
+    PublicTransferTreatment, SiteId,
 };
 use babylon_practice_contract::PublicVenueHistory;
 use babylon_practice_contract::PublicVenuePolicy;
@@ -488,6 +489,65 @@ pub(crate) fn add_opening(opening: &mut EconomicOpening, config: &CityPdConfig) 
     Ok(())
 }
 
+/// ADR331 G1, G9. The municipal office keeps its own account for the
+/// local workplace. Its county grant is the existing operating amount after
+/// the separate police payroll. Advance one period from county cash, then
+/// replace only what the office needs for the next period. No new staff,
+/// tax or credit line. The county still owes force pay and visits (ADR362).
+fn municipal_office(
+    opening: &mut EconomicOpening,
+    county: EconomicLocation,
+    payer: PublicAccountId,
+    mut operating: PublicAllocation,
+) -> Result<()> {
+    let mut preimage = b"MunicipalOfficeV1\0".to_vec();
+    preimage.extend_from_slice(&payer.as_bytes());
+    let office = PublicAccountId::from_bytes(content_digest::sha256_of(&preimage));
+    let id = AccountId::Public(office);
+    if opening.institutional_cash.iter().any(|r| r.id == id) {
+        return Err(EconomicCatalogError::Identity);
+    }
+    let treasury = opening
+        .institutional_cash
+        .iter_mut()
+        .find(|r| r.id == AccountId::Public(payer))
+        .ok_or(EconomicCatalogError::Identity)?;
+    let advance = operating.amount_per_period;
+    treasury.cash = treasury
+        .cash
+        .checked_sub(advance)
+        .map_err(|_| EconomicCatalogError::Arithmetic)?;
+    if treasury.cash.micro_units() < 0 {
+        return Err(EconomicCatalogError::Opening(
+            "the county cannot advance the municipal office's first grant",
+        ));
+    }
+    opening
+        .institutional_cash
+        .push(CashAccount { id, cash: advance });
+    let financial = &mut opening.institutions;
+    financial.locations.push(InstitutionLocation {
+        account: id,
+        location: county,
+    });
+    financial.public_budgets.push(PublicBudget {
+        public_account: office,
+        period_cap: advance,
+        cash_floor: Currency::from_micro_units(0),
+        rule: PublicSpendingRule::CappedInOrder,
+    });
+    financial.public_allocations.push(PublicAllocation {
+        public_account: payer,
+        recipient: id,
+        treatment: PublicTransferTreatment::CityOfficeGrant,
+        priority: operating.priority,
+        amount_per_period: advance,
+    });
+    operating.public_account = office;
+    financial.public_allocations.push(operating);
+    Ok(())
+}
+
 /// Public debt (ADR362 R7, R9): the force's payroll is split out of the payroll site's grant into a row of its
 /// own (`AgencyPayroll`), so that the county can leave the force unpaid; and Wayne's account keeps a book whose
 /// lenders are Wayne's businesses, every site of the county but its public workplaces, in site order.
@@ -498,11 +558,11 @@ fn add_public_debt(
 ) -> Result<()> {
     let public = PublicAccountId::from_bytes(config.public_account_id);
     let site = AccountId::Site(SiteId::from_bytes(config.payroll_site_account_id));
-    let grant = opening
+    let index = opening
         .institutions
         .public_allocations
-        .iter_mut()
-        .find(|row| {
+        .iter()
+        .position(|row| {
             row.public_account == public
                 && row.recipient == site
                 && row.treatment == PublicTransferTreatment::ProviderOperatingGrant
@@ -510,6 +570,7 @@ fn add_public_debt(
         .ok_or(EconomicCatalogError::Opening(
             "City PD payroll site: no provider grant to split the payroll from",
         ))?;
+    let mut grant = opening.institutions.public_allocations.remove(index);
     let rest = grant
         .amount_per_period
         .micro_units()
@@ -520,6 +581,7 @@ fn add_public_debt(
         ))?;
     grant.amount_per_period = Currency::from_micro_units(rest);
     let priority = grant.priority;
+    municipal_office(opening, county, public, grant)?;
     opening
         .institutions
         .public_allocations

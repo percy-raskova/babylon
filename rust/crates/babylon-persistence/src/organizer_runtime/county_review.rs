@@ -7,8 +7,8 @@
 use std::fmt::Write as _;
 
 use babylon_material_circuit::{
-    AccountId, CircuitAccounting, FinalDemandPrincipalId, MaterialCatalog, PublicAccountId,
-    PublicTransferTreatment, SiteId,
+    AccountId, CircuitAccounting, FinalDemandPrincipalId, MaterialCatalog, MonetaryCircuit,
+    PublicAccountId, PublicTransferTreatment, SiteId,
 };
 use babylon_practice_contract::{
     ContactPreview, CountyReviewConfig, CountyReviewGroup, CountyReviewProjection, GroupKind,
@@ -51,6 +51,43 @@ fn workplace_label(config: &CountyReviewConfig, site: SiteId) -> Option<&str> {
         .iter()
         .find(|crew| crew.site_id == site.as_bytes())
         .map(|crew| crew.workplace_label.as_str())
+}
+
+/// Read the recipient's available cash and limit separately from the county's pledge.
+fn office_line(
+    economy: &MonetaryCircuit,
+    register: &MaterialWorldRegister,
+    config: &CountyReviewConfig,
+    office: PublicAccountId,
+    amount_micros: i128,
+) -> Result<LedgerLine, RuntimeSessionErrorCode> {
+    let refused = RuntimeSessionErrorCode::StorageRefused;
+    let local = economy
+        .financial
+        .public_budgets
+        .iter()
+        .find(|b| b.public_account == office)
+        .ok_or(refused)?;
+    let available_micros = economy
+        .book
+        .cash(AccountId::Public(office))
+        .map_err(|_| refused)?
+        .micro_units()
+        .checked_sub(local.cash_floor.micro_units())
+        .ok_or(refused)?
+        .max(0);
+    let pd = register.city_pd().ok_or(refused)?;
+    let site = SiteId::from_bytes(pd.config.payroll_site_account_id);
+    let workplace = workplace_label(config, site).ok_or(refused)?;
+    Ok(LedgerLine {
+        kind: LedgerLineKind::CityOffice {
+            available_micros,
+            limit_micros: local.period_cap.micro_units(),
+        },
+        label: format!("Municipal offices · {workplace}"),
+        amount_micros,
+        first_class: true,
+    })
 }
 
 /// The county's account in the engine's books: its cash, its cap and its lines in pay order, with
@@ -110,6 +147,9 @@ pub(crate) fn ledger_input(
                 amount_micros,
                 first_class: true,
             },
+            (PublicTransferTreatment::CityOfficeGrant, AccountId::Public(office)) => {
+                office_line(economy, register, config, office, amount_micros)?
+            }
             // Public debt splits City PD's force out of its workplace's grant into a row of its own (ADR362 R7).
             (PublicTransferTreatment::AgencyPayroll, _) => LedgerLine {
                 kind: LedgerLineKind::CityPdPayroll,

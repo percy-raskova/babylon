@@ -15,6 +15,7 @@ use babylon_persistence::runtime_session::{
     OrganizerAidKind, OrganizerChoice, OrganizerFoodDelivery, OrganizerPreview, PositionEarned,
     PositionKey, PositionView,
 };
+use babylon_practice_contract::{LedgerLine, LedgerLineKind};
 use bevy::a11y::AccessibilityNode;
 use bevy::prelude::*;
 use std::fmt::Write as _;
@@ -426,6 +427,31 @@ fn roster_header(client: &OrganizerClient, view: &CountyReviewProjection, period
     text
 }
 
+/// The county's line is an authorization. The municipal office spends
+/// only what it already holds, up to its own limit.
+pub(super) fn office_funding(text: &mut String, line: &LedgerLine) {
+    let LedgerLineKind::CityOffice {
+        available_micros,
+        limit_micros,
+    } = line.kind
+    else {
+        return;
+    };
+    let spendable = available_micros.min(limit_micros);
+    let _ = write!(
+        text,
+        "\n    The office can spend {}. The county can refill it for next turn.",
+        human_numbers::money(spendable)
+    );
+    if let Some(short) = line.amount_micros.checked_sub(spendable).filter(|v| *v > 0) {
+        let _ = write!(
+            text,
+            " It has {} less than its operating budget.",
+            human_numbers::money(short)
+        );
+    }
+}
+
 fn ledger_lines(text: &mut String, view: &CountyReviewProjection) {
     for (index, line) in view.ledger.iter().enumerate() {
         let class = if line.first_class {
@@ -440,6 +466,7 @@ fn ledger_lines(text: &mut String, view: &CountyReviewProjection) {
             household_names::plain(&line.label),
             human_numbers::money(line.amount_micros)
         );
+        office_funding(text, line);
     }
 }
 

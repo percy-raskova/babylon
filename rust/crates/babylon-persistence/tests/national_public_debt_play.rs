@@ -231,6 +231,7 @@ fn ledger(
     let (force_asked, force_paid) = row(PublicTransferTreatment::AgencyPayroll);
     let (visit_asked, visit_paid) = row(PublicTransferTreatment::AgencyAppropriation);
     let (grant_asked, grant_paid) = row(PublicTransferTreatment::ProviderOperatingGrant);
+    let (city_asked, city_paid) = row(PublicTransferTreatment::CityOfficeGrant);
     let relief = household_relief(public, &receipts.public_budgets);
     let cash = economy
         .book
@@ -266,11 +267,13 @@ fn ledger(
             )
         });
     format!(
-        "DEBT {period}: receipts {} cash {} | grants {}/{} force {}/{} visit {}/{} relief {} | sold {} to {lenders} | due {} paid {} overdue {} repaid {} charged {} | owed {} rate {rate} skips {skips} protects-next {protects} memory [{memory}] | visits {visits} tree nodes {nodes} | money exact {}",
+        "DEBT {period}: receipts {} cash {} | grants {}/{} municipal {}/{} force {}/{} visit {}/{} relief {} | sold {} to {lenders} | due {} paid {} overdue {} repaid {} charged {} | owed {} rate {rate} skips {skips} protects-next {protects} memory [{memory}] | visits {visits} tree nodes {nodes} | money exact {}",
         m(receipts_m),
         m(cash),
         m(grant_paid),
         m(grant_asked),
+        m(city_paid),
+        m(city_asked),
         m(force_paid),
         m(force_asked),
         m(visit_paid),

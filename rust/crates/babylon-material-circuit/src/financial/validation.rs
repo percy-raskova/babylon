@@ -1,14 +1,17 @@
 use super::FinancialInstitutions;
+use super::PublicAllocation;
 use super::PublicProgramTerms;
 use super::PublicSpendingRule;
 use super::PublicTransferTreatment;
 use super::Result;
 use super::{MAX_LAYOFF_HALF_PERIODS, MAX_LAYOFF_PERIODS, MAX_PROGRAM_SHARE_BPS};
 use crate::MonetaryBook;
+use crate::PublicAccountId;
 use crate::{
     AccountId, CircuitAccounting, LaborCompensation, MaterialCircuitError, MaterialCircuitState,
     MonetaryCircuit, MAX_MATERIAL_CIRCUIT_ROWS, MAX_PUBLIC_PROGRAMS, MAX_STAFFING_MEMBERS,
 };
+use babylon_kernel::economic_location::EconomicLocation;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) fn canonicalize(f: &mut FinancialInstitutions) {
@@ -158,6 +161,55 @@ pub(crate) fn validate(state: &MaterialCircuitState) -> Result<()> {
     }
     Ok(())
 }
+/// A county may finance its own municipal office, never a second payroll,
+/// a chain of budgets, or a transfer to another jurisdiction.
+fn validate_city_office(
+    f: &FinancialInstitutions,
+    office: PublicAccountId,
+    grant: &PublicAllocation,
+) -> Result<()> {
+    let invalid = MaterialCircuitError::FinancialInvariant;
+    let county = grant.public_account;
+    let location = |id| {
+        f.locations
+            .iter()
+            .find(|l| l.account == AccountId::Public(id))
+            .map(|l| l.location)
+    };
+    let mut lines = f
+        .public_allocations
+        .iter()
+        .filter(|r| r.public_account == office);
+    let line = lines.next().ok_or(invalid)?;
+    let mut payroll = f.public_allocations.iter().filter(|r| {
+        r.public_account == county && r.treatment == PublicTransferTreatment::AgencyPayroll
+    });
+    let force = payroll.next().ok_or(invalid)?;
+    if !matches!(location(office), Some(EconomicLocation::County(_)))
+        || location(office) != location(county)
+        || lines.next().is_some()
+        || line.treatment != PublicTransferTreatment::ProviderOperatingGrant
+        || line.priority != grant.priority
+        || line.amount_per_period != grant.amount_per_period
+        || payroll.next().is_some()
+        || force.priority != 0
+        || force.recipient != line.recipient
+        || f.public_allocations.iter().any(|r| {
+            (r.recipient == grant.recipient
+                && r.treatment != PublicTransferTreatment::CityOfficeGrant)
+                || (r.public_account != office
+                    && r.recipient == line.recipient
+                    && r.treatment == PublicTransferTreatment::ProviderOperatingGrant)
+        })
+        || f.debt_books.iter().any(|b| b.account == office)
+        || !f.debt_books.iter().any(|b| b.account == county)
+        || f.taxes.iter().any(|t| t.public_recipient == office)
+    {
+        return Err(invalid);
+    }
+    Ok(())
+}
+
 fn validate_public(f: &FinancialInstitutions, book: &MonetaryBook) -> Result<()> {
     let mut budgets = BTreeMap::new();
     for r in &f.public_budgets {
@@ -171,6 +223,8 @@ fn validate_public(f: &FinancialInstitutions, book: &MonetaryBook) -> Result<()>
         }
         budgets.insert(r.public_account, r.rule);
     }
+    let mut offices = BTreeMap::new();
+    let mut counties = BTreeSet::new();
     for r in &f.public_allocations {
         book.cash(r.recipient)?;
         let Some(rule) = budgets.get(&r.public_account) else {
@@ -183,6 +237,17 @@ fn validate_public(f: &FinancialInstitutions, book: &MonetaryBook) -> Result<()>
         {
             return Err(MaterialCircuitError::FinancialInvariant);
         }
+        if let (PublicTransferTreatment::CityOfficeGrant, AccountId::Public(office)) =
+            (r.treatment, r.recipient)
+        {
+            if *rule != PublicSpendingRule::CappedInOrder
+                || budgets.get(&office) != Some(&PublicSpendingRule::CappedInOrder)
+                || !counties.insert(r.public_account)
+                || offices.insert(office, r).is_some()
+            {
+                return Err(MaterialCircuitError::FinancialInvariant);
+            }
+        }
         if let (PublicTransferTreatment::PlaceGrant, AccountId::Public(place)) =
             (r.treatment, r.recipient)
         {
@@ -192,6 +257,9 @@ fn validate_public(f: &FinancialInstitutions, book: &MonetaryBook) -> Result<()>
                 return Err(MaterialCircuitError::FinancialInvariant);
             }
         }
+    }
+    for (office, grant) in offices {
+        validate_city_office(f, office, grant)?;
     }
     for r in &f.taxes {
         book.cash(r.payer)?;

@@ -196,12 +196,23 @@ pub(crate) fn page(
             ledger: CountyLedgerPage {
                 cash_micros: 5_000_000_000,
                 spending_limit_micros: 9_000_000_000,
-                lines: vec![LedgerLine {
-                    kind: LedgerLineKind::PublicWorkplace,
-                    label: "Wayne General".to_owned(),
-                    amount_micros: 2_000_000_000,
-                    first_class: true,
-                }],
+                lines: vec![
+                    LedgerLine {
+                        kind: LedgerLineKind::PublicWorkplace,
+                        label: "Wayne General".to_owned(),
+                        amount_micros: 2_000_000_000,
+                        first_class: true,
+                    },
+                    LedgerLine {
+                        kind: LedgerLineKind::CityOffice {
+                            available_micros: 600_000_000,
+                            limit_micros: 700_000_000,
+                        },
+                        label: "Municipal offices".to_owned(),
+                        amount_micros: 1_000_000_000,
+                        first_class: true,
+                    },
+                ],
                 debt: None,
             },
             book: Some(book),

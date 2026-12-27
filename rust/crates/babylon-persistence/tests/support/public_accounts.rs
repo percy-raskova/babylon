@@ -54,7 +54,10 @@ fn budget_payments(
     for row in rows {
         let paid = row.paid.micro_units();
         if let AccountId::Public(recipient) = row.recipient {
-            if row.treatment == PublicTransferTreatment::PlaceGrant {
+            if matches!(
+                row.treatment,
+                PublicTransferTreatment::PlaceGrant | PublicTransferTreatment::CityOfficeGrant
+            ) {
                 groups[group_of[&row.public_account]].spent += paid;
                 groups[group_of[&recipient]].received += paid;
             } else {

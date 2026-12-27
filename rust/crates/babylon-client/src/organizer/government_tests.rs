@@ -158,6 +158,8 @@ fn a_seat_opens_the_county_s_ledger_and_our_seat_s_vote() {
         &[
             "Cash · $5,000 · spending limit $9,000",
             "Wayne General · $2,000 · paid before relief",
+            "Municipal offices · $1,000 · paid before relief",
+            "    The office can spend $600.00. The county can refill it for next turn. It has $400.00 less than its operating budget.",
             "  Seat 1 · us · aye",
             "1 aye · 14 nays · FAILED",
         ],

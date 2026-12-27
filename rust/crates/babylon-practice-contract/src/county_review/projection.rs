@@ -25,6 +25,14 @@ use super::types::{
 pub enum LedgerLineKind {
     /// A grant to a public workplace.
     PublicWorkplace,
+    /// County funding of the municipal office. Its own spendable balance
+    /// and limit are distinct from the county's standing grant.
+    CityOffice {
+        #[serde(with = "super::decimal")]
+        available_micros: i128,
+        #[serde(with = "super::decimal")]
+        limit_micros: i128,
+    },
     /// The City PD's payroll, named inside its workplace's grant.
     CityPdPayroll,
     /// The City PD's visits.

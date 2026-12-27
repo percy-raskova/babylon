@@ -26,6 +26,7 @@ use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_identity::TradeSet;
 use babylon_material_circuit::{FinalDemandPrincipalId, SiteId};
+use babylon_practice_contract::CityPdConfig;
 use std::collections::BTreeMap;
 use std::result::Result as StdResult;
 
@@ -183,6 +184,24 @@ impl NationalSources {
             },
             opening.opening,
         ))
+    }
+    /// Wayne's institutions join after the national accounts have been opened.
+    /// Record each new domestic account on both capture and re-admission.
+    pub(super) fn add_city_pd(
+        &mut self,
+        opening: &mut EconomicOpening,
+        config: &CityPdConfig,
+    ) -> Result<()> {
+        let start = opening.institutions.locations.len();
+        crate::national_economy::city_pd::add_opening(opening, config)?;
+        if let Some(value) = &mut self.value {
+            for row in &opening.institutions.locations[start..] {
+                if value.countries.insert(row.account, None).is_some() {
+                    return Err(EconomicCatalogError::Identity);
+                }
+            }
+        }
+        Ok(())
     }
     /// The pay table, when the scenario's trades are twelve.
     pub(super) const fn pay(&self) -> Option<&NationalTradePayReference> {

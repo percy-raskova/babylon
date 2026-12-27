@@ -286,10 +286,17 @@ fn a_partial_return_never_spends_the_same_amount_twice() {
 }
 
 fn indebted_fixture(principal: i128) -> (MaterialCatalog, MaterialCircuitState, GrantOpening) {
+    county_with_debt(principal, 1)
+}
+
+fn county_with_debt(
+    principal: i128,
+    county: u8,
+) -> (MaterialCatalog, MaterialCircuitState, GrantOpening) {
     use babylon_material_circuit::{DebtBook, PublicDebtBorrower, PublicDebtTerms};
     let (catalog, mut opening, roster) = fixture();
     let mut def = catalog.into_definition();
-    let account = public(1);
+    let account = public(county);
     let terms = PublicDebtTerms {
         base_rate_bps: 400,
         step_bps: 200,
@@ -543,4 +550,218 @@ fn a_place_grant_requires_distinct_budgets_in_the_right_direction() {
             Err(babylon_material_circuit::MaterialCircuitError::FinancialInvariant)
         ));
     }
+}
+
+/// The debt book stays with the county. Its municipal office pays the existing
+/// workplace before the county replenishes the office for the following turn.
+fn municipal_budget(office: u8) -> (MaterialCatalog, MaterialCircuitState) {
+    let local = 1 - office;
+    let (catalog, mut state, _) = county_with_debt(0, local);
+    let mut def = catalog.into_definition();
+    def.market_clearing
+        .as_mut()
+        .expect("market")
+        .public_grants_cover_shortfalls = false;
+    let site = AccountId::Site(support::site(local + 1));
+    let county = public(local);
+    let f = &mut books(&mut state).financial;
+    f.taxes.retain(|row| row.public_recipient != public(office));
+    f.locations
+        .iter_mut()
+        .find(|l| l.account == AccountId::Public(public(office)))
+        .expect("office")
+        .location = place(local);
+    let municipal = &mut f.public_budgets[usize::from(office)];
+    municipal.rule = PublicSpendingRule::CappedInOrder;
+    municipal.period_cap = cash(100);
+    municipal.cash_floor = cash(700);
+    f.public_budgets[usize::from(local)].period_cap = cash(120);
+    f.public_budgets[usize::from(local)].cash_floor = cash(740);
+    f.public_allocations = vec![
+        PublicAllocation {
+            public_account: county,
+            recipient: AccountId::Public(public(office)),
+            treatment: Treatment::CityOfficeGrant,
+            priority: 0,
+            amount_per_period: cash(100),
+        },
+        PublicAllocation {
+            public_account: county,
+            recipient: site,
+            treatment: Treatment::AgencyPayroll,
+            priority: 0,
+            amount_per_period: cash(20),
+        },
+        PublicAllocation {
+            public_account: public(office),
+            recipient: site,
+            treatment: Treatment::ProviderOperatingGrant,
+            priority: 0,
+            amount_per_period: cash(100),
+        },
+    ];
+    f.public_allocations
+        .sort_by_key(|r| (r.public_account, r.priority, r.recipient, r.treatment));
+    (
+        MaterialCatalog::try_new(def).expect("county funding"),
+        state,
+    )
+}
+
+#[test]
+fn municipal_cash_is_replenished_after_spending_and_a_cut_reaches_the_next_period() {
+    let (catalog, state) = municipal_budget(0);
+    let first =
+        babylon_material_circuit::advance_material_circuit(&catalog, &state).expect("one close");
+    assert_eq!(paid(&first, Treatment::ProviderOperatingGrant), 100);
+    assert_eq!(paid(&first, Treatment::CityOfficeGrant), 50);
+    assert_eq!(paid(&first, Treatment::AgencyPayroll), 10);
+    let after = money(&first.state);
+    assert_eq!(after.financial.debt_books[0].force_share(), Some((10, 20)));
+    assert_eq!(after.financial.public_budgets[0].period_cap, cash(50));
+    let saved = babylon_material_circuit::encode_material_circuit_state(&catalog, &first.state)
+        .expect("stored");
+    let restored = babylon_material_circuit::decode_material_circuit_state(&catalog, &saved)
+        .expect("restored");
+    let second = play(&catalog, &restored, None);
+    assert_eq!(second, play(&catalog, &first.state, None));
+    assert_eq!(paid(&second, Treatment::ProviderOperatingGrant), 50);
+    assert_eq!(
+        money(&state).book.total_cash_and_reserves(),
+        money(&second.state).book.total_cash_and_reserves()
+    );
+}
+
+#[test]
+fn municipal_reserve_is_not_paid_twice_when_the_office_needs_nothing() {
+    let (_, state) = municipal_budget(0);
+    let (catalog, _, _) = indebted_fixture(0);
+    let first = play(&catalog, &state, None);
+    assert_eq!(paid(&first, Treatment::ProviderOperatingGrant), 0);
+    assert_eq!(paid(&first, Treatment::CityOfficeGrant), 0);
+    assert_eq!(paid(&first, Treatment::AgencyPayroll), 20);
+    assert_eq!(
+        money(&first.state).financial.public_budgets[0].period_cap,
+        cash(100)
+    );
+}
+
+#[test]
+fn municipal_funding_refuses_a_wrong_workplace_amount_or_place() {
+    let (catalog, opening) = municipal_budget(0);
+    for i in 0..4 {
+        let mut bad = opening.clone();
+        let f = &mut books(&mut bad).financial;
+        match i {
+            0 => f.public_allocations[0].recipient = AccountId::Site(support::site(1)),
+            1 => f.public_allocations[0].amount_per_period = cash(99),
+            2 => {
+                f.public_allocations.push(PublicAllocation {
+                    public_account: public(1),
+                    recipient: AccountId::Site(support::site(1)),
+                    treatment: Treatment::AgencyPayroll,
+                    priority: 0,
+                    amount_per_period: cash(20),
+                });
+                f.public_allocations
+                    .sort_by_key(|r| (r.public_account, r.priority, r.recipient, r.treatment));
+            }
+            _ => {
+                f.locations
+                    .iter_mut()
+                    .find(|r| r.account == AccountId::Public(public(0)))
+                    .expect("office")
+                    .location = place(0);
+            }
+        }
+        assert!(matches!(
+            babylon_material_circuit::encode_material_circuit_state(&catalog, &bad),
+            Err(babylon_material_circuit::MaterialCircuitError::FinancialInvariant)
+        ));
+    }
+}
+
+#[test]
+fn municipal_office_does_not_claim_a_resident_or_return_its_grant_to_the_fund() {
+    let (_, state) = municipal_budget(0);
+    let e = money(&state);
+    let capture = |owner| {
+        GrantOpening::capture(
+            public(2),
+            &e.financial,
+            [(service_support::account(1), place(1))],
+            [(support::site(2), place(1), Some(owner))],
+        )
+    };
+    let local = capture(Owner::LocalGovernment).expect("a county tax and a municipal grant");
+    assert_eq!(
+        local
+            .populations(&e.recurring.as_ref().expect("residents").households[1..])
+            .expect("one place")
+            .len(),
+        1
+    );
+    assert!(local
+        .origin(
+            public(0),
+            AccountId::Site(support::site(2)),
+            Treatment::ProviderOperatingGrant
+        )
+        .is_none());
+    assert!(capture(Owner::StateGovernment).is_err());
+    assert!(capture(Owner::FederalGovernment).is_err());
+}
+
+#[test]
+fn municipal_grant_covers_spending_even_if_the_county_sorts_first() {
+    use babylon_material_circuit::{DistributionPolicy, EquityCarryingValue, OwnershipClaim};
+    let (_, mut state) = municipal_budget(1);
+    let (catalog, _, _) = county_with_debt(0, 0);
+    let e = books(&mut state);
+    let site = support::site(1);
+    let owner = AccountId::Public(public(0));
+    e.financial.ownership.push(OwnershipClaim {
+        issuer_site_id: site,
+        beneficiary: owner,
+        shares: 1,
+    });
+    let mut costs = e.costs.snapshot();
+    costs.equity.push(EquityCarryingValue {
+        owner,
+        issuer_site_id: site,
+        amount: cash(0),
+    });
+    e.costs = HistoricalCostBook::from_snapshot(costs).expect("the public share");
+    e.financial.distributions.push(DistributionPolicy {
+        issuer_site_id: site,
+        earnings_fraction_bps: 0,
+        period_cap: cash(0),
+        cash_floor: e
+            .book
+            .cash(AccountId::Site(site))
+            .expect("site cash")
+            .checked_add(support::dollars(1_000))
+            .expect("reserve above cash"),
+    });
+    let first =
+        babylon_material_circuit::advance_material_circuit(&catalog, &state).expect("county first");
+    assert_eq!(paid(&first, Treatment::ProviderOperatingGrant), 100);
+    assert_eq!(paid(&first, Treatment::CityOfficeGrant), 50);
+    let after = money(&first.state);
+    assert_eq!(after.financial.public_budgets[1].period_cap, cash(50));
+    assert_eq!(
+        after
+            .book
+            .cash(AccountId::Public(public(1)))
+            .expect("office"),
+        cash(750)
+    );
+    assert_eq!(
+        paid(
+            &babylon_material_circuit::advance_material_circuit(&catalog, &first.state)
+                .expect("next period"),
+            Treatment::ProviderOperatingGrant
+        ),
+        50
+    );
 }

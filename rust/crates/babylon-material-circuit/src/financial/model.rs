@@ -97,6 +97,8 @@ pub enum PublicTransferTreatment {
     StateGrantReturn = 6,
     /// A ranked grant from the national fund to a place's next budget (ADR331 G9).
     PlaceGrant = 7,
+    /// County funding of the municipal operating budget beside the force payroll (ADR331 G1, G9).
+    CityOfficeGrant = 8,
 }
 
 impl PublicTransferTreatment {
@@ -111,6 +113,7 @@ impl PublicTransferTreatment {
             (Self::HouseholdIncomeSupport, AccountId::Household(_))
             | (Self::ProviderOperatingGrant | Self::AgencyPayroll, AccountId::Site(_))
             | (Self::AgencyAppropriation, AccountId::Organization(_)) => true,
+            (Self::CityOfficeGrant, AccountId::Public(body)) => payer != body && priority == 0,
             (Self::PlaceGrant, AccountId::Public(body)) => payer != body && priority != u32::MAX,
             _ => false,
         }
@@ -126,6 +129,14 @@ pub struct PublicAllocation {
     pub treatment: PublicTransferTreatment,
     pub priority: u32,
     pub amount_per_period: Currency,
+}
+impl PublicAllocation {
+    pub(super) fn municipal_recipient(&self) -> Option<PublicAccountId> {
+        match (self.treatment, self.recipient) {
+            (PublicTransferTreatment::CityOfficeGrant, AccountId::Public(office)) => Some(office),
+            _ => None,
+        }
+    }
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CapitalContributionOrder {
@@ -172,6 +183,16 @@ pub struct LayoffRecord {
     pub cohorts: Vec<u64>,
 }
 impl FinancialInstitutions {
+    /// The separate municipal budget whose office the county funds. Admission
+    /// binds its sole operating grant to the workplace employing the force.
+    #[must_use]
+    pub fn city_office(&self, county: PublicAccountId) -> Option<PublicAccountId> {
+        self.public_allocations
+            .iter()
+            .filter(|r| r.public_account == county)
+            .find_map(PublicAllocation::municipal_recipient)
+    }
+
     /// Whether the state needs the tail of the financial rows (version 25 or 26): a budget in
     /// proportion, or a payer with more than one tax row.
     #[must_use]

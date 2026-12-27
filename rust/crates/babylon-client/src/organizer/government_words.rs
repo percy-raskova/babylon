@@ -674,6 +674,7 @@ fn ledger_words(ledger: &CountyLedgerPage) -> String {
                 ""
             }
         );
+        super::county::office_funding(&mut text, line);
     }
     match &ledger.debt {
         Some(debt) => {

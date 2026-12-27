@@ -9,7 +9,8 @@
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
     AccountId, CircuitAccounting, DebtOrder, LaborCompensation, MaterialCatalog,
-    MaterialCircuitState, PayFightBook, PeriodOrders, PublicAccountId, RateOrder, SiteId, UnitId,
+    MaterialCircuitState, PayFightBook, PeriodOrders, PublicAccountId, PublicTransferTreatment,
+    RateOrder, SiteId, UnitId,
 };
 use babylon_practice_contract::{
     Body, CausalEvent, CountyDebtOrder, CountyElectionCalendar, CountyGovernment,
@@ -1167,4 +1168,40 @@ fn a_floor_won_at_the_polls_still_needs_ten_seats_to_survive_the_veto() {
         grant(&workplace) - before,
         i128::from(hours) * (rate - RATE_MICROS)
     );
+}
+
+#[test]
+fn the_county_floor_lifts_the_municipal_office_and_its_funding_once() {
+    let mut state = closed_world();
+    let before = grant(&state);
+    let office = PublicAccountId::from_bytes([249; 32]);
+    let CircuitAccounting::Monetary(economy) = &mut state.accounting else {
+        panic!("money")
+    };
+    let rows = &mut economy.financial.public_allocations;
+    let row = rows
+        .iter_mut()
+        .find(|r| r.public_account == account() && r.recipient == AccountId::Site(employer()))
+        .expect("the funded workplace");
+    let mut transfer = row.clone();
+    row.public_account = office;
+    transfer.treatment = PublicTransferTreatment::CityOfficeGrant;
+    transfer.recipient = AccountId::Public(office);
+    rows.push(transfer);
+    let lifts = county_law::floor_lifts(account(), 30_000_000, &state).expect("the county's floor");
+    assert_eq!(lifts.len(), 1);
+    let expected = before + lifts[0].grant_rise.micro_units();
+    assert!(expected > before);
+    county_law::raise_grants(account(), &lifts, &mut state).expect("both legs rise");
+    let CircuitAccounting::Monetary(economy) = &state.accounting else {
+        panic!("money")
+    };
+    let amounts: Vec<_> = economy
+        .financial
+        .public_allocations
+        .iter()
+        .filter(|r| r.public_account == office || r.recipient == AccountId::Public(office))
+        .map(|r| r.amount_per_period.micro_units())
+        .collect();
+    assert_eq!(amounts, [expected, expected]);
 }

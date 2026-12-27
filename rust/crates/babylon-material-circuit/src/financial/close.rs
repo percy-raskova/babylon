@@ -32,7 +32,7 @@ use crate::{
 use crate::{AdjustmentRule, CompanyDistributionReceipt, MaterialCatalog, MaterialCircuitError};
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_location::EconomicLocation;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The period's book, costs and movements while one public account pays.
 struct FundingRun<'a> {
@@ -105,23 +105,50 @@ fn kept_back(
     Ok(KeptBack { free, kept })
 }
 
-/// The cap of each row of one account (ADR381): an operating grant to a workplace is capped at what the
-/// workplace's cash lacks of what it keeps, its floor, its need of a period and the price of the machines it
-/// lacks; every other row has no cap. A workplace without a payout policy keeps nothing, so its grant is capped at nothing.
+fn office_balance(
+    office: PublicAccountId,
+    book: &MonetaryBook,
+    budgets: &[PublicBudget],
+) -> Result<Currency> {
+    let index = budgets
+        .binary_search_by_key(&office, |b| b.public_account)
+        .map_err(|_| MaterialCircuitError::FinancialInvariant)?;
+    super::available(
+        book.cash(AccountId::Public(office))?,
+        budgets[index].cash_floor,
+    )
+}
+
+/// In ADR381 a workplace grant covers only what its cash lacks of what it
+/// keeps. A municipal office can always replace at most one operating period
+/// less its unspent balance, including when workplace caps are disabled.
 fn grant_caps(
     rows: &[PublicAllocation],
-    keeps: &BTreeMap<SiteId, Currency>,
+    keeps: Option<&BTreeMap<SiteId, Currency>>,
     book: &MonetaryBook,
-) -> Result<Vec<Option<Currency>>> {
+    budgets: &[PublicBudget],
+) -> Result<Option<Vec<Option<Currency>>>> {
+    if keeps.is_none() && !rows.iter().any(|r| r.municipal_recipient().is_some()) {
+        return Ok(None);
+    }
     rows.iter()
-        .map(|r| match (r.treatment, r.recipient) {
-            (PublicTransferTreatment::ProviderOperatingGrant, AccountId::Site(site)) => {
+        .map(|r| match (r.treatment, r.recipient, keeps) {
+            (
+                PublicTransferTreatment::ProviderOperatingGrant,
+                AccountId::Site(site),
+                Some(keeps),
+            ) => {
                 let kept = keeps.get(&site).copied().unwrap_or_else(super::zero);
                 Ok(Some(follow::shortfall(kept, book.cash(r.recipient)?)?))
             }
+            (PublicTransferTreatment::CityOfficeGrant, AccountId::Public(office), _) => {
+                let left = office_balance(office, book, budgets)?;
+                Ok(Some(follow::shortfall(r.amount_per_period, left)?))
+            }
             _ => Ok(None),
         })
-        .collect()
+        .collect::<Result<Vec<_>>>()
+        .map(Some)
 }
 
 pub(crate) struct FinancialClose {
@@ -225,11 +252,7 @@ impl FinancialClose {
         let period = state.period;
         let follows = follow::applies(catalog, period);
         let covers = follows && follow::covers_shortfalls(catalog);
-        let keeps = if covers {
-            follow::keeps(catalog, state)?
-        } else {
-            BTreeMap::new()
-        };
+        let keeps = covers.then(|| follow::keeps(catalog, state)).transpose()?;
         let dues_of = group_by_payer(dues);
         let terms = catalog
             .market_clearing
@@ -258,7 +281,20 @@ impl FinancialClose {
             .transpose()?;
         // Allocations are sorted by account, so each account's rows are contiguous and keep that order.
         let allocations = &e.financial.public_allocations;
-        for budget in &e.financial.public_budgets {
+        // The municipal office spends its opening balance first, irrespective
+        // of account IDs. Its county sees only what needs replenishing. All
+        // transfers between budgets still settle after the last offer.
+        let offices: BTreeSet<_> = allocations
+            .iter()
+            .filter_map(PublicAllocation::municipal_recipient)
+            .collect();
+        let budgets = &e.financial.public_budgets;
+        let municipal = |b: &&PublicBudget| offices.contains(&b.public_account);
+        for budget in budgets
+            .iter()
+            .filter(municipal)
+            .chain(budgets.iter().filter(|b| !municipal(b)))
+        {
             let account = budget.public_account;
             let cash = e.book.cash(AccountId::Public(account))?;
             let free = super::available(cash, budget.cash_floor)?;
@@ -266,11 +302,7 @@ impl FinancialClose {
             let end = allocations.partition_point(|r| r.public_account <= account);
             let rows = &allocations[start..end];
             // Each grant's cap, read as this account funds, after the accounts before it have paid (ADR381).
-            let caps = if covers {
-                Some(grant_caps(rows, &keeps, &e.book)?)
-            } else {
-                None
-            };
+            let caps = grant_caps(rows, keeps.as_ref(), &e.book, budgets)?;
             let mut run = FundingRun {
                 period,
                 book: &mut e.book,
@@ -296,7 +328,7 @@ impl FinancialClose {
                     self.fund_following(&mut run, plan, returns.as_mut())?;
                 }
                 PublicSpendingRule::CappedInOrder => {
-                    self.fund_capped(&mut run, rows, budget.period_cap.min(free))?;
+                    self.fund_capped(&mut run, rows, caps.as_deref(), budget.period_cap.min(free))?;
                 }
                 PublicSpendingRule::CashInProportion => {
                     let owed = dues_of.get(&account).map_or(&[][..], Vec::as_slice);
@@ -413,12 +445,16 @@ impl FinancialClose {
         &mut self,
         run: &mut FundingRun<'_>,
         rows: &[PublicAllocation],
+        caps: Option<&[Option<Currency>]>,
         mut remaining: Currency,
     ) -> Result<()> {
-        for r in rows {
-            let amount = r.amount_per_period.min(remaining);
+        for (i, r) in rows.iter().enumerate() {
+            let requested = caps
+                .and_then(|limits| limits[i])
+                .unwrap_or(r.amount_per_period);
+            let amount = requested.min(remaining);
             remaining = super::sub(remaining, amount)?;
-            self.pay_public(run, r, r.amount_per_period, amount)?;
+            self.pay_public(run, r, requested, amount)?;
         }
         Ok(())
     }
@@ -552,6 +588,14 @@ impl FinancialClose {
             {
                 let amount = received.entry(account).or_insert_with(super::zero);
                 *amount = super::add(*amount, row.paid)?;
+            }
+        }
+        // A municipal office carries forward what its workplace did not need.
+        // Its own available balance already contains the settled county grant.
+        for row in &e.financial.public_allocations {
+            if let Some(office) = row.municipal_recipient() {
+                let balance = office_balance(office, &e.book, &e.financial.public_budgets)?;
+                received.insert(office, balance.min(row.amount_per_period));
             }
         }
         if !spends {

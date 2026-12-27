@@ -112,6 +112,7 @@ pub(super) fn decode_public_budgets(
             [5] => PublicTransferTreatment::FederalGrantReturn,
             [6] => PublicTransferTreatment::StateGrantReturn,
             [7] => PublicTransferTreatment::PlaceGrant,
+            [8] => PublicTransferTreatment::CityOfficeGrant,
             _ => return Err(MaterialWorldError::Wire),
         },
         priority: u32::from_be_bytes(c.take()?),
@@ -633,6 +634,26 @@ mod grant_return_tests {
             Ok(())
         );
         assert_eq!(reconcile(&[row], &[]), Err(MaterialWorldError::Wire));
+    }
+
+    #[test]
+    fn a_municipal_grant_is_a_first_class_transfer_and_keeps_its_shortfall() {
+        let mut row = PublicBudgetReceipt {
+            priority: 0,
+            treatment: PublicTransferTreatment::CityOfficeGrant,
+            paid: Currency::from_micro_units(5),
+            unfunded: Currency::from_micro_units(4),
+            ..grant(FederalGrantReturn)
+        };
+        let bytes = encode(&row).expect("a county payment");
+        assert_eq!(bytes[TREATMENT], 8);
+        assert_eq!(decode(&bytes), Ok(row.clone()));
+        assert_eq!(
+            reconcile(std::slice::from_ref(&row), &[posting(&row)]),
+            Ok(())
+        );
+        row.priority = 1;
+        assert!(encode(&row).is_err());
     }
 
     #[test]

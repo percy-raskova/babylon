@@ -28,6 +28,7 @@ mod sheets;
 pub(crate) mod state_nodes;
 mod strike_fund;
 mod strike_pay;
+mod walkouts;
 
 pub use abroad::{
     AbroadPage, BreakCause, HomeMeasures, RegionAbroad, RegionHolder, RegionLoss, RegionStanding,
@@ -40,6 +41,7 @@ pub use locals::{LocalAgainstPolice, OrganizationLocal};
 pub use people_there::PeopleThere;
 pub use prisons::{PrisonOrganizing, PrisonRow, PrisonStanding, PrisonsPage};
 pub use sheets::{AgentSheet, Barred, SheetAct, SheetActor, SheetOption};
+pub use walkouts::WorkplaceWalkout;
 
 pub(crate) use material_preview::decimal_i128;
 pub use material_preview::*;

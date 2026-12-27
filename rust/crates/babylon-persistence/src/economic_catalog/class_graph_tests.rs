@@ -128,8 +128,12 @@ fn the_class_declarations_are_the_company_declarations_and_the_class_block() {
             "(defvocabulary HyperedgeType (ORGANIZATION_BODY COALITION))",
             concat!(
                 "(defvocabulary HyperedgeType (ORGANIZATION_BODY COALITION WORKFORCE OWNERS CLASS",
-                " TENANCY HOLDERS MORTGAGE HOLDING))"
+                " TENANCY HOLDERS MORTGAGE HOLDING STRIKE))"
             ),
+        )
+        .replace(
+            "(manifest founding",
+            "(manifest founding\n    (ceiling HyperedgeType/STRIKE :ceiling 260 :max-members 64)",
         );
     let head = widened
         .strip_suffix("))\n")

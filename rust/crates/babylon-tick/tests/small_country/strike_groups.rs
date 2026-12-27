@@ -102,9 +102,18 @@ fn check(session: &Session, end: StrikeEnd, allies: &[&str]) -> Vec<String> {
     };
     let mut participants = Vec::new();
     let mut names = Vec::new();
+    let walkouts = session
+        .graph_session()
+        .latest_walkouts()
+        .expect("the workplace totals");
+    assert_eq!(walkouts.len(), 2);
     assert_eq!(graph.hyperedges("STRIKE").len(), 2);
     for workplace in [PLANT, SECOND] {
         let business = node(country::workplace_name(workplace));
+        let walkout = walkouts[&business];
+        assert_eq!(walkout.hours, if workplace == PLANT { 6 } else { 2 });
+        assert_eq!(walkout.end, end);
+        assert_eq!(walkout.turns, if workplace == PLANT { 2 } else { 1 });
         let member = node(country::household_name(workplace.workers()));
         let strike = graph
             .hyperedges("STRIKE")

@@ -15,7 +15,7 @@ use super::{part_walkout, OrganizerClient, OrganizerInspector};
 use crate::human_numbers;
 use crate::navigation::{GodMode, Perspective};
 use crate::observer::ObserverSession;
-use babylon_persistence::runtime_session::OrganizerView;
+use babylon_persistence::runtime_session::{OrganizerView, StrikeEnd, WorkplaceWalkout};
 use babylon_practice_contract::{
     OrganizationContract, OrganizerChoice, OrganizerStrikeAskForecast,
     OrganizerStrikeDeciderForecast, OrganizerStrikeForecast, OrganizerStrikePeriodForecast,
@@ -152,7 +152,8 @@ pub(super) fn forecast_at(
         .find(|row| call_workplace(view, row) == workplace)
 }
 
-pub(super) fn periods(count: u32) -> String {
+pub(super) fn periods(count: impl Into<u64>) -> String {
+    let count = count.into();
     format!(
         "{} {}",
         human_numbers::grouped(u128::from(count)),
@@ -629,6 +630,27 @@ fn append_standing(text: &mut String, view: &OrganizerView) {
     }
 }
 
+fn append_walkouts(text: &mut String, view: &OrganizerView, reports: &[WorkplaceWalkout]) {
+    for report in reports.iter().filter(|row| offered(view, row.workplace)) {
+        let walkout = report.walkout;
+        let outcome = match walkout.end {
+            StrikeEnd::Standing => "Workers were out last period",
+            StrikeEnd::Won => "The employer gave way",
+            StrikeEnd::CalledOff => "We withdrew the call",
+            StrikeEnd::WentBack => "Workers returned to work",
+        };
+        let _ = write!(
+            text,
+            "Last walkout at {} · {outcome}\n{} {} withheld over {} starting in period {}\n\n",
+            workplace_name(view, report.workplace),
+            human_numbers::grouped(u128::from(walkout.hours)),
+            if walkout.hours == 1 { "hour" } else { "hours" },
+            periods(walkout.turns),
+            walkout.began,
+        );
+    }
+}
+
 /// The body of the reading.
 pub(super) fn reading(
     client: &OrganizerClient,
@@ -655,6 +677,7 @@ pub(super) fn reading(
         Shown::Known
     };
     let mut text = String::new();
+    append_walkouts(&mut text, view, &client.walkouts);
     // With no forecast yet, the card on the page says so and says when it comes.
     if !view.strike_forecast.is_empty() {
         let _ = write!(
@@ -675,7 +698,7 @@ pub(super) fn reading(
             part_walkout::PREMISE
         );
     }
-    text.trim_start().to_owned()
+    text.trim().to_owned()
 }
 
 /// The places a call may be put, our own first, as the view lists them.

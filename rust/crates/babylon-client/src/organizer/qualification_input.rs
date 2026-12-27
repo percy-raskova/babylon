@@ -4735,6 +4735,7 @@ mod tests {
             locals: Vec::new(),
             allies: Vec::new(),
             people_there: Vec::new(),
+            walkouts: Vec::new(),
             engagement: None,
             body: OrganizerBodyDisclosure::Unavailable,
             body_scope: super::super::tests::body_scope(),

@@ -21,7 +21,7 @@
 //! 1, 2, 3 and 6 read. `BABYLON_PLAYTHROUGH_WORLD=on` also reads each close's receipts economy by economy (the
 //! hours worked, the wages accrued and the owners' payouts across a border, criterion 6): it prepares each period
 //! once more before the runtime does, so a period takes about twice as long, and records whether the receipts it
-//! read are the ones the runtime committed. If the scenario declares STRIKE, the report compares each
+//! read are the ones the runtime committed. The report compares each
 //! committed period's graph with the strikes reconstructed from the receipts.
 
 use std::cmp::Ordering;
@@ -671,6 +671,7 @@ fn checkpoint(runtime: &DurableMaterialRuntime, snapshot: &OrganizerSnapshot) ->
         "envelope": runtime.tail_envelope_digest(),
         "snapshot": content_digest::sha256_of(&serde_json::to_vec(snapshot).expect("the snapshot encodes")),
         "pending": snapshot.pending,
+        "walkouts": snapshot.walkouts,
     })
 }
 
@@ -718,8 +719,14 @@ fn strikes_record(
     session: &MaterialReplaySession<HypergraphStore>,
 ) -> Value {
     let told = strike_ledger::on_the_graph(session);
+    let matches = ledger.map(|book| told == book.strikes());
+    assert_ne!(
+        matches,
+        Some(false),
+        "the graph must match every withheld receipt"
+    );
     json!({
-        "as_the_books_tell": ledger.map(|book| told == book.strikes()),
+        "as_the_books_tell": matches,
         "strikes": told.iter().map(|strike| json!({
             "began": strike.began,
             "turns": strike.turns,
@@ -757,6 +764,7 @@ fn view_record(snapshot: &OrganizerSnapshot) -> Value {
     }
     json!({
         "view": view,
+        "walkouts": snapshot.walkouts,
         "fights": serde_json::to_value(&snapshot.fights).unwrap_or(Value::Null),
         "city_pd_encounters": serde_json::to_value(&snapshot.city_pd_encounters).unwrap_or(Value::Null),
         "pending": snapshot.pending.is_some(),
@@ -1921,11 +1929,6 @@ fn wayne_playthrough() {
         campaign,
     )
     .expect("the national game captures");
-    let read_strikes = read_world
-        && captured
-            .scenario_source()
-            .expect("the campaign's graph")
-            .contains("HyperedgeType/STRIKE");
     let sites = wayne_sites(captured.opening());
     let economies = Economies::read(captured.opening());
     let foundation = captured
@@ -1986,7 +1989,7 @@ fn wayne_playthrough() {
     }
 
     let mut ledger =
-        (read_strikes && runtime.session().completed_tick() == 0).then(StrikeLedger::default);
+        (read_world && runtime.session().completed_tick() == 0).then(StrikeLedger::default);
     loop {
         let turn = Instant::now();
         let snapshot = match runtime.organizer_snapshot() {
@@ -2117,9 +2120,7 @@ fn wayne_playthrough() {
                 record["receipts_match"] =
                     json!(expected.receipt_digest() == tick.receipt_digest());
                 record["identity"] = json!(tick.canonical_bytes());
-                if read_strikes {
-                    record["strikes"] = strikes_record(ledger.as_ref(), runtime.session());
-                }
+                record["strikes"] = strikes_record(ledger.as_ref(), runtime.session());
                 record
             }
             (Ok(_), Err(_)) => json!({"receipts_match": false, "error": "the period was refused"}),

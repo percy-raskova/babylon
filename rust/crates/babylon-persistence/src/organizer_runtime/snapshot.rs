@@ -7,7 +7,7 @@ use crate::national_economy::NationalGamePolicy;
 
 use super::{
     collection_preview, material_preview, AbroadPage, ContradictionsPage, HoldingPage, LandPage,
-    OrganizationLocal, OrganizerCollectionPreview, PeopleThere, PrisonsPage,
+    OrganizationLocal, OrganizerCollectionPreview, PeopleThere, PrisonsPage, WorkplaceWalkout,
 };
 
 use babylon_practice_contract::{
@@ -166,6 +166,9 @@ pub struct OrganizerSnapshot {
     /// without the class layer, and on a disclosure made from a register alone, which has no graph.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub people_there: Vec<PeopleThere>,
+    /// The most recent walkout for each workplace we can call at, from the same close.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub walkouts: Vec<WorkplaceWalkout>,
     /// The engagement the next period would deal at the organization's workplace (Contact).
     /// Absent where the campaign has no agitation terms, and on a disclosure made from a register
     /// alone, which has no replay identity to key the dice with.
@@ -438,6 +441,7 @@ pub(crate) fn captured_organizer_snapshot(
         locals: Vec::new(),
         allies: Vec::new(),
         people_there: Vec::new(),
+        walkouts: Vec::new(),
         engagement: None,
         view,
         pending,
@@ -866,6 +870,7 @@ impl DurableMaterialRuntime {
         self.disclose_holding(snapshot)?;
         snapshot.contradictions = Some(super::contradictions::read(self.session())?);
         snapshot.locals = super::locals::read(self.session())?;
+        snapshot.walkouts = super::walkouts::read(self.session(), &snapshot.view)?;
         snapshot.allies = super::locals::allies(self.session())?;
         if snapshot.view.period > 0 {
             snapshot.people_there = super::people_there::read(

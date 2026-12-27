@@ -12,7 +12,8 @@ use crate::organizer::{
     workspace, OrganizerClient, OrganizerInspector,
 };
 use babylon_persistence::runtime_session::{
-    OrganizerChoice, OrganizerStrikeNotice, RuntimeSessionRequest,
+    OrganizerChoice, OrganizerStrikeNotice, RuntimeSessionRequest, StrikeEnd, Walkout,
+    WorkplaceWalkout,
 };
 use babylon_practice_contract::{
     OrganizationContract, OrganizerAgitationNotice, OrganizerCountyLandlord,
@@ -290,6 +291,40 @@ fn the_board_opens_where_to_strike_with_the_forecast_at_each_workplace_of_our_me
             && !body.contains("Household group"),
         "the known view keeps to the figures behind the cards: {body}"
     );
+}
+
+#[test]
+fn the_board_separates_the_last_walkout_from_the_forecast_and_keeps_to_our_workplaces() {
+    let mut app = as_player(both());
+    let row = |workplace, began, hours, end| WorkplaceWalkout {
+        workplace,
+        walkout: Walkout {
+            began,
+            turns: 2,
+            hours,
+            end,
+        },
+    };
+    app.world_mut().resource_mut::<OrganizerClient>().walkouts = vec![
+        row(None, 1, 412_160, StrikeEnd::WentBack),
+        row(Some(ELSEWHERE), 2, 800, StrikeEnd::Standing),
+        row(Some(NOWHERE), 1, 99_999, StrikeEnd::Won),
+    ];
+    act(&mut app, SITES);
+    let body = painted(&mut app, |part| matches!(part, TextPart::InspectorBody));
+    assert_eq!(body, known(&app));
+    assert_lines(&body, &[
+        "Last walkout at Fixture workplace · Workers returned to work",
+        "412,160 hours withheld over 2 periods starting in period 1",
+        "Last walkout at Another workplace of our members (site 15151515) · Workers were out last period",
+        "800 hours withheld over 2 periods starting in period 2",
+        "The figures behind the cards, for a call put in period 3",
+    ]);
+    assert!(!body.contains("Household group"));
+    for text in [body, reading(&app, Perspective::FullObserver, GodMode::On)] {
+        assert!(!text.contains("99,999"));
+        assert_eq!(text.matches("Last walkout at").count(), 2);
+    }
 }
 
 /// The words of the board's cards, a card to a string.

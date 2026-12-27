@@ -19,7 +19,7 @@ use babylon_persistence::runtime_session::{
     OrganizerCollectionResolution, OrganizerCommand, OrganizerCommitment, OrganizerEngagementOffer,
     OrganizerFight, OrganizerKnownAidPartner, OrganizerMaterialAidPreview, OrganizerPreview,
     OrganizerRefusal, OrganizerSnapshot, OrganizerView, PeopleThere, PrisonsPage,
-    RuntimeSessionRequest, RuntimeSessionScope, CITY_PD_ENCOUNTER_SCHEMA_VERSION,
+    RuntimeSessionRequest, RuntimeSessionScope, WorkplaceWalkout, CITY_PD_ENCOUNTER_SCHEMA_VERSION,
     RUNTIME_SESSION_PROTOCOL_VERSION,
 };
 
@@ -326,6 +326,8 @@ pub(crate) struct OrganizerClient {
     pub(super) allies: Vec<u64>,
     /// The people at each workplace of the county at the viewed period, and whom the transfer misses there (ADR425).
     pub(super) people_there: Vec<PeopleThere>,
+    /// The last walkout at each workplace where we can call a stoppage.
+    pub(super) walkouts: Vec<WorkplaceWalkout>,
     /// God mode's full read of the county's government, for the readings of the government.
     pub(super) government_read: GovernmentRead,
 }
@@ -910,6 +912,7 @@ impl OrganizerClient {
         self.locals = snapshot.locals;
         self.allies = snapshot.allies;
         self.people_there = snapshot.people_there;
+        self.walkouts = snapshot.walkouts;
         if context.observation.tick == context.durable_tick {
             self.contact.follow(snapshot.engagement.as_ref());
             self.engagement = snapshot.engagement;

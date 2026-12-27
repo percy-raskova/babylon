@@ -30,12 +30,13 @@ use babylon_bsl::manifest::Manifest;
 use babylon_bsl::structural_verbs::{
     EffectExecutor, PendingWrite, UpdateOp, WriteOperand, WriteTarget,
 };
-use babylon_bsl::types::{BslType, FieldKind};
+use babylon_bsl::types::{BslType, EnumRegistry, FieldKind};
 use babylon_bsl::write_log::{CollectingWriteLog, Write, WriteRecord};
 use babylon_graph::stable_element::MintedStems;
 use babylon_graph::substrate::{GraphError, GraphSubstrate, HyperedgeId, NodeId};
 use babylon_material_circuit::{FinalDemandPrincipalId, SiteId, WithheldReceipt};
 use babylon_practice_contract::{OrganizerChoice, OrganizerOutcome};
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{Formatter, Result as FmtResult};
 use std::result::Result as StdResult;
@@ -60,7 +61,8 @@ const STRIKE_END: &str = "StrikeEnd";
 pub(crate) const FIELDS: [&str; 5] = [BEGAN, TURNS, END, HOURS, TURNS_OUT];
 
 /// How a strike stands, or how it ended.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum StrikeEnd {
     /// People were out in the last period read.
     Standing,
@@ -308,6 +310,65 @@ struct Strike {
     parts: BTreeMap<NodeId, Part>,
 }
 
+/// One workplace's walkout across all participating households.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Walkout {
+    /// First period with hours withheld.
+    pub began: u64,
+    /// Consecutive periods out.
+    pub turns: u64,
+    /// Hours withheld over the entire walkout.
+    pub hours: u64,
+    pub end: StrikeEnd,
+}
+
+/// Read the last walkout at each workplace independently of any current call.
+pub(crate) fn latest_walkouts(
+    graph: &impl GraphSubstrate,
+    enums: &EnumRegistry,
+) -> Result<BTreeMap<NodeId, Walkout>> {
+    let mut latest = BTreeMap::<NodeId, Walkout>::new();
+    let ids = strike_ids(graph);
+    if ids.is_empty() {
+        return Ok(latest);
+    }
+    let names = EndNames::read(enums)?;
+    let mut seen = BTreeSet::new();
+    for id in ids {
+        let strike = read_strike(graph, &names, id)?;
+        if !seen.insert((strike.workplace, strike.began))
+            || strike.parts.is_empty()
+            || strike
+                .parts
+                .values()
+                .any(|part| part.hours == 0 || part.turns_out == 0 || part.turns_out > strike.turns)
+        {
+            return Err(StrikeReadingError::Shape(id));
+        }
+        let hours = strike
+            .parts
+            .values()
+            .try_fold(0_u64, |sum, part| sum.checked_add(part.hours))
+            .ok_or(StrikeReadingError::Arithmetic)?;
+        if latest
+            .get(&strike.workplace)
+            .is_none_or(|old| strike.began > old.began)
+        {
+            latest.insert(
+                strike.workplace,
+                Walkout {
+                    began: strike.began,
+                    turns: strike.turns,
+                    hours,
+                    end: strike.end,
+                },
+            );
+        }
+    }
+    Ok(latest)
+}
+
 /// Read one closed period's strikes onto the graph.
 ///
 /// # Errors
@@ -323,7 +384,7 @@ pub fn apply_strike_reading(
     let Some(room) = room else {
         return Ok(StrikeReading::default());
     };
-    let names = EndNames::read(context)?;
+    let names = EndNames::read(context.enums)?;
     let strikes = graph
         .hyperedges(STRIKE)
         .into_iter()
@@ -591,14 +652,14 @@ fn whole(value: f64, field: &'static str) -> Result<u64> {
 struct EndNames([(StrikeEnd, f64); 4]);
 
 impl EndNames {
-    fn read(context: StaffingEffectContext<'_>) -> Result<Self> {
+    fn read(enums: &EnumRegistry) -> Result<Self> {
         let undeclared = StrikeReadingError::FieldDeclaration(STRIKE_END);
-        let Some(names) = context.enums.resolve(STRIKE_END) else {
+        let Some(names) = enums.resolve(STRIKE_END) else {
             return Err(undeclared);
         };
         let mut ordinals = [(StrikeEnd::Standing, 0.0); 4];
         for (slot, end) in ordinals.iter_mut().zip(StrikeEnd::ALL) {
-            let Some(ordinal) = context.enums.ordinal(names, end.member()) else {
+            let Some(ordinal) = enums.ordinal(names, end.member()) else {
                 return Err(undeclared);
             };
             *slot = (end, f64::from(ordinal));

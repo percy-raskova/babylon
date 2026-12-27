@@ -392,6 +392,16 @@ fn people_out_again_right_after_a_win_are_in_a_new_strike() {
     world
         .turn(2, &[(0, 0, 9)], &|_| StrikeEnd::Won)
         .expect("the turn reads");
+    let latest = super::latest_walkouts(&world.graph, &world.enums).expect("the latest walkout");
+    assert_eq!(
+        latest.values().copied().collect::<Vec<_>>(),
+        [super::Walkout {
+            began: 2,
+            turns: 1,
+            hours: 9,
+            end: StrikeEnd::Standing
+        }]
+    );
     assert_eq!(
         world.strikes(),
         [

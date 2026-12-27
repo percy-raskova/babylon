@@ -15,8 +15,9 @@ pub use crate::organizer_runtime::{
     OrganizerEngagementOffer, OrganizerFight, OrganizerFoodDelivery, OrganizerMaterialAidPreview,
     OrganizerSnapshot, PeopleThere, PoliceAgainstOrganization, PrisonOrganizing, PrisonRow,
     PrisonStanding, PrisonsPage, RegionAbroad, RegionHolder, RegionLoss, RegionStanding, SheetAct,
-    SheetActor, SheetOption, StruckWorkplace, CITY_PD_ENCOUNTER_SCHEMA_VERSION,
+    SheetActor, SheetOption, StruckWorkplace, WorkplaceWalkout, CITY_PD_ENCOUNTER_SCHEMA_VERSION,
 };
+pub use babylon_tick::strike_reading::{StrikeEnd, Walkout};
 
 pub use babylon_practice_contract::{
     OrganizerHearingDelegation, OrganizerHearingMandate, OrganizerHearingNotice,

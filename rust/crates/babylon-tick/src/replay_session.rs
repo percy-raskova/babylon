@@ -1,6 +1,6 @@
 //! Database-free execution of fully identified replay ticks.
 
-use std::collections::TryReserveError;
+use std::collections::{BTreeMap, TryReserveError};
 
 use babylon_bsl::identity_codec::{IdentityCodecError, StableBslValue};
 use babylon_bsl::reader::{Atom, SExpr};
@@ -10,7 +10,7 @@ use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_graph::stable_element::{StableElementResolver, StableIdentityError};
 use babylon_graph::stable_state::{StableGraphState, StableGraphStateHash};
 use babylon_graph::state_hash::CanonicalState;
-use babylon_graph::substrate::GraphSubstrate;
+use babylon_graph::substrate::{GraphSubstrate, NodeId};
 use babylon_graph::working_copy::DetachedCopy;
 use babylon_kernel::content_digest::ContentDigest;
 use babylon_kernel::replay::{ReplayIdentityError, ReplaySeed, ReplaySessionId};
@@ -35,7 +35,7 @@ use crate::replay_identity::{
     PreparedEnvironment, ReplayTickIdentityError, StableWorld, TickPayload, WorldRegisterManifest,
     WorldRegisterSet,
 };
-use crate::strike_reading::StrikeRoom;
+use crate::strike_reading::{self, StrikeReadingError, StrikeRoom, Walkout};
 use crate::{EventRecord, PreparedRules, TickReport};
 use babylon_bsl::causal_contract;
 use babylon_bsl::evaluator::Value;
@@ -1360,6 +1360,14 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> ReplayT
     #[must_use]
     pub const fn graph(&self) -> &G {
         &self.graph
+    }
+
+    /// Read the most recent walkout at each workplace from this close.
+    ///
+    /// # Errors
+    /// Refuses malformed strike ties and totals outside the range of hours.
+    pub fn latest_walkouts(&self) -> Result<BTreeMap<NodeId, Walkout>, StrikeReadingError> {
+        strike_reading::latest_walkouts(&self.graph, &self.prepared.enums)
     }
 
     /// Borrow the session-owned material sources.

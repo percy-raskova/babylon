@@ -1,11 +1,12 @@
 (scenario economy/national-world
   (defvocabulary NodeType (TERRITORY BUSINESS HOUSEHOLD SOCIAL_CLASS ORGANIZATION PARTICIPANT_BODY CLASS_BODY REGION COUNTRY LANDLORD HOUSING_COURT LAND PRISON))
-  (defvocabulary HyperedgeType (ORGANIZATION_BODY COALITION WORKFORCE OWNERS CLASS TENANCY HOLDERS MORTGAGE HOLDING))
+  (defvocabulary HyperedgeType (ORGANIZATION_BODY COALITION WORKFORCE OWNERS CLASS TENANCY HOLDERS MORTGAGE HOLDING STRIKE))
   (defvocabulary EdgeType (CONTACT HOLDS ORGANIZES))
   ; The most organizations, and ties of each kind, that a campaign may hold as its rules found locals: room for one
   ; at every workplace of the county where people can organize. No rule makes a workplace or a contact; their
   ; rows bound what a rule reads, so that a mod can be checked before a campaign opens.
   (manifest founding
+    (ceiling HyperedgeType/STRIKE :ceiling 260 :max-members 64)
     (ceiling NodeType/ORGANIZATION :ceiling 512)
     (ceiling NodeType/BUSINESS :ceiling 16384)
     (ceiling EdgeType/CONTACT :ceiling 8)
@@ -299,4 +300,13 @@
   (deffield prison/organized-bps int intensive)
   (deffield prison/hold-bps int intensive)
   (deffield prison/hold-periods int intensive)
-  (deffield prison/terms-periods int intensive))
+  (deffield prison/terms-periods int intensive)
+  ; The engine reads withheld hours and takes the outcome from the next opening.
+  ; The manifest allows one new walkout per period for 260 periods. Each tie includes
+  ; the workplace and its household groups. Admission checks every workforce.
+  (defenum StrikeEnd (STANDING WON CALLED_OFF WENT_BACK))
+  (deffield strike/began int extensive)
+  (deffield strike/turns int extensive)
+  (deffield strike/end enum StrikeEnd)
+  (deffield strike/hours int extensive :member NodeType/HOUSEHOLD)
+  (deffield strike/turns-out int extensive :member NodeType/HOUSEHOLD))

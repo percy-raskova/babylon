@@ -1,4 +1,6 @@
-use super::{PeopleThere, RuntimeSessionResponse, RuntimeSessionScope};
+use super::{
+    PeopleThere, RuntimeSessionResponse, RuntimeSessionScope, StrikeEnd, Walkout, WorkplaceWalkout,
+};
 use crate::organizer_runtime::{HoldingCount, HoldingPage};
 use crate::organizer_runtime::{
     OrganizerAidFunding, OrganizerAidOrdinaryOffer, OrganizerAidTransportPreview,
@@ -83,6 +85,7 @@ fn reply(payer: i128, gift: i128, price: i128) -> RuntimeSessionResponse {
             locals: Vec::new(),
             allies: Vec::new(),
             people_there: Vec::new(),
+            walkouts: Vec::new(),
             engagement: None,
             body: OrganizerBodyDisclosure::Unavailable,
             body_scope: OrganizerBodyScope {
@@ -229,12 +232,28 @@ fn workplace_counts_travel_with_coalition_partners_and_stay_absent_before_the_fi
     let mut expected = reply(42, 3, 7);
     let opening = serde_json::to_value(&expected).expect("the opening serializes");
     assert!(opening["snapshot"].get("people_there").is_none());
+    assert!(opening["snapshot"].get("walkouts").is_none());
     let RuntimeSessionResponse::OrganizerStatus { snapshot, .. } = &mut expected else {
         unreachable!()
     };
     snapshot.view.period = 1;
     snapshot.body_scope.period = 1;
     snapshot.allies = vec![4, 9];
+    snapshot.walkouts.push(WorkplaceWalkout {
+        workplace: None,
+        walkout: Walkout {
+            began: 1,
+            turns: 1,
+            hours: 1200,
+            end: StrikeEnd::Standing,
+        },
+    });
+    assert_eq!(
+        serde_json::to_value(snapshot.walkouts[0]).expect("the workplace report serializes"),
+        serde_json::json!({"workplace": null, "walkout": {
+            "began": 1, "turns": 1, "hours": 1200, "end": "STANDING"
+        }})
+    );
     snapshot.people_there.push(PeopleThere {
         workplace: OrganizerStrikeTerms {
             site_id: [3; 32],

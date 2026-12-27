@@ -1216,6 +1216,14 @@ consumer = "rust/crates/babylon-practice-contract/src/detention.rs::watch_agains
 effect = "The game's contradictions as measured oppositions (ADR361): City PD detains the first member whose public acts outrun the new ties that watching brings."
 
 [[subsystem]]
+id = "feature/workplace-walkouts"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-tick/src/strike_reading.rs::apply_strike_reading"
+consumer = "rust/crates/babylon-client/src/organizer/strike_sites.rs::WorkplaceWalkout"
+effect = "Where to strike shows the last walkout at each workplace where the organization can call, with the hours withheld, duration and outcome from the strike tie."
+
+[[subsystem]]
 id = "feature/organization-locals"
 kind = "feature"
 status = "live"

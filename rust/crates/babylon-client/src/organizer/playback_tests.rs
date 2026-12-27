@@ -360,6 +360,7 @@ fn closed(
         locals: Vec::new(),
         allies: Vec::new(),
         people_there: Vec::new(),
+        walkouts: Vec::new(),
         engagement: None,
         view: row.view,
         collection_resolutions: row.collection_resolutions,

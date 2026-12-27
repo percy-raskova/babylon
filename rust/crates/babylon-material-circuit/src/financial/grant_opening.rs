@@ -1,5 +1,6 @@
 //! Derived solely at national admission from the authenticated economic opening.
 //! The replayed cohort rows own counts. The fund never owns a place's residents.
+use super::Result;
 use crate::{
     AccountId, FinalDemandPrincipalId, FinancialInstitutions, HouseholdCohort,
     MaterialCircuitError, PublicAccountId, PublicSpendingRule, PublicTransferTreatment, SiteId,
@@ -10,8 +11,6 @@ use babylon_kernel::economic_location::EconomicLocation as Location;
 use babylon_kernel::geography::CountyGeoid;
 use std::collections::BTreeMap;
 use MaterialCircuitError::{Arithmetic, FinancialInvariant as Invalid};
-
-type Result<T> = std::result::Result<T, MaterialCircuitError>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GrantOrigin {

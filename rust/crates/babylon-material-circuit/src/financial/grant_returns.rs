@@ -1,7 +1,7 @@
 //! Reserve the unused portion of place-financed grants before support is sized.
 //! The fund pays no second grant from these receipts in the same period.
 //! Each state distributes its pool by resident counts, without creating a new account.
-use super::debt::{proportional, split};
+use super::debt;
 use super::follow;
 use super::grant_opening::{GrantOpening, GrantPopulation as Population};
 use super::{PublicAllocation, PublicBudgetReceipt, PublicTransferTreatment, Result};
@@ -13,7 +13,7 @@ use babylon_kernel::geography::CountyGeoid;
 use std::collections::BTreeMap;
 
 type State = [u8; 2];
-type Totals<K> = BTreeMap<K, i128>;
+pub(super) type Totals<K> = BTreeMap<K, i128>;
 
 fn add<K: Ord>(to: &mut Totals<K>, key: K, amount: i128) -> Result<()> {
     let slot = to.entry(key).or_default();
@@ -100,7 +100,7 @@ impl<'a> Returns<'a> {
             .iter()
             .try_fold(0_i128, |sum, x| sum.checked_add(*x).ok_or(Arithmetic))?;
         let reserved = total.min(available.micro_units());
-        for ((origin, _), share) in claims.into_values().zip(split(reserved, &weights)?) {
+        for ((origin, _), share) in claims.into_values().zip(debt::split(reserved, &weights)?) {
             if share == 0 {
                 continue;
             }
@@ -181,21 +181,24 @@ fn total(values: &Totals<PublicAccountId>) -> Result<i128> {
 /// Split once by county and then by disjoint budget parts within the county.
 /// Keep any share the account owes to itself in place. Pair remaining payers
 /// and destinations in identity order, with at most one posting per pair.
-fn distribute(
+pub(super) fn distribute(
     period: u64,
     sources: Totals<PublicAccountId>,
     places: &BTreeMap<CountyGeoid, Totals<PublicAccountId>>,
     result: &mut Vec<PublicBudgetReceipt>,
 ) -> Result<()> {
     let weights = places.values().map(total).collect::<Result<Vec<_>>>()?;
-    let shares = proportional(total(&sources)?, &weights)?;
+    let shares = debt::proportional(total(&sources)?, &weights)?;
     let mut net = Totals::new();
     for (payer, debit) in sources {
         add(&mut net, payer, -debit)?;
     }
     for (accounts, share) in places.values().zip(shares) {
         let populations = accounts.values().copied().collect::<Vec<_>>();
-        for (account, credit) in accounts.keys().zip(proportional(share, &populations)?) {
+        for (account, credit) in accounts
+            .keys()
+            .zip(debt::proportional(share, &populations)?)
+        {
             add(&mut net, *account, credit)?;
         }
     }
@@ -228,6 +231,3 @@ fn distribute(
     }
     Ok(())
 }
-
-#[cfg(test)]
-mod tests;

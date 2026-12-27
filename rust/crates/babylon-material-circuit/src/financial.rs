@@ -7,6 +7,8 @@ mod debt;
 pub(crate) mod follow;
 mod grant_opening;
 mod grant_returns;
+#[cfg(test)]
+mod grant_returns_tests;
 mod kept;
 pub use company::validate_company_distributions;
 pub(crate) use company::{validate_company_accounts, validate_company_policy};

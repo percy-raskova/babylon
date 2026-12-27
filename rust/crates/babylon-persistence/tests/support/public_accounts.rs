@@ -169,10 +169,10 @@ pub fn line(state: &MaterialCircuitState, stepped: &BenchPeriod) -> String {
 #[test]
 fn grant_returns_are_two_sided_and_separate_from_spending_and_revenue() {
     use babylon_kernel::currency::Currency;
-    use babylon_material_circuit::{
-        PublicTransferTreatment::{FederalGrantReturn, ProviderOperatingGrant, StateGrantReturn},
-        SiteId,
+    use babylon_material_circuit::PublicTransferTreatment::{
+        FederalGrantReturn, ProviderOperatingGrant, StateGrantReturn,
     };
+    use babylon_material_circuit::SiteId;
 
     let county = PublicAccountId::from_bytes([1; 32]);
     let neighbor = PublicAccountId::from_bytes([2; 32]);

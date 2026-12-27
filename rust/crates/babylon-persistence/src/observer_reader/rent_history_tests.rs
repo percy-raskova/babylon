@@ -1,4 +1,4 @@
-use super::{RentHours, RentMarker, RentSample, RentScope};
+use super::{CountyRentCache, RentHours, RentMarker, RentSample, RentScope};
 use crate::identity::CampaignId;
 use crate::observer_reader::{ObserverEconomyError, ObserverVisibility};
 use babylon_graph::stable_state::{StableGraphNodeF64Row, StableGraphNodeRow};
@@ -273,7 +273,7 @@ fn history_never_combines_scopes_even_when_the_cache_matches_its_markers() {
 
 #[test]
 fn a_hot_request_uses_no_graph_and_advancing_one_period_only_reads_one_more() {
-    let mut cache = super::CountyRentCache::default();
+    let mut cache = CountyRentCache::default();
     let mut loaded = Vec::new();
     for through in [52, 52, 53] {
         let (markers, source) = readings(through, |period| period);
@@ -297,7 +297,7 @@ fn a_hot_request_uses_no_graph_and_advancing_one_period_only_reads_one_more() {
 #[test]
 fn a_changed_historical_envelope_is_read_again_and_a_stale_response_is_refused() {
     let (mut markers, source) = readings(28, |_| 20);
-    let base = super::CountyRentCache::default();
+    let base = CountyRentCache::default();
     let (_, cache) = base
         .refresh(marker(28), &markers, |missing| {
             Ok(source
@@ -332,7 +332,7 @@ fn a_changed_historical_envelope_is_read_again_and_a_stale_response_is_refused()
 #[test]
 fn a_changed_campaign_discards_every_cached_point() {
     let (mut markers, source) = readings(11, |_| 30);
-    let (_, cache) = super::CountyRentCache::default()
+    let (_, cache) = CountyRentCache::default()
         .refresh(marker(11), &markers, |_| Ok(source.clone()))
         .expect("first campaign");
     for point in &mut markers {
@@ -357,7 +357,7 @@ fn a_changed_campaign_discards_every_cached_point() {
 #[test]
 fn a_switch_to_known_only_forgets_full_observer_figures_before_testing_the_tick() {
     let (markers, samples) = readings(11, |_| 10);
-    let (_, mut cache) = super::CountyRentCache::default()
+    let (_, mut cache) = CountyRentCache::default()
         .refresh(marker(11), &markers, |_| Ok(samples.clone()))
         .expect("initial reading");
     assert_eq!(cache.begin(ObserverVisibility::FullObserver, 11), Ok(()));

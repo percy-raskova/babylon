@@ -2,6 +2,7 @@ use super::bills::Owing;
 use super::cut;
 use super::debt;
 use super::follow::{self, KeptBack, RowOffer};
+use super::grant_returns::{self, Returns};
 use super::kept::Kept;
 use super::programs;
 use super::CapitalContributionReceipt;
@@ -10,6 +11,7 @@ use super::DebtPeriod;
 use super::DistributionReceipt;
 use super::FoodAidClaim;
 use super::PublicAllocation;
+use super::PublicBudget;
 use super::PublicBudgetReceipt;
 use super::PublicDebtReceipt;
 use super::PublicDebtTerms;
@@ -19,6 +21,7 @@ use super::PublicTransferTreatment;
 use super::Result;
 use super::TaxReceipt;
 use crate::valuation::CostClose;
+use crate::GrantOpening;
 use crate::ReplenishmentPolicy;
 use crate::SiteId;
 use crate::{
@@ -47,7 +50,7 @@ struct BookedFunding<'a> {
 }
 /// One account's offers are sized only after earlier payers have paid.
 struct FundingPlan<'a> {
-    budget: &'a super::PublicBudget,
+    budget: &'a PublicBudget,
     rows: &'a [PublicAllocation],
     caps: Option<&'a [Option<Currency>]>,
     free: Currency,
@@ -138,7 +141,7 @@ impl FinancialClose {
         costs: &mut CostClose,
         movements: &mut Vec<MoneyTransferReceipt>,
         food_aid: &[FoodAidClaim],
-        grants: Option<&crate::GrantOpening>,
+        grants: Option<&GrantOpening>,
     ) -> Result<Self> {
         let mut result = Self {
             public_budgets: vec![],
@@ -210,7 +213,7 @@ impl FinancialClose {
         costs: &mut CostClose,
         movements: &mut Vec<MoneyTransferReceipt>,
         food_aid: &[FoodAidClaim],
-        grants: Option<&crate::GrantOpening>,
+        grants: Option<&GrantOpening>,
     ) -> Result<()> {
         // What the programs owe is read from the state as the period opens, before any payment.
         let dues = match &state.accounting {
@@ -250,7 +253,7 @@ impl FinancialClose {
                     .as_ref()
                     .ok_or(MaterialCircuitError::FinancialInvariant)?
                     .households;
-                super::grant_returns::Returns::new(opening, people)
+                Returns::new(opening, people)
             })
             .transpose()?;
         // Allocations are sorted by account, so each account's rows are contiguous and keep that order.
@@ -320,7 +323,7 @@ impl FinancialClose {
         &mut self,
         run: &mut FundingRun<'_>,
         plan: FundingPlan<'_>,
-        returns: Option<&mut super::grant_returns::Returns<'_>>,
+        returns: Option<&mut Returns<'_>>,
     ) -> Result<()> {
         let FundingPlan {
             budget,
@@ -337,7 +340,7 @@ impl FinancialClose {
             };
             pool.reserve(rows, caps, budget.period_cap, free, protected)?
         } else {
-            super::grant_returns::none()
+            grant_returns::none()
         };
         let spendable = super::sub(free, reserved.funded)?;
         let books = debt.map(|(terms, book)| {
@@ -377,11 +380,7 @@ impl FinancialClose {
         }
     }
 
-    fn pay_returns(
-        &mut self,
-        run: &mut FundingRun<'_>,
-        pool: super::grant_returns::Returns<'_>,
-    ) -> Result<()> {
+    fn pay_returns(&mut self, run: &mut FundingRun<'_>, pool: Returns<'_>) -> Result<()> {
         for receipt in pool.receipts(run.period)? {
             let sender = AccountId::Public(receipt.public_account);
             run.movements.push(run.book.transfer_cash(

@@ -628,7 +628,7 @@ fn ordered_wage_changes_and_withheld_hours_reconcile_together() {
         Err(ProductionProjectionError::History),
         "a country without money cannot issue a wage order"
     );
-    let changes: [fn(&mut MaterialTickReceipts); 9] = [
+    let changes: [fn(&mut MaterialTickReceipts); 12] = [
         |r| r.rates.clear(),
         |r| r.rates[0].old_rate = r.rates[0].new_rate,
         |r| r.rates[0].rows += 1,
@@ -638,6 +638,9 @@ fn ordered_wage_changes_and_withheld_hours_reconcile_together() {
         |r| r.rates[0].new_rate = Currency::from_micro_units(0),
         |r| r.rates[0].site_id = SiteId::from_bytes([99; 32]),
         |r| r.withheld.clear(),
+        |r| r.withheld[0].rolls_hours += 1,
+        |r| r.withheld[0].period += 1,
+        |r| r.withheld.push(r.withheld[0]),
     ];
     for change in changes {
         let mut bad = receipt.clone();

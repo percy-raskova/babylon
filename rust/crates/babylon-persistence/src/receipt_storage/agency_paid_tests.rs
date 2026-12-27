@@ -12,8 +12,10 @@ use crate::state_storage::TypedLookup;
 use babylon_material_circuit::AccountId;
 use babylon_material_circuit::AgencyAttendanceInput;
 use babylon_material_circuit::AgencyAttendanceOutcome;
+use babylon_material_circuit::MaterialCatalog;
+use babylon_material_circuit::MaterialCircuitState;
 use babylon_material_circuit::MoneyTransferPurpose;
-use babylon_tick::material_world;
+use babylon_tick::material_world::{self, MaterialTickReceipts};
 
 #[test]
 fn actual_paid_close_survives_persistence_admission_and_roundtrip() {
@@ -214,7 +216,7 @@ fn round2_storage_refuses_payment_before_reservation() {
 fn common_harvest_and_cadre_survive_typed_storage_together() {
     use babylon_material_circuit::{
         CircuitAccounting, CommonHarvestOrder, OffTheJobOrder, PeriodOrders, PublicBudget,
-        PublicSpendingRule, StaffingMemberId,
+        PublicSpendingRule, RateOrder, StaffingMemberId, WithheldOrder,
     };
 
     let (catalog, mut opening) = control::opening_with_cash(20_000_000_000, 0);
@@ -234,7 +236,18 @@ fn common_harvest_and_cadre_survive_typed_storage_together() {
         cash_floor: control::money(0),
         rule: PublicSpendingRule::CashInProportion,
     });
+    let site_id = control::site(control::EMPLOYER);
+    let member_id = StaffingMemberId::from_bytes(site_id.as_bytes());
     let orders = PeriodOrders {
+        rates: vec![RateOrder {
+            site_id,
+            unit_id: control::unit(90),
+            rate: control::money(26_000_000),
+        }],
+        withheld: vec![WithheldOrder {
+            member_id,
+            share_bps: 5_000,
+        }],
         common_harvests: vec![CommonHarvestOrder {
             location: opening.final_demand_principals[0].location,
             good_id: control::good(control::FOOD),
@@ -246,9 +259,7 @@ fn common_harvest_and_cadre_survive_typed_storage_together() {
             .map(|(person, amount)| OffTheJobOrder {
                 organization,
                 person: [person; 32],
-                member_id: StaffingMemberId::from_bytes(
-                    control::site(control::EMPLOYER).as_bytes(),
-                ),
+                member_id,
                 hours: 160,
                 keep: control::money(amount),
             })
@@ -297,4 +308,32 @@ fn common_harvest_and_cadre_survive_typed_storage_together() {
     };
     assert!(paid.transfer_ordinal.is_some());
     assert!(looking.transfer_ordinal.is_none());
+    check_cadre_attendance(&catalog, &opening, &result.state, decoded);
+}
+
+fn check_cadre_attendance(
+    catalog: &MaterialCatalog,
+    opening: &MaterialCircuitState,
+    state: &MaterialCircuitState,
+    mut decoded: MaterialTickReceipts,
+) {
+    // Two people work full time for the organization. The strike covers half the remaining shift.
+    let [strike] = decoded.withheld.as_slice() else {
+        panic!("one group withholds its hours");
+    };
+    assert_eq!((strike.rolls_hours, strike.withheld_hours), (320, 160));
+    let reconcile = |receipt: &MaterialTickReceipts| {
+        crate::production_projection::validate_completed_labor(catalog, opening, state, receipt)
+    };
+    reconcile(&decoded).expect("the saved wage, cadre time and strike reconcile together");
+    decoded.off_the_job[0].hours -= 1;
+    assert!(
+        reconcile(&decoded).is_err(),
+        "a missing hour changes the shift"
+    );
+    decoded.off_the_job[0] = decoded.off_the_job[1];
+    assert!(
+        reconcile(&decoded).is_err(),
+        "one person cannot account for both absences"
+    );
 }

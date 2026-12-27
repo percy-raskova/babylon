@@ -215,10 +215,11 @@ fn maintenance_hours(
     ) {
         return Ok(available);
     }
-    // Hours withheld in a strike stay on the rolls and out of the offer.
+    // Full-time organizers and strikers stay on the rolls but cannot supply these hours.
     let available = available
         .checked_sub(
-            super::labor::withheld_hours(prior, receipt)?
+            super::labor::absences(prior, receipt)?
+                .by_unit
                 .get(&(binding.provider_site_id, binding.labor_unit_id))
                 .copied()
                 .unwrap_or(0),

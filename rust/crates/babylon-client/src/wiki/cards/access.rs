@@ -25,6 +25,7 @@ use babylon_practice_contract::{CausalEvent, EventCause, EventDecision, EventId}
 
 use crate::class_graph::read::{ClassGraphReading, ClassGraphRefusal, PageObservation};
 use crate::navigation::GodMode;
+use crate::observer_map3d::money_map;
 use crate::organizer::event_page::{self, PeriodRecord};
 use crate::ui::dossier_compose::{DossierSegment, DossierTone};
 use crate::wiki::card::{CardOutcome, CardRequest, ClassReading, OrganizerKnowledge};
@@ -249,19 +250,27 @@ pub(crate) fn with_material_cursor(
     }
 }
 
-/// Who stands on the other side of a payment or of labor passed on. The read names a company in words and any other
-/// account by its kind and code; the page says the kind.
-pub(crate) fn counterparty_words(label: Option<&str>) -> &str {
-    let Some(label) = label else {
-        return "Counterparty unnamed";
+/// The journal supplies either a company name or an account's place and trade.
+/// Use the money map's wording for the latter (ADR412). Unassigned labor has no account.
+pub(crate) fn counterparty_words(key: Option<&str>, label: Option<&str>) -> String {
+    let (Some(key), Some(label)) = (key, label) else {
+        return "Counterparty unnamed".to_owned();
     };
+    if key.starts_with("company:") && key != label {
+        return label.to_owned();
+    }
+    if let Some((place, trade)) = label.split_once('|') {
+        return money_map::account_words(key, place, trade, None);
+    }
     match label.split_once(':') {
         Some(("site_cash", _)) => "A workplace no company owns",
         Some(("household_cash", _)) => "A group of households",
         Some(("public_cash", _)) => "A government",
         Some(("organization_cash", _)) => "An organization",
+        _ if key == label => "Counterparty unnamed",
         _ => label,
     }
+    .to_owned()
 }
 
 /// The published period must be the exact committed observation the page
@@ -703,22 +712,25 @@ mod tests {
     #[test]
     fn an_account_no_company_owns_is_named_by_its_kind_and_never_by_its_code() {
         assert_eq!(
-            counterparty_words(Some("Food · National 1")),
+            counterparty_words(Some("company:1234"), Some("Food · National 1")),
             "Food · National 1"
         );
         assert_eq!(
-            counterparty_words(Some("public_cash:0c9ae50b")),
+            counterparty_words(Some("public_cash:0c9ae50b"), Some("public_cash:0c9ae50b")),
             "A government"
         );
         assert_eq!(
-            counterparty_words(Some("household_cash:85e6cef4")),
+            counterparty_words(
+                Some("household_cash:85e6cef4"),
+                Some("household_cash:85e6cef4")
+            ),
             "A group of households"
         );
         assert_eq!(
-            counterparty_words(Some("site_cash:45879977")),
+            counterparty_words(Some("site_cash:45879977"), Some("site_cash:45879977")),
             "A workplace no company owns"
         );
-        assert_eq!(counterparty_words(None), "Counterparty unnamed");
+        assert_eq!(counterparty_words(None, None), "Counterparty unnamed");
     }
 
     #[test]

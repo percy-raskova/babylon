@@ -41,7 +41,7 @@ pub(super) fn peer_label(
     };
     let label = label.filter(|&name| name != key);
     if let Some((place, what)) = label.and_then(|words| words.split_once('|')) {
-        return account_words(key, place, what, atlas);
+        return account_words(key, place, what, Some(atlas));
     }
     if let Some(name) = label {
         return name.into();
@@ -52,7 +52,7 @@ pub(super) fn peer_label(
         }
     }
     if key.contains(':') {
-        return account_words(key, "", "", atlas);
+        return account_words(key, "", "", Some(atlas));
     }
     key.into()
 }
@@ -60,7 +60,12 @@ pub(super) fn peer_label(
 /// What an account is: whose money it holds, and where. The journal tells an account's kind in its
 /// key and gives its place and its trade or company, and no other name, so households of one
 /// county read alike, as they are.
-fn account_words(key: &str, place: &str, what: &str, atlas: &CountyAtlas) -> String {
+pub(crate) fn account_words(
+    key: &str,
+    place: &str,
+    what: &str,
+    atlas: Option<&CountyAtlas>,
+) -> String {
     let holder = match key.split_once(':').map(|(kind, _)| kind) {
         Some("household_cash") => "Households".to_owned(),
         Some("site_cash" | "company_cash") if !what.is_empty() => what.to_owned(),
@@ -73,7 +78,7 @@ fn account_words(key: &str, place: &str, what: &str, atlas: &CountyAtlas) -> Str
     if place.is_empty() {
         holder
     } else {
-        format!("{holder}, {}", rail::location(Some(place), atlas))
+        format!("{holder}, {}", rail::place_name(place, atlas))
     }
 }
 

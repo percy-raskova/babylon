@@ -113,7 +113,7 @@ pub(crate) fn compose(page: &LaborFlowPage) -> Vec<Vec<DossierSegment>> {
 /// One returned counterparty row: its label, then the read's recorded
 /// inbound, outbound and internal hours.
 fn labor_row(row: &LaborFlowRow) -> Vec<DossierSegment> {
-    let label = access::counterparty_words(row.label.as_deref());
+    let label = access::counterparty_words(row.key.as_deref(), row.label.as_deref());
     vec![
         DossierSegment {
             text: format!("{label}  "),
@@ -262,6 +262,24 @@ mod tests {
             "Wayne County  in 0 hours | out 0 hours | within 1 hours"
         );
         assert_eq!(row_text(&rows[2]), RANKED_PAGE);
+    }
+
+    #[test]
+    fn workplace_card_names_the_trade_and_place_and_admits_a_missing_counterparty() {
+        let mut unreported = row("|", 1, directions("57828118968", "0", "0"));
+        unreported.key = None;
+        let mut service = row(
+            "foreign:west_asia_north_africa|Business services",
+            2,
+            directions("0", "8143522991", "0"),
+        );
+        service.key = Some("site_cash:0102".to_owned());
+        let rows = compose(&page(vec![unreported, service]));
+        assert_eq!(rows[0][0].text.trim(), "Counterparty unnamed");
+        assert_eq!(
+            rows[1][0].text.trim(),
+            "Business services, West Asia and North Africa"
+        );
     }
 
     #[test]

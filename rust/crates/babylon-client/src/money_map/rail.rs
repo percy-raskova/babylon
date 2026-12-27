@@ -54,12 +54,11 @@ pub(crate) const fn region_name(region: ForeignCounterpart) -> &'static str {
 
 /// A county by name and state, since thirty states have a Washington County. The background
 /// set holds every county of the map; one it lacked would go by the map's own name.
-fn county_name(geoid: &str, atlas: &CountyAtlas) -> String {
+fn county_name(geoid: &str, atlas: Option<&CountyAtlas>) -> String {
     background::county(geoid).map_or_else(
         || {
             atlas
-                .index_of_fips(geoid)
-                .and_then(|index| atlas.county(index))
+                .and_then(|map| map.index_of_fips(geoid).and_then(|index| map.county(index)))
                 .map_or_else(|| format!("County {geoid}"), |row| row.name.to_owned())
         },
         |article| article.title.clone(),
@@ -70,6 +69,11 @@ pub(crate) fn location(key: Option<&str>, atlas: &CountyAtlas) -> String {
     let Some(key) = key else {
         return "Location unreported".into();
     };
+    place_name(key, Some(atlas))
+}
+
+/// The workplace cards share the map's names but have no atlas resource.
+pub(super) fn place_name(key: &str, atlas: Option<&CountyAtlas>) -> String {
     match key.parse::<EconomicLocation>() {
         Ok(EconomicLocation::County(_)) => {
             let geoid = &key["county:".len()..];

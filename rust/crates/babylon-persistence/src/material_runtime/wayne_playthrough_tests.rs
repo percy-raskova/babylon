@@ -7,8 +7,10 @@
 //! advanced and committed to PostgreSQL. The shipped runtime founds every national game under the one
 //! session name `national-world`; this run takes the name from `BABYLON_PLAYTHROUGH_SESSION` so the three
 //! names of the economy criteria runs (`adjusted/national-tick`, `adjusted/tick-read`,
-//! `adjusted/tick-third`) can be played. Nothing is asserted beyond the runtime's own refusals: each
-//! period writes one JSON line to `BABYLON_PLAYTHROUGH_OUT`.
+//! `adjusted/tick-third`) can be played. Each period writes one JSON line to `BABYLON_PLAYTHROUGH_OUT`.
+//! With world checks on, `BABYLON_PLAYTHROUGH_PAUSE_BEFORE=N` stops after submitting turn N
+//! and recording its detached result. Unset it and set `BABYLON_PLAYTHROUGH_RESUME=1` in a fresh
+//! process to resolve that same command. Compare the two checkpoints, commitments, actions and tick identities.
 //!
 //! Run, one database per run (bootstrapped with `babylon-runtime bootstrap`):
 //! `BABYLON_RUNTIME_DSN=... BABYLON_PLAYTHROUGH_SESSION=adjusted/national-tick
@@ -32,6 +34,7 @@ use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_graph::stable_element::StableElementKey;
 use babylon_graph::substrate::GraphSubstrate;
+use babylon_kernel::content_digest;
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
@@ -45,11 +48,11 @@ use babylon_practice_contract::{
     OrderedPracticeActionBatch, OrganizationMemberId, OrganizerAidKind, OrganizerAllocation,
     OrganizerChoice, OrganizerCommand, OrganizerEngagement, OrganizerHearingOffer,
     OrganizerInquiry, OrganizerMeetingOrder, OrganizerPreview, OrganizerStrikeCall,
-    OrganizerStrikeForecast, OrganizerStrikeTerms, OrganizerView, PerceivedThreat, PositionKey,
-    TreeKind, ENGAGEMENT_HAND_MAX, ENGAGEMENT_PLAY_MAX, ENGAGEMENT_READINESS_UNITS,
-    ENGAGEMENT_UNUSED, ORGANIZER_MAX_ASKED_STEPS,
+    OrganizerStrikeForecast, OrganizerStrikeTerms, OrganizerView, PendingDetention,
+    PerceivedThreat, PositionKey, TreeKind, ENGAGEMENT_HAND_MAX, ENGAGEMENT_PLAY_MAX,
+    ENGAGEMENT_READINESS_UNITS, ENGAGEMENT_UNUSED, ORGANIZER_MAX_ASKED_STEPS,
 };
-use babylon_tick::material_replay::MaterialReplaySession;
+use babylon_tick::material_replay::{IdentifiedMaterialTick, MaterialReplaySession};
 use babylon_tick::material_staffing::EMPLOYED_POPULATION;
 use babylon_tick::material_world::{self, CityPdRegister, MaterialTickReceipts};
 use postgres::Config;
@@ -61,6 +64,7 @@ use crate::economic_catalog::{self, CapturedEconomicCatalog, EconomicOpening};
 use crate::identity::CampaignId;
 use crate::organizer_runtime::strike_ledger::{self, StrikeLedger};
 use crate::organizer_runtime::{OrganizerEngagementOffer, OrganizerSnapshot};
+use crate::runtime_session::RuntimeSessionErrorCode;
 
 /// The campaign of every run: each run has its own database.
 const CAMPAIGN: u128 = 0x0026_1631_7036;
@@ -648,12 +652,34 @@ fn shortage_prices(receipts: &MaterialTickReceipts) -> Value {
     })
 }
 
-/// Prepare the next period as the runtime will (its pending command and the same actions) and read its receipts,
-/// which must carry every workplace's books, with the digest of those receipts, so the record can prove they are the ones the runtime then commits.
+/// These fields must survive a process exit, including a command submitted after the last close.
+fn checkpoint(runtime: &DurableMaterialRuntime, snapshot: &OrganizerSnapshot) -> Value {
+    let session = runtime.session();
+    let world = session
+        .current_world_hash()
+        .expect("the saved world has an identity");
+    if let Some(tick) = runtime.tail() {
+        assert_eq!(tick.resolve_tick(), session.completed_tick());
+        assert_eq!(tick.result_world_hash(), world);
+    } else {
+        assert_eq!(session.completed_tick(), 0);
+    }
+    json!({
+        "world": world,
+        "register": session.material().digest(),
+        "tail": runtime.tail().map(IdentifiedMaterialTick::canonical_bytes),
+        "envelope": runtime.tail_envelope_digest(),
+        "snapshot": content_digest::sha256_of(&serde_json::to_vec(snapshot).expect("the snapshot encodes")),
+        "pending": snapshot.pending,
+    })
+}
+
+/// Prepare the same actions and command without publishing. Check every workplace's books
+/// and keep the full tick identity for comparison with the durable close.
 fn prepared_receipts(
     runtime: &DurableMaterialRuntime,
     actions: &OrderedPracticeActionBatch,
-) -> Result<(MaterialTickReceipts, [u8; 32]), String> {
+) -> Result<(MaterialTickReceipts, IdentifiedMaterialTick), String> {
     let next = runtime.session().completed_tick() + 1;
     let mut client = runtime
         .organizer_connection()
@@ -682,7 +708,7 @@ fn prepared_receipts(
         &receipts,
     )
     .map_err(|error| format!("the workplaces' hours: {error:?}"))?;
-    Ok((receipts, candidate.identity().receipt_digest()))
+    Ok((receipts, *candidate.identity()))
 }
 
 /// A resumed or incomplete run lacks the full receipt history. Keep the graph reading
@@ -1003,7 +1029,8 @@ fn city_pd_summary(pd: &CityPdRegister) -> Value {
         "last_adoption": record.memory.last_adoption_period,
     }));
     let detention = pd.detention.as_ref().map(|record| json!({
-        "held": record.held.iter().map(|held| truncated(format!("{:?}", held.detention), 200)).collect::<Vec<_>>(),
+        "held": record.held,
+        "pending_target": record.pending.as_ref().and_then(PendingDetention::target),
         "pending": record.pending.as_ref().map(|pending| truncated(format!("{pending:?}"), 200)),
         "watch": record.watch.as_ref().map(|watch| truncated(format!("{watch:?}"), 200)),
         "file_leads": record.file.len(),
@@ -1035,19 +1062,12 @@ fn city_pd_record(runtime: &DurableMaterialRuntime) -> Value {
     })
 }
 
-/// The scripted player: what the run remembers between periods.
-#[derive(Default)]
-struct Player {
-    /// The run's policy: `organize-at` (ADR360's loop: investigate, organize at the best forecast, call where
-    /// members exist) or `own-call` (call at the organizer's own workplace whenever none stands, contact there
-    /// while it stands, organize at the best forecast between calls).
-    policy: String,
-    strike_since: Option<u64>,
-    base_turn: u64,
-    /// Whether the organization has answered the county's hearing.
-    heard: bool,
-    /// The period of the last fight it chose, and what it knew when it chose it.
-    fought: Option<(u64, Value)>,
+/// Rebuild the player's memory from committed choices, even after a process exit.
+struct Player<'a> {
+    policy: &'a str,
+    last_fight: Option<u64>,
+    /// What the player knew when choosing a hand this turn.
+    fight: Option<Value>,
 }
 
 /// The turn of the first fight, and the turns a player leaves between two.
@@ -1533,7 +1553,31 @@ fn readied_for_a_sure_win(
         })
 }
 
-impl Player {
+impl<'a> Player<'a> {
+    fn at_turn(policy: &'a str, runtime: &DurableMaterialRuntime, actor: u64) -> Self {
+        let journal = runtime
+            .session()
+            .material()
+            .organizer_journal()
+            .expect("organizer journal");
+        let last_fight = journal
+            .periods
+            .iter()
+            .rev()
+            .find(|entry| {
+                entry
+                    .receipts
+                    .iter()
+                    .any(|r| r.actor_id == actor && matches!(r.choice, OrganizerChoice::Engage(_)))
+            })
+            .map(|entry| entry.period);
+        Self {
+            policy,
+            last_fight,
+            fight: None,
+        }
+    }
+
     /// The county workplace the policy investigates next, if any.
     fn investigates_next(&self, view: &OrganizerView) -> Option<OrganizerStrikeTerms> {
         if self.policy == NEWCOMER {
@@ -1577,11 +1621,8 @@ impl Player {
             .map(|notice| notice.held.iter().map(|row| row.node.to_string()).collect())
             .unwrap_or_default();
         // The county hearing comes first while it is open: it meets once.
-        if !self.heard {
-            if let Some((choice, allocation)) = open(previews, "hearing-joint-minutes") {
-                self.heard = true;
-                return (choice, allocation, "answer the county hearing once");
-            }
+        if let Some((choice, allocation)) = open(previews, "hearing-joint-minutes") {
+            return (choice, allocation, "answer the county hearing once");
         }
         if let Some(next) = line.iter().find(|slug| !held.contains(**slug)) {
             if let Some((choice, allocation)) = open(previews, &format!("declare:{next}")) {
@@ -1592,13 +1633,8 @@ impl Player {
             return picked;
         }
         let standing = view.strike.and_then(|notice| notice.call);
-        match (standing, self.strike_since) {
-            (Some(call), None) => self.strike_since = Some(call.called_period),
-            (None, Some(_)) => self.strike_since = None,
-            _ => {}
-        }
-        if let (Some(_), Some(since)) = (standing, self.strike_since) {
-            if period.saturating_sub(since) >= STRIKE_PATIENCE {
+        if let Some(call) = standing {
+            if period.saturating_sub(call.called_period) >= STRIKE_PATIENCE {
                 if let Some((choice, allocation)) = open(previews, "withdraw-strike") {
                     return (choice, allocation, "withdraw a call that has not won");
                 }
@@ -1687,11 +1723,10 @@ impl Player {
             "inquiry-maintenance",
             "remote-aid",
         ];
+        let turn = usize::try_from(period).expect("the period fits") % rotation.len();
         for offset in 0..rotation.len() {
-            let turn = usize::try_from(self.base_turn).unwrap_or(usize::MAX) % rotation.len();
             let label = rotation[(turn + offset) % rotation.len()];
             if let Some((choice, allocation)) = open(previews, label) {
-                self.base_turn += 1;
                 return (choice, allocation, "base loop");
             }
         }
@@ -1719,9 +1754,8 @@ impl Player {
         let newcomer = self.policy == NEWCOMER;
         if period < FIRST_FIGHT
             || self
-                .fought
-                .as_ref()
-                .is_some_and(|(last, _)| period < last + FIGHT_EVERY)
+                .last_fight
+                .is_some_and(|last| offer.period.saturating_sub(last) < FIGHT_EVERY)
         {
             return None;
         }
@@ -1783,7 +1817,7 @@ impl Player {
                 .map(|card| format!("{:?} {:?}", card.kind, card.strength)).collect::<Vec<_>>(),
         });
         println!("PLAY fight {note}");
-        self.fought = Some((period, note));
+        self.fight = Some(note);
         Some((
             OrganizerChoice::Engage(sealed(offer, hand)),
             OrganizerAllocation::None,
@@ -1862,6 +1896,14 @@ fn wayne_playthrough() {
     let resume = env("BABYLON_PLAYTHROUGH_RESUME").is_some();
     let policy = env("BABYLON_PLAYTHROUGH_POLICY").unwrap_or_else(|| "organize-at".to_owned());
     let read_world = env("BABYLON_PLAYTHROUGH_WORLD").is_some_and(|value| value == "on");
+    let pause_before: Option<u64> = env("BABYLON_PLAYTHROUGH_PAUSE_BEFORE")
+        .map(|text| text.parse().expect("turn at which to pause"));
+    if let Some(turn) = pause_before {
+        assert!(
+            read_world && (1..=periods).contains(&turn),
+            "pause requires a turn with a world check"
+        );
+    }
     let mut out = OpenOptions::new()
         .create(true)
         .append(resume)
@@ -1930,7 +1972,10 @@ fn wayne_playthrough() {
     });
     if resume {
         let completed = runtime.session().completed_tick();
-        writeln!(out, "{}", json!({"kind": "resume", "completed": completed, "policy": policy, "founded_s": founded_s}))
+        let snapshot = runtime
+            .organizer_snapshot()
+            .expect("the saved player view reopens");
+        writeln!(out, "{}", json!({"kind": "resume", "completed": completed, "policy": policy, "founded_s": founded_s, "checkpoint": checkpoint(&runtime, &snapshot)}))
             .expect("the resume is written");
         println!("PLAY resume session={name} line={line_name} policy={policy} completed {completed} opened {founded_s:.1}s");
     } else {
@@ -1940,16 +1985,6 @@ fn wayne_playthrough() {
         );
     }
 
-    let review_key = runtime
-        .session()
-        .material()
-        .county_review()
-        .and_then(|review| review.state().roster.rows.first().map(|row| row.key));
-    let mut player = Player {
-        policy: policy.clone(),
-        ..Player::default()
-    };
-    let mut nonce = 1_u64;
     let mut ledger =
         (read_strikes && runtime.session().completed_tick() == 0).then(StrikeLedger::default);
     loop {
@@ -1970,9 +2005,12 @@ fn wayne_playthrough() {
         if period >= periods {
             break;
         }
-        if resume && period >= 2 {
-            player.heard = true;
-        }
+        let mut player = Player::at_turn(&policy, &runtime, snapshot.view.actor_id);
+        let review_key = runtime
+            .session()
+            .material()
+            .county_review()
+            .and_then(|review| review.state().roster.rows.first().map(|row| row.key));
         let cash_open = organization_cash(&runtime);
         let snapshot_s = turn.elapsed().as_secs_f64();
         let previews: Vec<_> = offers(&snapshot, review_key)
@@ -1992,58 +2030,65 @@ fn wayne_playthrough() {
             })
             .collect();
         let offers_s = turn.elapsed().as_secs_f64() - snapshot_s;
-        let (choice, allocation, why) = if snapshot.pending.is_some() {
-            (
-                OrganizerChoice::Hold,
-                OrganizerAllocation::None,
-                "resumed: the period's command was already submitted",
-            )
+        let (commitment, why) = if let Some(saved) = &snapshot.pending {
+            (saved.clone(), "resume the submitted command")
         } else {
-            player.choose(line, &snapshot, &previews)
-        };
-        let meeting = if policy == "hold" {
-            OrganizerMeetingOrder::default()
-        } else {
-            Player::meeting(&snapshot, cash_open)
-        };
-        // Each period's nonces are its own (the command's nonce carries the period), so a resumed run starts high.
-        nonce = nonce.max(if resume { 1_000 } else { 1 });
-        let cmd = command(&runtime, choice, allocation, meeting.clone(), nonce);
-        nonce += 1;
-        let submitted = if snapshot.pending.is_some() {
-            Ok(period + 1)
-        } else {
-            runtime
-                .submit_organizer_command(&cmd)
-                .map(|commitment| commitment.resolves_period)
-                .map_err(|error| format!("{error:?}"))
-        };
-        let (submitted, choice, why) = match submitted {
-            Ok(resolves) => (Ok(resolves), choice, why),
-            Err(error) => {
-                // The chosen command was refused at admission: fall back to holding, as a player would.
-                let hold = command(
-                    &runtime,
-                    OrganizerChoice::Hold,
-                    OrganizerAllocation::None,
-                    meeting.clone(),
-                    nonce,
-                );
-                nonce += 1;
-                let again = runtime
-                    .submit_organizer_command(&hold)
-                    .map(|commitment| commitment.resolves_period)
-                    .map_err(|error| format!("{error:?}"));
-                (
-                    again.map_err(|second| format!("{error}; hold also refused: {second}")),
-                    OrganizerChoice::Hold,
-                    "the chosen command was refused at admission: hold",
-                )
+            let (choice, allocation, why) = player.choose(line, &snapshot, &previews);
+            let meeting = if policy == "hold" {
+                OrganizerMeetingOrder::default()
+            } else {
+                Player::meeting(&snapshot, cash_open)
+            };
+            // The second half of the nonce already identifies the period. Reserve zero for previews.
+            let next = period.checked_add(1).expect("the next period");
+            let cmd = command(&runtime, choice, allocation, meeting, next);
+            match runtime.submit_organizer_command(&cmd) {
+                Ok(accepted) => (accepted, why),
+                Err(RuntimeSessionErrorCode::OrganizerRefused) => {
+                    let hold = command(
+                        &runtime,
+                        OrganizerChoice::Hold,
+                        OrganizerAllocation::None,
+                        cmd.meeting,
+                        u64::MAX,
+                    );
+                    let accepted =
+                        runtime
+                            .submit_organizer_command(&hold)
+                            .unwrap_or_else(|second| {
+                                panic!("hold after refusal also failed: {second:?}")
+                            });
+                    player.fight = None;
+                    (
+                        accepted,
+                        "the chosen command was refused at admission: hold",
+                    )
+                }
+                Err(error) => panic!("command submission failed: {error:?}"),
             }
         };
+        assert_eq!(commitment.resolves_period, period + 1);
+        let choice = commitment.command.choice;
         let advance = Instant::now();
         let actions = runtime.next_action_batch().expect("the period's actions");
         let world = read_world.then(|| prepared_receipts(&runtime, &actions));
+        if pause_before == Some(commitment.resolves_period) {
+            let (_, expected) = world
+                .as_ref()
+                .expect("world check")
+                .as_ref()
+                .expect("a valid detached close");
+            let saved = runtime
+                .organizer_snapshot()
+                .expect("the accepted command is visible");
+            assert_eq!(saved.pending.as_ref(), Some(&commitment));
+            let pending = json!({
+                "kind": "pending", "commitment": commitment, "actions": actions.canonical_bytes(),
+                "expected_tick": expected.canonical_bytes(), "checkpoint": checkpoint(&runtime, &saved),
+            });
+            writeln!(out, "{pending}").expect("record the uninterrupted result before quitting");
+            return;
+        }
         if let Some(Ok((receipts, _))) = &world {
             if let Some(book) = &mut ledger {
                 book.period(runtime.session().material(), &receipts.withheld);
@@ -2055,13 +2100,23 @@ fn wayne_playthrough() {
         let committed = runtime.advance_and_commit(&mut CollectingSink::default(), &actions);
         let advance_s = advance.elapsed().as_secs_f64();
         let world = world.map(|prepared| match (prepared, &committed) {
-            (Ok((receipts, digest)), Ok(tick)) => {
+            (Ok((receipts, expected)), Ok(tick)) => {
+                assert_eq!(
+                    &expected, tick,
+                    "the committed close differs from the detached one"
+                );
+                assert_eq!(runtime.tail(), Some(tick));
+                assert_eq!(
+                    runtime
+                        .session()
+                        .current_world_hash()
+                        .expect("the closed world"),
+                    tick.result_world_hash()
+                );
                 let mut record = world_record(&economies, &receipts);
-                let matches = digest == tick.receipt_digest();
-                record["receipts_match"] = json!(matches);
-                if !matches {
-                    ledger = None;
-                }
+                record["receipts_match"] =
+                    json!(expected.receipt_digest() == tick.receipt_digest());
+                record["identity"] = json!(tick.canonical_bytes());
                 if read_strikes {
                     record["strikes"] = strikes_record(ledger.as_ref(), runtime.session());
                 }
@@ -2085,10 +2140,12 @@ fn wayne_playthrough() {
             "choice": serde_json::to_value(choice).unwrap_or(Value::Null),
             "choice_slug": match choice { OrganizerChoice::DeclareDoctrine { node } => Some(slug_of(node)), _ => None },
             "why": why,
-            "allocation": serde_json::to_value(allocation).unwrap_or(Value::Null),
-            "meeting": serde_json::to_value(&meeting).unwrap_or(Value::Null),
-            "fight": player.fought.as_ref().filter(|(at, _)| *at == period).map(|(_, note)| note),
-            "submitted": match &submitted { Ok(r) => json!({"resolves": r}), Err(e) => json!({"error": e}) },
+            "allocation": commitment.command.allocation,
+            "meeting": commitment.command.meeting,
+            "fight": player.fight,
+            "submitted": {"resolves": commitment.resolves_period},
+            "commitment": commitment,
+            "actions": actions.canonical_bytes(),
             "committed": match &committed { Ok(t) => json!({"tick": t}), Err(e) => json!({"error": e}) },
             "snapshot": view_record(&snapshot),
             "organization_cash_open": cash_open,
@@ -2109,6 +2166,13 @@ fn wayne_playthrough() {
         writeln!(out, "{record}").expect("the period is written");
         out.flush().expect("the record is flushed");
         assert!(!failed, "period {period} could not advance: {committed:?}");
+        if read_world {
+            assert_eq!(
+                record["world_close"]["receipts_match"], true,
+                "period {period}: {}",
+                record["world_close"]["error"]
+            );
+        }
         println!(
             "PLAY period {period} -> {} choice={} why=\"{why}\" advance {advance_s:.1}s turn {:.1}s",
             period + 1,
@@ -2117,19 +2181,19 @@ fn wayne_playthrough() {
         );
     }
     // The last close's snapshot, so the record holds what the player sees after the final period.
-    if let Ok(snapshot) = runtime.organizer_snapshot() {
-        let last = json!({
-            "kind": "final",
-            "abroad": serde_json::to_value(&snapshot.abroad).unwrap_or(Value::Null),
-            "land": serde_json::to_value(&snapshot.land).unwrap_or(Value::Null),
-            "snapshot": view_record(&snapshot),
-            "organization_cash": organization_cash(&runtime),
-            "people": people_at_work(&runtime, workplace_site),
-            "city_pd": city_pd_record(&runtime),
-            "seconds_total": started.elapsed().as_secs_f64(),
-        });
-        writeln!(out, "{last}").expect("the final record is written");
-    }
+    let snapshot = runtime.organizer_snapshot().expect("the final player view");
+    let last = json!({
+        "kind": "final",
+        "checkpoint": checkpoint(&runtime, &snapshot),
+        "abroad": serde_json::to_value(&snapshot.abroad).unwrap_or(Value::Null),
+        "land": serde_json::to_value(&snapshot.land).unwrap_or(Value::Null),
+        "snapshot": view_record(&snapshot),
+        "organization_cash": organization_cash(&runtime),
+        "people": people_at_work(&runtime, workplace_site),
+        "city_pd": city_pd_record(&runtime),
+        "seconds_total": started.elapsed().as_secs_f64(),
+    });
+    writeln!(out, "{last}").expect("the final record is written");
 }
 
 /// Scratch diagnosis: reopen a play-through's campaign at its last committed period, prepare the next period

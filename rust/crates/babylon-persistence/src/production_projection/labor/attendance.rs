@@ -3,7 +3,11 @@ use super::{
     Budgets, MaterialCircuitState, MaterialTickReceipts, Principal, ProductionProjectionError,
     Totals,
 };
-use babylon_material_circuit::{CircuitAccounting, MemberLaborUseReceipt};
+use babylon_kernel::currency::Currency;
+use babylon_material_circuit::{
+    CircuitAccounting, EmploymentTerms, LaborCompensation, MemberLaborUseReceipt, MonetaryCircuit,
+    RateReceipt,
+};
 use std::collections::{BTreeMap, BTreeSet};
 use std::result::Result as StdResult;
 type Result<T> = StdResult<T, ProductionProjectionError>;
@@ -52,15 +56,59 @@ pub(in crate::production_projection) fn withheld_hours(
     Ok(result)
 }
 
-pub(super) fn reconcile(
-    opening: &MaterialCircuitState,
+/// PF1 sets the rate before attendance. The order covers every wage row in its unit.
+/// The old rate is the first such wage in the opening book, even if the others differ.
+fn ordered_rates(
+    period: u64,
+    employment: &[EmploymentTerms],
+    orders: &[RateReceipt],
+) -> Result<BTreeMap<Principal, Currency>> {
+    let mut rates = BTreeMap::new();
+    for order in orders {
+        let key = (order.site_id, order.unit_id);
+        if order.period != period
+            || order.new_rate.micro_units() <= 0
+            || rates.insert(key, order.new_rate).is_some()
+        {
+            return Err(ProductionProjectionError::History);
+        }
+    }
+    if rates.is_empty() {
+        return Ok(rates);
+    }
+    let mut wages = BTreeMap::new();
+    for term in employment {
+        let key = (term.site_id, term.unit_id);
+        if let LaborCompensation::Wage(rate) = term.compensation {
+            if rates.contains_key(&key) {
+                let (_, count) = wages.entry(key).or_insert((rate, 0_u32));
+                *count = count
+                    .checked_add(1)
+                    .ok_or(ProductionProjectionError::Arithmetic)?;
+            }
+        }
+    }
+    for order in orders {
+        if wages.get(&(order.site_id, order.unit_id)) != Some(&(order.old_rate, order.rows)) {
+            return Err(ProductionProjectionError::History);
+        }
+    }
+    Ok(rates)
+}
+
+fn offered(rolls: u64, withheld: Option<&u64>) -> Result<u64> {
+    rolls
+        .checked_sub(withheld.copied().unwrap_or(0))
+        .ok_or(ProductionProjectionError::History)
+}
+
+/// Match each member to the opening rolls and the wage in force when work began.
+fn member_totals(
+    economy: &MonetaryCircuit,
+    period: u64,
     receipt: &MaterialTickReceipts,
-    actual: &Totals,
-    available: &Budgets,
-) -> Result<()> {
-    let CircuitAccounting::Monetary(economy) = &opening.accounting else {
-        return Ok(());
-    };
+) -> Result<BTreeMap<Principal, MemberUses>> {
+    let rates = ordered_rates(period, &economy.employment, &receipt.rates)?;
     let mut terms: BTreeMap<_, _> = economy
         .employment
         .iter()
@@ -69,7 +117,7 @@ pub(super) fn reconcile(
     let hours: BTreeMap<_, _> = economy
         .member_labor
         .iter()
-        .filter(|r| r.period == opening.period)
+        .filter(|r| r.period == period)
         .map(|r| (r.member_id, r.available_hours))
         .collect();
     let by_order: BTreeMap<_, _> = receipt
@@ -77,12 +125,6 @@ pub(super) fn reconcile(
         .iter()
         .map(|row| (row.member_id, row.withheld_hours))
         .collect();
-    let withheld = withheld_hours(opening, receipt)?;
-    let offered = |rolls: u64, withheld: Option<&u64>| {
-        rolls
-            .checked_sub(withheld.copied().unwrap_or(0))
-            .ok_or(ProductionProjectionError::History)
-    };
     let mut member_uses = BTreeMap::<Principal, MemberUses>::new();
     for row in &receipt.member_labor_use {
         let term = terms
@@ -90,9 +132,13 @@ pub(super) fn reconcile(
             .ok_or(ProductionProjectionError::History)?;
         row.validate()
             .map_err(|_| ProductionProjectionError::History)?;
-        if row.period != opening.period
+        let compensation = match (term.compensation, rates.get(&(term.site_id, term.unit_id))) {
+            (LaborCompensation::Wage(_), Some(rate)) => LaborCompensation::Wage(*rate),
+            (original, _) => original,
+        };
+        if row.period != period
             || (row.site_id, row.unit_id, row.payee, row.compensation)
-                != (term.site_id, term.unit_id, term.payee, term.compensation)
+                != (term.site_id, term.unit_id, term.payee, compensation)
             || row.available_hours
                 != offered(
                     hours.get(&row.member_id).copied().unwrap_or(0),
@@ -109,6 +155,23 @@ pub(super) fn reconcile(
     if !terms.is_empty() {
         return Err(ProductionProjectionError::History);
     }
+    Ok(member_uses)
+}
+
+pub(super) fn reconcile(
+    opening: &MaterialCircuitState,
+    receipt: &MaterialTickReceipts,
+    actual: &Totals,
+    available: &Budgets,
+) -> Result<()> {
+    let CircuitAccounting::Monetary(economy) = &opening.accounting else {
+        if !receipt.rates.is_empty() {
+            return Err(ProductionProjectionError::History);
+        }
+        return Ok(());
+    };
+    let withheld = withheld_hours(opening, receipt)?;
+    let mut member_uses = member_totals(economy, opening.period, receipt)?;
     let mut seen = BTreeSet::new();
     for row in &receipt.labor_use {
         let key = (row.site_id, row.unit_id);

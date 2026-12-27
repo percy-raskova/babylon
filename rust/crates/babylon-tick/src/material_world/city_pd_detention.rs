@@ -1,14 +1,12 @@
 //! City PD's detention act in its period (ADR344 R1 and R2, PER-385).
 //!
 //! The act opens once the State's tree holds the node that sets the
-//! `state-detain-known-organizer` tag. At the end of a period City PD decides
-//! whether to detain, from the force's paid time the tree's turn left: the
-//! best-documented member of its file who is not the organizer and is not
-//! already held. While its file gained a record naming that member in the
-//! last few periods it watches instead, and the record keeps the watch and
-//! each member's yield. A decision resolves in the next period, where the
-//! length is drawn. A detention in force stays on the register until the
-//! member is free.
+//! `state-detain-known-organizer` tag. City PD ranks the people in its file,
+//! excluding the organizer and anyone already held. If it can pay, it detains
+//! the first person whose public acts outnumber the new ties it learned
+//! through them in the last three periods (ADR422 M2). If nobody qualifies,
+//! it watches. The next period draws the length for the person named in the
+//! decision. The register keeps the detention until that person is free.
 //!
 //! Two things feed the file: the leads the organization's monthly meeting
 //! left when it let an act slide, and each public-venue record City PD holds
@@ -97,7 +95,8 @@ fn begin(
     };
     let target = pending
         .ranking
-        .first()
+        .iter()
+        .find(|row| row.participant_id == intent.target_member_id)
         .ok_or(CityPdRegisterError::Decision)?;
     if intent.resolve_period != period {
         return Err(CityPdRegisterError::Decision);

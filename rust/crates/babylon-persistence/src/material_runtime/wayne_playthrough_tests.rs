@@ -67,9 +67,9 @@ use crate::organizer_runtime::{OrganizerEngagementOffer, OrganizerSnapshot};
 use crate::runtime_session::RuntimeSessionErrorCode;
 
 /// The campaign of every run: each run has its own database.
-const CAMPAIGN: u128 = 0x0026_1631_7036;
+pub(super) const CAMPAIGN: u128 = 0x0026_1631_7036;
 /// The game's seed, as the runtime founds it.
-const SEED: i64 = 319;
+pub(super) const SEED: i64 = 319;
 /// Wayne County, Michigan.
 const WAYNE: &str = "26163";
 /// A call standing this many periods without a win is withdrawn.

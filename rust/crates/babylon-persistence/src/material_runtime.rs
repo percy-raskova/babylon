@@ -77,6 +77,8 @@ mod organization_locals_tests;
 
 #[cfg(test)]
 mod wayne_playthrough_tests;
+#[cfg(test)]
+mod wayne_replay_tests;
 
 #[cfg(test)]
 mod withdraw_live_tests;

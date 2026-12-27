@@ -105,7 +105,7 @@ pub(crate) fn publish(
         (MEMBER_HOURS, movement.organization_hours),
         (POLICE_HOURS, movement.repression_hours),
     ] {
-        write_changed(graph, node, field, value, &mut writes)?;
+        write_changed(graph, node, field, value, Some(0.0), &mut writes)?;
     }
     for (partner, name) in [
         (config.workplace_partner.actor_id, WORKPLACE_COMMITTEE),
@@ -118,7 +118,7 @@ pub(crate) fn publish(
         let node = material_staffing::resolve_node(graph, context, &key, "ORGANIZATION")
             .map_err(RosterGraphError::Graph)?;
         let holds = u64::from(state.in_agreement(partner, state.period));
-        write_changed(graph, node, IN_AGREEMENT, holds, &mut writes)?;
+        write_changed(graph, node, IN_AGREEMENT, holds, Some(0.0), &mut writes)?;
     }
     let mut sites = BTreeMap::new();
     for row in composition.bindings() {
@@ -127,7 +127,14 @@ pub(crate) fn publish(
             .unwrap_or_default();
         let node = material_staffing::resolve_node(graph, context, row.subject(), "BUSINESS")
             .map_err(RosterGraphError::Graph)?;
-        write_changed(graph, node, WORKPLACE_MEMBERS, there, &mut writes)?;
+        write_changed(
+            graph,
+            node,
+            WORKPLACE_MEMBERS,
+            there,
+            Some(0.0),
+            &mut writes,
+        )?;
         sites.insert(node, row.pool().site_id());
     }
     for (local, workplace) in graph.edges(ORGANIZES) {
@@ -136,8 +143,8 @@ pub(crate) fn publish(
             .and_then(|site| movement.workplaces.get(site))
             .copied()
             .unwrap_or_default();
-        write_changed(graph, local, MEMBER_HOURS, hours.given, &mut writes)?;
-        write_changed(graph, local, POLICE_HOURS, hours.against, &mut writes)?;
+        write_changed(graph, local, MEMBER_HOURS, hours.given, None, &mut writes)?;
+        write_changed(graph, local, POLICE_HOURS, hours.against, None, &mut writes)?;
     }
     if let Some((site, _)) = workplaces.pop_first() {
         return Err(RosterGraphError::UnknownWorkplace(site));
@@ -161,18 +168,20 @@ pub(crate) fn publish(
         .map_err(RosterGraphError::Audit)
 }
 
-/// A workplace no member ever worked at carries no count, which reads as 0.
+/// Unwritten counts read as zero. A new local has no measurement yet, so its
+/// first pair of hours must be written even when either or both are zero.
 fn write_changed(
     graph: &impl GraphSubstrate,
     node: NodeId,
     field: &'static str,
     count: u64,
+    unwritten: Option<f64>,
     writes: &mut Vec<PendingWrite>,
 ) -> Result<(), RosterGraphError> {
     let write =
         material_staffing::typed_write(node, field, count).map_err(RosterGraphError::Graph)?;
-    let stands = graph.node_attribute(node, field).unwrap_or(0.0);
-    if write.operand != WriteOperand::Real(stands) {
+    let previous = graph.node_attribute(node, field).ok().or(unwritten);
+    if previous.map(WriteOperand::Real).as_ref() != Some(&write.operand) {
         writes.push(write);
     }
     Ok(())

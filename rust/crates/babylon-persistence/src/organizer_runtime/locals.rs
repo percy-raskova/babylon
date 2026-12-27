@@ -13,6 +13,7 @@ use babylon_graph::substrate::{GraphSubstrate, NodeId};
 use babylon_kernel::opposition::Sides;
 use babylon_material_circuit::SiteId;
 use babylon_practice_contract::OrganizerStrikeTerms;
+use babylon_tick::company_graph;
 use babylon_tick::material_replay::MaterialReplaySession;
 use babylon_tick::roster_graph;
 use serde::{Deserialize, Serialize};
@@ -158,20 +159,72 @@ pub(crate) fn allies(session: &MaterialReplaySession<HypergraphStore>) -> Result
 /// through none and is left out.
 ///
 /// # Errors
-/// As [`standing`].
+/// As [`standing`]. Also refuses an incomplete or invalid pair of hours.
 pub(super) fn against_police(
     session: &MaterialReplaySession<HypergraphStore>,
 ) -> Result<Vec<LocalAgainstPolice>> {
     let graph = session.graph_session().graph();
-    let hours = |local, field| super::abroad::whole(graph, local, field).ok();
-    Ok(standing(session)?
-        .into_iter()
-        .filter_map(|(node, local)| {
-            Some(LocalAgainstPolice {
-                workplace: local.workplace,
-                police_hours: hours(node, roster_graph::POLICE_HOURS)?,
-                member_hours: hours(node, roster_graph::MEMBER_HOURS)?,
-            })
-        })
-        .collect())
+    let mut locals = Vec::new();
+    for (node, local) in standing(session)? {
+        if let Some(hours) = measured_hours(graph, node, local.workplace)? {
+            locals.push(hours);
+        }
+    }
+    Ok(locals)
+}
+
+fn measured_hours(
+    graph: &HypergraphStore,
+    node: NodeId,
+    workplace: OrganizerStrikeTerms,
+) -> Result<Option<LocalAgainstPolice>> {
+    let refused = RuntimeSessionErrorCode::StorageRefused;
+    match (
+        graph.node_attribute(node, roster_graph::POLICE_HOURS),
+        graph.node_attribute(node, roster_graph::MEMBER_HOURS),
+    ) {
+        (Err(_), Err(_)) if graph.node_exists(node) => Ok(None),
+        (Ok(police), Ok(members)) => Ok(Some(LocalAgainstPolice {
+            workplace,
+            police_hours: company_graph::whole_number(police).ok_or(refused)?,
+            member_hours: company_graph::whole_number(members).ok_or(refused)?,
+        })),
+        _ => Err(refused),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_local_with_incomplete_or_fractional_hours_is_not_newborn() {
+        let mut graph = HypergraphStore::new();
+        let local = graph.add_node("ORGANIZATION").expect("local");
+        let workplace = OrganizerStrikeTerms {
+            site_id: [1; 32],
+            unit_id: [2; 32],
+        };
+        let read = |graph: &HypergraphStore| measured_hours(graph, local, workplace);
+        let refused = Err(RuntimeSessionErrorCode::StorageRefused);
+        graph
+            .update_node(local, roster_graph::POLICE_HOURS, 0.0)
+            .expect("paid hours");
+        assert_eq!(read(&graph), refused);
+        graph
+            .update_node(local, roster_graph::MEMBER_HOURS, 0.5)
+            .expect("malformed hours");
+        assert_eq!(read(&graph), refused);
+        graph
+            .update_node(local, roster_graph::MEMBER_HOURS, 0.0)
+            .expect("member hours");
+        assert_eq!(
+            read(&graph),
+            Ok(Some(LocalAgainstPolice {
+                workplace,
+                member_hours: 0,
+                police_hours: 0,
+            }))
+        );
+    }
 }

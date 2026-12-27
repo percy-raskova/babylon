@@ -138,6 +138,53 @@ fn join(
     joined.expect("the slice joined")
 }
 
+fn check_first_measurement(session: &mut Session, workplace: OrganizerStrikeTerms) {
+    // A local founded at the close has no hours yet. At the next close its own
+    // work must stay with that workplace even when City PD spent nothing there.
+    assert_eq!(detention::contradictions_of(session).locals, []);
+    let contacts = &session
+        .material()
+        .organizer_journal()
+        .and_then(|journal| journal.latest())
+        .and_then(|entry| entry.meeting.as_ref())
+        .expect("the founding meeting")
+        .member_contacts;
+    let given = contacts
+        .iter()
+        .filter(|row| row.workplace == workplace)
+        .map(|row| row.hours_given().expect("the contact hours fit"))
+        .sum::<u64>();
+    assert!(
+        given > 0,
+        "the members made contacts at the first workplace"
+    );
+    detention::advance_ordering(session, None);
+    let page = detention::contradictions_of(session);
+    let [part] = page.locals.as_slice() else {
+        panic!(
+            "the local gave {given} hours but the page lists {:?}",
+            page.locals
+        );
+    };
+    assert_eq!(part.workplace, workplace);
+    assert_eq!((part.member_hours, part.police_hours), (given, 0));
+
+    let next = |session: &Session| {
+        *session
+            .prepare_advance_with_organizer(&fixture::actions(session, None), None)
+            .expect("the turn after the measurement prepares")
+            .identity()
+    };
+    let uninterrupted = next(session);
+    detention::restore_with_book(session, |_, _, _| {});
+    assert_eq!(next(session), uninterrupted, "the measured local replays");
+    assert_eq!(
+        detention::contradictions_of(session).locals,
+        page.locals,
+        "restoring the checkpoint retained the measured zero"
+    );
+}
+
 #[test]
 fn a_local_stands_where_three_members_work_grows_with_them_and_ends_when_they_leave() {
     let foundation = bail::game_foundation("national-organization-locals");
@@ -172,8 +219,9 @@ fn a_local_stands_where_three_members_work_grows_with_them_and_ends_when_they_le
         "the organizer's own and the five who joined: {all}"
     );
 
-    // Two more join there; the local that stands counts them, and no second one is founded.
-    detention::advance_ordering(&mut session, None);
+    check_first_measurement(&mut session, first.0);
+
+    // Two more join there. The local that stands counts them, and no second one is founded.
     let book = session
         .material()
         .organizer_state()
@@ -206,6 +254,7 @@ fn a_local_stands_where_three_members_work_grows_with_them_and_ends_when_they_le
     }
     detention::advance_ordering(&mut session, None);
     assert_eq!(locals(&session), [], "the local ended with its members");
+    assert_eq!(detention::contradictions_of(&session).locals, []);
     assert_eq!(roster(&session), all - 3);
 
     // Members who come back found a new local; the name of the one that ended is never used again.
@@ -215,6 +264,7 @@ fn a_local_stands_where_three_members_work_grows_with_them_and_ends_when_they_le
     assert_eq!(again.len(), 1);
     assert_eq!(again[0].workplace, local.workplace);
     assert_ne!(again[0].name, local.name);
+    assert_eq!(detention::contradictions_of(&session).locals, []);
 }
 
 /// The organizations in one coalition, by name; empty where none stands.

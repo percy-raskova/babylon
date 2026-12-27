@@ -384,19 +384,19 @@ fn hours_sent_away_from_the_workplace_do_not_count_as_meeting_its_workers() {
         on_common_land: false,
     };
     let site = SiteId::from_bytes([1; 32]);
-    movement.record_contacts(&contacts);
+    movement.record_contacts(&contacts, &[]);
     contacts.at_doors = false;
     contacts.on_common_land = true;
-    movement.record_contacts(&contacts);
+    movement.record_contacts(&contacts, &[]);
     contacts.on_common_land = false;
     contacts.at_prison = Some(OrganizerPrisonWork {
         prison: 1,
         to: OrganizerPrisonHours::Study,
     });
-    movement.record_contacts(&contacts);
+    movement.record_contacts(&contacts, &[]);
     assert_eq!(movement.reached_at(site), 0);
     contacts.at_prison = None;
-    movement.record_contacts(&contacts);
+    movement.record_contacts(&contacts, &[]);
     assert_eq!(movement.reached_at(site), 3);
     assert_eq!(movement.organization_hours, 24);
     assert_eq!(movement.workplaces[&site].given, 24);

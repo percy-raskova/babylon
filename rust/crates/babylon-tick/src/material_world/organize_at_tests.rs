@@ -19,8 +19,10 @@ use babylon_material_circuit::{
 use babylon_practice_contract::{
     EventId, MemberRole, MemberSlice, OffTheJob, OrganizationBook, OrganizationInvitation,
     OrganizationMember, OrganizationMemberId, OrganizationOffTheJobFacts, OrganizationPoolFacts,
-    OrganizationRoster, OrganizerConfig, OrganizerCountyWorkplace, OrganizerDuesTerms,
-    OrganizerState, OrganizerStrikeCall, OrganizerStrikeTerms, SliceApart, SlideRecord,
+    OrganizationRoster, OrganizerAssignedWorkRow, OrganizerConfig, OrganizerCountyWorkplace,
+    OrganizerDuesTerms, OrganizerMeetingReceipt, OrganizerPeriodJournal,
+    OrganizerPeriodJournalEntries, OrganizerState, OrganizerStrikeCall, OrganizerStrikeTerms,
+    SliceApart, SlideRecord, StateForces,
 };
 
 use super::organization_workplace::{self, Reading};
@@ -976,4 +978,162 @@ fn a_period_of_full_time_work_is_paid_recorded_and_shown_to_the_meeting() {
             keep_micros: 0
         })
     );
+}
+
+fn meeting_record(period: u64) -> OrganizerMeetingReceipt {
+    OrganizerMeetingReceipt {
+        receipt_id: [1; 32],
+        period,
+        decision_digest: [2; 32],
+        first_ordinal: 0,
+        choices: vec![],
+        hours_spent: 0,
+        time_use: vec![],
+        leads: vec![],
+        split_pressures: vec![],
+        membership: vec![],
+        invitations: vec![],
+        assigned_work: vec![],
+        acts: vec![],
+        detentions: vec![],
+        member_contacts: vec![],
+        learners: vec![],
+        full_time: vec![],
+    }
+}
+
+/// Only one cadre still worked at the employer during the meeting. The following
+/// period's roster has already taken that cadre off the job.
+#[test]
+fn local_hours_follow_the_job_during_the_meeting_and_preserve_public_reach() {
+    use crate::class_orientation::Movement;
+    use babylon_practice_contract::{
+        OrganizerFullTimeRow, OrganizerFullTimeTurn, OrganizerMemberContactHours,
+        OrganizerMemberContacts,
+    };
+
+    let (config, mut state) = organized(DonorsSlice::Member);
+    let [worker, paid] = with_cadre_off_the_job(
+        &mut state,
+        config.controlled_actor_id,
+        [Some(OffTheJob::FullTime { since: 6 }), FULL_TIME],
+    );
+    state.period = 5;
+    let crew = state
+        .organization
+        .as_ref()
+        .expect("the book")
+        .roster
+        .members()
+        .find(|member| member.role == MemberRole::Supporter)
+        .expect("the crew");
+    let workplace = config.county_workplaces[0].workplace;
+    let site = agency_control::site(agency_control::EMPLOYER);
+    let mut last = OrganizerPeriodJournalEntries::new(5);
+    let mut meeting = meeting_record(last.period);
+    meeting.assigned_work = [worker, paid]
+        .into_iter()
+        .map(|member| OrganizerAssignedWorkRow {
+            member,
+            assigned_hours: 2,
+            delivered_hours: 2,
+        })
+        .collect();
+    meeting.member_contacts = vec![OrganizerMemberContacts {
+        workplace,
+        receipt_id: [3; 32],
+        hours: [(crew.id, 4), (paid, 158)]
+            .into_iter()
+            .map(|(member, hours)| OrganizerMemberContactHours {
+                member,
+                household: crew.household,
+                hours,
+            })
+            .collect(),
+        households_reached: 81,
+        at_doors: false,
+        at_prison: None,
+        on_common_land: false,
+    }];
+    meeting.full_time = vec![OrganizerFullTimeRow {
+        member: paid,
+        turn: OrganizerFullTimeTurn::Worked,
+        hours: 160,
+        keep_micros: slice_strike_pay().micro_units(),
+    }];
+    last.meeting = Some(meeting);
+    let journal = OrganizerPeriodJournal {
+        periods: vec![last],
+    };
+    let movement = Movement::read(&state, Some(&journal), None, &StateForces::default(), &[])
+        .expect("an organization");
+    assert_eq!(movement.reached_at(site), 81);
+    assert_eq!(movement.organization_hours, 166);
+    assert_eq!(
+        movement.workplaces[&site].given, 6,
+        "four crew hours and two internal hours"
+    );
+}
+
+#[test]
+fn losing_a_learner_after_delivery_keeps_the_work_with_the_original_crew() {
+    use crate::class_orientation::Movement;
+    use babylon_practice_contract::{
+        MembershipDecision, OrganizerLearnerRow, OrganizerLearnerTurn, OrganizerMembershipRow,
+    };
+
+    let (config, mut state) = organized(DonorsSlice::Member);
+    with_cadre_off_the_job(&mut state, config.controlled_actor_id, [None, None]);
+    let book = state.organization.as_mut().expect("the book");
+    let crew = book
+        .roster
+        .members()
+        .find(|member| member.role == MemberRole::Supporter)
+        .expect("the crew");
+    let (trained, learner) = book.roster.with_learner(crew.id, 5).expect("one learns");
+    assert_ne!(learner, crew.id);
+    let mut began = meeting_record(5);
+    began.membership.push(OrganizerMembershipRow {
+        household: crew.household,
+        slice: crew.slice,
+        decision: MembershipDecision::Stay,
+        decision_receipt: [3; 32],
+        prompted_by: EventId([4; 32]),
+        pay_per_period_micros: 0,
+        brought_micros: 0,
+    });
+    began.learners.push(OrganizerLearnerRow {
+        member: learner,
+        came_out_of: Some(crew.id),
+        turn: OrganizerLearnerTurn::Worked,
+        struggled: false,
+        turns: 1,
+        struggle: None,
+        became_cadre: false,
+    });
+    let mut delivered = meeting_record(6);
+    delivered.assigned_work.push(OrganizerAssignedWorkRow {
+        member: learner,
+        assigned_hours: 2,
+        delivered_hours: 2,
+    });
+    let journal = OrganizerPeriodJournal {
+        periods: [began, delivered]
+            .into_iter()
+            .map(|meeting| {
+                let mut entry = OrganizerPeriodJournalEntries::new(meeting.period);
+                entry.meeting = Some(meeting);
+                entry
+            })
+            .collect(),
+    };
+    book.roster = trained
+        .without_member(learner)
+        .expect("the loss after delivery");
+    state.period = 6;
+    let movement = Movement::read(&state, Some(&journal), None, &StateForces::default(), &[])
+        .expect("the organization");
+    let site = agency_control::site(agency_control::EMPLOYER);
+    assert_eq!(movement.organization_hours, 2);
+    assert_eq!(movement.workplaces[&site].given, 2);
 }

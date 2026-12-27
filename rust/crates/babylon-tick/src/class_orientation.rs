@@ -57,8 +57,8 @@ use babylon_material_circuit::{
 };
 use babylon_practice_contract::{
     CityPdOutcome, EngagementInformant, EngagementSanctuary, ForceKind, OrganizationBook,
-    OrganizationMemberId, OrganizerMemberContacts, OrganizerPeriodJournal, OrganizerState,
-    StateForces, StrikeLine,
+    OrganizationMemberId, OrganizerFullTimeRow, OrganizerMemberContacts, OrganizerPeriodJournal,
+    OrganizerPeriodJournalEntries, OrganizerState, StateForces, StrikeLine,
 };
 use std::collections::BTreeMap;
 use std::fmt::Formatter;
@@ -188,7 +188,7 @@ impl Concession {
 /// The hours of one workplace's part in the movement's fight with the forces, in one period.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct WorkplaceHours {
-    /// What the members who work there gave: their contacts there and their struck hours.
+    /// What members who work there gave in assignments, contacts and struck hours.
     pub given: u64,
     /// What a force spent on detaining them.
     pub against: u64,
@@ -206,14 +206,13 @@ pub struct Movement {
     /// The people its members talked with at each workplace last period.
     pub talked_with: BTreeMap<SiteId, u64>,
     /// O: the hours the organization's members gave last period, their assigned work delivered
-    /// and their contacts at their own workplaces.
+    /// and their contacts, including hours sent away from work.
     pub organization_hours: u64,
     /// R: the paid hours City PD and the forces above it spent against the organization last
     /// period, its completed visits and each detention begun then at its force's hours.
     pub repression_hours: u64,
     /// The part of both that belongs to one workplace, by workplace (ADR423). The organizer's own hours, those of a
-    /// group on the roster whole and City PD's visits belong to the organization alone, so the parts add up to no
-    /// more than the whole.
+    /// group on the roster whole, cadre off the job and City PD's visits belong to the organization alone.
     pub workplaces: BTreeMap<SiteId, WorkplaceHours>,
     /// What the organization's fund paid each household's members last period, in micro-units.
     pub provision: BTreeMap<FinalDemandPrincipalId, u128>,
@@ -251,17 +250,68 @@ impl Movement {
         }
     }
 
-    /// All member hours count toward the movement, including the hours sent away from work.
-    /// Only conversations at the workplace count as meeting its workers.
-    fn record_contacts(&mut self, contacts: &OrganizerMemberContacts) {
-        let given = contacts.hours_given().unwrap_or(u64::MAX);
-        self.organization_hours = self.organization_hours.saturating_add(given);
+    /// The crew's workplace gets its hours even if the meeting sends it elsewhere.
+    /// Cadre off the job can still meet workers there on the organization's time.
+    fn record_contacts(
+        &mut self,
+        contacts: &OrganizerMemberContacts,
+        away: &[OrganizerFullTimeRow],
+    ) {
         let site = SiteId::from_bytes(contacts.workplace.site_id);
-        let there = self.workplaces.entry(site).or_default();
-        there.given = there.given.saturating_add(given);
+        for row in &contacts.hours {
+            self.organization_hours = self.organization_hours.saturating_add(row.hours);
+            if on_the_job(away, row.member) {
+                let there = self.workplaces.entry(site).or_default();
+                there.given = there.given.saturating_add(row.hours);
+            }
+        }
         if !contacts.at_doors && !contacts.on_common_land && contacts.at_prison.is_none() {
             let met = self.talked_with.entry(site).or_default();
             *met = met.saturating_add(contacts.households_reached);
+        }
+    }
+
+    fn record_period(
+        &mut self,
+        book: &OrganizationBook,
+        journal: &OrganizerPeriodJournal,
+        city_pd: Option<&CityPdRegister>,
+        forces: &StateForces,
+    ) {
+        let Some(last) = journal.latest() else {
+            return;
+        };
+        // The roster already carries the next meeting's orders. Use the period
+        // that earned these hours, including a last period spent looking for work.
+        let away = last
+            .meeting
+            .as_ref()
+            .map_or(&[][..], |meeting| meeting.full_time.as_slice());
+        if let Some(meeting) = &last.meeting {
+            for row in &meeting.assigned_work {
+                self.organization_hours =
+                    self.organization_hours.saturating_add(row.delivered_hours);
+                if let Some(site) = member_site(book, row.member, away, &journal.periods) {
+                    let there = self.workplaces.entry(site).or_default();
+                    there.given = there.given.saturating_add(row.delivered_hours);
+                }
+            }
+            for contacts in &meeting.member_contacts {
+                self.record_contacts(contacts, away);
+            }
+        }
+        if let Some(pd) = city_pd {
+            self.repression_hours = visit_hours(pd, last.period);
+            for (participant, hours) in detention_hours(pd, forces, last.period) {
+                self.repression_hours = self.repression_hours.saturating_add(hours);
+                let member = OrganizationMemberId::from_bytes(participant);
+                // A detention can precede a resignation in this meeting. A member
+                // who left earlier no longer belongs to the workplace local.
+                if let Some(site) = member_site(book, member, away, std::slice::from_ref(last)) {
+                    let there = self.workplaces.entry(site).or_default();
+                    there.against = there.against.saturating_add(hours);
+                }
+            }
         }
     }
 
@@ -309,32 +359,8 @@ impl Movement {
                 }
             }
         }
-        if let Some(last) = journal.and_then(OrganizerPeriodJournal::latest) {
-            if let Some(meeting) = &last.meeting {
-                for row in &meeting.assigned_work {
-                    movement.organization_hours = movement
-                        .organization_hours
-                        .saturating_add(row.delivered_hours);
-                }
-                for contacts in &meeting.member_contacts {
-                    movement.record_contacts(contacts);
-                }
-            }
-            if let Some(pd) = city_pd {
-                movement.repression_hours = visit_hours(pd, last.period);
-                for (participant, hours) in detention_hours(pd, forces, last.period) {
-                    movement.repression_hours = movement.repression_hours.saturating_add(hours);
-                    let slice = book
-                        .roster
-                        .member(OrganizationMemberId::from_bytes(participant))
-                        .and_then(|member| member.slice);
-                    if let Some(slice) = slice {
-                        let site = SiteId::from_bytes(slice.site_id);
-                        let there = movement.workplaces.entry(site).or_default();
-                        there.against = there.against.saturating_add(hours);
-                    }
-                }
-            }
+        if let Some(journal) = journal {
+            movement.record_period(book, journal, city_pd, forces);
         }
         for row in &book.brought {
             if row.benefit.period != state.period || row.benefit.money_micros <= 0 {
@@ -347,6 +373,51 @@ impl Movement {
         }
         Some(movement)
     }
+}
+
+fn on_the_job(away: &[OrganizerFullTimeRow], member: OrganizationMemberId) -> bool {
+    away.binary_search_by_key(&member, |row| row.member)
+        .is_err()
+}
+
+/// A slice keeps its workplace for its lifetime. Only a member no longer
+/// on the roster needs the meeting record. In particular, an engagement
+/// can kill a cadre after delivery. Trace a learner back to the crew it left.
+fn member_site(
+    book: &OrganizationBook,
+    mut member: OrganizationMemberId,
+    away: &[OrganizerFullTimeRow],
+    periods: &[OrganizerPeriodJournalEntries],
+) -> Option<SiteId> {
+    if !on_the_job(away, member) {
+        return None;
+    }
+    if let Some(current) = book.roster.member(member) {
+        return current.slice.map(|slice| SiteId::from_bytes(slice.site_id));
+    }
+    for meeting in periods
+        .iter()
+        .rev()
+        .filter_map(|entry| entry.meeting.as_ref())
+    {
+        if let Some(crew) = meeting
+            .learners
+            .iter()
+            .find(|row| row.member == member)
+            .and_then(|row| row.came_out_of)
+        {
+            member = crew;
+        }
+        for row in &meeting.membership {
+            let Some(slice) = row.slice else { continue };
+            if OrganizationMemberId::derive_slice(book.roster.organization(), row.household, &slice)
+                == member
+            {
+                return Some(SiteId::from_bytes(slice.site_id));
+            }
+        }
+    }
+    None
 }
 
 /// The paid hours of City PD's visits completed in `period`, at their attendance.

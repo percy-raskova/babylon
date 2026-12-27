@@ -111,6 +111,7 @@ pub(super) fn decode_public_budgets(
             [4] => PublicTransferTreatment::AgencyPayroll,
             [5] => PublicTransferTreatment::FederalGrantReturn,
             [6] => PublicTransferTreatment::StateGrantReturn,
+            [7] => PublicTransferTreatment::PlaceGrant,
             _ => return Err(MaterialWorldError::Wire),
         },
         priority: u32::from_be_bytes(c.take()?),
@@ -613,6 +614,25 @@ mod grant_return_tests {
 
     fn decode(bytes: &[u8]) -> Result<PublicBudgetReceipt> {
         decode_public_budgets(&mut ReceiptCursor { bytes, position: 0 }, TICK)
+    }
+
+    #[test]
+    fn a_ranked_place_grant_reconciles_only_its_paid_share() {
+        let row = PublicBudgetReceipt {
+            priority: 256,
+            treatment: PublicTransferTreatment::PlaceGrant,
+            paid: Currency::from_micro_units(5),
+            unfunded: Currency::from_micro_units(4),
+            ..grant(FederalGrantReturn)
+        };
+        let bytes = encode(&row).expect("a partially covered grant");
+        assert_eq!(bytes[TREATMENT], 7);
+        assert_eq!(decode(&bytes), Ok(row.clone()));
+        assert_eq!(
+            reconcile(std::slice::from_ref(&row), &[posting(&row)]),
+            Ok(())
+        );
+        assert_eq!(reconcile(&[row], &[]), Err(MaterialWorldError::Wire));
     }
 
     #[test]

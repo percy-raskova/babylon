@@ -390,7 +390,7 @@ fn fund(raw: Option<RawFund>, schema_8: bool) -> Result<Option<GameFundPolicy>, 
     }))
 }
 
-/// K5: the fund's grants to a part's funded public providers, sorted by part.
+/// K5: the fund's grants to public budgets, sorted by part.
 fn place_grants(
     raw: Option<Vec<RawPlaceGrant>>,
     schema_8: bool,

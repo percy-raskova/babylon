@@ -36,20 +36,10 @@ impl PublicBudgetReceipt {
                 Err(MaterialCircuitError::FinancialInvariant)
             };
         }
-        if !matches!(
-            (self.treatment, self.recipient),
-            (
-                PublicTransferTreatment::HouseholdIncomeSupport,
-                AccountId::Household(_)
-            ) | (
-                PublicTransferTreatment::ProviderOperatingGrant
-                    | PublicTransferTreatment::AgencyPayroll,
-                AccountId::Site(_)
-            ) | (
-                PublicTransferTreatment::AgencyAppropriation,
-                AccountId::Organization(_)
-            )
-        ) {
+        if !self
+            .treatment
+            .allows_row(self.public_account, self.recipient, self.priority)
+        {
             return Err(MaterialCircuitError::FinancialInvariant);
         }
         Ok(())

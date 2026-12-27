@@ -80,8 +80,9 @@ pub(super) fn wire(builder: &mut Builder<'_>) -> Result<()> {
             }
         }
     }
+    let advances = fund::place_grants(builder, &grants)?;
     provider_grants(builder, &grants, &mut budgets)?;
-    public_accounts(builder, budgets)?;
+    public_accounts(builder, budgets, &advances)?;
     regions_borrow_at_home(builder);
     Ok(())
 }
@@ -179,52 +180,25 @@ fn push_tax(
     Ok(())
 }
 
-/// Each funded public provider's grant, from its part's own body at priority 0; where the scenario has a
-/// place grant for the part, the fund pays the provider its part of the row and the body pays that much less.
+/// The place pays each provider's entire operating grant at priority zero.
 fn provider_grants(
     builder: &mut Builder<'_>,
     grants: &[(FinancialDomainId, SiteId, Currency)],
     budgets: &mut BTreeMap<FinancialDomainId, Currency>,
 ) -> Result<()> {
-    let from_fund = fund::place_grant_parts(builder, grants)?;
-    for (domain, site, grant) in grants {
-        let part = from_fund
-            .get(site)
-            .copied()
-            .unwrap_or_else(|| Currency::from_micro_units(0));
-        if part.micro_units() > 0 {
-            builder
-                .opening
-                .institutions
-                .public_allocations
-                .push(PublicAllocation {
-                    public_account: fund::fund_account(),
-                    recipient: AccountId::Site(*site),
-                    treatment: PublicTransferTreatment::ProviderOperatingGrant,
-                    priority: fund::PLACE_GRANT_PRIORITY,
-                    amount_per_period: part,
-                });
-        }
-        let own = Currency::from_micro_units(
-            grant
-                .micro_units()
-                .checked_sub(part.micro_units())
-                .ok_or(NationalOpeningError::Arithmetic)?,
-        );
-        if own.micro_units() > 0 {
-            builder
-                .opening
-                .institutions
-                .public_allocations
-                .push(PublicAllocation {
-                    public_account: domain.public_account(),
-                    recipient: AccountId::Site(*site),
-                    treatment: PublicTransferTreatment::ProviderOperatingGrant,
-                    priority: 0,
-                    amount_per_period: own,
-                });
-            add_budget(budgets, *domain, own)?;
-        }
+    for &(domain, site, amount_per_period) in grants {
+        builder
+            .opening
+            .institutions
+            .public_allocations
+            .push(PublicAllocation {
+                public_account: domain.public_account(),
+                recipient: AccountId::Site(site),
+                treatment: PublicTransferTreatment::ProviderOperatingGrant,
+                priority: 0,
+                amount_per_period,
+            });
+        add_budget(budgets, domain, amount_per_period)?;
     }
     Ok(())
 }
@@ -232,13 +206,37 @@ fn provider_grants(
 fn public_accounts(
     builder: &mut Builder<'_>,
     budgets: BTreeMap<FinancialDomainId, Currency>,
+    advances: &BTreeMap<FinancialDomainId, Currency>,
 ) -> Result<()> {
     for (domain, period_cap) in budgets {
         let account = domain.public_account();
+        // The opening precedes any close. Put the first period's grant here
+        // from the fund's reserve. Subsequent payments fund the next period.
+        let advance = advances
+            .get(&domain)
+            .copied()
+            .unwrap_or_else(|| Currency::from_micro_units(0));
+        if advance.micro_units() > 0 {
+            builder
+                .opening
+                .institutions
+                .public_allocations
+                .push(PublicAllocation {
+                    public_account: fund::fund_account(),
+                    recipient: AccountId::Public(account),
+                    treatment: PublicTransferTreatment::PlaceGrant,
+                    priority: fund::PLACE_GRANT_PRIORITY,
+                    amount_per_period: advance,
+                });
+        }
+        let own = period_cap
+            .checked_sub(advance)
+            .map_err(|_| NationalOpeningError::Arithmetic)?;
+        let reserve = super::amount(builder.policy.working_capital_periods, own)?;
         let location = domain.location;
         builder.opening.institutional_cash.push(CashAccount {
             id: AccountId::Public(account),
-            cash: super::amount(builder.policy.working_capital_periods, period_cap)?,
+            cash: super::sum_amount(reserve, advance)?,
         });
         builder
             .opening

@@ -304,15 +304,13 @@ impl FinancialClose {
                 }
             }
         }
-        if let Some(pool) = returns {
-            let mut run = FundingRun {
-                period,
-                book: &mut e.book,
-                costs,
-                movements,
-            };
-            self.pay_returns(&mut run, pool)?;
-        }
+        let mut run = FundingRun {
+            period,
+            book: &mut e.book,
+            costs,
+            movements,
+        };
+        self.settle_public_transfers(&mut run, returns)?;
         self.programs
             .sort_by(|a, b| (&a.program, a.recipient).cmp(&(&b.program, b.recipient)));
         Ok(())
@@ -380,8 +378,20 @@ impl FinancialClose {
         }
     }
 
-    fn pay_returns(&mut self, run: &mut FundingRun<'_>, pool: Returns<'_>) -> Result<()> {
-        for receipt in pool.receipts(run.period)? {
+    /// ADR331 G9. Every body funds its rows before it receives another body's
+    /// grant or return. Otherwise the payer's ID could buy a turn of extra spending.
+    fn settle_public_transfers(
+        &mut self,
+        run: &mut FundingRun<'_>,
+        returns: Option<Returns<'_>>,
+    ) -> Result<()> {
+        if let Some(pool) = returns {
+            self.public_budgets.extend(pool.receipts(run.period)?);
+        }
+        for receipt in &self.public_budgets {
+            if !matches!(receipt.recipient, AccountId::Public(_)) || receipt.paid == super::zero() {
+                continue;
+            }
             let sender = AccountId::Public(receipt.public_account);
             run.movements.push(run.book.transfer_cash(
                 sender,
@@ -391,8 +401,9 @@ impl FinancialClose {
             )?);
             run.costs
                 .public_transfer(sender, receipt.recipient, receipt.paid)?;
-            self.public_budgets.push(receipt);
         }
+        // Retain the original posting order for grant returns. The public
+        // receipts have their own canonical order on the wire.
         self.public_budgets
             .sort_by_key(|r| (r.public_account, r.priority, r.recipient, r.treatment));
         Ok(())
@@ -523,7 +534,7 @@ impl FinancialClose {
         let CircuitAccounting::Monetary(e) = &mut state.accounting else {
             return Ok(());
         };
-        let received = follow::received(
+        let mut received = follow::received(
             &self.taxes,
             &self.distributions,
             &self.company_distributions,
@@ -532,6 +543,16 @@ impl FinancialClose {
         for book in &mut e.financial.debt_books {
             let taken = received.get(&book.account).copied();
             book.close_period(taken.unwrap_or_else(super::zero));
+        }
+        // ADR362 R3 limits credit by taxes and payouts. A paid place grant adds
+        // spending money to the next budget, without raising the borrowing limit.
+        for row in &self.public_budgets {
+            if let (PublicTransferTreatment::PlaceGrant, AccountId::Public(account)) =
+                (row.treatment, row.recipient)
+            {
+                let amount = received.entry(account).or_insert_with(super::zero);
+                *amount = super::add(*amount, row.paid)?;
+            }
         }
         if !spends {
             follow::write_budgets(&mut e.financial.public_budgets, &received);
@@ -633,7 +654,8 @@ impl FinancialClose {
                 Err(MaterialCircuitError::FinancialInvariant)
             };
         }
-        if paid > super::zero() {
+        // Transfers between budgets settle together after every account has made its offers.
+        if paid > super::zero() && !matches!(r.recipient, AccountId::Public(_)) {
             let sender = AccountId::Public(r.public_account);
             run.movements.push(run.book.transfer_cash(
                 sender,

@@ -9,6 +9,7 @@ use super::money_circuit;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::{
     AccountId, MaterialCircuitState, PublicAccountId, PublicBudgetReceipt, PublicSpendingRule,
+    PublicTransferTreatment,
 };
 use std::collections::BTreeMap;
 
@@ -43,8 +44,8 @@ impl Group {
     }
 }
 
-/// Only a grant return has a public recipient. Keep both legs out of ordinary spending and revenue,
-/// including transfers between two counties in the same group.
+/// A place grant is fund spending and local revenue. Keep both legs of
+/// grant returns separate, even when two counties share a group.
 fn budget_payments(
     rows: &[PublicBudgetReceipt],
     group_of: &BTreeMap<PublicAccountId, usize>,
@@ -53,8 +54,13 @@ fn budget_payments(
     for row in rows {
         let paid = row.paid.micro_units();
         if let AccountId::Public(recipient) = row.recipient {
-            groups[group_of[&row.public_account]].returns_out += paid;
-            groups[group_of[&recipient]].returns_in += paid;
+            if row.treatment == PublicTransferTreatment::PlaceGrant {
+                groups[group_of[&row.public_account]].spent += paid;
+                groups[group_of[&recipient]].received += paid;
+            } else {
+                groups[group_of[&row.public_account]].returns_out += paid;
+                groups[group_of[&recipient]].returns_in += paid;
+            }
         } else if let Some(&index) = group_of.get(&row.public_account) {
             groups[index].spent += paid;
         }
@@ -69,7 +75,7 @@ const NAMES: [&str; 4] = [
 ];
 
 /// One line for the close just stepped: for each group that has an account, its accounts, their cash, what
-/// they received (taxes collected for them and payouts to them), what they spent (standing rows and programs
+/// they received (taxes, payouts and place grants), what they spent (standing rows and programs
 /// paid), any grant returns in and out, the standing rows and caps in thousand millions of dollars, then the
 /// accounts whose cap is under their rows' amounts and the accounts without cash.
 pub fn line(state: &MaterialCircuitState, stepped: &BenchPeriod) -> String {
@@ -170,7 +176,7 @@ pub fn line(state: &MaterialCircuitState, stepped: &BenchPeriod) -> String {
 fn grant_returns_are_two_sided_and_separate_from_spending_and_revenue() {
     use babylon_kernel::currency::Currency;
     use babylon_material_circuit::PublicTransferTreatment::{
-        FederalGrantReturn, ProviderOperatingGrant, StateGrantReturn,
+        FederalGrantReturn, PlaceGrant, ProviderOperatingGrant, StateGrantReturn,
     };
     use babylon_material_circuit::SiteId;
 
@@ -196,6 +202,12 @@ fn grant_returns_are_two_sided_and_separate_from_spending_and_revenue() {
             0,
             5,
         ),
+        PublicBudgetReceipt {
+            public_account: fund,
+            requested: Currency::from_micro_units(19),
+            unfunded: Currency::from_micro_units(6),
+            ..payment(PlaceGrant, AccountId::Public(county), 256, 13)
+        },
         payment(StateGrantReturn, AccountId::Public(neighbor), u32::MAX, 7),
         payment(FederalGrantReturn, AccountId::Public(fund), u32::MAX, 11),
     ];
@@ -204,10 +216,10 @@ fn grant_returns_are_two_sided_and_separate_from_spending_and_revenue() {
     }
     budget_payments(&rows, &group_of, &mut groups);
     let counties = &groups[0];
-    assert_eq!((counties.spent, counties.received), (5, 0));
+    assert_eq!((counties.spent, counties.received), (5, 13));
     assert_eq!((counties.returns_in, counties.returns_out), (7, 18));
     let national = &groups[3];
-    assert_eq!((national.spent, national.received), (0, 0));
+    assert_eq!((national.spent, national.received), (13, 0));
     assert_eq!((national.returns_in, national.returns_out), (11, 0));
     assert_eq!(groups[1].grant_returns(), "");
     let visible = Group {

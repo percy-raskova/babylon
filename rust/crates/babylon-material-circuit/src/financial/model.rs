@@ -95,6 +95,26 @@ pub enum PublicTransferTreatment {
     FederalGrantReturn = 5,
     /// Receipt only. A county's contribution to a state pool exceeds its resident share.
     StateGrantReturn = 6,
+    /// A ranked grant from the national fund to a place's next budget (ADR331 G9).
+    PlaceGrant = 7,
+}
+
+impl PublicTransferTreatment {
+    /// Returns arise from the close alone and cannot be standing allocations.
+    pub(super) fn allows_row(
+        self,
+        payer: PublicAccountId,
+        recipient: AccountId,
+        priority: u32,
+    ) -> bool {
+        match (self, recipient) {
+            (Self::HouseholdIncomeSupport, AccountId::Household(_))
+            | (Self::ProviderOperatingGrant | Self::AgencyPayroll, AccountId::Site(_))
+            | (Self::AgencyAppropriation, AccountId::Organization(_)) => true,
+            (Self::PlaceGrant, AccountId::Public(body)) => payer != body && priority != u32::MAX,
+            _ => false,
+        }
+    }
 }
 /// Lower captured priority numbers are funded first. Identity breaks ties.
 /// Capital support instead uses a finite `CapitalContributionOrder`; spending a

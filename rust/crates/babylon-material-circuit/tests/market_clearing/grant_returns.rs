@@ -117,8 +117,8 @@ fn fixture() -> (MaterialCatalog, MaterialCircuitState, GrantOpening) {
     }
     e.financial.public_allocations.push(PublicAllocation {
         public_account: public(2),
-        recipient: AccountId::Site(support::site(2)),
-        treatment: Treatment::ProviderOperatingGrant,
+        recipient: AccountId::Public(public(1)),
+        treatment: Treatment::PlaceGrant,
         priority: 256,
         amount_per_period: cash(100),
     });
@@ -440,5 +440,107 @@ fn interest_due_and_the_force_are_paid_in_order_before_an_unused_grant_returns()
             after.book.total_cash_and_reserves(),
             money(&due).book.total_cash_and_reserves()
         );
+    }
+}
+
+/// ADR331 G9. The order of the two public identifiers must not shorten the grant delay.
+fn grant_fixture(payer: u8, recipient: u8) -> (MaterialCatalog, MaterialCircuitState) {
+    let (catalog, mut state, _) = if recipient == 1 {
+        indebted_fixture(0)
+    } else {
+        fixture()
+    };
+    let f = &mut books(&mut state).financial;
+    f.public_allocations.retain(|r| {
+        r.public_account == public(recipient) && r.treatment == Treatment::HouseholdIncomeSupport
+    });
+    for budget in &mut f.public_budgets {
+        if budget.public_account == public(payer) {
+            budget.rule = PublicSpendingRule::CashInProportion;
+            budget.period_cap = cash(0);
+            budget.cash_floor = cash(750);
+        } else if budget.public_account == public(recipient) {
+            budget.cash_floor = cash(800);
+            budget.period_cap = cash(100);
+        }
+    }
+    f.public_allocations.push(PublicAllocation {
+        public_account: public(payer),
+        recipient: AccountId::Public(public(recipient)),
+        treatment: Treatment::PlaceGrant,
+        priority: 256,
+        amount_per_period: cash(100),
+    });
+    f.public_allocations.sort_by_key(|r| r.public_account);
+    (catalog, state)
+}
+
+#[test]
+fn a_place_grant_funds_the_next_budget_only_for_the_amount_actually_paid() {
+    for (payer, recipient) in [(0, 1), (1, 0)] {
+        let (catalog, opening) = grant_fixture(payer, recipient);
+        let first = babylon_material_circuit::advance_material_circuit(&catalog, &opening)
+            .expect("the grant closes with the fixture's full labor schedule");
+        let payment = first
+            .public_budgets
+            .iter()
+            .find(|r| r.treatment == Treatment::PlaceGrant)
+            .expect("a ranked transfer");
+        assert_eq!(
+            (payment.requested, payment.paid, payment.unfunded),
+            (cash(100), cash(50), cash(50))
+        );
+        assert_eq!(paid(&first, Treatment::HouseholdIncomeSupport), 0);
+        let local = &money(&first.state).financial.public_budgets[usize::from(recipient)];
+        assert_eq!(local.period_cap, cash(50));
+        if recipient == 1 {
+            let debt = &money(&first.state).financial.debt_books[0];
+            assert_eq!(debt.receipts(), cash(0), "the grant cannot enlarge credit");
+        }
+        let saved = babylon_material_circuit::encode_material_circuit_state(&catalog, &first.state)
+            .expect("the grant and budget save");
+        let restored = babylon_material_circuit::decode_material_circuit_state(&catalog, &saved)
+            .expect("the grant and budget open");
+        let second = play(&catalog, &restored, None);
+        assert_eq!(second, play(&catalog, &first.state, None));
+        assert_eq!(paid(&second, Treatment::PlaceGrant), 0);
+        assert_eq!(paid(&second, Treatment::HouseholdIncomeSupport), 50);
+        assert_eq!(
+            money(&second.state).financial.public_budgets[usize::from(recipient)].period_cap,
+            cash(0)
+        );
+        assert_eq!(
+            money(&opening).book.total_cash_and_reserves(),
+            money(&second.state).book.total_cash_and_reserves()
+        );
+    }
+}
+
+#[test]
+fn a_place_grant_requires_distinct_budgets_in_the_right_direction() {
+    let (catalog, opening) = grant_fixture(0, 1);
+    for (source, target, priority) in [
+        (0, AccountId::Public(public(0)), 256),
+        (0, AccountId::Public(public(2)), 256),
+        (0, AccountId::Site(support::site(1)), 256),
+        (0, AccountId::Public(public(1)), u32::MAX),
+        (1, AccountId::Public(public(0)), 256),
+    ] {
+        let mut bad = opening.clone();
+        let f = &mut books(&mut bad).financial;
+        let grant = f
+            .public_allocations
+            .iter_mut()
+            .find(|r| r.treatment == Treatment::PlaceGrant)
+            .expect("a place grant");
+        grant.public_account = public(source);
+        grant.recipient = target;
+        grant.priority = priority;
+        f.public_allocations
+            .sort_by_key(|r| (r.public_account, r.priority, r.recipient, r.treatment));
+        assert!(matches!(
+            babylon_material_circuit::encode_material_circuit_state(&catalog, &bad),
+            Err(babylon_material_circuit::MaterialCircuitError::FinancialInvariant)
+        ));
     }
 }

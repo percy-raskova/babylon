@@ -1216,6 +1216,14 @@ consumer = "rust/crates/babylon-practice-contract/src/detention.rs::watch_agains
 effect = "The game's contradictions as measured oppositions (ADR361): City PD detains the first member whose public acts outrun the new ties that watching brings."
 
 [[subsystem]]
+id = "feature/place-grants"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-persistence/src/national_economy/opening/financial.rs::PlaceGrant"
+consumer = "rust/crates/babylon-material-circuit/src/financial/close.rs::PlaceGrant"
+effect = "The national fund pays a ranked grant into the place's next budget. Each place pays its own providers and bears any shortfall (ADR331 G9)."
+
+[[subsystem]]
 id = "feature/workplace-walkouts"
 kind = "feature"
 status = "live"

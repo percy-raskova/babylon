@@ -159,7 +159,7 @@ pub(crate) fn validate(state: &MaterialCircuitState) -> Result<()> {
     Ok(())
 }
 fn validate_public(f: &FinancialInstitutions, book: &MonetaryBook) -> Result<()> {
-    let mut budgets = BTreeSet::new();
+    let mut budgets = BTreeMap::new();
     for r in &f.public_budgets {
         book.cash(AccountId::Public(r.public_account))?;
         // A budget in proportion does not read its cap, so a cap is refused, never ignored.
@@ -169,27 +169,28 @@ fn validate_public(f: &FinancialInstitutions, book: &MonetaryBook) -> Result<()>
         {
             return Err(MaterialCircuitError::FinancialInvariant);
         }
-        budgets.insert(r.public_account);
+        budgets.insert(r.public_account, r.rule);
     }
     for r in &f.public_allocations {
         book.cash(r.recipient)?;
-        let valid = matches!(
-            (r.treatment, r.recipient),
-            (
-                PublicTransferTreatment::HouseholdIncomeSupport,
-                AccountId::Household(_)
-            ) | (
-                PublicTransferTreatment::ProviderOperatingGrant
-                    | PublicTransferTreatment::AgencyPayroll,
-                AccountId::Site(_)
-            ) | (
-                PublicTransferTreatment::AgencyAppropriation,
-                AccountId::Organization(_)
-            )
-        );
-        if !valid || !budgets.contains(&r.public_account) || r.amount_per_period.micro_units() <= 0
+        let Some(rule) = budgets.get(&r.public_account) else {
+            return Err(MaterialCircuitError::FinancialInvariant);
+        };
+        if !r
+            .treatment
+            .allows_row(r.public_account, r.recipient, r.priority)
+            || r.amount_per_period.micro_units() <= 0
         {
             return Err(MaterialCircuitError::FinancialInvariant);
+        }
+        if let (PublicTransferTreatment::PlaceGrant, AccountId::Public(place)) =
+            (r.treatment, r.recipient)
+        {
+            if *rule != PublicSpendingRule::CashInProportion
+                || budgets.get(&place) != Some(&PublicSpendingRule::CappedInOrder)
+            {
+                return Err(MaterialCircuitError::FinancialInvariant);
+            }
         }
     }
     for r in &f.taxes {

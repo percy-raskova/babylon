@@ -89,7 +89,7 @@ pub struct NationalGamePolicy {
     pub crossing_services: Vec<String>,
     /// K2: period services sold across state lines, sorted; empty before schema 8.
     pub country_services: Vec<String>,
-    /// K5: what the fund pays a part's funded public providers a period, sorted by part; empty before schema 8.
+    /// K5: what the fund pays into a part's next public budget, sorted by part; empty before schema 8.
     pub place_grants: Vec<GamePlaceGrant>,
     /// The food figures that fold the counties into places: `Some` exactly under schema 8.
     pub map_basis: Option<GameMapBasis>,
@@ -621,7 +621,7 @@ pub struct DemandRow {
     pub units: u64,
 }
 
-/// K5: what the fund pays a part's funded public providers a period (D4).
+/// K5: what the fund pays into a part's next public budget (D4).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GamePlaceGrant {
     pub part: String,

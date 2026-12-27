@@ -1908,35 +1908,39 @@ fn a_place_grant_is_paid_by_the_fund() {
     let granted =
         capture_text(&programmed_text("", &grant_row(&label, row))).expect("the grant admits");
     let fund = national_economy::fund_account();
-    let from_fund = grants_at(&granted, Some(fund), PLACE_GRANT_PRIORITY);
-    let from_body = grants_at(&granted, Some(body), 0);
+    let national: Vec<_> = granted
+        .opening()
+        .institutions
+        .public_allocations
+        .iter()
+        .filter(|r| r.public_account == fund)
+        .collect();
+    let [transfer] = national.as_slice() else {
+        panic!("one grant goes to the place's budget, not to its individual providers");
+    };
+    assert_eq!(transfer.recipient, AccountId::Public(body));
+    assert_eq!(transfer.treatment, PublicTransferTreatment::PlaceGrant);
+    assert_eq!(transfer.priority, PLACE_GRANT_PRIORITY);
+    assert_eq!(transfer.amount_per_period.micro_units(), row);
     assert_eq!(
-        from_fund.values().map(|(_, part)| *part).sum::<i128>(),
-        row,
-        "the fund's parts sum to the row"
+        grants_at(&granted, Some(body), 0),
+        grants_at(base, Some(body), 0),
+        "the local body still owes every workplace its full grant, including City PD"
     );
-    let own_before = grants_at(base, None, 0);
-    for (site, (_, grant)) in own_before.iter().filter(|(_, (b, _))| *b == body) {
-        let paid_by_fund = from_fund.get(site).map_or(0, |(_, part)| *part);
-        let paid_by_body = from_body.get(site).map_or(0, |(_, part)| *part);
-        assert_eq!(
-            paid_by_fund + paid_by_body,
-            *grant,
-            "{site:?} keeps its grant"
-        );
-        if *site == payroll_site() {
-            assert_eq!(paid_by_fund, 0, "the City PD's payroll site is its body's");
-        }
-    }
-    assert!(from_fund
-        .keys()
-        .all(|site| funded_grants.contains_key(site)));
     let (cap_before, cash_before) = public_cap_and_cash(base, body);
     let (cap_after, cash_after) = public_cap_and_cash(&granted, body);
-    assert_eq!(cap_after, cap_before - row);
+    assert_eq!(cap_after, cap_before);
     assert_eq!(
         cash_after,
-        cash_before - i128::from(policy.working_capital_periods) * row
+        cash_before - i128::from(policy.working_capital_periods) * row + row,
+        "the first grant is already in the local treasury"
+    );
+    let national_before = public_cap_and_cash(base, fund).1;
+    let national_after = public_cap_and_cash(&granted, fund).1;
+    assert_eq!(
+        cash_before + national_before,
+        cash_after + national_after,
+        "the two treasuries use the same reserve periods here"
     );
     // No other part's rows move.
     for (other, domain) in &parts {
@@ -2300,17 +2304,57 @@ fn fund_cash_and_budget(catalog: &CapturedEconomicCatalog) -> (i128, i128) {
         .filter(|row| row.public_account == fund)
         .map(|row| row.amount_per_period.micro_units())
         .sum();
-    (cash, 2 * (dues_of(catalog) + grants))
+    // Two program periods remain at the fund. The first grant period
+    // already sits in the recipient treasuries.
+    (cash, 2 * dues_of(catalog) + grants)
 }
 
 #[test]
-fn the_fund_opens_with_two_periods_of_its_payments() {
+fn the_fund_opens_with_two_periods_less_the_grants_already_advanced() {
     for (name, catalog) in [("rebuilt", captured()), ("programmed", programmed())] {
         let (cash, expected) = fund_cash_and_budget(catalog);
         println!("{name}: the fund opens with {cash} micros");
         assert_eq!(cash, expected, "{name}");
         assert!(cash > 0, "{name}");
     }
+}
+
+#[test]
+fn the_campaign_credits_each_grant_to_its_own_public_budget_once() {
+    let catalog = campaign_catalog();
+    let policy = NationalGamePolicy::parse(fixture_text()).expect("the text admits");
+    let parts = parts(catalog);
+    let fund = national_economy::fund_account();
+    let mut expected: BTreeMap<_, _> = policy
+        .place_grants
+        .iter()
+        .map(|grant| (parts[&grant.part].public_account(), grant.amount_per_period))
+        .collect();
+    assert!(!expected.is_empty());
+    assert_eq!(expected.len(), policy.place_grants.len());
+    let rows = &catalog.opening().institutions.public_allocations;
+    for transfer in rows.iter().filter(|r| r.public_account == fund) {
+        let AccountId::Public(body) = transfer.recipient else {
+            panic!("the fund must pay a place");
+        };
+        let grant = expected.remove(&body).expect("one grant per named part");
+        assert_eq!(transfer.treatment, PublicTransferTreatment::PlaceGrant);
+        assert_eq!(transfer.priority, PLACE_GRANT_PRIORITY);
+        assert_eq!(transfer.amount_per_period, grant);
+        let local_obligations: i128 = rows
+            .iter()
+            .filter(|r| r.public_account == body)
+            .map(|r| r.amount_per_period.micro_units())
+            .sum();
+        let (cap, cash) = public_cap_and_cash(catalog, body);
+        assert_eq!(cap, local_obligations);
+        let advanced = grant.micro_units();
+        assert_eq!(
+            cash,
+            (cap - advanced) * i128::from(policy.working_capital_periods) + advanced
+        );
+    }
+    assert!(expected.is_empty());
 }
 
 #[test]
@@ -2429,15 +2473,8 @@ fn a_public_provider_s_grant_covers_its_wear() {
     for pool in &opening.staffing {
         *force.entry(pool.pool.site_id()).or_default() += pool.pool.labor_force();
     }
-    // A site's grant is its body's part at priority 0 and, where the scenario has a place grant for the
-    // part, the fund's part at the place grants' priority.
-    let mut grants = grants_at(catalog, None, 0);
-    for (site, (_, part)) in grants_at(catalog, None, PLACE_GRANT_PRIORITY) {
-        grants
-            .entry(site)
-            .or_insert((national_economy::fund_account(), 0))
-            .1 += part;
-    }
+    let grants = grants_at(catalog, None, 0);
+    assert!(grants_at(catalog, None, PLACE_GRANT_PRIORITY).is_empty());
     let (mut checked, mut machines) = (0_u64, 0_i128);
     for site in opening.sites.iter().filter(|site| {
         site.function == EconomicFunction::PublicProvisioning

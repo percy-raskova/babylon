@@ -1,8 +1,8 @@
 //! Public budgets follow receipts (PER-380): what the funding at the open and the close share of the rule.
 //!
 //! A market policy that sets `public_budgets_follow_receipts` gives a public account that spends in order up
-//! to a cap a budget of what it received in the closed period before: the taxes collected for it and the
-//! payouts of the workplaces and companies it owns. The close writes that sum as the budget's `period_cap`, so
+//! to a cap a budget of what it received in the closed period before: taxes, payouts from its workplaces and companies,
+//! and place grants actually paid to it (ADR331 G9). The close writes that sum as the budget's `period_cap`, so
 //! no field is stored beside the ones a state already has. From the second period the funding offers the whole
 //! budget to the account's standing rows, each its share of the rows' amounts, as far as the account's cash
 //! pays. The first period spends the opening's cap as before. Every number is whole.

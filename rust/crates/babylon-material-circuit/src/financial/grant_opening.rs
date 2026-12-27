@@ -33,7 +33,7 @@ pub struct GrantOpening {
     parts: Vec<(PublicAccountId, CountyGeoid)>,
     // Canonical cohort order. Foreign accounts and dependencies occupy no domestic part.
     members: Vec<(FinalDemandPrincipalId, Option<usize>)>,
-    // Captured site identity alone is insufficient when the fund pays a second grant.
+    // Returns follow the local body that paid the office operating grant.
     origins: BTreeMap<SiteId, GrantOrigin>,
 }
 

@@ -23,6 +23,7 @@ use babylon_graph::stable_state::{self, StableGraphState};
 use babylon_graph::substrate::{GraphSubstrate, HyperedgeId, NodeId};
 use babylon_kernel::content_digest;
 use babylon_kernel::economic_location::EconomicLocation;
+use babylon_material_circuit::PublicBudgetReceipt;
 use babylon_tick::material_replay::{MaterialReplaySession, PreparedMaterialTick};
 use babylon_tick::material_world::MaterialWorldRegister;
 use babylon_tick::replay_session::ReplayCommitDisposition;
@@ -671,6 +672,55 @@ fn close_period(
     live.prepare_advance(&actions).expect("a closed period")
 }
 
+/// Read the saved receipts independently of the catalog. Each standing grant
+/// must explain exactly one ranked payment, including any unfunded part.
+fn place_grant_payments(
+    candidate: &PreparedMaterialTick<HypergraphStore>,
+) -> Vec<PublicBudgetReceipt> {
+    use babylon_material_circuit::{AccountId, CircuitAccounting, PublicTransferTreatment};
+    let CircuitAccounting::Monetary(economy) = &candidate.material().register().state().accounting
+    else {
+        panic!("the class game keeps money");
+    };
+    let fund = crate::national_economy::fund_account();
+    let mut expected: BTreeMap<_, _> = economy
+        .financial
+        .public_allocations
+        .iter()
+        .filter(|r| r.public_account == fund)
+        .map(|r| (r.recipient, (r.priority, r.amount_per_period)))
+        .collect();
+    assert!(!expected.is_empty());
+    let rows: Vec<_> = babylon_tick::material_world::decode_material_receipts(
+        candidate.material().receipt_bytes(),
+    )
+    .expect("the period's financial receipts read")
+    .public_budgets
+    .into_iter()
+    .filter(|r| r.treatment == PublicTransferTreatment::PlaceGrant)
+    .collect();
+    for row in &rows {
+        assert_eq!(row.public_account, fund);
+        assert!(matches!(row.recipient, AccountId::Public(place) if place != fund));
+        assert_eq!(
+            expected.remove(&row.recipient),
+            Some((row.priority, row.requested))
+        );
+        assert_eq!(
+            row.paid.micro_units() + row.unfunded.micro_units(),
+            row.requested.micro_units()
+        );
+    }
+    assert!(expected.is_empty());
+    let paid: i128 = rows.iter().map(|r| r.paid.micro_units()).sum();
+    let short: i128 = rows.iter().map(|r| r.unfunded.micro_units()).sum();
+    println!(
+        "{} place grants paid {paid} micros with {short} unfunded",
+        rows.len()
+    );
+    rows
+}
+
 /// A game opened from its stored bytes plays the turns the founded game plays: the same graph and
 /// the same register, so the same people at work and out of work, and the same identities.
 #[test]
@@ -693,6 +743,7 @@ fn the_class_game_plays_the_same_periods_from_its_stored_bytes() {
             *candidate.identity(),
             graph.stored_bytes().to_vec(),
             candidate.material().register().digest(),
+            place_grant_payments(&candidate),
         ));
         founded
             .commit_prepared_and_publish(&mut CollectingSink::default(), candidate, |_, _| {
@@ -706,7 +757,7 @@ fn the_class_game_plays_the_same_periods_from_its_stored_bytes() {
         .into_session()
         .expect("a typed replay session");
     drop(bytes);
-    for (identity, graph, register) in played {
+    for (identity, graph, register, grants) in played {
         let candidate = close_period(&mut stored);
         assert_eq!(*candidate.identity(), identity);
         assert_eq!(
@@ -717,6 +768,7 @@ fn the_class_game_plays_the_same_periods_from_its_stored_bytes() {
             graph
         );
         assert_eq!(candidate.material().register().digest(), register);
+        assert_eq!(place_grant_payments(&candidate), grants);
         stored
             .commit_prepared_and_publish(&mut CollectingSink::default(), candidate, |_, _| {
                 Ok::<_, &str>(ReplayCommitDisposition::Committed)

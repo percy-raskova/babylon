@@ -669,7 +669,7 @@ fn ledger_words(ledger: &CountyLedgerPage) -> String {
             crate::household_names::plain(&line.label),
             money(line.amount_micros),
             if line.first_class {
-                " · paid before relief"
+                " · priority spending"
             } else {
                 ""
             }

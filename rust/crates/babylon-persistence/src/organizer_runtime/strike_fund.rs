@@ -6,13 +6,14 @@
 //! (PER-403). The register keeps none of them, so the runtime holds the two families of the last period it
 //! committed or restored, and the register cannot answer for those figures: the receipts do.
 
+use super::county_debt;
 use super::holding::HoldingReceipts;
 use babylon_material_circuit::{
     AccountId, CircuitAccounting, FundPaymentReceipt, MaterialCircuitState, OrganizationAccountId,
     WageShareReceipt,
 };
 use babylon_practice_contract::{
-    MembershipDecision, OrganizerConfig, OrganizerPeriodJournal, OrganizerState,
+    CountyPayments, MembershipDecision, OrganizerConfig, OrganizerPeriodJournal, OrganizerState,
     OrganizerStrikeFundClosed, OrganizerStrikeFundFlows, OrganizerStrikeNotice, OrganizerView,
 };
 use babylon_tick::material_world::{
@@ -127,6 +128,8 @@ pub(crate) struct ClosedFundReceipts {
     pay: PayCutReceipts,
     /// What the counts of who holds the county read of the period (ADR521).
     holding: Option<HoldingReceipts>,
+    /// The county's payments at this close (ADR362 R8).
+    pub(super) county: Option<CountyPayments>,
 }
 
 impl ClosedFundReceipts {
@@ -139,18 +142,23 @@ impl ClosedFundReceipts {
             forecast: StrikeForecastReceipts::of(receipts),
             pay: PayCutReceipts::of(receipts),
             holding: None,
+            county: None,
         }
     }
 
-    /// The same with what the counts of who holds the county read of the period `register` closed.
+    /// Include the holdings and public payments for the period `register` closed.
+    ///
+    /// # Errors
+    /// Refuses a different period, an overflowing total or inconsistent force payments.
     pub(crate) fn of_register(
         register: &MaterialWorldRegister,
         receipts: &MaterialTickReceipts,
-    ) -> Self {
-        Self {
+    ) -> Result<Self, MaterialWorldError> {
+        Ok(Self {
             holding: HoldingReceipts::of(register, receipts),
+            county: county_debt::payments(register, receipts)?,
             ..Self::of(receipts)
-        }
+        })
     }
 
     /// The figures of the counts of who holds the county, where the receipts are of `period`.
@@ -158,14 +166,14 @@ impl ClosedFundReceipts {
         self.holding.as_ref().filter(|_| self.period == period)
     }
 
-    /// Whether the runtime keeps the receipts of a close of `register`: its campaign offers a call in a world
-    /// that weighs the pay fight. A close as it is played and the close a reopened save restores both answer to
-    /// this, so a save reopens to the view it was left at.
+    /// A campaign that keeps the county's debt ledger or offers a strike
+    /// needs the same receipts both while playing and when reopened.
     pub(crate) fn kept_by(register: &MaterialWorldRegister) -> bool {
-        register.pay_fight().is_some()
-            && register
-                .organizer_config()
-                .is_some_and(|config| config.strike.is_some())
+        county_debt::account(register).is_some()
+            || (register.pay_fight().is_some()
+                && register
+                    .organizer_config()
+                    .is_some_and(|config| config.strike.is_some()))
     }
 
     /// The receipts of the period `prepared` closed, where the runtime keeps them ([`Self::kept_by`]). Any
@@ -179,8 +187,8 @@ impl ClosedFundReceipts {
         if !Self::kept_by(prepared.register()) {
             return Ok(None);
         }
-        material_world::decode_material_receipts(prepared.receipt_bytes())
-            .map(|receipts| Some(Self::of_register(prepared.register(), &receipts)))
+        let receipts = material_world::decode_material_receipts(prepared.receipt_bytes())?;
+        Self::of_register(prepared.register(), &receipts).map(Some)
     }
 }
 

@@ -330,7 +330,7 @@ impl Custody {
         let mut after =
             aid::material_disclosure(admission.material_catalog(), register, duration, AUTHORED)
                 .map_err(|e| e.to_string())?;
-        aid::disclose_closed_fund(&mut after, register, admitted);
+        aid::disclose_closed_fund(&mut after, register, admitted).map_err(|e| e.to_string())?;
         let fact = self
             .audit
             .read(admission.material_catalog(), admitted, register, &after)

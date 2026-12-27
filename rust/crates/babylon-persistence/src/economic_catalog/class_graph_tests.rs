@@ -13,6 +13,7 @@ use crate::graph_keyframe::{GraphComponentDigests, GraphKeyframe};
 use crate::identity::CampaignId;
 use crate::material_envelope::{CommittedMaterialTickEnvelope, MAX_COMMITTED_MATERIAL_TICK_BYTES};
 use crate::material_runtime::MaterialRuntimeFoundation;
+use crate::organizer_runtime::{self, ClosedFundReceipts};
 use crate::runtime;
 use crate::state_storage::OpeningRegister;
 use babylon_bsl::scenario::LoadedScenario;
@@ -23,9 +24,9 @@ use babylon_graph::stable_state::{self, StableGraphState};
 use babylon_graph::substrate::{GraphSubstrate, HyperedgeId, NodeId};
 use babylon_kernel::content_digest;
 use babylon_kernel::economic_location::EconomicLocation;
-use babylon_material_circuit::PublicBudgetReceipt;
+use babylon_material_circuit::{PublicBudgetReceipt, PublicTransferTreatment};
 use babylon_tick::material_replay::{MaterialReplaySession, PreparedMaterialTick};
-use babylon_tick::material_world::MaterialWorldRegister;
+use babylon_tick::material_world::{MaterialTickReceipts, MaterialWorldRegister};
 use babylon_tick::replay_session::ReplayCommitDisposition;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -751,13 +752,71 @@ fn check_office(
     println!("Municipal office opened with {cash}, spent {spent}, received {paid} of {asked} and closed with {remaining} micros");
 }
 
+/// Check the county totals from both the founded and the decoded campaign.
+/// An altered payment can pass a register check alone, never the receipt check.
+fn check_county_payments(
+    live: &MaterialReplaySession<HypergraphStore>,
+    closed: &MaterialWorldRegister,
+    receipts: &MaterialTickReceipts,
+) {
+    let mut snapshot = organizer_runtime::captured_organizer_snapshot(
+        live.catalog(),
+        closed,
+        None,
+        live.horizon(),
+    )
+    .expect("county view");
+    organizer_runtime::disclose_closed_fund(&mut snapshot, closed, receipts)
+        .expect("closed payments");
+    let shown = snapshot
+        .county_review
+        .as_ref()
+        .and_then(|view| view.debt.as_ref())
+        .and_then(|debt| debt.payments)
+        .expect("the closed ledger");
+    assert!(ClosedFundReceipts::kept_by(closed));
+    assert_eq!(shown.period, closed.completed_tick());
+    let hours = shown.force_hours.expect("the force's time");
+    assert!(hours.full > 0 && hours.paid <= hours.full);
+    let pd = closed.city_pd().expect("the force");
+    let payroll = receipts
+        .public_budgets
+        .iter()
+        .find(|r| {
+            r.public_account.as_bytes() == pd.config.public_account_id
+                && r.treatment == PublicTransferTreatment::AgencyPayroll
+        })
+        .expect("the county paid the force");
+    assert_eq!(
+        (shown.force_asked_micros, shown.force_paid_micros),
+        (payroll.requested.micro_units(), payroll.paid.micro_units())
+    );
+    assert!(
+        organizer_runtime::aid_snapshot_matches(live.catalog(), closed, &snapshot)
+            .expect("register")
+    );
+    assert!(organizer_runtime::closed_fund_answers(closed, receipts, &snapshot).expect("receipts"));
+    let debt = snapshot
+        .county_review
+        .as_mut()
+        .and_then(|view| view.debt.as_mut())
+        .expect("the book");
+    debt.payments
+        .as_mut()
+        .expect("the county's close")
+        .relief_paid_micros += 1;
+    assert!(
+        !organizer_runtime::closed_fund_answers(closed, receipts, &snapshot).expect("receipts")
+    );
+}
+
 /// Read the saved receipts independently of the catalog. Each standing grant
 /// must explain exactly one ranked payment, including any unfunded part.
 fn grant_payments(
-    opening: &MaterialWorldRegister,
+    live: &MaterialReplaySession<HypergraphStore>,
     candidate: &PreparedMaterialTick<HypergraphStore>,
 ) -> Vec<PublicBudgetReceipt> {
-    use babylon_material_circuit::{AccountId, CircuitAccounting, PublicTransferTreatment};
+    use babylon_material_circuit::{AccountId, CircuitAccounting};
     let CircuitAccounting::Monetary(economy) = &candidate.material().register().state().accounting
     else {
         panic!("the class game keeps money");
@@ -771,12 +830,13 @@ fn grant_payments(
         .map(|r| (r.recipient, (r.priority, r.amount_per_period)))
         .collect();
     assert!(!expected.is_empty());
-    let budgets = babylon_tick::material_world::decode_material_receipts(
+    let receipts = babylon_tick::material_world::decode_material_receipts(
         candidate.material().receipt_bytes(),
     )
-    .expect("the period's financial receipts read")
-    .public_budgets;
-    check_office(opening, candidate.material().register(), &budgets);
+    .expect("the period's financial receipts read");
+    check_county_payments(live, candidate.material().register(), &receipts);
+    let budgets = receipts.public_budgets;
+    check_office(live.material(), candidate.material().register(), &budgets);
     let rows: Vec<_> = budgets
         .iter()
         .filter(|r| r.treatment == PublicTransferTreatment::PlaceGrant)
@@ -825,7 +885,7 @@ fn the_class_game_plays_the_same_periods_from_its_stored_bytes() {
             *candidate.identity(),
             graph.stored_bytes().to_vec(),
             candidate.material().register().digest(),
-            grant_payments(founded.material(), &candidate),
+            grant_payments(&founded, &candidate),
         ));
         founded
             .commit_prepared_and_publish(&mut CollectingSink::default(), candidate, |_, _| {
@@ -850,7 +910,7 @@ fn the_class_game_plays_the_same_periods_from_its_stored_bytes() {
             graph
         );
         assert_eq!(candidate.material().register().digest(), register);
-        assert_eq!(grant_payments(stored.material(), &candidate), grants);
+        assert_eq!(grant_payments(&stored, &candidate), grants);
         stored
             .commit_prepared_and_publish(&mut CollectingSink::default(), candidate, |_, _| {
                 Ok::<_, &str>(ReplayCommitDisposition::Committed)

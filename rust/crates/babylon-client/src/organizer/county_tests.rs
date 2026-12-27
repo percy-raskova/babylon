@@ -481,6 +481,14 @@ fn every_county_view_ends_with_the_standing_line() {
 }
 
 #[test]
+fn a_standing_budget_is_not_a_record_of_payment() {
+    let text = county::ledger(&fixture());
+    assert!(text.contains("Budgeted before relief · $1,000"), "{text}");
+    assert!(!text.contains("Paid before relief"), "{text}");
+    assert!(!text.contains("Relief paid"), "{text}");
+}
+
+#[test]
 fn no_county_text_names_a_class() {
     let (app, _) = app_with_roster();
     let client = app.world().resource::<OrganizerClient>();

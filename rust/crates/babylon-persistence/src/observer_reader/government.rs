@@ -3,7 +3,10 @@
 //! under the terms the campaign captured. Nothing is stored and no SQL is added.
 use super::{ObserverEconomyError, ObserverEconomyReader, ObserverMaterialCursor};
 use crate::identity::CampaignId;
-use crate::national_economy::government::{self, CountyGovernmentPage, GovernmentReader};
+use crate::national_economy::government::{
+    self, CountyGovernmentPage, GovernmentPageError, GovernmentReader,
+};
+use crate::organizer_runtime::county_debt;
 
 impl ObserverEconomyReader {
     /// Read the county's government page at a committed close, in god mode: every count whole
@@ -50,12 +53,18 @@ impl ObserverMaterialCursor {
         else {
             return Ok(None);
         };
-        government::read_page(
+        let mut page = government::read_page(
             admission.foundation().material_catalog(),
             &close.register,
             &terms,
             &GovernmentReader::Full,
         )
-        .map_err(ObserverEconomyError::Government)
+        .map_err(ObserverEconomyError::Government)?;
+        if let Some(page) = &mut page {
+            let payments = county_debt::payments(&close.register, &close.receipts)
+                .map_err(|_| ObserverEconomyError::Government(GovernmentPageError::Ledger))?;
+            county_debt::disclose_page(page, payments);
+        }
+        Ok(page)
     }
 }

@@ -11,7 +11,8 @@ use super::{
 };
 
 use babylon_practice_contract::{
-    CountyReviewProjection, OrganizerCommand, OrganizerCommitment, OrganizerPreview, OrganizerView,
+    CountyPayments, CountyReviewProjection, OrganizerCommand, OrganizerCommitment,
+    OrganizerPreview, OrganizerView,
 };
 
 use postgres::{GenericClient, IsolationLevel};
@@ -42,6 +43,7 @@ use babylon_tick::roster_graph;
 use postgres::Row;
 use std::collections::BTreeSet;
 
+use super::county_debt;
 use super::strike_fund::ClosedFundReceipts;
 use crate::national_economy::government::CountyGovernmentPage;
 
@@ -278,6 +280,24 @@ fn disclose_register_facts(
     super::state_nodes::disclose(view, config, register);
 }
 
+fn county_payments(snapshot: &OrganizerSnapshot) -> Option<CountyPayments> {
+    snapshot.county_review.as_ref()?.debt.as_ref()?.payments
+}
+
+fn disclose_payments(snapshot: &mut OrganizerSnapshot, payments: Option<CountyPayments>) {
+    let payments = payments.filter(|p| p.period == snapshot.view.period);
+    if let Some(debt) = snapshot
+        .county_review
+        .as_mut()
+        .and_then(|review| review.debt.as_mut())
+    {
+        debt.payments = payments;
+    }
+    if let Some(page) = &mut snapshot.government {
+        county_debt::disclose_page(page, payments);
+    }
+}
+
 /// Bind received aid disclosures to the exact authenticated material register.
 pub(crate) fn aid_snapshot_matches(
     catalog: &MaterialCatalog,
@@ -307,6 +327,10 @@ pub(crate) fn aid_snapshot_matches(
     super::strike_fund::carry_forecast(&mut expected_view, &snapshot.view);
     super::strike_fund::carry_pay_cuts(&mut expected_view, &snapshot.view);
     let encounters_match = encounter_snapshot_matches(register, snapshot)?;
+    let mut county = super::county_review::projection(catalog, register, journal)?;
+    if let Some(debt) = county.as_mut().and_then(|review| review.debt.as_mut()) {
+        debt.payments = county_payments(snapshot).filter(|p| p.period == register.completed_tick());
+    }
     Ok(encounters_match
         && expected_view == snapshot.view
         && material_preview::projections(catalog, register.state(), config, state.period)?
@@ -319,12 +343,12 @@ pub(crate) fn aid_snapshot_matches(
             == snapshot.pending_aid
         && aid_history(journal, &expected_view) == snapshot.aid_resolutions
         && fight_history(journal, &expected_view) == snapshot.fights
-        && super::county_review::projection(catalog, register, journal)? == snapshot.county_review)
+        && county == snapshot.county_review)
 }
 
 /// Whether what the snapshot says the strike fund took and paid in the period that closed is what that
 /// period's committed receipts hold (PER-403), its forecast of a call the one they give (ADR349 R7), and its cuts of
-/// pay theirs. A snapshot that carries no such figure claims nothing.
+/// pay theirs. The county ledger must match the same close's payments.
 pub(crate) fn closed_fund_answers(
     register: &babylon_tick::material_world::MaterialWorldRegister,
     receipts: &MaterialTickReceipts,
@@ -333,8 +357,19 @@ pub(crate) fn closed_fund_answers(
     let config = register
         .organizer_config()
         .ok_or(RuntimeSessionErrorCode::OrganizerUnavailable)?;
-    let closed = ClosedFundReceipts::of(receipts);
-    Ok(receipts.resolve_tick == snapshot.view.period
+    if receipts.resolve_tick != snapshot.view.period {
+        return Ok(false);
+    }
+    let closed = ClosedFundReceipts::of_register(register, receipts)
+        .map_err(|_| RuntimeSessionErrorCode::StorageRefused)?;
+    let payments = closed.county;
+    let held = snapshot
+        .government
+        .as_ref()
+        .and_then(|page| page.ledger.get().ok())
+        .and_then(|ledger| ledger.debt.as_ref());
+    Ok(payments == county_payments(snapshot)
+        && held.is_none_or(|debt| debt.payments == payments)
         && super::strike_fund::closed_answers(
             config,
             register.pay_fight(),
@@ -347,13 +382,18 @@ pub(crate) fn closed_fund_answers(
 }
 
 /// Put on a disclosure made from `register` what the strike fund took and paid in the period that closed,
-/// from that period's committed `receipts` (PER-403). Receipts of another period disclose nothing.
+/// and what the county paid, from that period's committed `receipts`.
+///
+/// # Errors
+/// Refuses an inconsistent county close.
 pub(crate) fn disclose_closed_fund(
     snapshot: &mut OrganizerSnapshot,
     register: &babylon_tick::material_world::MaterialWorldRegister,
     receipts: &MaterialTickReceipts,
-) {
-    let closed = ClosedFundReceipts::of(receipts);
+) -> Result<(), RuntimeSessionErrorCode> {
+    let closed = ClosedFundReceipts::of_register(register, receipts)
+        .map_err(|_| RuntimeSessionErrorCode::StorageRefused)?;
+    disclose_payments(snapshot, closed.county);
     if let Some(config) = register.organizer_config() {
         super::strike_fund::disclose_closed(
             &mut snapshot.view.strike,
@@ -365,6 +405,7 @@ pub(crate) fn disclose_closed_fund(
         );
     }
     super::strike_fund::disclose_forecast(&mut snapshot.view, register, Some(&closed));
+    Ok(())
 }
 
 /// Carry onto a disclosure made from a register alone the closed period's fund figures `shown` holds: the
@@ -374,6 +415,9 @@ pub(crate) fn carry_closed_fund(snapshot: &mut OrganizerSnapshot, shown: &Organi
     super::strike_fund::carry_closed(&mut snapshot.view.strike, shown.view.strike.as_ref());
     super::strike_fund::carry_forecast(&mut snapshot.view, &shown.view);
     super::strike_fund::carry_pay_cuts(&mut snapshot.view, &shown.view);
+    if county_payments(snapshot).is_none() {
+        disclose_payments(snapshot, county_payments(shown));
+    }
 }
 
 /// Audit a response against an already authenticated register. Live admission
@@ -833,6 +877,8 @@ impl DurableMaterialRuntime {
             register,
             self.session().county_government(),
         )?;
+        let payments = self.closed_fund.as_ref().and_then(|closed| closed.county);
+        disclose_payments(snapshot, payments);
         Ok(())
     }
 

@@ -1,11 +1,20 @@
 //! The county's debt ledger as the county screen and the closing report read it (ADR362 R8), from the county's
-//! debt book in the committed register and the debt terms of the catalog.
+//! debt book, the captured terms and the payments in the committed receipts.
 
-use babylon_material_circuit::{CircuitAccounting, DebtClaim, DebtOrder, MaterialCatalog};
-use babylon_practice_contract::{
-    CountyDebtLedger, CountyDebtOrder, CountyDebtReadings, CountyReviewConfig, PerceivedThreat,
+use babylon_material_circuit::{
+    AccountId, CircuitAccounting, DebtClaim, DebtOrder, MaterialCatalog, PublicAccountId,
+    PublicBudgetReceipt, PublicTransferTreatment,
 };
-use babylon_tick::material_world::MaterialWorldRegister;
+use babylon_practice_contract::{
+    CountyDebtLedger, CountyDebtOrder, CountyDebtReadings, CountyForceHours, CountyPayments,
+    CountyReviewConfig, PerceivedThreat,
+};
+use babylon_tick::material_world::{
+    state_tree_turn, CityPdRegisterError, MaterialTickReceipts, MaterialWorldError,
+    MaterialWorldRegister,
+};
+
+use crate::national_economy::government::{CountyGovernmentPage, Known};
 
 use crate::runtime_session::RuntimeSessionErrorCode;
 
@@ -86,8 +95,7 @@ pub(crate) fn ledger(
         bound_periods: terms.bound_periods,
         bound_micros: bound,
         room_micros: room,
-        force_asked_micros: book.force_asked.micro_units(),
-        force_paid_micros: book.force_paid.micro_units(),
+        payments: None,
         protects_next: match book.protects {
             DebtOrder::Creditors => CountyDebtOrder::Creditors,
             DebtOrder::Force => CountyDebtOrder::Force,
@@ -95,3 +103,125 @@ pub(crate) fn ledger(
         reasons,
     }))
 }
+
+/// The account whose ledger can carry payments in this campaign.
+pub(super) fn account(register: &MaterialWorldRegister) -> Option<PublicAccountId> {
+    let county = register.county_review()?.config();
+    let CircuitAccounting::Monetary(economy) = &register.state().accounting else {
+        return None;
+    };
+    economy
+        .financial
+        .debt_books
+        .iter()
+        .find(|book| book.account.as_bytes() == county.public_account_id)
+        .map(|book| book.account)
+}
+
+/// A grant capped at zero makes no request. A cut is the unfunded part
+/// of an actual request. Returns to other budgets never count as relief.
+fn settled(
+    account: PublicAccountId,
+    period: u64,
+    rows: &[PublicBudgetReceipt],
+) -> Result<CountyPayments, MaterialWorldError> {
+    let mut sums = CountyPayments {
+        period,
+        first_paid_micros: 0,
+        first_cut_micros: 0,
+        relief_paid_micros: 0,
+        force_asked_micros: 0,
+        force_paid_micros: 0,
+        force_hours: None,
+    };
+    for row in rows.iter().filter(|r| r.public_account == account) {
+        if row.period != period {
+            return Err(MaterialWorldError::PeriodMismatch);
+        }
+        let paid = row.paid.micro_units();
+        if row.priority == 0 {
+            sums.first_paid_micros = sums
+                .first_paid_micros
+                .checked_add(paid)
+                .ok_or(MaterialWorldError::Arithmetic)?;
+            sums.first_cut_micros = sums
+                .first_cut_micros
+                .checked_add(row.unfunded.micro_units())
+                .ok_or(MaterialWorldError::Arithmetic)?;
+        }
+        match (row.treatment, row.recipient) {
+            (PublicTransferTreatment::AgencyPayroll, AccountId::Site(_)) => {
+                sums.force_asked_micros = sums
+                    .force_asked_micros
+                    .checked_add(row.requested.micro_units())
+                    .ok_or(MaterialWorldError::Arithmetic)?;
+                sums.force_paid_micros = sums
+                    .force_paid_micros
+                    .checked_add(paid)
+                    .ok_or(MaterialWorldError::Arithmetic)?;
+            }
+            (PublicTransferTreatment::HouseholdIncomeSupport, AccountId::Household(_)) => {
+                sums.relief_paid_micros = sums
+                    .relief_paid_micros
+                    .checked_add(paid)
+                    .ok_or(MaterialWorldError::Arithmetic)?;
+            }
+            _ => {}
+        }
+    }
+    Ok(sums)
+}
+
+/// Read the same force capacity as the State tree, including the office's
+/// wage constraint. The first opening can pay rows before debt service begins.
+///
+/// # Errors
+/// Refuses a different close, an overflowing sum or inconsistent payroll.
+pub(crate) fn payments(
+    register: &MaterialWorldRegister,
+    receipts: &MaterialTickReceipts,
+) -> Result<Option<CountyPayments>, MaterialWorldError> {
+    let Some(account) = account(register) else {
+        return Ok(None);
+    };
+    let period = register.completed_tick();
+    if receipts.resolve_tick != period {
+        return Err(MaterialWorldError::PeriodMismatch);
+    }
+    let mut sums = settled(account, period, &receipts.public_budgets)?;
+    if let Some(pd) = register
+        .city_pd()
+        .filter(|pd| pd.config.public_account_id == account.as_bytes())
+    {
+        let grant = state_tree_turn::force_share(&pd.config, register.state());
+        if grant.is_some_and(|share| share != (sums.force_paid_micros, sums.force_asked_micros)) {
+            return Err(CityPdRegisterError::Payroll.into());
+        }
+        if sums.force_asked_micros > 0 {
+            let funded = pd.paid_share(register.state());
+            let hours = |share| {
+                state_tree_turn::force_budget_paid(&pd.config, share).map(|budget| budget.hours)
+            };
+            sums.force_hours = Some(CountyForceHours {
+                full: hours(None)?,
+                paid: hours(funded)?,
+                office_limited: funded != grant,
+            });
+        }
+    }
+    Ok(Some(sums))
+}
+
+/// Only readers who already hold the ledger can see its payment figures.
+pub(crate) fn disclose_page(page: &mut CountyGovernmentPage, payments: Option<CountyPayments>) {
+    let Known::Held(ledger) = &mut page.ledger else {
+        return;
+    };
+    if let Some(debt) = &mut ledger.debt {
+        debt.payments = payments;
+    }
+}
+
+#[cfg(test)]
+#[path = "county_debt_tests.rs"]
+mod tests;

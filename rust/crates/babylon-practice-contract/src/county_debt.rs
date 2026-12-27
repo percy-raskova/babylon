@@ -310,6 +310,36 @@ pub fn county_debt_funding_events(
     Ok(events)
 }
 
+/// Public allocations settled at one close. Spending limits and sums set
+/// aside by the county session describe a different period.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CountyPayments {
+    pub period: u64,
+    /// All priority-zero budget rows, including the force. Interest is separate.
+    #[serde(with = "crate::state_opponent_decimal")]
+    pub first_paid_micros: i128,
+    #[serde(with = "crate::state_opponent_decimal")]
+    pub first_cut_micros: i128,
+    #[serde(with = "crate::state_opponent_decimal")]
+    pub relief_paid_micros: i128,
+    #[serde(with = "crate::state_opponent_decimal")]
+    pub force_asked_micros: i128,
+    #[serde(with = "crate::state_opponent_decimal")]
+    pub force_paid_micros: i128,
+    pub force_hours: Option<CountyForceHours>,
+}
+
+/// The time the force could use after both the appropriation and the
+/// workplace's wage payments. A visit is a separate expense.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CountyForceHours {
+    pub full: u64,
+    pub paid: u64,
+    pub office_limited: bool,
+}
+
 /// The county's ledger for the period (ADR362 R8): receipts, what it owes, bonds sold and to how many businesses,
 /// interest due and paid, its rate, skips and room, City PD's force asked and paid, and its order for the next
 /// period with the readings behind it.
@@ -343,10 +373,8 @@ pub struct CountyDebtLedger {
     pub bound_micros: i128,
     #[serde(with = "crate::state_opponent_decimal")]
     pub room_micros: i128,
-    #[serde(with = "crate::state_opponent_decimal")]
-    pub force_asked_micros: i128,
-    #[serde(with = "crate::state_opponent_decimal")]
-    pub force_paid_micros: i128,
+    /// Absent at founding and in a view without the closed period's receipts.
+    pub payments: Option<CountyPayments>,
     pub protects_next: CountyDebtOrder,
     pub reasons: String,
 }

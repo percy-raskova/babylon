@@ -63,12 +63,38 @@ pub(super) fn lines(ledger: &CountyDebtLedger) -> String {
     if ledger.room_micros == 0 {
         text.push_str(" · at its bound");
     }
-    let _ = write!(
-        text,
-        "\nCity PD's force · paid {} of {}",
-        money(ledger.force_paid_micros),
-        money(ledger.force_asked_micros)
-    );
+    if let Some(paid) = ledger.payments {
+        let _ = write!(
+            text,
+            "\nPeriod {} · priority spending · paid {} · cut {}\nRelief paid · {}",
+            paid.period,
+            money(paid.first_paid_micros),
+            money(paid.first_cut_micros),
+            money(paid.relief_paid_micros)
+        );
+        if paid.force_asked_micros > 0 {
+            let _ = write!(
+                text,
+                "\nCity PD payroll · paid {} of {}",
+                money(paid.force_paid_micros),
+                money(paid.force_asked_micros)
+            );
+            if let Some(hours) = paid.force_hours {
+                let _ = write!(
+                    text,
+                    " · {} of {} hours available",
+                    human_numbers::grouped(u128::from(hours.paid)),
+                    human_numbers::grouped(u128::from(hours.full))
+                );
+                if hours.paid < hours.full {
+                    text.push_str("\nVisits use a separate budget.");
+                }
+                if hours.office_limited {
+                    text.push_str("\nThe workplace covered fewer hours than the county funded.");
+                }
+            }
+        }
+    }
     let _ = write!(
         text,
         "\nNext period, when short, it pays first · {}\nBecause · {}",

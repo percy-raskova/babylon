@@ -455,7 +455,7 @@ pub(super) fn office_funding(text: &mut String, line: &LedgerLine) {
 fn ledger_lines(text: &mut String, view: &CountyReviewProjection) {
     for (index, line) in view.ledger.iter().enumerate() {
         let class = if line.first_class {
-            "paid before relief"
+            "priority spending"
         } else {
             "relief"
         };
@@ -473,7 +473,7 @@ fn ledger_lines(text: &mut String, view: &CountyReviewProjection) {
 /// The county's lines in pay order, its cash, the money for relief and the roll.
 pub(super) fn ledger(view: &CountyReviewProjection) -> String {
     let mut text = format!(
-        "COUNTY LEDGER · period {}\n{}\nCash: {} · spending limit: {} · one unit of relief: {}\n\nLines in pay order",
+        "COUNTY LEDGER · period {}\n{}\nCash: {} · spending limit: {} · one unit of relief: {}\n\nBudget lines in pay order",
         view.roster_period,
         view.administration_label,
         human_numbers::money(view.cash_micros),
@@ -486,7 +486,7 @@ pub(super) fn ledger(view: &CountyReviewProjection) -> String {
     }
     let _ = write!(
         text,
-        "\nPaid before relief: {}",
+        "\nBudgeted before relief · {}",
         human_numbers::money(view.first_class_micros)
     );
     match view.relief_micros {

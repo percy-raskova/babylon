@@ -62,6 +62,14 @@ fn hours_given(game: &Game, id: OrganizationMemberId) -> (u64, u64) {
     (assigned, meeting)
 }
 
+fn named_by(game: &Game, id: OrganizationMemberId) -> &BTreeSet<[u8; 32]> {
+    &game
+        .members()
+        .find(|member| member.id == id)
+        .expect("on the roster")
+        .named_by
+}
+
 fn worked(id: OrganizationMemberId) -> OrganizerFullTimeRow {
     OrganizerFullTimeRow {
         member: id,
@@ -79,6 +87,12 @@ fn a_cadre_off_the_job_gives_the_organization_the_hours_of_the_job() {
     let cadre = game.bring_up_a_cadre();
     game.quiet_turn();
     assert_eq!(hours_given(&game, cadre), (organization::ASSIGNED_HOURS, 0));
+    // Other members made contacts. The meeting cannot name this member for internal work.
+    assert!(met(&game)
+        .member_contacts
+        .iter()
+        .any(|row| row.households_reached > 0));
+    assert!(!named_by(&game, cadre).contains(&met(&game).receipt_id));
     game.play(take_off(cadre));
     let began = game.state.period + 1;
     assert_eq!(
@@ -97,8 +111,17 @@ fn a_cadre_off_the_job_gives_the_organization_the_hours_of_the_job() {
         .map(|row| row.households_reached)
         .sum::<u64>();
 
+    let prior = named_by(&game, cadre).clone();
     game.quiet_turn();
     assert_eq!(met(&game).full_time, [worked(cadre)]);
+    assert_eq!(
+        named_by(&game, cadre)
+            .difference(&prior)
+            .copied()
+            .collect::<Vec<_>>(),
+        [met(&game).receipt_id],
+        "public contacts name the cadre once for the whole meeting"
+    );
     assert_eq!(
         hours_given(&game, cadre),
         (
@@ -198,6 +221,7 @@ fn a_cadre_who_is_held_is_fed_for_no_hours_and_works_again_when_free() {
             }]
         );
         assert_eq!(hours_given(&game, cadre), (0, 0));
+        assert!(!named_by(&game, cadre).contains(&met(&game).receipt_id));
     }
     game.quiet_turn();
     assert_eq!(met(&game).full_time, [worked(cadre)]);

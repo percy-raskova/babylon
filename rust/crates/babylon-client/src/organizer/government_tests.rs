@@ -6,7 +6,9 @@ use super::super::super::{OrganizerAction, TextPart};
 use super::campaign_tests::{self, OURS};
 use crate::navigation::{support, GodMode, Perspective};
 use crate::observer::ObserverSession;
+use crate::organizer::government_read::GovernmentRead;
 use crate::organizer::{government, OrganizerClient, OrganizerInspector};
+use babylon_persistence::national_economy::government::GovernmentReader;
 use babylon_practice_contract::{
     CountyDebtOrder, CountyGovernment, CountyLaw, CountyMotion, CountyRollCall, EnactingAct,
     EventId, FloorStep, LawEffective, LawJurisdiction, LawRow, LawValue, Lever, OrganizerBill,
@@ -169,6 +171,39 @@ fn a_seat_opens_the_county_s_ledger_and_our_seat_s_vote() {
         ],
     );
     assert!(!body.contains("ledger is not held"), "{body}");
+}
+
+#[test]
+fn the_full_ledger_says_why_we_can_read_it_without_a_seat() {
+    let county = governed(false);
+    let mut app = campaign_tests::fixture(Some(campaign_tests::page(
+        Some(&county),
+        book(vec![]),
+        &campaign_tests::known(),
+    )));
+    let full = campaign_tests::page(Some(&county), book(vec![]), &GovernmentReader::Full);
+    let context = app.world().resource::<ObserverSession>().context();
+    app.world_mut()
+        .resource_mut::<OrganizerClient>()
+        .government_read = GovernmentRead::answered(context, Ok(Some(full)));
+    let body = government::reading(
+        app.world().resource::<OrganizerClient>(),
+        app.world().resource::<ObserverSession>(),
+        Perspective::FullObserver,
+        GodMode::On,
+    );
+    campaign_tests::assert_lines(
+        &body,
+        &[
+            "OUR SEATS · none. Moving a bill needs a seat.",
+            "THE COUNTY'S LEDGER · FULL VIEW",
+            "Wayne General · asked $1,800 · paid $1,200 · cut $600.00",
+        ],
+    );
+    assert!(!body.contains("only by its public records"), "{body}");
+    let known = reading(&app);
+    assert!(!known.contains("Wayne General · asked"), "{known}");
+    assert!(known.contains("Win a seat"), "{known}");
 }
 
 #[test]

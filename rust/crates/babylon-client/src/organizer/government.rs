@@ -89,7 +89,7 @@ pub(super) fn reading(
         .as_ref()
         .map_or(&[][..], |book| book.seats.as_slice());
     if seats.is_empty() {
-        text.push_str("\n\nOUR SEATS · none. Moving a bill needs a seat; we know the body only by its public records.");
+        text.push_str("\n\nOUR SEATS · none. Moving a bill needs a seat.");
     } else {
         let _ = write!(
             text,

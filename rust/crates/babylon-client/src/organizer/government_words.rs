@@ -13,8 +13,8 @@
 use std::fmt::Write as _;
 
 use babylon_persistence::national_economy::government::{
-    ClosedRoadKind, ContestPage, CountyGovernmentPage, CountyLedgerPage, CountySpending, Known,
-    LawLine, NotHeld, PrimaryPage,
+    ClosedRoadKind, ContestPage, CountyGovernmentPage, CountyLedgerPage, CountySpending,
+    GovernmentKnowledge, Known, LawLine, NotHeld, PrimaryPage,
 };
 use babylon_persistence::runtime_session::{self, CountyReviewProjection};
 use babylon_practice_contract::{
@@ -712,7 +712,10 @@ fn ledger_words(ledger: &CountyLedgerPage) -> String {
 
 /// The county's ledger, or why it is not held.
 pub(super) fn ledger(text: &mut String, page: &CountyGovernmentPage) {
-    text.push_str("\n\nTHE COUNTY'S LEDGER");
+    text.push_str(match page.knowledge {
+        GovernmentKnowledge::Full => "\n\nTHE COUNTY'S LEDGER · FULL VIEW",
+        GovernmentKnowledge::KnownOnly => "\n\nTHE COUNTY'S LEDGER",
+    });
     match &page.ledger {
         Known::Held(ledger) => {
             let _ = write!(text, "\n{}", ledger_words(ledger));

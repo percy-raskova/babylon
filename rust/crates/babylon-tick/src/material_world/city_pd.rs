@@ -19,8 +19,8 @@ use babylon_material_circuit::{
 };
 use babylon_practice_contract::{
     CityPdCaseStatus, CityPdConfig, CityPdDecision, CityPdDecisionReceipt, CityPdDetentionRecord,
-    CityPdOutcome, CityPdReceipt, CityPdRecordedOdds, DetentionTerms, ForceKind, PerceivedThreat,
-    StateForces, StateTreeMemory, StateTreeRecord, CITY_PD_MAX_ROWS,
+    CityPdOutcome, CityPdReceipt, CityPdRecordedOdds, DetentionRecordError, DetentionTerms,
+    ForceKind, PerceivedThreat, StateForces, StateTreeMemory, StateTreeRecord, CITY_PD_MAX_ROWS,
 };
 
 use super::city_pd_detention::{self, DetentionChoice, DetentionSubject};
@@ -36,6 +36,7 @@ pub enum CityPdRegisterError {
     Period,
     Decision,
     History,
+    Detention(DetentionRecordError),
     Framing,
     Limit,
 }
@@ -899,7 +900,7 @@ pub(crate) fn encode(
         section(
             &mut output,
             &babylon_practice_contract::encode_city_pd_detention_record(record)
-                .map_err(|_| CityPdRegisterError::Framing)?,
+                .map_err(CityPdRegisterError::Detention)?,
         )?;
     }
     if let Some(hours) = register.office_hours {
@@ -1015,7 +1016,7 @@ pub(crate) fn decode(
     let detention = if with_detention {
         Some(
             babylon_practice_contract::decode_city_pd_detention_record(cursor.section()?)
-                .map_err(|_| CityPdRegisterError::Framing)?,
+                .map_err(CityPdRegisterError::Detention)?,
         )
     } else {
         None

@@ -237,16 +237,13 @@ fn file_records(
     roster: &OrganizationRoster,
     period: u64,
 ) {
+    let mut filed: BTreeSet<_> = records.iter().map(|row| (row.member, row.record)).collect();
     for member in roster.members() {
         for case in cases {
             let named = member.named_by.contains(&case.source_id)
                 || published_receipt(case)
                     .is_some_and(|receipt| member.named_by.contains(&receipt));
-            if named
-                && !records
-                    .iter()
-                    .any(|row| row.member == member.id && row.record == case.source_id)
-            {
+            if named && filed.insert((member.id, case.source_id)) {
                 records.push(DocumentedRecord {
                     member: member.id,
                     record: case.source_id,
@@ -542,7 +539,7 @@ fn free_members(
         subject.members.as_ref(),
         period,
     )
-    .map_err(|_| E::Decision)?
+    .map_err(E::Detention)?
     {
         let mut free = true;
         for held in record.held.iter().chain(&record.captured) {
@@ -677,7 +674,8 @@ pub(crate) fn decide(
 /// # Errors
 ///
 /// Returns [`CityPdRegisterError::Framing`] for a record with no State tree
-/// beside it or a malformed one, [`CityPdRegisterError::Decision`] for a
+/// beside it, [`CityPdRegisterError::Detention`] for an invalid file,
+/// [`CityPdRegisterError::Decision`] for a
 /// decision of another period, actor or config, or one the tree does not
 /// open, and [`CityPdRegisterError::History`] for a lead filed in the future
 /// or a held row that does not hold.
@@ -690,7 +688,7 @@ pub(crate) fn validate(
         return Ok(());
     };
     let tree = register.state_tree.as_ref().ok_or(E::Framing)?;
-    babylon_practice_contract::validate_city_pd_detention_record(record).map_err(|_| E::Framing)?;
+    babylon_practice_contract::validate_city_pd_detention_record(record).map_err(E::Detention)?;
     if record
         .file
         .iter()
@@ -705,8 +703,14 @@ pub(crate) fn validate(
     let filed = |ranking: &[RankedParticipant]| {
         ranking.iter().all(|row| {
             let member = OrganizationMemberId::from_bytes(row.participant_id);
-            record.file.iter().any(|lead| lead.lead.member == member)
-                || record.records.iter().any(|named| named.member == member)
+            record
+                .file
+                .binary_search_by_key(&member, |row| row.lead.member)
+                .is_ok()
+                || record
+                    .records
+                    .binary_search_by_key(&member, |row| row.member)
+                    .is_ok()
         })
     };
     if let Some(watch) = &record.watch {

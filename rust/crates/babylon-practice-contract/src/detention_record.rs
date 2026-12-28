@@ -39,7 +39,14 @@ use crate::{
 
 /// Domain of the detention record's canonical bytes.
 pub const CITY_PD_DETENTION_RECORD_DOMAIN_BYTES: &[u8] = b"babylon.city-pd-detention-record.v1";
-const MAX_BYTES: usize = 1024 * 1024;
+// A single Wayne case named 188 members. One such case per period over
+// 260 periods needs 48,880 (member, record) pairs. Reserve the organizer
+// history's row budget for those pairs. The rest still has one MiB.
+const MAX_RECORD_NAMES: usize = 65_536;
+const BASE_BYTES: usize = 1024 * 1024;
+// Two 32-byte arrays, two u64s, JSON field names and a separating comma
+// at their longest spelling. Bound the input before deserializing.
+const MAX_BYTES: usize = BASE_BYTES + MAX_RECORD_NAMES * 358;
 
 /// Why a detention record is refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -480,28 +487,63 @@ const fn pursued(last: u64, period: u64) -> bool {
     period.saturating_sub(last) < PUBLIC_ACT_MEMORY_PERIODS
 }
 
-/// For each member and each other person a captured record names beside them, the first period the
-/// file held one record that names both.
-fn first_named_together(
+// Each captured record can name many members. Keep the existing limit on a
+// single record and on distinct cases, independently of their accumulated names.
+fn names_by_record(
     records: &[DocumentedRecord],
-) -> BTreeMap<(OrganizationMemberId, OrganizationMemberId), u64> {
+) -> Result<BTreeMap<[u8; 32], Vec<&DocumentedRecord>>, DetentionRecordError> {
+    if records.len() > MAX_RECORD_NAMES {
+        return Err(DetentionRecordError::SizeLimit);
+    }
     let mut named = BTreeMap::<[u8; 32], Vec<&DocumentedRecord>>::new();
     for row in records {
-        named.entry(row.record).or_default().push(row);
+        let group = named.entry(row.record).or_default();
+        if group.len() == CITY_PD_MAX_ROWS {
+            return Err(DetentionRecordError::SizeLimit);
+        }
+        group.push(row);
     }
-    let mut first = BTreeMap::new();
-    for rows in named.values() {
-        for one in rows {
-            for other in rows.iter().filter(|other| other.member != one.member) {
-                let both = one.acquired_period.max(other.acquired_period);
-                first
-                    .entry((one.member, other.member))
-                    .and_modify(|period: &mut u64| *period = (*period).min(both))
-                    .or_insert(both);
+    if named.len() > CITY_PD_MAX_ROWS {
+        return Err(DetentionRecordError::SizeLimit);
+    }
+    Ok(named)
+}
+
+/// Count first mentions together (ADR361 R1.1). A later record cannot renew
+/// an old tie. Keep only one person's neighbors in memory at a time.
+fn add_new_ties(
+    records: &[DocumentedRecord],
+    members: &mut BTreeMap<[u8; 32], DocumentedParticipant>,
+    recent: impl Fn(u64) -> bool,
+) -> Result<(), DetentionRecordError> {
+    let named = names_by_record(records)?;
+    let mut by_member = BTreeMap::<OrganizationMemberId, Vec<&DocumentedRecord>>::new();
+    for row in records {
+        by_member.entry(row.member).or_default().push(row);
+    }
+    for (member, rows) in by_member {
+        let mut first = BTreeMap::new();
+        for row in rows {
+            for other in &named[&row.record] {
+                if other.member != member {
+                    let both = row.acquired_period.max(other.acquired_period);
+                    first
+                        .entry(other.member)
+                        .and_modify(|period: &mut u64| *period = (*period).min(both))
+                        .or_insert(both);
+                }
             }
         }
+        let entry = members
+            .get_mut(&member.to_bytes())
+            .ok_or(DetentionRecordError::File)?;
+        let count = first.values().filter(|&&period| recent(period)).count();
+        entry.new_ties = entry
+            .new_ties
+            .checked_add(count as u64)
+            .ok_or(DetentionRecordError::File)?;
     }
-    first
+    Ok(())
 }
 
 /// The members City PD's file documents, one row a member in member order.
@@ -529,7 +571,8 @@ fn first_named_together(
 ///
 /// # Errors
 ///
-/// Returns [`DetentionRecordError::File`] when a tie count overflows.
+/// Returns [`DetentionRecordError::File`] when a tie count overflows or
+/// [`DetentionRecordError::SizeLimit`] for an oversized history.
 pub fn documented_participants(
     file: &[DocumentedLead],
     records: &[DocumentedRecord],
@@ -596,13 +639,7 @@ pub fn documented_participants(
             add(&mut entry.new_acts)?;
         }
     }
-    for ((member, _), first) in first_named_together(records) {
-        if recent(first) {
-            if let Some(entry) = members.get_mut(&member.to_bytes()) {
-                add(&mut entry.new_ties)?;
-            }
-        }
-    }
+    add_new_ties(records, &mut members, recent)?;
     let last = last_named(file, records);
     Ok(members
         .into_values()
@@ -754,11 +791,11 @@ pub fn validate_city_pd_detention_record(
     {
         return Err(E::File);
     }
-    if record.records.len() > CITY_PD_MAX_ROWS
-        || record
-            .records
-            .iter()
-            .any(|row| row.record == [0; 32] || row.organization_id == 0)
+    names_by_record(&record.records)?;
+    if record
+        .records
+        .iter()
+        .any(|row| row.record == [0; 32] || row.organization_id == 0)
         || record
             .records
             .windows(2)
@@ -806,8 +843,14 @@ fn canonical(record: &CityPdDetentionRecord) -> Result<Vec<u8>, DetentionRecordE
     let mut bytes = Vec::from(CITY_PD_DETENTION_RECORD_DOMAIN_BYTES);
     bytes.push(0);
     serde_json::to_writer(&mut bytes, record).map_err(|_| DetentionRecordError::Codec)?;
-    if bytes.len() > MAX_BYTES {
-        return Err(DetentionRecordError::SizeLimit);
+    if bytes.len() > BASE_BYTES {
+        // Charge only the names to history. The empty array's two brackets
+        // already belong to the base record.
+        let history =
+            serde_json::to_vec(&record.records).map_err(|_| DetentionRecordError::Codec)?;
+        if bytes.len() > MAX_BYTES || bytes.len() + 2 > BASE_BYTES + history.len() {
+            return Err(DetentionRecordError::SizeLimit);
+        }
     }
     Ok(bytes)
 }
@@ -831,9 +874,9 @@ pub fn decode_city_pd_detention_record(
         .ok_or(DetentionRecordError::Codec)?;
     let record: CityPdDetentionRecord =
         serde_json::from_slice(payload).map_err(|_| DetentionRecordError::Codec)?;
+    validate_city_pd_detention_record(&record)?;
     if canonical(&record)? != bytes {
         return Err(DetentionRecordError::NonCanonical);
     }
-    validate_city_pd_detention_record(&record)?;
     Ok(record)
 }

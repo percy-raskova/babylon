@@ -512,6 +512,8 @@ receipts:
     agency_payroll: 4
     federal_grant_return: 5
     state_grant_return: 6
+    place_grant: 7
+    city_office_grant: 8
   compensation_tag: {wage: 1, working_owner: 2, unpaid_family: 3}
   ordering:
     families: Tags 1 through 37 appear exactly once in declared order, including empty families.
@@ -637,7 +639,9 @@ receipts:
     - Financial receipts use exact current periods, closed tags, nonnegative partitions and canonical unique keys.
     - Public budget treatment tags 5 and 6 are receipt-only. A return must go to a different public account
       at priority 4294967295 with requested equal to paid, paid positive and unfunded zero. It uses the same
-      public_transfer cash purpose as a standing allocation. The captured public allocation accepts only tags 1 to 4.
+      public_transfer cash purpose as a standing allocation. Standing allocations accept tags 1 through 4, 7 and 8.
+    - A place grant (tag 7) and a city office grant (tag 8) pay a different public account. A place grant has
+      priority below 4294967295. A city office grant has priority zero.
     - Tax assessment equals floor of captured taxable amount times the rate; collected plus uncollected equals
       assessment.
     - Each distribution issuer group proves share totals, common declared amount and exact stable remainder allocation.
@@ -655,7 +659,9 @@ receipts:
   service_price_decision_tag: {fixed: 1, hold: 2, funded_unmet: 3, cost_pressure: 4, spare_capacity: 5, priced_out: 6}
   interpretation:
     public_budgets: >-
-      In family 24 a federal grant return sends unused federal grant money to the national fund.
+      In family 24 the national fund pays place grants and a county pays its municipal office grant.
+      Each public body funds its own rows before intergovernmental grants and returns settle.
+      A federal grant return sends unused federal grant money to the national fund.
       A state grant return moves a county's excess contribution to another public account in the same
       state according to resident shares. The close keeps any share due to the payer in its own account.
       Verifying the grant origin and destination requires replay against the authenticated campaign.

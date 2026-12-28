@@ -110,10 +110,7 @@ fn card(view: &OrganizerView, places: &[Place], place: &Place) -> Sheet {
     }
     lines.push(match (&place.known, place.disclosed) {
         (Some((_, verdict)), _) => (Glyph::Barricade, format!("{verdict}.")),
-        (None, true) => (
-            Glyph::Lens,
-            "Nobody there was paid a wage last period, so there's no forecast.".into(),
-        ),
+        (None, true) => (Glyph::Lens, super::strike_sites::no_forecast(view).into()),
         (None, false) => (Glyph::Lens, "We haven't looked into it.".into()),
     });
     if let Some(why) = &place.why_not {
@@ -122,7 +119,11 @@ fn card(view: &OrganizerView, places: &[Place], place: &Place) -> Sheet {
     if let Some(cut) = super::pay_cuts::card_line(view, place.workplace) {
         lines.push((Glyph::Coin, cut));
     }
-    if let Some(demand) = super::organizing_demand::card_line(view, place.workplace) {
+    if let Some(line) = super::strike_sites::contract_at(view, place.workplace)
+        .and_then(|contract| super::strike_sites::bargaining_line(view, contract))
+    {
+        lines.push((Glyph::Megaphone, line));
+    } else if let Some(demand) = super::organizing_demand::card_line(view, place.workplace) {
         lines.push((Glyph::Megaphone, demand));
     }
     let chance = place.known.as_ref().map(|(chance, _)| *chance);
@@ -159,8 +160,28 @@ fn card(view: &OrganizerView, places: &[Place], place: &Place) -> Sheet {
 
 /// The county's workplaces as the cards lie: the one the headline names first, so that its controls are in sight,
 /// then the reading's order.
-fn places(view: &OrganizerView, people: &[PeopleThere]) -> Vec<Place> {
+fn places(view: &OrganizerView, people: &[PeopleThere]) -> (Vec<Place>, Option<String>) {
     let mut places = organize_sites::places(view, people);
+    // Contracts are kept in workplace order. A last chance to make contact comes first.
+    let deadline = view
+        .won_contracts
+        .iter()
+        .filter_map(|contract| {
+            let action = super::strike_sites::bargaining_contact(view, contract)?;
+            let index = places
+                .iter()
+                .position(|row| row.workplace == contract.workplace())?;
+            Some((contract.last_period, index, action))
+        })
+        .min_by_key(|(last, _, _)| *last);
+    if let Some((last, index, action)) = deadline {
+        places[..=index].rotate_right(1);
+        let headline = format!(
+            "Bargaining at {} runs through period {last}. {action}",
+            places[0].name
+        );
+        return (places, Some(headline));
+    }
     let named =
         organize_sites::known_win(view).or_else(|| organize_sites::first_to_investigate(view));
     if let Some(at) = places
@@ -169,7 +190,7 @@ fn places(view: &OrganizerView, people: &[PeopleThere]) -> Vec<Place> {
     {
         places[..=at].rotate_right(1);
     }
-    places
+    (places, None)
 }
 
 /// The board in one sentence: where to go next.
@@ -206,9 +227,11 @@ fn why_there(view: &OrganizerView) -> &'static str {
 /// What the board shows of the live period, or `None` where there is nowhere else to organize.
 pub(super) fn shown(client: &OrganizerClient, session: &ObserverSession) -> Option<Shown> {
     let view = strike_fund::live_view(client, session)?;
-    let places = places(view, &client.people_there);
+    let (places, deadline) = places(view, &client.people_there);
+    let (headline, why) =
+        deadline.map_or_else(|| (lead(view), why_there(view)), |message| (message, ""));
     (!places.is_empty()).then(|| Shown {
-        lead: lead(view),
+        lead: headline,
         left_out: organize_sites::most_left_out(&places).map(|(place, missed)| {
             format!(
                 "The transfer from abroad misses more people at {} than anywhere else here: {} of them.",
@@ -218,7 +241,7 @@ pub(super) fn shown(client: &OrganizerClient, session: &ObserverSession) -> Opti
         }),
         cost: format!(
             "{}Investigating takes {} of our organizer-hours, and organizing takes {}.",
-            why_there(view),
+            why,
             view.inquiry_hours,
             view.contact_hours
         ),

@@ -398,6 +398,247 @@ fn a_win_people_are_not_ready_to_ask_for_sends_us_to_agitate() {
     assert!(!card.contains("ready to ask"), "{card}");
 }
 
+/// Read the dispatch with the next order still to be chosen.
+fn dispatch_at(app: &mut App, period: u64) -> String {
+    {
+        let mut session = app.world_mut().resource_mut::<ObserverSession>();
+        session.durable_tick = period;
+        session.viewed_tick = period;
+    }
+    app.world_mut()
+        .resource_mut::<OrganizerClient>()
+        .view
+        .as_mut()
+        .expect("the campaign")
+        .period = period;
+    app.update();
+    app.update();
+    painted(app, |part| matches!(part, TextPart::Aftermath))
+}
+
+fn fund(view: &mut OrganizerView, dues_share_bps: Option<u16>) {
+    view.strike.as_mut().expect("strike").fund =
+        Some(babylon_practice_contract::OrganizerStrikeFund {
+            dues_share_bps,
+            ..Default::default()
+        });
+}
+
+fn dispatch_link(app: &App, inspector: OrganizerInspector) -> OrganizerAction {
+    use crate::organizer::workspace_copy::{DatedLink, Destination};
+    let session = app.world().resource::<ObserverSession>();
+    OrganizerAction::Follow(DatedLink::new(
+        session,
+        session.viewed_tick,
+        Destination::Detail(DispatchDestination::Inspector(inspector)),
+    ))
+}
+
+/// PF11's example: the contract holds through 121. An order for 120 is chosen at 119.
+#[test]
+fn bargaining_opens_in_time_to_investigate_then_make_contact() {
+    let mut app = both();
+    let contract = OrganizationContract::won(ELSEWHERE.site_id, ELSEWHERE.unit_id, 64, 1_250_000)
+        .expect("one term");
+    {
+        let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+        let view = client.view.as_mut().expect("the campaign");
+        view.county_workplaces = vec![OrganizerCountyWorkplace {
+            workplace: ELSEWHERE,
+            label: "Wayne County Mills".into(),
+        }];
+        view.won_contracts = vec![contract];
+        fund(view, Some(200));
+    }
+    assert!(!dispatch_at(&mut app, 118).contains("BARGAINING"));
+    let news = dispatch_at(&mut app, 119);
+    assert_lines(
+        &news,
+        &[
+            "BARGAINING OPENS at Wayne County Mills in period 120. We won $1.25 more an hour through period 121. Choose Investigate now, then Organize here. A successful contact puts our demand on record. Without a new demand or a strike call for period 122, the contract renews.",
+        ],
+    );
+    assert_eq!(news.matches("BARGAINING OPENS").count(), 1);
+    let link = dispatch_link(&app, OrganizerInspector::OrganizeSites);
+    assert_eq!(button_display(&mut app, link), Some(Display::Flex));
+    act(&mut app, link);
+    assert_eq!(
+        support::inspector_in(app.world()),
+        OrganizerInspector::OrganizeSites
+    );
+    let board = organize_cards::shown(
+        app.world().resource::<OrganizerClient>(),
+        app.world().resource::<ObserverSession>(),
+    )
+    .expect("the link leads to the county board");
+    assert!(board.words().starts_with(
+        "Bargaining at Wayne County Mills runs through period 121. Choose Investigate now"
+    ));
+    let acts = organize_cards::shown_acts(app.world_mut());
+    assert!(acts.contains(&OrganizerChoice::OrganizeAt {
+        workplace: ELSEWHERE
+    }));
+    act(&mut app, OrganizerAction::CloseInspector);
+    app.world_mut()
+        .resource_mut::<OrganizerClient>()
+        .view
+        .as_mut()
+        .expect("the campaign")
+        .investigated_workplaces =
+        vec![babylon_practice_contract::OrganizerInvestigatedWorkplace {
+            workplace: ELSEWHERE,
+            period: 120,
+        }];
+    assert!(!dispatch_at(&mut app, 120).contains("BARGAINING OPENS"));
+    assert!(known(&app).contains("Bargaining through period 121. Choose Organize here"));
+    assert!(!dispatch_at(&mut app, 121).contains("BARGAINING OPENS"));
+    assert!(cards(&app)
+        .1
+        .iter()
+        .any(|card| card.contains("Can win 10%")));
+}
+
+#[test]
+fn bargaining_prioritizes_the_last_contact_and_only_counts_a_fresh_demand() {
+    use babylon_practice_contract::{OrganizerInvestigatedWorkplace, OrganizerOrganizingDemand};
+    let mut app = both();
+    let foundry = county_place(0x31);
+    {
+        let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+        let view = client.view.as_mut().expect("the campaign");
+        fund(view, Some(200));
+        view.county_workplaces = vec![
+            OrganizerCountyWorkplace {
+                workplace: ELSEWHERE,
+                label: "Mills".into(),
+            },
+            OrganizerCountyWorkplace {
+                workplace: foundry,
+                label: "Foundry".into(),
+            },
+        ];
+        view.won_contracts = vec![
+            OrganizationContract::won(ELSEWHERE.site_id, ELSEWHERE.unit_id, 64, 1_250_000)
+                .expect("later"),
+            OrganizationContract::won(foundry.site_id, foundry.unit_id, 63, 750_000)
+                .expect("sooner"),
+        ];
+        view.investigated_workplaces = vec![OrganizerInvestigatedWorkplace {
+            workplace: foundry,
+            period: 115,
+        }];
+        view.organizing_demands = vec![OrganizerOrganizingDemand {
+            workplace: foundry,
+            period: 118,
+        }];
+    }
+    let board = |app: &App| {
+        organize_cards::shown(
+            app.world().resource::<OrganizerClient>(),
+            app.world().resource::<ObserverSession>(),
+        )
+        .expect("county workplaces")
+        .words()
+    };
+    dispatch_at(&mut app, 119);
+    let earlier = board(&app);
+    assert!(
+        earlier.starts_with("Bargaining at Foundry runs through period 120."),
+        "{earlier}"
+    );
+    assert!(earlier.contains("earlier demand"), "{earlier}");
+    assert!(!earlier.contains("We're asking"));
+    assert!(earlier.contains("There's no forecast for this period. A forecast needs wage records and hours from a period without a strike."), "{earlier}");
+    assert!(!earlier.contains("Nobody there was paid"), "{earlier}");
+    app.world_mut()
+        .resource_mut::<OrganizerClient>()
+        .view
+        .as_mut()
+        .expect("the campaign")
+        .organizing_demands[0]
+        .period = 119;
+    let fresh = board(&app);
+    assert!(
+        fresh.starts_with("Bargaining at Mills runs through period 121."),
+        "{fresh}"
+    );
+    assert!(fresh.contains("Our demand is on record."), "{fresh}");
+}
+
+#[test]
+fn bargaining_without_dues_cannot_recommend_a_county_contact() {
+    let mut app = both();
+    {
+        let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+        let view = client.view.as_mut().expect("the campaign");
+        fund(view, None);
+        view.county_workplaces = vec![OrganizerCountyWorkplace {
+            workplace: ELSEWHERE,
+            label: "Mills".into(),
+        }];
+        view.won_contracts =
+            vec![
+                OrganizationContract::won(ELSEWHERE.site_id, ELSEWHERE.unit_id, 64, 1_250_000)
+                    .expect("term"),
+            ];
+    }
+    let news = dispatch_at(&mut app, 119);
+    assert!(news.contains("BARGAINING OPENS at Mills"));
+    assert!(!news.contains("Organize here"), "{news}");
+    let link = dispatch_link(&app, OrganizerInspector::OrganizeSites);
+    assert_eq!(button_display(&mut app, link), None);
+}
+
+#[test]
+fn bargaining_at_home_never_offers_a_county_contact_or_an_early_call() {
+    let mut app = fixture(Some(notice(None)), Vec::new(), Vec::new());
+    let contract = OrganizationContract::won(OWN.site_id, OWN.unit_id, 4, 1_250_000).expect("term");
+    app.world_mut()
+        .resource_mut::<OrganizerClient>()
+        .view
+        .as_mut()
+        .expect("the campaign")
+        .won_contracts = vec![contract];
+    let news = dispatch_at(&mut app, contract.bargaining_opens() - 1);
+    assert!(
+        news.contains("BARGAINING OPENS at Fixture workplace"),
+        "{news}"
+    );
+    assert!(!news.contains("Organize here"));
+    let link = dispatch_link(&app, OrganizerInspector::StrikeSites);
+    assert_eq!(button_display(&mut app, link), Some(Display::Flex));
+    act(&mut app, link);
+    assert_eq!(
+        support::inspector_in(app.world()),
+        OrganizerInspector::StrikeSites
+    );
+    assert_eq!(strike_cards::shown_calls(app.world_mut()), Vec::new());
+    assert!(cards(&app).1[0].contains("Bargaining"));
+}
+
+#[test]
+fn a_missing_forecast_does_not_cancel_the_contract() {
+    let mut app = fixture(Some(notice(None)), vec![ELSEWHERE], vec![losing()]);
+    let contract = OrganizationContract::won(ELSEWHERE.site_id, ELSEWHERE.unit_id, 4, 1_250_000)
+        .expect("term");
+    app.world_mut()
+        .resource_mut::<OrganizerClient>()
+        .view
+        .as_mut()
+        .expect("the campaign")
+        .won_contracts = vec![contract];
+    act(&mut app, SITES);
+    let calls = strike_cards::shown_calls(app.world_mut());
+    assert!(!calls.is_empty(), "our own workplace is still available");
+    assert!(
+        !calls.iter().any(|choice| matches!(choice,
+            OrganizerChoice::CallStrike { workplace: Some(at), .. } if *at == ELSEWHERE
+        )),
+        "the covered workplace cannot be called even without a forecast"
+    );
+    assert!(known(&app).contains("Another workplace of our members (site 15151515): $1.25"));
+}
+
 #[test]
 fn a_place_we_have_won_takes_no_call_until_its_contract_ends() {
     let mut app = both();
@@ -518,7 +759,7 @@ fn a_workplace_with_no_forecast_comes_last_and_says_why() {
     let (_, told) = cards(&app);
     assert_eq!(
         told[1],
-        "Another workplace of our members (site 15151515)\nNot known\nNobody there was paid a wage last period, so there's no forecast."
+        "Another workplace of our members (site 15151515)\nNot known\nThere's no forecast for this period. A forecast needs wage records and hours from a period without a strike."
     );
     let app = fixture(Some(notice(None)), Vec::new(), Vec::new());
     assert_eq!(
@@ -1049,7 +1290,7 @@ fn a_forecast_the_view_does_not_carry_is_not_known_and_never_zero() {
         &known(&app),
         &[
             "Another workplace of our members (site 15151515)",
-            "There's no forecast here: nobody there was paid a wage in the period that closed.",
+            "There's no forecast for this period. A forecast needs wage records and hours from a period without a strike.",
         ],
     );
 }

@@ -282,22 +282,24 @@ fn stock_words(bps: u64) -> String {
     format!("Its stock covers {covers} of sales.")
 }
 
-fn unknown(view: &OrganizerView) -> &'static str {
-    if view.period == 0 {
-        "The first forecast comes when a period closes."
-    } else if view.strike_forecast.is_empty() {
-        "There's no forecast for this period."
-    } else {
-        "Nobody there was paid a wage last period, so there's no forecast."
-    }
-}
-
 /// A place where we won a raise: what it is, and until when no call goes there.
 fn won(
+    view: &OrganizerView,
     workplace: Option<OrganizerStrikeTerms>,
     name: String,
     contract: &OrganizationContract,
 ) -> Prospect {
+    let mut lines = vec![(
+        Glyph::Barricade,
+        format!(
+            "We won {} more an hour there. The contract holds through period {}, and we can't call again before it ends.",
+            human_numbers::money(contract.rise_micros_per_hour),
+            contract.last_period
+        ),
+    )];
+    if let Some(line) = strike_sites::bargaining_line(view, contract) {
+        lines.push((Glyph::Megaphone, line));
+    }
     Prospect {
         workplace,
         name,
@@ -308,21 +310,17 @@ fn won(
         waits: false,
         stock: 0,
         verdict: "Already won".into(),
-        lines: vec![(
-            Glyph::Barricade,
-            format!(
-                "We won {} more an hour there. The contract holds through period {}, and we can't call again before it ends.",
-                human_numbers::money(contract.rise_micros_per_hour),
-                contract.last_period
-            ),
-        )],
+        lines,
         asks: Vec::new(),
     }
 }
 
 fn prospect(view: &OrganizerView, workplace: Option<OrganizerStrikeTerms>) -> Prospect {
-    let row = strike_sites::forecast_at(view, workplace);
     let name = strike_sites::workplace_name(view, workplace);
+    if let Some(contract) = strike_sites::contract_for_call(view, workplace) {
+        return won(view, workplace, name, contract);
+    }
+    let row = strike_sites::forecast_at(view, workplace);
     let asks = strike_sites::offered_asks(row);
     let Some((row, (ask, chance))) = row.and_then(|row| Some((row, told_ask(row)?))) else {
         return Prospect {
@@ -335,13 +333,10 @@ fn prospect(view: &OrganizerView, workplace: Option<OrganizerStrikeTerms>) -> Pr
             waits: false,
             stock: 0,
             verdict: "Not known".into(),
-            lines: vec![(Glyph::Lens, unknown(view).into())],
+            lines: vec![(Glyph::Lens, strike_sites::no_forecast(view).into())],
             asks,
         };
     };
-    if let Some(contract) = strike_sites::contract_at(view, row.workplace) {
-        return won(workplace, name, contract);
-    }
     let wins_after = (chance == Chance::Wins).then_some(ask.wins_after).flatten();
     let out_of_reach = strike_sites::out_of_reach(view, row);
     let mut lines = vec![(

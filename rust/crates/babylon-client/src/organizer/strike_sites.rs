@@ -142,6 +142,16 @@ fn call_workplace(
         .then_some(row.workplace)
 }
 
+/// Missing figures alone do not tell us who earned a wage. Even a paid workforce
+/// can lack a period of unstruck hours on which to price an ask (ADR349 R11).
+pub(super) fn no_forecast(view: &OrganizerView) -> &'static str {
+    if view.period == 0 {
+        "The first forecast comes when a period closes."
+    } else {
+        "There's no forecast for this period. A forecast needs wage records and hours from a period without a strike."
+    }
+}
+
 /// The forecast of the place a call names, where the view carries one.
 pub(super) fn forecast_at(
     view: &OrganizerView,
@@ -429,21 +439,18 @@ pub(super) fn contract_at(
         .find(|contract| contract.workplace() == workplace && contract.covers(next))
 }
 
-/// Whether a contract we won covers, in the next period, the workplace a call names: `None` for our own.
-pub(super) fn call_under_contract(
+/// Coverage follows the contract even when no one earned a wage and the forecast is absent.
+pub(super) fn contract_for_call(
     view: &OrganizerView,
     workplace: Option<OrganizerStrikeTerms>,
-) -> bool {
-    match workplace {
-        Some(terms) => contract_at(view, terms).is_some(),
-        None => view
-            .won_contracts
-            .iter()
-            .map(OrganizationContract::workplace)
-            .any(|terms| {
-                super::pay_cuts::is_own(view, terms) && contract_at(view, terms).is_some()
-            }),
+) -> Option<&OrganizationContract> {
+    if let Some(terms) = workplace {
+        return contract_at(view, terms);
     }
+    let next = view.period.checked_add(1)?;
+    view.won_contracts.iter().find(|contract| {
+        contract.covers(next) && super::pay_cuts::is_own(view, contract.workplace())
+    })
 }
 
 /// Whether the view forecasts a call where our members work, and shows none that could win at any of them where we
@@ -497,8 +504,9 @@ fn append_workplace(
     let Some(row) = forecast_at(view, workplace) else {
         let _ = write!(
             text,
-            "\n\n{}\nThere's no forecast here: nobody there was paid a wage in the period that closed.",
-            workplace_name(view, workplace)
+            "\n\n{}\n{}",
+            workplace_name(view, workplace),
+            no_forecast(view)
         );
         return;
     };
@@ -511,7 +519,13 @@ fn append_workplace(
         } else {
             ""
         },
-        verdict(row),
+        contract_at(view, row.workplace).map_or_else(
+            || verdict(row),
+            |contract| format!(
+                "No call through period {}. The figures below are a forecast only.",
+                contract.last_period
+            ),
+        ),
         super::pay_cuts::board_line(view, workplace)
             .map_or_else(String::new, |line| format!("\n{line}")),
         figures(row),
@@ -539,19 +553,103 @@ fn append_workplace(
 
 /// What a won call pays, and for how long.
 fn contract_words(view: &OrganizerView, contract: &OrganizationContract) -> String {
-    let place = view
-        .county_workplaces
-        .iter()
-        .find(|row| {
-            (row.workplace.site_id, row.workplace.unit_id) == (contract.site_id, contract.unit_id)
-        })
-        .map_or(&view.workplace_label, |row| &row.label);
+    let place = place(view, contract.workplace());
     format!(
         "{place}: {} more an hour, from period {} through {}",
         human_numbers::money(contract.rise_micros_per_hour),
         contract.from_period,
         contract.last_period
     )
+}
+
+/// Only a contact made in this term's bargaining window counts against renewal.
+fn demanded(view: &OrganizerView, contract: &OrganizationContract) -> bool {
+    view.organizing_demands.iter().any(|demand| {
+        demand.workplace == contract.workplace()
+            && demand.period >= contract.bargaining_opens()
+            && demand.period <= view.period
+    })
+}
+
+/// The decision is made one period before the order resolves. At a county workplace
+/// the investigation must precede the contact (ADR363 R1).
+pub(super) fn bargaining_contact(
+    view: &OrganizerView,
+    contract: &OrganizationContract,
+) -> Option<&'static str> {
+    let next = view.period.checked_add(1)?;
+    let at = contract.workplace();
+    // A county inquiry or contact needs a dues agreement (ADR360 R2).
+    view.strike?.fund?.dues_share_bps?;
+    if !(contract.bargaining_opens()..=contract.last_period).contains(&next)
+        || !super::organize_sites::listed(view, at)
+        || demanded(view, contract)
+    {
+        return None;
+    }
+    if view
+        .investigated_workplaces
+        .iter()
+        .any(|row| row.workplace == at && row.period <= view.period)
+    {
+        if view.organizing_demands.iter().any(|demand| {
+            demand.workplace == at
+                && demand.period < contract.bargaining_opens()
+                && demand.stands_after(view.period)
+        }) {
+            return Some("Our earlier demand won't prevent renewal. Choose Organize here to make contact again.");
+        }
+        Some("Choose Organize here. A successful contact puts our demand on record.")
+    } else if next < contract.last_period {
+        Some("Choose Investigate now, then Organize here. A successful contact puts our demand on record.")
+    } else {
+        None
+    }
+}
+
+/// The current contract can still bar a call after bargaining has opened.
+pub(super) fn bargaining_line(
+    view: &OrganizerView,
+    contract: &OrganizationContract,
+) -> Option<String> {
+    let next = view.period.checked_add(1)?;
+    if !(contract.bargaining_opens()..=contract.last_period).contains(&next) {
+        return None;
+    }
+    let action = if demanded(view, contract) {
+        "Our demand is on record. The contract won't renew automatically."
+    } else {
+        bargaining_contact(view, contract)
+            .unwrap_or("A new strike call must wait until the contract ends.")
+    };
+    Some(format!(
+        "Bargaining through period {}. {action}",
+        contract.last_period
+    ))
+}
+
+/// Tell the player before choosing the first order that can prevent renewal (PF11).
+pub(super) fn bargaining_news(view: &OrganizerView, contract: &OrganizationContract) -> String {
+    let mut news = format!(
+        "BARGAINING OPENS at {} in period {}. We won {} more an hour through period {}.",
+        place(view, contract.workplace()),
+        contract.bargaining_opens(),
+        human_numbers::money(contract.rise_micros_per_hour),
+        contract.last_period
+    );
+    let condition = if let Some(action) = bargaining_contact(view, contract) {
+        let _ = write!(news, " {action}");
+        "a new demand or "
+    } else {
+        ""
+    };
+    if let Some(after) = contract.last_period.checked_add(1) {
+        let _ = write!(
+            news,
+            " Without {condition}a strike call for period {after}, the contract renews."
+        );
+    }
+    news
 }
 
 /// The calls the employer gave way to in the period the view is of, for the period's news: a won raise holds from
@@ -615,6 +713,9 @@ fn append_won(text: &mut String, view: &OrganizerView) {
     text.push_str("\n\nWhat our calls have won:");
     for contract in &view.won_contracts {
         let _ = write!(text, "\n{}", contract_words(view, contract));
+        if let Some(line) = bargaining_line(view, contract) {
+            let _ = write!(text, "\n{line}");
+        }
     }
 }
 

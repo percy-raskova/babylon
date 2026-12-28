@@ -595,7 +595,7 @@ pub(super) fn strike_refusal(
             Some(OrganizerRefusal::ReadinessShort)
         }
         OrganizerChoice::CallStrike { workplace, .. }
-            if super::strike_sites::call_under_contract(view, workplace) =>
+            if super::strike_sites::contract_for_call(view, workplace).is_some() =>
         {
             Some(OrganizerRefusal::StrikeUnderContract)
         }

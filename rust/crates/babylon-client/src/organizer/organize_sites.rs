@@ -40,7 +40,7 @@ pub(super) fn has_entry(client: &OrganizerClient, session: &ObserverSession) -> 
 }
 
 /// Whether the view lists `workplace` as one of the county's where we may organize.
-fn listed(view: &OrganizerView, workplace: OrganizerStrikeTerms) -> bool {
+pub(super) fn listed(view: &OrganizerView, workplace: OrganizerStrikeTerms) -> bool {
     view.county_workplaces
         .iter()
         .any(|row| row.workplace == workplace)
@@ -343,7 +343,7 @@ fn append_forecast(
         return;
     }
     let Some(row) = forecast_at(view, workplace) else {
-        text.push_str("\nThere's no forecast of a call there: nobody there was paid a wage in the period that closed.");
+        let _ = write!(text, "\n{}", super::strike_sites::no_forecast(view));
         return;
     };
     let _ = write!(text, "\n{}", super::strike_sites::figures(row));
@@ -393,11 +393,10 @@ fn append_workplace(
             let _ = write!(text, "\n{met}");
         }
     }
-    let _ = write!(
-        text,
-        "\n{}",
-        super::organizing_demand::line(view, workplace)
-    );
+    let demand = super::strike_sites::contract_at(view, workplace)
+        .and_then(|contract| super::strike_sites::bargaining_line(view, contract))
+        .unwrap_or_else(|| super::organizing_demand::line(view, workplace));
+    let _ = write!(text, "\n{demand}");
     if let Some(line) = super::pay_cuts::board_line(view, Some(workplace)) {
         let _ = write!(text, "\n{line}");
     }

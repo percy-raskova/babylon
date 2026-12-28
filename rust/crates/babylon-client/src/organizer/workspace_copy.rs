@@ -729,6 +729,35 @@ fn tell_land(scope: &Scope, period: u64, bulletin: &mut Bulletin) {
     );
 }
 
+/// The live contract names both the deadline and the board that can answer it.
+fn tell_bargaining(scope: &Scope, bulletin: &mut Bulletin) {
+    let Some(view) = super::strike_fund::live_view(&scope.client, &scope.session) else {
+        return;
+    };
+    for contract in &view.won_contracts {
+        if view.period.checked_add(1) != Some(contract.bargaining_opens()) {
+            continue;
+        }
+        bulletin.tell(&super::strike_sites::bargaining_news(view, contract));
+        let (title, board) = if super::strike_sites::bargaining_contact(view, contract).is_some() {
+            (
+                super::organize_sites::TITLE,
+                OrganizerInspector::OrganizeSites,
+            )
+        } else if view.strike.is_some() {
+            (super::strike_sites::TITLE, OrganizerInspector::StrikeSites)
+        } else {
+            continue;
+        };
+        bulletin.link(
+            &scope.session,
+            view.period,
+            title.into(),
+            Destination::Detail(DispatchDestination::Inspector(board)),
+        );
+    }
+}
+
 pub(super) fn bulletin(scope: &Scope) -> Bulletin {
     let Some(dispatch) = workspace::dispatch(&scope.client, scope.session.viewed_tick) else {
         return Bulletin {
@@ -750,6 +779,7 @@ pub(super) fn bulletin(scope: &Scope) -> Bulletin {
         .as_ref()
         .filter(|view| view.period == dispatch.period);
     bulletin.tell_all(&live.map(super::strike_sites::won_news).unwrap_or_default());
+    tell_bargaining(scope, &mut bulletin);
     if let Some(news) = live.and_then(super::strike_fund::paid_news) {
         bulletin.tell(&news);
     }

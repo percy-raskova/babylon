@@ -25,7 +25,9 @@ use babylon_graph::stable_state::{self, StableGraphState};
 use babylon_graph::substrate::{GraphSubstrate, HyperedgeId, NodeId};
 use babylon_kernel::content_digest;
 use babylon_kernel::economic_location::EconomicLocation;
-use babylon_material_circuit::{PublicBudgetReceipt, PublicTransferTreatment};
+use babylon_material_circuit::{
+    FinancialInstitutions, PublicBudgetReceipt, PublicTransferTreatment,
+};
 use babylon_tick::material_replay::{MaterialReplaySession, PreparedMaterialTick};
 use babylon_tick::material_world::{MaterialTickReceipts, MaterialWorldRegister};
 use babylon_tick::replay_session::ReplayCommitDisposition;
@@ -881,6 +883,80 @@ fn check_county_payments(
     );
 }
 
+/// Receipt admission already reconciles each payer and recipient with cash.
+/// Check the jurisdiction of the payments a real game actually makes.
+fn check_grant_returns(financial: &FinancialInstitutions, receipts: &MaterialTickReceipts) {
+    use babylon_material_circuit::AccountId;
+    let fund = crate::national_economy::fund_account();
+    let states: BTreeMap<_, _> = financial
+        .locations
+        .iter()
+        .filter_map(|row| match (row.account, row.location) {
+            (AccountId::Public(id), EconomicLocation::County(place)) if id != fund => {
+                Some((id, place.geoid().state_fips()))
+            }
+            _ => None,
+        })
+        .collect();
+    let mut federal = 0;
+    let mut state = 0;
+    for row in &receipts.public_budgets {
+        let AccountId::Public(to) = row.recipient else {
+            continue;
+        };
+        match row.treatment {
+            PublicTransferTreatment::FederalGrantReturn => {
+                assert!(states.contains_key(&row.public_account));
+                assert_eq!(to, fund);
+                federal += row.paid.micro_units();
+            }
+            PublicTransferTreatment::StateGrantReturn => {
+                assert_ne!(row.public_account, to);
+                assert_eq!(states[&row.public_account], states[&to]);
+                state += row.paid.micro_units();
+            }
+            PublicTransferTreatment::PlaceGrant | PublicTransferTreatment::CityOfficeGrant => {}
+            other => panic!("unexpected payment to a public body: {other:?}"),
+        }
+    }
+    let period = receipts.resolve_tick;
+    let relief: i128 = receipts
+        .public_budgets
+        .iter()
+        .filter(|r| r.treatment == PublicTransferTreatment::HouseholdIncomeSupport)
+        .map(|r| r.paid.micro_units())
+        .sum();
+    let programs: i128 = receipts
+        .public_programs
+        .iter()
+        .map(|r| r.paid.micro_units())
+        .sum();
+    let income: i128 = receipts
+        .income
+        .iter()
+        .filter(|r| matches!(r.account, AccountId::Household(_)))
+        .map(|r| r.statement.public_transfer_income.micro_units())
+        .sum();
+    assert_eq!(
+        income,
+        relief + programs,
+        "only household payments reach households"
+    );
+    println!(
+        "Period {period} · federal {federal} · state {state} · relief {relief} · programs {programs} micros"
+    );
+    if period == 1 {
+        assert_eq!(
+            (federal, state),
+            (0, 0),
+            "the opening spends the original caps"
+        );
+    } else {
+        assert!(federal > 0, "unused federal grants must reach the fund");
+        assert!(state > 0, "unused state grants must reach other places");
+    }
+}
+
 /// Read the saved receipts independently of the catalog. Each standing grant
 /// must explain exactly one ranked payment, including any unfunded part.
 fn grant_payments(
@@ -906,6 +982,20 @@ fn grant_payments(
     )
     .expect("the period's financial receipts read");
     check_county_payments(live, candidate.material().register(), &receipts);
+    let CircuitAccounting::Monetary(before) = &live.material().state().accounting else {
+        panic!("the class game keeps money");
+    };
+    assert_eq!(
+        before
+            .book
+            .total_cash_and_reserves()
+            .expect("opening money"),
+        economy
+            .book
+            .total_cash_and_reserves()
+            .expect("closing money")
+    );
+    check_grant_returns(&economy.financial, &receipts);
     let budgets = receipts.public_budgets;
     check_office(live.material(), candidate.material().register(), &budgets);
     let rows: Vec<_> = budgets

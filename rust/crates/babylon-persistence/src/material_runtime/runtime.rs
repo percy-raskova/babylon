@@ -605,8 +605,14 @@ impl MaterialRuntimeFoundation {
             .graph_foundation
             .into_content_bundle()
             .into_economic_catalog();
+        let grants = capture
+            .as_deref()
+            .map(crate::national_economy::grants::capture)
+            .transpose()
+            .map_err(RustPersistenceRuntimeError::EconomicCatalog)?
+            .flatten();
         let views = GameViews::of(capture, &self.register);
-        let session = MaterialReplaySession::new(
+        let mut session = MaterialReplaySession::new(
             self.graph,
             self.register,
             self.catalog,
@@ -617,6 +623,9 @@ impl MaterialRuntimeFoundation {
         .with_food(crate::national_economy::commodity_good_id("food"))
         .with_forces(self.forces)?
         .with_county_government(self.county_government)?;
+        if let Some(grants) = grants {
+            session = session.with_grant_opening(grants);
+        }
         Ok((session, views))
     }
     /// The county's government terms the campaign captured (ADR364), if its game has them.

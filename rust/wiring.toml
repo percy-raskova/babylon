@@ -1240,6 +1240,14 @@ consumer = "rust/crates/babylon-material-circuit/src/financial/close.rs::CityOff
 effect = "The county replenishes a separate municipal budget after its office pays the workplace. The force remains on the county debt order (ADR331 G1 and G9, ADR362 R7)."
 
 [[subsystem]]
+id = "feature/office-grant-returns"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-persistence/src/national_economy/grants.rs::capture"
+consumer = "rust/crates/babylon-material-circuit/src/financial/grant_returns.rs::Returns"
+effect = "Unused federal office grants return to the national fund. Places in the same state share unused state grants by population after the ordinary payments (PER-425)."
+
+[[subsystem]]
 id = "feature/place-grants"
 kind = "feature"
 status = "live"

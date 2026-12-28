@@ -130,41 +130,55 @@ fn settled(
         first_paid_micros: 0,
         first_cut_micros: 0,
         relief_paid_micros: 0,
+        federal_returned_micros: 0,
+        state_returned_micros: 0,
+        state_received_micros: 0,
         force_asked_micros: 0,
         force_paid_micros: 0,
         force_hours: None,
     };
-    for row in rows.iter().filter(|r| r.public_account == account) {
+    let add = |sum: &mut i128, amount: i128| -> Result<(), MaterialWorldError> {
+        *sum = sum
+            .checked_add(amount)
+            .ok_or(MaterialWorldError::Arithmetic)?;
+        Ok(())
+    };
+    for row in rows {
+        let incoming = row.treatment == PublicTransferTreatment::StateGrantReturn
+            && row.recipient == AccountId::Public(account);
+        if row.public_account != account && !incoming {
+            continue;
+        }
         if row.period != period {
             return Err(MaterialWorldError::PeriodMismatch);
         }
         let paid = row.paid.micro_units();
+        match row.treatment {
+            PublicTransferTreatment::FederalGrantReturn => {
+                add(&mut sums.federal_returned_micros, paid)?;
+                continue;
+            }
+            PublicTransferTreatment::StateGrantReturn => {
+                if incoming {
+                    add(&mut sums.state_received_micros, paid)?;
+                } else {
+                    add(&mut sums.state_returned_micros, paid)?;
+                }
+                continue;
+            }
+            _ => {}
+        }
         if row.priority == 0 {
-            sums.first_paid_micros = sums
-                .first_paid_micros
-                .checked_add(paid)
-                .ok_or(MaterialWorldError::Arithmetic)?;
-            sums.first_cut_micros = sums
-                .first_cut_micros
-                .checked_add(row.unfunded.micro_units())
-                .ok_or(MaterialWorldError::Arithmetic)?;
+            add(&mut sums.first_paid_micros, paid)?;
+            add(&mut sums.first_cut_micros, row.unfunded.micro_units())?;
         }
         match (row.treatment, row.recipient) {
             (PublicTransferTreatment::AgencyPayroll, AccountId::Site(_)) => {
-                sums.force_asked_micros = sums
-                    .force_asked_micros
-                    .checked_add(row.requested.micro_units())
-                    .ok_or(MaterialWorldError::Arithmetic)?;
-                sums.force_paid_micros = sums
-                    .force_paid_micros
-                    .checked_add(paid)
-                    .ok_or(MaterialWorldError::Arithmetic)?;
+                add(&mut sums.force_asked_micros, row.requested.micro_units())?;
+                add(&mut sums.force_paid_micros, paid)?;
             }
             (PublicTransferTreatment::HouseholdIncomeSupport, AccountId::Household(_)) => {
-                sums.relief_paid_micros = sums
-                    .relief_paid_micros
-                    .checked_add(paid)
-                    .ok_or(MaterialWorldError::Arithmetic)?;
+                add(&mut sums.relief_paid_micros, paid)?;
             }
             _ => {}
         }

@@ -323,6 +323,15 @@ pub struct CountyPayments {
     pub first_cut_micros: i128,
     #[serde(with = "crate::state_opponent_decimal")]
     pub relief_paid_micros: i128,
+    /// Unused grant money paid back to the national fund.
+    #[serde(with = "crate::state_opponent_decimal")]
+    pub federal_returned_micros: i128,
+    /// State grant money sent to other budgets after this account keeps its own share.
+    #[serde(with = "crate::state_opponent_decimal")]
+    pub state_returned_micros: i128,
+    /// This account's share of unused grants from other budgets in the state.
+    #[serde(with = "crate::state_opponent_decimal")]
+    pub state_received_micros: i128,
     #[serde(with = "crate::state_opponent_decimal")]
     pub force_asked_micros: i128,
     #[serde(with = "crate::state_opponent_decimal")]

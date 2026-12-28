@@ -46,11 +46,31 @@ fn the_county_pays_a_workplace_and_households_once_each() {
         unfunded: Currency::from_micro_units(0),
         ..payroll(county)
     };
-    let rows = [grant, local, payroll(county), relief, returned];
+    let federal = PublicBudgetReceipt {
+        recipient: AccountId::Public(PublicAccountId::from_bytes([8; 32])),
+        treatment: PublicTransferTreatment::FederalGrantReturn,
+        requested: Currency::from_micro_units(23),
+        paid: Currency::from_micro_units(23),
+        ..returned
+    };
+    let rows = [grant, local, payroll(county), relief, returned, federal];
     let sums = super::settled(county, 4, &rows).expect("the close");
     assert_eq!((sums.first_paid_micros, sums.first_cut_micros), (60, 20));
     assert_eq!((sums.force_asked_micros, sums.force_paid_micros), (40, 30));
     assert_eq!(sums.relief_paid_micros, 30);
+    assert_eq!(sums.federal_returned_micros, 23);
+    assert_eq!(sums.state_returned_micros, 40);
+    assert_eq!(sums.state_received_micros, 0);
+    let recipient = PublicAccountId::from_bytes([7; 32]);
+    let received = super::settled(recipient, 4, &rows).expect("the other county");
+    assert_eq!(received.state_received_micros, 40);
+    assert_eq!(received.federal_returned_micros, 0);
+    assert_eq!(received.state_returned_micros, 0);
+    assert_eq!(received.relief_paid_micros, 0);
+    assert_eq!(
+        super::settled(recipient, 3, &rows),
+        Err(MaterialWorldError::PeriodMismatch)
+    );
     assert_eq!(
         super::settled(county, 3, &rows),
         Err(MaterialWorldError::PeriodMismatch)

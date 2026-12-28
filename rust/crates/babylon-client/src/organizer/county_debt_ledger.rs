@@ -6,7 +6,7 @@
 
 use std::fmt::Write as _;
 
-use babylon_practice_contract::CountyDebtLedger;
+use babylon_practice_contract::{CountyDebtLedger, CountyPayments};
 
 use super::county_debt_panel;
 use crate::human_numbers;
@@ -16,13 +16,35 @@ fn per_cent(bps: u32) -> String {
     format!("{}.{:02} per cent a year", bps / 100, bps % 100)
 }
 
+/// State payments have already been reduced by the share each budget keeps.
+fn grant_lines(text: &mut String, paid: &CountyPayments) {
+    for (label, amount) in [
+        (
+            "Unused federal grants returned",
+            paid.federal_returned_micros,
+        ),
+        (
+            "Unused state grants sent to other budgets",
+            paid.state_returned_micros,
+        ),
+        (
+            "Share of unused state grants received",
+            paid.state_received_micros,
+        ),
+    ] {
+        if amount > 0 {
+            let _ = write!(text, "\n{label} · {}", human_numbers::money(amount));
+        }
+    }
+}
+
 /// The ledger's lines.
 pub(super) fn lines(ledger: &CountyDebtLedger) -> String {
     let money = human_numbers::money;
     let mut text = String::from("COUNTY DEBT");
     let _ = write!(
         text,
-        "\nReceipts of the period that closed · {}",
+        "\nTaxes and ownership payouts · {}",
         money(ledger.receipts_micros)
     );
     let _ = write!(
@@ -72,6 +94,7 @@ pub(super) fn lines(ledger: &CountyDebtLedger) -> String {
             money(paid.first_cut_micros),
             money(paid.relief_paid_micros)
         );
+        grant_lines(&mut text, &paid);
         if paid.force_asked_micros > 0 {
             let _ = write!(
                 text,

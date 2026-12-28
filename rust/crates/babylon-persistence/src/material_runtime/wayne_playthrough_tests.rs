@@ -523,6 +523,36 @@ impl Economies {
     }
 }
 
+/// Keep the individual amounts so the next player view can be checked against the committed receipts.
+fn county_grants(runtime: &DurableMaterialRuntime, receipts: &MaterialTickReceipts) -> Value {
+    use babylon_material_circuit::{PublicAccountId, PublicTransferTreatment};
+
+    let Some(review) = runtime.session().material().county_review() else {
+        return Value::Null;
+    };
+    let county = PublicAccountId::from_bytes(review.config().public_account_id);
+    let mut federal = Vec::new();
+    let mut sent = Vec::new();
+    let mut received = Vec::new();
+    for row in &receipts.public_budgets {
+        match row.treatment {
+            PublicTransferTreatment::FederalGrantReturn if row.public_account == county => {
+                federal.push(row.paid.micro_units().to_string());
+            }
+            PublicTransferTreatment::StateGrantReturn if row.public_account == county => {
+                sent.push(row.paid.micro_units().to_string());
+            }
+            PublicTransferTreatment::StateGrantReturn
+                if row.recipient == AccountId::Public(county) =>
+            {
+                received.push(row.paid.micro_units().to_string());
+            }
+            _ => {}
+        }
+    }
+    json!({"federal": federal, "sent": sent, "received": received})
+}
+
 /// One close's receipts economy by economy (ADR343 criterion 6): the hours worked at each economy's workplaces,
 /// the wages its employers accrued, and the owners' payouts that crossed a border, from economy to economy.
 /// Whole numbers, written as strings.
@@ -776,6 +806,7 @@ fn view_record(snapshot: &OrganizerSnapshot) -> Value {
         "county_review": snapshot.county_review.as_ref().map(|review| json!({
             "roster_period": review.roster_period,
             "first_session_period": review.first_session_period,
+            "payments": review.debt.as_ref().and_then(|debt| debt.payments),
         })),
     })
 }
@@ -2120,6 +2151,7 @@ fn wayne_playthrough() {
                 record["receipts_match"] =
                     json!(expected.receipt_digest() == tick.receipt_digest());
                 record["identity"] = json!(tick.canonical_bytes());
+                record["county_grants"] = county_grants(&runtime, &receipts);
                 record["strikes"] = strikes_record(ledger.as_ref(), runtime.session());
                 record
             }

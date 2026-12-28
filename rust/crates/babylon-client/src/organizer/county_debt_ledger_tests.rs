@@ -23,6 +23,9 @@ fn ledger() -> CountyDebtLedger {
             first_paid_micros: 32_000_000,
             first_cut_micros: 19_824_965_400_000,
             relief_paid_micros: 0,
+            federal_returned_micros: 0,
+            state_returned_micros: 0,
+            state_received_micros: 0,
             force_asked_micros: 19_824_965_400_000,
             force_paid_micros: 0,
             force_hours: Some(CountyForceHours {
@@ -41,7 +44,7 @@ fn the_ledger_reads_what_the_county_owes_sold_paid_and_will_protect_next() {
     let text = super::lines(&ledger());
     for words in [
         "COUNTY DEBT",
-        "Receipts of the period that closed · $632.2 million",
+        "Taxes and ownership payouts · $632.2 million",
         "Owes · $1.3 billion principal · $0.00 arrears · $3.5 million interest charged, due next period",
         "Bonds sold · $30.7 million to 812 businesses",
         "Interest · paid $3.4 million of $3.4 million due",
@@ -56,6 +59,25 @@ fn the_ledger_reads_what_the_county_owes_sold_paid_and_will_protect_next() {
     ] {
         assert!(text.contains(words), "{words:?} in\n{text}");
     }
+}
+
+#[test]
+fn the_ledger_distinguishes_unused_grants_sent_and_received() {
+    let mut county = ledger();
+    assert!(!super::lines(&county).contains("grants"));
+    let paid = county.payments.as_mut().expect("a close");
+    paid.federal_returned_micros = 23_000_000;
+    paid.state_returned_micros = 40_000_000;
+    let outgoing = super::lines(&county);
+    assert!(outgoing.contains("Unused federal grants returned · $23.00"));
+    assert!(outgoing.contains("Unused state grants sent to other budgets · $40.00"));
+    assert!(!outgoing.contains("grants received"));
+    let paid = county.payments.as_mut().expect("a close");
+    paid.state_returned_micros = 0;
+    paid.state_received_micros = 14_000_000;
+    let incoming = super::lines(&county);
+    assert!(incoming.contains("Share of unused state grants received · $14.00"));
+    assert!(!incoming.contains("grants sent"));
 }
 
 #[test]

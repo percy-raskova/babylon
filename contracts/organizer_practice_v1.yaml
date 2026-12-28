@@ -9,7 +9,7 @@ meta:
     an optional Wayne relief hearing, and an optional county review contact
 
 encoding:
-  runtime_session_protocol_version: 23
+  runtime_session_protocol_version: 25
   outer: exact_ASCII_domain_then_NUL_then_canonical_UTF8_JSON
   version: config_and_state_schema_version_12_where_present
   current_domains: {config: "babylon.organizer-config.v12\0", state: "babylon.organizer-state.v10\0",
@@ -133,7 +133,11 @@ review_contact:
   roster: unknown_to_this_contract
   snapshot: the_status_snapshot_gains_an_optional_county_review_projection_absent_without_a_county_review
   preview: the_preview_gains_an_optional_contact_preview_present_only_for_a_review_contact_with_a_session_seen
-  session_line: the_whole_snapshot_travels_in_one_status_line_so_the_runtime_session_line_bound_is_1048576_bytes
+  session_line: >-
+    The organizer_status response fits one JSON line of at most 1048576 bytes including LF.
+    Its snapshot contains json_bytes, sha256 and zstd. The last two fields are byte arrays.
+    Decode exactly one frame containing at most 8388608 bytes of OrganizerSnapshot JSON.
+    Verify the decoded length and SHA-256 before parsing. Saved snapshots stay in plain JSON.
 
 cooperation:
   initial_report_access: through_captured_initial_agreement_period

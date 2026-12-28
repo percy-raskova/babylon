@@ -1,3 +1,4 @@
+use super::organizer_status::PackedStatus;
 use super::{
     PeopleThere, RuntimeSessionResponse, RuntimeSessionScope, StrikeEnd, Walkout, WorkplaceWalkout,
 };
@@ -14,6 +15,24 @@ use babylon_practice_contract::{
 };
 use serde_json::Value;
 use uuid::Uuid;
+
+/// Open the actual frame so the tests can inspect and edit the inner JSON.
+fn expanded(mut wire: Value) -> Value {
+    let frame: PackedStatus =
+        serde_json::from_value(wire["snapshot"].take()).expect("packed snapshot");
+    wire["snapshot"] =
+        serde_json::from_slice(&frame.unpack().expect("intact frame")).expect("snapshot JSON");
+    wire
+}
+
+/// Repack the edited bytes with a correct length and digest. A refusal must
+/// come from the snapshot's schema, not from a damaged compression frame.
+fn packed(mut wire: Value) -> Value {
+    let json = serde_json::to_vec(&wire["snapshot"]).expect("edited snapshot");
+    let frame = PackedStatus::pack(&json).expect("small snapshot");
+    wire["snapshot"] = serde_json::to_value(frame).expect("wire frame");
+    wire
+}
 
 /// The aid preview of the reply: the amounts under test in its money fields.
 fn aid_preview(payer: i128, gift: i128, price: i128) -> OrganizerMaterialAidPreview {
@@ -178,6 +197,7 @@ fn tagged_organizer_money_roundtrips_exact_full_i128() {
         assert_eq!(decoded, expected);
         let wire: Value =
             serde_json::from_slice(&encoded).expect("the authored bytes match the declared schema");
+        let wire = expanded(wire);
         let aid = &wire["snapshot"]["aid"][0];
         assert_eq!(
             aid["funding"]["organization"]["cash_micros"],
@@ -219,6 +239,7 @@ fn a_landlords_money_survives_the_tagged_reply() {
     }];
     let bytes = serde_json::to_vec(&expected).expect("the reply serializes");
     let value: Value = serde_json::from_slice(&bytes).expect("the reply is JSON");
+    let value = expanded(value);
     assert_eq!(
         value["snapshot"]["view"]["landlords"][0]["sitting_rent_micros"],
         "780000000"
@@ -230,7 +251,7 @@ fn a_landlords_money_survives_the_tagged_reply() {
 #[test]
 fn workplace_counts_travel_with_coalition_partners_and_stay_absent_before_the_first_close() {
     let mut expected = reply(42, 3, 7);
-    let opening = serde_json::to_value(&expected).expect("the opening serializes");
+    let opening = expanded(serde_json::to_value(&expected).expect("the opening serializes"));
     assert!(opening["snapshot"].get("people_there").is_none());
     assert!(opening["snapshot"].get("walkouts").is_none());
     let RuntimeSessionResponse::OrganizerStatus { snapshot, .. } = &mut expected else {
@@ -271,7 +292,7 @@ fn workplace_counts_travel_with_coalition_partners_and_stay_absent_before_the_fi
 
 #[test]
 fn organizer_body_fields_are_required_in_current_wire_and_fixtures() {
-    let valid = serde_json::to_value(reply(42, 3, 7)).expect("wire value");
+    let valid = expanded(serde_json::to_value(reply(42, 3, 7)).expect("wire value"));
     for field in ["body", "body_scope"] {
         let mut missing = valid.clone();
         missing["snapshot"]
@@ -279,7 +300,7 @@ fn organizer_body_fields_are_required_in_current_wire_and_fixtures() {
             .expect("snapshot object")
             .remove(field);
         assert!(
-            serde_json::from_value::<RuntimeSessionResponse>(missing).is_err(),
+            serde_json::from_value::<RuntimeSessionResponse>(packed(missing)).is_err(),
             "missing {field} is refused"
         );
     }
@@ -321,7 +342,8 @@ fn organizer_body_fields_are_required_in_current_wire_and_fixtures() {
 
 #[test]
 fn tagged_organizer_money_refuses_noncanonical_numeric_and_overflow_values() {
-    let valid = serde_json::to_value(reply(42, 3, 7)).expect("the value serializes to JSON");
+    let valid =
+        expanded(serde_json::to_value(reply(42, 3, 7)).expect("the value serializes to JSON"));
     let bad = [
         serde_json::json!(42),
         serde_json::json!(1.5),
@@ -353,7 +375,7 @@ fn tagged_organizer_money_refuses_noncanonical_numeric_and_overflow_values() {
             }
             assert!(
                 serde_json::from_slice::<RuntimeSessionResponse>(
-                    &serde_json::to_vec(&changed)
+                    &serde_json::to_vec(&packed(changed))
                         .expect("the value serializes to canonical JSON bytes")
                 )
                 .is_err(),
@@ -383,13 +405,13 @@ fn collection_snapshot_requires_evidence_and_exact_cash_strings() {
         collection_hours: 2,
         organization_cash_micros: i128::MAX,
     });
-    let wire = serde_json::to_value(&expected).expect("the value serializes to JSON");
+    let wire = expanded(serde_json::to_value(&expected).expect("the value serializes to JSON"));
     assert_eq!(
         wire["snapshot"]["collection"]["maximum_cash_micros"],
         i128::MAX.to_string()
     );
-    let decoded: RuntimeSessionResponse =
-        serde_json::from_value(wire.clone()).expect("the JSON value matches the declared type");
+    let decoded: RuntimeSessionResponse = serde_json::from_value(packed(wire.clone()))
+        .expect("the JSON value matches the declared type");
     assert_eq!(decoded, expected);
     for bad in [
         serde_json::json!(400_000),
@@ -400,7 +422,7 @@ fn collection_snapshot_requires_evidence_and_exact_cash_strings() {
     ] {
         let mut altered = wire.clone();
         altered["snapshot"]["collection"]["maximum_cash_micros"] = bad;
-        assert!(serde_json::from_value::<RuntimeSessionResponse>(altered).is_err());
+        assert!(serde_json::from_value::<RuntimeSessionResponse>(packed(altered)).is_err());
     }
     for field in ["collection", "collection_resolutions"] {
         let mut missing = wire.clone();
@@ -409,7 +431,7 @@ fn collection_snapshot_requires_evidence_and_exact_cash_strings() {
             .expect("the JSON fixture field is an object")
             .remove(field);
         assert!(
-            serde_json::from_value::<RuntimeSessionResponse>(missing).is_err(),
+            serde_json::from_value::<RuntimeSessionResponse>(packed(missing)).is_err(),
             "{field}"
         );
     }
@@ -426,23 +448,23 @@ fn collection_snapshot_requires_evidence_and_exact_cash_strings() {
             .expect("the JSON fixture field is an object")
             .remove(field);
         assert!(
-            serde_json::from_value::<RuntimeSessionResponse>(missing).is_err(),
+            serde_json::from_value::<RuntimeSessionResponse>(packed(missing)).is_err(),
             "collection attribution: {field}"
         );
     }
     let mut absent = wire;
     absent["snapshot"]["collection"] = Value::Null;
-    assert!(serde_json::from_value::<RuntimeSessionResponse>(absent).is_ok());
+    assert!(serde_json::from_value::<RuntimeSessionResponse>(packed(absent)).is_ok());
 }
 
 #[test]
 fn unavailable_preview_legs_have_required_explicit_representations() {
-    let valid = serde_json::to_value(reply(42, 3, 7)).expect("wire value");
+    let valid = expanded(serde_json::to_value(reply(42, 3, 7)).expect("wire value"));
     let mut legacy = valid.clone();
     let offer = legacy["snapshot"]["aid"][0].as_object_mut().expect("offer");
     offer.remove("funding");
     offer.insert("payer_cash".into(), Value::from("42"));
-    assert!(serde_json::from_value::<RuntimeSessionResponse>(legacy).is_err());
+    assert!(serde_json::from_value::<RuntimeSessionResponse>(packed(legacy)).is_err());
     for bad in [
         Value::Null,
         serde_json::json!({"mandated": {"cash_micros": "7"}}),
@@ -450,7 +472,7 @@ fn unavailable_preview_legs_have_required_explicit_representations() {
     ] {
         let mut changed = valid.clone();
         changed["snapshot"]["aid"][0]["funding"] = bad;
-        assert!(serde_json::from_value::<RuntimeSessionResponse>(changed).is_err());
+        assert!(serde_json::from_value::<RuntimeSessionResponse>(packed(changed)).is_err());
     }
     for (field, absent) in [
         ("food", Value::Null),
@@ -459,15 +481,47 @@ fn unavailable_preview_legs_have_required_explicit_representations() {
         let mut unavailable = valid.clone();
         unavailable["snapshot"]["aid"][0][field] = absent;
         let decoded: RuntimeSessionResponse =
-            serde_json::from_value(unavailable.clone()).expect("explicit unavailable leg");
-        assert_eq!(serde_json::to_value(decoded).expect("wire"), unavailable);
+            serde_json::from_value(packed(unavailable.clone())).expect("explicit unavailable leg");
+        assert_eq!(
+            expanded(serde_json::to_value(decoded).expect("wire")),
+            unavailable
+        );
         unavailable["snapshot"]["aid"][0]
             .as_object_mut()
             .expect("offer")
             .remove(field);
         assert!(
-            serde_json::from_value::<RuntimeSessionResponse>(unavailable).is_err(),
+            serde_json::from_value::<RuntimeSessionResponse>(packed(unavailable)).is_err(),
             "missing {field} is not unavailable"
         );
     }
+}
+
+/// A seated Wayne organizer's complete status crossed the pipe limit on turn 57.
+/// Grow a typed projection in memory so the regression needs no national data.
+#[test]
+fn a_large_organizer_status_fits_one_line_without_losing_any_disclosures() {
+    let mut expected = reply(i128::MAX, 3, 7);
+    let RuntimeSessionResponse::OrganizerStatus { snapshot, .. } = &mut expected else {
+        unreachable!()
+    };
+    let offer = snapshot.aid[0].clone();
+    let row_size = serde_json::to_vec(&offer).expect("aid row").len();
+    snapshot
+        .aid
+        .resize(super::RUNTIME_SESSION_MAX_LINE_BYTES / row_size + 1, offer);
+    assert!(
+        serde_json::to_vec(&snapshot)
+            .expect("unpacked status")
+            .len()
+            > super::RUNTIME_SESSION_MAX_LINE_BYTES
+    );
+    let mut line = Vec::new();
+    crate::runtime_session::emit(&mut line, &expected)
+        .expect("deliver one complete organizer status");
+    assert!(line.len() <= super::RUNTIME_SESSION_MAX_LINE_BYTES);
+    assert_eq!(line.last(), Some(&b'\n'));
+    let read: RuntimeSessionResponse =
+        serde_json::from_slice(&line).expect("client reads the status");
+    assert_eq!(read, expected);
 }

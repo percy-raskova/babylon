@@ -134,11 +134,12 @@
   ; leaves, 3 its working people, through their movement. The scenario opens it and a break changes it.
   (deffield region/holder int intensive)
   ; The region's movement, one organization (ADR333 W3): its members, the hours it fielded in the last period,
-  ; those among them that revolutions abroad sent, and the hours of police that the government's taxes paid for
-  ; in the last period and in the one before.
+  ; those among them that revolutions abroad sent, those of its members whom such hours ever brought, and the hours
+  ; of police that the government's taxes paid for in the last period and in the one before.
   (deffield region/members int extensive)
   (deffield region/movement-hours int extensive)
   (deffield region/aid-hours int extensive)
+  (deffield region/members-by-help int extensive)
   (deffield region/police-hours int extensive)
   (deffield region/police-hours-before int extensive)
   ; What a movement that holds its region sends abroad a period, and 1 where a movement still fights, so that a

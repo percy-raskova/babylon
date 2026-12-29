@@ -3,7 +3,10 @@ use super::{
     Budgets, MaterialCircuitState, MaterialTickReceipts, Principal, ProductionProjectionError,
     Totals,
 };
-use babylon_material_circuit::{CircuitAccounting, MemberLaborUseReceipt};
+use babylon_material_circuit::{
+    CircuitAccounting, EmploymentTerms, LaborCompensation, MemberLaborUseReceipt, MonetaryCircuit,
+    StaffingMemberId,
+};
 use std::collections::{BTreeMap, BTreeSet};
 use std::result::Result as StdResult;
 type Result<T> = StdResult<T, ProductionProjectionError>;
@@ -52,6 +55,32 @@ pub(in crate::production_projection) fn withheld_hours(
     Ok(result)
 }
 
+/// The terms that each member's hours were paid on: those the period opened with, at the rate an order set where the
+/// member is paid a wage at that workplace, since the close sets a rate before anything reads it (ADR323, PF1).
+fn paid_terms(
+    economy: &MonetaryCircuit,
+    receipt: &MaterialTickReceipts,
+) -> BTreeMap<StaffingMemberId, EmploymentTerms> {
+    let ordered: BTreeMap<Principal, _> = receipt
+        .rates
+        .iter()
+        .map(|row| ((row.site_id, row.unit_id), row.new_rate))
+        .collect();
+    economy
+        .employment
+        .iter()
+        .map(|row| {
+            let mut terms = row.clone();
+            if let (LaborCompensation::Wage(_), Some(&rate)) =
+                (row.compensation, ordered.get(&(row.site_id, row.unit_id)))
+            {
+                terms.compensation = LaborCompensation::Wage(rate);
+            }
+            (row.member_id, terms)
+        })
+        .collect()
+}
+
 pub(super) fn reconcile(
     opening: &MaterialCircuitState,
     receipt: &MaterialTickReceipts,
@@ -61,11 +90,7 @@ pub(super) fn reconcile(
     let CircuitAccounting::Monetary(economy) = &opening.accounting else {
         return Ok(());
     };
-    let mut terms: BTreeMap<_, _> = economy
-        .employment
-        .iter()
-        .map(|r| (r.member_id, r))
-        .collect();
+    let mut terms = paid_terms(economy, receipt);
     let hours: BTreeMap<_, _> = economy
         .member_labor
         .iter()

@@ -502,8 +502,10 @@ pub struct OrientationReceipts<'a> {
 /// The settler program's offer as a period closed: whom it is made to and what it is worth to them (R2 of ADR367).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct OfferMade {
-    /// The part of each household group's people that it is made to.
+    /// The part of each household group's people that it is made to as a nation's.
     pub to: BTreeMap<FinalDemandPrincipalId, Part>,
+    /// The workplace whose wages are paid out of the budget for repression, whatever nation draws them.
+    pub police: Option<SiteId>,
     /// What it would pay each of them a period, in micro-units.
     pub each: u128,
     /// What each household group was paid in wages, in micro-units.
@@ -835,13 +837,35 @@ fn provided_for(
     Ok(u64::try_from(covered).unwrap_or(reached).min(reached))
 }
 
-/// The part of the people of `principal` to whom the fascist program is made: those of the Settler nation, where the
-/// group's nations are counted (R2 of ADR367). Where they are not, in the rest of the country, it is everyone who lived
-/// off the transfer. The one place that says who it leaves out.
-fn offered_to(principal: FinalDemandPrincipalId, offer: Option<&OfferMade>) -> Part {
-    offer
-        .and_then(|offer| offer.to.get(&principal).copied())
-        .unwrap_or(Part::ALL)
+/// The part of the `people` of `principal` to whom the fascist program is made, where the group's nations are counted
+/// (R2 of ADR367): those of the Settler nation, and of everyone else those paid to keep the order. Where nations are not
+/// counted, in the rest of the country, it is everyone who lived off the transfer. The one place that says who it leaves
+/// out.
+fn offered_to(
+    principal: FinalDemandPrincipalId,
+    offer: Option<&OfferMade>,
+    stake: &HouseholdStake,
+    people: u64,
+) -> Part {
+    let Some((offer, settlers)) =
+        offer.and_then(|offer| Some((offer, offer.to.get(&principal).copied()?)))
+    else {
+        return Part::ALL;
+    };
+    let police = offer.police.and_then(|site| stake.at_work.get(&site));
+    let police = police.map_or(0, |crew| crew.people.min(people));
+    let (police, people) = (u128::from(police), u128::from(people));
+    if police == 0 {
+        return settlers;
+    }
+    let others = settlers.whole.saturating_sub(settlers.part);
+    Part {
+        part: settlers
+            .part
+            .saturating_mul(people)
+            .saturating_add(others.saturating_mul(police)),
+        whole: settlers.whole.saturating_mul(people),
+    }
 }
 
 /// Add one household group's people at each workplace to what the county's faction finds there (ADR481): those at work,
@@ -858,8 +882,14 @@ fn find_people(
         return;
     };
     let waged = stake.at_work.values().map(|crew| crew.waged()).sum();
+    // The police who took the offer keep their own pay for it, so of those who took it only the settlers' part is open.
+    let taken = offered_to(principal, Some(offer), stake, leaning.people());
+    let settlers = Part {
+        part: offered.part.saturating_mul(taken.whole),
+        whole: offered.whole.saturating_mul(taken.part).max(1),
+    };
     let took = if offer.worth_joining_for(principal, waged) {
-        leaning.holding.fascist
+        settlers.nearest(leaning.holding.fascist)
     } else {
         0
     };
@@ -1331,7 +1361,7 @@ pub fn apply_class_orientation(
             won: won.get(&principal).copied().unwrap_or(0),
             provided_for: provided_for(receipts.movement, principal, &standing, &group)?,
             proven: receipts.movement.is_some_and(Movement::has_proven_itself),
-            offered: offered_to(principal, receipts.offer),
+            offered: offered_to(principal, receipts.offer, stake, group.people),
         };
         let leaning = leaning::lean(&showing, memory.groups.entry(principal).or_default());
         if let Some(offer) = receipts.offer {

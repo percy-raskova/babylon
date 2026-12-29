@@ -67,7 +67,7 @@ use babylon_material_circuit::{
     CollectionResolveInput, CompanyPortfolioSelection, FinalDemandPrincipalId, GoodId,
     GrantOpening, MaterialCatalog, MaterialCircuitError, MaterialCircuitTransition, OrderReceipt,
     OrganizationAccountId, PayStepReceipt, PeriodCloseInputs, PeriodOrderError, PeriodOrders,
-    UnitId, WithheldReceipt,
+    SiteId, UnitId, WithheldReceipt,
 };
 use babylon_practice_contract::{
     CityPdRecordedOdds, OrderedPracticeActionBatch, OrganizerCommitment, PeriodEvents,
@@ -887,9 +887,16 @@ impl MaterialBaseInputs<'_> {
             .organizer_config()
             .and_then(|config| config.dues)
             .map_or(0, |dues| dues.share_bps);
-        Ok(nations
+        let mut offer = nations
             .map(|nations| nations.offer(transition, dues))
-            .transpose()?)
+            .transpose()?;
+        if let Some(offer) = &mut offer {
+            offer.police = self
+                .opening
+                .city_pd()
+                .map(|pd| SiteId::from_bytes(pd.config.payroll_site_account_id));
+        }
+        Ok(offer)
     }
 }
 

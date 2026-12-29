@@ -192,6 +192,16 @@ pub struct GroupLeaning {
     pub nothing_to_lose: Leaning,
 }
 
+impl GroupLeaning {
+    /// All of its people.
+    #[must_use]
+    pub const fn people(self) -> u64 {
+        self.holding
+            .people()
+            .saturating_add(self.nothing_to_lose.people())
+    }
+}
+
 /// Lean one group for one period, and age its memory by it.
 ///
 /// Those who lost ground are the fallen part of the people whom going along still pays. Someone who newly lost ground

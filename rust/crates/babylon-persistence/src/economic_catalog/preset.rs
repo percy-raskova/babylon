@@ -43,7 +43,7 @@ pub const NATIONAL_GAME_FINAL_PERIOD: u64 = 260;
 /// No live dataset or caller-provided Michigan defines file participates.
 #[must_use]
 pub fn national_catalog_input() -> EconomicCatalogInput {
-    national_input(None, TradeSet::Ten)
+    national_input(None, TradeSet::Ten, false)
 }
 
 /// The national input for these defines: the version 1 or 2 cohort table and mapping as the
@@ -57,7 +57,8 @@ pub fn national_catalog_input_for(
 ) -> Result<EconomicCatalogInput, EconomicCatalogError> {
     let policy = NationalGamePolicy::from_captured_bytes(defines)
         .map_err(|_| EconomicCatalogError::Source(Kind::NationalGamePolicy))?;
-    Ok(national_input(Some(defines), policy.trades))
+    let commutes = policy.grain.commutes.is_some();
+    Ok(national_input(Some(defines), policy.trades, commutes))
 }
 
 /// The country a new national game plays: the rebuilt country's defines, the opening's side file, the economy
@@ -78,7 +79,7 @@ pub fn national_game_catalog_input() -> EconomicCatalogInput {
         include_bytes!("../../../../../content/scenarios/national-rebuilt/prisons.toml"),
         include_bytes!("../../../../../content/scenarios/national-rebuilt/game.toml"),
     ];
-    let mut input = national_input(Some(&rows.join(&b'\n')), TradeSet::Twelve);
+    let mut input = national_input(Some(&rows.join(&b'\n')), TradeSet::Twelve, true);
     input.duration = CampaignDuration::Finite {
         final_period: NATIONAL_GAME_FINAL_PERIOD,
     };
@@ -124,8 +125,12 @@ pub fn national_class_game_catalog_input() -> Result<EconomicCatalogInput, Econo
 
 /// The shipped sources in the catalog's order, with the caller's defines in place of the shipped
 /// ones when it gives any, and for the twelve trades the version 2 cohort table and mapping and,
-/// last, the pay table.
-fn national_input(defines: Option<&[u8]>, trades: TradeSet) -> EconomicCatalogInput {
+/// last, the pay table; after it, where the defines keep commutes between regions, who works where.
+fn national_input(
+    defines: Option<&[u8]>,
+    trades: TradeSet,
+    commutes: bool,
+) -> EconomicCatalogInput {
     // `tools/postgres_national_lifecycle.sh` (`national_input_paths`) reads this block by its
     // shape: the fifteen `include_bytes!` rows of the shipped world, one a line, between
     // `let rows` and its closing line. Keep it. (The game's five are the block above.)
@@ -164,6 +169,12 @@ fn national_input(defines: Option<&[u8]>, trades: TradeSet) -> EconomicCatalogIn
         sources.push(SourceArtifact::capture(
             Kind::NationalTradePay,
             crate::national_trade_pay::ARTIFACT.to_vec(),
+        ));
+    }
+    if commutes {
+        sources.push(SourceArtifact::capture(
+            Kind::NationalCommuting,
+            crate::national_commuting::ARTIFACT.to_vec(),
         ));
     }
     let mut input = EconomicCatalogInput {

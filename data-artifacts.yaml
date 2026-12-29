@@ -1721,6 +1721,22 @@ artifacts:
       and nothing published bounds them. Built from the reference release's
       six-digit QCEW rows and the version 2 jobs basis. Nothing hydrates a
       campaign, and the reader is babylon-persistence::county_industries.
+  - name: county_commuting_reference_2020
+    format: csv.gz
+    source_table: null
+    generator: tools/make_county_commuting_reference.py
+    mode: register
+    rows: 119161
+    sha256: 39f78457b399ec8c975de5731e774d273091f360ff05e64404b1540350abbafd
+    home: src/babylon/data/reference/economy/county_commuting_reference_2020.csv.gz
+    material_relation: >-
+      Where the people of each county work (ADR550), for the commutes between
+      regions of a new game's opening. Workers and the margin of error are the
+      Census Bureau's own, from the American Community Survey's county-to-county
+      table of 2016 to 2020. The share of a pair's jobs that pay over $3,333 a
+      month is derived from the bureau's payroll record, whose counts are not
+      used, because it places a job at the employer's address. The reader is
+      babylon-persistence::national_commuting.
   - name: national_trade_accounts_2024
     format: csv.gz
     source_table: null
@@ -1743,13 +1759,13 @@ artifacts:
     source_table: null
     generator: rust/crates/babylon-persistence/tests/national_opening_census.rs
     mode: register
-    rows: 316
-    sha256: 3ee00ad10431be3be13da1a2c6205e85566e9340e0910c2cc9294ecdd7a6b33a
+    rows: 187
+    sha256: 78ed342d6a5d9dc2f75ca56e423fe356c057504c0d3c9f3f5ccc386b2de14e65
     home: src/babylon/data/reference/economy/national_opening_census_v13.json.gz
     material_relation: >-
       Part of PER-371: the persons, jobs and wages of the twelve-trade opening,
       read by the stage 5 builder. Gzipped JSON text, one row for each of the
-      316 parts of the 187 places: its people and workplaces by trade and
+      187 places, one set of books each: its people and workplaces by trade and
       budget key, the seller each account is dealt, the foreign rows of every
       domestic buyer and the crossing force. Written by the ignored test
       record_national_opening_census; the test the_committed_census_is_the_opening_s

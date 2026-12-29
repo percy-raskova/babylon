@@ -187,7 +187,9 @@ pub fn country_sizes(
         for member in &seed.members {
             add(&mut members, 1, "the members");
             if member.member.residence() != place {
+                // One who only comes in to work looks for none here (ADR550).
                 add(&mut outside, 1, "the members outside their place");
+                continue;
             }
             entry.households.insert(member.member.household_id());
             pool_households.insert(member.member.household_id());

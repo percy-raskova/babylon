@@ -14,6 +14,10 @@ pub use physical_routes::{PhysicalRouteError, PhysicalRouteIndex};
 #[path = "production_observation/snapshot.rs"]
 mod snapshot;
 
+mod commuting;
+
+pub use commuting::{county_commuting, Commuters, CountyCommuting};
+
 mod stock_cover;
 
 mod work_change;

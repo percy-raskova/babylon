@@ -322,7 +322,7 @@ pub(super) fn part_label(domain: FinancialDomainId) -> String {
         EconomicLocation::County(county) => {
             let hub = county.geoid().as_str().to_owned();
             match domain.representative {
-                None => hub,
+                None | Some((_, ReservePosition::WholeCell)) => hub,
                 Some((_, position)) => format!(
                     "{hub}/{}",
                     match position {
@@ -330,6 +330,8 @@ pub(super) fn part_label(domain: FinancialDomainId) -> String {
                         ReservePosition::BelowCellReserveRate => "below",
                         ReservePosition::AtCellReserveRate => "at",
                         ReservePosition::AboveCellReserveRate => "above",
+                        ReservePosition::WholeCell =>
+                            unreachable!("a whole region has no position"),
                     }
                 ),
             }

@@ -188,7 +188,7 @@ pub(crate) fn proportional_shares(total: u64, weights: &[u64]) -> Result<Vec<u64
 }
 
 /// `total` by weights with exact largest remainders, however large it is beside them. Without weight it deals nothing.
-fn parts(total: u64, weights: &[u64]) -> Result<Vec<u64>, StaffingError> {
+pub(crate) fn parts(total: u64, weights: &[u64]) -> Result<Vec<u64>, StaffingError> {
     let sum = weights.iter().try_fold(0_u64, |n, w| {
         n.checked_add(*w).ok_or(StaffingError::Arithmetic)
     })?;

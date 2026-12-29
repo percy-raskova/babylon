@@ -1,5 +1,7 @@
 //! Designed source pushforward before economic actors and relations are expanded.
+use super::commute::CapturedCommuting;
 use crate::economic_catalog::{CommodityAmount, OpeningCommodityStock};
+use crate::national_commuting::NationalCommutingReference;
 use crate::national_counties::{CountyReference, NationalCountyReference};
 use crate::national_economy::policy;
 use crate::national_economy::GameCommodity;
@@ -38,17 +40,30 @@ use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Formatter;
 
-/// The single current generation algorithm; unsupported captures are refused.
+/// How the counties of a region are folded; unsupported captures are refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum NationalGrainGeneration {
+    /// Each region is split in up to three by the share of its counties' people who are out of work (ADR296).
     StateFafReservePositions,
+    /// Each region has one set of books, so that whoever lives in it can work in any of it (ADR550).
+    StateFafRegions,
 }
 /// Captured Designed generation authority, independent of mutable game state.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NationalGrainPolicy {
     pub generation: NationalGrainGeneration,
     pub protected_counties: BTreeSet<CountyGeoid>,
+    /// Who lives in one region and works in another; `None` where everybody works where they live.
+    pub commutes: Option<NationalCommutePolicy>,
+}
+/// How much of the commuting between regions the opening keeps (ADR550).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NationalCommutePolicy {
+    /// Designed: how many commutes between two regions are kept, the largest first. The people of the others work
+    /// at home, and the opening's witness says how many they are.
+    pub kept: u32,
 }
 /// Immutable authoring identity for a real-hub catchment.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -69,6 +84,8 @@ pub enum ReservePosition {
     BelowCellReserveRate,
     AtCellReserveRate,
     AboveCellReserveRate,
+    /// The region is not split.
+    WholeCell,
 }
 /// Distinguishes source-QCEW, fallback and household-enterprise contributions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -212,6 +229,8 @@ pub struct NationalGenerationWitness {
     pub source_incidence: Vec<SourceRepresentativeIncidence>,
     pub member_incidence: Vec<MemberIncidence>,
     pub household_incidence: Vec<HouseholdIncidence>,
+    /// Who lives in one region and works in another; empty where the policy keeps no commutes.
+    pub commuting: CapturedCommuting,
 }
 /// Captured partition before any live economic expansion.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -254,6 +273,8 @@ pub enum NationalGrainError {
     ObservedWagesUnread,
     /// A pay row, or the pay table itself, is missing where the observed wage is read.
     MissingPay,
+    /// The policy keeps commutes, and the table of who works where is not supplied.
+    MissingCommuting,
     CatchmentIdentityCollision,
     MissingOwnerBudget(FinancialDomainId),
     MissingFinancialDomain(AccountId),
@@ -658,7 +679,9 @@ pub fn capture_membership(
         for county in &cell.members {
             let control = controls[county];
             let county_force = add(control.employed, control.reserve)?;
-            let position = if county_force == 0 {
+            let position = if policy.grain.generation == NationalGrainGeneration::StateFafRegions {
+                ReservePosition::WholeCell
+            } else if county_force == 0 {
                 ReservePosition::NoLaborForce
             } else {
                 match product(u128::from(control.reserve), force)?
@@ -704,6 +727,7 @@ pub fn capture_membership(
             source_incidence: Vec::new(),
             member_incidence: Vec::new(),
             household_incidence: Vec::new(),
+            commuting: CapturedCommuting::default(),
         },
     })
 }
@@ -1181,6 +1205,7 @@ pub(crate) fn coarsen_source_allocation(
     policy: &NationalGamePolicy,
     membership: &CapturedNationalMembership,
     pay: Option<&NationalTradePayReference>,
+    commuting: Option<&NationalCommutingReference>,
 ) -> Result<NationalOpeningRoster> {
     let observed = matches!(policy.wages, GameWages::Observed);
     if observed != pay.is_some() {
@@ -1435,12 +1460,20 @@ pub(crate) fn coarsen_source_allocation(
     if source_totals != live_totals {
         return Err(NationalGrainError::SourceIncidenceMismatch);
     }
-    Ok(NationalOpeningRoster {
+    let mut roster = NationalOpeningRoster {
         workplaces: source,
         households: household_rows.into_values().collect(),
         workplace_endowments: endowments,
         workplace_wages,
         financial_domains: domains,
         representation: witness,
-    })
+    };
+    match (policy.grain.commutes, commuting) {
+        (Some(terms), Some(reference)) => {
+            super::commute::apply(&mut roster, membership, reference, terms, policy)?;
+        }
+        (None, _) => {}
+        (Some(_), None) => return Err(NationalGrainError::MissingCommuting),
+    }
+    Ok(roster)
 }

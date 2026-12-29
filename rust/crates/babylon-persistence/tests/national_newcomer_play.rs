@@ -28,7 +28,7 @@ use babylon_practice_contract::{
     OrganizerView, TreeNodeId, ENGAGEMENT_HAND_MAX, ENGAGEMENT_PLAY_MAX, ENGAGEMENT_UNUSED,
 };
 use babylon_tick::material_replay::MaterialReplaySession;
-use babylon_tick::material_world::{self, EngagementOffer, StrikeForecastReceipts};
+use babylon_tick::material_world::{self, EngagementOffer, PlaceMoves, StrikeForecastReceipts};
 use babylon_tick::nations;
 use babylon_tick::replay_session::ReplayCommitDisposition;
 use uuid::Uuid;
@@ -641,6 +641,14 @@ fn a_newcomer_plays_the_first_year() {
         let receipts = material_world::decode_material_receipts(tick.material().receipt_bytes())
             .expect("the receipts");
         last = Some(StrikeForecastReceipts::of(&receipts));
+        let moves = PlaceMoves::new(&receipts.adjustments).expect("the period's moves");
+        let at_work: u64 = receipts
+            .staffing_members
+            .iter()
+            .filter(|row| row.member.residence().to_string().starts_with("county:"))
+            .map(|row| moves.closing(row).expect("a member's close").0)
+            .sum();
+        drop(moves);
         drop(receipts);
         live.commit_prepared_and_publish(&mut CollectingSink::default(), tick, |_, _| {
             Ok::<_, &str>(ReplayCommitDisposition::Committed)

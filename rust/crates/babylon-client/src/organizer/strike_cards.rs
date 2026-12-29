@@ -454,7 +454,7 @@ fn lead(view: &OrganizerView, prospects: &[Prospect]) -> String {
     }
 }
 
-/// What a call uses up: its hours, our readiness and, at the most, all the money we hold. Nothing where no call can be
+/// What a call uses up: its hours, our readiness and, at the most, all the money we hold by then. Nothing where no call can be
 /// put.
 fn call_cost(view: &OrganizerView, prospects: &[Prospect]) -> String {
     let Some(ask) = prospects

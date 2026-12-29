@@ -53,6 +53,7 @@ pub(super) fn without_a_demand(
 }
 
 /// What a strike call uses up: the readiness for what it asks, where an ask is picked, and the most our fund could pay.
+/// The fund pays from the cash each period opens with, so dues taken before then can go too: the limit is no fixed sum.
 pub(super) fn call(view: &OrganizerView, asked_steps: Option<u16>) -> String {
     let readiness = match (ready(view), asked_steps) {
         (None, _) => None,
@@ -67,11 +68,11 @@ pub(super) fn call(view: &OrganizerView, asked_steps: Option<u16>) -> String {
     let fund = cash(view).map(|cash| {
         if cash > 0 {
             format!(
-                "Our strike fund pays members who walk out for the pay they lose, so a strike could use up all of our {}.",
+                "Our strike fund pays members who walk out for the pay they lose, so a strike could use up all the cash we have by then: {} now, plus any dues that come in.",
                 human_numbers::money(cash)
             )
         } else {
-            "We have no money to pay members who walk out.".into()
+            "We have no money now to pay members who walk out. Dues that come in could pay them.".into()
         }
     });
     let words: Vec<String> = readiness.into_iter().chain(fund).collect();

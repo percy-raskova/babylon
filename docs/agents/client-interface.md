@@ -540,6 +540,12 @@ Stage 3 built `Workspace`, its three rails and `Perspective`. These points say h
   A figure the view does not carry is stated as not known, with what is missing (UI-07). Its
   word in the control protocol is `"StrikeFund"`. The news of a period says what the fund paid in
   strike pay (`strike_fund::paid_news`).
+- **How a strike ended** (`organizer/strike_over.rs`) is the page `OrganizerInspector::StrikeOver`. It
+  opens once by itself in the period in which we learn that a strike of ours was won or lost, and
+  before a notice of a detention or an election; the board's button reopens it in that period. One
+  sentence says the result, over a picture of its own for a win and for a loss. Under it stand the
+  members whom the books show walking out, by the strike pay they drew, and nobody else. Four cards
+  say what it brought, how the walkout went, what it cost us and what comes next.
 - **A gift under review** (`organizer/aid_cards.rs`): over the paper of a plan for local aid or remote
   solidarity, one sentence says what may go and to whom, and that nothing would go where the givers
   have no food to spare. Four cards say what the food takes, who pays the money, who gets it and

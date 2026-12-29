@@ -8,9 +8,12 @@ use super::pay_fight::{self, PayFightAsks, PayFightReceipts};
 use super::pay_fight_tests;
 use super::tests::agency_control;
 use super::{MaterialTickReceipts, PayFightRegister};
-use babylon_material_circuit::{AccountId, CircuitAccounting, PublicBudget, PublicSpendingRule};
+use babylon_material_circuit::{
+    AccountId, CircuitAccounting, PublicBudget, PublicSpendingRule, SiteId, WithheldReceipt,
+};
 use babylon_practice_contract::{
-    OrganizationMemberId, OrganizationOffTheJobFacts, OrganizerStrikeCall,
+    MemberRole, OrganizationMember, OrganizationMemberId, OrganizationOffTheJobFacts,
+    OrganizationRoster, OrganizerStrikeCall,
 };
 
 /// The paid world's second close, with four donor households working 160 hours
@@ -132,6 +135,18 @@ fn check_meeting(
             })
         );
     }
+    // The crew walked out. The two off the job have no hours there to withhold (ADR509).
+    let crew: Vec<_> = reading
+        .opening
+        .organization
+        .as_ref()
+        .expect("the book")
+        .roster
+        .members()
+        .filter(|member| member.slice.is_some() && !ids.contains(&member.id))
+        .map(|member| member.id)
+        .collect();
+    assert_eq!(meeting.walked_out, crew);
     let benefits = meeting
         .strike_pay
         .iter()
@@ -201,4 +216,75 @@ fn when_the_fund_exactly_covers_both_cadre_nothing_is_left_for_strike_pay() {
         .all(|row| row.order.keep.micro_units() == keep && row.transfer_ordinal.is_some()));
     assert_eq!(saved.fund_payments, []);
     assert_eq!(saved.withheld[0].withheld_hours, 320);
+}
+
+/// The meeting's reading of a close in which the donors withheld `hours`, after weighings that had no word from the
+/// share of them that belongs to the organization (ADR509).
+fn who_walked_out(whole: bool, hours: u64) -> Vec<OrganizationMemberId> {
+    let (config, mut state) = organize_at_tests::organized(DonorsSlice::Member);
+    let organization = config.controlled_actor_id;
+    let donors = agency_control::donor().as_bytes();
+    if whole {
+        let book = state.organization.as_mut().expect("the book");
+        let organizer = book.roster.organizer().clone();
+        let group = OrganizationMember::new(organization, donors, 1, MemberRole::Supporter, 1);
+        book.roster = OrganizationRoster::new(
+            organization,
+            8,
+            [organizer, group]
+                .into_iter()
+                .map(|member| (member.id, member))
+                .collect(),
+        )
+        .expect("the organizer and the donors whole");
+    }
+    state.strike_call = Some(OrganizerStrikeCall {
+        asked_steps: 8,
+        called_period: 1,
+        workplace: Some(pay_fight_tests::terms()),
+        line: None,
+    });
+    let (_, transition, mut receipts) = organize_at_tests::first_close_with_cash(0);
+    let asks = PayFightAsks::of(&config, &state);
+    let (next, _) = pay_fight::weigh(
+        &PayFightRegister::opening(),
+        1,
+        &transition.state,
+        &receipts,
+        &asks,
+    )
+    .expect("the weighings");
+    let member = receipts.workers[0].member_id;
+    receipts.withheld = vec![WithheldReceipt {
+        period: 2,
+        member_id: member,
+        site_id: SiteId::from_bytes(pay_fight_tests::terms().site_id),
+        payee: agency_control::donor(),
+        rolls_hours: 640,
+        withheld_hours: hours,
+    }];
+    let facts = organization_workplace::facts(&Reading {
+        state: &transition.state,
+        period: 2,
+        config: &config,
+        opening: &state,
+        call: state.strike_call,
+        receipts: &receipts,
+        book: next.book(),
+        organized_at: None,
+    })
+    .expect("the meeting's facts");
+    facts.workplace().walked_out.to_vec()
+}
+
+#[test]
+fn a_member_who_works_through_the_strike_beside_people_who_walked_out_is_not_seen() {
+    let (config, _) = organize_at_tests::organized(DonorsSlice::Member);
+    let group = OrganizationMemberId::derive(
+        config.controlled_actor_id,
+        agency_control::donor().as_bytes(),
+    );
+    assert_eq!(who_walked_out(false, 320), [], "only the rest went out");
+    assert_eq!(who_walked_out(true, 640), [group]);
+    assert_eq!(who_walked_out(true, 0), [], "nobody went out");
 }

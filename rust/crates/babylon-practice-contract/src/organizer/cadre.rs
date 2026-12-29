@@ -220,7 +220,7 @@ pub(super) fn count(
     Ok((next, rows))
 }
 
-/// The members a strike has in it this period: those a call of the period names, and every slice at the workplace of
+/// The members a strike has in it this period: those a call of the period is put to, and every slice at the workplace of
 /// the call that stands after it.
 pub(super) fn struck_members(
     config: &OrganizerConfig,
@@ -228,7 +228,7 @@ pub(super) fn struck_members(
     entries: &OrganizerPeriodJournalEntries,
     roster: &OrganizationRoster,
 ) -> Result<BTreeSet<OrganizationMemberId>, OrganizerError> {
-    let mut struck = naming::named_by_a_strike_call(config, entries, roster)?;
+    let mut struck = naming::called_out(config, entries, roster)?;
     if let Some(call) = &state.strike_call {
         struck.extend(naming::slices_at_the_strike(config, roster, call.workplace));
     }

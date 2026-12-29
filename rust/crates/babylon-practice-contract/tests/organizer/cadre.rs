@@ -37,6 +37,8 @@ pub(super) struct Game {
     pub(super) budget: i128,
     /// Whether the call the crews joined for still stands.
     raise_asked: bool,
+    /// The members whose hours are withheld where the call stands.
+    pub(super) walked_out: Vec<OrganizationMemberId>,
 }
 
 impl Game {
@@ -53,6 +55,7 @@ impl Game {
             taken: BTreeMap::new(),
             budget: i128::MAX,
             raise_asked: true,
+            walked_out: vec![],
         }
     }
 
@@ -207,6 +210,7 @@ impl Game {
                 pools: &growth::POOLS,
                 slices: &facts,
                 strike_pay: &[],
+                walked_out: &self.walked_out,
             },
             &OrganizationDetentions {
                 in_force: &held,
@@ -258,6 +262,7 @@ impl Game {
             taken: self.taken.clone(),
             budget: self.budget,
             raise_asked: self.raise_asked,
+            walked_out: self.walked_out.clone(),
         }
     }
 

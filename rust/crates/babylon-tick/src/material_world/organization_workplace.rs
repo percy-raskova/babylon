@@ -37,6 +37,7 @@ pub(super) struct WorkplaceFacts {
     pools: Vec<OrganizationPoolFacts>,
     slices: Vec<OrganizationSliceFacts>,
     strike_pay: Vec<OrganizationBrought>,
+    walked_out: Vec<OrganizationMemberId>,
 }
 
 impl WorkplaceFacts {
@@ -46,6 +47,7 @@ impl WorkplaceFacts {
             pools: &self.pools,
             slices: &self.slices,
             strike_pay: &self.strike_pay,
+            walked_out: &self.walked_out,
         }
     }
 }
@@ -137,6 +139,7 @@ pub(super) fn facts(reading: &Reading<'_>) -> Result<WorkplaceFacts, MaterialWor
     slices.sort_by_key(|row| row.member);
     Ok(WorkplaceFacts {
         strike_pay: strike_pay(reading, &terms)?,
+        walked_out: walked_out(reading),
         pools,
         slices,
     })
@@ -732,6 +735,39 @@ fn offer_receipt(period: u64, member: OrganizationMemberId, money: i128) -> [u8;
     bytes.extend_from_slice(&member.to_bytes());
     bytes.extend_from_slice(&money.to_be_bytes());
     content_digest::sha256_of(&bytes)
+}
+
+/// The members whose hours the close shows withheld where a call stood as the period opened, in member order
+/// (ADR509): a household that is a member whole where its people there stopped, and each slice on the job of a share
+/// the last weighings sent out. The rest of a group stopping beside a share that works says nothing of the share.
+fn walked_out(reading: &Reading<'_>) -> Vec<OrganizationMemberId> {
+    let Some(book) = &reading.opening.organization else {
+        return Vec::new();
+    };
+    let organization = reading.config.controlled_actor_id;
+    let mut out = BTreeSet::new();
+    for (site_id, unit_id) in reading.book.asks().keys().copied() {
+        let place = Place { site_id, unit_id };
+        let slices = slices_at(reading, |site, unit| place.holds(site, unit));
+        for row in &reading.receipts.withheld {
+            if row.site_id != site_id || row.withheld_hours == 0 {
+                continue;
+            }
+            let whole = OrganizationMemberId::derive(organization, row.payee.as_bytes());
+            if book.roster.member(whole).is_some() {
+                out.insert(whole);
+            } else if reading.book.share_is_out(row.payee, site_id, unit_id) {
+                out.extend(
+                    slices
+                        .get(&row.payee.as_bytes())
+                        .into_iter()
+                        .flatten()
+                        .map(|(member, _)| *member),
+                );
+            }
+        }
+    }
+    out.into_iter().collect()
 }
 
 /// What the fund paid each member at the period's opening (PF3): a payment to a household that is

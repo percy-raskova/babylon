@@ -1734,7 +1734,7 @@ fn a_hearing_invitation_names_the_members_among_the_households_it_invites() {
 }
 
 #[test]
-fn a_strike_call_names_the_members_at_the_struck_workplace() {
+fn a_strike_call_names_the_organizer_who_made_it_and_no_member_at_the_workplace() {
     let mut config = config();
     config.strike = Some(OrganizerStrikeTerms {
         site_id: [21; 32],
@@ -1755,11 +1755,7 @@ fn a_strike_call_names_the_members_at_the_struck_workplace() {
     assert_eq!(called.outcome, OrganizerOutcome::StrikeCalled);
     assert_eq!(
         named(&resolved),
-        [
-            (201, vec![called.receipt_id]),
-            (202, vec![called.receipt_id]),
-            (204, vec![]),
-        ]
+        [(201, vec![called.receipt_id]), (202, vec![]), (204, vec![]),]
     );
 }
 

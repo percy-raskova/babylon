@@ -117,17 +117,16 @@ fn hand(cadre: u8, eyes: u8, word: u8, established: bool) -> Vec<EngagementCard>
 
 /// How often `movement_hand` comes through against `side`, in tenths of a percent.
 fn odds(movement_hand: &[EngagementCard], side: &EngagementStateSide, cadre: u8) -> i64 {
-    let state_deck = babylon_practice_contract::state_deck(side);
-    let state_on_top = babylon_practice_contract::state_on_top(side, u64::from(cadre));
     let through = (0..FIGHTS)
         .filter(|fight| {
             let mut key = [0; 32];
             key[..4].copy_from_slice(&fight.to_be_bytes());
+            let side = side.answering(key);
             babylon_practice_contract::replay_engagement(
                 &EngagementSetup {
                     movement_hand: movement_hand.to_vec(),
-                    state_deck: state_deck.clone(),
-                    state_on_top: state_on_top.clone(),
+                    state_deck: babylon_practice_contract::state_deck(&side),
+                    state_on_top: babylon_practice_contract::state_on_top(&side, u64::from(cadre)),
                     key,
                 },
                 &[],
@@ -251,33 +250,43 @@ fn one_more_of_the_first_three_cadre_never_lowers_the_odds() {
     }
 }
 
-/// A county that does not pay its police whole sends fewer patrols, and that never costs the movement. Two cadre are
-/// then nearly sure to come through; a third takes a place in a hand of six and may cost a few points of it, never more
-/// than one in ten.
+/// A county that pays its police for a part of their hours makes every fight easier in even steps, and none a sure one:
+/// each figure lies as far between police paid whole and police paid nothing as the hours they are not paid. One more of
+/// the first three cadre never costs the movement then.
 #[test]
-fn a_county_that_does_not_pay_its_police_never_lowers_the_odds() {
-    let whole = row(File::of(0), true);
-    for paid_bps in [8_334, 6_667, 5_000, 3_334, 0] {
-        let figures = row(
-            File {
-                paid_bps,
-                ..File::of(0)
-            },
-            true,
-        );
-        for (cadre, (part, whole)) in figures.iter().zip(whole).enumerate() {
-            assert!(
-                whole - part <= NOISE,
-                "{paid_bps}, {cadre} cadre: {part} against {whole}"
-            );
+fn police_paid_in_part_make_a_fight_easier_in_even_steps_and_never_sure() {
+    for acts in [0, 1, 3] {
+        let paid = |paid_bps| {
+            row(
+                File {
+                    paid_bps,
+                    ..File::of(acts)
+                },
+                true,
+            )
+        };
+        let (whole, nothing) = (paid(ENGAGEMENT_PAID_WHOLE_BPS), paid(0));
+        println!("{acts} acts: whole {whole:?}, nothing {nothing:?}");
+        for paid_bps in [7_500, 5_000, 3_334] {
+            let figures = paid(paid_bps);
+            println!("{acts} acts, {paid_bps}: {figures:?}");
+            for ((figure, whole), nothing) in figures.iter().zip(whole).zip(nothing) {
+                let unpaid = i64::from(ENGAGEMENT_PAID_WHOLE_BPS - paid_bps);
+                let even =
+                    whole + (nothing - whole) * unpaid / i64::from(ENGAGEMENT_PAID_WHOLE_BPS);
+                assert!(
+                    (figure - even).abs() <= NOISE,
+                    "{acts} acts, {paid_bps}: {figures:?}, {even} for {figure}"
+                );
+                assert!(*figure < 980, "{acts} acts, {paid_bps}: {figures:?}");
+            }
+            for pair in figures[..4].windows(2) {
+                assert!(
+                    pair[0] - pair[1] <= NOISE,
+                    "{acts} acts, {paid_bps}: {figures:?}"
+                );
+            }
         }
-        for pair in figures[..4].windows(2) {
-            assert!(
-                pair[1] >= pair[0] - NOISE || pair[1] >= 900,
-                "{paid_bps}: {figures:?}"
-            );
-        }
-        println!("{paid_bps}: {figures:?}");
     }
 }
 

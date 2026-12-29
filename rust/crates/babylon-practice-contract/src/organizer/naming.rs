@@ -10,18 +10,18 @@
 //!   contact time. A review contact reaches a county position, which is no household.
 //! - A hearing invitation names the households that gave it time and the households of the
 //!   claimants' and the partner's bodies.
-//! - A strike call at the organization's own workplace names the members at the struck
-//!   workplace: the households of the organization's own bodies and of the workplace partner's
-//!   bodies, and every slice of a group that works there (ADR348 R7). A call at another workplace
-//!   names every slice at work there and the households whose bodies gave the call time (ADR349 R4).
+//! - A strike call names the households whose bodies gave it time. A member who works at the struck
+//!   workplace is named by the call when they walk out, in the period whose receipts show their hours
+//!   withheld there, and never for working there (ADR509): the walkout is in the open, and who
+//!   belongs to the organization is not.
 //! - An act of agitation names the organizer alone.
 
 use std::collections::BTreeSet;
 
 use super::{
     OrganizerChoice, OrganizerConfig, OrganizerError, OrganizerHouseholdBinding, OrganizerOutcome,
-    OrganizerPeriodJournalEntries, OrganizerReceipt, OrganizerStrikeTerms,
-    OrganizerTimeBindingMode,
+    OrganizerPeriodJournal, OrganizerPeriodJournalEntries, OrganizerReceipt, OrganizerStrikeCall,
+    OrganizerStrikeTerms, OrganizerTimeBindingMode,
 };
 use crate::{OrganizationMemberId, OrganizationRoster};
 
@@ -124,49 +124,14 @@ fn named_members(
             OrganizerOutcome::ContactCompleted | OrganizerOutcome::ContactUncompleted,
         )
         | (OrganizerChoice::ReviewContact(_), OrganizerOutcome::ReviewContactMade)
-        | (OrganizerChoice::OrganizeAt { .. }, OrganizerOutcome::WorkplaceContactMade) => {
+        | (OrganizerChoice::OrganizeAt { .. }, OrganizerOutcome::WorkplaceContactMade)
+        | (OrganizerChoice::CallStrike { .. }, OrganizerOutcome::StrikeCalled) => {
             giving_households(config, receipt)?
         }
         (OrganizerChoice::InviteToHearing(_), OrganizerOutcome::HearingInvitationIssued) => {
             let mut households = giving_households(config, receipt)?;
             households.extend(hearing_households(config)?);
             households
-        }
-        (
-            OrganizerChoice::CallStrike {
-                workplace: Some(workplace),
-                ..
-            },
-            OrganizerOutcome::StrikeCalled,
-        ) => {
-            let mut named = slices_at_the_strike(config, roster, Some(workplace));
-            named.extend(
-                giving_households(config, receipt)?
-                    .into_iter()
-                    .map(|household| {
-                        OrganizationMemberId::derive(config.controlled_actor_id, household)
-                    })
-                    .filter(|member| roster.member(*member).is_some()),
-            );
-            return Ok(named);
-        }
-        (OrganizerChoice::CallStrike { .. }, OrganizerOutcome::StrikeCalled) => {
-            let mut named = slices_at_the_strike(config, roster, None);
-            named.extend(
-                households_of_bodies(
-                    config,
-                    &[
-                        config.controlled_actor_id,
-                        config.workplace_partner.actor_id,
-                    ],
-                )?
-                .into_iter()
-                .map(|household| {
-                    OrganizationMemberId::derive(config.controlled_actor_id, household)
-                })
-                .filter(|member| roster.member(*member).is_some()),
-            );
-            return Ok(named);
         }
         (OrganizerChoice::Agitate { .. }, OrganizerOutcome::AgitationHeld)
         | (OrganizerChoice::Canvass { .. }, OrganizerOutcome::CanvassMade)
@@ -185,26 +150,94 @@ fn named_members(
         }
         _ => BTreeSet::new(),
     };
-    Ok(households
+    Ok(on_roster(config, roster, households).collect())
+}
+
+/// The members of `roster` that are `households` whole.
+fn on_roster<'a>(
+    config: &'a OrganizerConfig,
+    roster: &'a OrganizationRoster,
+    households: BTreeSet<[u8; 32]>,
+) -> impl Iterator<Item = OrganizationMemberId> + 'a {
+    households
         .into_iter()
         .map(|household| OrganizationMemberId::derive(config.controlled_actor_id, household))
         .filter(|member| roster.member(*member).is_some())
-        .collect())
 }
 
-/// The roster members the period's strike calls name, in member-identity order.
-pub(super) fn named_by_a_strike_call(
+/// The members the period's strike calls are put to, in member-identity order: every slice at work where the call
+/// stands, the households that gave it time and, at the organization's own workplace, those of its own bodies and of
+/// the workplace partner's. The organization knows them from its roster; no State file reads this (ADR503).
+pub(super) fn called_out(
     config: &OrganizerConfig,
     entries: &OrganizerPeriodJournalEntries,
     roster: &OrganizationRoster,
 ) -> Result<BTreeSet<OrganizationMemberId>, OrganizerError> {
-    let mut named = BTreeSet::new();
+    let mut called = BTreeSet::new();
     for receipt in &entries.receipts {
-        if receipt.outcome == OrganizerOutcome::StrikeCalled {
-            named.extend(named_members(config, roster, receipt)?);
+        let (OrganizerChoice::CallStrike { workplace, .. }, OrganizerOutcome::StrikeCalled) =
+            (receipt.choice, receipt.outcome)
+        else {
+            continue;
+        };
+        called.extend(slices_at_the_strike(config, roster, workplace));
+        called.extend(named_members(config, roster, receipt)?);
+        if workplace.is_none() {
+            let bodies = households_of_bodies(
+                config,
+                &[
+                    config.controlled_actor_id,
+                    config.workplace_partner.actor_id,
+                ],
+            )?;
+            called.extend(on_roster(config, roster, bodies));
         }
     }
-    Ok(named)
+    Ok(called)
+}
+
+/// `roster` with each of `walked_out` named by the receipt of the call that stood as the period opened (ADR509).
+///
+/// `held` are the members a force holds this period. They stand in no picket line, so the walkout of the crew they
+/// work beside names none of them, and it names nobody who is off the job (ADR505).
+///
+/// # Errors
+///
+/// [`OrganizerError::InvalidState`] when somebody walked out and no call stood, or `journal` lacks its receipt.
+pub(super) fn name_the_walkout(
+    mut roster: OrganizationRoster,
+    call: Option<&OrganizerStrikeCall>,
+    journal: &OrganizerPeriodJournal,
+    walked_out: &[OrganizationMemberId],
+    held: &BTreeSet<[u8; 32]>,
+) -> Result<OrganizationRoster, OrganizerError> {
+    if walked_out.is_empty() {
+        return Ok(roster);
+    }
+    let call = call.ok_or(OrganizerError::InvalidState)?;
+    let called = journal
+        .periods
+        .iter()
+        .find(|entries| entries.period == call.called_period)
+        .and_then(|entries| {
+            entries
+                .receipts
+                .iter()
+                .find(|receipt| receipt.outcome == OrganizerOutcome::StrikeCalled)
+        })
+        .ok_or(OrganizerError::InvalidState)?
+        .receipt_id;
+    for id in walked_out {
+        let seen = roster.member(*id).is_some_and(|member| {
+            member.off_the_job.is_none() && !held.contains(&member.id.to_bytes())
+        });
+        if seen {
+            roster = roster
+                .name(*id, called)
+                .map_err(|_| OrganizerError::InvalidState)?;
+        }
+    }
+    Ok(roster)
 }
 
 /// `roster` with each member the period's organizer receipts involve named by that receipt.

@@ -357,6 +357,7 @@ fn a_slice_that_joins_at_a_county_workplace_makes_it_a_place_to_call() {
             pools: &[],
             slices: &facts,
             strike_pay: &[],
+            walked_out: &[],
         },
     );
     let decided: Vec<_> = fourth

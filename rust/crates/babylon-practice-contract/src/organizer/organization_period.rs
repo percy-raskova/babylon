@@ -22,7 +22,8 @@
 //!    and an item of the next meeting. The organizer is not assigned: its shortfall is
 //!    `InsufficientTime` on its own receipt.
 //!
-//! 5. Each organizer receipt of the period names the members it involves, by its digest.
+//! 5. Each organizer receipt of the period names the members it involves in public, by its digest, and the
+//!    standing call's receipt names those who walked out under it (ADR509).
 //!
 //! No doctrine tag has a source yet, so only skipped assigned work is recognized.
 
@@ -134,6 +135,8 @@ pub struct OrganizationWorkplace<'a> {
     pub slices: &'a [OrganizationSliceFacts],
     /// What the fund paid each member as strike pay at the period's opening, in member order.
     pub strike_pay: &'a [OrganizationBrought],
+    /// The members whose hours the period's receipts show withheld where the call stood as it opened.
+    pub walked_out: &'a [OrganizationMemberId],
 }
 
 impl OrganizationWorkplace<'_> {
@@ -144,6 +147,7 @@ impl OrganizationWorkplace<'_> {
             pools: &[],
             slices: &[],
             strike_pay: &[],
+            walked_out: &[],
         }
     }
 }
@@ -2021,7 +2025,14 @@ pub fn resolve_organization_period(
         &(config.campaign_id, organization, period, decision_digest),
     )?;
     // The meeting's receipt names each member slice that gave contact hours (ADR363 R2).
-    let mut roster = naming::name_the_involved(config, &journal, roster)?;
+    let roster = naming::name_the_involved(config, &journal, roster)?;
+    let mut roster = naming::name_the_walkout(
+        roster,
+        opening.strike_call.as_ref(),
+        opening_journal,
+        workplace.walked_out,
+        &held_members,
+    )?;
     for giver in member_contacts.iter().flat_map(|row| &row.hours) {
         roster = roster
             .name(giver.member, meeting_receipt)

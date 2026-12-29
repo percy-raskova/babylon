@@ -203,6 +203,9 @@ pub struct GameShareMarket {
     pub opening_years: u32,
     /// Designed (Amendment AO): the part of the last year's rise that buyers count on, in basis points.
     pub trust_in_rise_bps: u32,
+    /// Designed (Amendment AO): the most that counting on a rise makes of what profit bears, in basis points; one over
+    /// it is the least that counting on a fall leaves.
+    pub most_over_profit_bps: u32,
     /// Designed (Amendment AO): the least a company costs, as a part of its books in basis points.
     pub least_of_books_bps: u32,
     /// Designed: the period at whose close the market opens.

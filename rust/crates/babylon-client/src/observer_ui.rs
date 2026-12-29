@@ -270,6 +270,8 @@ pub enum ObserverCommand {
     Classes,
     /// Opens the money and the work of the country.
     Circulation,
+    /// Opens the share market.
+    Market,
     /// Open what ties the selected county to other places; the Classes plugin admits it.
     CountyWeb,
     /// Open this state on the World map.
@@ -1197,7 +1199,7 @@ fn spawn_shell(
         Node {
             position_type: PositionType::Absolute,
             left: px(30),
-            top: px(164),
+            top: px(crate::observer_layout::UNDER_THE_BARS + 56.0),
             ..default()
         },
         ZIndex(5),
@@ -1860,6 +1862,8 @@ fn world_shortcuts(
     claimed: &ObserverKeyboardClaim,
     commands: &mut MessageWriter<ObserverCommand>,
 ) {
+    // With Shift a digit's key writes a sign, and a sign is a key of its own: "$" opens the market.
+    let shifted = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
     for (key, command) in [
         (KeyCode::Space, ObserverCommand::TogglePlay),
         (KeyCode::Enter, ObserverCommand::Step),
@@ -1902,10 +1906,26 @@ fn world_shortcuts(
             ObserverCommand::Lens(EconomyMetric::Establishments),
         ),
     ] {
-        if keys.just_pressed(key) && !claimed.claimed(key) {
+        if keys.just_pressed(key) && !claimed.claimed(key) && !(shifted && lens_digit(key)) {
             commands.write(command);
         }
     }
+}
+
+/// The digits that choose a lens of the map.
+const fn lens_digit(key: KeyCode) -> bool {
+    matches!(
+        key,
+        KeyCode::Digit1
+            | KeyCode::Digit2
+            | KeyCode::Digit3
+            | KeyCode::Digit4
+            | KeyCode::Digit5
+            | KeyCode::Digit6
+            | KeyCode::Digit7
+            | KeyCode::Digit8
+            | KeyCode::Digit9
+    )
 }
 
 #[derive(SystemParam)]
@@ -2458,7 +2478,9 @@ fn fit_viewport(
         }
     }
     let world = match scene {
-        Workspace::Classes | Workspace::Circulation => layout.classes_scene(history),
+        Workspace::Classes | Workspace::Circulation | Workspace::Market => {
+            layout.classes_scene(history)
+        }
         _ => layout.world,
     };
     let rect = if scene == Workspace::Organizer {

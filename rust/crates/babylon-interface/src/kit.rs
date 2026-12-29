@@ -9,6 +9,7 @@ pub mod card_face;
 pub mod card_motion;
 pub mod card_table;
 pub mod chip;
+pub mod columns;
 mod cut_part;
 pub mod dialog;
 pub mod first_focus;
@@ -21,6 +22,7 @@ pub mod plate;
 pub mod plugin;
 pub mod ramp_rule;
 pub mod setting_row;
+pub mod table_row;
 #[cfg(test)]
 pub(crate) mod test_support;
 pub mod tooltip;
@@ -33,6 +35,7 @@ pub use card_face::{
 };
 pub use card_motion::{CardCue, CardMotion, Gait, Motion, Pose};
 pub use chip::Chip;
+pub use columns::{Column, Columns};
 pub use cut_part::PartState;
 pub use dialog::{
     DialogBackdrop, DialogRoot, DialogSeverity, DialogStatus, MenuDialogSlots, MenuDialogSpec,
@@ -49,6 +52,7 @@ pub use missing_state::MissingState;
 pub use plate::{BodyPadding, Plate, PlateBody, PlateFooter, PlateSlots, PlateSpec};
 pub use plugin::KitPlugin;
 pub use ramp_rule::RampRule;
+pub use table_row::{CellRoom, RowChosen, TableCell, TableRow, TableRowSlots};
 pub use tooltip::tooltip_line;
 pub use tooltip::{
     AnchorReach, TooltipAnchor, TooltipBodyRequested, TooltipBox, TooltipKey, TooltipPageRequested,

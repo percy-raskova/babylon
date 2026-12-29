@@ -162,6 +162,7 @@ fn write_next_states(world: &mut World, step: Move) {
             Place::Organizer(inspector) => set_next(world, Some(inspector)),
             Place::Classes(rail) => set_next(world, Some(rail)),
             Place::Circulation(rail) => set_next(world, Some(rail)),
+            Place::Market(rail) => set_next(world, Some(rail)),
         }
     }
     if let Some(turn) = step.plate {

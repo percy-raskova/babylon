@@ -5,7 +5,7 @@ status = "accepted"
 decided_by = "claude: piece 1 of the money markets design; Percy picked all five pieces on 2026-12-25"
 issue = "PER-393"
 open = []
-readings = ["The whole of the last year's rise is what buyers count on: the design said booms run about half over what profit bears, and this is the most the rule bears without running away"]
+readings = ["The whole of the last year's rise is what buyers count on: the design said booms run about half over what profit bears, and with it the whole market runs up to a third over in a game of 76 turns", "The limit of twice and half came after the first long game, where a small company that began to earn again ran to eight times what its profit bears"]
 approves = []
 changes = []
 +++
@@ -38,7 +38,8 @@ sold off, and never under nothing.
 
 R5. HOPE. Buyers remember the price over the last year. As far as today's price stands over that memory, they pay that
 much more next period, and as far as it stands under, that much less. So a rise feeds itself until profit stops keeping
-up, and then the fall feeds itself too. Nobody starts a boom and nobody ends one.
+up, and then the fall feeds itself too. Nobody starts a boom and nobody ends one. Hope has a limit: no price is over
+twice what R4 gives, or under half of it.
 
 R6. THE OPENING. The market opens at the third close, when there is a quarter of profits to go by.
 

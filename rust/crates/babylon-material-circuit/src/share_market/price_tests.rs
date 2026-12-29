@@ -1,4 +1,4 @@
-use super::price::{after, index_after, moved_by, Sale, Takings};
+use super::price::{after, index_after, moved_by, plain, Sale, Takings};
 use super::{
     PlantHeldAbroad, PlantsAbroad, ShareLine, ShareLineId, ShareMarket, ShareMarketTerms,
     ShareMoveCause, INDEX_AT_OPENING,
@@ -19,6 +19,7 @@ fn terms(trust_in_rise_ppm: u32) -> ShareMarketTerms {
         loan_rate_ppm: 40_000,
         opening_years: 20,
         trust_in_rise_ppm,
+        most_over_profit_ppm: 2_000_000,
         least_of_books_ppm: 100_000,
         opens_at: 1,
         index_members: 2,
@@ -123,6 +124,34 @@ fn with_trust_a_rise_runs_past_what_profit_bears_and_breaks_by_itself() {
         gap < 5,
         "with nothing new the price settles, {gap} per cent off"
     );
+}
+
+/// A company that lost money for two years and then earns well: its price leaps, its year's average stays far behind,
+/// and hope alone would make many times of it what its profit bears.
+#[test]
+fn hope_never_makes_more_than_twice_or_less_than_half_of_what_profit_bears() {
+    let mut periods = vec![takings(3_000, 4_000, 90_000); 26];
+    periods.extend([takings(6_000, 4_000, 90_000); 13]);
+    periods.extend([takings(3_000, 4_000, 90_000); 26]);
+    let parts = |most: u32| {
+        let mut terms = terms(1_000_000);
+        terms.most_over_profit_ppm = most;
+        play(&terms, COMPANY, &periods)
+            .iter()
+            .map(|line| {
+                let bears = plain(&terms, &line.pace, line.books).expect("the figures fit");
+                line.price.micro_units() * 100 / bears.micro_units()
+            })
+            .collect::<Vec<_>>()
+    };
+    let (free, held) = (parts(100_000_000), parts(2_000_000));
+    assert!(
+        free.iter().max() > Some(&300),
+        "without a limit it runs away: {free:?}"
+    );
+    assert!(free.iter().min() < Some(&50), "{free:?}");
+    assert_eq!(held.iter().max(), Some(&200));
+    assert_eq!(held.iter().min(), Some(&50));
 }
 
 #[test]
@@ -254,6 +283,11 @@ fn terms_the_rule_cannot_read_are_refused() {
         },
         ShareMarketTerms {
             trust_in_rise_ppm: 1_000_001,
+            ..sound.clone()
+        },
+        // A limit under what profit bears would leave no price at all.
+        ShareMarketTerms {
+            most_over_profit_ppm: 999_999,
             ..sound.clone()
         },
         ShareMarketTerms {

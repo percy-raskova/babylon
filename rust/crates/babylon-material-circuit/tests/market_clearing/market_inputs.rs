@@ -73,7 +73,9 @@ fn fingerprint(fixture: &ServiceFixture) -> String {
             babylon_material_circuit::material_circuit_state_digest(&catalog, &closed.state)
                 .expect("the state has a digest");
         bytes.extend_from_slice(&state);
-        bytes.extend_from_slice(format!("{closed:?}").as_bytes());
+        // The share market came after these worlds were pinned. None of them has one, so its name is left out.
+        let printed = format!("{closed:?}").replace(", share_market: None", "");
+        bytes.extend_from_slice(printed.as_bytes());
     }
     let mut text = String::new();
     for byte in content_digest::sha256_of(&bytes) {

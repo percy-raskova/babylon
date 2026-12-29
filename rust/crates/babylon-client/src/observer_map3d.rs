@@ -904,7 +904,9 @@ fn sync_camera(
     // page shows the world around its panel.
     let active = match scene {
         Workspace::Map | Workspace::Organizer => true,
-        Workspace::Production | Workspace::Classes | Workspace::Circulation => false,
+        Workspace::Production | Workspace::Classes | Workspace::Circulation | Workspace::Market => {
+            false
+        }
     };
     if camera.is_active != active {
         camera.is_active = active;

@@ -9,7 +9,7 @@ use super::place::Place;
 use super::reducer::NavigationSet;
 use super::snapshot::NavigationSnapshot as At;
 use super::state::{
-    CirculationRail, ClassesPlate, ClassesRail, Launch, MapRail, OrganizerInspector,
+    CirculationRail, ClassesPlate, ClassesRail, Launch, MapRail, MarketRail, OrganizerInspector,
     ProductionRail, TitleMenu, Workspace,
 };
 use super::support;
@@ -115,6 +115,16 @@ fn the_circulation_is_a_place_with_a_rail_that_holds_only_history() {
     assert_eq!(circulation.classes_rail(), None);
     assert_eq!(circulation.map_rail(), None);
     assert!(!Place::CIRCULATION.shows_dossier() && !Place::CIRCULATION.shows_readings());
+}
+
+#[test]
+fn the_market_is_a_place_with_a_rail_that_holds_only_history() {
+    assert_eq!(Place::entering(Workspace::Market), Place::MARKET);
+    let market = At::in_game_at(Place::Market(MarketRail::History));
+    assert_eq!(market.workspace(), Some(Workspace::Market));
+    assert_eq!(market.circulation_rail(), None);
+    assert_eq!(market.map_rail(), None);
+    assert!(!Place::MARKET.shows_dossier() && !Place::MARKET.shows_readings());
 }
 
 #[test]

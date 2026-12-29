@@ -63,9 +63,10 @@ pub(super) fn decode(cursor: &mut Cursor<'_>) -> Result<ShareMarket, MaterialCir
     })
 }
 
-/// The loan rate, the opening's years of profit, the trust in a rise and the least of the books as u32 each, the
-/// opening period as u64 and the index's members as u32; then the regions abroad, counted as u32: each its lane, 32
-/// bytes, and its plants, counted as u32, each its site, 32 bytes, and its shares and the plant's in all as u64.
+/// The loan rate, the opening's years of profit, the trust in a rise, the most over what profit bears and the least
+/// of the books as u32 each, the opening period as u64 and the index's members as u32; then the regions abroad,
+/// counted as u32: each its lane, 32 bytes, and its plants, counted as u32, each its site, 32 bytes, and its shares
+/// and the plant's in all as u64.
 pub(super) fn append_terms(
     output: &mut Vec<u8>,
     terms: &ShareMarketTerms,
@@ -74,6 +75,7 @@ pub(super) fn append_terms(
         terms.loan_rate_ppm,
         terms.opening_years,
         terms.trust_in_rise_ppm,
+        terms.most_over_profit_ppm,
         terms.least_of_books_ppm,
     ] {
         output.extend_from_slice(&value.to_be_bytes());

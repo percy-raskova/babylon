@@ -65,16 +65,18 @@ pub(super) fn plain(
 }
 
 /// What buyers pay for each dollar of the plain price, in parts per million: a dollar, and the part they count on
-/// of what the last price stood over its year's average. A line without a price yet costs its plain price.
+/// of what the last price stood over its year's average, and never past the limit either way. A line without a
+/// price yet costs its plain price.
 pub(super) fn hope_ppm(terms: &ShareMarketTerms, before: Option<&ShareLine>) -> Result<i128> {
     let Some(line) = before.filter(|line| line.price > zero() && line.remembered > zero()) else {
         return Ok(WHOLE_PPM);
     };
     let stands = scaled(line.price, WHOLE_PPM, line.remembered.micro_units())?.micro_units();
     let trust = i128::from(terms.trust_in_rise_ppm);
+    let most = i128::from(terms.most_over_profit_ppm);
     (stands - WHOLE_PPM)
         .checked_mul(trust)
-        .map(|rise| WHOLE_PPM + rise / WHOLE_PPM)
+        .map(|rise| (WHOLE_PPM + rise / WHOLE_PPM).clamp(WHOLE_PPM * WHOLE_PPM / most, most))
         .ok_or(MaterialCircuitError::Arithmetic)
 }
 

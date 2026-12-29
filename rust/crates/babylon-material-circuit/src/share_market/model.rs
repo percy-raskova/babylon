@@ -13,6 +13,9 @@ pub const INDEX_AT_OPENING: u64 = 10_000_000_000;
 /// The whole, in parts per million.
 pub(super) const WHOLE_PPM: i128 = 1_000_000;
 
+/// The most that the limit over what profit bears may be: a hundred times it.
+const MOST_OVER_PROFIT_PPM: u32 = 100_000_000;
+
 /// The most years of profit a share may open at.
 const MOST_OPENING_YEARS: u32 = 1_000;
 
@@ -26,6 +29,9 @@ pub struct ShareMarketTerms {
     pub opening_years: u32,
     /// The part of a price's rise or fall over the last year that buyers count on to go on, in parts per million.
     pub trust_in_rise_ppm: u32,
+    /// The most that counting on a rise makes of what profit bears, in parts per million, and one over it is the
+    /// least that counting on a fall leaves of it.
+    pub most_over_profit_ppm: u32,
     /// The least a line costs, whatever it earns, as a part of its books in parts per million: what its plants
     /// would fetch sold off.
     pub least_of_books_ppm: u32,
@@ -157,6 +163,7 @@ pub(crate) fn validate_terms(terms: &ShareMarketTerms) -> Result<(), MaterialCir
         || years > MOST_OPENING_YEARS
         || i128::from(terms.loan_rate_ppm) >= terms.ask_ppm()
         || terms.trust_in_rise_ppm > whole
+        || !(whole..=MOST_OVER_PROFIT_PPM).contains(&terms.most_over_profit_ppm)
         || terms.least_of_books_ppm > whole
         || terms.opens_at == 0
         || terms.index_members == 0

@@ -13,7 +13,7 @@ use super::card_motion::{self, Motion};
 use super::tooltip::{
     self, TooltipBodyRequested, TooltipPageRequested, TooltipSettings, TooltipState, TooltipSystems,
 };
-use super::{cut_part, dialog, key, menu_list, view_badge};
+use super::{cut_part, dialog, key, menu_list, table_row, view_badge};
 
 /// Adds `plugin` unless the app already carries it: Bevy panics on a
 /// duplicate plugin, and `DefaultPlugins` already holds most of these.
@@ -96,6 +96,7 @@ impl Plugin for KitPlugin {
                 dialog::follow_dialog_status,
                 key::apply_key_looks,
                 menu_list::follow_menu_lists,
+                table_row::apply_row_looks,
                 view_badge::follow_theme,
             )
                 .in_set(InterfaceSystems::Follow),

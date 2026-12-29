@@ -1,7 +1,8 @@
 //! `Place`: a workspace with its rail, as one value.
 
 use super::state::{
-    CirculationRail, ClassesRail, MapRail, OrganizerInspector, ProductionRail, Workspace,
+    CirculationRail, ClassesRail, MapRail, MarketRail, OrganizerInspector, ProductionRail,
+    Workspace,
 };
 
 /// Where the player is inside the game: one workspace and the rail open in it.
@@ -19,6 +20,8 @@ pub enum Place {
     Classes(ClassesRail),
     /// The money and the work of the country with this rail.
     Circulation(CirculationRail),
+    /// The share market with this rail.
+    Market(MarketRail),
 }
 
 impl Place {
@@ -32,6 +35,8 @@ impl Place {
     pub const CLASSES: Self = Self::Classes(ClassesRail::Closed);
     /// The money and the work of the country with no rail.
     pub const CIRCULATION: Self = Self::Circulation(CirculationRail::Closed);
+    /// The share market with no rail.
+    pub const MARKET: Self = Self::Market(MarketRail::Closed);
 
     /// The workspace of this place.
     #[must_use]
@@ -42,6 +47,7 @@ impl Place {
             Self::Organizer(_) => Workspace::Organizer,
             Self::Classes(_) => Workspace::Classes,
             Self::Circulation(_) => Workspace::Circulation,
+            Self::Market(_) => Workspace::Market,
         }
     }
 
@@ -54,6 +60,7 @@ impl Place {
             Workspace::Organizer => Self::ORGANIZER,
             Workspace::Classes => Self::CLASSES,
             Workspace::Circulation => Self::CIRCULATION,
+            Workspace::Market => Self::MARKET,
         }
     }
 
@@ -67,6 +74,7 @@ impl Place {
                 | Self::Organizer(OrganizerInspector::History)
                 | Self::Classes(ClassesRail::History)
                 | Self::Circulation(CirculationRail::History)
+                | Self::Market(MarketRail::History)
         )
     }
 
@@ -91,6 +99,7 @@ impl Place {
             Self::Organizer(_) => Self::Organizer(OrganizerInspector::History),
             Self::Classes(_) => Self::Classes(ClassesRail::History),
             Self::Circulation(_) => Self::Circulation(CirculationRail::History),
+            Self::Market(_) => Self::Market(MarketRail::History),
         }
     }
 
@@ -133,6 +142,7 @@ impl Place {
         inspector: Option<OrganizerInspector>,
         classes_rail: Option<ClassesRail>,
         circulation_rail: Option<CirculationRail>,
+        market_rail: Option<MarketRail>,
     ) -> Option<Self> {
         Some(match workspace? {
             Workspace::Map => Self::Map(map_rail.expect("the map has its rail")),
@@ -148,6 +158,7 @@ impl Place {
             Workspace::Circulation => {
                 Self::Circulation(circulation_rail.expect("the circulation has its rail"))
             }
+            Workspace::Market => Self::Market(market_rail.expect("the market has its rail")),
         })
     }
 }

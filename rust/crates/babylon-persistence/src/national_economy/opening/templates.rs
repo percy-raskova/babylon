@@ -228,6 +228,7 @@ pub(super) fn market_clearing(policy: &NationalGamePolicy) -> Result<Option<Mark
         loan_rate_ppm: market.loan_rate_bps * PPM_PER_BPS,
         opening_years: market.opening_years,
         trust_in_rise_ppm: market.trust_in_rise_bps * PPM_PER_BPS,
+        most_over_profit_ppm: market.most_over_profit_bps * PPM_PER_BPS,
         least_of_books_ppm: market.least_of_books_bps * PPM_PER_BPS,
         opens_at: market.opens_at,
         index_members: market.index_members,

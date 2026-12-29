@@ -91,6 +91,8 @@ pub enum Workspace {
     Classes,
     /// The money and the work of the whole country, on two maps over each other.
     Circulation,
+    /// What every company's shares sell for, and what moved them.
+    Market,
 }
 
 /// The rail of the map. It exists only in [`Workspace::Map`], and leaving the map forgets it.
@@ -159,6 +161,17 @@ pub enum ClassesRail {
 #[derive(SubStates, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 #[source(Workspace = Workspace::Circulation)]
 pub enum CirculationRail {
+    /// No rail.
+    #[default]
+    Closed,
+    /// The history of committed periods.
+    History,
+}
+
+/// The rail of the share market. It exists only in [`Workspace::Market`].
+#[derive(SubStates, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[source(Workspace = Workspace::Market)]
+pub enum MarketRail {
     /// No rail.
     #[default]
     Closed,

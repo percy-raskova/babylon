@@ -3404,8 +3404,8 @@ fn the_adjusted_country_is_read_on_the_tick() {
 /// workplace's people withhold every hour from `BABYLON_STRIKE_FROM` (period 6 unless set) for
 /// `BABYLON_STRIKE_PERIODS` periods (six unless set, to outlast the maker's stock: ADR343 G8); `BABYLON_STRIKE=off` runs the same periods without it,
 /// for the paired run. The run is `BABYLON_TICK_PERIODS` long (twenty unless set) under `BABYLON_TICK_SESSION`.
-/// Each period prints the tick readers' tables and a `STRIKE-READ` line of the workplace, its suppliers and its
-/// buyers. Nothing is asserted but that no period is refused and a workplace is found. The game's own weighings
+/// Each period prints the tick readers' tables, a `STRIKE-READ` line of the workplace, its suppliers and its buyers,
+/// and the share market's prices. Nothing is asserted but that no period is refused and a workplace is found. The game's own weighings
 /// are off in both runs: they write each period's orders, members' dues among them, and a period takes its
 /// orders from one hand alone.
 #[test]
@@ -3429,6 +3429,7 @@ fn a_strike_moves_its_suppliers_and_buyers_on_the_tick() {
     drop(opening);
     readers.open(&live);
     let mut strike = StrikeReading::default();
+    let mut shares = share_prices::SharePrices::read();
     for period in 1..=periods {
         strike.open(&live);
         if period == from {
@@ -3448,6 +3449,7 @@ fn a_strike_moves_its_suppliers_and_buyers_on_the_tick() {
             std::process::exit(1);
         }
         strike.cash(period, &live);
+        shares.say(&live, period);
     }
 }
 

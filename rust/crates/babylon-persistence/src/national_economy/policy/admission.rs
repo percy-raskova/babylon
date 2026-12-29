@@ -950,6 +950,7 @@ struct RawShareMarket {
     loan_rate_source: String,
     opening_years: u32,
     trust_in_rise_bps: u32,
+    most_over_profit_bps: u32,
     least_of_books_bps: u32,
     opens_at: u64,
     index_members: u32,
@@ -961,6 +962,7 @@ fn admit_share_market(raw: &RawShareMarket) -> Result<GameShareMarket, Error> {
         || raw.loan_rate_source.trim().is_empty()
         || raw.loan_rate_bps > 10_000
         || raw.trust_in_rise_bps > 10_000
+        || !(10_000..=1_000_000).contains(&raw.most_over_profit_bps)
         || raw.least_of_books_bps > 10_000
     {
         return Err(Error::Profile("credit share market terms".into()));
@@ -969,6 +971,7 @@ fn admit_share_market(raw: &RawShareMarket) -> Result<GameShareMarket, Error> {
         loan_rate_bps: raw.loan_rate_bps,
         opening_years: raw.opening_years,
         trust_in_rise_bps: raw.trust_in_rise_bps,
+        most_over_profit_bps: raw.most_over_profit_bps,
         least_of_books_bps: raw.least_of_books_bps,
         opens_at: raw.opens_at,
         index_members: raw.index_members,

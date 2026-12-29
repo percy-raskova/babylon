@@ -33,6 +33,8 @@ pub struct OrganizerStreet {
     /// What employers kept by paying under the legal minimum, an estimate.
     #[serde(with = "crate::state_opponent_decimal")]
     pub stolen_pay_micros: i128,
+    /// The county's people with a felony record, at home or in jail or prison, an estimate (ADR495).
+    pub records: u64,
 }
 
 impl OrganizerStreet {
@@ -86,6 +88,7 @@ mod tests {
             supplier_micros: 10,
             hours: 4,
             stolen_pay_micros: 6,
+            records: 9,
         }
     }
 

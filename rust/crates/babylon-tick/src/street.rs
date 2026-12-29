@@ -113,8 +113,8 @@ impl<E: Into<HomesError>> From<E> for StreetError {
 }
 
 mod away;
-pub use away::GROUP_AWAY;
 use away::{Away, Counted, Doors};
+pub use away::{GROUP_AWAY, GROUP_RECORD, GROUP_RECORD_BPS};
 
 type Result<T> = StdResult<T, StreetError>;
 
@@ -127,6 +127,8 @@ pub struct Street {
     groups: Vec<NodeId>,
     /// Each group's people in jail or prison once the period closes (ADR493); empty where no jail stands.
     away: Vec<u64>,
+    /// Each group's people with a felony record (ADR495); empty where no jail stands.
+    records: Vec<u64>,
     hour_pay: i128,
     stolen_pay_bps: u64,
 }
@@ -271,7 +273,7 @@ impl Street {
             Some(doors) => {
                 let of = book_groups.iter().map(|row| row.principal);
                 let work = homes::out_of_work(graph, context, composition, of)?;
-                let homes = away::homes(graph, trade, &book_groups, &groups, &work)?;
+                let homes = away::homes(graph, state, trade, &book_groups, &groups, &work)?;
                 let mut away = away::share(doors, &homes);
                 Counted::read(graph, &principals, state, county).leave(doors, &mut away.moved);
                 away
@@ -303,6 +305,7 @@ impl Street {
             trade,
             groups,
             away: away.counts,
+            records: away.records,
             hour_pay,
             stolen_pay_bps: stolen_pay_bps?,
         }))
@@ -358,6 +361,7 @@ impl Street {
             supplier_micros: book.to_supplier,
             hours,
             stolen_pay_micros: wages / 10_000 * i128::from(self.stolen_pay_bps),
+            records: self.records.iter().sum(),
         })
     }
 
@@ -367,6 +371,7 @@ impl Street {
         let mut writes = Vec::new();
         for (at, (row, node)) in book.groups.iter().zip(&self.groups).enumerate() {
             let away = self.away.get(at).copied().unwrap_or(0);
+            let record = self.records.get(at).copied().unwrap_or(0);
             let at = WriteTarget::Membership {
                 hyperedge: self.trade,
                 member: *node,
@@ -374,6 +379,7 @@ impl Street {
             let worked = self.hours(row.earned + row.took)?;
             writes.push(homes::count(at.clone(), GROUP_HOURS, worked)?);
             writes.push(homes::count(at.clone(), GROUP_AWAY, away)?);
+            writes.push(homes::count(at.clone(), GROUP_RECORD, record)?);
             let sums = [row.spent, row.earned, row.took, row.robbed];
             for (field, value) in GROUP_MONEY.into_iter().zip(sums) {
                 writes.push(homes::money(at.clone(), field, value));

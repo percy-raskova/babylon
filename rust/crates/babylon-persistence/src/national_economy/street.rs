@@ -12,8 +12,9 @@ use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::FinalDemandPrincipalId;
 use babylon_tick::street::{
-    COUNTY, EVIDENCE, FIGURES, GOES_SHORT, GROUP_AWAY, GROUP_HOURS, GROUP_MONEY, HOURS,
-    HOURS_KNOWN, HOUR_PAY, LIVES, MONEY, PART, RUNS, SPENDING, STREET, SUPPLIES, TRADE,
+    COUNTY, EVIDENCE, FIGURES, GOES_SHORT, GROUP_AWAY, GROUP_HOURS, GROUP_MONEY, GROUP_RECORD,
+    GROUP_RECORD_BPS, HOURS, HOURS_KNOWN, HOUR_PAY, LIVES, MONEY, PART, RUNS, SPENDING, STREET,
+    SUPPLIES, TRADE,
 };
 use std::collections::BTreeMap;
 use std::result::Result as StdResult;
@@ -29,8 +30,9 @@ pub struct StreetOpening {
     /// The hours that go with the arrests the county's jail opens with.
     pub hours_known: u64,
     pub hour_pay: Currency,
-    /// The county's household groups, each with its part in the trade.
-    pub groups: Vec<(FinalDemandPrincipalId, u64)>,
+    /// The county's household groups, each with its part in the trade and the part of its adults, in basis points, who
+    /// have a felony record (ADR495).
+    pub groups: Vec<(FinalDemandPrincipalId, u64, u64)>,
     pub supplier: FinalDemandPrincipalId,
 }
 
@@ -51,10 +53,16 @@ pub(super) fn wire(
         row.location == location
             && matches!(&row.subject, StableElementKey::Node { local_name, .. } if local_name.starts_with("household-"))
     }) {
-        let runs = keys
+        let label = keys
             .get(&household.principal_id)
-            .is_some_and(|key| key.label() == policy.runners);
-        groups.push((household.principal_id, if runs { RUNS } else { LIVES }));
+            .ok_or(NationalOpeningError::Policy)?
+            .label();
+        let record = *policy
+            .record_bps
+            .get(label)
+            .ok_or(NationalOpeningError::Policy)?;
+        let part = if label == policy.runners { RUNS } else { LIVES };
+        groups.push((household.principal_id, part, record));
     }
     let suppliers: Vec<_> = opening
         .households
@@ -65,7 +73,7 @@ pub(super) fn wire(
     let [supplier] = suppliers[..] else {
         return Err(NationalOpeningError::Policy);
     };
-    if groups.iter().filter(|(_, part)| *part == RUNS).count() != 1 {
+    if groups.iter().filter(|(_, part, _)| *part == RUNS).count() != 1 {
         return Err(NationalOpeningError::Policy);
     }
     Ok(StreetOpening {
@@ -108,7 +116,7 @@ fn no_money(field: &str) -> SeedAttribute {
 impl StreetOpening {
     /// What the node of a household group of the county carries: what the rules read and decide, all of it nothing yet.
     pub(crate) fn household(&self, principal: FinalDemandPrincipalId) -> Vec<SeedAttribute> {
-        if !self.groups.iter().any(|(group, _)| *group == principal) {
+        if !self.groups.iter().any(|(group, ..)| *group == principal) {
             return Vec::new();
         }
         let fields = EVIDENCE.into_iter().chain([GOES_SHORT, SPENDING]);
@@ -149,16 +157,18 @@ impl StreetOpening {
         home: impl Fn(FinalDemandPrincipalId) -> Option<String>,
     ) -> Result<HyperedgeSeed> {
         let mut members = vec![MemberSeed::bare(&self.name())];
-        for (principal, part) in self
-            .groups
-            .iter()
-            .copied()
-            .chain([(self.supplier, SUPPLIES)])
+        for (principal, part, record) in
+            self.groups
+                .iter()
+                .copied()
+                .chain([(self.supplier, SUPPLIES, 0)])
         {
             let mut attributes = vec![
                 integer(PART, part)?,
                 nothing(GROUP_HOURS),
                 nothing(GROUP_AWAY),
+                nothing(GROUP_RECORD),
+                integer(GROUP_RECORD_BPS, record)?,
             ];
             attributes.extend(GROUP_MONEY.into_iter().map(no_money));
             members.push(MemberSeed {

@@ -21,6 +21,10 @@ use std::collections::BTreeMap;
 
 /// A group's people in jail or prison.
 pub const GROUP_AWAY: &str = "street-trade/away";
+/// A group's people with a felony record, at home or away, and the part of its adults who have one as the game opens
+/// (ADR495).
+pub const GROUP_RECORD: &str = "street-trade/record";
+pub const GROUP_RECORD_BPS: &str = "street-trade/record-bps";
 const BPS: u64 = 10_000;
 
 /// What the jails of a county did in the period, in people, by the fields the rules write.
@@ -40,6 +44,8 @@ pub(super) struct Doors {
     /// Of those held as the game opened, the ones who left the county's jail, and its people who left state prison.
     pub first_gone: u64,
     pub first_back: u64,
+    /// Of those home from state prison, the ones who had no felony record before.
+    pub new_record: u64,
 }
 
 impl Doors {
@@ -74,6 +80,7 @@ impl Doors {
             sum.looking_bps = read("prison/looking-bps")?;
             sum.first_gone += read("prison/first-gone")?;
             sum.first_back += read("prison/first-back")?;
+            sum.new_record += read("prison/new-record")?;
         }
         Ok(doors)
     }
@@ -88,6 +95,7 @@ pub(super) struct Home {
     pub workforce: u64,
     pub hours: u64,
     pub away: u64,
+    pub record: u64,
 }
 
 /// Each group's people away once the period has moved them, those it moves, and the street hours it misses.
@@ -96,6 +104,8 @@ pub(super) struct Away {
     pub counts: Vec<u64>,
     pub moved: Vec<JailedHousehold>,
     pub hours: Vec<u64>,
+    /// Each group's people with a felony record.
+    pub records: Vec<u64>,
 }
 
 /// `total` people over `weights`, no more of any group than it has `room` for.
@@ -130,11 +140,17 @@ pub(super) fn share(doors: Doors, homes: &[Home]) -> Away {
     let room = less(&workforce, &street);
     let rest = people(doors.taken - street.iter().sum::<u64>(), &room, &room);
     let home = apportion_homes(doors.home, &before);
+    let new_records = apportion_homes(doors.new_record, &before);
     let left = less(&before, &home);
     let left = less(&left, &apportion_homes(doors.killed, &left));
 
     let mut away = Away {
         hours: apportion_homes(doors.street_hours, &hours),
+        records: homes
+            .iter()
+            .zip(new_records)
+            .map(|(row, new)| row.record + new)
+            .collect(),
         ..Away::default()
     };
     // The part who looked for work, on one running sum, so that rounding loses nobody.
@@ -247,9 +263,11 @@ impl Counted {
     }
 }
 
-/// Each group as the last period left it: `work` is its people looking for work and its whole workforce.
+/// Each group as the last period left it: `work` is its people looking for work and its whole workforce. Until a period
+/// has closed nobody is written down with a record yet, and each group opens with its part of its adults (ADR495).
 pub(super) fn homes(
     graph: &impl GraphSubstrate,
+    state: &MaterialCircuitState,
     trade: HyperedgeId,
     groups: &[StreetGroup],
     members: &[NodeId],
@@ -269,13 +287,29 @@ pub(super) fn homes(
             workforce: *workforce,
             hours: read(super::GROUP_HOURS)?,
             away: read(GROUP_AWAY)?,
+            record: read(GROUP_RECORD)?,
         });
+    }
+    if rows.iter().all(|row| row.record == 0) {
+        for (row, member) in rows.iter_mut().zip(members) {
+            let part = graph
+                .membership_attribute(trade, *member, GROUP_RECORD_BPS)
+                .map_err(HomesError::from)?;
+            let adults = state
+                .household_lifecycle()
+                .and_then(|life| life.position(row.principal))
+                .map_or(0, |held| held.ages.age_18_64 + held.ages.age_65_plus);
+            row.record = adults * homes::whole(part, GROUP_RECORD_BPS)? / BPS;
+        }
     }
     Ok(rows)
 }
 
 pub(super) fn validate(context: StaffingEffectContext<'_>) -> Result<()> {
-    Ok(homes::declared(context, GROUP_AWAY, &BslType::Int, true)?)
+    for field in [GROUP_AWAY, GROUP_RECORD, GROUP_RECORD_BPS] {
+        homes::declared(context, field, &BslType::Int, true)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

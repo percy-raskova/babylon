@@ -1,0 +1,72 @@
+ADR495_who_has_a_felony_record:
+  status: accepted
+  date: '2026-12-25'
+  title: "The game counts who has a felony record, by kind of household: it opens from the national shares, and whoever comes home from state prison keeps one"
+  issue: PER-427
+  evidence_class: Observed (the national share of Black adults, and who had a record before); Derived (Wayne's opening count)
+  authority:
+    - >-
+      Director, 2026-12-25, asked "Should hiring count a worker's nation and
+      prison record?": "Count both".
+    - >-
+      Director, 2026-12-24: people "have trouble finding a job", "whether it's
+      criminalization or homelessness or general life instability".
+  context: |
+    Under ADR493 the jail takes people out of their household and brings them
+    home. Once they were home, nothing said that they had been away, and nobody
+    opened the game with a record. The Director's ruling needs the count. This
+    record only makes it. The rule that reads it belongs with hiring (ADR494)
+    and has a record of its own.
+  decision: |
+    P1. THE COUNT. Each household group of the county has a count of its people
+    with a felony record, at home or away (`street-trade/record`).
+
+    P2. THE OPENING. Nobody publishes the count for Wayne. In the country 8.11%
+    of adults had one in 2010: 23.42% of Black adults, and so 5.92% of everyone
+    else (Shannon and others 2017). Each group opens with those two shares, by
+    the part of its people who are Black. The parts are the ones that the counts
+    of nations in households use, from the Census, so the two agree. The nation
+    counts replace them once households carry nations: no household carries one
+    here (ADR367).
+
+    P3. WHO JOINS. Whoever comes home from state prison has a record from then
+    on. Of those sent there in play 43% had one before, as of the people facing
+    a felony charge in large counties in 2009 (Bureau of Justice Statistics).
+    The others are new. They are shared over the groups as everyone who comes
+    home is (ADR493 J3). The people who were in state prison as the game opened
+    are in the national shares already, so they add nobody.
+
+    P4. WHO DOES NOT. A stay in the county's jail alone adds nobody. Most people
+    in jail have not been convicted, and the game does not follow their cases.
+    Convictions that end in jail or on probation are missing from the inflow for
+    that reason, though the opening share has them. Nobody loses a record yet
+    either: not by dying, by moving, or by the clearing that Michigan does by
+    itself since April 2023.
+
+    P5. SHOWN. The board's page Living off the books gives the count to the
+    nearest thousand and says that it is an estimate.
+  consequences: |
+    Nothing reads the count yet, so jobs, prices and the street play as they
+    did. In a real game Wayne opens with 163,106 people with a record: 68,972
+    in the lower-paid half, 44,279 in the better-paid forty, 35,561 with nobody
+    earning who rent and 2,171 who own, 10,322 in the owners' households and
+    1,801 in collective residences. The national 8.11% for everyone would give
+    about 108,000. Few are added in play: 1 to 7 a period over the first six,
+    because most of those who come home were in jail and not in prison, and 43%
+    of the others had a record. A new game's opening record grows by 3,956
+    bytes, to 33.75 million.
+  left_for_later: |
+    What a record does to finding work (the nation and hiring change), and a
+    clinic where members' hours clear records.
+  alternatives_rejected:
+    - >-
+      The national 8.11% for everyone, about 108,000 people. It leaves out that
+      Wayne has nearly three times the country's share of Black people, whose
+      share with a record is four times everyone else's.
+    - >-
+      Count everyone who comes home from jail. Most were never convicted, and a
+      record is a conviction.
+  related:
+    - ADR450_people_held_are_counted_once
+    - ADR493_jail_costs_the_household
+    - ADR494_people_looking_for_work_are_one_list

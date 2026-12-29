@@ -19,6 +19,8 @@
 #   People in jail for drugs, 25%, and for property, 24%: Bureau of Justice Statistics, "Profile of Jail Inmates, 2002".
 #   That part of the arrests follows the hours people put into the street (ADR491), and the rest does not.
 #   People taken to jail who had no job in the month before, 29%: the same profile (ADR493).
+#   People facing a felony charge who had been convicted of one before, 43%: Bureau of Justice Statistics, "Felony
+#     Defendants in Large Urban Counties, 2009" (ADR495).
 #
 # Derived, since no public table gives them by prison: `posts` and `officers` share the state's by each prison's staff,
 # and `held` shares the 32,411 by staff times people held for each officer. The jail takes in what it needs to stay as
@@ -64,6 +66,7 @@ organized_bps = 200
 drug_bps = 2500
 theft_bps = 2400
 looking_bps = 2900
+had_record_bps = 4300
 month_hours = 160
 visited_bps = 3100
 death_bps = 226

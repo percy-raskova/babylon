@@ -46,6 +46,42 @@ fn marks(places: &[GamePrison]) -> Option<Vec<(u64, u64)>> {
         .collect()
 }
 
+/// What a period leaves: nothing yet as the game opens.
+const NOTHING_YET: [&str; 32] = [
+    "prison/families",
+    "prison/taken",
+    "prison/taken-street",
+    "prison/leaving",
+    "prison/sent",
+    "prison/elsewhere",
+    "prison/arrived",
+    "prison/released",
+    "prison/moved",
+    "prison/moved-members",
+    "prison/in-transit",
+    "prison/in-transit-members",
+    "prison/standing",
+    "prison/since",
+    "prison/rises-from",
+    "prison/rose-with",
+    "prison/outside-hours",
+    "prison/force-hours",
+    "prison/freed",
+    "prison/dead",
+    "prison/deaths",
+    "prison/out",
+    "prison/lost",
+    "prison/state-had",
+    "prison/state-out",
+    "prison/state-lost",
+    "prison/home",
+    "prison/home-lost",
+    "prison/first-gone",
+    "prison/first-back",
+    "prison/ended",
+    "prison/new-record",
+];
+
 fn fields(
     code: u64,
     row: &GamePrison,
@@ -98,6 +134,7 @@ fn fields(
         ("prison/drug-bps", prices.drug_bps.into()),
         ("prison/theft-bps", prices.theft_bps.into()),
         ("prison/looking-bps", prices.looking_bps.into()),
+        ("prison/had-record-bps", prices.had_record_bps.into()),
         ("prison/month-hours", prices.month_hours.into()),
         ("prison/held-street", for_street),
         ("prison/away", away),
@@ -117,42 +154,7 @@ fn fields(
         ("prison/hold-periods", prices.hold_periods.into()),
         ("prison/terms-periods", prices.terms_periods.into()),
     ];
-    // What a period leaves, nothing yet.
-    fields.extend(
-        [
-            "prison/families",
-            "prison/taken",
-            "prison/taken-street",
-            "prison/leaving",
-            "prison/sent",
-            "prison/elsewhere",
-            "prison/arrived",
-            "prison/released",
-            "prison/moved",
-            "prison/moved-members",
-            "prison/in-transit",
-            "prison/in-transit-members",
-            "prison/standing",
-            "prison/since",
-            "prison/rises-from",
-            "prison/rose-with",
-            "prison/outside-hours",
-            "prison/force-hours",
-            "prison/freed",
-            "prison/dead",
-            "prison/deaths",
-            "prison/out",
-            "prison/lost",
-            "prison/state-had",
-            "prison/state-out",
-            "prison/state-lost",
-            "prison/home",
-            "prison/home-lost",
-            "prison/first-gone",
-            "prison/first-back",
-        ]
-        .map(|field| (field, 0)),
-    );
+    fields.extend(NOTHING_YET.map(|field| (field, 0)));
     fields.extend(prisons::ENGINE_FIELDS.map(|field| (field, 0)));
     Some(fields)
 }

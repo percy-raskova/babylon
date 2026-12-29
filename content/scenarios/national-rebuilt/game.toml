@@ -205,6 +205,16 @@ stolen_pay_source = "Derived: $429 million a year in Michigan (Economic Policy I
 hours_known = 3900000
 hours_known_source = "Derived: the sellers' half of the $41 million a period that people spend on drugs in a county of Wayne's size (RAND, RR3140) and the $6.6 million taken (FBI, 2019), at $7 an hour"
 
+# Who has a felony record as the game opens (ADR495), an estimate. Nobody publishes it for Wayne, so it is the national
+# estimate for 2010, for Black adults and for everyone else, by the part of each kind of household's people who are
+# Black. Since April 2023 Michigan clears some records by itself, so it may be too high; its authors call theirs low.
+[street.record]
+black_bps = 2342
+other_bps = 592
+source = "Observed for Black adults, 6,882,208 people or 23.42 per cent; Derived for everyone else, the other 12,140,428 of the 19,022,636 people with a felony record, of the adults left over (Shannon and others 2017, Demography 54, for 2010)"
+black_share_bps = { no-earner-nonowner = 5447, earning-lower-paid-half = 3993, earning-better-paid-forty = 2538, earning-owner = 1466, no-earner-owner = 1466, collective-residence = 3680 }
+black_share_source = "Derived: Wayne's 652,191 Black people of 1,772,259 (Census, ACS 2020 to 2024, S0501), over the kinds of household by household income (ACS 2023, B19001), as the counts of nations in households have them"
+
 # The other ways fuel and ore may go (ADR470). The game counts coal, ore, oil and gas as one good, the output of a
 # minute of extraction, which goes as dry bulk. Without this it had only the railways, barges and ore docks: northern
 # Alaska's oil could not leave its county though the reference holds the pipeline to Valdez and the tankers beyond,

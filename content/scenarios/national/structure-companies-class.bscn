@@ -272,6 +272,10 @@
   (deffield prison/first-gone int extensive)
   (deffield prison/first-away int extensive)
   (deffield prison/first-back int extensive)
+  ; Of a jail's county's people sent to prison in play, those home again since the game opened, and those among the last
+  ; period's who had no felony record before (ADR495).
+  (deffield prison/ended int extensive)
+  (deffield prison/new-record int extensive)
   ; What the engine measures at each close: the hours of public work paid for in the prison's county or state, now and at
   ; the first close; the hours people there put into the street, now and those that go with the arrests of the opening;
   ; and the hours the organization sent here, for study and for families.
@@ -292,6 +296,7 @@
   (deffield prison/drug-bps int intensive)
   (deffield prison/theft-bps int intensive)
   (deffield prison/looking-bps int intensive)
+  (deffield prison/had-record-bps int intensive)
   (deffield prison/month-hours int intensive)
   (deffield prison/share-from int intensive)
   (deffield prison/share-to int intensive)

@@ -501,7 +501,10 @@ fn home(live: &Live) -> [u64; 3] {
 fn a_politics_that_cannot_be_played_is_refused() {
     for change in [
         ("recruit_hours = 4", "recruit_hours = 0"),
-        ("police_bps = 230", "police_bps = 10001"),
+        (
+            "[pace.police_abroad]\nvalue = ",
+            "[pace.police_abroad]\nvalue = 10001 # ",
+        ),
         ("    \"mexico\",\n", "    \"atlantis\",\n"),
         ("    \"mexico\",\n", "    \"india\",\n"),
         (

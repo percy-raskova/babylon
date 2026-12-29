@@ -1,6 +1,24 @@
 [class_hypergraph]
 enabled = true
 
+# THE NUMBERS TUNED FOR PLAY (D261229-numbers-that-set-the-pace-stand-in-one-table). Each is changed here and nowhere
+# else: its `value`, with the reason beside it, and a decision record that `sets` the same value. The check on the
+# decision records (`python3 tools/decisions.py check`) fails where the newest record says another value.
+# Both have one target: the first region abroad leaves near turn 45 (R261223-first-region-breaks-near-turn-45).
+[pace.police_abroad]
+value = 150
+unit = "hours of police work that a government abroad pays for, in every 10,000 hours of tax"
+target = "the first region abroad leaves near turn 45"
+reason = "The higher it is, the later a region leaves. It was 400 until governments abroad lived on their own taxes (ADR471), and 230 while movements opened with 1,000. States and localities in the United States spent 4 percent of their direct general expenditures on police in 2021 (Urban Institute, Criminal Justice Expenditures)."
+record = "D261229-numbers-that-set-the-pace-stand-in-one-table"
+
+[pace.movements_abroad]
+value = 12
+unit = "organized people in every 1,000,000, where a movement opens abroad"
+target = "the first region abroad leaves near turn 45"
+reason = "The game holds no count of organized people abroad. It was 1,000 while a region's people were read at their average. Read person by person (ADR425), more of them give more than they get back, so each movement grows faster from fewer."
+record = "D261229-numbers-that-set-the-pace-stand-in-one-table"
+
 # Food stamps (ADR404), the federal aid that goes on when a jobless person's weekly benefit ends. The rule
 # `vitality/food-stamps` (food-stamps.bsl) decides who is owed and how much, and the country's fund pays.
 # `jobless_periods` is the law's limit for an adult able to work and without a child: three months in three years.

@@ -1827,11 +1827,46 @@ const ABROAD: &str = include_str!(concat!(
     "/../../../content/scenarios/national-rebuilt/abroad.toml"
 ));
 
+/// The tuned numbers of `[pace]`, which the politics abroad read.
+const PACE: &str = r#"
+[pace.police_abroad]
+value = 230
+unit = "a unit"
+target = "a target"
+reason = "a reason"
+record = "a record"
+
+[pace.movements_abroad]
+value = 12
+unit = "a unit"
+target = "a target"
+reason = "a reason"
+record = "a record"
+"#;
+
+/// The police abroad and the size a movement opens with are read from `[pace]`, each with its reason beside it; the
+/// politics abroad are refused without the table, and a number without its reason is refused.
+#[test]
+fn the_politics_abroad_read_their_tuned_numbers_from_the_pace_table() {
+    let read = |pace: &str| NationalGamePolicy::parse(&format!("{TWELVE}\n{ABROAD}\n{pace}"));
+    let politics = read(PACE)
+        .expect("the defines and the tables admit")
+        .abroad_politics
+        .expect("the politics abroad");
+    assert_eq!(
+        (politics.police_bps, politics.opening_members_per_million),
+        (230, 12)
+    );
+    assert!(read("").is_err());
+    assert!(read(&PACE.replacen("\"a reason\"", "\" \"", 1)).is_err());
+    assert!(read(&PACE.replacen("value = 230", "value = 10001", 1)).is_err());
+}
+
 /// ADR471: a region's own rate on operating income comes with the share of its output that it is solved for and
 /// where that share is published, one row a region. The scenario without the table has none.
 #[test]
 fn a_region_s_own_tax_rate_is_read_with_its_source() {
-    let joined = format!("{TWELVE}\n{ABROAD}");
+    let joined = format!("{TWELVE}\n{ABROAD}\n{PACE}");
     let policy = NationalGamePolicy::parse(&joined).expect("the defines and the table admit");
     let rates = &policy.abroad_operating_income_tax_bps;
     assert_eq!(

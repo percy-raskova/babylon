@@ -1114,7 +1114,12 @@ impl ClosedMaterialPeriod {
         catalog: &MaterialCatalog,
     ) -> Result<MaterialCircuitTransition, MaterialCircuitError> {
         let state = &mut self.transition.state;
-        production::derive_shared_production(catalog, state, self.next_period)?;
+        production::derive_shared_production(
+            catalog,
+            state,
+            self.next_period,
+            self.hiring_bound.as_ref(),
+        )?;
         crate::capacity::roll_forward(catalog, state, self.next_period)?;
         state.period = self.next_period;
         if let CircuitAccounting::Monetary(economy) = &mut state.accounting {

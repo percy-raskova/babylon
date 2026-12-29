@@ -323,6 +323,22 @@ fn a_business_that_was_refused_a_service_hires_for_what_it_got_and_half_of_the_r
 }
 
 #[test]
+fn a_refused_business_buys_services_only_for_the_hours_it_pays() {
+    // The whole crew of 50 stays on the rolls in the second period, as it does in a game: people are laid off once
+    // the need has been low for two closes. The business pays fewer of their hours, so it asks for fewer units.
+    let closes = run(&crowded(ServiceInputs::ReadingRefusals), 2);
+    let (_, paid, _) = bound_of(&closes[0])[0];
+    assert!(paid < 50, "the first period's refusal cuts the hours");
+    let crew = closes[1]
+        .labor_use
+        .iter()
+        .find(|row| row.site_id == support::site(BUSINESS))
+        .expect("the business's crew");
+    assert_eq!((crew.available_hours, crew.planned_hours), (50, paid));
+    assert_eq!(bought_at(&closes[1], UTILITY)[0].0, paid);
+}
+
+#[test]
 fn a_business_that_got_all_it_asked_for_is_bound_as_before() {
     let mut fixture = tied(20, 100);
     fixture.service_inputs = ServiceInputs::ReadingRefusals;

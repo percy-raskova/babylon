@@ -46,6 +46,13 @@ impl HiringBound {
             .get(&process)
             .map_or(hours, |&(_, cap)| hours.min(cap))
     }
+
+    /// The batches a process may plan: its own, or those the bound pays hours for where they are fewer.
+    pub(crate) fn capped_batches(&self, process: ProcessId, batches: u64) -> u64 {
+        self.process
+            .get(&process)
+            .map_or(batches, |&(cap, _)| batches.min(cap))
+    }
 }
 
 /// The largest `b <= most` with `spent + b x per <= cash`; all of `most` when `per == 0`; 0 when `cash < spent`.

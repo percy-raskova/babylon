@@ -1346,8 +1346,7 @@ mod tests {
                 .collect();
             let mut case = case(&pools, &[&[1, 2, 3], &[4, 5, 6]]);
             for pool in 1..=6 {
-                case.wages
-                    .insert(site(pool), i128::try_from(next(4)).expect("a wage"));
+                case.wages.insert(site(pool), i128::from(next(4)));
             }
             let placed = run(&case).expect("the places staff");
             assert_kept(&case, &placed);

@@ -1979,13 +1979,13 @@ mod tests {
 
     #[test]
     fn governed_attribution_rows_carry_the_required_provenance() {
-        assert_eq!(GOVERNED_RULE_ATTRIBUTIONS.len(), 47);
+        assert_eq!(GOVERNED_RULE_ATTRIBUTIONS.len(), 48);
         assert_eq!(
             GOVERNED_RULE_ATTRIBUTIONS
                 .iter()
                 .filter(|row| row.role == RuleRole::Mechanic)
                 .count(),
-            41
+            42
         );
         assert_eq!(
             GOVERNED_RULE_ATTRIBUTIONS

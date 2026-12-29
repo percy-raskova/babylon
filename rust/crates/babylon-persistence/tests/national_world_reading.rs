@@ -11,8 +11,9 @@
 //! (`[[abroad.ownership]]`), `WORLD_OWNERSHIP=bea` the table from BEA's positions (the claims of the game's
 //! `abroad.toml`). `WORLD_BASKET=engel` adds the designed basket `PERIPHERY_NEEDS`
 //! to the periphery switch; without it every need per head falls with the region's whole factor.
-//! `WORLD_POLITICS=police_bps:400,recruit_hours:6` sets numbers of `[abroad.politics]` (ADR392) under `game`;
-//! `WORLD_POLITICS=police_bps:10000` holds every region. Under `game`, each close also prints the imperial rent of
+//! `WORLD_POLITICS=recruit_hours:6` sets numbers of `[abroad.politics]` (ADR392) under `game`, and
+//! `WORLD_PACE=police_abroad:400,movements_abroad:12` the tuned numbers of `[pace]`; `WORLD_PACE=police_abroad:10000`
+//! holds every region. Under `game`, each close also prints the imperial rent of
 //! the class bodies, the persons who sell labour power by corner, what each region sent and its politics.
 //! `WORLD_LAND_PACE=<billionths>` sets the pace of the soil (ADR440) under `game`; 0 wears none.
 //! `WORLD_WELLS=<times>` pumps and refills the wells (ADR511) that many times as fast under `game`; 0 leaves them be.
@@ -196,6 +197,22 @@ fn with_politics(defines: Vec<u8>) -> Vec<u8> {
         let at = table + text[table..].find(&format!("\n{key} = ")).expect("the key") + 1;
         let end = at + text[at..].find('\n').expect("the line's end");
         text.replace_range(at..end, &format!("{key} = {value}"));
+    }
+    text.into_bytes()
+}
+
+/// The defines with the tuned numbers of `[pace]` that `WORLD_PACE` sets.
+fn with_pace(defines: Vec<u8>) -> Vec<u8> {
+    let Ok(sets) = std::env::var("WORLD_PACE") else {
+        return defines;
+    };
+    let mut text = String::from_utf8(defines).expect("the defines are text");
+    for set in sets.split(',') {
+        let (key, value) = set.split_once(':').expect("a key and a number");
+        let row = format!("[pace.{key}]\nvalue = ");
+        let at = text.find(&row).expect("the tuned number") + row.len();
+        let end = at + text[at..].find('\n').expect("the line's end");
+        text.replace_range(at..end, value);
     }
     text.into_bytes()
 }
@@ -397,7 +414,7 @@ fn read_the_world_economy_by_economy_on_the_tick() {
     let which = std::env::var("WORLD_DEFINES").unwrap_or_else(|_| "shipped".into());
     let mut defines = match which.as_str() {
         "rebuilt" | "adjusted" => REBUILT.to_vec(),
-        "game" => with_wells(with_land(with_politics(game_defines()))),
+        "game" => with_wells(with_land(with_pace(with_politics(game_defines())))),
         _ => SHIPPED.to_vec(),
     };
     if which == "adjusted" {

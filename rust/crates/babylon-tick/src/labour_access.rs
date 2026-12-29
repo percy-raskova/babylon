@@ -109,6 +109,8 @@ pub const MEMBERS: &str = "region/members";
 pub const MOVEMENT_HOURS: &str = "region/movement-hours";
 /// Those of them that movements holding other regions sent.
 pub const AID_HOURS: &str = "region/aid-hours";
+/// Those of its members whom such hours have brought, over all the periods they came.
+pub const MEMBERS_BY_HELP: &str = "region/members-by-help";
 /// The hours of police that the government's taxes paid for in the last period.
 pub const POLICE_HOURS: &str = "region/police-hours";
 /// Those of the period before it.

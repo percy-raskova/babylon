@@ -154,6 +154,7 @@ fn region_nodes(
                     attribute(labour_access::MEMBERS, members)?,
                     attribute(labour_access::MOVEMENT_HOURS, 0)?,
                     attribute(labour_access::AID_HOURS, 0)?,
+                    attribute(labour_access::MEMBERS_BY_HELP, 0)?,
                     attribute(labour_access::POLICE_HOURS, 0)?,
                     attribute(labour_access::POLICE_HOURS_BEFORE, 0)?,
                     attribute(labour_access::SENT_HOURS, 0)?,

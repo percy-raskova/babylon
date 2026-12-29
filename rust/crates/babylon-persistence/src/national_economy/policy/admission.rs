@@ -96,6 +96,7 @@ struct RawPolicy {
     equipment_ways: Option<RawEquipmentWays>,
     class_hypergraph: Option<RawClassHypergraph>,
     abroad: Option<RawAbroad>,
+    pace: Option<RawPace>,
     land: Option<RawLand>,
     freight: Option<RawFreight>,
     prisons: Option<RawPrisons>,
@@ -671,28 +672,67 @@ struct RawAbroadPolitics {
     member_hours: u16,
     recruit_hours: u16,
     arrest_hours: u16,
-    police_bps: u16,
-    opening_members_per_million: u32,
     rulers_on_a_cut: Vec<String>,
     movements_open: Vec<String>,
 }
 
+/// The `[pace]` table as written: the numbers tuned for play, one row each
+/// (D261229-numbers-that-set-the-pace-stand-in-one-table).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawPace {
+    /// The part of a government's taxes that pays its police, in basis points.
+    police_abroad: RawTuned,
+    /// The members a movement abroad opens with, per million of the region's people.
+    movements_abroad: RawTuned,
+}
+
+/// One tuned number: its value, what it counts, what it is tuned to, why it stands where it does and the decision
+/// record that sets it.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawTuned {
+    value: u32,
+    unit: String,
+    target: String,
+    reason: String,
+    record: String,
+}
+
+impl RawTuned {
+    /// The value of a row that says what it is and why.
+    fn read(&self, key: &str) -> Result<u32, Error> {
+        let words = [&self.unit, &self.target, &self.reason, &self.record];
+        if words.iter().any(|text| text.trim().is_empty()) {
+            return Err(Error::Profile(format!("pace.{key}")));
+        }
+        Ok(self.value)
+    }
+}
+
 /// The politics abroad: every price above zero, no more than all of a government's taxes or of a region's people,
-/// each region named once, and a movement only where rulers on a cut hold the region.
-fn abroad_politics(abroad: Option<&mut RawAbroad>) -> Result<Option<GameAbroadPolitics>, Error> {
+/// each region named once, and a movement only where rulers on a cut hold the region. Its police and the size its
+/// movements open with are tuned numbers, read from `[pace]`.
+fn abroad_politics(
+    abroad: Option<&mut RawAbroad>,
+    pace: Option<&RawPace>,
+) -> Result<Option<GameAbroadPolitics>, Error> {
     let Some(raw) = abroad.and_then(|table| table.politics.take()) else {
         return Ok(None);
     };
     let bad = || Error::Profile("abroad.politics".to_owned());
+    let pace = pace.ok_or_else(|| Error::Profile("abroad.politics without pace".to_owned()))?;
+    let police_bps = u16::try_from(pace.police_abroad.read("police_abroad")?).map_err(|_| bad())?;
+    let opening_members_per_million = pace.movements_abroad.read("movements_abroad")?;
     if [
         raw.member_hours,
         raw.recruit_hours,
         raw.arrest_hours,
-        raw.police_bps,
+        police_bps,
     ]
     .contains(&0)
-        || raw.police_bps > 10_000
-        || raw.opening_members_per_million > 1_000_000
+        || police_bps > 10_000
+        || opening_members_per_million > 1_000_000
     {
         return Err(bad());
     }
@@ -713,8 +753,8 @@ fn abroad_politics(abroad: Option<&mut RawAbroad>) -> Result<Option<GameAbroadPo
         member_hours: raw.member_hours,
         recruit_hours: raw.recruit_hours,
         arrest_hours: raw.arrest_hours,
-        police_bps: raw.police_bps,
-        opening_members_per_million: raw.opening_members_per_million,
+        police_bps,
+        opening_members_per_million,
         rulers_on_a_cut: held,
     }))
 }
@@ -1546,7 +1586,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         abroad_owning_class: raw.abroad.as_ref().is_some_and(|table| table.owning_class),
         periphery_technique,
         abroad_ownership: abroad_ownership(raw.abroad.as_mut(), trades)?,
-        abroad_politics: abroad_politics(raw.abroad.as_mut())?,
+        abroad_politics: abroad_politics(raw.abroad.as_mut(), raw.pace.as_ref())?,
         land: admit_optional(raw.land, RawLand::admit)?,
         prisons: raw.prisons.take().map(prisons).transpose()?,
         abroad_operating_income_tax_bps: abroad_tax(raw.abroad.as_mut())?,

@@ -219,6 +219,10 @@ fn parts(total: u64, weights: &[u64]) -> Result<Vec<u64>, StaffingError> {
 /// Allocate `total` by `weights`, no row more than its `most`. What a full row leaves goes to the others by their
 /// weights, so the whole total is dealt wherever there is room for it. A row of no weight gets nothing until every other
 /// row is full.
+///
+/// # Errors
+/// `PopulationInvariant` for rows that don't match or a total they have no room for; `Arithmetic` past the integers'
+/// range.
 pub fn capped_shares(total: u64, weights: &[u64], most: &[u64]) -> Result<Vec<u64>, StaffingError> {
     let room = most.iter().try_fold(0_u64, |n, row| n.checked_add(*row));
     if weights.len() != most.len() || room.is_none_or(|room| total > room) {

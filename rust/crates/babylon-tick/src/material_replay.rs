@@ -795,9 +795,7 @@ impl MaterialBaseInputs<'_> {
             movement.as_ref(),
             &unhoused,
         )?;
-        if let Some((memory, nations)) = class_hours.as_mut().zip(nations.as_ref()) {
-            memory.work = nations.remembered();
-        }
+        remember_work(class_hours.as_mut(), nations.as_ref());
         class_writes.extend(layer_writes);
         let strikes =
             self.read_strikes(graph, context, strike_room, &transition, &mut class_writes)?;
@@ -1768,4 +1766,11 @@ fn validate_venue_sources(
         return Err(MaterialReplayError::Material(MaterialWorldError::Wire));
     }
     Ok(())
+}
+
+/// Keep who works and who looks for work, by nation and record, for the next period (ADR482).
+fn remember_work(memory: Option<&mut ClassHoursRegister>, nations: Option<&Nations>) {
+    if let Some((memory, nations)) = memory.zip(nations) {
+        memory.work = nations.remembered();
+    }
 }

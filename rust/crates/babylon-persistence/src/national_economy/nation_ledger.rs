@@ -2,20 +2,6 @@
 //! It reads the game's own `[nations]` table and follows the people by a path of its own, so that what the live graph
 //! holds can be checked against a ledger that shares none of its code.
 
-/// The `[nations]` table the game opens with.
-fn game_table() -> WayneNationPolicy {
-    #[derive(Deserialize)]
-    struct Game {
-        nations: WayneNationPolicy,
-    }
-    toml::from_str::<Game>(include_str!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../../content/scenarios/national-rebuilt/game.toml"
-    )))
-    .expect("the game's nations")
-    .nations
-}
-
 use crate::economic_catalog::EconomicHouseholdSeed;
 use crate::national_household_allocation::HouseholdBudgetKey;
 use babylon_kernel::economic_location::EconomicLocation;
@@ -220,6 +206,33 @@ impl WayneNationPolicy {
         }
         Ok(counts)
     }
+}
+
+/// The `[nations]` table the game opens with. How employers treat each nation (ADR482) says nothing of who belongs to
+/// it, so those keys are left out.
+fn game_table() -> WayneNationPolicy {
+    const HIRING: [&str; 6] = [
+        "called_bps",
+        "called_with_record_bps",
+        "let_go_bps",
+        "looking_bps",
+        "record_bps",
+        "work_source",
+    ];
+    let mut game: toml::Table = toml::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../content/scenarios/national-rebuilt/game.toml"
+    )))
+    .expect("the game's defines");
+    let mut nations = game.remove("nations").expect("the game's nations");
+    let table = nations.as_table_mut().expect("a table");
+    table.retain(|key, _| !HIRING.contains(&key.as_str()));
+    let rows = table.get_mut("nation").and_then(toml::Value::as_array_mut);
+    for row in rows.expect("its rows") {
+        let row = row.as_table_mut().expect("a row");
+        row.retain(|key, _| !HIRING.contains(&key.as_str()));
+    }
+    nations.try_into().expect("a table the ledger admits")
 }
 
 mod living;

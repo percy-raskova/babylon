@@ -297,6 +297,8 @@ def read_new(path: Path, folder: Path, text: str) -> dict[str, Any]:
         "reviewed": False,
         "path": str(path.relative_to(folder)),
         "body": body,
+        "moment": day,
+        "sets": meta.get("sets", []),
         "topics": meta.get("topics", []),
         "said": [(day, w.strip("\n"), how, asked) for w in meta.get("said", [])],
         "relations": relations,
@@ -1428,6 +1430,52 @@ def new(folder: Path, ask: Ask, a: argparse.Namespace) -> None:
         )
 
 
+def check_tuned(records: list[dict[str, Any]], scenarios: Path) -> list[str]:
+    """A number tuned for play stands in a scenario's `[pace]` table and in the newest record that `sets` it.
+
+    The two must agree. A join can bring back an old scenario file, but it can't take a record away, so a number that
+    changes without its reason fails here."""
+    problems: list[str] = []
+    newest: dict[tuple[str, str], tuple[str, str, int]] = {}
+    for r in sorted(records, key=lambda r: (r.get("moment", ""), r["id"])):
+        for item in r.get("sets", []):
+            if not (hit := re.fullmatch(r"(\S+) pace\.(\w+) = (\d+)", item)):
+                problems.append(
+                    f'{r["path"]}: sets {item!r}, which is not "<scenario> pace.<name> = <whole number>"'
+                )
+            elif r["status"] != "replaced":
+                newest[hit[1], hit[2]] = (r["id"], r["path"], int(hit[3]))
+    found = set()
+    for path in sorted(scenarios.glob("*/*.toml")):
+        text = path.read_text(encoding="utf-8")
+        if "[pace." not in text:
+            continue
+        for name, row in tomllib.loads(text)["pace"].items():
+            key, where = (path.parent.name, name), f"{path.parent.name}/{path.name}: pace.{name}"
+            if key in found:
+                problems.append(f"{where} stands in two files")
+            found.add(key)
+            if key not in newest:
+                problems.append(f"{where} = {row['value']} and no record sets it")
+                continue
+            ident, _, value = newest[key]
+            if row["value"] != value:
+                problems.append(
+                    f"{where} is {row['value']}, and {ident}, the newest record that sets it, says {value}."
+                    " Put the number back, or write a record that sets the new one and says why"
+                )
+            if row["record"] != ident:
+                problems.append(
+                    f"{where} names {row['record']}, and the newest record that sets it is {ident}"
+                )
+    problems += [
+        f"{record}: sets pace.{key[1]} of {key[0]}, which no scenario has"
+        for key, (_, record, _) in newest.items()
+        if key not in found
+    ]
+    return problems
+
+
 def check(folder: Path, code: Path | None, base: str | None) -> int:
     """The copies are gone, so this checks the one text there is."""
     records, problems = read_all(folder)
@@ -1464,6 +1512,7 @@ def check(folder: Path, code: Path | None, base: str | None) -> int:
                 problems.append(f"{r['path']}: it and {target} replace each other")
         if r["path"].endswith(".md"):
             problems += [f"{r['path']}: {p}" for p in check_new(r, known, spoken)]
+    problems += check_tuned(records, (code or folder.parents[1]) / "content/scenarios")
     # Her words belong to one ruling. A short answer such as "option 1" may be given twice.
     holder: dict[str, str] = {}
     for r in (r for r in records if r["kind"] == "ruling"):

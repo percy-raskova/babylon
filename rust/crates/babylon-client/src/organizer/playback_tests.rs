@@ -361,6 +361,8 @@ fn closed(
         allies: Vec::new(),
         people_there: Vec::new(),
         walkouts: Vec::new(),
+        standing_ask: None,
+        meeting_done: None,
         engagement: None,
         view: row.view,
         collection_resolutions: row.collection_resolutions,

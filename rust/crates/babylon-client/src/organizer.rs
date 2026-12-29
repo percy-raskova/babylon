@@ -39,6 +39,7 @@ mod presentation;
 mod scene;
 mod tooltip;
 
+mod act_costs;
 mod board;
 #[cfg(test)]
 mod button_words;
@@ -63,6 +64,7 @@ mod fund_cards;
 mod government;
 mod government_read;
 mod government_words;
+mod meeting_news;
 mod next_move;
 mod organize_cards;
 mod organize_sites;
@@ -75,6 +77,7 @@ mod rule_boxes;
 mod sheets;
 mod strike_cards;
 mod strike_fund;
+mod strike_over;
 mod strike_sites;
 mod table_room;
 mod tenant_cards;
@@ -567,6 +570,8 @@ pub(crate) mod tests {
             allies: Vec::new(),
             people_there: Vec::new(),
             walkouts: Vec::new(),
+            standing_ask: None,
+            meeting_done: None,
             engagement: None,
             body: OrganizerBodyDisclosure::Unavailable,
             body_scope: body_scope(),
@@ -1131,6 +1136,8 @@ pub(crate) mod tests {
                     allies: Vec::new(),
                     people_there: Vec::new(),
                     walkouts: Vec::new(),
+                    standing_ask: None,
+                    meeting_done: None,
                     engagement: None,
                     body: OrganizerBodyDisclosure::Unavailable,
                     body_scope: body_scope(),
@@ -1272,6 +1279,8 @@ pub(crate) mod tests {
                         allies: Vec::new(),
                         people_there: Vec::new(),
                         walkouts: Vec::new(),
+                        standing_ask: None,
+                        meeting_done: None,
                         engagement: None,
                         body: OrganizerBodyDisclosure::Unavailable,
                         body_scope: body_scope(),

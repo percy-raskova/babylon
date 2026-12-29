@@ -4,7 +4,7 @@ use babylon_persistence::runtime_session::{
     CityPdEncounter, OrganizerAidKind, OrganizerAidResolution, OrganizerChoice,
     OrganizerCollectionPreview, OrganizerCollectionResolution, OrganizerFight,
     OrganizerGiftConsent, OrganizerInquiry, OrganizerMaterialAidPreview, OrganizerObservation,
-    OrganizerReceipt, OrganizerRefusal, OrganizerView,
+    OrganizerOutcome, OrganizerReceipt, OrganizerRefusal, OrganizerView,
 };
 
 use crate::observer::{ObserverSession, SessionPhase};
@@ -768,6 +768,8 @@ pub(super) struct DispatchPractice<'a> {
     pub aid: Option<&'a OrganizerAidResolution>,
     /// How the fight this receipt names ended, and where it was fought.
     pub fight: Option<(&'static str, &'a OrganizerFight)>,
+    /// The households a contact at a workplace of the county invited, where the snapshot says.
+    pub invited: Option<u64>,
     pub destination: DispatchDestination,
 }
 
@@ -835,6 +837,17 @@ pub(super) fn dispatch_for_view<'a>(
     })
 }
 
+/// The households a contact made at a workplace of the county invited, where the snapshot holds that period's meeting.
+fn invited(client: &OrganizerClient, receipt: &OrganizerReceipt) -> Option<u64> {
+    let (OrganizerChoice::OrganizeAt { workplace }, OrganizerOutcome::WorkplaceContactMade) =
+        (receipt.choice, receipt.outcome)
+    else {
+        return None;
+    };
+    let done = super::meeting_news::done(client, receipt.period)?;
+    Some(super::meeting_news::invited_by_contact(done, workplace))
+}
+
 fn collect_practices<'a>(
     client: &'a OrganizerClient,
     view: &'a OrganizerView,
@@ -871,6 +884,7 @@ fn collect_practices<'a>(
                         && fight.period == receipt.period
                 })
                 .map(|fight| (contact::site_name(view, fight.site), fight)),
+            invited: invited(client, receipt),
             destination: DispatchDestination::Inspector(OrganizerInspector::Receipts),
         };
         if receipt.period == period {

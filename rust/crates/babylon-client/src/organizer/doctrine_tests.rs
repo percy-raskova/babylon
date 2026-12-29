@@ -1065,6 +1065,34 @@ fn the_first_turns_say_whose_tenants_to_meet_beside_the_line_to_take_up() {
     }
 }
 
+/// In the period of a win the advice starts from the result, and what to do next follows it (ADR410 L11).
+#[test]
+fn the_advice_of_the_period_a_strike_is_won_starts_from_the_result() {
+    let lines = [(SOCIAL_INVESTIGATION, 1)];
+    let without = next(&mut playing(&lines, 2), 0, None);
+    let mut app = playing(&lines, 2);
+    {
+        let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+        let view = client.view.as_mut().expect("fixture status");
+        let next_period = view.period + 1;
+        view.won_contracts = vec![babylon_practice_contract::OrganizationContract::won(
+            [21; 32],
+            [12; 32],
+            next_period,
+            1_250_000,
+        )
+        .expect("a term")];
+    }
+    let told = next(&mut app, 0, None);
+    assert!(
+        told.words.starts_with("We won the strike at "),
+        "{}",
+        told.words
+    );
+    assert!(told.words.ends_with(&without.words), "{}", told.words);
+    assert_eq!(told.step, without.step);
+}
+
 #[test]
 fn a_campaign_without_a_tree_names_no_next_move() {
     let app = fixture(Vec::new());

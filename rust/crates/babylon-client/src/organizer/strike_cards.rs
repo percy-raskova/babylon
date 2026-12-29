@@ -126,6 +126,8 @@ impl Prospect {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Shown {
     pub(super) lead: String,
+    /// What a call uses up, where one can be put.
+    pub(super) cost: String,
     pub(super) prospects: Vec<Prospect>,
 }
 
@@ -452,12 +454,38 @@ fn lead(view: &OrganizerView, prospects: &[Prospect]) -> String {
     }
 }
 
+/// What a call uses up: its hours, our readiness and, at the most, all the money we hold. Nothing where no call can be
+/// put.
+fn call_cost(view: &OrganizerView, prospects: &[Prospect]) -> String {
+    let Some(ask) = prospects
+        .iter()
+        .find_map(|row| Some((row.workplace, *row.asks.first()?)))
+    else {
+        return String::new();
+    };
+    if strike_sites::call_stands(view) {
+        return String::new();
+    }
+    let hours = presentation::practice_hours(
+        view,
+        OrganizerChoice::CallStrike {
+            workplace: ask.0,
+            asked_steps: ask.1,
+        },
+    );
+    format!(
+        "Calling a strike takes {hours} of our organizer-hours. {}",
+        super::act_costs::call(view, None)
+    )
+}
+
 /// What the board shows of the live period, or `None` where there is nowhere to call.
 pub(super) fn shown(client: &OrganizerClient, session: &ObserverSession) -> Option<Shown> {
     let view = strike_fund::live_view(client, session)?;
     let prospects = prospects(view);
     (!prospects.is_empty()).then(|| Shown {
         lead: lead(view, &prospects),
+        cost: call_cost(view, &prospects),
         prospects,
     })
 }
@@ -506,6 +534,9 @@ fn lay_head(head: &mut ChildSpawnerCommands, theme: Theme, shown: &Shown) {
     head.spawn(ui::text(strike_sites::QUESTION, 14.0, theme::GRAY));
     head.spawn(ui::text(&shown.lead, 25.0, theme::PAPER))
         .insert(ObserverFontRole::Display);
+    if !shown.cost.is_empty() {
+        head.spawn(ui::text(&shown.cost, 15.0, theme::PAPER));
+    }
     rule_boxes::headings(head, RULE, RULES);
     head.spawn(ui::row()).with_children(|cards| {
         for prospect in &shown.prospects {

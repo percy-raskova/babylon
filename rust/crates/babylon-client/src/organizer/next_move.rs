@@ -12,7 +12,8 @@ use super::scene::OrganizerSubject;
 use super::ui::{self, OrganizerAction, Scope};
 use super::workspace::{self, AGITATE_AT_WORKPLACE};
 use super::{
-    organize_sites, presentation, strike_sites, tenants, OrganizerClient, OrganizerInspector,
+    organize_sites, presentation, strike_over, strike_sites, tenants, OrganizerClient,
+    OrganizerInspector,
 };
 use crate::observer::{ObserverSession, SessionPhase};
 use crate::observer_io::ObserverSet;
@@ -172,6 +173,21 @@ fn line_move(why: &str, notice: &OrganizerDoctrineNotice, act: PracticeId) -> Ne
 /// The next move of the live period: none where the campaign plays no doctrine, whose board offers all it
 /// has without a line.
 pub(super) fn of(client: &OrganizerClient, session: &ObserverSession) -> Option<NextMove> {
+    let next = without_news(client, session)?;
+    if session.phase == SessionPhase::Advancing || client.commitment.is_some() {
+        return Some(next);
+    }
+    // In the period in which a strike ends, the advice starts from the result.
+    let Some(news) = strike_over::news(client, session) else {
+        return Some(next);
+    };
+    Some(NextMove {
+        words: format!("{news} {}", next.words),
+        ..next
+    })
+}
+
+fn without_news(client: &OrganizerClient, session: &ObserverSession) -> Option<NextMove> {
     let view = doctrine::live_view(client, session)?;
     if session.phase == SessionPhase::Advancing {
         return Some(NextMove {

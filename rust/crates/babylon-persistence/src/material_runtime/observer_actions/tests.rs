@@ -1,11 +1,15 @@
 use super::cursor;
-use super::cursor::reconstruct;
 use crate::organizer_aid_fixture as fixture;
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_kernel::content_digest;
 use babylon_kernel::replay::ReplaySessionId;
 use babylon_practice_contract::OrganizerAllocation;
 use babylon_practice_contract::PracticeId;
+use babylon_practice_contract::{
+    Detention, DetentionAgendaItem, DetentionAnswer, OrganizationMemberId,
+    OrganizerDetentionAnswerBasis, OrganizerDetentionAnswerRow, OrganizerMeetingReceipt,
+    OrganizerOrganizationTerms,
+};
 use babylon_practice_contract::{
     InputAuthorityId, OrganizerAidKind, OrganizerChoice, OrganizerInquiry, ProposalNonce,
 };
@@ -103,7 +107,7 @@ fn collection_restart_reconstructs_selected_target_only_from_the_original_resolu
     let current = session.material().organizer_state().expect("organizer");
     let journal = session.material().organizer_journal().expect("journal");
     assert_eq!(
-        reconstruct(
+        cursor::reconstruct(
             &config,
             &prior,
             current,
@@ -117,7 +121,7 @@ fn collection_restart_reconstructs_selected_target_only_from_the_original_resolu
     );
     let mut missing = journal.clone();
     missing.periods[0].collection_receipts.clear();
-    assert!(reconstruct(
+    assert!(cursor::reconstruct(
         &config,
         &prior,
         current,
@@ -134,7 +138,7 @@ fn collection_restart_reconstructs_selected_target_only_from_the_original_resolu
         .allocation = OrganizerAllocation::Collection {
         target_cash_micros: 8,
     };
-    assert!(reconstruct(
+    assert!(cursor::reconstruct(
         &config,
         &prior,
         current,
@@ -189,11 +193,13 @@ fn verify_advance(session: &mut Session, choice: Option<OrganizerChoice>) {
         assert_mixed_batch(&config, &prior, current, journal, &identity, tick, bytes);
     }
     assert_eq!(
-        reconstruct(&config, &prior, current, journal, &identity, tick, bytes)
+        cursor::reconstruct(&config, &prior, current, journal, &identity, tick, bytes)
             .expect("the fixture call `reconstruct` succeeds for the authored inputs"),
         batch
     );
-    assert!(reconstruct(&config, current, current, journal, &identity, tick, bytes).is_err());
+    assert!(
+        cursor::reconstruct(&config, current, current, journal, &identity, tick, bytes).is_err()
+    );
     let mut changed = entries.clone();
     let receipt = changed
         .receipts
@@ -202,13 +208,17 @@ fn verify_advance(session: &mut Session, choice: Option<OrganizerChoice>) {
         .expect("the fixture holds the searched element");
     receipt.choice = OrganizerChoice::PauseStanding;
     let changed = window(changed);
-    assert!(reconstruct(&config, &prior, current, &changed, &identity, tick, bytes).is_err());
+    assert!(
+        cursor::reconstruct(&config, &prior, current, &changed, &identity, tick, bytes).is_err()
+    );
     let mut changed = entries.clone();
     changed
         .receipts
         .retain(|row| row.period != tick || row.actor_id != config.controlled_actor_id);
     let changed = window(changed);
-    assert!(reconstruct(&config, &prior, current, &changed, &identity, tick, bytes).is_err());
+    assert!(
+        cursor::reconstruct(&config, &prior, current, &changed, &identity, tick, bytes).is_err()
+    );
     let mut changed = entries.clone();
     let receipt = changed
         .receipts
@@ -218,8 +228,10 @@ fn verify_advance(session: &mut Session, choice: Option<OrganizerChoice>) {
         .clone();
     changed.receipts.push(receipt);
     let changed = window(changed);
-    assert!(reconstruct(&config, &prior, current, &changed, &identity, tick, bytes).is_err());
-    assert!(reconstruct(
+    assert!(
+        cursor::reconstruct(&config, &prior, current, &changed, &identity, tick, bytes).is_err()
+    );
+    assert!(cursor::reconstruct(
         &config,
         &prior,
         current,
@@ -231,7 +243,9 @@ fn verify_advance(session: &mut Session, choice: Option<OrganizerChoice>) {
     .is_err());
     let mut trailing = bytes.to_vec();
     trailing.push(0);
-    assert!(reconstruct(&config, &prior, current, journal, &identity, tick, &trailing).is_err());
+    assert!(
+        cursor::reconstruct(&config, &prior, current, journal, &identity, tick, &trailing).is_err()
+    );
 }
 
 #[test]
@@ -297,7 +311,7 @@ fn observer_checked_action_identity_nonce_and_authority_refuse() {
         // Real close creates the current commitment witness; modified public intents must not match it.
         let mut actual = authored(false);
         fixture::commit(&mut actual, &mut CollectingSink::default(), candidate);
-        assert!(reconstruct(
+        assert!(cursor::reconstruct(
             config,
             prior,
             actual
@@ -320,7 +334,7 @@ fn observer_checked_action_identity_nonce_and_authority_refuse() {
     let candidate = fixture::prepare(&session, Some(&commitment));
     let mut actual = authored(false);
     fixture::commit(&mut actual, &mut CollectingSink::default(), candidate);
-    assert!(reconstruct(
+    assert!(cursor::reconstruct(
         config,
         prior,
         actual
@@ -336,7 +350,7 @@ fn observer_checked_action_identity_nonce_and_authority_refuse() {
         &bytes
     )
     .is_err());
-    assert!(reconstruct(
+    assert!(cursor::reconstruct(
         config,
         prior,
         actual
@@ -442,7 +456,7 @@ fn assert_mixed_batch(
     replayed.proposal_nonce = ProposalNonce::from_bytes([7; 16]);
     injected.push(replayed);
     assert!(
-        reconstruct(
+        cursor::reconstruct(
             config,
             prior,
             current,
@@ -455,7 +469,7 @@ fn assert_mixed_batch(
         "an extra retimed input is refused"
     );
     assert!(
-        reconstruct(
+        cursor::reconstruct(
             config,
             prior,
             current,
@@ -467,4 +481,165 @@ fn assert_mixed_batch(
         .is_err(),
         "the fresh inquiry remains required"
     );
+}
+
+/// The session's organizer, in a campaign whose organization keeps a book.
+fn with_a_book(session: &Session) -> OrganizerConfig {
+    OrganizerConfig {
+        organization: Some(OrganizerOrganizationTerms {
+            member_hours_cap: 16,
+            member_assignment_hours: 2,
+            struggle_hours_per_item: 1,
+            split_threshold: 3,
+            member_contact_hours: 0,
+            member_contact_cost_hours: 0,
+            common_land_hours: 0,
+        }),
+        ..session
+            .material()
+            .organizer_config()
+            .expect("the fixture register carries organizer config")
+            .clone()
+    }
+}
+
+/// A member taken in `period`, whom the next period's meeting takes up.
+fn held(config: &OrganizerConfig, period: u64) -> DetentionAgendaItem {
+    DetentionAgendaItem {
+        detention: Detention {
+            participant_id: [0xa1; 32],
+            organization_id: config.controlled_actor_id,
+            from_period: period,
+            periods: 3,
+            supported_at: None,
+            force: None,
+        },
+        meeting_period: period + 1,
+        support_micros: 40,
+    }
+}
+
+/// The receipt of a meeting that answered one detention and did nothing else.
+fn met(period: u64, answered: OrganizerDetentionAnswerRow) -> OrganizerMeetingReceipt {
+    OrganizerMeetingReceipt {
+        receipt_id: [1; 32],
+        period,
+        decision_digest: [2; 32],
+        first_ordinal: 0,
+        choices: vec![],
+        hours_spent: 0,
+        time_use: vec![],
+        leads: vec![],
+        split_pressures: vec![],
+        membership: vec![],
+        invitations: vec![],
+        assigned_work: vec![],
+        acts: vec![],
+        detentions: vec![answered],
+        member_contacts: vec![],
+        learners: vec![],
+        full_time: vec![],
+    }
+}
+
+/// The full view read no page of a turn whose order spoke to the meeting: the command was rebuilt with an empty order,
+/// so its identity never matched the receipt's.
+#[test]
+fn an_order_for_the_meeting_is_read_back_with_the_command() {
+    let session = authored(false);
+    let config = with_a_book(&session);
+    let mut prior =
+        babylon_practice_contract::initial_organizer_state(&config).expect("the opening state");
+    // The opening keeps the opening's book, so the detention stands a period later.
+    prior.period = 1;
+    let item = held(&config, prior.period);
+    prior
+        .organization
+        .as_mut()
+        .expect("the terms open a book")
+        .detentions = vec![item];
+    let mut command = fixture::commitment(
+        &session,
+        OrganizerChoice::Inquiry(OrganizerInquiry::WorkLost),
+    )
+    .command;
+    command.expected_period = prior.period;
+    command
+        .meeting
+        .support
+        .insert(OrganizationMemberId::from_bytes(
+            item.detention.participant_id,
+        ));
+    let accepted = babylon_practice_contract::admit_organizer(&config, &prior, &command)
+        .expect("the order pays the support");
+    let identity = session.graph_session().session_identity().clone();
+    let batch = babylon_practice_contract::organizer_action_batch(
+        &config,
+        &prior,
+        Some(&accepted),
+        identity.clone(),
+    )
+    .expect("the batch of the order");
+
+    // The close of the same act without an order, with the receipt and the meeting this order leaves.
+    let mut closed = authored(false);
+    let plain = fixture::commitment(&closed, command.choice);
+    let candidate = fixture::prepare(&closed, Some(&plain));
+    fixture::commit(&mut closed, &mut CollectingSink::default(), candidate);
+    let mut entries = closed
+        .material()
+        .organizer_journal()
+        .and_then(OrganizerPeriodJournal::latest)
+        .expect("one period resolved")
+        .clone();
+    for receipt in &mut entries.receipts {
+        if receipt.actor_id == config.controlled_actor_id {
+            receipt.period = 2;
+            receipt.commitment_id = Some(accepted.commitment_id);
+        }
+    }
+    let answered = |basis| {
+        let mut entries = entries.clone();
+        entries.meeting = Some(met(
+            2,
+            OrganizerDetentionAnswerRow {
+                item,
+                answer: DetentionAnswer::Absorb,
+                basis,
+            },
+        ));
+        window(entries)
+    };
+    let mut current = prior.clone();
+    current.period = 2;
+    current
+        .organization
+        .as_mut()
+        .expect("the book")
+        .detentions
+        .clear();
+    let read = |journal: &OrganizerPeriodJournal| {
+        cursor::reconstruct(
+            &config,
+            &prior,
+            &current,
+            journal,
+            &identity,
+            2,
+            batch.canonical_bytes(),
+        )
+    };
+    // Support ordered and not paid is an order all the same.
+    for basis in [
+        OrganizerDetentionAnswerBasis::Ordered,
+        OrganizerDetentionAnswerBasis::FundsShort,
+        OrganizerDetentionAnswerBasis::NotHeld,
+    ] {
+        assert_eq!(
+            read(&answered(basis)).expect("the order is read back"),
+            batch
+        );
+    }
+    // The command is still proved: a meeting that says nothing was ordered is refused.
+    assert!(read(&answered(OrganizerDetentionAnswerBasis::NotOrdered)).is_err());
 }

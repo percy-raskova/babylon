@@ -6,6 +6,7 @@
 //! committed organizer view of the live period, and it gives no sign of whom City PD watches:
 //! the view carries none.
 use super::meeting;
+use super::strike_over::Opened as StrikeOverOpened;
 use super::ui::OrganizerAction;
 use super::{OrganizerClient, OrganizerInspector};
 use crate::human_numbers;
@@ -112,6 +113,15 @@ pub(super) const NO_SUPPORT: &str =
 /// What support costs for a member who had no hours to give: the price is their hours at the force's rate.
 pub(super) const FREE_SUPPORT: &str = "support costs nothing, because they had no hours to give us";
 
+/// Whether support could still free the member sooner: one free again by the meeting that answers gains nothing.
+pub(super) const fn frees_sooner(taken: &OrganizerDetentionNotice) -> bool {
+    taken.release_period > taken.meeting_period
+}
+
+/// Why support would change nothing.
+pub(super) const FREE_ANYWAY: &str =
+    "They're free again by our next meeting, so there's nothing to pay for.";
+
 /// What support does and what it costs, on the meeting's card.
 pub(super) fn support_offer(taken: &OrganizerDetentionNotice) -> String {
     if taken.support_micros == 0 {
@@ -128,6 +138,7 @@ pub(super) fn answer_words(taken: &OrganizerDetentionNotice) -> String {
     let price = human_numbers::money(taken.support_micros);
     match taken.answer {
         None if taken.no_support.is_some() => NO_SUPPORT.into(),
+        None if !frees_sooner(taken) => FREE_ANYWAY.into(),
         None if taken.support_micros == 0 => format!(
             "The meeting of period {} answers it: {FREE_SUPPORT}, and it frees them one period sooner.",
             taken.meeting_period
@@ -231,9 +242,14 @@ pub(super) fn open_when_detained(
     client: Res<OrganizerClient>,
     session: Res<ObserverSession>,
     position: Navigation,
+    strike: Res<StrikeOverOpened>,
     mut opened_for: Local<Option<(Uuid, u64)>>,
     mut actions: MessageWriter<OrganizerAction>,
 ) {
+    // The end of a strike is read before what the police did in the same turn.
+    if strike.is_due(&client, &session) {
+        return;
+    }
     let Some(notice) = meeting::notice(&client, &session) else {
         return;
     };

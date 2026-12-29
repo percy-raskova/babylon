@@ -8,6 +8,7 @@ use super::rule_boxes::{self, Rules};
 use super::sheets::{self, Ink, Sheet, FOUR_IN_A_ROW};
 use super::ui::{self, DetailControls, OrganizerAction};
 use super::{cadre, detention, membership, OrganizerClient, OrganizerInspector};
+use crate::human_numbers;
 use crate::observer::ObserverSession;
 use crate::observer_io::ObserverSet;
 use crate::observer_theme as theme;
@@ -130,7 +131,11 @@ fn cost(notice: &OrganizerMeetingNotice) -> String {
 }
 
 /// The acts and then the detentions the next meeting takes up.
-fn waiting(view: &OrganizerView, notice: &OrganizerMeetingNotice) -> Vec<Sheet> {
+fn waiting(
+    client: &OrganizerClient,
+    view: &OrganizerView,
+    notice: &OrganizerMeetingNotice,
+) -> Vec<Sheet> {
     let acts = notice.items.iter().map(|item| Sheet {
         lines: vec![
             (Glyph::People, item.member.party_name()),
@@ -149,13 +154,26 @@ fn waiting(view: &OrganizerView, notice: &OrganizerMeetingNotice) -> Vec<Sheet> 
             .to_vec(),
         ..Sheet::named(CardStock::Index, meeting::kind_words(item.kind))
     });
-    let taken = meeting::unanswered(notice).map(taken_card);
+    let taken = meeting::unanswered(notice).map(|taken| taken_card(client, view, taken));
     acts.chain(taken).collect()
 }
 
-fn taken_card(taken: &OrganizerDetentionNotice) -> Sheet {
+fn taken_card(
+    client: &OrganizerClient,
+    view: &OrganizerView,
+    taken: &OrganizerDetentionNotice,
+) -> Sheet {
     let (support, answers) = if taken.no_support.is_some() {
         (detention::NO_SUPPORT.into(), Vec::new())
+    } else if !detention::frees_sooner(taken) {
+        (detention::FREE_ANYWAY.into(), Vec::new())
+    } else if let Some(short) = meeting::support_short(client, view, taken.member) {
+        let offer = detention::support_offer(taken);
+        let short = human_numbers::money(short);
+        (
+            format!("{offer} We can't pay it: we're {short} short."),
+            Vec::new(),
+        )
     } else {
         (
             detention::support_offer(taken),
@@ -292,7 +310,7 @@ pub(super) fn shown(client: &OrganizerClient, session: &ObserverSession) -> Opti
     Some(Shown {
         lead: lead(client, view, notice),
         cost: cost(notice),
-        waiting: waiting(view, notice),
+        waiting: waiting(client, view, notice),
         people: people(view, notice),
     })
 }
@@ -375,4 +393,19 @@ pub(super) fn install(app: &mut App) {
 pub(super) fn install_tips(app: &mut App) {
     tooltip::install(app);
     app.add_systems(Update, fill_bodies.after(TooltipSystems::Step));
+}
+
+/// The words of each card of a member the police hold, with how many answers it offers.
+#[cfg(test)]
+pub(super) fn taken_cards(
+    client: &OrganizerClient,
+    session: &ObserverSession,
+) -> Vec<(String, usize)> {
+    let (Some(notice), Some(view)) = (meeting::notice(client, session), &client.view) else {
+        return Vec::new();
+    };
+    meeting::unanswered(notice)
+        .map(|taken| taken_card(client, view, taken))
+        .map(|card| (card.words(), card.acts.len()))
+        .collect()
 }

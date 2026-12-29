@@ -407,6 +407,7 @@ fn show_opens_the_meeting_as_a_reading_and_closes_it() {
 fn show_opens_the_strike_fund_the_detention_notice_and_the_trees_as_readings_and_closes_them() {
     for reading in [
         OrganizerInspector::StrikeFund,
+        OrganizerInspector::StrikeOver,
         OrganizerInspector::Detention,
         OrganizerInspector::Doctrine,
     ] {

@@ -7,6 +7,7 @@
 //! mode's full view opens every row.
 use super::government_read;
 use super::government_words::{self as words, Names};
+use super::strike_over::Opened as StrikeOverOpened;
 use super::ui::OrganizerAction;
 use super::{OrganizerClient, OrganizerInspector};
 use crate::navigation::{GodMode, Navigation, Perspective, Workspace};
@@ -179,9 +180,14 @@ pub(super) fn open_when_news(
     client: Res<OrganizerClient>,
     session: Res<ObserverSession>,
     position: Navigation,
+    strike: Res<StrikeOverOpened>,
     mut opened_for: Local<Option<(Uuid, u64)>>,
     mut actions: MessageWriter<OrganizerAction>,
 ) {
+    // The end of a strike is read before any other news of the same turn.
+    if strike.is_due(&client, &session) {
+        return;
+    }
     let period = session.durable_tick;
     if session.viewed_tick != period || client.campaign != Some(*session.campaign.as_uuid()) {
         return;

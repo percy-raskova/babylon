@@ -2531,6 +2531,7 @@ pub(super) fn install(app: &mut App) {
         Update,
         (
             (
+                super::strike_over::open_when_over,
                 super::closing_report::open_when_complete,
                 super::detention::open_when_detained,
                 super::election_notice::open_when_news,

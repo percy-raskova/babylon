@@ -7,7 +7,8 @@ use crate::national_economy::NationalGamePolicy;
 
 use super::{
     collection_preview, material_preview, AbroadPage, ContradictionsPage, HoldingPage, LandPage,
-    OrganizationLocal, OrganizerCollectionPreview, PeopleThere, PrisonsPage, WorkplaceWalkout,
+    MeetingDone, OrganizationLocal, OrganizerCollectionPreview, PeopleThere, PrisonsPage,
+    StruckWorkplace, WorkplaceWalkout,
 };
 
 use babylon_practice_contract::{
@@ -171,6 +172,14 @@ pub struct OrganizerSnapshot {
     /// The most recent walkout for each workplace we can call at, from the same close.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub walkouts: Vec<WorkplaceWalkout>,
+    /// What our standing call asks for in a year, and what stoppages there have cost the employer, as the rule weighs
+    /// them. Absent while no call stands.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub standing_ask: Option<StruckWorkplace>,
+    /// What the organization's meeting of the period that closed did. Absent before the first close, and for a
+    /// campaign that keeps no organization book.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub meeting_done: Option<MeetingDone>,
     /// The engagement the next period would deal at the organization's workplace (Contact).
     /// Absent where the campaign has no agitation terms, and on a disclosure made from a register
     /// alone, which has no replay identity to key the dice with.
@@ -349,6 +358,11 @@ pub(crate) fn aid_snapshot_matches(
             == snapshot.pending_aid
         && aid_history(journal, &expected_view) == snapshot.aid_resolutions
         && fight_history(journal, &expected_view) == snapshot.fights
+        && super::meeting_done::read(journal, expected_view.period) == snapshot.meeting_done
+        && super::contradictions::standing_ask(
+            register,
+            expected_view.strike.and_then(|notice| notice.call),
+        )? == snapshot.standing_ask
         && county == snapshot.county_review)
 }
 
@@ -494,6 +508,11 @@ pub(crate) fn captured_organizer_snapshot(
         allies: Vec::new(),
         people_there: Vec::new(),
         walkouts: Vec::new(),
+        standing_ask: super::contradictions::standing_ask(
+            register,
+            view.strike.and_then(|notice| notice.call),
+        )?,
+        meeting_done: super::meeting_done::read(journal, view.period),
         engagement: None,
         view,
         pending,

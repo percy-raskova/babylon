@@ -1917,6 +1917,7 @@ fn every_board_of_the_dispatch_panel_scrolls_into_reach() {
         OrganizerInspector::Hearing,
         OrganizerInspector::Meeting,
         OrganizerInspector::StrikeFund,
+        OrganizerInspector::StrikeOver,
         OrganizerInspector::StrikeSites,
         OrganizerInspector::OrganizeSites,
         OrganizerInspector::Contact,

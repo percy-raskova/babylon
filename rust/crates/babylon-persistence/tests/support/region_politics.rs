@@ -66,8 +66,19 @@ pub fn rent_line(live: &MaterialReplaySession<HypergraphStore>) -> String {
     )
 }
 
+/// What broke a region away, by the code `labour-access.bsl` writes.
+fn cause(code: f64) -> &'static str {
+    match format!("{code:.0}").as_str() {
+        "1" => "its own movement grew past its police",
+        "2" => "the help of other movements carried it",
+        "3" => "its police shrank",
+        _ => "the cause is not written",
+    }
+}
+
 /// One line a region whose rulers live on a cut of what leaves, broken away or not: the movement's hours over the
-/// police's, the part of its hours that wages bring back, its members, the hours sent to it, and what broke it. The
+/// police's, the part of its hours that wages bring back, its members, the hours sent to it, and what broke it. A
+/// region that broke away in this period has a `REGION-LEFT` line before its own. The
 /// last line is the country's people at work, what a person paid for needed goods and how many went without.
 pub fn lines(live: &MaterialReplaySession<HypergraphStore>) -> Vec<String> {
     let graph = live.graph_session().graph();
@@ -86,6 +97,14 @@ pub fn lines(live: &MaterialReplaySession<HypergraphStore>) -> Vec<String> {
                     .is_eq()
             })
             .expect("a region's code");
+        let since = format!("{:.0}", read("region/limited-since"));
+        if read("region/holder") > 2.0 && since == period.to_string() {
+            lines.push(format!(
+                "REGION-LEFT {period} {}: {}",
+                region.as_str(),
+                cause(read("region/cause"))
+            ));
+        }
         lines.push(format!(
             "POLITICS {period} {}: movement/police {:.4}, back/given {:.3}, members {:.3}m of {:.1}m, police {:.1}m h, \
              aid {:.1}m h, needs unmet {:.1}%, cause {}, since {}",

@@ -48,7 +48,7 @@ mod build;
 mod detail;
 
 pub use adjusted::{adjust_market_clearing, ADJUSTED_EQUIPMENT_MAKERS, ADJUSTMENT_RULES};
-use build::{amount, quantity, sum_amount, ActorContext, Builder, Result};
+use build::{amount, quantity, stock_for, sum_amount, ActorContext, Builder, Result};
 pub use build::{
     build_national_opening, NationalOpening, NationalOpeningError, NationalOpeningPolicy,
 };

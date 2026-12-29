@@ -1022,7 +1022,7 @@ fn policies(
                 buyer: actor.site_id,
                 key: &key,
                 required: super::quantity(starts, coefficient)?,
-                buffer_periods: builder.policy.opening_input_periods,
+                target_bps: builder.policy.supplies_target_bps(actor.function),
             },
         )?;
     }

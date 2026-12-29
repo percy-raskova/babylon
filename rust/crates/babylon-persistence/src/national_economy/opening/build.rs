@@ -333,7 +333,9 @@ impl<'a> Builder<'a> {
             .as_ref()
             .zip(policy.companies)
             .map(|(roster, terms)| {
-                builder.opening.policies.company_portfolios = Some(terms.portfolio);
+                // Growth out of surplus takes the place of the companies' ranking (ADR463, ADR421 C8): one rule decides.
+                builder.opening.policies.company_portfolios =
+                    policy.growth.is_none().then_some(terms.portfolio);
                 companies::fund(
                     &mut builder.opening,
                     roster,

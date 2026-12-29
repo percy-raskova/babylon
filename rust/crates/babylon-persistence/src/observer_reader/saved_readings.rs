@@ -606,11 +606,11 @@ impl SavedReadings {
 
     /// The company's investment decision in the period.
     /// # Errors
-    /// Refuses a company without one and a damaged file.
+    /// Refuses a period whose companies rank nothing (ADR463) or that holds no such company, and a damaged file.
     pub fn company_decision(&self, company: CompanyId) -> Result<CompanyDecisionReport> {
         self.read::<Decision>((Subject::Company, company.as_bytes()))?
             .map(|decision| decision.report(self.frame, company))
-            .ok_or(ObserverEconomyError::CompanyDecisionAbsent)
+            .ok_or(ObserverEconomyError::CompanyPortfoliosNotCaptured)
     }
 
     /// The decision of the company that owns a business; `None` where no company does.

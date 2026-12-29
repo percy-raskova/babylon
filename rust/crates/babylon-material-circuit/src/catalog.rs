@@ -408,11 +408,13 @@ impl MaterialCatalogDefinition {
         {
             return Err(MaterialCircuitError::MarketClearingInvariant);
         }
-        // Growth out of surplus (ADR463) is saved for before the owners are paid.
-        if policy
-            .growth_out_of_surplus
-            .is_some_and(|terms| !policy.equipment_fund_before_payout || !terms.valid())
-        {
+        // Growth out of surplus (ADR463) is saved for before the owners are paid. It decides who buys machines, so no
+        // company ranks its workplaces for them beside it (ADR421): a catalog holds one such rule.
+        if policy.growth_out_of_surplus.is_some_and(|terms| {
+            !policy.equipment_fund_before_payout
+                || !terms.valid()
+                || self.company_portfolios.is_some()
+        }) {
             return Err(MaterialCircuitError::MarketClearingInvariant);
         }
         // Public debt (ADR362) is paid from budgets that follow receipts or spend idle cash.

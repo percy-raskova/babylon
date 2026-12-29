@@ -224,7 +224,7 @@ impl CapturedEconomicCatalog {
             .ok_or(EconomicCatalogError::Source(SourceArtifactKind::Rules))?;
         catalog.input.sources[index] = SourceArtifact::capture(
             SourceArtifactKind::Rules,
-            super::preset::national_organizer_rules(graph, national.class_theory()),
+            super::preset::national_organizer_rules(graph, national.roster()),
         );
         let source_basis =
             content_digest::sha256_of(&codec::encode(&catalog.input, catalog.compiler)?);
@@ -262,14 +262,14 @@ impl CapturedEconomicCatalog {
             catalog.county_review = Some(county);
             catalog.input.sources[index] = SourceArtifact::capture(
                 SourceArtifactKind::Rules,
-                super::preset::national_county_review_rules(graph, national.class_theory()),
+                super::preset::national_county_review_rules(graph, national.roster()),
             );
         }
         if !mods.is_empty() {
             let pack = mods.compose(catalog.input.sources[index].bytes());
             catalog.input.sources[index] = SourceArtifact::capture(SourceArtifactKind::Rules, pack);
-            super::national::admit_rule_pack(&catalog.input, graph, national.class_theory())
-                .map_err(|error| match error {
+            super::national::admit_rule_pack(&catalog.input, graph, national.roster()).map_err(
+                |error| match error {
                     EconomicCatalogError::RulePack(mut refusal) => {
                         refusal.mod_file = refusal
                             .rule_id
@@ -279,7 +279,8 @@ impl CapturedEconomicCatalog {
                         EconomicCatalogError::RulePack(refusal)
                     }
                     other => other,
-                })?;
+                },
+            )?;
         }
         catalog.bytes = codec::encode(&catalog.input, catalog.compiler)?;
         catalog.digest = content_digest::sha256_of(&catalog.bytes);
@@ -465,7 +466,7 @@ fn check_organizer(
         .ok_or(EconomicCatalogError::Source(SourceArtifactKind::Rules))?;
     *rules = SourceArtifact::capture(
         SourceArtifactKind::Rules,
-        super::preset::national_organizer_rules(graph, national.class_theory()),
+        super::preset::national_organizer_rules(graph, national.roster()),
     );
     let source_basis = content_digest::sha256_of(&codec::encode(&source_only, compiler)?);
     let expected_config = crate::national_economy::organizer::assemble(

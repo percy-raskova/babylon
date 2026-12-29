@@ -34,7 +34,7 @@ ADR463_a_business_puts_its_money_where_it_earns_most_a_year:
     billion of machines while 56 billion wore out. It also replaced up to
     the machines it opened with whether or not they earned anything.
   decision: |
-    R1. (`growth_out_of_surplus`, catalog version 56) At the close and before
+    R1. (`growth_out_of_surplus`, catalog version 57) At the close and before
     it pays its owners, a business reckons what one more of its machines
     would earn a year on the money it ties up. What it earns a turn is what
     the machine's batches sell for at the posted price, less their wages and
@@ -84,13 +84,19 @@ ADR463_a_business_puts_its_money_where_it_earns_most_a_year:
     R9. Each close writes what every business did and the rates it compared,
     and its workplace's page says so in words.
 
-    R10. A business the rule judges goes by its own return and its own free
-    money, not by its company's draw among four portfolios (ADR297). That
-    draw let a company add machines in about one turn of five while any of
-    its machines had worn out, so a business short of machines, with the
-    money and a machine that paid, mostly could not order. Only the choice
-    of where money goes changes. The shares of R4 stand, and a company still
-    funds what its draw selects.
+    R10. ONE RULE DECIDES WHO BUYS MACHINES, and this is it. Where it is in
+    force no company ranks its workplaces for machines: it takes the place
+    of the ranking and the least rate of ADR421 (its C2 and C3, as its C8
+    says), which had taken the place of the draw among four portfolios
+    (ADR297). A catalog that asks for both is refused, so a second such
+    rule cannot come back beside it unseen. A company's opening then holds
+    no portfolio policy, its node none of the fields of that script, the
+    campaign's roster not `company/portfolio-investment`, and the saved
+    state no evidence of a choice. The rest of ADR421 stands: nothing is
+    drawn (C6), and ordering machines and choosing those that save labor
+    are news of the workplace's owner (C5). What money costs a company (C4)
+    is zero until a bank lends; from then it belongs in the least return of
+    R2.
 
     R11. The money of the machines a business lets go goes back to its
     owners in the same close, at the machine's price, as far as it lies idle:
@@ -103,15 +109,6 @@ ADR463_a_business_puts_its_money_where_it_earns_most_a_year:
     a game that paid the money out whole, fuel makers and power plants had
     none left to replace machines with, and power fell to 78 in 100 of its
     plans by the 77th period.
-
-    What the draw stood for, and where it is now: a board that waits though
-    it has the money (the share a turn, and nothing new before what it
-    ordered stands); replacing before growing (what wears out is asked
-    first); growing by halves (the share again); a company that lost money
-    over three turns holding back (a machine that earns less than the least
-    return adds none and lets worn ones go); and one treasury choosing among
-    a company's workplaces, which stays open: ADR420's second step ranks
-    them by rate of profit.
   consequences: |
     Every figure here is NOBODY ACTING for 78 periods, with police abroad at
     the settled 230 (ADR392), ADR466 and ADR464 in, and every game alike but
@@ -167,12 +164,20 @@ ADR463_a_business_puts_its_money_where_it_earns_most_a_year:
     plans from the 75th period in the first game against 93 to 98, and 99 in
     both of the second.
 
+    THE GAMES ABOVE are of the rule beside the draw of ADR297, which it
+    bypassed as it now replaces the ranking of ADR421: with either, only
+    this rule chose.
+
+    A WORKPLACE'S OWNER no longer says no to machines on its decision sheet
+    (ADR420), because no company answers its workplaces: each page says
+    what the business did and why instead.
+
     MONEY STILL SITS WHERE IT IS NOT WANTED. The rule spends a business's own
     money only. At the 76th period of an older game 2043 workplaces wanted
     261 thousand machines and could pay for 63 thousand, power plants 204 of
     6919, while owners were paid 214 thousand million dollars.
 
-    HOW IT GOT HERE. With the company's draw of R10 kept, or without ADR466,
+    HOW IT GOT HERE. With the company's draw of ADR297 kept, or without ADR466,
     the games of this rule ended anywhere from 128 to 151 million, over the
     limits of ADR343 after the first region left. Paying out the whole price
     of what is let go (R11) mended abroad and ended the counties at 139.
@@ -183,7 +188,9 @@ ADR463_a_business_puts_its_money_where_it_earns_most_a_year:
       a_business_whose_machines_do_not_pay_lets_a_share_go_and_no_more,
       a_business_whose_next_machine_would_lose_money_buys_none_and_runs_down and
       idle_machines_go_where_a_machine_pays_and_the_ones_a_plan_runs_stay
-    - babylon-material-circuit tests/equipment_orders/growth.rs
+    - >-
+      babylon-material-circuit tests/equipment_orders/growth.rs, with
+      a_catalog_where_companies_rank_their_workplaces_beside_the_rule_is_refused
     - babylon-persistence tests/support/machine_orders.rs, the readings of the long games above
   left_for_later: |
     Shops. They own no machines, so the rule does not judge them, and their
@@ -192,6 +199,8 @@ ADR463_a_business_puts_its_money_where_it_earns_most_a_year:
     in the 56th period and 32 of 321 in the 78th.
     Lending idle money out, shares and takeovers, which need banks. New
     workplaces. Smaller stocks as a way to turn money over faster (ADR460).
+  partially_supersedes:
+    - ADR421_a_workplace_that_lost_money_gets_no_new_machines
   related:
     - ADR297_national_company_accounts_and_investment
     - ADR314_how_the_economy_adjusts

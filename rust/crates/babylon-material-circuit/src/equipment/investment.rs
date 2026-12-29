@@ -716,9 +716,6 @@ fn decision(
         step,
         weighed,
     } = evidence.aim(catalog, (position, d), p, &reach, book)?;
-    // One rule decides who buys machines. Where growth out of surplus is in force it is that rule, for every business
-    // of every company, and no company ranks its workplaces beside it (ADR463 takes the place of ADR421 C2 and C3).
-    let own_judgment = evidence.prospects.is_some();
     let used = weighed.map(|w| w.receipt(evidence.period, (p.process_id, b.site_id), size));
     evidence.uses.extend(used);
     if let Some(factor) = step {
@@ -750,13 +747,7 @@ fn decision(
     let reckon = |price: Currency| -> Result<(u64, (u64, u64))> {
         let expansion = u64::try_from((budget / price.micro_units()).min(i128::from(requested)))
             .map_err(|_| MaterialCircuitError::Arithmetic)?;
-        let desired = if own_judgment {
-            replacement
-                .checked_add(expansion)
-                .ok_or(MaterialCircuitError::Arithmetic)?
-        } else {
-            portfolios.desired(b.site_id, p.process_id, replacement, expansion, price)?
-        };
+        let desired = portfolios.desired(b.site_id, p.process_id, replacement, expansion, price)?;
         let admitted = u64::try_from((cash / price.micro_units()).min(i128::from(desired)))
             .map_err(|_| MaterialCircuitError::Arithmetic)?;
         Ok((admitted, (expansion, admitted)))

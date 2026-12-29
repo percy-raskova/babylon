@@ -194,7 +194,11 @@ pub(super) fn decision(
     subject: DecisionSubject,
 ) -> Result<Option<CompanyDecisionReport>, ObserverEconomyError> {
     let catalog = founding.capture;
-    if catalog.national_companies().is_some() != founding.holds_portfolios {
+    if !founding.holds_portfolios && catalog.national_companies().is_some() {
+        // Each business judges for itself what to do with its money (ADR463): its company ranks nothing.
+        return Err(ObserverEconomyError::CompanyPortfoliosNotCaptured);
+    }
+    if founding.holds_portfolios && catalog.national_companies().is_none() {
         return Err(ObserverEconomyError::InvalidProjection);
     }
     let Some(key) = subject.company_key(catalog)? else {

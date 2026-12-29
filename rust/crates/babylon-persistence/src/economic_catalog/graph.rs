@@ -81,8 +81,12 @@ fn company_nodes(
         organization_kind("BUSINESS"),
         attribute("organization/county-fips", 0)?,
     ];
-    for field in company_graph::FIELDS {
-        fields.push(attribute(field, 0)?);
+    // What a company's script reads and orders, where companies rank their workplaces (ADR421): not beside growth out of
+    // surplus (ADR463).
+    if opening.policies.company_portfolios.is_some() {
+        for field in company_graph::FIELDS {
+            fields.push(attribute(field, 0)?);
+        }
     }
     if opening.companies_hold_back() {
         for field in company_graph::RESTART_FIELDS {

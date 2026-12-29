@@ -68,10 +68,12 @@ ADR421_a_workplace_that_lost_money_gets_no_new_machines:
     does in play is C6 and the least rate: no dice, each workplace its own
     money, and none for one that lost money. The company's page says so.
 
-    C8. Until growth out of surplus is in (the Director, 2026-12-24: "Build
-    it"). That rule decides where a business puts its money by what one more
-    machine would earn in a year. It takes the place of the least rate of C3
-    and of the ranking of C2 when it goes in, so that one rule decides.
+    C8. Where growth out of surplus is in force (ADR463; the Director,
+    2026-12-24: "Build it"), that rule decides where a business puts its
+    money, by what one more machine would earn in a year. It takes the place
+    of the least rate of C3 and of the ranking of C2, so that one rule
+    decides, and a catalog that asks for both is refused. The shipped game
+    has it in force.
   calls:
     - >-
       The rate is of one period, not a year or an average of several. A

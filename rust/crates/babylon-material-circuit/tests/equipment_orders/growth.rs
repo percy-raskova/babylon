@@ -4,8 +4,8 @@
 
 use super::support::{self, Payout, Rules, World};
 use babylon_material_circuit::{
-    AccountId, AdjustmentReceipt, CompanyPortfolioRegister, CompanyPortfolioSelection, GrowthTerms,
-    MaterialCircuitTransition, MoneyUse, MoneyUseReceipt,
+    AccountId, AdjustmentReceipt, CompanyId, CompanyPayoutPolicy, CompanyPortfolioPolicy,
+    GrowthTerms, MaterialCatalog, MaterialCircuitTransition, MoneyUse, MoneyUseReceipt,
 };
 
 /// A business that lets all its worn machines go or doubles itself in a turn, so one machine shows either.
@@ -272,48 +272,20 @@ fn a_catalog_without_the_terms_is_the_one_of_before_and_refuses_a_state_with_siz
     assert!(babylon_material_circuit::encode_material_circuit_state(&without, &state).is_err());
 }
 
-/// What the second close makes of a company's order that nothing may buy machines unless it earned `least_rate_ppm`,
-/// in a world whose company holds money and whose one workplace replaces a machine.
-fn ordered(growth: Option<GrowthTerms>, least_rate_ppm: u64) -> String {
-    let mut world = selling_at(3, growth);
-    world.treasury = Some(1_000);
-    world.installed = 1;
-    world.cash = 4;
-    let catalog = world.catalog();
-    let opening = world.state();
-    let first = babylon_material_circuit::advance_material_circuit(&catalog, &opening)
-        .expect("the first close");
-    let mut seen = CompanyPortfolioRegister::observe(&catalog, &opening, &first)
-        .expect("what the company's workplace earned");
-    // As if the workplace earned something and were still short of machines, so that the company's order decides.
-    let row = &mut seen.companies[0].processes[0];
-    row.replacement = 2;
-    row.unit_price = support::money(20);
-    row.income = support::money(10);
-    let order = CompanyPortfolioSelection {
-        company: support::company(),
-        evidence_period: 1,
-        least_rate_ppm,
-    };
-    let second = babylon_material_circuit::close_material_period_with_portfolios(
-        &catalog,
-        &first.state,
-        &[],
-        &[],
-        &[],
-        Some(&seen),
-        &[order],
-    )
-    .expect("the second close");
-    format!("{second:?}")
-}
-
-/// One rule decides who buys machines. If a company's ranking, or any other use of its order, ever comes back beside
-/// growth out of surplus, the two orders close differently and this fails.
+/// One rule decides who buys machines. If a company's ranking of its workplaces (ADR421) ever comes back beside growth
+/// out of surplus, no campaign opens and this fails.
 #[test]
-fn a_company_ranks_nothing_where_each_business_judges_for_itself() {
-    assert_eq!(ordered(Some(TERMS), 0), ordered(Some(TERMS), u64::MAX));
-    assert_eq!(ordered(Some(ASKING), 0), ordered(Some(ASKING), u64::MAX));
-    // The company's order does decide where the rule is off, so the test can tell.
-    assert_ne!(ordered(None, 0), ordered(None, u64::MAX));
+fn a_catalog_where_companies_rank_their_workplaces_beside_the_rule_is_refused() {
+    let with_ranking = |growth| {
+        let mut definition = selling_at(3, growth).catalog().into_definition();
+        definition.company_payouts = vec![CompanyPayoutPolicy {
+            company: CompanyId::from_bytes([6; 32]),
+            earnings_bps: 0,
+            claims: vec![(support::owner(), 1)],
+        }];
+        definition.company_portfolios = Some(CompanyPortfolioPolicy { money_cost_ppm: 0 });
+        MaterialCatalog::try_new(definition)
+    };
+    assert!(with_ranking(None).is_ok());
+    assert!(with_ranking(Some(TERMS)).is_err());
 }

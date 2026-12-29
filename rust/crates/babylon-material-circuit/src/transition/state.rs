@@ -37,7 +37,9 @@ use crate::{
 use crate::adjustment::{GoodsOfferReceipt, HiringBound, RestingPriceReceipt, StopRound};
 use crate::clearing::MarketTable;
 use crate::custom::SharedCustom;
-use crate::financial::{FinancialClose, FoodAidClaim};
+use crate::financial::{
+    FinancialClose, FoodAidClaim, PreferenceClaim, ProgramClaims, SetAsideClaim,
+};
 use crate::inventory;
 use crate::inventory::InventoryLedger;
 use crate::orders::OrderedHours;
@@ -81,7 +83,6 @@ use crate::OrderedCloseError;
 use crate::PeriodOrders;
 use crate::PlaceStaffing;
 use crate::PlaceStaffingError;
-use crate::PoolMembers;
 use crate::PriceReceipt;
 use crate::ProcessGround;
 use crate::ProcurementReceipt;
@@ -98,6 +99,7 @@ use crate::StaffingWorkSource;
 use crate::SupplierTransport;
 use crate::WageAccrualReceipt;
 use crate::WorkplaceStanding;
+use crate::{ChancesByHousehold, PoolMembers};
 use babylon_kernel::content_digest;
 use babylon_kernel::currency::Currency;
 use outbound::HandOver;
@@ -905,12 +907,21 @@ impl ClosedMaterialPeriod {
         members: &[PoolMembers],
         places: &[StaffingPlace],
     ) -> Result<PlaceStaffing, PlaceStaffingError> {
-        self.staff_in_places_under_contracts(catalog, opening, members, places, &BTreeSet::new())
+        let (no_contract, alike) = (BTreeSet::new(), BTreeMap::new());
+        self.staff_in_places_under_contracts(
+            catalog,
+            opening,
+            members,
+            places,
+            &no_contract,
+            &alike,
+        )
     }
 
     /// `staff_in_places` where a contract covers each workplace and unit of `contracted` at this close: where the
     /// catalog has employers move pay (PF4), none of those cuts its rate (PF11, ADR323 F6). The organization's book
-    /// keeps the contracts; the close knows only the workplaces they cover.
+    /// keeps the contracts; the close knows only the workplaces they cover. The people of the households in `chances`
+    /// are taken on and let go more or less often than everyone else (ADR482).
     ///
     /// # Errors
     /// As `staff_in_places`.
@@ -921,6 +932,7 @@ impl ClosedMaterialPeriod {
         members: &[PoolMembers],
         places: &[StaffingPlace],
         contracted: &BTreeSet<(SiteId, UnitId)>,
+        chances: &ChancesByHousehold,
     ) -> Result<PlaceStaffing, PlaceStaffingError> {
         refuse_unless_seeking(catalog, true)?;
         let bindings: Vec<StaffingPoolBinding> = opening
@@ -960,6 +972,7 @@ impl ClosedMaterialPeriod {
             records,
             wages: &wages,
             limits: stop.as_ref().map_or(&no_limits, |round| &round.limits),
+            chances,
         };
         let mut staffed =
             crate::staffing::staff_places(opening, &requests, members, places, &rules)?;
@@ -1807,7 +1820,7 @@ fn open_finance(
         state,
         costs,
         money_transfers,
-        inputs.food_aid,
+        inputs.claims(),
         inputs.grant_opening,
     )?;
     Ok((bills, finance))
@@ -2259,6 +2272,10 @@ pub struct PeriodCloseInputs<'a> {
     pub food_aid: &'a [FoodAidClaim],
     /// The grant origins and resident cohorts admitted with this campaign, if its policy uses them.
     pub grant_opening: Option<&'a GrantOpening>,
+    /// Whom the preference takes from and pays this period (ADR480).
+    pub preference: &'a [PreferenceClaim],
+    /// What a set-aside takes out of a workplace's grant this period, and whom it pays (ADR484).
+    pub set_aside: Option<&'a SetAsideClaim>,
     /// The shared corridors that carry less than their installed supply this period, each with its grams.
     pub limits: &'a [SharedCapacitySupply],
     /// The ground each process works from the next period on (ADR440); `None` leaves the opening's.
@@ -2282,6 +2299,8 @@ impl PeriodCloseInputs<'_> {
             standing: None,
             food_aid: &[],
             grant_opening: None,
+            preference: &[],
+            set_aside: None,
             limits: &[],
             grounds: None,
             kept_at: &[],
@@ -2289,6 +2308,16 @@ impl PeriodCloseInputs<'_> {
     }
 }
 
+impl<'a> PeriodCloseInputs<'a> {
+    /// What the public programs are asked to pay this period.
+    const fn claims(&self) -> ProgramClaims<'a> {
+        ProgramClaims {
+            food_aid: self.food_aid,
+            preference: self.preference,
+            set_aside: self.set_aside,
+        }
+    }
+}
 /// The close with support, company portfolios and the stop rule's memory together (PER-371): the one entry
 /// for a world that has all three. With `standing: None` it is `close_material_period_with_portfolios`, byte
 /// for byte; with no support and no company input and `Some(standing)` it is
@@ -2480,6 +2509,7 @@ fn close_with_rules(
         investment,
         public_budgets: close.funded.finance.public_budgets,
         public_programs: close.funded.finance.programs,
+        preference_takings: close.funded.finance.preference,
         taxes: close.funded.finance.taxes,
         distributions: close.funded.finance.distributions,
         company_distributions: close.funded.finance.company_distributions,

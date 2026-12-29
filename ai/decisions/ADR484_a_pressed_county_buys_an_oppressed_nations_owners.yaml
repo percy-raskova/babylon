@@ -1,0 +1,77 @@
+ADR484_a_pressed_county_buys_an_oppressed_nations_owners:
+  status: accepted
+  date: '2026-12-29'
+  title: Pressed hard enough, the county buys the owners of the oppressed nations off with contracts, out of its police force's pay; their council is a faction and never the player's
+  issue: PER-371
+  evidence_class: Designed
+  authority:
+    - >-
+      Director, 2026-12-24 14:12Z, "Build it as designed", on the design whose
+      section 5 reads: "The county can answer pressure with contracts for one
+      invented faction of oppressed-nation business owners, instead of with police.
+      It buys them, not the movement".
+    - >-
+      ADR367, "Take both picks" (Director, 2026-12-17 22:27Z): what an oppressed
+      nation's owners win for themselves counts on the going-along side (R1.2), and
+      their organization is a faction, never drawn or counted as part of the player's
+      (R1.3).
+    - ADR208 R1 (one faction machinery, the DECOLONIAL row).
+  decision: |
+    C1. THE COUNCIL. The county has one council of owners, a faction: the people of
+    the oppressed nations who live in an account that owns part of a business. It is a
+    node of its own, OWNERS_COUNCIL. No hyperedge joins it to the player's
+    organization, and nobody is on that organization's roster for being of it. A
+    member of it can be met and won one at a time like anyone else (R1.3).
+
+    C2. WHAT SETS IT OFF. Each period the engine counts the hours that the oppressed
+    nations' people spent against those who hold power over them (N4 of ADR480) and
+    the hours the county's police force is paid for. The rule `nation/set-aside`
+    moves the part of the force's pay that goes to contracts a step up while the
+    first are at least the next step's part of the second, and a step down once they
+    are less than the part already set aside. A step is a hundredth of the force's
+    pay and the most is a tenth.
+
+    C3. NO MONEY IS MADE. The contracts are a program of the county's own account,
+    `county_contracts`. They are paid out of the operating grant of the workplace that
+    pays the police, never more than the county paid it, and that workplace gets that
+    much less. The county's spending in all does not change by a cent. The accounts
+    share it by how many people of the oppressed nations live in them.
+
+    C4. IT COUNTS WITH THE ORDER. What a public program pays is part of what going
+    along pays an account (C5 of ADR425), so the contracts hold their owners to the
+    order, whatever their nation, and losing them strands them. They add nothing to
+    national liberation: only hours against the order do (R1.1).
+
+    C5. IT BUYS THEM AND NOT THE MOVEMENT. The contracts take nothing from the
+    movement's members, its aid or its strikes. What they cost is police: a tenth of
+    the force at most.
+  consequences: |
+    With this the three duties of ADR367's guard and its fascist offer are all built, so
+    the registry row feature/nationalism-guard is live, and households may carry a
+    nation.
+  left_for_later: |
+    An alliance with the council while the county pays it nothing, as a card (the
+    united front of Lenin's thesis 11), waits for the card design. Seats that its
+    owners win at an election wait for candidates with a nation. A county that weighs
+    police against contracts by what each buys it waits for the public bodies' yearly
+    budgets.
+  alternatives_rejected:
+    - >-
+      Contracts out of new county money. The design says instead of with police.
+    - >-
+      Moving the county's purchases from one owner to another. No account is split by
+      nation, so nothing in the game would change but a figure on a page.
+    - >-
+      Setting them off by any hour at all. A newcomer's first meetings would set off
+      the county's answer to a movement.
+  verification: |
+    `financial/set_aside.rs` (what it takes is what it pays, and never more than the
+    grant), `owners_council_tests.rs` (whom it pays), `tests/nations_rules.rs` (the
+    rule), `class_orientation_tests.rs` (what owners gain holds them to the order) and
+    the played world of `national_nations.rs`.
+  related:
+    - ADR208_docket_sitting_2026_08_17
+    - ADR367_the_nationalism_guard_and_the_fascist_offer
+    - ADR425_class_from_the_transfer_read_person_by_person
+    - ADR480_waynes_people_have_nations_and_the_fascist_program_takes
+    - ADR483_whom_the_fascist_offer_reaches_by_nation

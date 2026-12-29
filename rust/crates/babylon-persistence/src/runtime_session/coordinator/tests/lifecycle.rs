@@ -105,7 +105,7 @@ fn previous_version_refuses_before_organizer_status() {
         rows.as_slice(),
         [
             RuntimeSessionResponse::Hello {
-                protocol_version: 26,
+                protocol_version: 27,
                 ..
             },
             RuntimeSessionResponse::Error {

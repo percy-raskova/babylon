@@ -20,6 +20,8 @@ pub use campaign::*;
 pub use prison_work::*;
 mod doctrine;
 pub use doctrine::*;
+mod faction;
+pub use faction::*;
 mod hearing;
 pub use hearing::*;
 

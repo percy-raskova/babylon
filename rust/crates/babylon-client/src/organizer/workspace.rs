@@ -345,7 +345,7 @@ fn known_partner(view: &OrganizerView, actor_id: u64) -> NamedPartner<'_> {
     }
 }
 
-fn aid_kind(choice: OrganizerChoice) -> Option<OrganizerAidKind> {
+pub(super) fn aid_kind(choice: OrganizerChoice) -> Option<OrganizerAidKind> {
     match choice {
         OrganizerChoice::LocalAid => Some(OrganizerAidKind::Local),
         OrganizerChoice::RemoteAid => Some(OrganizerAidKind::Remote),
@@ -688,6 +688,7 @@ fn availability(
         .or_else(|| super::organize_sites::refusal(view, choice))
         .or_else(|| super::tenants::refusal(view, choice))
         .or_else(|| agitation_refusal(view, choice))
+        .or_else(|| super::militia::refusal(view, choice))
         .or_else(|| super::campaign::refusal(client, view, choice))
         .or_else(|| super::prisons::refusal(view, choice))
     {

@@ -7,8 +7,8 @@ use crate::national_economy::NationalGamePolicy;
 
 use super::{
     collection_preview, material_preview, AbroadPage, ContradictionsPage, HoldingPage, LandPage,
-    MeetingDone, OrganizationLocal, OrganizerCollectionPreview, PeopleThere, PrisonsPage,
-    StruckWorkplace, WorkplaceWalkout,
+    MeetingDone, NationsPage, OrganizationLocal, OrganizerCollectionPreview, PeopleThere,
+    PrisonsPage, StruckWorkplace, WorkplaceWalkout,
 };
 
 use babylon_practice_contract::{
@@ -180,6 +180,10 @@ pub struct OrganizerSnapshot {
     /// campaign that keeps no organization book.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub meeting_done: Option<MeetingDone>,
+    /// Who lives in the county by nation, and what the settler program took and paid (ADR480). Absent for a world
+    /// that counts no nation, and on a disclosure made from a register alone, which has no graph.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nations: Option<NationsPage>,
     /// The engagement the next period would deal at the organization's workplace (Contact).
     /// Absent where the campaign has no agitation terms, and on a disclosure made from a register
     /// alone, which has no replay identity to key the dice with.
@@ -187,7 +191,7 @@ pub struct OrganizerSnapshot {
     pub engagement: Option<OrganizerEngagementOffer>,
 }
 
-/// How one fight with the State ended (Contact), from the period's journal.
+/// How one fight ended (Contact), from the period's journal.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OrganizerFight {
@@ -195,6 +199,9 @@ pub struct OrganizerFight {
     /// The H3 cell index of the hex it was fought at.
     pub site: u64,
     pub result: EngagementResult,
+    /// Whether the militia was on the other side, and not the State (ADR481).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub militia: bool,
 }
 
 /// What an engagement at one site would be dealt in the next period (Contact): the movement's
@@ -513,6 +520,7 @@ pub(crate) fn captured_organizer_snapshot(
             view.strike.and_then(|notice| notice.call),
         )?,
         meeting_done: super::meeting_done::read(journal, view.period),
+        nations: None,
         engagement: None,
         view,
         pending,
@@ -748,6 +756,7 @@ pub(crate) fn fight_history(
                 period: record.period,
                 site: record.site,
                 result: record.result()?.clone(),
+                militia: record.faction.is_some(),
             })
         })
         .collect()
@@ -939,6 +948,11 @@ impl DurableMaterialRuntime {
         let graph_session = self.session().graph_session();
         snapshot.land = super::land::read(graph_session.graph(), snapshot.view.period)?;
         snapshot.prisons = super::prisons::read(graph_session.graph(), snapshot.view.period)?;
+        snapshot.nations = super::nations::read(
+            graph_session.graph(),
+            graph_session.stable_resolver(),
+            snapshot.view.period,
+        )?;
         self.disclose_holding(snapshot)?;
         snapshot.contradictions = Some(super::contradictions::read(
             self.session(),

@@ -192,6 +192,16 @@ pub struct GroupLeaning {
     pub nothing_to_lose: Leaning,
 }
 
+impl GroupLeaning {
+    /// All of its people.
+    #[must_use]
+    pub const fn people(self) -> u64 {
+        self.holding
+            .people()
+            .saturating_add(self.nothing_to_lose.people())
+    }
+}
+
 /// Lean one group for one period, and age its memory by it.
 ///
 /// Those who lost ground are the fallen part of the people whom going along still pays. Someone who newly lost ground
@@ -310,6 +320,18 @@ pub fn meet(
             memory.won.insert(*group, won + joins);
         }
     }
+}
+
+/// Those met longest ago are turned back first: they count as met no longer.
+pub fn turn_back(memory: &mut WorkplaceMemory, people: u64) {
+    let mut left = people;
+    for met in &mut memory.met {
+        let gone = left.min(*met);
+        *met -= gone;
+        left -= gone;
+    }
+    let first = memory.met.iter().position(|met| *met > 0);
+    memory.met.drain(..first.unwrap_or(memory.met.len()));
 }
 
 #[cfg(test)]

@@ -721,11 +721,12 @@ fn tell_prisons(scope: &Scope, period: u64, bulletin: &mut Bulletin) {
     );
 }
 
-/// The news of the places beside the county: the regions abroad, the jails and prisons, and the land.
+/// The news beside the county's own: the regions abroad, the jails and prisons, the land, and the nations.
 fn tell_places(scope: &Scope, period: u64, bulletin: &mut Bulletin) {
     tell_abroad(scope, period, bulletin);
     tell_prisons(scope, period, bulletin);
     tell_land(scope, period, bulletin);
+    tell_nations(scope, period, bulletin);
 }
 
 /// Once a year, what farming has done to the soil, with the way to the places it wore most.
@@ -771,6 +772,53 @@ fn tell_bargaining(scope: &Scope, bulletin: &mut Bulletin) {
         );
     }
 }
+/// The settler program as it becomes law or ends, with the way to its record.
+fn tell_nations(scope: &Scope, period: u64, bulletin: &mut Bulletin) {
+    let page = super::nations::page_at(&scope.client, period);
+    let Some(news) = page.and_then(super::nations::news) else {
+        return;
+    };
+    bulletin.tell(&news);
+    bulletin.link(
+        &scope.session,
+        period,
+        "Read who it takes from".into(),
+        Destination::Detail(DispatchDestination::Inspector(OrganizerInspector::Nations)),
+    );
+}
+
+/// What the militia did and what it comes for next, with the way to meet it.
+fn tell_militia(scope: &Scope, live: Option<&OrganizerView>, period: u64, bulletin: &mut Bulletin) {
+    bulletin.tell_all(&live.map(super::militia::news).unwrap_or_default());
+    if live.and_then(super::militia::coming).is_some() {
+        bulletin.link(
+            &scope.session,
+            period,
+            super::contact::TITLE.into(),
+            Destination::Detail(DispatchDestination::Inspector(OrganizerInspector::Contact)),
+        );
+    }
+}
+
+/// What the homes' notice adds to the period's news, with the way to the tenants.
+fn tell_homes(
+    scope: &Scope,
+    homes: &super::tenants::HomesNews,
+    period: u64,
+    bulletin: &mut Bulletin,
+) {
+    if let Some(news) = &homes.evictions {
+        bulletin.tell(news);
+    }
+    if homes.any() {
+        bulletin.link(
+            &scope.session,
+            period,
+            super::tenants::TITLE.into(),
+            Destination::Detail(DispatchDestination::Inspector(OrganizerInspector::Tenants)),
+        );
+    }
+}
 
 /// How our standing call goes, by the two amounts the rule weighs.
 fn tell_standing_call(scope: &Scope, live: Option<&OrganizerView>, bulletin: &mut Bulletin) {
@@ -801,6 +849,7 @@ pub(super) fn bulletin(scope: &Scope) -> Bulletin {
         .view
         .as_ref()
         .filter(|view| view.period == dispatch.period);
+    tell_militia(scope, live, dispatch.period, &mut bulletin);
     bulletin.tell_all(&live.map(super::strike_sites::won_news).unwrap_or_default());
     tell_bargaining(scope, &mut bulletin);
     if let Some(news) = live.and_then(super::strike_fund::paid_news) {
@@ -815,17 +864,7 @@ pub(super) fn bulletin(scope: &Scope) -> Bulletin {
     bulletin.tell(&presentation::dispatch_practices(&dispatch));
     tell_standing_call(scope, live, &mut bulletin);
     bulletin.tell_all(&pay_cuts.others);
-    if let Some(news) = &homes.evictions {
-        bulletin.tell(news);
-    }
-    if homes.any() {
-        bulletin.link(
-            &scope.session,
-            dispatch.period,
-            super::tenants::TITLE.into(),
-            Destination::Detail(DispatchDestination::Inspector(OrganizerInspector::Tenants)),
-        );
-    }
+    tell_homes(scope, &homes, dispatch.period, &mut bulletin);
     for (caption, board) in pay_cuts.boards {
         bulletin.link(
             &scope.session,

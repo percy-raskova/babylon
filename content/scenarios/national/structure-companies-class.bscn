@@ -1,6 +1,6 @@
 (scenario economy/national-world
-  (defvocabulary NodeType (TERRITORY BUSINESS HOUSEHOLD SOCIAL_CLASS ORGANIZATION PARTICIPANT_BODY CLASS_BODY REGION COUNTRY LANDLORD HOUSING_COURT LAND PRISON))
-  (defvocabulary HyperedgeType (ORGANIZATION_BODY COALITION WORKFORCE OWNERS CLASS TENANCY HOLDERS MORTGAGE HOLDING STRIKE))
+  (defvocabulary NodeType (TERRITORY BUSINESS HOUSEHOLD SOCIAL_CLASS ORGANIZATION PARTICIPANT_BODY CLASS_BODY REGION COUNTRY LANDLORD HOUSING_COURT LAND PRISON NATION_BODY SETTLER_PROGRAM OWNERS_COUNCIL))
+  (defvocabulary HyperedgeType (ORGANIZATION_BODY COALITION WORKFORCE OWNERS CLASS TENANCY HOLDERS MORTGAGE HOLDING STRIKE NATION))
   (defvocabulary EdgeType (CONTACT HOLDS ORGANIZES))
   ; The most organizations, and ties of each kind, that a campaign may hold as its rules found locals: room for one
   ; at every workplace of the county where people can organize. No rule makes a workplace or a contact; their

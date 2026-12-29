@@ -1,10 +1,11 @@
-//! Opt-in reading of the combined national campaign. The table comes from
-//! #1393 c90e9a54, content/scenarios/national-rebuilt/game.toml, [nations] only.
-//! It is a test fixture and is never selected as a campaign default.
+//! The game's nations played for some periods and followed twice: by the live graph, and by a ledger of its own that
+//! reads the closed receipts. The two agree at the opening, at every close and after a reload.
 
-use super::{WayneNationLedger, WayneNationPolicy, WayneRecordPolicy};
+use super::records::WayneRecordPolicy;
+use super::{game_table, WayneNationCounts, WayneNationLedger};
 use crate::economic_catalog::{self, CapturedEconomicCatalog};
 use crate::identity::CampaignId;
+use crate::organizer_runtime::nations;
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_kernel::content_digest;
@@ -16,12 +17,6 @@ use babylon_tick::replay_session::ReplayCommitDisposition;
 use serde::Deserialize;
 use std::collections::BTreeSet;
 use uuid::Uuid;
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Fixture {
-    nations: WayneNationPolicy,
-}
 
 fn check_register(ledger: &WayneNationLedger, frame: &MaterialWorldRegister) {
     let CircuitAccounting::Monetary(money) = &frame.state().accounting else {
@@ -43,6 +38,48 @@ fn check_register(ledger: &WayneNationLedger, frame: &MaterialWorldRegister) {
         }
     }
     assert_eq!(matched.len(), ledger.groups().len());
+}
+
+/// The nations the live graph holds, against the same people followed here: this ledger reads each household group's
+/// births and deaths off the receipts, and the graph's counts are moved by the turn itself.
+fn check_live(ledger: &WayneNationLedger, live: &MaterialReplaySession<HypergraphStore>) {
+    let session = live.graph_session();
+    let page = nations::read(
+        session.graph(),
+        session.stable_resolver(),
+        live.completed_tick(),
+    )
+    .expect("the live nations read")
+    .expect("the game counts nations");
+    let sum = |of: fn(&WayneNationCounts) -> u64| {
+        ledger
+            .groups()
+            .values()
+            .map(|group| of(&group.counts))
+            .sum::<u64>()
+    };
+    let expected = [
+        ("settler", sum(|n| n.settler), 0),
+        ("black", sum(|n| n.black), 0),
+        ("chicano", sum(|n| n.chicano), 0),
+        ("indigenous", sum(|n| n.indigenous), 0),
+        ("arab", sum(|n| n.arab), 0),
+        (
+            "migrants",
+            sum(|n| n.migrants),
+            sum(|n| n.migrants_also_black),
+        ),
+        ("unnamed", sum(|n| n.unnamed), 0),
+    ];
+    assert_eq!(page.nations.len(), expected.len());
+    for (key, persons, also) in expected {
+        let row = page
+            .nations
+            .iter()
+            .find(|row| row.key == key)
+            .expect("every nation of the table stands");
+        assert_eq!((row.persons, row.also_counted), (persons, also), "{key}");
+    }
 }
 
 fn report(ledger: &WayneNationLedger) {
@@ -130,6 +167,7 @@ fn advance(
     })
     .expect("in-memory commit");
     assert_eq!(live.completed_tick(), closing.completed());
+    check_live(&closing, live);
     (closing, rows)
 }
 
@@ -139,9 +177,7 @@ fn national_wayne_memberships_follow_living_people() {
     let periods = std::env::var("BABYLON_TICK_PERIODS")
         .map_or(3, |s| s.parse::<u64>().expect("period count"));
     assert!((1..=52).contains(&periods));
-    let table = toml::from_str::<Fixture>(include_str!("nations_wayne.toml"))
-        .expect("Wayne table")
-        .nations;
+    let table = game_table();
     let captured = CapturedEconomicCatalog::capture_national_campaign(
         economic_catalog::national_game_catalog_input(),
         CampaignId::from_uuid(Uuid::from_u128(0x0026_1631_3930)),
@@ -165,6 +201,7 @@ fn national_wayne_memberships_follow_living_people() {
         .into_session()
         .expect("replay session");
     check_register(&ledger, live.material());
+    check_live(&ledger, &live);
     let mut history = Vec::new();
     for _ in 0..periods {
         let (closed, receipts) = advance(&mut live, &ledger);
@@ -205,10 +242,8 @@ struct StreetTerms {
 #[test]
 #[ignore = "capture the national campaign and restore one complete register"]
 fn national_street_groups_survive_one_saved_close() {
-    let table = toml::from_str::<Fixture>(include_str!("nations_wayne.toml"))
-        .expect("Wayne table")
-        .nations;
-    let policy = toml::from_str::<StreetFixture>(include_str!("nations_records.toml"))
+    let table = game_table();
+    let policy = toml::from_str::<StreetFixture>(include_str!("records.toml"))
         .expect("ADR495 table")
         .street
         .record;

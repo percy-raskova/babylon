@@ -64,6 +64,7 @@ fn fought(period: u64, result: EngagementResult) -> OrganizerEngagementRecord {
             status: EngagementStatus::Finished(result),
         }),
         refusal: None,
+        faction: None,
     }
 }
 

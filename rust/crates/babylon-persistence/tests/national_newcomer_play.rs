@@ -5,7 +5,10 @@
 //!
 //! `cargo test -p babylon-persistence --test national_newcomer_play -- --ignored --nocapture`, with
 //! `BABYLON_TICK_PERIODS` periods, `PLAY_ODDS` the least chance in a hundred it fights at, `PLAY_FIGHT_FROM`, and `PLAY_SITE` the start of the
-//! identity of the one workplace it organizes at.
+//! identity of the one workplace it organizes at. `PLAY_AID` has it give local aid every that many periods. When the
+//! militia comes (ADR481) it does what the warning offers: it meets them where its guess of the odds is good enough, and
+//! keeps to its routine where it is not. `PLAY_SEED` starts another game, and `PLAY_HIRE` plays it without part of what
+//! employers go by (ADR482): `alike`, `nation` or `record`.
 use std::cmp::{Ordering, Reverse};
 use std::fmt::Write as _;
 use std::io::Write as _;
@@ -13,17 +16,23 @@ use std::time::Instant;
 
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_graph::hypergraph_store::HypergraphStore;
+use babylon_graph::stable_element::StableElementKey;
+use babylon_graph::substrate::GraphSubstrate;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
-use babylon_persistence::economic_catalog::{self, CapturedEconomicCatalog};
+use babylon_persistence::economic_catalog::{
+    self, CapturedEconomicCatalog, EconomicCatalogInput, SourceArtifact, SourceArtifactKind,
+};
 use babylon_persistence::identity::CampaignId;
 use babylon_practice_contract::{
-    EngagementBook, EngagementLane, EngagementResult, OrganizerAllocation, OrganizerChoice,
-    OrganizerCommand, OrganizerCommitment, OrganizerEngagement, OrganizerHearingOffer,
-    OrganizerInquiry, OrganizerMeetingOrder, OrganizerStrikeForecast, OrganizerStrikeTerms,
-    OrganizerView, TreeNodeId, ENGAGEMENT_HAND_MAX, ENGAGEMENT_PLAY_MAX, ENGAGEMENT_UNUSED,
+    EngagementBook, EngagementLane, EngagementOutcome, EngagementResult, OrganizerAllocation,
+    OrganizerChoice, OrganizerCommand, OrganizerCommitment, OrganizerEngagement,
+    OrganizerHearingOffer, OrganizerInquiry, OrganizerMeetingOrder, OrganizerStrikeForecast,
+    OrganizerStrikeTerms, OrganizerView, TreeNodeId, ENGAGEMENT_HAND_MAX, ENGAGEMENT_PLAY_MAX,
+    ENGAGEMENT_UNUSED,
 };
 use babylon_tick::material_replay::MaterialReplaySession;
-use babylon_tick::material_world::{self, EngagementOffer, StrikeForecastReceipts};
+use babylon_tick::material_world::{self, EngagementOffer, PlaceMoves, StrikeForecastReceipts};
+use babylon_tick::nations;
 use babylon_tick::replay_session::ReplayCommitDisposition;
 use uuid::Uuid;
 
@@ -69,7 +78,14 @@ fn admit(live: &Live, choice: OrganizerChoice) -> Result<OrganizerCommitment, St
         state,
         &OrganizerCommand {
             meeting: OrganizerMeetingOrder::default(),
-            allocation: OrganizerAllocation::None,
+            allocation: if choice == OrganizerChoice::LocalAid {
+                OrganizerAllocation::Aid {
+                    food_quantity: 1,
+                    cash_micros: 0,
+                }
+            } else {
+                OrganizerAllocation::None
+            },
             campaign_id: config.campaign_id,
             actor_id: config.controlled_actor_id,
             authority_id: config.input_authority_id,
@@ -119,8 +135,11 @@ fn already_won(view: &OrganizerView, workplace: OrganizerStrikeTerms) -> bool {
 }
 
 /// The strongest hand of the deck by the player's own guess: the State's deck as the county shows it, against dice of
-/// the player's own and never the period's. With the chance in a hundred of coming through.
-fn best_hand(offer: &EngagementOffer) -> Option<(u32, OrganizerEngagement)> {
+/// the player's own and never the period's. With the chance in a hundred that the fight ends as `good` says.
+fn best_hand(
+    offer: &EngagementOffer,
+    good: fn(&EngagementResult) -> bool,
+) -> Option<(u32, OrganizerEngagement)> {
     let deck = &offer.deck;
     let lane = |lane: EngagementLane| {
         let mut held: Vec<usize> = (0..deck.len())
@@ -173,7 +192,7 @@ fn best_hand(offer: &EngagementOffer) -> Option<(u32, OrganizerEngagement)> {
                     through += u32::from(
                         babylon_practice_contract::replay_engagement(&setup, &[], true)
                             .ok()
-                            .and_then(|fight| fight.result().map(EngagementResult::came_through))
+                            .and_then(|fight| fight.result().map(good))
                             .unwrap_or(false),
                     );
                 }
@@ -184,6 +203,13 @@ fn best_hand(offer: &EngagementOffer) -> Option<(u32, OrganizerEngagement)> {
         }
     }
     best.1.map(|hand| (best.0 / 4, hand))
+}
+
+fn held_the_street(result: &EngagementResult) -> bool {
+    matches!(
+        result.outcome,
+        EngagementOutcome::Clean | EngagementOutcome::Costly
+    )
 }
 
 /// Whether an ask at the workplace is sure to win and is not won yet.
@@ -309,6 +335,7 @@ type Wish = (OrganizerChoice, &'static str);
 
 const HEARING: &str = "the hearing";
 const FIGHT: &str = "a fight";
+const MILITIA: &str = "meet the militia";
 
 #[derive(Default)]
 struct Player {
@@ -322,6 +349,20 @@ impl Player {
     /// What the player would do next, best first, with why.
     fn wishes(&mut self, live: &Live, view: &OrganizerView) -> Vec<Wish> {
         let mut wishes = Vec::new();
+        if view
+            .faction
+            .as_ref()
+            .is_some_and(|notice| notice.coming.is_some())
+        {
+            wishes.extend(self.meet(live, view).map(|choice| (choice, MILITIA)));
+            wishes.push((
+                OrganizerChoice::Hold,
+                "keep to the routine, for the militia",
+            ));
+        }
+        if env::<u64>("PLAY_AID").is_some_and(|every| view.period.is_multiple_of(every)) {
+            wishes.push((OrganizerChoice::LocalAid, "local aid"));
+        }
         if !self.heard {
             let minutes = OrganizerHearingOffer::JointMinutes;
             wishes.push((OrganizerChoice::InviteToHearing(minutes), HEARING));
@@ -370,11 +411,28 @@ impl Player {
         wishes
     }
 
+    /// The hand it would seal at its workplace, where its own guess of the odds is good enough.
+    fn meet(&mut self, live: &Live, view: &OrganizerView) -> Option<OrganizerChoice> {
+        let site = view.agitation?.workplace_cell;
+        let offer = live.engagement_offer(site).ok()??;
+        // A fight we pick is for the proof. The militia only has to be kept from what it came for.
+        let good = if offer.state.faction.is_some() {
+            held_the_street
+        } else {
+            EngagementResult::came_through
+        };
+        let (odds, engagement) = best_hand(&offer, good)?;
+        self.odds = odds;
+        if odds < env("PLAY_ODDS").unwrap_or(20) {
+            return None;
+        }
+        Some(OrganizerChoice::Engage(engagement))
+    }
+
     /// A fight, where the movement has not proven itself and the player's own guess of the odds is good enough.
     fn fight(&mut self, live: &Live, view: &OrganizerView) -> Option<Wish> {
         self.odds = 0;
         let next = view.period + 1;
-        let site = view.agitation?.workplace_cell;
         let state = live.material().organizer_state()?;
         let proven = |book: &EngagementBook| book.proven.is_some();
         if state.engagement.as_ref().is_some_and(proven)
@@ -383,13 +441,7 @@ impl Player {
         {
             return None;
         }
-        let offer = live.engagement_offer(site).ok()??;
-        let (odds, engagement) = best_hand(&offer)?;
-        self.odds = odds;
-        if odds < env("PLAY_ODDS").unwrap_or(20) {
-            return None;
-        }
-        Some((OrganizerChoice::Engage(engagement), FIGHT))
+        Some((self.meet(live, view)?, FIGHT))
     }
 
     fn choose(
@@ -516,11 +568,85 @@ fn organization_line(live: &Live, view: &OrganizerView, odds: u32) -> String {
     )
 }
 
+/// The militia as the period closed: its people, what it did and what it does next.
+fn militia_line(live: &Live) -> String {
+    let state = live.material().organizer_state().expect("the organizer");
+    let journal = live.material().organizer_journal().expect("the organizer");
+    let last = journal.latest().and_then(|entries| entries.faction);
+    state.faction.as_ref().map_or_else(
+        || "MILITIA none".to_owned(),
+        |book| {
+            format!(
+                "MILITIA {} people at {} workplaces, last came {:?}, sitting out {}, next {:?} | did {last:?}",
+                book.people(),
+                book.crews.len(),
+                book.came,
+                book.out.iter().map(|crew| crew.people).sum::<u64>(),
+                book.plan.map(|plan| plan.act),
+            )
+        },
+    )
+}
+
+/// The game's sources. `PLAY_HIRE` leaves out what employers go by: `alike` all of it, `nation` the record and
+/// `record` the nation (ADR482).
+fn game_input() -> EconomicCatalogInput {
+    let mut input = economic_catalog::national_game_catalog_input();
+    let ordinary: &[&str] = match env::<String>("PLAY_HIRE").as_deref() {
+        None => return input,
+        Some("alike") => &["called_bps", "let_go_bps", "called_with_record_bps"],
+        Some("nation") => &["called_with_record_bps"],
+        Some("record") => &["called_bps", "let_go_bps"],
+        Some(other) => panic!("PLAY_HIRE is alike, nation or record, not {other}"),
+    };
+    let source = input
+        .sources
+        .iter_mut()
+        .find(|source| source.kind() == SourceArtifactKind::NationalGamePolicy)
+        .expect("the game's defines");
+    let text = std::str::from_utf8(source.bytes()).expect("the defines are text");
+    let mut changed = 0;
+    let lines = text.lines().map(|line| {
+        let field = line.split(" = ").next().unwrap_or_default();
+        if ordinary.contains(&field) {
+            changed += 1;
+            format!("{field} = 10000")
+        } else {
+            line.to_owned()
+        }
+    });
+    let lines = lines.collect::<Vec<_>>().join("\n") + "\n";
+    *source = SourceArtifact::capture(SourceArtifactKind::NationalGamePolicy, lines.into_bytes());
+    assert!(changed > 0, "the game says how employers hire");
+    input
+}
+
+/// Who works and who looks for work in the county, by nation: at work, looking, looking for all of a year, those of them
+/// with a prison record, and everyone with one.
+fn hiring_lines(live: &Live) -> Vec<String> {
+    let session = live.graph_session();
+    let graph = session.graph();
+    let bodies = graph.nodes(nations::NATION_BODY).into_iter();
+    bodies
+        .map(|node| {
+            let name = match session.stable_resolver().node_key(node) {
+                Ok(StableElementKey::Node { local_name, .. }) => local_name.clone(),
+                other => panic!("a nation's name: {other:?}"),
+            };
+            let [at_work, looking, out, record, out_record] = nations::BODY_WORK
+                .map(|field| graph.node_attribute(node, field).expect("a count"));
+            format!(
+                "HIRE {name}: {at_work} at work, {looking} looking, {out} all year, {out_record} of them with a record, {record} with one"
+            )
+        })
+        .collect()
+}
+
 #[test]
 #[ignore = "a national game played by a newcomer: about a minute a period"]
 fn a_newcomer_plays_the_first_year() {
     let captured = CapturedEconomicCatalog::capture_national_campaign(
-        economic_catalog::national_game_catalog_input(),
+        game_input(),
         CampaignId::from_uuid(Uuid::from_u128(0x0026_1631_7036)),
     )
     .expect("the national campaign");
@@ -529,7 +655,7 @@ fn a_newcomer_plays_the_first_year() {
     let foundation = captured
         .create_foundation(
             ReplaySessionId::try_from(name.as_str()).expect("the session"),
-            ReplaySeed::new(319),
+            ReplaySeed::new(env("PLAY_SEED").unwrap_or(319)),
         )
         .expect("the foundation");
     say(&format!(
@@ -581,6 +707,14 @@ fn a_newcomer_plays_the_first_year() {
         let receipts = material_world::decode_material_receipts(tick.material().receipt_bytes())
             .expect("the receipts");
         last = Some(StrikeForecastReceipts::of(&receipts));
+        let moves = PlaceMoves::new(&receipts.adjustments).expect("the period's moves");
+        let at_work: u64 = receipts
+            .staffing_members
+            .iter()
+            .filter(|row| row.member.residence().to_string().starts_with("county:"))
+            .map(|row| moves.closing(row).expect("a member's close").0)
+            .sum();
+        drop(moves);
         drop(receipts);
         live.commit_prepared_and_publish(&mut CollectingSink::default(), tick, |_, _| {
             Ok::<_, &str>(ReplayCommitDisposition::Committed)
@@ -592,6 +726,11 @@ fn a_newcomer_plays_the_first_year() {
             organization_line(&live, &after, player.odds),
             at.elapsed().as_secs_f64()
         ));
+        say(&militia_line(&live));
+        say(&format!("JOBS {period}: {at_work} at work in the counties"));
+        for line in hiring_lines(&live) {
+            say(&line);
+        }
         if env::<u64>("PLAY_FORECASTS").is_some() {
             say(&forecasts(&after));
         }

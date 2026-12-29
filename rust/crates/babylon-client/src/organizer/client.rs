@@ -14,7 +14,7 @@ use babylon_persistence::ArchiveEvidenceClass;
 
 use babylon_persistence::runtime_session::{
     AbroadPage, CityPdEncounter, ContradictionsPage, CountyReviewProjection, HoldingPage, LandPage,
-    MeetingDone, OrganizationLocal, OrganizerAidPending, OrganizerAidResolution,
+    MeetingDone, NationsPage, OrganizationLocal, OrganizerAidPending, OrganizerAidResolution,
     OrganizerBodyDisclosure, OrganizerBodyScope, OrganizerBodySource, OrganizerChoice,
     OrganizerCollectionPreview, OrganizerCollectionResolution, OrganizerCommand,
     OrganizerCommitment, OrganizerEngagementOffer, OrganizerFight, OrganizerKnownAidPartner,
@@ -333,6 +333,9 @@ pub(crate) struct OrganizerClient {
     pub(super) standing_ask: Option<StruckWorkplace>,
     /// What our meeting of the viewed period did: whom it invited, and what became of the support we ordered.
     pub(super) meeting_done: Option<MeetingDone>,
+    /// The county's nations and the settler program at the viewed period (ADR480), absent for a world that counts
+    /// none.
+    pub(super) nations: Option<NationsPage>,
     /// God mode's full read of the county's government, for the readings of the government.
     pub(super) government_read: GovernmentRead,
 }
@@ -929,6 +932,7 @@ impl OrganizerClient {
         self.walkouts = snapshot.walkouts;
         self.standing_ask = snapshot.standing_ask;
         self.meeting_done = snapshot.meeting_done;
+        self.nations = snapshot.nations;
         if context.observation.tick == context.durable_tick {
             self.contact.follow(snapshot.engagement.as_ref());
             self.engagement = snapshot.engagement;

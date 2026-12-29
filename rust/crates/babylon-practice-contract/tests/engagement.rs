@@ -69,6 +69,7 @@ fn county_side() -> EngagementStateSide {
         paid_bps: ENGAGEMENT_PAID_WHOLE_BPS,
         ultra_left: false,
         informants: Vec::new(),
+        faction: None,
     }
 }
 

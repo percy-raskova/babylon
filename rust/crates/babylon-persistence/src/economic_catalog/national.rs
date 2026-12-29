@@ -10,6 +10,7 @@ use crate::national_counties::NationalCountyReference;
 use crate::national_economy::companies::{CompanyCapture, CompanyFinances};
 use crate::national_economy::grain::NationalGenerationWitness;
 use crate::national_economy::homes::HomesOpening;
+use crate::national_economy::nations::NationsOpening;
 use crate::national_economy::{
     GameAbroadPolitics, GameLand, GamePrisons, NationalGamePolicy, ValueOpening,
 };
@@ -46,6 +47,8 @@ pub(super) struct NationalSources {
     pub(super) class_hypergraph: bool,
     /// The county's homes and their landlords (ADR430); `None` where the policy writes none.
     pub(super) homes: Option<HomesOpening>,
+    /// The nations of the county's people (ADR480); `None` where the policy writes none.
+    pub(super) nations: Option<NationsOpening>,
     /// Who holds the regions abroad, and what their movements open with (ADR392).
     pub(super) abroad_politics: Option<GameAbroadPolitics>,
     /// Each place's farmland (ADR440).
@@ -66,16 +69,32 @@ pub(super) struct NationalSources {
     transport: NationalTransportReference,
 }
 
+/// The ages of the counties' people, where the policy has them born and die.
+fn captured_ages(
+    input: &EconomicCatalogInput,
+    policy: &NationalGamePolicy,
+    counties: &NationalCountyReference,
+) -> Result<Option<NationalAgeReference>> {
+    if policy.household_lifecycle.is_none() {
+        return Ok(None);
+    }
+    let bytes = super::capture::source(input, Kind::NationalAges)?;
+    NationalAgeReference::decode_captured(bytes, counties)
+        .map(Some)
+        .map_err(|_| EconomicCatalogError::Source(Kind::NationalAges))
+}
+
 impl NationalSources {
     /// Whether the roster holds the theory rules on the class bodies (ADR365), those on the regions abroad (ADR392) and the soil's (ADR440).
     pub(super) const fn class_theory(&self) -> ClassTheory {
-        ClassTheory::of(
-            self.class_hypergraph,
-            self.abroad_politics.as_ref(),
-            self.land.is_some(),
-            self.homes.is_some(),
-            self.prisons.as_ref(),
-        )
+        ClassTheory::Included {
+            abroad: self.abroad_politics.is_some(),
+            land: self.land.is_some(),
+            homes: self.homes.is_some(),
+            prisons: self.prisons.is_some(),
+            nations: self.nations.is_some(),
+        }
+        .beside(self.class_hypergraph)
     }
 }
 impl NationalSources {
@@ -132,14 +151,7 @@ impl NationalSources {
         )
         .map_err(|_| EconomicCatalogError::Source(Kind::NationalTransport))?;
 
-        let ages = if policy.household_lifecycle.is_some() {
-            Some(
-                NationalAgeReference::decode_captured(b(Kind::NationalAges)?, &counties)
-                    .map_err(|_| EconomicCatalogError::Source(Kind::NationalAges))?,
-            )
-        } else {
-            None
-        };
+        let ages = captured_ages(input, &policy, &counties)?;
         let opening = crate::national_economy::build_national_opening(
             &counties,
             &cohorts,
@@ -166,6 +178,7 @@ impl NationalSources {
                 representation: opening.representation,
                 class_hypergraph: policy.class_hypergraph,
                 homes: opening.homes,
+                nations: opening.nations,
                 abroad_politics: policy.abroad_politics.clone(),
                 land: policy.land.clone(),
                 prisons: policy.prisons.clone(),

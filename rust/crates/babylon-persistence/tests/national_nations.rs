@@ -1,0 +1,386 @@
+//! Wayne's nations on the real tick (ADR480): the game's country is stepped as a campaign steps it, and each period
+//! the nations' counts are held to add up to their household groups' living people, and the settler program to pay
+//! what it took. `BABYLON_TICK_PERIODS` lengthens the run and `BABYLON_TICK_SESSION` names its session, so it
+//! plays the same game as the other long runs. Each period prints the counties' people at work, the nations, the
+//! settler program and the regions abroad.
+#[path = "support/region_politics.rs"]
+mod region_politics;
+
+use babylon_bsl::structural_verbs::CollectingSink;
+use babylon_graph::hypergraph_store::HypergraphStore;
+use babylon_graph::stable_element::StableElementKey;
+use babylon_graph::substrate::{GraphSubstrate, NodeId};
+use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
+use babylon_material_circuit::AccountId;
+use babylon_persistence::economic_catalog::{self, CapturedEconomicCatalog, ModRules};
+use babylon_persistence::identity::CampaignId;
+use babylon_tick::material_replay::MaterialReplaySession;
+use babylon_tick::material_world::{self, MaterialTickReceipts, PlaceMoves};
+use babylon_tick::nations::{self, CUT, LIBERATION_HOURS, NATION, NATION_BODY, SETTLER_PROGRAM};
+use babylon_tick::owners_council::{COUNCIL_PAID, OWNERS_COUNCIL};
+use babylon_tick::replay_session::ReplayCommitDisposition;
+use std::collections::BTreeMap;
+use std::time::Instant;
+use uuid::Uuid;
+
+/// One period in the ordinary suite, since each takes about a minute.
+const PERIODS: u64 = 1;
+/// The session's name unless the run gives its own.
+const SESSION: &str = "adjusted/national-homes";
+/// The census's counts of each nation's people in the county (`[nations]` in game.toml, each row's source).
+const CENSUS: [(&str, i64); 6] = [
+    ("nation-settler", 728_272),
+    ("nation-black", 652_191),
+    ("nation-chicano", 83_450),
+    ("nation-indigenous", 5_317),
+    ("nation-arab", 120_640),
+    ("nation-migrants", 65_589),
+];
+
+/// A mod under which the program is law from the first period on, so that a test needs no region to break away. The
+/// shipped rule still runs beside it, and gives a step back each period.
+const FASCISTS_IN_POWER: &str = r#"(rule mod-test/fascists-in-power
+  :role mechanic
+  :evidence designed
+  :material-basis "A test mod: the settler program is law from the start."
+  :fuel 64
+  (anchor :after ooda)
+  (bindings (binding step :field settler-program/step-bps))
+  (when #t)
+  (effects (update-node self settler-program/cut-bps (set (* step 5)))))
+"#;
+
+/// A mod under which the county sets a twentieth of its police force's pay aside each period, so that a test needs no
+/// movement to press it (ADR484).
+const PRESSED: &str = r#"(rule mod-test/pressed
+  :role mechanic
+  :evidence designed
+  :material-basis "A test mod: the county is pressed from the start."
+  :fuel 64
+  (anchor :after ooda)
+  (bindings (binding step :field owners-council/step-bps))
+  (when #t)
+  (effects (update-node self owners-council/set-aside-bps (set (* step 5)))))
+"#;
+
+type Session = MaterialReplaySession<HypergraphStore>;
+
+fn no_mods() -> ModRules {
+    ModRules::from_files(Vec::new()).expect("no mod files")
+}
+
+fn session(name: &str, mods: &ModRules) -> Session {
+    CapturedEconomicCatalog::capture_national_campaign_with_mods(
+        economic_catalog::national_game_catalog_input(),
+        CampaignId::from_uuid(Uuid::from_u128(0x0026_1631_7036)),
+        mods,
+    )
+    .expect("the national campaign")
+    .create_foundation(
+        ReplaySessionId::try_from(name).expect("session identity"),
+        ReplaySeed::new(319),
+    )
+    .expect("the country builds the foundation")
+    .into_session()
+    .expect("a typed replay session")
+}
+
+/// The graph's count as a whole number.
+fn whole(value: f64) -> i64 {
+    format!("{value:.0}").parse().expect("a whole count")
+}
+
+fn count(graph: &HypergraphStore, node: NodeId, field: &str) -> i64 {
+    whole(graph.node_attribute(node, field).expect("a count"))
+}
+
+fn dollars(graph: &HypergraphStore, node: NodeId, field: &str) -> i128 {
+    graph
+        .node_attribute_currency(node, field)
+        .expect("an amount of money")
+        .micro_units()
+        / 1_000_000
+}
+
+fn name(live: &Session, node: NodeId) -> String {
+    match live.graph_session().stable_resolver().node_key(node) {
+        Ok(StableElementKey::Node { local_name, .. }) => local_name.clone(),
+        other => panic!("a nation's name: {other:?}"),
+    }
+}
+
+/// Each group's people are all counted, once, over its nations: `field` holds them on the household's node.
+fn adds_up(live: &Session, field: &str) {
+    let graph = live.graph_session().graph();
+    let mut counted: BTreeMap<NodeId, i64> = BTreeMap::new();
+    for nation in graph.hyperedges(NATION) {
+        for member in graph.members_of(nation).expect("members") {
+            if graph.node_type_of(member).expect("a type") == "HOUSEHOLD" {
+                let read = |field: &str| {
+                    whole(
+                        graph
+                            .membership_attribute(nation, member, field)
+                            .expect("a membership's count"),
+                    )
+                };
+                *counted.entry(member).or_default() +=
+                    read("nation/persons") - read("nation/also-counted");
+            }
+        }
+    }
+    assert!(!counted.is_empty());
+    for (household, persons) in counted {
+        assert_eq!(
+            persons,
+            count(graph, household, field),
+            "{}",
+            name(live, household)
+        );
+    }
+}
+
+/// The program pays out what it took to the last cent, and only an oppressed nation's hours are liberation.
+fn holds_together(live: &Session) {
+    let graph = live.graph_session().graph();
+    for body in graph.nodes(NATION_BODY) {
+        let (oppressed, settler) = (
+            count(graph, body, nations::OPPRESSED) == 1,
+            count(graph, body, nations::SETTLER) == 1,
+        );
+        let hours = count(graph, body, "nation-body/hours-against");
+        assert_eq!(
+            count(graph, body, LIBERATION_HOURS),
+            if oppressed { hours } else { 0 }
+        );
+        assert!(oppressed || dollars(graph, body, "nation-body/taken") == 0);
+        assert!(settler || dollars(graph, body, "nation-body/paid") == 0);
+    }
+    let program = graph.nodes(SETTLER_PROGRAM)[0];
+    let moved = |field| {
+        graph
+            .node_attribute_currency(program, field)
+            .expect("an amount of money")
+    };
+    assert_eq!(
+        moved("settler-program/paid"),
+        moved("settler-program/taken")
+    );
+}
+
+fn say(live: &Session, period: u64) {
+    let graph = live.graph_session().graph();
+    let program = graph.nodes(SETTLER_PROGRAM)[0];
+    println!(
+        "PROGRAM p{period} next cut {} since {} rent {} lost {} taken ${} paid ${}",
+        count(graph, program, CUT),
+        count(graph, program, "settler-program/since"),
+        count(graph, program, "settler-program/rent"),
+        count(graph, program, "settler-program/lost-rent"),
+        dollars(graph, program, "settler-program/taken"),
+        dollars(graph, program, "settler-program/paid"),
+    );
+    for body in graph.nodes(NATION_BODY) {
+        println!(
+            "  {} persons {} also {} against {} liberation {} taken ${} paid ${}",
+            name(live, body),
+            count(graph, body, "nation-body/persons"),
+            count(graph, body, "nation-body/also-counted"),
+            count(graph, body, "nation-body/hours-against"),
+            count(graph, body, LIBERATION_HOURS),
+            dollars(graph, body, "nation-body/taken"),
+            dollars(graph, body, "nation-body/paid"),
+        );
+    }
+}
+
+/// Close one period, and hand back its receipts.
+fn step(live: &mut Session) -> MaterialTickReceipts {
+    let started = Instant::now();
+    let (config, state) = (
+        live.material().organizer_config().expect("the organizer"),
+        live.material()
+            .organizer_state()
+            .expect("the organizer's state"),
+    );
+    let actions = babylon_practice_contract::organizer_action_batch(
+        config,
+        state,
+        None,
+        live.graph_session().session_identity().clone(),
+    )
+    .expect("the organizer's actions");
+    let tick = live
+        .prepare_advance_with_organizer(&actions, None)
+        .expect("the period closes");
+    let receipts = material_world::decode_material_receipts(tick.material().receipt_bytes())
+        .expect("the receipts decode");
+    live.commit_prepared_and_publish(&mut CollectingSink::default(), tick, |_, _| {
+        Ok::<_, &str>(ReplayCommitDisposition::Committed)
+    })
+    .expect("the period commits");
+    let moves = PlaceMoves::new(&receipts.adjustments).expect("the period's moves");
+    let at_work = |residence: &str| -> u64 {
+        receipts
+            .staffing_members
+            .iter()
+            .filter(|row| row.member.residence().to_string().starts_with(residence))
+            .map(|row| moves.closing(row).expect("a member's close").0)
+            .sum()
+    };
+    // Everyone at work in the county is counted once, over the nations (ADR482).
+    let graph = live.graph_session().graph();
+    let counted: i64 = graph
+        .nodes(NATION_BODY)
+        .into_iter()
+        .map(|body| count(graph, body, "nation-body/at-work"))
+        .sum();
+    assert_eq!(u64::try_from(counted), Ok(at_work("county:26163")));
+    let at_work = at_work("county:");
+    println!(
+        "JOBS p{} {at_work} at work in the counties, in {:?}",
+        live.completed_tick(),
+        started.elapsed()
+    );
+    receipts
+}
+
+/// The opening's groups are the game's and not the census's, so a nation's count may stand a little off its source.
+#[test]
+fn waynes_people_have_their_nations_and_every_period_keeps_the_counts() {
+    let name_of_session =
+        std::env::var("BABYLON_TICK_SESSION").unwrap_or_else(|_| SESSION.to_owned());
+    let mut live = session(&name_of_session, &no_mods());
+    say(&live, 0);
+    adds_up(&live, "household/persons");
+    let graph = live.graph_session().graph();
+    let counted: BTreeMap<String, i64> = graph
+        .nodes(NATION_BODY)
+        .into_iter()
+        .map(|body| (name(&live, body), count(graph, body, "nation-body/persons")))
+        .collect();
+    for (nation, census) in CENSUS {
+        let off = (counted[nation] - census).abs();
+        assert!(
+            off * 20 <= census,
+            "{nation}: {} for {census}",
+            counted[nation]
+        );
+    }
+    let periods = std::env::var("BABYLON_TICK_PERIODS")
+        .map_or(PERIODS, |text| text.parse().expect("a count of periods"));
+    for period in 1..=periods {
+        step(&mut live);
+        say(&live, period);
+        println!("{}", region_politics::rent_line(&live));
+        for line in region_politics::lines(&live) {
+            println!("{line}");
+        }
+        adds_up(&live, "household/living-persons");
+        holds_together(&live);
+    }
+}
+
+/// ADR482: as the game opens each nation has its Census share of people out of work, and employers turn the Black nation
+/// away more often, so its people stay out of work more often than the Settler nation's.
+#[test]
+fn employers_turn_some_nations_away_from_the_first_period() {
+    let mut live = session("adjusted/national-nations-work", &no_mods());
+    step(&mut live);
+    let graph = live.graph_session().graph();
+    let out_of_work = |nation: &str| {
+        let mut bodies = graph.nodes(NATION_BODY).into_iter();
+        let body = bodies
+            .find(|body| name(&live, *body) == nation)
+            .expect("the nation");
+        let read = |field| count(graph, body, field);
+        let (at_work, looking) = (read("nation-body/at-work"), read("nation-body/looking"));
+        assert_eq!(
+            read("nation-body/shut-out"),
+            0,
+            "nobody has looked for a year"
+        );
+        assert!(read("nation-body/with-record") > 0);
+        1_000 * looking / (at_work + looking)
+    };
+    let (black, settler) = (out_of_work("nation-black"), out_of_work("nation-settler"));
+    assert!(black > 2 * settler, "{black} and {settler} in a thousand");
+}
+
+/// Part of the relief of Wayne's oppressed people goes to its Settler people, and nobody else pays for it or gets it.
+#[test]
+fn the_settler_program_moves_relief_and_no_new_money() {
+    let mods = ModRules::from_files(vec![(
+        "fascists-in-power.bsl".into(),
+        FASCISTS_IN_POWER.as_bytes().to_vec(),
+    )])
+    .expect("the mod reads as rules");
+    let mut live = session("adjusted/national-nations-program", &mods);
+    for _ in 0..2 {
+        step(&mut live);
+        holds_together(&live);
+    }
+    say(&live, 2);
+    let graph = live.graph_session().graph();
+    let program = graph.nodes(SETTLER_PROGRAM)[0];
+    assert!(count(graph, program, CUT) > 0);
+    assert_eq!(count(graph, program, "settler-program/since"), 2);
+    assert!(dollars(graph, program, "settler-program/taken") > 0);
+    for body in graph.nodes(NATION_BODY) {
+        let named = name(&live, body);
+        let (taken, paid) = (
+            dollars(graph, body, "nation-body/taken") > 0,
+            dollars(graph, body, "nation-body/paid") > 0,
+        );
+        let expected = match named.as_str() {
+            "nation-settler" => (false, true),
+            "nation-unnamed" => (false, false),
+            _ => (true, false),
+        };
+        assert_eq!((taken, paid), expected, "{named}");
+    }
+}
+
+/// ADR484: the contracts come out of what the county pays the workplace of its police, to the last micro, and go to the
+/// owners among the oppressed nations' people. Nobody of the player's organization is touched.
+#[test]
+fn a_pressed_county_buys_the_owners_out_of_its_police_force_s_pay() {
+    let mods = ModRules::from_files(vec![("pressed.bsl".into(), PRESSED.as_bytes().to_vec())])
+        .expect("the mod reads as rules");
+    let mut live = session("adjusted/national-owners-council", &mods);
+    let quiet = step(&mut live);
+    let paid = |close: &MaterialTickReceipts| -> i128 {
+        let rows = close.public_programs.iter();
+        rows.filter(|row| row.program.as_str() == "county_contracts")
+            .map(|row| {
+                assert_eq!(row.paid, row.due, "a contract is paid whole");
+                row.paid.micro_units()
+            })
+            .sum()
+    };
+    assert_eq!(paid(&quiet), 0, "nothing is set aside as the game opens");
+    let bought = step(&mut live);
+    let police = &live.material().city_pd().expect("City PD").config;
+    let contracts = paid(&bought);
+    let grants = bought.public_budgets.iter();
+    let short: i128 = grants
+        .filter(|row| {
+            matches!(row.recipient, AccountId::Site(site) if site.as_bytes() == police.payroll_site_account_id)
+        })
+        .map(|row| row.unfunded.micro_units())
+        .sum();
+    println!("CONTRACTS {contracts} micros, the office is short {short}");
+    assert!(contracts > 0 && contracts <= police.payroll_micros / 20);
+    assert!(short >= contracts, "the workplace gets that much less");
+    let graph = live.graph_session().graph();
+    let council = graph.nodes(OWNERS_COUNCIL)[0];
+    let (owners, since) = (
+        count(graph, council, "owners-council/people"),
+        count(graph, council, "owners-council/since"),
+    );
+    assert!(owners > 0 && since == 2, "{owners} owners since {since}");
+    let on_page = graph.node_attribute_currency(council, COUNCIL_PAID);
+    assert_eq!(on_page.expect("an amount").micro_units(), contracts);
+    let hours = |body| count(graph, body, LIBERATION_HOURS);
+    let liberation: i64 = graph.nodes(NATION_BODY).into_iter().map(hours).sum();
+    assert_eq!(count(graph, council, "owners-council/pressure"), liberation);
+}

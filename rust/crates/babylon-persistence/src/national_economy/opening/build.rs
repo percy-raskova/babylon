@@ -24,6 +24,7 @@ use crate::national_ages::NationalAgeReference;
 use crate::national_cohorts::NationalCohortReference;
 use crate::national_counties::NationalCountyReference;
 use crate::national_economy::homes::HomesOpening;
+use crate::national_economy::nations::{self, NationsOpening};
 use crate::national_household_allocation::{HouseholdAllocationError, HouseholdBudgetKey};
 use crate::national_households::NationalHouseholdReference;
 use crate::national_resident_allocation::AllocationError;
@@ -50,7 +51,7 @@ use crate::national_household_time_allocation;
 use crate::national_household_time_allocation::HouseholdTimeAllocationError;
 use crate::national_household_time_allocation::NationalHouseholdTimeAllocation;
 use crate::national_resident_allocation;
-use crate::national_resident_allocation::ResidentWorkplaceAllocation;
+use crate::national_resident_allocation::{AssignedResidentWorkplace, ResidentWorkplaceAllocation};
 use aid::NationalAidCapture;
 use babylon_material_circuit::EquipmentPosition;
 use babylon_material_circuit::FinalDemandPrincipalId;
@@ -243,6 +244,24 @@ pub fn build_national_opening(
     Ok(opening)
 }
 
+/// The companies that the policy gathers the workplaces into, where it writes any.
+fn companies_of(
+    policy: &NationalGamePolicy,
+    workplaces: &[AssignedResidentWorkplace],
+) -> Result<Option<CompanyCapture>> {
+    policy
+        .companies
+        .map(|targets| {
+            let base = companies::from_workplaces(policy.trades, workplaces, targets.employment)?;
+            match targets.experiment {
+                Some(population) => companies::partition(base, population),
+                None => Ok(base),
+            }
+        })
+        .transpose()
+        .map_err(NationalOpeningError::Companies)
+}
+
 impl<'a> Builder<'a> {
     /// The county's homes, with their landlords' money taken out of their owners'.
     fn wire_homes(&mut self, companies: Option<&CompanyCapture>) -> Result<Option<HomesOpening>> {
@@ -252,6 +271,23 @@ impl<'a> Builder<'a> {
             companies,
             self.policy.homes.as_ref(),
         )
+    }
+
+    /// Who of the county's people belongs to which nation.
+    fn count_nations(&self) -> Result<Option<NationsOpening>> {
+        nations::count(
+            &self.opening,
+            &self.household_keys,
+            self.policy.nations.as_ref(),
+        )
+    }
+
+    /// Each trade's hours and pay, for the value accounts the policy keeps.
+    fn wire_trades(&mut self) {
+        if let Some(accounts) = &self.policy.value_accounts {
+            self.opening.policies.trades =
+                accounts.trades(&self.opening, &self.policy.pay_by_trade);
+        }
     }
 
     pub(super) fn finish(
@@ -285,21 +321,7 @@ impl<'a> Builder<'a> {
             builder.pay,
         )
         .map_err(NationalOpeningError::Grain)?;
-        let companies = policy
-            .companies
-            .map(|targets| {
-                let base = companies::from_workplaces(
-                    policy.trades,
-                    &roster.workplaces.workplaces,
-                    targets.employment,
-                )?;
-                match targets.experiment {
-                    Some(population) => companies::partition(base, population),
-                    None => Ok(base),
-                }
-            })
-            .transpose()
-            .map_err(NationalOpeningError::Companies)?;
+        let companies = companies_of(policy, &roster.workplaces.workplaces)?;
         builder.endowments = roster.workplace_endowments;
         builder.workplace_wages = roster.workplace_wages;
         builder.financial_domains = roster.financial_domains;
@@ -323,10 +345,7 @@ impl<'a> Builder<'a> {
         routes::finish(&mut builder)?;
         household_time::wire(&mut builder, time_controls)?;
         sort_principals(&mut builder);
-        if let Some(accounts) = &policy.value_accounts {
-            builder.opening.policies.trades =
-                accounts.trades(&builder.opening, &policy.pay_by_trade);
-        }
+        builder.wire_trades();
         wire_wants(&mut builder)?;
         builder
             .opening
@@ -349,6 +368,7 @@ impl<'a> Builder<'a> {
             .map_err(NationalOpeningError::Treasury)?;
         // The landlords' money comes out of their owners' (ADR430), before the detail counts the households' cash.
         let homes = builder.wire_homes(companies.as_ref())?;
+        let nations = builder.count_nations()?;
         // The background workplace rows report each site's cash after its opening transfer.
         let detail = super::detail::partition(&builder, &builder.aid)?;
         if policy.economy_adjustment {
@@ -360,6 +380,7 @@ impl<'a> Builder<'a> {
             finances,
             companies,
             homes,
+            nations,
             opening: builder.opening,
             household_keys: builder.household_keys,
             workplace_wages: builder.workplace_wages,
@@ -636,6 +657,8 @@ pub(in crate::national_economy) fn sum_amount(left: Currency, right: Currency) -
 pub struct NationalOpening {
     /// The county's homes and their landlords, where the policy writes `[homes]` (ADR430).
     pub homes: Option<HomesOpening>,
+    /// The nations of the county's people, where the policy writes `[nations]` (ADR480).
+    pub nations: Option<NationsOpening>,
     pub companies: Option<CompanyCapture>,
     pub finances: Option<CompanyFinances>,
     pub representation: NationalGenerationWitness,

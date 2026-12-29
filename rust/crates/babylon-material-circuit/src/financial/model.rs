@@ -270,6 +270,14 @@ pub enum PublicProgramTerms {
     /// (`FoodAidClaim`), so the program names no recipients. A person jobless for more than `jobless_periods`
     /// periods is one the rule may leave out (ADR404).
     FoodAid { jobless_periods: u16 },
+    /// Part of what the payer's other programs owe one people, paid to another instead (tag 5, ADR480): each
+    /// close is given whom it takes from and pays (`PreferenceClaim`), so the program names no recipients and
+    /// adds no money.
+    Preference,
+    /// Part of the grant of one of the payer's workplaces, paid to households instead (tag 6, ADR484): each close is
+    /// given the workplace, how much and whom it pays (`SetAsideClaim`), so the program names no recipients and adds
+    /// no money.
+    SetAside,
 }
 /// The food aid a rule decided that one household account is owed this period (ADR404).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

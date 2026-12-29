@@ -160,6 +160,33 @@ impl std::fmt::Display for CurrentSchemaError {
 }
 impl std::error::Error for CurrentSchemaError {}
 
+impl CurrentSchemaError {
+    /// What the database said, where reading it failed. None where the schema was read and refused.
+    #[must_use]
+    pub fn diagnostic(&self) -> Option<&PostgresDiagnostic> {
+        match self {
+            Self::ConnectionTarget(error)
+            | Self::Lock(error)
+            | Self::Census(error)
+            | Self::Unlock(error) => error.diagnostic(),
+            Self::Database { diagnostic, .. } => diagnostic.as_ref(),
+            Self::FailureAndCleanup { primary, .. } => primary.diagnostic(),
+            Self::CensusFixture(_)
+            | Self::CurrentUserIsNotDatabaseOwner
+            | Self::UnsupportedServerMajor { .. }
+            | Self::UnsupportedSchema
+            | Self::AnotherVersion
+            | Self::NonCanonicalSession
+            | Self::IdentityMismatch
+            | Self::AuthoritySentinelResidue
+            | Self::FreshCensusMismatch { .. }
+            | Self::CurrentCensusMismatch
+            | Self::AmbiguousCommitUnresolved
+            | Self::AmbiguousCommitAndReconciliation(_) => None,
+        }
+    }
+}
+
 fn database(operation: CurrentSchemaOperation, error: &PostgresError) -> CurrentSchemaError {
     CurrentSchemaError::Database {
         operation,

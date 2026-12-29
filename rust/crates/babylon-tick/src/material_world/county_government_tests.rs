@@ -763,6 +763,45 @@ fn government_at(held: &[(u64, HeldGovernment)], at: u64) -> CountyGovernment {
         .expect("a government is kept")
 }
 
+/// The general at 51 and the seating at 53, for a nominee who stands alone on seat 1's ballot.
+fn the_nominee_alone_is_elected_and_seated(held: &[(u64, HeldGovernment)]) {
+    let at_51 = government_at(held, 51);
+    let waiting = at_51
+        .waiting
+        .clone()
+        .expect("the general waits for its seating");
+    assert_eq!(
+        waiting.count.seats,
+        vec![],
+        "no seat's general has two slates"
+    );
+    assert_eq!(
+        waiting.unopposed,
+        vec![Elected {
+            seat: 1,
+            organization: CHALLENGER,
+            line: Some(PartyLine::LargerParty),
+        }],
+        "the nominee alone takes seat 1; the incumbents keep the others uncounted"
+    );
+    assert_eq!((at_51.candidacies.len(), at_51.nominees.len()), (0, 0));
+
+    let at_53 = government_at(held, 53);
+    assert_eq!(at_53.waiting, None);
+    let seat = at_53.body.seats[0];
+    assert_eq!(
+        (
+            seat.organization,
+            seat.line,
+            seat.seated_period,
+            seat.term_ends_period
+        ),
+        (CHALLENGER, Some(PartyLine::LargerParty), 53, 105)
+    );
+    assert_eq!(at_53.body.seats[8].line, Some(PartyLine::SmallerParty));
+    assert_eq!(at_53.body.held_by(), Ok(Some(INCUMBENTS)));
+}
+
 /// F.3 step 13, on the road through the larger party's primary (design B.9.6): the primary is
 /// counted at 47, its nominees are news at 48, the general at 51 has the nominee alone on seat 1's
 /// ballot, and the nominee is seated at 53 on the larger party's line.
@@ -844,41 +883,7 @@ fn the_primary_at_47_names_its_nominees_at_48_and_the_general_at_51_seats_them_a
     assert_eq!(at_49.primary, None, "the news is over");
     assert_eq!(at_49.nominees, at_48.nominees, "the nominees still stand");
 
-    let at_51 = government_at(&held, 51);
-    let waiting = at_51
-        .waiting
-        .clone()
-        .expect("the general waits for its seating");
-    assert_eq!(
-        waiting.count.seats,
-        vec![],
-        "no seat's general has two slates"
-    );
-    assert_eq!(
-        waiting.unopposed,
-        vec![Elected {
-            seat: 1,
-            organization: CHALLENGER,
-            line: Some(PartyLine::LargerParty),
-        }],
-        "the nominee alone takes seat 1; the incumbents keep the others uncounted"
-    );
-    assert_eq!((at_51.candidacies.len(), at_51.nominees.len()), (0, 0));
-
-    let at_53 = government_at(&held, 53);
-    assert_eq!(at_53.waiting, None);
-    let seat = at_53.body.seats[0];
-    assert_eq!(
-        (
-            seat.organization,
-            seat.line,
-            seat.seated_period,
-            seat.term_ends_period
-        ),
-        (CHALLENGER, Some(PartyLine::LargerParty), 53, 105)
-    );
-    assert_eq!(at_53.body.seats[8].line, Some(PartyLine::SmallerParty));
-    assert_eq!(at_53.body.held_by(), Ok(Some(INCUMBENTS)));
+    the_nominee_alone_is_elected_and_seated(&held);
 }
 
 /// The roads decided in November (design B.9.6): in the smaller party's primary the challenger is

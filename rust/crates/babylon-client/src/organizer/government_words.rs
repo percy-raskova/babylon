@@ -624,6 +624,23 @@ pub(super) fn our_bill(page: &CountyGovernmentPage, ours: usize) -> String {
     )
 }
 
+/// The same count on the card of the act, before the hours are spent.
+pub(super) fn our_bill_on_the_card(votes: super::workspace::BillVotes) -> String {
+    let (ours, to_pass) = (votes.ours, usize::from(votes.to_pass));
+    let end = if ours < to_pass {
+        "so it fails: the incumbents vote only for bills that pay owners. The vote goes on record"
+            .into()
+    } else if ours < usize::from(votes.to_override) {
+        format!(
+            "so it passes, but beating the Executive's veto takes {}",
+            votes.to_override
+        )
+    } else {
+        "enough to beat the Executive's veto too".into()
+    };
+    format!("The commission votes on it the period after. We hold {ours} of the {to_pass} votes it needs, {end}.")
+}
+
 /// Why a bill did not become law: the ayes it lacked, and why the incumbents voted against it.
 fn why_not_law(call: &RollCall) -> String {
     let terms = BodyTerms {

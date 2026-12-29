@@ -7,6 +7,7 @@ use super::campaign_tests::{self, OURS};
 use crate::navigation::{support, GodMode, Perspective};
 use crate::observer::ObserverSession;
 use crate::organizer::government_read::GovernmentRead;
+use crate::organizer::workspace::{self, BillVotes, PossibleBenefit};
 use crate::organizer::{government, OrganizerClient, OrganizerInspector};
 use babylon_persistence::national_economy::government::GovernmentReader;
 use babylon_practice_contract::{
@@ -253,4 +254,31 @@ fn moving_a_bill_is_refused_by_name_without_a_seat_and_admitted_with_one() {
     campaign_tests::act(&mut app, OrganizerAction::Choose(bill));
     let client = app.world().resource::<OrganizerClient>();
     assert_eq!(client.choice(), bill, "{}", client.message);
+    let compared = workspace::comparison(client, app.world().resource::<ObserverSession>())
+        .expect("the plan on the table");
+    let votes = BillVotes {
+        ours: 1,
+        to_pass: 8,
+        to_override: 10,
+    };
+    assert_eq!(
+        compared.alternatives[0].benefit,
+        PossibleBenefit::Bill(Some(votes))
+    );
+}
+
+#[test]
+fn the_card_of_a_bill_says_before_the_hours_are_spent_whether_it_can_pass() {
+    let card = |ours| {
+        crate::organizer::government_words::our_bill_on_the_card(BillVotes {
+            ours,
+            to_pass: 8,
+            to_override: 10,
+        })
+    };
+    assert!(card(1).contains("We hold 1 of the 8 votes it needs, so it fails"));
+    assert!(card(7).contains("so it fails"));
+    assert!(card(8).contains("so it passes, but beating the Executive's veto takes 10"));
+    assert!(card(9).contains("so it passes, but"));
+    assert!(card(10).contains("enough to beat the Executive's veto too"));
 }

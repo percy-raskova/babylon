@@ -749,17 +749,18 @@ fn the_board_says_why_a_learner_is_not_cadre_yet() {
     }
 }
 
+fn edit_view(app: &mut App, change: impl FnOnce(&mut OrganizerView)) {
+    let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+    change(client.view.as_mut().expect("a view"));
+}
+
 /// A cadre is taken off the job and sent back from their own card, which says what it gives us and what it costs; the
-/// change stands in the draft's order, and the bulletin says when the money ran out.
+/// change stands in the draft's order.
 #[test]
 fn a_cadre_is_taken_off_the_job_and_sent_back_from_their_card() {
     let mut app = meeting_fixture();
     let (on, off) = (member(0xa1), member(0xb2));
-    let edit = |app: &mut App, change: &dyn Fn(&mut OrganizerView)| {
-        let mut client = app.world_mut().resource_mut::<OrganizerClient>();
-        change(client.view.as_mut().expect("a view"));
-    };
-    edit(&mut app, &|view| {
+    edit_view(&mut app, |view| {
         view.cadre_jobs = [on, off]
             .map(|member| OrganizerCadreJob {
                 member,
@@ -832,7 +833,13 @@ fn a_cadre_is_taken_off_the_job_and_sent_back_from_their_card() {
     act(&mut app, OrganizerAction::Job(off));
     act(&mut app, OrganizerAction::Job(member(0xc3)));
     assert!(order(&app).is_empty(), "both taken back, and nobody else's");
+}
 
+/// The bulletin says how a cadre's full-time work began and ended, and when the money ran out.
+#[test]
+fn the_bulletin_says_how_a_cadre_off_the_job_fared() {
+    let mut app = meeting_fixture();
+    let on = member(0xa1);
     let notice = |now, turn: Option<OrganizerFullTimeTurn>| OrganizerFullTimeNotice {
         member: on,
         now,
@@ -844,7 +851,7 @@ fn a_cadre_is_taken_off_the_job_and_sent_back_from_their_card() {
         }),
     };
     let news = |app: &mut App, row| {
-        edit(app, &|view| {
+        edit_view(app, |view| {
             view.meeting.as_mut().expect("fixture notice").full_time = vec![row];
         });
         let client = app.world().resource::<OrganizerClient>();

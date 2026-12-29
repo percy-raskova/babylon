@@ -369,6 +369,10 @@ fn benefit_text(view: &OrganizerView, choice: &PracticeChoice) -> String {
         PossibleBenefit::Campaign => {
             "The households our campaign reaches know the programme when the county counts.".into()
         }
+        PossibleBenefit::Bill(votes) => votes.map_or_else(
+            || "The commission votes on it next period.".into(),
+            super::government_words::our_bill_on_the_card,
+        ),
         PossibleBenefit::Prison => {
             "People held organize on the hours we bring, and what families stand behind counts when a rising ends.".into()
         }

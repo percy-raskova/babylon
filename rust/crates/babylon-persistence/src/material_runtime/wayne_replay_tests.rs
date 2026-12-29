@@ -215,24 +215,28 @@ fn play(live: &mut Session, row: &RecordedTurn, strikes: &mut StrikeLedger) {
     println!("REPLAY turn {next} matched admission, actions, graph, world and receipts");
 }
 
-fn replay(mut rows: impl Iterator<Item = Row>) {
-    let Some(Row::Opening { session, seed }) = rows.next() else {
-        panic!("missing campaign opening")
-    };
+/// The game as the record's opening founds it.
+fn founded(session: &str, seed: i64) -> Session {
     assert_eq!(seed, SEED);
-    let campaign = CampaignId::from_uuid(Uuid::from_u128(CAMPAIGN));
-    let mut live = CapturedEconomicCatalog::capture_national_campaign(
+    CapturedEconomicCatalog::capture_national_campaign(
         economic_catalog::national_game_catalog_input(),
-        campaign,
+        CampaignId::from_uuid(Uuid::from_u128(CAMPAIGN)),
     )
     .expect("the national campaign")
     .create_foundation(
-        ReplaySessionId::try_from(session.as_str()).expect("session name"),
+        ReplaySessionId::try_from(session).expect("session name"),
         ReplaySeed::new(seed),
     )
     .expect("the same opening")
     .into_session()
-    .expect("fresh replay");
+    .expect("fresh replay")
+}
+
+fn replay(mut rows: impl Iterator<Item = Row>) {
+    let Some(Row::Opening { session, seed }) = rows.next() else {
+        panic!("missing campaign opening")
+    };
+    let mut live = founded(&session, seed);
     let mut nonces = BTreeSet::new();
     let mut strikes = StrikeLedger::default();
     let mut tail: Option<Vec<u8>> = None;
@@ -304,9 +308,23 @@ fn replay(mut rows: impl Iterator<Item = Row>) {
                 reopened = Some(saved);
                 continue;
             }
-            Row::Opening { .. } | Row::Resume { .. } => {
-                panic!("unexpected opening inside a campaign")
+            // The game stopped with no save of its own, as a killed one does, and reopened at its last turn.
+            Row::Resume {
+                completed,
+                checkpoint,
+            } => {
+                assert!(tail.is_some(), "a turn must close before a game reopens");
+                assert_eq!(live.completed_tick(), completed);
+                assert!(
+                    checkpoint.pending.is_none(),
+                    "a saved order needs its pause and reopen"
+                );
+                at_checkpoint(&live, &checkpoint, tail.as_deref());
+                println!("REPLAY the last turn, {completed}, reopened as it was");
+                reopened = Some(checkpoint);
+                continue;
             }
+            Row::Opening { .. } => panic!("unexpected opening inside a campaign"),
         };
         assert!(
             nonces.insert(period.commitment.command.nonce),

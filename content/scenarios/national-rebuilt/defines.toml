@@ -25,7 +25,7 @@ next_forty_households_bps = 4000
 
 [markets]
 # A domestic buyer's share bought abroad, by product, and the services that cross a border.
-import_bps = { business_services = 347, consumer_goods = 4626, equipment = 2960, food = 1190, materials = 2538, resources = 2753 }
+import_bps = { business_services = 347, consumer_goods = 4627, equipment = 2960, food = 1191, materials = 2539, resources = 2733 }
 crossing_services = ["business_services"]
 country_services = ["business_services", "leisure", "utility"]
 # Services a buyer takes only in its own place.
@@ -48,7 +48,7 @@ evidence_class = "Designed"
 operating_income_tax_share_bps = 2661
 reserve_periods = 2
 wage_tax_share_bps = 2661
-share_by_part = { "01073/above" = 4357, "01073/below" = 4179, "01089/above" = 0, "01089/below" = 1013, "01097/above" = 5929, "01097/below" = 1057, "02013/at" = 0, "02016/at" = 0, "02020/at" = 0, "02050/at" = 0, "02060/at" = 0, "02063/at" = 0, "02066/at" = 0, "02068/at" = 2912, "02070/at" = 0, "02090/at" = 0, "02100/at" = 0, "02105/at" = 0, "02110/at" = 0, "02122/at" = 0, "02130/at" = 0, "02150/at" = 0, "02158/at" = 0, "02164/at" = 0, "02170/at" = 0, "02180/at" = 0, "02185/at" = 0, "02188/at" = 0, "02195/at" = 0, "02198/at" = 0, "02220/at" = 0, "02230/at" = 0, "02240/at" = 0, "02275/at" = 0, "02282/at" = 0, "02290/at" = 0, "04013/above" = 0, "04013/below" = 2975, "04019/above" = 0, "04019/below" = 0, "04025/above" = 0, "04025/below" = 0, "05119/above" = 2651, "05119/below" = 4289, "06019/above" = 0, "06019/below" = 0, "06029/above" = 0, "06029/below" = 0, "06037/at" = 5506, "06059/at" = 6012, "06065/above" = 1559, "06065/below" = 1022, "06067/above" = 0, "06067/below" = 0, "06073/at" = 3857, "06075/at" = 7538, "06085/above" = 2492, "06085/below" = 7549, "08031/above" = 4790, "08031/below" = 2785, "08041/above" = 2064, "08041/below" = 90, "09110/above" = 5115, "09110/below" = 6148, "09180/above" = 4320, "09180/below" = 3880, "09190/above" = 5716, "09190/below" = 8510, "10003/above" = 0, "10003/below" = 8133, "10005/at" = 5583, "11001/at" = 0, "12011/at" = 3834, "12031/above" = 3756, "12031/below" = 1401, "12057/above" = 2063, "12057/below" = 4696, "12071/above" = 0, "12071/below" = 1472, "12086/above" = 4490, "12086/below" = 4066, "12095/above" = 4877, "12095/below" = 2926, "13051/above" = 0, "13051/below" = 54, "13121/at" = 5206, "13135/above" = 1735, "13135/below" = 5303, "13245/above" = 0, "13245/below" = 0, "15001/at" = 0, "15003/at" = 0, "15005/at" = 0, "15007/at" = 0, "15009/at" = 0, "16001/above" = 0, "16001/below" = 906, "17031" = 4239, "17043/above" = 7455, "17043/below" = 4912, "17119/above" = 0, "17119/below" = 2704, "17201/above" = 0, "17201/below" = 311, "18003/above" = 5483, "18003/below" = 2951, "18089/above" = 4575, "18089/below" = 2755, "18097/above" = 4523, "18097/below" = 3468, "18141/above" = 3897, "18141/below" = 3210, "19153/above" = 3606, "19153/below" = 5173, "20091/above" = 1581, "20091/below" = 3780, "20173/above" = 3724, "20173/below" = 220, "20177/above" = 0, "20177/below" = 0, "21067/above" = 0, "21067/below" = 1167, "21111/above" = 704, "21111/below" = 1881, "21117/above" = 3808, "21117/below" = 50, "22019/above" = 0, "22019/below" = 1832, "22033/above" = 0, "22033/below" = 3692, "22051/above" = 2025, "22051/below" = 0, "22055/above" = 1136, "22055/below" = 1259, "23005/above" = 1229, "23005/below" = 5650, "24005/above" = 0, "24005/below" = 0, "24031/above" = 0, "24031/below" = 0, "24043/above" = 0, "24043/below" = 0, "25007/at" = 4674, "25013/above" = 2852, "25013/below" = 1922, "25017/above" = 4911, "25017/below" = 6922, "25019/at" = 1612, "25025/at" = 4430, "26065/above" = 859, "26065/below" = 589, "26081/above" = 4087, "26081/below" = 4979, "26125/above" = 2942, "26125/below" = 4816, "26163" = 3881, "27053/above" = 5114, "27053/below" = 4206, "27137/above" = 85, "27137/below" = 3666, "28049/above" = 0, "28049/below" = 1342, "29077/above" = 121, "29077/below" = 2340, "29095/above" = 3458, "29095/below" = 2542, "29189/above" = 6493, "29189/below" = 6329, "30111/above" = 0, "30111/below" = 0, "31055/above" = 6859, "31055/below" = 0, "31109/above" = 0, "31109/below" = 1300, "32003/above" = 1585, "32003/below" = 3753, "32031/above" = 0, "32031/below" = 2667, "33009/above" = 0, "33009/below" = 5385, "33011/above" = 3786, "33011/below" = 4430, "34003/above" = 5716, "34003/below" = 4367, "34007/above" = 2412, "34007/below" = 1331, "34013/at" = 4536, "35001/above" = 0, "35001/below" = 0, "36001/above" = 0, "36001/below" = 1485, "36005/above" = 1383, "36005/below" = 641, "36029/above" = 0, "36029/below" = 298, "36047/above" = 0, "36047/below" = 1289, "36055/above" = 2296, "36055/below" = 2221, "36061/at" = 6543, "36067/above" = 0, "36067/below" = 0, "36081/at" = 0, "36119/above" = 3100, "36119/below" = 0, "37051/above" = 0, "37051/below" = 0, "37081/above" = 3070, "37081/below" = 3514, "37119/above" = 3063, "37119/below" = 7049, "37183/above" = 0, "37183/below" = 2712, "38017/above" = 4254, "38017/below" = 1158, "39035/above" = 4951, "39035/below" = 4063, "39049/above" = 3894, "39049/below" = 2692, "39061/above" = 6991, "39061/below" = 4813, "39095/above" = 3476, "39095/below" = 3863, "39113/above" = 2848, "39113/below" = 0, "40031/above" = 0, "40031/below" = 0, "40109/above" = 0, "40109/below" = 0, "40143/above" = 2451, "40143/below" = 716, "41039/above" = 2715, "41039/below" = 3168, "41051/above" = 1307, "41051/below" = 5351, "42003/above" = 4985, "42003/below" = 5640, "42071/above" = 3030, "42071/below" = 2189, "42077/above" = 5966, "42077/below" = 7066, "42101/above" = 3492, "42101/below" = 7118, "44007/above" = 2184, "44007/below" = 2297, "45019/above" = 0, "45019/below" = 300, "45045/above" = 2420, "45045/below" = 4628, "45079/above" = 0, "45079/below" = 742, "46099/above" = 0, "46099/below" = 1270, "47037/above" = 3340, "47037/below" = 4691, "47065/above" = 1675, "47065/below" = 2400, "47093/above" = 3952, "47093/below" = 3248, "47157/above" = 3227, "47157/below" = 1388, "48029/above" = 1377, "48029/below" = 2735, "48085/above" = 5774, "48085/below" = 3964, "48113/at" = 5369, "48141/above" = 0, "48141/below" = 0, "48157/above" = 4303, "48157/below" = 5748, "48201/at" = 6922, "48215/above" = 0, "48215/below" = 1493, "48245/above" = 2963, "48245/below" = 7269, "48355/above" = 495, "48355/below" = 5064, "48439/above" = 4153, "48439/below" = 3770, "48453/above" = 1094, "48453/below" = 3427, "48479/at" = 0, "49035/above" = 5521, "49035/below" = 0, "49053/above" = 0, "49053/below" = 1695, "50007/above" = 5044, "50007/below" = 2156, "51003/above" = 862, "51003/below" = 720, "51013/above" = 0, "51013/below" = 0, "51041/above" = 0, "51041/below" = 498, "51059/above" = 0, "51059/below" = 0, "51810/above" = 0, "51810/below" = 0, "53011/above" = 56, "53011/below" = 1147, "53033/at" = 7798, "53053/at" = 0, "53055/at" = 5376, "53061/above" = 0, "53061/below" = 2568, "53063/above" = 0, "53063/below" = 0, "53073/at" = 1483, "54039/above" = 0, "54039/below" = 28, "55025/above" = 1861, "55025/below" = 1556, "55079/above" = 3185, "55079/below" = 4403, "56021/above" = 0, "56021/below" = 0 }
+share_by_part = { "01073/above" = 4356, "01073/below" = 4178, "01089/above" = 0, "01089/below" = 1005, "01097/above" = 5929, "01097/below" = 1057, "02013/at" = 0, "02016/at" = 0, "02020/at" = 0, "02050/at" = 0, "02060/at" = 0, "02063/at" = 0, "02066/at" = 0, "02068/at" = 2911, "02070/at" = 0, "02090/at" = 0, "02100/at" = 0, "02105/at" = 0, "02110/at" = 0, "02122/at" = 0, "02130/at" = 0, "02150/at" = 0, "02158/at" = 0, "02164/at" = 0, "02170/at" = 0, "02180/at" = 0, "02185/at" = 0, "02188/at" = 0, "02195/at" = 0, "02198/at" = 0, "02220/at" = 0, "02230/at" = 0, "02240/at" = 0, "02275/at" = 0, "02282/at" = 0, "02290/at" = 0, "04013/above" = 0, "04013/below" = 2972, "04019/above" = 0, "04019/below" = 0, "04025/above" = 0, "04025/below" = 0, "05119/above" = 2650, "05119/below" = 4289, "06019/above" = 0, "06019/below" = 0, "06029/above" = 0, "06029/below" = 0, "06037/at" = 5504, "06059/at" = 6011, "06065/above" = 1556, "06065/below" = 1019, "06067/above" = 0, "06067/below" = 0, "06073/at" = 3857, "06075/at" = 7539, "06085/above" = 2489, "06085/below" = 7550, "08031/above" = 4791, "08031/below" = 2786, "08041/above" = 2061, "08041/below" = 88, "09110/above" = 5116, "09110/below" = 6147, "09180/above" = 4317, "09180/below" = 3879, "09190/above" = 5715, "09190/below" = 8511, "10003/above" = 0, "10003/below" = 8134, "10005/at" = 5582, "11001/at" = 0, "12011/at" = 3834, "12031/above" = 3755, "12031/below" = 1401, "12057/above" = 2062, "12057/below" = 4697, "12071/above" = 0, "12071/below" = 1471, "12086/above" = 4490, "12086/below" = 4066, "12095/above" = 4876, "12095/below" = 2925, "13051/above" = 0, "13051/below" = 52, "13121/at" = 5209, "13135/above" = 1735, "13135/below" = 5302, "13245/above" = 0, "13245/below" = 0, "15001/at" = 0, "15003/at" = 0, "15005/at" = 0, "15007/at" = 0, "15009/at" = 0, "16001/above" = 0, "16001/below" = 905, "17031" = 4240, "17043/above" = 7455, "17043/below" = 4912, "17119/above" = 0, "17119/below" = 2701, "17201/above" = 0, "17201/below" = 310, "18003/above" = 5482, "18003/below" = 2950, "18089/above" = 4573, "18089/below" = 2753, "18097/above" = 4522, "18097/below" = 3467, "18141/above" = 3895, "18141/below" = 3208, "19153/above" = 3606, "19153/below" = 5172, "20091/above" = 1578, "20091/below" = 3781, "20173/above" = 3724, "20173/below" = 217, "20177/above" = 0, "20177/below" = 0, "21067/above" = 0, "21067/below" = 1167, "21111/above" = 704, "21111/below" = 1882, "21117/above" = 3809, "21117/below" = 50, "22019/above" = 0, "22019/below" = 1830, "22033/above" = 0, "22033/below" = 3692, "22051/above" = 2022, "22051/below" = 0, "22055/above" = 1137, "22055/below" = 1260, "23005/above" = 1227, "23005/below" = 5650, "24005/above" = 0, "24005/below" = 0, "24031/above" = 0, "24031/below" = 0, "24043/above" = 0, "24043/below" = 0, "25007/at" = 4673, "25013/above" = 2849, "25013/below" = 1922, "25017/above" = 4910, "25017/below" = 6923, "25019/at" = 1609, "25025/at" = 4434, "26065/above" = 859, "26065/below" = 588, "26081/above" = 4086, "26081/below" = 4978, "26125/above" = 2942, "26125/below" = 4816, "26163" = 3882, "27053/above" = 5114, "27053/below" = 4204, "27137/above" = 81, "27137/below" = 3664, "28049/above" = 0, "28049/below" = 1339, "29077/above" = 119, "29077/below" = 2338, "29095/above" = 3458, "29095/below" = 2541, "29189/above" = 6493, "29189/below" = 6328, "30111/above" = 0, "30111/below" = 0, "31055/above" = 6856, "31055/below" = 0, "31109/above" = 0, "31109/below" = 1295, "32003/above" = 1585, "32003/below" = 3752, "32031/above" = 0, "32031/below" = 2667, "33009/above" = 0, "33009/below" = 5385, "33011/above" = 3785, "33011/below" = 4431, "34003/above" = 5717, "34003/below" = 4368, "34007/above" = 2411, "34007/below" = 1330, "34013/at" = 4537, "35001/above" = 0, "35001/below" = 0, "36001/above" = 0, "36001/below" = 1484, "36005/above" = 1382, "36005/below" = 640, "36029/above" = 0, "36029/below" = 298, "36047/above" = 0, "36047/below" = 1288, "36055/above" = 2295, "36055/below" = 2219, "36061/at" = 6546, "36067/above" = 0, "36067/below" = 0, "36081/at" = 0, "36119/above" = 3101, "36119/below" = 0, "37051/above" = 0, "37051/below" = 0, "37081/above" = 3070, "37081/below" = 3513, "37119/above" = 3062, "37119/below" = 7050, "37183/above" = 0, "37183/below" = 2713, "38017/above" = 4253, "38017/below" = 1154, "39035/above" = 4951, "39035/below" = 4061, "39049/above" = 3894, "39049/below" = 2692, "39061/above" = 6991, "39061/below" = 4813, "39095/above" = 3475, "39095/below" = 3862, "39113/above" = 2848, "39113/below" = 0, "40031/above" = 0, "40031/below" = 0, "40109/above" = 0, "40109/below" = 0, "40143/above" = 2451, "40143/below" = 715, "41039/above" = 2712, "41039/below" = 3165, "41051/above" = 1305, "41051/below" = 5351, "42003/above" = 4983, "42003/below" = 5640, "42071/above" = 3029, "42071/below" = 2189, "42077/above" = 5966, "42077/below" = 7066, "42101/above" = 3493, "42101/below" = 7119, "44007/above" = 2184, "44007/below" = 2297, "45019/above" = 0, "45019/below" = 295, "45045/above" = 2419, "45045/below" = 4627, "45079/above" = 0, "45079/below" = 740, "46099/above" = 0, "46099/below" = 1269, "47037/above" = 3340, "47037/below" = 4689, "47065/above" = 1668, "47065/below" = 2395, "47093/above" = 3933, "47093/below" = 3246, "47157/above" = 3225, "47157/below" = 1386, "48029/above" = 1374, "48029/below" = 2734, "48085/above" = 5773, "48085/below" = 3967, "48113/at" = 5369, "48141/above" = 0, "48141/below" = 0, "48157/above" = 4300, "48157/below" = 5748, "48201/at" = 6921, "48215/above" = 0, "48215/below" = 1492, "48245/above" = 2952, "48245/below" = 7268, "48355/above" = 496, "48355/below" = 5061, "48439/above" = 4152, "48439/below" = 3770, "48453/above" = 1097, "48453/below" = 3427, "48479/at" = 0, "49035/above" = 5521, "49035/below" = 0, "49053/above" = 0, "49053/below" = 1693, "50007/above" = 5044, "50007/below" = 2157, "51003/above" = 859, "51003/below" = 719, "51013/above" = 0, "51013/below" = 0, "51041/above" = 0, "51041/below" = 498, "51059/above" = 0, "51059/below" = 0, "51810/above" = 0, "51810/below" = 0, "53011/above" = 47, "53011/below" = 1137, "53033/at" = 7799, "53053/at" = 0, "53055/at" = 5377, "53061/above" = 0, "53061/below" = 2565, "53063/above" = 0, "53063/below" = 0, "53073/at" = 1476, "54039/above" = 0, "54039/below" = 26, "55025/above" = 1860, "55025/below" = 1556, "55079/above" = 3185, "55079/below" = 4403, "56021/above" = 0, "56021/below" = 0 }
 
 [[programs]]
 half_periods = 13
@@ -73,459 +73,459 @@ recipients = "collective_residence_at_opening"
 share_bps = 10000
 
 [[place_grants]]
-amount_per_period_micros = 31962135433771
+amount_per_period_micros = 32040673738552
 part = "01089/above"
 
 [[place_grants]]
-amount_per_period_micros = 1941781853276
+amount_per_period_micros = 1941903311083
 part = "02013/at"
 
 [[place_grants]]
-amount_per_period_micros = 838035934256
+amount_per_period_micros = 837219555679
 part = "02016/at"
 
 [[place_grants]]
-amount_per_period_micros = 161058338812853
+amount_per_period_micros = 161090070007505
 part = "02020/at"
 
 [[place_grants]]
-amount_per_period_micros = 27232972212637
+amount_per_period_micros = 27229668832894
 part = "02050/at"
 
 [[place_grants]]
-amount_per_period_micros = 960728372540
+amount_per_period_micros = 960765399248
 part = "02060/at"
 
 [[place_grants]]
-amount_per_period_micros = 6548027015608
+amount_per_period_micros = 6549015321966
 part = "02063/at"
 
 [[place_grants]]
-amount_per_period_micros = 3467854862189
+amount_per_period_micros = 3467805903585
 part = "02066/at"
 
 [[place_grants]]
-amount_per_period_micros = 6221309212109
+amount_per_period_micros = 6221291022065
 part = "02070/at"
 
 [[place_grants]]
-amount_per_period_micros = 24018080777101
+amount_per_period_micros = 24040376760786
 part = "02090/at"
 
 [[place_grants]]
-amount_per_period_micros = 1582705641768
+amount_per_period_micros = 1582933641395
 part = "02100/at"
 
 [[place_grants]]
-amount_per_period_micros = 2527338511581
+amount_per_period_micros = 2527300412834
 part = "02105/at"
 
 [[place_grants]]
-amount_per_period_micros = 62048124826049
+amount_per_period_micros = 62051149820092
 part = "02110/at"
 
 [[place_grants]]
-amount_per_period_micros = 18498224384124
+amount_per_period_micros = 18511976271796
 part = "02122/at"
 
 [[place_grants]]
-amount_per_period_micros = 15707500667383
+amount_per_period_micros = 15708587232160
 part = "02130/at"
 
 [[place_grants]]
-amount_per_period_micros = 6822573661908
+amount_per_period_micros = 6822449401398
 part = "02150/at"
 
 [[place_grants]]
-amount_per_period_micros = 8957451159377
+amount_per_period_micros = 8957156753031
 part = "02158/at"
 
 [[place_grants]]
-amount_per_period_micros = 1688404661329
+amount_per_period_micros = 1688233231185
 part = "02164/at"
 
 [[place_grants]]
-amount_per_period_micros = 40495461344715
+amount_per_period_micros = 40519906103625
 part = "02170/at"
 
 [[place_grants]]
-amount_per_period_micros = 8627011769232
+amount_per_period_micros = 8629532633597
 part = "02180/at"
 
 [[place_grants]]
-amount_per_period_micros = 14146725026521
+amount_per_period_micros = 14146732489481
 part = "02185/at"
 
 [[place_grants]]
-amount_per_period_micros = 5119026484288
+amount_per_period_micros = 5119971889113
 part = "02188/at"
 
 [[place_grants]]
-amount_per_period_micros = 2357160770017
+amount_per_period_micros = 2357380781127
 part = "02195/at"
 
 [[place_grants]]
-amount_per_period_micros = 10694847386185
+amount_per_period_micros = 10694955320382
 part = "02198/at"
 
 [[place_grants]]
-amount_per_period_micros = 4916326961090
+amount_per_period_micros = 4917105741296
 part = "02220/at"
 
 [[place_grants]]
-amount_per_period_micros = 2821017150918
+amount_per_period_micros = 2821139524818
 part = "02230/at"
 
 [[place_grants]]
-amount_per_period_micros = 9326969698901
+amount_per_period_micros = 9326736248207
 part = "02240/at"
 
 [[place_grants]]
-amount_per_period_micros = 2335741417524
+amount_per_period_micros = 2336118042328
 part = "02275/at"
 
 [[place_grants]]
-amount_per_period_micros = 1372435810952
+amount_per_period_micros = 1372460038098
 part = "02282/at"
 
 [[place_grants]]
-amount_per_period_micros = 10763287330073
+amount_per_period_micros = 10762475973307
 part = "02290/at"
 
 [[place_grants]]
-amount_per_period_micros = 100220937674034
+amount_per_period_micros = 100234845441927
 part = "04013/above"
 
 [[place_grants]]
-amount_per_period_micros = 20132223991125
+amount_per_period_micros = 20131204075605
 part = "04019/above"
 
 [[place_grants]]
-amount_per_period_micros = 504017453126335
+amount_per_period_micros = 504133851981032
 part = "04019/below"
 
 [[place_grants]]
-amount_per_period_micros = 390672603295698
+amount_per_period_micros = 390694017669842
 part = "04025/above"
 
 [[place_grants]]
-amount_per_period_micros = 58215114810391
+amount_per_period_micros = 58249735436477
 part = "04025/below"
 
 [[place_grants]]
-amount_per_period_micros = 23593979417883
+amount_per_period_micros = 23622599671920
 part = "06019/above"
 
 [[place_grants]]
-amount_per_period_micros = 65439497746827
+amount_per_period_micros = 65629971635885
 part = "06019/below"
 
 [[place_grants]]
-amount_per_period_micros = 220310252258269
+amount_per_period_micros = 220846068155674
 part = "06029/above"
 
 [[place_grants]]
-amount_per_period_micros = 104681143868985
+amount_per_period_micros = 105035142868532
 part = "06029/below"
 
 [[place_grants]]
-amount_per_period_micros = 1083527040252702
+amount_per_period_micros = 1084077680553113
 part = "06067/above"
 
 [[place_grants]]
-amount_per_period_micros = 129983743496936
+amount_per_period_micros = 130252039303460
 part = "06067/below"
 
 [[place_grants]]
-amount_per_period_micros = 114363002712805
+amount_per_period_micros = 114396022796015
 part = "10003/above"
 
 [[place_grants]]
-amount_per_period_micros = 715846617255700
+amount_per_period_micros = 715415257538919
 part = "11001/at"
 
 [[place_grants]]
-amount_per_period_micros = 191014107551793
+amount_per_period_micros = 191240943815623
 part = "12071/above"
 
 [[place_grants]]
-amount_per_period_micros = 2405870258551
+amount_per_period_micros = 2423398815286
 part = "13051/above"
 
 [[place_grants]]
-amount_per_period_micros = 78033403351769
+amount_per_period_micros = 78099363788065
 part = "13245/above"
 
 [[place_grants]]
-amount_per_period_micros = 138397352391469
+amount_per_period_micros = 138570768062708
 part = "13245/below"
 
 [[place_grants]]
-amount_per_period_micros = 60290497632289
+amount_per_period_micros = 60324240241358
 part = "15001/at"
 
 [[place_grants]]
-amount_per_period_micros = 309072829277885
+amount_per_period_micros = 309157387449656
 part = "15003/at"
 
 [[place_grants]]
-amount_per_period_micros = 279914179772
+amount_per_period_micros = 279917360873
 part = "15005/at"
 
 [[place_grants]]
-amount_per_period_micros = 27111996888208
+amount_per_period_micros = 27114983060075
 part = "15007/at"
 
 [[place_grants]]
-amount_per_period_micros = 10836113350028
+amount_per_period_micros = 10869291156069
 part = "15009/at"
 
 [[place_grants]]
-amount_per_period_micros = 93367845719715
+amount_per_period_micros = 93400944789297
 part = "16001/above"
 
 [[place_grants]]
-amount_per_period_micros = 107596907648987
+amount_per_period_micros = 107619134205046
 part = "17119/above"
 
 [[place_grants]]
-amount_per_period_micros = 139806930820837
+amount_per_period_micros = 139900524133828
 part = "17201/above"
 
 [[place_grants]]
-amount_per_period_micros = 147769417542926
+amount_per_period_micros = 147820563965788
 part = "20177/above"
 
 [[place_grants]]
-amount_per_period_micros = 70882411218387
+amount_per_period_micros = 70874496874408
 part = "20177/below"
 
 [[place_grants]]
-amount_per_period_micros = 103870867779274
+amount_per_period_micros = 103824262103069
 part = "21067/above"
 
 [[place_grants]]
-amount_per_period_micros = 10484908857512
+amount_per_period_micros = 10588105438719
 part = "22019/above"
 
 [[place_grants]]
-amount_per_period_micros = 43733636543767
+amount_per_period_micros = 43839666656145
 part = "22033/above"
 
 [[place_grants]]
-amount_per_period_micros = 48556298302294
+amount_per_period_micros = 48605306090437
 part = "22051/below"
 
 [[place_grants]]
-amount_per_period_micros = 260487082725617
+amount_per_period_micros = 260566676153477
 part = "24005/above"
 
 [[place_grants]]
-amount_per_period_micros = 771352448020445
+amount_per_period_micros = 771300671486498
 part = "24005/below"
 
 [[place_grants]]
-amount_per_period_micros = 949870456400182
+amount_per_period_micros = 949971640088213
 part = "24031/above"
 
 [[place_grants]]
-amount_per_period_micros = 1362721357382683
+amount_per_period_micros = 1362491106258482
 part = "24031/below"
 
 [[place_grants]]
-amount_per_period_micros = 123584608374947
+amount_per_period_micros = 123630609512658
 part = "24043/above"
 
 [[place_grants]]
-amount_per_period_micros = 262473760257837
+amount_per_period_micros = 262469841532293
 part = "24043/below"
 
 [[place_grants]]
-amount_per_period_micros = 48170572339769
+amount_per_period_micros = 48431624294463
 part = "28049/above"
 
 [[place_grants]]
-amount_per_period_micros = 82248734433815
+amount_per_period_micros = 82323340335327
 part = "30111/above"
 
 [[place_grants]]
-amount_per_period_micros = 8326621548541
+amount_per_period_micros = 8478198172616
 part = "30111/below"
 
 [[place_grants]]
-amount_per_period_micros = 7404265970171
+amount_per_period_micros = 7480779948206
 part = "31055/below"
 
 [[place_grants]]
-amount_per_period_micros = 51708196839492
+amount_per_period_micros = 51861457296064
 part = "31109/above"
 
 [[place_grants]]
-amount_per_period_micros = 51919653375904
+amount_per_period_micros = 51936437259831
 part = "32031/above"
 
 [[place_grants]]
-amount_per_period_micros = 4306423918780
+amount_per_period_micros = 4316255959227
 part = "33009/above"
 
 [[place_grants]]
-amount_per_period_micros = 130859039928122
+amount_per_period_micros = 130969308077744
 part = "35001/above"
 
 [[place_grants]]
-amount_per_period_micros = 280721290842265
+amount_per_period_micros = 280781209389480
 part = "35001/below"
 
 [[place_grants]]
-amount_per_period_micros = 450211132673701
+amount_per_period_micros = 450270308041043
 part = "36001/above"
 
 [[place_grants]]
-amount_per_period_micros = 19848823030007
+amount_per_period_micros = 19891054751359
 part = "36029/above"
 
 [[place_grants]]
-amount_per_period_micros = 46854473790156
+amount_per_period_micros = 47001677834793
 part = "36047/above"
 
 [[place_grants]]
-amount_per_period_micros = 117704548025495
+amount_per_period_micros = 117799503770564
 part = "36067/above"
 
 [[place_grants]]
-amount_per_period_micros = 246944043564337
+amount_per_period_micros = 247103087297063
 part = "36067/below"
 
 [[place_grants]]
-amount_per_period_micros = 361677095585478
+amount_per_period_micros = 362167664170777
 part = "36081/at"
 
 [[place_grants]]
-amount_per_period_micros = 119007086872968
+amount_per_period_micros = 119120416543865
 part = "36119/below"
 
 [[place_grants]]
-amount_per_period_micros = 106353221164580
+amount_per_period_micros = 106463503698344
 part = "37051/above"
 
 [[place_grants]]
-amount_per_period_micros = 48889981724523
+amount_per_period_micros = 49132036556919
 part = "37051/below"
 
 [[place_grants]]
-amount_per_period_micros = 37886330175121
+amount_per_period_micros = 37937463528080
 part = "37183/above"
 
 [[place_grants]]
-amount_per_period_micros = 19837418771989
+amount_per_period_micros = 19832320814099
 part = "39113/below"
 
 [[place_grants]]
-amount_per_period_micros = 158426015775691
+amount_per_period_micros = 158486666075361
 part = "40031/above"
 
 [[place_grants]]
-amount_per_period_micros = 66183770196299
+amount_per_period_micros = 66206783181740
 part = "40031/below"
 
 [[place_grants]]
-amount_per_period_micros = 450660945956678
+amount_per_period_micros = 450705165263618
 part = "40109/above"
 
 [[place_grants]]
-amount_per_period_micros = 70631258280846
+amount_per_period_micros = 70643385992476
 part = "40109/below"
 
 [[place_grants]]
-amount_per_period_micros = 15704414959384
+amount_per_period_micros = 15715412383579
 part = "45019/above"
 
 [[place_grants]]
-amount_per_period_micros = 327456447774231
+amount_per_period_micros = 327494736470125
 part = "45079/above"
 
 [[place_grants]]
-amount_per_period_micros = 9227377289339
+amount_per_period_micros = 9256784646165
 part = "46099/above"
 
 [[place_grants]]
-amount_per_period_micros = 695322351749
+amount_per_period_micros = 695417748037
 part = "48141/above"
 
 [[place_grants]]
-amount_per_period_micros = 410759234167172
+amount_per_period_micros = 410813344089715
 part = "48141/below"
 
 [[place_grants]]
-amount_per_period_micros = 123657626485272
+amount_per_period_micros = 123768890801131
 part = "48215/above"
 
 [[place_grants]]
-amount_per_period_micros = 52850148105988
+amount_per_period_micros = 52865126717981
 part = "48479/at"
 
 [[place_grants]]
-amount_per_period_micros = 171540097218700
+amount_per_period_micros = 171711711942302
 part = "49035/below"
 
 [[place_grants]]
-amount_per_period_micros = 48877693040836
+amount_per_period_micros = 48925349246608
 part = "49053/above"
 
 [[place_grants]]
-amount_per_period_micros = 67622135618108
+amount_per_period_micros = 67624035765488
 part = "51013/above"
 
 [[place_grants]]
-amount_per_period_micros = 259117935460222
+amount_per_period_micros = 258962693287930
 part = "51013/below"
 
 [[place_grants]]
-amount_per_period_micros = 48578228736909
+amount_per_period_micros = 48571120861100
 part = "51041/above"
 
 [[place_grants]]
-amount_per_period_micros = 561852799300856
+amount_per_period_micros = 561120630078842
 part = "51059/above"
 
 [[place_grants]]
-amount_per_period_micros = 434888569028471
+amount_per_period_micros = 434812284935623
 part = "51059/below"
 
 [[place_grants]]
-amount_per_period_micros = 179288424010161
+amount_per_period_micros = 179305498988565
 part = "51810/above"
 
 [[place_grants]]
-amount_per_period_micros = 60709372509788
+amount_per_period_micros = 60734142353051
 part = "51810/below"
 
 [[place_grants]]
-amount_per_period_micros = 342904216422171
+amount_per_period_micros = 343004141193878
 part = "53053/at"
 
 [[place_grants]]
-amount_per_period_micros = 360742130446227
+amount_per_period_micros = 360843882852192
 part = "53061/above"
 
 [[place_grants]]
-amount_per_period_micros = 105254129795269
+amount_per_period_micros = 105456909982987
 part = "53063/above"
 
 [[place_grants]]
-amount_per_period_micros = 75034841919103
+amount_per_period_micros = 75203827598063
 part = "53063/below"
 
 [[place_grants]]
-amount_per_period_micros = 62883273216974
+amount_per_period_micros = 62938748393768
 part = "54039/above"
 
 [[place_grants]]
-amount_per_period_micros = 63662372545548
+amount_per_period_micros = 63685109903987
 part = "56021/above"
 
 [[place_grants]]
-amount_per_period_micros = 99778033517204
+amount_per_period_micros = 99811618677072
 part = "56021/below"
 
 # Designed time accounting. Domestic eligibility uses ACS age 16+ controls;
@@ -596,21 +596,21 @@ handling_hours = 2
 handling_units = 21
 kind = "storable"
 label = "Food for one person for a day"
-maximum_price_micros = 6940368
-minimum_price_micros = 433773
-opening_price_micros = 1735092
-price_step_micros = 43377
+maximum_price_micros = 6935144
+minimum_price_micros = 433446
+opening_price_micros = 1733786
+price_step_micros = 43344
 unit_label = "person-day food"
 
 [commodity.resources]
 cargo_class = "dry_bulk"
-grams_per_unit = 746
+grams_per_unit = 745
 kind = "storable"
 label = "A minute of extraction's output"
-maximum_price_micros = 11929548
-minimum_price_micros = 745596
-opening_price_micros = 2982387
-price_step_micros = 74559
+maximum_price_micros = 11927396
+minimum_price_micros = 745462
+opening_price_micros = 2981849
+price_step_micros = 74546
 unit_label = "extraction minute"
 
 [commodity.materials]
@@ -620,61 +620,61 @@ handling_hours = 2
 handling_units = 9
 kind = "storable"
 label = "Supplies for one household for a day"
-maximum_price_micros = 16250108
-minimum_price_micros = 1015631
-opening_price_micros = 4062527
-price_step_micros = 101563
+maximum_price_micros = 16221364
+minimum_price_micros = 1013835
+opening_price_micros = 4055341
+price_step_micros = 101383
 unit_label = "household-day supplies"
 
 [commodity.equipment]
 cargo_class = "general"
-grams_per_unit = 48990227
+grams_per_unit = 48976735
 kind = "storable"
 label = "One machine"
-maximum_price_micros = 3135374514328
-minimum_price_micros = 195960907145
-opening_price_micros = 783843628582
-price_step_micros = 19596090714
+maximum_price_micros = 3134511067792
+minimum_price_micros = 195906941737
+opening_price_micros = 783627766948
+price_step_micros = 19590694173
 unit_label = "machine"
 
 [commodity.utility]
 grams_per_unit = 0
 kind = "utility"
 label = "Utility for one person for a day"
-maximum_price_micros = 4160692
-minimum_price_micros = 260043
-opening_price_micros = 1040173
-price_step_micros = 26004
+maximum_price_micros = 4291164
+minimum_price_micros = 268197
+opening_price_micros = 1072791
+price_step_micros = 26819
 unit_label = "person-day utility"
 
 [commodity.housing]
 grams_per_unit = 0
 kind = "utility"
 label = "Housing for one household for a day"
-maximum_price_micros = 27582732
-minimum_price_micros = 1723920
-opening_price_micros = 6895683
-price_step_micros = 172392
+maximum_price_micros = 27525380
+minimum_price_micros = 1720336
+opening_price_micros = 6881345
+price_step_micros = 172033
 unit_label = "household-day housing"
 
 [commodity.household_services]
 grams_per_unit = 0
 kind = "service"
 label = "A day's care and schooling for one person"
-maximum_price_micros = 89383080
-minimum_price_micros = 5586442
-opening_price_micros = 22345770
-price_step_micros = 558644
+maximum_price_micros = 89298316
+minimum_price_micros = 5581144
+opening_price_micros = 22324579
+price_step_micros = 558114
 unit_label = "person-day care"
 
 [commodity.business_services]
 grams_per_unit = 0
 kind = "utility"
 label = "Business support, a day's food's worth"
-maximum_price_micros = 6940368
-minimum_price_micros = 433773
-opening_price_micros = 1735092
-price_step_micros = 43377
+maximum_price_micros = 6935144
+minimum_price_micros = 433446
+opening_price_micros = 1733786
+price_step_micros = 43344
 unit_label = "business service unit"
 
 [commodity.public_provision]
@@ -694,58 +694,58 @@ handling_hours = 2
 handling_units = 21
 kind = "storable"
 label = "Consumer goods, a day's food's worth"
-maximum_price_micros = 6940368
-minimum_price_micros = 433773
-opening_price_micros = 1735092
-price_step_micros = 43377
+maximum_price_micros = 6935144
+minimum_price_micros = 433446
+opening_price_micros = 1733786
+price_step_micros = 43344
 unit_label = "consumer goods bundle"
 
 [commodity.leisure]
 grams_per_unit = 0
 kind = "service"
 label = "Leisure and hospitality, a day's food's worth"
-maximum_price_micros = 6940368
-minimum_price_micros = 433773
-opening_price_micros = 1735092
-price_step_micros = 43377
+maximum_price_micros = 6935144
+minimum_price_micros = 433446
+opening_price_micros = 1733786
+price_step_micros = 43344
 unit_label = "leisure unit"
 
 [commodity.resource_deposit]
-grams_per_unit = 746
+grams_per_unit = 745
 kind = "storable"
 label = "Finite extractable reserve"
 unit_label = "extraction minute"
 
 [process.food]
-inputs = { business_services = 1287, consumer_goods = 77, household_services = 2, housing = 59, leisure = 17, materials = 211, resources = 34, utility = 198 }
+inputs = { business_services = 1284, consumer_goods = 77, household_services = 2, housing = 59, leisure = 17, materials = 211, resources = 34, utility = 199 }
 labor_hours_per_batch = 124
-margin_bps = 1756
+margin_bps = 1755
 output = "food"
 output_units_per_batch = 5000
 
 [process.extraction]
-inputs = { business_services = 7800, consumer_goods = 304, food = 24, household_services = 2, housing = 276, leisure = 40, materials = 447, resource_deposit = 10000, utility = 729 }
+inputs = { business_services = 7789, consumer_goods = 304, food = 24, household_services = 2, housing = 276, leisure = 40, materials = 448, resource_deposit = 10000, utility = 732 }
 labor_hours_per_batch = 167
-margin_bps = 752
+margin_bps = 751
 output = "resources"
 output_units_per_batch = 10000
 
 [process.energy_utilities]
-inputs = { consumer_goods = 472, food = 6, materials = 259, resources = 7558 }
-labor_hours_per_batch = 279
-margin_bps = 3102
+inputs = { consumer_goods = 462, food = 6, materials = 254, resources = 8413 }
+labor_hours_per_batch = 273
+margin_bps = 2812
 output = "utility"
 output_units_per_batch = 50000
 
 [process.manufacturing]
-inputs = { business_services = 3031, consumer_goods = 195, food = 177, household_services = 8, housing = 151, leisure = 50, resources = 200, utility = 443 }
+inputs = { business_services = 3021, consumer_goods = 195, food = 177, household_services = 8, housing = 150, leisure = 50, resources = 200, utility = 445 }
 labor_hours_per_batch = 248
 margin_bps = 1455
 output = "materials"
 output_units_per_batch = 5000
 
 [process.capital_goods]
-inputs = { business_services = 77456, consumer_goods = 8406, household_services = 83, housing = 3466, leisure = 529, materials = 16872, resources = 507, utility = 3637 }
+inputs = { business_services = 77347, consumer_goods = 8410, household_services = 83, housing = 3468, leisure = 529, materials = 16904, resources = 507, utility = 3653 }
 labor_hours_per_batch = 8214
 margin_bps = 1503
 output = "equipment"
@@ -754,40 +754,40 @@ output_units_per_batch = 1
 [process.construction_housing]
 inputs = { consumer_goods = 49, food = 1, materials = 100, resources = 15 }
 labor_hours_per_batch = 48
-margin_bps = 4652
+margin_bps = 4630
 output = "housing"
 output_units_per_batch = 500
 
 [process.household_services]
-inputs = { business_services = 1586, consumer_goods = 97, food = 27, housing = 149, materials = 71, resources = 7, utility = 70 }
+inputs = { business_services = 1583, consumer_goods = 97, food = 27, housing = 149, materials = 71, utility = 88 }
 labor_hours_per_batch = 407
 margin_bps = 322
 output = "household_services"
 output_units_per_batch = 800
 
 [process.business_services]
-inputs = { consumer_goods = 248, food = 10, materials = 159, resources = 37 }
-labor_hours_per_batch = 507
-margin_bps = 2462
+inputs = { consumer_goods = 249, food = 10, materials = 160 }
+labor_hours_per_batch = 508
+margin_bps = 2484
 output = "business_services"
 output_units_per_batch = 20000
 
 [process.public_provisioning]
-inputs = { business_services = 1892, consumer_goods = 111, food = 87, housing = 186, materials = 72, resources = 24, utility = 249 }
+inputs = { business_services = 1889, consumer_goods = 111, food = 87, housing = 186, materials = 72, resources = 24, utility = 250 }
 labor_hours_per_batch = 71
 output = "public_provision"
 output_units_per_batch = 16
 
 [process.consumer_goods]
-inputs = { business_services = 2025, food = 10, household_services = 2, housing = 68, leisure = 22, materials = 779, resources = 11, utility = 96 }
+inputs = { business_services = 2021, food = 10, household_services = 2, housing = 68, leisure = 22, materials = 780, resources = 11, utility = 97 }
 labor_hours_per_batch = 213
 margin_bps = 1460
 output = "consumer_goods"
 output_units_per_batch = 10000
 
 [process.leisure_hospitality]
-inputs = { business_services = 1534, consumer_goods = 33, food = 158, housing = 101, materials = 32, resources = 8, utility = 110 }
-labor_hours_per_batch = 278
+inputs = { business_services = 1531, consumer_goods = 33, food = 158, housing = 101, materials = 32, utility = 131 }
+labor_hours_per_batch = 277
 margin_bps = 467
 output = "leisure"
 output_units_per_batch = 5000
@@ -838,13 +838,13 @@ units_per_basis = 38
 basis = "persons"
 good = "food"
 tier = "comfort"
-units_per_basis = 22
+units_per_basis = 21
 
 [[household_wants]]
 basis = "persons"
 good = "household_services"
 tier = "comfort"
-units_per_basis = 36
+units_per_basis = 37
 
 [[household_wants]]
 basis = "persons"
@@ -868,7 +868,7 @@ units_per_basis = 23
 basis = "persons"
 good = "business_services"
 tier = "luxury"
-units_per_basis = 109
+units_per_basis = 108
 
 [[household_wants]]
 basis = "persons"
@@ -880,13 +880,13 @@ units_per_basis = 39
 basis = "persons"
 good = "food"
 tier = "luxury"
-units_per_basis = 14
+units_per_basis = 16
 
 [[household_wants]]
 basis = "persons"
 good = "household_services"
 tier = "luxury"
-units_per_basis = 26
+units_per_basis = 25
 
 [[household_wants]]
 basis = "persons"
@@ -898,7 +898,7 @@ units_per_basis = 7
 basis = "persons"
 good = "leisure"
 tier = "luxury"
-units_per_basis = 1443
+units_per_basis = 1444
 
 [[household_wants]]
 basis = "persons"
@@ -922,8 +922,8 @@ participation_bps = 4500
 opening_employment_bps = 9000
 persons_per_household = 3
 wage_fraction_bps = 8333
-export_bps = { business_services = 1552, consumer_goods = 785, equipment = 0, food = 758, materials = 1184, resources = 1788 }
-function_weights_bps = [1504, 320, 674, 280, 1922, 70, 52, 232, 3815, 10, 436, 685]
+export_bps = { business_services = 1561, consumer_goods = 790, equipment = 0, food = 777, materials = 1194, resources = 1692 }
+function_weights_bps = [1506, 320, 674, 280, 1907, 70, 54, 228, 3830, 10, 436, 685]
 price_scale_bps = 10000
 
 [counterpart."mexico"]
@@ -931,8 +931,8 @@ participation_bps = 4500
 opening_employment_bps = 9000
 persons_per_household = 3
 wage_fraction_bps = 2916
-export_bps = { business_services = 308, consumer_goods = 156, equipment = 0, food = 150, materials = 235, resources = 355 }
-function_weights_bps = [1608, 275, 670, 239, 1922, 70, 50, 231, 3827, 9, 414, 685]
+export_bps = { business_services = 309, consumer_goods = 156, equipment = 0, food = 154, materials = 236, resources = 335 }
+function_weights_bps = [1611, 275, 670, 239, 1907, 69, 51, 227, 3842, 9, 415, 685]
 price_scale_bps = 10000
 
 [counterpart."china"]
@@ -940,8 +940,8 @@ participation_bps = 4500
 opening_employment_bps = 9000
 persons_per_household = 3
 wage_fraction_bps = 4166
-export_bps = { business_services = 31, consumer_goods = 16, equipment = 0, food = 15, materials = 24, resources = 36 }
-function_weights_bps = [1622, 256, 669, 220, 1922, 69, 49, 227, 3874, 9, 398, 685]
+export_bps = { business_services = 31, consumer_goods = 16, equipment = 0, food = 15, materials = 24, resources = 34 }
+function_weights_bps = [1624, 256, 669, 220, 1907, 69, 50, 224, 3889, 9, 398, 685]
 price_scale_bps = 10000
 
 [counterpart."russia"]
@@ -949,8 +949,8 @@ participation_bps = 4500
 opening_employment_bps = 9000
 persons_per_household = 3
 wage_fraction_bps = 4583
-export_bps = { business_services = 351, consumer_goods = 177, equipment = 0, food = 171, materials = 268, resources = 404 }
-function_weights_bps = [1603, 275, 669, 238, 1922, 70, 50, 229, 3838, 9, 412, 685]
+export_bps = { business_services = 350, consumer_goods = 177, equipment = 0, food = 174, materials = 267, resources = 379 }
+function_weights_bps = [1606, 275, 670, 238, 1907, 69, 50, 226, 3853, 9, 412, 685]
 price_scale_bps = 10000
 
 [counterpart."india"]
@@ -958,8 +958,8 @@ participation_bps = 4500
 opening_employment_bps = 9000
 persons_per_household = 3
 wage_fraction_bps = 2083
-export_bps = { business_services = 30, consumer_goods = 15, equipment = 0, food = 14, materials = 23, resources = 34 }
-function_weights_bps = [1622, 256, 669, 220, 1922, 69, 49, 228, 3872, 9, 399, 685]
+export_bps = { business_services = 30, consumer_goods = 15, equipment = 0, food = 15, materials = 23, resources = 32 }
+function_weights_bps = [1625, 256, 669, 220, 1907, 69, 50, 224, 3887, 9, 399, 685]
 price_scale_bps = 10000
 
 [counterpart."japan"]
@@ -967,8 +967,8 @@ participation_bps = 4500
 opening_employment_bps = 9000
 persons_per_household = 3
 wage_fraction_bps = 9166
-export_bps = { business_services = 558, consumer_goods = 282, equipment = 0, food = 272, materials = 425, resources = 642 }
-function_weights_bps = [1579, 276, 670, 241, 1922, 70, 49, 229, 3861, 9, 409, 685]
+export_bps = { business_services = 559, consumer_goods = 283, equipment = 0, food = 278, materials = 428, resources = 606 }
+function_weights_bps = [1581, 276, 671, 241, 1907, 69, 50, 225, 3876, 9, 410, 685]
 price_scale_bps = 10000
 
 [counterpart."european_union"]
@@ -976,8 +976,8 @@ participation_bps = 4500
 opening_employment_bps = 9000
 persons_per_household = 3
 wage_fraction_bps = 9166
-export_bps = { business_services = 150, consumer_goods = 76, equipment = 0, food = 73, materials = 114, resources = 173 }
-function_weights_bps = [1612, 260, 669, 224, 1922, 69, 49, 227, 3874, 9, 400, 685]
+export_bps = { business_services = 150, consumer_goods = 76, equipment = 0, food = 75, materials = 115, resources = 163 }
+function_weights_bps = [1614, 260, 669, 224, 1907, 69, 50, 224, 3889, 9, 400, 685]
 price_scale_bps = 10000
 
 [counterpart."remaining_europe"]
@@ -985,8 +985,8 @@ participation_bps = 4500
 opening_employment_bps = 9000
 persons_per_household = 3
 wage_fraction_bps = 5833
-export_bps = { business_services = 360, consumer_goods = 182, equipment = 0, food = 176, materials = 274, resources = 414 }
-function_weights_bps = [1599, 274, 669, 236, 1922, 70, 49, 229, 3848, 9, 410, 685]
+export_bps = { business_services = 359, consumer_goods = 182, equipment = 0, food = 179, materials = 275, resources = 390 }
+function_weights_bps = [1602, 274, 670, 236, 1908, 69, 50, 225, 3862, 9, 410, 685]
 price_scale_bps = 10000
 
 [counterpart."latin_america_caribbean"]
@@ -994,8 +994,8 @@ participation_bps = 4500
 opening_employment_bps = 9000
 persons_per_household = 3
 wage_fraction_bps = 2916
-export_bps = { business_services = 73, consumer_goods = 37, equipment = 0, food = 36, materials = 56, resources = 84 }
-function_weights_bps = [1620, 259, 669, 223, 1922, 69, 49, 228, 3866, 9, 401, 685]
+export_bps = { business_services = 73, consumer_goods = 37, equipment = 0, food = 36, materials = 56, resources = 79 }
+function_weights_bps = [1623, 259, 669, 223, 1907, 69, 50, 224, 3881, 9, 401, 685]
 price_scale_bps = 10000
 
 [counterpart."west_asia_north_africa"]
@@ -1003,8 +1003,8 @@ participation_bps = 4500
 opening_employment_bps = 9000
 persons_per_household = 3
 wage_fraction_bps = 3333
-export_bps = { business_services = 65, consumer_goods = 33, equipment = 0, food = 32, materials = 50, resources = 75 }
-function_weights_bps = [1620, 258, 669, 222, 1922, 69, 49, 228, 3868, 9, 401, 685]
+export_bps = { business_services = 65, consumer_goods = 33, equipment = 0, food = 33, materials = 50, resources = 71 }
+function_weights_bps = [1622, 259, 669, 222, 1907, 69, 50, 224, 3883, 9, 401, 685]
 price_scale_bps = 10000
 
 [counterpart."sub_saharan_africa"]
@@ -1012,8 +1012,8 @@ participation_bps = 4500
 opening_employment_bps = 9000
 persons_per_household = 3
 wage_fraction_bps = 1666
-export_bps = { business_services = 36, consumer_goods = 18, equipment = 0, food = 18, materials = 27, resources = 41 }
-function_weights_bps = [1622, 256, 669, 221, 1922, 69, 49, 228, 3870, 9, 400, 685]
+export_bps = { business_services = 36, consumer_goods = 18, equipment = 0, food = 18, materials = 28, resources = 39 }
+function_weights_bps = [1624, 256, 669, 222, 1907, 69, 50, 224, 3885, 9, 400, 685]
 price_scale_bps = 10000
 
 [counterpart."remaining_asia_pacific"]
@@ -1021,8 +1021,8 @@ participation_bps = 4500
 opening_employment_bps = 9000
 persons_per_household = 3
 wage_fraction_bps = 3750
-export_bps = { business_services = 33, consumer_goods = 17, equipment = 0, food = 16, materials = 25, resources = 38 }
-function_weights_bps = [1621, 256, 668, 220, 1922, 69, 49, 228, 3874, 9, 399, 685]
+export_bps = { business_services = 33, consumer_goods = 17, equipment = 0, food = 17, materials = 25, resources = 36 }
+function_weights_bps = [1624, 256, 669, 220, 1907, 69, 50, 224, 3888, 9, 399, 685]
 price_scale_bps = 10000
 
 # A dependency opens with the persons its source counts. Nobody has counted residents in the
@@ -1033,7 +1033,7 @@ opening_employment_bps = 9000
 persons_per_household = 3
 wage_fraction_bps = 10000
 export_bps = { business_services = 0, consumer_goods = 0, equipment = 0, food = 0, materials = 0, resources = 0 }
-function_weights_bps = [1623, 254, 668, 219, 1922, 69, 49, 227, 3878, 9, 397, 685]
+function_weights_bps = [1626, 254, 669, 219, 1907, 69, 50, 223, 3892, 9, 397, 685]
 price_scale_bps = 10000
 
 # Designed terms captured in existing NationalGamePolicy artifact.
@@ -1266,113 +1266,113 @@ evidence_class = "Designed"
 
 # Luxury scales: an account whose money passes its three tiers buys its luxuries again (call 20).
 [luxury_scale.by_account]
-"02013/at:no-earner-owner" = 24871
-"02016/at:earning-owner" = 10416
-"02016/at:no-earner-owner" = 30172
-"02060/at:no-earner-owner" = 12418
-"02068/at:earning-owner" = 14929
-"02068/at:no-earner-owner" = 24421
-"02164/at:earning-owner" = 11391
-"02185/at:no-earner-owner" = 11190
-"02230/at:no-earner-owner" = 12225
-"04013/below:no-earner-owner" = 11036
-"06037/at:no-earner-owner" = 10815
-"06059/at:no-earner-owner" = 12218
-"06073/at:no-earner-owner" = 12846
-"06075/at:earning-owner" = 23475
-"06075/at:no-earner-owner" = 34026
-"06085/below:earning-better-paid-forty" = 13956
-"06085/below:earning-owner" = 33318
-"06085/below:no-earner-owner" = 35764
-"08031/above:earning-owner" = 11914
-"08031/above:no-earner-owner" = 14813
-"08031/below:earning-owner" = 11973
-"08031/below:no-earner-owner" = 18224
-"09110/above:earning-owner" = 11824
-"09110/above:no-earner-owner" = 12498
-"09190/below:earning-owner" = 19939
-"09190/below:no-earner-owner" = 35687
-"10003/below:earning-owner" = 12663
-"11001/at:earning-owner" = 12075
-"11001/at:no-earner-owner" = 12374
-"12011/at:no-earner-owner" = 13317
-"12086/above:no-earner-owner" = 13660
-"12086/below:no-earner-owner" = 15416
-"13121/at:earning-owner" = 15723
-"13121/at:no-earner-owner" = 22485
-"16001/below:no-earner-owner" = 10369
-"17031:earning-owner" = 12471
-"17031:no-earner-owner" = 13966
-"17043/above:earning-owner" = 12309
-"17043/above:no-earner-owner" = 13613
-"18097/above:earning-owner" = 11251
-"20091/below:earning-owner" = 11350
-"20091/below:no-earner-owner" = 17068
-"23005/below:no-earner-owner" = 11218
-"24031/below:earning-owner" = 12184
-"24031/below:no-earner-owner" = 12989
-"25007/at:no-earner-owner" = 16006
-"25017/below:earning-owner" = 20269
-"25017/below:no-earner-owner" = 19322
-"25019/at:no-earner-owner" = 22869
-"25025/at:earning-better-paid-forty" = 10453
-"25025/at:earning-owner" = 25667
-"25025/at:no-earner-owner" = 26586
-"26125/below:no-earner-owner" = 11602
-"27053/above:earning-owner" = 12134
-"27053/above:no-earner-owner" = 12276
-"29095/above:earning-owner" = 10544
+"02013/at:no-earner-owner" = 24901
+"02016/at:earning-owner" = 10413
+"02016/at:no-earner-owner" = 30239
+"02060/at:no-earner-owner" = 12400
+"02068/at:earning-owner" = 14916
+"02068/at:no-earner-owner" = 24457
+"02164/at:earning-owner" = 11413
+"02185/at:no-earner-owner" = 11200
+"02230/at:no-earner-owner" = 12195
+"04013/below:no-earner-owner" = 11031
+"06037/at:no-earner-owner" = 10820
+"06059/at:no-earner-owner" = 12232
+"06073/at:no-earner-owner" = 12862
+"06075/at:earning-owner" = 23621
+"06075/at:no-earner-owner" = 34267
+"06085/below:earning-better-paid-forty" = 13971
+"06085/below:earning-owner" = 33495
+"06085/below:no-earner-owner" = 36027
+"08031/above:earning-owner" = 11926
+"08031/above:no-earner-owner" = 14852
+"08031/below:earning-owner" = 11980
+"08031/below:no-earner-owner" = 18265
+"09110/above:earning-owner" = 11842
+"09110/above:no-earner-owner" = 12525
+"09190/below:earning-owner" = 20025
+"09190/below:no-earner-owner" = 35903
+"10003/below:earning-owner" = 12680
+"11001/at:earning-owner" = 12111
+"11001/at:no-earner-owner" = 12419
+"12011/at:no-earner-owner" = 13324
+"12086/above:no-earner-owner" = 13668
+"12086/below:no-earner-owner" = 15440
+"13121/at:earning-owner" = 15780
+"13121/at:no-earner-owner" = 22598
+"16001/below:no-earner-owner" = 10354
+"17031:earning-owner" = 12493
+"17031:no-earner-owner" = 14000
+"17043/above:earning-owner" = 12300
+"17043/above:no-earner-owner" = 13617
+"18097/above:earning-owner" = 11237
+"20091/below:earning-owner" = 11354
+"20091/below:no-earner-owner" = 17093
+"23005/below:no-earner-owner" = 11212
+"24031/below:earning-owner" = 12194
+"24031/below:no-earner-owner" = 13007
+"25007/at:no-earner-owner" = 16021
+"25017/below:earning-owner" = 20357
+"25017/below:no-earner-owner" = 19420
+"25019/at:no-earner-owner" = 22909
+"25025/at:earning-better-paid-forty" = 10445
+"25025/at:earning-owner" = 25808
+"25025/at:no-earner-owner" = 26773
+"26125/below:no-earner-owner" = 11601
+"27053/above:earning-owner" = 12143
+"27053/above:no-earner-owner" = 12291
+"29095/above:earning-owner" = 10537
 "29189/above:earning-owner" = 10213
-"29189/above:no-earner-owner" = 12868
-"30111/below:no-earner-owner" = 11248
-"31055/above:earning-owner" = 10043
-"31109/below:no-earner-owner" = 10433
-"33011/above:no-earner-owner" = 12983
-"33011/below:earning-owner" = 11118
-"33011/below:no-earner-owner" = 12267
-"34003/above:earning-owner" = 10400
-"34003/above:no-earner-owner" = 11790
-"34003/below:no-earner-owner" = 12012
-"36061/at:earning-owner" = 18345
-"36061/at:no-earner-owner" = 40365
-"36119/above:earning-owner" = 10790
-"36119/above:no-earner-owner" = 14247
-"37119/below:earning-owner" = 12012
-"37119/below:no-earner-owner" = 18891
-"37183/below:earning-owner" = 10627
-"37183/below:no-earner-owner" = 13636
-"38017/below:no-earner-owner" = 10534
-"39049/above:earning-owner" = 10242
-"39049/above:no-earner-owner" = 10011
-"39061/above:earning-owner" = 10539
-"39061/above:no-earner-owner" = 11353
+"29189/above:no-earner-owner" = 12876
+"30111/below:no-earner-owner" = 11224
+"31055/above:earning-owner" = 10031
+"31109/below:no-earner-owner" = 10419
+"33011/above:no-earner-owner" = 12990
+"33011/below:earning-owner" = 11119
+"33011/below:no-earner-owner" = 12274
+"34003/above:earning-owner" = 10412
+"34003/above:no-earner-owner" = 11804
+"34003/below:no-earner-owner" = 12026
+"36061/at:earning-owner" = 18470
+"36061/at:no-earner-owner" = 40641
+"36119/above:earning-owner" = 10800
+"36119/above:no-earner-owner" = 14289
+"37119/below:earning-owner" = 12026
+"37119/below:no-earner-owner" = 18949
+"37183/below:earning-owner" = 10630
+"37183/below:no-earner-owner" = 13665
+"38017/below:no-earner-owner" = 10503
+"39049/above:earning-owner" = 10230
+"39049/above:no-earner-owner" = 10001
+"39061/above:earning-owner" = 10534
+"39061/above:no-earner-owner" = 11352
 "41051/below:earning-owner" = 11617
-"41051/below:no-earner-owner" = 12445
-"42003/below:no-earner-owner" = 10189
-"42101/above:earning-owner" = 10539
+"41051/below:no-earner-owner" = 12450
+"42003/below:no-earner-owner" = 10194
+"42101/above:earning-owner" = 10545
 "42101/below:earning-owner" = 10159
-"42101/below:no-earner-owner" = 13518
-"45019/below:no-earner-owner" = 10148
-"47037/below:no-earner-owner" = 11146
-"48085/below:earning-owner" = 15783
-"48085/below:no-earner-owner" = 20522
-"48113/at:earning-owner" = 12248
-"48113/at:no-earner-owner" = 16006
-"48201/at:earning-owner" = 12944
-"48201/at:no-earner-owner" = 12063
-"48439/above:no-earner-owner" = 10959
-"48439/below:no-earner-owner" = 10658
-"48453/above:earning-owner" = 15794
-"48453/above:no-earner-owner" = 19707
-"48453/below:earning-owner" = 10339
-"48453/below:no-earner-owner" = 14884
-"49035/above:no-earner-owner" = 15262
-"50007/below:no-earner-owner" = 11255
-"51013/below:earning-owner" = 27269
-"51013/below:no-earner-owner" = 23628
-"51059/above:earning-owner" = 15403
-"51059/above:no-earner-owner" = 19106
-"53033/at:earning-owner" = 22583
-"53033/at:no-earner-owner" = 31635
-"53055/at:no-earner-owner" = 10683
-"55025/below:no-earner-owner" = 10171
+"42101/below:no-earner-owner" = 13540
+"45019/below:no-earner-owner" = 10140
+"47037/below:no-earner-owner" = 11142
+"48085/below:earning-owner" = 15820
+"48085/below:no-earner-owner" = 20578
+"48113/at:earning-owner" = 12259
+"48113/at:no-earner-owner" = 16046
+"48201/at:earning-owner" = 12936
+"48201/at:no-earner-owner" = 12053
+"48439/above:no-earner-owner" = 10944
+"48439/below:no-earner-owner" = 10638
+"48453/above:earning-owner" = 15828
+"48453/above:no-earner-owner" = 19760
+"48453/below:earning-owner" = 10327
+"48453/below:no-earner-owner" = 14876
+"49035/above:no-earner-owner" = 15278
+"50007/below:no-earner-owner" = 11256
+"51013/below:earning-owner" = 27368
+"51013/below:no-earner-owner" = 23707
+"51059/above:earning-owner" = 15454
+"51059/above:no-earner-owner" = 19179
+"53033/at:earning-owner" = 22693
+"53033/at:no-earner-owner" = 31833
+"53055/at:no-earner-owner" = 10676
+"55025/below:no-earner-owner" = 10159

@@ -1,0 +1,70 @@
+ADR413_imperial_rent_has_a_sign_that_burns:
+  status: accepted
+  date: '2026-12-24'
+  title: Imperial rent is shown by one sign, a horned iron Φ with fire behind it, whose light, brightness and cracks are three of its numbers, and nothing else in the game may glow
+  issue: PER-372
+  evidence_class: Design (a drawing of numbers the class rules give; no number, rule or saved byte changes)
+  authority:
+    - >-
+      Director, 2026-12-24: "In Babylon, we want the imperial rent to be [phi],
+      and we want that to be very prominent. So you can make it like
+      three-dimensional, glowing, sinister-looking. ... I just wanted to make it
+      look very fancy and intimidating and mathematical, but also that is like the
+      constant, or the symbol we decided for it."
+    - >-
+      Director, 2026-12-24, shown three pictures and a clip and asked "Should I
+      build Φ into the game the way it's drawn?": "Build it".
+    - >-
+      Director, 2026-12-24, on the class rules: pay is read at the world's average
+      (the ruling and its rules are the ontology's, ADR420 to ADR424).
+  context: |
+    The kit prints: flat paper, flat ink, square corners, no glow and no depth.
+    That makes one table of every screen (ADR410), and it leaves no thing on the
+    table louder than another. Imperial rent is what the game is about, and it had
+    only a number in a line.
+  decision: |
+    I1. One sign, wherever imperial rent is shown. It is an iron Φ with a sheet of
+    fire behind it, and every part is a number: the iron's own circle, always one
+    size, is V, every hour worked on the clock and at home; the area of the light
+    is W, what the pay is worth in hours at the world's average pay, on the same scale;
+    what burns past the iron is Φ, W less V. Where people get less than they work
+    the light is caught inside the ring.
+
+    I2. How bright it burns is Φ in hours against the brightest it is measured by,
+    which in the county is what the campaign opened with. The iron cracks red, and
+    shivers, with the share of Φ lost against the best of its last two years. That
+    share is read over years and never from turn to turn.
+
+    I3. A number in words always stands beside it. The light is drawn at no more
+    than four times the ring, so that it stays in its picture, and the number goes
+    on. Where the hours are not known, as in a save from before the class rules, no
+    sign is drawn: an unlit one would read as none. Where the class rules give W and
+    Φ, the screen takes both from them and works out neither.
+
+    I4. No Φ with a number goes on a screen of the game until the class rules read
+    pay at the world's average. The gallery's `rent` page shows the sign with
+    made-up numbers that say so.
+
+    I5. Φ alone may glow, have depth and move by itself, and it brings its own dark
+    ground. No other part of the interface takes this exception, or Φ stops
+    standing out.
+
+    I6. With less motion on, the sign stands still and changes at once. Size,
+    brightness and cracks still tell all three numbers.
+
+    I7. The iron is forged ahead of time by `make_sign.py` and packed with the game;
+    a shader burns the light while the game runs (`kit/imperial_rent.rs`,
+    `assets/imperial-rent/sign.wesl`). Small signs are laid on a heavier cut.
+  alternatives_rejected:
+    - >-
+      A lit model in the scene: it needs a camera and a light on every screen, and it
+      cannot sit in a line of text.
+    - >-
+      Painted frames of the fire: they are heavy to pack, and the light's size could
+      only step between them.
+    - >-
+      A sign that glows for every large number: then none is Φ.
+  consequences: |
+    A screen that shows imperial rent spawns `imperial_rent(reading, side)` and
+    writes the hours beside it. The screens come with the class rules: the home
+    map, the rent screen, where Φ is the beast's great eye, and the board of wells.

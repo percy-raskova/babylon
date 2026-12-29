@@ -1002,10 +1002,77 @@ def whole_contents(
             raise _fail("tiers_unsolved", f"whole units: {product}")
         for (kind, _), units in zip(rows, best[2], strict=True):
             (comfort if kind == "comfort" else luxury)[product] = units
+    if not _tier_money_holds(problem, comfort, luxury):
+        comfort, luxury = _swap_one_product(
+            problem, (comfort_x, luxury_x), (comfort, luxury), demand
+        )
     return (
         {p: int(v) for p, v in comfort.items()},
         {p: int(v) for p, v in luxury.items()},
     )
+
+
+def _tier_costs(
+    problem: TierProblem, comfort: Mapping[str, Price], luxury: Mapping[str, Price]
+) -> tuple[Fraction, Fraction]:
+    """Tiers 2 and 3 at these contents and the national prices, micros a person."""
+    shape, prices = problem.shape, problem.prices
+    return (
+        sum((comfort.get(g, 0) * prices[g] for g in shape.tier2), _ZERO),
+        sum((luxury.get(g, 0) * prices[g] for g in shape.tier3), _ZERO),
+    )
+
+
+def _tiers_out(
+    problem: TierProblem, comfort: Mapping[str, Price], luxury: Mapping[str, Price]
+) -> list[str]:
+    """The tiers whose money at these contents is over 1% off their size (decision 9)."""
+    sizes = (problem.sizes[0] * problem.cbar_micros, problem.sizes[1] * problem.cbar_micros)
+    costs = _tier_costs(problem, comfort, luxury)
+    return [
+        name
+        for name, cost, size in zip(("2", "3"), costs, sizes, strict=True)
+        if abs(cost / size - 1) > Fraction(1, 100)
+    ]
+
+
+def _tier_money_holds(
+    problem: TierProblem, comfort: Mapping[str, Price], luxury: Mapping[str, Price]
+) -> bool:
+    return not _tiers_out(problem, comfort, luxury)
+
+
+def _swap_one_product(
+    problem: TierProblem,
+    exact: tuple[Mapping[str, Fraction], Mapping[str, Fraction]],
+    whole: tuple[dict[str, Fraction], dict[str, Fraction]],
+    demand: Mapping[str, Fraction],
+) -> tuple[dict[str, Fraction], dict[str, Fraction]]:
+    """Decision 9's choice is made product by product, so its whole units can leave a tier's money
+    over 1% off its size by the rounding alone (ADR510). Then one product takes another of its own
+    floor and ceiling pairs: of those that put both tiers back in bounds, the one whose bought units
+    are nearest `D` as a share of `D`; a tie goes to the earlier product and then to more units.
+    With none, the contents stand and the check refuses them."""
+    comfort, luxury = whole
+    best: tuple[Fraction, int, Fraction, tuple[Fraction, Fraction]] | None = None
+    chosen: tuple[dict[str, Fraction], dict[str, Fraction]] = whole
+    for at, product in enumerate(problem.shape.order):
+        wanted = demand.get(product, _ZERO)
+        if product not in exact[0] or product not in exact[1] or wanted == 0:
+            continue
+        ends = [
+            sorted({Fraction(math.floor(row[product])), Fraction(math.ceil(row[product]))})
+            for row in exact
+        ]
+        for pair in _product(ends):
+            trial = ({**comfort, product: pair[0]}, {**luxury, product: pair[1]})
+            if not _tier_money_holds(problem, *trial):
+                continue
+            bought = _units_at(problem, *trial).get(product, _ZERO)
+            score = (abs(bought / wanted - 1), at, -sum(pair, _ZERO), (pair[0], pair[1]))
+            if best is None or score < best:
+                best, chosen = score, trial
+    return chosen
 
 
 def _product(options: Sequence[Sequence[Fraction]]) -> list[tuple[Fraction, ...]]:
@@ -1289,13 +1356,9 @@ class Tiers:
 def _check_tier_money(
     problem: TierProblem, comfort: Mapping[str, int], luxury: Mapping[str, int]
 ) -> tuple[Fraction, Fraction]:
-    shape, prices, cbar = problem.shape, problem.prices, problem.cbar_micros
-    c2 = sum((comfort.get(g, 0) * prices[g] for g in shape.tier2), _ZERO)
-    c3 = sum((luxury.get(g, 0) * prices[g] for g in shape.tier3), _ZERO)
-    for name, cost, size in (("2", c2, problem.sizes[0]), ("3", c3, problem.sizes[1])):
-        if abs(cost / (size * cbar) - 1) > Fraction(1, 100):
-            raise _fail("want_rounding", name)
-    return c2, c3
+    for name in _tiers_out(problem, comfort, luxury):
+        raise _fail("want_rounding", name)
+    return _tier_costs(problem, comfort, luxury)
 
 
 def _gaps(totals: Mapping[str, Fraction], demand: Mapping[str, Fraction]) -> dict[str, Fraction]:

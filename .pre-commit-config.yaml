@@ -318,7 +318,7 @@ repos:
         name: doc8 (rst style)
 
   - repo: https://github.com/igorshubovych/markdownlint-cli
-    rev: v0.49.1
+    rev: v0.50.1
     hooks:
       - id: markdownlint
         name: markdownlint (md lint)
@@ -350,7 +350,7 @@ repos:
         exclude: '^\.codex/host/'
 
   - repo: https://github.com/hadolint/hadolint
-    rev: v2.15.1
+    rev: v2.17.0
     hooks:
       - id: hadolint-docker
         files: 'Dockerfile'

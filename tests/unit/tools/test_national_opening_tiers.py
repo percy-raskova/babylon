@@ -169,6 +169,30 @@ def test_the_tier_solve_recovers_known_contents() -> None:
         assert all(v == 0 for v in residual)
 
 
+def test_rounding_alone_does_not_break_a_tier(monkeypatch: pytest.MonkeyPatch) -> None:
+    """ADR510: three wants a little under a half round down, and together they leave tier 2 more than
+    1% short. One product then takes its other whole units, and no more than one."""
+    problem, _ = hand_problem()
+    z = [F(204, 10), F(8), F(6), F(18), F(84, 10), F(4), F(204, 10), F(1), F(40)]
+    comfort, luxury = t.contents_of(SHAPE, z)
+    c2 = sum((comfort[g] * POSTED[g] for g in SHAPE.tier2), F(0))
+    c3 = sum((luxury[g] * POSTED[g] for g in SHAPE.tier3), F(0))
+    cbar = c2 / problem.sizes[0]
+    problem = replace(problem, cbar_micros=cbar, sizes=(problem.sizes[0], c3 / cbar))
+    demand = t._units_at(problem, comfort, luxury)
+    after = t.whole_contents(problem, z, demand)
+    monkeypatch.setattr(t, "_swap_one_product", lambda _p, _exact, whole, _demand: whole)
+    before = t.whole_contents(problem, z, demand)
+    assert t._tiers_out(problem, *before)
+    assert not t._tiers_out(problem, *after)
+    moved = {
+        g
+        for g in SHAPE.order
+        if (before[0].get(g), before[1].get(g)) != (after[0].get(g), after[1].get(g))
+    }
+    assert len(moved) == 1
+
+
 def test_the_held_patterns_give_the_true_residual() -> None:
     problem, spending = hand_problem()
     evaluator = t._Evaluator(problem)

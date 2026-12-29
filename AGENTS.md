@@ -162,7 +162,7 @@ Use `type(scope): description`, one logical unit, and the required co-author tra
 
 Before merge, pin green CI to the PR head SHA. Copilot evidence is advisory. An unresolved review thread blocks.
 <!-- vale ste.UnapprovedWords = YES -->
-Merge with `mise run pr:merge -- N`. Where it cannot run (no GraphQL in a cloud session, or open code-scanning alerts it refuses on), merge through the REST merge endpoint with `merge_method=merge` and the head `sha`, after the same evidence: CI Gate green on that head, the branch up to date, no unresolved review thread. Do not use `gh pr merge --auto`. The Director controls all merges to `main`.
+Merge with `mise run pr:merge -- N`. Where it cannot run (no GraphQL in a cloud session), merge through the REST merge endpoint with `merge_method=merge` and the head `sha`, after the same evidence: CI Gate and `New Security Alerts` green on that head, the branch up to date, no unresolved review thread. Do not use `gh pr merge --auto`. The Director controls all merges to `main`.
 
 A merge to `dev` waits for the scan of its own pull request: `New Security Alerts` must pass. Only a new alert stops the merge. An old alert that is open on `dev` does not (the Director, 25 December 2026). Each merge to `dev` also needs the Director's approval of that pull request by its number.
 

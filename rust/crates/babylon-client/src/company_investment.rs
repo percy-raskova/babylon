@@ -1,11 +1,12 @@
-//! Explain a committed company choice and its next-period authority.
+//! Explain which of a company's workplaces may buy machines next and what pays for them, by their rate of profit.
 use crate::human_numbers;
 use crate::observer::{ObservationContext, ObserverSession};
 use crate::observer_io::ObservationCache;
 use crate::observer_ui::ObserverFrame;
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
-    CompanyCondition, CompanyId, CompanyPortfolioEvidence, ProcessId, SiteId,
+    CompanyId, CompanyPortfolioEvidence, CompanyProcessEvidence, CompanyProcessPlan, ProcessId,
+    SiteId,
 };
 use babylon_persistence::money_journal::JournalError;
 use babylon_persistence::observer_reader::{CompanyDecisionReport, ObserverEconomyError};
@@ -23,13 +24,6 @@ pub(crate) enum Subject<'a> {
     Company(CompanyId),
     Site(SiteId, &'a [ProcessLabel]),
 }
-
-const ALTERNATIVES: [(&str, &str); 4] = [
-    ("DEFER", "Defer investment"),
-    ("REPLACEMENT_ONLY", "Replacement only"),
-    ("MODEST_EXPANSION", "Modest expansion"),
-    ("LARGER_EXPANSION", "Larger expansion"),
-];
 
 pub(crate) fn read(
     cache: Option<&ObservationCache>,
@@ -93,7 +87,7 @@ fn committed_reading(
     describe(
         &report.company_label,
         &report.evidence,
-        &report.selected_outcome,
+        report.least_rate_ppm,
         subject,
     )
 }
@@ -107,86 +101,109 @@ machines in this version, so mechanization cannot push the rate of profit down y
 fn describe(
     company: &str,
     evidence: &CompanyPortfolioEvidence,
-    selected: &str,
+    least_rate_ppm: u64,
     subject: Subject<'_>,
 ) -> Result<String, JournalError> {
-    let index = ALTERNATIVES
-        .iter()
-        .position(|(key, _)| *key == selected)
-        .ok_or(JournalError::Projection)?;
     let period = evidence.period;
     let next = period.checked_add(1).ok_or(JournalError::Projection)?;
-    let condition = match evidence.condition {
-        CompanyCondition::Loss => "Operating losses",
-        CompanyCondition::Replacement => "Profitable with equipment to replace",
-        CompanyCondition::Spare => "Profitable with spare capacity",
-        CompanyCondition::UnmetDemand => "High utilization with unmet demand",
-        CompanyCondition::NoMatchingRow => "No investment condition matched",
+    let plan = evidence
+        .plan(least_rate_ppm)
+        .map_err(|_| JournalError::Projection)?;
+    let order = if least_rate_ppm == 0 {
+        "if it made no loss".to_owned()
+    } else {
+        format!("if it made {} or more", percent(i128::from(least_rate_ppm)))
+    };
+    // A company passes on all it is paid, so today it holds nothing and its ranking shares out nothing (ADR421 C7).
+    let own = evidence.treasury_available.micro_units();
+    let own = if own == 0 {
+        "The company itself has no money to add.".to_owned()
+    } else {
+        format!(
+            "The company adds up to {}, to the highest rate of profit first.",
+            human_numbers::money(own)
+        )
     };
     let mut text = format!(
-        "{company}\nP{period} decision · {}\nCompany condition · {condition}\n",
-        ALTERNATIVES[index].1
+        "{company}\nP{period} order · Each workplace buys machines with its own money, {order}.\n{own}\n"
     );
-    if let Subject::Site(site, labels) = subject {
-        site_processes(&mut text, evidence, site, labels);
+    match subject {
+        Subject::Site(site, labels) => {
+            place_in_line(&mut text, evidence, site);
+            site_processes(&mut text, evidence, site, labels);
+        }
+        Subject::Company(_) => standing(&mut text, evidence, least_rate_ppm),
     }
-    limits(&mut text, evidence, index, next, subject)?;
-    text.push_str("\nCompany operating income");
-    for (i, income) in evidence.history.iter().enumerate() {
-        // The captured history is consecutive, oldest first and ending at this close.
-        let before =
-            u64::try_from(evidence.history.len() - 1 - i).map_err(|_| JournalError::Projection)?;
-        let p = period.checked_sub(before).ok_or(JournalError::Projection)?;
-        write!(
-            text,
-            "\nP{p}  {}",
-            human_numbers::money(income.micro_units())
-        )
-        .expect("String write");
-    }
-    write!(
-        text,
-        "\nAvailable treasury  {}\n\nChance of each decision",
-        human_numbers::money(evidence.treasury_available.micro_units())
-    )
-    .expect("String write");
-    let total: u32 = evidence.weights.iter().copied().map(u32::from).sum();
-    if total == 0 {
-        return Err(JournalError::Projection);
-    }
-    for (i, (_, label)) in ALTERNATIVES.iter().enumerate() {
-        let note = if !evidence.feasible[i] {
-            " · infeasible"
-        } else if evidence.original_weights[i] == 0 {
-            " · no policy weight"
-        } else if i == index {
-            " · chosen"
-        } else {
-            ""
-        };
-        write!(
-            text,
-            "\n{label}  {}{note}",
-            percent(evidence.weights[i], total)
-        )
-        .expect("String write");
-    }
+    limits(&mut text, &plan, next, subject)?;
     text.push_str("\n\n");
     text.push_str(TECHNIQUE_NOTE);
     Ok(text)
 }
 
+/// Each workplace's first use, the highest rate of profit first.
+fn workplaces(evidence: &CompanyPortfolioEvidence) -> Vec<&CompanyProcessEvidence> {
+    let mut uses = evidence.ranked();
+    uses.dedup_by_key(|row| row.site);
+    uses
+}
+
+/// What a workplace made on the money tied up in it.
+fn rate(row: &CompanyProcessEvidence) -> String {
+    row.rate_ppm()
+        .map_or_else(|| "no money in it".to_owned(), percent)
+}
+
+/// Where one workplace stands among its company's.
+fn place_in_line(text: &mut String, evidence: &CompanyPortfolioEvidence, site: SiteId) {
+    let all = workplaces(evidence);
+    let Some(place) = all.iter().position(|row| row.site == site) else {
+        return;
+    };
+    writeln!(
+        text,
+        "Rate of profit this period  {}\nPlace by that rate among the company's workplaces  {} of {}",
+        rate(all[place]),
+        place + 1,
+        all.len()
+    )
+    .expect("String write");
+}
+
+/// How the company's workplaces stand: the best and the worst rate, and how many get nothing.
+fn standing(text: &mut String, evidence: &CompanyPortfolioEvidence, least_rate_ppm: u64) {
+    let all = workplaces(evidence);
+    let (Some(best), Some(worst)) = (all.first(), all.last()) else {
+        text.push_str("No workplace was recorded for this company.\n");
+        return;
+    };
+    let below = all
+        .iter()
+        .filter(|row| {
+            row.rate_ppm()
+                .is_none_or(|made| made < i128::from(least_rate_ppm))
+        })
+        .count();
+    writeln!(
+        text,
+        "Workplaces  {}\nHighest rate of profit  {}\nLowest rate of profit  {}\n\
+         Too low for new machines  {below}",
+        all.len(),
+        rate(best),
+        rate(worst),
+    )
+    .expect("String write");
+}
+
 fn limits(
     text: &mut String,
-    evidence: &CompanyPortfolioEvidence,
-    index: usize,
+    plan: &[CompanyProcessPlan],
     next: u64,
     subject: Subject<'_>,
 ) -> Result<(), JournalError> {
     let mut replacement = 0_u128;
     let mut expansion = 0_u128;
     let mut funding = Currency::from_micro_units(0);
-    for row in &evidence.plans[index] {
+    for row in plan {
         if matches!(subject, Subject::Site(site, _) if site != row.site) {
             continue;
         }
@@ -200,7 +217,7 @@ fn limits(
         Subject::Site(_, _) => "this site",
         Subject::Company(_) => "all company sites",
     };
-    write!(text, "\nP{next} limits · {scope}\nUp to {} replacement units\nUp to {} expansion units\nTreasury funding limit  {}\nLater accounts show what was paid.\n",
+    write!(text, "\nP{next} limits · {scope}\nUp to {} machines to replace worn ones\nUp to {} machines more\nFrom the company itself, up to  {}\nLater accounts show what was paid.",
         human_numbers::grouped(replacement), human_numbers::grouped(expansion), human_numbers::money(funding.micro_units())).expect("String write");
     Ok(())
 }
@@ -242,17 +259,15 @@ fn site_processes(
     }
 }
 
-// The receipt authenticates a common nanounit multiplier for all four weights.
-// Display relative branch mass to the nearest tenth of a percent.
-fn percent(weight: u16, total: u32) -> String {
-    let weight = u32::from(weight);
-    let tenths = (weight * 1000 + total / 2) / total;
-    match tenths {
-        0 if weight > 0 => "<0.1%".into(),
-        1000 if weight < total => ">99.9%".into(),
-        value if value.is_multiple_of(10) => format!("{}%", value / 10),
-        value => format!("{}.{}%", value / 10, value % 10),
-    }
+/// A rate in millionths as a percentage with two decimals, rounded down.
+fn percent(rate_ppm: i128) -> String {
+    let hundredths = rate_ppm.div_euclid(100);
+    format!(
+        "{}{}.{:02}%",
+        if hundredths < 0 { "-" } else { "" },
+        hundredths.abs() / 100,
+        hundredths.abs() % 100
+    )
 }
 
 #[cfg(test)]
@@ -260,99 +275,146 @@ mod tests {
     use super::{ProcessLabel, Subject, TECHNIQUE_NOTE};
     use babylon_kernel::currency::Currency;
     use babylon_material_circuit::{
-        CompanyCondition, CompanyId, CompanyPortfolioEvidence, CompanyProcessEvidence,
-        CompanyProcessPlan, ProcessId, SiteId,
+        CompanyId, CompanyPortfolioEvidence, CompanyProcessEvidence, ProcessId, SiteId,
     };
 
-    #[test]
-    fn investment_decision_renormalizes_after_feasibility_and_limits_each_site() {
-        let kodiak = SiteId::from_bytes([1; 32]);
-        let other = SiteId::from_bytes([2; 32]);
-        let company = CompanyId::from_bytes([3; 32]);
-        let plan = |site, expansion, dollars| CompanyProcessPlan {
-            site,
+    const COMPANY: CompanyId = CompanyId::from_bytes([3; 32]);
+    const BEST: SiteId = SiteId::from_bytes([1; 32]);
+
+    fn dollars(n: i128) -> Currency {
+        Currency::from_micro_units(n * 1_000_000)
+    }
+
+    /// Three workplaces that made 5, 2 and -1 per cent, with a treasury of $400,000.
+    fn evidence() -> CompanyPortfolioEvidence {
+        let best = CompanyProcessEvidence {
+            site: BEST,
             process: ProcessId::from_bytes([4; 32]),
-            replacement: 0,
-            expansion,
-            funding: Currency::from_micro_units(dollars * 1_000_000_i128),
-        };
-        let process = ProcessId::from_bytes([4; 32]);
-        let zero = Currency::from_micro_units(0);
-        let observed = CompanyProcessEvidence {
-            site: kodiak,
-            process,
             produced_batches: 400,
             capacity_batches: 400,
             unmet_accepted_units: 20_812,
             used_service_batches: 0,
             replacement: 0,
             expansion: 22,
-            unit_price: Currency::from_micro_units(16_000_000_000),
-            free_cash: zero,
-            earnings_budget: zero,
+            unit_price: dollars(16_000),
+            free_cash: dollars(0),
+            earnings_budget: dollars(500_000),
+            income: dollars(5),
+            capital: dollars(100),
         };
-        let unused_capacity = CompanyProcessEvidence {
-            site: other,
-            produced_batches: 100,
-            unmet_accepted_units: 0,
-            expansion: 10,
-            ..observed.clone()
+        let second = CompanyProcessEvidence {
+            site: SiteId::from_bytes([2; 32]),
+            replacement: 9,
+            expansion: 0,
+            income: dollars(2),
+            ..best.clone()
         };
-        let evidence = CompanyPortfolioEvidence {
-            company,
+        let losing = CompanyProcessEvidence {
+            site: SiteId::from_bytes([5; 32]),
+            income: dollars(-1),
+            ..second.clone()
+        };
+        CompanyPortfolioEvidence {
+            company: COMPANY,
             period: 4,
-            condition: CompanyCondition::Spare,
-            history: vec![
-                Currency::from_micro_units(-1_000_000),
-                Currency::from_micro_units(2_000_000),
-                Currency::from_micro_units(3_000_000),
+            treasury_available: dollars(400_000),
+            processes: vec![best, second, losing],
+        }
+    }
+
+    fn reading(least_rate_ppm: u64, subject: Subject<'_>) -> String {
+        super::describe("National 1", &evidence(), least_rate_ppm, subject)
+            .expect("an authenticated order")
+    }
+
+    fn holds(text: &str, lines: &[&str]) {
+        for line in lines {
+            assert!(text.lines().any(|s| s == *line), "{line}\nin\n{text}");
+        }
+    }
+
+    #[test]
+    fn a_company_s_page_says_what_pays_for_machines_and_what_gets_none() {
+        let all = reading(0, Subject::Company(COMPANY));
+        holds(
+            &all,
+            &[
+                "P4 order · Each workplace buys machines with its own money, if it made no loss.",
+                "The company adds up to $400,000, to the highest rate of profit first.",
+                "Workplaces  3",
+                "Highest rate of profit  5.00%",
+                "Lowest rate of profit  -1.00%",
+                "Too low for new machines  1",
+                "P5 limits · all company sites",
+                "Up to 3 machines to replace worn ones",
+                "Up to 22 machines more",
+                "From the company itself, up to  $400,000",
             ],
-            treasury_available: Currency::from_micro_units(4_000_000_000_000),
-            processes: vec![observed, unused_capacity],
-            feasible: [true, false, true, true],
-            original_weights: [60, 25, 15, 0],
-            weights: [60, 0, 15, 0],
-            plans: [
-                vec![],
-                vec![],
-                vec![plan(kodiak, 22, 352_000), plan(other, 10, 160_000)],
-                vec![],
+        );
+        assert!(all.ends_with(TECHNIQUE_NOTE));
+    }
+
+    /// The state of every company in play: it passes on all it is paid.
+    #[test]
+    fn a_company_that_holds_nothing_adds_nothing() {
+        let mut spent = evidence();
+        spent.treasury_available = dollars(0);
+        let all = super::describe("National 1", &spent, 0, Subject::Company(COMPANY))
+            .expect("an authenticated order");
+        holds(
+            &all,
+            &[
+                "The company itself has no money to add.",
+                "Up to 0 machines more",
+                "From the company itself, up to  $0.00",
             ],
-        };
-        let reading = |subject| {
-            super::describe("National 1", &evidence, "MODEST_EXPANSION", subject)
-                .expect("authenticated choice")
-        };
+        );
+    }
+
+    #[test]
+    fn a_higher_least_rate_leaves_more_workplaces_without() {
+        let all = reading(25_000, Subject::Company(COMPANY));
+        holds(
+            &all,
+            &[
+                "P4 order · Each workplace buys machines with its own money, if it made 2.50% or more.",
+                "Too low for new machines  2",
+                "Up to 0 machines to replace worn ones",
+                "From the company itself, up to  $352,000",
+            ],
+        );
+    }
+
+    #[test]
+    fn a_workplace_s_page_gives_its_rate_and_its_place() {
         let labels = [ProcessLabel {
-            id: process,
+            id: ProcessId::from_bytes([4; 32]),
             output_good: "Supplies".into(),
             unit: "supplies bundle".into(),
         }];
-        let site = reading(Subject::Site(kodiak, &labels));
-        for line in [
-            "P4 decision · Modest expansion",
-            "P2  -$1.00",
-            "P4  $3.00",
-            "Defer investment  80%",
-            "Replacement only  0% · infeasible",
-            "Modest expansion  20% · chosen",
-            "Larger expansion  0% · no policy weight",
-            "Supplies · 400 of 400 batches",
-            "Accepted demand unfilled · 20,812 (supplies bundle)",
-            "P5 limits · this site",
-            "Up to 22 expansion units",
-            "Treasury funding limit  $352,000",
-        ] {
-            assert!(site.lines().any(|s| s == line), "{line}");
-        }
-        let shop = SiteId::from_bytes([5; 32]);
-        let no_process = reading(Subject::Site(shop, &[]));
-        assert!(no_process.contains("No process evidence was recorded for this site."));
-        assert!(!no_process.contains("20,812"));
-        let all = reading(Subject::Company(company));
-        assert!(all.contains("P5 limits · all company sites"));
-        assert!(all.ends_with(TECHNIQUE_NOTE));
-        assert!(all.contains("Up to 32 expansion units"));
-        assert!(all.contains("Treasury funding limit  $512,000"));
+        let site = reading(0, Subject::Site(BEST, &labels));
+        holds(
+            &site,
+            &[
+                "Rate of profit this period  5.00%",
+                "Place by that rate among the company's workplaces  1 of 3",
+                "Supplies · 400 of 400 batches",
+                "Accepted demand unfilled · 20,812 (supplies bundle)",
+                "P5 limits · this site",
+                "Up to 22 machines more",
+                "From the company itself, up to  $352,000",
+            ],
+        );
+        let shop = reading(0, Subject::Site(SiteId::from_bytes([9; 32]), &[]));
+        assert!(shop.contains("No process evidence was recorded for this site."));
+        assert!(!shop.contains("20,812"));
+    }
+
+    #[test]
+    fn a_rate_reads_as_a_percentage_rounded_down() {
+        assert_eq!(super::percent(50_000), "5.00%");
+        assert_eq!(super::percent(1_234), "0.12%");
+        assert_eq!(super::percent(-50), "-0.01%");
+        assert_eq!(super::percent(0), "0.00%");
     }
 }

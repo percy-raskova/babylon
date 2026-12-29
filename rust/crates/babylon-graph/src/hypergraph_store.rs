@@ -35,14 +35,14 @@
 //! to the library.
 
 use crate::allocator_state::{AllocatorCursors, AllocatorState};
-use crate::stable_element::{StableElementResolver, StableIdentityError};
+use crate::stable_element::{self, MintedStems, StableElementResolver, StableIdentityError};
 use crate::stable_state::{StableGraphState, StableGraphStateRows};
 use crate::state_hash::CanonicalState;
 use crate::substrate::{Direction, GraphError, GraphSubstrate, HyperedgeId, NodeId};
 use crate::working_copy::DetachedCopy;
 use babylon_kernel::currency::Currency;
 use hypergraph_rs::Hypergraph;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// The 16-character lowercase zero-padded hex of `id`'s big-endian `u64` —
 /// the library key a [`NodeId`] mints under.
@@ -169,10 +169,185 @@ impl HypergraphStore {
         Self::default()
     }
 
+    /// Give the store the shape a checkpoint-bound stable state records: its elements, its edges, its members and
+    /// its allocators' next identities. Values are left to [`Self::restore_stable_state`].
+    ///
+    /// An element minted in play comes back under the identity its name carries, so every later mint and every
+    /// hash agrees with the game that was saved. Answers the resolver of the new shape, or none where the store
+    /// has it already.
+    ///
+    /// # Errors
+    /// Refuses a state that names an element neither the resolver nor a mint could have named, changes an
+    /// element's type, or leaves a hyperedge without a live member. A refusal leaves the store as it was.
+    pub fn restore_stable_shape(
+        &mut self,
+        resolver: &StableElementResolver,
+        state: &StableGraphState,
+    ) -> Result<Option<StableElementResolver>, StableIdentityError> {
+        resolver.validate_topology(self)?;
+        let source = state.rows();
+        let live = crate::stable_state::encode_stable_graph_state(self, resolver)?;
+        let edge_keys = |rows: &StableGraphStateRows| -> BTreeSet<(String, String, String)> {
+            rows.edges()
+                .iter()
+                .map(|(edge_type, from, to, _)| (edge_type.clone(), from.clone(), to.clone()))
+                .collect()
+        };
+        if source.nodes() == live.rows().nodes()
+            && source.hyperedges() == live.rows().hyperedges()
+            && source.cursors() == live.rows().cursors()
+            && edge_keys(source) == edge_keys(live.rows())
+        {
+            return Ok(None);
+        }
+        let mut shaped = self.clone();
+        let mut stems = MintedStems::default();
+        let nodes = shaped.shape_nodes(resolver, source, &mut stems)?;
+        shaped.shape_edges(source, &nodes)?;
+        shaped.shape_hyperedges(resolver, source, &nodes, &mut stems)?;
+        let after = AllocatorCursors::after(&shaped.all_nodes(), &shaped.all_hyperedges());
+        let cursors = source.cursors().unwrap_or(after);
+        if cursors.next_node < after.next_node || cursors.next_hyperedge < after.next_hyperedge {
+            return Err(StableIdentityError::TopologyChanged);
+        }
+        shaped.next_id = cursors.next_node;
+        shaped.next_hyperedge_id = cursors.next_hyperedge;
+        let advanced = resolver.advance(&shaped, &stems)?.settled();
+        *self = shaped;
+        Ok(Some(advanced))
+    }
+
+    /// Remove the nodes the state no longer has, and give back the ones minted in play. Answers every node by name.
+    fn shape_nodes(
+        &mut self,
+        resolver: &StableElementResolver,
+        source: &StableGraphStateRows,
+        stems: &mut MintedStems,
+    ) -> Result<BTreeMap<String, NodeId>, StableIdentityError> {
+        let mut nodes = BTreeMap::new();
+        for (name, node_type) in source.nodes() {
+            let node = if let Ok(node) = resolver.node_handle_by_local_name(name) {
+                node
+            } else {
+                let (stem, id) = stable_element::minted_parts(name)
+                    .ok_or(StableIdentityError::TopologyChanged)?;
+                let node = NodeId(id);
+                if id == u64::MAX || self.nodes.contains_key(&node) {
+                    return Err(StableIdentityError::TopologyChanged);
+                }
+                self.nodes.insert(node, node_type.clone());
+                self.node_keys.insert(node_key(node), node);
+                self.inner.add_node(&node_key(node), ());
+                stems.nodes.insert(node, stem.to_owned());
+                node
+            };
+            if self.nodes.get(&node) != Some(node_type) {
+                return Err(StableIdentityError::TopologyChanged);
+            }
+            nodes.insert(name.clone(), node);
+        }
+        let kept: BTreeSet<NodeId> = nodes.values().copied().collect();
+        let gone: Vec<NodeId> = self
+            .nodes
+            .keys()
+            .filter(|node| !kept.contains(node))
+            .copied()
+            .collect();
+        for node in gone {
+            self.remove_node(node)
+                .map_err(|_| StableIdentityError::TopologyChanged)?;
+        }
+        Ok(nodes)
+    }
+
+    /// Give the store exactly the state's edges. A new one carries no strength until values are restored.
+    fn shape_edges(
+        &mut self,
+        source: &StableGraphStateRows,
+        nodes: &BTreeMap<String, NodeId>,
+    ) -> Result<(), StableIdentityError> {
+        let named = |name: &String| {
+            nodes
+                .get(name)
+                .copied()
+                .ok_or(StableIdentityError::TopologyChanged)
+        };
+        let mut edges = try_hash_map("restored edge shape", source.edges().len())?;
+        for (edge_type, from, to, _) in source.edges() {
+            let key = (edge_type.clone(), named(from)?, named(to)?);
+            let strength = self.edges.get(&key).copied().unwrap_or(0.0);
+            edges.insert(key, strength);
+        }
+        self.edge_attributes.retain(|(edge_type, from, to, _), _| {
+            edges.contains_key(&(edge_type.clone(), *from, *to))
+        });
+        self.edges = edges;
+        Ok(())
+    }
+
+    /// Give the store exactly the state's hyperedges, each under its own identity and with its own members.
+    fn shape_hyperedges(
+        &mut self,
+        resolver: &StableElementResolver,
+        source: &StableGraphStateRows,
+        nodes: &BTreeMap<String, NodeId>,
+        stems: &mut MintedStems,
+    ) -> Result<(), StableIdentityError> {
+        let mut wanted = BTreeMap::new();
+        for (name, hyperedge_type, member_names) in source.hyperedges() {
+            let hyperedge = if let Ok(hyperedge) = resolver.hyperedge_handle_by_local_name(name) {
+                hyperedge
+            } else {
+                let (stem, id) = stable_element::minted_parts(name)
+                    .ok_or(StableIdentityError::TopologyChanged)?;
+                if id == u64::MAX {
+                    return Err(StableIdentityError::TopologyChanged);
+                }
+                stems.hyperedges.insert(HyperedgeId(id), stem.to_owned());
+                HyperedgeId(id)
+            };
+            let members = member_names
+                .iter()
+                .map(|member| nodes.get(member).copied())
+                .collect::<Option<BTreeSet<NodeId>>>()
+                .filter(|members| !members.is_empty() && members.len() == member_names.len())
+                .ok_or(StableIdentityError::TopologyChanged)?;
+            if wanted
+                .insert(hyperedge, (hyperedge_type.clone(), members))
+                .is_some()
+            {
+                return Err(StableIdentityError::TopologyChanged);
+            }
+        }
+        for (hyperedge, hyperedge_type, members) in self.all_hyperedges() {
+            let same = wanted.get(&hyperedge).is_some_and(|(kind, kept)| {
+                *kind == hyperedge_type && members.iter().copied().collect::<BTreeSet<_>>() == *kept
+            });
+            if same {
+                wanted.remove(&hyperedge);
+            } else {
+                self.remove_hyperedge(hyperedge)
+                    .map_err(|_| StableIdentityError::TopologyChanged)?;
+            }
+        }
+        for (hyperedge, (hyperedge_type, members)) in wanted {
+            let key = hyperedge_key(hyperedge);
+            let member_keys: Vec<String> = members.iter().map(|member| node_key(*member)).collect();
+            self.inner
+                .add_edge(member_keys, Some(key.clone()), hyperedge_type.clone())
+                .map_err(|_| StableIdentityError::TopologyChanged)?;
+            self.hyperedge_keys.insert(key, hyperedge);
+            let bucket = self.hyperedge_type_index.entry(hyperedge_type).or_default();
+            bucket.push(hyperedge);
+            bucket.sort_unstable();
+        }
+        Ok(())
+    }
+
     /// Replace every mutable numeric lane from one checkpoint-bound stable state.
     ///
-    /// The scenario loader remains the sole topology constructor. This method
-    /// first proves that the checkpoint has exactly the sealed node, edge, and
+    /// The shape comes first, from the scenario loader and [`Self::restore_stable_shape`]. This method
+    /// proves that the checkpoint has exactly the resolver's node, edge, and
     /// hyperedge topology, then builds all replacement maps off to the side and
     /// swaps them in together.
     ///

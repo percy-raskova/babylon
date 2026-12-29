@@ -9,8 +9,9 @@ each of which has already bitten:
 2. Blocking checks green AND both PR refs unchanged across the verdict snapshot.
 3. Copilot review state and unreplied top-level comments are advisory; every
    review thread, regardless of author, must resolve.
-4. Known default-dev code-scanning findings are a STOP. Main also requires
-   exact-head CodeQL success and no PR-specific findings. Dev scans run asynchronously.
+4. A merge into dev waits for its own scan: ``New Security Alerts`` must pass, and an
+   old alert on dev stops nothing. Main requires exact-head CodeQL success, no
+   PR-specific findings and no open alert on the default branch.
 5. ``--delete-branch`` is refused for ``dev`` and while another open PR bases
    on the head (#193: deleting it closes-not-merges the child).
 
@@ -33,6 +34,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tools.pr_policy import (  # noqa: E402
     CODEQL_PRODUCER,
     DEV_CHECK_MANIFEST,
+    DEV_SCAN_CHECK_MANIFEST,
     GITHUB_ACTIONS_PRODUCER,
     MAIN_CODEQL_CHECK_MANIFEST,
     SCOPED_CI_CHECKS,
@@ -1272,6 +1274,8 @@ def _main() -> int:
     manifest = manifest_for_base(base_ref) if base_ref in {"dev", "main"} else ()
     if base_ref == "main":
         manifest = (*manifest, *MAIN_CODEQL_CHECK_MANIFEST)
+    elif base_ref == "dev":
+        manifest = (*manifest, *DEV_SCAN_CHECK_MANIFEST)
     if manifest:
         findings.extend(
             _manifest_check_run_findings(
@@ -1305,7 +1309,7 @@ def _main() -> int:
     )
     advisories = _copilot_advisories(args.pr, view.get("reviews"), head_oid)
     findings.hard.extend(_review_thread_problems(args.pr))
-    if (alerts := _open_alert_count()) > 0:
+    if base_ref == "main" and (alerts := _open_alert_count()) > 0:
         findings.hard.append(f"{alerts} open code-scanning alert(s) — the zero floor is a STOP")
     if base_ref == "main" and (pr_alerts := _open_alert_count(args.pr)) > 0:
         findings.hard.append(

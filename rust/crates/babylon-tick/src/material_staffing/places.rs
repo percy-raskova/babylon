@@ -77,13 +77,13 @@ fn company_nodes(
             let key = company_graph::company_key(scope, row.company);
             Ok((
                 row.company,
-                composition::resolve_node(graph, context, &key, "COMPANY")?,
+                composition::resolve_node(graph, context, &key, "ORGANIZATION")?,
             ))
         })
         .collect()
 }
 
-/// What the stopped plants of each company asked of it at the last close, read from the COMPANY nodes (ADR464).
+/// What the stopped plants of each company asked of it at the last close, read from the companies' ORGANIZATION nodes (ADR464).
 fn read_asks(
     graph: &impl GraphSubstrate,
     context: StaffingEffectContext<'_>,
@@ -120,7 +120,7 @@ fn ask_writes(
 }
 
 /// What the stop rule remembers of every workplace, read from the BUSINESS nodes before the close, and what stopped
-/// plants asked of their companies (ADR464), from the COMPANY nodes.
+/// plants asked of their companies (ADR464), from the companies' ORGANIZATION nodes.
 ///
 /// A workplace the rule has not yet seen reads as free with nothing counted, which is the row the engine
 /// makes for it.

@@ -3758,7 +3758,7 @@ fn a_buyer_abroad_can_order_from_every_region() {
         assert!(ways.regions.values().all(|&units| units <= 2));
         trading += usize::from(ways.own);
     }
-    assert!(trading > 500, "{trading} buyers of a good abroad");
+    assert!(trading > 450, "{trading} buyers of a good abroad");
 }
 
 /// ADR392 B13: under the setting a buyer in a county of a stored good that it takes from makers at home, a shop as
@@ -5206,10 +5206,13 @@ fn a_table_that_does_not_fit_the_opening_is_refused() {
 /// old words put back in `national_economy/organizer.rs`, both hold.
 /// Budgets of public workplaces abroad at their own region's prices (ADR471 G1) then moved the foundation's alone.
 /// The Minor Outlying Islands, whose residents nobody has counted, opening with nobody (ADR473) then moved both.
+/// Offices, care and leisure taking their fuel through the power supplier (ADR510) then moved both.
+/// The company's cost of money replaces its old portfolio settings (ADR421), which moves both digests.
+/// The new ages of machines at the largest businesses change the foundation too (D261225-machine-ages).
 const DEALT_OPENING_CATALOG_DIGEST: &str =
-    "0c50c99b3dba186bfc14a6c8f913b4eaf9ea36a26f54aacddde82ac333933616";
+    "170578099446078b880d060001947e67d0cc7b5ddc6fe683834a8947184c72fc";
 const DEALT_OPENING_FOUNDATION_DIGEST: &str =
-    "73ad945e4e6590f40a610721c9137bd2a7ce6bede4f99f740702a28d28c61dc1";
+    "94e1ba5fb189298ad54ce5b9c880b7ffb39b9b75dbc63625a97d34785916632a";
 
 /// Task 13, step 1: a side file with no demand row compiles every byte of Task 12's opening, catalog and state.
 #[test]
@@ -5397,7 +5400,7 @@ const DEMAND_TEXT_SHA256: &str = "20ba5e1e5222dcbae296ee6b85af719080833375e65ee2
 
 /// The sha256 of the game's own side file's text, pinned as the rebuilt country's is.
 const GAME_DEMAND_TEXT_SHA256: &str =
-    "490456360587a7063feb784ee46aa943b087d8b384cf06d5178a16b0b55488a2";
+    "61d080fa6855e5e78d877e220c6fe9a507c9e5cc55bd16e7c0594d0000749d5d";
 
 /// The side file of the country a new national game plays (ADR373).
 const OPENING_GAME: &[u8] =

@@ -228,6 +228,15 @@ impl Concession {
     }
 }
 
+/// The hours of one workplace's part in the movement's fight with the forces, in one period.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct WorkplaceHours {
+    /// What the members who work there gave: their contacts there and their struck hours.
+    pub given: u64,
+    /// What a force spent on detaining them.
+    pub against: u64,
+}
+
 /// The movement as the period opened: who is on its roster, whether its provision is proven, the
 /// hours its members gave and the paid hours the forces spent against it last period, and what
 /// its fund brought each household then.
@@ -243,6 +252,10 @@ pub struct Movement {
     /// R: the paid hours City PD and the forces above it spent against the organization last
     /// period, its completed visits and each detention begun then at its force's hours.
     pub repression_hours: u64,
+    /// The part of both that belongs to one workplace, by workplace (ADR423). The organizer's own hours, those of a
+    /// group on the roster whole and City PD's visits belong to the organization alone, so the parts add up to no
+    /// more than the whole.
+    pub workplaces: BTreeMap<SiteId, WorkplaceHours>,
     /// What the organization's fund paid each household's members last period, in micro-units.
     pub provision: BTreeMap<FinalDemandPrincipalId, u128>,
     /// The raises its strikes won, from its book's contracts.
@@ -302,6 +315,8 @@ impl Movement {
                     movement.organization_hours = movement
                         .organization_hours
                         .saturating_add(row.withheld_hours);
+                    let there = movement.workplaces.entry(row.site_id).or_default();
+                    there.given = there.given.saturating_add(row.withheld_hours);
                 }
             }
         }
@@ -313,13 +328,27 @@ impl Movement {
                         .saturating_add(row.delivered_hours);
                 }
                 for contacts in &meeting.member_contacts {
-                    movement.organization_hours = movement
-                        .organization_hours
-                        .saturating_add(contacts.hours_given().unwrap_or(u64::MAX));
+                    let given = contacts.hours_given().unwrap_or(u64::MAX);
+                    movement.organization_hours = movement.organization_hours.saturating_add(given);
+                    let site = SiteId::from_bytes(contacts.workplace.site_id);
+                    let there = movement.workplaces.entry(site).or_default();
+                    there.given = there.given.saturating_add(given);
                 }
             }
             if let Some(pd) = city_pd {
-                movement.repression_hours = repression_hours(pd, forces, last.period);
+                movement.repression_hours = visit_hours(pd, last.period);
+                for (participant, hours) in detention_hours(pd, forces, last.period) {
+                    movement.repression_hours = movement.repression_hours.saturating_add(hours);
+                    let slice = book
+                        .roster
+                        .member(OrganizationMemberId::from_bytes(participant))
+                        .and_then(|member| member.slice);
+                    if let Some(slice) = slice {
+                        let site = SiteId::from_bytes(slice.site_id);
+                        let there = movement.workplaces.entry(site).or_default();
+                        there.against = there.against.saturating_add(hours);
+                    }
+                }
             }
         }
         for row in &book.brought {
@@ -335,40 +364,47 @@ impl Movement {
     }
 }
 
-/// The paid hours the forces spent against the organization in `period`: City PD's completed
-/// visits at their attendance, and each detention begun then at the hours its force's detention
-/// act costs.
-fn repression_hours(pd: &CityPdRegister, forces: &StateForces, period: u64) -> u64 {
-    let mut hours = 0_u64;
-    for attempt in &pd.attempts {
-        if attempt.receipt.resolve_period == period
-            && attempt.receipt.outcome == CityPdOutcome::Completed
-        {
-            hours = hours.saturating_add(attempt.receipt.attendance_hours);
-        }
-    }
-    if let Some(record) = &pd.detention {
-        for row in &record.held {
-            if row.detention.from_period != period {
-                continue;
-            }
-            let price = match row.detention.force.unwrap_or(ForceKind::CityPd) {
-                ForceKind::CityPd => Some(record.terms.price.hours),
-                ForceKind::StatePolice => forces
-                    .state_police
-                    .as_ref()
-                    .and_then(|force| force.detention)
-                    .map(|detention| detention.price.hours),
-                ForceKind::Federal => forces
-                    .federal
-                    .as_ref()
-                    .and_then(|force| force.detention)
-                    .map(|detention| detention.price.hours),
-            };
-            hours = hours.saturating_add(price.unwrap_or_default());
-        }
-    }
-    hours
+/// The paid hours of City PD's visits completed in `period`, at their attendance.
+fn visit_hours(pd: &CityPdRegister, period: u64) -> u64 {
+    pd.attempts
+        .iter()
+        .filter(|attempt| {
+            attempt.receipt.resolve_period == period
+                && attempt.receipt.outcome == CityPdOutcome::Completed
+        })
+        .fold(0_u64, |hours, attempt| {
+            hours.saturating_add(attempt.receipt.attendance_hours)
+        })
+}
+
+/// Each member a force began to hold in `period`, with the paid hours its force's detention act costs.
+fn detention_hours<'a>(
+    pd: &'a CityPdRegister,
+    forces: &'a StateForces,
+    period: u64,
+) -> impl Iterator<Item = ([u8; 32], u64)> + 'a {
+    pd.detention.iter().flat_map(move |record| {
+        record
+            .held
+            .iter()
+            .filter(move |row| row.detention.from_period == period)
+            .map(move |row| {
+                let price = match row.detention.force.unwrap_or(ForceKind::CityPd) {
+                    ForceKind::CityPd => Some(record.terms.price.hours),
+                    ForceKind::StatePolice => forces
+                        .state_police
+                        .as_ref()
+                        .and_then(|force| force.detention)
+                        .map(|detention| detention.price.hours),
+                    ForceKind::Federal => forces
+                        .federal
+                        .as_ref()
+                        .and_then(|force| force.detention)
+                        .map(|detention| detention.price.hours),
+                };
+                (row.detention.participant_id, price.unwrap_or_default())
+            })
+    })
 }
 
 /// The receipt rows and readings the orientation needs, borrowed from one closed period.

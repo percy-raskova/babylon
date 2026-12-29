@@ -153,6 +153,20 @@ pub struct Ask {
     pub since: u64,
 }
 
+impl Ask {
+    /// A year of what is asked: the rise on the hours the ask is priced on (PF7).
+    ///
+    /// # Errors
+    /// `Arithmetic` on overflow.
+    pub fn year(&self) -> Result<Currency, PayFightError> {
+        let rise = self
+            .asked_rate
+            .checked_sub(self.rate_before)
+            .map_err(overflow)?;
+        weighings::year_of_ask(rise, self.hours_before)
+    }
+}
+
 /// An amount of one period.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Dated {
@@ -353,6 +367,23 @@ pub struct GaveWay {
     pub rate: Currency,
 }
 
+/// An employer refused what is asked (PF7): stoppages there cost it no more than a year of it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Refused {
+    /// The closed period it refused at.
+    pub period: u64,
+    /// Who refused.
+    pub employer: Employer,
+    /// The workplace.
+    pub site_id: SiteId,
+    /// Its unit.
+    pub unit_id: UnitId,
+    /// What stoppages there cost it within the year.
+    pub count: Currency,
+    /// A year of what is asked.
+    pub year_of_ask: Currency,
+}
+
 /// A household's decision for the next period at one workplace where something is asked (PF5).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HouseholdDecision {
@@ -386,6 +417,8 @@ pub struct Weighed {
     pub orders: Option<PeriodOrders>,
     /// Each employer that gave way, in workplace order.
     pub gave_way: Vec<GaveWay>,
+    /// Each employer that refused, in workplace order.
+    pub refused: Vec<Refused>,
     /// Each household's decision, in workplace and household order.
     pub decisions: Vec<HouseholdDecision>,
 }
@@ -421,6 +454,33 @@ const fn in_year(dated: u64, period: u64) -> bool {
     dated.saturating_add(weighings::YEAR_PERIODS) > period
 }
 
+/// Who answers for each workplace of an economy, read from its register of shares.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Employers {
+    /// The company with the most shares of each workplace a company claims, the smaller id on a tie.
+    companies: BTreeMap<SiteId, CompanyId>,
+}
+
+impl Employers {
+    /// The employers of `economy`.
+    #[must_use]
+    pub fn of(economy: &MonetaryCircuit) -> Self {
+        Self {
+            companies: companies(economy),
+        }
+    }
+
+    /// Who answers for `site`.
+    #[must_use]
+    pub fn at(&self, site: SiteId) -> Employer {
+        self.companies
+            .get(&site)
+            .map_or(Employer::Owners(site), |company| {
+                Employer::Company(*company)
+            })
+    }
+}
+
 /// The employer of each workplace a company claims: the company with the most shares, the smaller id on a tie.
 fn companies(economy: &MonetaryCircuit) -> BTreeMap<SiteId, CompanyId> {
     let mut best: BTreeMap<SiteId, (u64, CompanyId)> = BTreeMap::new();
@@ -442,12 +502,16 @@ fn companies(economy: &MonetaryCircuit) -> BTreeMap<SiteId, CompanyId> {
         .collect()
 }
 
-fn employer_of(companies: &BTreeMap<SiteId, CompanyId>, site: SiteId) -> Employer {
-    companies
-        .get(&site)
-        .map_or(Employer::Owners(site), |company| {
-            Employer::Company(*company)
-        })
+/// Refuse calls out of the order of their workplace and unit, two at one place, or a call that asks nothing.
+fn validate_calls(calls: &[StrikeCall]) -> Result<(), PayFightError> {
+    if calls
+        .windows(2)
+        .any(|pair| (pair[0].site_id, pair[0].unit_id) >= (pair[1].site_id, pair[1].unit_id))
+        || calls.iter().any(|call| call.asked_steps == 0)
+    {
+        return Err(PayFightError::Calls);
+    }
+    Ok(())
 }
 
 /// The weighings of one close: PF7 for each workplace with hours withheld in the closed period, then PF5 for each
@@ -479,17 +543,12 @@ pub fn weigh(
             book,
             orders: None,
             gave_way: Vec::new(),
+            refused: Vec::new(),
             decisions: Vec::new(),
         });
     }
     let calls = asked.calls;
-    if calls
-        .windows(2)
-        .any(|pair| (pair[0].site_id, pair[0].unit_id) >= (pair[1].site_id, pair[1].unit_id))
-        || calls.iter().any(|call| call.asked_steps == 0)
-    {
-        return Err(PayFightError::Calls);
-    }
+    validate_calls(calls)?;
     if closed.period.checked_add(1) != Some(closed.state.period) {
         return Err(PayFightError::Period);
     }
@@ -508,7 +567,11 @@ pub fn weigh(
     count_households(&mut book, closed, &rates)?;
     let struck = count_sites(&mut book, closed)?;
     count_worked(&mut book, closed, &struck)?;
-    let (rate_orders, gave_way) = give_way(&mut book, closed.period, &companies(economy), &struck)?;
+    let Answers {
+        orders: rate_orders,
+        gave_way,
+        refused,
+    } = answer_calls(&mut book, closed.period, &Employers::of(economy), &struck)?;
     let won: BTreeSet<(SiteId, UnitId)> = gave_way
         .iter()
         .map(|row| (row.site_id, row.unit_id))
@@ -567,6 +630,7 @@ pub fn weigh(
         book,
         orders,
         gave_way,
+        refused,
         decisions,
     })
 }
@@ -1008,39 +1072,51 @@ fn count_worked(
     Ok(())
 }
 
+/// What the employers answered at one close, each list in workplace order.
+#[derive(Default)]
+struct Answers {
+    orders: Vec<RateOrder>,
+    gave_way: Vec<GaveWay>,
+    refused: Vec<Refused>,
+}
+
 /// PF7's answer: at each workplace struck in the closed period where a call stands, its employer gives way when
 /// what stoppages there cost it within the year, the workplace's own lost profit, is more than a year of what is
 /// asked, the rise on the hours the workplace worked in the period before the stoppage. Giving way is the rate
-/// asked from the next period; both counts start again and the ask is closed.
-fn give_way(
+/// asked from the next period; both counts start again and the ask is closed. Otherwise the employer refuses, and
+/// the ask stands.
+fn answer_calls(
     book: &mut PayFightBook,
     period: u64,
-    companies: &BTreeMap<SiteId, CompanyId>,
+    employers: &Employers,
     struck: &BTreeSet<SiteId>,
-) -> Result<(Vec<RateOrder>, Vec<GaveWay>), PayFightError> {
-    let mut orders = Vec::new();
-    let mut gave_way = Vec::new();
+) -> Result<Answers, PayFightError> {
+    let mut answers = Answers::default();
     let asks: Vec<((SiteId, UnitId), Ask)> = book.asks.iter().map(|(k, v)| (*k, *v)).collect();
     for ((site, unit), ask) in asks {
         if !struck.contains(&site) {
             continue;
         }
-        let employer = employer_of(companies, site);
+        let employer = employers.at(site);
         let count = book.employer_count(site, period)?;
-        let rise = ask
-            .asked_rate
-            .checked_sub(ask.rate_before)
-            .map_err(overflow)?;
-        let year_of_ask = weighings::year_of_ask(rise, ask.hours_before)?;
+        let year_of_ask = ask.year()?;
         if !weighings::employer_gives_way(count, year_of_ask) {
+            answers.refused.push(Refused {
+                period,
+                employer,
+                site_id: site,
+                unit_id: unit,
+                count,
+                year_of_ask,
+            });
             continue;
         }
-        orders.push(RateOrder {
+        answers.orders.push(RateOrder {
             site_id: site,
             unit_id: unit,
             rate: ask.asked_rate,
         });
-        gave_way.push(GaveWay {
+        answers.gave_way.push(GaveWay {
             period,
             employer,
             site_id: site,
@@ -1058,7 +1134,7 @@ fn give_way(
         book.shares
             .retain(|(_, held_site, held_unit), _| (*held_site, *held_unit) != (site, unit));
     }
-    Ok((orders, gave_way))
+    Ok(answers)
 }
 
 /// The calls for the next period: a call withdrawn closes its ask; a new call fixes what is asked, its steps on the

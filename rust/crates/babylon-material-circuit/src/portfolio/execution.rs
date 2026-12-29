@@ -1,4 +1,4 @@
-//! The selected branch bounds real purchases. Only its certified treasury gap becomes contributed capital.
+//! A company's order bounds real purchases. Only the treasury's part of them becomes contributed capital.
 use super::evidence;
 use super::model::{self, Result};
 use super::{CompanyPortfolioRegister, CompanyPortfolioSelection};
@@ -49,18 +49,23 @@ impl CompanyInvestment {
         };
         let period = opening.period.checked_sub(1).ok_or(Invalid)?;
         prior.validate(catalog, opening, period)?;
+        let growth = crate::equipment::growth::terms(catalog).is_some();
         let selected: BTreeMap<_, _> = selections.iter().map(|s| (s.company, s)).collect();
         if selections.len() != prior.companies.len() || selected.len() != selections.len() {
             return Err(Invalid);
         }
         for row in &prior.companies {
             let s = selected.get(&row.company).ok_or(Invalid)?;
-            let ordinal = s.portfolio as usize;
-            if s.evidence_period != row.period || row.weights[ordinal] == 0 {
+            if s.evidence_period != row.period {
                 return Err(Invalid);
             }
+            // Growth out of surplus (ADR463) decides for every business by itself, so no company ranks its workplaces
+            // and no treasury pays for the first of them: what a company holds back is for its stopped plants (ADR464).
+            if growth {
+                continue;
+            }
             let mut gaps = BTreeMap::new();
-            for r in &row.plans[ordinal] {
+            for r in &row.plan(s.least_rate_ppm)? {
                 let ix = row
                     .processes
                     .binary_search_by_key(&(r.site, r.process), |v| (v.site, v.process))

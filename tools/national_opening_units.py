@@ -195,8 +195,9 @@ def batch(
     shares: Mapping[str, Fraction],
     *,
     refusal: bool = True,
+    floor: int = 1,
 ) -> Recipe:
-    """The batch of a trade: the first `n` of `BATCHES` that is judged close on three sides
+    """The batch of a trade: the first `n` of `BATCHES`, from `floor` up, that is judged close on three sides
     (decision 5) and passes O5's refusal (`price x n` at least the batch's labor, its inputs
     and its wear). Its cost a unit is within 1/200 of the exact one, its hours within 1/400,
     and for each input `shares[i] x |input / exact input - 1|` is within 1/1000: how far its
@@ -213,6 +214,8 @@ def batch(
         if good not in shares:
             raise _fail("recipe_demand", good)
     for n in BATCHES:
+        if n < floor:
+            continue
         # Rounding rule: a batch's hours and each input, half up.
         hours = half_up(hours_per_unit * n)
         inputs = {good: half_up(units * n) for good, units in inputs_per_unit.items()}
@@ -456,6 +459,7 @@ def _recipes(
             wear,
             shares,
             refusal=not public,
+            floor=settings.batch_floor.get(trade, 1),
         )
         exact_inputs[trade] = {
             good: units * recipe.output_units_per_batch for good, units in per_unit.items()

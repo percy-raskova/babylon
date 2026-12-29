@@ -4,21 +4,21 @@
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
     AccountId, AidBook, AttendancePlan, CapacityReservations, CapacityRow, CapacitySupply,
-    CashAccount, CircuitAccounting, CommodityDefinition, CommodityKind, CorridorCapacity,
-    CorridorId, DistributionPolicy, EmploymentTerms, EquipmentAssetId, EquipmentBinding,
-    EquipmentCarryingValue, EquipmentCohortId, EquipmentDefinition, EquipmentDefinitionId,
-    EquipmentPosition, EquityCarryingValue, FinalDemandPrincipal, FinalDemandPrincipalId,
-    FinancialInstitutions, GoodId, GrowthTerms, HistoricalCostBook, HouseholdTimeAccounting,
-    InstallationPolicy, InstallationTarget, InstalledEquipmentCohort, InstitutionLocation,
-    InventoryRow, InvestmentPolicy, LaborCapacityRow, LaborCoefficient, LaborCompensation,
-    LogisticsNodeId, MarketClearingPolicy, MaterialCatalog, MaterialCatalogDefinition,
-    MaterialCircuitState, MechanizationIndustry, MechanizationRange, MemberLaborCapacityRow,
-    MonetaryBook, MonetaryCircuit, OwnershipClaim, PricePolicy, ProcessId, ProcessOutput,
-    ProductionDemandPolicy, ProductiveEquipment, PublicAccountId, PublicAllocation, PublicBudget,
-    PublicSpendingRule, PublicTransferTreatment, RecurringEconomy, RollingCapacitySupply,
-    RollingProcessSupply, RouteId, RouteStage, RouteStageCapacity, SellerOffer,
-    SharedCapacitySupply, SiteId, SiteLogisticsNode, StaffingMemberId, StockCarryingValue,
-    SupplierRoute, SupplierTransport, UnitId,
+    CashAccount, CircuitAccounting, CommodityDefinition, CommodityKind, CompanyId,
+    CompanyPayoutPolicy, CompanyPortfolioPolicy, CorridorCapacity, CorridorId, DistributionPolicy,
+    EmploymentTerms, EquipmentAssetId, EquipmentBinding, EquipmentCarryingValue, EquipmentCohortId,
+    EquipmentDefinition, EquipmentDefinitionId, EquipmentPosition, EquityCarryingValue,
+    FinalDemandPrincipal, FinalDemandPrincipalId, FinancialInstitutions, GoodId, GrowthTerms,
+    HistoricalCostBook, HouseholdTimeAccounting, InstallationPolicy, InstallationTarget,
+    InstalledEquipmentCohort, InstitutionLocation, InventoryRow, InvestmentPolicy,
+    LaborCapacityRow, LaborCoefficient, LaborCompensation, LogisticsNodeId, MarketClearingPolicy,
+    MaterialCatalog, MaterialCatalogDefinition, MaterialCircuitState, MechanizationIndustry,
+    MechanizationRange, MemberLaborCapacityRow, MonetaryBook, MonetaryCircuit, OwnershipClaim,
+    PricePolicy, ProcessId, ProcessOutput, ProductionDemandPolicy, ProductiveEquipment,
+    PublicAccountId, PublicAllocation, PublicBudget, PublicSpendingRule, PublicTransferTreatment,
+    RecurringEconomy, RollingCapacitySupply, RollingProcessSupply, RouteId, RouteStage,
+    RouteStageCapacity, SellerOffer, SharedCapacitySupply, SiteId, SiteLogisticsNode,
+    StaffingMemberId, StockCarryingValue, SupplierRoute, SupplierTransport, UnitId,
 };
 
 pub fn money(micros: i128) -> Currency {
@@ -60,6 +60,11 @@ pub fn hours() -> UnitId {
 
 fn household() -> FinalDemandPrincipalId {
     FinalDemandPrincipalId::from_bytes([9; 32])
+}
+
+/// The company that owns the buyer, in a world with a treasury.
+pub fn company() -> CompanyId {
+    CompanyId::from_bytes([6; 32])
 }
 
 fn treasury() -> PublicAccountId {
@@ -175,6 +180,8 @@ pub struct World {
     /// The machines of the buyer's industry at the opening, where it mechanizes: it opens a step each time it has
     /// built a tenth of them, rounded up.
     pub opening_units: u64,
+    /// The cash of the company that owns the buyer in the household's place; `None` where the household does.
+    pub treasury: Option<i128>,
 }
 
 impl World {
@@ -207,6 +214,7 @@ impl World {
             installation: InstallationTarget::FixedUnits(0),
             installation_hours: 3,
             opening_units: 10,
+            treasury: None,
         }
     }
 
@@ -398,8 +406,18 @@ impl World {
             route_stages: stages,
             merchants: vec![],
             handling_coefficients: vec![],
-            company_portfolios: None,
-            company_payouts: vec![],
+            company_portfolios: self
+                .treasury
+                .map(|_| CompanyPortfolioPolicy { money_cost_ppm: 0 }),
+            company_payouts: self
+                .treasury
+                .map(|_| CompanyPayoutPolicy {
+                    company: company(),
+                    earnings_bps: 0,
+                    claims: vec![(owner(), 1)],
+                })
+                .into_iter()
+                .collect(),
             maintenance_binding: None,
             aid_mandates: vec![],
             household_time_policy: vec![],
@@ -407,6 +425,12 @@ impl World {
             household_needs: vec![],
         };
         MaterialCatalog::try_new(definition).expect("the world's catalog is valid")
+    }
+
+    /// Who owns the buyer: the company where it has one, else the household.
+    fn beneficiary(&self) -> AccountId {
+        self.treasury
+            .map_or_else(owner, |_| AccountId::Company(company()))
     }
 
     fn book(&self) -> MonetaryBook {
@@ -420,6 +444,10 @@ impl World {
                 cash: money(0),
             },
         ];
+        accounts.extend(self.treasury.map(|cash| CashAccount {
+            id: AccountId::Company(company()),
+            cash: money(cash),
+        }));
         accounts.extend((0..self.makers.len()).map(|index| CashAccount {
             id: AccountId::Site(maker(index)),
             cash: money(0),
@@ -440,7 +468,7 @@ impl World {
         if let Some(payout) = self.payout {
             rows.ownership.push(OwnershipClaim {
                 issuer_site_id: buyer(),
-                beneficiary: AccountId::Household(household()),
+                beneficiary: self.beneficiary(),
                 shares: 1,
             });
             rows.distributions.push(DistributionPolicy {
@@ -483,7 +511,7 @@ impl World {
             .payout
             .iter()
             .map(|_| EquityCarryingValue {
-                owner: AccountId::Household(household()),
+                owner: self.beneficiary(),
                 issuer_site_id: buyer(),
                 amount: money(0),
             })

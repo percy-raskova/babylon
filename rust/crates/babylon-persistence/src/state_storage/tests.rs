@@ -2838,7 +2838,7 @@ fn a_state_with_debt_books_is_stored_with_the_books_last_and_whole() {
             layout::CLASS_HOURS_SECTION,
             layout::LAST_SECTION
         ),
-        (79, 80, 81)
+        (79, 80, 82)
     );
     let mut lookup = TypedLookup::default();
     let framed = |selected: &Block| {

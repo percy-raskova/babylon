@@ -52,7 +52,8 @@ fn open_case() -> CityPdCase {
     }
 }
 
-/// A documented member with `ties` documented ties and `recent` new records in the window.
+/// A documented member with `ties` documented ties and `recent` new records in the window, who acted in public
+/// once in it and led City PD to nobody new.
 const fn participant(tail: u8, ties: u64, recent: u64) -> DocumentedParticipant {
     DocumentedParticipant {
         participant_id: member(tail),
@@ -62,6 +63,8 @@ const fn participant(tail: u8, ties: u64, recent: u64) -> DocumentedParticipant 
         commitments: 0,
         public_activities: 0,
         recent_records: recent,
+        new_ties: 0,
+        new_acts: 1,
     }
 }
 
@@ -397,9 +400,12 @@ fn the_federal_force_watches_while_any_member_yields_and_its_watch_shields_its_c
             ..
         }
     ));
-    // City PD and the state force watch only while their own candidate yields.
+    // The state force watches only while its own candidate yields. City PD weighs acts against new ties, so
+    // two records on member 4, which led to two people, leave it watching while member 5 did nothing.
     file[0].recent_records = 0;
+    file[0].new_acts = 0;
     file[1].recent_records = 2;
+    file[1].new_ties = 2;
     assert_eq!(
         taken(&decide(&file, &three_forces())),
         [
@@ -425,7 +431,7 @@ fn the_federal_force_watches_while_any_member_yields_and_its_watch_shields_its_c
 }
 
 #[test]
-fn three_quiet_periods_bring_the_federal_takedown() {
+fn three_quiet_periods_bring_the_federal_and_state_forces_and_not_city_pd() {
     // A captured record names member 5 in period 4; the window counts it in periods 4 to 6.
     let records = vec![DocumentedRecord {
         member: OrganizationMemberId::from_bytes(member(5)),
@@ -463,9 +469,9 @@ fn three_quiet_periods_bring_the_federal_takedown() {
         [
             (ForceKind::Federal, Some((2, true))),
             (ForceKind::StatePolice, Some((3, true))),
-            (ForceKind::CityPd, Some((4, true))),
+            (ForceKind::CityPd, Some((4, false))),
         ],
-        "the takedown: three members in one close"
+        "two members in one close, while City PD watches those who did nothing in public"
     );
 }
 
@@ -548,6 +554,8 @@ fn ranked(tails: &[(u8, u64, u64)]) -> Vec<RankedParticipant> {
             organization_id: ORGANIZATION,
             documented_ties: ties,
             recent_records: recent,
+            new_ties: 0,
+            new_acts: 1,
             former_member: false,
         })
         .collect()
@@ -878,9 +886,9 @@ fn current_members_rank_first_and_a_former_member_after_them() {
         [
             (ForceKind::Federal, Some((4, true))),
             (ForceKind::StatePolice, Some((3, true))),
-            (ForceKind::CityPd, Some((2, true))),
+            (ForceKind::CityPd, Some((2, false))),
         ],
-        "each force takes a current member before anyone who left"
+        "each force takes a current member before anyone who left, and City PD watches one who did nothing"
     );
     assert_eq!(
         taken(&decide(&file(None), &three_forces()))[0],

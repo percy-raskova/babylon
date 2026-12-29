@@ -1088,13 +1088,13 @@ fn what_stopped_plants_asked_of_a_company_is_read_from_its_node() {
         .replace(
             quiet,
             &format!(
-                "{quiet} (deffield company/restart-plants int extensive) (deffield company/restart-dollars int extensive)"
+                "{quiet} (deffield organization/restart-plants int extensive) (deffield organization/restart-dollars int extensive)"
             ),
         )
         .replace(
             land,
             &format!(
-                "(node {local_name} NodeType/COMPANY (company/restart-plants 2) (company/restart-dollars 125000000)) {land}"
+                "(node {local_name} NodeType/ORGANIZATION (organization/restart-plants 2) (organization/restart-dollars 125000000)) {land}"
             ),
         );
     let fixture = fixture_from(&world);

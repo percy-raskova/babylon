@@ -1,24 +1,43 @@
 (scenario economy/national-world
-  (defvocabulary NodeType (TERRITORY BUSINESS HOUSEHOLD SOCIAL_CLASS ORGANIZATION PARTICIPANT_BODY COMPANY CLASS_BODY REGION COUNTRY LANDLORD HOUSING_COURT LAND PRISON))
-  (defvocabulary HyperedgeType (ORGANIZATION_BODY WORKFORCE OWNERS CLASS TENANCY HOLDERS MORTGAGE HOLDING))
-  (defvocabulary EdgeType (CONTACT))
+  (defvocabulary NodeType (TERRITORY BUSINESS HOUSEHOLD SOCIAL_CLASS ORGANIZATION PARTICIPANT_BODY CLASS_BODY REGION COUNTRY LANDLORD HOUSING_COURT LAND PRISON))
+  (defvocabulary HyperedgeType (ORGANIZATION_BODY COALITION WORKFORCE OWNERS CLASS TENANCY HOLDERS MORTGAGE HOLDING))
+  (defvocabulary EdgeType (CONTACT HOLDS ORGANIZES))
+  ; The most organizations, and ties of each kind, that a campaign may hold as its rules found locals: room for one
+  ; at every workplace of the county where people can organize. No rule makes a workplace or a contact; their
+  ; rows bound what a rule reads, so that a mod can be checked before a campaign opens.
+  (manifest founding
+    (ceiling NodeType/ORGANIZATION :ceiling 512)
+    (ceiling NodeType/BUSINESS :ceiling 16384)
+    (ceiling EdgeType/CONTACT :ceiling 8)
+    (ceiling EdgeType/HOLDS :ceiling 64)
+    (ceiling EdgeType/ORGANIZES :ceiling 64)
+    (ceiling HyperedgeType/COALITION :ceiling 1 :max-members 3))
   (defenum OrgKind (STATE_APPARATUS BUSINESS POLITICAL_FACTION CIVIL_SOCIETY))
   (deffield organization/kind enum OrgKind)
+  ; 0 on a company, which works in many counties.
   (deffield organization/county-fips int extensive)
+  ; The people on an organization's roster, 0 where the game keeps none; and the organization's members who work
+  ; at a workplace.
+  (deffield organization/members int extensive)
+  (deffield business/organized-members int extensive)
+  ; 1 on an organization whose agreement with ours held as the period opened, else 0.
+  (deffield organization/in-agreement int extensive)
+  ; The hours an organization's members gave in the last period, and the paid hours that the police spent against
+  ; it; on a local, its own part of both.
+  (deffield organization/member-hours int extensive)
+  (deffield organization/police-hours int extensive)
   (deffield territory/county-fips int extensive)
   (deffield business/previous-unretained-labor-hours int extensive)
   (deffield household/persons int extensive)
   (deffield household/households int extensive)
   (deffield social-class/employed-population int extensive)
   (deffield social-class/reserve-population int extensive)
-  (defenum CompanyPortfolio (DEFER REPLACEMENT_ONLY MODEST_EXPANSION LARGER_EXPANSION))
-  (deffield company/defer-weight int extensive)
-  (deffield company/replacement-weight int extensive)
-  (deffield company/modest-weight int extensive)
-  (deffield company/larger-weight int extensive)
-  (deffield company/evidence-period int extensive)
-  (deffield company/selected-portfolio int extensive)
-  (deffield company/selection-period int extensive)
+  ; What money costs a company for a period, and the least rate of profit at which its script puts money in,
+  ; both in millionths.
+  (deffield organization/money-cost int extensive)
+  (deffield organization/evidence-period int extensive)
+  (deffield organization/least-rate int extensive)
+  (deffield organization/order-period int extensive)
   ; Money on a membership is a currency field: its exact lane holds amounts past 2^53 micro-units.
   (defenum ClassRelation (PROLETARIAT LABOUR_ARISTOCRACY LABOUR_RESERVE LUMPEN OWNERSHIP PUBLIC_REVENUE))
   (deffield workforce/employed int extensive :member NodeType/HOUSEHOLD)

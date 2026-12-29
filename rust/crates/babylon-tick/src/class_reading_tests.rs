@@ -87,7 +87,7 @@ fn second_member_id() -> StaffingMemberId {
 }
 
 fn declarations() -> String {
-    "(defvocabulary NodeType (BUSINESS HOUSEHOLD COMPANY SOCIAL_CLASS CLASS_BODY))
+    "(defvocabulary NodeType (BUSINESS HOUSEHOLD ORGANIZATION SOCIAL_CLASS CLASS_BODY))
      (defvocabulary HyperedgeType (WORKFORCE OWNERS CLASS))
      (defenum ClassRelation (PROLETARIAT LABOUR_ARISTOCRACY LABOUR_RESERVE LUMPEN OWNERSHIP PUBLIC_REVENUE))
      (deffield workforce/employed int extensive :member NodeType/HOUSEHOLD)
@@ -185,7 +185,7 @@ impl Fixture {
         let source = format!(
             "(scenario {SCOPE} {declarations}
                (node plant NodeType/BUSINESS) (node mill NodeType/BUSINESS)
-               (node {company} NodeType/COMPANY)
+               (node {company} NodeType/ORGANIZATION)
                (node home-a NodeType/HOUSEHOLD) (node home-b NodeType/HOUSEHOLD)
                (node home-c NodeType/HOUSEHOLD) (node {ABROAD} NodeType/HOUSEHOLD) {layer})",
             declarations = declarations(),

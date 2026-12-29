@@ -18,9 +18,9 @@ use babylon_persistence::national_economy::government::{
 };
 use babylon_persistence::runtime_session::{self, CountyReviewProjection};
 use babylon_practice_contract::{
-    Candidacy, CountyLapsedMotion, CountyMotion, CountyRollCall, EnactingAct, Filing,
+    BodyTerms, Candidacy, CountyLapsedMotion, CountyMotion, CountyRollCall, EnactingAct, Filing,
     LawJurisdiction, LawRow, LawRowId, LawStatus, LawValue, Lever, Nominee, OrganizerBill,
-    PartyLine, PositionKey, Road, RowCount, SeatVote, MICHIGAN,
+    PartyLine, PositionKey, Road, RollCall, RowCount, SeatVote, MICHIGAN,
 };
 
 use crate::human_numbers;
@@ -553,7 +553,39 @@ pub(super) fn motion_words(motion: &CountyMotion, names: Names<'_>) -> String {
     )
 }
 
-/// A roll call: the bill, the tally, the outcome and the veto, then every seat's vote.
+/// How the incumbents vote, where the bill pays owners nothing (`Body::roll_call`).
+const INCUMBENTS_VOTE: &str = "The incumbents vote for a bill only when it pays owners";
+
+/// What a bill moved now would get, and what it needs, where we hold `ours` seats.
+pub(super) fn our_bill(page: &CountyGovernmentPage, ours: usize) -> String {
+    let ayes = counted(ours as u64, "aye", "ayes");
+    format!(
+        "Our bill would get {ayes}. It needs {} to pass, and {} to beat the Executive's veto. {INCUMBENTS_VOTE}, and none of ours does.",
+        page.votes_to_pass, page.votes_to_override
+    )
+}
+
+/// Why a bill did not become law: the ayes it lacked, and why the incumbents voted against it.
+fn why_not_law(call: &RollCall) -> String {
+    let terms = BodyTerms {
+        seats: u16::try_from(call.seats.len()).unwrap_or(u16::MAX),
+        ..babylon_practice_contract::wayne_county_commission_terms()
+    };
+    let (Ok(to_pass), Ok(to_override)) = (terms.votes_to_pass(), terms.votes_to_override()) else {
+        return "The body has no seat.".into();
+    };
+    let needed = format!(
+        "It needed {to_pass} ayes to pass, and {to_override} to beat the Executive's veto."
+    );
+    if call.bill.lever.pays_ownership_income() {
+        needed
+    } else {
+        format!("{needed} {INCUMBENTS_VOTE}, and this one doesn't.")
+    }
+}
+
+/// A roll call: the bill, the tally, the outcome and the veto, why it is no law where it is none, then every seat's
+/// vote.
 pub(super) fn roll_call_words(record: &CountyRollCall, names: Names<'_>) -> String {
     let call = &record.roll_call;
     let outcome = match (call.passed, call.vetoed, call.overridden) {
@@ -575,6 +607,9 @@ pub(super) fn roll_call_words(record: &CountyRollCall, names: Names<'_>) -> Stri
         counted(u64::from(call.ayes), "aye", "ayes"),
         counted(u64::from(call.nays), "nay", "nays"),
     );
+    if !call.enacted() {
+        let _ = write!(text, "\n{}", why_not_law(call));
+    }
     for seat in &call.seats {
         let _ = write!(
             text,

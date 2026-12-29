@@ -168,6 +168,7 @@ fn a_seat_opens_the_county_s_ledger_and_our_seat_s_vote() {
             "    The office can spend $600.00. The county can refill it for next turn. It has $400.00 less than its operating budget.",
             "  Seat 1 · us · aye",
             "1 aye · 14 nays · FAILED",
+            "It needed 8 ayes to pass, and 10 to beat the Executive's veto. The incumbents vote for a bill only when it pays owners, and this one doesn't.",
         ],
     );
     assert!(!body.contains("ledger is not held"), "{body}");
@@ -241,6 +242,13 @@ fn moving_a_bill_is_refused_by_name_without_a_seat_and_admitted_with_one() {
     assert_eq!(
         controls[0].label,
         "Move a bill · when the county is short, it pays its creditors first · 8 hours"
+    );
+    let body = reading(&app);
+    assert!(
+        body.contains(
+            "Our bill would get 1 aye. It needs 8 to pass, and 10 to beat the Executive's veto."
+        ),
+        "{body}"
     );
     campaign_tests::act(&mut app, OrganizerAction::Choose(bill));
     let client = app.world().resource::<OrganizerClient>();

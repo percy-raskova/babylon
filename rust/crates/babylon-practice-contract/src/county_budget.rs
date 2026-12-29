@@ -39,6 +39,10 @@ pub struct CountyBudgetVote {
 
 impl CountyBudgetVote {
     /// The decision's digest: the body's JSON under its domain.
+    ///
+    /// # Panics
+    ///
+    /// Never: the body has no map key and no field that can fail to serialize.
     #[must_use]
     pub fn digest(&self) -> [u8; 32] {
         let mut preimage = b"babylon.county-budget-vote.v1\0".to_vec();

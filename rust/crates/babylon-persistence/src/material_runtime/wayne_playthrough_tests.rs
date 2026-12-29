@@ -565,7 +565,7 @@ fn office_budgets(economies: &Economies, runtime: &DurableMaterialRuntime) -> Va
         if economies.of(AccountId::Public(row.place)) != "counties" {
             continue;
         }
-        offices.push([row.set, row.costs, row.fees].map(|money| money.micro_units()));
+        offices.push([row.set, row.costs, row.fees].map(Currency::micro_units));
     }
     let sum = |at: usize| offices.iter().map(|row| row[at]).sum::<i128>().to_string();
     let over = |bps: i128| {
@@ -603,7 +603,7 @@ fn public_money(economies: &Economies, receipts: &MaterialTickReceipts) -> Value
         .filter(|row| home(row.public_account))
     {
         let sums = kinds.entry(format!("{:?}", row.treatment)).or_default();
-        let amounts = [row.requested, row.paid, row.unfunded].map(|money| money.micro_units());
+        let amounts = [row.requested, row.paid, row.unfunded].map(Currency::micro_units);
         for (sum, amount) in sums.iter_mut().zip(amounts) {
             *sum += amount;
         }

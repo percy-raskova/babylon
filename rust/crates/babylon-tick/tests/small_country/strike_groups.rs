@@ -18,9 +18,15 @@ const SECOND: Workplace = Workplace {
 const COALITION: &str =
     include_str!("../../../../../content/scenarios/national/organization-coalition.bsl");
 
+const LOCALS: &str =
+    include_str!("../../../../../content/scenarios/national/organization-locals.bsl");
+
 const FIELDS: &str = "
-  (defvocabulary EdgeType (CONTACT))
+  (defvocabulary EdgeType (CONTACT HOLDS ORGANIZES))
   (manifest growth
+    (ceiling NodeType/ORGANIZATION :ceiling 5)
+    (ceiling EdgeType/HOLDS :ceiling 2)
+    (ceiling EdgeType/ORGANIZES :ceiling 2)
     (ceiling HyperedgeType/STRIKE :ceiling 4 :max-members 3)
     (ceiling HyperedgeType/ROSTER :ceiling 2 :max-members 3)
     (ceiling HyperedgeType/COALITION :ceiling 1 :max-members 3))
@@ -28,11 +34,14 @@ const FIELDS: &str = "
   (deffield organization/kind enum OrgKind)
   (deffield organization/in-agreement int extensive)
   (deffield organization/members int extensive)
-  (deffield organization/agreed-for int extensive)";
+  (deffield organization/agreed-for int extensive)
+  (deffield organization/county-fips int extensive)
+  (deffield business/crew int extensive)";
 
 const PARTNERS: &str = "
   (node ours NodeType/ORGANIZATION
     (organization/kind OrgKind/CIVIL_SOCIETY)
+    (organization/county-fips 26163)
     (organization/members 4) (organization/agreed-for 0))
   (node committee NodeType/ORGANIZATION
     (organization/kind OrgKind/CIVIL_SOCIETY)
@@ -51,7 +60,7 @@ const PARTNERS: &str = "
 const LAPSE: &str = r#"(rule organization/agreements-lapse
   :role mechanic :evidence designed :material-basis "test agreements expire"
   :fuel 64
-  (bindings (binding left :field organization/agreed-for))
+  (bindings (binding left :field organization/agreed-for :optional :default 0))
   (when (>= left 1))
   (effects
     (update-node self organization/agreed-for (sub 1))
@@ -59,15 +68,23 @@ const LAPSE: &str = r#"(rule organization/agreements-lapse
       (update-node self organization/in-agreement (set 0)))))"#;
 
 fn country(extra_effect: &str) -> Session {
+    country_with(extra_effect, "")
+}
+
+fn country_with(extra_effect: &str, more_rules: &str) -> Session {
     let rules = format!(
         r#"{LAPSE}
 {COALITION}
+{more_rules}
 (rule organization/record-hours
   :role mechanic :evidence derived :material-basis "test query for households withholding two hours"
   :fuel 4096
   (anchor :after ooda)
-  (bindings (binding members :field organization/members))
-  (when (> members 0))
+  (bindings
+    (binding members :field organization/members)
+    (binding holders :expr
+      (fold count (neighbors self EdgeType/HOLDS :in NodeType/ORGANIZATION) it)))
+  (when (and (> members 0) (= holders 0)))
   (effects
     (for-each (hyperedges HyperedgeType/ROSTER) :as old
       (remove-hyperedge old))
@@ -235,4 +252,87 @@ fn a_native_replacement_does_not_hide_a_rule_cutting_a_protected_group() {
         assert_eq!(session.graph_session().graph().allocator_cursors(), cursors);
         assert_eq!(session.completed_tick(), 0);
     }
+}
+
+/// Three members work where a strike stands, and one is left when it is over, so the game's own rules found a local
+/// at each struck workplace and end it.
+const COMING_AND_GOING: &str = r#"(rule business/members-come-and-go
+  :role mechanic :evidence designed :material-basis "a test country: a strike brings members and its end loses them"
+  :fuel 256
+  (anchor :after ooda)
+  (bindings
+    (binding crew :field business/crew :optional :default 0)
+    (binding strikes :expr (fold count (hyperedges-of self HyperedgeType/STRIKE) it)))
+  (when (> strikes 0))
+  (effects
+    (for-each (hyperedges-of self HyperedgeType/STRIKE) :as strike
+      (guard (= (field-of strike strike/end) StrikeEnd/STANDING)
+        (update-node self business/crew (set 3)))
+      (guard (!= (field-of strike strike/end) StrikeEnd/STANDING)
+        (update-node self business/crew (set 1))))))"#;
+
+/// How many strikes, coalitions, rosters, locals held and workplaces organized the graph has.
+fn shape(session: &Session) -> [usize; 5] {
+    let graph = session.graph_session().graph();
+    [
+        graph.hyperedges("STRIKE").len(),
+        graph.hyperedges("COALITION").len(),
+        graph.hyperedges("ROSTER").len(),
+        graph.edges("HOLDS").len(),
+        graph.edges("ORGANIZES").len(),
+    ]
+}
+
+/// A campaign closed and opened again after every turn has the same people, coalition, strikes, locals and ties as one
+/// that was never closed: the same bytes, under the same names, with the same next number to give.
+#[test]
+fn everything_people_make_together_is_the_same_after_a_reopening_in_every_turn() {
+    // The engine owns the count of an organization's own crews. These crews are the test's.
+    let locals = LOCALS.replace("business/organized-members", "business/crew");
+    let open = || country_with("", &format!("{locals}\n{COMING_AND_GOING}"));
+    let mut live = open();
+    let mut saved = open();
+    let mut shapes = Vec::new();
+    for turn in 1..=5 {
+        let next = fixture::prepare(&live, None);
+        let candidate = fixture::prepare(&saved, None);
+        assert_eq!(next.identity(), candidate.identity(), "turn {turn}");
+        let mut opened = open();
+        let report = candidate.graph_report();
+        opened
+            .restore_full_checkpoint(
+                &StableGraphState::decode(report.result_stable_graph().stored_bytes())
+                    .expect("the saved graph decodes"),
+                report.material_state_rows(),
+                report.result_registers().canonical_bytes(),
+                MaterialWorldRegister::decode_external(
+                    saved.catalog(),
+                    candidate.material().register().canonical_bytes().to_vec(),
+                )
+                .expect("the saved country decodes"),
+            )
+            .expect("the save opens");
+        saved = opened;
+        fixture::commit(&mut live, &mut CollectingSink::default(), next);
+        let [played, reopened] = [&live, &saved].map(|session| {
+            let graph = session.graph_session();
+            (
+                session.current_world_hash().expect("a world hash"),
+                graph
+                    .stable_graph_state()
+                    .expect("the graph's saved form")
+                    .stored_bytes()
+                    .to_vec(),
+                graph.graph().allocator_cursors(),
+            )
+        });
+        assert_eq!(played, reopened, "turn {turn}");
+        shapes.push(shape(&live));
+    }
+    let over = [2, 0, 0, 0, 0];
+    assert_eq!(
+        shapes,
+        [[2, 1, 2, 2, 2], [2, 1, 0, 0, 0], over, over, over],
+        "made in the first turn, cut in the second and third"
+    );
 }

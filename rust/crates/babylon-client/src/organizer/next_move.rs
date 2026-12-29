@@ -6,7 +6,9 @@
 //! nothing, and it chooses no line for the player.
 //!
 //! Beside it, once the first period has closed, stands whose tenants to meet (ADR434): homes are a second way to
-//! begin, open with no line taken up.
+//! begin, open with no line taken up. Before it, while a campaign of ours stands or we hold a seat, stands our
+//! part in the county's election (ADR364): by when to file, when the county votes, and what the seat is good for.
+use super::county_line::{self, Leads};
 use super::doctrine;
 use super::scene::OrganizerSubject;
 use super::ui::{self, OrganizerAction, Scope};
@@ -41,14 +43,20 @@ pub(super) enum Step {
     Organize,
     /// Meet a landlord's tenants, or call a rent strike where their committee is large enough.
     Tenants,
+    /// File for a seat, or reach households before the count.
+    Campaign,
+    /// Move a bill from our seat, or read the county's books.
+    Government,
 }
 
 impl Step {
-    const ALL: [Self; 5] = [
+    const ALL: [Self; 7] = [
         Self::Line,
         Self::Agitate,
         Self::Call,
         Self::Organize,
+        Self::Campaign,
+        Self::Government,
         Self::Tenants,
     ];
 
@@ -59,6 +67,8 @@ impl Step {
             Self::Call => "See where a strike would win",
             Self::Organize => "See where to organize",
             Self::Tenants => "See the tenants and landlords",
+            Self::Campaign => "See our campaign",
+            Self::Government => "See the county's government",
         }
     }
 
@@ -69,6 +79,8 @@ impl Step {
             Self::Call => OrganizerAction::Inspect(OrganizerInspector::StrikeSites),
             Self::Organize => OrganizerAction::Inspect(OrganizerInspector::OrganizeSites),
             Self::Tenants => OrganizerAction::Inspect(OrganizerInspector::Tenants),
+            Self::Campaign => OrganizerAction::Inspect(OrganizerInspector::Campaign),
+            Self::Government => OrganizerAction::Inspect(OrganizerInspector::Government),
         }
     }
 }
@@ -287,6 +299,24 @@ pub(super) fn beside(client: &OrganizerClient, session: &ObserverSession) -> Opt
     tenants::whom_to_meet(view)
 }
 
+/// Our part in the county's election, beside the next move: none while a period plays out or once its plan is set.
+pub(super) fn in_the_county(
+    client: &OrganizerClient,
+    session: &ObserverSession,
+) -> Option<(String, Step)> {
+    let view = doctrine::live_view(client, session)?;
+    if session.phase == SessionPhase::Advancing || client.commitment.is_some() {
+        return None;
+    }
+    let page = client.government.as_ref()?;
+    let (words, leads) = county_line::of(page, view.actor_id)?;
+    let step = match leads {
+        Leads::Campaign => Step::Campaign,
+        Leads::Government => Step::Government,
+    };
+    Some((words, step))
+}
+
 /// A workplace to look into, once we can call a strike and know of none that would win. It comes before agitation:
 /// readiness fades each period, so people made ready before we know where a strike wins are made ready for nothing.
 fn look_first(view: &OrganizerView) -> Option<NextMove> {
@@ -393,13 +423,19 @@ enum Told {
     Next,
     /// Whose tenants to meet, over the control that opens them.
     Beside,
+    /// Our part in the county's election, over the control that opens it.
+    County,
 }
 
-/// Lays the next move with its control under it, then whose tenants to meet with theirs. The controls shown are
+/// Lays the next move with its control under it, then our part in the county's election with its own, then whose tenants to
+/// meet with theirs. The controls shown are
 /// the ones the two are made with.
 pub(super) fn spawn(panel: &mut ChildSpawnerCommands) {
     panel.spawn((ui::text("", 15.0, theme::PAPER), Told::Next));
     for step in Step::ALL {
+        if step == Step::Campaign {
+            panel.spawn((ui::text("", 15.0, theme::PAPER), Told::County));
+        }
         if step == Step::Tenants {
             panel.spawn((ui::text("", 15.0, theme::PAPER), Told::Beside));
         }
@@ -435,6 +471,9 @@ fn paint(
     let beside = ours
         .then(|| beside(&scope.client, &scope.session))
         .flatten();
+    let county = ours
+        .then(|| in_the_county(&scope.client, &scope.session))
+        .flatten();
     for (told, mut text, mut node) in &mut lines {
         let words = match told {
             Told::Stakes if ours => stakes(&scope.session),
@@ -442,6 +481,9 @@ fn paint(
                 .as_ref()
                 .map_or_else(String::new, |next| next.words.clone()),
             Told::Beside => beside.clone().unwrap_or_default(),
+            Told::County => county
+                .as_ref()
+                .map_or_else(String::new, |(words, _)| words.clone()),
             Told::Stakes => String::new(),
         };
         show(&mut node, !words.is_empty());
@@ -450,7 +492,8 @@ fn paint(
     let step = next.and_then(|next| next.step);
     for (own, mut node) in &mut steps {
         let tenants = *own == Step::Tenants && beside.is_some();
-        show(&mut node, tenants || step == Some(*own));
+        let in_the_county = county.as_ref().is_some_and(|(_, leads)| leads == own);
+        show(&mut node, tenants || in_the_county || step == Some(*own));
     }
 }
 

@@ -83,6 +83,12 @@ ADR482_hiring_counts_nation_and_a_prison_record:
     for a year, whom employers turn away and let go more often, and where the
     figures come from, with a line that the layoff figure covers women and men and
     counts people who quit.
+
+    W10. THE PROGRAM TAKES BY WHO IS OUT OF WORK. In a group whose people look for
+    work, the relief is for those who look, so the settler program takes from the
+    oppressed among them and no longer by the nations' shares of the whole group.
+    More of an oppressed nation out of work is then more taken from it. Whom it
+    pays doesn't change.
   consequences: |
     CONSEQUENCES
   left_for_later: |
@@ -109,6 +115,7 @@ ADR482_hiring_counts_nation_and_a_prison_record:
       nothing to luck.
   amends:
     - ADR315 H2, for hiring and layoffs only
+    - ADR480 N5, for whom the program takes from in a group that works
     - ADR494 L1 and L4, for people whose nation or record employers go by
   related:
     - ADR315_homes_rent_and_nation

@@ -200,10 +200,14 @@ pub(super) fn of(client: &OrganizerClient, session: &ObserverSession) -> Option<
             | OrganizerChoice::CallRentStrike { .. }
     ) && workspace::reviewable(client, session, client.choice())
     {
-        // The plan is carried from period to period, so agitation picked long ago hides nothing it has opened.
+        // The plan is carried from period to period, so agitation picked long ago hides nothing it has opened, and not
+        // the line that people made ready still need.
         if matches!(client.choice(), OrganizerChoice::Agitate { .. }) {
             if let Some(next) = from_view(view).filter(|next| {
-                matches!(next.step, Some(Step::Call | Step::Organize | Step::Tenants))
+                matches!(
+                    next.step,
+                    Some(Step::Line | Step::Call | Step::Organize | Step::Tenants)
+                )
             }) {
                 return Some(NextMove {
                     words: format!(
@@ -296,9 +300,14 @@ fn from_view(view: &OrganizerView) -> Option<NextMove> {
     view.strike.as_ref()?;
     let agitates = notice.opens(AGITATION.0, AGITATION.1);
     let calls = notice.opens(CALL.0, CALL.1);
-    if strike_sites::call_stands(view) {
+    if let Some(call) = view.strike.as_ref().and_then(|notice| notice.call) {
+        let now = if call.called_period < view.period {
+            "Our strike call stands. Each close tells who stopped work and what it cost the employer: the dispatch has both."
+        } else {
+            "Our strike call stands. Each household decides whether to stop, and we learn it when the period closes."
+        };
         return Some(NextMove {
-            words: "Our strike call stands. Each household decides whether to stop, and we learn it when the period closes. Meanwhile, look into the workplace we could strike next.".into(),
+            words: format!("{now} Meanwhile, look into the workplace we could strike next."),
             step: Some(Step::Organize),
         });
     }

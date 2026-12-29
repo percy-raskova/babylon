@@ -755,6 +755,51 @@ fn agitation_comes_before_the_call_and_the_call_needs_its_own_line() {
     );
 }
 
+/// A call put in this period has nobody out yet; one put in an earlier period has a close behind it to read.
+#[test]
+fn a_standing_call_says_people_decide_only_until_its_first_close() {
+    let told = |periods_ago| {
+        let mut app = playing(&[(LABOUR_ARISTOCRACY_THESIS, 1)], 1);
+        let period = app
+            .world()
+            .resource::<OrganizerClient>()
+            .view
+            .as_ref()
+            .expect("fixture status")
+            .period;
+        let call = OrganizerStrikeCall {
+            asked_steps: 4,
+            called_period: period - periods_ago,
+            workplace: None,
+            line: None,
+        };
+        next(&mut app, 0, Some(call))
+    };
+    let (new, older) = (told(0), told(1));
+    for told in [&new, &older] {
+        assert!(
+            told.words.starts_with("Our strike call stands.")
+                && told
+                    .words
+                    .ends_with("look into the workplace we could strike next."),
+            "{}",
+            told.words
+        );
+        assert_eq!(told.step, Some(Step::Organize));
+    }
+    assert!(
+        new.words.contains("decides whether to stop") && !new.words.contains("who stopped work"),
+        "{}",
+        new.words
+    );
+    assert!(
+        older.words.contains("who stopped work")
+            && !older.words.contains("decides whether to stop"),
+        "{}",
+        older.words
+    );
+}
+
 /// A forecast at the workplace numbered `site` of an ask of one step, which wins after `wins_after` periods if it
 /// wins.
 fn forecast(site: u8, wins_after: Option<u32>) -> OrganizerStrikeForecast {
@@ -1069,8 +1114,18 @@ fn the_home_screens_control_drafts_the_agitation_it_names() {
     );
     let told = next(&mut app, 0, None);
     assert_eq!(told.step, None, "a picked plan is looked over next");
+    // Agitation stays picked from period to period, and no line of ours calls a strike yet: the plan names the two
+    // that do.
     let told = next(&mut app, 2, None);
-    assert_eq!(told.step, None, "no line of ours calls a strike yet");
+    assert_eq!(told.step, Some(Step::Line));
+    for words in [
+        "People at the workplace are ready to act.",
+        "Labour aristocracy thesis",
+        "Workplace committees",
+        "The plan picked now is to agitate again",
+    ] {
+        assert!(told.words.contains(words), "{words:?} in {}", told.words);
+    }
 }
 
 #[test]

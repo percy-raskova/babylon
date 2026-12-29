@@ -1054,6 +1054,12 @@ fn the_dispatch_tells_how_a_rent_strike_went_and_whom_landlords_put_out() {
         tenants::news(&view).strikes,
         ["THE TENANTS' COMMITTEE at Linwood: 40 of 45 homes are in it, and this meeting's homes join next period. As things stand, the landlord has to give way if 22 homes hold back rent."]
     );
+    // In the first periods landlords file, and the court hasn't sent anyone yet.
+    view.landlords[0].evicted = 0;
+    assert_eq!(
+        tenants::news(&view).evictions.as_deref(),
+        Some("EVICTIONS in the county: the court's officers put nobody out, and landlords filed to evict from 700 homes.")
+    );
     view.landlords.clear();
     assert_eq!(tenants::news(&view), tenants::HomesNews::default());
 }

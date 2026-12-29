@@ -133,6 +133,7 @@ pub(in crate::organizer) fn fixture() -> CountyReviewProjection {
         contact: None,
         positions: positions(),
         debt: None,
+        next_budget_vote: Some(13),
     }
 }
 
@@ -486,6 +487,14 @@ fn a_standing_budget_is_not_a_record_of_payment() {
     assert!(text.contains("Budgeted before relief · $1,000"), "{text}");
     assert!(!text.contains("Paid before relief"), "{text}");
     assert!(!text.contains("Relief paid"), "{text}");
+}
+
+#[test]
+fn the_ledger_says_when_the_county_votes_its_budget_where_it_votes() {
+    let mut view = fixture();
+    assert!(county::ledger(&view).contains("The next vote is at the end of turn 13."));
+    view.next_budget_vote = None;
+    assert!(!county::ledger(&view).contains("next vote"));
 }
 
 #[test]

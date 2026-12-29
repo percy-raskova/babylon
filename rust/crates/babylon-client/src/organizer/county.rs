@@ -481,6 +481,12 @@ pub(super) fn ledger(view: &CountyReviewProjection) -> String {
         human_numbers::money(view.unit_price_micros),
     );
     ledger_lines(&mut text, view);
+    if let Some(vote) = view.next_budget_vote {
+        let _ = write!(
+            text,
+            "\n\nThe county votes the offices' budgets once a year. The next vote is at the end of turn {vote}."
+        );
+    }
     if let Some(debt) = &view.debt {
         let _ = write!(text, "\n\n{}\n", super::county_debt_ledger::lines(debt));
     }

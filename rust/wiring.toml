@@ -783,6 +783,14 @@ consumer = "rust/crates/babylon-tick/src/city_pd_period_events.rs::stoppage_case
 effect = "A case City PD opens against an observed stoppage."
 
 [[subsystem]]
+id = "event/county_budget_event"
+kind = "event"
+status = "live"
+producer = "rust/crates/babylon-practice-contract/src/county_budget.rs::county_budget_event"
+consumer = "rust/crates/babylon-tick/src/county_budget_period_events.rs::county_budget_event"
+effect = "The county's vote on its budget for the year, with each first-class row as it was and as it is set (ADR331 G8, G15)."
+
+[[subsystem]]
 id = "event/county_debt_funding_events"
 kind = "event"
 status = "live"

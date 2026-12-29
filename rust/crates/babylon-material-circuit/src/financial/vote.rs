@@ -32,6 +32,13 @@ pub const fn is_budget_period(period: u64) -> bool {
     period > 0 && period.is_multiple_of(DEBT_YEAR_PERIODS as u64)
 }
 
+/// The first budget period after `closed`: the one whose close takes the next vote. None past the last period there is.
+#[must_use]
+pub fn next_budget_period(closed: u64) -> Option<u64> {
+    let year = u64::from(DEBT_YEAR_PERIODS);
+    closed.checked_add(year).map(|next| next - next % year)
+}
+
 /// One office's row at a vote: what its place offered it a period until now, and what it offers from the next opening.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Voted {
@@ -135,7 +142,7 @@ fn write(
 
 #[cfg(test)]
 mod tests {
-    use super::{is_budget_period, voted, OfficeCost};
+    use super::{is_budget_period, next_budget_period, voted, OfficeCost};
     use crate::{PublicAccountId, SiteId};
     use babylon_kernel::currency::Currency;
 
@@ -160,6 +167,9 @@ mod tests {
             .filter(|&period| is_budget_period(period))
             .collect();
         assert_eq!(seasons, [13, 26, 39, 52]);
+        let next: Vec<_> = [0, 12, 13, 25, 26].map(next_budget_period).to_vec();
+        assert_eq!(next, [Some(13), Some(13), Some(26), Some(26), Some(39)]);
+        assert_eq!(next_budget_period(u64::MAX), None);
     }
 
     #[test]

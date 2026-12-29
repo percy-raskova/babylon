@@ -49,6 +49,7 @@ mod contact;
 mod contact_table;
 mod contact_tips;
 mod contradictions;
+mod county_budget_panel;
 mod county_debt_ledger;
 mod county_debt_panel;
 mod county_government_panel;

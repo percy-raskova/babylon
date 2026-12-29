@@ -27,7 +27,7 @@ mod receipts;
 mod validation;
 
 mod vote;
-pub use vote::is_budget_period;
+pub use vote::{is_budget_period, next_budget_period};
 
 pub(crate) use close::FinancialClose;
 

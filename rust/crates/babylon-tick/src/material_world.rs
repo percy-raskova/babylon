@@ -116,7 +116,7 @@ pub use adjustment_receipt::{PlaceMoves, ADJUSTMENT_BYTES, MAX_ADJUSTMENTS_PER_P
 pub use agency_paid_receipt::AgencyPaidReceipt;
 pub use city_pd::{CityPdAttempt, CityPdRegister, CityPdRegisterError};
 pub use county_government::county_body_as_it_stands;
-pub use county_law::register_of as county_law_register;
+pub use county_law::{register_of as county_law_register, relief_config as county_relief_config};
 pub use county_review::{
     CountyGroupLabor, CountyLaborFacts, CountyReviewRegister, CountyReviewRegisterError,
 };

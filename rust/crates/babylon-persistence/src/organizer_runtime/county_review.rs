@@ -4,6 +4,7 @@
 //! Payments come from the receipts of that same close. The player's figures are earned by contact, so the keys the
 //! organizer has made contact in come from the journal's receipts and from nowhere else.
 
+use std::borrow::Cow;
 use std::fmt::Write as _;
 
 use babylon_material_circuit::{
@@ -16,8 +17,8 @@ use babylon_practice_contract::{
     OrganizerPeriodJournal, PositionKey, SessionRecord,
 };
 use babylon_tick::material_world::{
-    CountyReviewRegister, CountyReviewRegisterError, MaterialTickReceipts, MaterialWorldError,
-    MaterialWorldRegister,
+    self, CountyReviewRegister, CountyReviewRegisterError, MaterialTickReceipts,
+    MaterialWorldError, MaterialWorldRegister,
 };
 
 use crate::archive::SemanticArchiveError;
@@ -282,6 +283,20 @@ pub(crate) fn spending(
     .map(Some)
 }
 
+/// The county's configuration with a unit of relief at the price the county pays in `period`, its law's where that is
+/// higher.
+fn priced(
+    county: &CountyReviewRegister,
+    period: u64,
+) -> Result<Cow<'_, CountyReviewConfig>, RuntimeSessionErrorCode> {
+    material_world::county_relief_config(
+        county.config(),
+        county.state().government.as_ref(),
+        period,
+    )
+    .map_err(|_| RuntimeSessionErrorCode::StorageRefused)
+}
+
 /// The county as the player sees it at the register's close, or nothing for a campaign with no
 /// county review.
 ///
@@ -297,13 +312,10 @@ pub(crate) fn projection(
         return Ok(None);
     };
     let ledger = ledger_input(register, county)?;
-    let mut view = babylon_practice_contract::project(
-        county.config(),
-        county.state(),
-        &ledger,
-        &contacted(journal),
-    )
-    .map_err(|_| RuntimeSessionErrorCode::StorageRefused)?;
+    let config = priced(county, register.completed_tick())?;
+    let mut view =
+        babylon_practice_contract::project(&config, county.state(), &ledger, &contacted(journal))
+            .map_err(|_| RuntimeSessionErrorCode::StorageRefused)?;
     view.debt = super::county_debt::ledger(catalog, register, county.config())?;
     Ok(Some(view))
 }
@@ -314,7 +326,8 @@ pub(crate) fn projection(
 ///
 /// # Errors
 ///
-/// `OrganizerRefused` when the county's own preview refuses the position or the stored state.
+/// `OrganizerRefused` when the county's own preview refuses the position or the stored state, and `StorageRefused`
+/// when its law can't be read.
 pub(crate) fn review_preview(
     register: &MaterialWorldRegister,
     command: &OrganizerCommand,
@@ -325,7 +338,12 @@ pub(crate) fn review_preview(
     let Some(county) = register.county_review() else {
         return Ok(None);
     };
-    babylon_practice_contract::preview_contact(county.config(), county.state(), key)
+    let next = register
+        .completed_tick()
+        .checked_add(1)
+        .ok_or(RuntimeSessionErrorCode::OrganizerRefused)?;
+    let config = priced(county, next)?;
+    babylon_practice_contract::preview_contact(&config, county.state(), key)
         .map_err(|_| RuntimeSessionErrorCode::OrganizerRefused)
 }
 

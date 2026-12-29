@@ -239,12 +239,13 @@ pub(crate) fn relief_in_force(
 
 /// The county's configuration as its relief pays in `period`: the unit price raised to the county
 /// relief in force where that is higher, and the configuration as captured otherwise, so a county
-/// that enacted no relief keeps every byte.
+/// that enacted no relief keeps every byte. The county's session pays by it, and whoever reads or
+/// previews the county's relief reads it here too.
 ///
 /// # Errors
 ///
 /// The register's refusals.
-pub(super) fn relief_config<'config>(
+pub fn relief_config<'config>(
     config: &'config CountyReviewConfig,
     government: Option<&CountyGovernment>,
     period: u64,

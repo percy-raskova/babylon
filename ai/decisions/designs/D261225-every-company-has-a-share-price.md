@@ -39,7 +39,8 @@ sold off, and never under nothing.
 R5. HOPE. Buyers remember the price over the last year. As far as today's price stands over that memory, they pay that
 much more next period, and as far as it stands under, that much less. So a rise feeds itself until profit stops keeping
 up, and then the fall feeds itself too. Nobody starts a boom and nobody ends one. Hope has a limit: no price is over
-twice what R4 gives, or under half of it.
+twice what R4 gives, or under half of it. That is Fischer Black's measure of a market that works: prices "within a
+factor of 2 of value" ("Noise", 1986, p. 533). Bouchaud and others (2017) find that prices turn back at about there.
 
 R6. THE OPENING. The market opens at the third close, when there is a quarter of profits to go by.
 

@@ -83,11 +83,10 @@ opening_years = 19
 # Shleifer, 2014).
 # (3) Effort: a principled figure needs holders with memories and plans of their own.
 trust_in_rise_bps = 10000
-# Designed (Amendment AO): but nobody pays more than twice what a company's profit bears, or sells for under half of it.
-# (1) Gameplay: without a limit a small company that begins to earn again cost eight times what its profit bears, and
-# the ticker named it every turn; the market as a whole keeps its own booms, up to a third over. (2) Realism: prices
-# swing far more than the dividends behind them (Shiller, 1981), but buyers who go by profit step in before long.
-# (3) Effort: a principled figure needs such buyers with money of their own.
+# Published: nobody pays more than twice what a company's profit bears, or sells for under half of it. Fischer Black
+# called a market efficient when its prices stay within a factor of 2 of value ("Noise", Journal of Finance 41, 1986,
+# p. 533), and prices were later measured to turn back at about that distance (Bouchaud and others, 2017). Without a
+# limit a small company that began to earn again cost eight times what its profit bears.
 most_over_profit_bps = 20000
 # Designed (Amendment AO): a company that earns nothing costs a tenth of its books, what its plants fetch sold off.
 # (1) Gameplay: a company in trouble stays on the ticker with a price that says so. (2) Realism: used plant sold in

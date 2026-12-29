@@ -50,7 +50,6 @@ const EXC_04_REGISTERED_FILES: &[&str] = &[
     "rust/crates/babylon-persistence/src/economic_catalog/sources.rs",
     "rust/crates/babylon-persistence/src/archive_worker.rs",
     "rust/crates/babylon-client/src/logging.rs",
-    "rust/crates/babylon-persistence/examples/michigan_experiment/artifacts.rs",
     "rust/crates/babylon-persistence/src/runtime_session/coordinator/tests/support.rs",
     "rust/crates/babylon-persistence/tests/observer_material_live/runtime_process.rs",
 ];
@@ -1457,10 +1456,6 @@ fn registered_owner(file: &str, owner: &str) -> bool {
             &["ArchiveWorkerCancellation"],
         ),
         ("babylon-client/src/logging.rs", &["RotatingSink"]),
-        (
-            "babylon-persistence/examples/michigan_experiment/artifacts.rs",
-            &["ProgressHandle"],
-        ),
         (
             "babylon-persistence/src/runtime_session/coordinator/tests/support.rs",
             &["DriverStateHandle"],

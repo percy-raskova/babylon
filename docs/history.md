@@ -22,7 +22,7 @@ A path that changed after that day has its newer text in `git log`.
 | Settings of tools that nobody runs here | `.understand-anything/`, `docs/puppeteer-config.json`, `docs/out.svg`, `docs/adr094-gates.md` | Unused |
 | Old task lists and a second change log | `.github/project/`, `docs/CHANGELOG.md` | Linear owns tasks. `CHANGELOG.md` at the root is the live one |
 | Specifications of the Python engine and the web client, 001 to 108 | `specs/` | The engine and the client are gone. 42 of the specs hold answers that the Director gave: read them with `git grep -n "→ A:" 0a079d3df -- specs/`. The 17 changes of a tie stay in `docs/gameplay/waiting/ideology-and-ties/`, and D261225-clauses-old-constitution-keep-home-old says where the clauses of the old Constitution live |
-| Recordings of the Python engine, and the examples its tests read | `tests/baselines/` but for Michigan's two files, `tests/fixtures/projection/`, `tests/fixtures/vol3_*.json`, `tests/fixtures/test_data/` | The engine is gone, and no test read them |
+| Recordings of the Python engine, and the examples its tests read | `tests/baselines/` but for `historical_warning_bands.json`, `tests/fixtures/projection/`, `tests/fixtures/vol3_*.json`, `tests/fixtures/test_data/` | The engine is gone, and no test read them |
 | The first music scripts | `tools/fascist_soundtrack/`, `tools/audio/music/legacy/`, `tools/generate_theme.py`, `tools/generate_fascist_theme.py` | `tools/audio/music/generate_music.py` makes the soundtrack. The music files stay |
 | What agents once read before they wrote code: the state of the July engine, its formulas, patterns and epochs | `ai/` but for its decisions, `ai/theory.yaml`, `ai/mantras.yaml`, `ai/tuning-standard.yaml`, `ai/bsl-architecture-standard.md` and `ai/BabylonCoreDraft_2.hs` | They describe the Python engine. The theory moved to `docs/theory/`, and what a feature still needs waits in `docs/gameplay/waiting/` |
 | Programs, briefs and notes of July and August | `project/` | Finished, or replaced by the 0.6.0 plan. The visions moved to `docs/gameplay/visions/` |
@@ -31,6 +31,7 @@ A path that changed after that day has its newer text in `git log`.
 | Audits, reviews and playtest reports | `reports/*.md` and most folders of `reports/` | Finished. The dossiers that a rule rests on moved to `docs/gameplay/research/`, and how the economy was measured to `docs/reference/economy-measures/` |
 | The manual of the Python engine | 81 pages of `docs/concepts/`, `docs/reference/`, `docs/how-to/`, `docs/tutorials/` and `docs/commentary/`, with the essay in `docs/concepts/vibe-coding/` | The engine is gone. The theory pages stay in `docs/concepts/` |
 | Raw output behind old reports | folders in `reports/` that end in `-assets`, and the JSON, CSV, text and script files of `reports/`, `reports/country-*`, `reports/economy-repair-2026-11-20/` and `reports/household-units-2026-11-20/` | The reports keep the numbers that matter |
+| The comparison of four small Michigan games on every change | `rust/crates/babylon-persistence/examples/michigan_experiment.rs` and its folder, `tools/devtools/causal_report.py`, `tests/unit/tools/test_causal_report.py`, `tests/baselines/michigan_causal.json` | Six turns of the real game, added up a second time, took its place |
 
 ## Papers that moved
 

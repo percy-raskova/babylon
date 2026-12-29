@@ -1,6 +1,6 @@
 //! Typed field effects collected against immutable prestate and applied in source order.
 //! Node, edge, and hyperedge updates share one pending-write algebra, and changes of the
-//! graph's shape ([`shape`]) stand among them in one sequence. Events retain prestate
+//! graph's shape ([`crate::shape_verbs`]) stand among them in one sequence. Events retain prestate
 //! observations.
 
 use crate::evaluator::{EvalCode, EvalEnv, EvalError, Value};

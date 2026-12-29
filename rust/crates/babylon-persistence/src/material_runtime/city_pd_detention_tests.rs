@@ -756,14 +756,20 @@ fn the_opening_view_names_no_node_though_the_state_holds_its_root() {
         .contains("state_nodes_used"));
 }
 
-/// The full view as City PD decides to detain `supporter`: what it weighed, and its choice among what it could have
-/// done.
-fn assert_page_of_the_detention(
+/// The second act gives City PD a reason to detain. Its file and its decision page agree.
+fn assert_detention_choice(
     session: &Session,
+    record: &CityPdDetentionRecord,
     supporter: OrganizationMemberId,
-    pending: &PendingDetention,
-    price: EventCost,
 ) {
+    assert_eq!(record.watch, None);
+    let pending = record
+        .pending
+        .as_ref()
+        .expect("City PD decides the detention once the acts outrun the yield");
+    let row = pending.ranking[0];
+    assert_eq!(row.participant_id, supporter.to_bytes());
+    assert_eq!((row.new_ties, row.new_acts), (1, 2));
     let page = contradictions_of(session);
     assert_eq!(page.documented, pending.ranking);
     assert!(page.owners.is_empty(), "no call stands");
@@ -780,7 +786,7 @@ fn assert_page_of_the_detention(
             SheetAct::Detain {
                 member: supporter.to_bytes()
             },
-            Some(price),
+            Some(record.terms.price),
             None
         )
     );
@@ -927,15 +933,7 @@ fn city_pd_watches_a_member_a_captured_record_names_then_detains_after_a_second_
     name_supporter(&mut session, supporter, second_record);
     contact(&mut session);
     let record = record_of(&session);
-    assert_eq!(record.watch, None);
-    let pending = record
-        .pending
-        .as_ref()
-        .expect("City PD decides the detention once the acts outrun the yield");
-    let row = pending.ranking[0];
-    assert_eq!(row.participant_id, supporter.to_bytes());
-    assert_eq!((row.new_ties, row.new_acts), (1, 2));
-    assert_page_of_the_detention(&session, supporter, pending, record.terms.price);
+    assert_detention_choice(&session, &record, supporter);
 
     // The detention begins the period after, and the member's ties go cold from that period.
     let began = last_watch + 2;

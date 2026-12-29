@@ -4720,8 +4720,7 @@ mod tests {
         ));
     }
 
-    /// The status the engine would answer with where nothing but the client's own commitment stands.
-    fn standing_status(
+    fn pending_status_snapshot(
         client: &OrganizerClient,
         session: &ObserverSession,
     ) -> babylon_persistence::runtime_session::OrganizerSnapshot {
@@ -4804,7 +4803,7 @@ mod tests {
             .as_ref()
             .expect("the fixture set the optional field before this read")
             .id;
-        let fresh = standing_status(&client, &session);
+        let fresh = pending_status_snapshot(&client, &session);
         let mut app = App::new();
         app.insert_resource(session)
             .insert_resource(client)

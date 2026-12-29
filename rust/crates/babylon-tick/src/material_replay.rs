@@ -613,6 +613,27 @@ impl MaterialBaseInputs<'_> {
         Ok(())
     }
 
+    /// Prepare the closed world and record the landlords that households can see at this close.
+    fn prepare_world(
+        &self,
+        transition: MaterialCircuitTransition,
+        orders: Option<&PeriodOrders>,
+        class_hours: Option<ClassHoursRegister>,
+        homes: Option<&Homes>,
+    ) -> Result<PreparedMaterialWorld, MaterialWorldError> {
+        let mut world = self.opening.prepare_transition(
+            self.catalog,
+            transition,
+            self.commitment,
+            self.venue_sources,
+            self.forces,
+            orders,
+            class_hours,
+        )?;
+        world.read_landlords(Homes::disclosed(homes, self.opening));
+        Ok(world)
+    }
+
     pub(crate) fn prepare(
         self,
         graph: &mut impl GraphSubstrate,
@@ -624,7 +645,6 @@ impl MaterialBaseInputs<'_> {
         let aid_inputs = self.aid_inputs()?;
         let agency_inputs = self.agency_inputs(context.resolver)?;
         let collection_inputs = self.collection_inputs()?;
-        let previous = self.opening.company_portfolios();
         let selections = self.selections(graph, context)?;
         // The homes with the landlords' decisions of last period; the close collects this one's rent (ADR430).
         let mut homes = Homes::open(graph, context, composition, self.opening)?;
@@ -639,12 +659,13 @@ impl MaterialBaseInputs<'_> {
                 aid: &aid_inputs,
                 collections: &collection_inputs,
                 agency: &agency_inputs,
-                previous,
+                previous: self.opening.company_portfolios(),
                 selections: &selections,
                 homes: homes.as_ref().map(|homes| &homes.book),
                 standing: None,
                 limits: access.limits(),
                 grounds: farmland.grounds(),
+                kept_at: access.kept_at(),
                 food_aid: &food_aid,
             },
             orders.as_deref(),
@@ -690,16 +711,8 @@ impl MaterialBaseInputs<'_> {
         let prison_writes = prisons::publish(graph, context, self.opening, &transition)?;
         let land_writes = self.record_harvests(graph, context, &farmland, &transition)?;
         let workplaces = WorkplaceChanges::read(self.catalog, self.opening.state(), &transition)?;
-        let mut world = self.opening.prepare_transition(
-            self.catalog,
-            transition,
-            self.commitment,
-            self.venue_sources,
-            self.forces,
-            orders.as_deref(),
-            class_hours,
-        )?;
-        world.read_landlords(Homes::disclosed(homes.as_ref(), self.opening));
+        let world =
+            self.prepare_world(transition, orders.as_deref(), class_hours, homes.as_ref())?;
         let company_writes = publish_companies(graph, context, self.catalog, world.register())?;
         let region_writes =
             publish_regions(graph, context, &access, (&shipped, &lives, home), &world)?;

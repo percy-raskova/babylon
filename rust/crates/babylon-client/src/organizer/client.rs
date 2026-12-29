@@ -835,10 +835,16 @@ impl OrganizerClient {
         Ok(())
     }
 
-    /// Keep the organization's locals and the partners in one coalition with it, as the viewed period closed.
-    fn install_coalition(&mut self, locals: Vec<OrganizationLocal>, allies: Vec<u64>) {
-        self.locals = locals;
-        self.allies = allies;
+    fn apply_campaign_duration(session: &mut ObserverSession, snapshot: &OrganizerSnapshot) {
+        session.duration = Some(snapshot.duration);
+        if session.phase == SessionPhase::Ready
+            && snapshot
+                .duration
+                .horizon(snapshot.continued)
+                .complete(session.viewed_tick)
+        {
+            session.complete();
+        }
     }
 
     pub(crate) fn status(
@@ -868,15 +874,7 @@ impl OrganizerClient {
             self.initialize_draft(*session.campaign.as_uuid(), &snapshot);
         }
         self.clear_review();
-        session.duration = Some(snapshot.duration);
-        if session.phase == SessionPhase::Ready
-            && snapshot
-                .duration
-                .horizon(snapshot.continued)
-                .complete(session.viewed_tick)
-        {
-            session.complete();
-        }
+        Self::apply_campaign_duration(session, &snapshot);
         let new_city_pd_notice = self.new_city_pd_notice(&snapshot, &context);
         let new_detention = context.observation.tick == context.durable_tick
             && super::detention::is_new(self.view.as_ref(), &snapshot.view, context.durable_tick);
@@ -906,7 +904,8 @@ impl OrganizerClient {
         self.holding = snapshot.holding;
         self.contradictions =
             super::contradictions::held(snapshot.contradictions, context.observation.perspective);
-        self.install_coalition(snapshot.locals, snapshot.allies);
+        self.locals = snapshot.locals;
+        self.allies = snapshot.allies;
         if context.observation.tick == context.durable_tick {
             self.contact.follow(snapshot.engagement.as_ref());
             self.engagement = snapshot.engagement;

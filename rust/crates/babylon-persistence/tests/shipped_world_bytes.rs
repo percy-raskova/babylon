@@ -30,24 +30,24 @@ mod national_capture;
 // every digest binds, and its node carries what money costs it and its order in their place. The six world digests
 // moved once more: the structure declares locals and a coalition, with the room rules have to found them (ADR423), and
 // every organization opens with its count of members. The two configs held.
-const CATALOG_DIGEST: &str = "73491a5fd95e3f9947785870ecbf41bc0d2c0759cebecd9d60aed72ed6a51e58";
-const FOUNDATION_DIGEST: &str = "c986a692ea3efdbb5db7cd2b86b4a15bc76f7afec217fc148bdd85d413f8b397";
+const CATALOG_DIGEST: &str = "873ff486b78686b5bc884b57670a64ba34ed37a2bfc1d0069002b654ebb557e4";
+const FOUNDATION_DIGEST: &str = "c1c2fb6aae227447fdfa1f788f96134d05b7b2eb834c64bcc36fa640cd6773bc";
 // What our members and the aid partners say of themselves in a campaign, written in plain words (PER-372),
 // moved the two campaign digests and nothing else: with the old words put back they hold.
 const CAMPAIGN_CATALOG_DIGEST: &str =
-    "4c1df9bc525711b548c0d458855c977453b8d2217503dd60356d9174dd51bf9d";
+    "4dfc4e980d48cfa10dd22925f7f4ec1752b2fb220b426bd73cb4b71330e23377";
 // The campaign's City PD opens holding the State's tree (ADR344 R3) and the detention act's authored terms
 // (ADR344 R1, PER-385), so its register frame carries the tree and the detention record.
 const CAMPAIGN_FOUNDATION_DIGEST: &str =
-    "a6430b91cec95e0e289ba25860c9b5037fcbc18c10fd292701c9ce47ebde3491";
+    "b600bb721c9920a068f4b0645ddf6c4347674d090e0613eade34aca765f38348";
 const COUNTY_REVIEW_CONFIG_DIGEST: &str =
-    "809cb1934848a64a707f8ca78b93caf013c46af8ecb651e002949fc1ad4bc768";
+    "87dd330c80a29b6b702a40b15a01e3bedeec09956032b817775845cb581fe757";
 const CITY_PD_CONFIG_DIGEST: &str =
-    "b6b2231b79b50fe2baadf8381888c9443a6e83749a5bd6d8978f5da36f425fe4";
+    "183fb4fe3e85357d91822ea0fcf9b90b9e3b06cf3f729da9fdd3691224472bff";
 const V11_FOUNDATION_DIGEST: &str =
-    "81f46dfe8a3debeeaaa504695eba9e904c2eda606ffa662ca0722e34e0abcf8f";
+    "053c44196218fa3b29b739abf6988d584ab0273faaa1c83c94d36f42da55fe71";
 const COMPANY_SCALE_FOUNDATION_DIGEST: &str =
-    "261bb8e2bdce7297a77f1eab6ffd038191fa2fbafb2fe3cdf76eca46ecdf0c4f";
+    "011422a7ca3880d42ddc7a8df2682a7c14ffca8a21755ca8c3e625aa0556ccbe";
 
 fn foundation_digest(catalog: CapturedEconomicCatalog) -> String {
     let foundation = catalog

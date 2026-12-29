@@ -695,10 +695,10 @@ mod tests {
 
     /// Wayne's opening configuration and roster, pinned before the rule of thirds was carried to
     /// every place: the generalised band computation must leave both byte-identical. The configuration carries the
-    /// digest of the world it opens in, which moved when the Minor Outlying Islands opened with nobody (ADR473), and
-    /// binds the defines, which a company's weights left (ADR421, PER-425). The roster held.
+    /// digest of the world it opens in, which moved when the Minor Outlying Islands opened with nobody (ADR473).
+    /// Removing the old company weights changes the configuration under ADR421. The roster stays the same.
     const WAYNE_OPENING_DIGESTS: [&str; 2] = [
-        "ea7390d25c0e99c10cc451ac1daef8fa81f9c048b808984b4c973ca61a32e88f",
+        "6529d5661b8501dc7c56409028513414fe2141d02c4547ddecf85a489164f987",
         "74fa0cef3b0c238fa88890b2f856c6435784a07480dc649570968e3e6d0b20ab",
     ];
 

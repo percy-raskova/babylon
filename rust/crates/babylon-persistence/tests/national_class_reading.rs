@@ -23,6 +23,9 @@ use uuid::Uuid;
 #[path = "support/class_print.rs"]
 mod class_print;
 use class_print::Reading;
+#[path = "support/game_books.rs"]
+mod game_books;
+use game_books::GameBooks;
 
 const DEFINES: &[u8] = include_bytes!("../../../../content/scenarios/national/defines.toml");
 
@@ -34,11 +37,10 @@ const DEFINES: &[u8] = include_bytes!("../../../../content/scenarios/national/de
 /// from the defines (ADR348, 33b3968d6 in #1232 at fd034571e: 0c18d7a1), and the state and federal
 /// forces' `[state_police]` and `[federal_force]` (ADR347, PER-411, #1231 at 09215e26b: 097cf075). Machines
 /// that stand idle in the first period now age too (ADR371: 035ffc43). The Minor Outlying Islands open with
-/// nobody (ADR473: 64acf624). A company is an organization of kind business (ADR420 R1), and what it lets its
-/// workplaces buy is no longer drawn (ADR421, PER-425). The organizations' members, agreements and room to grow are
-/// declared (ADR423, PER-425).
+/// nobody (ADR473: 64acf624).
+/// ADR420 and ADR421 change the company type and how it orders machines. ADR423 adds locals and a coalition.
 const SHIPPED_FIRST_WORLD_HASH: &str =
-    "c4d6a85967d0835e3536c13de5a16303a807ca941b0c1d9e96dd708881aa8e5c";
+    "41721abda3648de18e148f6d2797fd6bae63657fa0b6dc7edbc191a37e3cbab9";
 
 /// Whether the campaign's defines turn the class hypergraph on.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -699,9 +701,9 @@ fn capture_class_game() -> CapturedEconomicCatalog {
         .expect("the class game captures")
 }
 
-/// The class reading on the game's country: each of its first three periods closes with the
+/// The class reading on the game's country: each of its first six periods closes with the
 /// setting on, and its class hypergraph conserves that period's receipts as the ten-trade
-/// world's does.
+/// world's does. The same play has its books added up a second time.
 ///
 /// The game founds with the setting on since the ceremony of 2026-12-11 raised the graph and
 /// foundation bounds to 128 MiB, and its money stands on the memberships' exact lane.
@@ -709,7 +711,9 @@ fn capture_class_game() -> CapturedEconomicCatalog {
 fn the_game_reads_its_relations_into_the_class_hypergraph() {
     let started = Instant::now();
     // The game's capture carries the campaign's organizer, so it founds as a campaign founds it.
-    let mut live = capture_class_game()
+    let country = capture_class_game();
+    let sites = game_books::sites_of(&country);
+    let mut live = country
         .create_foundation(
             ReplaySessionId::try_from("class/game-reading").expect("stable campaign"),
             ReplaySeed::new(319),
@@ -722,8 +726,9 @@ fn the_game_reads_its_relations_into_the_class_hypergraph() {
         started.elapsed().as_secs(),
         class_hours_frame_bytes(&live)
     );
+    let mut books = GameBooks::open(sites, &live);
     let mut owed = BTreeMap::new();
-    for period in 1..=3 {
+    for period in 1..=6 {
         let started = Instant::now();
         let (receipts, hash) = advance(&mut live);
         println!(
@@ -742,7 +747,9 @@ fn the_game_reads_its_relations_into_the_class_hypergraph() {
             "class game: period {period} imperial rent {rent} micro-hours on {bribed} classes"
         );
         owed = assert_food_stamps(&live, &receipts, &owed);
+        books.read(&live, &receipts);
     }
+    books.close();
 }
 
 /// ADR404 on the game's own country. This period paid food stamps to the households in `owed` and nobody else.

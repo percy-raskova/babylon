@@ -789,50 +789,6 @@ impl DurableMaterialRuntime {
     pub fn has_organizer(&self) -> bool {
         self.session().material().organizer_config().is_some()
     }
-    /// Disclose to `snapshot` what its pages read of the graph as the period closed, and the engagement the next
-    /// period would deal at the organization's workplace.
-    fn disclose_pages(
-        &self,
-        snapshot: &mut OrganizerSnapshot,
-    ) -> Result<(), RuntimeSessionErrorCode> {
-        let register = self.session().material();
-        let graph_session = self.session().graph_session();
-        snapshot.abroad = super::abroad::read(graph_session.graph(), snapshot.view.period)?;
-        snapshot.land = super::land::read(graph_session.graph(), snapshot.view.period)?;
-        snapshot.prisons = super::prisons::read(graph_session.graph(), snapshot.view.period)?;
-        let period = snapshot.view.period;
-        snapshot.holding = super::holding::read(
-            register,
-            graph_session.graph(),
-            period,
-            self.closed_fund
-                .as_ref()
-                .and_then(|closed| closed.holding(period)),
-            snapshot
-                .view
-                .strike
-                .as_ref()
-                .and_then(|strike| strike.fund.as_ref()?.closed.as_ref())
-                .map_or(0, |fund| fund.dues_micros),
-        )?;
-        snapshot.contradictions = Some(super::contradictions::read(
-            self.session(),
-            self.closed_fund.as_ref(),
-        )?);
-        snapshot.locals = super::locals::read(self.session())?;
-        snapshot.allies = super::locals::allies(self.session())?;
-        if let Some(terms) = register
-            .organizer_config()
-            .and_then(|config| config.agitation)
-        {
-            snapshot.engagement = self
-                .session()
-                .engagement_offer(terms.workplace_cell)
-                .map_err(|_| RuntimeSessionErrorCode::OrganizerRefused)?
-                .map(OrganizerEngagementOffer::from);
-        }
-        Ok(())
-    }
     /// Disclose to `snapshot` the strike fund as the period closed and as it is forecast, the cuts of pay
     /// in the county at that close, and the county's government as the organization knows it.
     fn disclose_fund_and_government(
@@ -869,6 +825,30 @@ impl DurableMaterialRuntime {
         )?;
         Ok(())
     }
+
+    /// Read the holdings at the same close as the strike fund shown in the view.
+    fn disclose_holding(
+        &self,
+        snapshot: &mut OrganizerSnapshot,
+    ) -> Result<(), RuntimeSessionErrorCode> {
+        let period = snapshot.view.period;
+        snapshot.holding = super::holding::read(
+            self.session().material(),
+            self.session().graph_session().graph(),
+            period,
+            self.closed_fund
+                .as_ref()
+                .and_then(|closed| closed.holding(period)),
+            snapshot
+                .view
+                .strike
+                .as_ref()
+                .and_then(|strike| strike.fund.as_ref()?.closed.as_ref())
+                .map_or(0, |fund| fund.dues_micros),
+        )?;
+        Ok(())
+    }
+
     /// Read the controlled organization and its durable pending ruling.
     /// # Errors
     /// Refuses unavailable authority, stale storage or malformed accepted inputs.
@@ -944,7 +924,26 @@ impl DurableMaterialRuntime {
             self.body_attribution.as_ref(),
         )?;
         snapshot.body_scope.source = Some(source);
-        self.disclose_pages(&mut snapshot)?;
+        snapshot.abroad = super::abroad::read(graph_session.graph(), snapshot.view.period)?;
+        snapshot.land = super::land::read(graph_session.graph(), snapshot.view.period)?;
+        snapshot.prisons = super::prisons::read(graph_session.graph(), snapshot.view.period)?;
+        self.disclose_holding(&mut snapshot)?;
+        snapshot.contradictions = Some(super::contradictions::read(
+            self.session(),
+            self.closed_fund.as_ref(),
+        )?);
+        snapshot.locals = super::locals::read(self.session())?;
+        snapshot.allies = super::locals::allies(self.session())?;
+        if let Some(terms) = register
+            .organizer_config()
+            .and_then(|config| config.agitation)
+        {
+            snapshot.engagement = self
+                .session()
+                .engagement_offer(terms.workplace_cell)
+                .map_err(|_| RuntimeSessionErrorCode::OrganizerRefused)?
+                .map(OrganizerEngagementOffer::from);
+        }
         Ok(snapshot)
     }
     /// Preview a ruling from the current actor-safe knowledge and commitments.

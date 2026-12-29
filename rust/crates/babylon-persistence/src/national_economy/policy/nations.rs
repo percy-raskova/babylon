@@ -22,6 +22,19 @@ pub struct GameNationsPolicy {
     pub nations: Vec<GameNation>,
     /// How everyone no nation is named for fares with employers (ADR482).
     pub unnamed: NationChances,
+    /// The council of the oppressed nations' owners, where the county has one (ADR484).
+    pub council: Option<GameOwnersCouncil>,
+}
+
+/// How a county buys the oppressed nations' owners off with contracts out of its police force's pay (ADR484), in basis
+/// points of that pay.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GameOwnersCouncil {
+    /// How far the part moves in a period.
+    pub step_bps: u64,
+    /// The most it can be.
+    pub most_bps: u64,
 }
 
 /// One nation, or one national minority, of the county.
@@ -61,6 +74,7 @@ pub(super) struct RawNations {
     /// Of the people of the table's nations whom `record_bps` leaves out, and of everyone unnamed, who has a record.
     record_bps: u64,
     work_source: String,
+    council: Option<GameOwnersCouncil>,
     nation: Vec<RawNation>,
 }
 
@@ -91,6 +105,11 @@ const fn ordinary() -> u64 {
 }
 
 impl RawNations {
+    /// Whether the table names a council of the oppressed nations' owners (ADR484).
+    pub(super) const fn has_council(&self) -> bool {
+        self.council.is_some()
+    }
+
     /// The table admitted: one settler nation and never an oppressed one, the same groups in every row, and no
     /// group's persons counted past the whole.
     pub(super) fn admit(self) -> Result<GameNationsPolicy, Error> {
@@ -151,6 +170,9 @@ impl RawNations {
         let sound = sourced
             && chances
             && (1..=10_000).contains(&self.step_bps)
+            && self.council.is_none_or(|council| {
+                (1..=council.most_bps).contains(&council.step_bps) && council.most_bps <= 10_000
+            })
             && !groups.is_empty()
             && keys.len() == nations.len()
             && keys
@@ -176,6 +198,7 @@ impl RawNations {
             militia: self.militia,
             nations,
             unnamed,
+            council: self.council,
         })
     }
 }
@@ -211,6 +234,24 @@ nation = [
         assert_eq!(policy.nations[2].own_weight("earning-owner"), 5_000_000);
         let refused = Err(Error::Profile("nations".into()));
         assert_eq!(admit(&TABLE.replace("= 5000", "= 4999")), refused);
+    }
+
+    #[test]
+    fn a_council_s_contracts_move_by_a_step_up_to_a_most() {
+        let with =
+            |council: &str| admit(&TABLE.replace("nation = [", &format!("{council}\nnation = [")));
+        let policy = with("council = { step_bps = 100, most_bps = 1000 }").expect("sound");
+        let council = policy.council.expect("a council");
+        assert_eq!((council.step_bps, council.most_bps), (100, 1_000));
+        assert_eq!(admit(TABLE).expect("sound").council, None);
+        for (step, most) in [(0, 1_000), (1_001, 1_000), (100, 10_001)] {
+            assert_eq!(
+                with(&format!(
+                    "council = {{ step_bps = {step}, most_bps = {most} }}"
+                )),
+                Err(Error::Profile("nations".into()))
+            );
+        }
     }
 
     #[test]

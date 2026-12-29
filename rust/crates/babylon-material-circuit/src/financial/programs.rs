@@ -1,7 +1,9 @@
 //! What each public program owes each of its recipients this period.
 use super::layoffs;
 use super::preference::{self, PreferenceClaim, PreferenceTaking};
-use super::{FoodAidClaim, PublicProgram, PublicProgramReceipt, PublicProgramTerms, Result};
+use super::{
+    FoodAidClaim, PublicProgram, PublicProgramReceipt, PublicProgramTerms, Result, SetAsideClaim,
+};
 use crate::{
     CircuitAccounting, FinalDemandPrincipalId, LaborCompensation, MaterialCircuitError,
     MaterialCircuitState,
@@ -19,6 +21,8 @@ pub struct ProgramClaims<'a> {
     pub food_aid: &'a [FoodAidClaim],
     /// Whom the preference takes from and pays (ADR480).
     pub preference: &'a [PreferenceClaim],
+    /// What a set-aside takes out of a workplace's grant, and whom it pays (ADR484).
+    pub set_aside: Option<&'a SetAsideClaim>,
 }
 
 /// One claim for each program and recipient, in (program key, recipient) order. The receipt carries
@@ -49,6 +53,7 @@ pub(crate) fn program_dues(
     let ProgramClaims {
         food_aid,
         preference,
+        ..
     } = claims;
     let mut dues = Vec::new();
     let persons_of: BTreeMap<FinalDemandPrincipalId, u64> = state
@@ -91,7 +96,8 @@ pub(crate) fn program_dues(
             PublicProgramTerms::PerPerson { .. }
             | PublicProgramTerms::PerPersonOwn { .. }
             | PublicProgramTerms::FoodAid { .. }
-            | PublicProgramTerms::Preference => BTreeMap::new(),
+            | PublicProgramTerms::Preference
+            | PublicProgramTerms::SetAside => BTreeMap::new(),
         };
         for (index, &recipient) in program.recipients.iter().enumerate() {
             let (covered_persons, due) = match program.terms {
@@ -119,9 +125,9 @@ pub(crate) fn program_dues(
                     .get(&recipient)
                     .map_or((0, super::zero()), |&(persons, owed)| (persons, owed)),
                 // Such a program names no recipients.
-                PublicProgramTerms::FoodAid { .. } | PublicProgramTerms::Preference => {
-                    (0, super::zero())
-                }
+                PublicProgramTerms::FoodAid { .. }
+                | PublicProgramTerms::Preference
+                | PublicProgramTerms::SetAside => (0, super::zero()),
             };
             dues.push(owed(state.period, program, recipient, covered_persons, due));
         }
@@ -227,6 +233,7 @@ mod tests {
         ProgramClaims {
             food_aid,
             preference: &[],
+            set_aside: None,
         }
     }
 

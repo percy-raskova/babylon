@@ -599,6 +599,7 @@ fn compile_program(
         GameProgramTerms::TakenFromOppressedNations => {
             (PublicProgramTerms::Preference, ids, vec![])
         }
+        GameProgramTerms::SetAsideFromThePolice => (PublicProgramTerms::SetAside, ids, vec![]),
         GameProgramTerms::YearlyByDependency { a_year } => {
             let mut kept = Vec::new();
             let mut amounts = Vec::new();
@@ -630,7 +631,7 @@ fn compile_program(
     Ok(Some(Compiled {
         program: PublicProgram {
             key,
-            payer: fund_account(),
+            payer: payer(builder, game)?,
             rank: game.rank,
             terms,
             recipients,
@@ -638,6 +639,20 @@ fn compile_program(
         },
         due,
     }))
+}
+
+/// Who pays a program: the fund, and for the contracts of a county's owners' council the county itself (ADR484).
+fn payer(builder: &Builder<'_>, game: &GameProgram) -> Result<PublicAccountId> {
+    if game.terms != GameProgramTerms::SetAsideFromThePolice {
+        return Ok(fund_account());
+    }
+    let nations = builder.policy.nations.as_ref();
+    let county = nations.ok_or(NationalOpeningError::Policy)?.county;
+    let county =
+        EconomicLocation::domestic_county(county).map_err(|_| NationalOpeningError::Policy)?;
+    Ok(PublicAccountId::from_bytes(
+        crate::national_economy::city_pd::public_account_id(county),
+    ))
 }
 
 /// The fund's account, budget, location, opening cash and programs. Runs after `financial::wire`, so after

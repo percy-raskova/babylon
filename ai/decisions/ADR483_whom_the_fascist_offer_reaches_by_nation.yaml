@@ -37,13 +37,8 @@ ADR483_whom_the_fascist_offer_reaches_by_nation:
     is part of what going along pays (ADR425 C5) and no rule asks their nation. So
     a gain of theirs holds them to the order, and losing it strands them; it never
     counts for national liberation. Their hours against the police, a landlord or
-    an employer count as anyone's of their nation do (R1.1, ADR480 N4).
-  not_built_yet: |
-    R1.3: an organization led by an oppressed nation's owners is a faction, and
-    never the player's. The game has no such organization, no seat that one could
-    win and no contract the county sets aside for one. So nothing in the game
-    breaks the clause and nothing shows it either, and the registry row
-    feature/nationalism-guard stays out until there is one.
+    an employer count as anyone's of their nation do (R1.1, ADR480 N4). What the county
+    pays them for contracts, and their organization (R1.3), are ADR484's.
   alternatives_rejected:
     - >-
       Reading a household group as fascist or not as a whole. Each group holds
@@ -61,3 +56,4 @@ ADR483_whom_the_fascist_offer_reaches_by_nation:
     - ADR425_class_from_the_transfer_read_person_by_person
     - ADR480_waynes_people_have_nations_and_the_fascist_program_takes
     - ADR481_a_settler_militia_comes_for_the_programs
+    - ADR484_a_pressed_county_buys_an_oppressed_nations_owners

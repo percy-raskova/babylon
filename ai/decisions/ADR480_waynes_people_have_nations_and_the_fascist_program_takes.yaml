@@ -83,18 +83,13 @@ ADR480_waynes_people_have_nations_and_the_fascist_program_takes:
     whom, whom it paid, and what it takes next. The period's news tells the
     program once as it becomes law and once as it ends. Its name in the game is
     the Homestead Preference, the game's own invention.
-  not_built_yet: |
-    The registry row feature/nationalism-guard does not exist, and the wiring gate
-    refuses the household fields of this record until it does. It goes live only
-    when these are built:
-    - the corners: what the program pays or takes is read by class orientation,
-      and liberation hours reach the national liberation height (R1.1, R2). It
-      waits for the redesign of the class rules, where class is what a household
-      owns (the Director, 2026-12-24);
-    - an oppressed nation's owners winning a seat or a contract for themselves
-      counts with the order (R1.2), and their organization is a faction and never
-      the player's (R1.3);
-    - the program also pays whoever draws a repression wage (R2).
+  completes_the_guard: |
+    The registry row feature/nationalism-guard is live since the class rules read the
+    program by nation and by who draws a police wage (ADR483) and since what an
+    oppressed nation's owners win counts with the order and their council is a
+    faction (ADR484). Liberation hours are the reading of the national liberation
+    height (R19 of ADR317); no class rule holds a corner of its own for it, because
+    both top corners are one side.
   left_for_later: |
     Police and jail by nation, once prisons are in; homes and jobs by nation;
     places outside Wayne, where nobody is counted and the program takes from and

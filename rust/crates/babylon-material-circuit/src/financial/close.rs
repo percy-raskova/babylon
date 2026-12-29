@@ -5,6 +5,7 @@ use super::follow::{self, KeptBack, RowOffer};
 use super::grant_returns::{self, Returns};
 use super::kept::Kept;
 use super::programs;
+use super::set_aside::SetAside;
 use super::CapitalContributionReceipt;
 use super::DebtBook;
 use super::DebtPeriod;
@@ -156,6 +157,8 @@ pub(crate) struct FinancialClose {
     pub public_budgets: Vec<PublicBudgetReceipt>,
     pub programs: Vec<PublicProgramReceipt>,
     pub preference: Vec<PreferenceTaking>,
+    /// The set-aside that waits for the grant it comes out of (ADR484).
+    set_aside: Option<SetAside>,
     pub taxes: Vec<TaxReceipt>,
     pub distributions: Vec<DistributionReceipt>,
     pub company_distributions: Vec<CompanyDistributionReceipt>,
@@ -176,6 +179,7 @@ impl FinancialClose {
             public_budgets: vec![],
             programs: vec![],
             preference: vec![],
+            set_aside: None,
             taxes: vec![],
             distributions: vec![],
             company_distributions: vec![],
@@ -248,6 +252,7 @@ impl FinancialClose {
         // What the programs owe is read from the state as the period opens, before any payment.
         let (dues, taken) = match &state.accounting {
             CircuitAccounting::Monetary(e) => {
+                self.set_aside = SetAside::admit(&e.financial.programs, claims.set_aside)?;
                 programs::program_dues(state, &e.financial.programs, claims)?
             }
             CircuitAccounting::PhysicalControl => return Ok(()),
@@ -702,6 +707,7 @@ impl FinancialClose {
                 Err(MaterialCircuitError::FinancialInvariant)
             };
         }
+        let paid = super::sub(paid, self.pay_set_aside(run, r, paid)?)?;
         // Transfers between budgets settle together after every account has made its offers.
         if paid > super::zero() && !matches!(r.recipient, AccountId::Public(_)) {
             let sender = AccountId::Public(r.public_account);
@@ -724,6 +730,28 @@ impl FinancialClose {
             unfunded: super::sub(requested, paid)?,
         });
         Ok(())
+    }
+    /// Pay the period's set-aside out of the grant it comes out of (ADR484), and say how much it took: nothing for
+    /// every other grant.
+    fn pay_set_aside(
+        &mut self,
+        run: &mut FundingRun<'_>,
+        r: &PublicAllocation,
+        paid: Currency,
+    ) -> Result<Currency> {
+        let grant = |aside: &mut SetAside| {
+            r.public_account == aside.program.payer
+                && r.recipient == AccountId::Site(aside.site())
+                && r.treatment == PublicTransferTreatment::ProviderOperatingGrant
+        };
+        let Some(aside) = self.set_aside.take_if(grant) else {
+            return Ok(super::zero());
+        };
+        let (taken, owed) = aside.take(run.period, paid)?;
+        for row in owed {
+            self.pay_program(run, &row, row.due)?;
+        }
+        Ok(taken)
     }
     pub(crate) fn collect_taxes(
         &mut self,

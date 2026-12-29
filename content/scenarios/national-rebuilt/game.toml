@@ -21,6 +21,14 @@ kind = "taken_from_oppressed_nations"
 rank = 0
 recipients = "named_by_rule"
 
+# What the county pays the owners among Wayne's oppressed nations for contracts, out of its police force's pay (ADR484).
+# The rule `nation/set-aside` decides how much, from the `[nations.council]` table.
+[[programs]]
+key = "county_contracts"
+kind = "set_aside_from_the_police"
+rank = 0
+recipients = "named_by_rule"
+
 # Credit between accounts (PER-393, ADR398). A business short of cash buys its materials on a bill, due before
 # its next payroll; a bill still unpaid a period after it was due is written off as its maker's loss.
 [credit]
@@ -373,6 +381,19 @@ groups_source = "Derived: each nation's persons laid over the household groups b
 called_with_record_bps = 5400
 record_bps = 590
 work_source = "Observed: with a record 15 of 100 applications got a call or an offer and without one 28 of 100, men, both nations together, New York City 2004 (Pager, Western and Sugie 2009): 100 people with a record count as 54. Observed: 8.11 per cent of adults had a felony record in 2010 and 23.42 per cent of Black adults, who were 12.5 per cent of adults (Shannon and others 2017). Derived: 5.9 per cent of everyone else. No count was found for Wayne by nation"
+
+# The council of the oppressed nations' owners, a faction, and the contracts the county buys it off with (ADR484).
+[nations.council]
+# Designed (Amendment AO): how far the part of the police force's pay that goes to contracts moves in a period.
+# (1) Gameplay: the first step takes a strike of about thirty-five people for a full period against the whole force's
+# hours, so a newcomer's meetings don't set it off and a real fight does. (2) Realism: a budget line moves by small
+# amounts within a year. (3) Effort: the county's yearly budget votes come later.
+step_bps = 100
+# Designed (Amendment AO): the most of the force's pay it can be.
+# (1) Gameplay: ten steps, and a police force a tenth smaller at most, so pressing the county is worth it and never
+# disarms it. (2) Realism: no Observed figure was found for contracts paid for out of a police budget. (3) Effort: a
+# county that weighs police against contracts by what each buys it comes with its budget votes.
+most_bps = 1000
 
 # The Settler nation: the one that the settler program pays.
 [[nations.nation]]

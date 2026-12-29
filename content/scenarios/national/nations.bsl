@@ -43,3 +43,31 @@
       (set (if (> lost rent)
                (if (< (+ cut step) 10000) (+ cut step) 10000)
                (if (> cut step) (- cut step) 0))))))
+
+; The county's contracts (ADR484). Pressed hard enough, the county answers the oppressed nations with contracts for the
+; owners among them, out of what it pays its police: it buys them, and not the movement. Fanon saw the same thing after
+; independence: "the transfer into native hands of those unfair advantages" (The Wretched of the Earth, 1961,
+; "The Pitfalls of National Consciousness"). What the owners win counts with the order and never as national
+; liberation, Lenin's second duty (R1.2 of ADR367). The part of the force's pay put aside follows the hours spent
+; against the order, as a part of the hours the force is paid for, a step a period, up to a most. A step and the most
+; are Designed (Amendment AO, with their three grounds in the scenario's [nations.council] table).
+(rule nation/set-aside
+  :role mechanic
+  :evidence designed
+  :material-basis "A county pressed by oppressed nations buys off their owners with contracts, out of its police's pay (R1.2 of ADR367): integration for a few in place of force against all."
+  :fuel 512
+  (anchor :after ooda)
+  (bindings
+    (binding pressure :field owners-council/pressure)
+    (binding force :field owners-council/force-hours)
+    (binding aside :field owners-council/set-aside-bps)
+    (binding step :field owners-council/step-bps)
+    (binding most :field owners-council/most-bps))
+  (when (> force 0))
+  (effects
+    (update-node self owners-council/set-aside-bps
+      (set (if (>= (* pressure 10000) (* (+ aside step) force))
+               (if (< (+ aside step) most) (+ aside step) most)
+               (if (< (* pressure 10000) (* aside force))
+                   (if (> aside step) (- aside step) 0)
+                   aside))))))

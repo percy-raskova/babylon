@@ -37,7 +37,9 @@ use crate::{
 use crate::adjustment::{GoodsOfferReceipt, HiringBound, RestingPriceReceipt, StopRound};
 use crate::clearing::MarketTable;
 use crate::custom::SharedCustom;
-use crate::financial::{FinancialClose, FoodAidClaim, PreferenceClaim, ProgramClaims};
+use crate::financial::{
+    FinancialClose, FoodAidClaim, PreferenceClaim, ProgramClaims, SetAsideClaim,
+};
 use crate::inventory;
 use crate::inventory::InventoryLedger;
 use crate::orders::OrderedHours;
@@ -2263,6 +2265,8 @@ pub struct PeriodCloseInputs<'a> {
     pub grant_opening: Option<&'a GrantOpening>,
     /// Whom the preference takes from and pays this period (ADR480).
     pub preference: &'a [PreferenceClaim],
+    /// What a set-aside takes out of a workplace's grant this period, and whom it pays (ADR484).
+    pub set_aside: Option<&'a SetAsideClaim>,
     /// The shared corridors that carry less than their installed supply this period, each with its grams.
     pub limits: &'a [SharedCapacitySupply],
     /// The ground each process works from the next period on (ADR440); `None` leaves the opening's.
@@ -2287,6 +2291,7 @@ impl PeriodCloseInputs<'_> {
             food_aid: &[],
             grant_opening: None,
             preference: &[],
+            set_aside: None,
             limits: &[],
             grounds: None,
             kept_at: &[],
@@ -2300,6 +2305,7 @@ impl<'a> PeriodCloseInputs<'a> {
         ProgramClaims {
             food_aid: self.food_aid,
             preference: self.preference,
+            set_aside: self.set_aside,
         }
     }
 }

@@ -1659,7 +1659,10 @@ fn raw_keys(raw: &mut RawPolicy) -> RawKeys {
         wants: raw.household_wants.take(),
         fund: raw.fund.take(),
         programs: raw.programs.take(),
-        nations: raw.nations.is_some(),
+        nations: (
+            raw.nations.is_some(),
+            raw.nations.as_ref().is_some_and(RawNations::has_council),
+        ),
         luxury_scale: raw.luxury_scale.take(),
         basis: raw.grain.basis.take(),
         place_services: raw.markets.place_services.take(),

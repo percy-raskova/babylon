@@ -8,7 +8,7 @@ use super::ui::OrganizerAction;
 use super::{strike_fund, OrganizerClient, OrganizerInspector};
 use crate::human_numbers;
 use crate::observer::ObserverSession;
-use babylon_persistence::runtime_session::{NationRow, NationsPage};
+use babylon_persistence::runtime_session::{NationRow, NationsPage, OwnersCouncilRow};
 use std::fmt::Write as _;
 
 /// The title of the reading, and the label of the board's control that opens it.
@@ -69,8 +69,30 @@ fn next_cut(cut_bps: u64) -> String {
     }
 }
 
-/// The period's news: the program becomes law, or ends. None in any other period.
+/// The period's news: the program becomes law, or ends, or the county begins or stops buying the owners' council.
+/// None in any other period.
 pub(super) fn news(page: &NationsPage) -> Option<String> {
+    let told = [
+        program_news(page),
+        page.council.as_ref().and_then(council_news),
+    ];
+    let told: Vec<String> = told.into_iter().flatten().collect();
+    (!told.is_empty()).then(|| told.join("\n"))
+}
+
+fn council_news(council: &OwnersCouncilRow) -> Option<String> {
+    match (council.since, council.next_bps) {
+        (0, 1..) => Some(
+            "THE COUNTY OFFERS CONTRACTS. The fight costs its police, so from next period it pays the Wayne Merchants' Council, the owners among the oppressed nations, out of the police budget. It buys them and not the movement.".into(),
+        ),
+        (1.., 0) => Some(
+            "THE CONTRACTS END. The county pays its whole police force again, and the Wayne Merchants' Council gets nothing from next period.".into(),
+        ),
+        _ => None,
+    }
+}
+
+fn program_news(page: &NationsPage) -> Option<String> {
     let program = page.program;
     if program.since == 0 && program.next_cut_bps > 0 {
         return Some(
@@ -101,6 +123,39 @@ fn append_program(text: &mut String, page: &NationsPage) {
         );
     }
     let _ = writeln!(text, "{}", next_cut(program.next_cut_bps));
+}
+
+/// The council of the oppressed nations' owners: who it is, and what the county pays it for contracts.
+fn append_council(text: &mut String, council: &OwnersCouncilRow) {
+    text.push_str("\nTHE WAYNE MERCHANTS' COUNCIL\n");
+    let _ = writeln!(
+        text,
+        "{} owners among the oppressed nations and migrants. It is not part of your organization.",
+        human_numbers::grouped(council.people.into())
+    );
+    if council.since == 0 && council.next_bps == 0 {
+        text.push_str(
+            "The county pays it nothing. When the fight against the order weighs on its police, it offers the council contracts out of the police budget.\n",
+        );
+        return;
+    }
+    if council.since > 0 {
+        let _ = writeln!(
+            text,
+            "This period the county paid it {} for contracts, out of the police budget. It has done so since period {}. While it does, these owners have something to lose with the order.",
+            human_numbers::money(council.paid_micros.into()),
+            council.since
+        );
+    }
+    if council.next_bps == 0 {
+        text.push_str("It gets nothing next period.\n");
+    } else {
+        let _ = writeln!(
+            text,
+            "Next period it gets ${} of every $100 of the police force's pay.",
+            council.next_bps.div_ceil(100)
+        );
+    }
 }
 
 fn append_nation(text: &mut String, row: &NationRow) {
@@ -254,6 +309,9 @@ fn body(page: &NationsPage) -> String {
     append_work(&mut text, page);
     append_employers(&mut text, page);
     append_hours(&mut text, page);
+    if let Some(council) = &page.council {
+        append_council(&mut text, council);
+    }
     text
 }
 

@@ -5,7 +5,7 @@
 //! The people no nation is named for are counted too, as nobody's nation, so that a group's counts add up.
 
 use super::policy::UNNAMED;
-use super::{GameNation, GameNationsPolicy, NationalOpeningError};
+use super::{GameNation, GameNationsPolicy, GameOwnersCouncil, NationalOpeningError};
 use crate::economic_catalog::EconomicOpening;
 use crate::national_household_allocation::HouseholdBudgetKey;
 use babylon_bsl::scenario_seed::{HyperedgeSeed, MemberSeed, NodeSeed, SeedAttribute, SeedValue};
@@ -19,6 +19,7 @@ use babylon_tick::nations::{
     MEMBER_MONEY, MEMBER_WORK, NATION, NATION_BODY, OPPRESSED, PROGRAM_COUNTS, PROGRAM_MONEY,
     SETTLER, SETTLER_PROGRAM,
 };
+use babylon_tick::owners_council::{COUNCIL_COUNTS, COUNCIL_PAID, OWNERS_COUNCIL};
 use std::collections::{BTreeMap, BTreeSet};
 use std::result::Result as StdResult;
 
@@ -28,6 +29,8 @@ type Result<T> = StdResult<T, NationalOpeningError>;
 pub const NATION_PREFIX: &str = "nation-";
 /// The name of the settler program's node.
 pub const PROGRAM_NODE: &str = "settler-program-26163";
+/// The name of the owners' council's node.
+pub const COUNCIL_NODE: &str = "owners-council-26163";
 
 /// One nation's people as the game opens.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -47,6 +50,8 @@ pub struct NationOpening {
 pub struct NationsOpening {
     pub county_fips: u64,
     pub step_bps: u64,
+    /// The council of the oppressed nations' owners (ADR484). The first close counts who is of it.
+    pub council: Option<GameOwnersCouncil>,
     pub nations: Vec<NationOpening>,
 }
 
@@ -126,6 +131,7 @@ pub(super) fn count(
             .parse()
             .map_err(|_| NationalOpeningError::Identity)?,
         step_bps: policy.step_bps,
+        council: policy.council,
         nations,
     }))
 }
@@ -161,7 +167,7 @@ fn attributes(
 }
 
 impl NationsOpening {
-    /// The nations' nodes and the settler program's.
+    /// The nations' nodes, the settler program's and the owners' council's.
     ///
     /// # Errors
     /// `Arithmetic` for a count past its range.
@@ -177,6 +183,17 @@ impl NationsOpening {
                 }
             })?,
         }];
+        if let Some(council) = self.council {
+            nodes.push(NodeSeed {
+                local_name: COUNCIL_NODE.to_owned(),
+                node_type: OWNERS_COUNCIL.to_owned(),
+                attributes: attributes(&COUNCIL_COUNTS, &[COUNCIL_PAID], |field| match field {
+                    "owners-council/step-bps" => council.step_bps,
+                    "owners-council/most-bps" => council.most_bps,
+                    _ => 0,
+                })?,
+            });
+        }
         for nation in &self.nations {
             let sum = |of: fn(&(FinalDemandPrincipalId, u64, u64)) -> u64| {
                 nation.members.iter().map(of).sum::<u64>()

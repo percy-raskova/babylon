@@ -2263,7 +2263,8 @@ fn dues_of(catalog: &CapturedEconomicCatalog) -> i128 {
             }
             PublicProgramTerms::AfterLayoff { .. }
             | PublicProgramTerms::FoodAid { .. }
-            | PublicProgramTerms::Preference => {}
+            | PublicProgramTerms::Preference
+            | PublicProgramTerms::SetAside => {}
         }
     }
     dues

@@ -662,6 +662,9 @@ pub enum GameProgramTerms {
     /// What the settler program takes out of the fund's relief to oppressed nations, paid to the Settler nation
     /// (ADR480). The rule `nation/settler-program` decides how much.
     TakenFromOppressedNations,
+    /// What the county pays the owners' council for contracts, out of its police force's pay (ADR484). The rule
+    /// `nation/set-aside` decides how much.
+    SetAsideFromThePolice,
     /// Each dependency named is owed this sum a year, dealt over the people it opens with (ADR403).
     YearlyByDependency {
         a_year: BTreeMap<UsDependency, Currency>,

@@ -168,6 +168,7 @@ fn append_programs(out: &mut Vec<u8>, rows: &[PublicProgram]) -> Result<()> {
                 b.extend_from_slice(&jobless_periods.to_be_bytes());
             }
             PublicProgramTerms::Preference => b.push(5),
+            PublicProgramTerms::SetAside => b.push(6),
         }
         b.extend_from_slice(
             &u32::try_from(r.recipients.len())
@@ -209,6 +210,7 @@ fn decode_programs(c: &mut Cursor<'_>) -> Result<Vec<PublicProgram>> {
                 jobless_periods: b.u16()?,
             },
             5 => PublicProgramTerms::Preference,
+            6 => PublicProgramTerms::SetAside,
             _ => return Err(MaterialCircuitError::WireEnum),
         };
         let recipients =

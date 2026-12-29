@@ -927,6 +927,14 @@ consumer = "rust/crates/babylon-tick/src/material_replay.rs::Nations"
 effect = "Once a region abroad breaks away and imperial rent falls, a growing part of the relief owed to Wayne's oppressed nations and migrants is paid to its Settler nation, with no new money, and each nation's node records what was taken and paid (ADR480)."
 
 [[subsystem]]
+id = "feature/nationalism-guard"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-tick/src/owners_council.rs::contracts"
+consumer = "rust/crates/babylon-tick/src/material_replay.rs::open_nations"
+effect = "National liberation counts hours against those who hold power, whoever spends them; a pressed county pays an oppressed nation's owners for contracts out of its police's pay, which holds them to the order; and their council stands apart from the player's organization (ADR367, ADR480, ADR483, ADR484)."
+
+[[subsystem]]
 id = "feature/settler-militia"
 kind = "feature"
 status = "live"

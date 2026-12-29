@@ -5,6 +5,7 @@
 use babylon_graph::stable_element::{StableElementKey, StableElementResolver};
 use babylon_graph::substrate::{GraphSubstrate, NodeId};
 use babylon_tick::nations::{self, NATION_BODY, SETTLER_PROGRAM};
+use babylon_tick::owners_council::{COUNCIL_PAID, OWNERS_COUNCIL, SET_ASIDE};
 use serde::{Deserialize, Serialize};
 use std::result::Result as StdResult;
 
@@ -67,12 +68,31 @@ pub struct SettlerProgramRow {
     pub next_cut_bps: u64,
 }
 
+/// The council of the oppressed nations' owners and the county's contracts with it in the closed period (ADR484).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OwnersCouncilRow {
+    /// The owners it is made of.
+    pub people: u64,
+    /// The hours the oppressed nations' people spent against those who hold power over them, and the hours the
+    /// county's police are paid for.
+    pub pressure: u64,
+    pub force_hours: u64,
+    /// The period in which the contracts last began; 0 while there are none.
+    pub since: u64,
+    pub paid_micros: i64,
+    /// Of the police force's pay, the part that goes to the contracts in the next period, in basis points.
+    pub next_bps: u64,
+}
+
 /// The county's nations as a period closed, the largest first and the unnamed last.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NationsPage {
     pub period: u64,
     pub program: SettlerProgramRow,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub council: Option<OwnersCouncilRow>,
     pub nations: Vec<NationRow>,
 }
 
@@ -121,6 +141,21 @@ fn nation(
     })
 }
 
+fn council(graph: &impl GraphSubstrate) -> Result<Option<OwnersCouncilRow>> {
+    let [node] = graph.nodes(OWNERS_COUNCIL)[..] else {
+        return Ok(None);
+    };
+    let read = |field| abroad::whole(graph, node, field);
+    Ok(Some(OwnersCouncilRow {
+        people: read("owners-council/people")?,
+        pressure: read("owners-council/pressure")?,
+        force_hours: read("owners-council/force-hours")?,
+        since: read("owners-council/since")?,
+        paid_micros: micros(graph, node, COUNCIL_PAID)?,
+        next_bps: read(SET_ASIDE)?,
+    }))
+}
+
 /// Read the page from the graph as `period` closed. None where the world counts no nation.
 ///
 /// # Errors
@@ -152,6 +187,7 @@ pub(crate) fn read(
             paid_micros: micros(graph, program, "settler-program/paid")?,
             next_cut_bps: abroad::whole(graph, program, nations::CUT)?,
         },
+        council: council(graph)?,
         nations,
     }))
 }

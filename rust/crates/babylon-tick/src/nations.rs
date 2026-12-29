@@ -19,6 +19,7 @@ use crate::material_staffing::{
     self, MaterialStaffingError, StaffingComposition, StaffingEffectContext,
 };
 use crate::nation_work::{NationChances, Work, WorkBook, Workers};
+use crate::owners_council::{Council, ForcePay};
 use babylon_bsl::causal_contract::{
     self, AuditReceipt, ContractError, EvidenceClass, RuleContract, RuleRole,
 };
@@ -32,12 +33,13 @@ use babylon_graph::substrate::{GraphError, GraphSubstrate, HyperedgeId, NodeId};
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
     AccountId, CircuitAccounting, FinalDemandPrincipalId, MaterialCircuitError,
-    MaterialCircuitTransition, OrderReceipt, PreferenceClaim, PublicProgramTerms, ORDINARY_CHANCE,
+    MaterialCircuitTransition, OrderReceipt, PreferenceClaim, PublicProgramTerms, SetAsideClaim,
+    ORDINARY_CHANCE,
 };
 use babylon_practice_contract::{
     self as practice, CountyReviewError, OrganizerPeriodJournal, OrganizerState,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Formatter;
 use std::fmt::Result as FmtResult;
 use std::result::Result as StdResult;
@@ -223,6 +225,8 @@ pub struct Nations {
     relief: Relief,
     /// Who works and who looks for work.
     work: Work,
+    /// The council of the oppressed nations' owners, where the county has one.
+    council: Option<Council>,
 }
 
 /// What a closed period did that the nations' counts carry.
@@ -236,6 +240,8 @@ pub(crate) struct NationsClose<'a> {
     pub rent: u64,
     /// The most they drew in the last open period of a region that has broken away; 0 while none has.
     pub lost_rent: u64,
+    /// The hours the county's police are paid for.
+    pub force_hours: u64,
 }
 
 /// The hours each household account's people spent, in the period or on the organization's work in the one before
@@ -288,35 +294,46 @@ fn whole(value: f64, field: &'static str) -> Result<u64> {
         .map_err(|_| NationsError::Stored(field))
 }
 
-fn node_count(graph: &impl GraphSubstrate, node: NodeId, field: &'static str) -> Result<u64> {
+pub(crate) fn node_count(
+    graph: &impl GraphSubstrate,
+    node: NodeId,
+    field: &'static str,
+) -> Result<u64> {
     whole(graph.node_attribute(node, field)?, field)
 }
 
+/// Refuse a field that the graph's schema does not declare as a node's, or a membership's, of the type `ty`.
+pub(crate) fn declared(
+    context: StaffingEffectContext<'_>,
+    field: &'static str,
+    ty: &BslType,
+    member: bool,
+) -> Result<()> {
+    let known = context
+        .types
+        .fields
+        .get(field)
+        .is_some_and(|row| row.ty == *ty);
+    if known && context.types.membership_fields.contains_key(field) == member {
+        Ok(())
+    } else {
+        Err(NationsError::Field(field))
+    }
+}
+
 fn validate_fields(context: StaffingEffectContext<'_>) -> Result<()> {
-    let declared = |field: &'static str, ty: BslType, member: bool| {
-        let known = context
-            .types
-            .fields
-            .get(field)
-            .is_some_and(|row| row.ty == ty);
-        if known && context.types.membership_fields.contains_key(field) == member {
-            Ok(())
-        } else {
-            Err(NationsError::Field(field))
-        }
-    };
     let body = BODY_COUNTS.into_iter().chain(BODY_CHANCES).chain(BODY_WORK);
     for field in body.chain(PROGRAM_COUNTS) {
-        declared(field, BslType::Int, false)?;
+        declared(context, field, &BslType::Int, false)?;
     }
     for field in BODY_MONEY.into_iter().chain(PROGRAM_MONEY) {
-        declared(field, BslType::Currency, false)?;
+        declared(context, field, &BslType::Currency, false)?;
     }
     for field in MEMBER_COUNTS.into_iter().chain(MEMBER_WORK) {
-        declared(field, BslType::Int, true)?;
+        declared(context, field, &BslType::Int, true)?;
     }
     for field in MEMBER_MONEY {
-        declared(field, BslType::Currency, true)?;
+        declared(context, field, &BslType::Currency, true)?;
     }
     Ok(())
 }
@@ -331,6 +348,7 @@ impl Nations {
         context: StaffingEffectContext<'_>,
         composition: &StaffingComposition,
         remembered: Option<&WorkBook>,
+        owners: BTreeSet<FinalDemandPrincipalId>,
     ) -> Result<Option<Self>> {
         let hyperedges = graph.hyperedges(NATION);
         if hyperedges.is_empty() {
@@ -379,6 +397,7 @@ impl Nations {
             claims,
             relief,
             work,
+            council: Council::open(graph, context, owners)?,
         }))
     }
 
@@ -395,6 +414,29 @@ impl Nations {
     /// Whom the settler program takes from and pays this period.
     pub(crate) fn claims(&self) -> &[PreferenceClaim] {
         &self.claims
+    }
+
+    /// Each account's people of the oppressed nations, whoever is counted in two of them once.
+    fn oppressed(&self) -> BTreeMap<FinalDemandPrincipalId, u64> {
+        let mut people = BTreeMap::new();
+        for body in self.bodies.iter().filter(|body| body.oppressed) {
+            for member in &body.members {
+                *people.entry(member.principal).or_default() += member.own();
+            }
+        }
+        people
+    }
+
+    /// What the county's contracts with the owners' council take out of its police force's pay this period, and whom
+    /// they pay.
+    ///
+    /// # Errors
+    /// `Arithmetic` past the integers' range.
+    pub(crate) fn contracts(&self, force: ForcePay) -> Result<Option<SetAsideClaim>> {
+        match &self.council {
+            Some(council) => council.contracts(&self.oppressed(), force),
+            None => Ok(None),
+        }
     }
 
     /// The settler program's offer as the period closed: the part of each household account's people it is made to, and
@@ -722,6 +764,19 @@ impl Nations {
                 writes.push(money(at.clone(), field, value));
             }
         }
+        if let Some(council) = &self.council {
+            let oppressed = self.bodies.iter().filter(|body| body.oppressed);
+            let pressure = oppressed
+                .flat_map(|body| &body.members)
+                .map(|member| member.against)
+                .sum();
+            writes.extend(council.writes(
+                close.period,
+                close.transition,
+                &self.oppressed(),
+                (pressure, close.force_hours),
+            )?);
+        }
         Ok(writes)
     }
 }
@@ -858,7 +913,7 @@ fn read_body(
     Ok(body)
 }
 
-fn count(target: WriteTarget, field: &str, value: u64) -> Result<PendingWrite> {
+pub(crate) fn count(target: WriteTarget, field: &str, value: u64) -> Result<PendingWrite> {
     Ok(PendingWrite {
         target,
         field: field.to_owned(),
@@ -867,7 +922,7 @@ fn count(target: WriteTarget, field: &str, value: u64) -> Result<PendingWrite> {
     })
 }
 
-fn money(target: WriteTarget, field: &str, micros: i128) -> PendingWrite {
+pub(crate) fn money(target: WriteTarget, field: &str, micros: i128) -> PendingWrite {
     PendingWrite {
         target,
         field: field.to_owned(),

@@ -23,6 +23,7 @@ use crate::material_world::{
     MaterialWorldRegister, PayFightAsks, PayFightRegister, PreparedMaterialWorld,
 };
 use crate::nations::{self, Nations, NationsClose, NationsError};
+use crate::owners_council::{self, ForcePay};
 use crate::prisons::{self, PrisonError};
 use crate::public_venue::AdmittedPublicVenueSource;
 use crate::replay_session::{
@@ -67,7 +68,7 @@ use babylon_material_circuit::{
     CollectionResolveInput, CompanyPortfolioSelection, FinalDemandPrincipalId, GoodId,
     GrantOpening, MaterialCatalog, MaterialCircuitError, MaterialCircuitTransition, OrderReceipt,
     OrganizationAccountId, PayStepReceipt, PeriodCloseInputs, PeriodOrderError, PeriodOrders,
-    SiteId, UnitId, WithheldReceipt,
+    SetAsideClaim, SiteId, UnitId, WithheldReceipt,
 };
 use babylon_practice_contract::{
     CityPdRecordedOdds, OrderedPracticeActionBatch, OrganizerCommitment, PeriodEvents,
@@ -628,9 +629,38 @@ impl MaterialBaseInputs<'_> {
                 hours: &hours,
                 rent,
                 lost_rent,
+                force_hours: self.force_pay().map_or(0, |force| force.hours),
             },
         )?);
         Ok(writes)
+    }
+
+    /// The pay of the county's police, where the campaign has City PD.
+    fn force_pay(&self) -> Option<ForcePay> {
+        let pd = &self.opening.city_pd()?.config;
+        let hours = u64::from(pd.payroll_positions) * u64::from(pd.payroll_hours_per_position);
+        Some(ForcePay {
+            site: SiteId::from_bytes(pd.payroll_site_account_id),
+            micros: pd.payroll_micros,
+            hours,
+        })
+    }
+
+    /// The nations as the period opens: whom the settler program takes from and pays, by the counts and the cut of last
+    /// period (ADR480), and the contracts the county buys the owners' council off with, out of its police's pay (ADR484).
+    fn open_nations(
+        &self,
+        graph: &impl GraphSubstrate,
+        context: StaffingEffectContext<'_>,
+    ) -> Result<(Option<Nations>, Option<SetAsideClaim>), MaterialBaseError> {
+        let remembered = self.opening.class_hours().map(|memory| &memory.work);
+        let owners = owners_council::owners(self.opening.state());
+        let nations = Nations::open(graph, context, self.labor, remembered, owners)?;
+        let contracts = match nations.as_ref().zip(self.force_pay()) {
+            Some((nations, force)) => nations.contracts(force)?,
+            None => None,
+        };
+        Ok((nations, contracts))
     }
 
     /// What the movement fielded in the closed period, where the campaign has one.
@@ -768,9 +798,7 @@ impl MaterialBaseInputs<'_> {
         let selections = self.selections(graph, context)?;
         // The homes with the landlords' decisions of last period; the close collects this one's rent (ADR430).
         let mut homes = Homes::open(graph, context, composition, self.opening)?;
-        // Whom the settler program takes from and pays, by the counts and the cut of last period (ADR480).
-        let remembered = self.opening.class_hours().map(|memory| &memory.work);
-        let mut nations = Nations::open(graph, context, composition, remembered)?;
+        let (mut nations, contracts) = self.open_nations(graph, context)?;
         let access = labour_access::read(graph, context, self.catalog)?;
         let farmland = farmland::read(graph, context, composition, self.catalog)?;
         let orders = self.orders_with_harvest(&farmland);
@@ -792,6 +820,7 @@ impl MaterialBaseInputs<'_> {
                 food_aid: &food_aid,
                 grant_opening: self.grant_opening,
                 preference: nations.as_ref().map_or(&[], Nations::claims),
+                set_aside: contracts.as_ref(),
             },
             orders.as_deref(),
         )?;

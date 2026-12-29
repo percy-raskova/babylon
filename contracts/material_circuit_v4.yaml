@@ -1694,9 +1694,9 @@ financial_institutions:
     row: [key_len_u8, key_bytes, payer_public_account_id, rank_u32, terms_tag_u8, terms, recipient_count_u32,
           recipient_principal_ids, own_amounts_if_tag_3]
     own_amounts_if_tag_3: one i128 a recipient, in its order
-    terms_tag_u8: {per_person: 1, after_layoff: 2, per_person_own: 3}
+    terms_tag_u8: {per_person: 1, after_layoff: 2, per_person_own: 3, food_aid: 4, preference: 5, set_aside: 6}
     terms: {per_person: [amount_per_person], after_layoff: [wage_share_bps_u16, half_periods_u16],
-            per_person_own: [share_bps_u32]}
+            per_person_own: [share_bps_u32], food_aid: [jobless_periods_u16], preference: [], set_aside: []}
     canonical_keys: {programs: [key], recipients: [principal_id]}
     key: 1 to 32 bytes of a-z, 0-9 and underscore, a letter first.
     receipt_fields: [period, public_account, program_key, recipient_principal, rank, covered_persons, due, paid,
@@ -1704,8 +1704,13 @@ financial_institutions:
     receipt_order: One for each program and recipient each period in (key, recipient) order, also when the due is 0.
     rules:
       - Keys are unique; at most 256 programs; the payer holds a budget cash_in_proportion, so a capped account holds
-        none.
-      - Recipients are not empty, unique, and each the principal of a household account in the book; all programs
+        none but a set_aside.
+      - food_aid, preference and set_aside name no recipients and there is at most one of each; what a period's rules
+        decided is given to its close. food_aid owes the claims (ADR404). preference moves part of the payer's other
+        dues from some of the people of its accounts to others and owes nothing of its own (ADR480). set_aside pays
+        households out of the operating grant of one of the payer's workplaces, never more than the grant is paid,
+        and the workplace gets that much less (ADR484).
+      - The others' recipients are not empty, unique, and each the principal of a household account in the book; all programs
         together name at most MAX_MATERIAL_CIRCUIT_ROWS recipients. Always a household account, never a site, an
         organization or a public account.
       - per_person needs amount_per_person above 0 and a household cohort row for each recipient; it owes amount times

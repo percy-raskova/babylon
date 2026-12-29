@@ -105,7 +105,7 @@ pub use financial::{
     PreferenceTaking, PublicAllocation, PublicBudget, PublicBudgetReceipt, PublicDebtBorrower,
     PublicDebtEvent, PublicDebtReceipt, PublicDebtTerms, PublicProgram, PublicProgramKey,
     PublicProgramReceipt, PublicProgramTerms, PublicSpendingRule, PublicTransferTreatment,
-    TaxBasis, TaxPolicy, TaxReceipt, DEBT_YEAR_PERIODS, MAX_LAYOFF_HALF_PERIODS,
+    SetAsideClaim, TaxBasis, TaxPolicy, TaxReceipt, DEBT_YEAR_PERIODS, MAX_LAYOFF_HALF_PERIODS,
     MAX_LAYOFF_PERIODS, MAX_PROGRAM_SHARE_BPS,
 };
 pub use household_time::{

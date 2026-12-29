@@ -125,7 +125,8 @@ pub(super) struct RawKeys {
     pub(super) fund: Option<RawFund>,
     pub(super) programs: Option<Vec<RawProgram>>,
     /// Whether the scenario writes `[nations]`, whom the settler program takes from and pays.
-    pub(super) nations: bool,
+    /// Whether the policy names nations, and a council of the oppressed ones' owners.
+    pub(super) nations: (bool, bool),
     pub(super) luxury_scale: Option<RawLuxuryScale>,
     pub(super) basis: Option<RawMapBasis>,
     pub(super) place_services: Option<Vec<String>>,
@@ -439,12 +440,12 @@ fn domestic_county(text: &str) -> Result<CountyGeoid, Error> {
 
 fn programs(
     raw: Option<Vec<RawProgram>>,
-    nations: bool,
+    (nations, council): (bool, bool),
     schema_8: bool,
 ) -> Result<Vec<GameProgram>, Error> {
     let rows = match (schema_8, raw) {
         (false, None) => return Ok(Vec::new()),
-        (true, Some(rows)) if (2..=7).contains(&rows.len()) => rows,
+        (true, Some(rows)) if (2..=8).contains(&rows.len()) => rows,
         _ => return Err(Error::Shape),
     };
     let mut seen = BTreeSet::new();
@@ -459,7 +460,8 @@ fn programs(
         return Err(Error::Shape);
     }
     // The settler program and the nations come together: neither means anything without the other (ADR480).
-    if seen.contains("settler_program") != nations {
+    // So do the county's contracts and the council they are for (ADR484).
+    if seen.contains("settler_program") != nations || seen.contains("county_contracts") != council {
         return Err(Error::Profile("nations".to_owned()));
     }
     // Food stamps count a person's periods without work from the layoffs that the laid-off program keeps.
@@ -506,6 +508,11 @@ fn program_kinds(
         )),
         "settler_program" => Some((
             &["taken_from_oppressed_nations"],
+            "named_by_rule",
+            GameProgramRecipients::NamedByRule,
+        )),
+        "county_contracts" => Some((
+            &["set_aside_from_the_police"],
             "named_by_rule",
             GameProgramRecipients::NamedByRule,
         )),
@@ -569,6 +576,9 @@ fn program(row: RawProgram) -> Result<GameProgram, Error> {
         }
         ("taken_from_oppressed_nations", None, None, None, None, None, None) => {
             GameProgramTerms::TakenFromOppressedNations
+        }
+        ("set_aside_from_the_police", None, None, None, None, None, None) => {
+            GameProgramTerms::SetAsideFromThePolice
         }
         _ => return Err(Error::Shape),
     };

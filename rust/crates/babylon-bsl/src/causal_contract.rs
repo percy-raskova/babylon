@@ -499,6 +499,14 @@ pub const GOVERNED_RULE_ATTRIBUTIONS: &[GovernedRuleAttribution] = &[
         adr: "ADR480",
     },
     GovernedRuleAttribution {
+        rule_id: "nation/set-aside",
+        role: RuleRole::Mechanic,
+        evidence: EvidenceClass::Designed,
+        owner: "Director",
+        date: "2026-12-24",
+        adr: "ADR484",
+    },
+    GovernedRuleAttribution {
         rule_id: "nation/settler-program",
         role: RuleRole::Mechanic,
         evidence: EvidenceClass::Designed,
@@ -2023,6 +2031,7 @@ mod tests {
                 "nation/insofar-as" | "nation/settler-program" => {
                     (EvidenceClass::Designed, "2026-12-24", "ADR480")
                 }
+                "nation/set-aside" => (EvidenceClass::Designed, "2026-12-24", "ADR484"),
                 "nation/period" => (EvidenceClass::Derived, "2026-12-24", "ADR480"),
                 "landlord/asking-rent"
                 | "landlord/files"

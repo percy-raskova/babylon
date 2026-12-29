@@ -142,7 +142,7 @@ fn part(due: i128, claim: &PreferenceClaim) -> Result<i128> {
 
 /// The pot over the accounts by their persons, whole micro-units, what rounding leaves going one each to the
 /// first accounts.
-fn deal(pot: i128, weights: &[(FinalDemandPrincipalId, u64)]) -> Result<Vec<i128>> {
+pub(super) fn deal(pot: i128, weights: &[(FinalDemandPrincipalId, u64)]) -> Result<Vec<i128>> {
     let whole: i128 = weights
         .iter()
         .map(|(_, persons)| i128::from(*persons))

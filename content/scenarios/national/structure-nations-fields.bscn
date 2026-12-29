@@ -52,3 +52,16 @@
   (deffield settler-program/since int intensive)
   (deffield settler-program/taken currency extensive)
   (deffield settler-program/paid currency extensive)
+  ; The council of the oppressed nations' owners (R1.2 and R1.3 of ADR367, ADR484), a faction and never a part of the
+  ; player's organization: the owners it is made of; the hours those nations' people spent in the period against those
+  ; who hold power over them, and the hours the county's police are paid for; the part of the force's pay that the
+  ; county puts aside for contracts with it, how far that part moves in a period, the most it can be and since when it
+  ; has been one; and what the contracts paid in the period.
+  (deffield owners-council/people int extensive)
+  (deffield owners-council/pressure int extensive)
+  (deffield owners-council/force-hours int extensive)
+  (deffield owners-council/set-aside-bps int intensive)
+  (deffield owners-council/step-bps int intensive)
+  (deffield owners-council/most-bps int intensive)
+  (deffield owners-council/since int intensive)
+  (deffield owners-council/paid currency extensive)

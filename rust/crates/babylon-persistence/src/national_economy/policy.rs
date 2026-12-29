@@ -13,7 +13,7 @@ mod nations;
 pub use homes::{GameHomesPolicy, GameLandlord, GameLandlordPool};
 pub use land::{GameLand, GameLandPlace, GameLandWells};
 pub(crate) use nations::UNNAMED;
-pub use nations::{GameNation, GameNationsPolicy};
+pub use nations::{GameNation, GameNationsPolicy, GameOwnersCouncil};
 
 pub(crate) use admission::{refused_stock, StockTable};
 pub(crate) use game::stock_for;

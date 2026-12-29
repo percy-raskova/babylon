@@ -1,6 +1,6 @@
 use super::{self as nations};
 use babylon_persistence::runtime_session::{
-    NationRow, NationWorkRow, NationsPage, SettlerProgramRow,
+    NationRow, NationWorkRow, NationsPage, OwnersCouncilRow, SettlerProgramRow,
 };
 
 fn row(key: &str, (oppressed, settler): (bool, bool), persons: u64) -> NationRow {
@@ -45,6 +45,7 @@ fn page(since: u64, next_cut_bps: u64) -> NationsPage {
             paid_micros: taken,
             next_cut_bps,
         },
+        council: None,
         nations,
     }
 }
@@ -109,4 +110,32 @@ fn the_news_tells_the_program_once_as_it_begins_and_once_as_it_ends() {
     assert!(nations::news(&page(0, 1_000)).is_some_and(|text| text.contains("IS LAW")));
     assert_eq!(nations::news(&page(45, 3_000)), None);
     assert!(nations::news(&page(45, 0)).is_some_and(|text| text.contains("ENDS")));
+}
+
+/// ADR484: the page says whom the county buys, out of what, and that they are nobody of the player's.
+#[test]
+fn the_council_is_told_apart_and_its_contracts_begin_and_end_in_the_news() {
+    let with = |since: u64, next_bps: u64| {
+        let mut page = page(0, 0);
+        page.council = Some(OwnersCouncilRow {
+            people: 41_200,
+            pressure: 6_000,
+            force_hours: 564_640,
+            since,
+            paid_micros: i64::from(since > 0) * 198_000_000_000,
+            next_bps,
+        });
+        page
+    };
+    let text = nations::body(&with(0, 0));
+    assert!(text.contains("41,200 owners"), "{text}");
+    assert!(text.contains("not part of your organization"), "{text}");
+    assert!(text.contains("The county pays it nothing."), "{text}");
+    let text = nations::body(&with(12, 200));
+    assert!(text.contains("paid it $198,000 for contracts"), "{text}");
+    assert!(text.contains("$2 of every $100 of the police"), "{text}");
+    assert_eq!(nations::news(&with(0, 0)), None);
+    assert!(nations::news(&with(0, 100)).is_some_and(|text| text.contains("OFFERS CONTRACTS")));
+    assert_eq!(nations::news(&with(12, 200)), None);
+    assert!(nations::news(&with(12, 0)).is_some_and(|text| text.contains("CONTRACTS END")));
 }

@@ -10,13 +10,16 @@ use babylon_material_circuit::{
 };
 use babylon_practice_contract::OrganizerMeetingOrder;
 use babylon_practice_contract::{
-    Band, ContactOutcome, CountyReviewConfig, CountyReviewCrew, CountyReviewGroup, GroupKind,
-    OrganizerAllocation, OrganizerChoice, OrganizerCommand, OrganizerOutcome,
+    Band, ContactOutcome, CountyGovernment, CountyLaw, CountyReviewConfig, CountyReviewCrew,
+    CountyReviewGroup, EnactingAct, EventId, GroupKind, LawEffective, LawJurisdiction, LawRow,
+    LawValue, Lever, OrganizerAllocation, OrganizerChoice, OrganizerCommand, OrganizerOutcome,
     OrganizerPartnerResponse, OrganizerPeriodJournal, OrganizerPeriodJournalEntries,
-    OrganizerReceipt, PayMode, PositionKey, SessionRecord, SessionRow,
+    OrganizerReceipt, PayMode, PositionKey, ReliefStep, SessionRecord, SessionRow,
 };
 use babylon_tick::material_replay::MaterialReplaySession;
-use babylon_tick::material_world::{CountyReviewRegisterError, MaterialWorldError};
+use babylon_tick::material_world::{
+    CountyReviewRegister, CountyReviewRegisterError, MaterialWorldError, MaterialWorldRegister,
+};
 use babylon_tick::replay_session::ReplayCommitDisposition;
 use uuid::Uuid;
 
@@ -150,6 +153,107 @@ fn review_preview_before_any_close_has_nothing_to_say() {
         ),
         Ok(None)
     );
+}
+
+/// The register of `session` with a law of its county that pays `unit_micros` a unit of relief from `from`.
+fn with_relief_law(session: &Session, unit_micros: i128, from: u64) -> MaterialWorldRegister {
+    let register = session.material().clone();
+    let county = register.county_review().expect("the county section");
+    let mut state = county.state().clone();
+    let body = super::government_tests::terms()
+        .opening_body()
+        .expect("the Commission opens");
+    state.government = Some(CountyGovernment {
+        law: CountyLaw {
+            enacted: vec![LawRow {
+                jurisdiction: LawJurisdiction::Place(county.config().county),
+                lever: Lever::CountyRelief,
+                scope: Lever::CountyRelief.scope(),
+                value: LawValue::ReliefUnit(vec![ReliefStep {
+                    from_period: from,
+                    unit_micros,
+                }]),
+                band: None,
+                effective: LawEffective { from, until: None },
+                enacting_act: EnactingAct::Event(EventId([7; 32])),
+            }],
+            ..CountyLaw::default()
+        },
+        ..CountyGovernment::standing(body)
+    });
+    let county = CountyReviewRegister::try_new(county.config().clone(), state)
+        .expect("the county holds its law");
+    register
+        .with_county_review(
+            session.catalog(),
+            county,
+            Some(session.graph_session().stable_resolver()),
+        )
+        .expect("the county binds")
+}
+
+/// A game that passed our relief bill paid $97.09 a unit while the County ledger still read $48.55, and Campaign, which
+/// pledges twice what a unit pays now, offered the law's own price again: a pledge that wins nobody.
+#[test]
+fn the_county_reads_a_unit_of_relief_at_the_price_its_law_pays() {
+    let mut session = session("county-relief-law", NationalOpponent::CityPd);
+    close_one_period(&mut session);
+    let captured = session
+        .material()
+        .county_review()
+        .expect("the county section")
+        .config()
+        .unit_price_micros;
+    let price = |register: &MaterialWorldRegister| {
+        county_review::projection(
+            session.catalog(),
+            register,
+            register.organizer_journal().expect("the journal"),
+        )
+        .expect("the county projects")
+        .expect("the county's section")
+        .unit_price_micros
+    };
+    assert_eq!(price(session.material()), captured, "without a law");
+    assert_eq!(
+        price(&with_relief_law(&session, captured * 2, 1)),
+        captured * 2,
+        "the law is in force"
+    );
+    assert_eq!(
+        price(&with_relief_law(&session, captured * 2, 2)),
+        captured,
+        "the law starts next period"
+    );
+}
+
+/// The preview answers for the county's next session, so it pays a unit at the price the law sets then: at a price the
+/// money for relief can't meet once, no household we reach is paid.
+#[test]
+fn a_review_preview_pays_a_unit_at_the_price_the_next_sessions_law_sets() {
+    let mut session = session("county-relief-preview", NationalOpponent::CityPd);
+    close_one_period(&mut session);
+    let preview = |register: &MaterialWorldRegister, key: PositionKey| {
+        county_review::review_preview(
+            register,
+            &command(&session, OrganizerChoice::ReviewContact(key)),
+        )
+        .expect("a contact previews")
+        .expect("and a close has been seen")
+    };
+    let paid = session
+        .material()
+        .county_review()
+        .expect("the county section")
+        .state()
+        .roster
+        .rows
+        .iter()
+        .map(|row| row.key)
+        .find(|key| preview(session.material(), *key).place_open)
+        .expect("the county would pay somebody we reach");
+    let beyond_the_money = 1_000_000_000_000_000_000;
+    assert!(!preview(&with_relief_law(&session, beyond_the_money, 2), paid).place_open);
 }
 
 fn receipt(

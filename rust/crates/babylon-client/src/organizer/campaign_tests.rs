@@ -512,6 +512,31 @@ fn without_a_campaign_the_controls_declare_and_refuse_the_acts_that_need_one() {
     );
 }
 
+/// Whom a pledge of relief wins, on its card before we declare it and after. A game that reached 307,165 households at
+/// Wayne's three largest workplaces lost nine seats, and no screen had said whose votes it had to win.
+const WHOM_RELIEF_WINS: &str = "It wins the households on county relief that we reach. The county's own staff gain nothing by it, and those we reach stay home.";
+
+#[test]
+fn a_pledge_of_relief_and_the_voting_rule_say_whose_votes_to_win() {
+    let mut campaign = our_campaign(&[1], 0);
+    campaign.programme = OrganizerProgramme {
+        county_pay_floor: None,
+        order_when_short: None,
+        private_pay_floor: None,
+        county_relief: Some(OrganizerReliefUnit {
+            unit_micros: 90_000_000,
+        }),
+    };
+    let app = as_player(fixture(Some(page(None, book(Some(campaign)), &known()))));
+    let cards = board(&app);
+    assert!(cards.contains(WHOM_RELIEF_WINS), "{cards}");
+    let rules = campaign_cards::rule("How people vote").expect("the board has the rule");
+    assert!(
+        rules.contains(&"The county's own staff and the households on its relief vote for the incumbents when no campaign reaches them."),
+        "{rules:?}"
+    );
+}
+
 /// The Director's ruling of 19 December 2026 ("Yes, winnable"): a county race is won through
 /// county relief, so where the county's unit of relief is known the reading offers a programme of
 /// county relief at twice what a unit pays now, and the campaign may declare it.
@@ -544,6 +569,7 @@ fn with_the_countys_relief_known_the_controls_offer_a_programme_of_county_relief
             && cards.contains(" a period for each person on it."),
         "{cards}"
     );
+    assert!(cards.contains(WHOM_RELIEF_WINS), "{cards}");
     assert_eq!(
         campaign::programmes(None).len(),
         2,

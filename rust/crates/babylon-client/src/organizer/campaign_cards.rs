@@ -52,7 +52,10 @@ const RULES: &Rules = &[
     ),
     (
         "How people vote",
-        &["A line carries no votes of its own: a household's vote follows its own books, never a label."],
+        &[
+            "A line carries no votes of its own: a household's vote follows its own books, never a label.",
+            "The county's own staff and the households on its relief vote for the incumbents when no campaign reaches them.",
+        ],
     ),
     (
         "What a campaign opens",
@@ -73,6 +76,15 @@ pub(super) struct Shown {
     work: Vec<Sheet>,
     filing: String,
     seats: Vec<Sheet>,
+}
+
+/// The lines of the box over `heading`.
+#[cfg(test)]
+pub(super) fn rule(heading: &str) -> Option<&'static [&'static str]> {
+    RULES
+        .iter()
+        .find(|(name, _)| *name == heading)
+        .map(|(_, lines)| *lines)
 }
 
 #[cfg(test)]
@@ -179,7 +191,7 @@ impl Race<'_> {
                 .programme
                 .bills()
                 .into_iter()
-                .map(|bill| (Glyph::Scroll, sentence(&words::bill_words(bill))))
+                .flat_map(pledge)
                 .collect();
             lines.push((
                 Glyph::Flag,
@@ -202,10 +214,7 @@ impl Race<'_> {
                     CardStock::Bill,
                     bills.first().copied().map_or("A programme", title),
                 );
-                sheet.lines = bills
-                    .into_iter()
-                    .map(|bill| (Glyph::Scroll, sentence(&words::bill_words(bill))))
-                    .collect();
+                sheet.lines = bills.into_iter().flat_map(pledge).collect();
                 self.offer(
                     &mut sheet,
                     "Declare on this",
@@ -427,6 +436,18 @@ impl Race<'_> {
             })
             .collect()
     }
+}
+
+/// What the bill would do, and whose votes it wins where the pledge alone doesn't tell.
+fn pledge(bill: OrganizerBill) -> Vec<(Glyph, String)> {
+    let mut lines = vec![(Glyph::Scroll, sentence(&words::bill_words(bill)))];
+    if matches!(bill, OrganizerBill::CountyRelief(_)) {
+        lines.push((
+            Glyph::People,
+            "It wins the households on county relief that we reach. The county's own staff gain nothing by it, and those we reach stay home.".into(),
+        ));
+    }
+    lines
 }
 
 /// What a programme is about, for the head of its card.

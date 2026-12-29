@@ -35,10 +35,10 @@ SOURCE_SUITE_ID = 78264088632
 CLASSIFIER_SUITE_ID = 78264088701
 MERGE_COMMIT_SHA = "d" * 40
 
-DEV_BLOCKING_CHECKS = ("CI Gate",)
+DEV_BLOCKING_CHECKS = ("CI Gate", "New Security Alerts")
 
 MAIN_BLOCKING_CHECKS = (
-    *DEV_BLOCKING_CHECKS,
+    "CI Gate",
     "Main Qualification / Event Contract",
     "Main Qualification / Non-Unit Behavioral Contracts",
     "Main Qualification / PostgreSQL Determinism Bundle",
@@ -447,6 +447,13 @@ def _default_scenario() -> dict[str, object]:
     }
 
 
+def _main_scenario() -> dict[str, object]:
+    scenario = _default_scenario()
+    _view(scenario).update({"baseRefName": "main", "headRefName": "dev"})
+    _use_main_manifest(scenario)
+    return scenario
+
+
 def _run_pr_merge(
     tmp_path: Path,
     *arguments: str,
@@ -503,12 +510,12 @@ def _scoped_ci_scenario(job_name: str = "Rust Validation") -> dict[str, object]:
     base_url = f"https://github.com/percy-raskova/babylon/actions/runs/{SOURCE_RUN_ID}/job"
     gate = scenario["manifest_check_runs"]["check_runs"][0]
     gate.update({"details_url": f"{base_url}/1", "check_suite": {"id": SOURCE_SUITE_ID}})
-    skipped = _manifest_check_run(job_name, run_id=2, conclusion="skipped")
-    skipped.update({"details_url": f"{base_url}/2", "check_suite": {"id": SOURCE_SUITE_ID}})
+    skipped = _manifest_check_run(job_name, run_id=9, conclusion="skipped")
+    skipped.update({"details_url": f"{base_url}/9", "check_suite": {"id": SOURCE_SUITE_ID}})
     scenario["manifest_check_runs"]["check_runs"].append(skipped)
-    scenario["manifest_check_runs"]["total_count"] = 2
+    scenario["manifest_check_runs"]["total_count"] += 1
     entry = _check(job_name, conclusion="SKIPPED")
-    entry["detailsUrl"] = f"{base_url}/2"
+    entry["detailsUrl"] = f"{base_url}/9"
     scenario["view"]["statusCheckRollup"].append(entry)
     return scenario
 
@@ -530,7 +537,7 @@ def test_scoped_skips_require_the_exact_successful_ci_workflow(
     tmp_path: Path, fault: str, job_name: str
 ) -> None:
     scenario = _scoped_ci_scenario(job_name)
-    skipped = scenario["manifest_check_runs"]["check_runs"][1]
+    skipped = scenario["manifest_check_runs"]["check_runs"][-1]
     if fault == "workflow":
         scenario["source_run"]["workflow_id"] = 9
     elif fault == "head":
@@ -543,7 +550,7 @@ def test_scoped_skips_require_the_exact_successful_ci_workflow(
         skipped["details_url"] = skipped["details_url"].replace(str(SOURCE_RUN_ID), "9")
     elif fault == "unknown":
         skipped["name"] = "Unregistered Optional Check"
-        scenario["view"]["statusCheckRollup"][1]["name"] = skipped["name"]
+        scenario["view"]["statusCheckRollup"][-1]["name"] = skipped["name"]
     else:
         scenario["manifest_check_runs"]["check_runs"][0]["conclusion"] = "failure"
 
@@ -557,7 +564,7 @@ def test_policy_migration_can_require_workflow_identity_without_skipped_jobs(
     tmp_path: Path,
 ) -> None:
     scenario = _scoped_ci_scenario()
-    scenario["view"]["statusCheckRollup"] = scenario["view"]["statusCheckRollup"][:1]
+    scenario["view"]["statusCheckRollup"] = scenario["view"]["statusCheckRollup"][:-1]
     scenario["source_run"]["workflow_id"] = 9
 
     result, calls = _run_pr_merge(
@@ -573,10 +580,10 @@ def test_newer_scoped_failure_invalidates_an_older_skip_receipt(
     tmp_path: Path, job_name: str
 ) -> None:
     scenario = _scoped_ci_scenario(job_name)
-    newer = copy.deepcopy(scenario["manifest_check_runs"]["check_runs"][1])
-    newer.update({"id": 3, "conclusion": "failure"})
+    newer = copy.deepcopy(scenario["manifest_check_runs"]["check_runs"][-1])
+    newer.update({"id": 10, "conclusion": "failure"})
     scenario["manifest_check_runs"]["check_runs"].append(newer)
-    scenario["manifest_check_runs"]["total_count"] = 3
+    scenario["manifest_check_runs"]["total_count"] += 1
 
     result, calls = _run_pr_merge(tmp_path, scenario=scenario)
 
@@ -788,7 +795,6 @@ def test_all_rest_list_queries_are_bounded_without_pagination(tmp_path: Path) ->
     assert result.returncode == 0, result.stderr
     assert not any("--paginate" in call for call in calls)
     comments = next(call for call in calls if call[0] == "api" and "/comments" in call[1])
-    alerts = next(call for call in calls if call[0] == "api" and "code-scanning/alerts" in call[1])
     check_runs = next(
         call
         for call in calls
@@ -796,7 +802,7 @@ def test_all_rest_list_queries_are_bounded_without_pagination(tmp_path: Path) ->
     )
     children = next(call for call in calls if call[:2] == ["pr", "list"])
     assert "per_page=100" in comments[1]
-    assert "per_page=100" in alerts[1]
+    assert not any("code-scanning/alerts" in call[1] for call in calls)
     assert "filter=all&per_page=100" in check_runs[1]
     assert children[children.index("--limit") + 1] == "100"
 
@@ -804,10 +810,10 @@ def test_all_rest_list_queries_are_bounded_without_pagination(tmp_path: Path) ->
 def test_ninety_nine_code_scanning_alerts_keep_the_zero_floor_refusal(
     tmp_path: Path,
 ) -> None:
-    scenario = _default_scenario()
+    scenario = _main_scenario()
     scenario["alerts"] = [{"number": number, "state": "open"} for number in range(1, 100)]
 
-    result, calls = _run_pr_merge(tmp_path, scenario=scenario)
+    result, calls = _run_pr_merge(tmp_path, "--director-main", scenario=scenario)
 
     assert result.returncode == 1
     assert "99 open code-scanning alert(s) — the zero floor is a STOP" in result.stderr
@@ -818,10 +824,10 @@ def test_ninety_nine_code_scanning_alerts_keep_the_zero_floor_refusal(
 def test_exactly_full_code_scanning_page_refuses_as_potentially_truncated(
     tmp_path: Path,
 ) -> None:
-    scenario = _default_scenario()
+    scenario = _main_scenario()
     scenario["alerts"] = [{"number": number, "state": "open"} for number in range(1, 101)]
 
-    result, calls = _run_pr_merge(tmp_path, scenario=scenario)
+    result, calls = _run_pr_merge(tmp_path, "--director-main", scenario=scenario)
 
     assert result.returncode == 1
     assert "code-scanning alerts reached the 100-item safety bound" in result.stderr
@@ -1460,12 +1466,13 @@ def test_hard_refusal_outranks_dependabot_neutral_pending(tmp_path: Path) -> Non
     rollup = _view(scenario)["statusCheckRollup"]
     assert isinstance(rollup, list)
     rollup.append(_check("CodeQL aggregate", conclusion="NEUTRAL"))
-    scenario["alerts"] = [{"number": 17, "state": "open"}]
+    runs = scenario["manifest_check_runs"]["check_runs"]
+    next(run for run in runs if run["name"] == "New Security Alerts")["conclusion"] = "failure"
 
     result, calls = _run_pr_merge(tmp_path, "--dependabot", scenario=scenario)
 
     assert result.returncode == 1
-    assert "pr:merge REFUSED — 1 open code-scanning alert" in result.stderr
+    assert "pr:merge REFUSED — New Security Alerts" in result.stderr
     assert "pr:merge PENDING — CodeQL aggregate: NEUTRAL" in result.stderr
     assert _merge_calls(calls) == []
 
@@ -2067,8 +2074,37 @@ def test_main_requires_exact_codeql_success_and_zero_pr_findings(
     assert not _merge_calls(calls)
 
 
-@pytest.mark.parametrize("fault", [None, "producer", "slug", "head", "url", "known-alert"])
-def test_dev_aggregate_exception_requires_canonical_identity_and_keeps_known_alert_floor(
+@pytest.mark.parametrize("fault", ["absent", "pending", "failure", "skipped", "producer"])
+def test_a_merge_into_dev_waits_for_its_own_scan(tmp_path: Path, fault: str) -> None:
+    scenario = _default_scenario()
+    runs = scenario["manifest_check_runs"]["check_runs"]
+    scan = next(run for run in runs if run["name"] == "New Security Alerts")
+    if fault == "absent":
+        runs.remove(scan)
+        scenario["manifest_check_runs"]["total_count"] -= 1
+    elif fault == "pending":
+        scan.update({"status": "in_progress", "conclusion": None})
+    elif fault == "producer":
+        scan["app"]["id"] = 57789
+    else:
+        scan["conclusion"] = fault
+    result, calls = _run_pr_merge(tmp_path, scenario=scenario)
+    assert result.returncode == 1, result.stderr
+    assert "New Security Alerts" in result.stderr
+    assert not _merge_calls(calls)
+
+
+def test_an_old_alert_on_dev_stops_no_merge_into_dev(tmp_path: Path) -> None:
+    """The Director, 25 December 2026: "New only"."""
+    scenario = _default_scenario()
+    scenario["alerts"] = [{"number": 81, "state": "open"}]
+    result, calls = _run_pr_merge(tmp_path, scenario=scenario)
+    assert result.returncode == 0, result.stderr
+    assert len(_merge_calls(calls)) == 1
+
+
+@pytest.mark.parametrize("fault", [None, "producer", "slug", "head", "url"])
+def test_dev_aggregate_exception_requires_canonical_identity(
     tmp_path: Path, fault: str | None
 ) -> None:
     scenario = _default_scenario()
@@ -2088,12 +2124,8 @@ def test_dev_aggregate_exception_requires_canonical_identity_and_keeps_known_ale
         job["head_sha"] = OTHER_SHA
     elif fault == "url":
         job["details_url"] = "https://github.com/outsider/babylon/runs/96"
-    elif fault == "known-alert":
-        scenario["alerts"] = [{"number": 81, "state": "open"}]
     result, calls = _run_pr_merge(tmp_path, "--verify-only", scenario=scenario)
     assert result.returncode == (0 if fault is None else 1), result.stderr
-    if fault == "known-alert":
-        assert "1 open code-scanning alert" in result.stderr
     assert not _merge_calls(calls)
 
 

@@ -127,6 +127,7 @@ fn region_nodes(
                     attribute(labour_access::SHIPPED_GRAMS, 0)?,
                     attribute(labour_access::LIMITED, 0)?,
                     attribute(labour_access::LIMIT_GRAMS, 0)?,
+                    attribute(labour_access::PROFITS_STAY, 0)?,
                     attribute(labour_access::PERSONS, 0)?,
                     attribute(labour_access::HOURS_GIVEN, 0)?,
                     attribute(labour_access::HOURS_BACK, 0)?,

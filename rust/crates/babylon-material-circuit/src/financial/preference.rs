@@ -6,17 +6,19 @@ use crate::{FinalDemandPrincipalId, MaterialCircuitError};
 use babylon_kernel::currency::Currency;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// What a preference does to one household account this period: the people it takes from and those it pays, by
-/// their counts in the account.
+/// What a preference does to one household account this period: the people it takes from, among those the other
+/// programs pay for, and the people it pays, by their counts in the account.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PreferenceClaim {
     /// The household account.
     pub household: FinalDemandPrincipalId,
     /// The account's persons, above 0.
     pub persons: u64,
-    /// Those the program takes from.
+    /// Those of them the other programs pay for, above 0: whoever is out of work where the account's people work.
+    pub on_relief: u64,
+    /// Those on relief whom the program takes from.
     pub taken_from: u64,
-    /// Those the program pays. No person is both.
+    /// Those of all the account's persons whom the program pays.
     pub paid_to: u64,
     /// Of what the other programs owe the people it takes from, the part it takes, in basis points.
     pub cut_bps: u16,
@@ -116,10 +118,9 @@ fn admitted(
     let sound = claims.iter().all(|claim| {
         claim.persons > 0
             && claim.cut_bps <= 10_000
-            && claim
-                .taken_from
-                .checked_add(claim.paid_to)
-                .is_some_and(|both| both <= claim.persons)
+            && claim.on_relief > 0
+            && claim.taken_from <= claim.on_relief
+            && claim.paid_to <= claim.persons
             && seen.insert(claim.household)
     });
     if !sound {
@@ -131,11 +132,11 @@ fn admitted(
         .collect())
 }
 
-/// `floor(due x taken_from x cut_bps / (persons x 10_000))`.
+/// `floor(due x taken_from x cut_bps / (on_relief x 10_000))`.
 fn part(due: i128, claim: &PreferenceClaim) -> Result<i128> {
     due.checked_mul(i128::from(claim.taken_from))
         .and_then(|n| n.checked_mul(i128::from(claim.cut_bps)))
-        .map(|n| n / (i128::from(claim.persons) * 10_000))
+        .map(|n| n / (i128::from(claim.on_relief) * 10_000))
         .ok_or(MaterialCircuitError::Arithmetic)
 }
 
@@ -211,6 +212,7 @@ mod tests {
         PreferenceClaim {
             household: household(n),
             persons: 10,
+            on_relief: 10,
             taken_from,
             paid_to,
             cut_bps,
@@ -259,6 +261,27 @@ mod tests {
         assert_eq!(whole, 1_451, "no money is added");
     }
 
+    /// Four of the account's hundred are out of work, and it takes from three of them: its people's shares of the
+    /// account say nothing of who is on relief.
+    #[test]
+    fn a_preference_takes_by_who_is_on_relief() {
+        let programs = [program("preference", PublicProgramTerms::Preference)];
+        let mut dues = vec![due("relief", 1, 1_000)];
+        let claims = [PreferenceClaim {
+            persons: 100,
+            on_relief: 4,
+            ..claim(1, 3, 60, 10_000)
+        }];
+        redirect(4, &programs, &claims, &mut dues).expect("the dues are redirected");
+        assert_eq!(
+            rows(&dues),
+            [
+                ("relief", household(1), 250),
+                ("preference", household(1), 750)
+            ]
+        );
+    }
+
     #[test]
     fn with_no_cut_or_nobody_to_pay_nothing_moves() {
         let programs = [program("preference", PublicProgramTerms::Preference)];
@@ -279,7 +302,8 @@ mod tests {
         let preference = program("preference", PublicProgramTerms::Preference);
         for (programs, claims) in [
             (vec![], vec![claim(1, 1, 1, 1)]),
-            (vec![preference.clone()], vec![claim(1, 6, 5, 1)]),
+            (vec![preference.clone()], vec![claim(1, 11, 1, 1)]),
+            (vec![preference.clone()], vec![claim(1, 1, 11, 1)]),
             (vec![preference.clone()], vec![claim(1, 1, 1, 10_001)]),
             (vec![preference], vec![claim(1, 1, 1, 1), claim(1, 2, 1, 1)]),
         ] {

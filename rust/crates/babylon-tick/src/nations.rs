@@ -16,7 +16,7 @@
 use crate::material_staffing::{
     self, MaterialStaffingError, StaffingComposition, StaffingEffectContext,
 };
-use crate::nation_work::{NationChances, Work, WorkBook};
+use crate::nation_work::{NationChances, Work, WorkBook, Workers};
 use babylon_bsl::causal_contract::{
     self, AuditReceipt, ContractError, EvidenceClass, RuleContract, RuleRole,
 };
@@ -217,6 +217,8 @@ pub struct Nations {
     program: Option<Program>,
     /// Whom the settler program takes from and pays this period, in account order; none while it takes nothing.
     claims: Vec<PreferenceClaim>,
+    /// Whom the relief is for as the period opens.
+    relief: Relief,
     /// Who works and who looks for work.
     work: Work,
 }
@@ -352,7 +354,9 @@ impl Nations {
             }),
             _ => return Err(NationsError::Missing("one settler program")),
         };
-        let claims = claims(&bodies, program.map_or(0, |program| program.cut_bps))?;
+        let relief = relief(&bodies, remembered);
+        let cut_bps = program.map_or(0, |program| program.cut_bps);
+        let claims = claims(&bodies, &relief, cut_bps)?;
         let mut persons: BTreeMap<_, Vec<u64>> = BTreeMap::new();
         for (at, body) in bodies.iter().enumerate() {
             for member in &body.members {
@@ -371,6 +375,7 @@ impl Nations {
             bodies,
             program,
             claims,
+            relief,
             work,
         }))
     }
@@ -422,22 +427,26 @@ impl Nations {
             .map_err(NationsError::Audit)
     }
 
-    /// Deal an account's amount over its memberships that `of` admits, by the persons each alone stands for.
+    /// Deal an account's amount over its memberships by the people `weigh` counts of each nation, by the nation's place
+    /// in the bodies' order.
     fn share(
         &mut self,
         principal: FinalDemandPrincipalId,
         total: u128,
-        of: impl Fn(&Body) -> bool,
+        weigh: impl Fn(usize, &Body, &Member) -> u64,
         mut give: impl FnMut(&mut Member, u128) -> Result<()>,
     ) -> Result<()> {
-        let mut rows: Vec<&mut Member> = self
-            .bodies
-            .iter_mut()
-            .filter(|body| of(body))
-            .flat_map(|body| &mut body.members)
-            .filter(|member| member.principal == principal)
-            .collect();
-        let weights: Vec<u64> = rows.iter().map(|member| member.own()).collect();
+        let (mut rows, mut weights) = (Vec::new(), Vec::new());
+        for (at, body) in self.bodies.iter_mut().enumerate() {
+            let held = body
+                .members
+                .iter()
+                .position(|row| row.principal == principal);
+            if let Some(held) = held {
+                weights.push(weigh(at, body, &body.members[held]));
+                rows.push(&mut body.members[held]);
+            }
+        }
         // An account no nation is counted in, like one abroad.
         if weights.iter().all(|weight| *weight == 0) {
             return Ok(());
@@ -480,7 +489,7 @@ impl Nations {
             self.share(
                 *principal,
                 u128::from(*hours),
-                |_| true,
+                |_, _, member| member.own(),
                 |member, part| {
                     member.against = u64::try_from(part).map_err(|_| NationsError::Arithmetic)?;
                     Ok(())
@@ -509,7 +518,7 @@ impl Nations {
                 self.share(
                     row.recipient,
                     amount,
-                    |body| body.settler,
+                    |_, body, member| if body.settler { member.own() } else { 0 },
                     |member, part| add_micros(&mut member.paid, part),
                 )?;
             }
@@ -523,10 +532,14 @@ impl Nations {
             .collect::<Result<Vec<_>>>()?;
         let lost = practice::split_by_largest_remainder(paid, &cuts)?;
         for (row, lost) in takings.iter().zip(lost) {
+            let on_relief = self.relief.get(&row.household).cloned().unwrap_or_default();
             self.share(
                 row.household,
                 lost,
-                |body| body.oppressed,
+                |at, body, _| match on_relief.get(at) {
+                    Some(people) if body.oppressed => *people,
+                    _ => 0,
+                },
                 |member, part| add_micros(&mut member.taken, part),
             )?;
         }
@@ -541,7 +554,7 @@ impl Nations {
             self.share(
                 row.principal_id,
                 u128::from(closing),
-                |_| true,
+                |_, _, member| member.own(),
                 |member, part| {
                     // The people counted twice shrink or grow with the membership that shares them.
                     let also = if member.own() == 0 {
@@ -629,28 +642,57 @@ impl Nations {
     }
 }
 
-/// Each household account's persons by what the settler program is to them, those it takes from and those it pays,
-/// with its cut. A person of no named nation is in neither.
-fn claims(bodies: &[Body], cut_bps: u64) -> Result<Vec<PreferenceClaim>> {
+/// Each household account's people whom the relief is for, by nation in the bodies' order.
+type Relief = BTreeMap<FinalDemandPrincipalId, Vec<u64>>;
+
+/// Whom the relief is for: those of an account who looked for work as the last period closed (ADR482), and all of its
+/// people where nobody did, as in an account without an earner.
+fn relief(bodies: &[Body], remembered: Option<&WorkBook>) -> Relief {
+    let mut relief = Relief::new();
+    for (at, body) in bodies.iter().enumerate() {
+        for member in &body.members {
+            let row = relief
+                .entry(member.principal)
+                .or_insert_with(|| vec![0; bodies.len()]);
+            row[at] = member.own();
+        }
+    }
+    for (principal, rows) in remembered.into_iter().flatten() {
+        let looking: Vec<u64> = rows
+            .iter()
+            .map(|pair| pair.iter().map(Workers::all_looking).sum())
+            .collect();
+        if looking.len() == bodies.len() && looking.iter().any(|people| *people > 0) {
+            relief.insert(*principal, looking);
+        }
+    }
+    relief
+}
+
+/// Each household account's persons by what the settler program is to them, those on relief whom it takes from and those
+/// it pays, with its cut. A person of no named nation is in neither.
+fn claims(bodies: &[Body], relief: &Relief, cut_bps: u64) -> Result<Vec<PreferenceClaim>> {
     let cut_bps = u16::try_from(cut_bps).map_err(|_| NationsError::Arithmetic)?;
     let mut claims: BTreeMap<_, PreferenceClaim> = BTreeMap::new();
     if cut_bps == 0 {
         return Ok(Vec::new());
     }
-    for body in bodies {
+    for (at, body) in bodies.iter().enumerate() {
         for member in body.members.iter().filter(|member| member.own() > 0) {
+            let on_relief = relief.get(&member.principal).map_or(&[][..], Vec::as_slice);
             let claim = claims
                 .entry(member.principal)
                 .or_insert_with(|| PreferenceClaim {
                     household: member.principal,
                     persons: 0,
+                    on_relief: on_relief.iter().sum(),
                     taken_from: 0,
                     paid_to: 0,
                     cut_bps,
                 });
             claim.persons += member.own();
             if body.oppressed {
-                claim.taken_from += member.own();
+                claim.taken_from += on_relief.get(at).copied().unwrap_or(0);
             }
             if body.settler {
                 claim.paid_to += member.own();

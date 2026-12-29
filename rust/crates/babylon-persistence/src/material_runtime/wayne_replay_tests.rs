@@ -1,12 +1,13 @@
 //! Replay a Wayne playthrough from the player's commands alone, without its database.
-//! The world checks, snapshots and expected actions are comparisons, never inputs.
+//! The world checks, snapshots, strikes and expected actions are comparisons, never inputs.
 //! Set `BABYLON_PLAYTHROUGH_REPLAY` to the complete JSONL from `wayne_playthrough`
 //! with `BABYLON_PLAYTHROUGH_WORLD=on`. Run the ignored test with `--nocapture`.
-//! Continuous and interrupted records are valid. Check the expected length
+//! Continuous and interrupted records are valid, with an order waiting at the save or none. Check the expected length
 //! and planned pauses separately when qualifying a database restart.
 
 use std::collections::BTreeSet;
 use std::env;
+use std::fmt::Debug;
 use std::fs::File;
 use std::io::{BufRead, BufReader};
 
@@ -16,12 +17,14 @@ use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_practice_contract::OrganizerCommitment;
 use babylon_tick::material_replay::{IdentifiedMaterialTick, MaterialReplaySession};
 use babylon_tick::replay_session::ReplayCommitDisposition;
+use babylon_tick::strike_reading::{StrikeEnd, Walkout};
 use serde::Deserialize;
+use serde_json::{json, Value};
 
 use super::wayne_playthrough_tests::{CAMPAIGN, SEED};
 use crate::economic_catalog::{self, CapturedEconomicCatalog};
 use crate::identity::CampaignId;
-use crate::organizer_runtime::strike_ledger::{self, StrikeLedger};
+use crate::organizer_runtime::strike_ledger::{self, StrikeLedger, StrikeRow, ToldStrike};
 use crate::organizer_runtime::WorkplaceWalkout;
 use babylon_tick::material_world;
 use uuid::Uuid;
@@ -43,11 +46,26 @@ struct Checkpoint {
 struct Close {
     receipts_match: bool,
     identity: Vec<u8>,
+    strikes: Option<RecordedStrikes>,
+}
+
+impl Close {
+    fn told(&self) -> Option<&[StrikeRow]> {
+        self.strikes
+            .as_ref()
+            .map(|record| record.strikes.as_slice())
+    }
 }
 
 #[derive(Deserialize)]
 struct OpeningView {
     pending: bool,
+    walkouts: Option<Vec<WorkplaceWalkout>>,
+}
+
+#[derive(Deserialize)]
+struct RecordedStrikes {
+    strikes: Vec<StrikeRow>,
 }
 
 #[derive(Deserialize)]
@@ -89,7 +107,29 @@ enum Row {
     },
 }
 
+/// The record must tell of the same strikes as the replayed game. One that leaves them out fits only a game with none.
+fn same_strikes<T: PartialEq + Debug>(
+    recorded: Option<&[T]>,
+    replayed: &[T],
+    when: &str,
+) -> Result<(), String> {
+    match recorded {
+        Some(recorded) if recorded == replayed => Ok(()),
+        Some(recorded) => Err(format!(
+            "{when}, the record tells of {recorded:?} and the replay of {replayed:?}"
+        )),
+        None if replayed.is_empty() => Ok(()),
+        None => Err(format!("{when}, the record leaves out {replayed:?}")),
+    }
+}
+
 fn at_checkpoint(live: &Session, checkpoint: &Checkpoint, tail: Option<&[u8]>) {
+    same_strikes(
+        Some(&checkpoint.walkouts),
+        &strike_ledger::reported(live),
+        "at the save",
+    )
+    .unwrap_or_else(|difference| panic!("{difference}"));
     assert_eq!(live.material().digest(), checkpoint.register);
     assert_eq!(
         live.current_world_hash().expect("replayed world"),
@@ -105,6 +145,12 @@ fn play(live: &mut Session, row: &RecordedTurn, strikes: &mut StrikeLedger) {
     assert!(live.horizon().can_advance(period));
     assert_eq!(row.period, period);
     let next = period.checked_add(1).expect("next period");
+    same_strikes(
+        row.snapshot.walkouts.as_deref(),
+        &strike_ledger::reported(live),
+        &format!("before turn {next}"),
+    )
+    .unwrap_or_else(|difference| panic!("{difference}"));
     assert_eq!(row.commitment.command.expected_period, period);
     assert_eq!((row.resolves, row.committed.tick), (next, next));
     let config = live.material().organizer_config().expect("organizer");
@@ -149,11 +195,23 @@ fn play(live: &mut Session, row: &RecordedTurn, strikes: &mut StrikeLedger) {
         live.current_world_hash().expect("closed world"),
         identity.result_world_hash()
     );
-    assert_eq!(
-        strike_ledger::on_the_graph(live),
-        strikes.strikes(),
-        "all strikes through turn {next}"
-    );
+    let told = strike_ledger::on_the_graph(live);
+    assert_eq!(told, strikes.strikes(), "all strikes through turn {next}");
+    same_strikes(
+        row.world_close.told(),
+        &strike_ledger::rows(&told),
+        &format!("after turn {next}"),
+    )
+    .unwrap_or_else(|difference| panic!("{difference}"));
+    if let Some(last) = told.iter().max_by_key(|strike| strike.began) {
+        println!(
+            "REPLAY turn {next} matched {} strikes, the last from turn {} for {} turns, {}",
+            told.len(),
+            last.began,
+            last.turns,
+            last.end
+        );
+    }
     println!("REPLAY turn {next} matched admission, actions, graph, world and receipts");
 }
 
@@ -178,6 +236,9 @@ fn replay(mut rows: impl Iterator<Item = Row>) {
     let mut nonces = BTreeSet::new();
     let mut strikes = StrikeLedger::default();
     let mut tail: Option<Vec<u8>> = None;
+    // The save the player reopened with no order waiting, until the game goes on from it. A player may close it again,
+    // play on, or set an order and quit.
+    let mut reopened: Option<Box<Checkpoint>> = None;
     loop {
         let period = match rows.next().expect("a final checkpoint after the last turn") {
             Row::Period(row) => {
@@ -195,6 +256,9 @@ fn replay(mut rows: impl Iterator<Item = Row>) {
             } => {
                 at_checkpoint(&live, &checkpoint, tail.as_deref());
                 assert_eq!(checkpoint.pending.as_ref(), Some(commitment.as_ref()));
+                if let Some(saved) = &reopened {
+                    assert_eq!(checkpoint.envelope, saved.envelope, "an order is no turn");
+                }
                 let Some(Row::Resume {
                     completed,
                     checkpoint: saved,
@@ -204,6 +268,9 @@ fn replay(mut rows: impl Iterator<Item = Row>) {
                 };
                 assert_eq!(completed, live.completed_tick());
                 assert_eq!(checkpoint, saved);
+                println!(
+                    "REPLAY the save of turn {completed} reopened as it was, its order waiting"
+                );
                 let Some(Row::Period(row)) = rows.next() else {
                     panic!("a reopened command must resolve")
                 };
@@ -220,22 +287,22 @@ fn replay(mut rows: impl Iterator<Item = Row>) {
                 assert!(tail.is_some(), "an empty record proves no replay");
                 assert!(checkpoint.pending.is_none());
                 at_checkpoint(&live, &checkpoint, tail.as_deref());
-                while let Some(reopened) = rows.next() {
-                    let Row::Resume {
-                        completed,
-                        checkpoint: saved,
-                    } = reopened
-                    else {
-                        panic!("only a final reopen may follow the last turn")
-                    };
-                    assert_eq!(live.completed_tick(), completed);
-                    assert_eq!(checkpoint, saved);
-                    let Some(Row::Final { checkpoint: last }) = rows.next() else {
-                        panic!("an incomplete final reopen")
-                    };
-                    assert_eq!(last, checkpoint);
+                if let Some(saved) = &reopened {
+                    assert_eq!(&checkpoint, saved, "a save reopened and closed");
                 }
-                return;
+                let Some(row) = rows.next() else { return };
+                let Row::Resume {
+                    completed,
+                    checkpoint: saved,
+                } = row
+                else {
+                    panic!("only a reopen may follow a save")
+                };
+                assert_eq!(live.completed_tick(), completed);
+                assert_eq!(checkpoint, saved, "the save of turn {completed}");
+                println!("REPLAY the save of turn {completed} reopened as it was");
+                reopened = Some(saved);
+                continue;
             }
             Row::Opening { .. } | Row::Resume { .. } => {
                 panic!("unexpected opening inside a campaign")
@@ -247,6 +314,81 @@ fn replay(mut rows: impl Iterator<Item = Row>) {
         );
         play(&mut live, &period, &mut strikes);
         tail = Some(period.world_close.identity);
+        reopened = None;
+    }
+}
+
+/// A turn whose record tells of `strikes` and of the last walkout, as the playthrough writes them.
+fn turn_with(strikes: &[ToldStrike], walkouts: &[WorkplaceWalkout]) -> Value {
+    json!({
+        "snapshot": {"pending": false, "walkouts": walkouts},
+        "world_close": {
+            "receipts_match": true,
+            "identity": [],
+            "strikes": {"as_the_books_tell": true, "strikes": strike_ledger::rows(strikes)},
+        },
+    })
+}
+
+#[test]
+fn a_record_whose_walkout_was_changed_does_not_match() {
+    let strikes = [ToldStrike {
+        site: [1; 32],
+        began: 10,
+        turns: 2,
+        end: "WON",
+        parts: [([2; 32], (640, 2)), ([3; 32], (160, 1))].into(),
+    }];
+    let walkouts = [WorkplaceWalkout {
+        workplace: None,
+        walkout: Walkout {
+            began: 10,
+            turns: 2,
+            hours: 800,
+            end: StrikeEnd::Won,
+        },
+    }];
+    let read = |turn: &Value| -> Result<(), String> {
+        let view: OpeningView =
+            serde_json::from_value(turn["snapshot"].clone()).expect("the recorded view");
+        let close: Close =
+            serde_json::from_value(turn["world_close"].clone()).expect("the recorded close");
+        same_strikes(view.walkouts.as_deref(), &walkouts, "before the turn")?;
+        same_strikes(
+            close.told(),
+            &strike_ledger::rows(&strikes),
+            "after the turn",
+        )
+    };
+    let record = turn_with(&strikes, &walkouts);
+    assert_eq!(read(&record), Ok(()));
+    for (field, changed) in [
+        ("/world_close/strikes/strikes/0/site/0", json!(9)),
+        ("/world_close/strikes/strikes/0/began", json!(11)),
+        ("/world_close/strikes/strikes/0/turns", json!(3)),
+        ("/world_close/strikes/strikes/0/end", json!("WENT_BACK")),
+        ("/world_close/strikes/strikes/0/hours", json!(799)),
+        (
+            "/world_close/strikes/strikes/0/groups/0/household/0",
+            json!(9),
+        ),
+        ("/world_close/strikes/strikes/0/groups/0/hours", json!(639)),
+        ("/world_close/strikes/strikes/0/groups/1/periods", json!(2)),
+        ("/world_close/strikes/strikes", json!([])),
+        ("/world_close/strikes", Value::Null),
+        ("/snapshot/walkouts/0/walkout/began", json!(11)),
+        ("/snapshot/walkouts/0/walkout/turns", json!(3)),
+        ("/snapshot/walkouts/0/walkout/hours", json!(799)),
+        (
+            "/snapshot/walkouts/0/walkout/end",
+            json!(StrikeEnd::WentBack),
+        ),
+        ("/snapshot/walkouts", json!([])),
+        ("/snapshot/walkouts", Value::Null),
+    ] {
+        let mut turn = record.clone();
+        *turn.pointer_mut(field).expect(field) = changed;
+        assert!(read(&turn).is_err(), "{field} was changed");
     }
 }
 

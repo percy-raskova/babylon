@@ -375,6 +375,9 @@ pub struct CountyGovernmentPage {
     /// The organization's own election book: its campaign, its candidacies, its reach and its
     /// seats. None where the game has no organizer campaigning in the county.
     pub campaign: Option<OrganizerElectionBook>,
+    /// The seat of the district the organization's neighbourhood votes in, where its doors land. None where the game
+    /// has no organizer campaigning in the county.
+    pub home_seat: Option<u16>,
     /// The county's ledger.
     pub ledger: Known<CountyLedgerPage>,
 }
@@ -414,6 +417,8 @@ pub struct GovernmentSources<'a> {
     pub ledger: CountyLedgerPage,
     /// The organizer's election book, where it campaigns in the county.
     pub book: Option<OrganizerElectionBook>,
+    /// The seat of its home district, where it campaigns in the county.
+    pub home_seat: Option<u16>,
 }
 
 /// Why a page cannot be read.
@@ -510,6 +515,7 @@ pub fn county_government_page(
             .collect(),
         closed_roads: closed_roads(),
         campaign: sources.book.clone(),
+        home_seat: sources.home_seat,
         ledger: Known::held_if(
             known.is_none() || seated,
             sources.ledger.clone(),
@@ -556,6 +562,10 @@ pub(crate) fn read_page(
             book: register
                 .organizer_state()
                 .and_then(|state| state.election.clone()),
+            home_seat: register
+                .organizer_config()
+                .and_then(|config| config.election.as_ref())
+                .map(|election| election.home_seat),
         },
         reader,
     )

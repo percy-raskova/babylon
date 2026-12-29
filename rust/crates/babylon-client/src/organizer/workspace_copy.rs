@@ -70,6 +70,9 @@ pub(super) fn availability(term: ChoiceAvailability) -> String {
         ChoiceAvailability::Accepted { resolves_period } => {
             format!("Set for period {resolves_period}")
         }
+        ChoiceAvailability::OtherSet { resolves_period } => {
+            format!("Something else is set for period {resolves_period}")
+        }
         ChoiceAvailability::Refused(reason) => presentation::refusal(reason).into(),
         ChoiceAvailability::MissingTerms => "We do not know the terms yet".into(),
         ChoiceAvailability::PendingAid {
@@ -215,6 +218,7 @@ pub(super) fn review_reason(
             .unwrap_or_default(),
         // A set plan is not held up: its card says the period it is set for.
         ChoiceAvailability::Accepted { .. }
+        | ChoiceAvailability::OtherSet { .. }
         | ChoiceAvailability::Busy
         | ChoiceAvailability::Waiting => String::new(),
         blocked => format!(

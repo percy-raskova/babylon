@@ -15,6 +15,9 @@ use babylon_practice_contract::OrganizerOutcome;
 use babylon_tick::company_graph;
 use babylon_tick::material_replay::MaterialReplaySession;
 use babylon_tick::material_world::{self, MaterialWorldRegister};
+use serde::{Deserialize, Serialize};
+
+use super::walkouts::{self, WorkplaceWalkout};
 
 /// The names of a strike's end, in the order the campaign declares them.
 const ENDS: [&str; 4] = ["STANDING", "WON", "CALLED_OFF", "WENT_BACK"];
@@ -27,6 +30,62 @@ pub(crate) struct ToldStrike {
     pub(crate) turns: u64,
     pub(crate) end: &'static str,
     pub(crate) parts: BTreeMap<[u8; 32], (u64, u64)>,
+}
+
+/// One strike as a game's record keeps it, so that a replay can compare who walked out, for how long and to what end.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct StrikeRow {
+    site: [u8; 32],
+    began: u64,
+    turns: u64,
+    end: String,
+    hours: u64,
+    groups: Vec<StruckGroup>,
+}
+
+/// A group of households that walked out: the hours it withheld and the periods it was out.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct StruckGroup {
+    household: [u8; 32],
+    hours: u64,
+    periods: u64,
+}
+
+/// The record's row of each strike.
+pub(crate) fn rows(told: &[ToldStrike]) -> Vec<StrikeRow> {
+    told.iter()
+        .map(|strike| StrikeRow {
+            site: strike.site,
+            began: strike.began,
+            turns: strike.turns,
+            end: strike.end.to_owned(),
+            hours: strike.parts.values().map(|(hours, _)| hours).sum(),
+            groups: strike
+                .parts
+                .iter()
+                .map(|(household, (hours, periods))| StruckGroup {
+                    household: *household,
+                    hours: *hours,
+                    periods: *periods,
+                })
+                .collect(),
+        })
+        .collect()
+}
+
+/// The last walkout at each workplace, as the player's own view of the session reports it.
+pub(crate) fn reported(session: &MaterialReplaySession<HypergraphStore>) -> Vec<WorkplaceWalkout> {
+    if on_the_graph(session).is_empty() {
+        return Vec::new();
+    }
+    let snapshot = super::captured_organizer_snapshot(
+        session.catalog(),
+        session.material(),
+        None,
+        session.duration(),
+    )
+    .expect("the register discloses the workplaces");
+    walkouts::read(session, &snapshot.view).expect("the workplace report")
 }
 
 /// What the books have said so far.

@@ -78,6 +78,8 @@ mod organization_locals_tests;
 #[cfg(test)]
 mod stored_orders_replay_tests;
 #[cfg(test)]
+mod wayne_county_race;
+#[cfg(test)]
 mod wayne_plan_tests;
 #[cfg(test)]
 mod wayne_playthrough_tests;

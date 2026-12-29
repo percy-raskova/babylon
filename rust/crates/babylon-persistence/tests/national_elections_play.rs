@@ -564,6 +564,11 @@ fn page(live: &Live) -> Option<CountyGovernmentPage> {
                 .material()
                 .organizer_state()
                 .and_then(|state| state.election.clone()),
+            home_seat: live
+                .material()
+                .organizer_config()
+                .and_then(|config| config.election.as_ref())
+                .map(|election| election.home_seat),
         },
         &GovernmentReader::Full,
     )

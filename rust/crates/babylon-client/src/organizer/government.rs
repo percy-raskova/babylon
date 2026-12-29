@@ -100,6 +100,7 @@ pub(super) fn reading(
                 .collect::<Vec<_>>()
                 .join(", ")
         );
+        let _ = write!(text, "\n{}", words::our_bill(page, seats.len()));
     }
     words::ledger(&mut text, page);
     text

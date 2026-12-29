@@ -47,7 +47,7 @@ const RULES: &Rules = &[
         &[
             "It takes names from the seat's district (MCL 168.544f's minimum, as the contract holds it).",
             "A name is a household of the district our campaign has reached: at doors, in our home district only; at work, one part in each district.",
-            "This page doesn't know which district is home, so a seat shows the fewest and the most names it can hold. The review of a filing counts them exactly.",
+            "Our home district is the one our neighborhood votes in. Its seat says so.",
         ],
     ),
     (
@@ -234,13 +234,16 @@ impl Race<'_> {
     fn doors(&self) -> Sheet {
         let mut sheet = Sheet::named(CardStock::Ticket, "Knock on doors");
         if let Some(campaign) = self.campaign {
-            sheet.lines.push((
-                Glyph::House,
-                format!(
-                    "{} reached at doors in our home district.",
-                    words::counted(campaign.doors, "household", "households")
-                ),
-            ));
+            let reached = campaign::home_households(self.client, self.page).map_or_else(
+                || {
+                    format!(
+                        "{} reached at doors in our home district.",
+                        words::counted(campaign.doors, "household", "households")
+                    )
+                },
+                |district| home_doors(campaign.doors, district),
+            );
+            sheet.lines.push((Glyph::House, reached));
         }
         match campaign::canvass(self.view) {
             Some(choice) => self.offer(&mut sheet, "Canvass the neighborhood", choice),
@@ -341,14 +344,17 @@ impl Race<'_> {
         };
         let name = member.party_name();
         let fee = human_numbers::money(MICHIGAN_COUNTY_FILING_FEE_MICROS);
-        if campaign::has_parties(self.page) {
+        let takes = if campaign::has_parties(self.page) {
             format!(
                 "To file for a seat, we name {name}. A party's primary costs {fee}. Without a party, it takes a petition of {} names.",
                 human_numbers::grouped(u128::from(MICHIGAN_QUALIFYING_PETITION_MINIMUM))
             )
         } else {
             format!("To file for a seat, we name {name}. It costs {fee}.")
-        }
+        };
+        self.page.home_seat.map_or(takes.clone(), |home| {
+            format!("Our doors count only in our home district, seat {home}.\n{takes}")
+        })
     }
 
     fn seat(
@@ -359,6 +365,12 @@ impl Race<'_> {
     ) -> Sheet {
         let mut sheet = Sheet::named(CardStock::Index, format!("Seat {number}"));
         sheet.lines.push((Glyph::People, held));
+        if self.page.home_seat == Some(number) {
+            sheet.lines.push((
+                Glyph::House,
+                "Our home district: every door we knock on is here.".into(),
+            ));
+        }
         let Some(campaign) = self.campaign else {
             return sheet;
         };
@@ -436,25 +448,28 @@ const fn road_label(road: Road) -> &'static str {
     }
 }
 
-/// The names a petition holds, at least and at most, against those it needs.
-fn petition((least, most): (u64, u64)) -> String {
+/// The doors knocked against the homes there are: the count reaches no household twice.
+fn home_doors(doors: u64, district: u64) -> String {
+    let homes = human_numbers::grouped(u128::from(district));
+    if doors < district {
+        let doors = human_numbers::grouped(u128::from(doors));
+        format!("{doors} of the {homes} households in our home district reached at doors.")
+    } else {
+        format!(
+            "All {homes} households in our home district reached at doors. More doors win no more votes."
+        )
+    }
+}
+
+/// The names a petition holds against those it needs, and no more than it needs.
+fn petition(names: u64) -> String {
     let needs = MICHIGAN_QUALIFYING_PETITION_MINIMUM;
-    let verdict = if least >= needs {
-        "enough"
-    } else if most < needs {
-        "too few"
-    } else {
-        "enough only if it's our home district"
-    };
     let number = |count| human_numbers::grouped(u128::from(count));
-    let held = if least == most {
-        number(least)
-    } else {
-        format!("{} to {}", number(least), number(most))
-    };
     format!(
-        "{held} of the {} names for a petition, {verdict}.",
-        number(needs)
+        "{} of the {} names for a petition, {}.",
+        number(names.min(needs)),
+        number(needs),
+        if names >= needs { "enough" } else { "too few" }
     )
 }
 

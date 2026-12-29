@@ -515,8 +515,9 @@ fn the_class_game_founds() {
         rows.len(),
         frame * 1000 / classes
     );
-    // The rows a period used to store pass 128 MiB; what it stores now is far smaller.
-    assert!(relational > 134_217_728);
+    // The rows a period used to store pass 120 MiB, with one set of books a region; what it stores now is far
+    // smaller.
+    assert!(relational > 125_829_120);
     assert_eq!(rows.len(), 9);
     assert!(batch <= MAX_COMMITTED_GRAPH_ROW_BATCH_BYTES);
     assert!(frame < classes);

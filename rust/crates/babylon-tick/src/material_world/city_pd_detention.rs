@@ -28,14 +28,13 @@ use std::collections::BTreeSet;
 
 use babylon_kernel::replay::RngSeedContext;
 use babylon_practice_contract::{
-    CityPdCase, CityPdCaseSource, CityPdCaseStatus, CityPdConfig, CityPdDecision,
-    CityPdDecisionReceipt, CityPdDetentionIntent, CityPdDetentionRecord, Detention,
-    DetentionAnswer, DetentionDecision, DetentionHold, DetentionWatch, DocumentedLead,
-    DocumentedParticipant, DocumentedRecord, EventCost, ForceDetentionChoice,
-    ForceDetentionDecision, ForceKind, ForceWeighing, HeldDetention, OrganizationMemberId,
-    OrganizationRoster, OrganizerConfig, OrganizerMeetingReceipt, OrganizerState, PendingDetention,
-    RankedParticipant, StateForces, StateTreeRecord, CITY_PD_DETENTION_SCHEMA_VERSION,
-    DETENTION_WEIGHING_ORDER,
+    CITY_PD_DETENTION_SCHEMA_VERSION, CityPdCase, CityPdCaseSource, CityPdCaseStatus, CityPdConfig,
+    CityPdDecision, CityPdDecisionReceipt, CityPdDetentionIntent, CityPdDetentionRecord,
+    DETENTION_WEIGHING_ORDER, Detention, DetentionAnswer, DetentionDecision, DetentionHold,
+    DetentionWatch, DocumentedLead, DocumentedParticipant, DocumentedRecord, EventCost,
+    ForceDetentionChoice, ForceDetentionDecision, ForceKind, ForceWeighing, HeldDetention,
+    OrganizationMemberId, OrganizationRoster, OrganizerConfig, OrganizerMeetingReceipt,
+    OrganizerState, PendingDetention, RankedParticipant, StateForces, StateTreeRecord,
 };
 
 use super::state_tree_turn::StateTreeTurn;
@@ -786,10 +785,10 @@ mod tests {
 
     use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
     use babylon_practice_contract::{
-        DetentionAgendaItem, DetentionTerms, DocumentableLead, EventCost, LiberalActKind,
-        MemberRole, OrganizationMember, OrganizerDetentionAnswerBasis, OrganizerDetentionAnswerRow,
+        DETENTION_LONGEST_PERIODS, DETENTION_WATCH_PERIODS, DetentionAgendaItem, DetentionTerms,
+        DocumentableLead, EventCost, LiberalActKind, MemberRole, OrganizationMember,
+        OrganizerDetentionAnswerBasis, OrganizerDetentionAnswerRow, PUBLIC_ACT_MEMORY_PERIODS,
         PerceivedThreat, StateAdoptionDecision, StateForces, StateTreeMemory, StateTreeRecord,
-        DETENTION_LONGEST_PERIODS, DETENTION_WATCH_PERIODS, PUBLIC_ACT_MEMORY_PERIODS,
     };
 
     use super::super::state_tree_turn;
@@ -1573,6 +1572,47 @@ mod tests {
         assert_eq!(chosen(&record, 3).pending, None);
         // Once nobody has acted for the whole window, it still watches.
         assert_eq!(chosen(&record, 3 + DETENTION_WATCH_PERIODS).pending, None);
+    }
+
+    /// ADR422: the best documented member still leads City PD to people, so it detains another. The cells hold the
+    /// member the decision names, and the period's record finds them there; a game stopped where they did not.
+    #[test]
+    fn the_detention_that_begins_holds_the_member_city_pd_chose_and_not_the_best_documented() {
+        let named = |tail, record| DocumentedRecord {
+            member: OrganizationMemberId::from_bytes(member(tail)),
+            record: [record; 32],
+            organization_id: ORGANIZATION,
+            acquired_period: 2,
+        };
+        let mut record = CityPdDetentionRecord {
+            records: vec![named(5, 7), named(5, 8), named(7, 7), named(9, 7)],
+            ..filed(&[lead(3, LiberalActKind::ActedWithoutDecision, 4)])
+        };
+        for row in &mut record.file {
+            row.acquired_period = 2;
+        }
+        let pending = chosen(&record, 2)
+            .pending
+            .expect("member 3 led it to nobody");
+        assert_eq!(pending.ranking[0].participant_id, member(5));
+        assert_eq!(pending.target(), Some(member(3)));
+        record.pending = Some(pending);
+
+        let forecast = with_seed(|rng| in_force(&record, rng, 3)).expect("the forecast reads");
+        let next = resolve_period(&record, 3, None).expect("City PD's period resolves");
+        for held in [&forecast, &next.held] {
+            assert_eq!(
+                held.iter()
+                    .map(|row| (row.detention.participant_id, row.detention.from_period))
+                    .collect::<Vec<_>>(),
+                [(member(3), 3)]
+            );
+        }
+        assert_eq!(
+            held_in(&record, 3).expect("the decision reads"),
+            BTreeSet::from([member(3)]),
+            "read before the draw, it is the same member"
+        );
     }
 
     /// The tree after the State adopted nodes 2 to 6, one each period, and the turn of period 6

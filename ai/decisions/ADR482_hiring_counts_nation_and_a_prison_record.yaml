@@ -90,7 +90,27 @@ ADR482_hiring_counts_nation_and_a_prison_record:
     More of an oppressed nation out of work is then more taken from it. Whom it
     pays doesn't change.
   consequences: |
-    CONSEQUENCES
+    Played for 52 periods, four years, from two starts, with the weights and with
+    everyone alike, nobody winning anything (`national_newcomer_play.rs`, seeds
+    319 and 320), on dev 2376333d with the class rules, the militia and one list.
+
+    Jobs do not move: 162.60 and 162.66 million at work on average with it, 162.54
+    and 162.76 without. The worst year loses 2.7 and 2.4 per cent of jobs with it,
+    2.6 and 2.3 without.
+
+    Who works does. Over periods 17 to 52, 7.5 per cent of Wayne's Black workers
+    are out of work and 3.6 per cent of its Settlers, where everyone alike gives
+    4.9 and 5.4. The Census finds 13.7 and 5.6: the gap is right in kind, and the
+    game has too few people out of work.
+
+    As many are shut out for a year: 3,000 and 1,600 on average with it, 3,500 and
+    1,800 without. But 77 of a hundred of them are Black (30 without), and 57 have
+    a record (12 without). Of every thousand workers with a record 14 are shut
+    out, and one of every thousand without. A side calculation on an older game,
+    with 17,000 shut out, gave 65 and 36: where work is easier to find, those left
+    over are more often the ones employers turn away.
+
+    W10 came after these games and has only its tests.
   left_for_later: |
     People who come home from the game's own jails and prisons gain a record. The
     crime work (ADR490 to ADR499) counts them, and this book then takes its count

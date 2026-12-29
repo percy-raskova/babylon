@@ -98,13 +98,17 @@ pub(super) fn lost_pay(notice: OrganizerStrikeNotice) -> Option<i128> {
 /// empty our account in one period, and the news says where the money went.
 pub(super) fn paid_news(view: &OrganizerView) -> Option<String> {
     let closed = view.strike?.fund?.closed?;
-    (closed.period == view.period && closed.strike_pay_households > 0).then(|| {
-        format!(
-            "Our strike fund paid {} to {} on strike.",
-            human_numbers::money(closed.strike_pay_micros),
-            households(closed.strike_pay_households)
-        )
-    })
+    (closed.period == view.period && closed.strike_pay_households > 0)
+        .then(|| paid_words(closed.strike_pay_micros, closed.strike_pay_households))
+}
+
+/// What the fund paid, and to how many.
+pub(super) fn paid_words(micros: i128, paid: u32) -> String {
+    format!(
+        "Our strike fund paid {} to {} on strike.",
+        human_numbers::money(micros),
+        households(paid)
+    )
 }
 
 /// What the fund took and paid in the period the view is of, by its receipts.

@@ -147,6 +147,20 @@ CARDS = {
     "informant": (N, (0.52, 0.38, 1.0, 0.98), "state", {"spot": "none"}),
 }
 
+# How a strike ended, across the top of its page: a crowd in the street under the red beam for a win, and people going
+# back through the gate, in the State's ink, for a loss.
+STRIKE = (1410, 300)
+STRIKES = {
+    "won": (R, (0.0, 0.615, 1.0, 0.993), "ours", {"pitch": 7.0, "seed": 3}),
+    "lost": (K, (0.0, 0.24, 1.0, 0.4528), "state", {"spot": "none", "seed": 4}),
+}
+
+
+def strike_print(name: str) -> Image.Image:
+    """The picture of a strike that ended so, 1410 by 300 pixels."""
+    source, box, inks, options = STRIKES[name]
+    return cut(crop(source, box, STRIKE), INKS[inks], **options)
+
 
 def print_card(name: str) -> Image.Image:
     """The picture of the card `name`, 440 by 300 pixels."""

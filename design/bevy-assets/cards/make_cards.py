@@ -77,6 +77,15 @@ def prints() -> Image.Image:
     return sheet.quantize(palette=inks(), dither=Image.Dither.NONE)
 
 
+def strikes() -> Image.Image:
+    """The two ends of a strike, one under the other."""
+    width, height = card_prints.STRIKE
+    sheet = Image.new("RGB", (width, height * len(card_prints.STRIKES)))
+    for at, name in enumerate(card_prints.STRIKES):
+        sheet.paste(card_prints.strike_print(name), (0, at * height))
+    return sheet.quantize(palette=inks(), dither=Image.Dither.NONE)
+
+
 def glyphs() -> Image.Image:
     png = subprocess.run(  # noqa: S603
         ["rsvg-convert", "--width", "576", "--height", "480"],  # noqa: S607
@@ -90,6 +99,7 @@ def glyphs() -> Image.Image:
 MADE_FROM = {
     "glyphs.png": "design/bevy-assets/cards/card_glyphs.py",
     "prints.png": "design/bevy-assets/cards/card_prints.py",
+    "strikes.png": "design/bevy-assets/cards/card_prints.py",
 }
 
 
@@ -124,6 +134,14 @@ def record() -> str:
             f"place = {at}",
             f'cut_from = "assets/visual/{card_prints.CARDS[name][0]}"',
         ]
+    for at, name in enumerate(card_prints.STRIKES):
+        lines += [
+            "",
+            "[[strike]]",
+            f'ended = "{name}"',
+            f"place = {at}",
+            f'cut_from = "assets/visual/{card_prints.STRIKES[name][0]}"',
+        ]
     return "\n".join(lines) + "\n"
 
 
@@ -132,6 +150,7 @@ def main() -> None:
     atlas = glyphs()
     write(atlas, "glyphs.png", 16)
     prints().save(RUNTIME / "prints.png", optimize=True)
+    strikes().save(RUNTIME / "strikes.png", optimize=True)
     bodies = {
         "handbill": card_sheets.handbill(),
         "form": card_sheets.form(),

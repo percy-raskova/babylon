@@ -79,6 +79,13 @@ height = 528
 sha256 = "06a17cbe502c8ba9ed5e4bdb4640dc514eb50688eee1df7b3a3d7a2106bacb8f"
 
 [[sheet]]
+runtime = "assets/cards/strikes.png"
+source = "design/bevy-assets/cards/card_prints.py"
+width = 1410
+height = 600
+sha256 = "5c2d2782799bcf869590101fef41e54aac08289944d35f0f7f728879cb0bf346"
+
+[[sheet]]
 runtime = "assets/cards/table.png"
 source = "design/bevy-assets/cards/card_sheets.py"
 width = 1024
@@ -181,3 +188,13 @@ cut_from = "assets/visual/banner-carceral.webp"
 card = "informant"
 place = 13
 cut_from = "assets/visual/group-neighborhood-contact.webp"
+
+[[strike]]
+ended = "won"
+place = 0
+cut_from = "assets/visual/hero-red-apparatus.webp"
+
+[[strike]]
+ended = "lost"
+place = 1
+cut_from = "assets/visual/group-workplace-committee.webp"

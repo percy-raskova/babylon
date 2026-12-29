@@ -13,10 +13,10 @@ pub use crate::organizer_runtime::{
     OrganizerAidResolution, OrganizerAidRouteStage, OrganizerAidTime, OrganizerAidTransfer,
     OrganizerAidTransportPreview, OrganizerBodyDisclosure, OrganizerBodyPart, OrganizerBodyScope,
     OrganizerBodySource, OrganizerCollectionPreview, OrganizerEngagementOffer, OrganizerFight,
-    OrganizerFoodDelivery, OrganizerMaterialAidPreview, OrganizerSnapshot, PeopleThere,
-    PoliceAgainstOrganization, PrisonOrganizing, PrisonRow, PrisonStanding, PrisonsPage,
-    RegionAbroad, RegionHolder, RegionLoss, RegionStanding, SheetAct, SheetActor, SheetOption,
-    StruckWorkplace, WorkplaceWalkout, CITY_PD_ENCOUNTER_SCHEMA_VERSION,
+    OrganizerFoodDelivery, OrganizerMaterialAidPreview, OrganizerSnapshot, PaidStriker,
+    PeopleThere, PoliceAgainstOrganization, PrisonOrganizing, PrisonRow, PrisonStanding,
+    PrisonsPage, RegionAbroad, RegionHolder, RegionLoss, RegionStanding, SheetAct, SheetActor,
+    SheetOption, StruckWorkplace, WorkplaceWalkout, CITY_PD_ENCOUNTER_SCHEMA_VERSION,
 };
 pub use babylon_tick::strike_reading::{StrikeEnd, Walkout};
 

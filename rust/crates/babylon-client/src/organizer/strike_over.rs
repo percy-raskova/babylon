@@ -22,10 +22,13 @@ use crate::tooltip;
 use babylon_interface::kit::{TooltipBodyRequested, TooltipSystems};
 use babylon_interface::theme::{CardStock, Glyph, InterfaceFonts, Theme};
 use babylon_persistence::runtime_session::{
-    OrganizerView, PeopleThere, StrikeEnd, Walkout, WorkplaceWalkout,
+    OrganizerView, PaidStriker, PeopleThere, StrikeEnd, Walkout, WorkplaceWalkout,
 };
 use babylon_practice_contract::{OrganizationContract, OrganizerStrikeTerms};
+use bevy::asset::io::embedded::EmbeddedAssetRegistry;
 use bevy::prelude::*;
+use std::collections::BTreeMap;
+use std::path::Path;
 use uuid::Uuid;
 
 /// The title of the page, and the label of the board's control that reopens it.
@@ -267,11 +270,35 @@ fn hours(count: u64) -> String {
     format!("{} {unit}", human_numbers::grouped(count.into()))
 }
 
+/// What the fund paid our members over the whole strike. We learn of a loss a period after the last of it, so the
+/// closed period's own figure would miss it.
+fn paid_out(over: Over<'_>, paid: &[PaidStriker]) -> Option<String> {
+    let strikers = strikers(over, paid);
+    let sum = strikers
+        .iter()
+        .try_fold(0_i128, |sum, row| sum.checked_add(row.money_micros))?;
+    let households: BTreeMap<_, _> = strikers
+        .iter()
+        .map(|row| (row.member, row.households))
+        .collect();
+    let count = u32::try_from(households.values().sum::<u64>()).ok()?;
+    (sum > 0).then(|| strike_fund::paid_words(sum, count))
+}
+
+/// What the fund paid each member since the strike began, period by period.
+fn strikers(over: Over<'_>, paid: &[PaidStriker]) -> Vec<PaidStriker> {
+    let since = over.walkout.map(|walkout| walkout.began);
+    paid.iter()
+        .filter(|row| since.is_some_and(|began| row.period >= began))
+        .copied()
+        .collect()
+}
+
 /// What we paid, whom the police hold and the readiness that is left.
-fn cost(view: &OrganizerView, over: Over<'_>) -> Sheet {
+fn cost(view: &OrganizerView, over: Over<'_>, paid: &[PaidStriker]) -> Sheet {
     let mut lines = Vec::new();
     let notice = view.strike;
-    if let Some(paid) = strike_fund::paid_news(view) {
+    if let Some(paid) = paid_out(over, paid).or_else(|| strike_fund::paid_news(view)) {
         lines.push((Glyph::Coin, paid));
     }
     if let Some(left) = notice
@@ -362,10 +389,25 @@ fn next(view: &OrganizerView, over: Over<'_>) -> Sheet {
     }
 }
 
+/// Our members whom the books show walking out, by name; others may have gone out unpaid once the fund ran dry. Strike
+/// pay goes only to those whose hours the strike stopped, and they stopped work in the open, so no name here tells what
+/// isn't public (the Director's ruling of 2026-12-29): a member who stayed at work is never on it.
+fn who_walked(over: Over<'_>, paid: &[PaidStriker]) -> Option<String> {
+    let members: BTreeMap<_, _> = strikers(over, paid)
+        .iter()
+        .map(|row| (row.member, row.households))
+        .collect();
+    let names = super::membership::all_by_name(members.into_iter())?;
+    Some(format!("Among those who walked out: {names}."))
+}
+
 /// What the page shows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Shown {
     lead: String,
+    won: bool,
+    /// Who walked out, under the picture.
+    names: Option<String>,
     cards: Vec<Sheet>,
 }
 
@@ -374,6 +416,7 @@ impl Shown {
     /// Every word of the page, a card to a line.
     pub(super) fn words(&self) -> String {
         let mut words = vec![self.lead.clone()];
+        words.extend(self.names.clone());
         words.extend(self.cards.iter().map(Sheet::words));
         words.join("\n")
     }
@@ -385,10 +428,12 @@ pub(super) fn shown(client: &OrganizerClient, session: &ObserverSession) -> Opti
     let over = over(view, &client.walkouts)?;
     Some(Shown {
         lead: result(view, over),
+        won: matches!(over.end, End::Won(_)),
+        names: who_walked(over, &client.paid_strikers),
         cards: vec![
             brought(view, over, &client.people_there),
             went(view, over),
-            cost(view, over),
+            cost(view, over, &client.paid_strikers),
             next(view, over),
         ],
     })
@@ -474,6 +519,44 @@ pub(super) struct Head {
     laid: Option<Shown>,
 }
 
+/// The two pictures, one over the other: a crowd in the street for a win, and people going back through the gate for a
+/// loss. `design/bevy-assets/cards/make_cards.py` cuts them.
+#[derive(Default, Resource)]
+struct Pictures(Handle<Image>);
+
+const PICTURES: &[u8] = include_bytes!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../../assets/cards/strikes.png"
+));
+const PICTURE: Vec2 = Vec2::new(1410.0, 300.0);
+
+fn load_pictures(app: &mut App) {
+    let registry = app
+        .world()
+        .get_resource::<EmbeddedAssetRegistry>()
+        .filter(|_| app.world().contains_resource::<Assets<Image>>());
+    if let Some(registry) = registry {
+        let name = Path::new("cards/strikes.png");
+        registry.insert_asset(name.to_path_buf(), name, PICTURES);
+        let pictures = app
+            .world()
+            .resource::<AssetServer>()
+            .load("embedded://cards/strikes.png");
+        app.insert_resource(Pictures(pictures));
+    } else {
+        app.init_resource::<Pictures>();
+    }
+}
+
+/// The part of the sheet that shows this end.
+const fn cut(won: bool) -> Rect {
+    let top = if won { 0.0 } else { PICTURE.y };
+    Rect {
+        min: Vec2::new(0.0, top),
+        max: Vec2::new(PICTURE.x, top + PICTURE.y),
+    }
+}
+
 /// Spawns the empty page above the reading, once.
 pub(super) fn spawn(body: &mut ChildSpawnerCommands) {
     body.spawn((
@@ -486,6 +569,7 @@ pub(super) fn spawn(body: &mut ChildSpawnerCommands) {
 fn lay(
     client: Res<OrganizerClient>,
     session: Res<ObserverSession>,
+    pictures: Res<Pictures>,
     mut heads: Query<(Entity, &mut Head)>,
     mut commands: Commands,
 ) {
@@ -503,18 +587,27 @@ fn lay(
             .despawn_related::<Children>()
             .with_children(|head| {
                 if let Some(shown) = &shown {
-                    lay_head(head, shown);
+                    lay_head(head, shown, &pictures);
                 }
             });
     }
 }
 
-fn lay_head(head: &mut ChildSpawnerCommands, shown: &Shown) {
+fn lay_head(head: &mut ChildSpawnerCommands, shown: &Shown, pictures: &Pictures) {
     head.spawn(ui::text(QUESTION, 14.0, theme::GRAY));
     head.spawn(ui::text(&shown.lead, 25.0, theme::PAPER))
         .insert(ObserverFontRole::Display);
-    rule_boxes::headings(head, RULE, RULES);
+    let mut across = ui::row();
+    across.width = percent(100);
+    across.aspect_ratio = Some(PICTURE.x / PICTURE.y);
+    let mut picture = ImageNode::new(pictures.0.clone());
+    picture.rect = Some(cut(shown.won));
+    head.spawn((across, picture));
+    if let Some(names) = &shown.names {
+        head.spawn(ui::text(names, 17.0, theme::PAPER));
+    }
     sheets::lay(head, FOUR_IN_A_ROW, &shown.cards);
+    rule_boxes::headings(head, RULE, RULES);
 }
 
 fn fill_bodies(
@@ -531,6 +624,7 @@ fn fill_bodies(
 }
 
 pub(super) fn install(app: &mut App) {
+    load_pictures(app);
     app.init_resource::<Opened>()
         .add_systems(Update, lay.in_set(ObserverSet::Paint));
 }

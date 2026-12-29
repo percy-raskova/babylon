@@ -9,14 +9,15 @@ use crate::organizer::{
     act_costs, meeting_news, strike_cards, strike_over, OrganizerClient, OrganizerInspector,
 };
 use babylon_persistence::runtime_session::{
-    InvitedThere, MeetingDone, OrganizerChoice, PeopleThere, StrikeEnd, Walkout, WorkplaceWalkout,
+    InvitedThere, MeetingDone, OrganizerChoice, PaidStriker, PeopleThere, StrikeEnd, Walkout,
+    WorkplaceWalkout,
 };
 use babylon_practice_contract::{
-    OrganizationContract, OrganizerAgitationNotice, OrganizerInvestigatedWorkplace,
-    OrganizerOutcome, OrganizerPartnerResponse, OrganizerReceipt, OrganizerStrikeFund,
-    OrganizerStrikeFundClosed, OrganizerStrikeFundFlows,
+    OrganizationContract, OrganizationMemberId, OrganizerAgitationNotice,
+    OrganizerInvestigatedWorkplace, OrganizerOutcome, OrganizerPartnerResponse, OrganizerReceipt,
+    OrganizerStrikeFund, OrganizerStrikeFundClosed, OrganizerStrikeFundFlows,
 };
-use bevy::prelude::{App, Display};
+use bevy::prelude::{App, Display, ImageNode, Vec2};
 
 const OVER: OrganizerAction = OrganizerAction::Inspect(OrganizerInspector::StrikeOver);
 
@@ -52,6 +53,19 @@ fn readiness(units: u32) -> OrganizerAgitationNotice {
     }
 }
 
+fn striker(member: u8) -> OrganizationMemberId {
+    OrganizationMemberId::derive(1, [member; 32])
+}
+
+/// The line of names under the picture, for a strike that began in period 1 or later.
+fn walked_out() -> String {
+    format!(
+        "Among those who walked out: {} with 2 more and {}.",
+        striker(0x21).party_name(),
+        striker(0x22).party_name()
+    )
+}
+
 /// Sets the walkout elsewhere to `end`, two periods long from `began`, and the money and people behind the page.
 fn with_walkout(app: &mut App, began: u64, end: StrikeEnd) {
     let mut client = app.world_mut().resource_mut::<OrganizerClient>();
@@ -64,6 +78,20 @@ fn with_walkout(app: &mut App, began: u64, end: StrikeEnd) {
             end,
         },
     }];
+    // The last was paid in an earlier strike.
+    client.paid_strikers = [
+        (0x21, 3, 2, 1_000),
+        (0x21, 3, 3, 1_500),
+        (0x22, 1, 2, 540),
+        (0x23, 1, 0, 700),
+    ]
+    .map(|(member, households, period, dollars)| PaidStriker {
+        member: striker(member),
+        households,
+        period,
+        money_micros: dollars * 1_000_000,
+    })
+    .to_vec();
     client.people_there = vec![PeopleThere {
         workplace: ELSEWHERE,
         at_work: 1_234,
@@ -106,6 +134,16 @@ fn page(app: &App) -> Option<String> {
     .map(|shown| shown.words())
 }
 
+/// Where on the sheet the picture over the page is cut from: a win's lies above a loss's.
+fn picture(app: &mut App) -> Option<f32> {
+    app.world_mut()
+        .query::<&ImageNode>()
+        .iter(app.world())
+        .filter_map(|image| image.rect)
+        .find(|cut| cut.size() == Vec2::new(1410.0, 300.0))
+        .map(|cut| cut.min.y)
+}
+
 #[test]
 fn a_win_opens_its_own_page_once_and_says_what_it_brought_and_cost() {
     let mut app = sites::both();
@@ -129,10 +167,11 @@ fn a_win_opens_its_own_page_once_and_says_what_it_brought_and_cost() {
     let last = contract.last_period;
     for told in [
         "We won the strike at Another workplace of our members (site 15151515): $1.25 more an hour.",
+        &walked_out(),
         "It goes to everyone paid there: 1,234 people now.",
         &format!("It holds from period 4 through period {last}."),
         "1,600 hours of work stopped, over 2 periods from period 2.",
-        "Our strike fund paid $3,040 to 1 member household on strike.",
+        "Our strike fund paid $3,040 to 4 member households on strike.",
         "We have $244.50 left.",
         "We have 3 of 16 now.",
         &format!("The contract bars another strike there through period {last}."),
@@ -149,6 +188,7 @@ fn a_win_opens_its_own_page_once_and_says_what_it_brought_and_cost() {
             "a loss of nothing: {text}"
         );
     }
+    assert_eq!(picture(&mut app), Some(0.0), "the win's own picture");
     sites::act(&mut app, OrganizerAction::CloseInspector);
     app.update();
     assert_eq!(
@@ -172,14 +212,19 @@ fn a_lost_strike_says_so_and_what_it_cost() {
     let words = page(&app).expect("the page of the loss");
     for told in [
         "The strike at Another workplace of our members (site 15151515) ended without a raise.",
+        &walked_out(),
         "No raise: People went back to work before the employer gave in.",
         "so they held out",
+        "Our strike fund paid $3,040 to 4 member households on strike.",
         "Strikes there have cost the employer $125 within the year.",
         "We can call there again once people are ready.",
     ] {
         assert!(words.contains(told), "{told:?} is missing: {words}");
     }
     assert!(!words.contains("We won"), "{words}");
+    app.update();
+    app.update();
+    assert_eq!(picture(&mut app), Some(300.0), "the loss's own picture");
 
     with_walkout(&mut app, 1, StrikeEnd::CalledOff);
     assert!(page(&app)
@@ -319,7 +364,7 @@ fn the_strike_board_says_the_most_a_call_could_cost_us() {
     for part in [
         "organizer-hours.",
         "Each 2.5% we ask for uses up 1 readiness, and we have 2.",
-        "so a strike could use up all of our $244.50.",
+        "so a strike could use up all the cash we have by then: $244.50 now, plus any dues that come in.",
     ] {
         assert!(told.contains(part), "{part:?} is missing: {told}");
     }
@@ -331,7 +376,7 @@ fn the_strike_board_says_the_most_a_call_could_cost_us() {
         .expect("the view");
     assert_eq!(
         act_costs::beside_hours(&view, sites::call(8, None)).as_deref(),
-        Some("It uses up 8 readiness, and we have 2. Our strike fund pays members who walk out for the pay they lose, so a strike could use up all of our $244.50.")
+        Some("It uses up 8 readiness, and we have 2. Our strike fund pays members who walk out for the pay they lose, so a strike could use up all the cash we have by then: $244.50 now, plus any dues that come in.")
     );
     let mut broke = view.clone();
     broke
@@ -341,9 +386,9 @@ fn the_strike_board_says_the_most_a_call_could_cost_us() {
         .and_then(|fund| fund.flows.as_mut())
         .expect("the fund")
         .cash_micros = 0;
-    assert!(
-        act_costs::call(&broke, None).ends_with("We have no money to pay members who walk out.")
-    );
+    assert!(act_costs::call(&broke, None).ends_with(
+        "We have no money now to pay members who walk out. Dues that come in could pay them."
+    ));
 }
 
 #[test]

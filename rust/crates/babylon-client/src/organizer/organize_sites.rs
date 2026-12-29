@@ -249,44 +249,74 @@ fn people_at(people: &[PeopleThere], workplace: OrganizerStrikeTerms) -> Option<
         .copied()
 }
 
-/// Whom the transfer from abroad misses at a workplace, in one sentence (ADR425 C10).
+/// A workplace can have nobody on the payroll or a full crew with nobody missed (ADR425 C10).
 pub(super) fn left_out(there: &PeopleThere) -> String {
     let count = human_numbers::grouped;
-    match there.left_out {
-        0 => "The transfer from abroad misses nobody who is paid a wage there.".into(),
-        missed => format!(
+    match (there.at_work, there.left_out) {
+        (0, _) => "Nobody was employed here at the last close.".into(),
+        (1, 0) => "1 person works here. The transfer from abroad misses nobody on a wage.".into(),
+        (1, _) => "The transfer from abroad misses the 1 person who works here.".into(),
+        (workers, 0) => format!(
+            "{} people work here. The transfer from abroad misses nobody on a wage.",
+            count(workers.into())
+        ),
+        (workers, missed) => format!(
             "The transfer from abroad misses {} of the {} people there.",
             count(missed.into()),
-            count(there.at_work.into())
+            count(workers.into())
         ),
     }
 }
 
-/// Whom our members met at a workplace in the last year and who came over, in one sentence; `None` where they met
-/// nobody (ADR425 C10).
+/// Meetings cover the last year. The people won are those who still qualify at the close.
 pub(super) fn met(there: &PeopleThere) -> Option<String> {
     let count = human_numbers::grouped;
-    let people = if there.met == 1 { "person" } else { "people" };
-    (there.met > 0).then(|| {
-        format!(
-            "We met {} {people} there in the last year, and {} came over.",
-            count(there.met.into()),
-            if there.came_over == 0 {
-                "nobody".into()
-            } else {
-                count(there.came_over.into())
-            }
-        )
-    })
+    let mut lines = Vec::new();
+    if there.met > 0 {
+        let people = if there.met == 1 { "person" } else { "people" };
+        lines.push(format!(
+            "We met {} {people} there in the last year.",
+            count(there.met.into())
+        ));
+    }
+    if there.came_over > 0 || (there.met > 0 && there.left_out > 0) {
+        let verb = if there.came_over == 1 { "is" } else { "are" };
+        lines.push(format!(
+            "{} of the people the transfer misses {verb} with us now.",
+            count(there.came_over.into())
+        ));
+    }
+    (!lines.is_empty()).then(|| lines.join(" "))
 }
 
-/// The workplace where the most people work whom the transfer misses.
-pub(super) fn most_left_out(places: &[Place]) -> Option<(&Place, u64)> {
-    places
+/// Our workplace is a reading only. The cards below it offer acts at other workplaces (ADR360 R2).
+pub(super) fn our_crew(view: &OrganizerView, people: &[PeopleThere]) -> Option<String> {
+    let there = people
         .iter()
-        .filter_map(|place| Some((place, place.people?.left_out)))
-        .filter(|(_, missed)| *missed > 0)
-        .max_by_key(|(_, missed)| *missed)
+        .find(|row| super::pay_cuts::is_own(view, row.workplace))?;
+    let mut line = format!(
+        "Our workplace · {} · {}",
+        view.workplace_label,
+        left_out(there)
+    );
+    if let Some(meetings) = met(there) {
+        let _ = write!(line, " {meetings}");
+    }
+    Some(line)
+}
+
+/// Name one largest group among the measured workplaces, including our own.
+pub(super) fn most_left_out(view: &OrganizerView, people: &[PeopleThere]) -> Option<String> {
+    let row = people
+        .iter()
+        .filter(|row| row.left_out > 0)
+        .max_by_key(|row| row.left_out)?;
+    let place = (!super::pay_cuts::is_own(view, row.workplace)).then_some(row.workplace);
+    Some(format!(
+        "Largest group missed by the transfer from abroad · {} at {}.",
+        human_numbers::grouped(row.left_out.into()),
+        super::strike_sites::workplace_name(view, place)
+    ))
 }
 
 /// What we know of a workplace of the county, for its card.
@@ -437,17 +467,21 @@ pub(super) fn reading(
         .into_iter()
         .filter(|row| shown == Shown::Full || known(row.workplace))
         .collect();
+    let our_crew = our_crew(view, &client.people_there);
     let mut text = if shown == Shown::Full {
         format!(
             "FULL VIEW · period {} · the forecast is shown at every workplace, investigated or not.",
             view.period
         )
     } else if rows.is_empty() {
-        return "A place's figures stand here once we've looked into it or have members there."
-            .into();
+        let hint = "A place's figures stand here once we've looked into it or have members there.";
+        return our_crew.map_or_else(|| hint.into(), |crew| format!("{crew}\n\n{hint}"));
     } else {
         format!("WHAT WE KNOW · period {}", view.period)
     };
+    if let Some(crew) = our_crew {
+        let _ = write!(text, "\n\n{crew}");
+    }
     for row in rows {
         append_workplace(&mut text, view, &client.people_there, row.workplace, shown);
     }

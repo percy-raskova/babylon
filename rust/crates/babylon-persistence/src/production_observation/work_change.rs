@@ -4,8 +4,8 @@
 
 use super::{ProductionSite, ProductionSnapshot, ProductionStaffingAccount};
 use crate::{
-    ProductionHiringLimit, ProductionHouseholdAccount, ProductionRestartOutcome,
-    ProductionWorkplaceCause,
+    ProductionHiringLimit, ProductionHouseholdAccount, ProductionRestartCause,
+    ProductionRestartOutcome, ProductionWorkplaceCause,
 };
 use babylon_kernel::economic_identity::EconomicFunction;
 use babylon_kernel::economic_location::EconomicLocation;
@@ -186,12 +186,22 @@ const fn limit_name(limit: ProductionHiringLimit) -> &'static str {
     }
 }
 
-const fn outcome_name(outcome: ProductionRestartOutcome) -> &'static str {
-    match outcome {
-        ProductionRestartOutcome::Failed => "failed its restart",
-        ProductionRestartOutcome::NoBuyer => "passed its restart with no owner's money",
-        ProductionRestartOutcome::Restarted => "was restarted by its owner",
-        ProductionRestartOutcome::WithoutCash => "asked its owner for wages",
+fn outcome_name(restart: &ProductionRestartCause) -> &'static str {
+    match restart.outcome {
+        ProductionRestartOutcome::Failed if restart.inputs_short => {
+            "It failed its restart for want of a batch's inputs"
+        }
+        ProductionRestartOutcome::Failed => "It failed its restart",
+        ProductionRestartOutcome::NoBuyer => {
+            "It passed its restart but the owner lacked spare money"
+        }
+        ProductionRestartOutcome::Restarted => "Its owner funded a restart",
+        ProductionRestartOutcome::WithoutCash if restart.owner_money_micro_units > 0 => {
+            "It asked its owner for wages and received funds"
+        }
+        ProductionRestartOutcome::WithoutCash => {
+            "It asked its owner for wages and received nothing"
+        }
     }
 }
 
@@ -210,12 +220,7 @@ fn cause_words(cause: &ProductionWorkplaceCause) -> Vec<String> {
         }
     }
     if let Some(restart) = &cause.restart {
-        let inputs = if restart.inputs_short {
-            " for want of a batch's inputs"
-        } else {
-            ""
-        };
-        words.push(format!("{}{inputs}", outcome_name(restart.outcome)));
+        words.push(outcome_name(restart).to_owned());
     }
     for cut in &cause.hiring_cuts {
         words.push(format!(
@@ -287,6 +292,8 @@ struct Rules {
     held: u64,
     restarts: BTreeMap<ProductionRestartOutcome, u64>,
     for_inputs: u64,
+    wage_requests: u64,
+    funded_requests: u64,
     cut: [u64; 4],
     plans_fell: u64,
     services: u64,
@@ -300,8 +307,14 @@ impl Rules {
             self.held += u64::from(stop.held);
         }
         if let Some(restart) = &cause.restart {
-            *self.restarts.entry(restart.outcome).or_default() += 1;
-            self.for_inputs += u64::from(restart.inputs_short);
+            // The owner can put in wages even at a staffed site. This is separate from a restart test.
+            if restart.outcome == ProductionRestartOutcome::WithoutCash {
+                self.wage_requests += 1;
+                self.funded_requests += u64::from(restart.owner_money_micro_units > 0);
+            } else {
+                *self.restarts.entry(restart.outcome).or_default() += 1;
+                self.for_inputs += u64::from(restart.inputs_short);
+            }
         }
         for cut in &cut_rows(cause) {
             self.cut[cut.0] = self.cut[cut.0].saturating_add(cut.1);
@@ -323,13 +336,30 @@ impl Rules {
             ));
         }
         if restarts > 0 {
+            let unit = if restarts == 1 {
+                "workplace"
+            } else {
+                "workplaces"
+            };
             details.push(format!(
-                "Of {} restart tests, {} restarted, {} failed ({} lacked inputs) and {} passed without owner funding.",
+                "Of {} {unit} tested for restart, {} restarted, {} failed ({} lacked inputs) and {} passed without owner funding.",
                 grouped(restarts),
                 grouped(count(ProductionRestartOutcome::Restarted)),
                 grouped(count(ProductionRestartOutcome::Failed)),
                 grouped(self.for_inputs),
                 grouped(count(ProductionRestartOutcome::NoBuyer)),
+            ));
+        }
+        if self.wage_requests > 0 {
+            let unit = if self.wage_requests == 1 {
+                "request"
+            } else {
+                "requests"
+            };
+            details.push(format!(
+                "Owners contributed to {} of {} {unit} for wages.",
+                grouped(self.funded_requests),
+                grouped(self.wage_requests),
             ));
         }
         let cuts = self
@@ -470,23 +500,27 @@ fn kinds_line(sites: &BTreeMap<&str, &ProductionSite>, by_site: &BTreeMap<&str, 
     format!("Where work fell most: {}.", listed.join("; "))
 }
 
-/// Rank by net employment loss. Hires, separations, transfers and deaths can all change that count.
+/// Rank by net employment loss. A selected workplace can also explain why it stayed idle.
 fn workplace_lines(
+    scope: WorkChangeScope<'_>,
     sites: &BTreeMap<&str, &ProductionSite>,
     by_site: &BTreeMap<&str, People>,
     causes: &BTreeMap<&str, &ProductionWorkplaceCause>,
 ) -> Vec<String> {
-    let mut losers: Vec<(&str, People)> = by_site
+    let mut ranked: Vec<(&str, People)> = by_site
         .iter()
-        .filter(|(_, p)| p.fell() > 0)
+        .filter(|(id, p)| {
+            p.fell() > 0
+                || (matches!(scope, WorkChangeScope::Workplace(_)) && causes.contains_key(**id))
+        })
         .map(|(site, p)| (*site, *p))
         .collect();
-    losers.sort_by(|a, b| b.1.fell().cmp(&a.1.fell()).then(a.0.cmp(b.0)));
+    ranked.sort_by(|a, b| b.1.fell().cmp(&a.1.fell()).then(a.0.cmp(b.0)));
     let mut lines = Vec::new();
-    if !losers.is_empty() {
+    if ranked.first().is_some_and(|(_, p)| p.fell() > 0) {
         lines.push("Workplaces with the largest drops in employment:".to_owned());
     }
-    for (id, people) in losers.iter().take(WORKPLACES) {
+    for (id, people) in ranked.iter().take(WORKPLACES) {
         let site = sites[id];
         let words = causes
             .get(id)
@@ -594,7 +628,7 @@ pub fn work_change_lines(
         kinds_line(&sites, &by_site),
         rules.line(),
     ];
-    lines.extend(workplace_lines(&sites, &by_site, &causes));
+    lines.extend(workplace_lines(scope, &sites, &by_site, &causes));
     if !matches!(scope, WorkChangeScope::Workplace(_)) {
         lines.push(households_line(production, scope));
     }

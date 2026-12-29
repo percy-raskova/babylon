@@ -24,6 +24,12 @@ use bevy::prelude::*;
 
 const SITES: OrganizerAction = OrganizerAction::Inspect(OrganizerInspector::OrganizeSites);
 
+/// Our workplace, where we reinforce instead of organizing at another site.
+const HOME: OrganizerStrikeTerms = OrganizerStrikeTerms {
+    site_id: [0x11; 32],
+    unit_id: [12; 32],
+};
+
 /// A workplace of the county we have investigated.
 const THERE: OrganizerStrikeTerms = OrganizerStrikeTerms {
     site_id: [0x33; 32],
@@ -103,6 +109,7 @@ fn fixture(county: Vec<OrganizerCountyWorkplace>) -> App {
             pay: None,
             fund: None,
         });
+        view.workplace_label = "Wayne County Food".into();
         view.county_workplaces = county;
         view.investigated_workplaces = vec![OrganizerInvestigatedWorkplace {
             workplace: THERE,
@@ -235,6 +242,57 @@ fn the_board_opens_where_to_organize_with_what_we_know_of_each_workplace_of_the_
 }
 
 #[test]
+fn our_workplace_has_a_reading_even_when_idle_and_no_county_actions() {
+    let mut app = as_player(fixture(county()));
+    {
+        let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+        let view = client.view.as_mut().expect("fixture status");
+        view.investigated_workplaces.clear();
+    }
+    assert!(!cards(&app).contains("Wayne County Food"));
+    assert!(!known(&app).contains("Nobody was employed"));
+    app.world_mut()
+        .resource_mut::<OrganizerClient>()
+        .people_there = vec![PeopleThere {
+        workplace: HOME,
+        at_work: 0,
+        left_out: 0,
+        met: 81,
+        came_over: 0,
+    }];
+    for text in [cards(&app), known(&app)] {
+        assert!(text.contains("Our workplace · Wayne County Food"), "{text}");
+        assert!(
+            text.contains("Nobody was employed here at the last close."),
+            "{text}"
+        );
+        assert!(
+            text.contains("We met 81 people there in the last year."),
+            "{text}"
+        );
+        assert!(!text.contains("misses nobody"), "{text}");
+        assert!(!text.contains(BESIDE_LOSS), "{text}");
+    }
+    act(&mut app, SITES);
+    let body = painted(&mut app, |part| matches!(part, TextPart::InspectorBody));
+    assert!(
+        body.contains("Nobody was employed here at the last close."),
+        "{body}"
+    );
+    let shown = organize_cards::shown_acts(app.world_mut());
+    assert_eq!(shown.len(), 4, "{shown:?}");
+    let client = app.world().resource::<OrganizerClient>();
+    let view = client.view.as_ref().expect("fixture status");
+    for choice in [organize(HOME), investigate(HOME)] {
+        assert!(!shown.contains(&choice));
+        assert_eq!(
+            organize_sites::refusal(view, choice),
+            Some(OrganizerRefusal::NotACountyWorkplace)
+        );
+    }
+}
+
+#[test]
 fn each_card_says_whom_the_transfer_misses_there_and_whom_we_met() {
     let there = |workplace, at_work, left_out, met, came_over| PeopleThere {
         workplace,
@@ -247,16 +305,19 @@ fn each_card_says_whom_the_transfer_misses_there_and_whom_we_met() {
     app.world_mut()
         .resource_mut::<OrganizerClient>()
         .people_there = vec![
+        there(HOME, 72_000, 20_000, 0, 70),
         there(THERE, 69_600, 19_500, 3_200, 1_008),
         there(BESIDE, 2_340, 0, 1, 0),
     ];
     let text = cards(&app);
     for line in [
-        "\nThe transfer from abroad misses more people at Wayne County: business_services (3) than anywhere else here: 19,500 of them.\n",
+        "Largest group missed by the transfer from abroad · 20,000 at Wayne County Food.",
+        "The transfer from abroad misses 20,000 of the 72,000 people there.",
+        "70 of the people the transfer misses are with us now.",
         "The transfer from abroad misses 19,500 of the 69,600 people there.",
-        "We met 3,200 people there in the last year, and 1,008 came over.",
-        "The transfer from abroad misses nobody who is paid a wage there.",
-        "We met 1 person there in the last year, and nobody came over.",
+        "We met 3,200 people there in the last year. 1,008 of the people the transfer misses are with us now.",
+        "2,340 people work here. The transfer from abroad misses nobody on a wage.",
+        "We met 1 person there in the last year.",
     ] {
         assert!(text.contains(line), "{line}: {text}");
     }
@@ -265,7 +326,7 @@ fn each_card_says_whom_the_transfer_misses_there_and_whom_we_met() {
         &known,
         &[
             "The transfer from abroad misses 19,500 of the 69,600 people there.",
-            "We met 3,200 people there in the last year, and 1,008 came over.",
+            "We met 3,200 people there in the last year. 1,008 of the people the transfer misses are with us now.",
         ],
     );
 }
@@ -283,7 +344,7 @@ fn where_the_transfer_misses_nobody_the_board_names_no_workplace_for_it() {
         came_over: 0,
     }];
     let text = cards(&app);
-    assert!(!text.contains("anywhere else here"), "{text}");
+    assert!(!text.contains("Largest group missed"), "{text}");
     assert!(!text.contains("We met"), "{text}");
 }
 

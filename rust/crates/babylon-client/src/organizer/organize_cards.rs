@@ -11,7 +11,6 @@ use super::strike_cards::Chance;
 use super::ui::ActionButton;
 use super::ui::{self, DetailControls, OrganizerAction};
 use super::{strike_fund, OrganizerClient, OrganizerInspector};
-use crate::human_numbers;
 use crate::navigation::Navigation;
 use crate::observer::ObserverSession;
 use crate::observer_io::ObserverSet;
@@ -70,8 +69,8 @@ const RULES: &Rules = &[
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Shown {
     lead: String,
-    /// Where the most people work whom the transfer from abroad misses.
-    left_out: Option<String>,
+    /// The home crew and the largest group missed by the transfer.
+    crews: Vec<String>,
     cost: String,
     cards: Vec<Sheet>,
 }
@@ -81,7 +80,7 @@ impl Shown {
     /// Every word of the board, a card to a line.
     pub(super) fn words(&self) -> String {
         let mut words = vec![self.lead.clone()];
-        words.extend(self.left_out.clone());
+        words.extend(self.crews.iter().cloned());
         words.push(self.cost.clone());
         words.extend(self.cards.iter().map(Sheet::words));
         words.join("\n")
@@ -232,18 +231,13 @@ pub(super) fn shown(client: &OrganizerClient, session: &ObserverSession) -> Opti
         deadline.map_or_else(|| (lead(view), why_there(view)), |message| (message, ""));
     (!places.is_empty()).then(|| Shown {
         lead: headline,
-        left_out: organize_sites::most_left_out(&places).map(|(place, missed)| {
-            format!(
-                "The transfer from abroad misses more people at {} than anywhere else here: {} of them.",
-                place.name,
-                human_numbers::grouped(missed.into())
-            )
-        }),
+        crews: organize_sites::our_crew(view, &client.people_there)
+            .into_iter()
+            .chain(organize_sites::most_left_out(view, &client.people_there))
+            .collect(),
         cost: format!(
             "{}Investigating takes {} of our organizer-hours, and organizing takes {}.",
-            why,
-            view.inquiry_hours,
-            view.contact_hours
+            why, view.inquiry_hours, view.contact_hours
         ),
         cards: places
             .iter()
@@ -298,8 +292,8 @@ fn lay_head(head: &mut ChildSpawnerCommands, shown: &Shown) {
     head.spawn(ui::text(organize_sites::QUESTION, 14.0, theme::GRAY));
     head.spawn(ui::text(&shown.lead, 25.0, theme::PAPER))
         .insert(ObserverFontRole::Display);
-    if let Some(left_out) = &shown.left_out {
-        head.spawn(ui::text(left_out, 16.0, theme::PAPER));
+    for line in &shown.crews {
+        head.spawn(ui::text(line, 16.0, theme::PAPER));
     }
     rule_boxes::headings(head, RULE, RULES);
     head.spawn(ui::text(&shown.cost, 14.0, theme::GRAY));

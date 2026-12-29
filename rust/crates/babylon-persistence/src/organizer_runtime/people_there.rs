@@ -5,12 +5,14 @@
 //! trade. How many our members met there in the last year, and how many of those came over, the organization knows
 //! because they are its own meetings.
 
-use babylon_graph::stable_element::{StableElementKey, StableElementResolver};
-use babylon_graph::substrate::{GraphSubstrate, HyperedgeId, NodeId};
+use babylon_graph::hypergraph_store::HypergraphStore;
+use babylon_graph::stable_element::StableElementKey;
+use babylon_graph::substrate::{GraphSubstrate, NodeId};
 use babylon_material_circuit::SiteId;
-use babylon_practice_contract::{OrganizerCountyWorkplace, OrganizerStrikeTerms};
-use babylon_tick::material_staffing::StaffingComposition;
-use babylon_tick::material_world::{ClassHoursRegister, PERSON};
+use babylon_practice_contract::OrganizerStrikeTerms;
+use babylon_tick::company_graph;
+use babylon_tick::material_replay::MaterialReplaySession;
+use babylon_tick::material_world::{WorkplaceMemory, PERSON};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::result::Result as StdResult;
@@ -32,95 +34,142 @@ pub struct PeopleThere {
     pub left_out: u64,
     /// Those our members met there in the last year.
     pub met: u64,
-    /// Those who came over to the movement there.
+    /// Those who came over there and still belong to the group the transfer misses.
     pub came_over: u64,
 }
 
-/// The stored count of one household group's people at a workplace.
-fn people(
+/// A measured zero still describes a workplace. A site with no household memberships has no reading.
+fn crew(
     graph: &impl GraphSubstrate,
-    (hyperedge, household): (HyperedgeId, NodeId),
-    field: &str,
-) -> Result<u64> {
-    let value = graph
-        .membership_attribute(hyperedge, household, field)
-        .map_err(|_| REFUSED)?;
-    if value.fract() != 0.0 || !(0.0..=9.0e15).contains(&value) {
-        return Err(REFUSED);
-    }
-    #[allow(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "checked above to be a whole number in the exact range of a real"
-    )]
-    let count = value as u64;
-    Ok(count)
-}
-
-/// Everyone at work at the workplace `node` stands for, and those whom the transfer misses.
-fn crew(graph: &impl GraphSubstrate, node: NodeId) -> Result<(u64, u64)> {
-    let (mut at_work, mut left_out) = (0_u64, 0_u64);
-    for hyperedge in graph
+    node: NodeId,
+    workplace: OrganizerStrikeTerms,
+    memory: Option<&WorkplaceMemory>,
+) -> Result<Option<PeopleThere>> {
+    let mut totals = None;
+    for edge in graph
         .hyperedges_of(node, "WORKFORCE")
         .map_err(|_| REFUSED)?
     {
-        for member in graph.members_of(hyperedge).map_err(|_| REFUSED)? {
+        for member in graph.members_of(edge).map_err(|_| REFUSED)? {
             if member == node {
                 continue;
             }
-            for (total, field) in [
-                (&mut at_work, "workforce/employed"),
-                (&mut left_out, "workforce/left-out"),
-            ] {
-                let there = people(graph, (hyperedge, member), field)?;
-                *total = total.checked_add(there).ok_or(REFUSED)?;
+            let people = |field: &str| {
+                let count = graph
+                    .membership_attribute(edge, member, field)
+                    .map_err(|_| REFUSED)?;
+                company_graph::whole_number(count).ok_or(REFUSED)
+            };
+            let employed = people("workforce/employed")?;
+            let missed = people("workforce/left-out")?;
+            if missed > employed {
+                return Err(REFUSED);
             }
+            let (at_work, left_out) = totals.get_or_insert((0_u64, 0_u64));
+            *at_work = at_work.checked_add(employed).ok_or(REFUSED)?;
+            *left_out = left_out.checked_add(missed).ok_or(REFUSED)?;
         }
     }
-    Ok((at_work, left_out))
+    let Some((at_work, left_out)) = totals else {
+        return Ok(None);
+    };
+    let won = memory
+        .into_iter()
+        .flat_map(|place| place.won.values().copied())
+        .try_fold(0_u64, u64::checked_add)
+        .ok_or(REFUSED)?;
+    Ok(Some(PeopleThere {
+        workplace,
+        at_work,
+        left_out,
+        met: memory.map_or(0, WorkplaceMemory::met_in_a_year),
+        came_over: won / PERSON,
+    }))
 }
 
-/// Read the people at `workplaces` from the graph and from what the class layer remembers. Empty for a world with no
-/// class layer; a workplace with nobody at work has no row.
+/// Read our workplace and the county targets at the same close. Our workplace uses Reinforce
+/// and therefore never appears in the list of places to organize (ADR360 R2).
 ///
 /// # Errors
-/// `StorageRefused` for a workplace no node stands for, or a count that does not read as the engine writes it.
-pub(crate) fn read(
-    graph: &impl GraphSubstrate,
-    resolver: &StableElementResolver,
-    labor: &StaffingComposition,
-    memory: Option<&ClassHoursRegister>,
-    workplaces: &[OrganizerCountyWorkplace],
-) -> Result<Vec<PeopleThere>> {
-    let Some(memory) = memory else {
+/// Refuses missing organizer terms, unresolved sites and malformed workforce counts.
+pub(crate) fn read(session: &MaterialReplaySession<HypergraphStore>) -> Result<Vec<PeopleThere>> {
+    let Some(memory) = session.material().class_hours() else {
         return Ok(Vec::new());
     };
-    let subjects: BTreeMap<_, _> = labor
+    if session.completed_tick() == 0 {
+        return Ok(Vec::new());
+    }
+    let config = session
+        .material()
+        .organizer_config()
+        .ok_or(RuntimeSessionErrorCode::OrganizerUnavailable)?;
+    let subjects: BTreeMap<_, _> = session
+        .labor()
         .bindings()
         .iter()
         .map(|row| (row.pool().site_id(), row.subject()))
         .collect();
+    let graph = session.graph_session();
+    let targets = config.county_workplaces.iter().map(|row| row.workplace);
     let mut rows = Vec::new();
-    for OrganizerCountyWorkplace { workplace, .. } in workplaces {
+    for workplace in config.strike.into_iter().chain(targets) {
         let site = SiteId::from_bytes(workplace.site_id);
         let Some(StableElementKey::Node { local_name, .. }) = subjects.get(&site) else {
             return Err(REFUSED);
         };
-        let node = resolver
+        let node = graph
+            .stable_resolver()
             .node_handle_by_local_name(local_name)
             .map_err(|_| REFUSED)?;
-        let (at_work, left_out) = crew(graph, node)?;
-        if at_work == 0 {
-            continue;
+        if let Some(row) = crew(graph.graph(), node, workplace, memory.workplaces.get(&site))? {
+            rows.push(row);
         }
-        let place = memory.workplaces.get(&site);
-        rows.push(PeopleThere {
-            workplace: *workplace,
-            at_work,
-            left_out,
-            met: place.map_or(0, |place| place.met_in_a_year().min(at_work)),
-            came_over: place.map_or(0, |place| place.won.values().sum::<u64>() / PERSON),
-        });
     }
     Ok(rows)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_idle_workforce_needs_a_complete_reading() {
+        let mut graph = HypergraphStore::new();
+        let site = graph.add_node("WORKPLACE").expect("site");
+        let home = graph.add_node("HOUSEHOLD").expect("home");
+        let workplace = OrganizerStrikeTerms {
+            site_id: [1; 32],
+            unit_id: [2; 32],
+        };
+        let memory = WorkplaceMemory {
+            met: vec![81],
+            ..WorkplaceMemory::default()
+        };
+        let read = |graph: &HypergraphStore| crew(graph, site, workplace, Some(&memory));
+        assert_eq!(read(&graph), Ok(None));
+        let edge = graph
+            .add_hyperedge("WORKFORCE", &[site, home])
+            .expect("workforce");
+        graph
+            .update_membership_attribute(edge, home, "workforce/employed", 0.0)
+            .expect("idle");
+        assert_eq!(read(&graph), Err(REFUSED));
+        graph
+            .update_membership_attribute(edge, home, "workforce/left-out", 1.0)
+            .expect("inconsistent");
+        assert_eq!(read(&graph), Err(REFUSED));
+        graph
+            .update_membership_attribute(edge, home, "workforce/left-out", 0.0)
+            .expect("nobody");
+        assert_eq!(
+            read(&graph),
+            Ok(Some(PeopleThere {
+                workplace,
+                at_work: 0,
+                left_out: 0,
+                met: 81,
+                came_over: 0
+            }))
+        );
+    }
 }

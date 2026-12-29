@@ -11,7 +11,8 @@ use crate::production_observation::{
 use crate::{
     CompletedHouseholdBalance, ProductionHiringCut, ProductionHiringLimit,
     ProductionHouseholdAccount, ProductionHouseholdKind, ProductionInputShort, ProductionPlanFall,
-    ProductionServiceFall, ProductionStopCause, ProductionWorkplaceCause,
+    ProductionRestartCause, ProductionRestartOutcome, ProductionServiceFall, ProductionStopCause,
+    ProductionWorkplaceCause,
 };
 
 fn opening() -> ProductionSnapshot {
@@ -273,6 +274,59 @@ fn a_service_that_let_people_go_says_what_its_people_could_make_and_its_buyers_a
     assert_eq!(
         lines[4],
         "  Wayne County: Leisure and hospitality (private): 400 at work at the open, 100 at the close (-75.0%). Requests were 0 hours last turn and 16,000 this turn. Staffing used 16,000 hours (higher request, 160 hours per person). The target before transfers was 100 people. Demand was 3,000 below what the opening crew could supply (4,000). Output was 900 plates of meals. Buyers asked for 1,000 and the plan for next turn is 1,000."
+    );
+}
+
+#[test]
+fn idle_workplaces_distinguish_failed_restarts_from_requests_for_wages() {
+    let mut snapshot = country();
+    snapshot.staffing_accounts = vec![pool("aa", 0, 0), pool("bb", 22, 22), pool("cc", 0, 0)];
+    let cause = |site: &str, outcome, paid| ProductionWorkplaceCause {
+        site_id: site.into(),
+        restart: Some(ProductionRestartCause {
+            outcome,
+            inputs_short: outcome == ProductionRestartOutcome::Failed,
+            turned: 350,
+            owner_money_micro_units: paid,
+        }),
+        ..ProductionWorkplaceCause::default()
+    };
+    snapshot.workplace_causes = vec![
+        cause("aa", ProductionRestartOutcome::Failed, 0),
+        cause("bb", ProductionRestartOutcome::WithoutCash, 25_000_000),
+        cause("cc", ProductionRestartOutcome::WithoutCash, 0),
+    ];
+    let country = super::work_change_lines(&snapshot, WorkChangeScope::Country).join(" ");
+    assert!(
+        country
+            .contains("Of 1 workplace tested for restart, 0 restarted, 1 failed (1 lacked inputs)"),
+        "{country}"
+    );
+    assert!(
+        country.contains("Owners contributed to 1 of 2 requests for wages."),
+        "{country}"
+    );
+    let workplace =
+        |id| super::work_change_lines(&snapshot, WorkChangeScope::Workplace(id)).join(" ");
+    let mill = workplace("aa");
+    assert!(
+        mill.contains("Wayne: mill (Manufacturing)")
+            && mill.contains("It failed its restart for want of a batch's inputs."),
+        "{mill}"
+    );
+    assert!(!mill.contains("largest drops"), "{mill}");
+    let farm = workplace("bb");
+    assert!(
+        farm.contains("Wayne: farm (Food)")
+            && farm.contains("asked its owner for wages and received funds."),
+        "{farm}"
+    );
+    assert!(!farm.contains("restart"), "{farm}");
+    let clinic = workplace("cc");
+    assert!(
+        clinic.contains("Oakland: clinic")
+            && clinic.contains("asked its owner for wages and received nothing."),
+        "{clinic}"
     );
 }
 

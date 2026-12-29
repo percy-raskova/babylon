@@ -10,17 +10,7 @@ use super::city_pd_witness_tests::{self as fixture, Session};
 use crate::organizer_runtime::people_there::{self, PeopleThere};
 
 fn read(session: &Session) -> Vec<PeopleThere> {
-    let graph = session.graph_session();
-    let register = session.material();
-    let config = register.organizer_config().expect("organizer");
-    people_there::read(
-        graph.graph(),
-        graph.stable_resolver(),
-        session.labor(),
-        register.class_hours(),
-        &config.county_workplaces,
-    )
-    .expect("the people read")
+    people_there::read(session).expect("the people read")
 }
 
 #[test]
@@ -29,7 +19,7 @@ fn the_first_close_says_whom_the_transfer_misses_at_each_workplace_of_the_county
     let register = foundation.register.clone();
     let mut session = fixture::controlled_session(foundation, register, None);
     assert!(
-        read(&session).iter().all(|row| row.left_out == 0),
+        read(&session).is_empty(),
         "nobody is read before the first close"
     );
     let config = session.material().organizer_config().expect("organizer");
@@ -49,23 +39,33 @@ fn the_first_close_says_whom_the_transfer_misses_at_each_workplace_of_the_county
         })
         .expect("the period commits");
     let rows = read(&session);
-    let labels = &session
-        .material()
-        .organizer_config()
-        .expect("organizer")
-        .county_workplaces;
+    let config = session.material().organizer_config().expect("organizer");
+    let home = config.strike.expect("our workplace");
     let named = |row: &PeopleThere| {
-        labels
+        if row.workplace == home {
+            return config.workplace_label.as_str();
+        }
+        config
+            .county_workplaces
             .iter()
             .find(|label| label.workplace == row.workplace)
             .expect("a workplace of the county")
             .label
             .as_str()
     };
+    let at_home: Vec<_> = rows.iter().filter(|row| row.workplace == home).collect();
+    assert_eq!(at_home.len(), 1, "our workplace has its own reading");
+    assert!(at_home[0].at_work > 0);
+    assert!(!config
+        .county_workplaces
+        .iter()
+        .any(|row| row.workplace == home));
     assert!(rows.len() > 20, "{} workplaces", rows.len());
     for row in &rows {
         assert!(row.left_out <= row.at_work, "{}: {row:?}", named(row));
-        assert_eq!((row.met, row.came_over), (0, 0), "nobody was met there");
+        if row.workplace != home {
+            assert_eq!((row.met, row.came_over), (0, 0), "nobody was met there");
+        }
     }
     // The lowest pay of the county is in its restaurants and hotels, and its offices are among the best paid.
     let missed = |label: &str| {

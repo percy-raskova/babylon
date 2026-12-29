@@ -163,8 +163,8 @@ pub struct OrganizerSnapshot {
     /// The partners that stand in one coalition with the organization, by their ids, in ascending order (ADR423).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub allies: Vec<u64>,
-    /// The people at each workplace of the county where the organization may organize, and whom the transfer from
-    /// abroad misses there (ADR425). Absent on the wire where there is none: before the first close, for a world
+    /// Employment and transfer coverage at our workplace and each measured county target (ADR425).
+    /// Includes workplaces with zero workers. Absent on the wire before the first close, for a world
     /// without the class layer, and on a disclosure made from a register alone, which has no graph.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub people_there: Vec<PeopleThere>,
@@ -925,15 +925,7 @@ impl DurableMaterialRuntime {
         snapshot.locals = super::locals::read(self.session())?;
         snapshot.walkouts = super::walkouts::read(self.session(), &snapshot.view)?;
         snapshot.allies = super::locals::allies(self.session())?;
-        if snapshot.view.period > 0 {
-            snapshot.people_there = super::people_there::read(
-                graph_session.graph(),
-                graph_session.stable_resolver(),
-                self.session().labor(),
-                self.session().material().class_hours(),
-                &snapshot.view.county_workplaces,
-            )?;
-        }
+        snapshot.people_there = super::people_there::read(self.session())?;
         Ok(())
     }
 

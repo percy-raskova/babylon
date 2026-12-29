@@ -79,7 +79,7 @@ pub struct AskLevel {
     /// The turns out that win it, counting only the buyers of the county, of the state, of the country and of the
     /// world. None where a year of them would not.
     pub turns_out: [Option<u16>; 4],
-    /// None where a year out would not win it with every buyer counted.
+    /// None where a year out would not win it with every buyer counted, or where a walkout left no buyer to count.
     pub decided: Option<Level>,
 }
 
@@ -224,7 +224,9 @@ fn turns_out(
     Some(won)
 }
 
-/// One ask's level, where the workplace sells anything. None where a figure does not fit.
+/// One ask's level, where the workplace sells anything or people have walked out of it. A walkout that stops the whole
+/// workplace leaves no sales to place, so it has turns to win and no level that decides it. None where a figure does
+/// not fit.
 fn ask_level(
     forecast: &OrganizerStrikeForecast,
     ask: &OrganizerStrikeAskForecast,
@@ -233,7 +235,15 @@ fn ask_level(
     let within = buyers.within()?;
     let whole = within[3];
     if whole <= 0 {
-        return None;
+        if forecast.employer_count_micros <= 0 {
+            return None;
+        }
+        let turns = turns_out(forecast, ask, [0, 0, 0, 1], 1)?;
+        return Some(AskLevel {
+            asked_steps: ask.asked_steps,
+            turns_out: turns,
+            decided: None,
+        });
     }
     let turns = turns_out(forecast, ask, within, whole)?;
     let [near, state, home, world] = turns;

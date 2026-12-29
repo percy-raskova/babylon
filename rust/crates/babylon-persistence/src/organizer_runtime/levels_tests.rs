@@ -117,6 +117,17 @@ fn a_strike_that_no_year_wins_has_no_level_and_neither_has_a_shop_with_no_sales(
     assert_eq!(level(buyers(0, 0, 0, 0), 1), None);
 }
 
+#[test]
+fn a_strike_that_stopped_every_sale_still_shows_how_near_it_is() {
+    // What the books refunded in the turn can outweigh what was ordered in it.
+    for sales in [buyers(0, 0, 0, 0), buyers(-4, 0, 0, 1)] {
+        let struck = levels::ask_level(&forecast(100, 500), &ask(2, 650), &sales)
+            .expect("the walkout has cost its owner something");
+        assert_eq!(struck.turns_out, [None, None, None, Some(2)]);
+        assert_eq!(struck.decided, None, "no buyer is left to say who decides");
+    }
+}
+
 const POLICE: PoliceAgainstOrganization = PoliceAgainstOrganization {
     police_hours: 100,
     member_hours: 60,

@@ -762,13 +762,7 @@ fn strikes_record(
     );
     json!({
         "as_the_books_tell": matches,
-        "strikes": told.iter().map(|strike| json!({
-            "began": strike.began,
-            "turns": strike.turns,
-            "end": strike.end,
-            "groups": strike.parts.len(),
-            "hours": strike.parts.values().map(|(hours, _)| hours).sum::<u64>(),
-        })).collect::<Vec<_>>(),
+        "strikes": strike_ledger::rows(&told),
     })
 }
 

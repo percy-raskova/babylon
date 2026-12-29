@@ -13,6 +13,7 @@ fn member(group: u8, persons: u64, also: u64) -> Member {
         taken: 0,
         paid: 0,
         work: [0; 5],
+        lumpen: 0,
     }
 }
 

@@ -15,9 +15,9 @@ use babylon_material_circuit::FinalDemandPrincipalId;
 use babylon_practice_contract as practice;
 use babylon_tick::nation_work::NationChances;
 use babylon_tick::nations::{
-    BODY_CHANCES, BODY_COUNTS, BODY_MONEY, BODY_WORK, LIBERATION_HOURS, MEMBER_COUNTS,
-    MEMBER_MONEY, MEMBER_WORK, NATION, NATION_BODY, OPPRESSED, PROGRAM_COUNTS, PROGRAM_MONEY,
-    SETTLER, SETTLER_PROGRAM,
+    BODY_CHANCES, BODY_COUNTS, BODY_LUMPEN, BODY_MONEY, BODY_WORK, LIBERATION_HOURS, MEMBER_COUNTS,
+    MEMBER_LUMPEN, MEMBER_MONEY, MEMBER_WORK, NATION, NATION_BODY, OPPRESSED, PROGRAM_COUNTS,
+    PROGRAM_MONEY, SETTLER, SETTLER_PROGRAM,
 };
 use babylon_tick::owners_council::{COUNCIL_COUNTS, COUNCIL_PAID, OWNERS_COUNCIL};
 use std::collections::{BTreeMap, BTreeSet};
@@ -217,7 +217,7 @@ impl NationsOpening {
             for (field, value) in BODY_CHANCES.into_iter().zip(work) {
                 attributes.push(integer(field, value)?);
             }
-            for field in BODY_WORK {
+            for field in BODY_WORK.into_iter().chain([BODY_LUMPEN]) {
                 attributes.push(integer(field, 0)?);
             }
             nodes.push(NodeSeed {
@@ -241,7 +241,11 @@ impl NationsOpening {
             .iter()
             .map(|nation| {
                 let mut members = vec![MemberSeed::bare(&nation.name)];
-                let counts: Vec<&str> = MEMBER_COUNTS.into_iter().chain(MEMBER_WORK).collect();
+                let counts: Vec<&str> = MEMBER_COUNTS
+                    .into_iter()
+                    .chain(MEMBER_WORK)
+                    .chain([MEMBER_LUMPEN])
+                    .collect();
                 for (group, persons, also) in &nation.members {
                     members.push(MemberSeed {
                         local_name: home(*group).ok_or(NationalOpeningError::Identity)?,

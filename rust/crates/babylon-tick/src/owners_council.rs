@@ -45,7 +45,7 @@ pub const COUNCIL_PAID: &str = "owners-council/paid";
 /// A county's police as its public body pays them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct ForcePay {
-    /// The workplace whose grant holds the force's pay.
+    /// The workplace that the county pays the force at.
     pub site: SiteId,
     /// The whole force's pay for a period, in micros.
     pub micros: i128,

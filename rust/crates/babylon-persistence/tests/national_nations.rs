@@ -9,9 +9,9 @@ mod region_politics;
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_graph::stable_element::StableElementKey;
-use babylon_graph::substrate::{GraphSubstrate, NodeId};
+use babylon_graph::substrate::{GraphSubstrate, HyperedgeId, NodeId};
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
-use babylon_material_circuit::AccountId;
+use babylon_material_circuit::{AccountId, PublicTransferTreatment};
 use babylon_persistence::economic_catalog::{self, CapturedEconomicCatalog, ModRules};
 use babylon_persistence::identity::CampaignId;
 use babylon_tick::material_replay::MaterialReplaySession;
@@ -137,6 +137,62 @@ fn adds_up(live: &Session, field: &str) {
             name(live, household)
         );
     }
+}
+
+/// Whether a class body is a place's lumpen, the fourth of the class relations (ADR342).
+fn lumpen_of_the_class(graph: &HypergraphStore, class: HyperedgeId) -> bool {
+    let relation = graph.hyperedge_attribute(class, "class/relation");
+    (relation.expect("a class body's relation") - 3.0).abs() < 0.5
+}
+
+/// Each group's lumpen are all dealt over its nations, and the nations' come to the county's (ADR485).
+fn the_shut_out_add_up(live: &Session) {
+    let graph = live.graph_session().graph();
+    let mut dealt: BTreeMap<NodeId, i64> = BTreeMap::new();
+    let mut county = 0;
+    for nation in graph.hyperedges(NATION) {
+        let mut own = 0;
+        for member in graph.members_of(nation).expect("members") {
+            if graph.node_type_of(member).expect("a type") == "HOUSEHOLD" {
+                let lumpen = whole(
+                    graph
+                        .membership_attribute(nation, member, nations::MEMBER_LUMPEN)
+                        .expect("a membership's count"),
+                );
+                *dealt.entry(member).or_default() += lumpen;
+                own += lumpen;
+            }
+        }
+        let body = graph
+            .members_of(nation)
+            .expect("members")
+            .into_iter()
+            .find(|member| graph.node_type_of(*member).expect("a type") == NATION_BODY)
+            .expect("the nation's node");
+        assert_eq!(count(graph, body, nations::BODY_LUMPEN), own);
+        println!("  {} lumpen {own}", name(live, body));
+        county += own;
+    }
+    let mut of_the_class = 0;
+    for (household, lumpen) in dealt {
+        let class: i64 = graph
+            .hyperedges_of(household, "CLASS")
+            .expect("the household")
+            .into_iter()
+            .filter(|class| lumpen_of_the_class(graph, *class))
+            .map(|class| {
+                whole(
+                    graph
+                        .membership_attribute(class, household, "class/persons")
+                        .expect("the class's count"),
+                )
+            })
+            .sum();
+        assert_eq!(lumpen, class, "{}", name(live, household));
+        of_the_class += class;
+    }
+    assert!(of_the_class > 0, "somebody is shut out");
+    assert_eq!(county, of_the_class);
 }
 
 /// The program pays out what it took to the last cent, and only an oppressed nation's hours are liberation.
@@ -276,6 +332,7 @@ fn waynes_people_have_their_nations_and_every_period_keeps_the_counts() {
             println!("{line}");
         }
         adds_up(&live, "household/living-persons");
+        the_shut_out_add_up(&live);
         holds_together(&live);
     }
 }
@@ -286,6 +343,7 @@ fn waynes_people_have_their_nations_and_every_period_keeps_the_counts() {
 fn employers_turn_some_nations_away_from_the_first_period() {
     let mut live = session("adjusted/national-nations-work", &no_mods());
     step(&mut live);
+    the_shut_out_add_up(&live);
     let graph = live.graph_session().graph();
     let out_of_work = |nation: &str| {
         let mut bodies = graph.nodes(NATION_BODY).into_iter();
@@ -363,14 +421,15 @@ fn a_pressed_county_buys_the_owners_out_of_its_police_force_s_pay() {
     let contracts = paid(&bought);
     let grants = bought.public_budgets.iter();
     let short: i128 = grants
+        .filter(|row| row.treatment == PublicTransferTreatment::AgencyPayroll)
         .filter(|row| {
             matches!(row.recipient, AccountId::Site(site) if site.as_bytes() == police.payroll_site_account_id)
         })
         .map(|row| row.unfunded.micro_units())
         .sum();
-    println!("CONTRACTS {contracts} micros, the office is short {short}");
+    println!("CONTRACTS {contracts} micros, the force is short {short}");
     assert!(contracts > 0 && contracts <= police.payroll_micros / 20);
-    assert!(short >= contracts, "the workplace gets that much less");
+    assert_eq!(short, contracts, "the force gets that much less");
     let graph = live.graph_session().graph();
     let council = graph.nodes(OWNERS_COUNCIL)[0];
     let (owners, since) = (

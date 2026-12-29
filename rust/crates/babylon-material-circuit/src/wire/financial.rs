@@ -433,6 +433,21 @@ mod tests {
     }
 
     #[test]
+    fn a_set_aside_round_trips_with_no_terms_and_no_recipients() {
+        let program = PublicProgram {
+            terms: PublicProgramTerms::SetAside,
+            recipients: vec![],
+            own_amounts: vec![],
+            ..own_program([5, 7])
+        };
+        let mut out = vec![];
+        append_programs(&mut out, std::slice::from_ref(&program)).expect("written");
+        assert_eq!(out[out.len() - 5..], [6, 0, 0, 0, 0]);
+        let read = decode_programs(&mut Cursor::new(&out)).expect("read");
+        assert_eq!(read, [program]);
+    }
+
+    #[test]
     fn a_program_of_own_amounts_round_trips() {
         let program = own_program([5, 7]);
         let mut out = vec![];
@@ -456,7 +471,7 @@ mod tests {
         );
         let tag_at = 4 + 1 + 1 + 32 + 4;
         let mut bad_tag = out.clone();
-        bad_tag[tag_at] = 6;
+        bad_tag[tag_at] = 7;
         assert_eq!(
             decode_programs(&mut Cursor::new(&bad_tag)).err(),
             Some(MaterialCircuitError::WireEnum)

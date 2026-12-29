@@ -856,8 +856,13 @@ impl MaterialBaseInputs<'_> {
                 movement.as_ref(),
                 (&unhoused, offer.as_ref()),
             )?;
-        remember_work(class_hours.as_mut(), nations.as_ref());
         class_writes.extend(layer_writes);
+        class_writes.extend(follow_classes(
+            graph,
+            context,
+            class_hours.as_mut(),
+            nations.as_mut(),
+        )?);
         let strikes =
             self.read_strikes(graph, context, strike_room, &transition, &mut class_writes)?;
         let lives = RegionLife::read(&access, self.opening.state(), &transition, &transfer)?;
@@ -1888,9 +1893,17 @@ fn validate_venue_sources(
     Ok(())
 }
 
-/// Keep who works and who looks for work, by nation and record, for the next period (ADR482).
-fn remember_work(memory: Option<&mut ClassHoursRegister>, nations: Option<&Nations>) {
-    if let Some((memory, nations)) = memory.zip(nations) {
-        memory.work = nations.remembered();
-    }
+/// Keep who works and who looks for work, by nation and record, for the next period (ADR482), and deal the lumpen that
+/// the classes hold over the nations (ADR485). A world without classes does neither.
+fn follow_classes(
+    graph: &mut impl GraphSubstrate,
+    context: StaffingEffectContext<'_>,
+    memory: Option<&mut ClassHoursRegister>,
+    nations: Option<&mut Nations>,
+) -> Result<Vec<AuditReceipt>, NationsError> {
+    let Some((memory, nations)) = memory.zip(nations) else {
+        return Ok(Vec::new());
+    };
+    memory.work = nations.remembered();
+    nations.follow_classes(graph, context)
 }

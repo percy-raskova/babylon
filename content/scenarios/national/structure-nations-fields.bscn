@@ -41,6 +41,10 @@
   (deffield nation/shut-out int extensive :member NodeType/HOUSEHOLD)
   (deffield nation/with-record int extensive :member NodeType/HOUSEHOLD)
   (deffield nation/shut-out-with-record int extensive :member NodeType/HOUSEHOLD)
+  ; Its people who neither work nor look for work, and whom the labour market shuts out: the lumpen of the class
+  ; reading, dealt over the nations of each group, so that the nations' add up to the class's.
+  (deffield nation-body/lumpen int extensive)
+  (deffield nation/lumpen int extensive :member NodeType/HOUSEHOLD)
   ; The settler program (R2 of ADR367), a public program with a public record: the part of the relief owed to
   ; oppressed nations that it takes, how far that part moves in a period, the classes' imperial rent now, the most
   ; they drew in the last open period of a region that has broken away (0 while none has), since when the program has

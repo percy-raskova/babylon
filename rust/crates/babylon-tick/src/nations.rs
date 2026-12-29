@@ -14,6 +14,7 @@
 //! (`content/scenarios/national/nations.bsl`). A graph with no `NATION` hyperedge reads and writes nothing.
 
 use crate::class_orientation::OfferMade;
+use crate::class_reading::{self, Relation};
 use crate::leaning::Part;
 use crate::material_staffing::{
     self, MaterialStaffingError, StaffingComposition, StaffingEffectContext,
@@ -104,6 +105,10 @@ pub const MEMBER_WORK: [&str; 5] = [
     "nation/with-record",
     "nation/shut-out-with-record",
 ];
+/// A nation's lumpen (ADR485): its people who neither work nor look for work, and whom the labour market shuts out. The
+/// class reading counts them by household group, and the step deals them over each group's nations.
+pub const BODY_LUMPEN: &str = "nation-body/lumpen";
+pub const MEMBER_LUMPEN: &str = "nation/lumpen";
 pub const MEMBER_MONEY: [&str; 2] = ["nation/taken", "nation/paid"];
 
 /// The part of the relief owed to oppressed nations that the program takes, in basis points: the rule
@@ -186,12 +191,20 @@ struct Member {
     paid: i128,
     /// The figures of [`MEMBER_WORK`].
     work: [u64; 5],
+    /// Those outside work and the search for it whom the labour market shuts out.
+    lumpen: u64,
 }
 
 impl Member {
     /// The persons this membership alone stands for, so that a group's memberships add up to its people.
     const fn own(&self) -> u64 {
         self.persons - self.also
+    }
+
+    /// Those of them who neither work nor look for work, of any age.
+    const fn outside_work(&self) -> u64 {
+        let [at_work, looking, ..] = self.work;
+        self.own().saturating_sub(at_work + looking)
     }
 }
 
@@ -323,13 +336,14 @@ pub(crate) fn declared(
 
 fn validate_fields(context: StaffingEffectContext<'_>) -> Result<()> {
     let body = BODY_COUNTS.into_iter().chain(BODY_CHANCES).chain(BODY_WORK);
-    for field in body.chain(PROGRAM_COUNTS) {
+    for field in body.chain(PROGRAM_COUNTS).chain([BODY_LUMPEN]) {
         declared(context, field, &BslType::Int, false)?;
     }
     for field in BODY_MONEY.into_iter().chain(PROGRAM_MONEY) {
         declared(context, field, &BslType::Currency, false)?;
     }
-    for field in MEMBER_COUNTS.into_iter().chain(MEMBER_WORK) {
+    let member = MEMBER_COUNTS.into_iter().chain(MEMBER_WORK);
+    for field in member.chain([MEMBER_LUMPEN]) {
         declared(context, field, &BslType::Int, true)?;
     }
     for field in MEMBER_MONEY {
@@ -535,22 +549,70 @@ impl Nations {
         self.count_work();
         self.settle(&close)?;
         self.move_people(close.transition)?;
-        let pending = self.writes(&close)?;
-        let mut log = CollectingWriteLog::new();
-        {
-            let mut executor =
-                EffectExecutor::observed(context.types, context.enums, NATIONS_ID, &mut log);
-            for write in &pending {
-                executor.apply_pending_write(write, graph)?;
+        apply(&self.writes(&close)?, graph, context)
+    }
+
+    /// Deal the lumpen that the class reading counted in each household group over the group's nations, and write
+    /// them: by those of its people of each nation who neither work nor look for work. Call it once the closed period's
+    /// classes stand on the graph.
+    ///
+    /// # Errors
+    /// `Stored` where a group has lumpen and nobody outside work of any nation, a count that is not whole, or a refused
+    /// write.
+    pub(crate) fn follow_classes(
+        &mut self,
+        graph: &mut impl GraphSubstrate,
+        context: StaffingEffectContext<'_>,
+    ) -> Result<Vec<AuditReceipt>> {
+        let mut lumpen: BTreeMap<_, u64> = BTreeMap::new();
+        for member in self.bodies.iter().flat_map(|body| &body.members) {
+            let mut persons = 0;
+            for class in graph.hyperedges_of(member.household, class_reading::CLASS)? {
+                let relation = class_reading::relation(graph, context, class)
+                    .map_err(|error| NationsError::Effect(error.to_string()))?;
+                if relation == Relation::Lumpen {
+                    let held = graph.membership_attribute(
+                        class,
+                        member.household,
+                        class_reading::PERSONS,
+                    )?;
+                    persons += whole(held, class_reading::PERSONS)?;
+                }
+            }
+            lumpen.insert(member.principal, persons);
+        }
+        for member in self.bodies.iter_mut().flat_map(|body| &mut body.members) {
+            member.lumpen = 0;
+        }
+        for (principal, persons) in lumpen {
+            let mut dealt = 0;
+            self.share(
+                principal,
+                u128::from(persons),
+                |_, _, member| member.outside_work(),
+                |member, part| {
+                    member.lumpen = u64::try_from(part).map_err(|_| NationsError::Arithmetic)?;
+                    dealt += member.lumpen;
+                    Ok(())
+                },
+            )?;
+            if dealt != persons {
+                return Err(NationsError::Stored(MEMBER_LUMPEN));
             }
         }
-        let contract = RuleContract {
-            rule_id: NATIONS_ID.to_owned(),
-            role: RuleRole::Mechanic,
-            evidence: EvidenceClass::Derived,
-        };
-        causal_contract::reduce_audit_receipts(&contract, &[], &log.records)
-            .map_err(NationsError::Audit)
+        let mut writes = Vec::new();
+        for body in &self.bodies {
+            let all = body.members.iter().map(|member| member.lumpen).sum();
+            writes.push(count(WriteTarget::Node(body.node), BODY_LUMPEN, all)?);
+            for member in &body.members {
+                let at = WriteTarget::Membership {
+                    hyperedge: body.hyperedge,
+                    member: member.household,
+                };
+                writes.push(count(at, MEMBER_LUMPEN, member.lumpen)?);
+            }
+        }
+        apply(&writes, graph, context)
     }
 
     /// Deal an account's amount over its memberships by the people `weigh` counts of each nation, by the nation's place
@@ -781,6 +843,29 @@ impl Nations {
     }
 }
 
+/// Write what the step decided through the observed log, with the audit receipts of it.
+fn apply(
+    pending: &[PendingWrite],
+    graph: &mut impl GraphSubstrate,
+    context: StaffingEffectContext<'_>,
+) -> Result<Vec<AuditReceipt>> {
+    let mut log = CollectingWriteLog::new();
+    {
+        let mut executor =
+            EffectExecutor::observed(context.types, context.enums, NATIONS_ID, &mut log);
+        for write in pending {
+            executor.apply_pending_write(write, graph)?;
+        }
+    }
+    let contract = RuleContract {
+        rule_id: NATIONS_ID.to_owned(),
+        role: RuleRole::Mechanic,
+        evidence: EvidenceClass::Derived,
+    };
+    causal_contract::reduce_audit_receipts(&contract, &[], &log.records)
+        .map_err(NationsError::Audit)
+}
+
 /// Each household account's people whom the relief is for, by nation in the bodies' order.
 type Relief = BTreeMap<FinalDemandPrincipalId, Vec<u64>>;
 
@@ -879,6 +964,7 @@ fn read_body(
                 taken: 0,
                 paid: 0,
                 work: [0; 5],
+                lumpen: 0,
             });
         } else {
             return Err(NationsError::Shape(hyperedge));

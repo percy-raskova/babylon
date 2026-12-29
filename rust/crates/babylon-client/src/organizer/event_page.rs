@@ -322,7 +322,7 @@ fn county_debt_words(event: &CausalEvent) -> Option<&'static str> {
     } else if wrote(PUBLIC_DEBT_SKIP) {
         Some("the county skipped its debt service")
     } else if wrote(FORCE_UNPAID) {
-        Some("City PD's force went unpaid")
+        Some("City PD's force was paid less than it asked")
     } else {
         None
     }

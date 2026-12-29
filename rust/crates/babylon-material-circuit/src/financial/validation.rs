@@ -355,7 +355,12 @@ fn validate_programs(state: &MaterialCircuitState, f: &FinancialInstitutions) ->
                 }
             }
             PublicProgramTerms::SetAside => {
-                if std::mem::replace(&mut set_aside, true) {
+                // It comes out of its account's payroll for a force, so there has to be one.
+                let payroll = f.public_allocations.iter().any(|row| {
+                    row.public_account == program.payer
+                        && row.treatment == PublicTransferTreatment::AgencyPayroll
+                });
+                if !payroll || std::mem::replace(&mut set_aside, true) {
                     return Err(invalid);
                 }
             }

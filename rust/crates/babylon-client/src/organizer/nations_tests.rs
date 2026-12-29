@@ -72,23 +72,27 @@ fn the_record_says_whom_the_program_takes_from_and_whom_it_pays() {
 fn the_page_says_who_is_shut_out_and_whom_employers_turn_away() {
     let mut page = page(0, 0);
     assert!(!nations::body(&page).contains("have looked for a year"));
+    assert!(!nations::body(&page).contains("shut out of both"));
     page.nations[0].work = NationWorkRow {
         at_work: 365_483,
         looking: 14_463,
         shut_out: 2_100,
         shut_out_with_record: 300,
+        lumpen: 21_000,
         ..page.nations[0].work
     };
     page.nations[1].work = NationWorkRow {
         shut_out: 9_000,
         shut_out_with_record: 4_000,
+        lumpen: 24_500,
         called_bps: 7_400,
         let_go_bps: 18_000,
         ..page.nations[1].work
     };
     let text = nations::body(&page);
     for words in [
-        "The Settler nation · 365,483 at work · 14,463 looking for work · 2,100 of them for a year\n",
+        "The Settler nation · 365,483 at work · 14,463 looking for work · 2,100 of them for a year · 21,000 shut out of both\n",
+        "45,500 neither work nor look for work",
         "11,100 have looked for a year. 4,300 of them have a prison record.",
         "The Black nation · 100 who apply are called back as often as 74 others\n",
         "The Black nation · 100 at work are let go as often as 180 others\n",

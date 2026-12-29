@@ -48,6 +48,8 @@ pub struct NationWorkRow {
     pub with_record: u64,
     /// Those shut out for the year who have one.
     pub shut_out_with_record: u64,
+    /// Its lumpen: those who neither work nor look for work, and whom the labour market shuts out (ADR485).
+    pub lumpen: u64,
     /// How often one of them is called back beside someone nobody turns away, in ten-thousandths.
     pub called_bps: u64,
     /// How often one with a prison record is, beside one of the same nation without.
@@ -123,6 +125,7 @@ fn nation(
         shut_out: read(shut_out)?,
         with_record: read(with_record)?,
         shut_out_with_record: read(shut_out_with_record)?,
+        lumpen: read(nations::BODY_LUMPEN)?,
         called_bps: read(called)?,
         called_with_record_bps: read(called_with_record)?,
         let_go_bps: read(let_go)?,

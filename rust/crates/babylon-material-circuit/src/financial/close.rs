@@ -530,11 +530,12 @@ impl FinancialClose {
         let (mut force_asked, mut force_paid) = (0_i128, 0_i128);
         for ((r, offer), amount) in rows.iter().zip(sized).zip(paid) {
             spent += amount;
+            let reached =
+                self.pay_public(run, r, offer.requested, Currency::from_micro_units(amount))?;
             if r.treatment == PublicTransferTreatment::AgencyPayroll {
                 force_asked += offer.requested.micro_units();
-                force_paid += amount;
+                force_paid += reached.micro_units();
             }
-            self.pay_public(run, r, offer.requested, Currency::from_micro_units(amount))?;
         }
         let mut debt_run = debt::DebtRun {
             period: run.period,
@@ -670,7 +671,9 @@ impl FinancialClose {
         let paid = cut::cut_in_proportion(free, &ranked)?;
         for (claim, amount) in claims.iter().zip(paid) {
             match claim.source {
-                Source::Standing(r) => self.pay_public(run, r, r.amount_per_period, amount)?,
+                Source::Standing(r) => {
+                    self.pay_public(run, r, r.amount_per_period, amount)?;
+                }
                 Source::Program(receipt) => self.pay_program(run, receipt, amount)?,
             }
         }
@@ -703,17 +706,18 @@ impl FinancialClose {
         self.programs.push(receipt);
         Ok(())
     }
+    /// Pay a grant, less what the period's set-aside takes out of it, and say what reached its recipient.
     fn pay_public(
         &mut self,
         run: &mut FundingRun<'_>,
         r: &PublicAllocation,
         requested: Currency,
         paid: Currency,
-    ) -> Result<()> {
+    ) -> Result<Currency> {
         // A grant capped at nothing (ADR381) asks nothing, is paid nothing and writes no receipt.
         if requested == super::zero() {
             return if paid == super::zero() {
-                Ok(())
+                Ok(paid)
             } else {
                 Err(MaterialCircuitError::FinancialInvariant)
             };
@@ -740,9 +744,9 @@ impl FinancialClose {
             paid,
             unfunded: super::sub(requested, paid)?,
         });
-        Ok(())
+        Ok(paid)
     }
-    /// Pay the period's set-aside out of the grant it comes out of (ADR484), and say how much it took: nothing for
+    /// Pay the period's set-aside out of the payroll it comes out of (ADR484), and say how much it took: nothing for
     /// every other grant.
     fn pay_set_aside(
         &mut self,
@@ -753,7 +757,7 @@ impl FinancialClose {
         let grant = |aside: &mut SetAside| {
             r.public_account == aside.program.payer
                 && r.recipient == AccountId::Site(aside.site())
-                && r.treatment == PublicTransferTreatment::ProviderOperatingGrant
+                && r.treatment == PublicTransferTreatment::AgencyPayroll
         };
         let Some(aside) = self.set_aside.take_if(grant) else {
             return Ok(super::zero());

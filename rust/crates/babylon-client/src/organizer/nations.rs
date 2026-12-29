@@ -209,6 +209,9 @@ fn append_work(text: &mut String, page: &NationsPage) {
         if work.shut_out > 0 {
             let _ = write!(text, " · {} of them for a year", people(work.shut_out));
         }
+        if work.lumpen > 0 {
+            let _ = write!(text, " · {} shut out of both", people(work.lumpen));
+        }
         text.push('\n');
     }
     let sum = |of: fn(&NationRow) -> u64| page.nations.iter().map(of).sum::<u64>();
@@ -222,6 +225,14 @@ fn append_work(text: &mut String, page: &NationsPage) {
             "{} have looked for a year. {} of them have a prison record.",
             people(shut_out),
             people(record)
+        );
+    }
+    let lumpen = sum(|row| row.work.lumpen);
+    if lumpen > 0 {
+        let _ = writeln!(
+            text,
+            "{} neither work nor look for work, because the labour market shuts them out. A disability keeps most of them from it.",
+            people(lumpen)
         );
     }
 }

@@ -1708,8 +1708,8 @@ financial_institutions:
       - food_aid, preference and set_aside name no recipients and there is at most one of each; what a period's rules
         decided is given to its close. food_aid owes the claims (ADR404). preference moves part of the payer's other
         dues from some of the people of its accounts to others and owes nothing of its own (ADR480). set_aside pays
-        households out of the operating grant of one of the payer's workplaces, never more than the grant is paid,
-        and the workplace gets that much less (ADR484).
+        households out of the payer's agency_payroll row, which it needs, never more than the row is paid, and the
+        force gets that much less (ADR484).
       - The others' recipients are not empty, unique, and each the principal of a household account in the book; all programs
         together name at most MAX_MATERIAL_CIRCUIT_ROWS recipients. Always a household account, never a site, an
         organization or a public account.

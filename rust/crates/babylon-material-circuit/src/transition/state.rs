@@ -987,6 +987,7 @@ impl ClosedMaterialPeriod {
                     period: self.closing_period(),
                     income: &self.transition.income,
                     public_budgets: &self.transition.public_budgets,
+                    public_programs: &self.transition.public_programs,
                 },
                 &withheld,
                 contracted,

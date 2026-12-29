@@ -292,7 +292,7 @@ pub fn has_class_layer(graph: &impl GraphSubstrate) -> bool {
 
 const WORKFORCE: &str = "WORKFORCE";
 const OWNERS: &str = "OWNERS";
-const CLASS: &str = "CLASS";
+pub(crate) const CLASS: &str = "CLASS";
 const RELATION: &str = "class/relation";
 const EMPLOYED: &str = "workforce/employed";
 const WORKFORCE_HOURS: &str = "workforce/hours";
@@ -300,7 +300,7 @@ const WAGES: &str = "workforce/wages";
 /// A workforce membership's people whom the transfer misses: paid at or below their household group's line.
 const LEFT_OUT: &str = "workforce/left-out";
 const DISTRIBUTIONS: &str = "owners/distributions";
-const PERSONS: &str = "class/persons";
+pub(crate) const PERSONS: &str = "class/persons";
 const CLASS_HOURS: &str = "class/hours";
 const INCOME: &str = "class/income";
 /// A place's `LUMPEN` hyperedge field: 1 when its households were banded this period, else 0.

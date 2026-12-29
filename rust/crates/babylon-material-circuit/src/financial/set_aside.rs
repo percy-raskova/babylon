@@ -1,6 +1,6 @@
-//! A public program that pays some households out of a grant to one of its account's workplaces (ADR484, R1.2 of
-//! ADR367): a county's contracts for a few owners, out of what it would have given its police. It makes no money, and
-//! the workplace goes without what the households are paid.
+//! A public program that pays some households out of its account's payroll for a force (ADR484, R1.2 of ADR367): a
+//! county's contracts for a few owners, out of what it would have given its police. It makes no money, and the force
+//! goes without what the households are paid.
 use super::{preference, PublicProgram, PublicProgramReceipt, PublicProgramTerms, Result};
 use crate::{FinalDemandPrincipalId, MaterialCircuitError, SiteId};
 use babylon_kernel::currency::Currency;
@@ -9,9 +9,9 @@ use std::collections::BTreeSet;
 /// What a set-aside takes this period, and whom it pays.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SetAsideClaim {
-    /// The workplace whose grant it comes out of.
+    /// The workplace whose payroll for a force it comes out of.
     pub site: SiteId,
-    /// What it takes, above 0: all of the grant where the grant is less.
+    /// What it takes, above 0: all of the payroll where the account pays less.
     pub asked: Currency,
     /// The household accounts it pays, each once, by the weight of the people it pays there, above 0.
     pub to: Vec<(FinalDemandPrincipalId, u64)>,

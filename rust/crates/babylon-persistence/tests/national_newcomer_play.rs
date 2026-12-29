@@ -635,8 +635,9 @@ fn hiring_lines(live: &Live) -> Vec<String> {
             };
             let [at_work, looking, out, record, out_record] = nations::BODY_WORK
                 .map(|field| graph.node_attribute(node, field).expect("a count"));
+            let lumpen = graph.node_attribute(node, nations::BODY_LUMPEN).expect("a count");
             format!(
-                "HIRE {name}: {at_work} at work, {looking} looking, {out} all year, {out_record} of them with a record, {record} with one"
+                "HIRE {name}: {at_work} at work, {looking} looking, {out} all year, {out_record} of them with a record, {record} with one, {lumpen} lumpen"
             )
         })
         .collect()

@@ -274,7 +274,7 @@ pub enum PublicProgramTerms {
     /// close is given whom it takes from and pays (`PreferenceClaim`), so the program names no recipients and
     /// adds no money.
     Preference,
-    /// Part of the grant of one of the payer's workplaces, paid to households instead (tag 6, ADR484): each close is
+    /// Part of what the payer's payroll for a force is paid, paid to households instead (tag 6, ADR484): each close is
     /// given the workplace, how much and whom it pays (`SetAsideClaim`), so the program names no recipients and adds
     /// no money.
     SetAside,

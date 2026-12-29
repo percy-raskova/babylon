@@ -6,6 +6,7 @@ use super::{
 };
 use crate::national_ages::NationalAgeReference;
 use crate::national_cohorts::NationalCohortReference;
+use crate::national_commuting::NationalCommutingReference;
 use crate::national_counties::NationalCountyReference;
 use crate::national_economy::companies::{CompanyCapture, CompanyFinances};
 use crate::national_economy::grain::NationalGenerationWitness;
@@ -73,6 +74,20 @@ impl NationalSources {
         )
     }
 }
+/// The commuting table, where the game's policy has its commuters work outside their own region.
+fn commuting(
+    input: &EconomicCatalogInput,
+    policy: &NationalGamePolicy,
+    counties: &NationalCountyReference,
+) -> Result<Option<NationalCommutingReference>> {
+    if policy.grain.commutes.is_none() {
+        return Ok(None);
+    }
+    let bytes = super::capture::source(input, Kind::NationalCommuting)?;
+    NationalCommutingReference::decode_captured(bytes, counties)
+        .map(Some)
+        .map_err(|_| EconomicCatalogError::Source(Kind::NationalCommuting))
+}
 impl NationalSources {
     pub(super) fn admit(
         input: &EconomicCatalogInput,
@@ -103,6 +118,7 @@ impl NationalSources {
         } else {
             None
         };
+        let commuting = commuting(input, &policy, &counties)?;
         let residents = NationalResidentWorkforceReference::decode_captured(
             b(Kind::ResidentWorkforce)?,
             &counties,
@@ -145,6 +161,7 @@ impl NationalSources {
                 policy: &policy,
                 ages: ages.as_ref(),
                 pay: pay.as_ref(),
+                commuting: commuting.as_ref(),
                 source_hash: babylon_kernel::content_digest::sha256_of(b(
                     Kind::NationalGamePolicy,
                 )?),
@@ -223,6 +240,9 @@ fn validate_graph_sources(
     }
     if policy.trades == TradeSet::Twelve {
         required.push(Kind::NationalTradePay);
+    }
+    if policy.grain.commutes.is_some() {
+        required.push(Kind::NationalCommuting);
     }
     super::capture::source_coverage(
         input,

@@ -22,7 +22,7 @@ ReferenceBuildError = county.ReferenceBuildError
 ECONOMY_DIR = ROOT / "src/babylon/data/reference/economy"
 ACCOUNTS = ECONOMY_DIR / "national_trade_accounts_2024.csv.gz"
 CENSUS = ECONOMY_DIR / "national_opening_census_v13.json.gz"
-CENSUS_TEXT_SHA256 = "c04ae30cf1342d4906f9321f17716e0da6b732565419ac8bb859ddc4e5e679d9"
+CENSUS_TEXT_SHA256 = "1971ebde3dabe477ca2d6bb45bc64e4fcdbdf2fddcc36f632a107c66695b2e97"
 
 FOOD, CAPITAL, HS, SHOP, PUBLIC = (
     "food",
@@ -294,11 +294,11 @@ def test_the_committed_census_is_read() -> None:
     first = r.read_census(CENSUS)
     second = r.read_census(CENSUS)
     assert first.sha256 == second.sha256 == CENSUS_TEXT_SHA256
-    assert len(first.places) == 316
+    assert len(first.places) == 187
     assert [place.label for place in first.places] == sorted(place.label for place in first.places)
     assert sum(place.public_persons_served for place in first.places) == 334_922_499
-    assert sum(place.public_machines for place in first.places) == 245_105
-    assert sum(t.payroll_micros for t in first.trades.values()) == 802_516_596_548_058_080
+    assert sum(place.public_machines for place in first.places) == 243_842
+    assert sum(t.payroll_micros for t in first.trades.values()) == 824_609_360_659_708_640
     assert first.trades["distribution_transport"].machines == 0
     wayne = next(place for place in first.places if place.label == "26163")
     assert wayne.state == "26" and wayne.hub == "26163" and wayne.label == "26163"

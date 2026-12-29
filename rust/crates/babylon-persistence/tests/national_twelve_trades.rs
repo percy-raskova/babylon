@@ -82,7 +82,7 @@ fn the_shipped_input_keeps_its_sources() {
 #[test]
 fn the_fixture_input_carries_the_v2_sources() {
     let input = economic_catalog::national_catalog_input_for(FIXTURE).expect("the fixture parses");
-    assert_eq!(input.sources.len(), 17);
+    assert_eq!(input.sources.len(), 18);
     let cohorts = national_cohorts::national_cohort_reference_v2().expect("v2 cohorts");
     let pay = national_trade_pay::national_trade_pay_reference().expect("pay table");
     let digest = |kind| row(&input, kind).expect("the row exists").digest();
@@ -98,9 +98,10 @@ fn the_fixture_input_carries_the_v2_sources() {
             .bytes(),
         FIXTURE
     );
+    let kinds: Vec<Kind> = input.sources.iter().map(SourceArtifact::kind).collect();
     assert_eq!(
-        input.sources.last().map(SourceArtifact::kind),
-        Some(Kind::NationalTradePay)
+        kinds[16..],
+        [Kind::NationalTradePay, Kind::NationalCommuting]
     );
 }
 
@@ -627,7 +628,7 @@ const BAND_KEYS: [HouseholdBudgetKey; 3] = [
 ];
 
 /// The domains that carry the three earning accounts, pinned once from a run.
-const PLACES: u64 = 316;
+const PLACES: u64 = 187;
 
 #[test]
 fn every_place_has_three_earning_accounts() {
@@ -1145,7 +1146,7 @@ fn the_fixture_without_wants_keeps_its_rows() {
         .get_or_init(|| captured_text(&without_wants(std::str::from_utf8(FIXTURE).expect("utf8"))));
     let counts = want_sensitive_counts(catalog);
     println!("purchase rows, handling rows, offers: {counts:?}");
-    assert_eq!(counts, (10_870, 2_018, 8_980));
+    assert_eq!(counts, (6_484, 1_206, 5_428));
 }
 
 /// The text with `old` replaced by `new`; `old` must be in it exactly once.
@@ -1205,8 +1206,8 @@ fn without_wants(text: &str) -> String {
     }
     replace_once(
         &out,
-        "[commodity.consumer_goods]\ncargo_class = \"general\"\ngrams_per_unit = 36\nhandling_hours = 2\nhandling_units = 21\n",
-        "[commodity.consumer_goods]\ncargo_class = \"general\"\ngrams_per_unit = 36\n",
+        "[commodity.consumer_goods]\ncargo_class = \"general\"\ngrams_per_unit = 37\nhandling_hours = 4\nhandling_units = 41\n",
+        "[commodity.consumer_goods]\ncargo_class = \"general\"\ngrams_per_unit = 37\n",
     )
 }
 
@@ -1548,7 +1549,7 @@ fn fixture_text() -> &'static str {
 fn fund_text(table: &str) -> String {
     let text = replace_once(
         fixture_text(),
-        "operating_income_tax_share_bps = 2661\nreserve_periods = 2\nwage_tax_share_bps = 2661\n",
+        "operating_income_tax_share_bps = 2658\nreserve_periods = 2\nwage_tax_share_bps = 2658\n",
         "operating_income_tax_share_bps = 2530\nreserve_periods = 2\nwage_tax_share_bps = 2530\n",
     );
     without_grants(&replace_line(&text, "share_by_part = ", table))
@@ -1592,7 +1593,7 @@ fn programmed() -> &'static CapturedEconomicCatalog {
 /// A part's label as the scenario writes it: the hub's geoid, then `/<position>` for a part with one.
 fn part_label(hub: CountyGeoid, position: Option<ReservePosition>) -> String {
     match position {
-        None => hub.as_str().to_owned(),
+        None | Some(ReservePosition::WholeCell) => hub.as_str().to_owned(),
         Some(position) => format!(
             "{}/{}",
             hub.as_str(),
@@ -1601,6 +1602,7 @@ fn part_label(hub: CountyGeoid, position: Option<ReservePosition>) -> String {
                 ReservePosition::BelowCellReserveRate => "below",
                 ReservePosition::AtCellReserveRate => "at",
                 ReservePosition::AboveCellReserveRate => "above",
+                ReservePosition::WholeCell => unreachable!("a whole region has no position"),
             }
         ),
     }
@@ -1743,7 +1745,7 @@ fn share_table(
 fn a_part_s_own_share_sets_its_rows() {
     let parts = parts(funded());
     let labels: BTreeSet<String> = parts.keys().cloned().collect();
-    assert_eq!(labels.len(), 316);
+    assert_eq!(labels.len(), 187);
     let special = labels
         .iter()
         .find(|label| !label.contains('/') && !label.starts_with(WAYNE))
@@ -2871,8 +2873,8 @@ fn coarsened_sites_have_machines_for_their_force() {
 }
 
 /// Pinned once from the first run: the domestic processes with machines and the cohorts they open with.
-const PROCESSES_WITH_MACHINES: u64 = 7_462;
-const OPENING_COHORTS: u64 = 54_049;
+const PROCESSES_WITH_MACHINES: u64 = 4_450;
+const OPENING_COHORTS: u64 = 32_281;
 /// Thirteen four-week periods to the year (ADR257).
 const PERIODS_PER_YEAR: u64 = 13;
 
@@ -2994,15 +2996,15 @@ fn about_one_machine_in_a_hundred_is_due() {
 // ---- Task 5: trade by product ----
 
 /// The scenario with its wants replaced by two (so that the shop buys consumer goods), and Canada's
-/// consumer goods at 1,000 in its export shares. The imports are the text's own: food 1,190, consumer goods
-/// 4,626 and equipment 2,960.
+/// consumer goods at 1,000 in its export shares. The imports are the text's own: food 1,186, consumer goods
+/// 4,610 and equipment 2,960.
 fn trade_text() -> String {
     let text = wants_text(2, "");
     let start = text.find("[counterpart.\"canada\"]").expect("canada");
     let end = start + text[start..].find("\n\n").expect("its blank line");
     let block = replace_once(
         &text[start..end],
-        "consumer_goods = 785,",
+        "consumer_goods = 722,",
         "consumer_goods = 1000,",
     );
     let changed = format!("{}{block}{}", &text[..start], &text[end..]);
@@ -3052,7 +3054,7 @@ fn imports_follow_each_product() {
         .iter()
         .map(|s| (s.site_id, s.location))
         .collect();
-    for (good, share, pinned_under) in [("food", 1_190_u64, 0_u32), ("consumer_goods", 4_626, 1)] {
+    for (good, share, pinned_under) in [("food", 1_186_u64, 0_u32), ("consumer_goods", 4_610, 0)] {
         // A workplace that sells the good for want of a shop in its place, and whose recipe takes it, has two needs
         // of it whose shares abroad are one row, each rounded down: its row abroad may be one unit under.
         let commodity = &policy.commodities[good];
@@ -3180,8 +3182,8 @@ fn the_fixture_sends_no_equipment_abroad_by_share() {
     let catalog = CATALOG.get_or_init(|| {
         captured_text(&replace_once(
             fixture_text(),
-            "equipment = 2960, food = 1190,",
-            "equipment = 0, food = 1190,",
+            "equipment = 2960, food = 1186,",
+            "equipment = 0, food = 1186,",
         ))
     });
     let equipment = productive_equipment(catalog);
@@ -3254,9 +3256,9 @@ fn places_and_digest(catalog: &CapturedEconomicCatalog) -> (usize, usize, String
 }
 
 const FIXTURE_PLACES: usize = 187;
-const FIXTURE_PARTS: usize = 316;
+const FIXTURE_PARTS: usize = 187;
 const FIXTURE_PARTS_DIGEST: &str =
-    "29cccf2e041bd684378f06673c413cbfffed5674bf299c7eb1e37881c2b52738";
+    "da5754911be533f71c201f1be0ab511dadbc0532918ff58219cf10bfa0514d73";
 
 #[test]
 fn the_fixture_keeps_its_places() {
@@ -3270,16 +3272,16 @@ fn the_fixture_keeps_its_places() {
 #[test]
 fn the_map_does_not_follow_the_food_recipe() {
     let text = std::str::from_utf8(FIXTURE).expect("the fixture is text");
-    // The food recipe's batch (5,000 units in 124 hours) and the food need (28 a person) as the text has
-    // them, each replaced by another. The new batch is made far more productive (12 hours for 5,000 units, about
+    // The food recipe's batch (2,000 units in 50 hours) and the food need (28 a person) as the text has
+    // them, each replaced by another. The new batch is made far more productive (5 hours for 2,000 units, about
     // ten times the units an hour), because a less productive one is now UnderCost at the nation's wage (O5, Task 14b).
-    let recipe = "labor_hours_per_batch = 124\nmargin_bps = 1756\noutput = \"food\"\noutput_units_per_batch = 5000\n";
+    let recipe = "labor_hours_per_batch = 50\nmargin_bps = 1734\noutput = \"food\"\noutput_units_per_batch = 2000\n";
     let need = "[[household_needs]]\nbasis = \"persons\"\ngood = \"food\"\nunits_per_basis = 28\n";
     let changed = replace_once(
         &replace_once(
             text,
             recipe,
-            "labor_hours_per_batch = 12\nmargin_bps = 1756\noutput = \"food\"\noutput_units_per_batch = 5000\n",
+            "labor_hours_per_batch = 5\nmargin_bps = 1734\noutput = \"food\"\noutput_units_per_batch = 2000\n",
         ),
         need,
         "[[household_needs]]\nbasis = \"persons\"\ngood = \"food\"\nunits_per_basis = 1\n",
@@ -3504,13 +3506,13 @@ fn country_services_are_bought_across_the_country() {
     // Units of each service dealt out of state, units dealt to a provider at home, and units whose provider is
     // abroad (set aside from both sums; `crossing_rows_fit_their_bounds` holds those rows). They follow the numbers.
     for (key, pinned_out, pinned_dealt, pinned_abroad) in [
-        ("utility", 2_320_534_789_u64, 20_828_791_090_u64, 0_u64),
-        ("leisure", 57_088_005, 1_011_960_494, 0),
+        ("utility", 2_130_971_945_u64, 20_687_487_113_u64, 0_u64),
+        ("leisure", 56_208_141, 1_007_001_103, 0),
         (
             "business_services",
-            16_277_934_449,
-            118_318_988_280,
-            4_253_254_365,
+            18_755_314_487,
+            120_166_756_231,
+            4_461_697_131,
         ),
     ] {
         let (with, providers, without, all) = custom_of(catalog, &policy, key);
@@ -3848,8 +3850,8 @@ fn no_household_crosses() {
     println!("{checked} household rows of {CROSSING_KEY}");
 }
 
-const CROSSING_SERVICE_INPUTS: usize = 25_198;
-const CROSSING_CONNECTIONS: usize = 34_467;
+const CROSSING_SERVICE_INPUTS: usize = 15_353;
+const CROSSING_CONNECTIONS: usize = 20_881;
 
 #[test]
 fn crossing_rows_fit_their_bounds() {
@@ -4264,7 +4266,7 @@ fn the_dealing_of_goods_fits_its_bounds() {
     println!("restocking rows, supplier routes, route stages, memberships: {counts:?}; {pools} hundredths of a pool a stage on mean");
     assert!(counts.0 <= 262_144 && counts.1 <= 262_144);
     assert!(counts.2 <= 65_536 && counts.3 <= 262_144);
-    assert_eq!(counts, (64_071, 71_703, 10_030, 56_896));
+    assert_eq!(counts, (38_264, 42_884, 8_773, 50_080));
 }
 
 // ---- Task 14b: own prices, the shop's paid price and the refusal under cost ----
@@ -4507,7 +4509,7 @@ fn a_public_provider_posts_the_scenario_s_fee() {
 fn a_product_under_cost_is_refused() {
     let text = replace_once(
         fixture_text(),
-        "label = \"Food for one person for a day\"\nmaximum_price_micros = 6940368\nminimum_price_micros = 433773\nopening_price_micros = 1735092\nprice_step_micros = 43377\n",
+        "label = \"Food for one person for a day\"\nmaximum_price_micros = 7143880\nminimum_price_micros = 446492\nopening_price_micros = 1785970\nprice_step_micros = 44649\n",
         "label = \"Food for one person for a day\"\nmaximum_price_micros = 1\nminimum_price_micros = 1\nopening_price_micros = 1\nprice_step_micros = 1\n",
     );
     match capture_text(&text) {

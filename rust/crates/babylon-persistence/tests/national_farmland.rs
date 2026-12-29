@@ -5,7 +5,8 @@ use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_graph::substrate::{GraphSubstrate, NodeId};
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_persistence::economic_catalog::{
-    self, CapturedEconomicCatalog, EconomicCatalogError, ModRules, SourceArtifactKind,
+    self, CapturedEconomicCatalog, EconomicCatalogError, EconomicSiteSeed, ModRules,
+    SourceArtifactKind,
 };
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::national_economy;
@@ -164,14 +165,34 @@ fn every_place_with_farms_opens_on_land_that_they_hold_whole() {
         );
         farms += holders.len();
     }
+    // Whoever plans to grow food holds land, but where the record has no farmland: Alaska, the capital and the islands
+    // of the Pacific.
     let food = national_economy::commodity_good_id("food");
-    let made: usize = live
-        .catalog()
-        .process_outputs
+    let catalog = capture(AS_SHIPPED, &ModRules::default()).expect("the game captures");
+    let opening = catalog.opening();
+    let recipes: BTreeSet<_> = opening
+        .recipes
         .iter()
-        .filter(|output| output.good_id == food)
-        .count();
-    assert!(farms <= made && farms * 10 >= made * 9, "{farms} of {made}");
+        .filter(|recipe| recipe.output.good_id == food)
+        .map(|recipe| recipe.id)
+        .collect();
+    let grows = |site: &&EconomicSiteSeed| {
+        site.processes
+            .iter()
+            .any(|process| recipes.contains(&process.recipe) && process.planned_batches > 0)
+    };
+    let (landed, landless): (Vec<_>, Vec<_>) = opening
+        .sites
+        .iter()
+        .filter(grows)
+        .map(|site| site.location)
+        .partition(|at| farmland::land_code(*at).is_some_and(|code| lands.contains_key(&code)));
+    assert_eq!(farms, landed.len());
+    for at in landless {
+        let at = at.to_string();
+        let known = ["county:02", "county:11", "dependency:"];
+        assert!(known.iter().any(|place| at.starts_with(place)), "{at}");
+    }
 }
 
 /// No change to the game's defines.

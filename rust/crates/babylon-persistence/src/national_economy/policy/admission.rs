@@ -13,6 +13,7 @@ use super::{
     InitialAgeDistribution, NationalGamePolicy, NationalGamePolicyError, OwnershipIssuer,
     MAX_POLICY_BYTES, MAX_POLICY_BYTES_SCHEMA_8,
 };
+use crate::national_economy::grain::NationalCommutePolicy;
 use crate::national_economy::grain::NationalGrainError;
 use crate::national_economy::grain::NationalGrainGeneration;
 use crate::national_economy::grain::NationalGrainPolicy;
@@ -2357,11 +2358,20 @@ struct RawGrain {
     access_capacity: String,
     capacity_refinement: String,
     basis: Option<RawMapBasis>,
+    commutes: Option<NationalCommutePolicy>,
 }
 fn grain(raw: &RawGrain) -> Result<NationalGrainPolicy, Error> {
     use babylon_kernel::geography::CountyGeoid;
-    if raw.generation != "state_faf_reserve_positions" {
-        return Err(Error::Grain(NationalGrainError::UnsupportedGeneration));
+    let generation = match raw.generation.as_str() {
+        "state_faf_reserve_positions" => NationalGrainGeneration::StateFafReservePositions,
+        "state_faf_regions" => NationalGrainGeneration::StateFafRegions,
+        _ => return Err(Error::Grain(NationalGrainError::UnsupportedGeneration)),
+    };
+    // A commute joins two regions, so it needs regions that are not split.
+    if raw.commutes.is_some_and(|commutes| commutes.kept == 0)
+        || (raw.commutes.is_some() && generation != NationalGrainGeneration::StateFafRegions)
+    {
+        return Err(Error::Profile("national commutes".into()));
     }
     if raw.evidence_class != "Designed"
         || raw.hub_selection != "largest_observed_population_then_geoid"
@@ -2385,7 +2395,8 @@ fn grain(raw: &RawGrain) -> Result<NationalGrainPolicy, Error> {
         return Err(Error::Profile("protected national counties".into()));
     }
     Ok(NationalGrainPolicy {
-        generation: NationalGrainGeneration::StateFafReservePositions,
+        generation,
         protected_counties,
+        commutes: raw.commutes,
     })
 }

@@ -1223,3 +1223,11 @@ status = "not-built"
 effect = "Doctrine tags change what the organization can do."
 reason = "Tags are acquired, but no tag has a source of effect yet."
 tracking = "wiring workstream (no PER issue yet)"
+
+[[subsystem]]
+id = "feature/commutes-between-regions"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-persistence/src/national_economy/grain/commute.rs::apply"
+consumer = "rust/crates/babylon-client/src/wiki/cards/county_commutes.rs::render"
+effect = "A new game opens with people who live in one region and work in another, at the Census Bureau's counts; everyone who looks for work looks in each region their neighbors work in, and a county's page shows who comes in, who goes out and where the pay goes."

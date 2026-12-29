@@ -33,9 +33,10 @@ F = Fraction
 # digest has moved since: a county relief session takes one hour, not two (PER-371); the
 # organizer section took its doctrine terms (PER-403); and a member's dues are the pay fight's
 # share of its pay, not a flat figure of the organizer section (ADR348 R5); and the organizer's
-# neighbourhood names the county commission district it votes in (ADR364 R4).
+# neighbourhood names the county commission district it votes in (ADR364 R4); and the grain keeps
+# its regions whole, with the commutes between them (D261225-people-live-region-work-another).
 FACT_LINES_SHA256 = "0ce653990e2c874956df07ac48c0dd3e2248fe427e03ca21f7ff78c1adc1bcf1"
-HAND_MADE_SHA256 = "c0a9fa1e24d448bc8d740af4872b560fb84449f32cf87614781f4e86ad644946"
+HAND_MADE_SHA256 = "f7cfd27d85a826e6625f24fb6b00b045a5679ac59b0a371a21821c8909afb684"
 TEMPLATE_TEXT = mk.TEMPLATE.read_text(encoding="utf-8")
 SETTINGS = r.Settings()
 

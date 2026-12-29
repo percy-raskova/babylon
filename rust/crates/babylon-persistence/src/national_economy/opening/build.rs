@@ -22,6 +22,7 @@ use crate::economic_catalog::{
 };
 use crate::national_ages::NationalAgeReference;
 use crate::national_cohorts::NationalCohortReference;
+use crate::national_commuting::NationalCommutingReference;
 use crate::national_counties::NationalCountyReference;
 use crate::national_economy::homes::HomesOpening;
 use crate::national_household_allocation::{HouseholdAllocationError, HouseholdBudgetKey};
@@ -160,6 +161,8 @@ pub struct NationalOpeningPolicy<'a> {
     pub ages: Option<&'a NationalAgeReference>,
     /// The pay table: `Some` exactly when the policy's trades are the twelve.
     pub pay: Option<&'a NationalTradePayReference>,
+    /// Who works where: read when the policy keeps commutes between regions.
+    pub commuting: Option<&'a NationalCommutingReference>,
     pub source_hash: [u8; 32],
 }
 
@@ -182,6 +185,7 @@ pub fn build_national_opening(
         source_hash: policy_source_hash,
         ages,
         pay,
+        commuting,
     } = captured_policy;
     if u64::from(transport.period_days()) != policy.period_days
         || pay.is_some() != (policy.trades == TradeSet::Twelve)
@@ -229,6 +233,7 @@ pub fn build_national_opening(
         allocation,
         &household_budgets,
         &time_controls,
+        commuting,
     )?;
     match (&policy.household_lifecycle, ages) {
         (Some(terms), Some(reference)) => super::lifecycle::wire(
@@ -261,6 +266,7 @@ impl<'a> Builder<'a> {
         allocation: ResidentWorkplaceAllocation,
         household_budgets: &NationalHouseholdAllocation,
         time_controls: &NationalHouseholdTimeAllocation,
+        commuting: Option<&NationalCommutingReference>,
     ) -> Result<NationalOpening> {
         let mut builder = self;
         let policy = builder.policy;
@@ -283,6 +289,7 @@ impl<'a> Builder<'a> {
             policy,
             &membership,
             builder.pay,
+            commuting,
         )
         .map_err(NationalOpeningError::Grain)?;
         let companies = policy

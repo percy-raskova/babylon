@@ -76,6 +76,8 @@ source_roles:
   national_ages: 36
   # Kind 37 is captured only under national policy schema 8; kinds 6 and 11 hold that set's table and mapping.
   national_trade_pay: 37
+  # Kind 38 is captured only where a national policy keeps commutes between regions (grain.commutes, ADR550).
+  national_commuting: 38
 admission:
   compilers: [national-world-v7, national-world-v8, national-world-v9, national-world-v10, national-world-v11,
               national-world-v12, national-world-v13, national-company-scale-v1, national-company-scale-v2,
@@ -83,6 +85,9 @@ admission:
   national_identity: {scenario: economy/national-world, preset: national-world, compiler: national-world-v12}
   national_twelve_trades: A national policy of schema 8 compiles as national-world-v13. It captures the version 2
     cohort table and mapping as kinds 6 and 11 and the pay table as kind 37; under schema 7 and earlier kind 37 is
+    unexpected and the sources keep every byte.
+  national_commutes: A national policy whose grain keeps commutes between regions (grain.commutes, with the
+    generation state_faf_regions) captures the county commuting table as kind 38; under any other policy kind 38 is
     unexpected and the sources keep every byte.
   national_age_source: The national lifecycle requires a captured age table and exact resident and age-16-plus
     county controls.

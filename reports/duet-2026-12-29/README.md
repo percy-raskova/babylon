@@ -18,6 +18,40 @@ orders from founding in memory. They omit the database and most screen data.
 They cannot establish whether the window, the installer or a fresh database
 restart works.
 
+## Open check on the Wayne branch
+
+Commit `0fe9557f01ef8364549dca9b65fcd6fd6458dea8` is work in progress.
+The five code branches went to GitHub under a one-time exception after
+the Rust development check failed. No merge approval follows from this push.
+
+The catalog matched. The foundation built with seed 319 differed in
+[`national_household_units.rs` at line 5329](https://github.com/percy-raskova/babylon/blob/0fe9557f01ef8364549dca9b65fcd6fd6458dea8/rust/crates/babylon-persistence/tests/national_household_units.rs#L5329).
+The test still checks both values.
+
+| SHA-256 | Value |
+| --- | --- |
+| Catalog, expected and observed | `170578099446078b880d060001947e67d0cc7b5ddc6fe683834a8947184c72fc` |
+| Foundation, expected | `94e1ba5fb189298ad54ce5b9c880b7ffb39b9b75dbc63625a97d34785916632a` |
+| Foundation, observed | `463f3444648a2d76a6ea780ecb6fe7a9764cd7e66af9932b3afdc8e16cc7fd2f` |
+
+Run this check in the Wayne checkout from `rust/`.
+
+```sh
+cargo test --locked -p babylon-persistence --test national_household_units \
+  a_side_file_with_no_demand_row_keeps_every_byte_of_the_dealt_opening -- --exact --nocapture
+```
+
+Compare the opening balances before and after `efc6fe3e4`. That change
+routes grants through public accounts and advances the first payment
+from the reserve. The fixture has 114 place grants. It reads
+`national-rebuilt/defines.toml` and `support/shared_only_side.toml`.
+Verify the cause and reproduce the balance change before updating any
+expected value. Rerun the development check before treating it as green.
+
+Of 9,234 selected tests, 7,003 passed and one assertion failed. Stopping
+the failed run interrupted three tests and left 2,227 unrun. The runner
+also skipped 248 tests outside that selection.
+
 ## Reproduce a run
 
 From this report directory, check the files and save its absolute path.

@@ -2287,9 +2287,9 @@ fn approach_text(
         choice,
         OrganizerChoice::Hold | OrganizerChoice::PauseStanding | OrganizerChoice::ResumeStanding
     );
-    if choice == scope.client.choice() && routine {
+    if choice == scope.client.plan() && routine {
         copy::terms(view, term)
-    } else if choice == scope.client.choice() {
+    } else if choice == scope.client.plan() {
         format!(
             "{}\n\nMore on our plan\n{}",
             copy::terms(view, term),
@@ -2353,7 +2353,7 @@ fn paint_text(
                     .is_some_and(|value| value.command.choice == *choice)
                 {
                     "SET".into()
-                } else if scope.client.choice() == *choice {
+                } else if scope.client.plan() == *choice {
                     comparison
                         .as_ref()
                         .and_then(|v| v.all_practices.iter().find(|p| p.choice == *choice))
@@ -2401,7 +2401,7 @@ fn paint_text(
 
 fn button_selected(action: OrganizerAction, client: &OrganizerClient) -> bool {
     match action {
-        OrganizerAction::Choose(choice) => choice == client.choice(),
+        OrganizerAction::Choose(choice) => choice == client.plan(),
         OrganizerAction::SetSceneMode(mode) => mode == client.scene_mode,
         OrganizerAction::SelectSubject(subject) => Some(subject) == client.selected_subject,
         OrganizerAction::ChooseRosterSlot(slot) => super::county::slot_selected(client, slot),

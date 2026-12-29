@@ -233,7 +233,12 @@ pub(super) enum ChoiceAvailability {
     Busy,
     /// An answer to what we just asked is on its way.
     Waiting,
+    /// This act is the order that is set.
     Accepted {
+        resolves_period: u64,
+    },
+    /// An order is set, and it is another act.
+    OtherSet {
         resolves_period: u64,
     },
     Refused(OrganizerRefusal),
@@ -268,6 +273,7 @@ pub(super) struct PracticeChoice<'a> {
 
 #[derive(Debug)]
 pub(super) struct ChoiceComparison<'a> {
+    /// Our plan: the order that is set, or the draft where none is.
     pub draft_choice: OrganizerChoice,
     pub alternatives: [PracticeChoice<'a>; 2],
     pub all_practices: [PracticeChoice<'a>; ALL_PRACTICES.len()],
@@ -283,7 +289,7 @@ pub(super) fn comparison<'a>(
     if view.period != session.viewed_tick {
         return None;
     }
-    let draft_choice = client.choice();
+    let draft_choice = client.plan();
     let alternative = if draft_choice == OrganizerChoice::Hold {
         if practice(client, view, session, OrganizerChoice::Reinforce).availability
             == ChoiceAvailability::Reviewable
@@ -639,8 +645,11 @@ fn availability(
         return ChoiceAvailability::Complete;
     }
     if let Some(commitment) = &client.commitment {
-        return ChoiceAvailability::Accepted {
-            resolves_period: commitment.resolves_period,
+        let resolves_period = commitment.resolves_period;
+        return if commitment.command.choice == choice {
+            ChoiceAvailability::Accepted { resolves_period }
+        } else {
+            ChoiceAvailability::OtherSet { resolves_period }
         };
     }
     if !client.available(session) {
@@ -954,8 +963,8 @@ mod tests {
     use babylon_persistence::runtime_session::OrganizerAidFunding;
     use babylon_persistence::runtime_session::OrganizerAllocation;
     use babylon_persistence::runtime_session::{
-        OrganizerAidOption, OrganizerAidPending, OrganizerAidTransportPreview, OrganizerOutcome,
-        OrganizerPartnerResponse, OrganizerPreview, OrganizerReport,
+        OrganizerAidOption, OrganizerAidPending, OrganizerAidTransportPreview, OrganizerCommitment,
+        OrganizerOutcome, OrganizerPartnerResponse, OrganizerPreview, OrganizerReport,
     };
     use babylon_persistence::runtime_session::{OrganizerStrikeCall, OrganizerStrikeNotice};
 
@@ -1057,6 +1066,37 @@ mod tests {
             client.selected_subject,
             Some(OrganizerSubject::Collective(90))
         );
+    }
+
+    /// A reopened game holds the order that was set and no draft of it, and Advance plays that order.
+    #[test]
+    fn a_saved_order_is_our_plan_when_the_game_reopens_and_no_other_act_is_set() {
+        let (mut client, session) = super::super::tests::ready();
+        let canvass = OrganizerChoice::Canvass { site: 7 };
+        client.commitment = Some(OrganizerCommitment {
+            command: client
+                .make_command(&session, canvass)
+                .expect("the fixture command builds"),
+            resolves_period: 4,
+            commitment_id: [4; 32],
+        });
+        assert_eq!(client.choice(), OrganizerChoice::Hold, "no draft is kept");
+        let cards = comparison(&client, &session).expect("current terms are available");
+        assert_eq!(cards.draft_choice, canvass);
+        let words = |card: &PracticeChoice<'_>| {
+            super::super::workspace_copy::availability(card.availability)
+        };
+        assert_eq!(cards.alternatives[0].choice, canvass);
+        assert_eq!(words(&cards.alternatives[0]), "Set for period 4");
+        assert_eq!(cards.alternatives[1].choice, OrganizerChoice::Hold);
+        for card in cards.alternatives[1..].iter().chain(&cards.all_practices) {
+            assert_eq!(
+                words(card),
+                "Something else is set for period 4",
+                "{:?} is not the order",
+                card.choice
+            );
+        }
     }
 
     #[test]

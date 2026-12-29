@@ -748,9 +748,7 @@ fn paint_cards(
                         let status = if ours { "OUR PLAN" } else { "OR INSTEAD" };
                         let standing = match term.availability {
                             // Only the plan is set; the other card is what it was chosen over.
-                            ChoiceAvailability::Accepted { .. } if !ours => {
-                                "The other is set".to_owned()
-                            }
+                            ChoiceAvailability::OtherSet { .. } => "The other is set".to_owned(),
                             availability if ours => copy::plan_standing(availability, term.choice),
                             availability => copy::availability(availability),
                         };

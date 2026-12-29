@@ -522,6 +522,14 @@ impl OrganizerClient {
             .map_or(OrganizerChoice::Hold, |draft| draft.choice)
     }
 
+    /// Our plan for the next period: the order that is set, or the draft where none is. A reopened game holds a set
+    /// order and no draft of it.
+    pub(super) fn plan(&self) -> OrganizerChoice {
+        self.commitment
+            .as_ref()
+            .map_or_else(|| self.choice(), |order| order.command.choice)
+    }
+
     pub(super) fn available(&self, session: &ObserverSession) -> bool {
         session.organizer_enabled
             && session.phase == SessionPhase::Ready

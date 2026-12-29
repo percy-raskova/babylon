@@ -34,7 +34,19 @@ R4. Every branch of one campaign still draws from the same seed (ADR329).
 
 ## Measured
 
-MEASURED
+Six games of a newcomer who does only what the home screen's plan says, on dev d466aaa4b, one for each number. The
+target was the same in all six: Wayne County's household services, the families who hire people.
+
+| Number | Called | Settled | Result | Raise |
+| --- | --- | --- | --- | --- |
+| 319 | turn 10 | turn 12 | won | 20% |
+| 482913 | turn 10 | turn 12 | won | 20% |
+| 150726 | turn 10 | turn 12 | won | 20% |
+| 667204 | turn 10 | turn 12 | won | 20% |
+| 215988 | turn 10 | turn 12 | won | 20% |
+| 774401 | turn 10 | turn 12 | won | 17.5% |
+
+So a newcomer can win within fifteen turns under dice that nobody picked. No turn was refused.
 
 ## Not chosen
 

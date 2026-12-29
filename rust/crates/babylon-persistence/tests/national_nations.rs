@@ -11,11 +11,13 @@ use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_graph::stable_element::StableElementKey;
 use babylon_graph::substrate::{GraphSubstrate, NodeId};
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
+use babylon_material_circuit::AccountId;
 use babylon_persistence::economic_catalog::{self, CapturedEconomicCatalog, ModRules};
 use babylon_persistence::identity::CampaignId;
 use babylon_tick::material_replay::MaterialReplaySession;
-use babylon_tick::material_world::{self, PlaceMoves};
+use babylon_tick::material_world::{self, MaterialTickReceipts, PlaceMoves};
 use babylon_tick::nations::{self, CUT, LIBERATION_HOURS, NATION, NATION_BODY, SETTLER_PROGRAM};
+use babylon_tick::owners_council::{COUNCIL_PAID, OWNERS_COUNCIL};
 use babylon_tick::replay_session::ReplayCommitDisposition;
 use std::collections::BTreeMap;
 use std::time::Instant;
@@ -46,6 +48,19 @@ const FASCISTS_IN_POWER: &str = r#"(rule mod-test/fascists-in-power
   (bindings (binding step :field settler-program/step-bps))
   (when #t)
   (effects (update-node self settler-program/cut-bps (set (* step 5)))))
+"#;
+
+/// A mod under which the county sets a twentieth of its police force's pay aside each period, so that a test needs no
+/// movement to press it (ADR484).
+const PRESSED: &str = r#"(rule mod-test/pressed
+  :role mechanic
+  :evidence designed
+  :material-basis "A test mod: the county is pressed from the start."
+  :fuel 64
+  (anchor :after ooda)
+  (bindings (binding step :field owners-council/step-bps))
+  (when #t)
+  (effects (update-node self owners-council/set-aside-bps (set (* step 5)))))
 "#;
 
 type Session = MaterialReplaySession<HypergraphStore>;
@@ -178,7 +193,8 @@ fn say(live: &Session, period: u64) {
     }
 }
 
-fn step(live: &mut Session) {
+/// Close one period, and hand back its receipts.
+fn step(live: &mut Session) -> MaterialTickReceipts {
     let started = Instant::now();
     let (config, state) = (
         live.material().organizer_config().expect("the organizer"),
@@ -225,6 +241,7 @@ fn step(live: &mut Session) {
         live.completed_tick(),
         started.elapsed()
     );
+    receipts
 }
 
 /// The opening's groups are the game's and not the census's, so a nation's count may stand a little off its source.
@@ -321,4 +338,49 @@ fn the_settler_program_moves_relief_and_no_new_money() {
         };
         assert_eq!((taken, paid), expected, "{named}");
     }
+}
+
+/// ADR484: the contracts come out of what the county pays the workplace of its police, to the last micro, and go to the
+/// owners among the oppressed nations' people. Nobody of the player's organization is touched.
+#[test]
+fn a_pressed_county_buys_the_owners_out_of_its_police_force_s_pay() {
+    let mods = ModRules::from_files(vec![("pressed.bsl".into(), PRESSED.as_bytes().to_vec())])
+        .expect("the mod reads as rules");
+    let mut live = session("adjusted/national-owners-council", &mods);
+    let quiet = step(&mut live);
+    let paid = |close: &MaterialTickReceipts| -> i128 {
+        let rows = close.public_programs.iter();
+        rows.filter(|row| row.program.as_str() == "county_contracts")
+            .map(|row| {
+                assert_eq!(row.paid, row.due, "a contract is paid whole");
+                row.paid.micro_units()
+            })
+            .sum()
+    };
+    assert_eq!(paid(&quiet), 0, "nothing is set aside as the game opens");
+    let bought = step(&mut live);
+    let police = &live.material().city_pd().expect("City PD").config;
+    let contracts = paid(&bought);
+    let grants = bought.public_budgets.iter();
+    let short: i128 = grants
+        .filter(|row| {
+            matches!(row.recipient, AccountId::Site(site) if site.as_bytes() == police.payroll_site_account_id)
+        })
+        .map(|row| row.unfunded.micro_units())
+        .sum();
+    println!("CONTRACTS {contracts} micros, the office is short {short}");
+    assert!(contracts > 0 && contracts <= police.payroll_micros / 20);
+    assert!(short >= contracts, "the workplace gets that much less");
+    let graph = live.graph_session().graph();
+    let council = graph.nodes(OWNERS_COUNCIL)[0];
+    let (owners, since) = (
+        count(graph, council, "owners-council/people"),
+        count(graph, council, "owners-council/since"),
+    );
+    assert!(owners > 0 && since == 2, "{owners} owners since {since}");
+    let on_page = graph.node_attribute_currency(council, COUNCIL_PAID);
+    assert_eq!(on_page.expect("an amount").micro_units(), contracts);
+    let hours = |body| count(graph, body, LIBERATION_HOURS);
+    let liberation: i64 = graph.nodes(NATION_BODY).into_iter().map(hours).sum();
+    assert_eq!(count(graph, council, "owners-council/pressure"), liberation);
 }

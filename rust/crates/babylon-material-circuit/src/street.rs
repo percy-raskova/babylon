@@ -194,6 +194,8 @@ impl Book {
             self.groups[at].spent = paid;
             purses[at] -= paid;
             for (to, amount) in shared(paid, &payees)?.into_iter().enumerate() {
+                // The next buyer pays what is still owed, so rounding never pays anyone twice.
+                payees[to] -= amount;
                 let seller = match self.groups.get_mut(to) {
                     Some(row) => {
                         row.earned += amount;
@@ -232,14 +234,14 @@ impl Book {
             let amount = amount.min(tills[at]).max(0);
             self.from_shops += amount;
             let shop = AccountId::Site(self.shops[at].0);
-            self.hand_out(shop, amount, &wants, payments)?;
+            self.hand_out(shop, amount, &mut wants, payments)?;
         }
         let homes: Vec<i128> = self.groups.iter().map(|row| row.homes.into()).collect();
         for (at, amount) in shared(wanted - from_shops, &homes)?.into_iter().enumerate() {
             let amount = amount.min(purses[at]).max(0);
             self.groups[at].robbed = amount;
             let victim = AccountId::Household(self.groups[at].principal);
-            self.hand_out(victim, amount, &wants, payments)?;
+            self.hand_out(victim, amount, &mut wants, payments)?;
         }
         Ok(())
     }
@@ -248,10 +250,12 @@ impl Book {
         &mut self,
         victim: AccountId,
         amount: i128,
-        wants: &[i128],
+        wants: &mut [i128],
         payments: &mut Payments,
     ) -> Result<()> {
-        for (row, amount) in self.groups.iter_mut().zip(shared(amount, wants)?) {
+        let shares = shared(amount, wants)?;
+        for ((row, left), amount) in self.groups.iter_mut().zip(wants).zip(shares) {
+            *left -= amount;
             row.took += amount;
             pay(payments, Kind::Theft, victim, row.principal, amount);
         }

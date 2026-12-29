@@ -229,6 +229,7 @@ impl ObserverSession {
         self.content_hash = None;
         self.world_hash = None;
         self.foundation_digest = None;
+        self.seed = None;
         self.error = None;
         self.lifecycle.last_error = None;
         self.pause_playback();

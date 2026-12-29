@@ -9,7 +9,7 @@ meta:
     an optional Wayne relief hearing, and an optional county review contact
 
 encoding:
-  runtime_session_protocol_version: 25
+  runtime_session_protocol_version: 26
   outer: exact_ASCII_domain_then_NUL_then_canonical_UTF8_JSON
   version: config_and_state_schema_version_12_where_present
   current_domains: {config: "babylon.organizer-config.v12\0", state: "babylon.organizer-state.v10\0",

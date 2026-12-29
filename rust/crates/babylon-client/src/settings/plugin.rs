@@ -5,6 +5,7 @@ use bevy::prelude::*;
 
 use super::page::{self, LanePoll, SettingInput};
 use super::store::{self, SettingsStore};
+use crate::game_dice::NextDice;
 use crate::navigation::GodMode;
 use crate::observer_audio::ObserverAudioSettings;
 use crate::observer_focus::ObserverFocusSystems;
@@ -22,6 +23,7 @@ impl Plugin for SettingsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<SettingsStore>()
             .init_resource::<LanePoll>()
+            .init_resource::<NextDice>()
             .add_message::<SettingInput>()
             .add_systems(Startup, apply_at_launch)
             .add_systems(
@@ -32,7 +34,7 @@ impl Plugin for SettingsPlugin {
                 Update,
                 (
                     page::fill_slots,
-                    (page::arrow_keys, page::apply_inputs)
+                    (page::arrow_keys, page::type_dice, page::apply_inputs)
                         .chain()
                         .in_set(ObserverSet::Input)
                         .before(crate::observer_ui::keyboard),

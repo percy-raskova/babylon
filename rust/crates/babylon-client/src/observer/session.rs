@@ -83,6 +83,8 @@ pub struct ObserverSession {
     pub content_hash: Option<String>,
     pub world_hash: Option<String>,
     pub foundation_digest: Option<String>,
+    /// The number the open campaign's dice are rolled from.
+    pub seed: Option<i64>,
     pub phase: SessionPhase,
     pub playing: bool,
     pub organizer_enabled: bool,
@@ -112,6 +114,7 @@ impl ObserverSession {
             content_hash: None,
             world_hash: None,
             foundation_digest: None,
+            seed: None,
             phase: SessionPhase::Connecting,
             playing: false,
             organizer_enabled: false,

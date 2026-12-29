@@ -15,6 +15,7 @@ mod county_palette;
 pub mod decision_surface;
 pub mod dossier;
 mod economy_status;
+mod game_dice;
 mod household_names;
 mod human_numbers;
 pub mod kit_surface;

@@ -7,6 +7,8 @@
 //! the same resources, and the file follows whichever way a setting changed.
 
 use bevy::ecs::system::SystemParam;
+use bevy::input::keyboard::{Key, KeyboardInput};
+use bevy::input::ButtonState;
 use bevy::input_focus::InputFocus;
 use bevy::picking::hover::Hovered;
 use bevy::picking::pointer::PointerButton;
@@ -19,6 +21,7 @@ use super::file::{InterfaceSize, ModelDevice, Percent, PlayerSettings};
 use super::lane_status::{self, LaneReading};
 use super::store::{self, SettingsStore};
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
+use crate::game_dice::NextDice;
 use crate::navigation::{GodMode, Navigate, Navigation, Perspective};
 use crate::observer::ObserverSession;
 use crate::observer_audio::ObserverAudioSettings;
@@ -58,6 +61,8 @@ pub(crate) enum SettingKey {
     DecisionModel,
     /// Where the engine runs the decision model.
     ModelDevice,
+    /// The number the next new game's dice are rolled from. Typed, and never written to the file.
+    NextDice,
     /// God mode.
     GodMode,
     /// Every setting back to its default.
@@ -77,6 +82,7 @@ impl SettingKey {
             Self::MusicTrack => "Next in-game track [J]",
             Self::DecisionModel => "City PD uses the decision model",
             Self::ModelDevice => "Run the model on",
+            Self::NextDice => "Dice number of the next new game",
             Self::GodMode => "God mode",
             Self::RestoreDefaults => "Restore defaults",
         }
@@ -84,7 +90,7 @@ impl SettingKey {
 }
 
 /// The page's sections in order, each with its rows. "Restore defaults" follows them.
-pub(crate) const SECTIONS: [(&str, &[SettingKey]); 4] = [
+pub(crate) const SECTIONS: [(&str, &[SettingKey]); 5] = [
     (
         "Display",
         &[
@@ -105,6 +111,7 @@ pub(crate) const SECTIONS: [(&str, &[SettingKey]); 4] = [
         "Decision model",
         &[SettingKey::DecisionModel, SettingKey::ModelDevice],
     ),
+    ("New game", &[SettingKey::NextDice]),
     ("Debug", &[SettingKey::GodMode]),
 ];
 
@@ -244,6 +251,8 @@ pub(crate) struct PageFacts {
     pub track_title: &'static str,
     /// The in-game track's place in the soundtrack, from 0.
     pub track: usize,
+    /// The number typed for the next new game's dice.
+    pub dice: NextDice,
 }
 
 /// The value a row shows.
@@ -275,6 +284,7 @@ pub(crate) fn value_text(key: SettingKey, facts: &PageFacts) -> String {
             ModelDevice::Cpu => "CPU".to_owned(),
             ModelDevice::Gpu => "GPU".to_owned(),
         },
+        SettingKey::NextDice => facts.dice.words(),
         SettingKey::GodMode => on_off(settings.debug.god_mode == GodMode::On),
         SettingKey::RestoreDefaults => String::new(),
     }
@@ -304,6 +314,7 @@ pub(super) struct SettingTargets<'w> {
     audio: ResMut<'w, ObserverAudioSettings>,
     god_mode: ResMut<'w, GodMode>,
     store: ResMut<'w, SettingsStore>,
+    dice: ResMut<'w, NextDice>,
     session: Res<'w, ObserverSession>,
     view: Res<'w, State<Perspective>>,
     commands: MessageWriter<'w, ObserverCommand>,
@@ -340,9 +351,12 @@ impl SettingTargets<'_> {
                     store::apply_display_and_sound(defaults, &mut self.ui, &mut self.audio);
                     self.store.set_decision_model(defaults.decision_model);
                     self.set_god_mode(defaults.debug.god_mode);
+                    self.dice.clear();
                 }
                 return;
             }
+            // A number is typed: a press only puts the keyboard on the row.
+            SettingKey::NextDice => return,
             SettingKey::InterfaceSize => {
                 settings.display.ui_scale = match settings.display.ui_scale {
                     InterfaceSize::Automatic => InterfaceSize::Larger,
@@ -451,6 +465,35 @@ pub(super) fn arrow_keys(
     }
 }
 
+/// Digits typed on the focused dice row make the number of the next new game, and Backspace or Delete takes one off.
+pub(super) fn type_dice(
+    mut typed: MessageReader<KeyboardInput>,
+    focus: Res<InputFocus>,
+    rows: Query<(&SettingControl, &ObserverFocusTarget)>,
+    mut claim: ResMut<ObserverKeyboardClaim>,
+    mut dice: ResMut<NextDice>,
+) {
+    let focused = focus.get().and_then(|entity| rows.get(entity).ok());
+    let here = focused
+        .is_some_and(|(control, target)| control.0 == SettingKey::NextDice && target.available);
+    for input in typed.read() {
+        if !here || input.state != ButtonState::Pressed || claim.claimed(input.key_code) {
+            continue;
+        }
+        let took = match (&input.logical_key, input.key_code) {
+            (_, KeyCode::Backspace | KeyCode::Delete) => {
+                dice.rub_out();
+                true
+            }
+            (Key::Character(text), _) => dice.type_digits(text),
+            _ => false,
+        };
+        if took {
+            claim.claim(input.key_code);
+        }
+    }
+}
+
 /// Enter or Space on a focused row steps it forward.
 pub(super) fn keyboard_activate(
     event: On<ObserverKeyboardActivate>,
@@ -522,6 +565,7 @@ pub(super) struct PageSources<'w> {
     ui: Res<'w, ObserverUiState>,
     audio: Res<'w, ObserverAudioSettings>,
     store: Res<'w, SettingsStore>,
+    dice: Res<'w, NextDice>,
     poll: Res<'w, LanePoll>,
     position: Navigation<'w>,
 }
@@ -559,6 +603,7 @@ pub(super) fn paint(
         settings,
         track_title: sources.audio.track_title(),
         track: sources.audio.track,
+        dice: *sources.dice,
     };
     for (key, mut text) in &mut values {
         text.set_if_neq(Text::new(value_text(key.0, &facts)));
@@ -590,7 +635,7 @@ pub(super) fn paint(
 
 #[cfg(test)]
 mod tests {
-    use super::{PageFacts, SettingKey, Step, EFFECTS_LEVELS, MUSIC_LEVELS};
+    use super::{NextDice, PageFacts, SettingKey, Step, EFFECTS_LEVELS, MUSIC_LEVELS};
     use crate::navigation::{GodMode, Perspective};
     use crate::settings::file::{InterfaceSize, ModelDevice, Percent, PlayerSettings};
 
@@ -634,6 +679,7 @@ mod tests {
             settings,
             track_title: "Ashes",
             track: 1,
+            dice: NextDice::default(),
         };
         let shown = |key, settings| super::value_text(key, &facts(settings));
         assert_eq!(shown(SettingKey::InterfaceSize, settings), "Automatic");

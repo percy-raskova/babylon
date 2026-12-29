@@ -50,6 +50,7 @@ use babylon_graph::state_hash::CanonicalState;
 use babylon_graph::substrate::GraphSubstrate;
 use babylon_graph::working_copy::DetachedCopy;
 
+use babylon_kernel::replay::ReplaySeed;
 use babylon_kernel::tick_content_hash::TickContentHash;
 
 use crate::material_staffing;
@@ -1382,6 +1383,11 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
     #[must_use]
     pub const fn horizon(&self) -> CampaignDuration {
         self.duration.horizon(self.continued)
+    }
+    /// The number this campaign's dice are rolled from.
+    #[must_use]
+    pub const fn rng_seed(&self) -> ReplaySeed {
+        self.graph.rng_seed()
     }
     /// Whether the player chose to keep playing past the final period.
     #[must_use]

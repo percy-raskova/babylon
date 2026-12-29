@@ -32,6 +32,7 @@ use crate::navigation::{Navigate, Navigation, Place, Reach, Screen};
 use crate::observer_ui::{ObserverCommand, ObserverFeedback, ObserverFrame, ObserverUiState};
 
 use crate::atlas::CountyAtlas;
+use crate::game_dice::{self, NextDice};
 use crate::map::{SelectedCounty, UsState};
 use crate::map_economy_lens::{CycleDirection, MapLens, ScopeTransition};
 use crate::observer_audio::ObserverAudioSettings;
@@ -770,6 +771,7 @@ pub(crate) struct CampaignAdmission {
     organizer: bool,
     duration: CampaignDuration,
     continued: bool,
+    seed: i64,
 }
 
 pub(crate) fn admit_campaign(
@@ -785,6 +787,7 @@ pub(crate) fn admit_campaign(
         organizer,
         duration,
         continued,
+        seed,
     } = admission;
     if !duration.horizon(continued).contains(tail.resolve_tick)
         || (continued && duration.final_period().is_none())
@@ -793,6 +796,7 @@ pub(crate) fn admit_campaign(
     }
     state.admitted(request_id, foundation_digest, tail)?;
     state.duration = Some(duration);
+    state.seed = Some(seed);
     state.continuation = Continuation::recorded(continued);
     state.organizer_enabled = organizer;
     state.set_organizer_control_pending(organizer);
@@ -922,6 +926,7 @@ pub(crate) fn apply_response(
             duration,
             continued,
             organizer,
+            seed,
             ..
         } => {
             let admission = CampaignAdmission {
@@ -931,6 +936,7 @@ pub(crate) fn apply_response(
                 organizer,
                 duration,
                 continued,
+                seed,
             };
             admit_campaign(state, refresh, reset, admission)?;
         }
@@ -963,9 +969,7 @@ pub(crate) fn apply_response(
             request_id,
             commitment,
             ..
-        } => {
-            reset.organizer_accepted(state, request_id, commitment)?;
-        }
+        } => reset.organizer_accepted(state, request_id, commitment)?,
         RuntimeSessionResponse::OrganizerWithdrawn {
             request_id,
             commitment,
@@ -1057,6 +1061,7 @@ pub(crate) struct CommandContext<'w> {
     navigate: MessageWriter<'w, Navigate>,
     atlas: Option<Res<'w, CountyAtlas>>,
     selected: Option<Res<'w, SelectedCounty>>,
+    dice: Option<ResMut<'w, NextDice>>,
 }
 
 impl CommandContext<'_> {
@@ -1283,6 +1288,7 @@ pub(crate) fn queue_menu_campaign(command: ObserverCommand, context: &mut Comman
         time,
         position,
         navigate,
+        dice,
         ..
     } = context;
     if pipe.is_none() {
@@ -1305,11 +1311,19 @@ pub(crate) fn queue_menu_campaign(command: ObserverCommand, context: &mut Comman
         RuntimeSessionTarget::New {
             campaign_id: Uuid::new_v4().to_string(),
             preset,
+            seed: game_dice::for_new_game(preset, dice.as_deref()),
         }
     };
+    let founds = matches!(target, RuntimeSessionTarget::New { seed: Some(_), .. });
     if let Err(error) = state.queue_campaign(target) {
         state.fail(error);
-    } else if position.screen() == Screen::Title {
+        return;
+    }
+    // A typed number is for one game. The one after it picks its own again.
+    if let Some(dice) = dice.as_mut().filter(|_| founds) {
+        dice.clear();
+    }
+    if position.screen() == Screen::Title {
         // `Launch` is a state of the title alone. A reopen queued in a game, which only the
         // control protocol can make, sends no intent.
         navigate.write(Navigate::BeginLaunch);

@@ -211,3 +211,60 @@ fn what_people_in_jail_would_have_brought_home_is_lost() {
     assert_eq!(inside.groups[0].earned, 0);
     assert_eq!(inside.groups[0].took, 6 * DOLLAR, "$16 less $10");
 }
+
+#[test]
+fn two_one_micro_payments_preserve_the_sellers_cap_and_supplier_share() {
+    let mut book = street(0);
+    book.groups[0].short = 1;
+    book.groups[0].spends = 1;
+    book.groups[1].spends = 1;
+    book.close(|_| Some(1)).expect("each buyer pays one");
+    assert_eq!(book.groups[0].earned, 1);
+    assert_eq!(book.to_supplier, 1);
+}
+
+#[test]
+fn two_one_micro_losses_do_not_cover_the_first_need_twice() {
+    let mut book = street(0);
+    book.terms.shops_bps = 0;
+    book.terms.taken_bps = 10_000;
+    for group in &mut book.groups {
+        group.homes = 1;
+        group.short = 1;
+        group.spends = 0;
+    }
+    book.close(|_| Some(1)).expect("one from each home");
+    assert_eq!(book.groups[0].took, 1);
+    assert_eq!(book.groups[1].took, 1);
+}
+
+#[test]
+fn rounding_across_small_purses_conserves_every_claim() {
+    for first in 0..=8 {
+        for second in 0..=8 {
+            for lacking in 0..=20 {
+                let mut book = street(0);
+                book.groups[0].short = lacking;
+                book.groups[0].spends = first;
+                book.groups[1].short = 3;
+                book.groups[1].spends = second;
+                book.terms.taken_bps = 10_000;
+                let payments = book.close(|_| Some(20)).expect("covered payments");
+                let closed = &book;
+                let sale: i128 = closed.groups.iter().map(|g| g.spent).sum();
+                let earned: i128 = closed.groups.iter().map(|g| g.earned).sum();
+                let taken: i128 = closed.groups.iter().map(|g| g.took).sum();
+                let robbed: i128 = closed.groups.iter().map(|g| g.robbed).sum();
+                assert_eq!(earned, i128::midpoint(first, second).min(lacking + 3));
+                assert_eq!(sale, earned + closed.to_runners + closed.to_supplier);
+                assert_eq!(closed.to_runners, sale / 4);
+                assert_eq!(taken, robbed + closed.from_shops);
+                for group in &closed.groups {
+                    assert!(group.earned + group.took <= group.short);
+                    assert!(group.spent + group.robbed <= 20);
+                }
+                assert!(payments.iter().all(|((_, a, b), n)| a != b && *n > 0));
+            }
+        }
+    }
+}

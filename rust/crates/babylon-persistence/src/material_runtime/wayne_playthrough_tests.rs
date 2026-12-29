@@ -23,6 +23,8 @@
 //! once more before the runtime does, so a period takes about twice as long, and records whether the receipts it
 //! read are the ones the runtime committed. The report compares each
 //! committed period's graph with the strikes reconstructed from the receipts.
+//! `BABYLON_PLAYTHROUGH_POLICY=county-race` runs for the Wayne County Commission with the programmes and the acts the
+//! Campaign and Government screens offer, and no others (`county_race`).
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
@@ -65,6 +67,8 @@ use crate::identity::CampaignId;
 use crate::organizer_runtime::strike_ledger::{self, StrikeLedger};
 use crate::organizer_runtime::{OrganizerEngagementOffer, OrganizerSnapshot};
 use crate::runtime_session::RuntimeSessionErrorCode;
+
+mod county_race;
 
 /// The campaign of every run: each run has its own database.
 pub(super) const CAMPAIGN: u128 = 0x0026_1631_7036;
@@ -287,6 +291,7 @@ fn offers(snapshot: &OrganizerSnapshot, review_key: Option<PositionKey>) -> Vec<
             allocation: none,
         });
     }
+    out.extend(county_race::offers(snapshot));
     out
 }
 
@@ -1652,6 +1657,9 @@ impl<'a> Player<'a> {
                 "hold: nobody acts",
             );
         }
+        if self.policy == county_race::POLICY {
+            return county_race::choose(line, snapshot, previews);
+        }
         let view = &snapshot.view;
         let period = view.period;
         let held: BTreeSet<String> = view
@@ -2193,6 +2201,7 @@ fn wayne_playthrough() {
             "recruit_close": recruit_record(&runtime),
             "county_close": county_record(&runtime, &snapshot),
             "city_pd_close": city_pd_record(&runtime),
+            "race_close": county_race::record(&runtime),
             "wayne_ranking": wayne_ranking(&runtime, &sites, workplace_site),
             "seconds": {"snapshot": snapshot_s, "previews": offers_s, "advance": advance_s, "turn": turn.elapsed().as_secs_f64()},
         });

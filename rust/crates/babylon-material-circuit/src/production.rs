@@ -1,5 +1,6 @@
 //! The single private production reducer shared by current material transitions.
 
+use crate::adjustment::HiringBound;
 use crate::valuation::CostClose;
 use crate::CompanyBasisAsset;
 use babylon_kernel::currency::Currency;
@@ -731,8 +732,21 @@ fn derive_next_period_production(
     state: &mut MaterialCircuitState,
     inventory: &InventoryLedger,
     next_period: u64,
+    bound: Option<&HiringBound>,
 ) -> Result<(), MaterialCircuitError> {
-    let candidates = next_period_candidates(catalog, state, next_period)?;
+    let mut candidates = next_period_candidates(catalog, state, next_period)?;
+    // A crew stays on the rolls one period longer than its hours are paid. Batches nobody is paid for would still
+    // ask for their services and pay for them, so a workplace that hires for less plans for less too
+    // (`hiring_reads_refused_services`).
+    let reads_refusals = catalog
+        .market_clearing
+        .as_ref()
+        .is_some_and(|policy| policy.hiring_reads_refused_services);
+    if let Some(bound) = bound.filter(|_| reads_refusals) {
+        for row in &mut candidates {
+            row.planned_batches = bound.capped_batches(row.process_id, row.planned_batches);
+        }
+    }
     let allocations = allocate_production_batches(
         catalog,
         state,
@@ -825,9 +839,10 @@ pub(crate) fn derive_shared_production(
     catalog: &MaterialCatalog,
     state: &mut MaterialCircuitState,
     next_period: u64,
+    bound: Option<&HiringBound>,
 ) -> Result<(), MaterialCircuitError> {
     let inventory = planning_inventory(catalog, state, next_period)?;
-    derive_next_period_production(catalog, state, &inventory, next_period)?;
+    derive_next_period_production(catalog, state, &inventory, next_period, bound)?;
     prune_consumed_capacity(state, next_period);
     Ok(())
 }

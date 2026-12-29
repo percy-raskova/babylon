@@ -174,8 +174,10 @@ pub struct MarketClearingPolicy {
     /// The bound on hiring reads the services a workplace was refused (D261225-workplace-refused-service-hires-less):
     /// a private maker that asked its providers of a service it uses for more than it got in the closed period hires
     /// for what it got and half of what it was refused, and for one batch at least. A public provider keeps its staff
-    /// as before. Without it a maker counted on what every provider in the country plans, and went on paying a whole
-    /// crew and its other services while it had no space to work in. `false` keeps bytes.
+    /// as before. It plans no more batches than it hires for, so it buys the services of those alone
+    /// (D261229-a-refused-workplace-buys-for-the-hours-it-pays). Without it a maker counted on what every provider in
+    /// the country plans, and went on paying a whole crew and its other services while it had no space to work in.
+    /// `false` keeps bytes.
     pub hiring_reads_refused_services: bool,
     /// Workplaces' standing orders first (PER-395): in a service market whose supply covers less than half of what
     /// its buyers ask, each workplace's request for a service it uses is served at the posted price before anyone

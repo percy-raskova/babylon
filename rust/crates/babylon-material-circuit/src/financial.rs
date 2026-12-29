@@ -26,6 +26,9 @@ mod receipts;
 
 mod validation;
 
+mod vote;
+pub use vote::is_budget_period;
+
 pub(crate) use close::FinancialClose;
 
 pub(crate) use layoffs::{

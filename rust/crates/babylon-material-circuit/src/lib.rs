@@ -96,7 +96,7 @@ pub use equipment::{
 };
 mod portfolio;
 pub use financial::{
-    debt_bound, debt_room, lending_floor, office_costs, validate_company_distributions,
+    debt_bound, debt_room, is_budget_period, lending_floor, office_costs, validate_company_distributions,
     validate_distribution_receipts, Bill, BillEvent, BillReceipt, CapitalContributionOrder,
     CapitalContributionReceipt, CompanyDistributionReceipt, CompanyPayoutPolicy, ContributionId,
     DebtBook, DebtClaim, DebtMemory, DebtOrder, DebtPeriod, DistributionPolicy,

@@ -1256,6 +1256,14 @@ consumer = "rust/crates/babylon-material-circuit/src/financial/close.rs::PlaceGr
 effect = "The national fund pays a ranked grant into the place's next budget. Each place pays its own providers and bears any shortfall (ADR331 G9)."
 
 [[subsystem]]
+id = "feature/yearly-budgets"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-material-circuit/src/financial/vote.rs::vote"
+consumer = "rust/crates/babylon-material-circuit/src/transition/state.rs::close_household_finance"
+effect = "Every place in the country votes its offices' budgets at the close of each thirteenth period: what each office's plan costs now, less its fees (ADR331 G8)."
+
+[[subsystem]]
 id = "feature/workplace-walkouts"
 kind = "feature"
 status = "live"

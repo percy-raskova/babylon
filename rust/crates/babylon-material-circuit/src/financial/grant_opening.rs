@@ -114,6 +114,15 @@ impl GrantOpening {
         })
     }
 
+    /// Whether `account` is a place in the country. The fund, a region abroad, a dependency and a municipal office
+    /// are not.
+    #[must_use]
+    pub(super) fn is_domestic(&self, account: PublicAccountId) -> bool {
+        self.parts
+            .binary_search_by_key(&account, |&(part, _)| part)
+            .is_ok()
+    }
+
     /// Only the place-financed portion of a state or federal office is eligible.
     #[must_use]
     pub fn origin(

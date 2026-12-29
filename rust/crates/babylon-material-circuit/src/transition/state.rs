@@ -1928,6 +1928,8 @@ pub(crate) struct HouseholdSupportInputs<'a> {
     handling: &'a BTreeMap<SiteId, i128>,
     /// The places whose workplaces pay no owner elsewhere this period.
     kept_at: &'a [EconomicLocation],
+    /// The places that vote their budgets, where the campaign has them.
+    grant_opening: Option<&'a GrantOpening>,
 }
 
 pub(crate) fn close_household_finance(
@@ -1978,6 +1980,7 @@ pub(crate) fn close_household_finance(
         costs,
         money_transfers,
     )?;
+    finance.vote_budgets(catalog, state, &costs.wear_receipts, support.grant_opening)?;
     finance.follow_receipts(catalog, state)?;
     Ok((households, collections))
 }
@@ -2120,6 +2123,7 @@ fn close_support_parts(
             agency: funded.agency.take(),
             handling: &handling,
             kept_at: inputs.kept_at,
+            grant_opening: inputs.grant_opening,
         },
     )?;
     Ok(SupportClose {

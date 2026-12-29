@@ -45,8 +45,12 @@ ADR504_the_police_bring_what_they_have_seen:
     R2. Who the movement brings, and who pays. City PD sends three patrols of
     two officers, and one more for each of the first two cadre in the hand,
     which also lies on top of the six. This number is set for play and has no
-    source. City PD's patrols shrink by the share of its hours the county did
-    not pay as the turn opened, and a part of an officer counts as one.
+    source. Where the county paid City PD for a part of its hours as the turn
+    opened, City PD has a shift on duty for that part of the fights: the fight's
+    dice say whether it comes, all of it or none. So a fight gets easier in even
+    steps as the police go unpaid, and where nothing else is on file it is sure
+    only against police who are paid nothing. The table says how often they stay
+    away before a hand is loaded.
 
     R3. What they have seen. A street fight goes on the public record as every
     other act in the open does, under the organizer's receipt, and City PD's
@@ -63,6 +67,14 @@ ADR504_the_police_bring_what_they_have_seen:
     each thing on file whether it is a fight or strike, the turn it is from
     and the last turn it counts.
   alternatives_rejected:
+    - >-
+      Fewer officers in every fight, as first built. The dice only choose when
+      the State plays its cards, never what they add up to. So once the officers
+      paid for weighed less than the hand against them, the fight was certain:
+      at half pay one cadre went from 36 in 100 to 100.
+    - >-
+      Each patrol comes or not by its own dice. Two cadre are then at 99 in 100
+      at half pay, because the State needs four of its five patrols to stop them.
     - >-
       Put the extra patrols among the cards drawn: they crowd out the outside
       officers, which is the fault again.
@@ -81,9 +93,17 @@ ADR504_the_police_bring_what_they_have_seen:
   consequences: |
     A test plays every step of the file against nobody up to four cadre. It
     fails if a thicker file raises the odds, or if one of the first three cadre
-    lowers them while City PD is paid whole, by more than the count's own
-    noise. Where City PD is paid in part, two cadre are nearly sure and a third
-    may cost up to 5 points of it, because it takes a place in a hand of six.
+    lowers them, by more than the count's own noise. A test holds that at three
+    quarters, half and a third of the police's pay each figure lies that far
+    between police paid whole and police paid nothing. With nothing on file it
+    is, for nobody, one, two and three cadre:
+
+      paid whole             19   36   65   91
+      paid three quarters    39   52   75   94
+      paid half              59   68   83   96
+      paid a third           73   78   89   97
+      paid nothing          100  100  100  100
+
     After a year of talks and agitation a fight is at 15 in 100 alone, 31, 63
     and 87 with one to three cadre; with one fight or strike on file as well,
     9, 23, 38 and 58; with two, 4, 18, 29 and 45. A test holds these. They are for one open case

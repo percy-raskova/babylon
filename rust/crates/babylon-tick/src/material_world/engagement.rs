@@ -40,7 +40,7 @@ pub(crate) fn engagement_county(
 }
 
 /// The share of City PD's payroll the county paid at the last opening, in basis points, as `circuit` closed: its patrols
-/// shrink with it (ADR504 R2). The whole where the campaign plays no City PD, or its county keeps no book of debts or
+/// come to that share of its fights (ADR504 R2). The whole where the campaign plays no City PD, or its county keeps no book of debts or
 /// has not paid the force's row yet.
 #[must_use]
 pub(crate) fn paid_bps(city_pd: Option<&CityPdRegister>, circuit: &MaterialCircuitState) -> u16 {

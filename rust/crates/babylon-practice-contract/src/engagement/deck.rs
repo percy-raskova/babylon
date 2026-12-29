@@ -3,6 +3,7 @@
 
 use std::cmp::Reverse;
 use std::collections::BTreeSet;
+use std::ops::Range;
 
 use serde::{Deserialize, Serialize};
 
@@ -411,7 +412,8 @@ pub struct EngagementStateSide {
     pub cases: Vec<EngagementFileCase>,
     /// The forces above City PD with officers to send this period, in force order.
     pub outside: Vec<EngagementOutsideForce>,
-    /// The share of City PD's payroll the county paid, in basis points: its patrols shrink with it.
+    /// The share of City PD's payroll the county paid, in basis points: how often its patrols come
+    /// ([`Self::answering`]).
     pub paid_bps: u16,
     /// Whether the ultra-left check opens the county's Word against the movement.
     pub ultra_left: bool,
@@ -419,6 +421,26 @@ pub struct EngagementStateSide {
     /// most [`ENGAGEMENT_INFORMANT_CARDS_MAX`], in household order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub informants: Vec<EngagementInformant>,
+}
+
+impl EngagementStateSide {
+    /// The State's side as it comes to the fight of `key` (ADR504 R2). A county that pays City PD for a part of its
+    /// hours has a shift on duty for that part of its fights: the dice say whether this one has it. The shift comes whole
+    /// or not at all, so a fight against the police gets easier point by point with what they are not paid, and is a sure
+    /// one only against police who are paid nothing.
+    #[must_use]
+    pub fn answering(&self, key: [u8; 32]) -> Self {
+        let mut side = self.clone();
+        if (1..ENGAGEMENT_PAID_WHOLE_BPS).contains(&self.paid_bps) {
+            let on_duty = super::duel::shift_draw(key, ENGAGEMENT_PAID_WHOLE_BPS) < self.paid_bps;
+            side.paid_bps = if on_duty {
+                ENGAGEMENT_PAID_WHOLE_BPS
+            } else {
+                0
+            };
+        }
+        side
+    }
 }
 
 /// A State card's source: the county, the period and an index.
@@ -430,49 +452,36 @@ fn state_source(side: &EngagementStateSide, index: u64) -> Vec<u8> {
     source
 }
 
-/// The officers City PD fields on `patrols` patrols of [`ENGAGEMENT_PATROL_OFFICERS`], less the share of the payroll the
-/// county did not pay.
-fn paid_officers(side: &EngagementStateSide, patrols: u64) -> u64 {
-    let paid = side.paid_bps.min(ENGAGEMENT_PAID_WHOLE_BPS);
-    patrols * ENGAGEMENT_PATROL_OFFICERS * u64::from(paid) / u64::from(ENGAGEMENT_PAID_WHOLE_BPS)
-}
-
-/// `officers` on patrol cards numbered from `first`, two to a patrol; an odd officer left over is a thin patrol of one.
-fn patrols(side: &EngagementStateSide, first: u64, mut officers: u64) -> Vec<EngagementCard> {
-    let mut cards = Vec::new();
-    let mut index = first;
-    while officers > 0 {
-        let on_patrol = officers.min(ENGAGEMENT_PATROL_OFFICERS);
-        officers -= on_patrol;
-        let strength = if on_patrol == ENGAGEMENT_PATROL_OFFICERS {
-            EngagementStrength::Solid
-        } else {
-            EngagementStrength::Thin
-        };
-        let mut card = EngagementCard::derive(
-            EngagementCardKind::Patrol,
-            &state_source(side, index),
-            strength,
-            on_patrol,
-        );
-        card.force = Some(ForceKind::CityPd);
-        cards.push(card);
-        index += 1;
+/// City PD's patrols numbered `numbers`, of [`ENGAGEMENT_PATROL_OFFICERS`] each. None where the county pays it nothing.
+fn patrols(side: &EngagementStateSide, numbers: Range<u64>) -> Vec<EngagementCard> {
+    if side.paid_bps == 0 {
+        return Vec::new();
     }
-    cards
+    numbers
+        .map(|index| {
+            let mut card = EngagementCard::derive(
+                EngagementCardKind::Patrol,
+                &state_source(side, index),
+                EngagementStrength::Solid,
+                ENGAGEMENT_PATROL_OFFICERS,
+            );
+            card.force = Some(ForceKind::CityPd);
+            card
+        })
+        .collect()
 }
 
 /// The officers the State draws its six cards from, in card-identity order.
 ///
-/// - City PD's own patrols, [`ENGAGEMENT_PATROLS`] of them: Street, solid, [`ENGAGEMENT_PATROL_OFFICERS`] each, fewer where
-///   the county did not pay the whole payroll.
+/// - City PD's own patrols, [`ENGAGEMENT_PATROLS`] of them: Street, solid, [`ENGAGEMENT_PATROL_OFFICERS`] each, none where
+///   the county pays City PD nothing. Where it pays a part, [`EngagementStateSide::answering`] says whether they come.
 /// - The officers from outside the city: for each card a force sends, Street, heavy, its positions up to
 ///   [`ENGAGEMENT_RESERVE_PEOPLE_MAX`].
 ///
 /// What the police know lies on top of these ([`state_on_top`]), so knowing more never costs them an officer.
 #[must_use]
 pub fn state_deck(side: &EngagementStateSide) -> Vec<EngagementCard> {
-    let mut deck = patrols(side, 0, paid_officers(side, ENGAGEMENT_PATROLS));
+    let mut deck = patrols(side, 0..ENGAGEMENT_PATROLS);
     for sent in &side.outside {
         if sent.force == ForceKind::CityPd || sent.positions == 0 {
             continue;
@@ -512,8 +521,7 @@ pub fn state_deck(side: &EngagementStateSide) -> Vec<EngagementCard> {
 #[must_use]
 pub fn state_on_top(side: &EngagementStateSide, cadre: u64) -> Vec<EngagementCard> {
     let answering = ENGAGEMENT_PATROLS + cadre.min(ENGAGEMENT_CADRE_PATROLS_MAX);
-    let extra = paid_officers(side, answering) - paid_officers(side, ENGAGEMENT_PATROLS);
-    let mut cards = patrols(side, ENGAGEMENT_PATROLS, extra);
+    let mut cards = patrols(side, ENGAGEMENT_PATROLS..answering);
     for index in 0..side.investigators.clamp(1, ENGAGEMENT_INVESTIGATORS_MAX) {
         let mut card = EngagementCard::derive(
             EngagementCardKind::Investigator,

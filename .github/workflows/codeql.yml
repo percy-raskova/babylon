@@ -33,7 +33,8 @@ jobs:
   analyze:
     name: Analyze ${{ matrix.language }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # Rust takes 15 to 20 minutes.
+    timeout-minutes: 40
     permissions:
       actions: read
       contents: read
@@ -57,8 +58,23 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # A pull request is checked out as its merge; its first parent is the target branch.
+          fetch-depth: 2
+
+      # A change without Rust can bring no Rust alert, and a small library update
+      # must not wait 20 minutes for that answer. If Git can't tell, the scan runs.
+      - name: Does this pull request change Rust code?
+        id: rust
+        if: matrix.language == 'rust' && github.event_name == 'pull_request' && github.base_ref == 'dev'
+        run: |
+          if git diff --quiet HEAD^1 HEAD -- rust '*.rs' .github/workflows/codeql.yml; then
+            echo "unchanged=true" >> "$GITHUB_OUTPUT"
+            echo "No Rust code changed, so there is nothing to scan."
+          fi
 
       - name: Initialize CodeQL
+        if: steps.rust.outputs.unchanged != 'true'
         uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           languages: ${{ matrix.language }}
@@ -74,6 +90,7 @@ jobs:
               - rust/**/*_tests.rs
 
       - name: Perform CodeQL Analysis
+        if: steps.rust.outputs.unchanged != 'true'
         uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           category: "/language:${{ matrix.language }}"

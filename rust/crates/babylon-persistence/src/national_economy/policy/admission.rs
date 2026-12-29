@@ -1489,12 +1489,8 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         raw.markets.paying_order.as_deref(),
     )?;
     let hours = (raw.period_days, raw.work_hours_per_person);
-    let household_time = household_time(
-        raw.household_time,
-        hours,
-        &household_needs,
-        raw.unpaid_work.take(),
-    )?;
+    let unpaid = raw.unpaid_work.take();
+    let household_time = household_time(raw.household_time, hours, &household_needs, unpaid)?;
     let markets = markets(
         &raw.markets,
         trades,

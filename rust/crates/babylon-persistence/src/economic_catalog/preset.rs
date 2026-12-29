@@ -3,7 +3,7 @@ use super::{
     CatalogGeography, EconomicCatalogError, EconomicCatalogInput, SourceArtifact,
     SourceArtifactKind as Kind,
 };
-use crate::national_economy::{GameAbroadPolitics, GamePrisons, NationalGamePolicy};
+use crate::national_economy::{GameAbroadPolitics, GameLand, GamePrisons, NationalGamePolicy};
 use babylon_kernel::clock::CampaignDuration;
 use babylon_kernel::economic_identity::TradeSet;
 
@@ -280,7 +280,7 @@ impl ClassTheory {
             Self::of(
                 policy.class_hypergraph,
                 policy.abroad_politics.as_ref(),
-                policy.land.is_some(),
+                policy.land.as_ref(),
                 policy.homes.is_some(),
                 policy.prisons.as_ref(),
                 policy.nations.is_some(),
@@ -296,7 +296,7 @@ impl ClassTheory {
     pub(super) const fn of(
         class_hypergraph: bool,
         politics: Option<&GameAbroadPolitics>,
-        land: bool,
+        land: Option<&GameLand>,
         homes: bool,
         prisons: Option<&GamePrisons>,
         nations: bool,
@@ -305,7 +305,7 @@ impl ClassTheory {
             Self::Included {
                 abroad: politics.is_some(),
                 // The regions' file declares the rounding that the soil's rule uses, and a roster declares it once.
-                land: politics.is_some() && land,
+                land: politics.is_some() && land.is_some(),
                 homes,
                 prisons: prisons.is_some(),
                 nations,

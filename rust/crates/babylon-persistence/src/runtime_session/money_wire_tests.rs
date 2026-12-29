@@ -46,13 +46,17 @@ fn aid_preview(payer: i128, gift: i128, price: i128) -> OrganizerMaterialAidPrev
     }
 }
 
+fn scope() -> RuntimeSessionScope {
+    RuntimeSessionScope {
+        epoch: 1,
+        campaign_id: Some(Uuid::from_u128(1).to_string()),
+    }
+}
+
 fn reply(payer: i128, gift: i128, price: i128) -> RuntimeSessionResponse {
     RuntimeSessionResponse::OrganizerStatus {
         request_id: 2,
-        scope: RuntimeSessionScope {
-            epoch: 1,
-            campaign_id: Some(Uuid::from_u128(1).to_string()),
-        },
+        scope: scope(),
         snapshot: Box::new(OrganizerSnapshot {
             continued: false,
             county_review: None,

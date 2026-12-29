@@ -74,7 +74,7 @@ impl NationalSources {
         ClassTheory::of(
             self.class_hypergraph,
             self.abroad_politics.as_ref(),
-            self.land.is_some(),
+            self.land.as_ref(),
             self.homes.is_some(),
             self.prisons.as_ref(),
             self.nations.is_some(),
@@ -134,14 +134,11 @@ impl NationalSources {
         )
         .map_err(|_| EconomicCatalogError::Source(Kind::NationalTransport))?;
 
-        let ages = if policy.household_lifecycle.is_some() {
-            Some(
-                NationalAgeReference::decode_captured(b(Kind::NationalAges)?, &counties)
-                    .map_err(|_| EconomicCatalogError::Source(Kind::NationalAges))?,
-            )
-        } else {
-            None
-        };
+        let ages = policy
+            .household_lifecycle
+            .is_some()
+            .then(|| ages(b(Kind::NationalAges)?, &counties))
+            .transpose()?;
         let opening = crate::national_economy::build_national_opening(
             &counties,
             &cohorts,
@@ -207,6 +204,11 @@ impl NationalSources {
             value: self.value.as_ref(),
         }
     }
+}
+
+fn ages(captured: &[u8], counties: &NationalCountyReference) -> Result<NationalAgeReference> {
+    NationalAgeReference::decode_captured(captured, counties)
+        .map_err(|_| EconomicCatalogError::Source(Kind::NationalAges))
 }
 
 fn validate_graph_sources(

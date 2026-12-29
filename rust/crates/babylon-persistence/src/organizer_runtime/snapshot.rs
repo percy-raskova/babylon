@@ -825,6 +825,53 @@ impl DurableMaterialRuntime {
         )?;
         Ok(())
     }
+    /// Read what the graph shows the organizer: the body and the boards beside it.
+    fn disclose_graph(
+        &self,
+        snapshot: &mut OrganizerSnapshot,
+    ) -> Result<(), RuntimeSessionErrorCode> {
+        let register = self.session().material();
+        let graph_session = self.session().graph_session();
+        snapshot.body = project_body(
+            graph_session.graph(),
+            graph_session.stable_resolver(),
+            &snapshot.view,
+            self.body_attribution.as_ref(),
+        )?;
+        snapshot.abroad = super::abroad::read(graph_session.graph(), snapshot.view.period)?;
+        snapshot.land = super::land::read(graph_session.graph(), snapshot.view.period)?;
+        snapshot.prisons = super::prisons::read(graph_session.graph(), snapshot.view.period)?;
+        let period = snapshot.view.period;
+        snapshot.holding = super::holding::read(
+            register,
+            graph_session.graph(),
+            period,
+            self.closed_fund
+                .as_ref()
+                .and_then(|closed| closed.holding(period)),
+            snapshot
+                .view
+                .strike
+                .as_ref()
+                .and_then(|strike| strike.fund.as_ref()?.closed.as_ref())
+                .map_or(0, |fund| fund.dues_micros),
+        )?;
+        if snapshot.view.period > 0 {
+            snapshot.people_there = super::people_there::read(
+                graph_session.graph(),
+                graph_session.stable_resolver(),
+                self.session().labor(),
+                register.class_hours(),
+                &snapshot.view.county_workplaces,
+            )?;
+        }
+        snapshot.nations = super::nations::read(
+            graph_session.graph(),
+            graph_session.stable_resolver(),
+            snapshot.view.period,
+        )?;
+        Ok(())
+    }
     /// Read the controlled organization and its durable pending ruling.
     /// # Errors
     /// Refuses unavailable authority, stale storage or malformed accepted inputs.
@@ -892,46 +939,8 @@ impl DurableMaterialRuntime {
             }
             _ => return Err(RuntimeSessionErrorCode::StorageRefused),
         };
-        let graph_session = self.session().graph_session();
-        snapshot.body = project_body(
-            graph_session.graph(),
-            graph_session.stable_resolver(),
-            &snapshot.view,
-            self.body_attribution.as_ref(),
-        )?;
         snapshot.body_scope.source = Some(source);
-        snapshot.abroad = super::abroad::read(graph_session.graph(), snapshot.view.period)?;
-        snapshot.land = super::land::read(graph_session.graph(), snapshot.view.period)?;
-        snapshot.prisons = super::prisons::read(graph_session.graph(), snapshot.view.period)?;
-        let period = snapshot.view.period;
-        snapshot.holding = super::holding::read(
-            register,
-            graph_session.graph(),
-            period,
-            self.closed_fund
-                .as_ref()
-                .and_then(|closed| closed.holding(period)),
-            snapshot
-                .view
-                .strike
-                .as_ref()
-                .and_then(|strike| strike.fund.as_ref()?.closed.as_ref())
-                .map_or(0, |fund| fund.dues_micros),
-        )?;
-        if snapshot.view.period > 0 {
-            snapshot.people_there = super::people_there::read(
-                graph_session.graph(),
-                graph_session.stable_resolver(),
-                self.session().labor(),
-                register.class_hours(),
-                &snapshot.view.county_workplaces,
-            )?;
-        }
-        snapshot.nations = super::nations::read(
-            graph_session.graph(),
-            graph_session.stable_resolver(),
-            snapshot.view.period,
-        )?;
+        self.disclose_graph(&mut snapshot)?;
         if let Some(terms) = register
             .organizer_config()
             .and_then(|config| config.agitation)

@@ -583,7 +583,8 @@ def target_arguments(metadata: object, *, dev: bool, part: str | None = None) ->
         if dev:
             selected -= set(slow)
     inside = ["--lib", "--bins"]
-    programs = [argument for name in sorted(selected) for argument in ("--test", name)]
+    # Keep one argument per program. Separate flags and names exceed the host limit on a dev run.
+    programs = [f"--test={name}" for name in sorted(selected)]
     return {None: inside + programs, "crates": inside, "programs": programs}[part]
 
 

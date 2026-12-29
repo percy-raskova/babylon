@@ -1496,7 +1496,6 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
     )?;
     let (source_digest, grain_identity_policy_digest) =
         source_digests(source, raw.companies.as_ref())?;
-    let claimant = raw.household_support_claimant;
     Ok(NationalGamePolicy {
         companies: companies(raw.companies)?,
         grain: grain(&raw.grain)?,
@@ -1515,7 +1514,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         missing_peer_weight_per_establishment: raw.missing_peer_weight_per_establishment,
         household_enterprise_function: EconomicFunction::HouseholdServices,
         aid: raw.aid,
-        household_support_claimant: admit_optional(claimant, RawHouseholdSupportClaimant::admit)?,
+        household_support_claimant: support_claimant(raw.household_support_claimant)?,
         city_pd: admit_optional(raw.city_pd, RawCityPd::admit)?,
         forces: RawForce::admit_both(raw.state_police, raw.federal_force)?,
         county_review,
@@ -1588,6 +1587,13 @@ fn people_layers(
         }
     }
     Ok((homes, nations))
+}
+
+/// The household that claims support, where the policy names one.
+fn support_claimant(
+    raw: Option<RawHouseholdSupportClaimant>,
+) -> Result<Option<GameHouseholdSupportClaimant>, Error> {
+    admit_optional(raw, RawHouseholdSupportClaimant::admit)
 }
 
 /// Admits an optional table: absent stays absent, present must admit.

@@ -5295,10 +5295,16 @@ fn a_table_that_does_not_fit_the_opening_is_refused() {
 /// Offices, care and leisure taking their fuel through the power supplier (ADR510) then moved both.
 /// The company's cost of money replaces its old portfolio settings (ADR421), which moves both digests.
 /// The new ages of machines at the largest businesses change the foundation too (D261225-machine-ages).
+/// The national fund's grants, paid to each place's own account and no longer to its workplaces (ADR331 G9, commit
+/// efc6fe3e4), then moved the foundation's alone. The fund's 345 rows to workplaces became 114 rows to places, and
+/// each workplace is still owed what it was. The first grant opens at its place, so the fund opens with exactly that
+/// much less and each of the 114 places with exactly its grant more. The other 342 balances and the public money of
+/// all 457 accounts together are the same to the micro, and so is every other part of the opening. Commit e940736b7,
+/// just before, still gives the digest that stood here.
 const DEALT_OPENING_CATALOG_DIGEST: &str =
     "170578099446078b880d060001947e67d0cc7b5ddc6fe683834a8947184c72fc";
 const DEALT_OPENING_FOUNDATION_DIGEST: &str =
-    "94e1ba5fb189298ad54ce5b9c880b7ffb39b9b75dbc63625a97d34785916632a";
+    "463f3444648a2d76a6ea780ecb6fe7a9764cd7e66af9932b3afdc8e16cc7fd2f";
 
 /// Task 13, step 1: a side file with no demand row compiles every byte of Task 12's opening, catalog and state.
 #[test]

@@ -69,17 +69,32 @@ pub(super) struct NationalSources {
     transport: NationalTransportReference,
 }
 
+/// The ages of the counties' people, where the policy has them born and die.
+fn captured_ages(
+    input: &EconomicCatalogInput,
+    policy: &NationalGamePolicy,
+    counties: &NationalCountyReference,
+) -> Result<Option<NationalAgeReference>> {
+    if policy.household_lifecycle.is_none() {
+        return Ok(None);
+    }
+    let bytes = super::capture::source(input, Kind::NationalAges)?;
+    NationalAgeReference::decode_captured(bytes, counties)
+        .map(Some)
+        .map_err(|_| EconomicCatalogError::Source(Kind::NationalAges))
+}
+
 impl NationalSources {
     /// Whether the roster holds the theory rules on the class bodies (ADR365), those on the regions abroad (ADR392) and the soil's (ADR440).
     pub(super) const fn class_theory(&self) -> ClassTheory {
-        ClassTheory::of(
-            self.class_hypergraph,
-            self.abroad_politics.as_ref(),
-            self.land.is_some(),
-            self.homes.is_some(),
-            self.prisons.as_ref(),
-            self.nations.is_some(),
-        )
+        ClassTheory::Included {
+            abroad: self.abroad_politics.is_some(),
+            land: self.land.is_some(),
+            homes: self.homes.is_some(),
+            prisons: self.prisons.is_some(),
+            nations: self.nations.is_some(),
+        }
+        .beside(self.class_hypergraph)
     }
 }
 impl NationalSources {
@@ -136,14 +151,7 @@ impl NationalSources {
         )
         .map_err(|_| EconomicCatalogError::Source(Kind::NationalTransport))?;
 
-        let ages = if policy.household_lifecycle.is_some() {
-            Some(
-                NationalAgeReference::decode_captured(b(Kind::NationalAges)?, &counties)
-                    .map_err(|_| EconomicCatalogError::Source(Kind::NationalAges))?,
-            )
-        } else {
-            None
-        };
+        let ages = captured_ages(input, &policy, &counties)?;
         let opening = crate::national_economy::build_national_opening(
             &counties,
             &cohorts,

@@ -8,8 +8,8 @@ use babylon_practice_contract::{
     OrganizerCommitment, OrganizerConfig, OrganizerContribution, OrganizerDoctrineTerms,
     OrganizerError, OrganizerHearingConfig, OrganizerHearingDelegation, OrganizerHearingMandate,
     OrganizerHearingOffer, OrganizerHouseholdBinding, OrganizerInquiry, OrganizerMaterialSupport,
-    OrganizerParticipant, OrganizerState, OrganizerStrikeTerms, OrganizerTimeBindingMode, TreeKind,
-    TreeNodeId,
+    OrganizerOutcome, OrganizerParticipant, OrganizerState, OrganizerStrikeTerms,
+    OrganizerTimeBindingMode, TreeKind, TreeNodeId,
 };
 use std::collections::BTreeSet;
 use std::mem;
@@ -85,6 +85,40 @@ fn campaign(promise: u64, hearing_period: u64) -> OrganizerConfig {
             .expect("the agitation terms")
             .agitation_hours = promise;
     }
+    babylon_practice_contract::validate_organizer_config(&config).expect("the campaign is valid");
+    config
+}
+
+/// The body as the national campaign opens it: 8 standing hours, 2 promised to the organization's practice and 2 to
+/// the workplace committee's, which has no hours but these. A contact takes 4 of the 8.
+fn one_body_for_both(hearing_period: u64) -> OrganizerConfig {
+    let mut config = campaign(2, hearing_period);
+    let committee = config.workplace_partner.actor_id;
+    for row in &mut config.participants {
+        row.commitments
+            .retain(|promise| promise.actor_id != committee);
+        if row.contributor_id == BODY {
+            row.available_hours = 8;
+            row.commitments.push(OrganizerContribution {
+                actor_id: committee,
+                hours: 2,
+            });
+            row.commitments.sort_by_key(|promise| promise.actor_id);
+        }
+    }
+    config
+        .participants
+        .retain(|row| !row.commitments.is_empty());
+    let kept: BTreeSet<u64> = config
+        .participants
+        .iter()
+        .map(|row| row.contributor_id)
+        .collect();
+    let OrganizerTimeBindingMode::Household { bindings } = &mut config.time_binding else {
+        panic!("the captured fixture binds real household time");
+    };
+    bindings.retain(|row| kept.contains(&row.contributor_id));
+    config.partner_response_hours = 2;
     babylon_practice_contract::validate_organizer_config(&config).expect("the campaign is valid");
     config
 }
@@ -265,4 +299,93 @@ fn every_admitted_choice_resolves_in_the_hearings_period_its_review_and_after() 
         "every choice but the aid gifts and the review contact, which need their own supports, \
          resolved at least once"
     );
+}
+
+/// Two lines whose upkeep is paid from the body's 8 hours: the first leaves a contact its 4, the second doesn't.
+const LONG_LINES: [&[&str]; 2] = [
+    &[
+        "social-investigation",
+        "from-the-masses-to-the-masses",
+        "workplace-committees",
+        "wage-demands",
+    ],
+    &[
+        "social-investigation",
+        "from-the-masses-to-the-masses",
+        "workplace-committees",
+        "wage-demands",
+        "thirty-for-forty",
+    ],
+];
+
+/// The campaign of one body with `line` held, however many turns its study takes.
+fn holding(line: &[&str]) -> (OrganizerConfig, OrganizerState) {
+    let config = one_body_for_both(60);
+    let mut state =
+        babylon_practice_contract::initial_organizer_state(&config).expect("the campaign opens");
+    for slug in line {
+        for _ in 0..12 {
+            match resolve(&config, &state, declare(slug), 16) {
+                Some(next) => state = next.expect("the line's node resolves"),
+                None => break,
+            }
+        }
+    }
+    let book = state
+        .doctrine
+        .as_ref()
+        .expect("the campaign plays the tree");
+    assert_eq!(book.adoptions().len(), line.len(), "the whole line is held");
+    (config, state)
+}
+
+#[test]
+fn an_act_the_body_has_no_hours_left_for_is_not_offered() {
+    for line in LONG_LINES {
+        let (config, state) = holding(line);
+        for choice in choices() {
+            if let Some(Err(error)) = resolve(&config, &state, choice, 16) {
+                panic!(
+                    "{choice:?} was offered with {line:?} held, then refused the turn: {error:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn an_accepted_act_whose_hours_went_to_upkeep_is_short_of_time_and_the_turn_goes_on() {
+    let (config, state) = holding(LONG_LINES[1]);
+    // An earlier build accepted this order without looking at the upkeep.
+    let mut before = state.clone();
+    before.doctrine = babylon_practice_contract::initial_organizer_state(&config)
+        .expect("the campaign opens")
+        .doctrine;
+    let command = support::command(&config, &state, OrganizerChoice::Reinforce);
+    let accepted = babylon_practice_contract::admit_organizer(&config, &before, &command)
+        .expect("accepted with no upkeep to pay");
+    assert_eq!(
+        babylon_practice_contract::admit_accepted(&config, &state, &command),
+        Ok(accepted.clone()),
+        "the saved order is read back as it was accepted"
+    );
+    let period = state.period + 1;
+    let mut time = aid::time(&config, BODY, 16);
+    time.period = period;
+    let resolved = babylon_practice_contract::resolve_organizer_period_with_time(
+        &config,
+        &state,
+        &support::facts(period, 160),
+        Some(&accepted),
+        &time,
+        OrganizerMaterialSupport {
+            aid: &[],
+            collection: None,
+            funds_micros: 0,
+        },
+    )
+    .expect("the turn goes on");
+    let receipt = &resolved.journal.receipts[0];
+    assert_eq!(receipt.outcome, OrganizerOutcome::InsufficientTime);
+    assert!(receipt.time_use.is_empty(), "an act not made takes no hour");
 }

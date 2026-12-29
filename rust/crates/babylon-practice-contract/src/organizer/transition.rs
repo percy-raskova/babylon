@@ -4,6 +4,7 @@ use super::aid::OrganizerAidSupportStatus;
 use super::aid::OrganizerPendingAidPractice;
 use super::doctrine::DeclarationSupply;
 use super::time_resources::OrganizerPeriodTimeResources;
+use super::time_resources::StandingHours;
 use super::DoctrineBook;
 use super::OrganizerAllocation;
 use super::OrganizerChoice;
@@ -702,7 +703,7 @@ pub(crate) fn partner_for_choice(
     }
 }
 
-fn partner_response(
+pub(super) fn partner_response(
     config: &OrganizerConfig,
     partner: &OrganizerPartner,
 ) -> Result<OrganizerPartnerResponse, OrganizerError> {
@@ -1102,9 +1103,13 @@ pub fn resolve_organizer_practice_with_time(
         receipt.outcome = OrganizerOutcome::FilingFeeShort;
     } else if let Some(issued) = single_actor_outcome(choice) {
         let intent = practice_intent_with_origin(config, opening, commitment, false)?;
-        if let Some(time_use) =
-            super::time_resources::allocate_single_actor_hours(config, &intent, required, &supply)?
-        {
+        if let Some(time_use) = super::time_resources::allocate_single_actor_hours(
+            config,
+            &intent,
+            required,
+            &supply,
+            StandingHours::after(config, entries.time_uses()),
+        )? {
             receipt.time_use = time_use;
             receipt.hours_spent = required;
             receipt.outcome = issued;
@@ -1303,6 +1308,7 @@ fn execute_practice(
         required,
         resources,
         super::aid::aid_binding(config, choice),
+        StandingHours::after(config, entries.time_uses()),
     )?
     else {
         if super::aid::aid_kind(choice).is_none() {
@@ -1497,6 +1503,7 @@ fn resolve_pending_aid(
                 binding.coordination_hours,
                 &supply,
                 Some(binding),
+                StandingHours::after(config, entries.time_uses()),
             )?;
             if let Some(uses) = time_use {
                 receipt.outcome =

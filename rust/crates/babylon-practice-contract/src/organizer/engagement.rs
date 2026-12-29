@@ -467,10 +467,11 @@ pub fn engagement_setup(
         .filter(|card| card.kind == EngagementCardKind::Cadre)
         .count();
     let cadre = u64::try_from(cadre).unwrap_or(u64::MAX);
+    let state = state.answering(key);
     Ok(EngagementSetup {
         movement_hand: hand,
-        state_deck: crate::state_deck(state),
-        state_on_top: crate::state_on_top(state, cadre),
+        state_deck: crate::state_deck(&state),
+        state_on_top: crate::state_on_top(&state, cadre),
         key,
     })
 }

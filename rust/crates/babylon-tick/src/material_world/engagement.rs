@@ -38,8 +38,8 @@ pub(crate) fn engagement_county(
     doctrine_purchase::home_county(state, config).map(|county| county.geoid().as_bytes())
 }
 
-/// City PD's usable share at the last close, in basis points. Its patrols
-/// shrink with it (ADR504 R2). The whole where the campaign plays no City PD, or its county keeps no book of debts or
+/// City PD's usable share at the last close, in basis points. Its patrols come to that share of its
+/// fights (ADR504 R2). The whole where the campaign plays no City PD, or its county keeps no book of debts or
 /// has not paid the force's row yet.
 #[must_use]
 pub(crate) fn paid_bps(city_pd: Option<&CityPdRegister>, circuit: &MaterialCircuitState) -> u16 {

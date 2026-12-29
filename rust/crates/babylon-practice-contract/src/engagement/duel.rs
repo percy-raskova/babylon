@@ -386,6 +386,18 @@ impl Dice {
     }
 }
 
+/// The slot of the dice that says whether City PD has a shift on duty for the fight: past any slot a duel reaches.
+const SHIFT_SLOT: u32 = u32::MAX;
+
+/// Where the dice of `key` put the shift City PD would send, in `0..bound`.
+pub(super) fn shift_draw(key: [u8; 32], bound: u16) -> u16 {
+    let mut dice = Dice {
+        key,
+        slot: SHIFT_SLOT,
+    };
+    u16::try_from(dice.below(u32::from(bound)).1).unwrap_or(0)
+}
+
 /// The duel in motion.
 struct Duel<'a> {
     setup: &'a EngagementSetup,

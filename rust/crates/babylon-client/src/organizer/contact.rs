@@ -17,8 +17,9 @@ use babylon_practice_contract::{
     EngagementAct, EngagementCard, EngagementCardKind, EngagementFate, EngagementLane,
     EngagementOutcome, EngagementProgress, EngagementResult, EngagementSide, EngagementStatus,
     EngagementWord, ForceKind, OrganizerEngagement, ENGAGEMENT_CADRE_PATROLS_MAX,
-    ENGAGEMENT_HAND_MAX, ENGAGEMENT_OUTSIDE_CARDS_MAX, ENGAGEMENT_PASS, ENGAGEMENT_PATROL_OFFICERS,
-    ENGAGEMENT_PLAY_MAX, ENGAGEMENT_RESERVE_PEOPLE_MAX, ENGAGEMENT_UNUSED,
+    ENGAGEMENT_HAND_MAX, ENGAGEMENT_OUTSIDE_CARDS_MAX, ENGAGEMENT_PAID_WHOLE_BPS, ENGAGEMENT_PASS,
+    ENGAGEMENT_PATROL_OFFICERS, ENGAGEMENT_PLAY_MAX, ENGAGEMENT_RESERVE_PEOPLE_MAX,
+    ENGAGEMENT_UNUSED,
 };
 use std::fmt::Write as _;
 
@@ -236,10 +237,12 @@ pub(super) fn state_words(offer: &OrganizerEngagementOffer) -> String {
         .filter(|card| card.kind == EngagementCardKind::Patrol)
         .map(|card| card.people)
         .sum();
-    let mut sides = vec![
-        format!("{} of City PD", counted(city, "officer")),
-        counted(state.investigators.max(1), "investigator"),
-    ];
+    let paid = state.paid_bps.min(ENGAGEMENT_PAID_WHOLE_BPS);
+    let mut sides = Vec::new();
+    if city > 0 {
+        sides.push(format!("{} of City PD", counted(city, "officer")));
+    }
+    sides.push(counted(state.investigators.max(1), "investigator"));
     sides.extend(state.outside.iter().map(|sent| {
         let officers = sent.cards * sent.positions.min(ENGAGEMENT_RESERVE_PEOPLE_MAX);
         format!(
@@ -249,10 +252,27 @@ pub(super) fn state_words(offer: &OrganizerEngagementOffer) -> String {
         )
     }));
     let last = sides.pop().unwrap_or_default();
-    let mut text = format!(
-        "The State: {} and {last}. City PD sends {ENGAGEMENT_PATROL_OFFICERS} more for each of the first {ENGAGEMENT_CADRE_PATROLS_MAX} cadre we bring.",
-        sides.join(", ")
-    );
+    let mut text = if sides.is_empty() {
+        format!("The State: {last}.")
+    } else {
+        format!("The State: {} and {last}.", sides.join(", "))
+    };
+    if city > 0 {
+        let _ = write!(
+            text,
+            " City PD sends {ENGAGEMENT_PATROL_OFFICERS} more for each of the first {ENGAGEMENT_CADRE_PATROLS_MAX} cadre we bring."
+        );
+    }
+    if paid == 0 {
+        text.push_str("\nThe city isn't paying City PD, and none of its officers comes.");
+    } else if paid < ENGAGEMENT_PAID_WHOLE_BPS {
+        let unpaid = (ENGAGEMENT_PAID_WHOLE_BPS - paid).div_ceil(100);
+        let _ = write!(
+            text,
+            "\nThe city pays City PD for {} in 100 of its hours: in {unpaid} of 100 fights none of its officers comes.",
+            100 - unpaid
+        );
+    }
     if state.ultra_left {
         text.push_str(
             "\nWe have attacked more than we have organized lately: the county's Word opens against us.",
@@ -717,9 +737,7 @@ pub(super) fn perform(
 /// A deal of four cards at `site` for `period`, for the tests.
 #[cfg(test)]
 pub(super) fn dealt(period: u64, site: u64) -> OrganizerEngagementOffer {
-    use babylon_practice_contract::{
-        EngagementCardKind, EngagementStateSide, EngagementStrength, ENGAGEMENT_PAID_WHOLE_BPS,
-    };
+    use babylon_practice_contract::{EngagementCardKind, EngagementStateSide, EngagementStrength};
     let deck: Vec<EngagementCard> = [
         (EngagementCardKind::Organizer, EngagementStrength::Solid, 1),
         (EngagementCardKind::Supporter, EngagementStrength::Heavy, 6),
@@ -808,6 +826,26 @@ mod tests {
         assert_eq!(
             state_words(&offer),
             "The State: 6 officers of City PD, 1 investigator and 12 officers of the state police. City PD sends 2 more for each of the first 2 cadre we bring."
+        );
+    }
+
+    /// Police paid for a part of their hours come to that part of the fights, and the table says so before we load a hand.
+    #[test]
+    fn the_table_says_how_often_unpaid_police_stay_away() {
+        let words = |paid_bps| {
+            let mut offer = offer();
+            offer.state.paid_bps = paid_bps;
+            state_words(&offer)
+        };
+        let whole = "The State: 6 officers of City PD and 1 investigator. City PD sends 2 more for each of the first 2 cadre we bring.";
+        assert_eq!(words(ENGAGEMENT_PAID_WHOLE_BPS), whole);
+        assert_eq!(
+            words(4_700),
+            format!("{whole}\nThe city pays City PD for 47 in 100 of its hours: in 53 of 100 fights none of its officers comes.")
+        );
+        assert_eq!(
+            words(0),
+            "The State: 1 investigator.\nThe city isn't paying City PD, and none of its officers comes."
         );
     }
 

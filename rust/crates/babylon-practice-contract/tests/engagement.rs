@@ -361,7 +361,7 @@ fn the_state_draws_officers_and_holds_what_it_knows_on_top() {
 }
 
 #[test]
-fn a_patrol_answers_each_of_the_first_two_cadre_and_a_county_that_does_not_pay_sends_fewer() {
+fn a_patrol_answers_each_of_the_first_two_cadre_and_none_where_the_police_are_not_paid() {
     let officers = |paid_bps, cadre| {
         let side = EngagementStateSide {
             paid_bps,
@@ -384,11 +384,51 @@ fn a_patrol_answers_each_of_the_first_two_cadre_and_a_county_that_does_not_pay_s
         [0, 1, 2, 3, 6].map(|cadre| officers(whole, cadre)),
         [(6, 0), (6, 2), (6, 4), (6, 4), (6, 4)]
     );
-    // Five sixths of six officers is five: two patrols and one officer alone.
-    assert_eq!(officers(8_334, 0), (5, 0));
-    // Two thirds of six is four, and two thirds of ten is six.
-    assert_eq!(officers(6_667, 2), (4, 2));
+    // Whoever is paid for a part of its hours sends a whole shift or none, and whoever is paid nothing sends none.
+    assert_eq!(officers(5_000, 2), (6, 4));
     assert_eq!(officers(0, 2), (0, 0));
+}
+
+/// Of a hundred fights, the shift is on duty for as many as the county pays for, and more pay never takes it off one.
+#[test]
+fn a_shift_answers_as_often_as_the_county_pays_for_it() {
+    let on_duty = |paid_bps, fight: u16| {
+        let mut key = [0; 32];
+        key[..2].copy_from_slice(&fight.to_be_bytes());
+        let side = EngagementStateSide {
+            paid_bps,
+            ..county_side()
+        };
+        let answering = side.answering(key);
+        assert_eq!(
+            EngagementStateSide {
+                paid_bps,
+                ..answering.clone()
+            },
+            side
+        );
+        match answering.paid_bps {
+            0 => false,
+            paid => {
+                assert_eq!(paid, ENGAGEMENT_PAID_WHOLE_BPS);
+                true
+            }
+        }
+    };
+    let fights = 0..4_000_u16;
+    for (paid_bps, from, to) in [
+        (0, 0, 0),
+        (3_334, 1_240, 1_430),
+        (5_000, 1_900, 2_100),
+        (7_500, 2_910, 3_090),
+        (ENGAGEMENT_PAID_WHOLE_BPS, 4_000, 4_000),
+    ] {
+        let came = fights.clone().filter(|fight| on_duty(paid_bps, *fight));
+        assert!((from..=to).contains(&came.count()), "{paid_bps}");
+    }
+    assert!(fights
+        .clone()
+        .all(|fight| !on_duty(3_334, fight) || on_duty(5_000, fight)));
 }
 
 #[test]

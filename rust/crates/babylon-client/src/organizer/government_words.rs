@@ -413,6 +413,37 @@ pub(super) fn contest(text: &mut String, contest: &ContestPage, names: Names<'_>
     rows(text, contest, names);
 }
 
+/// How our own race came out, before the tables that explain it: `then` is what a win brings. None where we did not
+/// stand.
+pub(super) fn our_result(contest: &ContestPage, then: &str, names: Names<'_>) -> Option<String> {
+    let ours = names.ours?;
+    let Known::Held(totals) = &contest.totals else {
+        return None;
+    };
+    let most = |mine: bool| {
+        totals
+            .slates
+            .iter()
+            .filter(|slate| (slate.organization == ours) == mine)
+            .map(|slate| slate.votes)
+            .max()
+    };
+    let votes = format!(
+        "{} to {}",
+        counted(most(true)?, "vote", "votes"),
+        human_numbers::grouped(u128::from(most(false).unwrap_or(0)))
+    );
+    let race = contest.primary.map_or_else(
+        || format!("seat {}", contest.seat),
+        |line| format!("{}'s primary for seat {}", line.name(), contest.seat),
+    );
+    Some(if totals.winner == ours {
+        format!("We won {race}, {votes}. {then}")
+    } else {
+        format!("We lost {race}, {votes}.")
+    })
+}
+
 fn nominees_words(nominees: &[Nominee], names: Names<'_>) -> String {
     if nominees.is_empty() {
         return "none".into();

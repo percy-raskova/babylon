@@ -6,7 +6,7 @@ use super::campaign_tests::{self, LIVE};
 use crate::navigation::{support, GodMode, Perspective};
 use crate::observer::ObserverSession;
 use crate::organizer::{election_notice, OrganizerClient, OrganizerInspector};
-use babylon_persistence::national_economy::government::CountyGovernmentPage;
+use babylon_persistence::national_economy::government::{CountyGovernmentPage, GeneralPage, Known};
 use babylon_persistence::runtime_session::RuntimeSessionRequest;
 use babylon_practice_contract::OrganizerElectionBook;
 
@@ -74,6 +74,7 @@ fn the_notice_opens_once_on_each_seat_s_rows_and_the_nominees() {
     );
     assert!(body.starts_with(election_notice::QUESTION), "{body}");
     for line in [
+        "We lost the larger party's primary for seat 1, 40 votes to 70.",
         "Totals · the incumbents on the larger party's line · 70 votes · us on the larger party's line · 40 votes",
         "Won by the incumbents",
         "Nominees · seat 1 on the larger party's line: the incumbents",
@@ -94,4 +95,45 @@ fn the_notice_opens_once_on_each_seat_s_rows_and_the_nominees() {
         OrganizerInspector::Closed,
         "a notice the player closes stays closed"
     );
+}
+
+/// The result comes before the tables that explain it.
+#[test]
+fn the_notice_says_first_whether_we_won_our_seat_and_when_we_take_it() {
+    let mut page = news_page();
+    let mut contest = page
+        .primary
+        .take()
+        .expect("the fixture's primary")
+        .contests
+        .remove(0);
+    contest.primary = None;
+    let ours = page.organization.expect("our organization");
+    let Known::Held(totals) = &mut contest.totals else {
+        panic!("the totals are public")
+    };
+    totals.winner = ours;
+    for slate in &mut totals.slates {
+        slate.votes = if slate.organization == ours { 4_757 } else { 0 };
+    }
+    page.general = Some(GeneralPage {
+        election_year: 2028,
+        counted_period: LIVE - 1,
+        news_period: LIVE,
+        seated_period: LIVE + 1,
+        contests: vec![contest],
+        unopposed: Known::Held(Vec::new()),
+    });
+    let app = campaign_tests::fixture(Some(page));
+    let body = election_notice::reading(
+        app.world().resource::<OrganizerClient>(),
+        app.world().resource::<ObserverSession>(),
+        Perspective::PlayerKnowledge,
+        GodMode::Off,
+    );
+    let result = format!(
+        "We won seat 1, 4,757 votes to 0. We take it in period {}.",
+        LIVE + 1
+    );
+    assert_eq!(body.lines().nth(2), Some(result.as_str()), "{body}");
 }

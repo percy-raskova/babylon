@@ -80,6 +80,35 @@ pub(super) fn pause_message(period: u64) -> String {
     format!("Play paused: the county's count is news in period {period}. Read the election notice.")
 }
 
+/// How our own races came out in the counts that are news, and what each win brings.
+fn results(page: &CountyGovernmentPage, names: Names<'_>) -> String {
+    let primary = page
+        .primary
+        .iter()
+        .filter(|primary| page.period >= primary.news_period)
+        .flat_map(|primary| &primary.contests)
+        .filter_map(|contest| {
+            words::our_result(contest, "We stand for it in the general election.", names)
+        });
+    let general = page
+        .general
+        .iter()
+        .filter(|general| page.period >= general.news_period)
+        .flat_map(|general| {
+            let seated = format!("We take it in period {}.", general.seated_period);
+            general
+                .contests
+                .iter()
+                .filter_map(move |contest| words::our_result(contest, &seated, names))
+        });
+    let lines: Vec<String> = primary.chain(general).collect();
+    if lines.is_empty() {
+        String::new()
+    } else {
+        format!("{}\n\n", lines.join("\n"))
+    }
+}
+
 /// The body of the notice.
 pub(super) fn reading(
     client: &OrganizerClient,
@@ -99,8 +128,9 @@ pub(super) fn reading(
     }
     let ours = client.view_in(session).map(|view| view.actor_id);
     let names = Names::of(page, ours, client.county_review.as_ref());
+    let results = results(page, names);
     let mut text = format!(
-        "{QUESTION}\n\n{TITLE} · read at period {} · {}\nEach row counts the district's households in one position: who kept what they have, who switched to the slate that reached them, who had no hour left, who stayed home, and whom no slate reached.",
+        "{QUESTION}\n\n{results}{TITLE} · read at period {} · {}\nEach row counts the district's households in one position: who kept what they have, who switched to the slate that reached them, who had no hour left, who stayed home, and whom no slate reached.",
         page.period,
         shown.badge()
     );

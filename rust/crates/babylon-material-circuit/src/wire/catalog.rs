@@ -211,6 +211,12 @@ const RESTOCK_SOONEST_CATALOG_SCHEMA_VERSION: u16 = 52;
 /// ADR392 B13).
 const RESTART_ORDERS_CATALOG_SCHEMA_VERSION: u16 = 54;
 
+/// `hiring_reads_refused_services` (D261225-workplace-refused-service-hires-less): a market policy that sets the
+/// switch writes this version after 50 where that is written, else after every version before it, and before every
+/// other version, then every byte the same catalog writes without it. 51 to 54 are other rules' (ADR466, ADR392 B13
+/// and ADR380 R4).
+const REFUSED_SERVICES_CATALOG_SCHEMA_VERSION: u16 = 55;
+
 /// A catalog that names its trades (ADR322 H2, ADR425) writes this version right before
 /// its body's, then every byte the same catalog writes without them, then their rows as the very last tail.
 const TRADES_CATALOG_SCHEMA_VERSION: u16 = 60;
@@ -690,6 +696,9 @@ fn append_tail_versions(
         }
         if policy.restart_counts_orders_and_idle_machines {
             out.extend_from_slice(&RESTART_ORDERS_CATALOG_SCHEMA_VERSION.to_be_bytes());
+        }
+        if policy.hiring_reads_refused_services {
+            out.extend_from_slice(&REFUSED_SERVICES_CATALOG_SCHEMA_VERSION.to_be_bytes());
         }
     }
     if !kept_to_own_maker(catalog).is_empty() {

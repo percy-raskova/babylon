@@ -30,6 +30,7 @@ mod checkpoint_reference;
 mod class_hours_keyframe;
 pub mod committed_tick_envelope;
 pub mod county_industries;
+pub mod county_land;
 mod county_producer;
 mod current_schema;
 pub mod economic_catalog;

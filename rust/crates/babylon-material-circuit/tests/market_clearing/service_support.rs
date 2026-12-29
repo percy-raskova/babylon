@@ -77,6 +77,9 @@ pub(crate) enum ServiceInputs {
     FromOwnProviders,
     /// From every provider of the product (PER-370).
     FromTheMarket,
+    /// From every provider too, and the bound on hiring reads what the business was refused
+    /// (D261225-workplace-refused-service-hires-less).
+    ReadingRefusals,
 }
 
 #[derive(Clone)]
@@ -142,6 +145,8 @@ pub(crate) struct ServiceFixture {
     pub inputs_follow_labour: bool,
     /// Whether the policy serves workplaces' standing orders first (PER-395).
     pub workplaces_first: bool,
+    /// Limit service bids to the share of hours the workplace kept (PER-395).
+    pub services_follow_hours_worked: bool,
     /// A household's bid for a want spends at most the posted cost of what it asks (ADR389).
     pub want_budget: bool,
     /// No unit costs an account more than one of its households spends on it (ADR407).
@@ -184,6 +189,7 @@ impl ServiceFixture {
             second_price: second_posted(),
             inputs_follow_labour: false,
             workplaces_first: false,
+            services_follow_hours_worked: false,
         }
     }
 
@@ -452,7 +458,7 @@ impl ServiceFixture {
                 .map(|order| MarketClearingPolicy {
                     plans_from_spare_money: false,
                     service_inputs_from_the_market: self.service_inputs
-                        == ServiceInputs::FromTheMarket,
+                        != ServiceInputs::FromOwnProviders,
                     equipment_from_free_cash: false,
                     equipment_from_any_maker: false,
                     inputs_follow_labour: self.inputs_follow_labour,
@@ -477,7 +483,9 @@ impl ServiceFixture {
                     mechanize_on_reinvest: false,
                     mechanization: Vec::new(),
                     mechanization_industries: Vec::new(),
-                    services_follow_hours_worked: false,
+                    services_follow_hours_worked: self.services_follow_hours_worked,
+                    hiring_reads_refused_services: self.service_inputs
+                        == ServiceInputs::ReadingRefusals,
                     services_serve_workplaces_first: self.workplaces_first,
                     bills_between_businesses: false,
                     limits_share_the_margin: false,

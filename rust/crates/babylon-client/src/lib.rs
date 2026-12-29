@@ -8,6 +8,7 @@
 
 pub mod app;
 pub mod atlas;
+pub mod circulation;
 pub mod cli;
 mod company_investment;
 mod county_palette;

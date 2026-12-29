@@ -205,6 +205,16 @@ printed at its edges. The sheets, the glyphs
 and the sounds are made by `design/bevy-assets/cards/make_cards.py`, and `cards.toml` beside it
 pins them.
 
+**Φ, the sign of imperial rent.** `imperial_rent(ImperialRent { worked, worth, brightest, lost }, side)`
+in `kit/imperial_rent.rs` is the one sign of imperial rent, wherever it is shown (ADR413). Give it
+the hours worked (V), the hours the pay is worth at the world's average pay (W), the Φ that burns
+brightest and the share of Φ lost, and change the `ImperialRent` component to move it. `side` is the
+whole picture with its glow: the iron is seven eighths of it high, and it reads down to 48 pixels.
+Write the number in words beside it. Take W and Φ from the class rules' reading and work out
+neither, so that the sign and the class line agree. Where the reading has no hours, draw no sign.
+Until the class rules are in, no Φ goes on a screen of the game.
+Φ alone may glow, have depth and move by itself. Give nothing else that look.
+
 **Tables.** A board whose cards lie on the table takes the whole window: `organizer/table_room.rs`
 lays the wood and makes the room for Contact and for Doctrine. Add an inspector to `make_room` and
 call `table_room::boards` for the next one.
@@ -276,12 +286,14 @@ has a status line under its list: the entity `MenuDialogSlots.status`, marked `D
 caller writes its `Text`, and its wrapper takes no room while the text is empty.
 
 **Gallery.** From `rust/`, `cargo run -p babylon-interface --example gallery` shows the kit in
-one window and needs no database. It has four pages: `parts`, `menus`, `dialogs` and `cards`.
-`--page <name>` opens a page, and the keys `1` to `4` change the page. On `dialogs` the
+one window and needs no database. It has five pages: `parts`, `menus`, `dialogs`, `cards` and
+`rent`, which shows Φ in made-up readings.
+`--page <name>` opens a page, and the keys `1` to `5` change the page. On `dialogs` the
 `D` key changes between the menu dialog and the statement dialog. `--theme observer` opens the
 observer palette, and the `T` key changes the palette.
 
-`--tour` runs the tour of the opened page. The `cards` page holds no control and has no tour. The tour writes pointer and keyboard input inside
+`--tour` runs the tour of the opened page. The `cards` and `rent` pages hold no control
+and have no tour. The tour writes pointer and keyboard input inside
 the program and does not move the pointer of the desktop. It first prints the size of the
 page's content and the size of the window, and it fails when the content does not fit. At each
 step it prints the state that the real components report, and it exits with code 1 when a step
@@ -671,6 +683,13 @@ Stage 3 built `Workspace`, its three rails and `Perspective`. These points say h
   read, it shows the reason in a kit missing-state frame, and no number (UI-07). A label takes
   the pointer and anchors the tooltip of its node (`tooltip.rs`), which reads the drawn scene
   and nothing else. A class's tooltip links its wiki page, the class page of ADR354.
+- **The money and the work** (ADR524) are the workspace `Workspace::Circulation`: two maps over
+  each other, opened by `Money [Y]`. `src/circulation/read.rs` reads a period's payments, books
+  and staffing in the full view alone, and `reading.rs` sums them by place. `rivers.rs` finds the
+  way of each payment from neighbour to neighbour and keeps it for the game, so only a number
+  changes a river. `picture.rs` (the country) and `close.rs` (one place) turn the reading into
+  parts and names with arithmetic alone, `scene.rs` draws them on render layer 4, and `names.rs`
+  leaves out a name that has no room.
 - **The dossier** is a rail of the map only. The Archive command does nothing in another
   workspace.
 - **`Reach`.** The reducer applies an intent after the system that sent it. A system whose

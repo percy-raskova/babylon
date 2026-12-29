@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import math
 import sys
+import tomllib
 from dataclasses import replace
 from fractions import Fraction
 from pathlib import Path
@@ -49,6 +50,29 @@ def test_a_recipe_takes_the_smallest_batch_within_half_a_percent() -> None:
     assert recipe.hours_error == 0  # 7 / (7/1000 x 1000) - 1
     assert recipe.input_errors == {"i": F(-1, 2000)}  # 1/2 x (333 / (1000/3) - 1)
     assert abs(recipe.rounded_cost_micros / recipe.exact_cost_micros - 1) < F(1, 1000)
+
+
+def test_a_floor_skips_the_smaller_batches() -> None:
+    """ADR510 R5: the first batch that is close is 1000; a trade with a floor above it takes the next."""
+    args = ("t", F(7, 1000), {"i": F(1, 3)}, 20_000_000, {"i": 2_000_000}, 1_000_000, never_worn)
+    assert u.batch(*args, HALF).output_units_per_batch == 1000
+    assert u.batch(*args, HALF, floor=1500).output_units_per_batch == 2000
+
+
+def test_the_opening_keeps_its_makers_room_to_spare() -> None:
+    """A machine runs a whole number of batches a period, rounded up, so the batch's size sets the room to
+    spare. The power supplier had 28 in 100 and must not lose it to a change of what trades buy (ADR510 R5)."""
+    text = (ROOT / "content/scenarios/national-rebuilt/defines.toml").read_text(encoding="utf-8")
+    defines = tomllib.loads(text)
+    workers = defines["equipment"]["workers_per_machine"]
+    settings = r.Settings()
+    for trade, least in settings.batch_floor.items():
+        assert defines["process"][trade]["output_units_per_batch"] >= least, trade
+    batches = F(
+        settings.work_hours_per_person * workers["energy_utilities"],
+        defines["process"]["energy_utilities"]["labor_hours_per_batch"],
+    )
+    assert math.ceil(batches) / batches >= F(5, 4)
 
 
 def test_the_batches_before_it_are_the_errors_the_task_names() -> None:
@@ -226,6 +250,7 @@ ECONOMY = r.Economy(
 )
 SETTINGS = replace(
     r.Settings(),
+    batch_floor={},  # the hand world's recipes are small
     service_stage={
         "utility": 1,
         "business_services": 1,

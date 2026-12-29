@@ -14,6 +14,7 @@ mod labels;
 mod living;
 pub(crate) mod mapping;
 mod plugin;
+mod ropes;
 pub(crate) mod scene;
 pub(crate) mod standing;
 mod survival;
@@ -24,6 +25,7 @@ mod visuals;
 mod web;
 pub(crate) mod wells;
 
+pub(crate) use labels::{overlay, pinned, set_box};
 #[cfg(test)]
 pub(crate) use plugin::support;
 pub(crate) use plugin::ClassesScene;

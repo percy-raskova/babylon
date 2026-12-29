@@ -13,7 +13,7 @@ mod homes;
 mod nations;
 
 pub use homes::{GameHomesPolicy, GameLandlord, GameLandlordPool};
-pub use land::{GameLand, GameLandPlace};
+pub use land::{GameLand, GameLandPlace, GameLandWells};
 pub(crate) use nations::UNNAMED;
 pub use nations::{GameNation, GameNationsPolicy};
 

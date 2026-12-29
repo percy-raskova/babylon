@@ -88,6 +88,17 @@ impl CompanyDirectory {
                     .iter()
                     .map(|r| key.row(Source::from(r))),
             )?;
+            // The scans below join rows this transaction wrote a moment ago. Without fresh statistics the
+            // planner expects one row of each and compares every member with every company.
+            batch
+                .tx
+                .batch_execute(
+                    "ANALYZE babylon_state.economic_company_v1;
+                     ANALYZE babylon_state.economic_company_member_key_v1;
+                     ANALYZE babylon_state.economic_company_original_share_v1;
+                     ANALYZE babylon_state.site_principal_v1",
+                )
+                .map_err(|_| JournalError::Database)?;
         }
         // A single ordered scan compares every recovered field, including share totals,
         // original carrying value, exact beneficial weights and the captured foundation.

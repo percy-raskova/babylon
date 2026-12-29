@@ -23,6 +23,7 @@ use crate::valuation::CostClose;
 use crate::AgencyAttendanceInput;
 use crate::AgencyObservationFundingReceipt;
 
+use babylon_kernel::economic_location::EconomicLocation;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{
@@ -1454,6 +1455,7 @@ pub(crate) fn dispatch_and_replenish(
 /// What the closed period did that the next plans read: its maintenance and the performance of its services.
 #[derive(Clone, Copy)]
 pub(crate) struct ClosedWork<'a> {
+    pub(crate) orders: &'a [OrderReceipt],
     pub(crate) maintenance: Option<&'a MaintenanceReceipt>,
     pub(crate) performance: &'a [ServicePerformanceReceipt],
 }
@@ -1478,6 +1480,7 @@ pub(crate) fn next_plans(
     costs: &CostClose,
 ) -> Result<NextPlans, MaterialCircuitError> {
     let ClosedWork {
+        orders,
         maintenance,
         performance,
     } = closed;
@@ -1528,6 +1531,7 @@ pub(crate) fn next_plans(
         Some(crate::adjustment::bound_hiring(
             catalog,
             state,
+            orders,
             performance,
             maintenance,
             next_period,
@@ -1921,6 +1925,8 @@ pub(crate) struct HouseholdSupportInputs<'a> {
     agency: Option<PendingAgency>,
     /// What the hours that were asked of each merchant would cost it in wages (ADR383).
     handling: &'a BTreeMap<SiteId, i128>,
+    /// The places whose workplaces pay no owner elsewhere this period.
+    kept_at: &'a [EconomicLocation],
 }
 
 pub(crate) fn close_household_finance(
@@ -1964,7 +1970,13 @@ pub(crate) fn close_household_finance(
     )?;
     // Where the market policy asks, each workplace sets its fund for equipment aside before its owners are paid.
     crate::equipment::fund::set_aside(catalog, state, costs)?;
-    finance.distribute(catalog, state, support.handling, costs, money_transfers)?;
+    finance.distribute(
+        catalog,
+        state,
+        (support.handling, support.kept_at),
+        costs,
+        money_transfers,
+    )?;
     finance.follow_receipts(catalog, state)?;
     Ok((households, collections))
 }
@@ -2034,7 +2046,8 @@ fn close_support_parts(
     portfolios: &mut CompanyInvestment,
     orders: Option<&PeriodOrders>,
 ) -> Result<SupportClose, MaterialCircuitError> {
-    let (aid_inputs, collection_inputs, agency_inputs, claims, homes, limits, grounds) = support;
+    let (aid_inputs, collection_inputs, agency_inputs, claims, homes, limits, grounds, kept_at) =
+        support;
     crate::agency_attendance::validate_input(catalog, opening, agency_inputs)?;
     let close = begin_close(catalog, opening)?;
     let (mut state, mut costs) = (close.state, close.costs);
@@ -2110,6 +2123,7 @@ fn close_support_parts(
             aid: &aid_receipts,
             agency: funded.agency.take(),
             handling: &handling,
+            kept_at,
         },
     )?;
     Ok(SupportClose {
@@ -2175,6 +2189,7 @@ pub fn close_material_period_with_portfolios(
             None,
             &[],
             None,
+            &[],
         ),
         (previous, selections),
         None,
@@ -2256,6 +2271,9 @@ pub struct PeriodCloseInputs<'a> {
     pub limits: &'a [SharedCapacitySupply],
     /// The ground each process works from the next period on (ADR440); `None` leaves the opening's.
     pub grounds: Option<&'a [ProcessGround]>,
+    /// The places whose workplaces pay no owner elsewhere this period: the part of such an owner goes to the
+    /// households that work there.
+    pub kept_at: &'a [EconomicLocation],
 }
 
 impl PeriodCloseInputs<'_> {
@@ -2274,6 +2292,7 @@ impl PeriodCloseInputs<'_> {
             preference: &[],
             limits: &[],
             grounds: None,
+            kept_at: &[],
         }
     }
 }
@@ -2291,6 +2310,7 @@ impl<'a> PeriodCloseInputs<'a> {
             self.homes,
             self.limits,
             self.grounds,
+            self.kept_at,
         )
     }
 }
@@ -2352,7 +2372,7 @@ pub fn close_material_period_with_ordered_inputs(
 }
 
 /// The inputs of the support closes (aid, collections, agency attendance, food aid and the homes), the limits on
-/// shared corridors and the ground each process works next.
+/// shared corridors, the ground each process works next, and the places that pay no owner elsewhere.
 type SupportInputs<'a> = (
     &'a [AidResolveInput],
     &'a [CollectionResolveInput],
@@ -2361,6 +2381,7 @@ type SupportInputs<'a> = (
     Option<&'a HomesBook>,
     &'a [SharedCapacitySupply],
     Option<&'a [ProcessGround]>,
+    &'a [EconomicLocation],
 );
 
 /// The close, whatever the entry: the rules' memory, when the entry has one, rides on the closed period.
@@ -2380,7 +2401,7 @@ fn close_with_rules(
     orders: Option<&PeriodOrders>,
 ) -> Result<ClosedMaterialPeriod, MaterialCircuitError> {
     let (previous, selections) = company;
-    let (.., limits, _grounds) = support;
+    let (.., limits, _grounds, _kept_at) = support;
     let mut portfolios = CompanyInvestment::prepare(catalog, opening, previous, selections)?;
     let mut close = close_support_parts(catalog, opening, support, &mut portfolios, orders)?;
     let next_period = following_period(&close.state)?;
@@ -2407,6 +2428,7 @@ fn close_with_rules(
         &close.dispatches,
         &close.outbound,
         ClosedWork {
+            orders: &close.funded.orders,
             maintenance: close.funded.production.maintenance.as_ref(),
             performance: &close.funded.services.performance,
         },

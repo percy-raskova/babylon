@@ -151,6 +151,10 @@ RULINGS: Final[Mapping[str, str]] = {
         "27 November, the lead's call for the Director to check: departs from O11 for this one "
         "product, because the engine admits one maker of machines a process"
     ),
+    "fuel_through_power": (
+        "24 December, the land and raw materials design, step 2 (ADR510): offices, care and leisure "
+        "take their fuel through the power supplier"
+    ),
 }
 
 _LABEL_OF: Final[Mapping[str, str]] = {str(key): BUDGET_LABEL[key] for key in HOUSEHOLD_KEYS}

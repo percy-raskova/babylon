@@ -84,6 +84,7 @@ pub fn market_policy(
         mechanization: Vec::new(),
         mechanization_industries: Vec::new(),
         services_follow_hours_worked: false,
+        hiring_reads_refused_services: false,
         services_serve_workplaces_first: false,
         bills_between_businesses: false,
         limits_share_the_margin: false,
@@ -143,6 +144,7 @@ fn ask_parts(policy: &mut MarketClearingPolicy, set: RuleSet) {
     policy.equipment_ordered_ahead = parts.has(Parts::EQUIPMENT_AHEAD);
     policy.limits_share_the_margin = parts.has(Parts::SHARED_MARGIN);
     policy.services_follow_hours_worked = parts.has(Parts::HOURS_WORKED);
+    policy.hiring_reads_refused_services = parts.has(Parts::HOURS_WORKED);
     policy.services_serve_workplaces_first = parts.has(Parts::WORKPLACES_FIRST);
     policy.employers_move_pay = parts.has(Parts::EMPLOYERS_MOVE_PAY);
     policy.makers_close_the_gap_in_parts = parts.has(Parts::GAP_IN_PARTS);

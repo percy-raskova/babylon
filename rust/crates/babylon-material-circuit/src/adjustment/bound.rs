@@ -20,8 +20,8 @@ use crate::services::ServiceInputPolicy;
 use crate::{
     AccountId, CircuitAccounting, GoodId, InputOutputCoefficient, LaborCoefficient,
     MaintenanceReceipt, MaterialCatalog, MaterialCircuitError, MaterialCircuitState,
-    MerchantHandlingCoefficient, MonetaryCircuit, ProcessId, ProcessOutput, RecurringEconomy,
-    ServicePerformanceReceipt, SiteId, UnitId,
+    MerchantHandlingCoefficient, MonetaryCircuit, OrderReceipt, ProcessId, ProcessOutput,
+    RecurringEconomy, ServicePerformanceReceipt, SiteId, UnitId,
 };
 
 /// One seller's product: the site, the good and the unit.
@@ -155,6 +155,8 @@ struct Reading<'a> {
     /// Where the policy takes service inputs from the market (PER-370): what every provider of each service in the
     /// order of paying plans to make in the next period within its capacity, by product.
     market: Option<BTreeMap<(GoodId, UnitId), u64>>,
+    /// What each workplace may count on of a service it was refused in the closed period (`refused`).
+    refused: BTreeMap<Product, u64>,
 }
 
 /// The rows the reckoning looks up by key, found once for the call in place of one scan of a long list for each
@@ -472,6 +474,11 @@ impl Reading<'_> {
                     None => crate::services::shared_availability(rows, &available)?,
                 };
                 by_inputs = by_inputs.min(for_me / input.quantity_per_batch);
+                let product = (request.site_id, input.good_id, input.unit_id);
+                if let Some(&units) = self.refused.get(&product) {
+                    // It keeps one batch at least: a workplace that works no batch bids for nothing.
+                    by_inputs = by_inputs.min((units / input.quantity_per_batch).max(1));
+                }
             }
             let price = crate::services::shared_price(rows, &prices)?;
             per = i128::from(input.quantity_per_batch)
@@ -639,6 +646,7 @@ impl Reading<'_> {
 pub(crate) fn bound_hiring(
     catalog: &MaterialCatalog,
     state: &mut MaterialCircuitState,
+    orders: &[OrderReceipt],
     performance: &[ServicePerformanceReceipt],
     maintenance: Option<&MaintenanceReceipt>,
     next_period: u64,
@@ -668,6 +676,7 @@ pub(crate) fn bound_hiring(
             next_period,
             tables,
             market,
+            refused: refused(catalog, state, orders, performance)?,
         };
         let requests =
             crate::production::derive_shared_labor_requests(catalog, state, next_period)?;
@@ -720,6 +729,7 @@ pub(crate) fn rebound(
     catalog: &MaterialCatalog,
     state: &mut MaterialCircuitState,
     earlier: &HiringBound,
+    orders: &[OrderReceipt],
     performance: &[ServicePerformanceReceipt],
     maintenance: Option<&MaintenanceReceipt>,
 ) -> Result<HiringBound> {
@@ -745,7 +755,14 @@ pub(crate) fn rebound(
                 .ok_or(MaterialCircuitError::Arithmetic)?;
         }
     }
-    bound_hiring(catalog, state, performance, maintenance, next_period)
+    bound_hiring(
+        catalog,
+        state,
+        orders,
+        performance,
+        maintenance,
+        next_period,
+    )
 }
 
 /// What every provider of each service in the order of paying plans to make in the next period, by product: its
@@ -793,6 +810,73 @@ fn market_plans(
     Ok(Some(plans))
 }
 
+/// The units a workplace may count on of each service that it asked for in the closed period and did not get in full,
+/// where the policy asks (`hiring_reads_refused_services`). A struck workplace still asks for the whole service
+/// so its provider plans for the return (PER-395). Only what it bid for and no provider delivered was refused.
+fn refused(
+    catalog: &MaterialCatalog,
+    state: &MaterialCircuitState,
+    orders: &[OrderReceipt],
+    performance: &[ServicePerformanceReceipt],
+) -> Result<BTreeMap<Product, u64>> {
+    let Some(policy) = catalog
+        .market_clearing
+        .as_ref()
+        .filter(|policy| policy.hiring_reads_refused_services)
+    else {
+        return Ok(BTreeMap::new());
+    };
+    // The member rolls are still the opening's until the staffing finish, including on a restart's second pass.
+    let kept = if policy.services_follow_hours_worked {
+        crate::orders::kept_hours_by_site(state, orders)?
+    } else {
+        BTreeMap::new()
+    };
+    let mut rows: BTreeMap<Product, (u64, u64, u64)> = BTreeMap::new();
+    for row in performance {
+        let AccountId::Site(buyer) = row.buyer else {
+            continue;
+        };
+        let (asked, bid, got) = rows.entry((buyer, row.good_id, row.unit_id)).or_default();
+        // An order at another provider asks again for what its own refused, so its own orders alone say what it asked.
+        let own = crate::services::recurring_service_order_id(
+            row.period,
+            row.buyer,
+            row.provider_site_id,
+            row.good_id,
+            row.unit_id,
+        );
+        if row.order_id == own {
+            *asked = asked
+                .checked_add(row.requested_quantity)
+                .ok_or(MaterialCircuitError::Arithmetic)?;
+            // Apply the same floor to each provider's share as when bidding.
+            let units = match kept.get(&buyer) {
+                Some(&hours) => crate::services::kept_share(row.requested_quantity, hours)?,
+                None => row.requested_quantity,
+            };
+            *bid = bid
+                .checked_add(units)
+                .ok_or(MaterialCircuitError::Arithmetic)?;
+        }
+        *got = got
+            .checked_add(row.performed_quantity)
+            .ok_or(MaterialCircuitError::Arithmetic)?;
+    }
+    Ok(rows
+        .into_iter()
+        .filter(|(_, (_, bid, got))| got < bid)
+        .map(|(product, (asked, bid, got))| (product, (asked - bid) + counts_on(bid, got)))
+        .collect())
+}
+
+/// What a workplace that asked for `asked` units of a service and got `got` counts on in the next period: what it got
+/// and half of what it was refused. One that is refused again and again hires half as many each period, and goes on
+/// bidding, so it takes its place back when it can pay for it.
+fn counts_on(asked: u64, got: u64) -> u64 {
+    got + asked.saturating_sub(got).div_ceil(2)
+}
+
 /// What a maker can have of a service input from its market: what the market's providers plan, but no more than
 /// its own rows let it ask, each row the lower of its cap and its maximum.
 fn within_caps(plans: u64, rows: &[&ServiceInputPolicy]) -> Result<u64> {
@@ -818,7 +902,7 @@ fn offered(made: u64, others: u64, mine: u64) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{batches_within, offered, provider_first, within_caps};
+    use super::{batches_within, counts_on, offered, provider_first, within_caps};
     use crate::services::ServiceInputPolicy;
     use crate::{GoodId, ProcessId, SiteId, UnitId};
     use babylon_kernel::currency::Currency;
@@ -884,6 +968,15 @@ mod tests {
         assert_eq!(within_caps(500, &[&first, &second]), Ok(90));
         assert_eq!(within_caps(500, &[&first]), Ok(70));
         assert_eq!(within_caps(0, &[&first]), Ok(0));
+    }
+
+    #[test]
+    fn a_workplace_counts_on_what_it_got_and_half_of_what_it_was_refused() {
+        assert_eq!(counts_on(100, 100), 100);
+        assert_eq!(counts_on(100, 60), 80);
+        // Refused all of it, it comes back at half its size, and never at nothing.
+        assert_eq!(counts_on(100, 0), 50);
+        assert_eq!(counts_on(1, 0), 1);
     }
 
     #[test]

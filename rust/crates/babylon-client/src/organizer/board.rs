@@ -184,6 +184,11 @@ fn masthead(root: &mut ChildSpawnerCommands) {
             crate::production::button(row, "World", ProductionCommand::Map);
             crate::production::button(row, "Evidence", ProductionCommand::Open);
             crate::observer_ui::button(row, crate::classes::OPEN_LABEL, ObserverCommand::Classes);
+            crate::observer_ui::button(
+                row,
+                crate::circulation::OPEN_LABEL,
+                ObserverCommand::Circulation,
+            );
             ui::button(row, "Archive", OrganizerAction::ArchiveSelection);
             crate::observer_ui::button(
                 row,

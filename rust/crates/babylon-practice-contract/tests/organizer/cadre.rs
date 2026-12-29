@@ -307,6 +307,7 @@ impl Game {
             cases: vec![],
             outside: vec![],
             paid_bps: 0,
+            faction: None,
             ultra_left: false,
             informants: vec![],
         };

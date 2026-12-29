@@ -17,6 +17,8 @@ pub struct GameNationsPolicy {
     pub county: CountyGeoid,
     /// How far the settler program's cut moves in a period, in basis points.
     pub step_bps: u64,
+    /// Whether the county can grow a militia that acts for the settler program (ADR481).
+    pub militia: bool,
     pub nations: Vec<GameNation>,
     /// How everyone no nation is named for fares with employers (ADR482).
     pub unnamed: NationChances,
@@ -51,6 +53,8 @@ pub(super) struct RawNations {
     evidence_class: String,
     county: String,
     step_bps: u64,
+    #[serde(default)]
+    militia: bool,
     groups_source: String,
     /// How often one with a prison record is called back beside one of the same nation without.
     called_with_record_bps: u64,
@@ -169,6 +173,7 @@ impl RawNations {
         Ok(GameNationsPolicy {
             county,
             step_bps: self.step_bps,
+            militia: self.militia,
             nations,
             unnamed,
         })

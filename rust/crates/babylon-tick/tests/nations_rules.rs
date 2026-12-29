@@ -15,6 +15,7 @@ fn ticked(nodes: &str) -> HypergraphStore {
     let world = format!(
         "(scenario nation/rules
            (defvocabulary NodeType (NATION_BODY SETTLER_PROGRAM HOUSEHOLD))
+           (defvocabulary HyperedgeType (NATION))
            {FIELDS}
            {nodes})"
     );

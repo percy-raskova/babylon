@@ -118,6 +118,9 @@ fn card(view: &OrganizerView, places: &[Place], place: &Place) -> Sheet {
     if let Some(cut) = super::pay_cuts::card_line(view, place.workplace) {
         lines.push((Glyph::Coin, cut));
     }
+    if let Some(there) = super::militia::line(view, place.workplace) {
+        lines.push((Glyph::Flag, there));
+    }
     if let Some(line) = super::strike_sites::contract_at(view, place.workplace)
         .and_then(|contract| super::strike_sites::bargaining_line(view, contract))
     {

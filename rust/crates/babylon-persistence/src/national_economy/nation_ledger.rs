@@ -226,11 +226,11 @@ fn game_table() -> WayneNationPolicy {
     .expect("the game's defines");
     let mut nations = game.remove("nations").expect("the game's nations");
     let table = nations.as_table_mut().expect("a table");
-    table.retain(|key, _| !HIRING.contains(&key.as_str()));
+    table.retain(|key, _| !HIRING.contains(&key));
     let rows = table.get_mut("nation").and_then(toml::Value::as_array_mut);
     for row in rows.expect("its rows") {
         let row = row.as_table_mut().expect("a row");
-        row.retain(|key, _| !HIRING.contains(&key.as_str()));
+        row.retain(|key, _| !HIRING.contains(&key));
     }
     nations.try_into().expect("a table the ledger admits")
 }

@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use super::card::{EngagementCard, EngagementCardKind, EngagementStrength};
 use crate::{
-    ForceKind, MemberRole, OrganizationMemberId, OrganizationRoster,
+    FactionTarget, ForceKind, MemberRole, OrganizationMemberId, OrganizationRoster,
     OrganizerInvestigatedWorkplace, PUBLIC_ACT_MEMORY_PERIODS,
 };
 
@@ -397,6 +397,138 @@ pub struct EngagementOutsideForce {
     pub cards: u64,
 }
 
+/// One crew of the county's faction, as the deck reads it (ADR481).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EngagementFactionCrew {
+    /// The workplace its people come from (`SiteId` bytes).
+    pub site: [u8; 32],
+    pub people: u64,
+    /// Whether the movement has members at the same workplace, whom this crew knows by sight.
+    pub beside_ours: bool,
+}
+
+/// The county's faction on the other side of the table, where it comes for the movement (ADR481). The police do not
+/// come then.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EngagementFaction {
+    pub target: FactionTarget,
+    /// Whether the program it acts for is law and pays.
+    pub program_pays: bool,
+    /// Its crews, in workplace order.
+    pub crews: Vec<EngagementFactionCrew>,
+}
+
+/// How many of a faction's people one card stands for.
+///
+/// Designed (Amendment AO): twelve, on the page of 25 December 2026 that the Director approved ("Build it that way").
+/// (1) Gameplay: size shows as cards, so a militia left alone outgrows a table a few cadre can hold. (2) Realism: such a
+/// group comes in carloads. (3) Effort to principle: it needs a record of how many come to such attacks, which no source
+/// at hand holds.
+pub const ENGAGEMENT_FACTION_CARD_PEOPLE: u64 = 12;
+
+/// The most cards of its people a faction's deck holds.
+///
+/// Designed (Amendment AO): twelve, the bound that page's odds were played with. (1) Gameplay: its hand holds six, so
+/// twelve of them already fill it. (2) Realism: not all of a large group comes. (3) Effort to principle: as above.
+pub const ENGAGEMENT_FACTION_CARDS_MAX: usize = 12;
+
+/// People of a faction who work at one workplace: the workplace (`SiteId` bytes) and how many.
+pub type FactionPeople = ([u8; 32], u64);
+
+/// The people a faction brings, a carload at a time: each load's card and whom it stands for, by workplace. Its largest
+/// crews fill the loads first.
+#[must_use]
+pub fn faction_loads(crews: &[FactionPeople]) -> Vec<(EngagementCard, Vec<FactionPeople>)> {
+    let mut crews = crews.to_vec();
+    crews.sort_by(|left, right| right.1.cmp(&left.1).then(left.0.cmp(&right.0)));
+    let mut loads: Vec<Vec<FactionPeople>> = Vec::new();
+    let mut room = 0;
+    for (site, mut people) in crews {
+        while people > 0 {
+            if room == 0 {
+                if loads.len() == ENGAGEMENT_FACTION_CARDS_MAX {
+                    break;
+                }
+                loads.push(Vec::new());
+                room = ENGAGEMENT_FACTION_CARD_PEOPLE;
+            }
+            let aboard = people.min(room);
+            if let Some(load) = loads.last_mut() {
+                load.push((site, aboard));
+            }
+            people -= aboard;
+            room -= aboard;
+        }
+    }
+    (0_u64..)
+        .zip(loads)
+        .map(|(index, load)| {
+            let people = load.iter().map(|(_, people)| people).sum();
+            let card = EngagementCard::derive(
+                EngagementCardKind::Militia,
+                &index.to_be_bytes(),
+                slice_strength(people),
+                people,
+            );
+            (card, load)
+        })
+        .collect()
+}
+
+/// A faction's deck, in card-identity order.
+///
+/// - One card for every [`ENGAGEMENT_FACTION_CARD_PEOPLE`] of its people, and one for the rest: Street, strength by its
+///   people as a slice's is by its households ([`slice_strength`]).
+/// - Its offer: Word, solid once the program is law and pays, thin while it is a promise.
+/// - One lookout for each crew from a workplace where the movement has members, at most
+///   [`ENGAGEMENT_FILE_CARDS_MAX`], the largest first: Eyes, solid.
+fn faction_deck(side: &EngagementFaction) -> Vec<EngagementCard> {
+    let crews: Vec<FactionPeople> = side
+        .crews
+        .iter()
+        .map(|crew| (crew.site, crew.people))
+        .collect();
+    let mut deck: Vec<EngagementCard> = faction_loads(&crews)
+        .into_iter()
+        .map(|(card, _)| card)
+        .collect();
+    deck.push(EngagementCard::derive(
+        EngagementCardKind::MilitiaOffer,
+        b"the program",
+        if side.program_pays {
+            EngagementStrength::Solid
+        } else {
+            EngagementStrength::Thin
+        },
+        0,
+    ));
+    let mut beside: Vec<&EngagementFactionCrew> =
+        side.crews.iter().filter(|crew| crew.beside_ours).collect();
+    beside.sort_by(|left, right| {
+        right
+            .people
+            .cmp(&left.people)
+            .then(left.site.cmp(&right.site))
+    });
+    deck.extend(
+        beside
+            .into_iter()
+            .take(ENGAGEMENT_FILE_CARDS_MAX)
+            .map(|crew| {
+                EngagementCard::derive(
+                    EngagementCardKind::MilitiaLookout,
+                    &crew.site,
+                    EngagementStrength::Solid,
+                    0,
+                )
+            }),
+    );
+    deck.sort_by_key(|card| card.id);
+    deck
+}
+
 /// The State's side of a county, as a fight reads it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -419,6 +551,10 @@ pub struct EngagementStateSide {
     /// most [`ENGAGEMENT_INFORMANT_CARDS_MAX`], in household order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub informants: Vec<EngagementInformant>,
+    /// The county's faction, where it comes for the movement this period: then the table is its own, and nobody of
+    /// the State's sits at it (ADR481).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub faction: Option<EngagementFaction>,
 }
 
 /// A State card's source: the county, the period and an index.
@@ -470,8 +606,13 @@ fn patrols(side: &EngagementStateSide, first: u64, mut officers: u64) -> Vec<Eng
 ///   [`ENGAGEMENT_RESERVE_PEOPLE_MAX`].
 ///
 /// What the police know lies on top of these ([`state_on_top`]), so knowing more never costs them an officer.
+///
+/// Where the county's faction comes, the deck is that faction's alone.
 #[must_use]
 pub fn state_deck(side: &EngagementStateSide) -> Vec<EngagementCard> {
+    if let Some(faction) = &side.faction {
+        return faction_deck(faction);
+    }
     let mut deck = patrols(side, 0, paid_officers(side, ENGAGEMENT_PATROLS));
     for sent in &side.outside {
         if sent.force == ForceKind::CityPd || sent.positions == 0 {
@@ -509,8 +650,13 @@ pub fn state_deck(side: &EngagementStateSide) -> Vec<EngagementCard> {
 /// - One informant card for each pool City PD runs informants from, at most
 ///   [`ENGAGEMENT_INFORMANT_CARDS_MAX`]: Eyes, strength by the share who would inform
 ///   ([`informant_strength`]), its persons who would.
+///
+/// Where the county's faction comes, the State isn't there and nothing lies on top.
 #[must_use]
 pub fn state_on_top(side: &EngagementStateSide, cadre: u64) -> Vec<EngagementCard> {
+    if side.faction.is_some() {
+        return Vec::new();
+    }
     let answering = ENGAGEMENT_PATROLS + cadre.min(ENGAGEMENT_CADRE_PATROLS_MAX);
     let extra = paid_officers(side, answering) - paid_officers(side, ENGAGEMENT_PATROLS);
     let mut cards = patrols(side, ENGAGEMENT_PATROLS, extra);

@@ -6,7 +6,9 @@
 #[path = "company_portfolio_bridge.rs"]
 pub(crate) mod portfolios;
 use crate::causal_events::ClosedPay;
-use crate::class_orientation::{self, ClassOrientationError, Movement, OrientationReceipts};
+use crate::class_orientation::{
+    self, ClassOrientationError, Movement, OfferMade, OrientationReceipts,
+};
 use crate::class_reading::{self, ClassReadingError, ClassReceipts};
 use crate::farmland::{self, Farmland, FarmlandError, Harvest};
 use crate::food_stamps::{self, FoodStampsError};
@@ -40,6 +42,7 @@ use babylon_practice_contract::EventError;
 use babylon_practice_contract::PublicVenueHistory;
 use babylon_practice_contract::StateForces;
 use babylon_practice_contract::{EngagementInformant, EngagementSanctuary};
+use babylon_practice_contract::{FactionGround, FactionPlace};
 pub use portfolios::CompanyGraphError;
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -229,6 +232,8 @@ pub(crate) struct MaterialBaseClose {
     pub(crate) strikes: Option<MintedStems>,
     /// The county's homes as the period closed, where the graph holds any.
     pub(crate) homes: Option<Homes>,
+    /// The county as its faction finds it (ADR481); no workplace unless the graph counts nations.
+    pub(crate) ground: FactionGround,
 }
 
 pub(crate) struct MaterialBaseInputs<'a> {
@@ -703,7 +708,10 @@ impl MaterialBaseInputs<'_> {
         transition: &MaterialCircuitTransition,
         access: &LabourAccess,
         movement: Option<&Movement>,
-        unhoused: &BTreeMap<FinalDemandPrincipalId, (u64, u64)>,
+        (unhoused, offer): (
+            &BTreeMap<FinalDemandPrincipalId, (u64, u64)>,
+            Option<&OfferMade>,
+        ),
     ) -> Result<ClassReadingClose, MaterialBaseError> {
         read_classes(
             graph,
@@ -716,6 +724,7 @@ impl MaterialBaseInputs<'_> {
                 movement,
                 unhoused,
                 access,
+                offer,
             },
         )
     }
@@ -787,14 +796,16 @@ impl MaterialBaseInputs<'_> {
         let home = Home::read(&access, self.opening.state(), &transition)?;
         let unhoused = homes.as_ref().map(Homes::unhoused).unwrap_or_default();
         let movement = self.movement(&transition);
-        let (mut class_writes, mut class_hours, sanctuary, informants, transfer) = self.classes(
-            graph,
-            context,
-            &transition,
-            &access,
-            movement.as_ref(),
-            &unhoused,
-        )?;
+        let offer = self.offer(nations.as_ref(), &transition)?;
+        let (mut class_writes, mut class_hours, sanctuary, informants, transfer, places) = self
+            .classes(
+                graph,
+                context,
+                &transition,
+                &access,
+                movement.as_ref(),
+                (&unhoused, offer.as_ref()),
+            )?;
         remember_work(class_hours.as_mut(), nations.as_ref());
         class_writes.extend(layer_writes);
         let strikes =
@@ -835,6 +846,7 @@ impl MaterialBaseInputs<'_> {
             informants,
             strikes,
             homes,
+            ground: OfferMade::ground(offer.as_ref(), places),
         })
     }
 
@@ -862,6 +874,22 @@ impl MaterialBaseInputs<'_> {
                 .into_parts();
         writes.extend(receipts);
         Ok(shape)
+    }
+
+    /// What the settler program offers a person, against a member's dues, where nations are counted (ADR481).
+    fn offer(
+        &self,
+        nations: Option<&Nations>,
+        transition: &MaterialCircuitTransition,
+    ) -> Result<Option<OfferMade>, MaterialBaseError> {
+        let dues = self
+            .opening
+            .organizer_config()
+            .and_then(|config| config.dues)
+            .map_or(0, |dues| dues.share_bps);
+        Ok(nations
+            .map(|nations| nations.offer(transition, dues))
+            .transpose()?)
     }
 }
 
@@ -933,6 +961,7 @@ type ClassReadingClose = (
     Vec<EngagementSanctuary>,
     Vec<EngagementInformant>,
     TransferReading,
+    Vec<FactionPlace>,
 );
 
 /// What stands around the classes as the period closes.
@@ -943,6 +972,8 @@ struct Around<'a> {
     unhoused: &'a BTreeMap<FinalDemandPrincipalId, (u64, u64)>,
     /// The regions that need a reading and the lanes they have closed.
     access: &'a LabourAccess,
+    /// The settler program's offer, where nations are counted.
+    offer: Option<&'a OfferMade>,
 }
 
 /// The class reading of one closed period, read from the transition's receipts, and how each household group leans
@@ -981,7 +1012,14 @@ fn read_classes(
         TransferReading::default()
     };
     let Some(ledger) = ledger else {
-        return Ok((Vec::new(), None, Vec::new(), Vec::new(), reading));
+        return Ok((
+            Vec::new(),
+            None,
+            Vec::new(),
+            Vec::new(),
+            reading,
+            Vec::new(),
+        ));
     };
     let read = class_reading::apply_class_reading(
         graph,
@@ -1019,15 +1057,24 @@ fn read_classes(
             movement: around.movement,
             residents: &opening.state().final_demand_principals,
             unhoused: around.unhoused,
+            offer: around.offer,
         },
         &mut memory,
     )
     .map_err(MaterialBaseError::ClassOrientation)?;
     let sanctuary = oriented.sanctuary().to_vec();
     let informants = oriented.informants().to_vec();
+    let found = oriented.found();
     let mut receipts = read.into_audit_receipts();
     receipts.extend(oriented.into_audit_receipts());
-    Ok((receipts, Some(memory), sanctuary, informants, reading))
+    Ok((
+        receipts,
+        Some(memory),
+        sanctuary,
+        informants,
+        reading,
+        found,
+    ))
 }
 
 /// Closed errors at the material session boundary.

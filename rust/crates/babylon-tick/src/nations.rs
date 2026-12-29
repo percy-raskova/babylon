@@ -13,6 +13,8 @@
 //! those hours are, and how much the program takes, is decided by rules in BSL
 //! (`content/scenarios/national/nations.bsl`). A graph with no `NATION` hyperedge reads and writes nothing.
 
+use crate::class_orientation::OfferMade;
+use crate::leaning::Part;
 use crate::material_staffing::{
     self, MaterialStaffingError, StaffingComposition, StaffingEffectContext,
 };
@@ -29,8 +31,8 @@ use babylon_bsl::write_log::CollectingWriteLog;
 use babylon_graph::substrate::{GraphError, GraphSubstrate, HyperedgeId, NodeId};
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
-    CircuitAccounting, FinalDemandPrincipalId, MaterialCircuitError, MaterialCircuitTransition,
-    OrderReceipt, PreferenceClaim, PublicProgramTerms, ORDINARY_CHANCE,
+    AccountId, CircuitAccounting, FinalDemandPrincipalId, MaterialCircuitError,
+    MaterialCircuitTransition, OrderReceipt, PreferenceClaim, PublicProgramTerms, ORDINARY_CHANCE,
 };
 use babylon_practice_contract::{
     self as practice, CountyReviewError, OrganizerPeriodJournal, OrganizerState,
@@ -393,6 +395,88 @@ impl Nations {
     /// Whom the settler program takes from and pays this period.
     pub(crate) fn claims(&self) -> &[PreferenceClaim] {
         &self.claims
+    }
+
+    /// The settler program's offer as the period closed: the part of each household account's people it is made to, and
+    /// what it would pay each of them a period if it took all of the relief that it can take. `wages` and `dues_bps` are
+    /// what a member's dues are weighed on.
+    ///
+    /// # Errors
+    /// `Arithmetic` past the integers' range.
+    pub(crate) fn offer(
+        &self,
+        transition: &MaterialCircuitTransition,
+        dues_bps: u16,
+    ) -> Result<OfferMade> {
+        let mut own: BTreeMap<FinalDemandPrincipalId, [u64; 2]> = BTreeMap::new();
+        for body in &self.bodies {
+            for member in &body.members {
+                let [all, settler] = own.entry(member.principal).or_default();
+                *all += member.own();
+                *settler += if body.settler { member.own() } else { 0 };
+            }
+        }
+        let mut offer = OfferMade {
+            dues_bps,
+            pays: self.program.is_some_and(|program| program.cut_bps > 0),
+            ..OfferMade::default()
+        };
+        for row in &transition.wage_accruals {
+            if let AccountId::Household(payee) = row.payee {
+                let paid = u128::try_from(row.amount.micro_units())
+                    .map_err(|_| NationsError::Arithmetic)?;
+                *offer.wages.entry(payee).or_default() += paid;
+            }
+        }
+        if let CircuitAccounting::Monetary(economy) = &transition.state.accounting {
+            let programs = &economy.financial.programs;
+            let preference = programs
+                .iter()
+                .find(|program| program.terms == PublicProgramTerms::Preference);
+            let mut pot = 0_u128;
+            for row in &transition.public_programs {
+                let Some(preference) =
+                    preference.filter(|program| program.payer == row.public_account)
+                else {
+                    continue;
+                };
+                let paid =
+                    u128::try_from(row.paid.micro_units()).map_err(|_| NationsError::Arithmetic)?;
+                pot += if row.program == preference.key {
+                    paid
+                } else {
+                    let [on_relief, oppressed] = self.on_relief(row.recipient);
+                    paid * u128::from(oppressed) / u128::from(on_relief.max(1))
+                };
+            }
+            let settlers: u64 = own.values().map(|[_, settler]| settler).sum();
+            offer.each = pot / u128::from(settlers.max(1));
+        }
+        offer.to = own
+            .into_iter()
+            .map(|(principal, [all, settler])| {
+                let part = Part {
+                    part: u128::from(settler),
+                    whole: u128::from(all.max(1)),
+                };
+                (principal, part)
+            })
+            .collect();
+        Ok(offer)
+    }
+
+    /// An account's people whom the relief is for, and those of them the program takes from.
+    fn on_relief(&self, principal: FinalDemandPrincipalId) -> [u64; 2] {
+        let mut people = [0; 2];
+        for (body, on_relief) in self
+            .bodies
+            .iter()
+            .zip(self.relief.get(&principal).into_iter().flatten())
+        {
+            people[0] += on_relief;
+            people[1] += if body.oppressed { *on_relief } else { 0 };
+        }
+        people
     }
 
     /// The period's end: the counts move with the people, and each figure is written back through the observed

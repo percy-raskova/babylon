@@ -312,6 +312,18 @@ pub fn meet(
     }
 }
 
+/// Those met longest ago are turned back first: they count as met no longer.
+pub fn turn_back(memory: &mut WorkplaceMemory, people: u64) {
+    let mut left = people;
+    for met in &mut memory.met {
+        let gone = left.min(*met);
+        *met -= gone;
+        left -= gone;
+    }
+    let first = memory.met.iter().position(|met| *met > 0);
+    memory.met.drain(..first.unwrap_or(memory.met.len()));
+}
+
 #[cfg(test)]
 #[path = "leaning_tests.rs"]
 mod tests;

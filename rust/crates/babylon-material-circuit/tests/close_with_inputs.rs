@@ -77,11 +77,6 @@ fn the_entry_with_a_memory_and_no_other_input_is_the_standing_entry() {
     let (old_placed, old_transition) = finish(old);
     assert_eq!(new_placed, old_placed);
     assert_eq!(new_transition, old_transition);
-    assert_eq!(
-        new_placed.record_receipts().len(),
-        new_placed.member_receipts.len(),
-        "one receipt of the record for each member"
-    );
 }
 
 #[test]

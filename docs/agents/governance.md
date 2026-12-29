@@ -168,12 +168,21 @@ Use the merge rules in `CONTRIBUTORS.md` for all other pull requests.
 
 The merge record identifies the base branch and exact reviewed head SHA.
 Blocking checks must complete successfully against that head and base branch.
+CodeQL scans each pull request to `dev` and to `main`. The check `New Security
+Alerts` fails on an alert that the target branch does not have.
 CodeQL gates pull requests to `main`: the exact-head aggregate must succeed and
 its pull-request analysis must have no open findings. Scans after pushes to
 `dev` and `main`, weekly scans, and manual scans refresh security findings
-asynchronously. Verified asynchronous CodeQL checks do not delay merges to
-`dev`; known open findings on the default branch still block all merges.
+asynchronously. Those later scans do not delay merges to `dev`.
 Dependency and workflow security checks remain part of the development gate.
+
+The Director decided on 25 December 2026 which alert stops a merge to `dev`:
+"New only". A merge waits for the scan of its own pull request, and `New
+Security Alerts` must pass. An old alert that is open on `dev` does not block
+the merge.
+
+Each merge to `dev` also needs the Director's approval of that pull request by
+its number. Green checks do not replace the approval.
 
 Copilot review evidence is advisory. An absent, stale, incomplete,
 identity-mismatched, or API-failed review does not block a merge. A top-level

@@ -10,6 +10,7 @@ use babylon_circuit_worlds::{Household, Kind, Place, Workplace};
 use babylon_graph::stable_element::StableElementKey;
 use babylon_graph::substrate::GraphSubstrate;
 use babylon_kernel::economic_location::ForeignCounterpart;
+use babylon_material_circuit::AdjustmentReceipt;
 use babylon_practice_contract::{
     OrganizerConfig, OrganizerHouseholdBinding, OrganizerTimeBindingMode,
 };
@@ -177,12 +178,18 @@ impl Country {
             .map(|row| row.unit_price.micro_units() * i128::from(row.fulfilled_quantity))
             .sum();
         assert_eq!(i128::from(self.read(labour_access::NEEDS_PAID)), paid / 40);
-        let at_work: u64 = receipts
+        // A workplace's own receipt has the people it kept and called back; those it took on from another's list
+        // stand in the moves (ADR494).
+        let kept = receipts
             .staffing_members
             .iter()
             .filter(|row| at_home(row.member.household_id()))
-            .map(|row| row.closing_employed)
-            .sum();
+            .map(|row| row.closing_employed);
+        let moved = receipts.adjustments.iter().filter_map(|row| match row {
+            AdjustmentReceipt::PlaceMove(row) if at_home(row.household_id) => Some(row.persons),
+            _ => None,
+        });
+        let at_work: u64 = kept.chain(moved).sum();
         assert_eq!(self.read(labour_access::AT_WORK), at_work);
         assert_eq!(self.read(labour_access::PERSONS), 40);
     }

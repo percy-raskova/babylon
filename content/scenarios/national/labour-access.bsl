@@ -13,8 +13,9 @@
 ;
 ; The engine writes how each region's people lived in the last closed period. These rules run before the material
 ; period, so the period's own dispatch already sends less. A mod can write the same fields after the period, for the
-; next one: region/limited and region/limit-grams shut a region or open it again, and region/members, region/holder
-; or the prices move its politics.
+; next one: region/limited and region/limit-grams shut a region or open it again, region/profits-stay
+; keeps what its workplaces earn for owners elsewhere, and region/members, region/holder or the prices move its
+; politics.
 (intrinsic floor :params (real) :returns int :cost 5)
 
 ; What each region lends to the sums over all regions that the next rule reads. It also carries the fields that a
@@ -29,6 +30,7 @@
     (binding members :field region/members)
     (binding limited :field region/limited)
     (binding limit-grams :field region/limit-grams)
+    (binding profits-stay :field region/profits-stay)
     (binding member-hours :field region/member-hours))
   (when #t)
   (effects
@@ -36,6 +38,7 @@
     (update-node self region/members (set members))
     (update-node self region/limited (set limited))
     (update-node self region/limit-grams (set limit-grams))
+    (update-node self region/profits-stay (set profits-stay))
     (update-node self region/sent-hours (set (if (= holder 3) (* members member-hours) 0)))
     (update-node self region/needs-aid (set (if (= holder 2) 1 0)))))
 
@@ -105,7 +108,7 @@
 (rule imperial-rent/labour-access
   :role mechanic
   :evidence designed
-  :material-basis "A region whose people survive better with their movement than by going along changes hands. Its working people hold it now, and from this period on it sends the country nothing."
+  :material-basis "A region whose people survive better with their movement than by going along changes hands. Its working people hold it now, and from this period on it sends the country nothing: no goods, and no profits to owners outside it."
   :fuel 256
   (bindings
     (binding holder :field region/holder)
@@ -125,5 +128,6 @@
     (update-node self region/holder (set 3))
     (update-node self region/limited (set 1))
     (update-node self region/limit-grams (set 0))
+    (update-node self region/profits-stay (set 1))
     (update-node self region/cause
       (set (if (<= alone order-hours) 2 (if (<= fielded order-hours-before) 3 1))))))

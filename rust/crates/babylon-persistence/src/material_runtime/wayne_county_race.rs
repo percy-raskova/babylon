@@ -17,7 +17,8 @@ use babylon_practice_contract::{
 };
 use serde_json::{json, Value};
 
-use super::{env, open, short, DurableMaterialRuntime, Offer, INVESTIGATE};
+use super::wayne_playthrough_tests::{self as playthrough, Offer, INVESTIGATE};
+use super::DurableMaterialRuntime;
 use crate::national_economy::government::{
     self, ContestPage, CountyGovernmentPage, GovernmentReader, Known,
 };
@@ -51,7 +52,8 @@ struct Turns {
 
 impl Turns {
     fn read() -> Self {
-        let text = env("BABYLON_PLAYTHROUGH_RACE").unwrap_or_else(|| "28,42,43".to_owned());
+        let text =
+            playthrough::env("BABYLON_PLAYTHROUGH_RACE").unwrap_or_else(|| "28,42,43".to_owned());
         let turns: Vec<u64> = text
             .split(',')
             .map(|turn| turn.trim().parse().expect("declare,file,doors"))
@@ -182,7 +184,7 @@ pub(super) fn offers(snapshot: &OrganizerSnapshot) -> Vec<Offer> {
 
 /// The seats the player files for: its home district, which the Campaign screen names, then the others in order.
 fn wanted_seats(page: &CountyGovernmentPage) -> Vec<u16> {
-    let wanted = env("BABYLON_PLAYTHROUGH_SEATS")
+    let wanted = playthrough::env("BABYLON_PLAYTHROUGH_SEATS")
         .map_or(1, |seats| seats.parse().expect("a number of seats"));
     let others = page
         .body
@@ -204,7 +206,7 @@ pub(super) fn choose(line: [&str; 3], snapshot: &OrganizerSnapshot, previews: &[
     let view = &snapshot.view;
     let resolves = view.period + 1;
     let act = |label: &str, why: &'static str| {
-        open(previews, label).map(|(choice, allocation)| (choice, allocation, why))
+        playthrough::open(previews, label).map(|(choice, allocation)| (choice, allocation, why))
     };
     if let Some(pick) = act("hearing-joint-minutes", "answer the county hearing once") {
         return pick;
@@ -231,7 +233,10 @@ pub(super) fn choose(line: [&str; 3], snapshot: &OrganizerSnapshot, previews: &[
             .map(|row| resolves.saturating_sub(row.period))
     };
     let organize = |workplace: &OrganizerStrikeTerms, why| {
-        act(&format!("organize-at@{}", short(&workplace.site_id)), why)
+        act(
+            &format!("organize-at@{}", playthrough::short(&workplace.site_id)),
+            why,
+        )
     };
     let chosen = workplaces(snapshot);
     let renewal = || {
@@ -262,7 +267,7 @@ pub(super) fn choose(line: [&str; 3], snapshot: &OrganizerSnapshot, previews: &[
         .filter(|place| !known(place))
         .find_map(|place| {
             act(
-                &format!("investigate@{}", short(&place.site_id)),
+                &format!("investigate@{}", playthrough::short(&place.site_id)),
                 "investigate a workplace",
             )
         })
@@ -322,7 +327,7 @@ fn campaign(
     resolves: u64,
 ) -> Option<Pick> {
     let act = |label: &str, why: &'static str| {
-        open(previews, label).map(|(choice, allocation)| (choice, allocation, why))
+        playthrough::open(previews, label).map(|(choice, allocation)| (choice, allocation, why))
     };
     let page = snapshot.government.as_ref()?;
     let book = page.campaign.as_ref()?;
@@ -358,7 +363,7 @@ fn doors(
     resolves: u64,
 ) -> Option<Pick> {
     let act = |label: &str, why: &'static str| {
-        open(previews, label).map(|(choice, allocation)| (choice, allocation, why))
+        playthrough::open(previews, label).map(|(choice, allocation)| (choice, allocation, why))
     };
     let page = snapshot.government.as_ref()?;
     let campaign = page.campaign.as_ref()?.campaign.as_ref()?;

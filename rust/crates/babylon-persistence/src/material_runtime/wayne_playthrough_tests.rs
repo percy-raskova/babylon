@@ -24,7 +24,7 @@
 //! read are the ones the runtime committed. The report compares each
 //! committed period's graph with the strikes reconstructed from the receipts.
 //! `BABYLON_PLAYTHROUGH_POLICY=county-race` runs for the Wayne County Commission with the programmes and the acts the
-//! Campaign and Government screens offer, and no others (`county_race`).
+//! Campaign and Government screens offer, and no others (`wayne_county_race`).
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
@@ -61,14 +61,12 @@ use postgres::Config;
 use serde_json::{json, Map, Value};
 use uuid::Uuid;
 
-use super::DurableMaterialRuntime;
+use super::{wayne_county_race, DurableMaterialRuntime};
 use crate::economic_catalog::{self, CapturedEconomicCatalog, EconomicOpening};
 use crate::identity::CampaignId;
 use crate::organizer_runtime::strike_ledger::{self, StrikeLedger};
 use crate::organizer_runtime::{OrganizerEngagementOffer, OrganizerSnapshot};
 use crate::runtime_session::RuntimeSessionErrorCode;
-
-mod county_race;
 
 /// The campaign of every run: each run has its own database.
 pub(super) const CAMPAIGN: u128 = 0x0026_1631_7036;
@@ -79,7 +77,7 @@ const WAYNE: &str = "26163";
 /// A call standing this many periods without a win is withdrawn.
 const STRIKE_PATIENCE: u64 = 6;
 /// The county workplaces the player investigates before it picks one to organize at (ADR360 R7).
-const INVESTIGATE: usize = 3;
+pub(super) const INVESTIGATE: usize = 3;
 /// The policy of a newcomer who does what the screens say: it investigates in the order Where to organize lists the
 /// county's workplaces, organizes where an ask is sure to win, and calls that ask.
 const NEWCOMER: &str = "newcomer";
@@ -106,7 +104,7 @@ const ANTI_IMPERIALIST: [&str; 3] = [
     "gender-strand",
 ];
 
-fn env(name: &str) -> Option<String> {
+pub(super) fn env(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|value| !value.is_empty())
 }
 
@@ -138,10 +136,10 @@ fn call_label(workplace: Option<OrganizerStrikeTerms>, asked_steps: u16) -> Stri
 }
 
 /// One choice the client offers, its card label, and the allocation the client drafts for it.
-struct Offer {
-    label: String,
-    choice: OrganizerChoice,
-    allocation: OrganizerAllocation,
+pub(super) struct Offer {
+    pub(super) label: String,
+    pub(super) choice: OrganizerChoice,
+    pub(super) allocation: OrganizerAllocation,
 }
 
 /// Every choice the client's board and doctrine reading offer for this snapshot, sited and allocated as the
@@ -291,7 +289,7 @@ fn offers(snapshot: &OrganizerSnapshot, review_key: Option<PositionKey>) -> Vec<
             allocation: none,
         });
     }
-    out.extend(county_race::offers(snapshot));
+    out.extend(wayne_county_race::offers(snapshot));
     out
 }
 
@@ -811,7 +809,7 @@ fn view_record(snapshot: &OrganizerSnapshot) -> Value {
 }
 
 /// The first bytes of a household's principal, in hex, to tell groups apart in the record.
-fn short(household: &[u8; 32]) -> String {
+pub(super) fn short(household: &[u8; 32]) -> String {
     hex8(household)
 }
 
@@ -1216,7 +1214,7 @@ fn hands_to_weigh(
     hands
 }
 
-fn open(
+pub(super) fn open(
     previews: &[(
         String,
         OrganizerChoice,
@@ -1651,8 +1649,8 @@ impl<'a> Player<'a> {
                 "hold: nobody acts",
             );
         }
-        if self.policy == county_race::POLICY {
-            return county_race::choose(line, snapshot, previews);
+        if self.policy == wayne_county_race::POLICY {
+            return wayne_county_race::choose(line, snapshot, previews);
         }
         let view = &snapshot.view;
         let period = view.period;
@@ -2195,7 +2193,7 @@ fn wayne_playthrough() {
             "recruit_close": recruit_record(&runtime),
             "county_close": county_record(&runtime, &snapshot),
             "city_pd_close": city_pd_record(&runtime),
-            "race_close": county_race::record(&runtime),
+            "race_close": wayne_county_race::record(&runtime),
             "wayne_ranking": wayne_ranking(&runtime, &sites, workplace_site),
             "seconds": {"snapshot": snapshot_s, "previews": offers_s, "advance": advance_s, "turn": turn.elapsed().as_secs_f64()},
         });

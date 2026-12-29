@@ -76,6 +76,8 @@ mod maintenance_tests;
 mod organization_locals_tests;
 
 #[cfg(test)]
+mod wayne_county_race;
+#[cfg(test)]
 mod wayne_playthrough_tests;
 #[cfg(test)]
 mod wayne_replay_tests;

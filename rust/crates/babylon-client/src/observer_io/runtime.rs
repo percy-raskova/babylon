@@ -419,10 +419,7 @@ pub(crate) fn start_pipe(mut commands: Commands, mut state: ResMut<ObserverSessi
                     .read_until(b'\n', &mut line);
                 match result {
                     Ok(0) => {
-                        let _ = response_tx.send(Err(
-                            "Runtime disconnected; reopen to reconcile the committed campaign."
-                                .into(),
-                        ));
+                        let _ = response_tx.send(Err(ENGINE_STOPPED.into()));
                         break;
                     }
                     Ok(size) if size <= RUNTIME_SESSION_MAX_LINE_BYTES && line.ends_with(b"\n") => {
@@ -523,14 +520,15 @@ pub(crate) fn send_keep_playing(pipe: &RuntimePipe, state: &mut ObserverSession)
     }
 }
 
+/// What the player reads when the runtime is gone. Its launcher starts it, so this window can't start it again.
+pub(crate) const ENGINE_STOPPED: &str = "The game's engine stopped. Every period up to the last one is saved: quit Babylon, start it again and choose Continue.";
+
 pub(crate) fn next_response(
     receiver: &Receiver<Result<RuntimeSessionResponse, String>>,
 ) -> Result<Option<RuntimeSessionResponse>, String> {
     match receiver.try_recv() {
         Ok(response) => response.map(Some),
-        Err(TryRecvError::Disconnected) => {
-            Err("Runtime disconnected; reopen to reconcile committed progress.".into())
-        }
+        Err(TryRecvError::Disconnected) => Err(ENGINE_STOPPED.into()),
         Err(TryRecvError::Empty) => Ok(None),
     }
 }
@@ -2197,7 +2195,7 @@ pub(crate) fn send_campaign_switch(
         Ok(()) => state.switch_sent(),
         Err(mpsc::TrySendError::Full(_)) => {}
         Err(mpsc::TrySendError::Disconnected(_)) => {
-            state.disconnect("Runtime disconnected; close and relaunch Babylon.".into());
+            state.disconnect(ENGINE_STOPPED.into());
         }
     }
 }

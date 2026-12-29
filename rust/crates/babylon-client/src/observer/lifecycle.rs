@@ -303,6 +303,9 @@ impl ObserverSession {
             Some(RuntimeSessionErrorCode::CampaignAlreadyExists) => {
                 Some("That campaign already exists. Choose Open to continue it.")
             }
+            Some(RuntimeSessionErrorCode::ArchiveRefused) => {
+                Some("The game stopped. Every period up to the last one is saved: open it again from Load game.")
+            }
             _ => None,
         }
     }

@@ -236,6 +236,9 @@ fn replay(mut rows: impl Iterator<Item = Row>) {
     let mut nonces = BTreeSet::new();
     let mut strikes = StrikeLedger::default();
     let mut tail: Option<Vec<u8>> = None;
+    // The save the player reopened with no order waiting, until the game goes on from it. A player may close it again,
+    // play on, or set an order and quit.
+    let mut reopened: Option<Box<Checkpoint>> = None;
     loop {
         let period = match rows.next().expect("a final checkpoint after the last turn") {
             Row::Period(row) => {
@@ -253,6 +256,9 @@ fn replay(mut rows: impl Iterator<Item = Row>) {
             } => {
                 at_checkpoint(&live, &checkpoint, tail.as_deref());
                 assert_eq!(checkpoint.pending.as_ref(), Some(commitment.as_ref()));
+                if let Some(saved) = &reopened {
+                    assert_eq!(checkpoint.envelope, saved.envelope, "an order is no turn");
+                }
                 let Some(Row::Resume {
                     completed,
                     checkpoint: saved,
@@ -262,6 +268,9 @@ fn replay(mut rows: impl Iterator<Item = Row>) {
                 };
                 assert_eq!(completed, live.completed_tick());
                 assert_eq!(checkpoint, saved);
+                println!(
+                    "REPLAY the save of turn {completed} reopened as it was, its order waiting"
+                );
                 let Some(Row::Period(row)) = rows.next() else {
                     panic!("a reopened command must resolve")
                 };
@@ -278,28 +287,22 @@ fn replay(mut rows: impl Iterator<Item = Row>) {
                 assert!(tail.is_some(), "an empty record proves no replay");
                 assert!(checkpoint.pending.is_none());
                 at_checkpoint(&live, &checkpoint, tail.as_deref());
-                // A save with no order waiting: the player quit, reopened, and stopped again or played on.
-                loop {
-                    let Some(reopened) = rows.next() else { return };
-                    let Row::Resume {
-                        completed,
-                        checkpoint: saved,
-                    } = reopened
-                    else {
-                        panic!("only a reopen may follow a save")
-                    };
-                    assert_eq!(live.completed_tick(), completed);
-                    assert_eq!(checkpoint, saved, "the save of turn {completed}");
-                    println!("REPLAY the save of turn {completed} reopened as it was");
-                    match rows.next().expect("an incomplete reopen") {
-                        Row::Final { checkpoint: last } => assert_eq!(last, checkpoint),
-                        Row::Period(row) => {
-                            assert!(!row.snapshot.pending, "no order waited in this save");
-                            break row;
-                        }
-                        _ => panic!("a reopened save plays on or closes"),
-                    }
+                if let Some(saved) = &reopened {
+                    assert_eq!(&checkpoint, saved, "a save reopened and closed");
                 }
+                let Some(row) = rows.next() else { return };
+                let Row::Resume {
+                    completed,
+                    checkpoint: saved,
+                } = row
+                else {
+                    panic!("only a reopen may follow a save")
+                };
+                assert_eq!(live.completed_tick(), completed);
+                assert_eq!(checkpoint, saved, "the save of turn {completed}");
+                println!("REPLAY the save of turn {completed} reopened as it was");
+                reopened = Some(saved);
+                continue;
             }
             Row::Opening { .. } | Row::Resume { .. } => {
                 panic!("unexpected opening inside a campaign")
@@ -311,6 +314,7 @@ fn replay(mut rows: impl Iterator<Item = Row>) {
         );
         play(&mut live, &period, &mut strikes);
         tail = Some(period.world_close.identity);
+        reopened = None;
     }
 }
 

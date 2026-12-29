@@ -200,10 +200,14 @@ pub(super) fn of(client: &OrganizerClient, session: &ObserverSession) -> Option<
             | OrganizerChoice::CallRentStrike { .. }
     ) && workspace::reviewable(client, session, client.choice())
     {
-        // The plan is carried from period to period, so agitation picked long ago hides nothing it has opened.
+        // The plan is carried from period to period, so agitation picked long ago hides nothing it has opened, and not
+        // the line that people made ready still need.
         if matches!(client.choice(), OrganizerChoice::Agitate { .. }) {
             if let Some(next) = from_view(view).filter(|next| {
-                matches!(next.step, Some(Step::Call | Step::Organize | Step::Tenants))
+                matches!(
+                    next.step,
+                    Some(Step::Line | Step::Call | Step::Organize | Step::Tenants)
+                )
             }) {
                 return Some(NextMove {
                     words: format!(

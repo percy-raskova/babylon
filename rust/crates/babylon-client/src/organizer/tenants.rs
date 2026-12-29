@@ -268,6 +268,15 @@ impl HomesNews {
     }
 }
 
+/// Whom the court's officers put out, in a sentence that is told in a period without any too.
+fn put_out(evicted: u64) -> String {
+    if evicted == 0 {
+        "nobody".into()
+    } else {
+        households(evicted)
+    }
+}
+
 pub(super) fn households(count: u64) -> String {
     format!(
         "{} {}",
@@ -434,7 +443,7 @@ pub(super) fn news(view: &OrganizerView) -> HomesNews {
         evictions: (evicted > 0 || filed > 0).then(|| {
             format!(
                 "EVICTIONS in the county: the court's officers put {} out, and landlords filed to evict from {}.",
-                households(evicted),
+                put_out(evicted),
                 homes(filed)
             )
         }),
@@ -487,7 +496,7 @@ pub(super) fn reading(client: &OrganizerClient, session: &ObserverSession) -> St
         human_numbers::grouped(u128::from(sum(|row| row.behind))),
         view.period,
         homes(sum(|row| row.filed)),
-        households(sum(|row| row.evicted))
+        put_out(sum(|row| row.evicted))
     );
     append_the_many(&mut text, view);
     text

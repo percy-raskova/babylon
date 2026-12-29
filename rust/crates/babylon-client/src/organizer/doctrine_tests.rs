@@ -1114,8 +1114,18 @@ fn the_home_screens_control_drafts_the_agitation_it_names() {
     );
     let told = next(&mut app, 0, None);
     assert_eq!(told.step, None, "a picked plan is looked over next");
+    // Agitation stays picked from period to period, and no line of ours calls a strike yet: the plan names the two
+    // that do.
     let told = next(&mut app, 2, None);
-    assert_eq!(told.step, None, "no line of ours calls a strike yet");
+    assert_eq!(told.step, Some(Step::Line));
+    for words in [
+        "People at the workplace are ready to act.",
+        "Labour aristocracy thesis",
+        "Workplace committees",
+        "The plan picked now is to agitate again",
+    ] {
+        assert!(told.words.contains(words), "{words:?} in {}", told.words);
+    }
 }
 
 #[test]

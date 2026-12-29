@@ -3,7 +3,7 @@ use super::{
     CatalogGeography, EconomicCatalogError, EconomicCatalogInput, SourceArtifact,
     SourceArtifactKind as Kind,
 };
-use crate::national_economy::{GameAbroadPolitics, GamePrisons, NationalGamePolicy};
+use crate::national_economy::NationalGamePolicy;
 use babylon_kernel::clock::CampaignDuration;
 use babylon_kernel::economic_identity::TradeSet;
 
@@ -267,8 +267,8 @@ const NATIONAL_STRUCTURE: &[u8] =
 pub(super) enum ClassTheory {
     Left,
     /// The theory rules on the class bodies, with the rules by which a region abroad breaks away (ADR392), the
-    /// soil's (ADR440), the landlords' own (ADR430), the nations' (ADR480) and those of the jails and prisons (ADR450 to ADR452), each where
-    /// the defines ask for it.
+    /// soil's (ADR440), the landlords' own (ADR430), the nations' (ADR480) and those of the jails and prisons (ADR450
+    /// to ADR452), each where the defines ask for it.
     Included {
         abroad: bool,
         land: bool,
@@ -281,41 +281,37 @@ pub(super) enum ClassTheory {
 impl ClassTheory {
     pub(super) fn of_policy(policy: Option<&NationalGamePolicy>) -> Self {
         policy.map_or(Self::Left, |policy| {
-            Self::of(
-                policy.class_hypergraph,
-                policy.abroad_politics.as_ref(),
-                policy.land.is_some(),
-                policy.homes.is_some(),
-                policy.prisons.as_ref(),
-                policy.nations.is_some(),
-            )
+            Self::Included {
+                abroad: policy.abroad_politics.is_some(),
+                land: policy.land.is_some(),
+                homes: policy.homes.is_some(),
+                prisons: policy.prisons.is_some(),
+                nations: policy.nations.is_some(),
+            }
+            .beside(policy.class_hypergraph)
         })
     }
 
-    /// Included exactly when the class hypergraph of ADR342 is on, since only then the bodies stand; with the
-    /// regions' rules exactly when the defines give the regions a politics (ADR392), since a world without one may
-    /// hold no region; with the soil's when they give the places land too (ADR440): the settings admit land only
-    /// beside a politics; with the landlords' and the nations' exactly when they write `[homes]` and `[nations]`; and with the prisons' exactly when
-    /// they hold any.
-    pub(super) const fn of(
-        class_hypergraph: bool,
-        politics: Option<&GameAbroadPolitics>,
-        land: bool,
-        homes: bool,
-        prisons: Option<&GamePrisons>,
-        nations: bool,
-    ) -> Self {
-        if class_hypergraph {
+    /// These rules exactly beside the class hypergraph of ADR342, since only then the bodies stand; the soil's only
+    /// beside a politics of the regions (ADR392), which the settings ask for it too (ADR440). A world without that
+    /// politics may hold no region, so it has none of the regions' rules.
+    pub(super) const fn beside(self, class_hypergraph: bool) -> Self {
+        match self {
             Self::Included {
-                abroad: politics.is_some(),
-                // The regions' file declares the rounding that the soil's rule uses, and a roster declares it once.
-                land: politics.is_some() && land,
+                abroad,
+                land,
                 homes,
-                prisons: prisons.is_some(),
+                prisons,
                 nations,
-            }
-        } else {
-            Self::Left
+            } if class_hypergraph => Self::Included {
+                abroad,
+                // The regions' file declares the rounding that the soil's rule uses, and a roster declares it once.
+                land: abroad && land,
+                homes,
+                prisons,
+                nations,
+            },
+            _ => Self::Left,
         }
     }
 }

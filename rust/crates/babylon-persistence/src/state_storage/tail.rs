@@ -28,8 +28,8 @@ fn rules(c: &mut Cursor<'_>, budgets: usize) -> Result<(), StorageError> {
 }
 
 /// Per program: its key, payer, rank, terms and recipients; under terms of tag 3 each recipient's own
-/// amount follows the recipients. Terms of tag 4, food aid, are two bytes, and those of
-/// tag 5, a preference, are none; neither names a recipient.
+/// amount follows the recipients. Terms of tag 4, food aid, are two bytes, and those of tags 5, a preference,
+/// and 6, a set-aside, are none; none of the three names a recipient.
 fn programs(c: &mut Cursor<'_>) -> Result<(), StorageError> {
     let count = c.number(4)?;
     if count > MAX_PUBLIC_PROGRAMS {
@@ -42,16 +42,16 @@ fn programs(c: &mut Cursor<'_>) -> Result<(), StorageError> {
             return Err(StorageError::Framing);
         }
         c.take(key + 32 + 4)?;
-        let terms = c.tag(&[1, 2, 3, 4, 5])?;
+        let terms = c.tag(&[1, 2, 3, 4, 5, 6])?;
         c.take(match terms {
             1 => 16,
             4 => 2,
-            5 => 0,
+            5 | 6 => 0,
             _ => 4,
         })?;
         let recipients = c.number(4)?;
         all = all.checked_add(recipients).ok_or(StorageError::Bounds)?;
-        if (recipients == 0) != matches!(terms, 4 | 5) || all > MAX_MATERIAL_CIRCUIT_ROWS {
+        if (recipients == 0) != matches!(terms, 4..=6) || all > MAX_MATERIAL_CIRCUIT_ROWS {
             return Err(StorageError::Count);
         }
         let width = if terms == 3 { 32 + 16 } else { 32 };
@@ -81,18 +81,19 @@ fn layoffs(c: &mut Cursor<'_>) -> Result<(), StorageError> {
 pub(super) mod tests {
     use super::{walk, Cursor, StorageError};
 
-    /// A tail for `budgets` budgets: one program of each kind of terms, food aid and a preference with
-    /// no recipient, and one layoff record.
+    /// A tail for `budgets` budgets: one program of each kind of terms, food aid, a preference and a set-aside
+    /// with no recipient, and one layoff record.
     pub(in super::super) fn tail(budgets: u32) -> Vec<u8> {
         let mut out = budgets.to_be_bytes().to_vec();
         out.extend((0..budgets).map(|at| if at % 2 == 0 { 2 } else { 1 }));
-        out.extend_from_slice(&5_u32.to_be_bytes());
+        out.extend_from_slice(&6_u32.to_be_bytes());
         for (key, terms, body, own) in [
             ("no_earner", 1_u8, 16_usize, 0_usize),
             ("laid_off", 2, 4, 0),
             ("own_share", 3, 4, 16),
             ("by_rule", 4, 2, 0),
             ("taking", 5, 0, 0),
+            ("contracts", 6, 0, 0),
         ] {
             out.push(u8::try_from(key.len()).expect("a short key"));
             out.extend_from_slice(key.as_bytes());

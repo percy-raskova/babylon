@@ -1,10 +1,9 @@
 //! Read the existing catalog and period receipts without changing the campaign.
 
-use super::{NationPolicyError as Error, WayneNationPolicy};
+use super::{NationPolicyError as Error, WayneNationCounts, WayneNationPolicy};
 use crate::economic_catalog::{CapturedEconomicCatalog, EconomicHouseholdSeed};
 use crate::national_household_allocation::HouseholdBudgetKey;
 use babylon_material_circuit::{FinalDemandPrincipalId, HouseholdLifecycleReceipt, ResidentAges};
-use babylon_practice_contract::WayneNationCounts;
 use std::collections::BTreeMap;
 
 /// One principal keeps its own counts, including residents in collective housing.

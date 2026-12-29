@@ -7,7 +7,8 @@ use crate::national_economy::NationalGamePolicy;
 
 use super::{
     collection_preview, material_preview, AbroadPage, ContradictionsPage, HoldingPage, LandPage,
-    OrganizationLocal, OrganizerCollectionPreview, PeopleThere, PrisonsPage, WorkplaceWalkout,
+    NationsPage, OrganizationLocal, OrganizerCollectionPreview, PeopleThere, PrisonsPage,
+    WorkplaceWalkout,
 };
 
 use babylon_practice_contract::{
@@ -171,6 +172,10 @@ pub struct OrganizerSnapshot {
     /// The most recent walkout for each workplace we can call at, from the same close.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub walkouts: Vec<WorkplaceWalkout>,
+    /// Who lives in the county by nation, and what the settler program took and paid (ADR480). Absent for a world
+    /// that counts no nation, and on a disclosure made from a register alone, which has no graph.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nations: Option<NationsPage>,
     /// The engagement the next period would deal at the organization's workplace (Contact).
     /// Absent where the campaign has no agitation terms, and on a disclosure made from a register
     /// alone, which has no replay identity to key the dice with.
@@ -494,6 +499,7 @@ pub(crate) fn captured_organizer_snapshot(
         allies: Vec::new(),
         people_there: Vec::new(),
         walkouts: Vec::new(),
+        nations: None,
         engagement: None,
         view,
         pending,
@@ -920,6 +926,11 @@ impl DurableMaterialRuntime {
         let graph_session = self.session().graph_session();
         snapshot.land = super::land::read(graph_session.graph(), snapshot.view.period)?;
         snapshot.prisons = super::prisons::read(graph_session.graph(), snapshot.view.period)?;
+        snapshot.nations = super::nations::read(
+            graph_session.graph(),
+            graph_session.stable_resolver(),
+            snapshot.view.period,
+        )?;
         self.disclose_holding(snapshot)?;
         snapshot.contradictions = Some(super::contradictions::read(self.session())?);
         snapshot.locals = super::locals::read(self.session())?;

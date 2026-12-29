@@ -229,6 +229,9 @@ const ADJUSTMENT_FIELDS: &[u8] =
 /// which only a policy with both other settings may.
 const HOMES_FIELDS: &[u8] =
     include_bytes!("../../../../../content/scenarios/national/structure-homes-fields.bscn");
+/// The fields of a county's nations (ADR480), added the same way where the policy writes `[nations]`.
+const NATIONS_FIELDS: &[u8] =
+    include_bytes!("../../../../../content/scenarios/national/structure-nations-fields.bscn");
 /// The company graph's declarations: with the class hypergraph's exactly when that setting is on, and with
 /// the adjusted economy's fields exactly when that one is. `None` reads as a policy with both off.
 pub(super) fn company_structure(policy: Option<&NationalGamePolicy>) -> Vec<u8> {
@@ -249,6 +252,10 @@ pub(super) fn company_structure(policy: Option<&NationalGamePolicy>) -> Vec<u8> 
         text.push(b'\n');
         text.extend_from_slice(HOMES_FIELDS.trim_ascii_end());
     }
+    if policy.is_some_and(|policy| policy.nations.is_some()) {
+        text.push(b'\n');
+        text.extend_from_slice(NATIONS_FIELDS.trim_ascii_end());
+    }
     text.extend_from_slice(b")\n");
     text
 }
@@ -260,13 +267,14 @@ const NATIONAL_STRUCTURE: &[u8] =
 pub(super) enum ClassTheory {
     Left,
     /// The theory rules on the class bodies, with the rules by which a region abroad breaks away (ADR392), the
-    /// soil's (ADR440), the landlords' own (ADR430) and those of the jails and prisons (ADR450 to ADR452), each where
+    /// soil's (ADR440), the landlords' own (ADR430), the nations' (ADR480) and those of the jails and prisons (ADR450 to ADR452), each where
     /// the defines ask for it.
     Included {
         abroad: bool,
         land: bool,
         homes: bool,
         prisons: bool,
+        nations: bool,
     },
 }
 
@@ -279,6 +287,7 @@ impl ClassTheory {
                 policy.land.is_some(),
                 policy.homes.is_some(),
                 policy.prisons.as_ref(),
+                policy.nations.is_some(),
             )
         })
     }
@@ -286,7 +295,7 @@ impl ClassTheory {
     /// Included exactly when the class hypergraph of ADR342 is on, since only then the bodies stand; with the
     /// regions' rules exactly when the defines give the regions a politics (ADR392), since a world without one may
     /// hold no region; with the soil's when they give the places land too (ADR440): the settings admit land only
-    /// beside a politics; with the landlords' exactly when they write `[homes]`; and with the prisons' exactly when
+    /// beside a politics; with the landlords' and the nations' exactly when they write `[homes]` and `[nations]`; and with the prisons' exactly when
     /// they hold any.
     pub(super) const fn of(
         class_hypergraph: bool,
@@ -294,6 +303,7 @@ impl ClassTheory {
         land: bool,
         homes: bool,
         prisons: Option<&GamePrisons>,
+        nations: bool,
     ) -> Self {
         if class_hypergraph {
             Self::Included {
@@ -302,6 +312,7 @@ impl ClassTheory {
                 land: politics.is_some() && land,
                 homes,
                 prisons: prisons.is_some(),
+                nations,
             }
         } else {
             Self::Left
@@ -328,6 +339,9 @@ pub(super) const LABOUR_ACCESS: &[u8] =
     include_bytes!("../../../../../content/scenarios/national/labour-access.bsl");
 /// The landlords' rules (ADR430), in the roster exactly when the policy writes `[homes]`.
 const HOMES_RULES: &[u8] = include_bytes!("../../../../../content/scenarios/national/homes.bsl");
+/// The nationalism guard and the settler program (ADR480), in the roster exactly when the policy writes `[nations]`.
+const NATIONS_RULES: &[u8] =
+    include_bytes!("../../../../../content/scenarios/national/nations.bsl");
 
 /// The rule by which farming wears the soil (ADR440), in the roster where the defines give the places land.
 pub(super) const SOIL: &[u8] = include_bytes!("../../../../../content/scenarios/national/soil.bsl");
@@ -365,6 +379,7 @@ pub(super) fn national_material_rules(graph: NationalGraph, classes: ClassTheory
             abroad,
             land,
             homes,
+            nations,
             prisons,
         } = classes
         {
@@ -380,6 +395,7 @@ pub(super) fn national_material_rules(graph: NationalGraph, classes: ClassTheory
                 (land, SOIL),
                 (homes, HOMES_RULES),
                 (prisons, &prison_rules),
+                (nations, NATIONS_RULES),
             ];
             for (_, part) in parts.iter().filter(|(asked, _)| *asked) {
                 rules.push(b'\n');

@@ -2151,6 +2151,7 @@ mod tests {
                 investment: vec![],
                 public_budgets: vec![],
                 public_programs: vec![],
+                preference_takings: vec![],
                 taxes: vec![],
                 distributions: vec![],
                 company_basis: vec![],

@@ -14,13 +14,13 @@ use babylon_persistence::ArchiveEvidenceClass;
 
 use babylon_persistence::runtime_session::{
     AbroadPage, CityPdEncounter, ContradictionsPage, CountyReviewProjection, HoldingPage, LandPage,
-    OrganizationLocal, OrganizerAidPending, OrganizerAidResolution, OrganizerBodyDisclosure,
-    OrganizerBodyScope, OrganizerBodySource, OrganizerChoice, OrganizerCollectionPreview,
-    OrganizerCollectionResolution, OrganizerCommand, OrganizerCommitment, OrganizerEngagementOffer,
-    OrganizerFight, OrganizerKnownAidPartner, OrganizerMaterialAidPreview, OrganizerPreview,
-    OrganizerRefusal, OrganizerSnapshot, OrganizerView, PeopleThere, PrisonsPage,
-    RuntimeSessionRequest, RuntimeSessionScope, WorkplaceWalkout, CITY_PD_ENCOUNTER_SCHEMA_VERSION,
-    RUNTIME_SESSION_PROTOCOL_VERSION,
+    NationsPage, OrganizationLocal, OrganizerAidPending, OrganizerAidResolution,
+    OrganizerBodyDisclosure, OrganizerBodyScope, OrganizerBodySource, OrganizerChoice,
+    OrganizerCollectionPreview, OrganizerCollectionResolution, OrganizerCommand,
+    OrganizerCommitment, OrganizerEngagementOffer, OrganizerFight, OrganizerKnownAidPartner,
+    OrganizerMaterialAidPreview, OrganizerPreview, OrganizerRefusal, OrganizerSnapshot,
+    OrganizerView, PeopleThere, PrisonsPage, RuntimeSessionRequest, RuntimeSessionScope,
+    WorkplaceWalkout, CITY_PD_ENCOUNTER_SCHEMA_VERSION, RUNTIME_SESSION_PROTOCOL_VERSION,
 };
 
 use bevy::prelude::*;
@@ -328,6 +328,9 @@ pub(crate) struct OrganizerClient {
     pub(super) people_there: Vec<PeopleThere>,
     /// The last walkout at each workplace where we can call a stoppage.
     pub(super) walkouts: Vec<WorkplaceWalkout>,
+    /// The county's nations and the settler program at the viewed period (ADR480), absent for a world that counts
+    /// none.
+    pub(super) nations: Option<NationsPage>,
     /// God mode's full read of the county's government, for the readings of the government.
     pub(super) government_read: GovernmentRead,
 }
@@ -913,6 +916,7 @@ impl OrganizerClient {
         self.allies = snapshot.allies;
         self.people_there = snapshot.people_there;
         self.walkouts = snapshot.walkouts;
+        self.nations = snapshot.nations;
         if context.observation.tick == context.durable_tick {
             self.contact.follow(snapshot.engagement.as_ref());
             self.engagement = snapshot.engagement;

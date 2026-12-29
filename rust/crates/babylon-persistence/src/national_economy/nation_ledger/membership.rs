@@ -1,7 +1,7 @@
 //! Wayne's living population by household group (ADR480 N1 through N3).
 //! This count has no accounts, political choices, graph writes or program payments.
 
-use crate::county_review;
+use babylon_practice_contract as practice;
 use std::fmt::{Display, Formatter, Result as FormatResult};
 
 const WHOLE: u64 = 10_000;
@@ -145,7 +145,7 @@ impl WayneNationCounts {
         overlap: u64,
         other: u64,
     ) -> Result<Self, NationCountError> {
-        let counts = county_review::split_by_largest_remainder(u128::from(persons), weights)
+        let counts = practice::split_by_largest_remainder(u128::from(persons), weights)
             .map_err(|_| NationCountError::Arithmetic)?;
         let [settler, black, chicano, indigenous, arab, other_migrants, unnamed] =
             <[u128; 7]>::try_from(counts).map_err(|_| NationCountError::Arithmetic)?;

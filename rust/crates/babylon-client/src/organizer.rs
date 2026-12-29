@@ -30,6 +30,7 @@ mod land_cards;
 mod meeting;
 mod meeting_cards;
 mod membership;
+mod nations;
 pub(crate) mod navigation;
 
 mod part_walkout;
@@ -566,6 +567,7 @@ pub(crate) mod tests {
             allies: Vec::new(),
             people_there: Vec::new(),
             walkouts: Vec::new(),
+            nations: None,
             engagement: None,
             body: OrganizerBodyDisclosure::Unavailable,
             body_scope: body_scope(),
@@ -1130,6 +1132,7 @@ pub(crate) mod tests {
                     allies: Vec::new(),
                     people_there: Vec::new(),
                     walkouts: Vec::new(),
+                    nations: None,
                     engagement: None,
                     body: OrganizerBodyDisclosure::Unavailable,
                     body_scope: body_scope(),
@@ -1271,6 +1274,7 @@ pub(crate) mod tests {
                         allies: Vec::new(),
                         people_there: Vec::new(),
                         walkouts: Vec::new(),
+                        nations: None,
                         engagement: None,
                         body: OrganizerBodyDisclosure::Unavailable,
                         body_scope: body_scope(),

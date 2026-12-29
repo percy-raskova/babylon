@@ -1,7 +1,7 @@
 //! The table comes from #1471 b414cd60, [street.record] only. Its original
 //! group percentages are an independent comparison with the ADR480 ledger.
 
-use super::super::{NationPolicyError, WayneNationPolicy, GROUPS};
+use super::super::{game_table, NationPolicyError, WayneNationCounts, GROUPS};
 use super::WayneRecordPolicy;
 use crate::economic_catalog::{self, CapturedEconomicCatalog};
 use crate::identity::CampaignId;
@@ -9,7 +9,6 @@ use crate::national_household_allocation::HouseholdBudgetKey;
 use babylon_kernel::content_digest;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_material_circuit::ResidentAges;
-use babylon_practice_contract::WayneNationCounts;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use uuid::Uuid;
@@ -22,12 +21,8 @@ struct Street {
 struct Fixture {
     street: Street,
 }
-#[derive(Deserialize)]
-struct NationFixture {
-    nations: WayneNationPolicy,
-}
 
-const TABLE: &str = include_str!("nations_records.toml");
+const TABLE: &str = include_str!("records.toml");
 
 fn records() -> WayneRecordPolicy {
     toml::from_str::<Fixture>(TABLE)
@@ -168,9 +163,7 @@ fn national_street_record_opening() {
         .street
         .record
         .black_share_bps;
-    let policy = toml::from_str::<NationFixture>(include_str!("nations_wayne.toml"))
-        .expect("Wayne")
-        .nations;
+    let policy = game_table();
     let game = CapturedEconomicCatalog::capture_national_campaign(
         economic_catalog::national_game_catalog_input(),
         CampaignId::from_uuid(Uuid::from_u128(0x0026_1631_7036)),

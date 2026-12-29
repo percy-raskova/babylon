@@ -20,6 +20,7 @@ use crate::material_world::{
     ClassHoursRegister, CountyReviewRegister, EngagementOffer, MaterialWorldError,
     MaterialWorldRegister, PayFightAsks, PayFightRegister, PreparedMaterialWorld,
 };
+use crate::nations::{self, Nations, NationsClose, NationsError};
 use crate::prisons::{self, PrisonError};
 use crate::public_venue::AdmittedPublicVenueSource;
 use crate::replay_session::{
@@ -93,6 +94,8 @@ pub enum MaterialBaseError {
     StrikeOwner {
         rule_id: String,
     },
+    /// The nations of the period (ADR480) do not add up, or the graph does not hold them whole.
+    Nations(NationsError),
     Company(CompanyGraphError),
     /// The close's staffing could not be read for the workplaces it closed (ADR420).
     Workplaces(EventError),
@@ -177,6 +180,12 @@ impl From<PrisonError> for MaterialBaseError {
 impl From<MaterialStaffingError> for MaterialBaseError {
     fn from(error: MaterialStaffingError) -> Self {
         Self::Staffing(error)
+    }
+}
+
+impl From<NationsError> for MaterialBaseError {
+    fn from(error: NationsError) -> Self {
+        Self::Nations(error)
     }
 }
 
@@ -558,6 +567,41 @@ impl MaterialBaseInputs<'_> {
         }
     }
 
+    /// The homes and the nations after the period. The law's steps move before the classes are read: a household put
+    /// out of its home goes without. The nations' counts move with the people, with what they did and what the settler
+    /// program took and paid.
+    fn close_layers(
+        &self,
+        (homes, nations): (&mut Option<Homes>, &mut Option<Nations>),
+        graph: &mut impl GraphSubstrate,
+        context: StaffingEffectContext<'_>,
+        transition: &MaterialCircuitTransition,
+    ) -> Result<Vec<AuditReceipt>, MaterialBaseError> {
+        let mut writes = close_homes(homes.as_mut(), graph, context, transition)?;
+        let Some(nations) = nations else {
+            return Ok(writes);
+        };
+        let hours = nations::hours_against(
+            self.opening.organizer_state(),
+            self.opening.organizer_journal(),
+            transition,
+        );
+        let rent = labour_access::stored_rent(graph)?;
+        let lost_rent = labour_access::lost_rent(graph)?;
+        writes.extend(nations.close(
+            graph,
+            context,
+            NationsClose {
+                period: self.opening.completed_tick() + 1,
+                transition,
+                hours: &hours,
+                rent,
+                lost_rent,
+            },
+        )?);
+        Ok(writes)
+    }
+
     /// What the movement fielded in the closed period, where the campaign has one.
     fn movement(&self, transition: &MaterialCircuitTransition) -> Option<Movement> {
         Movement::read(
@@ -689,6 +733,8 @@ impl MaterialBaseInputs<'_> {
         let selections = self.selections(graph, context)?;
         // The homes with the landlords' decisions of last period; the close collects this one's rent (ADR430).
         let mut homes = Homes::open(graph, context, composition, self.opening)?;
+        // Whom the settler program takes from and pays, by the counts and the cut of last period (ADR480).
+        let mut nations = Nations::open(graph, context, composition)?;
         let access = labour_access::read(graph, context, self.catalog)?;
         let farmland = farmland::read(graph, context, composition, self.catalog)?;
         let orders = self.orders_with_harvest(&farmland);
@@ -709,6 +755,7 @@ impl MaterialBaseInputs<'_> {
                 kept_at: access.kept_at(),
                 food_aid: &food_aid,
                 grant_opening: self.grant_opening,
+                preference: nations.as_ref().map_or(&[], Nations::claims),
             },
             orders.as_deref(),
         )?;
@@ -721,8 +768,8 @@ impl MaterialBaseInputs<'_> {
         transition
             .resident_workforce_attrition
             .clone_from(&effects.attrition);
-        // The law's steps move before the classes are read: a household put out of its home goes without.
-        let home_writes = close_homes(homes.as_mut(), graph, context, &transition)?;
+        let layer_writes =
+            self.close_layers((&mut homes, &mut nations), graph, context, &transition)?;
         let need_writes = food_stamps::publish(
             graph,
             context,
@@ -744,7 +791,7 @@ impl MaterialBaseInputs<'_> {
             movement.as_ref(),
             &unhoused,
         )?;
-        class_writes.extend(home_writes);
+        class_writes.extend(layer_writes);
         let strikes =
             self.read_strikes(graph, context, strike_room, &transition, &mut class_writes)?;
         let lives = RegionLife::read(&access, self.opening.state(), &transition, &transfer)?;

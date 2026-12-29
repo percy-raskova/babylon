@@ -64,6 +64,7 @@ pub(crate) enum RenderMode {
     OrganizerPrisonRoll,
     OrganizerLand,
     OrganizerContradictions,
+    OrganizerNations,
 }
 
 impl RenderMode {
@@ -105,6 +106,7 @@ impl RenderMode {
             Self::OrganizerPrisonRoll => "organizer-prison-roll",
             Self::OrganizerLand => "organizer-land",
             Self::OrganizerContradictions => "organizer-contradictions",
+            Self::OrganizerNations => "organizer-nations",
             Self::OrganizerStrikeSites => "organizer-strike-sites",
             Self::OrganizerOrganizeSites => "organizer-organize-sites",
             Self::OrganizerTenants => "organizer-tenants",
@@ -275,6 +277,7 @@ fn sample_frames(
                     OrganizerInspector::PrisonRoll => RenderMode::OrganizerPrisonRoll,
                     OrganizerInspector::Land => RenderMode::OrganizerLand,
                     OrganizerInspector::Contradictions => RenderMode::OrganizerContradictions,
+                    OrganizerInspector::Nations => RenderMode::OrganizerNations,
                     OrganizerInspector::StrikeSites => RenderMode::OrganizerStrikeSites,
                     OrganizerInspector::OrganizeSites => RenderMode::OrganizerOrganizeSites,
                     OrganizerInspector::Tenants => RenderMode::OrganizerTenants,

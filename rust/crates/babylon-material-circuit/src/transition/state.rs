@@ -37,7 +37,7 @@ use crate::{
 use crate::adjustment::{GoodsOfferReceipt, HiringBound, RestingPriceReceipt, StopRound};
 use crate::clearing::MarketTable;
 use crate::custom::SharedCustom;
-use crate::financial::{FinancialClose, FoodAidClaim};
+use crate::financial::{FinancialClose, FoodAidClaim, PreferenceClaim, ProgramClaims};
 use crate::inventory;
 use crate::inventory::InventoryLedger;
 use crate::orders::OrderedHours;
@@ -1802,7 +1802,7 @@ fn open_finance(
         state,
         costs,
         money_transfers,
-        inputs.food_aid,
+        inputs.claims(),
         inputs.grant_opening,
     )?;
     Ok((bills, finance))
@@ -2250,6 +2250,8 @@ pub struct PeriodCloseInputs<'a> {
     pub food_aid: &'a [FoodAidClaim],
     /// The grant origins and resident cohorts admitted with this campaign, if its policy uses them.
     pub grant_opening: Option<&'a GrantOpening>,
+    /// Whom the preference takes from and pays this period (ADR480).
+    pub preference: &'a [PreferenceClaim],
     /// The shared corridors that carry less than their installed supply this period, each with its grams.
     pub limits: &'a [SharedCapacitySupply],
     /// The ground each process works from the next period on (ADR440); `None` leaves the opening's.
@@ -2273,6 +2275,7 @@ impl PeriodCloseInputs<'_> {
             standing: None,
             food_aid: &[],
             grant_opening: None,
+            preference: &[],
             limits: &[],
             grounds: None,
             kept_at: &[],
@@ -2280,6 +2283,15 @@ impl PeriodCloseInputs<'_> {
     }
 }
 
+impl<'a> PeriodCloseInputs<'a> {
+    /// What the public programs are asked to pay this period.
+    const fn claims(&self) -> ProgramClaims<'a> {
+        ProgramClaims {
+            food_aid: self.food_aid,
+            preference: self.preference,
+        }
+    }
+}
 /// The close with support, company portfolios and the stop rule's memory together (PER-371): the one entry
 /// for a world that has all three. With `standing: None` it is `close_material_period_with_portfolios`, byte
 /// for byte; with no support and no company input and `Some(standing)` it is
@@ -2471,6 +2483,7 @@ fn close_with_rules(
         investment,
         public_budgets: close.funded.finance.public_budgets,
         public_programs: close.funded.finance.programs,
+        preference_takings: close.funded.finance.preference,
         taxes: close.funded.finance.taxes,
         distributions: close.funded.finance.distributions,
         company_distributions: close.funded.finance.company_distributions,

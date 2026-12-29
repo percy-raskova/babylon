@@ -707,11 +707,12 @@ fn tell_prisons(scope: &Scope, period: u64, bulletin: &mut Bulletin) {
     );
 }
 
-/// The news of the places beside the county: the regions abroad, the jails and prisons, and the land.
+/// The news beside the county's own: the regions abroad, the jails and prisons, the land, and the nations.
 fn tell_places(scope: &Scope, period: u64, bulletin: &mut Bulletin) {
     tell_abroad(scope, period, bulletin);
     tell_prisons(scope, period, bulletin);
     tell_land(scope, period, bulletin);
+    tell_nations(scope, period, bulletin);
 }
 
 /// Once a year, what farming has done to the soil, with the way to the places it wore most.
@@ -757,7 +758,20 @@ fn tell_bargaining(scope: &Scope, bulletin: &mut Bulletin) {
         );
     }
 }
-
+/// The settler program as it becomes law or ends, with the way to its record.
+fn tell_nations(scope: &Scope, period: u64, bulletin: &mut Bulletin) {
+    let page = super::nations::page_at(&scope.client, period);
+    let Some(news) = page.and_then(super::nations::news) else {
+        return;
+    };
+    bulletin.tell(&news);
+    bulletin.link(
+        &scope.session,
+        period,
+        "Read who it takes from".into(),
+        Destination::Detail(DispatchDestination::Inspector(OrganizerInspector::Nations)),
+    );
+}
 pub(super) fn bulletin(scope: &Scope) -> Bulletin {
     let Some(dispatch) = workspace::dispatch(&scope.client, scope.session.viewed_tick) else {
         return Bulletin {

@@ -2114,6 +2114,7 @@ const fn plain_title(open: OrganizerInspector) -> &'static str {
         OrganizerInspector::PrisonRoll => super::prisons::ROLL_TITLE,
         OrganizerInspector::Land => super::land::TITLE,
         OrganizerInspector::Contradictions => super::contradictions::TITLE,
+        OrganizerInspector::Nations => super::nations::TITLE,
         OrganizerInspector::StrikeSites => super::strike_sites::TITLE,
         OrganizerInspector::OrganizeSites => super::organize_sites::TITLE,
         OrganizerInspector::Tenants => super::tenants::TITLE,
@@ -2366,6 +2367,9 @@ pub(super) fn inspector_text(
     }
     if open == OrganizerInspector::Contradictions {
         inspector_body = super::contradictions::reading(client, session, view_shown, god_mode);
+    }
+    if open == OrganizerInspector::Nations {
+        inspector_body = super::nations::reading(client, session);
     }
     if open == OrganizerInspector::StrikeSites {
         inspector_body = super::strike_sites::reading(client, session, view_shown, god_mode);

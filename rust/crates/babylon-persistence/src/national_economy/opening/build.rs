@@ -51,7 +51,7 @@ use crate::national_household_time_allocation;
 use crate::national_household_time_allocation::HouseholdTimeAllocationError;
 use crate::national_household_time_allocation::NationalHouseholdTimeAllocation;
 use crate::national_resident_allocation;
-use crate::national_resident_allocation::ResidentWorkplaceAllocation;
+use crate::national_resident_allocation::{AssignedResidentWorkplace, ResidentWorkplaceAllocation};
 use aid::NationalAidCapture;
 use babylon_material_circuit::EquipmentPosition;
 use babylon_material_circuit::FinalDemandPrincipalId;
@@ -244,6 +244,24 @@ pub fn build_national_opening(
     Ok(opening)
 }
 
+/// The companies that the policy gathers the workplaces into, where it writes any.
+fn companies_of(
+    policy: &NationalGamePolicy,
+    workplaces: &[AssignedResidentWorkplace],
+) -> Result<Option<CompanyCapture>> {
+    policy
+        .companies
+        .map(|targets| {
+            let base = companies::from_workplaces(policy.trades, workplaces, targets.employment)?;
+            match targets.experiment {
+                Some(population) => companies::partition(base, population),
+                None => Ok(base),
+            }
+        })
+        .transpose()
+        .map_err(NationalOpeningError::Companies)
+}
+
 impl<'a> Builder<'a> {
     /// The county's homes, with their landlords' money taken out of their owners'.
     fn wire_homes(&mut self, companies: Option<&CompanyCapture>) -> Result<Option<HomesOpening>> {
@@ -303,21 +321,7 @@ impl<'a> Builder<'a> {
             builder.pay,
         )
         .map_err(NationalOpeningError::Grain)?;
-        let companies = policy
-            .companies
-            .map(|targets| {
-                let base = companies::from_workplaces(
-                    policy.trades,
-                    &roster.workplaces.workplaces,
-                    targets.employment,
-                )?;
-                match targets.experiment {
-                    Some(population) => companies::partition(base, population),
-                    None => Ok(base),
-                }
-            })
-            .transpose()
-            .map_err(NationalOpeningError::Companies)?;
+        let companies = companies_of(policy, &roster.workplaces.workplaces)?;
         builder.endowments = roster.workplace_endowments;
         builder.workplace_wages = roster.workplace_wages;
         builder.financial_domains = roster.financial_domains;

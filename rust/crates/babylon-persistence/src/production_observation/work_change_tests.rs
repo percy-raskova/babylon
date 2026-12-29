@@ -225,7 +225,7 @@ fn the_flows_of_the_opening_line_add_up() {
     (done.arrived, done.employed_removed, done.hires) = (20, 2, 10);
     assert_eq!(
         super::work_change_lines(&snapshot, WorkChangeScope::County("26125"))[0],
-        "300 at work at the open, 328 at the close (+9.3%): 10 hired where they were looking for work, 20 hired by another workplace in the same county, 2 died."
+        "300 at work at the open, 328 at the close (+9.3%): 10 hired where they were looking for work, 20 hired from those looking at other workplaces, 2 died."
     );
 }
 

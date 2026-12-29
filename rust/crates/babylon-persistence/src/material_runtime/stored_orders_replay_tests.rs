@@ -17,7 +17,7 @@ use uuid::Uuid;
 
 use crate::economic_catalog::{self, CapturedEconomicCatalog};
 use crate::identity::CampaignId;
-use crate::organizer_runtime::{capture_pending, CapturedOrganizerCommand};
+use crate::organizer_runtime::{self, CapturedOrganizerCommand};
 
 /// One committed turn as the database holds it.
 struct StoredTurn {
@@ -62,7 +62,7 @@ fn read(client: &mut Client, campaign: CampaignId) -> Stored {
                 Ok(turn),
                 "a turn is missing"
             );
-            let order = capture_pending(client, campaign, turn)
+            let order = organizer_runtime::capture_pending(client, campaign, turn)
                 .and_then(CapturedOrganizerCommand::admit)
                 .expect("the order of the turn");
             if let Some((_, consumed)) = &order {

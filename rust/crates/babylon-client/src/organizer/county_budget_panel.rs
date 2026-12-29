@@ -58,7 +58,7 @@ mod tests {
     use crate::organizer::event_page::{self, PeriodRecord};
     use babylon_persistence::CampaignNames;
     use babylon_practice_contract::{
-        county_budget_event, CountyBudgetRow, CountyBudgetVote, DecisionKind, EventDecision,
+        CountyBudgetRow, CountyBudgetVote, DecisionKind, EventDecision,
     };
 
     fn row(label: &str, before: i128, after: i128) -> CountyBudgetRow {
@@ -101,7 +101,7 @@ mod tests {
             next_vote: 26,
             rows: vec![row("Municipal offices", 500, 620)],
         };
-        let event = county_budget_event(&vote, 4, 0).expect("an act");
+        let event = babylon_practice_contract::county_budget_event(&vote, 4, 0).expect("an act");
         let decision =
             EventDecision::from_body(vote.digest(), DecisionKind::CountyBudgetVote, &vote)
                 .expect("a body");

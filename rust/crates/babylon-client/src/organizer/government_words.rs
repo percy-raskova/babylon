@@ -24,6 +24,7 @@ use babylon_practice_contract::{
     PartyLine, PositionKey, Road, RollCall, RowCount, SeatVote, MICHIGAN,
 };
 
+use super::workspace::BillVotes;
 use crate::human_numbers;
 
 /// How the page names the organizations it lists: ours, and the one that holds the body.
@@ -625,7 +626,7 @@ pub(super) fn our_bill(page: &CountyGovernmentPage, ours: usize) -> String {
 }
 
 /// The same count on the card of the act, before the hours are spent.
-pub(super) fn our_bill_on_the_card(votes: super::workspace::BillVotes) -> String {
+pub(super) fn our_bill_on_the_card(votes: BillVotes) -> String {
     let (ours, to_pass) = (votes.ours, usize::from(votes.to_pass));
     let end = if ours < to_pass {
         "so it fails: the incumbents vote only for bills that pay owners. The vote goes on record"

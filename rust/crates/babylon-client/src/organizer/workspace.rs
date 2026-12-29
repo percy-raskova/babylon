@@ -1,5 +1,6 @@
 //! Typed decision and dispatch projections over admitted organizer records.
 
+use babylon_persistence::national_economy::government::CountyGovernmentPage;
 use babylon_persistence::runtime_session::{
     CityPdEncounter, OrganizerAidKind, OrganizerAidResolution, OrganizerChoice,
     OrganizerCollectionPreview, OrganizerCollectionResolution, OrganizerFight,
@@ -196,7 +197,7 @@ pub(super) struct BillVotes {
 }
 
 impl BillVotes {
-    fn of(page: &babylon_persistence::national_economy::government::CountyGovernmentPage) -> Self {
+    fn of(page: &CountyGovernmentPage) -> Self {
         Self {
             ours: page.campaign.as_ref().map_or(0, |book| book.seats.len()),
             to_pass: page.votes_to_pass,

@@ -18,8 +18,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use babylon_kernel::currency::Currency;
 
 use super::{
-    office_costs, GrantOpening, OfficeCost, PublicBudgetReceipt, PublicTransferTreatment, Result,
-    DEBT_YEAR_PERIODS,
+    GrantOpening, OfficeCost, PublicAllocation, PublicBudgetReceipt, PublicTransferTreatment,
+    Result, DEBT_YEAR_PERIODS,
 };
 use crate::{
     AccountId, CircuitAccounting, EquipmentWearReceipt, MaterialCatalog, MaterialCircuitError,
@@ -88,7 +88,7 @@ pub(super) fn vote(
         })
         .map(|row| (row.public_account, row.recipient))
         .collect();
-    let rows = office_costs(catalog, state)?;
+    let rows = super::office_costs(catalog, state)?;
     let CircuitAccounting::Monetary(economy) = &mut state.accounting else {
         return Ok(());
     };
@@ -117,7 +117,7 @@ pub(super) fn vote(
 
 /// Writes one vote into the office's row, and into its county's grant where a county funds the place.
 fn write(
-    rows: &mut [super::PublicAllocation],
+    rows: &mut [PublicAllocation],
     voted: Voted,
     county: Option<PublicAccountId>,
 ) -> Result<()> {

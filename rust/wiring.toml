@@ -783,6 +783,22 @@ consumer = "rust/crates/babylon-tick/src/city_pd_period_events.rs::stoppage_case
 effect = "A case City PD opens against an observed stoppage."
 
 [[subsystem]]
+id = "event/county_budget_event"
+kind = "event"
+status = "live"
+producer = "rust/crates/babylon-practice-contract/src/county_budget.rs::county_budget_event"
+consumer = "rust/crates/babylon-tick/src/county_budget_period_events.rs::county_budget_event"
+effect = "The county's vote on its budget for the year, with each first-class row as it was and as it is set (ADR331 G8, G15)."
+
+[[subsystem]]
+id = "event/county_budget_period_event"
+kind = "event"
+status = "live"
+producer = "rust/crates/babylon-tick/src/county_budget_period_events.rs::county_budget_period_event"
+consumer = "rust/crates/babylon-tick/src/causal_events.rs::county_budget_period_event"
+effect = "Reads the period's vote from the county's budget receipts and tells it as the county's act (ADR331 G15)."
+
+[[subsystem]]
 id = "event/county_debt_funding_events"
 kind = "event"
 status = "live"
@@ -1254,6 +1270,14 @@ status = "live"
 producer = "rust/crates/babylon-persistence/src/national_economy/opening/financial.rs::PlaceGrant"
 consumer = "rust/crates/babylon-material-circuit/src/financial/close.rs::PlaceGrant"
 effect = "The national fund pays a ranked grant into the place's next budget. Each place pays its own providers and bears any shortfall (ADR331 G9)."
+
+[[subsystem]]
+id = "feature/yearly-budgets"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-material-circuit/src/financial/vote.rs::vote"
+consumer = "rust/crates/babylon-material-circuit/src/transition/state.rs::close_household_finance"
+effect = "Every place in the country votes its offices' budgets at the close of each thirteenth period: what each office's plan costs now, less its fees (ADR331 G8)."
 
 [[subsystem]]
 id = "feature/workplace-walkouts"

@@ -152,6 +152,13 @@ pub fn material_period_events_with_debt(
             push(&mut events, &mut ordinal, event)?;
         }
     }
+    // The year's vote of its budget follows (ADR331 G8).
+    if let Some((event, decision)) =
+        crate::county_budget_period_events::county_budget_period_event(opening, next, ordinal)?
+    {
+        decisions.insert(decision.digest, decision);
+        push(&mut events, &mut ordinal, event)?;
+    }
     // The county's government follows its debt (ADR364): a seating, the nominees' news, the
     // incumbents' filing, a primary or a count.
     if let Some(county) = next.county_review() {

@@ -13,6 +13,8 @@ mod kept;
 pub use company::validate_company_distributions;
 pub(crate) use company::{validate_company_accounts, validate_company_policy};
 pub use grant_opening::{GrantOpening, GrantOrigin, GrantPopulation};
+mod office_costs;
+pub use office_costs::{office_costs, OfficeCost};
 
 mod layoffs;
 
@@ -23,6 +25,9 @@ mod programs;
 mod receipts;
 
 mod validation;
+
+mod vote;
+pub use vote::{is_budget_period, next_budget_period};
 
 pub(crate) use close::FinancialClose;
 

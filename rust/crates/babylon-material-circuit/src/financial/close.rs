@@ -554,6 +554,17 @@ impl FinancialClose {
         };
         debt::charge(&mut debt_run, book)
     }
+    /// The year's vote of the places in the country (ADR331 G8), before the close writes the next budgets, which
+    /// read the rows it sets.
+    pub(crate) fn vote_budgets(
+        &self,
+        catalog: &MaterialCatalog,
+        state: &mut MaterialCircuitState,
+        wear: &[crate::EquipmentWearReceipt],
+        grants: Option<&GrantOpening>,
+    ) -> Result<()> {
+        super::vote::vote(catalog, state, grants, wear, &self.public_budgets)
+    }
     /// Budgets follow receipts (PER-380): under the flag each capped budget's cap becomes what its account
     /// received in the period that closes, which the funding at the next open reads. Runs after the taxes and
     /// the payouts of the close.

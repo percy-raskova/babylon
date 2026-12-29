@@ -96,16 +96,17 @@ pub use equipment::{
 };
 mod portfolio;
 pub use financial::{
-    debt_bound, debt_room, lending_floor, validate_company_distributions,
-    validate_distribution_receipts, Bill, BillEvent, BillReceipt, CapitalContributionOrder,
-    CapitalContributionReceipt, CompanyDistributionReceipt, CompanyPayoutPolicy, ContributionId,
-    DebtBook, DebtClaim, DebtMemory, DebtOrder, DebtPeriod, DistributionPolicy,
-    DistributionReceipt, FinancialInstitutions, FoodAidClaim, GrantOpening, GrantOrigin,
-    GrantPopulation, InstitutionLocation, LayoffRecord, OwnershipClaim, PublicAllocation,
-    PublicBudget, PublicBudgetReceipt, PublicDebtBorrower, PublicDebtEvent, PublicDebtReceipt,
-    PublicDebtTerms, PublicProgram, PublicProgramKey, PublicProgramReceipt, PublicProgramTerms,
-    PublicSpendingRule, PublicTransferTreatment, TaxBasis, TaxPolicy, TaxReceipt,
-    DEBT_YEAR_PERIODS, MAX_LAYOFF_HALF_PERIODS, MAX_LAYOFF_PERIODS, MAX_PROGRAM_SHARE_BPS,
+    debt_bound, debt_room, is_budget_period, lending_floor, next_budget_period, office_costs,
+    validate_company_distributions, validate_distribution_receipts, Bill, BillEvent, BillReceipt,
+    CapitalContributionOrder, CapitalContributionReceipt, CompanyDistributionReceipt,
+    CompanyPayoutPolicy, ContributionId, DebtBook, DebtClaim, DebtMemory, DebtOrder, DebtPeriod,
+    DistributionPolicy, DistributionReceipt, FinancialInstitutions, FoodAidClaim, GrantOpening,
+    GrantOrigin, GrantPopulation, InstitutionLocation, LayoffRecord, OfficeCost, OwnershipClaim,
+    PublicAllocation, PublicBudget, PublicBudgetReceipt, PublicDebtBorrower, PublicDebtEvent,
+    PublicDebtReceipt, PublicDebtTerms, PublicProgram, PublicProgramKey, PublicProgramReceipt,
+    PublicProgramTerms, PublicSpendingRule, PublicTransferTreatment, TaxBasis, TaxPolicy,
+    TaxReceipt, DEBT_YEAR_PERIODS, MAX_LAYOFF_HALF_PERIODS, MAX_LAYOFF_PERIODS,
+    MAX_PROGRAM_SHARE_BPS,
 };
 pub use household_time::{
     consume_household_contributions, HouseholdContributionReceipt, HouseholdContributionUse,

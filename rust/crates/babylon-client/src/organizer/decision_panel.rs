@@ -51,6 +51,7 @@ pub(super) fn panel(decision: &EventDecision) -> Option<String> {
                 .ok()
                 .map(|body| formula(&body))
         }
+        DecisionKind::CountyBudgetVote => super::county_budget_panel::panel(decision),
         DecisionKind::CountyDebtDecision => super::county_debt_panel::panel(decision),
         DecisionKind::LandlordDecision => super::tenants::landlord_panel(decision),
         DecisionKind::CountyElection

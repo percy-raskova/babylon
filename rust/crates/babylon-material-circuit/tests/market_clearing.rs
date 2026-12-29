@@ -74,5 +74,7 @@ mod hands_where_they_pay;
 #[path = "market_clearing/need_budget.rs"]
 mod need_budget;
 
+#[path = "market_clearing/budget_vote.rs"]
+mod budget_vote;
 #[path = "market_clearing/grant_returns.rs"]
 mod grant_returns;

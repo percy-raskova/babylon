@@ -611,6 +611,86 @@ fn county_grants(runtime: &DurableMaterialRuntime, receipts: &MaterialTickReceip
     json!({"federal": federal, "sent": sent, "received": received})
 }
 
+/// What every office in the country was set and what its plan costs above its fees, at a close: the sums, and how
+/// many offices cost more than they were set (ADR331 G8).
+fn office_budgets(economies: &Economies, runtime: &DurableMaterialRuntime) -> Value {
+    let session = runtime.session();
+    let rows =
+        babylon_material_circuit::office_costs(session.catalog(), session.material().state())
+            .expect("the offices' plans read");
+    let mut offices = Vec::new();
+    for row in rows {
+        if economies.of(AccountId::Public(row.place)) != "counties" {
+            continue;
+        }
+        offices.push([row.set, row.costs, row.fees].map(Currency::micro_units));
+    }
+    let sum = |at: usize| offices.iter().map(|row| row[at]).sum::<i128>().to_string();
+    let over = |bps: i128| {
+        offices
+            .iter()
+            .filter(|[set, costs, fees]| (costs - fees) * 10_000 > set * bps)
+            .count()
+    };
+    json!({
+        "offices": offices.len(),
+        "set": sum(0),
+        "costs": sum(1),
+        "fees": sum(2),
+        "cost_over_90_percent": over(9_000),
+        "cost_more_than_set": over(10_000),
+        "cost_over_110_percent": over(11_000),
+        "cost_under_half": offices.len() - over(5_000),
+    })
+}
+
+/// How the places in the country shared their money out in one close: by
+/// treatment what the rows asked, were paid and went without; how many offices went short, and by how much; and
+/// what the places with a short office paid out in household support in the same turn (ADR331 G8, G10).
+fn public_money(economies: &Economies, receipts: &MaterialTickReceipts) -> Value {
+    use babylon_material_circuit::{PublicAccountId, PublicTransferTreatment as Kind};
+
+    let mut kinds: BTreeMap<String, [i128; 3]> = BTreeMap::new();
+    let mut short: BTreeMap<PublicAccountId, i128> = BTreeMap::new();
+    let mut support: BTreeMap<PublicAccountId, i128> = BTreeMap::new();
+    let mut offices = 0_u64;
+    let home = |account| economies.of(AccountId::Public(account)) == "counties";
+    for row in receipts
+        .public_budgets
+        .iter()
+        .filter(|row| home(row.public_account))
+    {
+        let sums = kinds.entry(format!("{:?}", row.treatment)).or_default();
+        let amounts = [row.requested, row.paid, row.unfunded].map(Currency::micro_units);
+        for (sum, amount) in sums.iter_mut().zip(amounts) {
+            *sum += amount;
+        }
+        match row.treatment {
+            Kind::ProviderOperatingGrant if amounts[2] > 0 => {
+                offices += 1;
+                *short.entry(row.public_account).or_default() += amounts[2];
+            }
+            Kind::HouseholdIncomeSupport => {
+                *support.entry(row.public_account).or_default() += amounts[1];
+            }
+            _ => {}
+        }
+    }
+    let beside: i128 = short.keys().filter_map(|place| support.get(place)).sum();
+    let could_cover: i128 = short
+        .iter()
+        .map(|(place, lack)| support.get(place).copied().unwrap_or(0).min(*lack))
+        .sum();
+    json!({
+        "kinds": kinds.into_iter().map(|(kind, sums)| (kind, sums.map(|sum| sum.to_string())))
+            .collect::<BTreeMap<_, _>>(),
+        "offices_short": offices,
+        "places_short": short.len(),
+        "support_beside_a_short_office": beside.to_string(),
+        "shortfall_that_support_could_cover": could_cover.to_string(),
+    })
+}
+
 /// One close's receipts economy by economy (ADR343 criterion 6): the hours worked at each economy's workplaces,
 /// the wages its employers accrued, and the owners' payouts that crossed a border, from economy to economy.
 /// Whole numbers, written as strings.
@@ -2223,6 +2303,8 @@ fn wayne_playthrough() {
                     json!(expected.receipt_digest() == tick.receipt_digest());
                 record["identity"] = json!(tick.canonical_bytes());
                 record["county_grants"] = county_grants(&runtime, &receipts);
+                record["public_money"] = public_money(&economies, &receipts);
+                record["office_budgets"] = office_budgets(&economies, &runtime);
                 record["strikes"] = strikes_record(ledger.as_ref(), runtime.session());
                 record
             }

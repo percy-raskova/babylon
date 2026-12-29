@@ -12,13 +12,13 @@ use babylon_material_circuit::{
     PublicBudget, PublicSpendingRule, PublicTransferTreatment as Treatment, TaxBasis, TaxPolicy,
 };
 
-fn public(n: u8) -> PublicAccountId {
+pub(super) fn public(n: u8) -> PublicAccountId {
     PublicAccountId::from_bytes([n; 32])
 }
-fn cash(n: i128) -> Currency {
+pub(super) fn cash(n: i128) -> Currency {
     Currency::from_micro_units(n)
 }
-fn place(n: u8) -> EconomicLocation {
+pub(super) fn place(n: u8) -> EconomicLocation {
     match n {
         0 => "county:26163",
         1 => "county:26125",
@@ -27,13 +27,13 @@ fn place(n: u8) -> EconomicLocation {
     .parse()
     .expect("named place")
 }
-fn money(s: &MaterialCircuitState) -> &MonetaryCircuit {
+pub(super) fn money(s: &MaterialCircuitState) -> &MonetaryCircuit {
     let CircuitAccounting::Monetary(e) = &s.accounting else {
         panic!("money")
     };
     e
 }
-fn books(s: &mut MaterialCircuitState) -> &mut MonetaryCircuit {
+pub(super) fn books(s: &mut MaterialCircuitState) -> &mut MonetaryCircuit {
     let CircuitAccounting::Monetary(e) = &mut s.accounting else {
         panic!("money")
     };
@@ -70,7 +70,7 @@ fn local_rows(e: &mut MonetaryCircuit, n: u8) {
     }
 }
 
-fn fixture() -> (MaterialCatalog, MaterialCircuitState, GrantOpening) {
+pub(super) fn fixture() -> (MaterialCatalog, MaterialCircuitState, GrantOpening) {
     let (catalog, mut state) = ServiceFixture::new(
         &[support::dollars(100); 2],
         &[vec![(UTILITY, 1)], vec![(UTILITY, 1)]],
@@ -554,7 +554,7 @@ fn a_place_grant_requires_distinct_budgets_in_the_right_direction() {
 
 /// The debt book stays with the county. Its municipal office pays the existing
 /// workplace before the county replenishes the office for the following turn.
-fn municipal_budget(office: u8) -> (MaterialCatalog, MaterialCircuitState) {
+pub(super) fn municipal_budget(office: u8) -> (MaterialCatalog, MaterialCircuitState) {
     let local = 1 - office;
     let (catalog, mut state, _) = county_with_debt(0, local);
     let mut def = catalog.into_definition();

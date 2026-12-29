@@ -1205,3 +1205,37 @@ fn the_county_floor_lifts_the_municipal_office_and_its_funding_once() {
         .collect();
     assert_eq!(amounts, [expected, expected]);
 }
+
+/// The county's vote is news with every first-class row it pays, changed or not, in a budget period only and only
+/// where a row changed (ADR331 G8).
+#[test]
+fn the_countys_vote_names_each_first_class_row_as_it_was_and_as_it_is_set() {
+    use crate::county_budget_period_events::vote_of;
+
+    let config = county_review_tests::config(1);
+    let before = closed_world();
+    let was = grant(&before);
+    assert_eq!(vote_of(&config, 13, &before, &before), Ok(None));
+    let mut after = before.clone();
+    let CircuitAccounting::Monetary(economy) = &mut after.accounting else {
+        panic!("money")
+    };
+    for row in &mut economy.financial.public_allocations {
+        if row.public_account == account() && row.recipient == AccountId::Site(employer()) {
+            row.amount_per_period = Currency::from_micro_units(was + 7);
+        }
+    }
+    assert_eq!(vote_of(&config, 12, &before, &after), Ok(None));
+    let vote = vote_of(&config, 13, &before, &after)
+        .expect("a year on")
+        .expect("a vote");
+    assert_eq!((vote.period, vote.next_vote), (13, 26));
+    let changed: Vec<_> = vote
+        .rows
+        .iter()
+        .filter(|row| row.before_micros != row.after_micros)
+        .map(|row| (row.before_micros, row.after_micros))
+        .collect();
+    assert_eq!(changed, [(was, was + 7)]);
+    assert!(vote.rows.iter().all(|row| !row.label.is_empty()));
+}

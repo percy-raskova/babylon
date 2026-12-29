@@ -16,9 +16,10 @@ use std::fmt::Write as _;
 use babylon_persistence::CampaignNames;
 use babylon_practice_contract::{
     CausalEvent, DecisionKind, EventActor, EventCause, EventDecision, EventId, EventKind,
-    EventPractice, EventTarget, COUNTY_DEBT_ORDER, COUNTY_DEBT_PAYMENT, EMPLOYER_BOUGHT_MACHINES,
-    EMPLOYER_CLOSED_WORKPLACE, EMPLOYER_GAVE_WAY, EMPLOYER_MECHANIZED, EMPLOYER_RAISED_PAY,
-    EMPLOYER_REFUSED, EMPLOYER_REOPENED_WORKPLACE, FORCE_UNPAID, PUBLIC_DEBT_SKIP,
+    EventPractice, EventTarget, COUNTY_BUDGET_VOTED, COUNTY_DEBT_ORDER, COUNTY_DEBT_PAYMENT,
+    EMPLOYER_BOUGHT_MACHINES, EMPLOYER_CLOSED_WORKPLACE, EMPLOYER_GAVE_WAY, EMPLOYER_MECHANIZED,
+    EMPLOYER_RAISED_PAY, EMPLOYER_REFUSED, EMPLOYER_REOPENED_WORKPLACE, FORCE_UNPAID,
+    PUBLIC_DEBT_SKIP,
 };
 use serde_json::Value;
 
@@ -148,6 +149,10 @@ fn append_decision(
     });
     let _ = write!(text, "\n  decided by {words}");
     if god_mode == GodMode::Off {
+        // A voted budget is a public record (ADR330 T6), so its rows open to everybody.
+        if let Some(vote) = decision.and_then(super::county_budget_panel::panel) {
+            text.push_str(&vote);
+        }
         return;
     }
     let _ = write!(text, " · decision {}", short(digest));
@@ -176,6 +181,7 @@ const fn kind_words(kind: DecisionKind) -> &'static str {
             "the state or federal force's decision on whom to watch or detain"
         }
         DecisionKind::LandlordDecision => "the landlord, on its tenants and its own books",
+        DecisionKind::CountyBudgetVote => "the county's vote on its budget for the year",
         DecisionKind::CountyDebtDecision => "the county's decision on its order when short",
         DecisionKind::CountyElection => {
             "the households' votes in the county's election, seat by seat"
@@ -370,6 +376,9 @@ fn target_words(event: &CausalEvent, names: &CampaignNames, god_mode: GodMode) -
 
 /// What an act was, by its practice or by what it wrote.
 fn act_words(event: &CausalEvent, god_mode: GodMode) -> String {
+    if event.writes.iter().any(|name| name == COUNTY_BUDGET_VOTED) {
+        return "votes its budget for the year".into();
+    }
     if let Some(words) = county_debt_words(event).or_else(|| employer_words(event)) {
         return words.into();
     }

@@ -136,13 +136,13 @@ impl TryFrom<RawNations> for WayneNationPolicy {
                     .at(group)
             };
             let shares = WayneNationShares {
-                settler_bps: share("settler")?,
-                black_bps: share("black")?,
-                chicano_bps: share("chicano")?,
-                indigenous_bps: share("indigenous")?,
-                arab_bps: share("arab")?,
-                migrants_bps: share("migrants")?,
-                migrants_also_black_bps: rows
+                settler: share("settler")?,
+                black: share("black")?,
+                chicano: share("chicano")?,
+                indigenous: share("indigenous")?,
+                arab: share("arab")?,
+                migrants: share("migrants")?,
+                migrants_also_black: rows
                     .get("migrants")
                     .ok_or(NationPolicyError::Membership)?
                     .also_counted_bps,

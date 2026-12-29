@@ -825,7 +825,7 @@ fn the_dispatch_says_we_won_and_how_a_standing_call_goes() {
         "{text}"
     );
     assert!(
-        text.contains("OUR CALL STANDS at Another workplace of our members (site 15151515) since period 2: 10% more an hour. Stoppages there have cost the employer $125.00 within the year; it gives way past $4,160."),
+        text.contains("OUR CALL STANDS at Another workplace of our members (site 15151515) since period 2: 10% more an hour. Stoppages there have cost the employer $125.00 within the year; it gives way past about $4,160."),
         "{text}"
     );
     assert!(

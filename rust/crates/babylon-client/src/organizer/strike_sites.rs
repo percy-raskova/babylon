@@ -694,10 +694,12 @@ pub(super) fn standing_news(view: &OrganizerView) -> Option<String> {
             .find(|ask| ask.asked_steps == call.asked_steps)?;
         Some((row.employer_count_micros, ask.year_of_ask_micros))
     });
+    // The forecast prices a call made today. Ours was priced on the hours of the period we called it in, which the view
+    // does not carry, so the news says "about".
     if let Some((lost, gives_way)) = figures {
         let _ = write!(
             news,
-            " Stoppages there have cost the employer {} within the year; it gives way past {}.",
+            " Stoppages there have cost the employer {} within the year; it gives way past about {}.",
             human_numbers::money(lost),
             human_numbers::money(gives_way)
         );

@@ -1569,6 +1569,7 @@ fn bound_again(
         catalog,
         &mut transition.state,
         bound,
+        &transition.orders,
         &transition.service_performance,
         transition.maintenance.as_ref(),
     )?;

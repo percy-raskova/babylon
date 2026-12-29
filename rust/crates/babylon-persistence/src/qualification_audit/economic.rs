@@ -1,12 +1,12 @@
 //! Compact evidence from already authenticated receipts; never simulation authority.
 use crate::household_sellers::{self, SellerRowsError};
 use babylon_material_circuit::{
-    AccountId, AidOutcome, CapitalContributionReceipt, CashTransferPurpose, DistributionReceipt,
+    AccountId, AdjustmentReceipt, AidOutcome, CashTransferPurpose, DistributionReceipt,
     EquipmentWearReceipt, FinalDemandPrincipalId, GoodId, HouseholdConsumptionReceipt,
     HouseholdDemandReceipt, InstallationId, InstallationReceipt, InvestmentReceipt, MoneyLocation,
-    MoneyTransferPurpose, MoneyTransferReceipt, OrderId, OutboundOrderId, PriceDecision,
-    PriceReceipt, ProcessId, ProcurementReceipt, ProductionReceipt, ShiftId, SiteId, UnitId,
-    WageAccrualReceipt, MAX_DELIVERY_ORDERS,
+    MoneyTransferPurpose, MoneyTransferReceipt, OrderId, OutboundOrderId, PriceDecision, ProcessId,
+    ProcurementReceipt, ProductionReceipt, ShiftId, SiteId, UnitId, WageAccrualReceipt,
+    MAX_DELIVERY_ORDERS,
 };
 use babylon_tick::material_world::MaterialTickReceipts;
 use serde::Serialize;
@@ -267,6 +267,40 @@ struct Purchase {
     remaining: u64,
     price: i128,
     equipment: Option<(SiteId, ProcessId)>,
+    /// Machines paid for when they are sent (PER-379): what stands reserved for those on their way, and the price
+    /// of one, which its first payment shows. `None` for a purchase paid for in full as it is ordered.
+    at_delivery: Option<AtDelivery>,
+}
+#[derive(Clone, Copy, Default)]
+struct AtDelivery {
+    held: i128,
+    price: Option<i128>,
+}
+impl AtDelivery {
+    /// The money set aside for the machines sent is what is paid for those that arrive and what comes back for the
+    /// rest, at one price a machine for the whole order.
+    fn settle(&mut self, reserved: i128, paid: i128, refunded: i128, arrived: u64) -> Result<()> {
+        if paid != 0 || arrived != 0 {
+            let units = i128::from(arrived);
+            let price = match self.price {
+                Some(price) => price,
+                None if units > 0 => paid / units,
+                None => return Err(Refusal::Payment),
+            };
+            if price <= 0 || paid != value(arrived, price)? {
+                return Err(Refusal::Payment);
+            }
+            self.price = Some(price);
+        }
+        cash(&mut self.held, reserved)?;
+        for out in [paid, refunded] {
+            cash(&mut self.held, out.checked_neg().ok_or(Refusal::Overflow)?)?;
+        }
+        if self.held < 0 {
+            return Err(Refusal::Payment);
+        }
+        Ok(())
+    }
 }
 #[derive(Clone, Default)]
 struct Payroll {
@@ -362,7 +396,7 @@ impl Audit {
         self.pay_payroll(&r.money_transfers, &mut fact)?;
         let local_equipment = self.settle_purchases(&index, &new, &mut fact)?;
         self.ownership(r, &mut fact)?;
-        self.prices(&r.prices, tick, &mut fact)?;
+        self.prices(r, tick, &mut fact)?;
         self.install_equipment(&r.installation, tick)?;
         self.use_equipment(&r.equipment_wear, tick, &index, &mut fact)?;
         // Outbound local handoffs occur after production and installation.
@@ -575,6 +609,7 @@ impl Audit {
                     remaining: row.admitted_quantity,
                     price: row.unit_price.micro_units(),
                     equipment: None,
+                    at_delivery: None,
                 },
             );
         }
@@ -611,6 +646,7 @@ impl Audit {
                     remaining: row.admitted_units,
                     price: row.unit_price.micro_units(),
                     equipment: Some((row.site_id, row.process_id)),
+                    at_delivery: None,
                 },
             );
         }
@@ -753,24 +789,34 @@ impl Audit {
                 .ok_or(Refusal::Overflow)?;
             let order = OutboundOrderId::Delivery(id);
             let reserve = MoneyLocation::PurchaseReserve(order);
-            if index.payment(
+            let reserved = index.payment(
                 MoneyTransferPurpose::PurchaseReservation(order),
                 MoneyLocation::Cash(AccountId::Site(p.buyer)),
                 reserve,
-            )? != if new.contains(&id) {
-                value(p.remaining, p.price)?
-            } else {
-                0
-            } || index.payment(
+            )?;
+            let paid = index.payment(
                 MoneyTransferPurpose::DeliverySettlement(order),
                 reserve,
                 MoneyLocation::Cash(AccountId::Site(p.supplier)),
-            )? != value(delivered, p.price)?
-                || index.payment(
-                    MoneyTransferPurpose::PurchaseRefund(order),
-                    reserve,
-                    MoneyLocation::Cash(AccountId::Site(p.buyer)),
-                )? != value(lost, p.price)?
+            )?;
+            let refunded = index.payment(
+                MoneyTransferPurpose::PurchaseRefund(order),
+                reserve,
+                MoneyLocation::Cash(AccountId::Site(p.buyer)),
+            )?;
+            if p.equipment.is_some() && new.contains(&id) && reserved == 0 {
+                p.at_delivery = Some(AtDelivery::default());
+            }
+            if let Some(sent) = &mut p.at_delivery {
+                sent.settle(reserved, paid, refunded, delivered)?;
+            } else if reserved
+                != if new.contains(&id) {
+                    value(p.remaining, p.price)?
+                } else {
+                    0
+                }
+                || paid != value(delivered, p.price)?
+                || refunded != value(lost, p.price)?
             {
                 return Err(Refusal::Payment);
             }
@@ -797,7 +843,12 @@ impl Audit {
                 }
             }
         }
-        self.purchases.retain(|_, p| p.remaining > 0);
+        // The machines a maker did not send by the next close are ordered again, from any maker, under a new order.
+        self.purchases.retain(|id, p| {
+            p.remaining > 0
+                && p.at_delivery
+                    .is_none_or(|sent| sent.held > 0 || new.contains(id))
+        });
         if fact.settled_procurement_orders > 0 {
             add(&mut self.procurement_periods, 1)?;
         }
@@ -841,7 +892,7 @@ impl Audit {
                 }
                 expected
             } else {
-                Self::contribution_payments(&r.contributions, tick)?
+                Self::contribution_payments(r, tick)?
             };
             let mut actual = BTreeMap::<(AccountId, AccountId), i128>::new();
             for t in r
@@ -899,12 +950,28 @@ impl Audit {
         }
         Ok(expected)
     }
+    /// Money put into a workplace: what its owners were asked for, and what an owner put in to start it again.
     fn contribution_payments(
-        rows: &[CapitalContributionReceipt],
+        r: &MaterialTickReceipts,
         tick: u64,
     ) -> Result<BTreeMap<(AccountId, AccountId), i128>> {
         let mut expected = BTreeMap::new();
-        for c in rows {
+        for row in &r.adjustments {
+            let AdjustmentReceipt::Restart(restart) = row else {
+                continue;
+            };
+            let money = restart.money.micro_units();
+            let site = AccountId::Site(restart.site_id);
+            match restart.owner {
+                _ if restart.period != tick || money < 0 => return Err(Refusal::Ownership),
+                Some(owner) if money > 0 => {
+                    cash(expected.entry((owner, site)).or_default(), money)?;
+                }
+                None if money > 0 => return Err(Refusal::Ownership),
+                _ => {}
+            }
+        }
+        for c in &r.contributions {
             c.validate().map_err(|_| Refusal::Ownership)?;
             if c.period != tick
                 || c.paid.micro_units() < 0
@@ -925,9 +992,28 @@ impl Audit {
         }
         Ok(expected)
     }
-    fn prices(&mut self, rows: &[PriceReceipt], tick: u64, fact: &mut Boundary) -> Result<()> {
+    /// A price moves for the reason its receipt gives, or because a maker at rest asks its cost again, which has a
+    /// receipt of its own: that one starts where the reason's price ended.
+    fn prices(&mut self, r: &MaterialTickReceipts, tick: u64, fact: &mut Boundary) -> Result<()> {
+        let mut raised = BTreeMap::new();
+        for row in &r.adjustments {
+            if let AdjustmentReceipt::RestingPriceToCost(lift) = row {
+                let key = (lift.site_id, lift.good_id, lift.unit_id);
+                if lift.period != tick
+                    || lift.old >= lift.raised
+                    || raised.insert(key, lift).is_some()
+                {
+                    return Err(Refusal::Price);
+                }
+            }
+        }
         let mut responsive = false;
-        for p in rows {
+        for p in &r.prices {
+            let decided = match raised.get(&(p.site_id, p.good_id, p.unit_id)) {
+                None => p.next_price,
+                Some(lift) if lift.raised == p.next_price => lift.old,
+                Some(_) => return Err(Refusal::Price),
+            };
             if p.period != tick
                 || p.old_price.micro_units() <= 0
                 || p.next_price.micro_units() <= 0
@@ -943,25 +1029,23 @@ impl Audit {
                 PriceDecision::CostPressure => "cost_pressure",
             };
             if matches!(p.reason, PriceDecision::Fixed | PriceDecision::Hold)
-                && p.old_price != p.next_price
+                && p.old_price != decided
             {
                 return Err(Refusal::Price);
             }
             match p.reason {
                 PriceDecision::UnservedDemand
-                    if p.unserved_quantity == 0 || p.next_price < p.old_price =>
+                    if p.unserved_quantity == 0 || decided < p.old_price =>
                 {
                     return Err(Refusal::Price)
                 }
-                PriceDecision::ExcessStock if p.next_price > p.old_price => {
-                    return Err(Refusal::Price)
-                }
+                PriceDecision::ExcessStock if decided > p.old_price => return Err(Refusal::Price),
                 PriceDecision::CostPressure
                     if p.cost
                         .unit_cost()
                         .map_err(|_| Refusal::Price)?
                         .is_none_or(|c| c <= p.old_price)
-                        || p.next_price < p.old_price =>
+                        || decided < p.old_price =>
                 {
                     return Err(Refusal::Price)
                 }

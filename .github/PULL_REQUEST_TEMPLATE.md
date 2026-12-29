@@ -28,8 +28,8 @@ Exact reviewed head SHA: <!-- Use the full 40-character commit SHA. -->
       reviewed head before `main.yml` passed on that head.
 - [ ] For a `main` target, this PR produced the complete combined manifest.
 - [ ] Blocking checks completed successfully for the exact reviewed head
-      SHA and base branch above. Verified asynchronous CodeQL scans may remain
-      active on `dev`; known findings still block. A `main` target requires
+      SHA and base branch above. `New Security Alerts` passed: a new
+      alert blocks, and an old one on `dev` does not. A `main` target requires
       successful exact-head CodeQL and zero open PR findings.
 - [ ] Copilot evidence is advisory when absent, stale, incomplete, API-failed,
       identity-mismatched, or without a reply.

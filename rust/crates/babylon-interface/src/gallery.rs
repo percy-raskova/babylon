@@ -2,8 +2,9 @@
 //!
 //! `parts` shows the small parts, `menus` the plate and the card in each state
 //! and a menu list, and `dialogs` a menu dialog and a critical statement dialog
-//! over the `parts` page. `cards` shows a card of every kind and
-//! `tables` a table and a chart. The example in `examples/gallery.rs` opens one.
+//! over the `parts` page. `cards` shows a card of every kind, `rent` the sign
+//! of imperial rent and `tables` a table and a chart. The example in
+//! `examples/gallery.rs` opens one.
 
 mod cards;
 mod dialogs;
@@ -11,6 +12,7 @@ mod menus;
 mod options;
 mod page;
 mod parts;
+mod rent;
 mod shared;
 mod tables;
 #[cfg(test)]

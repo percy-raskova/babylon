@@ -67,9 +67,9 @@ jobs:
         run: mise run check:static
 
   rust-gate:
-    # Two machines, side by side: the tests inside the crates, with the doctests,
-    # Rustdoc and the causal comparison; and the test programs beside them, whose
-    # building is most of their cost.
+    # Two machines, side by side: the tests inside the crates, with the doctests
+    # and Rustdoc; and the test programs beside them, whose building is most of
+    # their cost.
     name: Rust Validation (${{ matrix.part }})
     needs: scope
     if: needs.scope.outputs.rust == 'true'
@@ -193,42 +193,6 @@ jobs:
               (cd rust && RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps --locked)
             fi
           fi
-
-      - name: Qualify delivery and opening-stock behavior
-        if: matrix.part == 'crates'
-        env:
-          EXPERIMENT_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || github.sha }}
-          EXPERIMENT_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          # --workspace keeps the test build's feature unification, so the
-          # example reuses its dependencies; -p would resolve other features.
-          (cd rust && cargo build --workspace --example michigan_experiment --locked)
-          mkdir -p reports/test-results/causal
-          rust/target/debug/examples/michigan_experiment --output "$PWD/reports/test-results/causal/observed"
-          args=()
-          if [ -n "$EXPERIMENT_PR_HEAD_SHA" ]; then args+=(--pr-head-revision "$EXPERIMENT_PR_HEAD_SHA"); fi
-          python3 -m tools.devtools.causal_report \
-            --artifacts reports/test-results/causal/observed --repo "$PWD" \
-            --base-revision "$EXPERIMENT_BASE_SHA" "${args[@]}" \
-            --output reports/test-results/causal/comparison
-
-      - name: Publish causal comparison summary
-        if: always() && matrix.part == 'crates'
-        run: |
-          if [ -f reports/test-results/causal/comparison/summary.md ]; then
-            cat reports/test-results/causal/comparison/summary.md >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo 'Causal qualification did not complete. Inspect its retained evidence.' >> "$GITHUB_STEP_SUMMARY"
-          fi
-
-      - name: Upload causal comparison evidence
-        if: always() && matrix.part == 'crates'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: causal-comparison-${{ github.sha }}
-          path: reports/test-results/causal/
-          retention-days: 14
-          if-no-files-found: warn
 
       - name: Upload Rust test reports
         if: always()

@@ -1,0 +1,111 @@
+ADR494_people_looking_for_work_are_one_list:
+  status: accepted
+  date: '2026-12-25'
+  title: "Everyone who looks for work in a place is one list: no workplace calls its own people first, and each kind of household gets the part of the openings that it has of the people looking"
+  issue: PER-371
+  evidence_class: Designed
+  authority:
+    - >-
+      Director, 2026-11-21, on the design
+      (`docs/superpowers/specs/2026-11-21-how-the-economy-adjusts-design.md`):
+      "Approve: plan and build" (ADR314).
+    - >-
+      That design, A14: "Someone laid off looks for work at every workplace of
+      their place, not only at the one that let them go. A workplace that needs
+      hands takes them from the place's seekers; where several are hiring, the
+      one that pays most is served first. The layoff record and the benefit stay
+      as built."
+  context: |
+    The game did not do this. The plan that built A14, written two days later
+    (`docs/superpowers/plans/2026-11-23-adjust-2-the-closest-form.md`, the
+    decisions of the task on seekers), put two orders in front of it. Decision
+    1: "A workplace calls back its own people first." Decision 4: what is still
+    open goes to the other workplaces' people, "pools in site order, members in
+    member order, as many as each has". Neither is in the design, and no ruling
+    of the Director names either.
+
+    So who found work hung on which list someone stood on, and where that list
+    came in an order of identities. In the first period 21,576 of Wayne's
+    lower-paid earners looked for work and none was hired, while 7,900 of 17,261
+    better-paid earners were.
+  decision: |
+    L1. ONE LIST. Of the openings of a place each household has the part that it
+    has of the people looking for work there, by largest remainder. So has each
+    workplace whose people it stands among. Who let someone go decides nothing.
+
+    L2. THE BEST-PAYING FIRST, as A14 says. A workplace takes on those of its
+    own people who have a part in the openings. The workplaces that want more
+    take the rest from everyone else, in the order of their pay, and each takes
+    every household by the part it has left.
+
+    L3. AS MANY AS BEFORE. How the openings are shared never changes how many
+    there are: a place employs everyone its workplaces ask for, as far as its
+    people go.
+
+    L4. A BENEFIT DECIDES NOTHING. Of the people of one household on one list
+    everyone has the same chance, at the workplace that let them go and at any
+    other: each period's laid off, and those with no benefit left, lose the part
+    they have of the list, by largest remainder. Before, a workplace called its
+    own newest laid off first, and another workplace took those without a
+    benefit first, so those who had waited longest went to the front or to the
+    back by who hired. The record itself and what it pays stay as built. Someone
+    who comes from another list is at work and on no layoff record of the
+    workplace that gained them.
+
+    L5. NOTHING HERE READS A NATION. Everyone looking has the same chance,
+    whatever their household. A rule that some people are called back less often
+    has to say so and name its source, and belongs with nation and race (ADR480
+    to ADR489).
+  consequences: |
+    Played for 52 periods, four years, with nobody acting from three starts
+    (seeds 319, 320 and 321), beside the same games without this ruling, on
+    f188191a7 with the farmland, the prisons and the worn soil in.
+
+    The country stays level. Over the 52 periods jobs are 0.12% lower, 0.09%
+    higher and 0.03% lower on average; in period 52 they are 158.25 million
+    against 159.08, 159.72 against 159.29, and 158.90 against 159.72. The
+    widest gaps are 0.8% down and 0.6% up. The worst period loses 0.5% of the
+    jobs at most and the worst 13 periods 2.4% to 2.7%, against 2.3% to 2.5%
+    (ADR343 allows 6 and 15).
+
+    Wayne, with about 800,000 jobs, has fewer: 13,600, 11,100 and 6,200 on
+    average, 1.7%, 1.4% and 0.8%. The deepest gaps are 60,600 in period 40,
+    35,100 in period 34 and 38,300 in period 29. In period 52 it has 30,000
+    fewer, 4,700 more and 12,000 more. Two causes are found. The old order
+    hired its better-paid earners first, and they buy most of its household
+    services: with this ruling they earn 2 to 6% less and buy 10 to 19% less of
+    them, and household services employ 4,600 to 9,900 fewer on average. The
+    other is not this ruling's: the county's maker of machines asks more than
+    most of the 334 makers, so it gets orders only where cheaper ones run
+    out, and it employs between nobody and 58,000 people in every game, with
+    the ruling and without.
+
+    What holds is that who finds work no longer hangs on a list. It is no
+    promise that fewer people are out of work for a year. By the fewest it can
+    be, 12,400 people had looked for all of the first 13 periods without this
+    ruling and 6,400 with it from the first start, 12,100 and 3,500 from the
+    second, but 1,700 and 4,400 from the third; and late in the first start,
+    when Wayne has fewer jobs, it is almost nobody against at least 19,600.
+
+    The recorded rows of the test economy (`tests/adjustment_bench/digests`)
+    cannot say what this moves. No check runs them, and two sets were played
+    here: the closest form with seekers and the one without both had rows that
+    no longer reproduced before this ruling. With it more of the rows with seekers
+    differ, as they should. They are not recorded again here.
+  left_for_later: |
+    Whether a workplace calls back the people it laid off a turn or two ago
+    before anyone else. Many do. It would be a rule of its own, for the
+    Director.
+  alternatives_rejected:
+    - >-
+      Share only what the workplaces ask for beyond their own people: a job
+      opening in one workplace would still go to its own list, and the lower
+      paid stand mostly on lists that do not hire.
+    - >-
+      Draw who is hired with the dice: the shares give the same result on
+      average and leave nothing to luck.
+  amends:
+    - ADR314, how A14 is built (the plan's decisions 1 and 4 on seekers)
+  related:
+    - ADR314_how_the_economy_adjusts
+    - ADR321_the_six_rules_as_measured

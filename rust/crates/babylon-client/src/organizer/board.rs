@@ -9,6 +9,7 @@ use super::workspace::ALL_PRACTICES;
 use super::workspace_copy::{self as copy, Bulletin, DatedLink, Destination};
 use super::{presentation, OrganizerClient, OrganizerInspector};
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
+use crate::market::Current;
 use crate::navigation::PopoverKind;
 use crate::navigation::Workspace;
 use crate::observer::{ObserverSession, SessionPhase};
@@ -602,7 +603,7 @@ fn boards(parent: &mut ChildSpawnerCommands) {
 }
 
 fn open_the_market_door(
-    market: Option<Res<crate::market::Current>>,
+    market: Option<Res<Current>>,
     mut doors: Query<&mut Node, With<MarketDoor>>,
 ) {
     let wanted = if market.is_some_and(|market| market.has_prices()) {
@@ -617,10 +618,13 @@ fn open_the_market_door(
     }
 }
 
+/// Every button that opens a board.
+type OpensABoard = Or<(With<ActionButton>, With<MarketDoor>)>;
+
 /// Puts a heading away while none of its boards has anything to read.
 fn close_shelves(
     shelves: Query<(Entity, &Children), With<ShelfOfBoards>>,
-    buttons: Query<(), Or<(With<ActionButton>, With<MarketDoor>)>>,
+    buttons: Query<(), OpensABoard>,
     mut nodes: Query<&mut Node>,
 ) {
     for (shelf, parts) in &shelves {

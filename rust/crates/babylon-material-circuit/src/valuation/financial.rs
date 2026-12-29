@@ -3,6 +3,7 @@ use super::CostClose;
 use super::Result;
 use crate::{AccountId, MaterialCircuitError, SiteId, TaxBasis};
 use babylon_kernel::currency::Currency;
+use std::collections::BTreeMap;
 
 /// What an account sold and spent in the period in hand and what it owns less what it owes, as its books stand.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,7 +38,7 @@ impl CostClose {
             .ok_or(MaterialCircuitError::ValuationInvariant)?;
         let operating = statement.operating_income()?;
         let net = statement.net_income()?;
-        let of = |rows: &std::collections::BTreeMap<AccountId, Currency>| {
+        let of = |rows: &BTreeMap<AccountId, Currency>| {
             rows.get(&account).copied().unwrap_or_else(super::zero)
         };
         let held = super::add(

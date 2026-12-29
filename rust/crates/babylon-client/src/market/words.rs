@@ -1,6 +1,6 @@
 //! What a reading of the share market says in words, with arithmetic alone.
 
-use std::cmp::Reverse;
+use std::cmp::{Ordering, Reverse};
 
 use babylon_interface::theme::ColorToken;
 use babylon_persistence::money_journal::{
@@ -8,7 +8,7 @@ use babylon_persistence::money_journal::{
 };
 
 use crate::atlas::CountyAtlas;
-use crate::human_numbers::{currency_at_a_glance, grouped};
+use crate::human_numbers;
 use crate::observer_map3d::money_map::rail;
 
 /// Money at a glance, in as few letters as a table has room for: "$24.8tn", "$643bn", "$3.2m".
@@ -18,22 +18,25 @@ pub(super) fn dollars(micros: i128) -> String {
     let sign = if micros < 0 { "-" } else { "" };
     // A sum that would round to a thousand of a unit is told as one of the next.
     let (unit, word) = match amount {
-        0..999_500_000_000 => return currency_at_a_glance(micros),
-        ..999_500_000_000_000 => (MILLION, "m"),
-        ..999_500_000_000_000_000 => (1_000 * MILLION, "bn"),
+        0..999_500_000_000 => return human_numbers::currency_at_a_glance(micros),
+        999_500_000_000..999_500_000_000_000 => (MILLION, "m"),
+        999_500_000_000_000..999_500_000_000_000_000 => (1_000 * MILLION, "bn"),
         _ => (1_000_000 * MILLION, "tn"),
     };
     let tenths = (10 * (amount / unit)) + (10 * (amount % unit) + unit / 2) / unit;
-    if tenths < 1_000 && tenths % 10 != 0 {
+    if tenths < 1_000 && !tenths.is_multiple_of(10) {
         format!("{sign}${}.{}{word}", tenths / 10, tenths % 10)
     } else {
-        format!("{sign}${}{word}", grouped((amount + unit / 2) / unit))
+        format!(
+            "{sign}${}{word}",
+            human_numbers::grouped((amount + unit / 2) / unit)
+        )
     }
 }
 
 /// An index in whole points.
 pub(super) fn points(micropoints: u64) -> String {
-    grouped((u128::from(micropoints) + 500_000) / 1_000_000)
+    human_numbers::grouped((u128::from(micropoints) + 500_000) / 1_000_000)
 }
 
 /// A yearly rate from parts per million: "4.21%".
@@ -66,7 +69,7 @@ pub(super) fn moved(before: Option<i128>, now: i128) -> Moved {
         };
     };
     let size = permille.unsigned_abs();
-    let amount = format!("{}.{}%", grouped(size / 10), size % 10);
+    let amount = format!("{}.{}%", human_numbers::grouped(size / 10), size % 10);
     let (words, ink) = match permille.signum() {
         1 => (format!("▲ {amount}"), ColorToken::Ink),
         -1 => (format!("▼ {amount}"), ColorToken::CrimsonInk),
@@ -195,17 +198,20 @@ impl Order {
 }
 
 fn walked_out(walkout: &Walkout, atlas: Option<&CountyAtlas>) -> String {
-    let hours = |micros: u64| grouped((u128::from(micros) + 500_000) / 1_000_000);
+    let hours = |micros: u64| human_numbers::grouped((u128::from(micros) + 500_000) / 1_000_000);
     let place = atlas.map(|atlas| rail::location(Some(&walkout.place.to_string()), atlas));
     let crews = match (place, walkout.workplaces) {
         (Some(place), 0 | 1) => format!("Crews in {place}"),
         (Some(place), 2) => format!("Crews in {place} and at 1 more workplace"),
         (Some(place), more) => format!(
             "Crews in {place} and at {} more workplaces",
-            grouped(u128::from(more) - 1)
+            human_numbers::grouped(u128::from(more) - 1)
         ),
         (None, 0 | 1) => "Crews at 1 workplace".to_owned(),
-        (None, all) => format!("Crews at {} workplaces", grouped(u128::from(all))),
+        (None, all) => format!(
+            "Crews at {} workplaces",
+            human_numbers::grouped(u128::from(all))
+        ),
     };
     format!(
         "{crews} withheld {} of its {} hours of work.",
@@ -220,9 +226,9 @@ pub(super) fn story(line: &ShareQuote, atlas: Option<&CountyAtlas>) -> String {
     let amount = words.trim_start_matches(['▲', '▼', ' ']);
     let went = match line.price_before.map(|before| line.price.cmp(&before)) {
         None => return "Its first price has been set. The next close can move it.".to_owned(),
-        Some(std::cmp::Ordering::Equal) => "Its price stood still".to_owned(),
-        Some(std::cmp::Ordering::Greater) => format!("It rose {amount}"),
-        Some(std::cmp::Ordering::Less) => format!("It fell {amount}"),
+        Some(Ordering::Equal) => "Its price stood still".to_owned(),
+        Some(Ordering::Greater) => format!("It rose {amount}"),
+        Some(Ordering::Less) => format!("It fell {amount}"),
     };
     let out = line
         .walkout
@@ -386,7 +392,7 @@ pub(crate) mod support {
 
 #[cfg(test)]
 mod tests {
-    use super::support::{market, quote, BILLION};
+    use super::support::{self, BILLION};
     use super::*;
 
     #[test]
@@ -432,12 +438,12 @@ mod tests {
         assert_eq!((rose.words.as_str(), rose.ink), ("▲ 1.4%", ColorToken::Ink));
         assert_eq!(moved(Some(100_000), 100_004).words, "0.0%");
         assert_eq!(moved(None, 7).words, "");
-        assert_eq!(Moved::of_index(&market()).words, "▼ 3.4%");
+        assert_eq!(Moved::of_index(&support::market()).words, "▼ 3.4%");
     }
 
     #[test]
     fn the_strip_names_a_strike_first_and_then_the_largest_moves() {
-        let market = market();
+        let market = support::market();
         let names = |lines: Vec<&ShareQuote>| {
             lines
                 .iter()
@@ -460,7 +466,7 @@ mod tests {
 
     #[test]
     fn the_table_sorts_by_price_or_by_the_size_of_the_move() {
-        let market = market();
+        let market = support::market();
         assert_eq!(Order::Dearest.sort(&market)[1].name, "Coal · National 1");
         let moved = Order::MovedMost.sort(&market);
         assert_eq!(moved[0].name, "Bread · National 1");
@@ -473,7 +479,7 @@ mod tests {
 
     #[test]
     fn a_strike_is_told_by_its_hours() {
-        let market = market();
+        let market = support::market();
         assert_eq!(
             story(&market.lines[1], None),
             "It fell 5.0%. Crews at 3 workplaces withheld 61,000 of its 410,000 hours of work. That is the larger \
@@ -485,9 +491,9 @@ mod tests {
     #[test]
     fn every_reason_has_words_for_the_strip_and_for_the_page() {
         for reason in ShareReason::ALL {
-            let mut line = quote(1, "Bread", 100, 90);
+            let mut line = support::quote(1, "Bread", 100, 90);
             line.reason = Some(reason);
-            assert!(!why(line.reason).is_empty());
+            assert_ne!(why(line.reason), "");
             let told = story(&line, None);
             assert!(
                 told.starts_with("It fell 10.0%") && told.ends_with('.'),
@@ -495,17 +501,17 @@ mod tests {
             );
         }
         assert_eq!(
-            story(&quote(1, "Bread", 100, 100), None),
+            story(&support::quote(1, "Bread", 100, 100), None),
             "Its price stood still."
         );
-        let mut first = quote(1, "Bread", 100, 100);
+        let mut first = support::quote(1, "Bread", 100, 100);
         first.price_before = None;
         assert!(story(&first, None).starts_with("Its first price"));
     }
 
     #[test]
     fn the_books_and_the_year_are_told_with_their_own_figures() {
-        let line = quote(1, "Bread", 100, 120);
+        let line = support::quote(1, "Bread", 100, 120);
         assert_eq!(
             against_the_books(&line),
             "$40bn on its books, less what it owes. The shares cost 3.0 times that."
@@ -515,7 +521,7 @@ mod tests {
             "This turn it sold $7bn, made a profit of $500m and paid its owners $200m. At the pace of the past year \
              it makes $6bn a year, 5.0% of what its shares cost."
         );
-        let mut poor = quote(1, "Bread", 100, 120);
+        let mut poor = support::quote(1, "Bread", 100, 120);
         poor.books = -BILLION;
         poor.yearly_costs = 100 * BILLION;
         assert!(against_the_books(&poor).starts_with("On its books it owes $1bn more"));

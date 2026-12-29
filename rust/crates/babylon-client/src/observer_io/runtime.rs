@@ -1458,10 +1458,9 @@ pub(crate) fn apply_presentation_command(
         }
         ObserverCommand::MaterialLens(kind) => {
             ui.economic_details_open = true;
-            let good = if let MapLens::Material { good, .. } = &ui.lens {
-                good.clone()
-            } else {
-                None
+            let good = match &ui.lens {
+                MapLens::Material { good, .. } => good.clone(),
+                _ => None,
             };
             ui.lens = MapLens::Material { kind, good };
             ui.lens

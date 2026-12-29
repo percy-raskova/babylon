@@ -134,7 +134,6 @@ fn say(current: &Current, Cell(part, cell): Cell) -> Said {
             };
             (words, ColorToken::InkMuted)
         }
-        (_, _, None) => silent(),
         (Part::Index, 1, Some(reading)) => (
             reading
                 .history
@@ -152,7 +151,7 @@ fn say(current: &Current, Cell(part, cell): Cell) -> Said {
         }
         (Part::Loan, 0, Some(_)) => ("Loans".to_owned(), ColorToken::InkMuted),
         (Part::Loan, 1, Some(reading)) => (words::rate(reading.loan_rate_ppm), ColorToken::Ink),
-        (Part::Loan | Part::Open, _, _) => silent(),
+        (_, _, None) | (Part::Loan | Part::Open, _, _) => silent(),
     }
 }
 
@@ -291,7 +290,7 @@ pub(super) fn install(app: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::super::read::Refusal;
-    use super::super::words::support::market;
+    use super::super::words::support;
     use super::*;
 
     fn line(current: &Current) -> Vec<String> {
@@ -306,7 +305,7 @@ mod tests {
     #[test]
     fn the_strip_reads_from_the_index_to_the_loan_rate() {
         assert_eq!(
-            line(&Current::of(4, Ok(market()))),
+            line(&Current::of(4, Ok(support::market()))),
             [
                 "Babylon 100",
                 "9,660",
@@ -338,7 +337,7 @@ mod tests {
                 MORE
             ]
         );
-        let mut early = market();
+        let mut early = support::market();
         early.history.clear();
         assert_eq!(
             line(&Current::of(2, Ok(early))),
@@ -348,7 +347,7 @@ mod tests {
 
     #[test]
     fn a_press_on_a_company_opens_that_company_and_the_rest_opens_the_page() {
-        let current = Current::of(4, Ok(market()));
+        let current = Current::of(4, Ok(support::market()));
         assert_eq!(
             opens(&current, Part::Mover(0)),
             Some(ShareLineKind::Company([2; 32]))

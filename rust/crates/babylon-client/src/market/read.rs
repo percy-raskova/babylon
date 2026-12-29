@@ -4,10 +4,14 @@
 //! a named refusal. While the market of a new period is still being written down, the last one stays, and what shows
 //! says which period it is of.
 
+#[cfg(test)]
+use babylon_persistence::identity::CampaignId;
 use babylon_persistence::money_journal::{JournalError, ShareLineKind, ShareMarketReading};
 use babylon_persistence::observer_reader::{ObserverEconomyError, ObserverEconomyReader};
 use bevy::prelude::*;
 use bevy::tasks::{self, IoTaskPool, Task, TaskPool};
+#[cfg(test)]
+use uuid::Uuid;
 
 use super::page::Chosen;
 use crate::navigation::{Navigation, Perspective, Workspace, WorldLive};
@@ -148,7 +152,7 @@ impl Key {
     fn of(tick: u64) -> Self {
         Self {
             context: ObservationContext {
-                campaign: babylon_persistence::identity::CampaignId::from_uuid(uuid::Uuid::nil()),
+                campaign: CampaignId::from_uuid(Uuid::nil()),
                 perspective: Perspective::FullObserver,
                 tick,
                 generation: 0,
@@ -396,7 +400,7 @@ pub(super) fn install(app: &mut App) {
 
 #[cfg(test)]
 mod tests {
-    use super::super::words::support::market;
+    use super::super::words::support;
     use super::*;
 
     #[test]
@@ -412,7 +416,7 @@ mod tests {
             assert!(!current.has_prices());
             assert!(current.words().expect("the reason").ends_with('.'));
         }
-        let read = Current::of(4, Ok(market()));
+        let read = Current::of(4, Ok(support::market()));
         assert_eq!(read.words(), None);
         assert!(read.has_prices());
     }
@@ -420,7 +424,7 @@ mod tests {
     #[test]
     fn the_last_prices_stay_with_their_period_until_the_next_are_written_down() {
         let next = Key::of(5);
-        let mut current = Current::of(4, Ok(market()));
+        let mut current = Current::of(4, Ok(support::market()));
         current.turn_to(&next.context, None, None);
         assert_eq!(current.reading().map(|(period, _)| period), Some(4));
         current.turn_to(&next.context, Some(next.clone()), None);
@@ -430,13 +434,13 @@ mod tests {
             current.words().as_deref(),
             Some("The prices of period 5 are being written down. These are period 4's.")
         );
-        current.result = Some(Ok(market()));
+        current.result = Some(Ok(support::market()));
         assert_eq!(current.reading().map(|(period, _)| period), Some(5));
         // Going back to an earlier period, or to another game, keeps nothing.
         let earlier = Key::of(3);
         current.turn_to(&earlier.context, Some(earlier.clone()), None);
         assert_eq!(current.reading(), None);
-        let mut current = Current::of(4, Ok(market()));
+        let mut current = Current::of(4, Ok(support::market()));
         let mut other = Key::of(5);
         other.context.campaign =
             babylon_persistence::identity::CampaignId::from_uuid(uuid::Uuid::max());
@@ -447,7 +451,7 @@ mod tests {
     #[test]
     fn a_refusal_never_shows_the_last_prices() {
         let next = Key::of(5);
-        let mut current = Current::of(4, Ok(market()));
+        let mut current = Current::of(4, Ok(support::market()));
         current.turn_to(&next.context, Some(next.clone()), None);
         current.result = Some(Err(Refusal::Prices(JournalError::SourceChanged)));
         assert_eq!(current.reading(), None);

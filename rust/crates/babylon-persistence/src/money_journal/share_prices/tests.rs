@@ -1,5 +1,5 @@
 //! What a strike is blamed for, and the words the record keeps.
-use super::records::{struck, Crews};
+use super::records::{self, Crews};
 use super::ShareReason;
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{CompanyId, ShareLine, ShareLineId, YearlyPace};
@@ -33,24 +33,24 @@ fn crews(withheld: u64) -> Crews {
 #[test]
 fn a_strike_is_named_when_the_hours_withheld_are_the_larger_part_of_the_sales_lost() {
     let (before, now) = (selling(13_000), selling(12_800));
-    assert!(struck(&before, &now, &crews(200), 20));
-    assert!(struck(&before, &now, &crews(100), 20));
-    assert!(!struck(&before, &now, &crews(50), 20));
-    assert!(!struck(&before, &now, &crews(0), 20));
+    assert!(records::struck(&before, &now, &crews(200), 20));
+    assert!(records::struck(&before, &now, &crews(100), 20));
+    assert!(!records::struck(&before, &now, &crews(50), 20));
+    assert!(!records::struck(&before, &now, &crews(0), 20));
 }
 
 /// In the first year fewer periods are counted, so the same hours weigh more in the average.
 #[test]
 fn a_strike_weighs_as_much_as_its_period_does_in_the_average() {
     let (before, now) = (selling(13_000), selling(12_800));
-    assert!(struck(&before, &now, &crews(50), 4));
+    assert!(records::struck(&before, &now, &crews(50), 4));
 }
 
 #[test]
 fn a_strike_at_a_line_that_sold_no_less_is_not_named() {
     let line = selling(13_000);
-    assert!(!struck(&line, &line, &crews(500), 20));
-    assert!(!struck(&line, &selling(13_500), &crews(500), 20));
+    assert!(!records::struck(&line, &line, &crews(500), 20));
+    assert!(!records::struck(&line, &selling(13_500), &crews(500), 20));
 }
 
 #[test]

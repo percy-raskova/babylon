@@ -5,7 +5,7 @@ use super::model::{
     WHOLE_PPM,
 };
 use super::ShareLineId;
-use crate::financial::{add, sub, zero, Result};
+use crate::financial::{self, Result};
 use crate::MaterialCircuitError;
 use babylon_kernel::currency::Currency;
 
@@ -33,7 +33,7 @@ fn scaled(value: Currency, by: i128, over: i128) -> Result<Currency> {
 /// first year runs all of them count alike. `counted` is how many values there are with this one.
 fn averaged(held: Currency, value: Currency, counted: u64) -> Result<Currency> {
     let weight = i128::from(counted.clamp(1, MARKET_YEAR_PERIODS));
-    add(held, scaled(sub(value, held)?, 1, weight)?)
+    financial::add(held, scaled(financial::sub(value, held)?, 1, weight)?)
 }
 
 /// The yearly pace once the takings of close `counted` are in it.
@@ -61,14 +61,16 @@ pub(super) fn plain(
 ) -> Result<Currency> {
     let by_profit = scaled(pace.profit()?, WHOLE_PPM, terms.ask_ppm())?;
     let by_books = scaled(books, i128::from(terms.least_of_books_ppm), WHOLE_PPM)?;
-    Ok(by_profit.max(by_books).max(zero()))
+    Ok(by_profit.max(by_books).max(financial::zero()))
 }
 
 /// What buyers pay for each dollar of the plain price, in parts per million: a dollar, and the part they count on
 /// of what the last price stood over its year's average, and never past the limit either way. A line without a
 /// price yet costs its plain price.
 pub(super) fn hope_ppm(terms: &ShareMarketTerms, before: Option<&ShareLine>) -> Result<i128> {
-    let Some(line) = before.filter(|line| line.price > zero() && line.remembered > zero()) else {
+    let Some(line) =
+        before.filter(|line| line.price > financial::zero() && line.remembered > financial::zero())
+    else {
         return Ok(WHOLE_PPM);
     };
     let stands = scaled(line.price, WHOLE_PPM, line.remembered.micro_units())?.micro_units();
@@ -99,10 +101,13 @@ pub(super) fn after(
     (counted, sale): (u64, Sale),
 ) -> Result<ShareLine> {
     let pace = pace_after(before.map(|line| &line.pace), takings, counted)?;
-    let remembered = before.map_or_else(zero, |line| line.remembered);
+    let remembered = before.map_or_else(financial::zero, |line| line.remembered);
     let (price, remembered) = match sale {
-        Sale::NotOpen => (zero(), zero()),
-        Sale::CutOff => (zero(), averaged(remembered, zero(), MARKET_YEAR_PERIODS)?),
+        Sale::NotOpen => (financial::zero(), financial::zero()),
+        Sale::CutOff => (
+            financial::zero(),
+            averaged(remembered, financial::zero(), MARKET_YEAR_PERIODS)?,
+        ),
         Sale::Open(closes) => {
             let price = scaled(
                 plain(terms, &pace, takings.books)?,
@@ -202,18 +207,18 @@ pub fn moved_by(
     before: &ShareLine,
     now: &ShareLine,
 ) -> Result<ShareMove> {
-    let change = sub(now.price, before.price)?;
-    let change_ppm = if before.price > zero() {
+    let change = financial::sub(now.price, before.price)?;
+    let change_ppm = if before.price > financial::zero() {
         let part = scaled(change, WHOLE_PPM, before.price.micro_units())?.micro_units();
         Some(i64::try_from(part).map_err(|_| MaterialCircuitError::Arithmetic)?)
     } else {
         None
     };
-    let cause = if change == zero() {
+    let cause = if change == financial::zero() {
         None
-    } else if matches!(now.id, ShareLineId::PlantsAbroad(_)) && now.price == zero() {
+    } else if matches!(now.id, ShareLineId::PlantsAbroad(_)) && now.price == financial::zero() {
         Some(ShareMoveCause::BrokeAway)
-    } else if matches!(now.id, ShareLineId::PlantsAbroad(_)) && before.price == zero() {
+    } else if matches!(now.id, ShareLineId::PlantsAbroad(_)) && before.price == financial::zero() {
         Some(ShareMoveCause::CameBack)
     } else {
         weightiest(terms, before, now, change)?
@@ -233,9 +238,10 @@ fn weightiest(
     now: &ShareLine,
     change: Currency,
 ) -> Result<Option<ShareMoveCause>> {
-    let priced =
-        |more: Currency, less: Currency| scaled(sub(more, less)?, WHOLE_PPM, terms.ask_ppm());
-    let plain_moved = sub(
+    let priced = |more: Currency, less: Currency| {
+        scaled(financial::sub(more, less)?, WHOLE_PPM, terms.ask_ppm())
+    };
+    let plain_moved = financial::sub(
         plain(terms, &now.pace, now.books)?,
         plain(terms, &before.pace, before.books)?,
     )?;
@@ -256,16 +262,20 @@ fn weightiest(
             ShareMoveCause::OtherLosses,
         ),
         (
-            sub(change, plain_moved)?,
+            financial::sub(change, plain_moved)?,
             ShareMoveCause::PriceRising,
             ShareMoveCause::PriceFalling,
         ),
     ];
-    let up = change > zero();
-    let mut most = zero();
+    let up = change > financial::zero();
+    let mut most = financial::zero();
     let mut cause = None;
     for (part, better, worse) in parts {
-        let weight = if up { part } else { sub(zero(), part)? };
+        let weight = if up {
+            part
+        } else {
+            financial::sub(financial::zero(), part)?
+        };
         if weight > most {
             most = weight;
             cause = Some(if up { better } else { worse });

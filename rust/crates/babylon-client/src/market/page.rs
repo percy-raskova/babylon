@@ -5,7 +5,7 @@
 
 use babylon_interface::kit::columns::{self, Column};
 use babylon_interface::kit::key::{self, KeyKind};
-use babylon_interface::kit::plate::plate;
+use babylon_interface::kit::plate;
 use babylon_interface::kit::{
     card_table as lay_out, table_row, BodyPadding, CellRoom, PartState, PlateSpec, RowChosen,
     TableCell,
@@ -238,14 +238,13 @@ impl<'a> Shown<'a> {
         };
         match says {
             Says::Name => (words::name(line), ColorToken::Ink),
-            Says::Price => (words::dollars(line.price), ColorToken::Gold),
+            Says::Price | Says::Cost => (words::dollars(line.price), ColorToken::Gold),
             Says::PriceMoved => {
                 let moved = Moved::of(line);
                 (moved.words, moved.ink)
             }
             Says::Story => (words::story(line, self.atlas), ColorToken::Ink),
             Says::Books => (words::dollars(line.books), ColorToken::InkMuted),
-            Says::Cost => (words::dollars(line.price), ColorToken::Gold),
             Says::AgainstTheBooks => (words::against_the_books(line), ColorToken::InkMuted),
             _ => (words::turn(line), ColorToken::InkMuted),
         }
@@ -390,7 +389,7 @@ impl Hand<'_, '_, '_> {
 
     /// A plate that fills `place`, and its body.
     fn plate(&mut self, under: Entity, title: &str) -> Entity {
-        let slots = plate(
+        let slots = plate::plate(
             self.commands,
             self.theme,
             self.fonts,
@@ -835,10 +834,10 @@ pub(super) fn install(app: &mut App) {
 
 #[cfg(test)]
 mod tests {
-    use super::super::words::support::market;
+    use super::super::words::support;
     use super::*;
 
-    fn shown<'a>(current: &'a Current, chosen: Chosen, first: usize) -> Shown<'a> {
+    fn shown(current: &Current, chosen: Chosen, first: usize) -> Shown<'_> {
         let sheet = Sheet {
             order: Order::Dearest,
             first,
@@ -853,7 +852,7 @@ mod tests {
 
     #[test]
     fn the_head_adds_up_every_line() {
-        let current = Current::of(4, Ok(market()));
+        let current = Current::of(4, Ok(support::market()));
         assert_eq!(says(&current, Says::Index), "9,660");
         assert_eq!(says(&current, Says::IndexMoved), "▼ 3.4%");
         assert_eq!(says(&current, Says::LoanRate), "4.21%");
@@ -866,7 +865,7 @@ mod tests {
 
     #[test]
     fn a_row_tells_the_line_in_its_place_and_nothing_past_the_last() {
-        let current = Current::of(4, Ok(market()));
+        let current = Current::of(4, Ok(support::market()));
         assert_eq!(
             Field::ALL.map(|column| says(&current, Says::Cell(1, column))),
             [
@@ -891,7 +890,7 @@ mod tests {
 
     #[test]
     fn the_page_shows_a_strike_close_until_a_line_is_chosen() {
-        let current = Current::of(4, Ok(market()));
+        let current = Current::of(4, Ok(support::market()));
         assert_eq!(says(&current, Says::Name), "Coal · National 1");
         assert!(says(&current, Says::Story).contains("withheld 61,000 of its 410,000 hours"));
         let bread = Chosen(Some(ShareLineKind::Company([1; 32])));
@@ -907,7 +906,7 @@ mod tests {
 
     #[test]
     fn before_the_market_opens_the_page_says_so_and_shows_no_figure() {
-        let mut early = market();
+        let mut early = support::market();
         early.history.clear();
         for line in &mut early.lines {
             (line.price, line.price_before) = (0, None);
@@ -951,6 +950,6 @@ mod tests {
             drawn.iter().map(|column| column.ink).collect::<Vec<_>>(),
             [ColorToken::Chrome2, ColorToken::Chrome2, ColorToken::Gold]
         );
-        assert!(closes(std::iter::empty(), ColorToken::Chrome2).is_empty());
+        assert_eq!(closes(std::iter::empty(), ColorToken::Chrome2).len(), 0);
     }
 }

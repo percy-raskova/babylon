@@ -698,43 +698,46 @@ fn execute_step(world: &mut World, step: Step) {
             assert_unchanged(world);
         }
         Step::Scroll(y) => {
-            let mut readings = world.query::<(&ReadingRegion, &mut ScrollPosition)>();
-            for (region, mut position) in readings.iter_mut(world) {
-                if *region == ReadingRegion::OrganizerInspector {
-                    position.0.y = y;
-                }
-            }
+            scroll(world, ReadingRegion::OrganizerInspector, y);
         }
         Step::News(y) => {
-            let mut readings = world.query::<(&ReadingRegion, &mut ScrollPosition)>();
-            for (region, mut position) in readings.iter_mut(world) {
-                if *region == ReadingRegion::OrganizerDispatch {
-                    position.0.y = y;
-                }
-            }
+            scroll(world, ReadingRegion::OrganizerDispatch, y);
         }
         Step::GodMode(mode) => {
             world.insert_resource(mode);
         }
         Step::Sign(sign) => {
-            let window = world
-                .query_filtered::<Entity, With<PrimaryWindow>>()
-                .single(world)
-                .expect("native primary window");
-            for state in [ButtonState::Pressed, ButtonState::Released] {
-                world.write_message(KeyboardInput {
-                    key_code: KeyCode::Digit4,
-                    logical_key: Key::Character(sign.into()),
-                    state,
-                    text: Some(sign.into()),
-                    repeat: false,
-                    window,
-                });
-            }
+            type_sign(world, sign);
         }
         Step::ShareMarket => {
             crate::market::hold(world, crate::market::support::market());
         }
+    }
+}
+
+fn scroll(world: &mut World, wanted: ReadingRegion, y: f32) {
+    let mut readings = world.query::<(&ReadingRegion, &mut ScrollPosition)>();
+    for (region, mut position) in readings.iter_mut(world) {
+        if *region == wanted {
+            position.0.y = y;
+        }
+    }
+}
+
+fn type_sign(world: &mut World, sign: &'static str) {
+    let window = world
+        .query_filtered::<Entity, With<PrimaryWindow>>()
+        .single(world)
+        .expect("native primary window");
+    for state in [ButtonState::Pressed, ButtonState::Released] {
+        world.write_message(KeyboardInput {
+            key_code: KeyCode::Digit4,
+            logical_key: Key::Character(sign.into()),
+            state,
+            text: Some(sign.into()),
+            repeat: false,
+            window,
+        });
     }
 }
 

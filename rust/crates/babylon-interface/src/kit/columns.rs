@@ -158,12 +158,12 @@ mod tests {
                 ink: ColorToken::Chrome2,
             })
             .collect();
-        let root = test_support::spawn_with(&mut app, |commands, theme, _| {
+        let chart = test_support::spawn_with(&mut app, |commands, theme, _| {
             columns(commands, theme, room, &drawn)
         });
         let world = app.world();
         world
-            .entity(root)
+            .entity(chart)
             .get::<Children>()
             .into_iter()
             .flat_map(|children| children.iter().copied())

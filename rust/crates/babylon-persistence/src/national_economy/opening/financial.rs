@@ -17,7 +17,7 @@ use babylon_material_circuit::{
     InstitutionLocation, OwnershipClaim, PlantHeldAbroad, PlantsAbroad, PublicAllocation,
     PublicBudget, PublicDebtBorrower, PublicTransferTreatment, SiteId, TaxBasis, TaxPolicy, UnitId,
 };
-use babylon_tick::labour_access::region_lane;
+use babylon_tick::labour_access;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) fn wire(builder: &mut Builder<'_>) -> Result<()> {
@@ -120,7 +120,7 @@ fn list_plants_abroad(builder: &mut Builder<'_>) -> Result<()> {
             continue;
         };
         let (at_home_shares, all) = held
-            .entry(region_lane(region))
+            .entry(labour_access::region_lane(region))
             .or_default()
             .entry(claim.issuer_site_id)
             .or_default();

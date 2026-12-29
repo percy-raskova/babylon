@@ -1,7 +1,7 @@
 //! Which plants stand behind each line, and what a line's shares cost over its plants.
 
 use super::model::{ShareLineId, ShareMarketTerms};
-use crate::financial::{zero, Result};
+use crate::financial::{self, Result};
 use crate::{AccountId, MaterialCircuitError, OwnershipClaim, SiteId};
 use babylon_kernel::currency::Currency;
 use std::collections::BTreeMap;
@@ -84,7 +84,7 @@ pub fn line_plants(
 pub fn price_over_plants(price: Currency, books: &[Currency]) -> Result<Vec<Currency>> {
     let mut weights: Vec<i128> = books
         .iter()
-        .map(|book| (*book).max(zero()).micro_units())
+        .map(|book| (*book).max(financial::zero()).micro_units())
         .collect();
     if weights.iter().all(|weight| *weight == 0) {
         weights.fill(1);
@@ -124,7 +124,7 @@ mod tests {
         price_over_plants(Currency::from_micro_units(price), &books)
             .expect("small figures")
             .into_iter()
-            .map(|part| part.micro_units())
+            .map(Currency::micro_units)
             .collect()
     }
 

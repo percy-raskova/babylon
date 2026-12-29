@@ -1,9 +1,9 @@
 //! What the plants of each line did in a period, gathered from the period's own books.
 
 use super::model::{ShareLineId, ShareMarketTerms};
-use super::plants::{line_plants, LinePlant};
+use super::plants::{self, LinePlant};
 use super::price::Takings;
-use crate::financial::{add, zero, Result};
+use crate::financial::{self, Result};
 use crate::valuation::CostClose;
 use crate::{AccountId, MonetaryCircuit};
 use std::collections::BTreeMap;
@@ -11,19 +11,19 @@ use std::collections::BTreeMap;
 impl Takings {
     fn none() -> Self {
         Self {
-            sales: zero(),
-            costs: zero(),
-            other: zero(),
-            books: zero(),
+            sales: financial::zero(),
+            costs: financial::zero(),
+            other: financial::zero(),
+            books: financial::zero(),
         }
     }
 
     /// Add the part of `plant` that `part` names.
     fn take(&mut self, plant: &Self, part: LinePlant) -> Result<()> {
-        self.sales = add(self.sales, part.of_amount(plant.sales)?)?;
-        self.costs = add(self.costs, part.of_amount(plant.costs)?)?;
-        self.other = add(self.other, part.of_amount(plant.other)?)?;
-        self.books = add(self.books, part.of_amount(plant.books)?)?;
+        self.sales = financial::add(self.sales, part.of_amount(plant.sales)?)?;
+        self.costs = financial::add(self.costs, part.of_amount(plant.costs)?)?;
+        self.other = financial::add(self.other, part.of_amount(plant.other)?)?;
+        self.books = financial::add(self.books, part.of_amount(plant.books)?)?;
         Ok(())
     }
 }
@@ -35,7 +35,7 @@ pub(super) fn takings(
     costs: &CostClose,
 ) -> Result<BTreeMap<ShareLineId, Takings>> {
     let mut rows = BTreeMap::new();
-    for (line, plants) in line_plants(terms, &economy.financial.ownership)? {
+    for (line, plants) in plants::line_plants(terms, &economy.financial.ownership)? {
         let mut sum = Takings::none();
         if let ShareLineId::Company(company) = line {
             sum.books = economy.book.cash(AccountId::Company(company))?;

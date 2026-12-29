@@ -113,6 +113,7 @@ use money_by_holder::{HolderCarried, HolderFacts, HolderOpen};
 use money_circuit::{Carried, CircuitFacts, CircuitOpen, Made};
 use plan_terms::{PlanFacts, PlanOpen, PriceBase};
 use reproduction::ReproductionRun;
+use share_prices::SharePrices;
 use supply_chain::{ChainSite, Names};
 use tick_reading::TickReaders;
 use where_it_stops::{StopsCarried, StopsOpen};
@@ -3390,7 +3391,7 @@ fn the_adjusted_country_is_read_on_the_tick() {
     let mut readers = TickReaders::read(opening.opening(), live.catalog());
     drop(opening);
     readers.open(&live);
-    let mut shares = share_prices::SharePrices::read();
+    let mut shares = SharePrices::read();
     for period in 1..=periods {
         if let Err(error) = readers.close(&mut live, period) {
             println!("TICK REFUSED period {period} {error}");
@@ -3429,7 +3430,7 @@ fn a_strike_moves_its_suppliers_and_buyers_on_the_tick() {
     drop(opening);
     readers.open(&live);
     let mut strike = StrikeReading::default();
-    let mut shares = share_prices::SharePrices::read();
+    let mut shares = SharePrices::read();
     for period in 1..=periods {
         strike.open(&live);
         if period == from {

@@ -88,7 +88,7 @@ mod tests {
     use bevy::ui_widgets::{Activate, Button};
 
     use super::super::read::{Current, Past};
-    use super::super::words::support::market;
+    use super::super::words::support;
     use super::*;
     use crate::classes::support as base;
     use crate::navigation::{support as navigation, NavigationSnapshot as At, Place};
@@ -147,11 +147,11 @@ mod tests {
         let mut app = app_at(At::in_game_at(Place::MARKET));
         let first = buttons(&mut app);
         assert!(first.len() > 20, "the strip, the rows and the keys");
-        app.insert_resource(Current::of(4, Ok(market())));
+        app.insert_resource(Current::of(4, Ok(support::market())));
         app.update();
         assert_eq!(buttons(&mut app), first);
         assert!(texts(&mut app).contains(&"9,660".to_owned()));
-        let mut next = market();
+        let mut next = support::market();
         next.lines.truncate(2);
         app.insert_resource(Current::of(5, Ok(next)));
         app.update();
@@ -180,7 +180,7 @@ mod tests {
     #[test]
     fn a_press_on_the_strips_first_company_opens_the_page_at_it() {
         let mut app = app_at(At::in_game_at(Place::MAP));
-        app.insert_resource(Current::of(4, Ok(market())));
+        app.insert_resource(Current::of(4, Ok(support::market())));
         app.update();
         let at = key_named(&mut app, "Bread · National 1");
         app.world_mut().trigger(Activate { entity: at });
@@ -199,7 +199,7 @@ mod tests {
         app.insert_resource(ObserverViewport(Some(Rect::new(
             16.0, 132.0, 1350.0, 704.0,
         ))));
-        app.insert_resource(Current::of(4, Ok(market())));
+        app.insert_resource(Current::of(4, Ok(support::market())));
         app.update();
         let shut = |app: &mut App| {
             let mut keys = app
@@ -230,7 +230,7 @@ mod tests {
         // The strike's company shows close until another is chosen.
         let coal = ShareLineKind::Company([2; 32]);
         app.insert_resource(Past::of(4, coal, vec![(3, 200), (4, 190)]));
-        app.insert_resource(Current::of(4, Ok(market())));
+        app.insert_resource(Current::of(4, Ok(support::market())));
         app.update();
         assert_eq!(charts(&mut app), 2, "the index and its own");
         app.insert_resource(Chosen(Some(ShareLineKind::Company([1; 32]))));

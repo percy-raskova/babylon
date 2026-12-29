@@ -4,7 +4,7 @@ use crate::identity::CampaignId;
 use crate::money_journal::{flow_query, storage, JournalError};
 use crate::observer_reader::ObserverEconomyReader;
 use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
-use babylon_tick::labour_access::region_lane;
+use babylon_tick::labour_access;
 use postgres::{Client, Row, Transaction};
 
 const PERIOD: &str = "
@@ -141,21 +141,20 @@ fn quote(row: &Row) -> Result<ShareQuote, JournalError> {
     let id: [u8; 32] = cell::<&[u8]>(row, "line_id")?
         .try_into()
         .map_err(|_| JournalError::Projection)?;
-    let (kind, name) = match cell::<&str>(row, "kind")? {
-        "company" => (
+    let (kind, name) = if cell::<&str>(row, "kind")? == "company" {
+        (
             ShareLineKind::Company(id),
             cell::<Option<String>>(row, "label")?.ok_or(JournalError::Projection)?,
-        ),
-        _ => {
-            let region = ForeignCounterpart::ALL
-                .into_iter()
-                .find(|region| region_lane(*region).as_bytes() == id)
-                .ok_or(JournalError::Projection)?;
-            (
-                ShareLineKind::PlantsAbroad(region),
-                region.as_str().to_owned(),
-            )
-        }
+        )
+    } else {
+        let region = ForeignCounterpart::ALL
+            .into_iter()
+            .find(|region| labour_access::region_lane(*region).as_bytes() == id)
+            .ok_or(JournalError::Projection)?;
+        (
+            ShareLineKind::PlantsAbroad(region),
+            region.as_str().to_owned(),
+        )
     };
     let hours = count(row, "withheld_hours")?;
     let walkout = (hours > 0)
@@ -212,7 +211,6 @@ impl Snapshot<'_> {
 impl ObserverEconomyReader {
     /// Read under one snapshot, with the period's own row: `read` runs only where the period has a market.
     fn in_share_market<T>(
-        &self,
         client: Result<Client, JournalError>,
         (campaign, period): (CampaignId, u64),
         (foundation, tick_hash): (&str, &str),
@@ -255,7 +253,7 @@ impl ObserverEconomyReader {
         frame: (&str, &str),
     ) -> Result<Option<ShareMarketReading>, JournalError> {
         let client = storage::open_reader(self);
-        self.in_share_market(client, (campaign, period), frame, |snapshot, row| {
+        Self::in_share_market(client, (campaign, period), frame, |snapshot, row| {
             Ok(ShareMarketReading {
                 loan_rate_ppm: u32::try_from(cell::<i32>(row, "loan_rate_ppm")?)
                     .map_err(|_| JournalError::Projection)?,
@@ -293,12 +291,13 @@ impl ObserverEconomyReader {
     ) -> Result<Vec<(u64, i128)>, JournalError> {
         let (kind, id) = match line {
             ShareLineKind::Company(id) => ("company", id),
-            ShareLineKind::PlantsAbroad(region) => {
-                ("plants_abroad", region_lane(region).as_bytes())
-            }
+            ShareLineKind::PlantsAbroad(region) => (
+                "plants_abroad",
+                labour_access::region_lane(region).as_bytes(),
+            ),
         };
         let client = storage::open_reader(self);
-        self.in_share_market(client, (campaign, period), frame, |snapshot, _| {
+        Self::in_share_market(client, (campaign, period), frame, |snapshot, _| {
             snapshot
                 .tx
                 .query(
@@ -324,7 +323,7 @@ impl ObserverEconomyReader {
         frame: (&str, &str),
     ) -> Result<Vec<PlaceShares>, JournalError> {
         let client = storage::open_observer(self);
-        self.in_share_market(client, (campaign, period), frame, |snapshot, _| {
+        Self::in_share_market(client, (campaign, period), frame, |snapshot, _| {
             snapshot
                 .rows(PLACES)?
                 .iter()

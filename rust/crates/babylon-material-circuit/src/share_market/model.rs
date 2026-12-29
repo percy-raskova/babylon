@@ -1,6 +1,6 @@
 //! What the share market keeps from one close to the next, and its terms.
 
-use crate::financial::{add, sub, zero};
+use crate::financial;
 use crate::{CompanyId, CorridorId, MaterialCircuitError, SiteId, MAX_MATERIAL_CIRCUIT_ROWS};
 use babylon_kernel::currency::Currency;
 
@@ -93,9 +93,9 @@ pub struct YearlyPace {
 impl YearlyPace {
     pub(super) fn none() -> Self {
         Self {
-            sales: zero(),
-            costs: zero(),
-            other: zero(),
+            sales: financial::zero(),
+            costs: financial::zero(),
+            other: financial::zero(),
         }
     }
 
@@ -104,7 +104,7 @@ impl YearlyPace {
     /// # Errors
     /// `Arithmetic` for a sum that does not fit.
     pub fn profit(&self) -> Result<Currency, MaterialCircuitError> {
-        add(sub(self.sales, self.costs)?, self.other)
+        financial::add(financial::sub(self.sales, self.costs)?, self.other)
     }
 }
 
@@ -191,7 +191,9 @@ pub(crate) fn validate(
     };
     let open = period > terms.opens_at;
     let sound = market.lines.iter().all(|line| {
-        line.price >= zero() && line.remembered >= zero() && (open || line.price == zero())
+        line.price >= financial::zero()
+            && line.remembered >= financial::zero()
+            && (open || line.price == financial::zero())
     });
     if period <= 1
         || !sound

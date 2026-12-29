@@ -1,7 +1,7 @@
 //! The market's own close: after owners are paid and before machines are ordered.
 
-use super::book::takings;
-use super::price::{after, index_after, Sale};
+use super::book;
+use super::price::{self, Sale};
 use super::{ShareLineId, ShareMarket, ShareMarketTerms};
 use crate::financial::Result;
 use crate::valuation::CostClose;
@@ -14,16 +14,16 @@ fn sale(
     period: u64,
     limits: &[SharedCapacitySupply],
 ) -> Sale {
-    let cut_off = |lane| {
+    let cut_off = |way| {
         limits
             .iter()
-            .any(|limit| limit.corridor_id == lane && limit.grams_per_period == 0)
+            .any(|limit| limit.corridor_id == way && limit.grams_per_period == 0)
     };
     if period < terms.opens_at {
         return Sale::NotOpen;
     }
     match line {
-        ShareLineId::PlantsAbroad(lane) if cut_off(lane) => Sale::CutOff,
+        ShareLineId::PlantsAbroad(way) if cut_off(way) => Sale::CutOff,
         _ => Sale::Open(period - terms.opens_at + 1),
     }
 }
@@ -49,15 +49,15 @@ pub(crate) fn close(
     };
     let before = economy.financial.share_market.as_ref();
     let mut lines = Vec::new();
-    for (id, takings) in takings(terms, economy, costs)? {
+    for (id, takings) in book::takings(terms, economy, costs)? {
         let held = before.and_then(|market| market.line(id));
         let sale = sale(terms, id, period, limits);
-        lines.push(after(terms, (id, held), &takings, (period, sale))?);
+        lines.push(price::after(terms, (id, held), &takings, (period, sale))?);
     }
     let index = if period < terms.opens_at {
         0
     } else {
-        index_after(terms, before, &lines)?
+        price::index_after(terms, before, &lines)?
     };
     economy.financial.share_market = Some(ShareMarket { index, lines });
     Ok(())

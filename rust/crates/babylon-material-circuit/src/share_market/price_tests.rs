@@ -1,4 +1,4 @@
-use super::price::{after, index_after, moved_by, plain, Sale, Takings};
+use super::price::{self, Sale, Takings};
 use super::{
     PlantHeldAbroad, PlantsAbroad, ShareLine, ShareLineId, ShareMarket, ShareMarketTerms,
     ShareMoveCause, INDEX_AT_OPENING,
@@ -40,7 +40,7 @@ fn takings(sales: i128, costs: i128, books: i128) -> Takings {
 fn play(terms: &ShareMarketTerms, id: ShareLineId, periods: &[Takings]) -> Vec<ShareLine> {
     let mut lines: Vec<ShareLine> = Vec::new();
     for (at, takings) in (1_u64..).zip(periods) {
-        let line = after(terms, (id, lines.last()), takings, (at, Sale::Open(at)))
+        let line = price::after(terms, (id, lines.last()), takings, (at, Sale::Open(at)))
             .expect("the figures fit");
         lines.push(line);
     }
@@ -139,7 +139,7 @@ fn hope_never_makes_more_than_twice_or_less_than_half_of_what_profit_bears() {
         play(&terms, COMPANY, &periods)
             .iter()
             .map(|line| {
-                let bears = plain(&terms, &line.pace, line.books).expect("the figures fit");
+                let bears = price::plain(&terms, &line.pace, line.books).expect("the figures fit");
                 line.price.micro_units() * 100 / bears.micro_units()
             })
             .collect::<Vec<_>>()
@@ -156,7 +156,7 @@ fn hope_never_makes_more_than_twice_or_less_than_half_of_what_profit_bears() {
 
 #[test]
 fn before_the_market_opens_a_line_has_a_record_and_no_price() {
-    let line = after(
+    let line = price::after(
         &terms(1_000_000),
         (COMPANY, None),
         &takings(5_000, 4_000, 90_000),
@@ -173,16 +173,16 @@ fn a_region_that_breaks_away_costs_nothing_that_period_and_its_price_again_when_
     let year = takings(5_000, 4_000, 90_000);
     let steady = play(&terms, REGION, &[year; 13]).pop().expect("a line");
     let step = |before: &ShareLine, sale| {
-        after(&terms, (REGION, Some(before)), &year, (14, sale)).expect("the figures fit")
+        price::after(&terms, (REGION, Some(before)), &year, (14, sale)).expect("the figures fit")
     };
     let gone = step(&steady, Sale::CutOff);
     assert_eq!(gone.price, dollars(0));
-    let moved = moved_by(&terms, &steady, &gone).expect("a move");
+    let moved = price::moved_by(&terms, &steady, &gone).expect("a move");
     assert_eq!(moved.cause, Some(ShareMoveCause::BrokeAway));
     assert_eq!(moved.change_ppm, Some(-1_000_000));
     let back = step(&gone, Sale::Open(15));
     assert_eq!(back.price, dollars(260_000));
-    let moved = moved_by(&terms, &gone, &back).expect("a move");
+    let moved = price::moved_by(&terms, &gone, &back).expect("a move");
     assert_eq!(moved.cause, Some(ShareMoveCause::CameBack));
     assert_eq!(moved.change_ppm, None);
 }
@@ -201,19 +201,19 @@ fn a_move_names_what_moved_the_price_most() {
         periods.push(last);
         let terms = terms(1_000_000);
         let lines = play(&terms, COMPANY, &periods);
-        let moved = moved_by(&terms, &lines[12], &lines[13]).expect("a move");
+        let moved = price::moved_by(&terms, &lines[12], &lines[13]).expect("a move");
         assert_eq!(moved.cause, Some(cause));
         // The period after brings nothing new but the last year's move, which buyers count on.
         periods.push(takings(5_000, 4_000, 90_000));
         let lines = play(&terms, COMPANY, &periods);
-        let after = moved_by(&terms, &lines[13], &lines[14]).expect("a move");
+        let after = price::moved_by(&terms, &lines[13], &lines[14]).expect("a move");
         assert!(matches!(
             after.cause,
             Some(ShareMoveCause::PriceRising | ShareMoveCause::PriceFalling)
         ));
     }
     let still = play(&terms(1_000_000), COMPANY, &periods[..2]);
-    let moved = moved_by(&terms(1_000_000), &still[0], &still[1]).expect("a move");
+    let moved = price::moved_by(&terms(1_000_000), &still[0], &still[1]).expect("a move");
     assert_eq!(moved.cause, None);
 }
 
@@ -230,7 +230,7 @@ fn line(tag: u8, price: i128) -> ShareLine {
 fn the_index_opens_at_ten_thousand_and_follows_the_dearest_of_the_close_before() {
     let terms = terms(0);
     let opening = vec![line(1, 100), line(2, 300), line(3, 200)];
-    let index = index_after(&terms, None, &opening).expect("the figures fit");
+    let index = price::index_after(&terms, None, &opening).expect("the figures fit");
     assert_eq!(index, INDEX_AT_OPENING);
     let before = ShareMarket {
         index,
@@ -238,12 +238,12 @@ fn the_index_opens_at_ten_thousand_and_follows_the_dearest_of_the_close_before()
     };
     // The third company is not in an index of two, so its tenfold rise doesn't count this close.
     let now = vec![line(1, 1_000), line(2, 450), line(3, 300)];
-    let index = index_after(&terms, Some(&before), &now).expect("the figures fit");
+    let index = price::index_after(&terms, Some(&before), &now).expect("the figures fit");
     assert_eq!(index, INDEX_AT_OPENING * 3 / 2);
     // From this close on it's the dearest of the three, and its fall does.
     let before = ShareMarket { index, lines: now };
     let next = vec![line(1, 275), line(2, 450), line(3, 9_000)];
-    let index = index_after(&terms, Some(&before), &next).expect("the figures fit");
+    let index = price::index_after(&terms, Some(&before), &next).expect("the figures fit");
     assert_eq!(index, INDEX_AT_OPENING * 3 / 4);
 }
 

@@ -1,10 +1,10 @@
 //! The `tables` page: a table with rows to press, and a figure over time.
 
+use bevy::input_focus::tab_navigation::TabGroup;
 use bevy::prelude::{Commands, Entity, Node, UiRect, Val};
 
-use super::shared::row;
-use crate::kit::plate::plate;
-use crate::kit::{card_table, columns, table_row};
+use super::shared;
+use crate::kit::{card_table, columns, plate, table_row};
 use crate::kit::{BodyPadding, CellRoom, Column, PartState, PlateSpec, RowChosen, TableCell};
 use crate::theme::{themed, ColorToken, InterfaceFonts, Theme, TypeStyle};
 
@@ -18,7 +18,7 @@ const ROWS: [(&str, &str, &str); 4] = [
 
 const HEIGHT: f32 = 34.0;
 
-fn cells<'a>(words: [&'a str; 3], ink: ColorToken) -> [TableCell<'a>; 3] {
+fn cells(words: [&str; 3], ink: ColorToken) -> [TableCell<'_>; 3] {
     let [name, price, why] = words;
     let cell = |room, style, ink, words| TableCell {
         room,
@@ -41,7 +41,7 @@ pub(super) fn spawn(commands: &mut Commands, theme: Theme, fonts: &InterfaceFont
         body: BodyPadding::Padded,
         footer: false,
     };
-    let table = plate(commands, &theme, fonts, titled("What moved"));
+    let table = plate::plate(commands, &theme, fonts, titled("What moved"));
     let heading = cells(["Good", "Price", "Why"], ColorToken::InkFaint);
     let heading = table_row::table_heading(commands, &theme, fonts, 24.0, &heading);
     commands.entity(table.body).add_child(heading.root);
@@ -54,7 +54,7 @@ pub(super) fn spawn(commands: &mut Commands, theme: Theme, fonts: &InterfaceFont
         }
         commands.entity(table.body).add_child(slots.root);
     }
-    let chart = plate(commands, &theme, fonts, titled("Coal so far"));
+    let chart = plate::plate(commands, &theme, fonts, titled("Coal so far"));
     let bars: Vec<Column> = [0.4_f32, 0.5, 0.45, 0.6, 0.72, 0.7, 0.9]
         .into_iter()
         .map(|height| Column {
@@ -69,7 +69,7 @@ pub(super) fn spawn(commands: &mut Commands, theme: Theme, fonts: &InterfaceFont
     let bars = columns::columns(commands, &theme, 12, &bars);
     commands.entity(frame).add_children(&[line, bars]);
     commands.entity(chart.body).add_child(frame);
-    let page = row(commands, 24.0);
+    let page = shared::row(commands, 24.0);
     for plate in [table.root, chart.root] {
         let place = commands
             .spawn(card_table::wide(card_table::file(0.0), 480.0))
@@ -86,7 +86,7 @@ pub(super) fn spawn(commands: &mut Commands, theme: Theme, fonts: &InterfaceFont
                 ..Node::default()
             },
             themed::background(&theme, ColorToken::Field),
-            bevy::input_focus::tab_navigation::TabGroup::new(0),
+            TabGroup::new(0),
         ))
         .add_child(page)
         .id()

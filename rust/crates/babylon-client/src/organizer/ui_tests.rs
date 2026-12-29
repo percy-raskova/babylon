@@ -3,6 +3,7 @@
 use super::super::aid_cards;
 use super::super::draft::OrganizerDraft;
 use super::super::editor::NoteEditor;
+use crate::market::Current;
 use crate::navigation::support;
 use crate::observer_ui::ObserverUiState;
 use crate::visit_history::{NavigationAction, NavigationButton};
@@ -2093,9 +2094,7 @@ fn the_way_to_the_share_market_opens_with_the_first_share_price() {
             .collect::<Vec<_>>()
     };
     assert!(shown(&mut app).is_empty(), "no price yet");
-    app.insert_resource(crate::market::Current::already_read(
-        crate::market::support::market(),
-    ));
+    app.insert_resource(Current::already_read(crate::market::support::market()));
     app.update();
     app.update();
     let [words] = shown(&mut app)[..] else {

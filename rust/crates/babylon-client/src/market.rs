@@ -19,6 +19,8 @@ pub(crate) use plugin::OPEN_LABEL;
 pub(crate) use read::Current;
 pub(crate) use strip::HEIGHT as STRIP_HEIGHT;
 
-/// Test support: a small share market, and a world that has read it.
+/// Test support: a world that has read a share market, and a small one to read.
 #[cfg(test)]
-pub(crate) use {read::hold, words::support};
+pub(crate) use read::hold;
+#[cfg(test)]
+pub(crate) use words::support;

@@ -1,7 +1,8 @@
 //! Store the rows of a close in its journal's transaction, or compare them with what is stored.
-use super::records::{key, ShareRecords};
+use super::records::{self, ShareRecords};
+use super::ShareReason;
 use crate::money_journal::payment_storage::Admission;
-use crate::money_journal::statement_storage::{bytea, Batch, Table};
+use crate::money_journal::statement_storage::{self, Batch, Table};
 use crate::money_journal::{JournalError, RecordedPeriod};
 use babylon_kernel::currency::Currency;
 use postgres::types::ToSql;
@@ -108,19 +109,19 @@ pub(in crate::money_journal) fn publish(
     batch.stage(
         Table::ShareLine,
         records.lines.iter().map(|row| {
-            let (kind, id) = key(row.line.id);
+            let (kind, id) = records::key(row.line.id);
             LineRow {
                 campaign_id: &campaign_text,
                 resolve_tick: tick,
                 kind,
-                line_id: bytea(&id),
+                line_id: statement_storage::bytea(&id),
                 books_micros: micros(row.line.books),
                 yearly_sales_micros: micros(row.line.pace.sales),
                 yearly_costs_micros: micros(row.line.pace.costs),
                 yearly_other_micros: micros(row.line.pace.other),
                 price_micros: micros(row.line.price),
                 price_before_micros: micros(row.price_before),
-                moved_by: row.reason.map(super::ShareReason::as_str),
+                moved_by: row.reason.map(ShareReason::as_str),
                 crew_hours: row.crews.hours,
                 withheld_hours: row.crews.withheld,
                 walkouts: row.crews.walkouts,

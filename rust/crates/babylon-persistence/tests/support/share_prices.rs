@@ -5,15 +5,15 @@ use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_kernel::economic_identity::EconomicFunction;
 use babylon_kernel::economic_location::ForeignCounterpart;
 use babylon_material_circuit::{
-    moved_by, CircuitAccounting, HouseholdTimeAccounting, ShareLine, ShareLineId, ShareMarket,
+    CircuitAccounting, CompanyId, HouseholdTimeAccounting, ShareLine, ShareLineId, ShareMarket,
     ShareMarketTerms,
 };
 use babylon_persistence::national_economy::companies::{CensusDivision, CompanyBand, CompanyKey};
-use babylon_tick::labour_access::region_lane;
+use babylon_tick::labour_access;
 use babylon_tick::material_replay::MaterialReplaySession;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
-use std::fmt::{self, Write};
+use std::fmt::{Result, Write};
 
 const FUNCTIONS: [&str; 12] = [
     "food",
@@ -39,7 +39,7 @@ pub struct SharePrices {
 struct Hashed(Sha256);
 
 impl Write for Hashed {
-    fn write_str(&mut self, text: &str) -> fmt::Result {
+    fn write_str(&mut self, text: &str) -> Result {
         self.0.update(text.as_bytes());
         Ok(())
     }
@@ -61,13 +61,16 @@ impl SharePrices {
                     band,
                     experiment_partition: None,
                 };
-                let id = babylon_material_circuit::CompanyId::from_bytes(key.identity());
+                let id = CompanyId::from_bytes(key.identity());
                 names.insert(ShareLineId::Company(id), key.label());
             }
         }
         for region in ForeignCounterpart::ALL {
             let name = format!("US-held plants in {}", region.as_str());
-            names.insert(ShareLineId::PlantsAbroad(region_lane(region)), name);
+            names.insert(
+                ShareLineId::PlantsAbroad(labour_access::region_lane(region)),
+                name,
+            );
         }
         Self {
             names,
@@ -80,11 +83,14 @@ impl SharePrices {
         let mut state = live.material().state().clone();
         if let CircuitAccounting::Monetary(economy) = &mut state.accounting {
             economy.financial.share_market = None;
-            // A gift of time is named by the rule file's own digest, and the two games read two rule files.
+            // A gift of time is named by the rule file's own digest, and the two games read two rule files. The
+            // names also put the gifts in order.
             if let HouseholdTimeAccounting::Modeled(book) = &mut economy.household_time {
                 for row in &mut book.contributions {
                     row.contribution.use_id = [0; 32];
                 }
+                book.contributions
+                    .sort_by_cached_key(|row| format!("{row:?}"));
             }
         }
         let mut hashed = Hashed(Sha256::new());
@@ -125,7 +131,9 @@ impl SharePrices {
             let cause = self
                 .before
                 .get(&line.id)
-                .map(|before| moved_by(terms, before, line).expect("a move"))
+                .map(|before| {
+                    babylon_material_circuit::moved_by(terms, before, line).expect("a move")
+                })
                 .and_then(|moved| moved.cause)
                 .map_or_else(|| "-".to_owned(), |cause| format!("{cause:?}"));
             println!(

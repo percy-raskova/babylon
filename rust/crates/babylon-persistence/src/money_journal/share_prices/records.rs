@@ -4,8 +4,8 @@ use crate::money_journal::{ClosedWorld, JournalError, MoneyLocationKind};
 use crate::site_financial_statements::SiteStatementSummary;
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
-    line_plants, moved_by, price_over_plants, CircuitAccounting, LinePlant, ShareLine, ShareLineId,
-    ShareMarketTerms, ShareMoveCause, SiteId, MARKET_YEAR_PERIODS,
+    CircuitAccounting, LinePlant, ShareLine, ShareLineId, ShareMarketTerms, ShareMoveCause, SiteId,
+    MARKET_YEAR_PERIODS,
 };
 use babylon_tick::material_world::MaterialTickReceipts;
 use std::collections::BTreeMap;
@@ -263,14 +263,15 @@ impl ShareRecords {
         };
         let opened = world.opening.state().share_market();
         let workplaces = Workplaces::of(accounts, statements, world.receipts);
-        let plants = line_plants(terms, &economy.financial.ownership)
+        let plants = babylon_material_circuit::line_plants(terms, &economy.financial.ownership)
             .map_err(|_| JournalError::Projection)?;
         let mut places = BTreeMap::<String, PlaceRecord>::new();
         let mut lines = Vec::with_capacity(market.lines.len());
         for line in &market.lines {
             let plants = plants.get(&line.id).ok_or(JournalError::Projection)?;
             let books = workplaces.books(plants)?;
-            let prices = price_over_plants(line.price, &books).map_err(|_| JournalError::Range)?;
+            let prices = babylon_material_circuit::price_over_plants(line.price, &books)
+                .map_err(|_| JournalError::Range)?;
             for ((plant, books), price) in plants.iter().zip(books).zip(prices) {
                 let place = places
                     .entry(workplaces.place(plant.site)?.to_owned())
@@ -288,8 +289,8 @@ impl ShareRecords {
                 .and_then(|opened| opened.line(line.id));
             let reason = before
                 .map(|before| {
-                    let moved =
-                        moved_by(terms, before, line).map_err(|_| JournalError::Projection)?;
+                    let moved = babylon_material_circuit::moved_by(terms, before, line)
+                        .map_err(|_| JournalError::Projection)?;
                     Ok::<_, JournalError>(moved.cause.map(|cause| {
                         let sold_less = cause == ShareMoveCause::SoldLess;
                         if sold_less && struck(before, line, &crews, world.receipts.resolve_tick) {

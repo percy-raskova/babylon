@@ -122,6 +122,7 @@ fn page() -> ContradictionsPage {
             member_hours: 120,
             state_police_hours: 10,
             federal_hours: 0,
+            widest: Some(ForceKind::StatePolice),
         }),
         strikes: vec![
             strike(

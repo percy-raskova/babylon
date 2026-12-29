@@ -15,7 +15,8 @@ use babylon_material_circuit::{
     OutboundOrderId, SiteId,
 };
 use babylon_practice_contract::{
-    OrganizerConfig, OrganizerStrikeAskForecast, OrganizerStrikeForecast, OrganizerStrikeTerms,
+    ForceKind, OrganizerConfig, OrganizerStrikeAskForecast, OrganizerStrikeForecast,
+    OrganizerStrikeTerms,
 };
 use babylon_tick::material_world::{
     self, MaterialTickReceipts, MaterialWorldRegister, StrikeForecastReceipts,
@@ -78,7 +79,7 @@ pub struct AskLevel {
     /// The turns out that win it, counting only the buyers of the county, of the state, of the country and of the
     /// world. None where a year of them would not.
     pub turns_out: [Option<u16>; 4],
-    /// None where a year out would not win it with every buyer counted.
+    /// None where a year out would not win it with every buyer counted, or where a walkout left no buyer to count.
     pub decided: Option<Level>,
 }
 
@@ -223,7 +224,9 @@ fn turns_out(
     Some(won)
 }
 
-/// One ask's level, where the workplace sells anything. None where a figure does not fit.
+/// One ask's level, where the workplace sells anything or people have walked out of it. A walkout that stops the whole
+/// workplace leaves no sales to place, so it has turns to win and no level that decides it. None where a figure does
+/// not fit.
 fn ask_level(
     forecast: &OrganizerStrikeForecast,
     ask: &OrganizerStrikeAskForecast,
@@ -232,7 +235,15 @@ fn ask_level(
     let within = buyers.within()?;
     let whole = within[3];
     if whole <= 0 {
-        return None;
+        if forecast.employer_count_micros <= 0 {
+            return None;
+        }
+        let turns = turns_out(forecast, ask, [0, 0, 0, 1], 1)?;
+        return Some(AskLevel {
+            asked_steps: ask.asked_steps,
+            turns_out: turns,
+            decided: None,
+        });
     }
     let turns = turns_out(forecast, ask, within, whole)?;
     let [near, state, home, world] = turns;
@@ -287,13 +298,16 @@ pub struct Standing {
 }
 
 impl PoliceAgainstOrganization {
-    /// Where the police against the organization stand: the county, or as wide as the widest force that acted; and the
-    /// place whose own forces decide who leads. None before both sides give hours.
+    /// Where the police against the organization stand: as wide as the widest force that acted in the last 13 periods,
+    /// whether or not either side gave hours in the last one (ADR426 L2); and the place whose own forces decide who
+    /// leads. None where no force acted in them.
     #[must_use]
     pub fn level(&self) -> Option<Standing> {
-        if self.police_hours == 0 || self.member_hours == 0 {
-            return None;
-        }
+        let stands = match self.widest? {
+            ForceKind::CityPd => Level::County,
+            ForceKind::StatePolice => Level::State,
+            ForceKind::Federal => Level::Country,
+        };
         let state = self.police_hours.saturating_sub(self.federal_hours);
         let county = state.saturating_sub(self.state_police_hours);
         let leads = |police_hours| {
@@ -308,11 +322,7 @@ impl PoliceAgainstOrganization {
         };
         let whole = leads(self.police_hours);
         Some(Standing {
-            stands: match (self.federal_hours, self.state_police_hours) {
-                (0, 0) => Level::County,
-                (0, _) => Level::State,
-                _ => Level::Country,
-            },
+            stands,
             decided: level::decided_from(&[None, None, leads(county), leads(state), whole, whole]),
         })
     }

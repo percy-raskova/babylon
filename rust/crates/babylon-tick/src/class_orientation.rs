@@ -433,63 +433,42 @@ fn visit_hours(pd: &CityPdRegister, period: u64) -> u64 {
         })
 }
 
-/// The paid hours that the forces above City PD spent in `period` on holding the organization's members: the State
-/// Police's, and the federal force's.
-#[must_use]
-pub fn wider_force_hours(pd: &CityPdRegister, forces: &StateForces, period: u64) -> (u64, u64) {
-    let mut hours = (0_u64, 0_u64);
-    for (force, _, spent) in holdings(pd, forces, period) {
-        match force {
-            ForceKind::CityPd => {}
-            ForceKind::StatePolice => hours.0 = hours.0.saturating_add(spent),
-            ForceKind::Federal => hours.1 = hours.1.saturating_add(spent),
-        }
-    }
-    hours
-}
-
 /// Each member a force began to hold in `period`, with the paid hours its force's detention act costs.
 fn detention_hours<'a>(
     pd: &'a CityPdRegister,
     forces: &'a StateForces,
     period: u64,
 ) -> impl Iterator<Item = ([u8; 32], u64)> + 'a {
-    holdings(pd, forces, period).map(|(_, participant, hours)| (participant, hours))
-}
-
-/// The same with the force that holds each.
-fn holdings<'a>(
-    pd: &'a CityPdRegister,
-    forces: &'a StateForces,
-    period: u64,
-) -> impl Iterator<Item = (ForceKind, [u8; 32], u64)> + 'a {
     pd.detention.iter().flat_map(move |record| {
         record
             .held
             .iter()
             .filter(move |row| row.detention.from_period == period)
             .map(move |row| {
-                let force = row.detention.force.unwrap_or(ForceKind::CityPd);
-                let price = match force {
-                    ForceKind::CityPd => Some(record.terms.price.hours),
-                    ForceKind::StatePolice => forces
-                        .state_police
-                        .as_ref()
-                        .and_then(|force| force.detention)
-                        .map(|detention| detention.price.hours),
-                    ForceKind::Federal => forces
-                        .federal
-                        .as_ref()
-                        .and_then(|force| force.detention)
-                        .map(|detention| detention.price.hours),
-                };
                 (
-                    force,
                     row.detention.participant_id,
-                    price.unwrap_or_default(),
+                    detention_price(pd, forces, row.detention.force_kind()),
                 )
             })
     })
+}
+
+/// The paid hours that `force` spends to hold one member; none where it cannot hold anyone.
+pub(crate) fn detention_price(pd: &CityPdRegister, forces: &StateForces, force: ForceKind) -> u64 {
+    let price = match force {
+        ForceKind::CityPd => pd.detention.as_ref().map(|record| record.terms.price),
+        ForceKind::StatePolice => forces
+            .state_police
+            .as_ref()
+            .and_then(|force| force.detention)
+            .map(|detention| detention.price),
+        ForceKind::Federal => forces
+            .federal
+            .as_ref()
+            .and_then(|force| force.detention)
+            .map(|detention| detention.price),
+    };
+    price.map_or(0, |price| price.hours)
 }
 
 /// The receipt rows and readings the orientation needs, borrowed from one closed period.

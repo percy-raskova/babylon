@@ -212,7 +212,15 @@ fn strike_line(view: &OrganizerView, row: &StrikeLevels) -> Option<String> {
             |stands| format!("stands at {}", level_words(stands))
         ),
         ask.decided.map_or_else(
-            || "a year out would not win it".to_owned(),
+            || {
+                let wins = ask.turns_out[3].is_some();
+                if wins {
+                    "nobody bought there last turn, so no place decides it yet"
+                } else {
+                    "a year out would not win it"
+                }
+                .to_owned()
+            },
             |decided| format!("decided at {}", level_words(decided))
         ),
         turns[0],

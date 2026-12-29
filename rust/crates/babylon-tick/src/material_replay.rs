@@ -481,9 +481,31 @@ impl MaterialBaseInputs<'_> {
         }
     }
 
+    /// The staffed period, with its members at work and those who left the workforce on its transition.
+    fn staff(
+        &self,
+        graph: &mut impl GraphSubstrate,
+        context: StaffingEffectContext<'_>,
+        closed: ClosedMaterialPeriod,
+    ) -> Result<
+        (
+            StaffingEffects,
+            MaterialCircuitTransition,
+            Vec<PayStepReceipt>,
+        ),
+        MaterialBaseError,
+    > {
+        let (effects, mut transition, pay_steps) = self.staff_pools(graph, context, closed)?;
+        transition.staffing_members = effects.member_receipts().to_vec();
+        transition
+            .resident_workforce_attrition
+            .clone_from(&effects.attrition);
+        Ok((effects, transition, pay_steps))
+    }
+
     /// The staffing and the finish of a closed period, and the steps of pay its employers took: by place for a
     /// catalog that seeks in place, else pool by pool, where no employer moves its pay.
-    fn staff(
+    fn staff_pools(
         &self,
         graph: &mut impl GraphSubstrate,
         context: StaffingEffectContext<'_>,
@@ -763,11 +785,7 @@ impl MaterialBaseInputs<'_> {
             homes.book.clone_from(after);
         }
         let shipped = labour_access::shipped(&access, self.opening.state(), &closed)?;
-        let (effects, mut transition, pay_steps) = self.staff(graph, context, closed)?;
-        transition.staffing_members = effects.member_receipts().to_vec();
-        transition
-            .resident_workforce_attrition
-            .clone_from(&effects.attrition);
+        let (effects, transition, pay_steps) = self.staff(graph, context, closed)?;
         let layer_writes =
             self.close_layers((&mut homes, &mut nations), graph, context, &transition)?;
         let need_writes = food_stamps::publish(

@@ -639,7 +639,7 @@ impl MaterialBaseInputs<'_> {
     /// The pay of the county's police, where the campaign has City PD.
     fn force_pay(&self) -> Option<ForcePay> {
         let pd = &self.opening.city_pd()?.config;
-        let hours = u64::from(pd.payroll_positions) * u64::from(pd.payroll_hours_per_position);
+        let hours = pd.payroll_positions * pd.payroll_hours_per_position;
         Some(ForcePay {
             site: SiteId::from_bytes(pd.payroll_site_account_id),
             micros: pd.payroll_micros,

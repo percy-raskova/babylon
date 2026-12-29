@@ -1495,13 +1495,12 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         &household_needs,
         &crossing_services,
     )?;
-    let (source_digest, grain_identity_policy_digest) =
-        source_digests(source, raw.companies.as_ref())?;
+    let digests = source_digests(source, raw.companies.as_ref())?;
     Ok(NationalGamePolicy {
         companies: companies(raw.companies)?,
         grain: grain(&raw.grain)?,
-        source_digest,
-        grain_identity_policy_digest,
+        source_digest: digests.0,
+        grain_identity_policy_digest: digests.1,
         period_days: raw.period_days,
         work_hours_per_person: raw.work_hours_per_person,
         trades,

@@ -273,6 +273,12 @@ fn validate_public(f: &FinancialInstitutions, book: &MonetaryBook) -> Result<()>
     }
     Ok(())
 }
+/// Whether `account` pays a force on a row of its own, which a set-aside comes out of (ADR484).
+fn pays_a_force(f: &FinancialInstitutions, account: PublicAccountId) -> bool {
+    f.public_allocations.iter().any(|row| {
+        row.public_account == account && row.treatment == PublicTransferTreatment::AgencyPayroll
+    })
+}
 /// Keys unique, payer in proportion, recipients household accounts; per person, each with a cohort. One program
 /// of food aid at most, since a close is given one set of claims.
 fn validate_programs(state: &MaterialCircuitState, f: &FinancialInstitutions) -> Result<()> {
@@ -355,12 +361,7 @@ fn validate_programs(state: &MaterialCircuitState, f: &FinancialInstitutions) ->
                 }
             }
             PublicProgramTerms::SetAside => {
-                // It comes out of its account's payroll for a force, so there has to be one.
-                let payroll = f.public_allocations.iter().any(|row| {
-                    row.public_account == program.payer
-                        && row.treatment == PublicTransferTreatment::AgencyPayroll
-                });
-                if !payroll || std::mem::replace(&mut set_aside, true) {
+                if std::mem::replace(&mut set_aside, true) || !pays_a_force(f, program.payer) {
                     return Err(invalid);
                 }
             }

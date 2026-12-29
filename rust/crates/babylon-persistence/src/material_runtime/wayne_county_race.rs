@@ -7,8 +7,9 @@
 //! The player grows the organization at three workplaces, declares county relief, files in the smaller party's
 //! primary for its home district, sends the members to doors before the count, and moves the bill it pledged once it
 //! holds the seat. `BABYLON_PLAYTHROUGH_RACE=declare,file,doors` changes the turns of the three acts, and
-//! `BABYLON_PLAYTHROUGH_SEATS` the number of seats it files for, a turn each: a relief bill needs ten, and only the
-//! reach at work counts in the other fourteen districts.
+//! `BABYLON_PLAYTHROUGH_SEATS` the seats it files for, by how many or by their numbers, a turn each: a relief bill needs ten, and only the
+//! reach at work counts in the other fourteen districts. `BABYLON_PLAYTHROUGH_PLACES` names the workplaces by the start
+//! of their site: the three largest hold few households that relief pays, so whom it organizes decides those races.
 
 use babylon_practice_contract::{
     CountyDebtOrder, OrganizerAllocation, OrganizerBill, OrganizerChoice, OrganizerMemberHours,
@@ -182,20 +183,28 @@ pub(super) fn offers(snapshot: &OrganizerSnapshot) -> Vec<Offer> {
     out
 }
 
-/// The seats the player files for: its home district, which the Campaign screen names, then the others in order.
+/// The seats the player files for: its home district, which the Campaign screen names, then the others in order that
+/// the larger party's incumbents hold, as the screen says of each.
 fn wanted_seats(page: &CountyGovernmentPage) -> Vec<u16> {
-    let wanted = playthrough::env("BABYLON_PLAYTHROUGH_SEATS")
-        .map_or(1, |seats| seats.parse().expect("a number of seats"));
+    let wanted = playthrough::env("BABYLON_PLAYTHROUGH_SEATS").unwrap_or_else(|| "1".to_owned());
+    if wanted.contains(',') {
+        return wanted
+            .split(',')
+            .map(|seat| seat.parse().expect("a seat's number"))
+            .collect();
+    }
+    // The party whose primary we enter holds one seat, and its incumbent stands there against us.
     let others = page
         .body
         .seats
         .iter()
+        .filter(|seat| seat.line != Some(PartyLine::SmallerParty))
         .map(|seat| seat.number)
         .filter(|seat| Some(*seat) != page.home_seat);
     page.home_seat
         .into_iter()
         .chain(others)
-        .take(wanted)
+        .take(wanted.parse().expect("a number of seats"))
         .collect()
 }
 
@@ -205,6 +214,9 @@ pub(super) fn choose(line: [&str; 3], snapshot: &OrganizerSnapshot, previews: &[
     let turns = Turns::read();
     let view = &snapshot.view;
     let resolves = view.period + 1;
+    if let Some(places) = named_workplaces(snapshot) {
+        return begin_early(line, &places, &turns, snapshot, previews);
+    }
     let act = |label: &str, why: &'static str| {
         playthrough::open(previews, label).map(|(choice, allocation)| (choice, allocation, why))
     };
@@ -251,7 +263,8 @@ pub(super) fn choose(line: [&str; 3], snapshot: &OrganizerSnapshot, previews: &[
         .government
         .as_ref()
         .is_some_and(|page| wanted_seats(page).len() > 1);
-    let dated = if many {
+    // With no turn to spare before filing closes, the filings come first.
+    let dated = if many && !filings_fill_the_time(snapshot, resolves) {
         renewal().or_else(act_of_the_race)
     } else {
         act_of_the_race().or_else(renewal)
@@ -318,6 +331,121 @@ fn workplaces(snapshot: &OrganizerSnapshot) -> Vec<OrganizerStrikeTerms> {
     }
     chosen.truncate(INVESTIGATE);
     chosen
+}
+
+/// The workplaces `BABYLON_PLAYTHROUGH_PLACES` names, in its order.
+fn named_workplaces(snapshot: &OrganizerSnapshot) -> Option<Vec<OrganizerStrikeTerms>> {
+    let places = playthrough::env("BABYLON_PLAYTHROUGH_PLACES")?;
+    let listed = &snapshot.view.county_workplaces;
+    Some(
+        places
+            .split(',')
+            .map(|place| {
+                listed
+                    .iter()
+                    .map(|row| row.workplace)
+                    .find(|row| playthrough::short(&row.site_id) == place)
+                    .expect("a workplace of the county's list")
+            })
+            .collect(),
+    )
+}
+
+/// The readiness that two turns of agitation leave: a demand brings in one household for each unit.
+const START_READINESS: u32 = 7;
+/// The last age at which a renewal still finds the demand standing.
+const LAPSES_AFTER: u64 = 12;
+
+/// A player who begins early at the workplaces it named. Members bring in members by a steady share a turn, and a
+/// demand declared with no readiness brings in nobody, and none stands where it hasn't looked into the workplace. So
+/// it investigates, agitates, declares a demand with what that gives, and goes on to the next workplace. Once
+/// the campaign may be declared its acts come first, because each filing takes a turn; a demand about to lapse comes
+/// before them, because its members would leave with it.
+fn begin_early(
+    line: [&str; 3],
+    places: &[OrganizerStrikeTerms],
+    turns: &Turns,
+    snapshot: &OrganizerSnapshot,
+    previews: &[Preview],
+) -> Pick {
+    let view = &snapshot.view;
+    let resolves = view.period + 1;
+    let act = |label: &str, why: &'static str| {
+        playthrough::open(previews, label).map(|(choice, allocation)| (choice, allocation, why))
+    };
+    let age = |place: &OrganizerStrikeTerms| {
+        view.organizing_demands
+            .iter()
+            .find(|row| row.workplace == *place)
+            .map(|row| resolves.saturating_sub(row.period))
+    };
+    let organize = |place: &OrganizerStrikeTerms, why| {
+        act(
+            &format!("organize-at@{}", playthrough::short(&place.site_id)),
+            why,
+        )
+    };
+    let renewal = |at: u64| {
+        places
+            .iter()
+            .filter(|place| age(place).is_some_and(|age| age >= at))
+            .max_by_key(|place| age(place))
+            .and_then(|place| organize(place, "renew the demand"))
+    };
+    let ready = view
+        .agitation
+        .map_or(0, |notice| notice.workplace_readiness);
+    let start = || {
+        let place = places.iter().find(|place| age(place).is_none())?;
+        if !view
+            .investigated_workplaces
+            .iter()
+            .any(|row| row.workplace == *place)
+        {
+            act(
+                &format!("investigate@{}", playthrough::short(&place.site_id)),
+                "investigate the next workplace",
+            )
+        } else if ready >= START_READINESS {
+            organize(place, "declare a demand with the readiness we built")
+        } else {
+            act("agitate-workplace", "agitate for the next workplace")
+        }
+    };
+    let race = || campaign(turns, snapshot, previews, resolves);
+    line.iter()
+        .find_map(|node| act(&format!("declare:{node}"), "declare the line's next node"))
+        .or_else(|| renewal(LAPSES_AFTER))
+        .or_else(race)
+        .or_else(start)
+        .or_else(|| renewal(RENEW_AT))
+        .or_else(|| act("agitate-workplace", "agitate at the workplace"))
+        .unwrap_or((
+            OrganizerChoice::Hold,
+            OrganizerAllocation::None,
+            "nothing else open: hold",
+        ))
+}
+
+/// Whether the seats still to file for need every turn through the one filing closes in, a seat a turn.
+fn filings_fill_the_time(snapshot: &OrganizerSnapshot, resolves: u64) -> bool {
+    let Some(page) = snapshot.government.as_ref() else {
+        return false;
+    };
+    let (Some(cycle), Some(campaign)) = (
+        page.cycle.as_ref(),
+        page.campaign
+            .as_ref()
+            .and_then(|book| book.campaign.as_ref()),
+    ) else {
+        return false;
+    };
+    let left = wanted_seats(page)
+        .into_iter()
+        .filter(|seat| campaign.candidacies.iter().all(|row| row.seat != *seat))
+        .count();
+    let turns = (resolves..=cycle.filing_closes).count();
+    (1..=left).contains(&turns)
 }
 
 fn campaign(

@@ -294,6 +294,11 @@ pub(super) fn terms(view: &OrganizerView, choice: &PracticeChoice) -> String {
             }
         },
     );
+    // What it uses up beside its hours, on the same line as they are.
+    let cost = match super::act_costs::beside_hours(view, choice.choice) {
+        Some(uses) => format!("{cost}. {uses}"),
+        None => cost,
+    };
     let routine = match choice.routine {
         RoutineEffect::ReplacesOnce => "Our neighborhood work waits this once",
         RoutineEffect::RemainsPaused => "Neighborhood work stays paused",
@@ -367,7 +372,9 @@ fn benefit_text(view: &OrganizerView, choice: &PracticeChoice) -> String {
             "What a call there would cost the employer and the strikers becomes known to us.".into()
         }
         PossibleBenefit::CountyContact => {
-            "The households there ready to act with us are invited; those that join make it a place to call.".into()
+            let joins = "The households there ready to act with us are invited; those that join make it a place to call.";
+            super::act_costs::without_a_demand(view, choice.choice)
+                .map_or_else(|| joins.into(), |lacks| format!("{joins} {lacks}"))
         }
         PossibleBenefit::TenantCommittee => {
             "More homes in the tenants' committee; a strike there withholds more rent.".into()
@@ -652,7 +659,10 @@ fn tell_members(scope: &Scope, live: Option<&OrganizerView>, period: u64, bullet
             super::cadre::job_news(notice),
         ])
     });
-    let news: Vec<String> = told.into_iter().flatten().flatten().collect();
+    let mut news: Vec<String> = told.into_iter().flatten().flatten().collect();
+    if let (Some(view), Some(done)) = (live, super::meeting_news::done(&scope.client, period)) {
+        news.extend(super::meeting_news::news(done, view));
+    }
     if news.is_empty() {
         return;
     }
@@ -758,6 +768,15 @@ fn tell_bargaining(scope: &Scope, bulletin: &mut Bulletin) {
     }
 }
 
+/// How our standing call goes, by the two amounts the rule weighs.
+fn tell_standing_call(scope: &Scope, live: Option<&OrganizerView>, bulletin: &mut Bulletin) {
+    let news =
+        live.and_then(|view| super::strike_sites::standing_news(view, scope.client.standing_ask));
+    if let Some(news) = news {
+        bulletin.tell(&news);
+    }
+}
+
 pub(super) fn bulletin(scope: &Scope) -> Bulletin {
     let Some(dispatch) = workspace::dispatch(&scope.client, scope.session.viewed_tick) else {
         return Bulletin {
@@ -790,9 +809,7 @@ pub(super) fn bulletin(scope: &Scope) -> Bulletin {
     bulletin.tell_all(&pay_cuts.ours);
     tell_places(scope, dispatch.period, &mut bulletin);
     bulletin.tell(&presentation::dispatch_practices(&dispatch));
-    if let Some(news) = live.and_then(super::strike_sites::standing_news) {
-        bulletin.tell(&news);
-    }
+    tell_standing_call(scope, live, &mut bulletin);
     bulletin.tell_all(&pay_cuts.others);
     if let Some(news) = &homes.evictions {
         bulletin.tell(news);

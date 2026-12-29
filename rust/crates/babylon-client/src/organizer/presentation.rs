@@ -657,7 +657,7 @@ fn agitation(view: &OrganizerView, site: u64, hours: &str) -> String {
     format!("{hours} organizer-hours\n{place}")
 }
 
-fn practice_hours(view: &OrganizerView, choice: OrganizerChoice) -> u64 {
+pub(super) fn practice_hours(view: &OrganizerView, choice: OrganizerChoice) -> u64 {
     match choice {
         OrganizerChoice::Inquiry(_) => view.inquiry_hours,
         OrganizerChoice::Reinforce
@@ -862,6 +862,11 @@ fn approach_terms(
             approach(view, choice),
             strike_fund(client, view, choice)
         );
+    }
+    if let (OrganizerChoice::OrganizeAt { .. }, Some(uses)) =
+        (choice, super::act_costs::beside_hours(view, choice))
+    {
+        return format!("{}\n{uses}", approach(view, choice));
     }
     if !matches!(
         choice,
@@ -1463,6 +1468,15 @@ fn practice_summary(row: &DispatchPractice) -> String {
                 |row| format!("{did}: {}", collection_result(row)),
             )
         }
+        OrganizerChoice::OrganizeAt { .. } => {
+            if let Some(invited) = row.invited {
+                return format!(
+                    "{did}: {}. {}",
+                    organizer_hours(receipt.hours_spent),
+                    super::meeting_news::organized(invited)
+                );
+            }
+        }
         _ => {}
     }
     let took_part = row.partner.map_or_else(String::new, |partner| {
@@ -1680,6 +1694,26 @@ const fn gives_help(choice: OrganizerChoice) -> bool {
     )
 }
 
+/// The hours of an act, with what it uses up beside them and what it leaves out.
+fn review_cost(view: Option<&OrganizerView>, preview: &OrganizerPreview) -> String {
+    let hours = cost(
+        preview.choice,
+        preview.required_hours,
+        preview.available_hours,
+    );
+    let mut text = format!("Cost: {hours}");
+    let Some(view) = view else {
+        return text;
+    };
+    if let Some(uses) = super::act_costs::beside_hours(view, preview.choice) {
+        let _ = write!(text, ". {uses}");
+    }
+    if let Some(lacks) = super::act_costs::without_a_demand(view, preview.choice) {
+        let _ = write!(text, "\n{lacks}");
+    }
+    text
+}
+
 fn preview_review(client: &OrganizerClient, preview: &OrganizerPreview) -> String {
     let mut text = choice_at(client.view.as_ref(), preview.choice);
     if let OrganizerAllocation::Collection { target_cash_micros } = preview.allocation {
@@ -1741,15 +1775,7 @@ fn preview_review(client: &OrganizerClient, preview: &OrganizerPreview) -> Strin
             );
         }
         _ => {
-            let _ = write!(
-                text,
-                "\nCost: {}",
-                cost(
-                    preview.choice,
-                    preview.required_hours,
-                    preview.available_hours
-                )
-            );
+            let _ = write!(text, "\n{}", review_cost(client.view.as_ref(), preview));
         }
     }
     if gift {
@@ -2109,6 +2135,7 @@ const fn plain_title(open: OrganizerInspector) -> &'static str {
         OrganizerInspector::Events => super::events::TITLE,
         OrganizerInspector::ClosingReport => super::closing_report::TITLE,
         OrganizerInspector::StrikeFund => super::strike_fund::TITLE,
+        OrganizerInspector::StrikeOver => super::strike_over::TITLE,
         OrganizerInspector::Abroad => super::abroad::TITLE,
         OrganizerInspector::Prisons => super::prisons::TITLE,
         OrganizerInspector::PrisonRoll => super::prisons::ROLL_TITLE,
@@ -2351,6 +2378,9 @@ pub(super) fn inspector_text(
     }
     if open == OrganizerInspector::StrikeFund {
         inspector_body = super::strike_fund::reading(client, session);
+    }
+    if open == OrganizerInspector::StrikeOver {
+        inspector_body = super::strike_over::reading(client, session);
     }
     if open == OrganizerInspector::Land {
         inspector_body = super::land::reading(client, session);

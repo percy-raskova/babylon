@@ -87,11 +87,12 @@ pub(super) fn unanswered(
 }
 
 /// The unanswered detentions the organizer has a choice about. The meeting can only absorb one
-/// whose force allows no support (ADR347 C.7).
+/// whose force allows no support (ADR347 C.7), or who is free by then.
 pub(super) fn answerable(
     notice: &OrganizerMeetingNotice,
 ) -> impl Iterator<Item = &OrganizerDetentionNotice> {
-    unanswered(notice).filter(|taken| taken.no_support.is_none())
+    unanswered(notice)
+        .filter(|taken| taken.no_support.is_none() && super::detention::frees_sooner(taken))
 }
 
 fn awaits_answer(notice: &OrganizerMeetingNotice, member: OrganizationMemberId) -> bool {
@@ -369,7 +370,25 @@ pub(super) fn support_enabled(
     let ordered = order(client, view).support;
     answer == DetentionAnswer::Absorb
         || ordered.contains(&member)
-        || ordered.len() < ORGANIZER_MEETING_ORDER_MAX_ITEMS
+        || (ordered.len() < ORGANIZER_MEETING_ORDER_MAX_ITEMS
+            && support_short(client, view, member).is_none())
+}
+
+/// How much we are short of to pay support for `member`, beside the support already ordered: the meeting pays from the
+/// cash we hold as the period opens. None where it is covered, or where the view doesn't read our account.
+pub(super) fn support_short(
+    client: &OrganizerClient,
+    view: &OrganizerView,
+    member: OrganizationMemberId,
+) -> Option<i128> {
+    let cash = super::act_costs::cash(view)?.max(0);
+    let ordered = answerable(view.meeting.as_ref()?)
+        .filter(|taken| {
+            taken.member == member
+                || support_answer(client, taken.member) == DetentionAnswer::PaySupport
+        })
+        .try_fold(0_i128, |sum, taken| sum.checked_add(taken.support_micros))?;
+    ordered.checked_sub(cash).filter(|short| *short > 0)
 }
 
 /// Records one answer to a detention in the draft and clears the review, which no longer

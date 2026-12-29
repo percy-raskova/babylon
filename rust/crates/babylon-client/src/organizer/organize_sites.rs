@@ -254,16 +254,20 @@ pub(super) fn left_out(there: &PeopleThere) -> String {
     let count = human_numbers::grouped;
     match (there.at_work, there.left_out) {
         (0, _) => "Nobody was employed here at the last close.".into(),
-        (1, 0) => "1 person works here. The transfer from abroad misses nobody on a wage.".into(),
-        (1, _) => "The transfer from abroad misses the 1 person who works here.".into(),
+        (1, 0) => {
+            "1 person works here, and nobody on a wage is left out of the benefits of imperialism."
+                .into()
+        }
+        (1, _) => "The 1 person who works here is left out of the benefits of imperialism.".into(),
         (workers, 0) => format!(
-            "{} people work here. The transfer from abroad misses nobody on a wage.",
+            "{} people work here, and nobody on a wage is left out of the benefits of imperialism.",
             count(workers.into())
         ),
         (workers, missed) => format!(
-            "The transfer from abroad misses {} of the {} people there.",
+            "{} of the {} people there {} left out of the benefits of imperialism.",
             count(missed.into()),
-            count(workers.into())
+            count(workers.into()),
+            if missed == 1 { "is" } else { "are" }
         ),
     }
 }
@@ -282,7 +286,7 @@ pub(super) fn met(there: &PeopleThere) -> Option<String> {
     if there.came_over > 0 || (there.met > 0 && there.left_out > 0) {
         let verb = if there.came_over == 1 { "is" } else { "are" };
         lines.push(format!(
-            "{} of the people the transfer misses {verb} with us now.",
+            "{} of the people left out {verb} with us now.",
             count(there.came_over.into())
         ));
     }
@@ -313,7 +317,7 @@ pub(super) fn most_left_out(view: &OrganizerView, people: &[PeopleThere]) -> Opt
         .max_by_key(|row| row.left_out)?;
     let place = (!super::pay_cuts::is_own(view, row.workplace)).then_some(row.workplace);
     Some(format!(
-        "Largest group missed by the transfer from abroad · {} at {}.",
+        "Largest group left out of the benefits of imperialism · {} at {}.",
         human_numbers::grouped(row.left_out.into()),
         super::strike_sites::workplace_name(view, place)
     ))
@@ -325,7 +329,7 @@ pub(super) struct Place {
     pub(super) workplace: OrganizerStrikeTerms,
     pub(super) name: String,
     pub(super) members: Option<u128>,
-    /// The people there and whom the transfer misses, where a period has closed.
+    /// The people there and who is left out of the benefits of imperialism, where a period has closed.
     pub(super) people: Option<PeopleThere>,
     /// Whether we may know the forecast there; `known` is absent then only where the world disclosed none.
     pub(super) disclosed: bool,

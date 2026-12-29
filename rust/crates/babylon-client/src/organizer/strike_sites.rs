@@ -15,7 +15,9 @@ use super::{part_walkout, OrganizerClient, OrganizerInspector};
 use crate::human_numbers;
 use crate::navigation::{GodMode, Perspective};
 use crate::observer::ObserverSession;
-use babylon_persistence::runtime_session::{OrganizerView, StrikeEnd, WorkplaceWalkout};
+use babylon_persistence::runtime_session::{
+    OrganizerView, StrikeEnd, StruckWorkplace, WorkplaceWalkout,
+};
 use babylon_practice_contract::{
     OrganizationContract, OrganizerChoice, OrganizerStrikeAskForecast,
     OrganizerStrikeDeciderForecast, OrganizerStrikeForecast, OrganizerStrikePeriodForecast,
@@ -678,8 +680,12 @@ pub(super) fn contract_ended(view: &OrganizerView, workplace: OrganizerStrikeTer
 }
 
 /// How the standing call goes, for the period's news: what is asked, and what stoppages there have cost the
-/// employer of what makes it give way, where the view carries a forecast there.
-pub(super) fn standing_news(view: &OrganizerView) -> Option<String> {
+/// employer of what makes it give way. Both amounts are the ones the rule weighs: the forecast prices a new call on
+/// today's hours, and the standing one keeps the hours it was put on (ADR349 R11).
+pub(super) fn standing_news(
+    view: &OrganizerView,
+    weighed: Option<StruckWorkplace>,
+) -> Option<String> {
     let call = view.strike.and_then(|notice| notice.call)?;
     let mut news = format!(
         "OUR CALL STANDS at {} since period {}: {} more an hour.",
@@ -687,19 +693,12 @@ pub(super) fn standing_news(view: &OrganizerView) -> Option<String> {
         call.called_period,
         super::presentation::asked_percent(call.asked_steps)
     );
-    let figures = forecast_at(view, call.workplace).and_then(|row| {
-        let ask = row
-            .asks
-            .iter()
-            .find(|ask| ask.asked_steps == call.asked_steps)?;
-        Some((row.employer_count_micros, ask.year_of_ask_micros))
-    });
-    if let Some((lost, gives_way)) = figures {
+    if let Some(weighed) = weighed {
         let _ = write!(
             news,
             " Stoppages there have cost the employer {} within the year; it gives way past {}.",
-            human_numbers::money(lost),
-            human_numbers::money(gives_way)
+            human_numbers::money(weighed.stoppages_micros.into()),
+            human_numbers::money(weighed.year_of_ask_micros.into())
         );
     }
     Some(news)
@@ -735,6 +734,10 @@ fn append_walkouts(text: &mut String, view: &OrganizerView, reports: &[Workplace
     for report in reports.iter().filter(|row| offered(view, row.workplace)) {
         let walkout = report.walkout;
         let outcome = match walkout.end {
+            // The tie of a walkout learns that the employer gave way a period after the contract does.
+            StrikeEnd::Standing if super::strike_over::won_now(view, report.workplace) => {
+                "The employer gave way"
+            }
             StrikeEnd::Standing => "Workers were out last period",
             StrikeEnd::Won => "The employer gave way",
             StrikeEnd::CalledOff => "We withdrew the call",

@@ -4,9 +4,12 @@ use super::super::{tests, ActionButton, OrganizerAction, TextPart};
 use crate::navigation::support;
 use crate::observer::ObserverSession;
 use crate::organizer::tests as client_tests;
-use crate::organizer::{detention, OrganizerClient, OrganizerInspector};
+use crate::organizer::{
+    detention, meeting, meeting_cards, meeting_news, OrganizerClient, OrganizerInspector,
+};
 use babylon_persistence::runtime_session::{
-    OrganizationMemberId, OrganizerMeetingNotice, RuntimeSessionRequest,
+    HeldMemberAnswer, MeetingDone, OrganizationMemberId, OrganizerMeetingNotice,
+    RuntimeSessionRequest,
 };
 use babylon_practice_contract::{
     DetentionAnswer, OrganizerColdContactsNotice, OrganizerDetentionNotice,
@@ -304,4 +307,174 @@ fn a_historical_view_does_not_read_the_notice() {
     let session = app.world().resource::<ObserverSession>();
     assert!(!detention::has_entry(client, session));
     assert!(reading(&app).starts_with("The detention notice belongs to the live period."));
+}
+
+/// The turn of a win opened on the police's notice, which stood over the win.
+#[test]
+fn the_end_of_a_strike_is_read_before_a_detention_of_the_same_period() {
+    let (mut app, _) = tests::admitted_scene_fixture();
+    {
+        let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+        let view = client.view.as_mut().expect("fixture status");
+        view.meeting = Some(notice(vec![taken(0xa1, 3)], vec![cold(0xa1, 3)]));
+        view.won_contracts = vec![babylon_practice_contract::OrganizationContract::won(
+            [11; 32], [12; 32], 4, 1_250_000,
+        )
+        .expect("a term")];
+    }
+    for _ in 0..4 {
+        app.update();
+    }
+    assert_eq!(
+        support::inspector_in(app.world()),
+        OrganizerInspector::StrikeOver,
+        "the win comes first"
+    );
+    act(&mut app, OrganizerAction::CloseInspector);
+    for _ in 0..3 {
+        app.update();
+    }
+    assert_eq!(
+        support::inspector_in(app.world()),
+        OrganizerInspector::Detention,
+        "and the detention after it"
+    );
+}
+
+#[test]
+fn the_status_of_a_win_pauses_play_and_leads_the_message_line() {
+    let (mut client, mut session, request, mut snapshot) = client_tests::status_fixture();
+    let RuntimeSessionRequest::OrganizerStatus { request_id, .. } = request else {
+        panic!("status request")
+    };
+    snapshot.view.won_contracts = vec![babylon_practice_contract::OrganizationContract::won(
+        [21; 32],
+        [12; 32],
+        snapshot.view.period + 1,
+        1_250_000,
+    )
+    .expect("a term")];
+    // The period before is what we knew until now.
+    client.view.as_mut().expect("fixture view").period -= 1;
+    session.playing = true;
+    client
+        .status(request_id, snapshot, &mut session)
+        .expect("the status installs");
+    assert!(!session.playing, "the win pauses play");
+    assert!(
+        client
+            .message
+            .starts_with("Play paused: We won the strike at "),
+        "{}",
+        client.message
+    );
+}
+
+/// The words of the card of the one member the meeting takes up, with how many answers it offers.
+fn card(app: &App) -> (String, usize) {
+    meeting_cards::taken_cards(
+        app.world().resource::<OrganizerClient>(),
+        app.world().resource::<ObserverSession>(),
+    )
+    .into_iter()
+    .next()
+    .expect("a member the meeting takes up")
+}
+
+#[test]
+fn support_that_changes_nothing_or_that_we_cannot_pay_is_not_offered() {
+    let (words, answers) = card(&fixture(Some(notice(vec![taken(0xa1, 3)], vec![]))));
+    assert!(words.contains("Support costs $40.00"), "{words}");
+    assert_eq!(answers, 2);
+
+    // Free by the meeting anyway: support was ordered, nothing was paid and nothing was said.
+    let free = OrganizerDetentionNotice {
+        periods: 1,
+        release_period: 4,
+        ..taken(0xa1, 3)
+    };
+    let app = fixture(Some(notice(vec![free], vec![])));
+    let (words, answers) = card(&app);
+    assert!(
+        words.contains("They're free again by our next meeting, so there's nothing to pay for."),
+        "{words}"
+    );
+    assert_eq!(answers, 0);
+    assert!(!reading(&app).contains("pay support of"));
+
+    let mut app = fixture(Some(notice(vec![taken(0xa1, 3)], vec![])));
+    app.world_mut()
+        .resource_mut::<OrganizerClient>()
+        .view
+        .as_mut()
+        .expect("fixture status")
+        .strike = Some(babylon_practice_contract::OrganizerStrikeNotice {
+        call: None,
+        pay: None,
+        fund: Some(babylon_practice_contract::OrganizerStrikeFund {
+            flows: Some(babylon_practice_contract::OrganizerStrikeFundFlows {
+                period: 4,
+                cash_micros: 10_000_000,
+                dues_households: 0,
+                strike_pay_households: 0,
+                strike_pay_micros: 0,
+            }),
+            ..Default::default()
+        }),
+    });
+    let (words, answers) = card(&app);
+    assert!(
+        words.contains("We can't pay it: we're $30.00 short."),
+        "{words}"
+    );
+    assert_eq!(answers, 0);
+    assert!(!meeting::support_enabled(
+        app.world().resource::<OrganizerClient>(),
+        app.world().resource::<ObserverSession>(),
+        member(0xa1),
+        DetentionAnswer::PaySupport,
+    ));
+}
+
+/// Support ordered and not paid went by in silence.
+#[test]
+fn the_news_says_what_became_of_the_support_we_ordered() {
+    use babylon_practice_contract::OrganizerDetentionAnswerBasis as Basis;
+    let app = fixture(None);
+    let view = app
+        .world()
+        .resource::<OrganizerClient>()
+        .view
+        .clone()
+        .expect("fixture status");
+    let told = |basis| {
+        meeting_news::news(
+            &MeetingDone {
+                period: 3,
+                invited: Vec::new(),
+                declined: 0,
+                held: vec![HeldMemberAnswer {
+                    member: member(0xa1),
+                    basis,
+                    support_micros: 40_000_000,
+                    release_period: 6,
+                }],
+            },
+            &view,
+        )
+        .join(" ")
+    };
+    assert_eq!(
+        told(Basis::Ordered),
+        "We paid $40.00 of support for Leslie Anvil, who is free one period sooner."
+    );
+    assert_eq!(
+        told(Basis::FundsShort),
+        "We didn't pay support for Leslie Anvil. It cost $40.00, and we didn't have it."
+    );
+    assert_eq!(
+        told(Basis::NotHeld),
+        "We paid no support for Leslie Anvil, who was free by the meeting."
+    );
+    assert_eq!(told(Basis::NotOrdered), "");
 }

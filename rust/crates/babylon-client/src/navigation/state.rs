@@ -233,6 +233,9 @@ pub enum OrganizerInspector {
     /// The strike fund behind a call of a stoppage: how long it pays the members who stop
     /// (PER-403).
     StrikeFund,
+    /// How a strike of ours ended, in the period in which we learn of it: what it won, what it cost us and what
+    /// comes next.
+    StrikeOver,
     /// Where to call a stoppage: the forecast of a call at each workplace where the
     /// organization has members, and the controls that draft a call there (ADR349).
     StrikeSites,

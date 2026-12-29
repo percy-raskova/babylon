@@ -39,13 +39,14 @@ const RULES: &Rules = &[
         &[
             "We invite the households paid there that are ready to act with us. Those that join are our members there, and then we can call a strike there.",
             "They're as ready as people at our own workplace are, so agitate at ours first.",
+            "Investigate first too. Where we haven't, we ask for no raise, and people have less reason to join.",
         ],
     ),
     (
         "Who can be won",
         &[
             "An hour's pay here buys most workers more hours of the world's labour than they give for it. They have something to lose, so meeting them isn't enough.",
-            "Those the transfer from abroad misses have nothing to lose. Once we've come through a fight with the police, the ones our members meet at work come over.",
+            "Those left out of the benefits of imperialism have nothing to lose. Once we've come through a fight with the police, the ones our members meet at work come over.",
             "We count them from the pay that employers report, so people paid off the books or under the legal minimum aren't in it. There are more than we count.",
         ],
     ),
@@ -110,7 +111,10 @@ fn card(view: &OrganizerView, places: &[Place], place: &Place) -> Sheet {
     lines.push(match (&place.known, place.disclosed) {
         (Some((_, verdict)), _) => (Glyph::Barricade, format!("{verdict}.")),
         (None, true) => (Glyph::Lens, super::strike_sites::no_forecast(view).into()),
-        (None, false) => (Glyph::Lens, "We haven't looked into it.".into()),
+        (None, false) => (
+            Glyph::Lens,
+            "We haven't looked into it, so we'd ask for no raise there.".into(),
+        ),
     });
     if let Some(why) = &place.why_not {
         lines.push((Glyph::Coin, why.clone()));
@@ -236,8 +240,11 @@ pub(super) fn shown(client: &OrganizerClient, session: &ObserverSession) -> Opti
             .chain(organize_sites::most_left_out(view, &client.people_there))
             .collect(),
         cost: format!(
-            "{}Investigating takes {} of our organizer-hours, and organizing takes {}.",
-            why, view.inquiry_hours, view.contact_hours
+            "{}Investigating takes {} of our organizer-hours, and organizing takes {}.{}",
+            why,
+            view.inquiry_hours,
+            view.contact_hours,
+            super::act_costs::invites(view).map_or_else(String::new, |uses| format!(" {uses}"))
         ),
         cards: places
             .iter()
@@ -296,7 +303,7 @@ fn lay_head(head: &mut ChildSpawnerCommands, shown: &Shown) {
         head.spawn(ui::text(line, 16.0, theme::PAPER));
     }
     rule_boxes::headings(head, RULE, RULES);
-    head.spawn(ui::text(&shown.cost, 14.0, theme::GRAY));
+    head.spawn(ui::text(&shown.cost, 15.0, theme::PAPER));
     sheets::lay(head, FOUR_IN_A_ROW, &shown.cards);
 }
 

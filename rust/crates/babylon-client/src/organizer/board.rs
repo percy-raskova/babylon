@@ -528,6 +528,7 @@ const SHELVES: [Shelf; 4] = [
                 OrganizerInspector::OrganizeSites,
             ),
             (super::strike_sites::TITLE, OrganizerInspector::StrikeSites),
+            (super::strike_over::TITLE, OrganizerInspector::StrikeOver),
             (super::tenants::TITLE, OrganizerInspector::Tenants),
             (super::prisons::TITLE, OrganizerInspector::Prisons),
             ("Food run", OrganizerInspector::FoodRun),
@@ -1077,6 +1078,7 @@ pub(super) fn install(app: &mut App) {
     super::meeting_cards::install(app);
     super::campaign_cards::install(app);
     super::fund_cards::install(app);
+    super::strike_over::install(app);
     super::aid_cards::install(app);
     super::government::install(app);
     super::prisons::install(app);

@@ -12,8 +12,8 @@ use crate::organizer::{
     workspace, OrganizerClient, OrganizerInspector,
 };
 use babylon_persistence::runtime_session::{
-    OrganizerChoice, OrganizerStrikeNotice, RuntimeSessionRequest, StrikeEnd, Walkout,
-    WorkplaceWalkout,
+    OrganizerChoice, OrganizerStrikeNotice, RuntimeSessionRequest, StrikeEnd, StruckWorkplace,
+    Walkout, WorkplaceWalkout,
 };
 use babylon_practice_contract::{
     OrganizationContract, OrganizerAgitationNotice, OrganizerCountyLandlord,
@@ -776,6 +776,12 @@ fn the_dispatch_says_we_won_and_how_a_standing_call_goes() {
     assert!(!news(&mut app).contains("STRIKE") && !news(&mut app).contains("OUR CALL"));
     {
         let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+        // The rule keeps the hours the call was put on, so its price is not the forecast's $4,160 of a new call.
+        client.standing_ask = Some(StruckWorkplace {
+            workplace: ELSEWHERE,
+            year_of_ask_micros: 3_900_000_000,
+            stoppages_micros: 125_000_000,
+        });
         let view = client.view.as_mut().expect("fixture status");
         view.strike = Some(notice(Some(OrganizerStrikeCall {
             asked_steps: 4,
@@ -800,7 +806,7 @@ fn the_dispatch_says_we_won_and_how_a_standing_call_goes() {
         "{text}"
     );
     assert!(
-        text.contains("OUR CALL STANDS at Another workplace of our members (site 15151515) since period 2: 10% more an hour. Stoppages there have cost the employer $125.00 within the year; it gives way past $4,160."),
+        text.contains("OUR CALL STANDS at Another workplace of our members (site 15151515) since period 2: 10% more an hour. Stoppages there have cost the employer $125.00 within the year; it gives way past $3,900."),
         "{text}"
     );
     assert!(
@@ -1362,3 +1368,6 @@ fn a_plan_to_call_leaves_when_our_call_stands() {
         assert_eq!(client.choice(), plan, "{call_stands}");
     }
 }
+
+#[path = "strike_over_tests.rs"]
+mod strike_over_tests;

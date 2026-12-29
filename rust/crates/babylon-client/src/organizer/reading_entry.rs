@@ -4,8 +4,8 @@
 use super::ui::OrganizerAction;
 use super::{
     abroad, campaign, closing_report, contact, contradictions, detention, doctrine,
-    election_notice, government, land, organize_sites, prisons, strike_fund, strike_sites, tenants,
-    OrganizerClient, OrganizerInspector,
+    election_notice, government, land, organize_sites, prisons, strike_fund, strike_over,
+    strike_sites, tenants, OrganizerClient, OrganizerInspector,
 };
 use crate::observer::ObserverSession;
 
@@ -25,6 +25,7 @@ pub(super) fn control_visible(
         .or_else(|| campaign::control_visible(action, client, session, open))
         .or_else(|| government::control_visible(action, client, session, open))
         .or_else(|| election_notice::control_visible(action, client, session, open))
+        .or_else(|| strike_over::control_visible(action, client, session, open))
         .or_else(|| contact::control_visible(action, client, session, open))
         .or_else(|| abroad::control_visible(action, client, session, open))
         .or_else(|| prisons::control_visible(action, client, session, open))
@@ -41,6 +42,7 @@ pub(super) fn has_entry(
     match reading {
         OrganizerInspector::ClosingReport => Some(closing_report::has_entry(session)),
         OrganizerInspector::StrikeFund => Some(strike_fund::has_entry(client, session)),
+        OrganizerInspector::StrikeOver => Some(strike_over::has_entry(client, session)),
         OrganizerInspector::StrikeSites => Some(strike_sites::has_entry(client, session)),
         OrganizerInspector::OrganizeSites => Some(organize_sites::has_entry(client, session)),
         OrganizerInspector::Tenants => Some(tenants::has_entry(client, session)),
@@ -69,6 +71,7 @@ pub(super) const fn has_own_control(action: OrganizerAction) -> bool {
                 | OrganizerInspector::Meeting
                 | OrganizerInspector::ClosingReport
                 | OrganizerInspector::StrikeFund
+                | OrganizerInspector::StrikeOver
                 | OrganizerInspector::StrikeSites
                 | OrganizerInspector::OrganizeSites
                 | OrganizerInspector::Tenants

@@ -15,7 +15,7 @@ use babylon_graph::substrate::GraphSubstrate;
 use babylon_kernel::currency::Currency;
 use babylon_kernel::opposition::Sides;
 use babylon_material_circuit::{CircuitAccounting, Employer, Employers};
-use babylon_practice_contract::{OrganizerStrikeTerms, RankedParticipant};
+use babylon_practice_contract::{OrganizerStrikeCall, OrganizerStrikeTerms, RankedParticipant};
 use babylon_tick::material_replay::MaterialReplaySession;
 use babylon_tick::material_world::MaterialWorldRegister;
 use serde::{Deserialize, Serialize};
@@ -150,6 +150,29 @@ pub(super) fn owners(
             });
     }
     Ok(owners)
+}
+
+/// What our standing call asks for in a year, against what stoppages there have cost the employer: the two amounts the
+/// rule itself weighs (ADR323 PF7), at the workplace of the call. The ask is priced on the hours it had when the call
+/// was first put (ADR349 R11), and not on today's as a new call's would be. None while no call stands.
+///
+/// # Errors
+/// `StorageRefused` for an amount past the page's range.
+pub(super) fn standing_ask(
+    register: &MaterialWorldRegister,
+    call: Option<OrganizerStrikeCall>,
+) -> Result<Option<StruckWorkplace>> {
+    let Some(call) = call else {
+        return Ok(None);
+    };
+    let home = register.organizer_config().and_then(|config| config.strike);
+    let Some(at) = call.workplace.or(home) else {
+        return Ok(None);
+    };
+    Ok(owners(register)?
+        .into_values()
+        .flatten()
+        .find(|row| row.workplace == at))
 }
 
 /// The hours the orientation read of the movement and of the forces against it, the same on every class body.

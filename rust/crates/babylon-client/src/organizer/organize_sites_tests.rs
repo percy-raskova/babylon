@@ -6,8 +6,8 @@ use super::super::super::{tests, ActionButton, OrganizerAction, TextPart};
 use crate::navigation::{support, GodMode, Perspective};
 use crate::observer::ObserverSession;
 use crate::organizer::{
-    organize_cards, organize_sites, organizing_demand, presentation, workspace, OrganizerClient,
-    OrganizerInspector,
+    organize_cards, organize_sites, organizing_demand, presentation, workspace, workspace_copy,
+    OrganizerClient, OrganizerInspector,
 };
 use babylon_persistence::runtime_session::{
     OrganizerAllocation, OrganizerChoice, OrganizerPreview, OrganizerStrikeNotice, PeopleThere,
@@ -233,7 +233,7 @@ fn the_board_opens_where_to_organize_with_what_we_know_of_each_workplace_of_the_
     );
     assert_eq!(
         cards(&app),
-        "A strike could win at Wayne County: business_services (3). Organize there, and we can call it.\nInvestigating takes 12 of our organizer-hours, and organizing takes 8.\nbusiness_services (3): Can win 10% more pay.\nenergy_utilities (5): We haven't looked into it."
+        "A strike could win at Wayne County: business_services (3). Organize there, and we can call it.\nInvestigating takes 12 of our organizer-hours, and organizing takes 8.\nbusiness_services (3): Can win 10% more pay.\nenergy_utilities (5): We haven't looked into it, so we'd ask for no raise there."
     );
     assert!(
         !body.contains("energy_utilities"),
@@ -311,12 +311,12 @@ fn each_card_says_whom_the_transfer_misses_there_and_whom_we_met() {
     ];
     let text = cards(&app);
     for line in [
-        "Largest group missed by the transfer from abroad · 20,000 at Wayne County Food.",
-        "The transfer from abroad misses 20,000 of the 72,000 people there.",
-        "70 of the people the transfer misses are with us now.",
-        "The transfer from abroad misses 19,500 of the 69,600 people there.",
-        "We met 3,200 people there in the last year. 1,008 of the people the transfer misses are with us now.",
-        "2,340 people work here. The transfer from abroad misses nobody on a wage.",
+        "Largest group left out of the benefits of imperialism · 20,000 at Wayne County Food.",
+        "20,000 of the 72,000 people there are left out of the benefits of imperialism.",
+        "70 of the people left out are with us now.",
+        "19,500 of the 69,600 people there are left out of the benefits of imperialism.",
+        "We met 3,200 people there in the last year. 1,008 of the people left out are with us now.",
+        "2,340 people work here, and nobody on a wage is left out of the benefits of imperialism.",
         "We met 1 person there in the last year.",
     ] {
         assert!(text.contains(line), "{line}: {text}");
@@ -325,9 +325,30 @@ fn each_card_says_whom_the_transfer_misses_there_and_whom_we_met() {
     assert_lines(
         &known,
         &[
-            "The transfer from abroad misses 19,500 of the 69,600 people there.",
-            "We met 3,200 people there in the last year. 1,008 of the people the transfer misses are with us now.",
+            "19,500 of the 69,600 people there are left out of the benefits of imperialism.",
+            "We met 3,200 people there in the last year. 1,008 of the people left out are with us now.",
         ],
+    );
+}
+
+#[test]
+fn one_person_left_out_is_spoken_of_as_one() {
+    let there = |at_work, left_out| {
+        organize_sites::left_out(&PeopleThere {
+            workplace: THERE,
+            at_work,
+            left_out,
+            met: 0,
+            came_over: 0,
+        })
+    };
+    assert_eq!(
+        there(28, 1),
+        "1 of the 28 people there is left out of the benefits of imperialism."
+    );
+    assert_eq!(
+        there(1, 0),
+        "1 person works here, and nobody on a wage is left out of the benefits of imperialism."
     );
 }
 
@@ -452,7 +473,7 @@ fn a_cut_in_pay_heads_the_list_under_the_place_the_headline_names() {
     );
     assert!(
         place("\nbusiness_services (3)")
-            < place("The transfer from abroad misses 12 of the 40 people there."),
+            < place("12 of the 40 people there are left out of the benefits of imperialism."),
         "the count stays with its workplace when the cards move: {text}"
     );
     let client = app.world().resource::<OrganizerClient>();
@@ -578,6 +599,30 @@ fn its_cards_draft_an_investigation_or_a_contact_at_the_workplace_picked() {
         question.contains("At Wayne County: energy_utilities (5) · our organizer alone"),
         "{question}"
     );
+}
+
+/// A contact puts our demand for a raise only where we have looked into the place (ADR363 R1). The plan says so.
+#[test]
+fn the_plan_to_organize_where_we_have_not_looked_says_we_ask_for_no_raise_there() {
+    let plan = |workplace| {
+        let mut app = fixture(county());
+        act(&mut app, SITES);
+        act(&mut app, OrganizerAction::Choose(organize(workplace)));
+        let world = app.world();
+        let client = world.resource::<OrganizerClient>();
+        let session = world.resource::<ObserverSession>();
+        let compared = workspace::comparison(client, session).expect("the plan");
+        assert_eq!(compared.draft_choice, organize(workplace));
+        let view = client.view.as_ref().expect("fixture status");
+        workspace_copy::terms(view, &compared.alternatives[0])
+    };
+    let card = plan(BESIDE);
+    assert!(
+        card.ends_with("We haven't looked into it, so we'd ask for no raise there, and people have less reason to join. Investigate it first."),
+        "{card}"
+    );
+    let card = plan(THERE);
+    assert!(!card.contains("We haven't looked into it"), "{card}");
 }
 
 #[test]

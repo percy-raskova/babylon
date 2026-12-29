@@ -14,12 +14,13 @@ use babylon_persistence::ArchiveEvidenceClass;
 
 use babylon_persistence::runtime_session::{
     AbroadPage, CityPdEncounter, ContradictionsPage, CountyReviewProjection, HoldingPage, LandPage,
-    OrganizationLocal, OrganizerAidPending, OrganizerAidResolution, OrganizerBodyDisclosure,
-    OrganizerBodyScope, OrganizerBodySource, OrganizerChoice, OrganizerCollectionPreview,
-    OrganizerCollectionResolution, OrganizerCommand, OrganizerCommitment, OrganizerEngagementOffer,
-    OrganizerFight, OrganizerKnownAidPartner, OrganizerMaterialAidPreview, OrganizerPreview,
-    OrganizerRefusal, OrganizerSnapshot, OrganizerView, PeopleThere, PrisonsPage,
-    RuntimeSessionRequest, RuntimeSessionScope, WorkplaceWalkout, CITY_PD_ENCOUNTER_SCHEMA_VERSION,
+    MeetingDone, OrganizationLocal, OrganizerAidPending, OrganizerAidResolution,
+    OrganizerBodyDisclosure, OrganizerBodyScope, OrganizerBodySource, OrganizerChoice,
+    OrganizerCollectionPreview, OrganizerCollectionResolution, OrganizerCommand,
+    OrganizerCommitment, OrganizerEngagementOffer, OrganizerFight, OrganizerKnownAidPartner,
+    OrganizerMaterialAidPreview, OrganizerPreview, OrganizerRefusal, OrganizerSnapshot,
+    OrganizerView, PeopleThere, PrisonsPage, RuntimeSessionRequest, RuntimeSessionScope,
+    StruckWorkplace, WorkplaceWalkout, CITY_PD_ENCOUNTER_SCHEMA_VERSION,
     RUNTIME_SESSION_PROTOCOL_VERSION,
 };
 
@@ -328,6 +329,10 @@ pub(crate) struct OrganizerClient {
     pub(super) people_there: Vec<PeopleThere>,
     /// The last walkout at each workplace where we can call a stoppage.
     pub(super) walkouts: Vec<WorkplaceWalkout>,
+    /// What our standing call asks for in a year against what stoppages there have cost, as the rule weighs them.
+    pub(super) standing_ask: Option<StruckWorkplace>,
+    /// What our meeting of the viewed period did: whom it invited, and what became of the support we ordered.
+    pub(super) meeting_done: Option<MeetingDone>,
     /// God mode's full read of the county's government, for the readings of the government.
     pub(super) government_read: GovernmentRead,
 }
@@ -889,6 +894,7 @@ impl OrganizerClient {
                 snapshot.government.as_ref(),
                 context.durable_tick,
             );
+        let strike_end = self.strike_end(&snapshot, &context);
         let hearing_notice = (context.observation.tick == context.durable_tick)
             .then(|| self.period_notice(&snapshot))
             .flatten();
@@ -913,6 +919,8 @@ impl OrganizerClient {
         self.allies = snapshot.allies;
         self.people_there = snapshot.people_there;
         self.walkouts = snapshot.walkouts;
+        self.standing_ask = snapshot.standing_ask;
+        self.meeting_done = snapshot.meeting_done;
         if context.observation.tick == context.durable_tick {
             self.contact.follow(snapshot.engagement.as_ref());
             self.engagement = snapshot.engagement;
@@ -960,7 +968,34 @@ impl OrganizerClient {
         } else if self.draft_writable {
             self.message.clear();
         }
+        self.lead_with_strike(strike_end, new_detention, session);
         Ok(StatusDisposition::Installed)
+    }
+
+    /// How a strike ended, where the snapshot is the first of the live period in which we learn it.
+    fn strike_end(&self, snapshot: &OrganizerSnapshot, context: &StatusContext) -> Option<String> {
+        let last = self.view.as_ref().map(|view| view.period);
+        (context.observation.tick == context.durable_tick && last != Some(snapshot.view.period))
+            .then(|| super::strike_over::pause_message(&snapshot.view, &snapshot.walkouts))
+            .flatten()
+    }
+
+    /// The end of a strike pauses play and leads the message line, with a detention of the same turn after it.
+    fn lead_with_strike(
+        &mut self,
+        strike_end: Option<String>,
+        new_detention: bool,
+        session: &mut ObserverSession,
+    ) {
+        let Some(words) = strike_end else {
+            return;
+        };
+        session.pause_playback();
+        self.message = words;
+        if new_detention {
+            self.message
+                .push_str(" City PD detained one of our members in the same period.");
+        }
     }
 
     /// What a new snapshot announces: the hearing's records first, then the county's session.
@@ -1228,6 +1263,7 @@ impl Plugin for OrganizerPlugin {
         super::meeting_cards::install_tips(app);
         super::campaign_cards::install_tips(app);
         super::fund_cards::install_tips(app);
+        super::strike_over::install_tips(app);
         super::abroad_cards::install_tips(app);
         super::contact_tips::install(app);
         super::doctrine_tips::install(app);

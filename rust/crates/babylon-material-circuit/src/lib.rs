@@ -96,12 +96,12 @@ pub use equipment::{
 };
 mod portfolio;
 pub use financial::{
-    debt_bound, debt_room, lending_floor, validate_company_distributions,
+    debt_bound, debt_room, lending_floor, office_costs, validate_company_distributions,
     validate_distribution_receipts, Bill, BillEvent, BillReceipt, CapitalContributionOrder,
     CapitalContributionReceipt, CompanyDistributionReceipt, CompanyPayoutPolicy, ContributionId,
     DebtBook, DebtClaim, DebtMemory, DebtOrder, DebtPeriod, DistributionPolicy,
     DistributionReceipt, FinancialInstitutions, FoodAidClaim, GrantOpening, GrantOrigin,
-    GrantPopulation, InstitutionLocation, LayoffRecord, OwnershipClaim, PublicAllocation,
+    GrantPopulation, InstitutionLocation, LayoffRecord, OfficeCost, OwnershipClaim, PublicAllocation,
     PublicBudget, PublicBudgetReceipt, PublicDebtBorrower, PublicDebtEvent, PublicDebtReceipt,
     PublicDebtTerms, PublicProgram, PublicProgramKey, PublicProgramReceipt, PublicProgramTerms,
     PublicSpendingRule, PublicTransferTreatment, TaxBasis, TaxPolicy, TaxReceipt,

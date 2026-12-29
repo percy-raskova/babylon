@@ -13,6 +13,8 @@ mod kept;
 pub use company::validate_company_distributions;
 pub(crate) use company::{validate_company_accounts, validate_company_policy};
 pub use grant_opening::{GrantOpening, GrantOrigin, GrantPopulation};
+mod office_costs;
+pub use office_costs::{office_costs, OfficeCost};
 
 mod layoffs;
 

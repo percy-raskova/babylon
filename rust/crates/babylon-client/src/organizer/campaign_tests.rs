@@ -663,27 +663,52 @@ fn a_petition_holds_its_signatures_against_the_minimum_and_filing_closes_by_its_
     assert_eq!(refusal(&app, file(HOME, Road::WithoutAffiliation)), None);
 }
 
-/// A number of doors says nothing alone: the card reads it against the district's homes, a public county total.
+/// A number of doors says nothing alone: the card reads it against the district's homes, a public county total. The
+/// members can knock more doors than the district has homes, and the count reaches no household twice.
 #[test]
 fn the_doors_are_read_against_the_homes_of_our_home_district() {
-    let mut app = as_player(fixture(Some(page(
-        None,
-        book(Some(our_campaign(&[], 12))),
-        &known(),
-    ))));
     let review = crate::organizer::ui::county_tests::fixture();
     let homes: u64 = review.bands.iter().map(|band| band.households).sum();
     let district = babylon_practice_contract::district_share(homes, 15, HOME).expect("seat 1");
-    assert!(district > 0, "the fixture's county has homes");
-    app.world_mut()
-        .resource_mut::<OrganizerClient>()
-        .county_review = Some(review);
-    let board = board(&app);
-    let line = format!(
-        "12 of the {} households in our home district reached at doors.",
-        crate::human_numbers::grouped(u128::from(district))
+    assert!(district > 12, "the fixture's county has homes");
+    let grouped = crate::human_numbers::grouped(u128::from(district));
+    let all = format!(
+        "All {grouped} households in our home district reached at doors. More doors win no more votes."
     );
-    assert!(board.contains(&line), "{line} is missing: {board}");
+    for (doors, line) in [
+        (
+            12,
+            format!("12 of the {grouped} households in our home district reached at doors."),
+        ),
+        (district, all.clone()),
+        (district * 3, all),
+    ] {
+        let mut app = as_player(fixture(Some(page(
+            None,
+            book(Some(our_campaign(&[], doors))),
+            &known(),
+        ))));
+        app.world_mut()
+            .resource_mut::<OrganizerClient>()
+            .county_review = Some(review.clone());
+        let board = board(&app);
+        assert!(board.contains(&line), "{line} is missing: {board}");
+    }
+}
+
+/// A petition needs 900 names, and one door more is no more of a petition.
+#[test]
+fn a_full_petition_reads_as_full_however_many_doors_we_knock_on() {
+    let app = as_player(fixture(Some(page(
+        None,
+        book(Some(our_campaign(&[], 148_563))),
+        &known(),
+    ))));
+    let board = board(&app);
+    assert!(
+        board.contains("900 of the 900 names for a petition, enough."),
+        "{board}"
+    );
 }
 
 /// Our doors count in one district only, so a player has to know which seat it is before filing.

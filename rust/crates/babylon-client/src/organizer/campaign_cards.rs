@@ -241,13 +241,7 @@ impl Race<'_> {
                         words::counted(campaign.doors, "household", "households")
                     )
                 },
-                |district| {
-                    format!(
-                        "{} of the {} households in our home district reached at doors.",
-                        human_numbers::grouped(u128::from(campaign.doors)),
-                        human_numbers::grouped(u128::from(district))
-                    )
-                },
+                |district| home_doors(campaign.doors, district),
             );
             sheet.lines.push((Glyph::House, reached));
         }
@@ -454,13 +448,26 @@ const fn road_label(road: Road) -> &'static str {
     }
 }
 
-/// The names a petition holds against those it needs.
+/// The doors knocked against the homes there are: the count reaches no household twice.
+fn home_doors(doors: u64, district: u64) -> String {
+    let homes = human_numbers::grouped(u128::from(district));
+    if doors < district {
+        let doors = human_numbers::grouped(u128::from(doors));
+        format!("{doors} of the {homes} households in our home district reached at doors.")
+    } else {
+        format!(
+            "All {homes} households in our home district reached at doors. More doors win no more votes."
+        )
+    }
+}
+
+/// The names a petition holds against those it needs, and no more than it needs.
 fn petition(names: u64) -> String {
     let needs = MICHIGAN_QUALIFYING_PETITION_MINIMUM;
     let number = |count| human_numbers::grouped(u128::from(count));
     format!(
         "{} of the {} names for a petition, {}.",
-        number(names),
+        number(names.min(needs)),
         number(needs),
         if names >= needs { "enough" } else { "too few" }
     )

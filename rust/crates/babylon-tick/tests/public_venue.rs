@@ -1156,6 +1156,7 @@ fn paid_terms() -> (CityPdConfig, PublicVenuePolicy) {
         payroll_site_account_id: [10; 32],
         payroll_positions: 2,
         payroll_hours_per_position: 4,
+        payroll_site_hours: None,
         payroll_micros: 800_000,
         visits_per_period: 2,
         content_digest: [8; 32],

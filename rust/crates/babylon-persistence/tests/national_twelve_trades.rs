@@ -618,6 +618,17 @@ fn the_city_pd_pays_its_payroll_site() {
         positions * i128::from(config.payroll_hours_per_position) * rate.micro_units()
     );
     assert_eq!(config.payroll_hours_per_position, 160);
+    // Its officers are counted by the hours the office pays, against these: its whole crew's first period.
+    let crew: u64 = catalog
+        .opening()
+        .staffing
+        .iter()
+        .filter(|pool| pool.workplace == site.subject)
+        .flat_map(|pool| &pool.members)
+        .map(|member| member.employed)
+        .sum();
+    assert!(crew > config.payroll_positions);
+    assert_eq!(config.payroll_site_hours, Some(crew * 160));
 }
 
 const BAND_KEYS: [HouseholdBudgetKey; 3] = [

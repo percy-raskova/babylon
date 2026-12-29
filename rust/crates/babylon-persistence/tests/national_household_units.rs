@@ -5300,10 +5300,13 @@ fn a_table_that_does_not_fit_the_opening_is_refused() {
 /// much less and each of the 114 places with exactly its grant more. The other 342 balances and the public money of
 /// all 457 accounts together are the same to the micro, and so is every other part of the opening. Commit e940736b7,
 /// just before, still gives the digest that stood here.
+/// The hours that City PD's office pays its first crew, kept with City PD's books
+/// (D261229-police-are-paid-for-their-offices-first-crew), then moved both. The opening itself, read part by part, is
+/// the same to the byte. City PD's terms gain that one count, and with it their own digest.
 const DEALT_OPENING_CATALOG_DIGEST: &str =
-    "170578099446078b880d060001947e67d0cc7b5ddc6fe683834a8947184c72fc";
+    "91f56b69827510dd0e22fe27f8fa9c891e9c45e3fd5f6208d02589357450fc03";
 const DEALT_OPENING_FOUNDATION_DIGEST: &str =
-    "463f3444648a2d76a6ea780ecb6fe7a9764cd7e66af9932b3afdc8e16cc7fd2f";
+    "290b8cc4d1891bb102ecdd87da3adfef158b33ebd4dbe39eb944ab2ac9075849";
 
 /// Task 13, step 1: a side file with no demand row compiles every byte of Task 12's opening, catalog and state.
 #[test]

@@ -430,6 +430,7 @@ freight_order_definitions: Vec::new(),
             national_observed_contexts: vec![],
             process_attributions: vec![],
             workplace_causes: Vec::new(),
+            value_against_price: None,
             provenance: vec![],
         }
     }

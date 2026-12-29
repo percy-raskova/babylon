@@ -73,6 +73,8 @@ pub mod replay_identity;
 
 pub mod replay_session;
 pub mod state_opponent;
+pub mod value_accounts;
+pub mod value_price;
 
 mod world_hash;
 

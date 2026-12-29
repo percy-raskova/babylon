@@ -11,9 +11,8 @@ use crate::MaterialCatalog;
 use crate::MonetaryCircuit;
 use crate::{
     CircuitAccounting, FinalDemandPrincipalId, GoodId, HouseholdCohort,
-    HouseholdConsumptionReceipt, HouseholdNeed, HouseholdNeedBasis, HouseholdServiceReceipt,
-    MaterialCircuitError, MaterialCircuitState, MemberLaborUseReceipt, UnitId,
-    MAX_MATERIAL_CIRCUIT_ROWS,
+    HouseholdConsumptionReceipt, HouseholdNeed, HouseholdServiceReceipt, MaterialCircuitError,
+    MaterialCircuitState, MemberLaborUseReceipt, UnitId, MAX_MATERIAL_CIRCUIT_ROWS,
 };
 use std::result::Result as StdResult;
 
@@ -29,10 +28,23 @@ pub enum HouseholdTimeAccounting {
     Modeled(HouseholdTimeBook),
 }
 
-/// A declared requirement in resident or occupied-household hours.
+/// Whom a commitment's hours are counted by. The first two codes are `HouseholdNeedBasis`'s own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[repr(u8)]
+pub enum HouseholdTimeBasis {
+    /// Every resident.
+    Persons = 1,
+    /// Every occupied household.
+    Households = 2,
+    /// Every resident whose hours the day counts (`HouseholdTimePolicy::eligible_persons`): the adults a survey of
+    /// unpaid work asks (ADR461).
+    EligiblePersons = 3,
+}
+
+/// A declared requirement in hours of residents, of eligible residents or of occupied households.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HouseholdTimeCommitment {
-    pub basis: HouseholdNeedBasis,
+    pub basis: HouseholdTimeBasis,
     pub hours_per_basis: u64,
 }
 
@@ -133,11 +145,16 @@ fn multiply(left: u64, right: u64) -> Result<u64> {
         .ok_or(MaterialCircuitError::Arithmetic)
 }
 
-fn requirement(commitment: &HouseholdTimeCommitment, cohort: &HouseholdCohort) -> Result<u64> {
+fn requirement(
+    commitment: &HouseholdTimeCommitment,
+    cohort: &HouseholdCohort,
+    eligible: u64,
+) -> Result<u64> {
     multiply(
         match commitment.basis {
-            HouseholdNeedBasis::Persons => cohort.persons,
-            HouseholdNeedBasis::Households => cohort.households,
+            HouseholdTimeBasis::Persons => cohort.persons,
+            HouseholdTimeBasis::Households => cohort.households,
+            HouseholdTimeBasis::EligiblePersons => eligible,
         },
         commitment.hours_per_basis,
     )
@@ -332,8 +349,8 @@ fn validate_policies(
         {
             return Err(MaterialCircuitError::HouseholdTimeInvariant);
         }
-        requirement(&policy.protected, cohort)?;
-        requirement(&policy.routine_provisioning, cohort)?;
+        requirement(&policy.protected, cohort, eligible)?;
+        requirement(&policy.routine_provisioning, cohort, eligible)?;
     }
     Ok(())
 }
@@ -376,11 +393,11 @@ fn validate_receipts(
             .endowment_hours
             .checked_sub(row.attended_hours)
             .ok_or(MaterialCircuitError::HouseholdTimeInvariant)?;
-        let protected_request = requirement(&policy.protected, cohort)?;
+        let protected_request = requirement(&policy.protected, cohort, eligible)?;
         let after_protected = after_attendance
             .checked_sub(row.protected_hours)
             .ok_or(MaterialCircuitError::HouseholdTimeInvariant)?;
-        let mut maximum_unpaid = requirement(&policy.routine_provisioning, cohort)?;
+        let mut maximum_unpaid = requirement(&policy.routine_provisioning, cohort, eligible)?;
         for burden in &policy.unmet_burdens {
             let need = needs
                 .get(&(policy.principal_id, burden.good_id, burden.unit_id))
@@ -396,7 +413,8 @@ fn validate_receipts(
             || sum(&[row.protected_hours, row.protected_unresolved_hours])? != protected_request
             || row.protected_hours != protected_request.min(after_attendance)
             || row.unpaid_allocated_hours != row.unpaid_requested_hours.min(after_protected)
-            || row.unpaid_requested_hours < requirement(&policy.routine_provisioning, cohort)?
+            || row.unpaid_requested_hours
+                < requirement(&policy.routine_provisioning, cohort, eligible)?
             || row.unpaid_requested_hours > maximum_unpaid
         {
             return Err(MaterialCircuitError::HouseholdTimeInvariant);
@@ -557,10 +575,10 @@ fn close_household(
     let mut available = endowment
         .checked_sub(attendance)
         .ok_or(MaterialCircuitError::HouseholdTimeInvariant)?;
-    let protected = requirement(&policy.protected, cohort)?;
+    let protected = requirement(&policy.protected, cohort, eligible)?;
     let protected_allocated = protected.min(available);
     available -= protected_allocated;
-    let mut unpaid = requirement(&policy.routine_provisioning, cohort)?;
+    let mut unpaid = requirement(&policy.routine_provisioning, cohort, eligible)?;
     for burden in &policy.unmet_burdens {
         let missing = unmet
             .get(&(policy.principal_id, burden.good_id, burden.unit_id))

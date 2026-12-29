@@ -208,10 +208,13 @@ impl WayneNationPolicy {
     }
 }
 
-/// The `[nations]` table the game opens with. How employers treat each nation (ADR482) says nothing of who belongs to
+/// The `[nations]` table the game opens with. How employers treat each nation (ADR482), the
+/// settlers' militia (ADR481) and the county's contracts with a council of owners (ADR484) say nothing of who belongs to
 /// it, so those keys are left out.
 fn game_table() -> WayneNationPolicy {
-    const HIRING: [&str; 6] = [
+    const BESIDE: [&str; 8] = [
+        "council",
+        "militia",
         "called_bps",
         "called_with_record_bps",
         "let_go_bps",
@@ -226,11 +229,11 @@ fn game_table() -> WayneNationPolicy {
     .expect("the game's defines");
     let mut nations = game.remove("nations").expect("the game's nations");
     let table = nations.as_table_mut().expect("a table");
-    table.retain(|key, _| !HIRING.contains(&key));
+    table.retain(|key, _| !BESIDE.contains(&key));
     let rows = table.get_mut("nation").and_then(toml::Value::as_array_mut);
     for row in rows.expect("its rows") {
         let row = row.as_table_mut().expect("a row");
-        row.retain(|key, _| !HIRING.contains(&key));
+        row.retain(|key, _| !BESIDE.contains(&key));
     }
     nations.try_into().expect("a table the ledger admits")
 }

@@ -7,6 +7,7 @@
 
 use babylon_graph::substrate::{GraphSubstrate, NodeId};
 use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
+use babylon_kernel::opposition::Sides;
 use babylon_tick::labour_access::{self, Cause, Holder};
 use serde::{Deserialize, Serialize};
 use std::result::Result as StdResult;
@@ -25,8 +26,8 @@ pub struct HomeMeasures {
     pub needs_paid_micros: u64,
     /// The counties' people who went without a needed good.
     pub went_without: u64,
-    /// The imperial rent of every class of the country, in millionths of an hour.
-    pub rent_micro_hours: u64,
+    /// The imperial rent of every class of the country, in hours.
+    pub rent_hours: u64,
 }
 
 /// Who holds a region's government (ADR333 W4, ADR334 V1).
@@ -68,6 +69,24 @@ pub struct RegionStanding {
     pub aid_hours: u64,
     /// The hours of police that its government's taxes paid for. Not public.
     pub police_hours: u64,
+}
+
+impl RegionStanding {
+    /// The region's rulers against its movement (ADR420 R3): police hours times the hours back against the
+    /// movement's hours times the hours given. Where B leads, a region whose rulers live on a cut breaks away
+    /// (`imperial-rent/labour-access`). Hours back never count for more than the hours given, as in that rule.
+    #[must_use]
+    pub const fn sides(&self) -> Sides {
+        let back = if self.hours_back < self.hours_given {
+            self.hours_back
+        } else {
+            self.hours_given
+        };
+        Sides {
+            a: self.police_hours as u128 * back as u128,
+            b: self.movement_hours as u128 * self.hours_given as u128,
+        }
+    }
 }
 
 /// A region's limit: when it began, and how things stood in the region's last open period.
@@ -143,7 +162,7 @@ fn region(graph: &impl GraphSubstrate, node: NodeId) -> Result<RegionAbroad> {
                 at_work: read(labour_access::OPEN_AT_WORK)?,
                 needs_paid_micros: read(labour_access::OPEN_NEEDS_PAID)?,
                 went_without: read(labour_access::OPEN_WENT_WITHOUT)?,
-                rent_micro_hours: read(labour_access::OPEN_RENT)?,
+                rent_hours: read(labour_access::OPEN_RENT)?,
             },
             cause: match read(labour_access::CAUSE)? {
                 0 => None,
@@ -214,7 +233,7 @@ pub(crate) fn read(graph: &impl GraphSubstrate, period: u64) -> Result<Option<Ab
             at_work: whole(graph, country, labour_access::AT_WORK)?,
             needs_paid_micros: whole(graph, country, labour_access::NEEDS_PAID)?,
             went_without: whole(graph, country, labour_access::WENT_WITHOUT)?,
-            rent_micro_hours: rent,
+            rent_hours: rent,
         },
         regions,
     }))

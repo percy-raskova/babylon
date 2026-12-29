@@ -14,8 +14,11 @@ pub use physical_routes::{PhysicalRouteError, PhysicalRouteIndex};
 #[path = "production_observation/snapshot.rs"]
 mod snapshot;
 
+mod stock_cover;
+
 mod work_change;
 
+pub use stock_cover::stock_cover_lines;
 pub use work_change::{work_change_lines, WorkChangeScope};
 
 pub use snapshot::{

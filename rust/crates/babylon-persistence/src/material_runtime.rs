@@ -41,6 +41,9 @@ mod diagnostics_tests;
 mod city_pd_bail_tests;
 
 #[cfg(test)]
+mod people_there_tests;
+
+#[cfg(test)]
 mod public_debt_tests;
 
 #[cfg(test)]
@@ -68,10 +71,9 @@ mod city_pd_odds_tests;
 mod common_land_tests;
 
 #[cfg(test)]
-mod company_cash_floor_tests;
-
-#[cfg(test)]
 mod maintenance_tests;
+#[cfg(test)]
+mod organization_locals_tests;
 
 #[cfg(test)]
 mod wayne_playthrough_tests;

@@ -33,8 +33,9 @@ use uuid::Uuid;
 
 /// The stable graph digest of the shipped national world, computed at 8af0c363 before ADR342.
 /// The Minor Outlying Islands opening with nobody (ADR473) then moved it.
+/// A business now acts as an organization and carries its cost of money and order (ADR420 and ADR421).
 const SHIPPED_GRAPH_DIGEST: &str =
-    "1574e4ad948c35e76ccd084b65656ddb240f53e181d214c8c543c03d3a24e295";
+    "a9583c459826221c7c7839a223d1fa73a6e24572409fcd743550a1989188dd57";
 
 const DEFINES: &[u8] = include_bytes!("../../../../../content/scenarios/national/defines.toml");
 
@@ -120,13 +121,13 @@ fn the_class_declarations_are_the_company_declarations_and_the_class_block() {
     let class = std::str::from_utf8(preset::CLASS_STRUCTURE).expect("text");
     let widened = company
         .replace(
-            "PARTICIPANT_BODY COMPANY))",
-            "PARTICIPANT_BODY COMPANY CLASS_BODY REGION COUNTRY LANDLORD HOUSING_COURT LAND PRISON))",
+            "PARTICIPANT_BODY))",
+            "PARTICIPANT_BODY CLASS_BODY REGION COUNTRY LANDLORD HOUSING_COURT LAND PRISON))",
         )
         .replace(
-            "(defvocabulary HyperedgeType (ORGANIZATION_BODY))",
+            "(defvocabulary HyperedgeType (ORGANIZATION_BODY COALITION))",
             concat!(
-                "(defvocabulary HyperedgeType (ORGANIZATION_BODY WORKFORCE OWNERS CLASS",
+                "(defvocabulary HyperedgeType (ORGANIZATION_BODY COALITION WORKFORCE OWNERS CLASS",
                 " TENANCY HOLDERS MORTGAGE HOLDING))"
             ),
         );
@@ -142,7 +143,7 @@ fn the_class_declarations_are_the_company_declarations_and_the_class_block() {
 /// The household node of each principal, and the staffing cells summed per (workplace, household).
 struct Expected {
     homes: BTreeMap<String, EconomicLocation>,
-    cells: BTreeMap<(String, String), (u64, u64)>,
+    cells: BTreeMap<(String, String), u64>,
 }
 
 fn expected(catalog: &CapturedEconomicCatalog) -> Expected {
@@ -163,9 +164,7 @@ fn expected(catalog: &CapturedEconomicCatalog) -> Expected {
             .to_owned();
         for member in &pool.members {
             let home = by_principal[&member.member.household_id()].clone();
-            let cell: &mut (u64, u64) = cells.entry((workplace.clone(), home)).or_default();
-            cell.0 += member.employed;
-            cell.1 += member.reserve;
+            *cells.entry((workplace.clone(), home)).or_default() += member.employed;
         }
     }
     Expected { homes, cells }
@@ -244,14 +243,14 @@ fn the_setting_on_seeds_workforces_owners_and_six_classes_per_place() {
         let workplace = names[business[0]].clone();
         for member in members.iter().filter(|m| **m != *business[0]) {
             let home = names[member].clone();
-            let (employed, reserve) = expected.cells[&(workplace.clone(), home)];
+            let employed = expected.cells[&(workplace.clone(), home)];
             #[allow(
                 clippy::cast_precision_loss,
                 reason = "staffing counts are exact in f64"
             )]
-            let (employed, reserve) = (employed as f64, reserve as f64);
+            let employed = employed as f64;
             assert!((read(&graph, edge, *member, "workforce/employed") - employed).abs() < 0.5);
-            assert!((read(&graph, edge, *member, "workforce/reserve") - reserve).abs() < 0.5);
+            assert!(read(&graph, edge, *member, "workforce/left-out").abs() < f64::EPSILON);
             assert!(read(&graph, edge, *member, "workforce/hours").abs() < f64::EPSILON);
             assert!(read(&graph, edge, *member, "workforce/wages").abs() < f64::EPSILON);
             seen += 1;
@@ -267,7 +266,7 @@ fn the_setting_on_seeds_workforces_owners_and_six_classes_per_place() {
         let members = graph.members_of(edge).expect("members");
         let companies = members
             .iter()
-            .filter(|m| graph.node_type_of(**m).expect("exists") == "COMPANY")
+            .filter(|m| graph.node_type_of(**m).expect("exists") == "ORGANIZATION")
             .count();
         assert_eq!(companies, 1, "an OWNERS hyperedge holds one company");
         assert!(members.len() > 1, "an OWNERS hyperedge holds its owners");
@@ -323,8 +322,10 @@ fn the_setting_on_seeds_workforces_owners_and_six_classes_per_place() {
                 "class/hours",
                 "class/income",
                 "class/hours-commanded",
-                "class/hours-unknown",
-                "class/units-unmeasured",
+                "class/liberal",
+                "class/revolutionary",
+                "class/fascist",
+                "class/stranded",
             ] {
                 assert!(
                     read(&graph, edge, member, field).abs() < f64::EPSILON,

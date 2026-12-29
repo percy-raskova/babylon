@@ -10,7 +10,9 @@ use crate::national_counties::NationalCountyReference;
 use crate::national_economy::companies::{CompanyCapture, CompanyFinances};
 use crate::national_economy::grain::NationalGenerationWitness;
 use crate::national_economy::homes::HomesOpening;
-use crate::national_economy::{GameAbroadPolitics, GameLand, GamePrisons, NationalGamePolicy};
+use crate::national_economy::{
+    GameAbroadPolitics, GameLand, GamePrisons, NationalGamePolicy, ValueOpening,
+};
 use crate::national_economy::{NationalAidCapture, NationalSupportClaimant};
 use crate::national_household_allocation::HouseholdBudgetKey;
 use crate::national_household_refinement::NationalDetailPartition;
@@ -51,6 +53,8 @@ pub(super) struct NationalSources {
     pub(super) prisons: Option<GamePrisons>,
     /// Authored foreground identities and counted background cohorts fixed at opening.
     pub(super) detail: NationalDetailPartition,
+    /// What the accounts of value against price know of the opening (ADR461); none where the policy keeps no accounts of it.
+    value: Option<ValueOpening>,
     cohorts: NationalCohortReference,
     /// The pay table: `Some` exactly under `TradeSet::Twelve`.
     pay: Option<NationalTradePayReference>,
@@ -126,14 +130,11 @@ impl NationalSources {
         )
         .map_err(|_| EconomicCatalogError::Source(Kind::NationalTransport))?;
 
-        let ages = if policy.household_lifecycle.is_some() {
-            Some(
-                NationalAgeReference::decode_captured(b(Kind::NationalAges)?, &counties)
-                    .map_err(|_| EconomicCatalogError::Source(Kind::NationalAges))?,
-            )
-        } else {
-            None
-        };
+        let ages = policy
+            .household_lifecycle
+            .is_some()
+            .then(|| ages(b(Kind::NationalAges)?, &counties))
+            .transpose()?;
         let opening = crate::national_economy::build_national_opening(
             &counties,
             &cohorts,
@@ -166,6 +167,9 @@ impl NationalSources {
                 land: policy.land.clone(),
                 prisons: policy.prisons.clone(),
                 detail: opening.detail,
+                value: policy.value_accounts.as_ref().map(|accounts| {
+                    accounts.open(&opening.opening, policy.abroad_politics.as_ref())
+                }),
                 counties,
                 cohorts,
                 pay,
@@ -192,6 +196,7 @@ impl NationalSources {
             ages: self.ages.as_ref(),
             world: &self.world,
             transport: &self.transport,
+            value: self.value.as_ref(),
         }
     }
 }
@@ -304,4 +309,9 @@ fn validate_declarations(input: &EconomicCatalogInput) -> Result<()> {
         return Err(EconomicCatalogError::Identity);
     }
     Ok(())
+}
+
+fn ages(captured: &[u8], counties: &NationalCountyReference) -> Result<NationalAgeReference> {
+    NationalAgeReference::decode_captured(captured, counties)
+        .map_err(|_| EconomicCatalogError::Source(Kind::NationalAges))
 }

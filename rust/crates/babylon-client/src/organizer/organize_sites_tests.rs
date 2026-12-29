@@ -10,7 +10,7 @@ use crate::organizer::{
     OrganizerInspector,
 };
 use babylon_persistence::runtime_session::{
-    OrganizerAllocation, OrganizerChoice, OrganizerPreview, OrganizerStrikeNotice,
+    OrganizerAllocation, OrganizerChoice, OrganizerPreview, OrganizerStrikeNotice, PeopleThere,
     RuntimeSessionRequest,
 };
 use babylon_practice_contract::{
@@ -235,6 +235,59 @@ fn the_board_opens_where_to_organize_with_what_we_know_of_each_workplace_of_the_
 }
 
 #[test]
+fn each_card_says_whom_the_transfer_misses_there_and_whom_we_met() {
+    let there = |workplace, at_work, left_out, met, came_over| PeopleThere {
+        workplace,
+        at_work,
+        left_out,
+        met,
+        came_over,
+    };
+    let mut app = as_player(fixture(county()));
+    app.world_mut()
+        .resource_mut::<OrganizerClient>()
+        .people_there = vec![
+        there(THERE, 69_600, 19_500, 3_200, 1_008),
+        there(BESIDE, 2_340, 0, 1, 0),
+    ];
+    let text = cards(&app);
+    for line in [
+        "\nThe transfer from abroad misses more people at Wayne County: business_services (3) than anywhere else here: 19,500 of them.\n",
+        "The transfer from abroad misses 19,500 of the 69,600 people there.",
+        "We met 3,200 people there in the last year, and 1,008 came over.",
+        "The transfer from abroad misses nobody who is paid a wage there.",
+        "We met 1 person there in the last year, and nobody came over.",
+    ] {
+        assert!(text.contains(line), "{line}: {text}");
+    }
+    let known = known(&app);
+    assert_lines(
+        &known,
+        &[
+            "The transfer from abroad misses 19,500 of the 69,600 people there.",
+            "We met 3,200 people there in the last year, and 1,008 came over.",
+        ],
+    );
+}
+
+#[test]
+fn where_the_transfer_misses_nobody_the_board_names_no_workplace_for_it() {
+    let mut app = as_player(fixture(county()));
+    app.world_mut()
+        .resource_mut::<OrganizerClient>()
+        .people_there = vec![PeopleThere {
+        workplace: THERE,
+        at_work: 40,
+        left_out: 0,
+        met: 0,
+        came_over: 0,
+    }];
+    let text = cards(&app);
+    assert!(!text.contains("anywhere else here"), "{text}");
+    assert!(!text.contains("We met"), "{text}");
+}
+
+#[test]
 fn the_workplaces_we_do_not_know_are_listed_by_what_their_books_show() {
     let mut app = fixture(county());
     {
@@ -331,7 +384,7 @@ fn a_cut_in_pay_heads_the_list_under_the_place_the_headline_names() {
     );
     let view = &app.world().resource::<OrganizerClient>().view;
     let view = view.as_ref().expect("fixture status");
-    let listed: Vec<_> = organize_sites::places(view)
+    let listed: Vec<_> = organize_sites::places(view, &[])
         .into_iter()
         .map(|place| place.workplace)
         .collect();

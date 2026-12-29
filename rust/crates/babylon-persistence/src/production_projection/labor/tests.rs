@@ -9,9 +9,10 @@ use super::projection;
 use super::projection::{budgets, completed_totals};
 use crate::michigan_economy;
 use crate::production_observation::{CompletedProductionLabor, ProductionLaborAccount};
+use babylon_kernel::currency::Currency;
 use babylon_material_circuit::CapacityReservations;
 use babylon_material_circuit::CapacitySupply;
-use babylon_material_circuit::CircuitAccounting;
+use babylon_material_circuit::{CircuitAccounting, LaborCompensation};
 use babylon_material_circuit::{MaterialCatalog, MaterialCircuitState, ProcessId, SiteId, UnitId};
 use babylon_tick::material_world;
 use babylon_tick::material_world::MaterialTickReceipts;
@@ -36,6 +37,7 @@ fn shared_opening() -> Parts {
         }],
         process_outputs: vec![],
         input_coefficients: vec![],
+        trades: vec![],
         labor_coefficients: vec![],
         commodities: [4, 5]
             .into_iter()
@@ -502,4 +504,60 @@ fn hours_withheld_in_a_strike_stay_on_the_rolls_and_out_of_the_offer() {
     let (before, after) = (closed(&whole), closed(&struck));
     assert_eq!(after.used, before.used);
     assert_eq!(after.unused, before.unused + 5);
+}
+
+/// A strike won sets the workplace's rate before the next period reads one, so that period pays the new rate while
+/// its opening books still hold the old one: the order's receipt accounts for the difference, and nothing else does.
+#[test]
+fn the_period_after_a_won_strike_closes_on_the_rate_that_was_won() {
+    let (mut opening, next, mut receipt, catalog) =
+        committed_pair(crate::production_projection::recurring_fixture::materials());
+    let whole = projection::project_labor_accounts(&catalog, &next, Some(&opening), Some(&receipt))
+        .expect("the fixture projection accepts the authored input");
+    let period = opening.period;
+    let CircuitAccounting::Monetary(economy) = &mut opening.accounting else {
+        panic!("the recurring fixture keeps monetary books");
+    };
+    let (key, won) = economy
+        .employment
+        .iter()
+        .find_map(|row| match row.compensation {
+            LaborCompensation::Wage(rate) => Some(((row.site_id, row.unit_id), rate)),
+            LaborCompensation::WorkingOwner | LaborCompensation::UnpaidFamily => None,
+        })
+        .expect("the fixture pays a wage somewhere");
+    let before = Currency::from_micro_units(won.micro_units() - 1);
+    let mut rows = 0;
+    for row in &mut economy.employment {
+        if (row.site_id, row.unit_id) == key
+            && matches!(row.compensation, LaborCompensation::Wage(_))
+        {
+            row.compensation = LaborCompensation::Wage(before);
+            rows += 1;
+        }
+    }
+    assert_eq!(
+        projection::project_labor_accounts(&catalog, &next, Some(&opening), Some(&receipt)),
+        Err(ProductionProjectionError::History),
+        "a rate that no order set"
+    );
+    receipt.rates.push(babylon_material_circuit::RateReceipt {
+        period,
+        site_id: key.0,
+        unit_id: key.1,
+        old_rate: before,
+        new_rate: won,
+        rows,
+    });
+    assert_eq!(
+        projection::project_labor_accounts(&catalog, &next, Some(&opening), Some(&receipt)),
+        Ok(whole),
+        "the raise changes what an hour is paid, not the hours"
+    );
+    receipt.rates[0].new_rate = before;
+    assert_eq!(
+        projection::project_labor_accounts(&catalog, &next, Some(&opening), Some(&receipt)),
+        Err(ProductionProjectionError::History),
+        "another rate than the one the order set"
+    );
 }

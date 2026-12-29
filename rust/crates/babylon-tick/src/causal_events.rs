@@ -18,26 +18,34 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
 use babylon_material_circuit::{
-    Employer, PayStepReceipt, PublicDebtTerms, SiteId, Stoppage, UnitId,
+    CircuitAccounting, Employer, Employers, PayStepReceipt, PublicDebtTerms, SiteId, Stoppage,
+    UnitId,
 };
 use babylon_practice_contract::{
-    ActEvents, CausalEvent, CountyGovernmentTerms, DecisionKind, EarlierEvent, EventCause,
-    EventCost, EventDecision, EventError, EventId, EventKind, OrganizerActParties, OrganizerChoice,
-    OrganizerCommitment, OrganizerConfig, OrganizerError, OrganizerMeetingReceipt,
-    OrganizerOutcome, OrganizerPeriodJournal, OrganizerPeriodJournalEntries, OrganizerReceipt,
-    OrganizerStrikeTerms, PeriodEvents, PeriodEventsError, StateForces,
+    ActEvents, CausalEvent, CountyGovernmentTerms, DecisionKind, EarlierEvent, EventActor,
+    EventCause, EventCost, EventDecision, EventError, EventId, EventKind, EventTarget,
+    OrganizerActParties, OrganizerChoice, OrganizerCommitment, OrganizerConfig, OrganizerError,
+    OrganizerMeetingReceipt, OrganizerOutcome, OrganizerPeriodJournal,
+    OrganizerPeriodJournalEntries, OrganizerReceipt, OrganizerStrikeTerms, PeriodEvents,
+    PeriodEventsError, StateForces, EMPLOYER_GAVE_WAY, EMPLOYER_REFUSED,
 };
 
+use crate::company_graph;
 use crate::material_world::{MaterialWorldRegister, PayFightOutcomes};
 use crate::pay_step_events;
+use crate::workplace_events::WorkplaceChanges;
 
-/// What a close decided about pay.
+/// What a close decided about pay, and about which workplaces run.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ClosedPay<'a> {
     /// What the pay fight's weighings of the close decided, where the world weighs it.
     pub fight: Option<&'a PayFightOutcomes>,
     /// Each employer's step of pay at the close.
     pub steps: &'a [PayStepReceipt],
+    /// The workplaces the close closed or opened again.
+    pub workplaces: Option<&'a WorkplaceChanges>,
+    /// The scenario that names the companies: each one's id comes from its node there.
+    pub scope: &'a str,
 }
 
 /// The events of the period `next` closed, in append order, and the bodies of
@@ -51,7 +59,7 @@ pub struct ClosedPay<'a> {
 /// receipt stores the ordinals that follow them, then the support that meeting
 /// paid for detained members, then City PD's, then the county's debt and its
 /// government's, then the pay fight's, then the steps of pay at the workplaces of the organization's
-/// county. A step elsewhere is no event: a close of the country moves pay at thousands of workplaces, and
+/// county and the ones closed or opened again there. A step elsewhere is no event: a close of the country moves pay at thousands of workplaces, and
 /// the successor holds each one's new rate.
 ///
 /// A meeting's answer names the liberal act the meeting before recorded, and a
@@ -196,7 +204,7 @@ pub fn material_period_events_with_debt(
 }
 
 /// Appends what the close decided about pay: the pay fight's outcomes, then the steps of pay at the
-/// workplaces of the organization's county. Returns the call an outcome cites, where it was put in an
+/// workplaces of the organization's county, then the ones closed or opened again there. Returns the call an outcome cites, where it was put in an
 /// earlier period.
 fn push_pay_events(
     opening: &MaterialWorldRegister,
@@ -223,7 +231,7 @@ fn push_pay_events(
                 period: called,
             });
         }
-        for event in pay_fight_events(outcomes, call, period, *ordinal)? {
+        for event in pay_fight_events(outcomes, call, pay.scope, period, *ordinal)? {
             push(events, ordinal, event)?;
         }
     }
@@ -232,15 +240,33 @@ fn push_pay_events(
         .into_iter()
         .flat_map(crate::material_world::county_places)
         .collect();
+    let employers = match &next.state().accounting {
+        CircuitAccounting::Monetary(economy) => Employers::of(economy),
+        CircuitAccounting::PhysicalControl => Employers::default(),
+    };
     for step in pay
         .steps
         .iter()
         .filter(|step| county.contains(&(step.site_id, step.unit_id)))
     {
-        let ActEvents { act, outcome } = pay_step_events::pay_step_events(step, *ordinal)?;
+        let ActEvents { act, outcome } = pay_step_events::pay_step_events(
+            step,
+            employer(pay.scope, employers.at(step.site_id))?,
+            *ordinal,
+        )?;
         push(events, ordinal, act)?;
         if let Some(outcome) = outcome {
             push(events, ordinal, outcome)?;
+        }
+    }
+    if let Some(changes) = pay.workplaces {
+        for event in changes.events(
+            &county,
+            |site| employer(pay.scope, employers.at(site)),
+            period,
+            *ordinal,
+        )? {
+            push(events, ordinal, event)?;
         }
     }
     Ok(earlier)
@@ -249,21 +275,22 @@ fn push_pay_events(
 /// The pay fight's outcomes of the close of `period` (ADR323), each caused by
 /// `call`, the event of the act that put the organization's call.
 ///
-/// The events take `ordinal` onward in the weighings' own order: each employer
-/// that gave way (PF7) with the rate order it wrote, by workplace and unit;
-/// the call that ended as won (PF11), caused also by its employer giving way;
+/// The events take `ordinal` onward in the weighings' own order: the act of each
+/// employer that gave way (PF7) with the rate order it wrote, by workplace and
+/// unit; the act of each that refused, in the same order; the call that ended as won (PF11), caused also by its employer giving way;
 /// then each household's decision for the next period (PF5), by workplace,
 /// unit and household.
 ///
 /// # Errors
 ///
-/// Returns [`EventError::InputMismatch`] for an employer that gave way at
-/// another close, a decision for a period other than the next, or a call
+/// Returns [`EventError::InputMismatch`] for an employer that answered at
+/// another close or has no id in `scope`, a decision for a period other than the next, or a call
 /// ended where no employer gave way, and [`EventError::Arithmetic`] when the
 /// ordinals run out.
 pub fn pay_fight_events(
     outcomes: &PayFightOutcomes,
     call: EventId,
+    scope: &str,
     period: u64,
     ordinal: u32,
 ) -> Result<Vec<CausalEvent>, EventError> {
@@ -277,21 +304,37 @@ pub fn pay_fight_events(
             return Err(EventError::InputMismatch);
         }
         let place = place_name(row.site_id, row.unit_id);
-        let employer = match row.employer {
-            Employer::Company(company) => format!("Company/{}", hex(company.as_bytes())),
-            Employer::Owners(_) => "Owners".to_owned(),
-        };
-        let event = outcome(
-            vec![EventCause::Event(call)],
+        let event = employer_answer(
+            employer(scope, row.employer)?,
+            (row.site_id, row.unit_id),
+            call,
             vec![
-                format!("pay-fight/GaveWay/{place}/{employer}"),
+                format!("{EMPLOYER_GAVE_WAY}/{place}"),
                 format!("pay-fight/RateOrder/{place}/{}", row.rate.micro_units()),
             ],
-            period,
-            following(ordinal, events.len())?,
+            (period, following(ordinal, events.len())?),
         );
         gave_way_events.insert((row.site_id, row.unit_id), event.event_id());
         events.push(event);
+    }
+    let mut refused: Vec<_> = outcomes.refused.iter().collect();
+    refused.sort_by_key(|row| (row.site_id, row.unit_id));
+    for row in refused {
+        if row.period != period {
+            return Err(EventError::InputMismatch);
+        }
+        events.push(employer_answer(
+            employer(scope, row.employer)?,
+            (row.site_id, row.unit_id),
+            call,
+            vec![format!(
+                "{EMPLOYER_REFUSED}/{}/{}/{}",
+                place_name(row.site_id, row.unit_id),
+                row.count.micro_units(),
+                row.year_of_ask.micro_units()
+            )],
+            (period, following(ordinal, events.len())?),
+        ));
     }
     if let Some(ended) = outcomes.ended {
         let won = gave_way_events
@@ -333,6 +376,39 @@ pub fn pay_fight_events(
         ));
     }
     Ok(events)
+}
+
+/// The actor that answers for a workplace in `scope`.
+fn employer(scope: &str, employer: Employer) -> Result<EventActor, EventError> {
+    company_graph::employer_actor(scope, employer).ok_or(EventError::InputMismatch)
+}
+
+/// An employer's answer to `call`, an act done to the workplace struck, filed at the period and
+/// ordinal `at`.
+fn employer_answer(
+    actor: EventActor,
+    (site, unit): (SiteId, UnitId),
+    call: EventId,
+    writes: Vec<String>,
+    (period, ordinal): (u64, u32),
+) -> CausalEvent {
+    CausalEvent {
+        kind: EventKind::Act,
+        actor: Some(actor),
+        cell: None,
+        practice: None,
+        target: Some(EventTarget::Workplace {
+            site_id: site.as_bytes(),
+            unit_id: unit.as_bytes(),
+        }),
+        site: None,
+        causes: vec![EventCause::Event(call)],
+        draws: vec![],
+        writes,
+        cost: EventCost::default(),
+        period,
+        ordinal,
+    }
 }
 
 /// What the engine wrote, with no actor, cost or act field.

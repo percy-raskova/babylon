@@ -8,7 +8,7 @@ use super::counties;
 use super::saved_readings::{self, FrameReadings, ReadingsFounding};
 use super::saved_view::{Making, Reading, Staged};
 use super::{
-    CompanyDraws, ObserverCountyEconomy, ObserverEconomyError, ObserverEconomySnapshot,
+    CompanyOrders, ObserverCountyEconomy, ObserverEconomyError, ObserverEconomySnapshot,
     ObserverVisibility, SavedViews,
 };
 use crate::company_statements::CompanyOpening;
@@ -16,6 +16,7 @@ use crate::economic_catalog::{
     CapturedEconomicCatalog, EconomicProjectionView, EconomicSourceView,
 };
 use crate::economic_flows::FoundingAccounts;
+use crate::graph_keyframe::GraphNodeView;
 use crate::identity::CampaignId;
 use crate::michigan_economy;
 use crate::observer_material::ClosedFrame;
@@ -207,8 +208,9 @@ fn readings(founding: &ViewFounding, period: &ClosingPeriod<'_>) -> Result<Frame
             opening: period.session.material(),
             register: period.closing.material().register(),
             receipts: period.receipts,
-            draws: &CompanyDraws::of_choices(&graph.report().choice_receipts)
-                .map_err(|_| INVALID)?,
+            orders: &CompanyOrders::read(
+                GraphNodeView::from(graph.result_stable_graph()).node_f64,
+            )?,
         },
     )
 }

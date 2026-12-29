@@ -107,6 +107,36 @@ fn typed_nodes_edges_and_native_membership_equal_authored_instances() {
 }
 
 #[test]
+fn a_seeded_opening_keeps_to_the_room_its_declarations_give() {
+    let open = |ceiling: u32| {
+        let declarations = DECLARATIONS.replacen(
+            " (defvocabulary EdgeType",
+            &format!(
+                " (manifest growth (ceiling NodeType/SOCIAL_CLASS :ceiling {ceiling}))\n (defvocabulary EdgeType"
+            ),
+            1,
+        );
+        let seed = GraphSeed::try_new(vec![node("a", 1), node("b", 1)], vec![], vec![])
+            .expect("two classes");
+        scenario_seed::load_scenario_with_seed(
+            &declarations,
+            None,
+            &seed,
+            &mut HypergraphStore::new(),
+        )
+        .map(|loaded| {
+            loaded
+                .room
+                .row("NodeType/SOCIAL_CLASS")
+                .map(|row| row.ceiling)
+        })
+        .map_err(|error| error.to_string())
+    };
+    assert_eq!(open(2), Ok(Some(2)), "two classes fit two");
+    assert!(open(1).is_err_and(|error| error.contains("opens with 2")));
+}
+
+#[test]
 fn captured_seed_refuses_duplicate_authority_and_invalid_literal_domains() {
     assert!(
         GraphSeed::try_new(vec![node("workers", 1), node("workers", 2)], vec![], vec![]).is_err()

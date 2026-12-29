@@ -14,7 +14,7 @@ use super::{OrganizerClient, OrganizerInspector};
 use crate::human_numbers;
 use crate::navigation::{GodMode, Perspective};
 use crate::observer::ObserverSession;
-use babylon_persistence::runtime_session::OrganizerView;
+use babylon_persistence::runtime_session::{OrganizerView, PeopleThere};
 use babylon_practice_contract::{
     OrganizerChoice, OrganizerCountyWorkplace, OrganizerInquiry, OrganizerRefusal,
     OrganizerStrikeForecast, OrganizerStrikeTerms,
@@ -241,12 +241,62 @@ pub(super) fn with_us(households: u128) -> String {
     }
 }
 
+/// The people at `workplace`, where a period has closed.
+fn people_at(people: &[PeopleThere], workplace: OrganizerStrikeTerms) -> Option<PeopleThere> {
+    people
+        .iter()
+        .find(|row| row.workplace == workplace)
+        .copied()
+}
+
+/// Whom the transfer from abroad misses at a workplace, in one sentence (ADR425 C10).
+pub(super) fn left_out(there: &PeopleThere) -> String {
+    let count = human_numbers::grouped;
+    match there.left_out {
+        0 => "The transfer from abroad misses nobody who is paid a wage there.".into(),
+        missed => format!(
+            "The transfer from abroad misses {} of the {} people there.",
+            count(missed.into()),
+            count(there.at_work.into())
+        ),
+    }
+}
+
+/// Whom our members met at a workplace in the last year and who came over, in one sentence; `None` where they met
+/// nobody (ADR425 C10).
+pub(super) fn met(there: &PeopleThere) -> Option<String> {
+    let count = human_numbers::grouped;
+    let people = if there.met == 1 { "person" } else { "people" };
+    (there.met > 0).then(|| {
+        format!(
+            "We met {} {people} there in the last year, and {} came over.",
+            count(there.met.into()),
+            if there.came_over == 0 {
+                "nobody".into()
+            } else {
+                count(there.came_over.into())
+            }
+        )
+    })
+}
+
+/// The workplace where the most people work whom the transfer misses.
+pub(super) fn most_left_out(places: &[Place]) -> Option<(&Place, u64)> {
+    places
+        .iter()
+        .filter_map(|place| Some((place, place.people?.left_out)))
+        .filter(|(_, missed)| *missed > 0)
+        .max_by_key(|(_, missed)| *missed)
+}
+
 /// What we know of a workplace of the county, for its card.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Place {
     pub(super) workplace: OrganizerStrikeTerms,
     pub(super) name: String,
     pub(super) members: Option<u128>,
+    /// The people there and whom the transfer misses, where a period has closed.
+    pub(super) people: Option<PeopleThere>,
     /// Whether we may know the forecast there; `known` is absent then only where the world disclosed none.
     pub(super) disclosed: bool,
     /// What a strike there would do, where we know it.
@@ -256,7 +306,7 @@ pub(super) struct Place {
 }
 
 /// The county's workplaces in the reading's order, each with what we know of it.
-pub(super) fn places(view: &OrganizerView) -> Vec<Place> {
+pub(super) fn places(view: &OrganizerView, people: &[PeopleThere]) -> Vec<Place> {
     known_first(view)
         .into_iter()
         .map(|row| {
@@ -267,6 +317,7 @@ pub(super) fn places(view: &OrganizerView) -> Vec<Place> {
                 workplace: row.workplace,
                 name: row.label.clone(),
                 members: members_at(view, row.workplace),
+                people: people_at(people, row.workplace),
                 disclosed,
                 why_not: known
                     .filter(|_| matches!(verdict, Some((Chance::Loses, _))))
@@ -311,6 +362,7 @@ fn append_forecast(
 fn append_workplace(
     text: &mut String,
     view: &OrganizerView,
+    people: &[PeopleThere],
     workplace: OrganizerStrikeTerms,
     shown: Shown,
 ) {
@@ -335,6 +387,12 @@ fn append_workplace(
         "\n\n{}\nOur members there · {members}\nInvestigated · {investigation}",
         workplace_name(view, workplace)
     );
+    if let Some(there) = people_at(people, workplace) {
+        let _ = write!(text, "\n{}", left_out(&there));
+        if let Some(met) = met(&there) {
+            let _ = write!(text, "\n{met}");
+        }
+    }
     let _ = write!(
         text,
         "\n{}",
@@ -392,7 +450,7 @@ pub(super) fn reading(
         format!("WHAT WE KNOW · period {}", view.period)
     };
     for row in rows {
-        append_workplace(&mut text, view, row.workplace, shown);
+        append_workplace(&mut text, view, &client.people_there, row.workplace, shown);
     }
     if shown == Shown::Full {
         let _ = write!(text, "\n\n{ACTS}\n{}", super::organizing_demand::MEMBERS);

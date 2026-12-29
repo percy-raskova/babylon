@@ -1,0 +1,609 @@
+//! A newcomer who plays decently, on the real tick and in memory: it does what the screens say. It investigates in the
+//! order Where to organize lists the county's workplaces, organizes where an ask is sure to win, calls that ask, and
+//! fights City PD when its own guess of the odds is good enough. One line a period: the order, the organization, the
+//! movement's proof, and how people lean in the country and in Wayne County.
+//!
+//! `cargo test -p babylon-persistence --test national_newcomer_play -- --ignored --nocapture`, with
+//! `BABYLON_TICK_PERIODS` periods, `PLAY_ODDS` the least chance in a hundred it fights at, `PLAY_FIGHT_FROM`, and `PLAY_SITE` the start of the
+//! identity of the one workplace it organizes at.
+use std::cmp::{Ordering, Reverse};
+use std::fmt::Write as _;
+use std::io::Write as _;
+use std::time::Instant;
+
+use babylon_bsl::structural_verbs::CollectingSink;
+use babylon_graph::hypergraph_store::HypergraphStore;
+use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
+use babylon_persistence::economic_catalog::{self, CapturedEconomicCatalog};
+use babylon_persistence::identity::CampaignId;
+use babylon_practice_contract::{
+    EngagementBook, EngagementCard, EngagementLane, EngagementResult, EngagementSetup,
+    OrganizerAllocation, OrganizerChoice, OrganizerCommand, OrganizerCommitment,
+    OrganizerEngagement, OrganizerHearingOffer, OrganizerInquiry, OrganizerMeetingOrder,
+    OrganizerStrikeForecast, OrganizerStrikeTerms, OrganizerView, TreeNodeId, ENGAGEMENT_HAND_MAX,
+    ENGAGEMENT_PLAY_MAX, ENGAGEMENT_UNUSED,
+};
+use babylon_tick::material_replay::MaterialReplaySession;
+use babylon_tick::material_world::{self, StrikeForecastReceipts};
+use babylon_tick::replay_session::ReplayCommitDisposition;
+use uuid::Uuid;
+
+#[path = "support/region_politics.rs"]
+mod region_politics;
+
+type Live = MaterialReplaySession<HypergraphStore>;
+
+const LINE: [&str; 3] = [
+    "social-investigation",
+    "from-the-masses-to-the-masses",
+    "serve-the-people",
+];
+/// The workplaces the player looks at before it settles for the best it knows.
+const LOOKS: usize = 5;
+/// The periods it gives a call that has not won.
+const PATIENCE: u64 = 6;
+/// The readiness it wants before it organizes: enough to reach four households at once.
+const READY: u32 = 4;
+
+fn env<T: std::str::FromStr>(name: &str) -> Option<T> {
+    std::env::var(name).ok().and_then(|text| text.parse().ok())
+}
+
+fn say(line: &str) {
+    let mut out = std::io::stdout().lock();
+    writeln!(out, "{line}").expect("a line is written");
+    out.flush().expect("the line is flushed");
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().fold(String::new(), |mut text, byte| {
+        write!(text, "{byte:02x}").expect("a string takes text");
+        text
+    })
+}
+
+fn admit(live: &Live, choice: OrganizerChoice) -> Result<OrganizerCommitment, String> {
+    let config = live.material().organizer_config().ok_or("no organizer")?;
+    let state = live.material().organizer_state().ok_or("no organizer")?;
+    babylon_practice_contract::admit_organizer(
+        config,
+        state,
+        &OrganizerCommand {
+            meeting: OrganizerMeetingOrder::default(),
+            allocation: OrganizerAllocation::None,
+            campaign_id: config.campaign_id,
+            actor_id: config.controlled_actor_id,
+            authority_id: config.input_authority_id,
+            expected_period: state.period,
+            content_digest: config.content_digest,
+            resource_digest: babylon_practice_contract::organizer_resource_digest()
+                .map_err(|error| format!("{error:?}"))?,
+            nonce: [7; 16],
+            choice,
+        },
+    )
+    .map_err(|error| format!("{error:?}"))
+}
+
+/// What the player sees: the organizer's view, with the forecasts of calls read from the last close.
+fn view(live: &Live, last: Option<&StrikeForecastReceipts>) -> OrganizerView {
+    let register = live.material();
+    let config = register.organizer_config().expect("the organizer");
+    let mut view = babylon_practice_contract::organizer_view(
+        config,
+        register.organizer_state().expect("the organizer"),
+        register.organizer_journal().expect("the organizer"),
+        config.controlled_actor_id,
+    )
+    .expect("the organizer's view");
+    if let Some(last) = last {
+        view.strike_forecast = material_world::strike_forecasts(register, last).unwrap_or_default();
+        view.county_forecast = material_world::county_forecasts(register, last).unwrap_or_default();
+    }
+    view
+}
+
+fn wins(row: &OrganizerStrikeForecast) -> Option<(u16, Reverse<u32>)> {
+    row.asks
+        .iter()
+        .filter_map(|ask| {
+            ask.wins_after
+                .map(|after| (ask.asked_steps, Reverse(after)))
+        })
+        .max()
+}
+
+fn already_won(view: &OrganizerView, workplace: OrganizerStrikeTerms) -> bool {
+    view.won_contracts
+        .iter()
+        .any(|contract| contract.workplace() == workplace && contract.covers(view.period + 1))
+}
+
+/// The strongest hand of the deck by the player's own guess: the State's deck as the county shows it, against dice of
+/// the player's own and never the period's. With the chance in a hundred of coming through.
+fn best_hand(deck: &[EngagementCard], state: &[EngagementCard]) -> (u32, Vec<u8>) {
+    let lane = |lane: EngagementLane| {
+        let mut held: Vec<usize> = (0..deck.len())
+            .filter(|&at| deck[at].lane() == lane)
+            .collect();
+        held.sort_by_key(|&at| Reverse(deck[at].strength.weight()));
+        held
+    };
+    let (street, eyes, word) = (
+        lane(EngagementLane::Street),
+        lane(EngagementLane::Eyes),
+        lane(EngagementLane::Word),
+    );
+    let mut best = (0, Vec::new());
+    for s in 0..=street.len().min(ENGAGEMENT_HAND_MAX) {
+        for e in 0..=eyes.len().min(ENGAGEMENT_HAND_MAX - s) {
+            for w in 0..=word.len().min(ENGAGEMENT_HAND_MAX - s - e) {
+                let hand: Vec<usize> = street[..s]
+                    .iter()
+                    .chain(&eyes[..e])
+                    .chain(&word[..w])
+                    .copied()
+                    .collect();
+                if hand.is_empty() {
+                    continue;
+                }
+                let cards: Vec<EngagementCard> = hand.iter().map(|&at| deck[at]).collect();
+                let mut through = 0_u32;
+                for guess in 0..400_u32 {
+                    let mut key = [0x5a_u8; 32];
+                    key[..4].copy_from_slice(&guess.to_be_bytes());
+                    let setup = EngagementSetup {
+                        movement_hand: cards.clone(),
+                        state_deck: state.to_vec(),
+                        key,
+                    };
+                    through += u32::from(
+                        babylon_practice_contract::replay_engagement(&setup, &[], true)
+                            .ok()
+                            .and_then(|fight| fight.result().map(EngagementResult::came_through))
+                            .unwrap_or(false),
+                    );
+                }
+                if through > best.0 {
+                    best = (
+                        through,
+                        hand.iter()
+                            .filter_map(|&at| u8::try_from(at).ok())
+                            .collect(),
+                    );
+                }
+            }
+        }
+    }
+    (best.0 / 4, best.1)
+}
+
+/// Whether an ask at the workplace is sure to win and is not won yet.
+fn still_to_win(view: &OrganizerView, row: &OrganizerStrikeForecast) -> bool {
+    !already_won(view, row.workplace) && wins(row).is_some()
+}
+
+/// The calls that are sure to win where members work, the largest ask first.
+fn sure_calls(view: &OrganizerView) -> Vec<Wish> {
+    let mut sure: Vec<_> = view
+        .strike_forecast
+        .iter()
+        .filter(|row| !already_won(view, row.workplace))
+        .flat_map(|row| {
+            row.asks.iter().filter_map(|ask| {
+                let after = Reverse(ask.wins_after?);
+                Some((ask.asked_steps, after, row.workplace))
+            })
+        })
+        .collect();
+    sure.sort_by_key(|row| Reverse((row.0, row.1)));
+    sure.into_iter()
+        .map(|(asked_steps, _, at)| {
+            let other = view.other_strike_workplaces.contains(&at);
+            let workplace = other.then_some(at);
+            let call = OrganizerChoice::CallStrike {
+                asked_steps,
+                workplace,
+            };
+            (call, "call an ask that is sure to win")
+        })
+        .collect()
+}
+
+/// The order of Where to organize: what the owner takes for each dollar of wages (ADR406 R5).
+fn by_what_the_owner_takes(a: &OrganizerStrikeForecast, b: &OrganizerStrikeForecast) -> Ordering {
+    let left = a
+        .lost_usual_profit_micros
+        .saturating_mul(b.strikers_pay_micros);
+    left.cmp(
+        &b.lost_usual_profit_micros
+            .saturating_mul(a.strikers_pay_micros),
+    )
+}
+
+/// Growth at one workplace, named by the start of its identity: what a player does who organizes the people the transfer
+/// misses where most of them work, and not where a strike would win.
+fn growth_at(view: &OrganizerView, site: &str) -> Vec<Wish> {
+    let Some(place) = view
+        .county_workplaces
+        .iter()
+        .find(|place| hex(&place.workplace.site_id).starts_with(site))
+    else {
+        return Vec::new();
+    };
+    let workplace = place.workplace;
+    let inquiry = OrganizerInquiry::Workplace(workplace);
+    let known = view
+        .investigated_workplaces
+        .iter()
+        .any(|row| row.workplace == workplace);
+    let ready = view
+        .agitation
+        .is_some_and(|notice| notice.workplace_readiness_after_fade >= READY);
+    if !known {
+        vec![(OrganizerChoice::Inquiry(inquiry), "investigate")]
+    } else if ready {
+        vec![(OrganizerChoice::OrganizeAt { workplace }, "organize")]
+    } else {
+        Vec::new()
+    }
+}
+
+/// Growth: investigate until a workplace is known where an ask is sure to win, or [`LOOKS`] are known, then organize at
+/// the best one known.
+fn growth(view: &OrganizerView) -> Vec<Wish> {
+    if let Some(site) = env::<String>("PLAY_SITE") {
+        return growth_at(view, &site);
+    }
+    let mut wishes = Vec::new();
+    let known = |row: &&OrganizerStrikeForecast| {
+        let mut investigated = view.investigated_workplaces.iter();
+        investigated.any(|other| other.workplace == row.workplace)
+    };
+    let county = view.county_forecast.iter();
+    let sure = county
+        .clone()
+        .filter(known)
+        .any(|row| still_to_win(view, row));
+    if !sure && view.investigated_workplaces.len() < LOOKS {
+        let first = county
+            .clone()
+            .filter(|row| !known(row) && row.strikers_pay_micros > 0)
+            .max_by(|a, b| by_what_the_owner_takes(a, b));
+        wishes.extend(first.map(|row| {
+            let inquiry = OrganizerInquiry::Workplace(row.workplace);
+            (OrganizerChoice::Inquiry(inquiry), "investigate")
+        }));
+    }
+    let ready = view
+        .agitation
+        .is_some_and(|notice| notice.workplace_readiness_after_fade >= READY);
+    if ready {
+        let target = county
+            .chain(&view.strike_forecast)
+            .filter(known)
+            .max_by(|a, b| {
+                let key = |row| (still_to_win(view, row), wins(row));
+                key(a)
+                    .cmp(&key(b))
+                    .then_with(|| by_what_the_owner_takes(a, b))
+            });
+        wishes.extend(target.map(|row| {
+            let workplace = row.workplace;
+            (OrganizerChoice::OrganizeAt { workplace }, "organize")
+        }));
+    }
+    wishes
+}
+
+/// A choice and why the player would make it.
+type Wish = (OrganizerChoice, &'static str);
+
+const HEARING: &str = "the hearing";
+const FIGHT: &str = "a fight";
+
+#[derive(Default)]
+struct Player {
+    heard: bool,
+    since: Option<u64>,
+    fought: Option<u64>,
+    odds: u32,
+}
+
+impl Player {
+    /// What the player would do next, best first, with why.
+    fn wishes(&mut self, live: &Live, view: &OrganizerView) -> Vec<Wish> {
+        let mut wishes = Vec::new();
+        if !self.heard {
+            let minutes = OrganizerHearingOffer::JointMinutes;
+            wishes.push((OrganizerChoice::InviteToHearing(minutes), HEARING));
+        }
+        let catalog = babylon_practice_contract::doctrine_tree_catalog();
+        for slug in LINE {
+            let node = TreeNodeId::new(slug)
+                .ok()
+                .and_then(|id| catalog.get(&id))
+                .expect("the doctrine tree holds the node")
+                .identity();
+            wishes.push((
+                OrganizerChoice::DeclareDoctrine { node },
+                "declare the line",
+            ));
+        }
+        let call = view.strike.and_then(|notice| notice.call);
+        self.since = call.map(|call| self.since.unwrap_or(call.called_period));
+        let stale = |since| view.period.saturating_sub(since) >= PATIENCE;
+        if self.since.is_some_and(stale) {
+            wishes.push((
+                OrganizerChoice::WithdrawStrike,
+                "withdraw a call that has not won",
+            ));
+        }
+        if call.is_none() {
+            wishes.extend(sure_calls(view));
+        }
+        wishes.extend(self.fight(live, view));
+        let site = view
+            .agitation
+            .expect("the organizer agitates")
+            .workplace_cell;
+        let agitate = OrganizerChoice::Agitate { site };
+        if call.is_some() {
+            wishes.push((agitate, "agitate while the call stands"));
+        } else if view
+            .strike_forecast
+            .iter()
+            .any(|row| still_to_win(view, row))
+        {
+            wishes.push((agitate, "ready people for the ask that is sure to win"));
+        }
+        wishes.extend(growth(view));
+        wishes.push((agitate, "agitate"));
+        wishes
+    }
+
+    /// A fight, where the movement has not proven itself and the player's own guess of the odds is good enough.
+    fn fight(&mut self, live: &Live, view: &OrganizerView) -> Option<Wish> {
+        self.odds = 0;
+        let next = view.period + 1;
+        let site = view.agitation?.workplace_cell;
+        let state = live.material().organizer_state()?;
+        let proven = |book: &EngagementBook| book.proven.is_some();
+        if state.engagement.as_ref().is_some_and(proven)
+            || next < env("PLAY_FIGHT_FROM").unwrap_or(12)
+            || self.fought.is_some_and(|last| next < last + 2)
+        {
+            return None;
+        }
+        let offer = live.engagement_offer(site).ok()??;
+        let (odds, picked) = best_hand(
+            &offer.deck,
+            &babylon_practice_contract::state_deck(&offer.state),
+        );
+        self.odds = odds;
+        if odds < env("PLAY_ODDS").unwrap_or(20) {
+            return None;
+        }
+        let mut hand = [ENGAGEMENT_UNUSED; ENGAGEMENT_HAND_MAX];
+        for (slot, at) in hand.iter_mut().zip(picked) {
+            *slot = at;
+        }
+        let engagement = OrganizerEngagement {
+            site,
+            deck: offer.deck_digest,
+            hand,
+            plays: [ENGAGEMENT_UNUSED; ENGAGEMENT_PLAY_MAX],
+            auto: true,
+        };
+        Some((OrganizerChoice::Engage(engagement), FIGHT))
+    }
+
+    fn choose(
+        &mut self,
+        live: &Live,
+        view: &OrganizerView,
+    ) -> Option<(OrganizerCommitment, &'static str)> {
+        let picked = self
+            .wishes(live, view)
+            .into_iter()
+            .find_map(|(choice, why)| admit(live, choice).ok().map(|accepted| (accepted, why)))?;
+        match picked.1 {
+            HEARING => self.heard = true,
+            FIGHT => self.fought = Some(view.period + 1),
+            _ => {}
+        }
+        Some(picked)
+    }
+}
+
+/// How many workplaces Where to organize lists before the first one where an ask is sure to win.
+fn places_before_a_win(view: &OrganizerView) -> Option<usize> {
+    let mut listed: Vec<_> = view
+        .county_forecast
+        .iter()
+        .filter(|row| row.strikers_pay_micros > 0)
+        .collect();
+    listed.sort_by(|a, b| by_what_the_owner_takes(b, a));
+    listed.iter().position(|row| wins(row).is_some())
+}
+
+/// Every forecast of a call in the county: what a period of the stoppage costs the owner and the strikers, in dollars,
+/// and for the largest ask the periods it needs and the periods people would stay out, without the fund and with it.
+fn forecasts(view: &OrganizerView) -> String {
+    let mut rows: Vec<_> = view
+        .county_forecast
+        .iter()
+        .chain(&view.strike_forecast)
+        .collect();
+    rows.sort_by(|a, b| by_what_the_owner_takes(b, a));
+    let mut text = "FORECASTS".to_owned();
+    for row in rows {
+        write!(
+            text,
+            " | {} {} loses {} of pay {}, rate {}, hours {}, stock {:?}:",
+            hex(&row.workplace.site_id[..4]),
+            view.county_workplaces
+                .iter()
+                .find(|place| place.workplace == row.workplace)
+                .map_or("its own", |place| place.label.as_str()),
+            row.lost_profit_micros / 1_000_000,
+            row.strikers_pay_micros / 1_000_000,
+            row.rate_micros_per_hour / 10_000,
+            row.hours,
+            row.finished_goods_bps,
+        )
+        .expect("a string takes text");
+        for ask in row.asks.iter().step_by(2) {
+            write!(
+                text,
+                " {}: needs {:?} out {}/{} of {} deciders;",
+                ask.asked_steps,
+                ask.periods_needed,
+                ask.struck_without_fund,
+                ask.struck_with_fund,
+                ask.deciders.len(),
+            )
+            .expect("a string takes text");
+        }
+    }
+    for place in &view.county_workplaces {
+        if !view
+            .county_forecast
+            .iter()
+            .any(|row| row.workplace == place.workplace)
+        {
+            write!(
+                text,
+                " | {} {} has no forecast",
+                hex(&place.workplace.site_id[..4]),
+                place.label
+            )
+            .expect("a string takes text");
+        }
+    }
+    text
+}
+
+fn organization_line(live: &Live, view: &OrganizerView, odds: u32) -> String {
+    let state = live.material().organizer_state().expect("the organizer");
+    let book = state.organization.as_ref();
+    let members: u64 = book.map_or(0, |book| {
+        book.roster
+            .members()
+            .map(|member| member.slice_households().unwrap_or(1))
+            .sum()
+    });
+    let forecast: Vec<String> = view
+        .strike_forecast
+        .iter()
+        .map(|row| {
+            format!(
+                "{}:{:?}",
+                hex(&row.workplace.site_id[..4]),
+                wins(row).map(|(steps, after)| (steps, after.0))
+            )
+        })
+        .collect();
+    format!(
+        "members {members} held {} proven {:?} odds {odds} call {:?} won {} callable [{}] ready {} | sure wins in the \
+         county {} of {}, the first after {:?}",
+        book.map_or(0, |book| book.detentions.len()),
+        state.engagement.as_ref().and_then(|book| book.proven),
+        view.strike
+            .and_then(|notice| notice.call)
+            .map(|call| (call.called_period, call.asked_steps)),
+        view.won_contracts.len(),
+        forecast.join(" "),
+        view.agitation
+            .map_or(0, |notice| notice.workplace_readiness),
+        view.county_forecast.iter().filter(|row| wins(row).is_some()).count(),
+        view.county_forecast.len(),
+        places_before_a_win(view),
+    )
+}
+
+#[test]
+#[ignore = "a national game played by a newcomer: about a minute a period"]
+fn a_newcomer_plays_the_first_year() {
+    let captured = CapturedEconomicCatalog::capture_national_campaign(
+        economic_catalog::national_game_catalog_input(),
+        CampaignId::from_uuid(Uuid::from_u128(0x0026_1631_7036)),
+    )
+    .expect("the national campaign");
+    let name: String =
+        env("BABYLON_ELECTION_SESSION").unwrap_or_else(|| "adjusted/national-tick".to_owned());
+    let foundation = captured
+        .create_foundation(
+            ReplaySessionId::try_from(name.as_str()).expect("the session"),
+            ReplaySeed::new(319),
+        )
+        .expect("the foundation");
+    say(&format!(
+        "OPENING graph of {} bytes",
+        foundation.graph_foundation().canonical_bytes().len()
+    ));
+    let mut live = foundation.into_session().expect("a typed replay session");
+    let mut player = Player::default();
+    let mut last = None;
+    for period in 1..=env::<u64>("BABYLON_TICK_PERIODS").unwrap_or(48) {
+        let at = Instant::now();
+        let before = view(&live, last.as_ref());
+        let accepted = player.choose(&live, &before);
+        let order = accepted.as_ref().map_or_else(
+            || "none".to_owned(),
+            |(accepted, why)| {
+                format!(
+                    "{why}: {}",
+                    match accepted.command.choice {
+                        OrganizerChoice::OrganizeAt { workplace }
+                        | OrganizerChoice::Inquiry(OrganizerInquiry::Workplace(workplace)) =>
+                            hex(&workplace.site_id[..4]),
+                        OrganizerChoice::CallStrike {
+                            asked_steps,
+                            workplace,
+                        } => format!(
+                            "{asked_steps} steps at {}",
+                            workplace.map_or("own".to_owned(), |w| hex(&w.site_id[..4]))
+                        ),
+                        OrganizerChoice::Engage(fight) => format!("hand {:?}", fight.hand),
+                        _ => String::new(),
+                    }
+                )
+            },
+        );
+        let actions = babylon_practice_contract::organizer_action_batch(
+            live.material().organizer_config().expect("the organizer"),
+            live.material().organizer_state().expect("the organizer"),
+            accepted.as_ref().map(|(accepted, _)| accepted),
+            live.graph_session().session_identity().clone(),
+        )
+        .expect("the period's actions");
+        let tick = live
+            .prepare_advance_with_organizer(
+                &actions,
+                accepted.as_ref().map(|(accepted, _)| accepted),
+            )
+            .expect("the period closes");
+        let receipts = material_world::decode_material_receipts(tick.material().receipt_bytes())
+            .expect("the receipts");
+        last = Some(StrikeForecastReceipts::of(&receipts));
+        drop(receipts);
+        live.commit_prepared_and_publish(&mut CollectingSink::default(), tick, |_, _| {
+            Ok::<_, &str>(ReplayCommitDisposition::Committed)
+        })
+        .expect("the period commits");
+        let after = view(&live, last.as_ref());
+        say(&format!(
+            "NEWCOMER {period}: {order} | {} | {:.0} s",
+            organization_line(&live, &after, player.odds),
+            at.elapsed().as_secs_f64()
+        ));
+        if env::<u64>("PLAY_FORECASTS").is_some() {
+            say(&forecasts(&after));
+        }
+        say(&region_politics::rent_line(&live));
+        for line in region_politics::lines(&live) {
+            say(&line);
+        }
+    }
+}

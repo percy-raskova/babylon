@@ -198,6 +198,7 @@ fn graph_rows(graph: &StableGraphState) -> StableGraphStateRowsInput {
         hyperedge_f64: rows.hyperedge_f64().to_vec(),
         membership_f64: rows.membership_f64().to_vec(),
         membership_currency: rows.membership_currency().to_vec(),
+        cursors: None,
     }
 }
 

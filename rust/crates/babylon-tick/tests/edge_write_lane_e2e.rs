@@ -15,9 +15,8 @@
 //! What these two vectors prove that the unit suite cannot: before T3, an
 //! `update-edge` rule LOADED CLEAN and died at its first admitted tick in
 //! the collect path's refusal arm (the dossier's surprise 6). These run the
-//! real load pipeline AND the real tick — the load-time gate
-//! (`check_no_deferred_shape_verbs`) never covered `update-edge`, so the
-//! full path from content to a moved tick hash is what's actually on trial.
+//! real load pipeline AND the real tick, so the full path from content to a
+//! moved tick hash is what's on trial.
 //!
 //! # Provenance
 //!

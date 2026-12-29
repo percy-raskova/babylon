@@ -20,6 +20,7 @@ use babylon_tick::company_graph;
 use babylon_tick::farmland;
 use babylon_tick::labour_access::{self, Holder};
 use babylon_tick::material_staffing::STANDING_FIELDS;
+use babylon_tick::roster_graph;
 use std::collections::{BTreeMap, BTreeSet};
 use std::result::Result as StdResult;
 
@@ -55,14 +56,29 @@ pub(super) fn node(
         attributes,
     })
 }
+/// The kind of an organization node, by its `OrgKind` member.
+fn organization_kind(member: &str) -> SeedAttribute {
+    SeedAttribute {
+        field: "organization/kind".into(),
+        value: SeedValue::Enum {
+            enum_type: "OrgKind".into(),
+            member: member.to_owned(),
+        },
+    }
+}
+
+/// One organization of kind business for each company (ADR420 R1).
 fn company_nodes(scope: &str, companies: Option<&CompanyCapture>) -> Result<Vec<NodeSeed>> {
     let Some(companies) = companies else {
         return Ok(Vec::new());
     };
-    let fields = company_graph::FIELDS
-        .iter()
-        .map(|field| attribute(field, 0))
-        .collect::<Result<Vec<_>>>()?;
+    let mut fields = vec![
+        organization_kind("BUSINESS"),
+        attribute("organization/county-fips", 0)?,
+    ];
+    for field in company_graph::FIELDS {
+        fields.push(attribute(field, 0)?);
+    }
     companies
         .companies
         .iter()
@@ -70,7 +86,7 @@ fn company_nodes(scope: &str, companies: Option<&CompanyCapture>) -> Result<Vec<
             node(
                 scope,
                 &company_graph::company_key(scope, company.key.id()),
-                "COMPANY",
+                "ORGANIZATION",
                 fields.clone(),
             )
         })
@@ -419,16 +435,13 @@ pub(super) fn national_seed(
             &crate::national_economy::city_pd::actor_key(),
             "ORGANIZATION",
             vec![
-                SeedAttribute {
-                    field: "organization/kind".into(),
-                    value: SeedValue::Enum {
-                        enum_type: "OrgKind".into(),
-                        member: "STATE_APPARATUS".into(),
-                    },
-                },
+                organization_kind("STATE_APPARATUS"),
                 attribute("organization/county-fips", 26163)?,
             ],
         )?);
+    }
+    if sources.companies.is_some() {
+        open_rosters(&mut nodes)?;
     }
     GraphSeed::try_new(nodes, edges, hyperedges).map_err(EconomicCatalogError::from)
 }
@@ -474,6 +487,28 @@ fn append_homes(
             .hyperedges(|principal| names.get(&principal).cloned())
             .map_err(EconomicCatalogError::NationalOpening)?,
     );
+    Ok(())
+}
+
+/// The company graph's declarations hold the rosters and locals (ADR423). The engine counts them each period, so every
+/// organization opens with none.
+fn open_rosters(nodes: &mut [NodeSeed]) -> Result<()> {
+    for node in nodes
+        .iter_mut()
+        .filter(|node| node.node_type == "ORGANIZATION")
+    {
+        node.attributes.push(attribute(roster_graph::MEMBERS, 0)?);
+        // Whether an agreement with a standing partner holds is the engine's to write as each period opens.
+        if [
+            roster_graph::WORKPLACE_COMMITTEE,
+            roster_graph::NEIGHBORHOOD,
+        ]
+        .contains(&node.local_name.as_str())
+        {
+            node.attributes
+                .push(attribute(roster_graph::IN_AGREEMENT, 0)?);
+        }
+    }
     Ok(())
 }
 
@@ -601,19 +636,15 @@ fn validate_organizer_seed(
 }
 fn organizer_actors(config: &OrganizerConfig) -> Vec<OrganizerActor> {
     let mut actors = vec![
-        (
-            config.controlled_actor_id,
-            "wayne-organizing-collective",
-            26163,
-        ),
+        (config.controlled_actor_id, roster_graph::COLLECTIVE, 26163),
         (
             config.workplace_partner.actor_id,
-            "wayne-workplace-committee",
+            roster_graph::WORKPLACE_COMMITTEE,
             26163,
         ),
         (
             config.neighborhood_partner.actor_id,
-            "wayne-neighborhood-contact-group",
+            roster_graph::NEIGHBORHOOD,
             26163,
         ),
         (
@@ -643,13 +674,7 @@ fn organization_nodes(actors: &[OrganizerActor]) -> Result<Vec<NodeSeed>> {
             local_name: (*name).into(),
             node_type: "ORGANIZATION".into(),
             attributes: vec![
-                SeedAttribute {
-                    field: "organization/kind".into(),
-                    value: SeedValue::Enum {
-                        enum_type: "OrgKind".into(),
-                        member: "CIVIL_SOCIETY".into(),
-                    },
-                },
+                organization_kind("CIVIL_SOCIETY"),
                 attribute("organization/county-fips", *county)?,
             ],
         });
@@ -733,13 +758,13 @@ fn ordinary_contacts() -> Vec<EdgeSeed> {
     // Initial ordinary contacts are captured routine relations. Gift consent
     // creates no contact/agreement with an independent aid partner.
     [
-        "wayne-workplace-committee",
-        "wayne-neighborhood-contact-group",
+        roster_graph::WORKPLACE_COMMITTEE,
+        roster_graph::NEIGHBORHOOD,
     ]
     .into_iter()
     .map(|target| EdgeSeed {
         edge_type: "CONTACT".into(),
-        source: "wayne-organizing-collective".into(),
+        source: roster_graph::COLLECTIVE.into(),
         target: target.into(),
         strength: SeedValue::Integer(1),
         attributes: vec![],

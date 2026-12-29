@@ -38,6 +38,7 @@ use super::workforce_receipt;
 use super::AgencyPaidReceipt;
 use super::EngagementOffer;
 use crate::public_venue::AdmittedPublicVenueSource;
+use crate::workplace_events::WorkplaceChanges;
 use babylon_graph::stable_element::StableElementResolver;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::AdjustmentReceipt;
@@ -742,10 +743,7 @@ impl MaterialWorldRegister {
             .as_ref()
             .map(|register| pay_fight::encode(register, completed_tick))
             .transpose()?;
-        let class_hours_bytes = class_hours
-            .as_ref()
-            .map(|register| class_hours::encode(register, catalog, &state))
-            .transpose()?;
+        let class_hours_bytes = class_hours.as_ref().map(class_hours::encode).transpose()?;
         let bytes = register_bytes(
             completed_tick,
             state_bytes,
@@ -1340,10 +1338,7 @@ impl MaterialWorldRegister {
             .pay_fight
             .map(|frame| pay_fight::decode(frame, tick))
             .transpose()?;
-        let class_hours = frames
-            .class_hours
-            .map(|frame| class_hours::decode(frame, catalog, &state))
-            .transpose()?;
+        let class_hours = frames.class_hours.map(class_hours::decode).transpose()?;
         let canonical_length = [
             canonical_state.len(),
             canonical_organizer.len(),
@@ -1400,15 +1395,8 @@ impl MaterialWorldRegister {
             return Err(MaterialWorldError::ClassHours(ClassHoursError::NotKept));
         }
         let transition = babylon_material_circuit::advance_material_circuit(catalog, &self.state)?;
-        let class_hours = self
-            .class_hours
-            .as_ref()
-            .map(|ledger| {
-                crate::class_wage_hours::read_carried(catalog, ledger, &self.state, &transition)
-                    .map(|(_, next)| next)
-                    .map_err(|_| MaterialWorldError::ClassHours(ClassHoursError::Reading))
-            })
-            .transpose()?;
+        // No rule reads the classes on this route, so what they remember stands still.
+        let class_hours = self.class_hours.clone();
         self.prepare_transition(
             catalog,
             transition,
@@ -1525,6 +1513,7 @@ impl MaterialWorldRegister {
             forces: *forces,
             landlords: Vec::new(),
             pay_steps: Vec::new(),
+            workplaces: WorkplaceChanges::default(),
         })
     }
 
@@ -1543,14 +1532,7 @@ impl MaterialWorldRegister {
         let company_portfolios = catalog
             .company_portfolios
             .as_ref()
-            .map(|_| {
-                CompanyPortfolioRegister::observe(
-                    catalog,
-                    &self.state,
-                    transition,
-                    self.company_portfolios.as_ref(),
-                )
-            })
+            .map(|_| CompanyPortfolioRegister::observe(catalog, &self.state, transition))
             .transpose()?;
         // The close spent the orders the section held; it carries the book until the weighings of this close.
         let pay_fight = self
@@ -1737,6 +1719,9 @@ pub struct PreparedMaterialWorld {
     /// Each employer's step of pay at the close (PF4), in site and unit order: what the period's causal
     /// events and its news read. The successor holds the new rates; the steps are no part of its bytes.
     pay_steps: Vec<PayStepReceipt>,
+    /// The workplaces the close closed or opened again: what the period's causal events read. The successor
+    /// holds who is employed; this is no part of its bytes.
+    workplaces: WorkplaceChanges,
 }
 
 impl PreparedMaterialWorld {
@@ -1755,6 +1740,17 @@ impl PreparedMaterialWorld {
     pub(crate) fn with_pay_steps(mut self, pay_steps: Vec<PayStepReceipt>) -> Self {
         self.pay_steps = pay_steps;
         self
+    }
+    /// The candidate with the workplaces its close closed or opened again.
+    #[must_use]
+    pub(crate) fn with_workplace_changes(mut self, workplaces: WorkplaceChanges) -> Self {
+        self.workplaces = workplaces;
+        self
+    }
+    /// The workplaces the close closed or opened again (ADR420).
+    #[must_use]
+    pub const fn workplace_changes(&self) -> &WorkplaceChanges {
+        &self.workplaces
     }
     /// Each employer's step of pay at the close (PF4), in site and unit order; empty where no employer moved
     /// its pay.

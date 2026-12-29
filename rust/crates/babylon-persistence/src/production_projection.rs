@@ -75,6 +75,8 @@ mod aid_projection_tests;
 mod projection;
 
 pub(crate) use outbound::{complete, CompletedPeriod};
+pub(crate) mod value_against_price;
+
 #[cfg(test)]
 pub(crate) use projection::project_material_observation;
 pub(crate) use projection::{project_closing, project_economic_current, ProductionProjectionError};

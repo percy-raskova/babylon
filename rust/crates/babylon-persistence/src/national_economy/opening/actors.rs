@@ -471,13 +471,17 @@ fn process(
     let process_id = ProcessId::from_bytes(content_digest::sha256_of(&identity));
     context.process_id = Some(process_id);
     let output_units = super::quantity(context.planned_batches, recipe.output_units_per_batch)?;
+    let finished = super::stock_for(
+        output_units,
+        builder.policy.finished_stock_bps(context.function),
+    )?;
     let output = builder.commodity(&recipe.output)?;
     let stored_output = matches!(output.kind, CommodityKind::Storable { .. });
     let installation = ProcessInstallation {
         process_id,
         recipe: technique::recipe_id(builder.policy, context.function, context.location)?,
         planned_batches: context.planned_batches,
-        output_buffer: if stored_output { output_units } else { 0 },
+        output_buffer: if stored_output { finished } else { 0 },
     };
     for (key, coefficient) in &recipe.inputs {
         let good = builder.commodity(key)?;
@@ -490,24 +494,19 @@ fn process(
             inputs_cost = super::sum_amount(inputs_cost, super::amount(needed, price)?)?;
         }
         if matches!(good.kind, CommodityKind::Storable { .. }) {
-            let periods = if key == "resource_deposit" {
-                builder.policy.resource_reserve_output_periods
+            let units = if key == "resource_deposit" {
+                super::quantity(needed, builder.policy.resource_reserve_output_periods)?
             } else {
-                builder.policy.opening_input_periods
+                super::stock_for(needed, builder.policy.supplies_target_bps(context.function))?
             };
-            opening_stock.push(stock(
-                builder,
-                key,
-                super::quantity(needed, periods)?,
-                context.price_scale_bps,
-            )?);
+            opening_stock.push(stock(builder, key, units, context.price_scale_bps)?);
         }
     }
     if stored_output {
         opening_stock.push(stock(
             builder,
             &recipe.output,
-            output_units,
+            finished,
             context.price_scale_bps,
         )?);
     }

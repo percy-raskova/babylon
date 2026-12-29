@@ -38,6 +38,7 @@ use babylon_material_circuit::HouseholdNeedBasis;
 use babylon_material_circuit::HouseholdPurchasePolicy;
 use babylon_material_circuit::HouseholdStock;
 use babylon_material_circuit::HouseholdTimeAccounting;
+use babylon_material_circuit::HouseholdTimeBasis;
 use babylon_material_circuit::HouseholdTimeBook;
 use babylon_material_circuit::HouseholdTimeCommitment;
 use babylon_material_circuit::HouseholdTimePolicy;
@@ -443,6 +444,7 @@ pub(crate) fn opening() -> Materials {
             .collect(),
         process_outputs: process_outputs(),
         input_coefficients: input_coefficients(),
+        trades: vec![],
         labor_coefficients: labor_coefficients(),
         commodities: [0, 1, 2]
             .into_iter()
@@ -615,11 +617,11 @@ pub(crate) fn aid_opening(routed: bool) -> Materials {
             eligible_persons: if principal_id == household() { 4 } else { 1 },
             hours_per_eligible_person: 8,
             protected: HouseholdTimeCommitment {
-                basis: HouseholdNeedBasis::Households,
+                basis: HouseholdTimeBasis::Households,
                 hours_per_basis: 2,
             },
             routine_provisioning: HouseholdTimeCommitment {
-                basis: HouseholdNeedBasis::Households,
+                basis: HouseholdTimeBasis::Households,
                 hours_per_basis: 3,
             },
             unmet_burdens: vec![HouseholdUnmetTimeBurden {

@@ -6,8 +6,8 @@ use super::{
 use crate::national_economy::NationalGamePolicy;
 
 use super::{
-    collection_preview, material_preview, AbroadPage, HoldingPage, LandPage,
-    OrganizerCollectionPreview, PrisonsPage,
+    collection_preview, material_preview, AbroadPage, ContradictionsPage, HoldingPage, LandPage,
+    OrganizationLocal, OrganizerCollectionPreview, PeopleThere, PrisonsPage,
 };
 
 use babylon_practice_contract::{
@@ -38,6 +38,7 @@ use babylon_practice_contract::{
     EngagementCard, EngagementResult, EngagementStateSide, OrganizerChoice,
 };
 use babylon_tick::material_world::{EngagementOffer, MaterialTickReceipts};
+use babylon_tick::roster_graph;
 use postgres::Row;
 use std::collections::BTreeSet;
 
@@ -149,6 +150,22 @@ pub struct OrganizerSnapshot {
     /// own, and on a disclosure made from a register alone, which has no graph.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub holding: Option<HoldingPage>,
+    /// The organization's own contradictions as the game measured them at the last close (ADR422). Absent on a
+    /// disclosure made from a register alone, which has no graph.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contradictions: Option<ContradictionsPage>,
+    /// The locals the organization holds, in the order of their workplaces (ADR423). Empty on a disclosure made
+    /// from a register alone, which has no graph.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub locals: Vec<OrganizationLocal>,
+    /// The partners that stand in one coalition with the organization, by their ids, in ascending order (ADR423).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub allies: Vec<u64>,
+    /// The people at each workplace of the county where the organization may organize, and whom the transfer from
+    /// abroad misses there (ADR425). Absent on the wire where there is none: before the first close, for a world
+    /// without the class layer, and on a disclosure made from a register alone, which has no graph.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub people_there: Vec<PeopleThere>,
     /// The engagement the next period would deal at the organization's workplace (Contact).
     /// Absent where the campaign has no agitation terms, and on a disclosure made from a register
     /// alone, which has no replay identity to key the dice with.
@@ -417,6 +434,10 @@ pub(crate) fn captured_organizer_snapshot(
         land: None,
         prisons: None,
         holding: None,
+        contradictions: None,
+        locals: Vec::new(),
+        allies: Vec::new(),
+        people_there: Vec::new(),
         engagement: None,
         view,
         pending,
@@ -441,7 +462,7 @@ fn body_attribution_from_graph(
         return None;
     }
     let actor = resolver
-        .node_handle_by_local_name("wayne-organizing-collective")
+        .node_handle_by_local_name(roster_graph::COLLECTIVE)
         .ok()?;
     let actor_key = resolver.node_key(actor).ok()?.clone();
     let bodies = graph.hyperedges_of(actor, "ORGANIZATION_BODY").ok()?;
@@ -504,7 +525,7 @@ fn project_body(
     let Some(attribution) = attribution else {
         return Ok(OrganizerBodyDisclosure::Unavailable);
     };
-    let Ok(actor) = resolver.node_handle_by_local_name("wayne-organizing-collective") else {
+    let Ok(actor) = resolver.node_handle_by_local_name(roster_graph::COLLECTIVE) else {
         return Ok(OrganizerBodyDisclosure::Unavailable);
     };
     let bodies = graph
@@ -810,6 +831,30 @@ impl DurableMaterialRuntime {
         )?;
         Ok(())
     }
+
+    /// Read the holdings at the same close as the strike fund shown in the view.
+    fn disclose_holding(
+        &self,
+        snapshot: &mut OrganizerSnapshot,
+    ) -> Result<(), RuntimeSessionErrorCode> {
+        let period = snapshot.view.period;
+        snapshot.holding = super::holding::read(
+            self.session().material(),
+            self.session().graph_session().graph(),
+            period,
+            self.closed_fund
+                .as_ref()
+                .and_then(|closed| closed.holding(period)),
+            snapshot
+                .view
+                .strike
+                .as_ref()
+                .and_then(|strike| strike.fund.as_ref()?.closed.as_ref())
+                .map_or(0, |fund| fund.dues_micros),
+        )?;
+        Ok(())
+    }
+
     /// Read the controlled organization and its durable pending ruling.
     /// # Errors
     /// Refuses unavailable authority, stale storage or malformed accepted inputs.
@@ -888,21 +933,19 @@ impl DurableMaterialRuntime {
         snapshot.abroad = super::abroad::read(graph_session.graph(), snapshot.view.period)?;
         snapshot.land = super::land::read(graph_session.graph(), snapshot.view.period)?;
         snapshot.prisons = super::prisons::read(graph_session.graph(), snapshot.view.period)?;
-        let period = snapshot.view.period;
-        snapshot.holding = super::holding::read(
-            register,
-            graph_session.graph(),
-            period,
-            self.closed_fund
-                .as_ref()
-                .and_then(|closed| closed.holding(period)),
-            snapshot
-                .view
-                .strike
-                .as_ref()
-                .and_then(|strike| strike.fund.as_ref()?.closed.as_ref())
-                .map_or(0, |fund| fund.dues_micros),
-        )?;
+        self.disclose_holding(&mut snapshot)?;
+        snapshot.contradictions = Some(super::contradictions::read(self.session())?);
+        snapshot.locals = super::locals::read(self.session())?;
+        snapshot.allies = super::locals::allies(self.session())?;
+        if snapshot.view.period > 0 {
+            snapshot.people_there = super::people_there::read(
+                graph_session.graph(),
+                graph_session.stable_resolver(),
+                self.session().labor(),
+                register.class_hours(),
+                &snapshot.view.county_workplaces,
+            )?;
+        }
         if let Some(terms) = register
             .organizer_config()
             .and_then(|config| config.agitation)

@@ -55,6 +55,27 @@ pub const LOSSES: &[(Loss, LossPlace)] = &[
         ),
         LossPlace::AtSource,
     ),
+    // Work that stores nothing is given where it is done (ADR322 H2).
+    (
+        (End::StoresNothing, "work", Receipt::Production),
+        LossPlace::AtSource,
+    ),
+    (
+        (End::StoresNothing, "work", Receipt::Handling),
+        LossPlace::AtSource,
+    ),
+    (
+        (End::StoresNothing, "work", Receipt::Maintenance),
+        LossPlace::AtSource,
+    ),
+    (
+        (End::StoresNothing, "work", Receipt::Installation),
+        LossPlace::AtSource,
+    ),
+    (
+        (End::StoresNothing, "work", Receipt::Aid),
+        LossPlace::AtSource,
+    ),
     (
         (
             End::UnallocatedServiceExpiry,

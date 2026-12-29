@@ -25,9 +25,7 @@ use crate::material_envelope::{CommittedMaterialTickAttestation, CommittedMateri
 use crate::money_journal::{
     ClosedRecords, ClosedWorld, GameRecords, JournalFounding, RecordedPeriod, RecordsCarry,
 };
-use crate::observer_reader::{
-    ClosedView, ClosingPeriod, CompanyDraws, GameViews, SavedViews, ViewFounding,
-};
+use crate::observer_reader::{ClosedView, ClosingPeriod, GameViews, SavedViews, ViewFounding};
 use crate::production_projection::diagnostics::{self, Stage, Timing};
 use crate::production_projection::history::OrderHistory;
 use crate::production_projection::{self, CompletedPeriod, ProductionProjectionError};
@@ -394,12 +392,7 @@ impl MaterialRuntimeFoundation {
                 Some(graph.stable_resolver()),
             )?;
         }
-        if let Some(class_hours) = source
-            .initial_class_hours(&admitted.catalog, register.state())
-            .map_err(|error| {
-                MaterialRuntimeError::Graph(RustPersistenceRuntimeError::EconomicCatalog(error))
-            })?
-        {
+        if let Some(class_hours) = source.initial_class_hours() {
             register = register.with_class_hours(
                 &admitted.catalog,
                 class_hours,
@@ -465,14 +458,11 @@ impl MaterialRuntimeFoundation {
                 ),
                 None => (None, None, None, None),
             };
-        // The ledger is solved again from the captured opening, so a stored foundation is admitted only with
-        // the ledger its own catalog and state value.
-        let expected_class_hours = match graph_foundation.content_bundle().economic_catalog() {
-            Some(source) => source
-                .initial_class_hours(&catalog, &state)
-                .map_err(|_| MaterialRuntimeError::FoundationMismatch)?,
-            None => None,
-        };
+        // The class layer opens with nothing remembered, exactly where its sources seed it.
+        let expected_class_hours = graph_foundation
+            .content_bundle()
+            .economic_catalog()
+            .and_then(CapturedEconomicCatalog::initial_class_hours);
         if register.state() != &state
             || register.catalog_digest() != catalog.catalog_digest()
             || register.organizer_config() != organizer.as_ref().map(|(config, _)| config)
@@ -2239,7 +2229,6 @@ impl StoredMaterialEnvelope {
 
 /// A fully authenticated committed material tick, never a partial checkpoint read.
 pub(crate) struct StoredMaterialTick<'w> {
-    pub(crate) company_draws: CompanyDraws,
     pub(crate) identity: IdentifiedMaterialTick,
     pub(super) envelope: StoredMaterialEnvelope,
     /// The period's graph: its component digests and node rows, and the whole graph where the
@@ -2846,7 +2835,7 @@ impl CapturedMaterialTick {
         let families_timing = Timing::start(Stage::CheckpointFamilies, tick);
         let (graph_rows, _) = graph.digests().rows()?;
         let events = self.events.admit()?;
-        let (choice_receipt, company_draws) = self.choices.admit()?;
+        let choice_receipt = self.choices.admit()?;
         let families = CommittedTickRowFamilies {
             graph: graph_rows,
             state: semantic_batches::compose_material_state_rows(&material)?,
@@ -2871,7 +2860,6 @@ impl CapturedMaterialTick {
             return Err(MaterialRuntimeError::InvalidCheckpoint);
         }
         Ok(StoredMaterialTick {
-            company_draws,
             identity,
             envelope,
             graph,

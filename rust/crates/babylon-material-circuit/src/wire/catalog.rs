@@ -1,13 +1,13 @@
 //! Canonical immutable-catalog bytes; the digest travels with every state.
 
 use crate::AdjustmentRule;
+use crate::CapacitySupply;
 use crate::MaintenanceBinding;
 use crate::{
     AidMandate, AidTransport, HouseholdNeed, HouseholdTimeCommitment, HouseholdTimePolicy,
     HouseholdWant, MarketClearingPolicy, MaterialCatalogDefinition, MaterialCircuitError,
     ProcessId, ServiceInputPolicy,
 };
-use crate::{CapacitySupply, CompanyConditionOrder};
 
 /// Canonical domain for one immutable material catalog.
 pub const MATERIAL_CATALOG_DOMAIN_BYTES: &[u8] = b"babylon.material-catalog.v2";
@@ -216,6 +216,13 @@ const RESTART_ORDERS_CATALOG_SCHEMA_VERSION: u16 = 54;
 /// other version, then every byte the same catalog writes without it. 51 to 54 are other rules' (ADR466, ADR392 B13
 /// and ADR380 R4).
 const REFUSED_SERVICES_CATALOG_SCHEMA_VERSION: u16 = 55;
+
+/// `company_portfolios`: nothing is drawn for a company's machines (ADR421). The version of the
+/// catalog's own bytes, where it holds the terms companies choose by.
+const COMPANY_RANKING_CATALOG_SCHEMA_VERSION: u16 = 62;
+/// A catalog that names its trades (ADR322 H2, ADR425) writes this version right before
+/// its body's, then every byte the same catalog writes without them, then their rows as the very last tail.
+const TRADES_CATALOG_SCHEMA_VERSION: u16 = 60;
 
 /// The bytes of a market policy's public debt terms, written last where it carries them: the base rate, the step,
 /// the highest rate and the bound's periods as u32; the opening debt as i128; then the count of borrowers as u32 and each
@@ -715,6 +722,9 @@ fn append_tail_versions(
     if shares {
         out.extend_from_slice(&SHARED_CUSTOM_CATALOG_SCHEMA_VERSION.to_be_bytes());
     }
+    if !catalog.trades.is_empty() {
+        out.extend_from_slice(&TRADES_CATALOG_SCHEMA_VERSION.to_be_bytes());
+    }
     (blocks, scales, shares)
 }
 
@@ -733,12 +743,8 @@ pub(crate) fn bytes(catalog: &MaterialCatalogDefinition) -> Result<Vec<u8>, Mate
     {
         out.extend_from_slice(&SPARE_MONEY_CATALOG_SCHEMA_VERSION.to_be_bytes());
     }
-    let version = match catalog
-        .company_portfolios
-        .map(|policy| policy.condition_order)
-    {
-        Some(CompanyConditionOrder::FirstApplicable) => 5,
-        Some(CompanyConditionOrder::HighDemandBeforeSpare) => 4,
+    let version = match catalog.company_portfolios {
+        Some(_) => COMPANY_RANKING_CATALOG_SCHEMA_VERSION,
         None if catalog.company_payouts.is_empty() => CATALOG_SCHEMA_VERSION,
         None => 3,
     };
@@ -783,14 +789,7 @@ pub(crate) fn bytes(catalog: &MaterialCatalogDefinition) -> Result<Vec<u8>, Mate
         }
     }
     if let Some(policy) = &catalog.company_portfolios {
-        for row in policy.rows {
-            for weight in row {
-                out.extend_from_slice(&weight.to_be_bytes());
-            }
-        }
-        out.extend_from_slice(&policy.high_utilization_bps.to_be_bytes());
-        out.push(policy.history_periods);
-        out.extend_from_slice(&policy.modest_expansion_bps.to_be_bytes());
+        out.extend_from_slice(&policy.money_cost_ppm.to_be_bytes());
     }
     if let Some(policy) = &catalog.market_clearing {
         let count = u32::try_from(policy.paying_order.len())
@@ -832,6 +831,15 @@ fn append_tails(
     }
     append_mechanization(out, catalog)?;
     append_public_debt(out, catalog)?;
+    append_trades(out, catalog)?;
+    append_kept_to_own_maker(out, catalog)
+}
+
+/// The processes that keep to their own maker of machines while the way to it is open (ADR465), where any do.
+fn append_kept_to_own_maker(
+    out: &mut Vec<u8>,
+    catalog: &MaterialCatalogDefinition,
+) -> Result<(), MaterialCircuitError> {
     let kept = kept_to_own_maker(catalog);
     if kept.is_empty() {
         return Ok(());
@@ -844,4 +852,33 @@ fn append_tails(
             b.extend_from_slice(&process.as_bytes());
         },
     )
+}
+
+/// The trades: their count as u32, then for each whether it stands in the accounts of labour (one byte) and the part
+/// of its hours that makes value (u16, zero where it does not), whether it sells a service (one byte), the pay of
+/// each part of a workplace's people (their count as u32, then each as u32) and its workplaces (their count as u32,
+/// then each).
+fn append_trades(
+    out: &mut Vec<u8>,
+    catalog: &MaterialCatalogDefinition,
+) -> Result<(), MaterialCircuitError> {
+    if catalog.trades.is_empty() {
+        return Ok(());
+    }
+    let count = |rows: usize| u32::try_from(rows).map_err(|_| MaterialCircuitError::WireLimit);
+    out.extend_from_slice(&count(catalog.trades.len())?.to_be_bytes());
+    for trade in &catalog.trades {
+        out.push(u8::from(trade.making_bps.is_some()));
+        out.extend_from_slice(&trade.making_bps.unwrap_or(0).to_be_bytes());
+        out.push(u8::from(trade.sells_a_service));
+        out.extend_from_slice(&count(trade.pay.len())?.to_be_bytes());
+        for pay in &trade.pay {
+            out.extend_from_slice(&pay.to_be_bytes());
+        }
+        out.extend_from_slice(&count(trade.sites.len())?.to_be_bytes());
+        for site in &trade.sites {
+            out.extend_from_slice(&site.as_bytes());
+        }
+    }
+    Ok(())
 }

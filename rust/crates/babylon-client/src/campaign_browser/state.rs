@@ -1593,6 +1593,7 @@ mod tests {
                 national_observed_contexts: Vec::new(),
                 process_attributions: Vec::new(),
                 workplace_causes: Vec::new(),
+                value_against_price: None,
                 provenance: Vec::new(),
             }),
         }

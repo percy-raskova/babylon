@@ -10,6 +10,7 @@
 //!
 //! This module is pure: it reads no resource and no database.
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use babylon_persistence::national_economy::government::{
@@ -460,6 +461,33 @@ fn nominees_words(nominees: &[Nominee], names: Names<'_>) -> String {
         })
         .collect::<Vec<_>>()
         .join(" · ")
+}
+
+/// The primaries that named us with nobody against us, so that nothing was counted: one sentence for each line.
+pub(super) fn unopposed_result(primary: &PrimaryPage, then: &str, names: Names<'_>) -> Vec<String> {
+    let Known::Held(nominees) = &primary.nominees else {
+        return Vec::new();
+    };
+    let mut seats: BTreeMap<PartyLine, Vec<u16>> = BTreeMap::new();
+    for nominee in nominees {
+        let counted = primary
+            .contests
+            .iter()
+            .any(|row| row.seat == nominee.seat && row.primary == Some(nominee.line));
+        if names.ours == Some(nominee.organization) && !counted {
+            seats.entry(nominee.line).or_default().push(nominee.seat);
+        }
+    }
+    seats
+        .into_iter()
+        .map(|(line, seats)| {
+            format!(
+                "Nobody ran against us in {}'s primary for {}. {then}",
+                line.name(),
+                seat_numbers(&seats).to_lowercase()
+            )
+        })
+        .collect()
 }
 
 /// Each line's nominee for each seat that a primary named, or why they are not held.

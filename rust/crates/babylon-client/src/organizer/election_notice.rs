@@ -83,14 +83,18 @@ pub(super) fn pause_message(period: u64) -> String {
 
 /// How our own races came out in the counts that are news, and what each win brings.
 fn results(page: &CountyGovernmentPage, names: Names<'_>) -> String {
-    let primary = page
+    let ballot = "We stand for it in the general election.";
+    let counted = page
         .primary
         .iter()
-        .filter(|primary| page.period >= primary.news_period)
-        .flat_map(|primary| &primary.contests)
-        .filter_map(|contest| {
-            words::our_result(contest, "We stand for it in the general election.", names)
-        });
+        .filter(|primary| page.period >= primary.news_period);
+    let primary = counted.flat_map(|primary| {
+        primary
+            .contests
+            .iter()
+            .filter_map(|contest| words::our_result(contest, ballot, names))
+            .chain(words::unopposed_result(primary, ballot, names))
+    });
     let general = page
         .general
         .iter()

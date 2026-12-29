@@ -8,7 +8,7 @@ use crate::observer::ObserverSession;
 use crate::organizer::{election_notice, OrganizerClient, OrganizerInspector};
 use babylon_persistence::national_economy::government::{CountyGovernmentPage, GeneralPage, Known};
 use babylon_persistence::runtime_session::RuntimeSessionRequest;
-use babylon_practice_contract::OrganizerElectionBook;
+use babylon_practice_contract::{Nominee, OrganizerElectionBook, PartyLine};
 
 fn news_page() -> CountyGovernmentPage {
     campaign_tests::page(
@@ -136,4 +136,30 @@ fn the_notice_says_first_whether_we_won_our_seat_and_when_we_take_it() {
         LIVE + 1
     );
     assert_eq!(body.lines().nth(2), Some(result.as_str()), "{body}");
+}
+
+/// A primary with one slate counts nothing, so the notice itself tells us that we are on the ballot.
+#[test]
+fn the_notice_says_that_nobody_ran_against_us_in_the_primary() {
+    let mut page = news_page();
+    let ours = page.organization.expect("our organization");
+    let primary = page.primary.as_mut().expect("the fixture's primary");
+    primary.contests.clear();
+    primary.nominees = Known::Held(vec![Nominee {
+        seat: 1,
+        line: PartyLine::SmallerParty,
+        organization: ours,
+    }]);
+    let app = campaign_tests::fixture(Some(page));
+    let body = election_notice::reading(
+        app.world().resource::<OrganizerClient>(),
+        app.world().resource::<ObserverSession>(),
+        Perspective::PlayerKnowledge,
+        GodMode::Off,
+    );
+    assert_eq!(
+        body.lines().nth(2),
+        Some("Nobody ran against us in the smaller party's primary for seat 1. We stand for it in the general election."),
+        "{body}"
+    );
 }

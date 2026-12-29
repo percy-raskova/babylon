@@ -768,7 +768,7 @@ fn government_at(held: &[(u64, HeldGovernment)], at: u64) -> CountyGovernment {
 /// ballot, and the nominee is seated at 53 on the larger party's line.
 #[test]
 fn the_primary_at_47_names_its_nominees_at_48_and_the_general_at_51_seats_them_at_53() {
-    let held = cycle(LARGER, 40, &[44, 46, 47, 48, 51, 52, 53]);
+    let held = cycle(LARGER, 40, &[44, 46, 47, 48, 49, 51, 52, 53]);
     let at_44 = government_at(&held, 44);
     assert_eq!(
         at_44.candidacies,
@@ -822,7 +822,11 @@ fn the_primary_at_47_names_its_nominees_at_48_and_the_general_at_51_seats_them_a
     );
 
     let at_48 = government_at(&held, 48);
-    assert_eq!(at_48.primary, None, "the primary is news");
+    assert_eq!(
+        at_48.primary,
+        Some(primary),
+        "the primary is news, so its count can be read in its news period"
+    );
     assert_eq!(at_48.nominees.len(), 15, "a nominee on each seat's line");
     assert_eq!(
         at_48.nominees[0],
@@ -835,6 +839,10 @@ fn the_primary_at_47_names_its_nominees_at_48_and_the_general_at_51_seats_them_a
     assert!(at_48.nominees[1..]
         .iter()
         .all(|nominee| nominee.organization == INCUMBENTS));
+
+    let at_49 = government_at(&held, 49);
+    assert_eq!(at_49.primary, None, "the news is over");
+    assert_eq!(at_49.nominees, at_48.nominees, "the nominees still stand");
 
     let at_51 = government_at(&held, 51);
     let waiting = at_51

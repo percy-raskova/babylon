@@ -28,13 +28,14 @@ use std::collections::BTreeSet;
 
 use babylon_kernel::replay::RngSeedContext;
 use babylon_practice_contract::{
-    CITY_PD_DETENTION_SCHEMA_VERSION, CityPdCase, CityPdCaseSource, CityPdCaseStatus, CityPdConfig,
-    CityPdDecision, CityPdDecisionReceipt, CityPdDetentionIntent, CityPdDetentionRecord,
-    DETENTION_WEIGHING_ORDER, Detention, DetentionAnswer, DetentionDecision, DetentionHold,
-    DetentionWatch, DocumentedLead, DocumentedParticipant, DocumentedRecord, EventCost,
-    ForceDetentionChoice, ForceDetentionDecision, ForceKind, ForceWeighing, HeldDetention,
-    OrganizationMemberId, OrganizationRoster, OrganizerConfig, OrganizerMeetingReceipt,
-    OrganizerState, PendingDetention, RankedParticipant, StateForces, StateTreeRecord,
+    CityPdCase, CityPdCaseSource, CityPdCaseStatus, CityPdConfig, CityPdDecision,
+    CityPdDecisionReceipt, CityPdDetentionIntent, CityPdDetentionRecord, Detention,
+    DetentionAnswer, DetentionDecision, DetentionHold, DetentionWatch, DocumentedLead,
+    DocumentedParticipant, DocumentedRecord, EventCost, ForceDetentionChoice,
+    ForceDetentionDecision, ForceKind, ForceWeighing, HeldDetention, OrganizationMemberId,
+    OrganizationRoster, OrganizerConfig, OrganizerMeetingReceipt, OrganizerState, PendingDetention,
+    RankedParticipant, StateForces, StateTreeRecord, CITY_PD_DETENTION_SCHEMA_VERSION,
+    DETENTION_WEIGHING_ORDER,
 };
 
 use super::state_tree_turn::StateTreeTurn;
@@ -785,10 +786,10 @@ mod tests {
 
     use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
     use babylon_practice_contract::{
-        DETENTION_LONGEST_PERIODS, DETENTION_WATCH_PERIODS, DetentionAgendaItem, DetentionTerms,
-        DocumentableLead, EventCost, LiberalActKind, MemberRole, OrganizationMember,
-        OrganizerDetentionAnswerBasis, OrganizerDetentionAnswerRow, PUBLIC_ACT_MEMORY_PERIODS,
+        DetentionAgendaItem, DetentionTerms, DocumentableLead, EventCost, LiberalActKind,
+        MemberRole, OrganizationMember, OrganizerDetentionAnswerBasis, OrganizerDetentionAnswerRow,
         PerceivedThreat, StateAdoptionDecision, StateForces, StateTreeMemory, StateTreeRecord,
+        DETENTION_LONGEST_PERIODS, DETENTION_WATCH_PERIODS, PUBLIC_ACT_MEMORY_PERIODS,
     };
 
     use super::super::state_tree_turn;

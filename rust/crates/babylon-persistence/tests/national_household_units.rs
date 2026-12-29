@@ -5303,10 +5303,15 @@ fn a_table_that_does_not_fit_the_opening_is_refused() {
 /// The hours that City PD's office pays its first crew, kept with City PD's books
 /// (D261229-police-are-paid-for-their-offices-first-crew), then moved both. The opening itself, read part by part, is
 /// the same to the byte. City PD's terms gain that one count, and with it their own digest.
+/// What a federal or state office hands back, going to its government
+/// (D261230-what-an-office-hands-back-goes-to-its-government), then moved the foundation's alone. The 316 federal
+/// offices at home are held by the national fund, and 327 of the 328 state offices by their state's places. The other
+/// one is the District of Columbia's, which has one place. Each office is still held whole and for the same sum, and
+/// every other part of the opening is the same to the byte.
 const DEALT_OPENING_CATALOG_DIGEST: &str =
     "91f56b69827510dd0e22fe27f8fa9c891e9c45e3fd5f6208d02589357450fc03";
 const DEALT_OPENING_FOUNDATION_DIGEST: &str =
-    "290b8cc4d1891bb102ecdd87da3adfef158b33ebd4dbe39eb944ab2ac9075849";
+    "9311f2e8bca64e234dabb516fbd78133710021bd5f246fd1ffea6fd52dc3e83e";
 
 /// Task 13, step 1: a side file with no demand row compiles every byte of Task 12's opening, catalog and state.
 #[test]

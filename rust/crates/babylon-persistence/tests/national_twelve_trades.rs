@@ -16,7 +16,7 @@ use babylon_persistence::economic_catalog::{
     SourceArtifactKind as Kind,
 };
 use babylon_persistence::economic_catalog::{
-    CatalogCapacity, EconomicHouseholdSeed, EconomicSiteSeed,
+    CatalogCapacity, EconomicHouseholdSeed, EconomicSiteSeed, EconomicSiteSource,
 };
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::national_cohorts::CohortKey;
@@ -352,6 +352,59 @@ fn all_shares(catalog: &CapturedEconomicCatalog, site: SiteId) -> u64 {
         .into_iter()
         .map(|(_, shares)| shares)
         .sum()
+}
+
+/// What a public workplace can't use goes back to the government whose money it was: its owners are who it pays its
+/// payout to (R261225-police-cuts-and-unused-grants).
+#[test]
+fn what_an_office_hands_back_goes_to_its_government() {
+    let catalog = captured();
+    let fund = AccountId::Public(national_economy::fund_account());
+    let offices: Vec<_> = catalog
+        .opening()
+        .sites
+        .iter()
+        .filter(|site| site.function == EconomicFunction::PublicProvisioning)
+        .filter_map(|site| match &site.source {
+            EconomicSiteSource::Qcew(key) => Some((key.ownership, site)),
+            EconomicSiteSource::Designed {
+                source_ownership, ..
+            } => source_ownership.map(|owner| (owner, site)),
+            EconomicSiteSource::MichiganSector { .. } => None,
+        })
+        .filter(|(_, site)| matches!(site.location, EconomicLocation::County(_)))
+        .collect();
+    let of = |kind| offices.iter().filter(|(own, _)| *own == kind).count();
+    assert!(of(QcewOwnership::FederalGovernment) > 100);
+    assert!(of(QcewOwnership::StateGovernment) > 100);
+    for (government, site) in &offices {
+        assert_eq!(all_shares(catalog, site.site_id), 10_000, "held whole");
+        let from_fund = claim_shares(catalog, site.site_id, fund);
+        let federal = *government == QcewOwnership::FederalGovernment;
+        assert_eq!(from_fund, if federal { 10_000 } else { 0 });
+    }
+    // Wayne's own office pays its own place back, and a state office pays Michigan's places.
+    let wayne = |government| {
+        let (_, site) = offices
+            .iter()
+            .find(|(own, site)| *own == government && site.location == county("26163"))
+            .expect("Wayne has the office");
+        claims(catalog, site.site_id)
+    };
+    let own = wayne(QcewOwnership::LocalGovernment);
+    let [(city, 10_000)] = own[..] else {
+        panic!("Wayne's own office pays its own place back: {own:?}")
+    };
+    assert_ne!(city, fund);
+    let state = wayne(QcewOwnership::StateGovernment);
+    assert!(state.len() > 1, "a state is more than one place");
+    assert!(state.iter().all(|(owner, _)| *owner != fund));
+    // Wayne holds about 1.75 of Michigan's 10 million people.
+    let (_, waynes) = state
+        .iter()
+        .find(|(owner, _)| *owner == city)
+        .expect("Wayne is one of Michigan's places");
+    assert!((1_500..2_000).contains(waynes), "Wayne's part: {waynes}");
 }
 
 /// Wayne's owner households: the principals of the budget keys that carry owner exposure.

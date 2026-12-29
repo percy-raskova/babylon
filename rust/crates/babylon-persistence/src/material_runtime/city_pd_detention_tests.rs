@@ -578,7 +578,7 @@ pub(super) fn join(session: &mut Session, member: OrganizationMember) {
 
 /// The contradictions page as the session's period closed.
 pub(super) fn contradictions_of(session: &Session) -> ContradictionsPage {
-    crate::organizer_runtime::contradictions::read(session).expect("the page reads")
+    crate::organizer_runtime::contradictions::read(session, None).expect("the page reads")
 }
 
 /// Name a supporter of the roster in one more public record, as an act beside the organizer would.

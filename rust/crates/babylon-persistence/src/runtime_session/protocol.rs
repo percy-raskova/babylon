@@ -6,16 +6,17 @@ use super::RuntimeSessionErrorCode;
 use crate::identity::CampaignId;
 use crate::michigan_material::MichiganDeliveryPreset;
 pub use crate::organizer_runtime::{
-    AbroadPage, AgentSheet, Barred, BreakCause, CityPdEncounter, ContradictionsPage, Hold,
-    HoldingCount, HoldingPage, HoldingSide, HomeMeasures, LandPage, LandPlace, LocalAgainstPolice,
-    OrganizationLocal, OrganizerAidCapacity, OrganizerAidFoodPreview, OrganizerAidFunding,
-    OrganizerAidOrdinaryOffer, OrganizerAidPending, OrganizerAidResolution, OrganizerAidRouteStage,
-    OrganizerAidTime, OrganizerAidTransfer, OrganizerAidTransportPreview, OrganizerBodyDisclosure,
-    OrganizerBodyPart, OrganizerBodyScope, OrganizerBodySource, OrganizerCollectionPreview,
-    OrganizerEngagementOffer, OrganizerFight, OrganizerFoodDelivery, OrganizerMaterialAidPreview,
-    OrganizerSnapshot, PeopleThere, PoliceAgainstOrganization, PrisonOrganizing, PrisonRow,
-    PrisonStanding, PrisonsPage, RegionAbroad, RegionHolder, RegionLoss, RegionStanding, SheetAct,
-    SheetActor, SheetOption, StruckWorkplace, WorkplaceWalkout, CITY_PD_ENCOUNTER_SCHEMA_VERSION,
+    AbroadPage, AgentSheet, AskLevel, Barred, BreakCause, Buyers, CITY_PD_ENCOUNTER_SCHEMA_VERSION,
+    CityPdEncounter, ContradictionsPage, Hold, HoldingCount, HoldingPage, HoldingSide,
+    HomeMeasures, LandPage, LandPlace, LocalAgainstPolice, OrganizationLocal, OrganizerAidCapacity,
+    OrganizerAidFoodPreview, OrganizerAidFunding, OrganizerAidOrdinaryOffer, OrganizerAidPending,
+    OrganizerAidResolution, OrganizerAidRouteStage, OrganizerAidTime, OrganizerAidTransfer,
+    OrganizerAidTransportPreview, OrganizerBodyDisclosure, OrganizerBodyPart, OrganizerBodyScope,
+    OrganizerBodySource, OrganizerCollectionPreview, OrganizerEngagementOffer, OrganizerFight,
+    OrganizerFoodDelivery, OrganizerMaterialAidPreview, OrganizerSnapshot, PeopleThere,
+    PoliceAgainstOrganization, PrisonOrganizing, PrisonRow, PrisonStanding, PrisonsPage,
+    RegionAbroad, RegionHolder, RegionLoss, RegionStanding, SheetAct, SheetActor, SheetOption,
+    Standing, StrikeLevels, StruckWorkplace, WorkplaceWalkout,
 };
 pub use babylon_tick::strike_reading::{StrikeEnd, Walkout};
 
@@ -27,9 +28,8 @@ pub use babylon_practice_contract::{
 };
 
 pub use babylon_practice_contract::{
-    band_label, position_name, Band, BandCount, ContactOutcome, ContactPreview,
-    CountyReviewProjection, GroupKind, LedgerLine, LedgerLineKind, PayMode, PositionEarned,
-    PositionKey, PositionView,
+    Band, BandCount, ContactOutcome, ContactPreview, CountyReviewProjection, GroupKind, LedgerLine,
+    LedgerLineKind, PayMode, PositionEarned, PositionKey, PositionView, band_label, position_name,
 };
 
 pub use babylon_practice_contract::{
@@ -46,8 +46,8 @@ pub use babylon_practice_contract::{
 
 // The organizer's screen names the meeting's items, members, kinds and answers.
 pub use babylon_practice_contract::{
-    AgendaItemId, LiberalActKind, MeetingChoice, OrganizationMemberId, OrganizerMeetingNoticeItem,
-    ORGANIZER_MEETING_ORDER_MAX_ITEMS,
+    AgendaItemId, LiberalActKind, MeetingChoice, ORGANIZER_MEETING_ORDER_MAX_ITEMS,
+    OrganizationMemberId, OrganizerMeetingNoticeItem,
 };
 
 // The organizer's screens name a detention and its answer, the cold ties, the strike fund, each stock of
@@ -134,7 +134,7 @@ impl RuntimeSessionPreset {
     pub(super) const fn delivery(self) -> Option<MichiganDeliveryPreset> {
         Some(match self {
             Self::NationalWorld | Self::NationalEconomy | Self::NationalWorldClasses => {
-                return None
+                return None;
             }
             Self::OrganizeInWayne => MichiganDeliveryPreset::OrganizeInWayne,
             Self::Standard => MichiganDeliveryPreset::Standard,
@@ -462,14 +462,18 @@ fn advance_progress_current_wire_is_closed_and_versioned() {
         serde_json::from_str::<serde_json::Value>(valid)
             .expect("the fixture world holds the addressed component")
     );
-    assert!(serde_json::from_str::<RuntimeSessionResponse>(
-        &valid.replace("preparing_commitments", "invented_stage")
-    )
-    .is_err());
-    assert!(serde_json::from_str::<RuntimeSessionResponse>(
-        &valid.replace(r#""resolve_tick":1"#, r#""resolve_tick":1,"percent":50"#)
-    )
-    .is_err());
+    assert!(
+        serde_json::from_str::<RuntimeSessionResponse>(
+            &valid.replace("preparing_commitments", "invented_stage")
+        )
+        .is_err()
+    );
+    assert!(
+        serde_json::from_str::<RuntimeSessionResponse>(
+            &valid.replace(r#""resolve_tick":1"#, r#""resolve_tick":1,"percent":50"#)
+        )
+        .is_err()
+    );
 }
 
 #[test]
@@ -497,10 +501,10 @@ fn the_withdrawal_wire_names_the_ruling_and_is_closed() {
         .is_err(),
         "a withdrawal carries no command"
     );
-    assert!(serde_json::from_str::<RuntimeSessionRequest>(
-        &request.replace("[7,7,7,7,", "[7,7,7,")
-    )
-    .is_err());
+    assert!(
+        serde_json::from_str::<RuntimeSessionRequest>(&request.replace("[7,7,7,7,", "[7,7,7,"))
+            .is_err()
+    );
     assert_eq!(
         serde_json::to_value(RuntimeSessionErrorCode::OrganizerNotPending)
             .expect("the code serializes to JSON"),
@@ -526,10 +530,12 @@ fn the_continuation_wire_names_the_final_tail_and_is_closed() {
         serde_json::to_value(&parsed).expect("the request serializes to JSON"),
         serde_json::from_str::<serde_json::Value>(request).expect("the fixture is JSON")
     );
-    assert!(serde_json::from_str::<RuntimeSessionRequest>(
-        &request.replace(r#""request_id":5"#, r#""request_id":5,"final_period":260"#)
-    )
-    .is_err());
+    assert!(
+        serde_json::from_str::<RuntimeSessionRequest>(
+            &request.replace(r#""request_id":5"#, r#""request_id":5,"final_period":260"#)
+        )
+        .is_err()
+    );
     let response = r#"{"type":"continued","request_id":5,"scope":{"epoch":1,"campaign_id":"00000000-0000-0000-0000-000000000001"},"tail":{"resolve_tick":260,"tick_content_hash":null,"world_hash":null}}"#;
     let parsed: RuntimeSessionResponse =
         serde_json::from_str(response).expect("the current continued wire");

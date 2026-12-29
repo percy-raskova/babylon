@@ -415,7 +415,7 @@ fn the_national_close_weighs_the_organizers_call_and_the_register_is_stored_whol
         Ok::<_, &'static str>(ReplayCommitDisposition::Committed)
     })
     .expect("the close is kept");
-    let page = super::contradictions::read(&live).expect("the contradictions read");
+    let page = super::contradictions::read(&live, None).expect("the contradictions read");
     let [workplaces] = page.owners.as_slice() else {
         panic!("one owner faces a call: {:?}", page.owners);
     };

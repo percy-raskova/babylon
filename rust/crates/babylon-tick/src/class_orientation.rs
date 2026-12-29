@@ -433,19 +433,44 @@ fn visit_hours(pd: &CityPdRegister, period: u64) -> u64 {
         })
 }
 
+/// The paid hours that the forces above City PD spent in `period` on holding the organization's members: the State
+/// Police's, and the federal force's.
+#[must_use]
+pub fn wider_force_hours(pd: &CityPdRegister, forces: &StateForces, period: u64) -> (u64, u64) {
+    let mut hours = (0_u64, 0_u64);
+    for (force, _, spent) in holdings(pd, forces, period) {
+        match force {
+            ForceKind::CityPd => {}
+            ForceKind::StatePolice => hours.0 = hours.0.saturating_add(spent),
+            ForceKind::Federal => hours.1 = hours.1.saturating_add(spent),
+        }
+    }
+    hours
+}
+
 /// Each member a force began to hold in `period`, with the paid hours its force's detention act costs.
 fn detention_hours<'a>(
     pd: &'a CityPdRegister,
     forces: &'a StateForces,
     period: u64,
 ) -> impl Iterator<Item = ([u8; 32], u64)> + 'a {
+    holdings(pd, forces, period).map(|(_, participant, hours)| (participant, hours))
+}
+
+/// The same with the force that holds each.
+fn holdings<'a>(
+    pd: &'a CityPdRegister,
+    forces: &'a StateForces,
+    period: u64,
+) -> impl Iterator<Item = (ForceKind, [u8; 32], u64)> + 'a {
     pd.detention.iter().flat_map(move |record| {
         record
             .held
             .iter()
             .filter(move |row| row.detention.from_period == period)
             .map(move |row| {
-                let price = match row.detention.force.unwrap_or(ForceKind::CityPd) {
+                let force = row.detention.force.unwrap_or(ForceKind::CityPd);
+                let price = match force {
                     ForceKind::CityPd => Some(record.terms.price.hours),
                     ForceKind::StatePolice => forces
                         .state_police
@@ -458,7 +483,11 @@ fn detention_hours<'a>(
                         .and_then(|force| force.detention)
                         .map(|detention| detention.price.hours),
                 };
-                (row.detention.participant_id, price.unwrap_or_default())
+                (
+                    force,
+                    row.detention.participant_id,
+                    price.unwrap_or_default(),
+                )
             })
     })
 }

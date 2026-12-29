@@ -89,7 +89,7 @@ impl ProductionValueAgainstPrice {
                 income: &receipts.income,
                 household_time: &receipts.household_time,
             },
-            &opening.terms,
+            &opening.trades,
         )?;
         Self::by_place(&page, &receipts.money_transfers, opening)
     }

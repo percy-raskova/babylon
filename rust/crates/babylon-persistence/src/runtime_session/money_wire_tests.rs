@@ -81,6 +81,7 @@ fn reply(payer: i128, gift: i128, price: i128) -> RuntimeSessionResponse {
             contradictions: None,
             locals: Vec::new(),
             allies: Vec::new(),
+            people_there: Vec::new(),
             engagement: None,
             body: OrganizerBodyDisclosure::Unavailable,
             body_scope: OrganizerBodyScope {

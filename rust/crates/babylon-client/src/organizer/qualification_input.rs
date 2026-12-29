@@ -4734,6 +4734,7 @@ mod tests {
             contradictions: None,
             locals: Vec::new(),
             allies: Vec::new(),
+            people_there: Vec::new(),
             engagement: None,
             body: OrganizerBodyDisclosure::Unavailable,
             body_scope: super::super::tests::body_scope(),

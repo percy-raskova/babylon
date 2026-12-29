@@ -13,9 +13,9 @@ pub use crate::organizer_runtime::{
     OrganizerAidTime, OrganizerAidTransfer, OrganizerAidTransportPreview, OrganizerBodyDisclosure,
     OrganizerBodyPart, OrganizerBodyScope, OrganizerBodySource, OrganizerCollectionPreview,
     OrganizerEngagementOffer, OrganizerFight, OrganizerFoodDelivery, OrganizerMaterialAidPreview,
-    OrganizerSnapshot, PoliceAgainstOrganization, PrisonOrganizing, PrisonRow, PrisonStanding,
-    PrisonsPage, RegionAbroad, RegionHolder, RegionLoss, RegionStanding, SheetAct, SheetActor,
-    SheetOption, StruckWorkplace, CITY_PD_ENCOUNTER_SCHEMA_VERSION,
+    OrganizerSnapshot, PeopleThere, PoliceAgainstOrganization, PrisonOrganizing, PrisonRow,
+    PrisonStanding, PrisonsPage, RegionAbroad, RegionHolder, RegionLoss, RegionStanding, SheetAct,
+    SheetActor, SheetOption, StruckWorkplace, CITY_PD_ENCOUNTER_SCHEMA_VERSION,
 };
 
 pub use babylon_practice_contract::{

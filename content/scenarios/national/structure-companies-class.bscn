@@ -41,7 +41,9 @@
   ; Money on a membership is a currency field: its exact lane holds amounts past 2^53 micro-units.
   (defenum ClassRelation (PROLETARIAT LABOUR_ARISTOCRACY LABOUR_RESERVE LUMPEN OWNERSHIP PUBLIC_REVENUE))
   (deffield workforce/employed int extensive :member NodeType/HOUSEHOLD)
-  (deffield workforce/reserve int extensive :member NodeType/HOUSEHOLD)
+  ; Of the people at work there, those whom the transfer misses: paid at or below the pay that brings back all the
+  ; hours they give, at home included (ADR425).
+  (deffield workforce/left-out int extensive :member NodeType/HOUSEHOLD)
   (deffield workforce/hours real extensive :member NodeType/HOUSEHOLD)
   (deffield workforce/wages currency extensive :member NodeType/HOUSEHOLD)
   (deffield owners/distributions currency extensive :member NodeType/HOUSEHOLD)
@@ -52,33 +54,31 @@
   (deffield class/persons int extensive :member NodeType/HOUSEHOLD)
   (deffield class/hours real extensive :member NodeType/HOUSEHOLD)
   (deffield class/income currency extensive :member NodeType/HOUSEHOLD)
-  ; The hours a household's wages brought back this period, in micro-hours, read fresh from the
-  ; period's opening (ADR322 H1): measured through wages, through money of no recorded kind, and the
-  ; micro-units of opening stock whose hours were never measured.
+  ; The hours that the wages of a household's people in the class command over the world, in whole hours (ADR425).
   (deffield class/hours-commanded real extensive :member NodeType/HOUSEHOLD)
-  (deffield class/hours-unknown real extensive :member NodeType/HOUSEHOLD)
-  (deffield class/units-unmeasured real extensive :member NodeType/HOUSEHOLD)
-  ; The class orientation (ADR366): where the membership's persons survive this period. A pooled
-  ; household's persons who went without are class/without, at class/corner-without; the rest are at
-  ; class/corner. 0 not yet read, 1 liberal, 2 revolutionary, 3 fascist, 4 stranded (it went without
-  ; and no proven provision covers it). A class's shares are its persons by corner.
-  (deffield class/corner int intensive :member NodeType/HOUSEHOLD)
-  (deffield class/corner-without int intensive :member NodeType/HOUSEHOLD)
+  ; The class orientation (ADR366, ADR425): the membership's persons by how they survive this period. They go along;
+  ; they stand with the movement; they lost ground and took the fascist offer; or they went without or lost ground
+  ; and nobody who can keep them has reached them. The four come to all of the membership's persons.
+  (deffield class/liberal int extensive :member NodeType/HOUSEHOLD)
+  (deffield class/revolutionary int extensive :member NodeType/HOUSEHOLD)
+  (deffield class/fascist int extensive :member NodeType/HOUSEHOLD)
+  (deffield class/stranded int extensive :member NodeType/HOUSEHOLD)
+  ; The fewest of them who went without something they need.
   (deffield class/without int extensive :member NodeType/HOUSEHOLD)
-  ; What the order pays the household beyond its own labour, which revolution would strip: the share
-  ; of its wages that commands hours beyond those it works, and its ownership distributions.
+  ; What the order pays the household beyond its own labour, which revolution would strip: what its people who live off
+  ; the transfer are paid beyond their own hours, and its ownership distributions.
   (deffield class/rent-share currency extensive :member NodeType/HOUSEHOLD)
   ; Each CLASS hyperedge's own node, named class-body-<place>-<relation>: the subject the theory rules
   ; read, since a rule cannot take a hyperedge as its subject. The class reading writes its sums each
-  ; period, fresh: its members' persons, and in micro-hours the hours they gave (on the clock and on
-  ; agencies' paid visits) and the hours their wages brought back (ADR322 H1 and H4).
+  ; period, fresh: its members' persons, and in whole hours the hours they gave (on the clock and
+  ; at home with it) and the hours their wages command over the world (ADR425).
   (deffield class-body/relation enum ClassRelation)
   (deffield class-body/county-fips int extensive)
   (deffield class-body/persons int extensive)
   (deffield class-body/hours-given real extensive)
   (deffield class-body/hours-commanded real extensive)
-  ; The fundamental theorem on the class (economics/class-fundamental-theorem): the micro-hours its
-  ; wages brought back beyond the hours it gave, zero when they brought back no more.
+  ; The fundamental theorem on the class (economics/class-fundamental-theorem): the hours its
+  ; wages command beyond the hours it gave, zero when they command no more.
   (deffield class-body/imperial-rent real extensive)
   ; What the households whose persons stand in the class weighed this period, as the class
   ; orientation compares them (ADR366): each household's figures whole, summed over the class's
@@ -120,7 +120,7 @@
   ; 1 while the region's workplaces pay no owner outside it: that part goes to the households that work in them.
   (deffield region/profits-stay int intensive)
   ; How the region's people lived in the last closed period, as the engine reads the receipts: the people, the
-  ; hours they gave on the clock, the hours their wages brought back (ADR322 H1), and the hours that the taxes
+  ; hours they gave, at home included, what their wages brought back of them (ADR425), and the hours that the taxes
   ; their government collected would hire at the region's own wage.
   (deffield region/persons int extensive)
   (deffield region/hours-given int extensive)
@@ -155,7 +155,7 @@
   (deffield region/police-bps int intensive)
   ; What the engine keeps of a region's last open period, so that the player can see what the loss does at home:
   ; what the region sent, the counties' people at work, what a person paid for needed goods (in millionths of a
-  ; dollar), the people who went without one and the classes' imperial rent (in millionths of an hour), with the
+  ; dollar), the people who went without one and the classes' imperial rent (in hours), with the
   ; period in which the limit began, 0 while the region is open.
   (deffield region/limited-since int intensive)
   (deffield region/open-grams int extensive)

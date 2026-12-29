@@ -41,7 +41,7 @@ fn page() -> ValueAgainstPricePage {
 fn opening() -> ValueOpening {
     let mexico = Some(EconomicLocation::Foreign(ForeignCounterpart::Mexico));
     ValueOpening {
-        terms: BTreeMap::new(),
+        trades: Vec::new(),
         countries: BTreeMap::from([
             (AccountId::Site(site(1)), None),
             (AccountId::Site(site(2)), None),

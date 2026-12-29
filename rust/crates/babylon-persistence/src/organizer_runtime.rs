@@ -21,6 +21,7 @@ pub use encounter::{CityPdEncounter, CITY_PD_ENCOUNTER_SCHEMA_VERSION};
 
 pub(crate) mod locals;
 mod material_preview;
+pub(crate) mod people_there;
 mod sheets;
 pub(crate) mod state_nodes;
 mod strike_fund;
@@ -34,6 +35,7 @@ pub use contradictions::{ContradictionsPage, PoliceAgainstOrganization, StruckWo
 pub use holding::{Hold, HoldingCount, HoldingPage, HoldingSide};
 pub use land::{LandPage, LandPlace};
 pub use locals::{LocalAgainstPolice, OrganizationLocal};
+pub use people_there::PeopleThere;
 pub use prisons::{PrisonOrganizing, PrisonRow, PrisonStanding, PrisonsPage};
 pub use sheets::{AgentSheet, Barred, SheetAct, SheetActor, SheetOption};
 

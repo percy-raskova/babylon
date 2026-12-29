@@ -152,6 +152,10 @@ pub struct NationalGamePolicy {
     pub stocks_by_trade: Option<GameStocksByTrade>,
     /// How much of each trade's hours makes value; none where the scenario keeps no accounts of it.
     pub value_accounts: Option<GameValueAccounts>,
+    /// How each trade's people are paid beside one another (`[pay_by_trade]`, ADR425): the pay of equal parts of them,
+    /// lowest first, in cents an hour. Only the shape counts, since a workplace's own wages set the level; empty where
+    /// the scenario reads every workplace's people at one pay.
+    pub pay_by_trade: BTreeMap<EconomicFunction, Vec<u32>>,
     pub counterparts: BTreeMap<ForeignCounterpart, GameProfile>,
     pub dependency: GameProfile,
 }

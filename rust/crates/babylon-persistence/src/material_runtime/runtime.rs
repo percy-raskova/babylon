@@ -392,12 +392,7 @@ impl MaterialRuntimeFoundation {
                 Some(graph.stable_resolver()),
             )?;
         }
-        if let Some(class_hours) = source
-            .initial_class_hours(&admitted.catalog, register.state())
-            .map_err(|error| {
-                MaterialRuntimeError::Graph(RustPersistenceRuntimeError::EconomicCatalog(error))
-            })?
-        {
+        if let Some(class_hours) = source.initial_class_hours() {
             register = register.with_class_hours(
                 &admitted.catalog,
                 class_hours,
@@ -463,14 +458,11 @@ impl MaterialRuntimeFoundation {
                 ),
                 None => (None, None, None, None),
             };
-        // The ledger is solved again from the captured opening, so a stored foundation is admitted only with
-        // the ledger its own catalog and state value.
-        let expected_class_hours = match graph_foundation.content_bundle().economic_catalog() {
-            Some(source) => source
-                .initial_class_hours(&catalog, &state)
-                .map_err(|_| MaterialRuntimeError::FoundationMismatch)?,
-            None => None,
-        };
+        // The class layer opens with nothing remembered, exactly where its sources seed it.
+        let expected_class_hours = graph_foundation
+            .content_bundle()
+            .economic_catalog()
+            .and_then(CapturedEconomicCatalog::initial_class_hours);
         if register.state() != &state
             || register.catalog_digest() != catalog.catalog_digest()
             || register.organizer_config() != organizer.as_ref().map(|(config, _)| config)

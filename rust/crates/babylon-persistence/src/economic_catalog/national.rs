@@ -130,14 +130,11 @@ impl NationalSources {
         )
         .map_err(|_| EconomicCatalogError::Source(Kind::NationalTransport))?;
 
-        let ages = if policy.household_lifecycle.is_some() {
-            Some(
-                NationalAgeReference::decode_captured(b(Kind::NationalAges)?, &counties)
-                    .map_err(|_| EconomicCatalogError::Source(Kind::NationalAges))?,
-            )
-        } else {
-            None
-        };
+        let ages = policy
+            .household_lifecycle
+            .is_some()
+            .then(|| ages(b(Kind::NationalAges)?, &counties))
+            .transpose()?;
         let opening = crate::national_economy::build_national_opening(
             &counties,
             &cohorts,
@@ -312,4 +309,9 @@ fn validate_declarations(input: &EconomicCatalogInput) -> Result<()> {
         return Err(EconomicCatalogError::Identity);
     }
     Ok(())
+}
+
+fn ages(captured: &[u8], counties: &NationalCountyReference) -> Result<NationalAgeReference> {
+    NationalAgeReference::decode_captured(captured, counties)
+        .map_err(|_| EconomicCatalogError::Source(Kind::NationalAges))
 }

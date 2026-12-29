@@ -791,6 +791,14 @@ consumer = "rust/crates/babylon-tick/src/county_budget_period_events.rs::county_
 effect = "The county's vote on its budget for the year, with each first-class row as it was and as it is set (ADR331 G8, G15)."
 
 [[subsystem]]
+id = "event/county_budget_period_event"
+kind = "event"
+status = "live"
+producer = "rust/crates/babylon-tick/src/county_budget_period_events.rs::county_budget_period_event"
+consumer = "rust/crates/babylon-tick/src/causal_events.rs::county_budget_period_event"
+effect = "Reads the period's vote from the county's budget receipts and tells it as the county's act (ADR331 G15)."
+
+[[subsystem]]
 id = "event/county_debt_funding_events"
 kind = "event"
 status = "live"

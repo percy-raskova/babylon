@@ -1680,8 +1680,8 @@ def test_lifecycle_requires_committed_world_hash(monkeypatch, tmp_path, world_ha
         24.0,
         25,
         25.0,
-        26.0,
-        27,
+        28.0,
+        29,
     ],
 )
 def test_installation_check_refuses_unsupported_or_untyped_version(
@@ -1689,7 +1689,7 @@ def test_installation_check_refuses_unsupported_or_untyped_version(
 ):
     _smoke_transcript_children(monkeypatch, tmp_path, protocol_version=version)
     assert launcher.main(["--smoke", "--no-build", "--preset", "standard"]) == 1
-    assert "requires runtime session protocol 26" in capsys.readouterr().err
+    assert "requires runtime session protocol 28" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(

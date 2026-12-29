@@ -1,0 +1,56 @@
+# Written by make_sign.py. Run that to change it.
+license = "AGPL-3.0-or-later"
+
+[[picture]]
+runtime = "assets/imperial-rent/grain.png"
+source = "design/bevy-assets/imperial-rent/make_sign.py"
+side = 64
+sha256 = "fa9f82b3910de7b903f5414a61f1fef85974a227fd2d0f22164a09a1f33ae5ef"
+
+[[picture]]
+runtime = "assets/imperial-rent/heat-128.png"
+source = "design/bevy-assets/imperial-rent/make_sign.py"
+side = 128
+sha256 = "4caa2f9bdee10b8c6f61045c797184c608db3dd41a7664804780eac9156d0b23"
+
+[[picture]]
+runtime = "assets/imperial-rent/heat-256.png"
+source = "design/bevy-assets/imperial-rent/make_sign.py"
+side = 256
+sha256 = "2c5469e4e8821bb08c203d6bbc80c44689e2ea42047b5844afe6aa5984910021"
+
+[[picture]]
+runtime = "assets/imperial-rent/heat-512.png"
+source = "design/bevy-assets/imperial-rent/make_sign.py"
+side = 512
+sha256 = "3b25b6c931e4847ccf7ad8656dc3ff3c4d22627de1296887d9ac2e3d0c037f4c"
+
+[[picture]]
+runtime = "assets/imperial-rent/heat-64.png"
+source = "design/bevy-assets/imperial-rent/make_sign.py"
+side = 64
+sha256 = "143bd5d3d1176eea01c9eb8c3d679a36f14fe36afe7342898923f7fdeb0d0cea"
+
+[[picture]]
+runtime = "assets/imperial-rent/iron-128.png"
+source = "design/bevy-assets/imperial-rent/make_sign.py"
+side = 128
+sha256 = "0404a50ed22a152290f7e0ef94d5cd5c93e96861472c869f8abddaf404ed2afb"
+
+[[picture]]
+runtime = "assets/imperial-rent/iron-256.png"
+source = "design/bevy-assets/imperial-rent/make_sign.py"
+side = 256
+sha256 = "6431391ef2c3e8e7e9620ca4201f520a5501db4756cc1e73a46b167d4edf5189"
+
+[[picture]]
+runtime = "assets/imperial-rent/iron-512.png"
+source = "design/bevy-assets/imperial-rent/make_sign.py"
+side = 512
+sha256 = "8cec673d41aa68cde61694bce1ecbbadeadb6038c8096160f6a8d726d4966b64"
+
+[[picture]]
+runtime = "assets/imperial-rent/iron-64.png"
+source = "design/bevy-assets/imperial-rent/make_sign.py"
+side = 64
+sha256 = "d7373db7bae91de77dba644267e400c972268516b257a48f3ab9d24d65b1f9bf"

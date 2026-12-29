@@ -37,7 +37,7 @@ use super::scene::{self, ClassesCamera};
 use super::standing::{
     self, BodyKind, Side, Standing, TieKind, WellKind, DEEPEST, FRONT, PLATE_REACH,
 };
-use super::{mapping, survival, ClassesScene};
+use super::{mapping, ropes, survival, ClassesScene};
 use crate::class_graph::read::{self, ClassGraph, ClassGraphReading};
 use crate::class_layout::{LayoutPositions, NodeKind};
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
@@ -500,17 +500,18 @@ fn rebuild(
     }
     spawn_bodies(&mut commands, root, standing, &assets);
     spawn_particles(&mut commands, root, standing, &assets);
+    spawn_ties(&mut commands, root, standing, &assets, &mut meshes);
     for tail in model.tails() {
-        let Some(at) = scene::rod_transform(tail.line.0, tail.line.1, TAIL_RADIUS) else {
+        let Some(rope) = ropes::rope(depths, tail.line, TAIL_RADIUS) else {
             continue;
         };
         commands.spawn((
-            part(root, at),
+            part(root, Transform::default()),
             TailLine {
                 particle: tail.particle,
                 to: tail.to,
             },
-            Mesh3d(assets.rod.clone()),
+            Mesh3d(meshes.add(rope)),
             MeshMaterial3d(assets.tail.clone()),
         ));
     }
@@ -565,7 +566,7 @@ fn spawn_bodies(commands: &mut Commands, root: Entity, standing: &Standing, asse
     }
 }
 
-/// Spawns each ball, each group's pulls, and the ties between two groups.
+/// Spawns each ball and each group's pulls.
 fn spawn_particles(
     commands: &mut Commands,
     root: Entity,
@@ -602,6 +603,17 @@ fn spawn_particles(
             ));
         }
     }
+}
+
+/// Lays the tie between each two groups over the plate.
+fn spawn_ties(
+    commands: &mut Commands,
+    root: Entity,
+    standing: &Standing,
+    assets: &WellsAssets,
+    meshes: &mut Assets<Mesh>,
+) {
+    let depths = standing.depths();
     let most = standing
         .ties
         .iter()
@@ -613,17 +625,17 @@ fn spawn_particles(
             TIE_RADIUS,
             standing::share(tie.workers.into(), most.into()).sqrt(),
         );
-        let Some(at) = standing
+        let Some(rope) = standing
             .main_ball(tie.ends.0)
             .zip(standing.main_ball(tie.ends.1))
-            .and_then(|(first, second)| scene::rod_transform(first.at, second.at, width))
+            .and_then(|(first, second)| ropes::rope(depths, (first.at, second.at), width))
         else {
             continue;
         };
         commands.spawn((
-            part(root, at),
+            part(root, Transform::default()),
             TieLine(index),
-            Mesh3d(assets.rod.clone()),
+            Mesh3d(meshes.add(rope)),
             MeshMaterial3d(assets.tie(tie.kind).clone()),
         ));
     }

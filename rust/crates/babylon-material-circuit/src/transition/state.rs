@@ -1458,6 +1458,7 @@ pub(crate) fn dispatch_and_replenish(
 /// What the closed period did that the next plans read: its maintenance and the performance of its services.
 #[derive(Clone, Copy)]
 pub(crate) struct ClosedWork<'a> {
+    pub(crate) orders: &'a [OrderReceipt],
     pub(crate) maintenance: Option<&'a MaintenanceReceipt>,
     pub(crate) performance: &'a [ServicePerformanceReceipt],
 }
@@ -1482,6 +1483,7 @@ pub(crate) fn next_plans(
     costs: &CostClose,
 ) -> Result<NextPlans, MaterialCircuitError> {
     let ClosedWork {
+        orders,
         maintenance,
         performance,
     } = closed;
@@ -1532,6 +1534,7 @@ pub(crate) fn next_plans(
         Some(crate::adjustment::bound_hiring(
             catalog,
             state,
+            orders,
             performance,
             maintenance,
             next_period,
@@ -2439,6 +2442,7 @@ fn close_with_rules(
         &close.dispatches,
         &close.outbound,
         ClosedWork {
+            orders: &close.funded.orders,
             maintenance: close.funded.production.maintenance.as_ref(),
             performance: &close.funded.services.performance,
         },

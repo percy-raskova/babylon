@@ -17,8 +17,8 @@ mod validation;
 
 #[cfg(test)]
 pub(crate) use admission::register_asks;
+pub(crate) use admission::{kept_share, requests, Request};
 pub use admission::{recurring_service_order_id, recurring_service_topup_order_id};
-pub(crate) use admission::{requests, Request};
 pub use rematch::recurring_service_rematch_order_id;
 
 pub(crate) use close::{potential_output, ServiceClose};

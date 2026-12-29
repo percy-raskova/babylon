@@ -102,6 +102,9 @@ fn a_region_that_broke_away_takes_its_labour_out_of_what_pay_commands() {
         field.returned, field.given,
         "nobody lives off them any more"
     );
+    // The field alone gave 60 hours for 500, a line of 10 an hour. The office is paid 60, and still buys none of them.
+    let office = world(&[], &[OFFICE]).households[&accounts::home(OFFICE)];
+    assert_eq!((office.clock, office.clock_over, office.gain), (50, 0, 0));
 }
 
 #[test]

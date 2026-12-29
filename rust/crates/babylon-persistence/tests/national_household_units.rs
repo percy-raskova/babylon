@@ -3465,7 +3465,6 @@ fn a_strike_moves_its_suppliers_and_buyers_on_the_tick() {
 /// Every account that a payout of profit in the played country leaves or reaches has a country in the accounts of
 /// value against price (ADR461), so that no period's reading is refused for one.
 #[test]
-#[ignore = "compiles the played country once"]
 fn every_payer_and_owner_of_profit_has_a_country() {
     let game = captured_game();
     let opening = game.opening();

@@ -130,6 +130,25 @@ fn their_hours_leave_the_workplace_and_their_keep_comes_from_the_organization() 
     assert!(accrued(&closed) <= accrued(&plain));
 }
 
+#[test]
+fn nobody_takes_more_hours_off_the_job_than_their_group_has_there() {
+    let period = funded(support::dollars(800));
+    let rolls = on_the_rolls(&period);
+    let order = OffTheJobOrder {
+        hours: rolls + 1,
+        ..fed(support::dollars(500))
+    };
+    let closed = support::close(&period, &feeding(vec![order])).expect("the close");
+    let receipts = engine::off_the_job_of(&closed.transition.orders);
+    assert_eq!(receipts.len(), 1);
+    assert_eq!(receipts[0].hours, rolls);
+    assert_eq!(
+        member_use(&closed, FARM_A.member_id()).available_hours,
+        0,
+        "none of their hours are left"
+    );
+}
+
 /// A workplace on strike with somebody off the job: the strike is counted on the hours of those on it, and the hours of
 /// the one who is fed are in no count of it.
 #[test]

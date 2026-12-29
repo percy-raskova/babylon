@@ -125,7 +125,15 @@ fn a_company_order_becomes_next_period_cash_and_purchase_after_restart() {
         .expect("completed material observations");
     let workplace = &at_a_loss.companies[0].processes[0];
     assert_eq!(workplace.income, super::money(-2));
-    assert!(workplace.capital.micro_units() > 0);
+    // Two spent on the period, and its one machine wore out in it.
+    assert_eq!(first.investment[0].installed_units, 0);
+    assert_eq!(workplace.capital, super::money(2));
+    // A machine that still stood would count at today's price of 20.
+    let mut standing = first.clone();
+    standing.investment[0].installed_units = 1;
+    let standing = CompanyPortfolioRegister::observe(&catalog, &start, &standing)
+        .expect("completed material observations");
+    assert_eq!(standing.companies[0].processes[0].capital, super::money(22));
     let order = CompanyPortfolioSelection {
         company,
         evidence_period: 1,

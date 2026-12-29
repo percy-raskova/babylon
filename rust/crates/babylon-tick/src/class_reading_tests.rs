@@ -815,10 +815,15 @@ fn a_move_between_places_changes_the_counts_of_both() {
     assert_eq!(plain.workforce("home-a", "workforce/employed"), 5.0);
     assert_eq!(moved.workforce("home-a", "workforce/employed"), 7.0);
     assert_eq!(moved.workforce("home-b", "workforce/employed"), 2.0);
-    assert_ne!(
-        plain.classes(),
-        moved.classes(),
-        "the class counts follow where people ended"
+    let looking = |fixture: &Fixture, home: &'static str| fixture.classes()[&(2, home)][0];
+    assert_eq!(
+        (looking(&plain, "home-a"), looking(&plain, "home-b")),
+        (1.0, 2.0)
+    );
+    assert_eq!(
+        (looking(&moved, "home-a"), looking(&moved, "home-b")),
+        (1.0, 0.0),
+        "the two who moved to a job no longer look for one"
     );
 }
 

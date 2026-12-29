@@ -199,6 +199,24 @@ fn going_without_strands_those_with_nothing_first_and_whoever_the_movement_keeps
 }
 
 #[test]
+fn an_offer_that_does_not_feed_those_who_took_it_strands_them_last() {
+    let mut showing = Showing {
+        paid_each: 80,
+        without: 900,
+        ..steady()
+    };
+    let leaning = all(&showing, &mut fallen_to(80));
+    assert_eq!(
+        (leaning.liberal, leaning.fascist, leaning.stranded),
+        (0, 100, 900),
+        "the 880 who only went along come first, then twenty of the 120"
+    );
+    showing.without = 1_000;
+    let leaning = all(&showing, &mut fallen_to(80));
+    assert_eq!((leaning.fascist, leaning.stranded), (0, 1_000));
+}
+
+#[test]
 fn taking_people_out_keeps_every_count() {
     let mut leaning = Leaning {
         liberal: 7,

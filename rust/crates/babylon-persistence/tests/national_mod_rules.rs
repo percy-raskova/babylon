@@ -228,6 +228,24 @@ fn a_mods_figures_open_the_game_and_reopen_from_the_captured_bytes() {
         }
     }
 
+    // Each of the two figures fills the shelves by itself, and both together fill them furthest.
+    let food = |shelves: &BTreeMap<EconomicFunction, u128>| shelves[&EconomicFunction::Food];
+    for row in [
+        "supplies_bps = { food = 30000 }",
+        "finished_bps = { food = 9000 }",
+    ] {
+        let text = format!("[stocks_by_trade]\n{row}\n");
+        let file = ("one-figure.toml".to_owned(), text.into_bytes());
+        let one = ModRules::from_files(vec![file]).expect("the figure reads");
+        let alone = food(&opening_shelves(capture(&one).opening()));
+        assert!(
+            food(&before) < alone && alone < food(&after),
+            "{row}: {alone} against {} and {}",
+            food(&before),
+            food(&after)
+        );
+    }
+
     // No mods folder takes part in the reopening.
     let reopened = CapturedEconomicCatalog::decode(modded.canonical_bytes(), modded.digest())
         .expect("the captured catalog reopens");

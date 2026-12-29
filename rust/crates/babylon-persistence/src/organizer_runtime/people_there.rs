@@ -131,6 +131,7 @@ pub(crate) fn read(session: &MaterialReplaySession<HypergraphStore>) -> Result<V
 #[cfg(test)]
 mod tests {
     use super::*;
+    use babylon_material_circuit::FinalDemandPrincipalId;
 
     #[test]
     fn an_idle_workforce_needs_a_complete_reading() {
@@ -143,7 +144,11 @@ mod tests {
         };
         let memory = WorkplaceMemory {
             met: vec![81],
-            ..WorkplaceMemory::default()
+            // Three whole people and a half came over.
+            won: BTreeMap::from([
+                (FinalDemandPrincipalId::from_bytes([3; 32]), 2 * PERSON),
+                (FinalDemandPrincipalId::from_bytes([4; 32]), PERSON * 3 / 2),
+            ]),
         };
         let read = |graph: &HypergraphStore| crew(graph, site, workplace, Some(&memory));
         assert_eq!(read(&graph), Ok(None));
@@ -168,7 +173,7 @@ mod tests {
                 at_work: 0,
                 left_out: 0,
                 met: 81,
-                came_over: 0
+                came_over: 3
             }))
         );
     }

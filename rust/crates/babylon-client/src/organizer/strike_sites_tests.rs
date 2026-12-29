@@ -327,6 +327,31 @@ fn the_board_separates_the_last_walkout_from_the_forecast_and_keeps_to_our_workp
     }
 }
 
+/// Each ending of a walkout has its own words: a call we withdrew must not read as one that won.
+#[test]
+fn the_last_walkout_says_how_it_ended() {
+    for (end, words) in [
+        (StrikeEnd::Standing, "Workers were out last period"),
+        (StrikeEnd::Won, "The employer gave way"),
+        (StrikeEnd::CalledOff, "We withdrew the call"),
+        (StrikeEnd::WentBack, "Workers returned to work"),
+    ] {
+        let mut app = as_player(both());
+        app.world_mut().resource_mut::<OrganizerClient>().walkouts = vec![WorkplaceWalkout {
+            workplace: None,
+            walkout: Walkout {
+                began: 1,
+                turns: 2,
+                hours: 412_160,
+                end,
+            },
+        }];
+        let line = format!("Last walkout at Fixture workplace · {words}\n");
+        let body = known(&app);
+        assert!(body.contains(&line), "{line} is in:\n{body}");
+    }
+}
+
 /// The words of the board's cards, a card to a string.
 fn cards(app: &App) -> (String, Vec<String>) {
     let shown = strike_cards::shown(

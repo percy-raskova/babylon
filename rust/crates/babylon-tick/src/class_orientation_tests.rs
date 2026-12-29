@@ -7,8 +7,9 @@ use crate::leaning::{GroupLeaning, Leaning, Part};
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
     CommonHarvestReceipt, FinalDemandPrincipal, FinalDemandPrincipalId, GoodId,
-    HouseholdConsumptionReceipt, HouseholdDemandReceipt, MarketClearingReceipt, MarketMoment,
-    OrderId, PublicAccountId, PublicProgramKey, PublicProgramReceipt, SiteId, UnitId,
+    HouseholdConsumptionReceipt, HouseholdDemandReceipt, HouseholdServiceReceipt,
+    MarketClearingReceipt, MarketMoment, OrderId, PublicAccountId, PublicProgramKey,
+    PublicProgramReceipt, SiteId, UnitId,
 };
 use babylon_practice_contract::{
     EngagementInformant, EngagementSanctuary, OrganizationMemberId, OrganizerMemberContactHours,
@@ -214,6 +215,56 @@ fn those_who_went_without_are_the_largest_share_of_any_one_need_and_programs_are
     assert_eq!(housed.without, shown.without, "the hungry hold more");
     class_orientation::go_without_a_home(&mut housed, Some(&(9, 10)));
     assert_eq!(housed.without, Part { part: 9, whole: 10 });
+}
+
+#[test]
+fn a_household_short_of_a_service_goes_without_as_one_short_of_a_good_does() {
+    let consumption = [HouseholdConsumptionReceipt {
+        period: 6,
+        principal_id: principal(1),
+        good_id: GoodId::from_bytes([1; 32]),
+        unit_id: UnitId::from_bytes([5; 32]),
+        required_quantity: 28,
+        available_quantity: 24,
+        consumed_quantity: 24,
+        unmet_quantity: 4,
+        closing_quantity: 0,
+    }];
+    let visit = |household: u8, unmet: u64| HouseholdServiceReceipt {
+        period: 6,
+        principal_id: principal(household),
+        good_id: GoodId::from_bytes([2; 32]),
+        unit_id: UnitId::from_bytes([5; 32]),
+        required_quantity: 28,
+        performed_quantity: 28 - unmet,
+        satisfied_quantity: 28 - unmet,
+        unmet_quantity: unmet,
+        unused_quantity: 0,
+    };
+    let standings = class_orientation::standings(&OrientationReceipts {
+        stakes: &BTreeMap::new(),
+        consumption: &consumption,
+        services: &[visit(1, 21), visit(2, 7)],
+        demand: &[],
+        markets: &[],
+        harvests: &[],
+        tiers: &[],
+        programs: &[],
+        labor_use: &[],
+        movement: None,
+        residents: &[],
+        unhoused: &BTreeMap::new(),
+    })
+    .expect("the arithmetic stays in range");
+    let without = |household| standings[&principal(household)].without;
+    assert_eq!(
+        without(1),
+        Part {
+            part: 21,
+            whole: 28
+        }
+    );
+    assert_eq!(without(2), Part { part: 7, whole: 28 });
 }
 
 #[test]

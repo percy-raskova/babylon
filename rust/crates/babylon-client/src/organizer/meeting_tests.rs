@@ -9,9 +9,9 @@ use babylon_persistence::runtime_session::{
 };
 use babylon_practice_contract::{
     DetentionAnswer, DetentionSupportBar, OffTheJob, OrganizerCadreJob, OrganizerCadreNotice,
-    OrganizerColdContactsNotice, OrganizerDetentionNotice, OrganizerFullTimeNotice,
-    OrganizerFullTimeRow, OrganizerFullTimeTurn, OrganizerLearnerNotice, OrganizerLearnerTurn,
-    OrganizerMemberSlides, OrganizerStrikeTerms, OrganizerView,
+    OrganizerColdContactsNotice, OrganizerCountyWorkplace, OrganizerDetentionNotice,
+    OrganizerFullTimeNotice, OrganizerFullTimeRow, OrganizerFullTimeTurn, OrganizerLearnerNotice,
+    OrganizerLearnerTurn, OrganizerMemberSlides, OrganizerStrikeTerms, OrganizerView,
 };
 use bevy::prelude::App;
 use std::collections::BTreeSet;
@@ -633,35 +633,33 @@ mod detention_tests;
 #[test]
 fn the_reading_lists_each_local_by_its_workplace_with_its_members() {
     let mut app = meeting_fixture();
-    let (site, unit) = {
-        let client = app.world().resource::<OrganizerClient>();
-        let view = client.view.as_ref().expect("fixture status");
-        let place = view.county_workplaces.first().map(|row| row.workplace);
-        place.map_or(([21; 32], [22; 32]), |place| (place.site_id, place.unit_id))
+    let place = |byte| OrganizerStrikeTerms {
+        site_id: [byte; 32],
+        unit_id: [22; 32],
     };
-    let workplace = OrganizerStrikeTerms {
-        site_id: site,
-        unit_id: unit,
-    };
-    app.world_mut().resource_mut::<OrganizerClient>().locals = vec![
-        OrganizationLocal {
+    {
+        let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+        let view = client.view.as_mut().expect("fixture status");
+        view.county_workplaces = [
+            (place(21), "Wayne County Mills"),
+            (place(23), "River Foods"),
+        ]
+        .map(|(workplace, label)| OrganizerCountyWorkplace {
             workplace,
-            members: 3,
-        },
-        OrganizationLocal {
-            workplace,
-            members: 1_250,
-        },
-    ];
+            label: label.into(),
+        })
+        .to_vec();
+        client.locals = [(place(23), 3), (place(21), 1_250)]
+            .map(|(workplace, members)| OrganizationLocal { workplace, members })
+            .to_vec();
+    }
     let text = meeting::reading(
         app.world().resource::<OrganizerClient>(),
         app.world().resource::<ObserverSession>(),
         GodMode::Off,
     );
-    assert!(text.starts_with("Locals · 2\n- "), "{text}");
-    for line in [" · 3 members\n", " · 1,250 members\n"] {
-        assert!(text.contains(line), "{line} is in:\n{text}");
-    }
+    let lines = "Locals · 2\n- River Foods · 3 members\n- Wayne County Mills · 1,250 members\n";
+    assert!(text.starts_with(lines), "{text}");
 }
 
 fn trained(app: &App) -> Option<OrganizationMemberId> {
@@ -727,6 +725,18 @@ fn the_board_says_why_a_learner_is_not_cadre_yet() {
         }];
     }
     app.update();
+    {
+        let client = app.world().resource::<OrganizerClient>();
+        let notice = client.view.as_ref().and_then(|view| view.meeting.as_ref());
+        let news = |period| cadre::news(notice.expect("fixture notice"), period);
+        let became = format!(
+            "1 MEMBER BECAME CADRE. {} can go",
+            member(0xa1).party_name()
+        );
+        let told = news(3).expect("news of the period they became cadre in");
+        assert!(told.starts_with(&became), "{told}");
+        assert_eq!(news(4), None, "told once");
+    }
     let cards = board(&app);
     for words in [
         "We have 1 cadre. There is room for 1 more to learn.",
@@ -795,11 +805,30 @@ fn a_cadre_is_taken_off_the_job_and_sent_back_from_their_card() {
         let client = app.world().resource::<OrganizerClient>();
         meeting::order(client, client.view.as_ref().expect("a view"))
     };
+    let bill = |app: &App| {
+        let text = meeting::reading(
+            app.world().resource::<OrganizerClient>(),
+            app.world().resource::<ObserverSession>(),
+            GodMode::Off,
+        );
+        let line = text
+            .lines()
+            .find(|line| line.contains(" full time will cost us "));
+        line.map(str::to_owned)
+    };
+    let costs = |app: &App, words: &str| {
+        let line = bill(app).expect("somebody works for us full time");
+        assert!(line.starts_with(words), "{line}");
+    };
+    costs(&app, "1 cadre full time will cost us $3,165 a period.");
     act(&mut app, OrganizerAction::Job(on));
     assert_eq!(order(&app).full_time, BTreeSet::from([on]));
+    costs(&app, "2 cadre full time will cost us $6,330 a period.");
     act(&mut app, OrganizerAction::Job(off));
     assert_eq!(order(&app).back_to_work, BTreeSet::from([off]));
+    costs(&app, "1 cadre full time will cost us $3,165 a period.");
     act(&mut app, OrganizerAction::Job(on));
+    assert_eq!(bill(&app), None, "the only one goes back to work");
     act(&mut app, OrganizerAction::Job(off));
     act(&mut app, OrganizerAction::Job(member(0xc3)));
     assert!(order(&app).is_empty(), "both taken back, and nobody else's");
@@ -829,6 +858,27 @@ fn a_cadre_is_taken_off_the_job_and_sent_back_from_their_card() {
     .expect("news");
     assert!(ran_out.starts_with("WE COULDN'T PAY"), "{ran_out}");
     assert!(ran_out.contains("They are still cadre."), "{ran_out}");
+    let name = on.party_name();
+    for (now, turn, words) in [
+        (
+            None,
+            Some(OrganizerFullTimeTurn::NoPlace),
+            format!("{} LOST THEIR PLACE.", name.to_uppercase()),
+        ),
+        (
+            None,
+            Some(OrganizerFullTimeTurn::LookedForWork),
+            format!("{name} found work and is back on the job."),
+        ),
+        (
+            Some(OffTheJob::FullTime { since: 4 }),
+            None,
+            format!("{name} is off the job and works for us full time now."),
+        ),
+    ] {
+        let told = news(&mut app, notice(now, turn)).expect("news");
+        assert!(told.starts_with(&words), "{words} opens: {told}");
+    }
     let worked = notice(
         Some(OffTheJob::FullTime { since: 2 }),
         Some(OrganizerFullTimeTurn::Worked),

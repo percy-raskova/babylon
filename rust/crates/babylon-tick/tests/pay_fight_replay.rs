@@ -1103,6 +1103,27 @@ fn how_a_strike_ended_is_read_from_the_register() {
         StrikeEnd::WentBack,
         "the withdrawal belongs only to the workplace where the call stood"
     );
+    // The employer gave way at the same close: the rise it wrote counts, not our withdrawal.
+    let mut orders = PeriodOrders::none(3);
+    orders.rates.push(RateOrder {
+        site_id: place,
+        unit_id: organizer_aid_fixture::hours(),
+        rate: Currency::from_micro_units(2),
+    });
+    let conceded = live
+        .material()
+        .clone()
+        .with_pay_fight(
+            live.catalog(),
+            PayFightRegister::try_new(PayFightBook::default(), Some(orders))
+                .expect("the section holds a rate"),
+            None,
+        )
+        .expect("the register holds the rise");
+    assert_eq!(
+        strike_reading::how_it_ended(&conceded, place, 3),
+        StrikeEnd::Won
+    );
 }
 
 #[test]

@@ -157,3 +157,19 @@ fn uses_of_one_workplace_share_its_money_or_are_refused() {
         Err(crate::MaterialCircuitError::FinancialInvariant)
     );
 }
+
+#[test]
+fn a_workplace_replaces_the_worn_machines_of_every_use_before_it_adds_to_any() {
+    let first = workplace(2, 5, (0, 1), 100);
+    let second = CompanyProcessEvidence {
+        process: ProcessId::from_bytes([9; 32]),
+        replacement: 1,
+        expansion: 0,
+        ..first.clone()
+    };
+    // Three pays for one machine: the second use's worn one, though the first use comes first.
+    let short = company(3, vec![first.clone(), second.clone()]);
+    assert_eq!(bought(&short, 0), [(2, 1, 0, 3)]);
+    let enough = company(6, vec![first, second]);
+    assert_eq!(bought(&enough, 0), [(2, 0, 1, 3), (2, 1, 0, 3)]);
+}

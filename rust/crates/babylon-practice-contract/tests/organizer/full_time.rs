@@ -309,16 +309,19 @@ fn check_call(
         .iter()
         .find(|row| row.outcome == OrganizerOutcome::StrikeCalled)
         .expect("the call was made");
-    let roster = &game.state.organization.as_ref().expect("a book").roster;
-    for id in learners.into_iter().chain([paid, unpaid]) {
-        let named = &roster.member(id).expect("on the roster").named_by;
-        assert_eq!(named.contains(&call.receipt_id), learners.contains(&id));
+    // The learners walk out beside each other in the next period, and one of them is in a cell.
+    let mut struck = game.reopen();
+    struck.walked_out = learners.into_iter().chain([paid]).collect();
+    let next = struck.state.period + 1;
+    struck.held.insert(learners[1], (next, next + 1));
+    struck.quiet_turn();
+    for (game, seen) in [(game, None), (&struck, Some(learners[0]))] {
+        for id in learners.into_iter().chain([paid, unpaid]) {
+            let named = named_by(game, id).contains(&call.receipt_id);
+            assert_eq!(named, seen == Some(id));
+        }
     }
-    assert!(roster
-        .member(paid)
-        .expect("organizes full time")
-        .named_by
-        .contains(&met(game).receipt_id));
+    assert!(named_by(game, paid).contains(&met(game).receipt_id));
 }
 
 /// The younger learner needs a teacher beyond the organizer. Take both cadre out

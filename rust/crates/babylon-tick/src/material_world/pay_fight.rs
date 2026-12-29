@@ -129,7 +129,7 @@ pub(super) struct PayFightReceipts {
     /// Each workplace's own income of the period, which PF7 reads its profit from.
     income: Vec<IncomeReceipt>,
     pub(super) member_labor_use: Vec<MemberLaborUseReceipt>,
-    withheld: Vec<WithheldReceipt>,
+    pub(super) withheld: Vec<WithheldReceipt>,
     /// Organizations' people off the job and their keep (ADR505).
     pub(super) off_the_job: Vec<OffTheJobReceipt>,
     pub(super) fund_payments: Vec<FundPaymentReceipt>,

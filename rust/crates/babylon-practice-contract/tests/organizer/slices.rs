@@ -1,7 +1,7 @@
 //! Slices of a workplace's household groups (ADR348): readiness reaches a few households of each
 //! group paid a wage at the organization's workplace, and each group's are invited as one slice;
 //! a slice weighs a year of the dues the close takes, two percent of its pay, against what
-//! membership brings it; a member slice gives no practice hours; a strike call names the slices.
+//! membership brings it; a member slice gives no practice hours; a strike names the slices that walk out.
 
 use babylon_kernel::clock::TICKS_PER_YEAR;
 use babylon_practice_contract as practice_contract;
@@ -329,6 +329,7 @@ fn the_slices_decide(
         pools: &POOLS,
         slices: facts,
         strike_pay: &[],
+        walked_out: &[],
     };
     period_at(
         config,
@@ -609,6 +610,7 @@ fn member_period_asked(
         pools: &POOLS,
         slices: &facts,
         strike_pay: &paid,
+        walked_out: &[],
     };
     period_at(
         config,
@@ -788,91 +790,65 @@ fn a_member_slice_paid_strike_pay_stays_while_it_covers_a_year_of_its_dues_and_g
     assert!(left(&stays.state, &kept).is_empty(), "nobody left");
 }
 
+/// Percy, 2026-12-29: "City PD identifies members only through their public contacts." The call is the organization's
+/// act; a member is seen when their hours are withheld where it stands (ADR509).
 #[test]
-fn a_strike_call_names_the_slices_at_the_struck_workplace() {
-    let config = organization::dues_config();
-    let opening = practice_contract::initial_organizer_state(&config).expect("opens");
-    let mut journal = OrganizerPeriodJournal::empty();
-    let quiet = OrganizationWorkplace::none();
-    let mut first = period_at(&config, &opening, &mut journal, None, &quiet);
+fn a_strike_names_who_walks_out_and_not_who_only_works_there() {
+    let (config, mut first, mut journal, at_strike, elsewhere) = slices_at_two_workplaces();
     let book = first.state.organization.as_mut().expect("the book");
-    let at_strike = slice(3, 1);
-    let elsewhere = MemberSlice {
-        site_id: [0x33; 32],
-        ..slice(2, 1)
-    };
-    for (household, slice) in [(LARGE, at_strike), (SMALL, elsewhere)] {
-        book.roster = book
-            .roster
-            .with_member(OrganizationMember::slice_of(
-                ORGANIZATION,
-                household,
-                slice,
-                1,
-            ))
-            .expect("a slice joins the roster");
-    }
-    book.pending_invitations.clear();
-    practice_contract::validate_organizer_pair(&config, &first.state)
-        .expect("the patched book is a valid book");
-    let mut time = aid::time(&config, 201, 16);
-    time.period = 2;
-    let call = choose(
-        &config,
-        &first.state,
-        OrganizerChoice::CallStrike {
-            asked_steps: 1,
-            workplace: None,
-        },
-    );
-    let practice = practice_contract::resolve_organizer_period_with_time(
-        &config,
-        &first.state,
-        &support::facts(2, 160),
-        Some(&call),
-        &time,
-        OrganizerMaterialSupport {
-            aid: &[],
-            collection: None,
-            funds_micros: 0,
-        },
-    )
-    .expect("the call's period resolves");
-    let second = practice_contract::resolve_organization_period(
-        &config,
-        &first.state,
-        &journal,
-        Some(&call),
-        practice,
-        &time,
-        &[],
-        &quiet,
-        &OrganizationDetentions::none(),
-        &[],
-    )
-    .expect("the organization's period resolves");
-    let called = second
+    let beside = slice(2, 1);
+    book.roster = book
+        .roster
+        .with_member(OrganizationMember::slice_of(
+            ORGANIZATION,
+            [0xc3; 32],
+            beside,
+            1,
+        ))
+        .expect("a second crew at the struck workplace");
+    practice_contract::validate_organizer_pair(&config, &first.state).expect("a valid book");
+    let [out, stays, away] = [
+        slice_id(LARGE, &at_strike),
+        slice_id([0xc3; 32], &beside),
+        slice_id(SMALL, &elsewhere),
+    ];
+    let quiet = OrganizationWorkplace::none();
+    let call = choose(&config, &first.state, call_at(None));
+    let called = period_at(&config, &first.state, &mut journal, Some(&call), &quiet);
+    let receipt = called
         .journal
         .receipts
         .iter()
         .find(|row| row.outcome == OrganizerOutcome::StrikeCalled)
-        .expect("the call stands");
-    let roster = &second.state.organization.as_ref().expect("the book").roster;
-    let named = |household, slice: &MemberSlice| {
-        roster
-            .member(slice_id(household, slice))
-            .expect("on the roster")
-            .named_by
-            .contains(&called.receipt_id)
+        .expect("the call stands")
+        .receipt_id;
+    let named = |state: &OrganizerState| {
+        let roster = &state.organization.as_ref().expect("the book").roster;
+        [out, stays, away].map(|id| {
+            let member = roster.member(id).expect("on the roster");
+            member.named_by.contains(&receipt)
+        })
     };
-    assert!(
-        named(LARGE, &at_strike),
-        "the slice at the struck workplace is named"
+    assert_eq!(
+        named(&called.state),
+        [false; 3],
+        "nobody has walked out yet"
     );
-    assert!(
-        !named(SMALL, &elsewhere),
-        "a slice at another workplace is not"
-    );
+    let struck = OrganizationWorkplace {
+        walked_out: &[out],
+        ..quiet
+    };
+    let next = period_at(&config, &called.state, &mut journal, None, &struck);
+    assert_eq!(named(&next.state), [true, false, false]);
+    // A call taken back in the period of the walkout still stood when they went out.
+    let everyone = OrganizationWorkplace {
+        walked_out: &[out, stays],
+        ..quiet
+    };
+    let back = choose(&config, &next.state, OrganizerChoice::WithdrawStrike);
+    let last = period_at(&config, &next.state, &mut journal, Some(&back), &everyone);
+    assert_eq!(last.state.strike_call, None);
+    assert_eq!(named(&last.state), [true, true, false]);
 }
 
 /// A workplace other than the organization's own, where the fixture puts a slice of `SMALL`.
@@ -1098,7 +1074,7 @@ fn the_organization_may_call_where_a_whole_member_group_is_paid() {
 }
 
 #[test]
-fn a_call_elsewhere_stands_there_and_names_the_members_there() {
+fn a_call_elsewhere_stands_there_and_names_only_those_who_gave_it_time() {
     let (config, first, journal, at_home, elsewhere) = slices_at_two_workplaces();
     let quiet = OrganizationWorkplace::none();
     let mut time = aid::time(&config, 201, 16);
@@ -1151,8 +1127,8 @@ fn a_call_elsewhere_stands_there_and_names_the_members_there() {
             .contains(&called.receipt_id)
     };
     assert!(
-        named(slice_id(SMALL, &elsewhere)),
-        "the slice where the call stands is named"
+        !named(slice_id(SMALL, &elsewhere)),
+        "a slice that has not walked out is not named"
     );
     assert!(
         !named(slice_id(LARGE, &at_home)),
@@ -1342,12 +1318,12 @@ fn one_cadre_elsewhere(off: Option<practice_contract::OffTheJob>) -> Organizatio
 }
 
 #[test]
-fn only_the_cadre_working_there_is_named_by_a_strike_call() {
+fn only_the_cadre_working_there_is_named_by_a_walkout() {
     use practice_contract::OffTheJob;
     for off in [
         None,
-        Some(OffTheJob::FullTime { since: 2 }),
-        Some(OffTheJob::Looking { since: 2 }),
+        Some(OffTheJob::FullTime { since: 3 }),
+        Some(OffTheJob::Looking { since: 3 }),
     ] {
         let (config, mut first, mut journal, _, crew) = slices_at_two_workplaces();
         let book = first.state.organization.as_mut().expect("the book");
@@ -1372,7 +1348,12 @@ fn only_the_cadre_working_there_is_named_by_a_strike_call() {
             .iter()
             .find(|receipt| receipt.outcome == OrganizerOutcome::StrikeCalled)
             .expect("a strike call");
-        let roster = &second.state.organization.as_ref().expect("the book").roster;
+        let struck = OrganizationWorkplace {
+            walked_out: &[slice_id(SMALL, &crew), id],
+            ..OrganizationWorkplace::none()
+        };
+        let third = period_at(&config, &second.state, &mut journal, None, &struck);
+        let roster = &third.state.organization.as_ref().expect("the book").roster;
         let named = |who| {
             roster
                 .member(who)

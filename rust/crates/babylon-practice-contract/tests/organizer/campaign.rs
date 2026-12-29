@@ -961,6 +961,7 @@ fn members_hours_go_to_doors_or_to_workplaces_and_never_both() {
         pools: &growth::POOLS,
         slices: &facts,
         strike_pay: &[],
+        walked_out: &[],
     };
     let next = |state: &OrganizerState, journal: &mut OrganizerPeriodJournal, choice| {
         slices::period_at(
@@ -1100,6 +1101,7 @@ fn members_tend_common_land_by_a_standing_order_until_they_are_brought_back() {
         pools: &growth::POOLS,
         slices: &facts,
         strike_pay: &[],
+        walked_out: &[],
     };
     let next = |state: &OrganizerState, journal: &mut OrganizerPeriodJournal, choice| {
         slices::period_at(
@@ -1183,6 +1185,7 @@ fn a_campaigns_order_to_its_doors_takes_the_members_off_the_land() {
         pools: &growth::POOLS,
         slices: &facts,
         strike_pay: &[],
+        walked_out: &[],
     };
     let mut state = five.state;
     let mut went = Vec::new();

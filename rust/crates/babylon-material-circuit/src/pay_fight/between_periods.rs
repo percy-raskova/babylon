@@ -238,6 +238,20 @@ impl PayFightBook {
         &self.asks
     }
 
+    /// Whether the last close's weighings sent the member share of `household` at `site` and `unit` out in the period
+    /// that opens: its own hours, told apart from the rest of its group's (ADR348 R6).
+    #[must_use]
+    pub fn share_is_out(
+        &self,
+        household: FinalDemandPrincipalId,
+        site: SiteId,
+        unit: UnitId,
+    ) -> bool {
+        self.shares
+            .get(&(household, site, unit))
+            .is_some_and(|share| share.out_hours > 0)
+    }
+
     /// The hours a call put at `site` and `unit` fixes its ask on (PF7 as ADR349 R11 amends it, the Director's
     /// ruling of 2026-12-14): the mean of the hours its waged people worked there in each of the workplace's last
     /// thirteen unstruck periods, the periods L is the mean of, as of the last close, rounded up to the hour. None

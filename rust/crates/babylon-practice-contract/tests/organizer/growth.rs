@@ -113,6 +113,7 @@ fn period(
             pools: &POOLS,
             slices: facts,
             strike_pay: &[],
+            walked_out: &[],
         },
     )
 }
@@ -586,6 +587,7 @@ fn a_held_slice_gives_no_contact_hours() {
             pools: &POOLS,
             slices: &both(40),
             strike_pay: &[],
+            walked_out: &[],
         },
         &OrganizationDetentions {
             in_force: &held,
@@ -645,6 +647,7 @@ fn with_the_large_slice_held(
             pools: &POOLS,
             slices: &both(40),
             strike_pay: &[],
+            walked_out: &[],
         },
         &OrganizationDetentions {
             in_force: &held,

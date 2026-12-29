@@ -812,10 +812,11 @@ fn read_places(
 /// The groups are taken in principal order and their crews in member order, as the County Review
 /// takes them. A group's adults outside labour are its working-age residents beyond its people at work
 /// and in reserve, every one of whom is counted against the working-age adults first, so that no
-/// person in the labour force is read as excluded. Its excluded adults are the part of them that no housework,
-/// study, illness or retirement keeps there (`OUTSIDE_LABOUR_RELATIONS_BPS`). They are apportioned over the group's
-/// households in the bottom 50% and above it by largest remainder, so a group that straddles the
-/// line gives the bottom 50% exactly its households' share and the top tenth none.
+/// person in the labour force is read as excluded. Its excluded adults are the part of them that the labour market
+/// shuts out: a disability keeps them from work, or no housework, study, passing illness or retirement does
+/// (`SHUT_OUT_BPS`). They are apportioned over the group's households in the bottom 50% and above it by largest
+/// remainder, so a group that straddles the line gives the bottom 50% exactly its households' share and the top
+/// tenth none.
 fn read_place(
     hyperedge: HyperedgeId,
     households: &[NodeId],
@@ -928,15 +929,26 @@ fn band_place(
     Ok((place, crews))
 }
 
-/// Of every 10,000 working-age adults outside work and the job search, those who gave no relation to labour that
-/// keeps them there: neither housework, study, illness or disability, nor retirement. Housework is reproductive
-/// labour (Department III), and Capital I, chapter 25, puts those unable to work in pauperism, apart from the
-/// lumpen (ADR372). Observed: BLS, "Why did labor force nonparticipation increase from 1999 to 2022?", Monthly
-/// Labor Review, 2024, table 2, ages 20 to 64 in 2022: 2,521 thousand of 39,394 thousand gave other reasons.
-const OUTSIDE_LABOUR_RELATIONS_BPS: u64 = 640;
+/// Of every 10,000 working-age adults outside work and the job search, those who gave no reason for it that is a
+/// relation to labour or a rest from it: neither housework, study, illness or disability, nor retirement (ADR372).
+/// Observed: BLS, "Why did labor force nonparticipation increase from 1999 to 2022?", Monthly Labor Review, 2024,
+/// table 2, ages 20 to 64 in 2022: 2,521 thousand of 39,394 thousand gave other reasons, those who could not find
+/// work among them.
+const WITHOUT_A_REASON_BPS: u64 = 640;
 
-/// One group's lumpen: its excluded working-age adults, less those who do housework, study, cannot work or have
-/// retired, apportioned over its `bottom` 50% households and those `above` the line.
+/// Of every 10,000 of the same adults, those whom a disability keeps from work. The Director, 2026-12-24: disabled
+/// people are "excluded from access to the labor market" (R261224-the-lumpen-is-shut-out-of-steady-work). Observed:
+/// the Census Bureau's Current Population Survey, the mean of the twelve basic monthly files of 2022, ages 20 to 64:
+/// 11,221 thousand of 43,081 thousand outside the labour force. 10,151 thousand have a disability that prevents any
+/// work for the next six months (`PEMLR` 6) and 1,070 thousand name disability as their situation (`PENLFACT` 1).
+/// The 552 thousand who are ill (`PENLFACT` 2) and the retired (`PEMLR` 5) are not among them.
+const KEPT_FROM_WORK_BY_DISABILITY_BPS: u64 = 2_605;
+
+/// Of every 10,000 working-age adults outside work and the job search, those shut out of the labour market.
+const SHUT_OUT_BPS: u64 = WITHOUT_A_REASON_BPS + KEPT_FROM_WORK_BY_DISABILITY_BPS;
+
+/// One group's lumpen: its working-age adults outside work and the job search whom the labour market shuts out,
+/// apportioned over its `bottom` 50% households and those `above` the line.
 fn group_lumpen(
     amounts: &Amounts,
     household: NodeId,
@@ -956,13 +968,7 @@ fn group_lumpen(
         add(&mut labour_force, *seeking)?;
     }
     let outside = residents.working_age.saturating_sub(labour_force);
-    let excluded = first_part(
-        outside,
-        [
-            OUTSIDE_LABOUR_RELATIONS_BPS,
-            10_000 - OUTSIDE_LABOUR_RELATIONS_BPS,
-        ],
-    )?;
+    let excluded = first_part(outside, [SHUT_OUT_BPS, 10_000 - SHUT_OUT_BPS])?;
     if bottom == 0 {
         return Ok(0);
     }

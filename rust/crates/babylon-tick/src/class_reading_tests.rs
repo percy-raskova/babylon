@@ -980,7 +980,7 @@ fn a_household_abroad_stands_in_no_place_class() {
 const LUMPEN: usize = 3;
 
 #[test]
-fn the_lumpen_are_the_bottom_half_s_adults_outside_every_labour_relation() {
+fn the_lumpen_are_the_bottom_half_s_adults_whom_the_labour_market_shuts_out() {
     let mut fixture = Fixture::new(Layer::Class);
     let mut period = Period::first();
     period.lifecycle[1] = lifecycle(1, "home-b", 6, 6_004);
@@ -1001,12 +1001,12 @@ fn the_lumpen_are_the_bottom_half_s_adults_outside_every_labour_relation() {
         "the band totals of the place are the rule of thirds"
     );
     // home-b: 6,004 working-age adults, 4 in the labour force. Of the 6,000 outside it 640 in 10,000
-    // do no housework, study nothing, can work and have not retired: 384, over its households 2 in the
-    // bottom 50% and 4 above, so 128 lumpen. home-c: 5,000 outside, 320 excluded, every household in the
-    // bottom 50%. Every owner household of home-a is in the top tenth.
+    // give no reason and 2,605 in 10,000 are kept from work by a disability: 1,947, over its households 2
+    // in the bottom 50% and 4 above, so 649 lumpen. home-c: 5,000 outside, 1,622 and a half shut out, the
+    // half taken up, every household in the bottom 50%. Every owner household of home-a is in the top tenth.
     assert_eq!(fixture.class(LUMPEN, "home-a"), [0.0, 0.0, 0.0]);
-    assert_eq!(fixture.class(LUMPEN, "home-b"), [128.0, 0.0, 0.0]);
-    assert_eq!(fixture.class(LUMPEN, "home-c"), [320.0, 0.0, 0.0]);
+    assert_eq!(fixture.class(LUMPEN, "home-b"), [649.0, 0.0, 0.0]);
+    assert_eq!(fixture.class(LUMPEN, "home-c"), [1_623.0, 0.0, 0.0]);
 }
 
 #[test]
@@ -1020,7 +1020,7 @@ fn the_lumpen_are_read_fresh_each_period() {
     fixture.read(&second).expect("the second period is read");
     assert_eq!(
         fixture.class(LUMPEN, "home-c"),
-        [448.0, 0.0, 0.0],
+        [2_272.0, 0.0, 0.0],
         "the second period's working-age adults, not the first's"
     );
 }
@@ -1029,12 +1029,12 @@ fn the_lumpen_are_read_fresh_each_period() {
 fn a_group_straddling_two_bands_is_apportioned_by_its_band_households() {
     let mut fixture = Fixture::new(Layer::Class);
     let mut period = Period::first();
-    // home-b: 7,004 working-age adults, 7,000 of them outside the labour force and 448 excluded, over 2
-    // bottom-50% and 4 next-40% households: 448 x 2 / 6 is 149 and a third, and the larger remainder takes
-    // the leftover person upward.
+    // home-b: 7,004 working-age adults, 7,000 of them outside the labour force and 2,272 (2,271 and a half)
+    // shut out, over 2 bottom-50% and 4 next-40% households: 2,272 x 2 / 6 is 757 and a third, and the larger
+    // remainder takes the leftover person upward.
     period.lifecycle[1] = lifecycle(1, "home-b", 6, 7_004);
     fixture.read(&period).expect("a well-formed period is read");
-    assert_eq!(fixture.class(LUMPEN, "home-b"), [149.0, 0.0, 0.0]);
+    assert_eq!(fixture.class(LUMPEN, "home-b"), [757.0, 0.0, 0.0]);
     // A labour force larger than the working-age adults leaves no one excluded.
     let mut fixture = Fixture::new(Layer::Class);
     period.lifecycle[1] = lifecycle(1, "home-b", 6, 3);

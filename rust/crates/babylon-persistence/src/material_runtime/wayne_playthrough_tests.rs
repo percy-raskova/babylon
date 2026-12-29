@@ -484,6 +484,57 @@ fn persons_by_leaning(runtime: &DurableMaterialRuntime) -> Value {
     json!({"country": named(places[0]), "wayne": named(places[1])})
 }
 
+/// Persons in each class relation after the close, in the relations' own order (ADR342): the country's, and Wayne's.
+fn persons_by_class(runtime: &DurableMaterialRuntime) -> Value {
+    const RELATIONS: [&str; 6] = [
+        "proletariat",
+        "labour_aristocracy",
+        "labour_reserve",
+        "lumpen",
+        "ownership",
+        "public_revenue",
+    ];
+    let graph = runtime.session().graph_session().graph();
+    let wayne: f64 = WAYNE.parse().expect("the county's number");
+    let mut places = [[0.0; RELATIONS.len()]; 2];
+    for class in GraphSubstrate::hyperedges(graph, "CLASS") {
+        let of_class =
+            |field| GraphSubstrate::hyperedge_attribute(graph, class, field).unwrap_or(f64::NAN);
+        let Some(relation) = (0_u32..)
+            .zip(0..RELATIONS.len())
+            .find(|(ordinal, _)| {
+                of_class("class/relation")
+                    .total_cmp(&f64::from(*ordinal))
+                    .is_eq()
+            })
+            .map(|(_, at)| at)
+        else {
+            continue;
+        };
+        let persons: f64 = GraphSubstrate::members_of(graph, class)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|member| {
+                GraphSubstrate::membership_attribute(graph, class, member, "class/persons")
+                    .unwrap_or(0.0)
+            })
+            .sum();
+        places[0][relation] += persons;
+        if of_class("class/county-fips").total_cmp(&wayne).is_eq() {
+            places[1][relation] += persons;
+        }
+    }
+    let named = |persons: [f64; RELATIONS.len()]| -> Value {
+        RELATIONS
+            .iter()
+            .zip(persons)
+            .map(|(relation, persons)| ((*relation).to_owned(), json!(persons.round())))
+            .collect::<Map<_, _>>()
+            .into()
+    };
+    json!({"country": named(places[0]), "wayne": named(places[1])})
+}
+
 /// Where each account of the opening operates, by economy; an account the opening does not place is the
 /// counties', as the world reading (`tests/support/world_reading.rs`) reads it.
 struct Economies {
@@ -2206,6 +2257,7 @@ fn wayne_playthrough() {
             "people_close": people_at_work(&runtime, workplace_site),
             "people_by_economy_close": people_by_economy(&runtime),
             "leanings_close": persons_by_leaning(&runtime),
+            "classes_close": persons_by_class(&runtime),
             "abroad": serde_json::to_value(&snapshot.abroad).unwrap_or(Value::Null),
             "land": serde_json::to_value(&snapshot.land).unwrap_or(Value::Null),
             "contradictions": serde_json::to_value(&snapshot.contradictions).unwrap_or(Value::Null),

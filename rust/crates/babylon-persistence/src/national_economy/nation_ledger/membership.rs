@@ -11,13 +11,13 @@ const WHOLE: u64 = 10_000;
 /// Mexican origin is included in Chicano. The Arab community is counted separately.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WayneNationShares {
-    pub settler_bps: u64,
-    pub black_bps: u64,
-    pub chicano_bps: u64,
-    pub indigenous_bps: u64,
-    pub arab_bps: u64,
-    pub migrants_bps: u64,
-    pub migrants_also_black_bps: u64,
+    pub settler: u64,
+    pub black: u64,
+    pub chicano: u64,
+    pub indigenous: u64,
+    pub arab: u64,
+    pub migrants: u64,
+    pub migrants_also_black: u64,
 }
 
 /// Whole persons. Black and migrant counts both include the disclosed overlap.
@@ -65,14 +65,14 @@ impl WayneNationCounts {
         let Some(row) = shares else {
             return Ok(None);
         };
-        let overlap = row.migrants_also_black_bps;
+        let overlap = row.migrants_also_black;
         let named = [
-            row.settler_bps,
-            row.black_bps,
-            row.chicano_bps,
-            row.indigenous_bps,
-            row.arab_bps,
-            row.migrants_bps,
+            row.settler,
+            row.black,
+            row.chicano,
+            row.indigenous,
+            row.arab,
+            row.migrants,
         ];
         if overlap >= WHOLE || named.iter().any(|share| *share > WHOLE) {
             return Err(NationCountError::InvalidShare);
@@ -80,8 +80,8 @@ impl WayneNationCounts {
         // Keep the full precision of the two rates before rounding to people.
         // Count the overlap with the Black membership first. The split includes
         // only the remaining migrants and leaves the remainder unnamed.
-        let overlap_weight = row.migrants_bps * overlap;
-        if overlap_weight > row.black_bps * WHOLE {
+        let overlap_weight = row.migrants * overlap;
+        if overlap_weight > row.black * WHOLE {
             return Err(NationCountError::ImpossibleOverlap);
         }
         let mut weights = named.map(|share| share * WHOLE);
@@ -179,13 +179,13 @@ mod tests {
         [settler, black, chicano, indigenous, arab, migrants]: [u64; 6],
     ) -> WayneNationShares {
         WayneNationShares {
-            settler_bps: settler,
-            black_bps: black,
-            chicano_bps: chicano,
-            indigenous_bps: indigenous,
-            arab_bps: arab,
-            migrants_bps: migrants,
-            migrants_also_black_bps: 1_471,
+            settler,
+            black,
+            chicano,
+            indigenous,
+            arab,
+            migrants,
+            migrants_also_black: 1_471,
         }
     }
 
@@ -205,7 +205,7 @@ mod tests {
     #[test]
     fn a_person_in_two_memberships_occupies_one_place() {
         let mut row = shares([3_000, 4_000, 500, 0, 500, 2_000]);
-        row.migrants_also_black_bps = 5_000;
+        row.migrants_also_black = 5_000;
         assert_eq!(
             count(100, row),
             WayneNationCounts {
@@ -220,7 +220,7 @@ mod tests {
             }
         );
         // The gross shares can exceed 100% when the excess is overlap.
-        row.black_bps = 5_000;
+        row.black = 5_000;
         let all_named = count(100, row);
         assert_eq!(
             (all_named.black, all_named.migrants, all_named.unnamed),
@@ -298,7 +298,7 @@ mod tests {
         // Two Black residents cannot account for four overlapping migrants,
         // even when the unrounded shares would admit the group.
         let mut row = shares([0, 4_000, 0, 0, 0, 5_000]);
-        row.migrants_also_black_bps = 8_000;
+        row.migrants_also_black = 8_000;
         assert_eq!(
             WayneNationCounts::opening(5, Some(row)),
             Err(NationCountError::ImpossibleOverlap)
@@ -321,7 +321,7 @@ mod tests {
             Err(NationCountError::ImpossibleOverlap)
         );
         let mut row = shares([0; 6]);
-        row.migrants_also_black_bps = 10_000;
+        row.migrants_also_black = 10_000;
         assert_eq!(read(row), Err(NationCountError::InvalidShare));
     }
 

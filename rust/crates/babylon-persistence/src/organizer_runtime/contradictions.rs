@@ -15,10 +15,10 @@ use babylon_graph::substrate::GraphSubstrate;
 use babylon_kernel::currency::Currency;
 use babylon_kernel::opposition::Sides;
 use babylon_material_circuit::{CircuitAccounting, Employer, Employers};
-use babylon_practice_contract::{OrganizerStrikeTerms, RankedParticipant};
-use babylon_tick::class_orientation;
+use babylon_practice_contract::{ForceKind, OrganizerStrikeTerms, RankedParticipant};
 use babylon_tick::material_replay::MaterialReplaySession;
 use babylon_tick::material_world::MaterialWorldRegister;
+use babylon_tick::police_reading;
 use serde::{Deserialize, Serialize};
 
 use super::levels::StrikeLevels;
@@ -65,6 +65,9 @@ pub struct PoliceAgainstOrganization {
     /// Of the police hours, the federal force's.
     #[serde(default)]
     pub federal_hours: u64,
+    /// The widest force that acted against the organization in the last 13 periods (ADR426 L2). Absent where none did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub widest: Option<ForceKind>,
 }
 
 impl PoliceAgainstOrganization {
@@ -173,18 +176,18 @@ fn police(session: &MaterialReplaySession<HypergraphStore>) -> Option<PoliceAgai
     let hours = |field| super::abroad::whole(graph, body, field).ok();
     // A body the orientation never weighed on carries none of the fields, and code 0 is no organization.
     hours("class-body/movement").filter(|code| *code != 0)?;
-    // The orientation read the last period the organizer's journal holds.
-    let (state_police_hours, federal_hours) = register
-        .city_pd()
-        .zip(register.organizer_journal()?.latest())
-        .map_or((0, 0), |(pd, last)| {
-            class_orientation::wider_force_hours(pd, session.forces(), last.period)
-        });
+    let read = police_reading::read(
+        register.organizer_state()?.organization.as_ref()?,
+        register.organizer_journal()?,
+        register.city_pd()?,
+        session.forces(),
+    );
     Some(PoliceAgainstOrganization {
         police_hours: hours("class-body/repression-hours")?,
         member_hours: hours("class-body/movement-hours")?,
-        state_police_hours,
-        federal_hours,
+        state_police_hours: read.state_police_hours,
+        federal_hours: read.federal_hours,
+        widest: read.widest,
     })
 }
 

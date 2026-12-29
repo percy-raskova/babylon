@@ -4,6 +4,7 @@
 
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_kernel::currency::Currency;
+use babylon_kernel::level::Level;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_material_circuit::{
     AccountId, CashTransferPurpose, CircuitAccounting, MoneyLocation, MoneyTransferPurpose,
@@ -146,6 +147,11 @@ fn assert_police_hours_are_read(session: &Session) {
     assert!(
         police.police_hours > 0,
         "City PD's hours are read; the members gave none while the supporter was held: {police:?}"
+    );
+    assert_eq!(
+        (police.member_hours, police.level().map(|row| row.stands)),
+        (0, Some(Level::County)),
+        "the fight with the police still stands on the page: {police:?}"
     );
 }
 

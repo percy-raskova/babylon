@@ -15,7 +15,8 @@ use babylon_material_circuit::{
     OutboundOrderId, SiteId,
 };
 use babylon_practice_contract::{
-    OrganizerConfig, OrganizerStrikeAskForecast, OrganizerStrikeForecast, OrganizerStrikeTerms,
+    ForceKind, OrganizerConfig, OrganizerStrikeAskForecast, OrganizerStrikeForecast,
+    OrganizerStrikeTerms,
 };
 use babylon_tick::material_world::{
     self, MaterialTickReceipts, MaterialWorldRegister, StrikeForecastReceipts,
@@ -287,13 +288,16 @@ pub struct Standing {
 }
 
 impl PoliceAgainstOrganization {
-    /// Where the police against the organization stand: the county, or as wide as the widest force that acted; and the
-    /// place whose own forces decide who leads. None before both sides give hours.
+    /// Where the police against the organization stand: as wide as the widest force that acted in the last 13 periods,
+    /// whether or not either side gave hours in the last one (ADR426 L2); and the place whose own forces decide who
+    /// leads. None where no force acted in them.
     #[must_use]
     pub fn level(&self) -> Option<Standing> {
-        if self.police_hours == 0 || self.member_hours == 0 {
-            return None;
-        }
+        let stands = match self.widest? {
+            ForceKind::CityPd => Level::County,
+            ForceKind::StatePolice => Level::State,
+            ForceKind::Federal => Level::Country,
+        };
         let state = self.police_hours.saturating_sub(self.federal_hours);
         let county = state.saturating_sub(self.state_police_hours);
         let leads = |police_hours| {
@@ -308,11 +312,7 @@ impl PoliceAgainstOrganization {
         };
         let whole = leads(self.police_hours);
         Some(Standing {
-            stands: match (self.federal_hours, self.state_police_hours) {
-                (0, 0) => Level::County,
-                (0, _) => Level::State,
-                _ => Level::Country,
-            },
+            stands,
             decided: level::decided_from(&[None, None, leads(county), leads(state), whole, whole]),
         })
     }

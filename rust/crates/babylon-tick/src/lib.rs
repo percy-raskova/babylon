@@ -59,6 +59,7 @@ pub mod material_state;
 pub mod material_world;
 
 pub mod pay_step_events;
+pub mod police_reading;
 pub mod workplace_events;
 
 pub mod prisons;

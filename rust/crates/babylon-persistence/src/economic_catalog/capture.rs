@@ -869,6 +869,27 @@ mod tests {
         country.duration = CampaignDuration::Finite { final_period: 260 };
         assert_eq!(game, country);
     }
+    /// ADR463 R10: growth out of surplus takes the place of the companies' ranking of their workplaces (ADR421), so the
+    /// game holds the first and not the script of the second. The ten-trade world keeps the ranking.
+    #[test]
+    fn one_rule_decides_who_buys_machines_in_the_game() {
+        let ranks = |input: &EconomicCatalogInput| {
+            std::str::from_utf8(source(input, SourceArtifactKind::Rules).expect("the rules"))
+                .expect("the rules are text")
+                .contains("(rule company/portfolio-investment")
+        };
+        let grows = |input: &EconomicCatalogInput| {
+            let defines = source(input, SourceArtifactKind::NationalGamePolicy).expect("defines");
+            NationalGamePolicy::from_captured_bytes(defines)
+                .expect("the defines parse")
+                .growth
+                .is_some()
+        };
+        let game = super::super::preset::national_game_catalog_input();
+        assert_eq!((grows(&game), ranks(&game)), (true, false));
+        let ten = super::super::preset::national_catalog_input();
+        assert_eq!((grows(&ten), ranks(&ten)), (false, true));
+    }
     /// ADR341 D3 (ruled 2026-12-03): a national game runs 260 periods from founding, then ends.
     /// Period 260 can close and no period 261 runs. The observer-only national economy stays
     /// continuous.

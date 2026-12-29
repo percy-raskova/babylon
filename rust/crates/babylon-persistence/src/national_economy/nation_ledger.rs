@@ -2,20 +2,6 @@
 //! It reads the game's own `[nations]` table and follows the people by a path of its own, so that what the live graph
 //! holds can be checked against a ledger that shares none of its code.
 
-/// The `[nations]` table the game opens with.
-fn game_table() -> WayneNationPolicy {
-    #[derive(Deserialize)]
-    struct Game {
-        nations: WayneNationPolicy,
-    }
-    toml::from_str::<Game>(include_str!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../../content/scenarios/national-rebuilt/game.toml"
-    )))
-    .expect("the game's nations")
-    .nations
-}
-
 use crate::economic_catalog::EconomicHouseholdSeed;
 use crate::national_household_allocation::HouseholdBudgetKey;
 use babylon_kernel::economic_location::EconomicLocation;
@@ -220,6 +206,20 @@ impl WayneNationPolicy {
         }
         Ok(counts)
     }
+}
+
+/// The `[nations]` table the game opens with.
+fn game_table() -> WayneNationPolicy {
+    #[derive(Deserialize)]
+    struct Game {
+        nations: WayneNationPolicy,
+    }
+    toml::from_str::<Game>(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../content/scenarios/national-rebuilt/game.toml"
+    )))
+    .expect("the game's nations")
+    .nations
 }
 
 mod living;

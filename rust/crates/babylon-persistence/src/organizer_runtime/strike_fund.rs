@@ -528,7 +528,7 @@ pub(super) fn disclosed(
 #[cfg(test)]
 mod tests {
     use super::{
-        ClosedFundReceipts, carry_closed, closed, closed_answers, disclose_closed, disclosed,
+        carry_closed, closed, closed_answers, disclose_closed, disclosed, ClosedFundReceipts,
     };
     use crate::organizer_aid_fixture as fixture;
     use crate::test_support;

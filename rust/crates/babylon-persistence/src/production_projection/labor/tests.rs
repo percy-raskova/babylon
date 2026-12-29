@@ -11,6 +11,7 @@ use crate::production_observation::{CompletedProductionLabor, ProductionLaborAcc
 use babylon_material_circuit::CapacityReservations;
 use babylon_material_circuit::CapacitySupply;
 use babylon_material_circuit::CircuitAccounting;
+use babylon_material_circuit::PeriodOrders;
 use babylon_material_circuit::{MaterialCatalog, MaterialCircuitState, ProcessId, SiteId, UnitId};
 use babylon_tick::material_world;
 use babylon_tick::material_world::MaterialTickReceipts;
@@ -552,7 +553,7 @@ fn recurring_with_orders() -> Parts {
 #[test]
 fn ordered_wage_changes_and_withheld_hours_reconcile_together() {
     use babylon_kernel::currency::Currency;
-    use babylon_material_circuit::{LaborCompensation, PeriodOrders, RateOrder, WithheldOrder};
+    use babylon_material_circuit::{LaborCompensation, RateOrder, WithheldOrder};
 
     let (catalog, state) = recurring_with_orders();
     let register = MaterialWorldRegister::try_new(&catalog, 0, state).expect("opens");
@@ -650,4 +651,128 @@ fn ordered_wage_changes_and_withheld_hours_reconcile_together() {
             Err(ProductionProjectionError::History)
         );
     }
+}
+
+/// What a period closes to under `orders`, with nobody hired or let go: the next opening, and the receipts as saved.
+fn closed_with(
+    catalog: &MaterialCatalog,
+    opening: &MaterialCircuitState,
+    orders: &PeriodOrders,
+) -> (MaterialCircuitState, MaterialTickReceipts) {
+    let CircuitAccounting::Monetary(economy) = &opening.accounting else {
+        panic!("the recurring fixture keeps monetary books");
+    };
+    let closed =
+        babylon_material_circuit::close_material_period_with_orders(catalog, opening, None, orders)
+            .expect("the ordered period closes");
+    let next = closed.next_period();
+    let labor = opening
+        .labor
+        .iter()
+        .filter(|row| row.period == next)
+        .cloned()
+        .collect();
+    let members = economy
+        .member_labor
+        .iter()
+        .filter(|row| row.period == next)
+        .cloned()
+        .collect();
+    let transition = closed
+        .finish_with_workforce(catalog, labor, members)
+        .expect("next period opens");
+    let bytes = material_world::encode_material_receipts(catalog, opening.period, &transition)
+        .expect("receipts encode");
+    let receipt = material_world::decode_material_receipts(&bytes).expect("receipts decode");
+    (transition.state, receipt)
+}
+
+/// An order sets one rate on everyone who is paid a wage in its unit, whatever each was paid before, and on nobody who
+/// works there for themselves (ADR323, PF1). The receipt keeps the first of the old rates and counts the wage rows.
+#[test]
+fn an_ordered_rate_covers_every_wage_of_its_unit_and_no_owner() {
+    use babylon_kernel::currency::Currency;
+    use babylon_material_circuit::{
+        EmploymentTerms, LaborCompensation, MemberLaborCapacityRow, RateOrder, StaffingMemberId,
+    };
+
+    let wage = |micros| LaborCompensation::Wage(Currency::from_micro_units(micros));
+    let [first, second, owner] = [3, 13, 14].map(|id: u8| StaffingMemberId::from_bytes([id; 32]));
+    let (catalog, mut state) = recurring_with_orders();
+    let CircuitAccounting::Monetary(books) = &mut state.accounting else {
+        panic!("the recurring fixture keeps monetary books");
+    };
+    // The four hours of the third workplace are worked by two people on two wages and by one who owns it.
+    let term = books
+        .employment
+        .iter()
+        .find(|row| row.member_id == first)
+        .expect("the third workplace's member")
+        .clone();
+    for (member_id, compensation) in [(second, wage(3)), (owner, LaborCompensation::WorkingOwner)] {
+        books.employment.push(EmploymentTerms {
+            member_id,
+            compensation,
+            ..term.clone()
+        });
+    }
+    books.member_labor = std::mem::take(&mut books.member_labor)
+        .into_iter()
+        .flat_map(|row| {
+            if row.member_id != first {
+                return vec![row];
+            }
+            [(first, 2), (second, 1), (owner, 1)]
+                .map(|(member_id, available_hours)| MemberLaborCapacityRow {
+                    member_id,
+                    available_hours,
+                    ..row.clone()
+                })
+                .to_vec()
+        })
+        .collect();
+    let register = MaterialWorldRegister::try_new(&catalog, 0, state).expect("opens");
+    let opening = register.state();
+    let orders = PeriodOrders {
+        rates: vec![RateOrder {
+            site_id: term.site_id,
+            unit_id: term.unit_id,
+            rate: Currency::from_micro_units(2),
+        }],
+        ..PeriodOrders::none(opening.period)
+    };
+    let (state, receipt) = closed_with(&catalog, opening, &orders);
+    let check = |receipt: &MaterialTickReceipts| {
+        projection::validate_completed_labor(&catalog, opening, &state, receipt)
+    };
+    let paid = |id| {
+        receipt
+            .member_labor_use
+            .iter()
+            .find(|row| row.member_id == id)
+            .expect("a member of the workplace")
+            .compensation
+    };
+    assert_eq!(
+        [paid(first), paid(second), paid(owner)],
+        [wage(2), wage(2), LaborCompensation::WorkingOwner]
+    );
+    assert_eq!(
+        (receipt.rates[0].old_rate, receipt.rates[0].rows),
+        (Currency::from_micro_units(1), 2)
+    );
+    check(&receipt)
+        .expect("both wages moved to the ordered rate and the owner's work stayed unpaid");
+
+    let mut kept = receipt.clone();
+    let row = kept
+        .member_labor_use
+        .iter_mut()
+        .find(|row| row.member_id == owner)
+        .expect("the owner");
+    row.compensation = LaborCompensation::UnpaidFamily;
+    assert_eq!(check(&kept), Err(ProductionProjectionError::History));
+    let mut counted = receipt.clone();
+    counted.rates[0].rows = 3;
+    assert_eq!(check(&counted), Err(ProductionProjectionError::History));
 }

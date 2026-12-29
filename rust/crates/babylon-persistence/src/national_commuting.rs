@@ -3,7 +3,7 @@
 //! The counts are the Census Bureau's own, from the American Community Survey's county-to-county table. The share of
 //! well-paid jobs of a pair is derived from the bureau's payroll record. `tools/make_county_commuting_reference.py`
 //! writes the table.
-use crate::national_counties::NationalCountyReference;
+use crate::national_counties::{CountyReference, NationalCountyReference};
 use babylon_kernel::content_digest;
 use babylon_kernel::geography::CountyGeoid;
 use flate2::bufread::GzDecoder;
@@ -98,7 +98,7 @@ impl NationalCommutingReference {
         let known: BTreeSet<CountyGeoid> = counties
             .counties()
             .iter()
-            .map(crate::national_counties::CountyReference::geoid)
+            .map(CountyReference::geoid)
             .collect();
         let mut rows: Vec<CountyCommute> = Vec::with_capacity(ROWS);
         for (at, line) in (1..).zip(lines) {
@@ -159,12 +159,15 @@ pub fn national_commuting_reference(
 
 #[cfg(test)]
 mod tests {
-    use super::{national_commuting_reference, NationalCommutingError, NationalCommutingReference};
+    use super::{
+        national_commuting_reference, CountyCommute, NationalCommutingError,
+        NationalCommutingReference,
+    };
 
     #[test]
     fn the_table_is_the_survey_s() {
         let table = national_commuting_reference().expect("the table loads");
-        let sum = |keep: fn(&super::CountyCommute) -> bool| -> u64 {
+        let sum = |keep: fn(&CountyCommute) -> bool| -> u64 {
             let rows = table.rows().iter().filter(|row| keep(row));
             rows.map(|row| row.workers).sum()
         };

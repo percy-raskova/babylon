@@ -1,7 +1,8 @@
 //! The reading counts who works where from the snapshot's own rows, and pays each hour once.
-use super::{county_commuting, Commuters};
+use super::Commuters;
 use crate::michigan_content::MichiganContentPreset;
 use crate::michigan_material::MichiganDeliveryPreset;
+use crate::production_observation::commuting;
 use crate::production_observation::{
     ProductionLaborCompensation, ProductionSite, ProductionSnapshot, ProductionStaffingAccount,
     ProductionStaffingMemberAccount, ProductionStaffingSubject,
@@ -117,7 +118,8 @@ fn wayne() -> ProductionSnapshot {
 
 #[test]
 fn those_who_come_in_and_those_who_go_out_are_counted_with_their_pay() {
-    let found = county_commuting(&wayne(), county("26163")).expect("Wayne has workplaces");
+    let found =
+        commuting::county_commuting(&wayne(), county("26163")).expect("Wayne has workplaces");
     let people = |persons: u64, dollars: i128| Commuters {
         persons,
         hours: persons * 160,
@@ -133,6 +135,6 @@ fn those_who_come_in_and_those_who_go_out_are_counted_with_their_pay() {
 
 #[test]
 fn a_county_that_keeps_no_books_has_no_reading() {
-    assert_eq!(county_commuting(&wayne(), county("26081")), None);
+    assert_eq!(commuting::county_commuting(&wayne(), county("26081")), None);
     assert_eq!(Commuters::default().pay_a_person(), None);
 }

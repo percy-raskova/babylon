@@ -13,7 +13,7 @@ use crate::national_commuting::NationalCommutingReference;
 use crate::national_economy::NationalGamePolicy;
 use crate::national_household_allocation::HouseholdBudgetKey;
 use crate::national_resident_allocation::{
-    self, apportion, AssignedResidentWorkplace, ResidentAttendanceMode,
+    self, AssignedResidentWorkplace, ResidentAttendanceMode,
 };
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_location::EconomicLocation;
@@ -21,8 +21,9 @@ use babylon_kernel::geography::CountyGeoid;
 use babylon_material_circuit::{FinalDemandPrincipalId, SiteId, StaffingMemberBinding};
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
+use std::result::Result as StdResult;
 
-type Result<T> = std::result::Result<T, NationalGrainError>;
+type Result<T> = StdResult<T, NationalGrainError>;
 
 /// The commuting an opening starts with.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -303,7 +304,7 @@ fn leave(
 ) -> Result<Vec<(FinalDemandPrincipalId, u64)>> {
     let left: Vec<u64> = region.people.iter().map(|row| row.persons[band]).collect();
     let mut gone = BTreeMap::<(u8, FinalDemandPrincipalId), u64>::new();
-    let shares = apportion(persons, &left).map_err(|_| overflow())?;
+    let shares = national_resident_allocation::apportion(persons, &left).map_err(|_| overflow())?;
     for (row, share) in region.people.iter_mut().zip(shares) {
         if share > 0 {
             row.persons[band] = row.persons[band].checked_sub(share).ok_or_else(overflow)?;
@@ -411,7 +412,8 @@ pub(super) fn apply(
         for (band, persons) in bands.into_iter().enumerate() {
             let people = leave(&mut region, band, persons, &ranks)?;
             let offers: Vec<u64> = other.jobs.iter().map(|job| job.1[band]).collect();
-            let wanted = apportion(persons, &offers).map_err(|_| overflow())?;
+            let wanted = national_resident_allocation::apportion(persons, &offers)
+                .map_err(|_| overflow())?;
             let jobs = other.jobs.iter().map(|job| job.0).zip(wanted);
             corners(people, jobs, |workplace, household, persons| {
                 let entry = arrivals.entry((workplace, household)).or_default();

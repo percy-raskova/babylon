@@ -1,0 +1,446 @@
+[
+  {
+    "session": "national-tick",
+    "policy": "surveys",
+    "first_break": 28,
+    "before": {
+      "worst_turn": -0.006063703173331603,
+      "worst_turn_close": 21,
+      "worst_year": -0.02429807595067568,
+      "worst_year_closes": [
+        11,
+        24
+      ],
+      "first_two_years_low": 0.0,
+      "end": 0.004247601267362677
+    },
+    "after": {
+      "worst_turn": -0.00572977604293079,
+      "worst_turn_close": 35,
+      "worst_year": -0.026936078931057983,
+      "worst_year_closes": [
+        16,
+        29
+      ],
+      "first_two_years_low": 0.0,
+      "end": -0.002707605103140276
+    },
+    "meets_pace_limits": true,
+    "drops": [
+      {
+        "peak": 19,
+        "trough": 24,
+        "high": 25,
+        "drop": -0.01914283459690802,
+        "regained": 0.07002193208006263
+      }
+    ],
+    "meets_recovery_measure": false
+  },
+  {
+    "session": "national-tick",
+    "policy": "fallback",
+    "first_break": 29,
+    "before": {
+      "worst_turn": -0.006063703173331603,
+      "worst_turn_close": 21,
+      "worst_year": -0.02429807595067568,
+      "worst_year_closes": [
+        11,
+        24
+      ],
+      "first_two_years_low": 0.0,
+      "end": 0.0024877996143204406
+    },
+    "after": {
+      "worst_turn": -0.005965081733567801,
+      "worst_turn_close": 34,
+      "worst_year": -0.029003589095489946,
+      "worst_year_closes": [
+        16,
+        29
+      ],
+      "first_two_years_low": 0.0,
+      "end": 0.001048790972165703
+    },
+    "meets_pace_limits": true,
+    "drops": [
+      {
+        "peak": 19,
+        "trough": 24,
+        "high": 25,
+        "drop": -0.01914283459690802,
+        "regained": 0.07002193208006263
+      },
+      {
+        "peak": 25,
+        "trough": 29,
+        "high": 33,
+        "drop": -0.011323422212546452,
+        "regained": 1.2411654713336624
+      },
+      {
+        "peak": 33,
+        "trough": 35,
+        "high": 36,
+        "drop": -0.010613091457354451,
+        "regained": 0.11532134126250838
+      }
+    ],
+    "meets_recovery_measure": true
+  },
+  {
+    "session": "national-tick",
+    "policy": "twelve",
+    "first_break": null,
+    "before": {
+      "worst_turn": -0.006063703173331603,
+      "worst_turn_close": 21,
+      "worst_year": -0.03128870692931307,
+      "worst_year_closes": [
+        19,
+        32
+      ],
+      "first_two_years_low": 0.0,
+      "end": -0.015187595838252688
+    },
+    "after": null,
+    "meets_pace_limits": true,
+    "drops": [
+      {
+        "peak": 19,
+        "trough": 24,
+        "high": 25,
+        "drop": -0.01914283459690802,
+        "regained": 0.07002193208006263
+      },
+      {
+        "peak": 25,
+        "trough": 29,
+        "high": 30,
+        "drop": -0.01259469456293616,
+        "regained": 0.2192399757418355
+      }
+    ],
+    "meets_recovery_measure": false
+  },
+  {
+    "session": "tick-read",
+    "policy": "surveys",
+    "first_break": 31,
+    "before": {
+      "worst_turn": -0.006063703173331603,
+      "worst_turn_close": 21,
+      "worst_year": -0.030252127714937238,
+      "worst_year_closes": [
+        16,
+        29
+      ],
+      "first_two_years_low": 0.0,
+      "end": 0.0014148048674509361
+    },
+    "after": {
+      "worst_turn": -0.003932188969339778,
+      "worst_turn_close": 51,
+      "worst_year": -0.027237028180146727,
+      "worst_year_closes": [
+        19,
+        32
+      ],
+      "first_two_years_low": 0.0,
+      "end": 0.0012023336679434227
+    },
+    "meets_pace_limits": true,
+    "drops": [
+      {
+        "peak": 19,
+        "trough": 24,
+        "high": 25,
+        "drop": -0.01914283459690802,
+        "regained": 0.07002193208006263
+      },
+      {
+        "peak": 25,
+        "trough": 29,
+        "high": 31,
+        "drop": -0.01259469456293616,
+        "regained": 0.2492823301855477
+      }
+    ],
+    "meets_recovery_measure": false
+  },
+  {
+    "session": "tick-read",
+    "policy": "fallback",
+    "first_break": 28,
+    "before": {
+      "worst_turn": -0.006063703173331603,
+      "worst_turn_close": 21,
+      "worst_year": -0.02429807595067568,
+      "worst_year_closes": [
+        11,
+        24
+      ],
+      "first_two_years_low": 0.0,
+      "end": 0.004247601267362677
+    },
+    "after": {
+      "worst_turn": -0.0073184878804655185,
+      "worst_turn_close": 34,
+      "worst_year": -0.024510886190896253,
+      "worst_year_closes": [
+        16,
+        29
+      ],
+      "first_two_years_low": 0.0,
+      "end": -0.003231129526122145
+    },
+    "meets_pace_limits": true,
+    "drops": [
+      {
+        "peak": 19,
+        "trough": 24,
+        "high": 25,
+        "drop": -0.01914283459690802,
+        "regained": 0.07002193208006263
+      },
+      {
+        "peak": 31,
+        "trough": 35,
+        "high": 36,
+        "drop": -0.010213743160577882,
+        "regained": 0.293390294497518
+      },
+      {
+        "peak": 45,
+        "trough": 52,
+        "high": 52,
+        "drop": -0.011730908293067666,
+        "regained": 0.0
+      }
+    ],
+    "meets_recovery_measure": true
+  },
+  {
+    "session": "tick-read",
+    "policy": "twelve",
+    "first_break": null,
+    "before": {
+      "worst_turn": -0.006063703173331603,
+      "worst_turn_close": 21,
+      "worst_year": -0.03128870692931307,
+      "worst_year_closes": [
+        19,
+        32
+      ],
+      "first_two_years_low": 0.0,
+      "end": -0.015187595838252688
+    },
+    "after": null,
+    "meets_pace_limits": true,
+    "drops": [
+      {
+        "peak": 19,
+        "trough": 24,
+        "high": 25,
+        "drop": -0.01914283459690802,
+        "regained": 0.07002193208006263
+      },
+      {
+        "peak": 25,
+        "trough": 29,
+        "high": 30,
+        "drop": -0.01259469456293616,
+        "regained": 0.2192399757418355
+      }
+    ],
+    "meets_recovery_measure": false
+  },
+  {
+    "session": "tick-read",
+    "policy": "even",
+    "first_break": 32,
+    "before": {
+      "worst_turn": -0.006063703173331603,
+      "worst_turn_close": 21,
+      "worst_year": -0.030252127714937238,
+      "worst_year_closes": [
+        16,
+        29
+      ],
+      "first_two_years_low": 0.0,
+      "end": 0.0005442997429185858
+    },
+    "after": {
+      "worst_turn": -0.01502552081994013,
+      "worst_turn_close": 41,
+      "worst_year": -0.030134155983972177,
+      "worst_year_closes": [
+        19,
+        32
+      ],
+      "first_two_years_low": 0.0,
+      "end": -0.011528758830247177
+    },
+    "meets_pace_limits": true,
+    "drops": [
+      {
+        "peak": 19,
+        "trough": 24,
+        "high": 25,
+        "drop": -0.01914283459690802,
+        "regained": 0.07002193208006263
+      },
+      {
+        "peak": 25,
+        "trough": 29,
+        "high": 30,
+        "drop": -0.01259469456293616,
+        "regained": 0.2192399757418355
+      },
+      {
+        "peak": 39,
+        "trough": 41,
+        "high": 42,
+        "drop": -0.023110746048225272,
+        "regained": 0.07447146040571143
+      }
+    ],
+    "meets_recovery_measure": false
+  },
+  {
+    "session": "tick-third",
+    "policy": "surveys",
+    "first_break": 24,
+    "before": {
+      "worst_turn": -0.006063703173331603,
+      "worst_turn_close": 21,
+      "worst_year": -0.02047899107465012,
+      "worst_year_closes": [
+        10,
+        23
+      ],
+      "first_two_years_low": 0.0,
+      "end": 0.012737571223745414
+    },
+    "after": {
+      "worst_turn": -0.0043607178896387655,
+      "worst_turn_close": 32,
+      "worst_year": -0.023217254547251875,
+      "worst_year_closes": [
+        11,
+        24
+      ],
+      "first_two_years_low": 0.0,
+      "end": -0.005321383380878619
+    },
+    "meets_pace_limits": true,
+    "drops": [
+      {
+        "peak": 19,
+        "trough": 24,
+        "high": 25,
+        "drop": -0.01805630254040702,
+        "regained": 0.1567296441398738
+      }
+    ],
+    "meets_recovery_measure": false
+  },
+  {
+    "session": "tick-third",
+    "policy": "fallback",
+    "first_break": 27,
+    "before": {
+      "worst_turn": -0.006063703173331603,
+      "worst_turn_close": 21,
+      "worst_year": -0.02429807595067568,
+      "worst_year_closes": [
+        11,
+        24
+      ],
+      "first_two_years_low": 0.0,
+      "end": 0.008534539868356728
+    },
+    "after": {
+      "worst_turn": -0.006397964018563518,
+      "worst_turn_close": 34,
+      "worst_year": -0.02137931085137812,
+      "worst_year_closes": [
+        16,
+        29
+      ],
+      "first_two_years_low": 0.0,
+      "end": -0.004273187583500815
+    },
+    "meets_pace_limits": true,
+    "drops": [
+      {
+        "peak": 19,
+        "trough": 24,
+        "high": 25,
+        "drop": -0.01914283459690802,
+        "regained": 0.07002193208006263
+      },
+      {
+        "peak": 31,
+        "trough": 34,
+        "high": 37,
+        "drop": -0.011314048762421147,
+        "regained": 0.4659959621806382
+      },
+      {
+        "peak": 40,
+        "trough": 49,
+        "high": 51,
+        "drop": -0.012233115459906907,
+        "regained": 0.13138462064059228
+      }
+    ],
+    "meets_recovery_measure": true
+  },
+  {
+    "session": "tick-third",
+    "policy": "twelve",
+    "first_break": 43,
+    "before": {
+      "worst_turn": -0.006063703173331603,
+      "worst_turn_close": 21,
+      "worst_year": -0.03128870692931307,
+      "worst_year_closes": [
+        19,
+        32
+      ],
+      "first_two_years_low": 0.0,
+      "end": -0.01089026647742175
+    },
+    "after": {
+      "worst_turn": -0.005073502821431042,
+      "worst_turn_close": 52,
+      "worst_year": -0.010457001986914016,
+      "worst_year_closes": [
+        30,
+        43
+      ],
+      "first_two_years_low": 0.0,
+      "end": -0.005886340648723731
+    },
+    "meets_pace_limits": true,
+    "drops": [
+      {
+        "peak": 19,
+        "trough": 24,
+        "high": 25,
+        "drop": -0.01914283459690802,
+        "regained": 0.07002193208006263
+      },
+      {
+        "peak": 25,
+        "trough": 29,
+        "high": 30,
+        "drop": -0.01259469456293616,
+        "regained": 0.2192399757418355
+      }
+    ],
+    "meets_recovery_measure": false
+  }
+]

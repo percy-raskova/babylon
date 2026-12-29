@@ -1,0 +1,14 @@
+session,policy,first,regions,all_six,by_52,wayne_52,food_52,counties_52,first_idle,food_53
+national-tick,newcomer,28,india,33,6,794128,5897,160265458,,5882
+national-tick,surveys,28,india,33,6,787991,5894,160860426,,5885
+national-tick,fallback,29,india,32,6,748396,6535,161466322,,6535
+national-tick,twelve,,,,0,757575,5430,158847439,,5458
+tick-read,newcomer,31,india,34,6,816127,0,160699703,40,0
+tick-read,surveys,31,india,34,6,792057,5932,161491088,,5932
+tick-read,fallback,28,sub_saharan_africa,31,6,772635,5897,160775983,,5483
+tick-read,twelve,,,,0,757575,5430,158847439,,5458
+tick-read,even,32,india,36,6,755757,6304,159437599,,6304
+tick-third,newcomer,24,india,29,6,828838,6566,161310655,,6566
+tick-third,surveys,24,india,29,6,824681,7026,160438831,,7026
+tick-third,fallback,27,india,30,6,791226,7003,160607902,,7003
+tick-third,twelve,43,india,49,6,790443,6575,160347705,,6677

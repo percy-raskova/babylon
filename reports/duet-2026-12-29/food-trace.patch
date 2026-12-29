@@ -1,0 +1,479 @@
+diff --git a/rust/crates/babylon-persistence/src/material_runtime.rs b/rust/crates/babylon-persistence/src/material_runtime.rs
+index 4ec087ae4..7106c72d5 100644
+--- a/rust/crates/babylon-persistence/src/material_runtime.rs
++++ b/rust/crates/babylon-persistence/src/material_runtime.rs
+@@ -78,6 +78,9 @@ mod organization_locals_tests;
+ #[cfg(test)]
+ mod wayne_playthrough_tests;
+
++#[cfg(test)]
++mod food_trace_tests;
++
+ #[cfg(test)]
+ mod withdraw_live_tests;
+
+diff --git a/rust/crates/babylon-persistence/src/material_runtime/food_trace_tests.rs b/rust/crates/babylon-persistence/src/material_runtime/food_trace_tests.rs
+new file mode 100644
+index 000000000..df08d512d
+--- /dev/null
++++ b/rust/crates/babylon-persistence/src/material_runtime/food_trace_tests.rs
+@@ -0,0 +1,459 @@
++//! Replay a Wayne playthrough from the player's commands alone, without its database.
++//! The world checks, snapshots and expected actions are comparisons, never inputs.
++//! Set `BABYLON_PLAYTHROUGH_REPLAY` to the complete JSONL from `wayne_playthrough`
++//! with `BABYLON_PLAYTHROUGH_WORLD=on`. Run the ignored test with `--nocapture`.
++//! Continuous and interrupted records are valid. Check the expected length
++//! and planned pauses separately when qualifying a database restart.
++
++use std::collections::BTreeSet;
++use std::env;
++use std::fs::File;
++use std::io::{BufRead, BufReader};
++
++use babylon_bsl::structural_verbs::CollectingSink;
++use babylon_graph::hypergraph_store::HypergraphStore;
++use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
++use babylon_practice_contract::OrganizerCommitment;
++use babylon_tick::material_replay::{IdentifiedMaterialTick, MaterialReplaySession};
++use babylon_tick::replay_session::ReplayCommitDisposition;
++use serde::Deserialize;
++
++const CAMPAIGN: u128 = 0x0026_1631_7036;
++const SEED: i64 = 319;
++use crate::economic_catalog::{self, CapturedEconomicCatalog};
++use crate::identity::CampaignId;
++use crate::organizer_runtime::strike_ledger::{self, StrikeLedger};
++use babylon_tick::material_world;
++use uuid::Uuid;
++
++type Session = MaterialReplaySession<HypergraphStore>;
++
++#[derive(Debug, Deserialize, PartialEq, Eq)]
++struct Checkpoint {
++    world: [u8; 32],
++    register: [u8; 32],
++    tail: Option<Vec<u8>>,
++    envelope: Option<[u8; 32]>,
++    snapshot: [u8; 32],
++    pending: Option<OrganizerCommitment>,
++}
++
++#[derive(Deserialize)]
++struct Close {
++    receipts_match: bool,
++    identity: Vec<u8>,
++}
++
++#[derive(Deserialize)]
++struct OpeningView {
++    pending: bool,
++}
++
++#[derive(Deserialize)]
++struct RecordedTurn {
++    snapshot: OpeningView,
++    period: u64,
++    resolves: u64,
++    commitment: OrganizerCommitment,
++    actions: Vec<u8>,
++    committed: Committed,
++    world_close: Close,
++}
++
++#[derive(Deserialize)]
++struct Committed {
++    tick: u64,
++}
++
++#[derive(Deserialize)]
++#[serde(tag = "kind", rename_all = "snake_case")]
++enum Row {
++    Opening {
++        session: String,
++        seed: i64,
++    },
++    Period(Box<RecordedTurn>),
++    Pending {
++        checkpoint: Box<Checkpoint>,
++        commitment: Box<OrganizerCommitment>,
++        actions: Vec<u8>,
++        expected_tick: Vec<u8>,
++    },
++    Resume {
++        completed: u64,
++        checkpoint: Box<Checkpoint>,
++    },
++    Final {
++        checkpoint: Box<Checkpoint>,
++    },
++}
++
++fn at_checkpoint(live: &Session, checkpoint: &Checkpoint, tail: Option<&[u8]>) {
++    assert_eq!(live.material().digest(), checkpoint.register);
++    assert_eq!(
++        live.current_world_hash().expect("replayed world"),
++        checkpoint.world
++    );
++    assert_eq!(checkpoint.tail.as_deref(), tail);
++    assert_eq!(checkpoint.envelope.is_some(), tail.is_some());
++}
++
++/// Rebuild the action bytes, then the complete tick identity, before publishing.
++fn play(live: &mut Session, row: &RecordedTurn, strikes: &mut StrikeLedger, focus: &Tracked) {
++    let period = live.completed_tick();
++    assert!(live.horizon().can_advance(period));
++    assert_eq!(row.period, period);
++    let next = period.checked_add(1).expect("next period");
++    assert_eq!(row.commitment.command.expected_period, period);
++    assert_eq!((row.resolves, row.committed.tick), (next, next));
++    let config = live.material().organizer_config().expect("organizer");
++    let state = live.material().organizer_state().expect("player");
++    let admitted =
++        babylon_practice_contract::admit_organizer(config, state, &row.commitment.command)
++            .expect("admit the recorded choice at the replayed opening");
++    assert_eq!(admitted, row.commitment, "turn {next}");
++    let actions = babylon_practice_contract::organizer_action_batch(
++        config,
++        state,
++        Some(&admitted),
++        live.graph_session().session_identity().clone(),
++    )
++    .expect("reconstruct the actions");
++    assert_eq!(
++        actions.canonical_bytes(),
++        row.actions.as_slice(),
++        "turn {next}"
++    );
++    let identity = IdentifiedMaterialTick::decode(&row.world_close.identity)
++        .expect("a complete stored identity");
++    assert!(row.world_close.receipts_match);
++    let tick = live
++        .prepare_advance_with_organizer(&actions, Some(&admitted))
++        .expect("replay the recorded command");
++    assert_eq!(tick.identity(), &identity, "turn {next}");
++    assert_eq!(
++        tick.identity().canonical_bytes(),
++        row.world_close.identity.as_slice()
++    );
++    let receipts = material_world::decode_material_receipts(tick.material().receipt_bytes())
++        .expect("receipts from the replayed command");
++    strikes.period(live.material(), &receipts.withheld);
++    trace(live, tick.material().register().state(), &receipts, focus);
++    drop(receipts);
++    live.commit_prepared_and_publish(&mut CollectingSink::default(), tick, |_, _| {
++        Ok::<_, ()>(ReplayCommitDisposition::Committed)
++    })
++    .expect("publish the replayed turn");
++    assert_eq!(live.completed_tick(), next);
++    assert_eq!(
++        live.current_world_hash().expect("closed world"),
++        identity.result_world_hash()
++    );
++    assert_eq!(
++        strike_ledger::on_the_graph(live),
++        strikes.strikes(),
++        "all strikes through turn {next}"
++    );
++    println!("REPLAY turn {next} matched admission, actions, graph, world and receipts");
++}
++
++fn replay(mut rows: impl Iterator<Item = Row>) {
++    let Some(Row::Opening { session, seed }) = rows.next() else {
++        panic!("missing campaign opening")
++    };
++    assert_eq!(seed, SEED);
++    let campaign = CampaignId::from_uuid(Uuid::from_u128(CAMPAIGN));
++    assert_eq!(session, "adjusted/tick-read");
++    let game = CapturedEconomicCatalog::capture_national_campaign(
++        economic_catalog::national_game_catalog_input(),
++        campaign,
++    )
++    .expect("the national campaign");
++    let focus = select(&game);
++    let mut live = game
++        .create_foundation(
++            ReplaySessionId::try_from(session.as_str()).expect("session name"),
++            ReplaySeed::new(seed),
++        )
++        .expect("the same opening")
++        .into_session()
++        .expect("fresh replay");
++    let mut nonces = BTreeSet::new();
++    let mut strikes = StrikeLedger::default();
++    let mut tail: Option<Vec<u8>> = None;
++    loop {
++        let period = match rows.next().expect("a final checkpoint after the last turn") {
++            Row::Period(row) => {
++                assert!(
++                    !row.snapshot.pending,
++                    "a saved order needs its pause and reopen"
++                );
++                row
++            }
++            Row::Pending {
++                checkpoint,
++                commitment,
++                actions,
++                expected_tick,
++            } => {
++                at_checkpoint(&live, &checkpoint, tail.as_deref());
++                assert_eq!(checkpoint.pending.as_ref(), Some(commitment.as_ref()));
++                let Some(Row::Resume {
++                    completed,
++                    checkpoint: saved,
++                }) = rows.next()
++                else {
++                    panic!("a submitted command must reopen")
++                };
++                assert_eq!(completed, live.completed_tick());
++                assert_eq!(checkpoint, saved);
++                let Some(Row::Period(row)) = rows.next() else {
++                    panic!("a reopened command must resolve")
++                };
++                assert!(
++                    row.snapshot.pending,
++                    "the reopened turn must use the saved order"
++                );
++                assert_eq!(row.commitment, *commitment);
++                assert_eq!(row.actions, actions);
++                assert_eq!(row.world_close.identity, expected_tick);
++                row
++            }
++            Row::Final { checkpoint } => {
++                assert!(tail.is_some(), "an empty record proves no replay");
++                assert!(checkpoint.pending.is_none());
++                at_checkpoint(&live, &checkpoint, tail.as_deref());
++                while let Some(reopened) = rows.next() {
++                    let Row::Resume {
++                        completed,
++                        checkpoint: saved,
++                    } = reopened
++                    else {
++                        panic!("only a final reopen may follow the last turn")
++                    };
++                    assert_eq!(live.completed_tick(), completed);
++                    assert_eq!(checkpoint, saved);
++                    let Some(Row::Final { checkpoint: last }) = rows.next() else {
++                        panic!("an incomplete final reopen")
++                    };
++                    assert_eq!(last, checkpoint);
++                }
++                assert_eq!(live.completed_tick(), 53);
++                return;
++            }
++            Row::Opening { .. } | Row::Resume { .. } => {
++                panic!("unexpected opening inside a campaign")
++            }
++        };
++        assert!(
++            nonces.insert(period.commitment.command.nonce),
++            "reused command nonce"
++        );
++        play(&mut live, &period, &mut strikes, &focus);
++        tail = Some(period.world_close.identity);
++    }
++}
++
++#[test]
++#[ignore = "requires a Wayne record with world checks, one national tick per player command"]
++fn recorded_wayne_commands_replay_from_founding() {
++    let path = env::var_os("BABYLON_PLAYTHROUGH_REPLAY").expect("path to the Wayne record");
++    let reader = BufReader::new(File::open(path).expect("open the Wayne record"));
++    replay(reader.lines().enumerate().map(|(index, line)| {
++        serde_json::from_str(&line.expect("read one record"))
++            .unwrap_or_else(|e| panic!("invalid Wayne record on line {}: {e}", index + 1))
++    }));
++}
++
++use babylon_kernel::currency::Currency;
++use babylon_material_circuit::{
++    AccountId, AdjustmentReceipt as Effect, CircuitAccounting, GoodId, MaterialCircuitState,
++    SiteId, UnitId,
++};
++use serde_json::{json, Value};
++use std::collections::BTreeMap;
++
++struct Tracked {
++    names: BTreeMap<SiteId, String>,
++    items: BTreeMap<(GoodId, UnitId), String>,
++    homes: BTreeSet<babylon_material_circuit::FinalDemandPrincipalId>,
++}
++
++fn select(game: &CapturedEconomicCatalog) -> Tracked {
++    let world = game.opening();
++    let names: BTreeMap<_, _> = world
++        .sites
++        .iter()
++        .filter(|x| {
++            x.location.to_string() == "county:15005"
++                || (x.location.to_string() == "county:26163"
++                    && x.label == "Wayne County: Food (private)")
++        })
++        .map(|x| (x.site_id, x.label.clone()))
++        .collect();
++    let homes: BTreeSet<_> = world
++        .households
++        .iter()
++        .filter(|x| x.location.to_string() == "county:15005")
++        .map(|x| x.principal_id)
++        .collect();
++    assert!(names.len() >= 2 && !homes.is_empty());
++    for (site, label) in &names {
++        println!("SELECT {label} {:02x?}", site.as_bytes());
++    }
++    let items = world
++        .commodity_labels
++        .iter()
++        .map(|x| ((x.good_id, x.unit_id), x.label.clone()))
++        .collect();
++    Tracked {
++        names,
++        items,
++        homes,
++    }
++}
++
++fn amount(value: Currency) -> String {
++    value.micro_units().to_string()
++}
++
++fn trace(
++    live: &Session,
++    after: &MaterialCircuitState,
++    r: &material_world::MaterialTickReceipts,
++    focus: &Tracked,
++) {
++    let before = live.material().state();
++    let CircuitAccounting::Monetary(open) = &before.accounting else {
++        panic!("monetary opening")
++    };
++    let CircuitAccounting::Monetary(close) = &after.accounting else {
++        panic!("monetary close")
++    };
++    let money = open.book.total_cash_and_reserves().expect("opening");
++    assert_eq!(
++        money,
++        close.book.total_cash_and_reserves().expect("closing")
++    );
++    let get = |g: GoodId, u: UnitId| focus.items.get(&(g, u)).expect("item label");
++    let books = crate::site_financial_statements::project_period(before, after, r)
++        .expect("workplace statements");
++    crate::production_projection::validate_completed_labor(live.catalog(), before, after, r)
++        .expect("labor reconciled");
++    let moves = material_world::PlaceMoves::new(&r.adjustments).expect("moves");
++    let mut bills: BTreeMap<String, i128> = BTreeMap::new();
++    for a in &r.adjustments {
++        if let Effect::Bill(x) = a {
++            *bills.entry(format!("{:?}", x.event)).or_default() += x.amount.micro_units();
++        }
++    }
++    let totals = close
++        .financial
++        .bills
++        .iter()
++        .fold((0_i128, 0_i128), |(a, b), x| {
++            (a + x.due.micro_units(), b + x.overdue.micro_units())
++        });
++    let mut consumed: BTreeMap<String, [u64; 3]> = BTreeMap::new();
++    for c in r
++        .household_consumption
++        .iter()
++        .filter(|x| focus.homes.contains(&x.principal_id))
++    {
++        let sub = consumed
++            .entry(get(c.good_id, c.unit_id).to_string())
++            .or_default();
++        sub[0] += c.required_quantity;
++        sub[1] += c.consumed_quantity;
++        sub[2] += c.unmet_quantity;
++    }
++    let mut observed = Vec::new();
++    for (&site, label) in &focus.names {
++        let statement = books
++            .statements
++            .as_ref()
++            .expect("statements")
++            .iter()
++            .find(|x| x.site_id == site)
++            .expect("target");
++        let rows: Vec<_> = r
++            .staffing_members
++            .iter()
++            .filter(|x| x.site_id == site)
++            .collect();
++        let employment = json!({
++            "opening":rows.iter().map(|x|x.opening_employed).sum::<u64>(),
++            "hires":rows.iter().map(|x|x.hires).sum::<u64>(),
++            "separations":rows.iter().map(|x|x.separations).sum::<u64>(),
++            "moved_in":rows.iter().map(|x|moves.closing(x).unwrap().0-x.closing_employed).sum::<u64>(),
++            "closing":rows.iter().map(|x|moves.closing(x).unwrap().0).sum::<u64>(),
++            "withheld":r.withheld.iter().filter(|x|x.site_id==site).map(|x|x.withheld_hours).sum::<u64>(),
++        });
++        let hours:Vec<_>=r.labor_use.iter().filter(|x|x.site_id==site).map(|x|json!({
++            "available":x.available_hours,"planned":x.planned_hours,"funded":x.funded_hours,"unfunded":x.unfunded_hours,
++            "used":x.used_hours,"paid_idle":x.paid_idle_hours,"nonwage":x.non_wage_hours})).collect();
++        let inventory:Vec<_>=books.stocks.iter().filter(|x|x.site_id==site).map(|x|json!({
++            "good":get(x.good_id,x.unit_id),"opening":x.opening.as_ref().map(|v|v.quantity),"close":x.closing.as_ref().map(|v|v.quantity)})).collect();
++        let production: Vec<_> = r
++            .production
++            .iter()
++            .filter(|x| x.site_id == site)
++            .map(|x| json!([x.planned_batches, x.produced_batches]))
++            .collect();
++        let plans:Vec<_>=r.production_plans.iter().filter(|x|x.site_id==site).map(|x|json!({"next":x.next_period,
++            "sent":x.dispatched_quantity,"unshipped":x.unshipped_quantity,"closing":x.closing_output_stock,"buffer":x.output_buffer,"batches":x.planned_batches})).collect();
++        let floors: BTreeSet<_> = open
++            .recurring
++            .as_ref()
++            .unwrap()
++            .replenishment
++            .iter()
++            .filter(|x| x.buyer_site_id == site)
++            .map(|x| amount(x.cash_floor))
++            .collect();
++        let buying:Vec<_>=r.procurement.iter().filter(|x|x.buyer_site_id==site).map(|x|json!({
++            "good":get(x.good_id,x.unit_id),"on_hand":x.on_hand,"inbound":x.outstanding_inbound,
++            "target":x.target_stock,"want":x.desired_quantity,"admitted":x.admitted_quantity,"price":amount(x.unit_price)})).collect();
++        let mut selling: BTreeMap<String, [u64; 3]> = BTreeMap::new();
++        for x in r.procurement.iter().filter(|x| x.supplier_site_id == site) {
++            let item = selling
++                .entry(get(x.good_id, x.unit_id).to_string())
++                .or_default();
++            item[0] += 1;
++            item[1] += x.desired_quantity;
++            item[2] += x.admitted_quantity;
++        }
++        let effects:Vec<Value>=r.adjustments.iter().filter_map(|a| match a{
++            Effect::HiringBound(x) if x.site_id==site=>Some(json!({"kind":"hiring","period":x.period,"ask":x.asked_hours,
++                "bound":x.bound_hours,"limit":format!("{:?}",x.limit)})),
++            Effect::Stop(x) if x.site_id==site=>Some(json!({"kind":"stop","period":x.period,"could_not_pay":x.could_not_pay,
++                "hold":format!("{:?}",x.hold),"limit":x.limit})),
++            Effect::Restart(x) if x.site_id==site=>Some(json!({"kind":"restart","period":x.period,"test":format!("{:?}",x.test),
++                "inputs_short":x.inputs_short,"money":amount(x.money),"cost":amount(x.batch_cost),"turned":x.turned})),
++            Effect::GoodsOffer(x) if x.site_id==site=>Some(json!({"kind":"offer","good":get(x.good_id,x.unit_id),
++                "offered":x.offered,"sold":x.sold,"kept":x.kept,"gain":x.planned_gain})),
++            Effect::Bill(x) if x.debtor==site||x.creditor==site=>Some(json!({"kind":"bill","debtor":x.debtor==site,"amount":amount(x.amount),"event":format!("{:?}",x.event)})),
++            _=>None
++        }).collect();
++        let wage_micros: i128 = r
++            .wage_accruals
++            .iter()
++            .filter(|x| x.employer == AccountId::Site(site))
++            .map(|x| x.amount.micro_units())
++            .sum();
++        let book = json!({"opening_cash":amount(statement.opening.cash),"closing_cash":amount(statement.closing.cash),
++            "opening_payable":amount(statement.opening.bills_payable),"closing_payable":amount(statement.closing.bills_payable),
++            "opening_receivable":amount(statement.opening.bills_receivable),"closing_receivable":amount(statement.closing.bills_receivable),
++            "sales":amount(statement.income.statement.sales),"net":amount(statement.income.net_income),"wages":wage_micros.to_string(),
++            "operating":amount(statement.cash_flow.operating),"financing":amount(statement.cash_flow.financing),
++            "investing":amount(statement.cash_flow.investing),"reserved":amount(statement.cash_flow.reserve_reclassification)});
++        observed.push(json!({"site":label,"employment":employment,"labor":hours,"inventory":inventory,"production":production,"plans":plans,
++            "floors":floors,"buying":buying,"selling":selling,"effects":effects,"book":book}));
++    }
++    let bill_events: BTreeMap<_, _> = bills.into_iter().map(|(k, v)| (k, v.to_string())).collect();
++    println!(
++        "DETAIL {}",
++        json!({"period":r.resolve_tick,"sites":observed,"cash":amount(money),"kalawao":consumed,
++        "debts":{"events":bill_events,"due":totals.0.to_string(),"overdue":totals.1.to_string()}})
++    );
++}

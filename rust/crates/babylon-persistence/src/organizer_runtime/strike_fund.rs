@@ -7,11 +7,12 @@
 //! committed or restored, and the register cannot answer for those figures: the receipts do.
 
 use super::holding::HoldingReceipts;
+use super::levels::{self, Buyers, StrikeLevels};
 use super::{county_debt, county_review};
 use crate::national_economy::government::CountySpending;
 use babylon_material_circuit::{
     AccountId, CircuitAccounting, FundPaymentReceipt, MaterialCircuitState, OrganizationAccountId,
-    WageShareReceipt,
+    SiteId, WageShareReceipt,
 };
 use babylon_practice_contract::{
     CountyPayments, MembershipDecision, OrganizerConfig, OrganizerPeriodJournal, OrganizerState,
@@ -133,6 +134,8 @@ pub(crate) struct ClosedFundReceipts {
     pub(super) county: Option<CountyPayments>,
     /// Requests behind the public totals. Only a held government ledger can show them.
     pub(super) spending: Option<CountySpending>,
+    /// Who bought from each workplace of the county (ADR426).
+    buyers: Option<BTreeMap<SiteId, Buyers>>,
 }
 
 impl ClosedFundReceipts {
@@ -147,6 +150,7 @@ impl ClosedFundReceipts {
             holding: None,
             county: None,
             spending: None,
+            buyers: None,
         }
     }
 
@@ -162,6 +166,7 @@ impl ClosedFundReceipts {
             holding: HoldingReceipts::of(register, receipts),
             county: county_debt::payments(register, receipts)?,
             spending: county_review::spending(register, receipts)?,
+            buyers: levels::buyers(register, receipts),
             ..Self::of(receipts)
         })
     }
@@ -169,6 +174,23 @@ impl ClosedFundReceipts {
     /// The figures of the counts of who holds the county, where the receipts are of `period`.
     pub(super) fn holding(&self, period: u64) -> Option<&HoldingReceipts> {
         self.holding.as_ref().filter(|_| self.period == period)
+    }
+
+    /// Where a strike at each workplace of the county stands and would be decided, where the receipts are of the period
+    /// `register` closed.
+    pub(super) fn strike_levels(&self, register: &MaterialWorldRegister) -> Vec<StrikeLevels> {
+        self.buyers
+            .as_ref()
+            .filter(|_| self.period == register.completed_tick())
+            .map_or_else(Vec::new, |buyers| {
+                levels::strikes(register, &self.forecast, buyers)
+            })
+    }
+
+    /// Who bought from each workplace of the county.
+    #[cfg(test)]
+    pub(super) const fn buyers(&self) -> Option<&BTreeMap<SiteId, Buyers>> {
+        self.buyers.as_ref()
     }
 
     /// A campaign that keeps the county's ledger or offers a strike
@@ -506,7 +528,7 @@ pub(super) fn disclosed(
 #[cfg(test)]
 mod tests {
     use super::{
-        carry_closed, closed, closed_answers, disclose_closed, disclosed, ClosedFundReceipts,
+        ClosedFundReceipts, carry_closed, closed, closed_answers, disclose_closed, disclosed,
     };
     use crate::organizer_aid_fixture as fixture;
     use crate::test_support;

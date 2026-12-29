@@ -921,7 +921,10 @@ impl DurableMaterialRuntime {
         snapshot.land = super::land::read(graph_session.graph(), snapshot.view.period)?;
         snapshot.prisons = super::prisons::read(graph_session.graph(), snapshot.view.period)?;
         self.disclose_holding(snapshot)?;
-        snapshot.contradictions = Some(super::contradictions::read(self.session())?);
+        snapshot.contradictions = Some(super::contradictions::read(
+            self.session(),
+            self.closed_fund.as_ref(),
+        )?);
         snapshot.locals = super::locals::read(self.session())?;
         snapshot.walkouts = super::walkouts::read(self.session(), &snapshot.view)?;
         snapshot.allies = super::locals::allies(self.session())?;

@@ -82,8 +82,8 @@ fn holds(detention: &Detention, period: u64) -> Result<bool, CityPdRegisterError
         .map_err(|_| CityPdRegisterError::Limit)
 }
 
-/// The detention `kind` decided for `period`, begun: its length drawn from the campaign's
-/// seed under the force's own stream.
+/// The detention `kind` decided for `period`, begun on the member the decision names, who need not
+/// lead the ranking (ADR422): its length drawn from the campaign's seed under the force's own stream.
 fn begin(
     kind: ForceKind,
     pending: &PendingDetention,

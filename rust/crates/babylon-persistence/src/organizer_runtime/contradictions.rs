@@ -16,12 +16,15 @@ use babylon_kernel::currency::Currency;
 use babylon_kernel::opposition::Sides;
 use babylon_material_circuit::{CircuitAccounting, Employer, Employers};
 use babylon_practice_contract::{OrganizerStrikeTerms, RankedParticipant};
+use babylon_tick::class_orientation;
 use babylon_tick::material_replay::MaterialReplaySession;
 use babylon_tick::material_world::MaterialWorldRegister;
 use serde::{Deserialize, Serialize};
 
+use super::levels::StrikeLevels;
 use super::locals::{self, LocalAgainstPolice};
 use super::sheets::{self, AgentSheet};
+use super::strike_fund::ClosedFundReceipts;
 use crate::runtime_session::RuntimeSessionErrorCode;
 
 type Result<T> = StdResult<T, RuntimeSessionErrorCode>;
@@ -56,6 +59,12 @@ pub struct PoliceAgainstOrganization {
     pub police_hours: u64,
     /// Pole B: the hours the organization's members gave.
     pub member_hours: u64,
+    /// Of the police hours, the State Police's.
+    #[serde(default)]
+    pub state_police_hours: u64,
+    /// Of the police hours, the federal force's.
+    #[serde(default)]
+    pub federal_hours: u64,
 }
 
 impl PoliceAgainstOrganization {
@@ -81,6 +90,10 @@ pub struct ContradictionsPage {
     pub owners: Vec<Vec<StruckWorkplace>>,
     /// Absent where no movement was read.
     pub police: Option<PoliceAgainstOrganization>,
+    /// Where a strike at each workplace of the county stands and would be decided (ADR426). Empty before a period has
+    /// closed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub strikes: Vec<StrikeLevels>,
     /// Each local's part of the police against the organization, in the order of their workplaces.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub locals: Vec<LocalAgainstPolice>,
@@ -153,14 +166,25 @@ pub(super) fn owners(
 }
 
 /// The hours the orientation read of the movement and of the forces against it, the same on every class body.
-fn police(graph: &impl GraphSubstrate) -> Option<PoliceAgainstOrganization> {
+fn police(session: &MaterialReplaySession<HypergraphStore>) -> Option<PoliceAgainstOrganization> {
+    let graph = session.graph_session().graph();
+    let register = session.material();
     let body = graph.nodes("CLASS_BODY").into_iter().next()?;
     let hours = |field| super::abroad::whole(graph, body, field).ok();
     // A body the orientation never weighed on carries none of the fields, and code 0 is no organization.
     hours("class-body/movement").filter(|code| *code != 0)?;
+    // The orientation read the last period the organizer's journal holds.
+    let (state_police_hours, federal_hours) = register
+        .city_pd()
+        .zip(register.organizer_journal()?.latest())
+        .map_or((0, 0), |(pd, last)| {
+            class_orientation::wider_force_hours(pd, session.forces(), last.period)
+        });
     Some(PoliceAgainstOrganization {
         police_hours: hours("class-body/repression-hours")?,
         member_hours: hours("class-body/movement-hours")?,
+        state_police_hours,
+        federal_hours,
     })
 }
 
@@ -168,14 +192,18 @@ fn police(graph: &impl GraphSubstrate) -> Option<PoliceAgainstOrganization> {
 ///
 /// # Errors
 /// `StorageRefused` for an amount past the page's range.
-pub(crate) fn read(session: &MaterialReplaySession<HypergraphStore>) -> Result<ContradictionsPage> {
+pub(crate) fn read(
+    session: &MaterialReplaySession<HypergraphStore>,
+    closed: Option<&ClosedFundReceipts>,
+) -> Result<ContradictionsPage> {
     let register = session.material();
     let graph = session.graph_session().graph();
     Ok(ContradictionsPage {
         period: register.completed_tick(),
         documented: documented(register),
         owners: owners(register)?.into_values().collect(),
-        police: police(graph),
+        police: police(session),
+        strikes: closed.map_or_else(Vec::new, |closed| closed.strike_levels(register)),
         locals: locals::against_police(session)?,
         sheets: sheets::read(graph, session.graph_session().stable_resolver(), register)?,
     })

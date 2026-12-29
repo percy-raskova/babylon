@@ -116,6 +116,11 @@ fn county_of(config: &OrganizerConfig) -> Option<String> {
     String::from_utf8(county.to_vec()).ok()
 }
 
+/// The county the organization works in, as a place.
+pub(super) fn county(config: &OrganizerConfig) -> Option<EconomicLocation> {
+    format!("county:{}", county_of(config)?).parse().ok()
+}
+
 impl HoldingReceipts {
     /// The figures of `receipts` for the people who live in the organization's county. None where the campaign
     /// names no county or no food of its aid partners, or a sum does not fit.
@@ -124,7 +129,7 @@ impl HoldingReceipts {
         receipts: &MaterialTickReceipts,
     ) -> Option<Self> {
         let config = register.organizer_config()?;
-        let home: EconomicLocation = format!("county:{}", county_of(config)?).parse().ok()?;
+        let home = county(config)?;
         let people: BTreeSet<FinalDemandPrincipalId> = register
             .state()
             .final_demand_principals

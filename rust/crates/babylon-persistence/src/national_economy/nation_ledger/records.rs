@@ -2,11 +2,12 @@
 //! both tables outside the campaign. No resident, class, policy, transaction,
 //! jail rule or graph field is changed here.
 
-use super::{GroupShares, NationPolicyError as Error, WayneNationPolicy, GROUPS};
+use super::{
+    GroupShares, NationPolicyError as Error, WayneNationCounts, WayneNationPolicy, GROUPS,
+};
 use crate::material_runtime::MaterialRuntimeFoundation;
 use babylon_graph::stable_element::StableElementKey;
 use babylon_material_circuit::{FinalDemandPrincipalId, ResidentAges};
-use babylon_practice_contract::WayneNationCounts;
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -144,6 +145,5 @@ impl WayneRecordPolicy {
     }
 }
 
-#[cfg(test)]
-#[path = "nations_records_tests.rs"]
+#[path = "records_tests.rs"]
 mod tests;

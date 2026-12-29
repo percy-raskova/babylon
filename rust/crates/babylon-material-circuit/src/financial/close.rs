@@ -5,11 +5,13 @@ use super::follow::{self, KeptBack, RowOffer};
 use super::grant_returns::{self, Returns};
 use super::kept::Kept;
 use super::programs;
+use super::set_aside::SetAside;
 use super::CapitalContributionReceipt;
 use super::DebtBook;
 use super::DebtPeriod;
 use super::DistributionReceipt;
-use super::FoodAidClaim;
+use super::PreferenceTaking;
+use super::ProgramClaims;
 use super::PublicAllocation;
 use super::PublicBudget;
 use super::PublicBudgetReceipt;
@@ -155,6 +157,9 @@ fn grant_caps(
 pub(crate) struct FinancialClose {
     pub public_budgets: Vec<PublicBudgetReceipt>,
     pub programs: Vec<PublicProgramReceipt>,
+    pub preference: Vec<PreferenceTaking>,
+    /// The set-aside that waits for the grant it comes out of (ADR484).
+    set_aside: Option<SetAside>,
     pub taxes: Vec<TaxReceipt>,
     pub distributions: Vec<DistributionReceipt>,
     pub company_distributions: Vec<CompanyDistributionReceipt>,
@@ -168,12 +173,14 @@ impl FinancialClose {
         state: &mut MaterialCircuitState,
         costs: &mut CostClose,
         movements: &mut Vec<MoneyTransferReceipt>,
-        food_aid: &[FoodAidClaim],
+        claims: ProgramClaims<'_>,
         grants: Option<&GrantOpening>,
     ) -> Result<Self> {
         let mut result = Self {
             public_budgets: vec![],
             programs: vec![],
+            preference: vec![],
+            set_aside: None,
             taxes: vec![],
             distributions: vec![],
             company_distributions: vec![],
@@ -181,7 +188,7 @@ impl FinancialClose {
             debt: vec![],
         };
         result.contribute(state, costs, movements)?;
-        result.public_funding(catalog, state, costs, movements, food_aid, grants)?;
+        result.public_funding(catalog, state, costs, movements, claims, grants)?;
         Ok(result)
     }
     fn contribute(
@@ -240,16 +247,18 @@ impl FinancialClose {
         state: &mut MaterialCircuitState,
         costs: &mut CostClose,
         movements: &mut Vec<MoneyTransferReceipt>,
-        food_aid: &[FoodAidClaim],
+        claims: ProgramClaims<'_>,
         grants: Option<&GrantOpening>,
     ) -> Result<()> {
         // What the programs owe is read from the state as the period opens, before any payment.
-        let dues = match &state.accounting {
+        let (dues, taken) = match &state.accounting {
             CircuitAccounting::Monetary(e) => {
-                programs::program_dues(state, &e.financial.programs, food_aid)?
+                self.set_aside = SetAside::admit(&e.financial.programs, claims.set_aside)?;
+                programs::program_dues(state, &e.financial.programs, claims)?
             }
             CircuitAccounting::PhysicalControl => return Ok(()),
         };
+        self.preference = taken;
         let period = state.period;
         let follows = follow::applies(catalog, period);
         let covers = follows && follow::covers_shortfalls(catalog);
@@ -522,11 +531,12 @@ impl FinancialClose {
         let (mut force_asked, mut force_paid) = (0_i128, 0_i128);
         for ((r, offer), amount) in rows.iter().zip(sized).zip(paid) {
             spent += amount;
+            let reached =
+                self.pay_public(run, r, offer.requested, Currency::from_micro_units(amount))?;
             if r.treatment == PublicTransferTreatment::AgencyPayroll {
                 force_asked += offer.requested.micro_units();
-                force_paid += amount;
+                force_paid += reached.micro_units();
             }
-            self.pay_public(run, r, offer.requested, Currency::from_micro_units(amount))?;
         }
         let mut debt_run = debt::DebtRun {
             period: run.period,
@@ -662,7 +672,9 @@ impl FinancialClose {
         let paid = cut::cut_in_proportion(free, &ranked)?;
         for (claim, amount) in claims.iter().zip(paid) {
             match claim.source {
-                Source::Standing(r) => self.pay_public(run, r, r.amount_per_period, amount)?,
+                Source::Standing(r) => {
+                    self.pay_public(run, r, r.amount_per_period, amount)?;
+                }
                 Source::Program(receipt) => self.pay_program(run, receipt, amount)?,
             }
         }
@@ -695,21 +707,23 @@ impl FinancialClose {
         self.programs.push(receipt);
         Ok(())
     }
+    /// Pay a grant, less what the period's set-aside takes out of it, and say what reached its recipient.
     fn pay_public(
         &mut self,
         run: &mut FundingRun<'_>,
         r: &PublicAllocation,
         requested: Currency,
         paid: Currency,
-    ) -> Result<()> {
+    ) -> Result<Currency> {
         // A grant capped at nothing (ADR381) asks nothing, is paid nothing and writes no receipt.
         if requested == super::zero() {
             return if paid == super::zero() {
-                Ok(())
+                Ok(paid)
             } else {
                 Err(MaterialCircuitError::FinancialInvariant)
             };
         }
+        let paid = super::sub(paid, self.pay_set_aside(run, r, paid)?)?;
         // Transfers between budgets settle together after every account has made its offers.
         if paid > super::zero() && !matches!(r.recipient, AccountId::Public(_)) {
             let sender = AccountId::Public(r.public_account);
@@ -731,7 +745,29 @@ impl FinancialClose {
             paid,
             unfunded: super::sub(requested, paid)?,
         });
-        Ok(())
+        Ok(paid)
+    }
+    /// Pay the period's set-aside out of the payroll it comes out of (ADR484), and say how much it took: nothing for
+    /// every other grant.
+    fn pay_set_aside(
+        &mut self,
+        run: &mut FundingRun<'_>,
+        r: &PublicAllocation,
+        paid: Currency,
+    ) -> Result<Currency> {
+        let grant = |aside: &mut SetAside| {
+            r.public_account == aside.program.payer
+                && r.recipient == AccountId::Site(aside.site())
+                && r.treatment == PublicTransferTreatment::AgencyPayroll
+        };
+        let Some(aside) = self.set_aside.take_if(grant) else {
+            return Ok(super::zero());
+        };
+        let (taken, owed) = aside.take(run.period, paid)?;
+        for row in owed {
+            self.pay_program(run, &row, row.due)?;
+        }
+        Ok(taken)
     }
     pub(crate) fn collect_taxes(
         &mut self,

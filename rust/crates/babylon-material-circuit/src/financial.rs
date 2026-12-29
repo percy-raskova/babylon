@@ -20,9 +20,11 @@ mod layoffs;
 
 mod model;
 
+mod preference;
 mod programs;
 
 mod receipts;
+mod set_aside;
 
 mod validation;
 
@@ -37,6 +39,9 @@ pub(crate) use layoffs::{
 };
 
 pub use model::*;
+pub use preference::{PreferenceClaim, PreferenceTaking};
+pub(crate) use programs::ProgramClaims;
+pub use set_aside::SetAsideClaim;
 
 pub(crate) use bills::Drawn as BillsDrawn;
 pub use bills::{Bill, BillEvent, BillReceipt};

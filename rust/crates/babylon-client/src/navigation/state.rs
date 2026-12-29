@@ -273,6 +273,8 @@ pub enum OrganizerInspector {
     /// The contradictions the game measures: which side of each leads, and how far apart the two are; shown in
     /// god mode's full view alone (ADR422).
     Contradictions,
+    /// The nations of the county's people, and what the settler program takes and pays (ADR480).
+    Nations,
     /// Contact: the card table of an engagement with the State at the street, where the
     /// organizer loads a hand, plays it out against the State's dice or leaves it to the engine.
     Contact,

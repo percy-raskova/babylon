@@ -137,7 +137,7 @@ fn decode_layoffs(c: &mut Cursor<'_>) -> Result<Vec<LayoffRecord>> {
 /// Per program: key length `u8` and its bytes, payer, rank `u32`, a tag `u8`, the terms, then a `u32`
 /// count of recipients and 32 bytes each. Terms: tag 1 the amount per person, tag 2 the wage share
 /// `u16` and the half periods `u16`, tag 3 the share `u32`, tag 4 the periods
-/// out of work `u16`; under tag 3 only, each recipient's own
+/// out of work `u16`, tag 5 none; under tag 3 only, each recipient's own
 /// amount as `i128` follows the recipients, in their order and with no count of its own.
 fn append_programs(out: &mut Vec<u8>, rows: &[PublicProgram]) -> Result<()> {
     super::try_append_bounded_rows(out, rows, crate::MAX_PUBLIC_PROGRAMS, |b, r| {
@@ -167,6 +167,8 @@ fn append_programs(out: &mut Vec<u8>, rows: &[PublicProgram]) -> Result<()> {
                 b.push(4);
                 b.extend_from_slice(&jobless_periods.to_be_bytes());
             }
+            PublicProgramTerms::Preference => b.push(5),
+            PublicProgramTerms::SetAside => b.push(6),
         }
         b.extend_from_slice(
             &u32::try_from(r.recipients.len())
@@ -207,6 +209,8 @@ fn decode_programs(c: &mut Cursor<'_>) -> Result<Vec<PublicProgram>> {
             4 => PublicProgramTerms::FoodAid {
                 jobless_periods: b.u16()?,
             },
+            5 => PublicProgramTerms::Preference,
+            6 => PublicProgramTerms::SetAside,
             _ => return Err(MaterialCircuitError::WireEnum),
         };
         let recipients =
@@ -429,6 +433,21 @@ mod tests {
     }
 
     #[test]
+    fn a_set_aside_round_trips_with_no_terms_and_no_recipients() {
+        let program = PublicProgram {
+            terms: PublicProgramTerms::SetAside,
+            recipients: vec![],
+            own_amounts: vec![],
+            ..own_program([5, 7])
+        };
+        let mut out = vec![];
+        append_programs(&mut out, std::slice::from_ref(&program)).expect("written");
+        assert_eq!(out[out.len() - 5..], [6, 0, 0, 0, 0]);
+        let read = decode_programs(&mut Cursor::new(&out)).expect("read");
+        assert_eq!(read, [program]);
+    }
+
+    #[test]
     fn a_program_of_own_amounts_round_trips() {
         let program = own_program([5, 7]);
         let mut out = vec![];
@@ -452,7 +471,7 @@ mod tests {
         );
         let tag_at = 4 + 1 + 1 + 32 + 4;
         let mut bad_tag = out.clone();
-        bad_tag[tag_at] = 5;
+        bad_tag[tag_at] = 7;
         assert_eq!(
             decode_programs(&mut Cursor::new(&bad_tag)).err(),
             Some(MaterialCircuitError::WireEnum)

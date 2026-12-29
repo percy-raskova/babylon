@@ -124,6 +124,9 @@ pub(super) struct RawKeys {
     pub(super) wants: Option<Vec<RawWant>>,
     pub(super) fund: Option<RawFund>,
     pub(super) programs: Option<Vec<RawProgram>>,
+    /// Whether the scenario writes `[nations]`, whom the settler program takes from and pays.
+    /// Whether the policy names nations, and a council of the oppressed ones' owners.
+    pub(super) nations: (bool, bool),
     pub(super) luxury_scale: Option<RawLuxuryScale>,
     pub(super) basis: Option<RawMapBasis>,
     pub(super) place_services: Option<Vec<String>>,
@@ -169,7 +172,7 @@ pub(super) fn admit(
         country_services,
         place_grants: place_grants(raw.place_grants, schema_8)?,
         fund: fund(raw.fund, schema_8)?,
-        programs: programs(raw.programs, schema_8)?,
+        programs: programs(raw.programs, raw.nations, schema_8)?,
         luxury_scales: luxury_scales(raw.luxury_scale, schema_8)?,
         map_basis: map_basis(raw.basis, schema_8)?,
         opening_custom: opening_custom(raw.opening_custom, schema_8)?,
@@ -435,10 +438,14 @@ fn domestic_county(text: &str) -> Result<CountyGeoid, Error> {
     Ok(county)
 }
 
-fn programs(raw: Option<Vec<RawProgram>>, schema_8: bool) -> Result<Vec<GameProgram>, Error> {
+fn programs(
+    raw: Option<Vec<RawProgram>>,
+    (nations, council): (bool, bool),
+    schema_8: bool,
+) -> Result<Vec<GameProgram>, Error> {
     let rows = match (schema_8, raw) {
         (false, None) => return Ok(Vec::new()),
-        (true, Some(rows)) if (2..=6).contains(&rows.len()) => rows,
+        (true, Some(rows)) if (2..=8).contains(&rows.len()) => rows,
         _ => return Err(Error::Shape),
     };
     let mut seen = BTreeSet::new();
@@ -451,6 +458,11 @@ fn programs(raw: Option<Vec<RawProgram>>, schema_8: bool) -> Result<Vec<GameProg
     }
     if !seen.contains("laid_off") || !seen.contains("no_earner") {
         return Err(Error::Shape);
+    }
+    // The settler program and the nations come together: neither means anything without the other (ADR480).
+    // So do the county's contracts and the council they are for (ADR484).
+    if seen.contains("settler_program") != nations || seen.contains("county_contracts") != council {
+        return Err(Error::Profile("nations".to_owned()));
     }
     // Food stamps count a person's periods without work from the layoffs that the laid-off program keeps.
     let kept = result
@@ -491,6 +503,16 @@ fn program_kinds(
         )),
         "food_stamps" => Some((
             &["decided_by_rule"],
+            "named_by_rule",
+            GameProgramRecipients::NamedByRule,
+        )),
+        "settler_program" => Some((
+            &["taken_from_oppressed_nations"],
+            "named_by_rule",
+            GameProgramRecipients::NamedByRule,
+        )),
+        "county_contracts" => Some((
+            &["set_aside_from_the_police"],
             "named_by_rule",
             GameProgramRecipients::NamedByRule,
         )),
@@ -551,6 +573,12 @@ fn program(row: RawProgram) -> Result<GameProgram, Error> {
                 return Err(fail());
             }
             GameProgramTerms::DecidedByRule { jobless_periods }
+        }
+        ("taken_from_oppressed_nations", None, None, None, None, None, None) => {
+            GameProgramTerms::TakenFromOppressedNations
+        }
+        ("set_aside_from_the_police", None, None, None, None, None, None) => {
+            GameProgramTerms::SetAsideFromThePolice
         }
         _ => return Err(Error::Shape),
     };

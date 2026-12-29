@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
+use super::members::MemberChances;
 use super::{
     StaffingError, StaffingMemberBinding, StaffingMemberState, StaffingPoolBinding, StaffingPoolId,
     StaffingPoolState, StaffingReceipt, StaffingState, StaffingTransition,
@@ -98,6 +99,34 @@ impl From<StaffingError> for PlaceStaffingError {
     }
 }
 
+/// The parts of `HouseholdChances`: this many are the chance of anyone whose household has none.
+pub const ORDINARY_CHANCE: u64 = 10_000;
+
+/// How often a household's people are taken on and let go beside anyone else's, in ten-thousandths of theirs: the average
+/// over its people (ADR482). The circuit knows no reason for it. Whoever staffs the period says what it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HouseholdChances {
+    /// For those who looked for work as the period opened.
+    pub taken_on: u64,
+    /// For those let go in it, who look for work from then on.
+    pub taken_on_again: u64,
+    /// Of being let go.
+    pub let_go: u64,
+}
+
+impl Default for HouseholdChances {
+    fn default() -> Self {
+        Self {
+            taken_on: ORDINARY_CHANCE,
+            taken_on_again: ORDINARY_CHANCE,
+            let_go: ORDINARY_CHANCE,
+        }
+    }
+}
+
+/// The households whose people have not the same chance as everyone else.
+pub type ChancesByHousehold = BTreeMap<FinalDemandPrincipalId, HouseholdChances>;
+
 /// What the closed state says about pay and layoffs.
 pub(crate) struct PlaceRules<'a> {
     /// The households that a program pays after a layoff.
@@ -113,6 +142,14 @@ pub(crate) struct PlaceRules<'a> {
     pub(crate) wages: &'a BTreeMap<SiteId, i128>,
     /// The most persons each limited workplace may employ after the close (the stop rule).
     pub(crate) limits: &'a BTreeMap<SiteId, u64>,
+    /// The households whose people have not the same chance of work as everyone else.
+    pub(crate) chances: &'a ChancesByHousehold,
+}
+
+impl PlaceRules<'_> {
+    fn chances_of(&self, household: FinalDemandPrincipalId) -> HouseholdChances {
+        self.chances.get(&household).copied().unwrap_or_default()
+    }
 }
 
 /// One member of one pool, through the engine's decision and the moves.
@@ -177,8 +214,13 @@ fn slots_of(
     members: &[StaffingMemberState],
     rules: &PlaceRules<'_>,
     records: &BTreeMap<StaffingMemberId, &LayoffRecord>,
+    hires: Option<&[u64]>,
 ) -> Result<Vec<Slot>, PlaceStaffingError> {
-    let rows = super::distribute_staffing_members(receipt, members)?;
+    let chances = MemberChances {
+        let_go: &|household| rules.chances_of(household).let_go,
+        hires,
+    };
+    let rows = super::members::distribute_by_chances(receipt, members, &chances)?;
     let mut slots = Vec::with_capacity(rows.len());
     for engine in rows {
         let covered = if rules.window > 0 && rules.holders.contains(&engine.member.member_id()) {
@@ -213,6 +255,7 @@ fn pools_decided(
     members: &[PoolMembers],
     at: &BTreeMap<StaffingPoolId, (usize, usize)>,
     rules: &PlaceRules<'_>,
+    hires: &BTreeMap<StaffingPoolId, Vec<u64>>,
 ) -> Result<Vec<PoolWork>, PlaceStaffingError> {
     if members.len() != decided.len() {
         return Err(refuse(StaffingError::PopulationInvariant));
@@ -243,7 +286,8 @@ fn pools_decided(
         if let Some(limit) = rules.limits.get(&binding.site_id()) {
             people = people.min(limit.saturating_sub(receipt.closing_employed()));
         }
-        let slots = slots_of(receipt, &row.members, rules, &records)?;
+        let hires = hires.get(&binding.pool_id()).map(Vec::as_slice);
+        let slots = slots_of(receipt, &row.members, rules, &records, hires)?;
         let mut by_household = BTreeMap::new();
         for (at, slot) in slots.iter().enumerate() {
             by_household
@@ -295,12 +339,16 @@ fn total(rows: impl IntoIterator<Item = u64>) -> Result<u64, StaffingError> {
 /// Everyone who looks for work in a place is one list (A14 of ADR314, ADR494): of the openings of the place each
 /// household has the part that it has of the people looking, whichever workplace let them go, and so has each list
 /// a household stands on. `wanted` is what each workplace would take on from its own list, and what it would still
-/// lack. The rows are the persons of each slot of `pools` who find work.
+/// lack. The rows are the persons of each slot of `pools` who find work. Where the people of some households are taken
+/// on less often, each person looking counts for their chance, and no household gets more openings than it has people
+/// looking (ADR482).
 fn openings_shared(
     wanted: &[PoolWork],
     pools: &[usize],
+    rules: &PlaceRules<'_>,
 ) -> Result<BTreeMap<FinalDemandPrincipalId, Vec<ListRow>>, StaffingError> {
     let mut looking: BTreeMap<_, Vec<ListRow>> = BTreeMap::new();
+    let mut weights: BTreeMap<_, u64> = BTreeMap::new();
     for &pool in pools {
         for (slot, row) in wanted[pool].slots.iter().enumerate() {
             let persons = row
@@ -309,10 +357,20 @@ fn openings_shared(
                 .checked_add(row.engine.hires)
                 .ok_or(StaffingError::Arithmetic)?;
             if persons > 0 {
+                let household = row.engine.member.household_id();
+                let chances = rules.chances_of(household);
                 looking
-                    .entry(row.engine.member.household_id())
+                    .entry(household)
                     .or_default()
                     .push((pool, slot, persons));
+                let since = row.engine.separations;
+                let weight = (persons - since)
+                    .checked_mul(chances.taken_on)
+                    .zip(since.checked_mul(chances.taken_on_again))
+                    .and_then(|(before, since)| before.checked_add(since))
+                    .ok_or(StaffingError::Arithmetic)?;
+                let held = weights.entry(household).or_default();
+                *held = held.checked_add(weight).ok_or(StaffingError::Arithmetic)?;
             }
         }
     }
@@ -324,7 +382,8 @@ fn openings_shared(
         .iter()
         .flat_map(|&pool| [wanted[pool].receipt.hires(), wanted[pool].need]);
     let openings = total(asked)?.min(total(households.iter().copied())?);
-    let shares = super::proportional_shares(openings, &households)?;
+    let weights: Vec<u64> = weights.into_values().collect();
+    let shares = super::members::capped_shares(openings, &weights, &households)?;
     for (rows, share) in looking.values_mut().zip(shares) {
         let lists: Vec<u64> = rows.iter().map(|row| row.2).collect();
         for (row, persons) in rows
@@ -461,15 +520,26 @@ pub(crate) fn staff_places(
     let at = positions(opening, places)?;
     let stop = |binding: &StaffingPoolBinding| rules.limits.get(&binding.site_id()).copied();
     let decided = super::advance_staffing_limited(opening, requests, stop)?;
-    let wanted = pools_decided(decided.receipts(), members, &at, rules)?;
+    let wanted = pools_decided(decided.receipts(), members, &at, rules, &BTreeMap::new())?;
     let mut shared = Vec::new();
     // What each hiring pool employs once it has taken on those of its own list who have a part in the openings.
     let mut own: BTreeMap<StaffingPoolId, u64> = BTreeMap::new();
+    // Whom it takes on of each household, where not everyone looking has the same chance.
+    let mut chosen: BTreeMap<StaffingPoolId, Vec<u64>> = BTreeMap::new();
     for place in place_pools(&wanted).into_values() {
-        let rows = openings_shared(&wanted, &place).map_err(refuse)?;
-        for &(pool, _, persons) in rows.values().flatten() {
-            *own.entry(wanted[pool].receipt.binding().pool_id())
-                .or_default() += persons;
+        let rows = openings_shared(&wanted, &place, rules).map_err(refuse)?;
+        let alike = rows
+            .keys()
+            .all(|household| !rules.chances.contains_key(household));
+        for &(pool, slot, persons) in rows.values().flatten() {
+            let list = &wanted[pool];
+            let id = list.receipt.binding().pool_id();
+            *own.entry(id).or_default() += persons;
+            if !alike {
+                chosen
+                    .entry(id)
+                    .or_insert_with(|| vec![0; list.slots.len()])[slot] = persons;
+            }
         }
         shared.push((place, rows));
     }
@@ -489,7 +559,7 @@ pub(crate) fn staff_places(
             .copied()
             .or_else(|| stop(binding))
     })?;
-    let mut pools = pools_decided(decided.receipts(), members, &at, rules)?;
+    let mut pools = pools_decided(decided.receipts(), members, &at, rules, &chosen)?;
     for (pool, wanted) in pools.iter_mut().zip(&wanted) {
         pool.need = (wanted.receipt.closing_employed() + wanted.need)
             .saturating_sub(pool.receipt.closing_employed());
@@ -645,7 +715,8 @@ fn conclude(
 #[cfg(test)]
 mod tests {
     use super::{
-        staff_places, PlaceRules, PlaceStaffing, PlaceStaffingError, PoolMembers, StaffingPlace,
+        staff_places, ChancesByHousehold, HouseholdChances, PlaceRules, PlaceStaffing,
+        PlaceStaffingError, PoolMembers, StaffingPlace,
     };
     use crate::adjustment::{self, SiteTest, StopHold};
     use crate::financial::LayoffRecord;
@@ -739,6 +810,7 @@ mod tests {
         wages: BTreeMap<SiteId, i128>,
         limits: BTreeMap<SiteId, u64>,
         records: Vec<LayoffRecord>,
+        chances: ChancesByHousehold,
     }
 
     /// `pools` as `(number, members as (household, employed, reserve), hours asked, hours asked before)`.
@@ -766,6 +838,7 @@ mod tests {
             wages: BTreeMap::new(),
             limits: BTreeMap::new(),
             records: Vec::new(),
+            chances: ChancesByHousehold::new(),
         }
     }
 
@@ -785,6 +858,7 @@ mod tests {
             records: &case.records,
             wages: &case.wages,
             limits: &case.limits,
+            chances: &case.chances,
         };
         staff_places(
             &case.state,
@@ -874,6 +948,86 @@ mod tests {
         let source = &placed.state.pools()[1];
         assert_eq!((source.employed(), source.reserve()), (0, 3));
         assert_kept(&case, &placed);
+    }
+
+    /// Household 1's people at work and looking after a close, then household 2's.
+    fn after(placed: &PlaceStaffing) -> [(u64, u64); 2] {
+        [1, 2].map(|h| {
+            let rows = placed.members.iter().flat_map(|pool| &pool.members);
+            rows.filter(|row| row.binding().household_id() == household(h))
+                .fold((0, 0), |(at_work, looking), row| {
+                    (at_work + row.employed(), looking + row.reserve())
+                })
+        })
+    }
+
+    /// ADR482: a hundred of each household look for work. Those of the first are called back 74 times where the others
+    /// are called back a hundred times.
+    #[test]
+    fn people_called_back_less_often_get_fewer_of_the_openings_and_never_change_how_many_there_are()
+    {
+        let play = |openings: u64, chances: HouseholdChances| {
+            let mut case = case(
+                &[
+                    (1, &[(1, 0, 60), (2, 0, 30)], 0, 0),
+                    (2, &[(1, 0, 40), (2, 0, 70)], openings * HPP, openings * HPP),
+                ],
+                &[&[1, 2]],
+            );
+            case.chances.insert(household(1), chances);
+            let placed = run(&case).expect("the place staffs");
+            assert_kept(&case, &placed);
+            after(&placed).map(|row| row.0)
+        };
+        let seldom = HouseholdChances {
+            taken_on: 7_400,
+            ..HouseholdChances::default()
+        };
+        assert_eq!(play(40, HouseholdChances::default()), [20, 20]);
+        assert_eq!(play(40, seldom), [17, 23]);
+        assert_eq!(
+            play(190, seldom),
+            [90, 100],
+            "where hands are short everybody works"
+        );
+        assert_eq!(play(250, seldom), [100, 100]);
+    }
+
+    #[test]
+    fn people_let_go_more_often_lose_more_of_the_jobs_that_go() {
+        let mut case = case(
+            &[(1, &[(1, 100, 0), (2, 100, 0)], 172 * HPP, 172 * HPP)],
+            &[&[1]],
+        );
+        let lost = |case: &Case| after(&run(case).expect("the place staffs")).map(|row| row.1);
+        assert_eq!(lost(&case), [14, 14]);
+        let often = HouseholdChances {
+            let_go: 18_000,
+            ..HouseholdChances::default()
+        };
+        case.chances.insert(household(1), often);
+        assert_eq!(lost(&case), [18, 10]);
+    }
+
+    /// Workplace 1 lets twenty go. Workplace 2 has ten openings, and those just let go of household 1 are never called.
+    #[test]
+    fn those_just_let_go_have_a_chance_of_their_own() {
+        let mut case = case(
+            &[
+                (1, &[(1, 20, 10), (2, 0, 0)], 0, 0),
+                (2, &[(1, 0, 0), (2, 0, 10)], 10 * HPP, 10 * HPP),
+            ],
+            &[&[1, 2]],
+        );
+        let hired = |case: &Case| after(&run(case).expect("the place staffs")).map(|row| row.0);
+        // Thirty and ten look: seven and a half against two and a half.
+        assert_eq!(hired(&case), [8, 2]);
+        let not_again = HouseholdChances {
+            taken_on_again: 0,
+            ..HouseholdChances::default()
+        };
+        case.chances.insert(household(1), not_again);
+        assert_eq!(hired(&case), [5, 5]);
     }
 
     /// ADR494: the people looking for work in a place are one list. A workplace with openings and people of its own
@@ -1406,6 +1560,7 @@ mod tests {
                 wages: BTreeMap::new(),
                 limits: BTreeMap::new(),
                 records,
+                chances: ChancesByHousehold::new(),
             };
             let placed = run(&case).expect("the place staffs");
             let taken: u64 = placed.moves.iter().map(|m| m.persons).sum();

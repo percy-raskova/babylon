@@ -231,12 +231,9 @@ ADR367_the_nationalism_guard_and_the_fascist_offer:
   open_questions:
     - Puerto Rico stays as ADR171 OQ4 and ADR317 left it.
   implementation_status: |
-    Not built. No household carries a nation yet, and the wiring gate
-    (ADR366 R8) keeps refusing a household nation field until the registry
-    row feature/nationalism-guard is live or god-mode. That row may go
-    live only when R1.1 to R1.3 and R2 are built and the verification
-    below passes, R5 and R6 included. The build that puts nations into the
-    households builds this guard first.
+    Built: R1.1, R2's program, R5 and R6 in ADR480, R2's landing in ADR483, R1.2 and
+    R1.3 in ADR484. The registry row feature/nationalism-guard is live, and the wiring
+    gate lets the household groups carry a nation (ADR366 R8).
   verification: |
     - No test world gives a household group a national liberation share
       from its nation alone: with every act and payment equal, changing a

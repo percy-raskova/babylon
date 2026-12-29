@@ -8,15 +8,16 @@ use crate::michigan_material::MichiganDeliveryPreset;
 pub use crate::organizer_runtime::{
     AbroadPage, AgentSheet, AskLevel, Barred, BreakCause, Buyers, CityPdEncounter,
     ContradictionsPage, HeldMemberAnswer, Hold, HoldingCount, HoldingPage, HoldingSide,
-    HomeMeasures, InvitedThere, LandPage, LandPlace, LocalAgainstPolice, MeetingDone,
-    OrganizationLocal, OrganizerAidCapacity, OrganizerAidFoodPreview, OrganizerAidFunding,
-    OrganizerAidOrdinaryOffer, OrganizerAidPending, OrganizerAidResolution, OrganizerAidRouteStage,
-    OrganizerAidTime, OrganizerAidTransfer, OrganizerAidTransportPreview, OrganizerBodyDisclosure,
-    OrganizerBodyPart, OrganizerBodyScope, OrganizerBodySource, OrganizerCollectionPreview,
-    OrganizerEngagementOffer, OrganizerFight, OrganizerFoodDelivery, OrganizerMaterialAidPreview,
-    OrganizerSnapshot, PaidStriker, PeopleThere, PoliceAgainstOrganization, PrisonOrganizing,
-    PrisonRow, PrisonStanding, PrisonsPage, RegionAbroad, RegionHolder, RegionLoss, RegionStanding,
-    SheetAct, SheetActor, SheetOption, Standing, StrikeLevels, StruckWorkplace, WorkplaceWalkout,
+    HomeMeasures, InvitedThere, LandPage, LandPlace, LocalAgainstPolice, MeetingDone, NationRow,
+    NationWorkRow, NationsPage, OrganizationLocal, OrganizerAidCapacity, OrganizerAidFoodPreview,
+    OrganizerAidFunding, OrganizerAidOrdinaryOffer, OrganizerAidPending, OrganizerAidResolution,
+    OrganizerAidRouteStage, OrganizerAidTime, OrganizerAidTransfer, OrganizerAidTransportPreview,
+    OrganizerBodyDisclosure, OrganizerBodyPart, OrganizerBodyScope, OrganizerBodySource,
+    OrganizerCollectionPreview, OrganizerEngagementOffer, OrganizerFight, OrganizerFoodDelivery,
+    OrganizerMaterialAidPreview, OrganizerSnapshot, OwnersCouncilRow, PaidStriker, PeopleThere,
+    PoliceAgainstOrganization, PrisonOrganizing, PrisonRow, PrisonStanding, PrisonsPage,
+    RegionAbroad, RegionHolder, RegionLoss, RegionStanding, SettlerProgramRow, SheetAct,
+    SheetActor, SheetOption, Standing, StrikeLevels, StruckWorkplace, WorkplaceWalkout,
     CITY_PD_ENCOUNTER_SCHEMA_VERSION,
 };
 pub use babylon_tick::strike_reading::{StrikeEnd, Walkout};
@@ -67,7 +68,7 @@ use uuid::Uuid;
 #[path = "organizer_status.rs"]
 mod organizer_status;
 
-pub const RUNTIME_SESSION_PROTOCOL_VERSION: u16 = 27;
+pub const RUNTIME_SESSION_PROTOCOL_VERSION: u16 = 28;
 pub const RUNTIME_SESSION_MAX_LINE_BYTES: usize = 1_048_576;
 
 /// A lifecycle incarnation, distinct even when the same campaign is reopened.
@@ -482,7 +483,7 @@ fn advance_progress_current_wire_is_closed_and_versioned() {
 
 #[test]
 fn the_withdrawal_wire_names_the_ruling_and_is_closed() {
-    let request = r#"{"type":"withdraw_organizer","protocol_version":27,"request_id":4,"scope":{"epoch":1,"campaign_id":"00000000-0000-0000-0000-000000000001"},"commitment_id":[7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7]}"#;
+    let request = r#"{"type":"withdraw_organizer","protocol_version":28,"request_id":4,"scope":{"epoch":1,"campaign_id":"00000000-0000-0000-0000-000000000001"},"commitment_id":[7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7]}"#;
     let parsed: RuntimeSessionRequest =
         serde_json::from_str(request).expect("the current withdrawal wire");
     assert!(matches!(
@@ -518,7 +519,7 @@ fn the_withdrawal_wire_names_the_ruling_and_is_closed() {
 
 #[test]
 fn the_continuation_wire_names_the_final_tail_and_is_closed() {
-    let request = r#"{"type":"continue_campaign","protocol_version":27,"request_id":5,"scope":{"epoch":1,"campaign_id":"00000000-0000-0000-0000-000000000001"},"expected_tail":{"resolve_tick":260,"tick_content_hash":null,"world_hash":null}}"#;
+    let request = r#"{"type":"continue_campaign","protocol_version":28,"request_id":5,"scope":{"epoch":1,"campaign_id":"00000000-0000-0000-0000-000000000001"},"expected_tail":{"resolve_tick":260,"tick_content_hash":null,"world_hash":null}}"#;
     let parsed: RuntimeSessionRequest =
         serde_json::from_str(request).expect("the current continuation wire");
     assert!(matches!(

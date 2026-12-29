@@ -41,15 +41,18 @@ pub(super) enum Step {
     Organize,
     /// Meet a landlord's tenants, or call a rent strike where their committee is large enough.
     Tenants,
+    /// Meet the militia that comes for us.
+    Meet,
 }
 
 impl Step {
-    const ALL: [Self; 5] = [
+    const ALL: [Self; 6] = [
         Self::Line,
         Self::Agitate,
         Self::Call,
         Self::Organize,
         Self::Tenants,
+        Self::Meet,
     ];
 
     const fn caption(self) -> &'static str {
@@ -59,6 +62,7 @@ impl Step {
             Self::Call => "See where a strike would win",
             Self::Organize => "See where to organize",
             Self::Tenants => "See the tenants and landlords",
+            Self::Meet => "Meet them in the street",
         }
     }
 
@@ -69,6 +73,7 @@ impl Step {
             Self::Call => OrganizerAction::Inspect(OrganizerInspector::StrikeSites),
             Self::Organize => OrganizerAction::Inspect(OrganizerInspector::OrganizeSites),
             Self::Tenants => OrganizerAction::Inspect(OrganizerInspector::Tenants),
+            Self::Meet => OrganizerAction::Inspect(OrganizerInspector::Contact),
         }
     }
 }
@@ -207,11 +212,18 @@ fn without_news(client: &OrganizerClient, session: &ObserverSession) -> Option<N
             step: None,
         });
     }
+    // What comes for us leads, whatever else is planned, until we have picked to meet it (ADR481).
+    if !matches!(client.choice(), OrganizerChoice::Engage(_)) {
+        if let Some(next) = super::militia::next_move(view) {
+            return Some(next);
+        }
+    }
     if matches!(
         client.choice(),
         OrganizerChoice::DeclareDoctrine { .. }
             | OrganizerChoice::Agitate { .. }
             | OrganizerChoice::CallStrike { .. }
+            | OrganizerChoice::Engage(_)
             | OrganizerChoice::MeetTenants { .. }
             | OrganizerChoice::CallRentStrike { .. }
     ) && workspace::reviewable(client, session, client.choice())

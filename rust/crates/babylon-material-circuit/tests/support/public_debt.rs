@@ -2,11 +2,13 @@
 //! account's four standing rows: City PD's visit, City PD's force, a grant and relief.
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
-    AccountClaim, AccountClaimKind, AccountId, AdjustmentReceipt, CommodityDefinition,
-    CommodityKind, DebtBook, DebtClaim, DebtOrder, DistributionPolicy, EquityCarryingValue, GoodId,
-    HistoricalCostBook, MarketClearingPolicy, MaterialCatalog, MaterialCircuitState,
-    MaterialCircuitTransition, OwnershipClaim, PublicAllocation, PublicBudget, PublicDebtBorrower,
-    PublicDebtEvent, PublicDebtTerms, PublicSpendingRule, PublicTransferTreatment, UnitId,
+    close_material_period_with_inputs, AccountClaim, AccountClaimKind, AccountId,
+    AdjustmentReceipt, CommodityDefinition, CommodityKind, DebtBook, DebtClaim, DebtOrder,
+    DistributionPolicy, EquityCarryingValue, GoodId, HistoricalCostBook, MarketClearingPolicy,
+    MaterialCatalog, MaterialCircuitError, MaterialCircuitState, MaterialCircuitTransition,
+    OwnershipClaim, PeriodCloseInputs, PublicAllocation, PublicBudget, PublicDebtBorrower,
+    PublicDebtEvent, PublicDebtTerms, PublicProgram, PublicProgramKey, PublicProgramTerms,
+    PublicSpendingRule, PublicTransferTreatment, SetAsideClaim, UnitId,
 };
 
 /// Dollars as micro-units.
@@ -308,6 +310,75 @@ fn a_short_county_that_protects_its_creditors_pays_them_before_city_pd_s_force()
     assert_eq!(after.force_share(), Some((16_666_666, dollars(20))));
     assert_eq!(after.last.service_paid, money(dollars(3)));
     assert_eq!(total(&t.state), total(&state), "money is exact");
+}
+
+/// ADR484: contracts come out of the force's payroll and out of nothing else. The county spends what it did, the force
+/// has that much less, and its paid share says so. A county with no payroll for a force cannot set any of it aside.
+#[test]
+fn a_set_aside_pays_a_household_what_the_force_goes_without() {
+    let given = World {
+        public_cash: 100,
+        receipts: 100,
+        ..short(DebtOrder::Force)
+    };
+    let (catalog, mut state) = world(&given, true);
+    let plain = advance(&catalog, &state);
+    assert_eq!(
+        paid(&plain),
+        [dollars(5), dollars(10), dollars(20), dollars(5)]
+    );
+    super::economy_mut(&mut state).financial.programs = vec![PublicProgram {
+        key: PublicProgramKey::new("contracts").expect("a key"),
+        payer: super::treasury(),
+        rank: 0,
+        terms: PublicProgramTerms::SetAside,
+        recipients: vec![],
+        own_amounts: vec![],
+    }];
+    let claim = SetAsideClaim {
+        site: super::site(),
+        asked: money(dollars(2)),
+        to: vec![(super::household(), 7)],
+    };
+    let bought = close_material_period_with_inputs(
+        &catalog,
+        &state,
+        &PeriodCloseInputs {
+            set_aside: Some(&claim),
+            ..PeriodCloseInputs::none()
+        },
+    )
+    .and_then(|closed| closed.finish_with_labor(&catalog, plain.state.labor.clone()))
+    .expect("the period closes");
+    assert_eq!(
+        paid(&bought),
+        [dollars(5), dollars(10), dollars(18), dollars(5)]
+    );
+    let contracts: Vec<_> = bought
+        .public_programs
+        .iter()
+        .map(|row| (row.recipient, row.paid.micro_units()))
+        .collect();
+    assert_eq!(contracts, [(super::household(), dollars(2))]);
+    assert_eq!(
+        book(&bought.state).force_share(),
+        Some((dollars(18), dollars(20)))
+    );
+    let cash = |t: &MaterialCircuitTransition| {
+        super::economy(&t.state)
+            .book
+            .cash(AccountId::Public(super::treasury()))
+    };
+    assert_eq!(cash(&bought), cash(&plain), "the county spends no more");
+    assert_eq!(total(&bought.state), total(&state), "money is exact");
+    super::economy_mut(&mut state)
+        .financial
+        .public_allocations
+        .retain(|row| row.treatment != PublicTransferTreatment::AgencyPayroll);
+    assert_eq!(
+        close_material_period_with_inputs(&catalog, &state, &PeriodCloseInputs::none()).err(),
+        Some(MaterialCircuitError::PublicProgramInvariant)
+    );
 }
 
 #[test]

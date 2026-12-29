@@ -1151,6 +1151,15 @@ impl OrganizerPeriodJournalEntries {
             .chain(self.aid_receipts.iter().map(|row| &row.practice))
     }
 
+    /// Every hour a body gave so far this period: to its acts, the hearing, the upkeep of the line held and the meeting.
+    pub(super) fn time_uses(&self) -> impl Iterator<Item = &OrganizerTimeUse> {
+        self.receipts()
+            .flat_map(|receipt| &receipt.time_use)
+            .chain(self.hearing.iter().flat_map(|hearing| &hearing.time_use))
+            .chain(self.doctrine.iter().flat_map(|upkeep| &upkeep.time_use))
+            .chain(self.meeting.iter().flat_map(|meeting| &meeting.time_use))
+    }
+
     /// Whether this period's evidence is empty.
     #[must_use]
     pub fn is_empty(&self) -> bool {

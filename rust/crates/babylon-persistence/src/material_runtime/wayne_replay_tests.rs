@@ -109,8 +109,9 @@ fn play(live: &mut Session, row: &RecordedTurn, strikes: &mut StrikeLedger) {
     assert_eq!((row.resolves, row.committed.tick), (next, next));
     let config = live.material().organizer_config().expect("organizer");
     let state = live.material().organizer_state().expect("player");
+    // Read back as the game reads a saved order, which an earlier build may have accepted.
     let admitted =
-        babylon_practice_contract::admit_organizer(config, state, &row.commitment.command)
+        babylon_practice_contract::admit_accepted(config, state, &row.commitment.command)
             .expect("admit the recorded choice at the replayed opening");
     assert_eq!(admitted, row.commitment, "turn {next}");
     let actions = babylon_practice_contract::organizer_action_batch(

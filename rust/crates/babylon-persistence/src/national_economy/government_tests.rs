@@ -252,6 +252,7 @@ fn page(
             period,
             ledger: ledger(),
             book: Some(OrganizerElectionBook::default()),
+            home_seat: Some(1),
         },
         reader,
     )

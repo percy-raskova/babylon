@@ -28,6 +28,8 @@ pub(crate) const OURS: u64 = 90;
 pub(crate) const INCUMBENTS: u64 = 900_900;
 /// The live period of the admitted fixture.
 pub(crate) const LIVE: u64 = 3;
+/// The district our neighbourhood votes in.
+pub(crate) const HOME: u16 = 1;
 /// The neighbourhood's hex, where a canvass knocks.
 pub(crate) const NEIGHBOURHOOD: u64 = 0x0872_a100_1fff_ffff;
 
@@ -225,6 +227,7 @@ pub(crate) fn page(
                 debt: None,
             },
             book: Some(book),
+            home_seat: Some(HOME),
         },
         reader,
     )
@@ -397,7 +400,7 @@ fn the_board_opens_the_campaign_with_each_seat_the_cycle_s_dates_and_the_periods
                 cycle.qualifying_closes,
                 cycle.qualifying_closes - LIVE
             ),
-            "Seat 1: Held by the incumbents on the larger party's line.",
+            "Seat 1: Held by the incumbents on the larger party's line. Our home district: every door we knock on is here.",
             "Seat 9: Held by the incumbents on the smaller party's line.",
         ],
     );
@@ -622,7 +625,7 @@ fn a_standing_campaign_offers_each_seat_on_each_road_and_refuses_by_name() {
         &[
             "We filed for seat 1 in 2028. The primary is counted in period 47.",
             &format!("To file for a seat, we name {name}. A party's primary costs $100.00. Without a party, it takes a petition of 900 names."),
-            &format!("Seat 1: Held by the incumbents on the larger party's line. We filed {name}, in the larger party's primary."),
+            &format!("Seat 1: Held by the incumbents on the larger party's line. Our home district: every door we knock on is here. We filed {name}, in the larger party's primary."),
             "Seat 2: Held by the incumbents on the larger party's line. 0 of the 900 names for a petition, too few.",
         ],
     );
@@ -633,13 +636,21 @@ fn a_petition_holds_its_signatures_against_the_minimum_and_filing_closes_by_its_
     let mut page = page(None, book(Some(our_campaign(&[], 900))), &known());
     let mut app = as_player(fixture(Some(page.clone())));
     assert_eq!(
-        refusal(&app, file(2, Road::WithoutAffiliation)),
+        refusal(&app, file(HOME, Road::WithoutAffiliation)),
         None,
-        "900 doors may all be in seat 2's district: the review counts it exactly"
+        "our 900 doors are all in our home district"
+    );
+    assert_eq!(
+        refusal(&app, file(2, Road::WithoutAffiliation)),
+        Some(OrganizerRefusal::PetitionShort),
+        "no door of ours is in seat 2's district"
     );
     assert_lines(
         &board(&app),
-        &["Seat 2: Held by the incumbents on the larger party's line. 0 to 900 of the 900 names for a petition, enough only if it's our home district."],
+        &[
+            "Seat 1: Held by the incumbents on the larger party's line. Our home district: every door we knock on is here. 900 of the 900 names for a petition, enough.",
+            "Seat 2: Held by the incumbents on the larger party's line. 0 of the 900 names for a petition, too few.",
+        ],
     );
     let cycle = page.cycle.as_mut().expect("the cycle");
     cycle.filing_closes = LIVE;
@@ -649,7 +660,45 @@ fn a_petition_holds_its_signatures_against_the_minimum_and_filing_closes_by_its_
         Some(OrganizerRefusal::PastFilingPeriod),
         "an act drafted now resolves after the filing period"
     );
-    assert_eq!(refusal(&app, file(2, Road::WithoutAffiliation)), None);
+    assert_eq!(refusal(&app, file(HOME, Road::WithoutAffiliation)), None);
+}
+
+/// A number of doors says nothing alone: the card reads it against the district's homes, a public county total.
+#[test]
+fn the_doors_are_read_against_the_homes_of_our_home_district() {
+    let mut app = as_player(fixture(Some(page(
+        None,
+        book(Some(our_campaign(&[], 12))),
+        &known(),
+    ))));
+    let review = crate::organizer::ui::county_tests::fixture();
+    let homes: u64 = review.bands.iter().map(|band| band.households).sum();
+    let district = babylon_practice_contract::district_share(homes, 15, HOME).expect("seat 1");
+    assert!(district > 0, "the fixture's county has homes");
+    app.world_mut()
+        .resource_mut::<OrganizerClient>()
+        .county_review = Some(review);
+    let board = board(&app);
+    let line = format!(
+        "12 of the {} households in our home district reached at doors.",
+        crate::human_numbers::grouped(u128::from(district))
+    );
+    assert!(board.contains(&line), "{line} is missing: {board}");
+}
+
+/// Our doors count in one district only, so a player has to know which seat it is before filing.
+#[test]
+fn the_campaign_names_our_home_district_before_we_file() {
+    let app = as_player(fixture(Some(page(
+        None,
+        book(Some(our_campaign(&[], 0))),
+        &known(),
+    ))));
+    let board = board(&app);
+    assert!(
+        board.contains("Our doors count only in our home district, seat 1."),
+        "{board}"
+    );
 }
 
 #[test]

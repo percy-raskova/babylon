@@ -104,22 +104,39 @@ pub(super) const fn closes(cycle: &CyclePage, road: Road, parties: bool) -> u64 
     }
 }
 
-/// The signatures a petition for `seat` holds at least and at most (design B.9.2). Households the
-/// members reached at work fall one part in each district; those reached at doors sign only in
-/// our home district, which the organizer's view does not name. So a seat holds at least its
-/// share of the workplace reach, and at most that and every door.
+/// The signatures a petition for `seat` holds, as the contract counts them (design B.9.2): the seat's share of the
+/// households the members reached at work, and, in our home district, every door.
 pub(super) fn signatures(
     page: &CountyGovernmentPage,
     campaign: &OrganizerCampaign,
     seat: u16,
-) -> (u64, u64) {
+) -> u64 {
     let at_work = campaign
         .workplaces
         .iter()
         .fold(0_u64, |sum, row| sum.saturating_add(row.households));
     let seats = u16::try_from(page.body.seats.len()).unwrap_or(u16::MAX);
     let share = babylon_practice_contract::district_share(at_work, seats, seat).unwrap_or(0);
-    (share, share.saturating_add(campaign.doors))
+    if page.home_seat == Some(seat) {
+        share.saturating_add(campaign.doors)
+    } else {
+        share
+    }
+}
+
+/// The households of our home district, where the client holds the county's review: the district's part of the county's
+/// public total, as the count draws it.
+pub(super) fn home_households(
+    client: &OrganizerClient,
+    page: &CountyGovernmentPage,
+) -> Option<u64> {
+    let county = client.county_review.as_ref()?;
+    let households = county
+        .bands
+        .iter()
+        .fold(0_u64, |sum, band| sum.saturating_add(band.households));
+    let seats = u16::try_from(page.body.seats.len()).ok()?;
+    babylon_practice_contract::district_share(households, seats, page.home_seat?).ok()
 }
 
 /// Why the contract would refuse an act of the campaign resolving next period, as far as the page
@@ -199,7 +216,7 @@ fn act_refusal(
                 Some(OrganizerRefusal::CandidacyStands)
             } else if parties
                 && road == Road::WithoutAffiliation
-                && signatures(page, campaign, seat).1 < MICHIGAN_QUALIFYING_PETITION_MINIMUM
+                && signatures(page, campaign, seat) < MICHIGAN_QUALIFYING_PETITION_MINIMUM
             {
                 Some(OrganizerRefusal::PetitionShort)
             } else {

@@ -743,9 +743,7 @@ impl MaterialBaseInputs<'_> {
         let around = (&unhoused, offer.as_ref());
         let (mut class_writes, mut class_hours, sanctuary, informants, transfer, places) =
             self.classes(graph, context, &transition, &access, around)?;
-        if let Some((memory, nations)) = class_hours.as_mut().zip(nations.as_ref()) {
-            memory.work = nations.remembered();
-        }
+        remember_work(class_hours.as_mut(), nations.as_ref());
         class_writes.extend(layer_writes);
         let lives = RegionLife::read(&access, self.opening.state(), &transition, &transfer)?;
         let prison_writes = prisons::publish(graph, context, self.opening, &transition)?;
@@ -1675,4 +1673,11 @@ fn validate_venue_sources(
         return Err(MaterialReplayError::Material(MaterialWorldError::Wire));
     }
     Ok(())
+}
+
+/// Keep who works and who looks for work, by nation and record, for the next period (ADR482).
+fn remember_work(memory: Option<&mut ClassHoursRegister>, nations: Option<&Nations>) {
+    if let Some((memory, nations)) = memory.zip(nations) {
+        memory.work = nations.remembered();
+    }
 }

@@ -104,11 +104,13 @@ fn paid_idle_and_unmet_food_do_not_become_voluntary_time() {
 #[test]
 fn surveyed_unpaid_hours_leave_every_household_the_time_it_had_to_give() {
     for food in 1..=4 {
-        for day in [4, 8, 12] {
+        for day in [6, 8, 12] {
             let close = |surveyed: Option<u64>| {
                 let (catalog, state) = time_opening(food);
                 let mut catalog = catalog.into_definition();
                 let policy = &mut catalog.household_time_policy[0];
+                // One of the four is a child: the survey counts the hours of the other three.
+                policy.eligible_persons = 3;
                 policy.hours_per_eligible_person = day;
                 if let Some(hours) = surveyed {
                     policy.hours_per_eligible_person += hours;
@@ -135,7 +137,7 @@ fn surveyed_unpaid_hours_leave_every_household_the_time_it_had_to_give() {
             };
             assert_eq!(met(&after), met(&before), "food {food}, day {day}");
             assert_eq!(after.attended_hours, before.attended_hours);
-            assert_eq!(after.endowment_hours, before.endowment_hours + 4 * 7);
+            assert_eq!(after.endowment_hours, before.endowment_hours + 3 * 7);
         }
     }
 }

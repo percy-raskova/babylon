@@ -57,10 +57,10 @@ impl Step {
         Self::Agitate,
         Self::Call,
         Self::Organize,
+        Self::Meet,
         Self::Campaign,
         Self::Government,
         Self::Tenants,
-        Self::Meet,
     ];
 
     const fn caption(self) -> &'static str {

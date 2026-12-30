@@ -77,3 +77,6 @@ A row for every household at every workplace it might come in to: 80,782 rows ag
 
 The payroll record's own counts. It places a job at the employer's address, and has 47% of workers leave their county
 where the survey, which asks people, has 27%.
+
+A limit on how fast a place takes people on, so that finding work takes time. It was tried on this version and Percy left
+it out (R261230-finding-work-takes-no-time, which has the figures).

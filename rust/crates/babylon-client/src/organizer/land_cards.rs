@@ -103,10 +103,13 @@ fn place_card(place: &LandPlace) -> Sheet {
     if place.abroad() && place.tons_lost > 0 {
         card.lines.push((
             Glyph::Bowl,
-            format!(
-                "{} of that was lost to feed this country.",
-                land::percent(place.tons_lost_for_others, place.tons_lost)
-            ),
+            match land::percent(place.tons_lost_for_others, place.tons_lost).as_str() {
+                _ if place.tons_lost_for_others == 0 => {
+                    "None of that was lost to feed this country.".into()
+                }
+                "0.0%" => "Almost none of that was lost to feed this country.".into(),
+                part => format!("{part} of that was lost to feed this country."),
+            },
         ));
     }
     if place.hours_factor_ppb >= ONE + ONE / 1_000 {

@@ -272,3 +272,21 @@ fn soil_that_has_worn_a_little_is_not_called_whole() {
         "{words:#?}"
     );
 }
+
+/// A region abroad that no longer sells us its food is said to lose nothing for us, and a trace is no nought.
+#[test]
+fn soil_that_no_one_lost_for_us_is_told_in_words() {
+    let told_of = |others| {
+        let mut left = page(3);
+        let abroad = left
+            .places
+            .iter_mut()
+            .find(|place| place.abroad())
+            .expect("a place abroad");
+        (abroad.tons_lost, abroad.tons_lost_for_others) = (40_000_000, others);
+        told(&fixture(Some(left))).0.join("\n")
+    };
+    assert!(told_of(0).contains("None of that was lost to feed this country."));
+    assert!(told_of(1_000).contains("Almost none of that was lost to feed this country."));
+    assert!(told_of(10_000_000).contains("25.0% of that was lost to feed this country."));
+}

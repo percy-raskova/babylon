@@ -180,7 +180,7 @@ fn the_rest_of_the_county_stands_on_cards_that_offer_nothing() {
         words,
         [
             "The whole county: 52,249 homes are let. 266 homes are behind on rent. Landlords filed to evict from 22 homes in period 3. The court's officers put 185 households out.",
-            "Other owners: They are too many to organize against one by one. 52,204 of their 53,000 homes are let, at $780 a period. 263 homes are behind on rent. They filed to evict from 20 homes. The court's officers put 184 households out.",
+            "Other owners: 52,204 of their 53,000 homes are let, at $780 a period. 263 homes are behind on rent. They filed to evict from 20 homes. The court's officers put 184 households out.",
         ]
     );
     assert!(shown.rest.iter().all(|card| card.acts.is_empty()));

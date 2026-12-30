@@ -56,7 +56,7 @@ pub(super) struct Shown {
 }
 
 /// What stands over the landlords nobody can meet one by one.
-const REST: &str = "The rest of the county";
+const REST: &str = "The county's other landlords, too many to organize against one by one";
 
 /// Whether the tenants' committee there is as large as the count that wins.
 fn ready(row: &OrganizerLandlord) -> bool {
@@ -284,14 +284,7 @@ fn rest(view: &OrganizerView) -> Vec<Sheet> {
         .chain(many.filter_map(|landlord| {
             let row = tenants::known(view, landlord.landlord)?;
             let mut card = Sheet::named(CardStock::Bill, &landlord.label);
-            card.lines = vec![
-                (
-                    Glyph::People,
-                    "They are too many to organize against one by one.".into(),
-                ),
-                let_at(row, "their"),
-                (Glyph::Door, behind(row, "They")),
-            ];
+            card.lines = vec![let_at(row, "their"), (Glyph::Door, behind(row, "They"))];
             Some(card)
         }))
         .collect()

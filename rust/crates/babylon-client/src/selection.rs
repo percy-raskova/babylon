@@ -8,6 +8,7 @@
 
 use babylon_kernel::geography::CountyGeoid;
 use babylon_material_circuit::FinalDemandPrincipalId;
+use babylon_persistence::money_journal::ShareLineKind;
 use bevy::prelude::*;
 
 use crate::atlas::{County, CountyAtlas};
@@ -31,6 +32,9 @@ pub struct Selection {
     /// The other end of one of the thing's ties: the household a workplace sold to. It is never
     /// picked without the thing.
     household: Option<FinalDemandPrincipalId>,
+    /// The company the player follows, or the plants abroad that owners here hold. It stands in many
+    /// places at once, so it stays picked wherever the player goes.
+    company: Option<ShareLineKind>,
 }
 
 impl Selection {
@@ -96,6 +100,17 @@ impl Selection {
     /// Comes back from the household to the workplace. Says whether there was one to leave.
     pub const fn unfollow(&mut self) -> bool {
         self.household.take().is_some()
+    }
+
+    /// The company the player follows.
+    #[must_use]
+    pub const fn company(&self) -> Option<ShareLineKind> {
+        self.company
+    }
+
+    /// Follows `company`, or none.
+    pub const fn pick_company(&mut self, company: Option<ShareLineKind>) {
+        self.company = company;
     }
 
     /// Whether the player stands in `county`.
@@ -167,7 +182,7 @@ pub(crate) mod support {
 #[cfg(test)]
 mod tests {
     use super::support::{county, macomb, washtenaw};
-    use super::{FinalDemandPrincipalId, Selection, Thing};
+    use super::{FinalDemandPrincipalId, Selection, ShareLineKind, Thing};
 
     fn household() -> FinalDemandPrincipalId {
         FinalDemandPrincipalId::from_bytes([7; 32])
@@ -187,6 +202,17 @@ mod tests {
         assert_eq!(selection.county(), Some(macomb()));
         assert!(selection.is_site("mill") && !selection.is_site("bakery"));
         assert_eq!(selection.household(), Some(household()));
+    }
+
+    #[test]
+    fn a_company_stays_picked_from_place_to_place() {
+        let mut selection = at_the_mill();
+        let company = Some(ShareLineKind::Company([3; 32]));
+        selection.pick_company(company);
+        selection.stand_in(Some(washtenaw()));
+        assert_eq!((selection.company(), selection.site()), (company, None));
+        selection.pick(Thing::Site("bakery".to_owned()), None);
+        assert_eq!(selection.company(), company);
     }
 
     #[test]

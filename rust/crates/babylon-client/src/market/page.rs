@@ -29,20 +29,17 @@ use crate::kit_surface::KitSurface;
 use crate::navigation::{Navigation, Workspace};
 use crate::observer_io::ObserverSet;
 use crate::observer_ui::ObserverViewport;
+use crate::selection::Selection;
 
-/// The line that the page shows close.
-#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) struct Chosen(pub(super) Option<ShareLineKind>);
-
-impl Chosen {
-    /// The line chosen, or the one the strip names first, or the dearest.
-    pub(super) fn line<'a>(&self, reading: &'a ShareMarketReading) -> Option<&'a ShareQuote> {
-        let own = self
-            .0
-            .and_then(|kind| reading.lines.iter().find(|line| line.kind == kind));
-        own.or_else(|| words::movers(reading, 1).pop())
-            .or_else(|| reading.lines.first())
-    }
+/// The line that the page shows close: the company picked, or the one the strip names first, or the dearest.
+pub(super) fn close_line(
+    company: Option<ShareLineKind>,
+    reading: &ShareMarketReading,
+) -> Option<&ShareQuote> {
+    company
+        .and_then(|kind| reading.lines.iter().find(|line| line.kind == kind))
+        .or_else(|| words::movers(reading, 1).pop())
+        .or_else(|| reading.lines.first())
 }
 
 /// The part of the table that shows.
@@ -173,7 +170,7 @@ struct Shown<'a> {
 impl<'a> Shown<'a> {
     fn new(
         current: &'a Current,
-        chosen: Chosen,
+        company: Option<ShareLineKind>,
         sheet: Sheet,
         atlas: Option<&'a CountyAtlas>,
     ) -> Self {
@@ -192,7 +189,7 @@ impl<'a> Shown<'a> {
             },
             sheet,
             lines: reading.map_or_else(Vec::new, |reading| sheet.order.sort(reading)),
-            chosen: reading.and_then(|reading| chosen.line(reading)),
+            chosen: reading.and_then(|reading| close_line(company, reading)),
             atlas,
         }
     }
@@ -600,16 +597,16 @@ fn press_row(
     rows: Query<&Row>,
     current: Res<Current>,
     sheet: Res<Sheet>,
-    mut chosen: ResMut<Chosen>,
+    mut selection: ResMut<Selection>,
 ) {
-    let shown = Shown::new(&current, *chosen, *sheet, None);
+    let shown = Shown::new(&current, selection.company(), *sheet, None);
     let line = rows
         .get(event.entity)
         .ok()
         .and_then(|row| shown.row(row.0))
         .map(|line| line.kind);
-    if line.is_some() {
-        chosen.set_if_neq(Chosen(line));
+    if line.is_some() && line != selection.company() {
+        selection.pick_company(line);
     }
 }
 
@@ -662,24 +659,25 @@ fn fit(
 
 type Reads<'w> = (
     Res<'w, Current>,
-    Res<'w, Chosen>,
+    Res<'w, Selection>,
     Res<'w, Sheet>,
     Option<Res<'w, CountyAtlas>>,
 );
 
 /// Writes what every text of the page tells, and lights the chosen line.
 fn write(
-    (current, chosen, sheet, atlas): Reads,
+    (current, selection, sheet, atlas): Reads,
     opened: Query<(), Added<Page>>,
     mut texts: Query<(&Says, &mut Text, &mut ThemedText)>,
     mut parts: Query<&mut Node, (With<NeedsPrices>, Without<Row>)>,
     mut rows: Query<(Entity, &Row, &mut Node, Has<RowChosen>)>,
     mut commands: Commands,
 ) {
-    if opened.is_empty() && !(current.is_changed() || chosen.is_changed() || sheet.is_changed()) {
+    if opened.is_empty() && !(current.is_changed() || selection.is_changed() || sheet.is_changed())
+    {
         return;
     }
-    let shown = Shown::new(&current, *chosen, *sheet, atlas.as_deref());
+    let shown = Shown::new(&current, selection.company(), *sheet, atlas.as_deref());
     for (says, mut words, mut ink) in &mut texts {
         let (next, token) = shown.say(*says);
         words.set_if_neq(Text::new(next));
@@ -726,16 +724,16 @@ fn shut(
 
 /// Sets the two bars of the chosen company by one scale: the longer one is whole.
 fn measure(
-    (current, chosen): (Res<Current>, Res<Chosen>),
+    (current, selection): (Res<Current>, Res<Selection>),
     opened: Query<(), Added<Page>>,
     mut bars: Query<(&Length, &mut Node)>,
 ) {
-    if opened.is_empty() && !(current.is_changed() || chosen.is_changed()) {
+    if opened.is_empty() && !(current.is_changed() || selection.is_changed()) {
         return;
     }
     let line = current
         .reading()
-        .and_then(|(_, reading)| chosen.line(reading));
+        .and_then(|(_, reading)| close_line(selection.company(), reading));
     for (length, mut node) in &mut bars {
         let part = line.map_or(0.0, |line| {
             let own = match length {
@@ -781,12 +779,12 @@ fn closes(figure: impl Iterator<Item = i128>, ink: ColorToken) -> Vec<Column> {
 
 /// Draws the two charts again when their figures change.
 fn draw(
-    (current, chosen, past): (Res<Current>, Res<Chosen>, Res<Past>),
+    (current, selection, past): (Res<Current>, Res<Selection>, Res<Past>),
     theme: Res<Theme>,
     frames: Query<(Entity, Ref<Chart>, Option<&Children>)>,
     mut commands: Commands,
 ) {
-    let changed = current.is_changed() || chosen.is_changed() || past.is_changed();
+    let changed = current.is_changed() || selection.is_changed() || past.is_changed();
     let reading = current.reading().map(|(_, reading)| reading);
     for (frame, chart, held) in &frames {
         if !changed && !chart.is_added() {
@@ -798,8 +796,7 @@ fn draw(
                 reading.history.iter().map(|close| i128::from(close.index)),
                 ColorToken::Chrome2,
             ),
-            (Chart::Price, Some(reading)) => chosen
-                .line(reading)
+            (Chart::Price, Some(reading)) => close_line(selection.company(), reading)
                 .and_then(|line| past.prices(line.kind))
                 .map(|prices| closes(prices.iter().map(|(_, price)| *price), ColorToken::Chrome3))
                 .unwrap_or_default(),
@@ -819,7 +816,7 @@ fn is_open(position: Navigation) -> bool {
 }
 
 pub(super) fn install(app: &mut App) {
-    app.init_resource::<Chosen>()
+    app.init_resource::<Selection>()
         .init_resource::<Sheet>()
         .init_resource::<ObserverViewport>()
         .add_systems(OnEnter(Workspace::Market), open)
@@ -837,17 +834,17 @@ mod tests {
     use super::super::words::support;
     use super::*;
 
-    fn shown(current: &Current, chosen: Chosen, first: usize) -> Shown<'_> {
+    fn shown(current: &Current, company: Option<ShareLineKind>, first: usize) -> Shown<'_> {
         let sheet = Sheet {
             order: Order::Dearest,
             first,
             room: 12,
         };
-        Shown::new(current, chosen, sheet, None)
+        Shown::new(current, company, sheet, None)
     }
 
     fn says(current: &Current, says: Says) -> String {
-        shown(current, Chosen::default(), 0).say(says).0
+        shown(current, None, 0).say(says).0
     }
 
     #[test]
@@ -881,7 +878,7 @@ mod tests {
             says(&current, Says::Cell(3, Field::Name)),
             "US-owned plants, Canada"
         );
-        let second = shown(&current, Chosen::default(), 12);
+        let second = shown(&current, None, 12);
         assert_eq!(second.say(Says::Cell(0, Field::Place)).0, "13");
         assert_eq!(second.say(Says::Cell(3, Field::Name)).0, "");
         assert_eq!(second.say(Says::Lines).0, "13 to 15 of 15");
@@ -893,11 +890,11 @@ mod tests {
         let current = Current::of(4, Ok(support::market()));
         assert_eq!(says(&current, Says::Name), "Coal · National 1");
         assert!(says(&current, Says::Story).contains("withheld 61,000 of its 410,000 hours"));
-        let bread = Chosen(Some(ShareLineKind::Company([1; 32])));
+        let bread = Some(ShareLineKind::Company([1; 32]));
         let bread = shown(&current, bread, 0);
         assert_eq!(bread.say(Says::Name).0, "Bread · National 1");
         assert_eq!(bread.say(Says::PriceMoved).1, ColorToken::CrimsonInk);
-        let gone = Chosen(Some(ShareLineKind::Company([200; 32])));
+        let gone = Some(ShareLineKind::Company([200; 32]));
         assert_eq!(
             shown(&current, gone, 0).say(Says::Name).0,
             "Coal · National 1"

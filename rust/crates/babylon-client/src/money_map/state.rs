@@ -25,7 +25,7 @@ use babylon_material_circuit::{CompanyId, SiteId};
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::money_journal::{
     FlowGroup, FlowPage, FlowQuery, FlowRow, JournalError, LaborAmount, LaborFlowPage,
-    LaborFlowRow, PeriodWindow,
+    LaborFlowRow, PeriodWindow, ShareLineKind,
 };
 use babylon_persistence::observer_reader::ObserverEconomyReader;
 use bevy::ecs::system::SystemParam;
@@ -685,7 +685,16 @@ pub(super) fn activate(
         Action::HouseholdReceipt(open) => return household::set_open(view, *open, commands),
         Action::CompanyAccounts(open) => {
             let id = company::selected(view);
-            return view.company.set_open(id, *open);
+            let changed = view.company.set_open(id, *open);
+            if let Some(company) = id.filter(|_| changed && *open) {
+                let company = ShareLineKind::Company(company.as_bytes());
+                commands.queue(move |world: &mut World| {
+                    world
+                        .resource_mut::<Selection>()
+                        .pick_company(Some(company));
+                });
+            }
+            return changed;
         }
         Action::CompanyInvestment { company, open } => {
             return company::selected(view) == Some(*company)

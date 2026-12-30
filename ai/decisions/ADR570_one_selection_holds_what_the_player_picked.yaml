@@ -33,11 +33,14 @@ ADR570_one_selection_holds_what_the_player_picked:
     S4. ONE AT A TIME. A screen moves its choice here in a commit of its own,
     and that commit deletes the old one. The county is first. The workplace and
     the household whose receipt is open are second. The county of the ties plate
-    and the county of the money map are third.
+    and the county of the money map are third. The company of the share market
+    is fourth, and opening a company's accounts in the money map picks it too.
 
     S5. A THING IS SOMEWHERE. Picking a workplace stands the player in its
     county, or in none when it is abroad. Standing in another county lets go of
-    the workplace, and picking another workplace lets go of the household.
+    the workplace, and picking another workplace lets go of the household. A
+    company is in many places at once, so it stays picked wherever the player
+    goes, until another is picked.
   alternatives_rejected:
     - >-
       Messages from screen to screen when a pick changes: each new screen adds a

@@ -13,11 +13,12 @@ use bevy::tasks::{self, IoTaskPool, Task, TaskPool};
 #[cfg(test)]
 use uuid::Uuid;
 
-use super::page::Chosen;
+use super::page::close_line;
 use crate::navigation::{Navigation, Perspective, Workspace, WorldLive};
 use crate::observer::{ObservationContext, ObserverSession};
 use crate::observer_io::{ObservationCache, ObserverSet};
 use crate::observer_ui::ObserverFrame;
+use crate::selection::Selection;
 
 /// The wait before a read asks again for a market that is still being written down, in seconds.
 const RETRY: f64 = 3.0;
@@ -202,7 +203,7 @@ pub(crate) fn hold(world: &mut World, reading: ShareMarketReading) {
     )
     .and_then(Result::ok)
     .expect("a period has closed");
-    let line = Chosen::default().line(&reading).expect("a line");
+    let line = close_line(None, &reading).expect("a line");
     let last = reading.history.last().map_or(1, |close| close.index.max(1));
     let closes = reading
         .history
@@ -345,7 +346,7 @@ fn follow(
 /// Reads the closes of the line that the page shows.
 fn follow_past(
     time: Res<Time<Real>>,
-    (current, chosen): (Res<Current>, Res<Chosen>),
+    (current, selection): (Res<Current>, Res<Selection>),
     cache: Option<Res<ObservationCache>>,
     position: Navigation,
     mut past: ResMut<Past>,
@@ -357,7 +358,9 @@ fn follow_past(
     let of = current
         .held()
         .filter(|(_, reading)| !reading.history.is_empty())
-        .and_then(|(key, reading)| Some((key.clone(), chosen.line(reading)?.kind)));
+        .and_then(|(key, reading)| {
+            Some((key.clone(), close_line(selection.company(), reading)?.kind))
+        });
     if past.of != of {
         // The closes that show stay until the ones of a later period are read.
         let same = past.of.as_ref().map(|(_, line)| *line) == of.as_ref().map(|(_, line)| *line);

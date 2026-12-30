@@ -1,7 +1,9 @@
 use super::state::{self, Direction, Quantity};
 use crate::ui::Block;
 use babylon_interface::theme::ColorToken;
-use babylon_persistence::money_journal::{FlowAmounts, FlowDirection, FlowGroup, FlowRow};
+use babylon_persistence::money_journal::{
+    FlowAmounts, FlowDirection, FlowGroup, FlowRow, ShareLineKind,
+};
 
 pub(super) fn counterparty(
     key: Option<&str>,
@@ -730,6 +732,12 @@ fn company_statements_require_a_selected_represented_company_and_a_current_full_
         .key_view(Perspective::FullObserver);
     app.world_mut().trigger(press(open));
     assert!(app.world().resource::<MoneyView>().company.is_open());
+    app.world_mut().flush();
+    assert_eq!(
+        app.world().resource::<Selection>().company(),
+        Some(ShareLineKind::Company([0x34; 32])),
+        "every other screen turns to the company whose accounts are open"
+    );
     let investment = app
         .world_mut()
         .spawn(Target {

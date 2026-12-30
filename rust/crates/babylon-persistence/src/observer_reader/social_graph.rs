@@ -1,0 +1,724 @@
+//! One county's social graph for one closed period (PER-210): its household groups, the ties between them, the acts they
+//! took part in together and what pulls on them.
+//!
+//! Like the class reading it is a view of the stored graph and never a new measure. Every number says what it counts and
+//! which book it is from ([`Figure`]). Every tie, act and pull names the homes, workplaces and companies it runs through by
+//! the ids that the map, the workplace pages and the company pages use, so a reader can go from any of them to the others.
+//!
+//! What is not here is not in the game yet: hours that two groups gave together or against each other, kitchens, study.
+//! They come in as more [`TieKind`]s and [`ActKind`]s, and nothing below has to change for them.
+
+use super::{
+    ClassNode, ClassRelation, CountyClassGraph, KeptGraph, MovementStanding, Reading,
+    StoredClassGraph, StoredHyperedge, DISTRIBUTIONS, EMPLOYED, LEFT_OUT, REFUSED,
+};
+use crate::economic_catalog::CapturedEconomicCatalog;
+use crate::identity::CampaignId;
+use crate::observer_reader::{ObserverEconomyError, ObserverEconomyReader};
+use babylon_graph::stable_element::StableElementKey;
+use babylon_graph::stable_state::StableGraphState;
+use babylon_kernel::economic_location::EconomicLocation;
+use babylon_kernel::geography::CountyGeoid;
+use babylon_material_circuit::{CompanyId, FinalDemandPrincipalId, SiteId};
+use babylon_tick::company_graph;
+use babylon_tick::strike_reading::StrikeEnd;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// What a figure counts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum FigureUnit {
+    Persons,
+    /// People at work; one person can work at more places than one.
+    Workers,
+    Hours,
+    /// Millionths of an hour.
+    MicroHours,
+    /// Millionths of the currency unit.
+    MicroMoney,
+    Periods,
+}
+
+/// The book that a figure is from: the step of the period that wrote it, on the element of the graph that holds it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum FigureBook {
+    /// Who stands in which class, with their hours and income (ADR342, ADR425).
+    Classes,
+    /// Who works at which workplace, their hours and pay, and whom the transfer misses there (ADR425).
+    Workforce,
+    /// What each company paid its owners.
+    Owners,
+    /// Where people's survival puts them, and what they weighed (ADR366).
+    Orientation,
+    /// The hours each group struck, by strike (ADR502).
+    Strikes,
+}
+
+/// A number with what it counts and the book it is from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Figure {
+    pub amount: u64,
+    pub unit: FigureUnit,
+    pub book: FigureBook,
+}
+
+impl Figure {
+    const fn new(amount: u64, unit: FigureUnit, book: FigureBook) -> Self {
+        Self { amount, unit, book }
+    }
+
+    /// The sum of two figures of one unit and one book.
+    fn plus(self, amount: u64) -> Reading<Self> {
+        Ok(Self {
+            amount: self.amount.checked_add(amount).ok_or(REFUSED)?,
+            ..self
+        })
+    }
+}
+
+/// A workplace that a tie, an act or a pull runs through.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct SocialPlace {
+    /// What the map and the workplace pages know it by.
+    pub site: SiteId,
+    /// The company it belongs to; `None` for a workplace of no company, as an office or an owner-run shop is.
+    pub company: Option<CompanyId>,
+    /// The county it stands in; `None` where it stands in no county.
+    pub county: Option<CountyGeoid>,
+}
+
+/// One household group of the county.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SocialGroup {
+    pub home: FinalDemandPrincipalId,
+    /// The local name of the group's graph node, by which the class reading knows it.
+    pub name: String,
+    /// The classes its people stand in, in declaration order.
+    pub classes: Vec<(ClassRelation, Figure)>,
+    /// Where its people survive: going along, with the movement, with the fascists, and with nobody.
+    pub standing: [Figure; 4],
+    /// Its people whom the orientation has not read.
+    pub unread: Figure,
+    pub hours: Figure,
+    pub wages: Figure,
+}
+
+/// Which side of the line people stand on (ADR425): whether an hour's pay buys more labour than the hours they give.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum CrewSide {
+    /// Their pay buys more labour than they give: they live off the transfer.
+    Gains,
+    /// They give as much as they get, or more: the transfer misses them.
+    Missed,
+}
+
+/// Who stands at one end of a tie.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum TieEnd {
+    /// A household group.
+    Home(FinalDemandPrincipalId),
+    /// The county's people at one workplace who stand on one side of the line there, of whatever group.
+    Crew { site: SiteId, side: CrewSide },
+}
+
+/// What a tie is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum TieKind {
+    /// Two groups with people at the same workplaces, and nothing more on the books.
+    SideBySide,
+    /// The two sides of the line at one workplace: the order pays one more than its own hours buy, and leaves the other
+    /// out.
+    BoughtOff,
+    /// The first group owns part of the company that the second works for, and drew profit from it this period.
+    Extraction,
+}
+
+/// The people of one group at one workplace.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SocialCrew {
+    pub place: SocialPlace,
+    pub home: FinalDemandPrincipalId,
+    pub workers: Figure,
+    /// Of those, the people the transfer misses (ADR425).
+    pub missed: Figure,
+}
+
+/// A tie inside the county.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SocialTie {
+    pub kind: TieKind,
+    /// For [`TieKind::Extraction`] the owners and then the people who work for them, for [`TieKind::BoughtOff`] those who
+    /// gain and then those left out, else in the order of the groups' ids.
+    pub ends: [TieEnd; 2],
+    /// The people of each end at the workplaces it runs through; `None` for owners.
+    pub people: [Option<Figure>; 2],
+    /// What passed from the second end to the first this period: the profit that the first drew from the companies the
+    /// second works for, all of it and never a part per worker. `None` where nothing on the books passes.
+    pub drawn: Option<Figure>,
+    /// Every crew it runs through, in the order of the workplaces' ids and then the groups'; never empty.
+    pub through: Vec<SocialCrew>,
+}
+
+/// What an act is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ActKind {
+    Strike {
+        /// How it stands or how it ended.
+        end: StrikeEnd,
+    },
+}
+
+/// What one group gave to an act.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ActPart {
+    pub home: FinalDemandPrincipalId,
+    pub hours: Figure,
+    pub periods: Figure,
+}
+
+/// An act that groups took part in together, one tie among all of them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SocialAct {
+    /// The local name of the act's own tie on the graph, the same from one period to the next.
+    pub id: String,
+    pub kind: ActKind,
+    /// The workplaces it is at, in the order of their ids; never empty.
+    pub places: Vec<SocialPlace>,
+    /// The first period of it.
+    pub began: u64,
+    pub periods: Figure,
+    /// Every group in it, of this county or another, in the order of their ids.
+    pub parts: Vec<ActPart>,
+}
+
+/// Who pulls on a group.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum PullSource {
+    /// What the order pays the group beyond its own labour. This is one side of its comparison (ADR366 R2) and not Φ:
+    /// Φ is [`SocialTransfer`].
+    OrderBeyondLabour,
+    /// Public programs and transfers.
+    State,
+    /// The profit a company paid the group.
+    Company(CompanyId),
+}
+
+/// One pull on one group.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SocialPull {
+    pub from: PullSource,
+    pub to: FinalDemandPrincipalId,
+    pub figure: Figure,
+}
+
+/// Φ of one class of the county (ADR425): what its pay buys of the world's labour at the average pay of the regions
+/// still open, against the hours it gave.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SocialTransfer {
+    pub class: ClassRelation,
+    pub commanded: Figure,
+    pub given: Figure,
+}
+
+impl SocialTransfer {
+    /// Φ in millionths of an hour: above nothing where the class gets more labour than it gives.
+    #[must_use]
+    pub fn phi_micro_hours(&self) -> i128 {
+        i128::from(self.commanded.amount) - i128::from(self.given.amount)
+    }
+}
+
+/// The movement against the forces, the same for every group of the county (ADR366).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SocialMovement {
+    pub standing: MovementStanding,
+    /// The hours the organization's members gave.
+    pub given: Figure,
+    /// The paid hours the forces spent against it.
+    pub against: Figure,
+}
+
+/// One county's social graph for one closed period.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SocialGraph {
+    pub county: CountyGeoid,
+    /// In the order of their ids, as every list below that names no other.
+    pub groups: Vec<SocialGroup>,
+    /// In the order of [`TieKind`], then by ends.
+    pub ties: Vec<SocialTie>,
+    /// By first period, then by name.
+    pub acts: Vec<SocialAct>,
+    /// By the group pulled, then by source. A pull of nothing is left out.
+    pub pulls: Vec<SocialPull>,
+    /// The classes that are paid for their labour. Empty for a period kept before their hours were.
+    pub transfer: Vec<SocialTransfer>,
+    /// `None` for a period kept before the orientation weighed on the classes.
+    pub movement: Option<SocialMovement>,
+}
+
+/// The lasting ids of what the graph names.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct SocialNames {
+    pub(crate) homes: BTreeMap<String, FinalDemandPrincipalId>,
+    pub(crate) places: BTreeMap<String, SocialPlace>,
+    pub(crate) companies: BTreeMap<String, CompanyId>,
+}
+
+impl SocialNames {
+    /// The names that the campaign of `catalog` opened with, in the graph `scope`. Nobody and nothing on this graph
+    /// is founded later.
+    pub(crate) fn of(scope: &str, catalog: &CapturedEconomicCatalog) -> Self {
+        let local = |key: &StableElementKey| match key {
+            StableElementKey::Node {
+                scenario,
+                local_name,
+            } if scenario == scope => Some(local_name.clone()),
+            _ => None,
+        };
+        let roster = catalog.national_companies();
+        let owned: BTreeMap<SiteId, CompanyId> = roster
+            .iter()
+            .flat_map(|roster| &roster.members)
+            .map(|row| (row.site, row.company.id()))
+            .collect();
+        let opening = catalog.opening();
+        Self {
+            homes: opening
+                .households
+                .iter()
+                .filter_map(|home| Some((local(&home.subject)?, home.principal_id)))
+                .collect(),
+            places: opening
+                .sites
+                .iter()
+                .filter_map(|site| {
+                    let place = SocialPlace {
+                        site: site.site_id,
+                        company: owned.get(&site.site_id).copied(),
+                        county: match site.location {
+                            EconomicLocation::County(place) => Some(place.geoid()),
+                            _ => None,
+                        },
+                    };
+                    Some((local(&site.subject)?, place))
+                })
+                .collect(),
+            companies: roster
+                .iter()
+                .flat_map(|roster| &roster.companies)
+                .filter_map(|row| {
+                    let id = row.key.id();
+                    Some((local(&company_graph::company_key(scope, id))?, id))
+                })
+                .collect(),
+        }
+    }
+
+    fn home(&self, name: &str) -> Reading<FinalDemandPrincipalId> {
+        self.homes.get(name).copied().ok_or(REFUSED)
+    }
+
+    fn place(&self, name: &str) -> Reading<SocialPlace> {
+        self.places.get(name).copied().ok_or(REFUSED)
+    }
+}
+
+const STRIKE: &str = "STRIKE";
+const BEGAN: &str = "strike/began";
+const TURNS: &str = "strike/turns";
+const END: &str = "strike/end";
+const HOURS: &str = "strike/hours";
+const TURNS_OUT: &str = "strike/turns-out";
+/// How a strike stands, in the order the campaign declares.
+const ENDS: [StrikeEnd; 4] = [
+    StrikeEnd::Standing,
+    StrikeEnd::Won,
+    StrikeEnd::CalledOff,
+    StrikeEnd::WentBack,
+];
+
+/// Every strike that a household of `homes` is in, with all of its members.
+fn strikes(graph: &KeptGraph<'_>, homes: &BTreeSet<&str>) -> Reading<Vec<StoredHyperedge>> {
+    graph.hyperedges(&graph.holding("strike", STRIKE, homes), None)
+}
+
+/// The people each group of the county has at each workplace, where it has any.
+type Crews = BTreeMap<SocialPlace, BTreeMap<FinalDemandPrincipalId, SocialCrew>>;
+
+fn crews(edges: &[StoredHyperedge], homes: &BTreeSet<&str>, names: &SocialNames) -> Reading<Crews> {
+    let mut found = Crews::new();
+    let people = |amount| Figure::new(amount, FigureUnit::Workers, FigureBook::Workforce);
+    for edge in edges {
+        let (place, members) = super::county_members(edge, homes)?;
+        for member in members {
+            let workers = super::amount(&member.values, EMPLOYED)?;
+            let missed = super::amount(&member.values, LEFT_OUT)?;
+            if missed > workers {
+                return Err(REFUSED);
+            }
+            if workers != 0 {
+                let place = names.place(place)?;
+                let home = names.home(&member.name)?;
+                let crew = SocialCrew {
+                    place,
+                    home,
+                    workers: people(workers),
+                    missed: people(missed),
+                };
+                found.entry(place).or_default().insert(home, crew);
+            }
+        }
+    }
+    Ok(found)
+}
+
+/// The people of `crews` that `of` counts.
+fn people<'a>(
+    crews: impl IntoIterator<Item = &'a SocialCrew>,
+    of: impl Fn(&SocialCrew) -> u64,
+) -> Reading<Option<Figure>> {
+    crews
+        .into_iter()
+        .try_fold(
+            Figure::new(0, FigureUnit::Workers, FigureBook::Workforce),
+            |sum, crew| sum.plus(of(crew)),
+        )
+        .map(Some)
+}
+
+/// The ties of two groups with people at the same workplaces.
+fn side_by_side(crews: &Crews) -> Reading<Vec<SocialTie>> {
+    let mut ties: BTreeMap<[FinalDemandPrincipalId; 2], Vec<SocialCrew>> = BTreeMap::new();
+    for here in crews.values() {
+        for (first, one) in here {
+            for (second, other) in here.range(*first..).skip(1) {
+                ties.entry([*first, *second])
+                    .or_default()
+                    .extend([*one, *other]);
+            }
+        }
+    }
+    ties.into_iter()
+        .map(|(ends, through)| {
+            let of = |end| {
+                people(
+                    through.iter().filter(|crew| crew.home == end),
+                    |crew: &SocialCrew| crew.workers.amount,
+                )
+            };
+            Ok(SocialTie {
+                kind: TieKind::SideBySide,
+                ends: ends.map(TieEnd::Home),
+                people: [of(ends[0])?, of(ends[1])?],
+                drawn: None,
+                through,
+            })
+        })
+        .collect()
+}
+
+/// The tie across the line at each workplace that has people on both sides of it.
+fn across_the_line(crews: &Crews) -> Reading<Vec<SocialTie>> {
+    let mut ties = Vec::new();
+    for (place, here) in crews {
+        let gains = people(here.values(), |crew| {
+            crew.workers.amount - crew.missed.amount
+        })?;
+        let missed = people(here.values(), |crew| crew.missed.amount)?;
+        if [gains, missed]
+            .iter()
+            .flatten()
+            .any(|figure| figure.amount == 0)
+        {
+            continue;
+        }
+        ties.push(SocialTie {
+            kind: TieKind::BoughtOff,
+            ends: [CrewSide::Gains, CrewSide::Missed].map(|side| TieEnd::Crew {
+                site: place.site,
+                side,
+            }),
+            people: [gains, missed],
+            drawn: None,
+            through: here.values().copied().collect(),
+        });
+    }
+    Ok(ties)
+}
+
+/// What each group of the county drew from each company, where it drew anything.
+fn drawn(
+    edges: &[StoredHyperedge],
+    homes: &BTreeSet<&str>,
+    names: &SocialNames,
+) -> Reading<BTreeMap<(CompanyId, FinalDemandPrincipalId), u64>> {
+    let mut found = BTreeMap::new();
+    for edge in edges {
+        let (company, members) = super::county_members(edge, homes)?;
+        for member in members {
+            let paid = super::money(member, DISTRIBUTIONS)?;
+            if paid != 0 {
+                let company = *names.companies.get(company).ok_or(REFUSED)?;
+                found.insert((company, names.home(&member.name)?), paid);
+            }
+        }
+    }
+    Ok(found)
+}
+
+/// The ties of owners to the people who work for them.
+fn extraction(
+    crews: &Crews,
+    drawn: &BTreeMap<(CompanyId, FinalDemandPrincipalId), u64>,
+) -> Reading<Vec<SocialTie>> {
+    let mut staff: BTreeMap<CompanyId, BTreeMap<FinalDemandPrincipalId, Vec<SocialCrew>>> =
+        BTreeMap::new();
+    for (place, here) in crews {
+        let Some(company) = place.company else {
+            continue;
+        };
+        let staff = staff.entry(company).or_default();
+        for (home, crew) in here {
+            staff.entry(*home).or_default().push(*crew);
+        }
+    }
+    let mut ties: BTreeMap<[FinalDemandPrincipalId; 2], (Figure, Vec<SocialCrew>)> =
+        BTreeMap::new();
+    for ((company, owner), paid) in drawn {
+        for (worker, through) in staff.get(company).into_iter().flatten() {
+            if worker == owner {
+                continue;
+            }
+            let (sum, places) = ties.entry([*owner, *worker]).or_insert((
+                Figure::new(0, FigureUnit::MicroMoney, FigureBook::Owners),
+                Vec::new(),
+            ));
+            *sum = sum.plus(*paid)?;
+            places.extend(through);
+        }
+    }
+    ties.into_iter()
+        .map(|(ends, (drawn, mut through))| {
+            through.sort_by_key(|crew| crew.place);
+            Ok(SocialTie {
+                kind: TieKind::Extraction,
+                ends: ends.map(TieEnd::Home),
+                people: [None, people(&through, |crew| crew.workers.amount)?],
+                drawn: Some(drawn),
+                through,
+            })
+        })
+        .collect()
+}
+
+fn acts(strikes: &[StoredHyperedge], names: &SocialNames) -> Reading<Vec<SocialAct>> {
+    let mut acts = strikes
+        .iter()
+        .map(|strike| {
+            let mut places = Vec::new();
+            let mut parts = Vec::new();
+            for member in &strike.members {
+                if let Some(place) = names.places.get(&member.name) {
+                    places.push(*place);
+                    continue;
+                }
+                let figure = |field, unit| {
+                    Ok(Figure::new(
+                        super::amount(&member.values, field)?,
+                        unit,
+                        FigureBook::Strikes,
+                    ))
+                };
+                parts.push(ActPart {
+                    home: names.home(&member.name)?,
+                    hours: figure(HOURS, FigureUnit::Hours)?,
+                    periods: figure(TURNS_OUT, FigureUnit::Periods)?,
+                });
+            }
+            if places.is_empty() {
+                return Err(REFUSED);
+            }
+            places.sort();
+            parts.sort_by_key(|part| part.home);
+            let end = usize::try_from(super::amount(&strike.values, END)?).map_err(|_| REFUSED)?;
+            Ok(SocialAct {
+                id: strike.local_name.clone(),
+                kind: ActKind::Strike {
+                    end: *ENDS.get(end).ok_or(REFUSED)?,
+                },
+                places,
+                began: super::amount(&strike.values, BEGAN)?,
+                periods: Figure::new(
+                    super::amount(&strike.values, TURNS)?,
+                    FigureUnit::Periods,
+                    FigureBook::Strikes,
+                ),
+                parts,
+            })
+        })
+        .collect::<Reading<Vec<_>>>()?;
+    acts.sort_by(|a, b| (a.began, &a.id).cmp(&(b.began, &b.id)));
+    Ok(acts)
+}
+
+/// Φ of each class that is paid for its labour.
+fn transfer(classes: &[ClassNode; 6]) -> Vec<SocialTransfer> {
+    let hours = |amount| Figure::new(amount, FigureUnit::MicroHours, FigureBook::Classes);
+    classes
+        .iter()
+        .filter(|node| {
+            matches!(
+                node.relation,
+                ClassRelation::Proletariat | ClassRelation::LabourAristocracy
+            )
+        })
+        .filter_map(|node| {
+            Some(SocialTransfer {
+                class: node.relation,
+                commanded: hours(node.hours_commanded_micros),
+                given: hours(node.hours_given_micros?),
+            })
+        })
+        .collect()
+}
+
+/// One county's social graph from its stored rows and the strikes its households are in.
+///
+/// # Errors
+/// `InvalidProjection` for a stored amount that is not a whole number of its unit, and for a home, a workplace or a
+/// company that the campaign's opening doesn't hold.
+pub(crate) fn read(
+    county: CountyGeoid,
+    stored: &StoredClassGraph,
+    strikes: &[StoredHyperedge],
+    names: &SocialNames,
+) -> Result<SocialGraph, ObserverEconomyError> {
+    let homes = super::read_classes(county, &stored.classes)?.homes;
+    // The classes' own sums, with nothing said of the workplaces' trades.
+    let classes = super::sums(county, stored, &BTreeMap::new())?.classes.nodes;
+    let crews = crews(&stored.workforces, &homes, names)?;
+    let drawn = drawn(&stored.owners, &homes, names)?;
+    let mut pulls = Vec::new();
+    let mut groups = Vec::new();
+    for group in super::read_groups(county, &stored.classes)? {
+        let home = names.home(&group.name)?;
+        let people = |amount, book| Figure::new(amount, FigureUnit::Persons, book);
+        let stands = |amount| people(amount, FigureBook::Orientation);
+        let orientation = group.orientation;
+        let rent = group.rent_share_micros.unwrap_or_default();
+        for (from, amount, book) in [
+            (PullSource::OrderBeyondLabour, rent, FigureBook::Orientation),
+            (
+                PullSource::State,
+                group.transfers_micros,
+                FigureBook::Classes,
+            ),
+        ] {
+            if amount != 0 {
+                pulls.push(SocialPull {
+                    from,
+                    to: home,
+                    figure: Figure::new(amount, FigureUnit::MicroMoney, book),
+                });
+            }
+        }
+        groups.push(SocialGroup {
+            home,
+            name: group.name,
+            classes: group
+                .classes
+                .iter()
+                .map(|(class, persons)| (*class, people(*persons, FigureBook::Classes)))
+                .collect(),
+            standing: [
+                stands(orientation.liberal),
+                stands(orientation.revolutionary),
+                stands(orientation.fascist),
+                stands(orientation.stranded),
+            ],
+            unread: stands(orientation.unread),
+            hours: Figure::new(group.hours, FigureUnit::Hours, FigureBook::Classes),
+            wages: Figure::new(
+                group.wages_micros,
+                FigureUnit::MicroMoney,
+                FigureBook::Classes,
+            ),
+        });
+    }
+    pulls.extend(drawn.iter().map(|((company, home), paid)| SocialPull {
+        from: PullSource::Company(*company),
+        to: *home,
+        figure: Figure::new(*paid, FigureUnit::MicroMoney, FigureBook::Owners),
+    }));
+    groups.sort_by_key(|group| group.home);
+    pulls.sort_by_key(|pull| (pull.to, pull.from));
+    let mut ties = side_by_side(&crews)?;
+    ties.extend(across_the_line(&crews)?);
+    ties.extend(extraction(&crews, &drawn)?);
+    ties.sort_by_key(|tie| (tie.kind, tie.ends));
+    let hours = |amount| Figure::new(amount, FigureUnit::Hours, FigureBook::Orientation);
+    let movement = classes
+        .iter()
+        .find_map(|class| class.survival)
+        .map(|survival| SocialMovement {
+            standing: survival.movement,
+            given: hours(survival.now.organization_hours),
+            against: hours(survival.now.repression_hours),
+        });
+    Ok(SocialGraph {
+        county,
+        groups,
+        ties,
+        acts: acts(strikes, names)?,
+        pulls,
+        transfer: transfer(&classes),
+        movement,
+    })
+}
+
+/// One county's social graph from a period's whole stable graph.
+///
+/// # Errors
+/// Those of [`read`], and of the county's class rows.
+pub(crate) fn of_period(
+    graph: &StableGraphState,
+    county: CountyGeoid,
+    names: &SocialNames,
+) -> Result<SocialGraph, ObserverEconomyError> {
+    let stored = super::county_rows(graph, county)?;
+    let homes = super::read_classes(county, &stored.classes)?.homes;
+    let strikes = strikes(&KeptGraph::new(graph), &homes)?;
+    read(county, &stored, &strikes, names)
+}
+
+impl ObserverEconomyReader {
+    /// Read one county's class hypergraph and its social graph at an exact committed period of an observed frame.
+    ///
+    /// Both are views of the same kept graph, which is large, so they are read together.
+    ///
+    /// # Errors
+    /// The refusals of [`Self::county_class_graph_for_frame`].
+    pub fn county_social_graph_for_frame(
+        &self,
+        campaign: CampaignId,
+        tick: u64,
+        county: CountyGeoid,
+        foundation: &str,
+        tick_hash: &str,
+    ) -> Result<(CountyClassGraph, SocialGraph), ObserverEconomyError> {
+        self.with_statement_source(campaign, tick, |transaction, expected| {
+            let frame = (campaign, tick, foundation, tick_hash);
+            let (period, hash) = super::authenticated_period(transaction, frame, expected)?;
+            let scope = expected.foundation_graph().scenario_scope();
+            let graph = super::kept_graph(transaction, campaign, period, scope)?;
+            let classes =
+                super::full_reading(county, &super::county_rows(&graph, county)?, expected)?;
+            let names = SocialNames::of(scope, expected.economic_catalog());
+            let social = of_period(&graph, county, &names)?;
+            Ok(((classes, social), Some(hash)))
+        })
+    }
+}
+
+#[cfg(test)]
+#[path = "social_graph_tests.rs"]
+mod tests;

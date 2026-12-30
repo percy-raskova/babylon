@@ -44,6 +44,9 @@ pub struct OrganizerFactionTerms {
     pub beaten_leave_one_in: u64,
     /// The periods the rest of them sit out after that fight.
     pub beaten_out_periods: u64,
+    /// It comes for nobody with fewer than this many of its people on the street (the Director's pick: "Wait until it
+    /// has 12").
+    pub comes_from_people: u64,
     pub break_up: FactionBreakUp,
 }
 
@@ -523,9 +526,10 @@ fn street(state: &OrganizerState) -> u64 {
     })
 }
 
-/// Pick the act of the next period. It comes for a program where there is one, it outnumbers the people who would stand
-/// there and [`FACTION_ATTACK_PERIODS`] have passed since it last came. Otherwise it does what reaches the most people
-/// for its hours, and an attack on the organizer reaches as many as the organization's own work did.
+/// Pick the act of the next period. It comes for a program where there is one, it has the people to come with, it
+/// outnumbers those who would stand there and [`FACTION_ATTACK_PERIODS`] have passed since it last came. Otherwise it
+/// does what reaches the most people for its hours, and an attack on the organizer reaches as many as the organization's
+/// own work did.
 fn pick(
     config: &OrganizerConfig,
     state: &OrganizerState,
@@ -534,9 +538,15 @@ fn pick(
     ground: &FactionGround,
 ) -> FactionAct {
     let next = entries.period.saturating_add(1);
+    let there = headcount(&book.on_the_street(next));
+    let least = config
+        .faction
+        .as_ref()
+        .map_or(0, |terms| terms.comes_from_people);
     let may_attack = book.comes_from().is_none_or(|from| next >= from)
         && config.agitation.is_some()
-        && headcount(&book.on_the_street(next)) > street(state)
+        && there >= least
+        && there > street(state)
         && street(state) > 0;
     if may_attack {
         if let Some(kind) = program(state, entries) {
@@ -1070,6 +1080,8 @@ pub struct OrganizerFactionCrewNotice {
 pub struct OrganizerFactionNotice {
     pub kind: FactionKind,
     pub formed: u64,
+    /// It comes for nobody with fewer people than this.
+    pub comes_from_people: u64,
     pub crews: Vec<OrganizerFactionCrewNotice>,
     /// What it comes for in the coming period.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1130,6 +1142,7 @@ pub(super) fn notice(
     Some(OrganizerFactionNotice {
         kind: terms.kind,
         formed: book.formed,
+        comes_from_people: terms.comes_from_people,
         crews: book
             .crews
             .iter()

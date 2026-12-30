@@ -107,7 +107,7 @@ const fn ordinary() -> u64 {
     ORDINARY_CHANCE
 }
 
-/// What a lost fight costs the county's militia, and what breaks it up: six tuned numbers of `[pace]`, each there with
+/// What a lost fight costs the county's militia, and when it comes and what breaks it up: seven tuned numbers of `[pace]`, each there with
 /// its unit and its reason.
 fn militia_terms(pace: Option<&RawPace>) -> Result<OrganizerFactionTerms, Error> {
     let pace = pace.ok_or_else(|| Error::Profile("nations.militia without pace".to_owned()))?;
@@ -118,6 +118,10 @@ fn militia_terms(pace: Option<&RawPace>) -> Result<OrganizerFactionTerms, Error>
             "militia_leaves_one_in",
         )?,
         beaten_out_periods: RawPace::of(pace.militia_out_periods.as_ref(), "militia_out_periods")?,
+        comes_from_people: RawPace::of(
+            pace.militia_comes_from_people.as_ref(),
+            "militia_comes_from_people",
+        )?,
         break_up: FactionBreakUp {
             losses: RawPace::of(
                 pace.militia_breaks_up_at_losses.as_ref(),
@@ -276,13 +280,14 @@ nation = [
         assert_eq!(admit(&TABLE.replace("= 5000", "= 4999")), refused);
     }
 
-    /// The six numbers of `[pace]` a militia plays by, with `value` in the place of the one called `key`.
+    /// The seven numbers of `[pace]` a militia plays by, with `value` in the place of the one called `key`.
     fn pace(key: &str, value: u32) -> RawPace {
         let rows = [
             ("police_abroad", 150),
             ("movements_abroad", 12),
             ("militia_leaves_one_in", 4),
             ("militia_out_periods", 1),
+            ("militia_comes_from_people", 12),
             ("militia_breaks_up_at_losses", 2),
             ("militia_breaks_up_within_periods", 3),
             ("militia_breaks_up_under_people", 12),
@@ -310,6 +315,7 @@ nation = [
                 [
                     terms.beaten_leave_one_in,
                     terms.beaten_out_periods,
+                    terms.comes_from_people,
                     up.losses,
                     up.within_periods,
                     up.under_people,
@@ -317,10 +323,15 @@ nation = [
                 ]
             })
         };
-        assert_eq!(read(Some(&pace("", 0))), Ok([4, 1, 2, 3, 12, 13]));
+        assert_eq!(read(Some(&pace("", 0))), Ok([4, 1, 12, 2, 3, 12, 13]));
         assert_eq!(
             read(Some(&pace("militia_breaks_up_at_losses", 0))),
-            Ok([4, 1, 0, 3, 12, 13])
+            Ok([4, 1, 12, 0, 3, 12, 13])
+        );
+        assert_eq!(
+            read(Some(&pace("militia_comes_from_people", 0))),
+            Ok([4, 1, 0, 2, 3, 12, 13]),
+            "a mod's militia may come as soon as it outnumbers us"
         );
         for (key, value) in [
             ("militia_leaves_one_in", 0),

@@ -4,11 +4,11 @@ use std::collections::BTreeSet;
 
 use babylon_practice_contract::{
     self as practice, EngagementCard, EngagementCardKind, EngagementResult, EngagementStrength,
-    FactionAct, FactionAttackEnd, FactionBook, FactionBreakUp, FactionCrew, FactionGround,
-    FactionKind, FactionPlace, FactionPlan, FactionTarget, OrganizerAidKind, OrganizerChoice,
-    OrganizerConfig, OrganizerEngagementRecord, OrganizerFactionTerms,
-    OrganizerPeriodJournalEntries, OrganizerRefusal, OrganizerState, StateForces,
-    ENGAGEMENT_FACTION_CARDS_MAX, ENGAGEMENT_PAID_WHOLE_BPS, FACTION_ATTACK_PERIODS,
+    FactionAct, FactionAttackEnd, FactionBeaten, FactionBook, FactionBreakUp, FactionChance,
+    FactionCrew, FactionGround, FactionKind, FactionPlace, FactionPlan, FactionTarget,
+    OrganizerAidKind, OrganizerChoice, OrganizerConfig, OrganizerEngagementRecord,
+    OrganizerFactionTerms, OrganizerPeriodJournalEntries, OrganizerRefusal, OrganizerState,
+    StateForces, ENGAGEMENT_FACTION_CARDS_MAX, ENGAGEMENT_PAID_WHOLE_BPS, FACTION_ATTACK_PERIODS,
 };
 
 use super::{agitation, organization};
@@ -22,6 +22,7 @@ pub(super) fn config() -> OrganizerConfig {
         kind: FactionKind::FascistVehicle,
         beaten_leave_one_in: 4,
         beaten_out_periods: 1,
+        comes_from_people: 12,
         break_up: FactionBreakUp {
             losses: 2,
             within_periods: 3,
@@ -335,9 +336,9 @@ fn it_comes_at_most_every_fifth_period() {
         next.faction = Some(FactionBook {
             plan: None,
             came,
-            ..coming(&[(1, 9)], 5, FOOD)
+            ..coming(&[(1, 12)], 5, FOOD)
         });
-        let county = ground(&[place(1, 1_000, 9, 0)]);
+        let county = ground(&[place(1, 1_000, 12, 0)]);
         babylon_practice_contract::close_faction(&config, &mut next, &mut journal, &county, None);
         next.faction.and_then(|book| book.plan).expect("an act").act
     };
@@ -345,6 +346,56 @@ fn it_comes_at_most_every_fifth_period() {
     assert_eq!(next_act(None), comes);
     assert_eq!(next_act(Some(6 - FACTION_ATTACK_PERIODS)), comes);
     assert_eq!(next_act(Some(7 - FACTION_ATTACK_PERIODS)), FactionAct::Wait);
+}
+
+/// The Director's pick: "Wait until it has 12". It outnumbers the organizer long before, and only signs people up. Those
+/// who sit out a period count for nobody who comes in it, and a campaign may set another number or none.
+#[test]
+fn it_comes_for_nobody_before_it_has_twelve_on_the_street() {
+    let comes = |least: u64, people: u64, resting: u64| {
+        let mut config = config();
+        let terms = config.faction.as_mut().expect("a faction");
+        terms.comes_from_people = least;
+        let mut next = at(5);
+        next.pending_aid = super::aid::remote_pending().2.state.pending_aid;
+        next.faction = Some(FactionBook {
+            plan: None,
+            out: vec![FactionBeaten {
+                site: [1; 32],
+                people: resting,
+                back: 7,
+            }],
+            ..coming(&[(1, people)], 5, FOOD)
+        });
+        let county = ground(&[place(1, 1_000, 500, 0)]);
+        practice::close_faction(&config, &mut next, &mut entries(5), &county, None);
+        let plan = next.faction.and_then(|book| book.plan).expect("an act");
+        plan.act == FactionAct::Attack(FactionTarget::Program(OrganizerAidKind::Remote))
+    };
+    assert!(!comes(12, 11, 0));
+    assert!(comes(12, 12, 0));
+    assert!(!comes(12, 14, 3));
+    assert!(comes(12, 15, 3));
+    assert!(comes(0, 2, 0));
+}
+
+/// A militia that waited for its twelve can still be finished: a win over twelve leaves nine, and one more within three
+/// periods breaks it up. The one in four who leave are three of twelve.
+#[test]
+fn a_militia_that_waited_for_twelve_breaks_up_after_two_beatings() {
+    let mut state = at(4);
+    state.faction = Some(coming(&[(1, 12)], 5, FOOD));
+    let (mut next, _) = ending(&state, FactionAttackEnd::Beaten);
+    let book = next.faction.as_ref().expect("it stands");
+    assert_eq!((book.people(), book.lost.as_slice()), (9, &[5][..]));
+    assert_eq!(book.folded, None);
+    next.period = 6;
+    let going = practice::faction_chance(&config(), &next, 7);
+    assert_eq!(
+        going,
+        FactionChance::BreaksUp,
+        "two periods later nobody rests"
+    );
 }
 
 #[test]

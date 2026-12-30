@@ -14,6 +14,7 @@ fn view(notice: impl FnOnce(&mut OrganizerFactionNotice)) -> OrganizerView {
     let mut faction = OrganizerFactionNotice {
         kind: FactionKind::FascistVehicle,
         formed: 1,
+        comes_from_people: 12,
         crews: Vec::new(),
         coming: None,
         back_from: None,
@@ -263,4 +264,28 @@ fn the_table_says_when_a_win_breaks_it_up() {
             "{words}"
         );
     }
+}
+
+/// A militia waits until it has its people, so the news of it says how many: it is no danger yet.
+#[test]
+fn the_news_of_a_new_militia_says_when_it_comes_for_us() {
+    let news = |comes_from_people| {
+        militia::news(&view(|notice| {
+            notice.comes_from_people = comes_from_people;
+            notice.last = Some(FactionRecord {
+                period: 20,
+                formed: true,
+                signed_up: 1,
+                turned_back: 0,
+                attack: None,
+                folded: false,
+            });
+        }))
+    };
+    let formed = "A MILITIA HAS FORMED. It signs up people who took the settler program's offer.";
+    assert_eq!(
+        news(12),
+        [format!("{formed} It comes for us once it has 12.")]
+    );
+    assert_eq!(news(0), [formed.to_owned()]);
 }

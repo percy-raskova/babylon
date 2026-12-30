@@ -50,7 +50,8 @@ ADR490_people_who_go_short_turn_to_the_street:
     group was paid, paid out and needs, never a trait, a nation or a place. What
     people lack is the larger of two readings: what the group's money leaves
     uncovered of its needs and rent, or what the needs and rent of its people
-    without work come to beyond the group's income that is no wage. What a
+    whom no wage reaches come to beyond the group's income that is no wage: those
+    who look for work and, since R8, those whom the labour market shuts out. What a
     group has put by is left out: those of it who had more than they needed
     hold it, and a group's sums do not say who. A mod can change either rule.
 
@@ -85,6 +86,23 @@ ADR490_people_who_go_short_turn_to_the_street:
 
     R7. WHAT THE GAME NEVER SAYS. How a drug is made or sold, how anything is
     stolen, or how anyone keeps from being caught.
+
+    R8. THE SHUT OUT COUNT TOO. The Director's design starts with being shut out,
+    and the first rule read only those who look for work. A person whom the labour
+    market shuts out (ADR372, D261229) neither works nor looks for work, so the
+    rule missed all of them, 57,914 in Wayne in period 1. They count now, among
+    those whom no wage reaches and among the adults they are measured against.
+    Four in five of them are kept from work by a disability.
+    WHAT IS ASSUMED. A dollar that a disabled person lacks turns into selling and
+    taking as anybody else's does. No count says how much of the street is theirs,
+    so this is Claude's assumption and not a finding, and no rule, page or message
+    of the game says that a disabled person sells or steals. What speaks for not
+    leaving them out: of young people with a disability who lost their benefit at
+    18, about $10,000 a year, 33 in 100 were later charged with an offence that
+    brings money, theft above all, where 24 in 100 were of those who kept it
+    (Deshpande and Mueller-Smith 2022, NBER working paper 29800). So losing the
+    benefit does it and not the disability, and two in three were never charged.
+    It says nothing of older people or of how many hours anyone puts in.
   consequences: |
     Played for 52 periods in `adjusted/national-homes` with nobody acting, and
     with the jails and prisons of ADR450 in: none was refused.

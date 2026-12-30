@@ -37,5 +37,7 @@
   (deffield household/unearned int extensive)
   (deffield household/looking int extensive)
   (deffield household/workforce int extensive)
+  ; Its people whom the labour market shuts out: they neither work nor look for work, so they are not in the workforce.
+  (deffield household/shut-out int extensive)
   (deffield household/goes-short real extensive)
   (deffield household/street-spending real extensive)

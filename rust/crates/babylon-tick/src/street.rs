@@ -11,6 +11,7 @@
 //! Nobody is marked: the rules read what a group lacks, never who its people are. A graph with no `STREET_TRADE`
 //! hyperedge reads and writes nothing.
 
+use crate::class_reading;
 use crate::homes::{self, HomesError};
 use crate::material_staffing::{self, StaffingComposition, StaffingEffectContext};
 use crate::street_away::{self, Away, Counted, Doors, GROUP_AWAY, GROUP_RECORD};
@@ -92,6 +93,9 @@ pub const EVIDENCE: [&str; 5] = [
     "household/looking",
     "household/workforce",
 ];
+/// A group's people whom the labour market shuts out: they neither work nor look for work (ADR372), so they are in
+/// none of the five above. The classes count them once the period has closed.
+pub const SHUT_OUT: &str = "household/shut-out";
 
 const MICROS_A_DOLLAR: i128 = 1_000_000;
 
@@ -135,7 +139,7 @@ pub struct Street {
 fn validate_fields(context: StaffingEffectContext<'_>) -> Result<()> {
     let ints = FIGURES
         .into_iter()
-        .chain([COUNTY, HOURS, HOURS_KNOWN])
+        .chain([COUNTY, HOURS, HOURS_KNOWN, SHUT_OUT])
         .chain(EVIDENCE);
     for field in ints {
         homes::declared(context, field, &BslType::Int, false)?;
@@ -348,6 +352,25 @@ impl Street {
         }
         let audit = homes::write_all(graph, context, STREET_ID, &writes)?;
         Ok((audit, seen))
+    }
+
+    /// Whom the labour market shuts out of each group, for the rules of the next period. Call it once the closed
+    /// period's classes stand on the graph.
+    ///
+    /// # Errors
+    /// A class that cannot be read or a refused write.
+    pub(crate) fn count_shut_out(
+        &self,
+        graph: &mut impl GraphSubstrate,
+        context: StaffingEffectContext<'_>,
+    ) -> Result<Vec<AuditReceipt>> {
+        let mut writes = Vec::new();
+        for node in &self.groups {
+            let persons = class_reading::lumpen_of(graph, context, *node)
+                .map_err(|error| HomesError::Effect(error.to_string()))?;
+            writes.push(homes::count(WriteTarget::Node(*node), SHUT_OUT, persons)?);
+        }
+        Ok(homes::write_all(graph, context, STREET_ID, &writes)?)
     }
 
     /// The period's sums, as the organization's record holds them.

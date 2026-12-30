@@ -1,6 +1,6 @@
 //! Period-specific finite time; aliases bind one shared supply exactly once.
 use super::{
-    OrganizerChoice, OrganizerConfig, OrganizerError, OrganizerPartner,
+    OrganizerChoice, OrganizerConfig, OrganizerError, OrganizerParticipant, OrganizerPartner,
     OrganizerPeriodJournalEntries, OrganizerTimeBindingMode, OrganizerTimeUse,
 };
 use crate::{
@@ -171,6 +171,61 @@ fn validate_captured_aliases(
     Ok(())
 }
 
+/// What each body's standing hours keep once the period's uses so far took their part. No act draws a body past it: the
+/// upkeep of the line held comes first, and one body can serve both sides of a practice (`aid::validate_period_allocations`).
+pub(super) struct StandingHours(BTreeMap<u64, u64>);
+
+impl StandingHours {
+    /// After `used`, the hours already given this period, whatever they were given to.
+    pub(super) fn after<'a>(
+        config: &OrganizerConfig,
+        used: impl IntoIterator<Item = &'a OrganizerTimeUse>,
+    ) -> Self {
+        let mut left: BTreeMap<u64, u64> = config
+            .participants
+            .iter()
+            .map(|row| (row.contributor_id, row.available_hours))
+            .collect();
+        for row in used {
+            if let Some(hours) = left.get_mut(&row.contributor_id) {
+                *hours = hours.saturating_sub(row.hours);
+            }
+        }
+        Self(left)
+    }
+
+    fn of(&self, contributor_id: u64) -> u64 {
+        self.0.get(&contributor_id).copied().unwrap_or(0)
+    }
+
+    fn take(&mut self, contributor_id: u64, hours: u64) {
+        if let Some(left) = self.0.get_mut(&contributor_id) {
+            *left = left.saturating_sub(hours);
+        }
+    }
+
+    /// The hours the bodies promised to `actor_id` can still give it, up to `cost`, once taken from what they keep.
+    pub(super) fn give(&mut self, config: &OrganizerConfig, actor_id: u64, cost: u64) -> u64 {
+        let mut given = 0;
+        for participant in &config.participants {
+            let hours = promised_to(participant, actor_id)
+                .min(self.of(participant.contributor_id))
+                .min(cost - given);
+            self.take(participant.contributor_id, hours);
+            given += hours;
+        }
+        given
+    }
+}
+
+fn promised_to(participant: &OrganizerParticipant, actor_id: u64) -> u64 {
+    participant
+        .commitments
+        .iter()
+        .find(|row| row.actor_id == actor_id)
+        .map_or(0, |row| row.hours)
+}
+
 type Selected = BTreeMap<(u64, PracticeResourceId), Vec<OrganizerTimeUse>>;
 
 fn select_contributions(
@@ -180,27 +235,29 @@ fn select_contributions(
     cost: u64,
     selected: &mut Selected,
     contributor: Option<u64>,
-) -> Result<(), OrganizerError> {
+    standing: &mut StandingHours,
+) -> Result<bool, OrganizerError> {
     let bindings: BTreeMap<_, _> = resources
         .bindings
         .iter()
         .map(|row| (row.contributor_id, row.budget_id))
         .collect();
     let mut remaining = cost;
+    let mut promised = 0_u64;
     for participant in &config.participants {
         if contributor.is_some_and(|id| id != participant.contributor_id) {
             continue;
         }
-        let offered = participant
-            .commitments
-            .iter()
-            .find(|row| row.actor_id == actor_id)
-            .map_or(0, |row| row.hours);
-        let hours = remaining.min(offered);
+        let offered = promised_to(participant, actor_id);
+        promised = promised.saturating_add(offered);
+        let hours = remaining
+            .min(offered)
+            .min(standing.of(participant.contributor_id));
         if hours == 0 {
             continue;
         }
         remaining -= hours;
+        standing.take(participant.contributor_id, hours);
         let budget = *bindings
             .get(&participant.contributor_id)
             .ok_or(OrganizerError::TimeBindingMismatch)?;
@@ -213,10 +270,10 @@ fn select_contributions(
                 hours,
             });
     }
-    if remaining != 0 {
+    if promised < cost {
         return Err(OrganizerError::ResourceAllocation);
     }
-    Ok(())
+    Ok(remaining == 0)
 }
 
 /// A valid short allocation is ordinary incompletion: return no actual debit.
@@ -227,6 +284,7 @@ pub(super) fn allocate_hours(
     own_hours: u64,
     resources: &OrganizerPeriodTimeResources,
     aid: Option<&OrganizerAidBinding>,
+    mut standing: StandingHours,
 ) -> Result<Option<Vec<OrganizerTimeUse>>, OrganizerError> {
     let contract = PracticeResourceAllocationContract::conservation_first();
     let mut actors = vec![(intent.clone(), own_hours)];
@@ -258,14 +316,17 @@ pub(super) fn allocate_hours(
                 return Ok(None);
             }
         }
-        select_contributions(
+        if !select_contributions(
             config,
             resources,
             actor_id,
             cost,
             &mut selected,
             contributor,
-        )?;
+            &mut standing,
+        )? {
+            return Ok(None);
+        }
         for ((actor, budget), aliases) in &selected {
             if *actor != actor_id {
                 continue;
@@ -383,6 +444,7 @@ pub(super) fn allocate_single_actor_hours(
     intent: &PracticeIntent,
     hours: u64,
     resources: &OrganizerPeriodTimeResources,
+    standing: StandingHours,
 ) -> Result<Option<Vec<OrganizerTimeUse>>, OrganizerError> {
     let actor_id = u64::from_be_bytes(intent.actor_org_id.to_bytes());
     let mut available: BTreeMap<_, _> = resources
@@ -408,12 +470,16 @@ pub(super) fn allocate_single_actor_hours(
         let budget = available
             .get_mut(&binding.budget_id)
             .ok_or(OrganizerError::TimeCapacityMissing)?;
-        promise.hours = promise.hours.min(*budget).min(remaining);
+        promise.hours = promise
+            .hours
+            .min(*budget)
+            .min(remaining)
+            .min(standing.of(participant.contributor_id));
         *budget -= promise.hours;
         remaining -= promise.hours;
     }
     if remaining > 0 {
         return Ok(None);
     }
-    allocate_hours(&funded, intent, None, hours, resources, None)
+    allocate_hours(&funded, intent, None, hours, resources, None, standing)
 }

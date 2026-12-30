@@ -3,9 +3,9 @@
 //! for all of them. It also says which readings stay open over a period of the past.
 use super::ui::OrganizerAction;
 use super::{
-    abroad, campaign, closing_report, contact, contradictions, detention, doctrine,
-    election_notice, government, land, nations, organize_sites, prisons, strike_fund, strike_over,
-    strike_sites, tenants, OrganizerClient, OrganizerInspector,
+    abroad, campaign, closing_report, contact, contradictions, county_vote, detention, doctrine,
+    election_notice, empire, ending, government, land, nations, organize_sites, prisons,
+    strike_fund, strike_over, strike_sites, tenants, OrganizerClient, OrganizerInspector,
 };
 use crate::observer::ObserverSession;
 
@@ -16,6 +16,14 @@ pub(super) fn control_visible(
     session: &ObserverSession,
     open: OrganizerInspector,
 ) -> Option<bool> {
+    // The cards of what was decided, and those of the government, lead to the boards, which offer their own controls
+    // only from the home screen.
+    if let OrganizerAction::Inspect(reading) = action {
+        if ending::is_page(open) || open == OrganizerInspector::Government {
+            // A reading that is not one of these, like the county's ledger, is always there to open.
+            return Some(has_entry(reading, client, session).unwrap_or(true));
+        }
+    }
     closing_report::control_visible(action, session, open)
         .or_else(|| strike_fund::control_visible(action, client, session, open))
         .or_else(|| strike_sites::control_visible(action, client, session, open))
@@ -26,8 +34,10 @@ pub(super) fn control_visible(
         .or_else(|| government::control_visible(action, client, session, open))
         .or_else(|| election_notice::control_visible(action, client, session, open))
         .or_else(|| strike_over::control_visible(action, client, session, open))
+        .or_else(|| county_vote::control_visible(action, client, session, open))
         .or_else(|| contact::control_visible(action, client, session, open))
         .or_else(|| abroad::control_visible(action, client, session, open))
+        .or_else(|| empire::control_visible(action, client, session, open))
         .or_else(|| prisons::control_visible(action, client, session, open))
         .or_else(|| land::control_visible(action, client, session, open))
         .or_else(|| contradictions::control_visible(action, client, session, open))
@@ -44,6 +54,7 @@ pub(super) fn has_entry(
         OrganizerInspector::ClosingReport => Some(closing_report::has_entry(session)),
         OrganizerInspector::StrikeFund => Some(strike_fund::has_entry(client, session)),
         OrganizerInspector::StrikeOver => Some(strike_over::has_entry(client, session)),
+        OrganizerInspector::CountyVote => Some(county_vote::has_entry(client, session)),
         OrganizerInspector::StrikeSites => Some(strike_sites::has_entry(client, session)),
         OrganizerInspector::OrganizeSites => Some(organize_sites::has_entry(client, session)),
         OrganizerInspector::Tenants => Some(tenants::has_entry(client, session)),
@@ -54,6 +65,7 @@ pub(super) fn has_entry(
         OrganizerInspector::Election => Some(election_notice::has_entry(client, session)),
         OrganizerInspector::Contact => Some(contact::has_entry(client, session)),
         OrganizerInspector::Abroad => Some(abroad::has_entry(client, session)),
+        OrganizerInspector::Empire => Some(empire::has_entry(client, session)),
         OrganizerInspector::Prisons | OrganizerInspector::PrisonRoll => {
             Some(prisons::has_entry(client, session))
         }
@@ -74,6 +86,7 @@ pub(super) const fn has_own_control(action: OrganizerAction) -> bool {
                 | OrganizerInspector::ClosingReport
                 | OrganizerInspector::StrikeFund
                 | OrganizerInspector::StrikeOver
+                | OrganizerInspector::CountyVote
                 | OrganizerInspector::StrikeSites
                 | OrganizerInspector::OrganizeSites
                 | OrganizerInspector::Tenants
@@ -83,6 +96,7 @@ pub(super) const fn has_own_control(action: OrganizerAction) -> bool {
                 | OrganizerInspector::Election
                 | OrganizerInspector::Contact
                 | OrganizerInspector::Abroad
+                | OrganizerInspector::Empire
                 | OrganizerInspector::Prisons
                 | OrganizerInspector::PrisonRoll
                 | OrganizerInspector::Land

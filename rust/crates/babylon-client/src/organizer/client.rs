@@ -19,8 +19,8 @@ use babylon_persistence::runtime_session::{
     OrganizerCollectionPreview, OrganizerCollectionResolution, OrganizerCommand,
     OrganizerCommitment, OrganizerEngagementOffer, OrganizerFight, OrganizerKnownAidPartner,
     OrganizerMaterialAidPreview, OrganizerPreview, OrganizerRefusal, OrganizerSnapshot,
-    OrganizerView, PeopleThere, PrisonsPage, RuntimeSessionRequest, RuntimeSessionScope,
-    StruckWorkplace, WorkplaceWalkout, CITY_PD_ENCOUNTER_SCHEMA_VERSION,
+    OrganizerView, PaidStriker, PeopleThere, PrisonsPage, RuntimeSessionRequest,
+    RuntimeSessionScope, StruckWorkplace, WorkplaceWalkout, CITY_PD_ENCOUNTER_SCHEMA_VERSION,
     RUNTIME_SESSION_PROTOCOL_VERSION,
 };
 
@@ -336,6 +336,8 @@ pub(crate) struct OrganizerClient {
     /// The county's nations and the settler program at the viewed period (ADR480), absent for a world that counts
     /// none.
     pub(super) nations: Option<NationsPage>,
+    /// The members our strike fund paid within the year.
+    pub(super) paid_strikers: Vec<PaidStriker>,
     /// God mode's full read of the county's government, for the readings of the government.
     pub(super) government_read: GovernmentRead,
 }
@@ -933,6 +935,7 @@ impl OrganizerClient {
         self.standing_ask = snapshot.standing_ask;
         self.meeting_done = snapshot.meeting_done;
         self.nations = snapshot.nations;
+        self.paid_strikers = snapshot.paid_strikers;
         if context.observation.tick == context.durable_tick {
             self.contact.follow(snapshot.engagement.as_ref());
             self.engagement = snapshot.engagement;
@@ -956,7 +959,7 @@ impl OrganizerClient {
             self.pause_for_city_pd_notice(session);
             if new_detention {
                 // A detention of a member is the notice the organizer must read first.
-                self.message = super::detention::pause_message(session.durable_tick);
+                self.message = self.detained(session.durable_tick);
             }
             if let Some(hearing_notice) = hearing_notice {
                 let _ = write!(self.message, " · {hearing_notice}");
@@ -970,7 +973,7 @@ impl OrganizerClient {
         } else if count_news {
             // A count that is news is the notice the organizer reads next (design G.3).
             session.pause_playback();
-            self.message = super::election_notice::pause_message(session.durable_tick);
+            self.message = super::election_notice::pause_message(self.government.as_ref());
         } else if let Some(hearing_notice) = hearing_notice {
             session.pause_playback();
             self.message = hearing_notice;
@@ -984,12 +987,20 @@ impl OrganizerClient {
         Ok(StatusDisposition::Installed)
     }
 
-    /// How a strike ended, where the snapshot is the first of the live period in which we learn it.
+    /// How a strike ended or the commission voted on our bill, where the snapshot is the first of the live period in which we learn it.
     fn strike_end(&self, snapshot: &OrganizerSnapshot, context: &StatusContext) -> Option<String> {
         let last = self.view.as_ref().map(|view| view.period);
         (context.observation.tick == context.durable_tick && last != Some(snapshot.view.period))
-            .then(|| super::strike_over::pause_message(&snapshot.view, &snapshot.walkouts))
+            .then(|| {
+                super::strike_over::pause_message(&snapshot.view, &snapshot.walkouts)
+                    .or_else(|| super::county_vote::pause_message(snapshot.government.as_ref()))
+            })
             .flatten()
+    }
+
+    /// The message line of a new detention in `period`.
+    fn detained(&self, period: u64) -> String {
+        super::detention::pause_message(self.view.as_ref(), period)
     }
 
     /// The end of a strike pauses play and leads the message line, with a detention of the same turn after it.
@@ -999,14 +1010,19 @@ impl OrganizerClient {
         new_detention: bool,
         session: &mut ObserverSession,
     ) {
+        use std::fmt::Write as _;
+
         let Some(words) = strike_end else {
             return;
         };
         session.pause_playback();
         self.message = words;
         if new_detention {
-            self.message
-                .push_str(" City PD detained one of our members in the same period.");
+            let taken = super::detention::taken_in(self.view.as_ref(), session.durable_tick);
+            let _ = write!(
+                self.message,
+                " City PD detained {taken} in the same period."
+            );
         }
     }
 
@@ -1275,13 +1291,15 @@ impl Plugin for OrganizerPlugin {
         super::meeting_cards::install_tips(app);
         super::campaign_cards::install_tips(app);
         super::fund_cards::install_tips(app);
-        super::strike_over::install_tips(app);
+        super::ending::install_tips(app);
+        super::empire::install_tips(app);
         super::abroad_cards::install_tips(app);
         super::contact_tips::install(app);
         super::doctrine_tips::install(app);
         super::prisons::install_tips(app);
         super::tenant_cards::install_tips(app);
         super::land_cards::install_tips(app);
+        super::government_cards::install_tips(app);
     }
 }
 

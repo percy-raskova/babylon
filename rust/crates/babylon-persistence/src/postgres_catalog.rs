@@ -232,6 +232,24 @@ pub enum CatalogError {
     },
 }
 
+impl CatalogError {
+    /// What the database said, where a database operation failed.
+    #[must_use]
+    pub const fn diagnostic(&self) -> Option<&PostgresDiagnostic> {
+        match self {
+            Self::Timeout { diagnostic, .. } | Self::Query { diagnostic, .. } => Some(diagnostic),
+            Self::Cleanup { diagnostic, .. } => diagnostic.as_ref(),
+            Self::UnsupportedConnectionTarget { .. }
+            | Self::LockUnavailable
+            | Self::DuplicateCensusObject { .. }
+            | Self::CensusMismatch { .. }
+            | Self::UnsupportedCatalogExtras { .. }
+            | Self::Decode { .. }
+            | Self::Bounds { .. } => None,
+        }
+    }
+}
+
 impl CatalogObjectKey {
     /// Create one validated object key.
     ///

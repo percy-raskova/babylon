@@ -135,7 +135,7 @@ mod tests {
             pay_step_events(&receipt(PayStepCause::Raise), EMPLOYER, 0).expect("ordinals fit");
         assert_eq!(raise.act.practice, None);
         assert_eq!(raise.act.writes, ["business/raised-pay"]);
-        assert!(cut.act.writes.is_empty());
+        assert_eq!(cut.act.writes, [""; 0]);
         assert_ne!(
             cut.act.causes, raise.act.causes,
             "the cause is part of the decision"

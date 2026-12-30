@@ -7,8 +7,8 @@
 use std::fmt::Write as _;
 
 use babylon_material_circuit::{
-    next_budget_period, AccountId, CircuitAccounting, FinalDemandPrincipalId, MaterialCatalog,
-    MonetaryCircuit, PublicAccountId, PublicBudgetReceipt, PublicTransferTreatment, SiteId,
+    AccountId, CircuitAccounting, FinalDemandPrincipalId, MaterialCatalog, MonetaryCircuit,
+    PublicAccountId, PublicBudgetReceipt, PublicTransferTreatment, SiteId,
 };
 use babylon_practice_contract::{
     ContactPreview, CountyReviewConfig, CountyReviewGroup, CountyReviewProjection, GroupKind,
@@ -310,7 +310,7 @@ pub(crate) fn projection(
         .market_clearing
         .as_ref()
         .filter(|policy| policy.public_grants_cover_shortfalls)
-        .and_then(|_| next_budget_period(register.completed_tick()));
+        .and_then(|_| babylon_material_circuit::next_budget_period(register.completed_tick()));
     Ok(Some(view))
 }
 

@@ -408,6 +408,7 @@ fn show_opens_the_strike_fund_the_detention_notice_and_the_trees_as_readings_and
     for reading in [
         OrganizerInspector::StrikeFund,
         OrganizerInspector::StrikeOver,
+        OrganizerInspector::CountyVote,
         OrganizerInspector::Detention,
         OrganizerInspector::Doctrine,
     ] {

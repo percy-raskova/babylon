@@ -2,25 +2,30 @@
 //! in the window, and compare every turn with the one the game committed.
 //!
 //! `BABYLON_RUNTIME_DSN` names the database, and `BABYLON_REPLAY_CAMPAIGN` the campaign's id. The test reads the
-//! campaign's rows once, closes the connection, and plays in memory. A campaign with mods is refused at its
+//! campaign's rows once and then plays in memory. A campaign with mods is refused at its
 //! foundation, because the mods folder is not part of the orders.
 use std::env;
 
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
-use babylon_practice_contract::OrganizerCommitment;
+use babylon_practice_contract::{CityPdRecordedOdds, OrganizerCommitment};
 use babylon_tick::material_replay::MaterialReplaySession;
 use babylon_tick::replay_session::ReplayCommitDisposition;
 use postgres::{Client, NoTls};
 use uuid::Uuid;
 
+use super::material_storage::OpeningRegister;
+use super::{runtime, MaterialComponentIdentity, MaterialReadAuthority, StoredTickReadSource};
 use crate::economic_catalog::{self, CapturedEconomicCatalog};
 use crate::identity::CampaignId;
-use crate::organizer_runtime::capture_pending;
+use crate::organizer_runtime::{self, CapturedOrganizerCommand};
 
 /// One committed turn as the database holds it.
 struct StoredTurn {
+    /// The odds a decision model gave City PD for the turn. The game asks a model once, before the turn, and keeps
+    /// what City PD rolled on (ADR329): an input of the turn like our order, and nothing the turn works out.
+    odds: Option<CityPdRecordedOdds>,
     order: Option<OrganizerCommitment>,
     actions: Vec<u8>,
     identity: Vec<u8>,
@@ -62,13 +67,14 @@ fn read(client: &mut Client, campaign: CampaignId) -> Stored {
                 Ok(turn),
                 "a turn is missing"
             );
-            let order = capture_pending(client, campaign, turn)
-                .and_then(|stored| stored.admit())
+            let order = organizer_runtime::capture_pending(client, campaign, turn)
+                .and_then(CapturedOrganizerCommand::admit)
                 .expect("the order of the turn");
             if let Some((_, consumed)) = &order {
                 assert_eq!(*consumed, i64::try_from(turn).ok(), "turn {turn}");
             }
             StoredTurn {
+                odds: None,
                 order: order.map(|(order, _)| order),
                 actions: row.get(1),
                 identity: row.get(2),
@@ -81,6 +87,31 @@ fn read(client: &mut Client, campaign: CampaignId) -> Stored {
         foundation: opening.get(2),
         turns,
     }
+}
+
+/// The odds City PD rolled on in `turn`, out of the decision the save keeps for it.
+fn recorded_odds(
+    client: &mut Client,
+    campaign: CampaignId,
+    turn: u64,
+    authority: MaterialReadAuthority<'_, '_>,
+) -> Option<CityPdRecordedOdds> {
+    let stored = runtime::read_stored_material_tick_rows(
+        client,
+        StoredTickReadSource::Runtime,
+        campaign,
+        turn,
+        authority,
+    )
+    .expect("the stored turn");
+    let decision = stored.register.city_pd()?.state.last_decision.as_ref()?;
+    let roll = decision.roll.as_ref()?;
+    Some(CityPdRecordedOdds {
+        actor_id: decision.actor_id,
+        source_period: roll.source_period,
+        record_sha256: roll.record_sha256,
+        acts: roll.acts.clone(),
+    })
 }
 
 fn play(live: &mut MaterialReplaySession<HypergraphStore>, stored: &StoredTurn) {
@@ -101,7 +132,12 @@ fn play(live: &mut MaterialReplaySession<HypergraphStore>, stored: &StoredTurn) 
     .expect("the turn's actions");
     assert_eq!(actions.canonical_bytes(), stored.actions, "turn {next}");
     let tick = live
-        .prepare_advance_with_organizer(&actions, stored.order.as_ref())
+        .prepare_advance_with_recorded_odds(
+            &actions,
+            stored.order.as_ref(),
+            None,
+            stored.odds.as_ref(),
+        )
         .expect("the turn resolves");
     assert_eq!(
         tick.identity().canonical_bytes(),
@@ -122,11 +158,9 @@ fn a_stored_campaign_replays_from_its_seed_and_orders() {
         .parse()
         .expect("a UUID");
     let campaign = CampaignId::from_uuid(id);
-    let stored = {
-        let dsn = env::var("BABYLON_RUNTIME_DSN").expect("the runtime database");
-        let mut client = Client::connect(&dsn, NoTls).expect("the runtime database answers");
-        read(&mut client, campaign)
-    };
+    let dsn = env::var("BABYLON_RUNTIME_DSN").expect("the runtime database");
+    let mut client = Client::connect(&dsn, NoTls).expect("the runtime database answers");
+    let mut stored = read(&mut client, campaign);
     assert!(!stored.turns.is_empty(), "no turn proves no replay");
     let foundation = CapturedEconomicCatalog::capture_national_campaign(
         economic_catalog::national_game_catalog_input(),
@@ -142,6 +176,24 @@ fn a_stored_campaign_replays_from_its_seed_and_orders() {
         foundation.digest().as_slice(),
         stored.foundation,
         "the opening"
+    );
+    let opening = OpeningRegister::from_opening(&foundation.register).expect("the opening's names");
+    let components = MaterialComponentIdentity::from_foundation(&foundation.graph_foundation);
+    let authority = MaterialReadAuthority::cold(
+        foundation.graph.stable_resolver().scenario_scope(),
+        foundation.digest(),
+        &components,
+        &opening,
+        foundation.material_catalog(),
+        foundation.graph.stable_resolver(),
+    );
+    for (row, turn) in stored.turns.iter_mut().zip(1_u64..) {
+        row.odds = recorded_odds(&mut client, campaign, turn, authority);
+    }
+    println!(
+        "REPLAY {} of {} turns carry a model's odds for City PD",
+        stored.turns.iter().filter(|row| row.odds.is_some()).count(),
+        stored.turns.len()
     );
     let mut live = foundation.into_session().expect("a fresh game");
     for (row, turn) in stored.turns.iter().zip(1_u64..) {

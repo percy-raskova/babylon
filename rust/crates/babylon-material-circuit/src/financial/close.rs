@@ -24,6 +24,7 @@ use super::PublicTransferTreatment;
 use super::Result;
 use super::TaxReceipt;
 use crate::valuation::CostClose;
+use crate::EquipmentWearReceipt;
 use crate::GrantOpening;
 use crate::ReplenishmentPolicy;
 use crate::SiteId;
@@ -571,7 +572,7 @@ impl FinancialClose {
         &self,
         catalog: &MaterialCatalog,
         state: &mut MaterialCircuitState,
-        wear: &[crate::EquipmentWearReceipt],
+        wear: &[EquipmentWearReceipt],
         grants: Option<&GrantOpening>,
     ) -> Result<()> {
         super::vote::vote(catalog, state, grants, wear, &self.public_budgets)

@@ -103,6 +103,16 @@ fn called(member: OrganizationMemberId, households: u64) -> String {
     }
 }
 
+/// Everyone in `members`, by name, for a page with room for them.
+pub(super) fn all_by_name(
+    members: impl Iterator<Item = (OrganizationMemberId, u64)>,
+) -> Option<String> {
+    let names: Vec<String> = members
+        .map(|(member, households)| called(member, households))
+        .collect();
+    (!names.is_empty()).then(|| listed(&names))
+}
+
 /// Names in a sentence: "A", "A and B", "A, B and C".
 fn listed(names: &[String]) -> String {
     match names.split_last() {

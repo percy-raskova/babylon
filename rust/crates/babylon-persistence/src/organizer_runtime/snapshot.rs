@@ -7,8 +7,8 @@ use crate::national_economy::NationalGamePolicy;
 
 use super::{
     collection_preview, material_preview, AbroadPage, ContradictionsPage, HoldingPage, LandPage,
-    MeetingDone, NationsPage, OrganizationLocal, OrganizerCollectionPreview, PeopleThere,
-    PrisonsPage, StruckWorkplace, WorkplaceWalkout,
+    MeetingDone, NationsPage, OrganizationLocal, OrganizerCollectionPreview, PaidStriker,
+    PeopleThere, PrisonsPage, StruckWorkplace, WorkplaceWalkout,
 };
 
 use babylon_practice_contract::{
@@ -184,6 +184,9 @@ pub struct OrganizerSnapshot {
     /// that counts no nation, and on a disclosure made from a register alone, which has no graph.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nations: Option<NationsPage>,
+    /// The members our strike fund paid within the year. Empty on the wire where it paid nobody.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub paid_strikers: Vec<PaidStriker>,
     /// The engagement the next period would deal at the organization's workplace (Contact).
     /// Absent where the campaign has no agitation terms, and on a disclosure made from a register
     /// alone, which has no replay identity to key the dice with.
@@ -366,6 +369,7 @@ pub(crate) fn aid_snapshot_matches(
         && aid_history(journal, &expected_view) == snapshot.aid_resolutions
         && fight_history(journal, &expected_view) == snapshot.fights
         && super::meeting_done::read(journal, expected_view.period) == snapshot.meeting_done
+        && super::paid_strikers::read(state) == snapshot.paid_strikers
         && super::contradictions::standing_ask(
             register,
             expected_view.strike.and_then(|notice| notice.call),
@@ -521,6 +525,7 @@ pub(crate) fn captured_organizer_snapshot(
         )?,
         meeting_done: super::meeting_done::read(journal, view.period),
         nations: None,
+        paid_strikers: super::paid_strikers::read(state),
         engagement: None,
         view,
         pending,

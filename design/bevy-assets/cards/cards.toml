@@ -30,6 +30,13 @@ height = 440
 sha256 = "e2c9877c9f4f10b1b1a72b84ffea88f0d9415e71e879825670944d9f79a06a0e"
 
 [[sheet]]
+runtime = "assets/cards/disc.png"
+source = "design/bevy-assets/cards/card_head.py"
+width = 96
+height = 96
+sha256 = "24933982fb8cabe02f7c2eb4efaa100a5606ee27fda2f3e73ebb3265510078a4"
+
+[[sheet]]
 runtime = "assets/cards/form.png"
 source = "design/bevy-assets/cards/card_sheets.py"
 width = 304
@@ -49,6 +56,20 @@ source = "design/bevy-assets/cards/card_sheets.py"
 width = 304
 height = 440
 sha256 = "06ff41522cb032d37c52f4bf81d65dcd70d077f8c886f268a9ba5891f55ac913"
+
+[[sheet]]
+runtime = "assets/cards/head-lit.png"
+source = "design/bevy-assets/cards/card_head.py"
+width = 1392
+height = 1232
+sha256 = "977a14f68680e410f5491bde917583bca455712e348b6b4a2d85ab99d23b6eb7"
+
+[[sheet]]
+runtime = "assets/cards/head.png"
+source = "design/bevy-assets/cards/card_head.py"
+width = 1392
+height = 1232
+sha256 = "42666b13faef3465b4bb4e4d10b4327d11c5373f43b8bfff28b9dbcf19bdd0ee"
 
 [[sheet]]
 runtime = "assets/cards/index.png"
@@ -79,6 +100,13 @@ height = 528
 sha256 = "06a17cbe502c8ba9ed5e4bdb4640dc514eb50688eee1df7b3a3d7a2106bacb8f"
 
 [[sheet]]
+runtime = "assets/cards/strikes.png"
+source = "design/bevy-assets/cards/card_prints.py"
+width = 1410
+height = 600
+sha256 = "5c2d2782799bcf869590101fef41e54aac08289944d35f0f7f728879cb0bf346"
+
+[[sheet]]
 runtime = "assets/cards/table.png"
 source = "design/bevy-assets/cards/card_sheets.py"
 width = 1024
@@ -86,11 +114,25 @@ height = 1024
 sha256 = "8b10e4fa9eb100812d5e27b25207c5a4c1214178201fe6d52b346dd3abbc1fc1"
 
 [[sheet]]
+runtime = "assets/cards/teeth.png"
+source = "design/bevy-assets/cards/card_head.py"
+width = 288
+height = 168
+sha256 = "dadcb27f5d08756a904981b7b70ca63584efdf7358ea83b1091786b0756e09ad"
+
+[[sheet]]
 runtime = "assets/cards/ticket.png"
 source = "design/bevy-assets/cards/card_sheets.py"
 width = 304
 height = 440
 sha256 = "eac9923cc569a50a53963226082d77ebfde83be31bd54cd6b30748d58645813e"
+
+[[sheet]]
+runtime = "assets/cards/votes.png"
+source = "design/bevy-assets/cards/card_prints.py"
+width = 1410
+height = 880
+sha256 = "0754984cfe101158eafa4d57dc0082b03a037918ef387f21e936fa3ec8d8ba92"
 
 [[sound]]
 runtime = "assets/cards/fed.ogg"
@@ -181,3 +223,33 @@ cut_from = "assets/visual/banner-carceral.webp"
 card = "informant"
 place = 13
 cut_from = "assets/visual/group-neighborhood-contact.webp"
+
+[[strike]]
+ended = "won"
+place = 0
+cut_from = "assets/visual/hero-red-apparatus.webp"
+
+[[strike]]
+ended = "lost"
+place = 1
+cut_from = "assets/visual/group-workplace-committee.webp"
+
+[[vote]]
+ended = "seats-won"
+place = 0
+cut_from = "assets/visual/group-wayne-collective.webp"
+
+[[vote]]
+ended = "seats-lost"
+place = 1
+cut_from = "assets/visual/concept-carceral-circuit.webp"
+
+[[vote]]
+ended = "bill-won"
+place = 2
+cut_from = "assets/visual/group-neighborhood-contact.webp"
+
+[[vote]]
+ended = "bill-lost"
+place = 3
+cut_from = "assets/visual/hero-empire-anatomized.webp"

@@ -1,32 +1,25 @@
 //! How a strike of ours ended, on a page of its own (ADR349 R1, ADR410 L11).
 //!
-//! It opens by itself in the period in which we learn of the end, and before any notice of the police: a player who
-//! won, or lost, reads that first. It says what was won and for whom, how the walkout went, what it cost us and what
-//! comes next. Every figure is one the committed view or the books of that same close hold: the contract, the last
-//! walkout, the forecast's count of what stoppages cost the employer, and what our fund paid. One the view does not
-//! carry is left out (UI-07).
+//! It opens by itself in the period in which we learn of the end (`ending`). It says what was won and for whom, how the
+//! walkout went, what it cost us and what comes next. Every figure is one the committed view or the books of that same
+//! close hold: the contract, the last walkout, the forecast's count of what stoppages cost the employer, and what our
+//! fund paid. One the view does not carry is left out (UI-07).
 
-use super::rule_boxes::{self, Rules};
-use super::sheets::{self, Ink, Sheet, FOUR_IN_A_ROW};
-use super::ui::{self, DetailControls, OrganizerAction};
+use super::ending::{Picture, Shown};
+use super::rule_boxes::Rules;
+use super::sheets::{Ink, Sheet};
+use super::ui::OrganizerAction;
 use super::{
     organize_sites, pay_cuts, strike_fund, strike_sites, OrganizerClient, OrganizerInspector,
 };
 use crate::human_numbers;
-use crate::navigation::{Navigation, Workspace};
 use crate::observer::ObserverSession;
-use crate::observer_io::ObserverSet;
-use crate::observer_theme as theme;
-use crate::observer_ui::ObserverFontRole;
-use crate::tooltip;
-use babylon_interface::kit::{TooltipBodyRequested, TooltipSystems};
-use babylon_interface::theme::{CardStock, Glyph, InterfaceFonts, Theme};
+use babylon_interface::theme::{CardStock, Glyph};
 use babylon_persistence::runtime_session::{
-    OrganizerView, PeopleThere, StrikeEnd, Walkout, WorkplaceWalkout,
+    OrganizerView, PaidStriker, PeopleThere, StrikeEnd, Walkout, WorkplaceWalkout,
 };
 use babylon_practice_contract::{OrganizationContract, OrganizerStrikeTerms};
-use bevy::prelude::*;
-use uuid::Uuid;
+use std::collections::BTreeMap;
 
 /// The title of the page, and the label of the board's control that reopens it.
 pub(super) const TITLE: &str = "How the strike ended";
@@ -35,9 +28,7 @@ pub(super) const TITLE: &str = "How the strike ended";
 pub(super) const QUESTION: &str =
     "What did the strike bring us, what did it cost, and what comes next?";
 
-const RULE: &str = "strike-over/rule/";
-
-const RULES: &Rules = &[
+pub(super) const RULES: &Rules = &[
     (
         "Why an employer gives in",
         &["The employer gives in once strikes there have cost them more within a year than the raise would cost them in a year."],
@@ -144,12 +135,6 @@ fn result(view: &OrganizerView, over: Over<'_>) -> String {
         End::WentBack => format!("The strike at {place} ended without a raise."),
         End::CalledOff => format!("We called off the strike at {place}, without a raise."),
     }
-}
-
-/// The result, for the advice of the period in which it is news.
-pub(super) fn news(client: &OrganizerClient, session: &ObserverSession) -> Option<String> {
-    let view = strike_fund::live_view(client, session)?;
-    Some(result(view, over(view, &client.walkouts)?))
 }
 
 /// What the message line says when the end of a strike pauses play.
@@ -267,11 +252,35 @@ fn hours(count: u64) -> String {
     format!("{} {unit}", human_numbers::grouped(count.into()))
 }
 
+/// What the fund paid our members over the whole strike. We learn of a loss a period after the last of it, so the
+/// closed period's own figure would miss it.
+fn paid_out(over: Over<'_>, paid: &[PaidStriker]) -> Option<String> {
+    let strikers = strikers(over, paid);
+    let sum = strikers
+        .iter()
+        .try_fold(0_i128, |sum, row| sum.checked_add(row.money_micros))?;
+    let households: BTreeMap<_, _> = strikers
+        .iter()
+        .map(|row| (row.member, row.households))
+        .collect();
+    let count = u32::try_from(households.values().sum::<u64>()).ok()?;
+    (sum > 0).then(|| strike_fund::paid_words(sum, count))
+}
+
+/// What the fund paid each member since the strike began, period by period.
+fn strikers(over: Over<'_>, paid: &[PaidStriker]) -> Vec<PaidStriker> {
+    let since = over.walkout.map(|walkout| walkout.began);
+    paid.iter()
+        .filter(|row| since.is_some_and(|began| row.period >= began))
+        .copied()
+        .collect()
+}
+
 /// What we paid, whom the police hold and the readiness that is left.
-fn cost(view: &OrganizerView, over: Over<'_>) -> Sheet {
+fn cost(view: &OrganizerView, over: Over<'_>, paid: &[PaidStriker]) -> Sheet {
     let mut lines = Vec::new();
     let notice = view.strike;
-    if let Some(paid) = strike_fund::paid_news(view) {
+    if let Some(paid) = paid_out(over, paid).or_else(|| strike_fund::paid_news(view)) {
         lines.push((Glyph::Coin, paid));
     }
     if let Some(left) = notice
@@ -362,21 +371,16 @@ fn next(view: &OrganizerView, over: Over<'_>) -> Sheet {
     }
 }
 
-/// What the page shows.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct Shown {
-    lead: String,
-    cards: Vec<Sheet>,
-}
-
-#[cfg(test)]
-impl Shown {
-    /// Every word of the page, a card to a line.
-    pub(super) fn words(&self) -> String {
-        let mut words = vec![self.lead.clone()];
-        words.extend(self.cards.iter().map(Sheet::words));
-        words.join("\n")
-    }
+/// Our members whom the books show walking out, by name; others may have gone out unpaid once the fund ran dry. Strike
+/// pay goes only to those whose hours the strike stopped, and they stopped work in the open, so no name here tells what
+/// isn't public (the Director's ruling of 2026-12-29): a member who stayed at work is never on it.
+fn who_walked(over: Over<'_>, paid: &[PaidStriker]) -> Option<String> {
+    let members: BTreeMap<_, _> = strikers(over, paid)
+        .iter()
+        .map(|row| (row.member, row.households))
+        .collect();
+    let names = super::membership::all_by_name(members.into_iter())?;
+    Some(format!("Among those who walked out: {names}."))
 }
 
 /// What the page shows of the live period, or `None` where no strike ended.
@@ -384,11 +388,19 @@ pub(super) fn shown(client: &OrganizerClient, session: &ObserverSession) -> Opti
     let view = strike_fund::live_view(client, session)?;
     let over = over(view, &client.walkouts)?;
     Some(Shown {
+        question: QUESTION,
         lead: result(view, over),
+        picture: if matches!(over.end, End::Won(_)) {
+            Picture::StrikeWon
+        } else {
+            Picture::StrikeLost
+        },
+        under: who_walked(over, &client.paid_strikers),
+        seats: Vec::new(),
         cards: vec![
             brought(view, over, &client.people_there),
             went(view, over),
-            cost(view, over),
+            cost(view, over, &client.paid_strikers),
             next(view, over),
         ],
     })
@@ -430,113 +442,3 @@ pub(super) fn reading(client: &OrganizerClient, session: &ObserverSession) -> St
 
 /// What the page says where no strike ended in the live period.
 const NONE: &str = "No strike of ours ended this period.";
-
-/// The period whose page has opened, so a page the player closes stays closed and the police's notice waits for it.
-#[derive(Default, Resource)]
-pub(super) struct Opened(Option<(Uuid, u64)>);
-
-impl Opened {
-    /// Whether the page of the live period is still to be read: every other notice waits behind it.
-    pub(super) fn is_due(&self, client: &OrganizerClient, session: &ObserverSession) -> bool {
-        self.0 != Some(key(session)) && has_entry(client, session)
-    }
-}
-
-fn key(session: &ObserverSession) -> (Uuid, u64) {
-    (*session.campaign.as_uuid(), session.durable_tick)
-}
-
-/// Opens the page once for a live period in which a strike ended, through the board's own action.
-pub(super) fn open_when_over(
-    client: Res<OrganizerClient>,
-    session: Res<ObserverSession>,
-    position: Navigation,
-    mut opened: ResMut<Opened>,
-    mut actions: MessageWriter<OrganizerAction>,
-) {
-    if !opened.is_due(&client, &session) {
-        return;
-    }
-    if position.inspector() == OrganizerInspector::StrikeOver {
-        opened.0 = Some(key(&session));
-    } else if position.world_live()
-        && !position.touring()
-        && position.workspace() == Some(Workspace::Organizer)
-        && position.inspector() == OrganizerInspector::Closed
-    {
-        actions.write(OrganizerAction::Inspect(OrganizerInspector::StrikeOver));
-    }
-}
-
-/// The page, laid again when what it shows changes.
-#[derive(Component, Default)]
-pub(super) struct Head {
-    laid: Option<Shown>,
-}
-
-/// Spawns the empty page above the reading, once.
-pub(super) fn spawn(body: &mut ChildSpawnerCommands) {
-    body.spawn((
-        ui::column(),
-        DetailControls(OrganizerInspector::StrikeOver),
-        Head::default(),
-    ));
-}
-
-fn lay(
-    client: Res<OrganizerClient>,
-    session: Res<ObserverSession>,
-    mut heads: Query<(Entity, &mut Head)>,
-    mut commands: Commands,
-) {
-    if heads.is_empty() || !(client.is_changed() || session.is_changed()) {
-        return;
-    }
-    let shown = shown(&client, &session);
-    for (entity, mut head) in &mut heads {
-        if head.laid == shown {
-            continue;
-        }
-        head.laid.clone_from(&shown);
-        commands
-            .entity(entity)
-            .despawn_related::<Children>()
-            .with_children(|head| {
-                if let Some(shown) = &shown {
-                    lay_head(head, shown);
-                }
-            });
-    }
-}
-
-fn lay_head(head: &mut ChildSpawnerCommands, shown: &Shown) {
-    head.spawn(ui::text(QUESTION, 14.0, theme::GRAY));
-    head.spawn(ui::text(&shown.lead, 25.0, theme::PAPER))
-        .insert(ObserverFontRole::Display);
-    rule_boxes::headings(head, RULE, RULES);
-    sheets::lay(head, FOUR_IN_A_ROW, &shown.cards);
-}
-
-fn fill_bodies(
-    mut commands: Commands,
-    mut requests: MessageReader<TooltipBodyRequested>,
-    theme: Res<Theme>,
-    fonts: Res<InterfaceFonts>,
-) {
-    for request in requests.read() {
-        if let Some(composed) = rule_boxes::told(&request.key, RULE, RULES) {
-            tooltip::spawn_body(&mut commands, *theme, &fonts, request.body, &composed);
-        }
-    }
-}
-
-pub(super) fn install(app: &mut App) {
-    app.init_resource::<Opened>()
-        .add_systems(Update, lay.in_set(ObserverSet::Paint));
-}
-
-/// Fills the boxes, where the client shows any.
-pub(super) fn install_tips(app: &mut App) {
-    tooltip::install(app);
-    app.add_systems(Update, fill_bodies.after(TooltipSystems::Step));
-}

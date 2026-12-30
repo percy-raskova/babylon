@@ -32,7 +32,7 @@ macro_rules! sheet {
     };
 }
 
-const EMBEDDED_SHEETS: [(&str, &[u8]); 12] = [
+const EMBEDDED_SHEETS: [(&str, &[u8]); 16] = [
     sheet!("handbill.png"),
     sheet!("form.png"),
     sheet!("ticket.png"),
@@ -45,6 +45,10 @@ const EMBEDDED_SHEETS: [(&str, &[u8]); 12] = [
     sheet!("glyphs.png"),
     sheet!("table.png"),
     sheet!("plate.png"),
+    sheet!("head.png"),
+    sheet!("head-lit.png"),
+    sheet!("teeth.png"),
+    sheet!("disc.png"),
 ];
 
 /// What a card is made of. The material, its outline and its printed rules say the family before a word of it is read.
@@ -187,6 +191,20 @@ impl Glyph {
     }
 }
 
+/// The size of a tooth in its sheet.
+const TOOTH: Vec2 = Vec2::new(96.0, 168.0);
+
+/// How a tooth of the head of the empire is printed, in the order its sheet holds them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ToothPrint {
+    /// Red, with an engraver's lines.
+    Hatched,
+    /// Bone.
+    Bone,
+    /// Gold.
+    Gold,
+}
+
 /// The handles of the sheets.
 #[derive(Clone, Debug, Default, Resource)]
 pub struct CardPrints {
@@ -196,6 +214,10 @@ pub struct CardPrints {
     glyphs: Handle<Image>,
     table: Handle<Image>,
     plate: Handle<Image>,
+    head: Handle<Image>,
+    firelight: Handle<Image>,
+    teeth: Handle<Image>,
+    disc: Handle<Image>,
 }
 
 impl CardPrints {
@@ -224,6 +246,33 @@ impl CardPrints {
     #[must_use]
     pub const fn plate(&self) -> &Handle<Image> {
         &self.plate
+    }
+
+    /// The engraved head of the empire, white until it is given a colour: it has sockets and a mouth, and no figure.
+    #[must_use]
+    pub fn head(&self) -> ImageNode {
+        ImageNode::new(self.head.clone())
+    }
+
+    /// The lines of the head that the fire in its great eye lights, white until they are given a colour.
+    #[must_use]
+    pub fn firelight(&self) -> ImageNode {
+        ImageNode::new(self.firelight.clone())
+    }
+
+    /// A round spot, white until it is given a colour. The small eyes of the head are laid out of them.
+    #[must_use]
+    pub fn disc(&self) -> ImageNode {
+        ImageNode::new(self.disc.clone())
+    }
+
+    /// A tooth of the head, which points down.
+    #[must_use]
+    pub fn tooth(&self, print: ToothPrint) -> ImageNode {
+        let corner = Vec2::new(f32::from(print as u8) * TOOTH.x, 0.0);
+        let mut node = ImageNode::new(self.teeth.clone());
+        node.rect = Some(Rect::from_corners(corner, corner + TOOTH));
+        node
     }
 
     /// A glyph, white until it is given a colour.
@@ -361,6 +410,10 @@ pub(super) fn install_embedded(app: &mut App) {
         glyphs: load("glyphs.png"),
         table: load("table.png"),
         plate: load("plate.png"),
+        head: load("head.png"),
+        firelight: load("head-lit.png"),
+        teeth: load("teeth.png"),
+        disc: load("disc.png"),
     };
     app.insert_resource(prints);
 }

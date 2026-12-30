@@ -700,7 +700,8 @@ impl Standing {
         lines
     }
 
-    /// What a body is called on the plate, over the hours it commands. Φ has no figure before the class rules set it.
+    /// What a body is called on the plate, over the hours it commands. Φ has no figure where a part of the
+    /// county's hours is missing (ADR425).
     pub(crate) fn body_name(&self, body: &Body) -> String {
         let name = body.kind.name();
         if body.kind == BodyKind::Phi && self.worker_transfer.is_none() {

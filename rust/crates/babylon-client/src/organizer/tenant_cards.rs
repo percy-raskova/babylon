@@ -1,5 +1,6 @@
 //! The board of tenants and landlords (ADR430, ADR434): a sentence on whose tenants to meet, or on the strike that
-//! stands, and a card for each landlord the player can organize against, nearest to a win first.
+//! stands, and a card for each landlord the player can organize against, nearest to a win first. The whole county and
+//! the landlords who are too many to meet stand on cards of their own below.
 //!
 //! Everything on a card is what the public can see. How many homes make a landlord give way is the engine's own count.
 
@@ -50,7 +51,12 @@ const RULES: &Rules = &[
 pub(super) struct Shown {
     pub(super) lead: String,
     pub(super) cards: Vec<Sheet>,
+    /// The county as a whole, and each kind of landlord that is too many to meet one by one.
+    pub(super) rest: Vec<Sheet>,
 }
+
+/// What stands over the landlords nobody can meet one by one.
+const REST: &str = "The county's other landlords, too many to organize against one by one";
 
 /// Whether the tenants' committee there is as large as the count that wins.
 fn ready(row: &OrganizerLandlord) -> bool {
@@ -140,15 +146,7 @@ fn lines(row: &OrganizerLandlord) -> Vec<(Glyph, String)> {
             many => format!("{} are in the tenants' committee.", tenants::homes(many)),
         },
     ));
-    lines.push((
-        Glyph::House,
-        format!(
-            "{} of its {} are let, at {} a period.",
-            human_numbers::grouped(row.let_homes.into()),
-            tenants::homes(row.homes),
-            human_numbers::currency_to_dollar(row.sitting_rent_micros)
-        ),
-    ));
+    lines.push(let_at(row, "its"));
     lines.push((
         Glyph::Coin,
         if row.receiver {
@@ -159,21 +157,39 @@ fn lines(row: &OrganizerLandlord) -> Vec<(Glyph, String)> {
             "It owes no lender, so it can wait for the court.".into()
         },
     ));
-    lines.push((Glyph::Door, behind(row)));
+    lines.push((Glyph::Door, behind(row, "It")));
     lines
 }
 
-/// Who is behind on rent there, and whom the landlord put out in the period.
-fn behind(row: &OrganizerLandlord) -> String {
-    let mut words = match row.behind {
-        0 => "No home is behind on rent.".to_owned(),
-        1 => "1 home is behind on rent.".to_owned(),
+/// How many homes the landlord lets, and at what rent.
+fn let_at(row: &OrganizerLandlord, whose: &str) -> (Glyph, String) {
+    (
+        Glyph::House,
+        format!(
+            "{} of {whose} {} are let, at {} a period.",
+            human_numbers::grouped(row.let_homes.into()),
+            tenants::homes(row.homes),
+            human_numbers::currency_to_dollar(row.sitting_rent_micros)
+        ),
+    )
+}
+
+/// How many homes are behind on rent.
+fn owing(count: u64) -> String {
+    match count {
+        0 => "No home is behind on rent.".into(),
+        1 => "1 home is behind on rent.".into(),
         many => format!("{} are behind on rent.", tenants::homes(many)),
-    };
+    }
+}
+
+/// Who is behind on rent there, and whom the landlord put out in the period.
+fn behind(row: &OrganizerLandlord, who: &str) -> String {
+    let mut words = owing(row.behind);
     if row.filed > 0 {
         let _ = write!(
             words,
-            " It filed to evict from {}.",
+            " {who} filed to evict from {}.",
             tenants::homes(row.filed)
         );
     }
@@ -234,6 +250,46 @@ fn card(
     card
 }
 
+/// The whole county's homes and evictions, and then the landlords who are too many to organize against one by one.
+fn rest(view: &OrganizerView) -> Vec<Sheet> {
+    if view.landlords.is_empty() {
+        return Vec::new();
+    }
+    let sum = |field: fn(&OrganizerLandlord) -> u64| view.landlords.iter().map(field).sum::<u64>();
+    let mut county = Sheet::named(CardStock::Index, "The whole county");
+    county.lines = vec![
+        (
+            Glyph::House,
+            format!("{} are let.", tenants::homes(sum(|row| row.let_homes))),
+        ),
+        (Glyph::Coin, owing(sum(|row| row.behind))),
+        (
+            Glyph::Scroll,
+            format!(
+                "Landlords filed to evict from {} in period {}.",
+                tenants::homes(sum(|row| row.filed)),
+                view.period
+            ),
+        ),
+        (
+            Glyph::Door,
+            format!(
+                "The court's officers put {} out.",
+                tenants::put_out(sum(|row| row.evicted))
+            ),
+        ),
+    ];
+    let many = view.county_landlords.iter().filter(|row| row.many);
+    std::iter::once(county)
+        .chain(many.filter_map(|landlord| {
+            let row = tenants::known(view, landlord.landlord)?;
+            let mut card = Sheet::named(CardStock::Bill, &landlord.label);
+            card.lines = vec![let_at(row, "their"), (Glyph::Door, behind(row, "They"))];
+            Some(card)
+        }))
+        .collect()
+}
+
 pub(super) fn shown_of(client: &OrganizerClient, session: &ObserverSession) -> Option<Shown> {
     let view = strike_fund::live_view(client, session)?;
     let mut landlords: Vec<_> = view
@@ -252,6 +308,7 @@ pub(super) fn shown_of(client: &OrganizerClient, session: &ObserverSession) -> O
             .into_iter()
             .map(|(landlord, row)| card(view, landlord, row))
             .collect(),
+        rest: rest(view),
     })
 }
 
@@ -292,6 +349,12 @@ fn lay(
                     .insert(ObserverFontRole::Display);
                 rule_boxes::headings(board, RULE, RULES);
                 sheets::lay(board, FOUR_IN_A_ROW, &shown.cards);
+                if !shown.rest.is_empty() {
+                    board
+                        .spawn(ui::text(REST, 20.0, theme::PAPER))
+                        .insert(ObserverFontRole::Display);
+                    sheets::lay(board, FOUR_IN_A_ROW, &shown.rest);
+                }
             });
         board.laid.clone_from(&shown);
     }

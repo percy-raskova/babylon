@@ -4739,6 +4739,7 @@ mod tests {
             walkouts: Vec::new(),
             standing_ask: None,
             meeting_done: None,
+            paid_strikers: Vec::new(),
             engagement: None,
             body: OrganizerBodyDisclosure::Unavailable,
             body_scope: super::super::tests::body_scope(),

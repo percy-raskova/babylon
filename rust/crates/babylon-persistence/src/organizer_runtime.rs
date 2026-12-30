@@ -26,6 +26,7 @@ pub(crate) mod locals;
 mod material_preview;
 mod meeting_done;
 pub(crate) mod nations;
+mod paid_strikers;
 pub(crate) mod people_there;
 mod sheets;
 pub(crate) mod state_nodes;
@@ -35,6 +36,7 @@ mod walkouts;
 
 pub use abroad::{
     AbroadPage, BreakCause, HomeMeasures, RegionAbroad, RegionHolder, RegionLoss, RegionStanding,
+    WageWork,
 };
 pub use collection_preview::OrganizerCollectionPreview;
 pub use contradictions::{ContradictionsPage, PoliceAgainstOrganization, StruckWorkplace};
@@ -44,6 +46,7 @@ pub use levels::{AskLevel, Buyers, Standing, StrikeLevels};
 pub use locals::{LocalAgainstPolice, OrganizationLocal};
 pub use meeting_done::{HeldMemberAnswer, InvitedThere, MeetingDone};
 pub use nations::{NationRow, NationWorkRow, NationsPage, OwnersCouncilRow, SettlerProgramRow};
+pub use paid_strikers::PaidStriker;
 pub use people_there::PeopleThere;
 pub use prisons::{PrisonOrganizing, PrisonRow, PrisonStanding, PrisonsPage};
 pub use sheets::{AgentSheet, Barred, SheetAct, SheetActor, SheetOption};

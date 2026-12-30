@@ -1,4 +1,5 @@
 //! One named hearing appointment; each group controls its own delegation.
+use super::time_resources::StandingHours;
 use super::{
     OrganizerChoice, OrganizerCommitment, OrganizerConfig, OrganizerError, OrganizerOutcome,
     OrganizerPartner, OrganizerPeriodJournalEntries, OrganizerPeriodTimeResources,
@@ -485,6 +486,7 @@ pub(super) fn resolve(
             intent,
             hearing.attendance_hours,
             &supply,
+            StandingHours::after(config, entries.time_uses().chain(&time_use)),
         )?
         else {
             seat.response = NoTime;

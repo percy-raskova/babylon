@@ -172,6 +172,37 @@ fn fixture(
     app
 }
 
+/// Bargaining opens on the view's next order, at a county workplace whose raise we won and may ask for again.
+pub(crate) fn bargaining(view: &mut OrganizerView) {
+    view.strike = Some(notice(None));
+    fund(view, Some(200));
+    view.other_strike_workplaces = vec![ELSEWHERE];
+    view.strike_forecast = vec![losing(), winning()];
+    view.county_workplaces = vec![OrganizerCountyWorkplace {
+        workplace: ELSEWHERE,
+        label: "Wayne County Mills".into(),
+    }];
+    view.won_contracts = vec![OrganizationContract {
+        from_period: 1,
+        last_period: view.period + 2,
+        ..OrganizationContract::won(ELSEWHERE.site_id, ELSEWHERE.unit_id, 1, 1_250_000)
+            .expect("one term")
+    }];
+}
+
+/// The scene that the native capture draws opens bargaining on the next order.
+#[test]
+fn the_bargaining_scene_opens_bargaining_now() {
+    let mut app = both();
+    let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+    bargaining(client.view.as_mut().expect("the campaign"));
+    let news = dispatch_at(&mut app, 3);
+    assert!(
+        news.contains("BARGAINING OPENS at Wayne County Mills in period 4."),
+        "{news}"
+    );
+}
+
 fn both() -> App {
     fixture(
         Some(notice(None)),
@@ -499,6 +530,14 @@ fn bargaining_opens_in_time_to_investigate_then_make_contact() {
     assert!(board.words().starts_with(
         "Bargaining at Wayne County Mills runs through period 121. Choose Investigate now"
     ));
+    let words = board.words();
+    for told in [
+        "Unless we ask again, the raise we have renews.",
+        "We won $1.25 more an hour there, through period 121.",
+    ] {
+        assert!(words.contains(told), "{words}");
+    }
+    assert!(!words.contains("Already won"), "{words}");
     let acts = organize_cards::shown_acts(app.world_mut());
     assert!(acts.contains(&OrganizerChoice::OrganizeAt {
         workplace: ELSEWHERE
@@ -638,7 +677,9 @@ fn bargaining_at_home_never_offers_a_county_contact_or_an_early_call() {
         OrganizerInspector::StrikeSites
     );
     assert_eq!(strike_cards::shown_calls(app.world_mut()), Vec::new());
-    assert!(cards(&app).1[0].contains("Bargaining"));
+    assert!(cards(&app).1[0].contains(
+        "A new strike call must wait until the contract ends. Unless we ask again, the raise we have renews."
+    ));
 }
 
 #[test]

@@ -55,14 +55,20 @@ mod county_budget_panel;
 mod county_debt_ledger;
 mod county_debt_panel;
 mod county_government_panel;
+mod county_line;
+mod county_vote;
 mod decision_panel;
 mod detention;
 mod doctrine;
 mod doctrine_table;
 mod doctrine_tips;
 mod election_notice;
+mod election_page;
+mod empire;
+mod ending;
 mod fund_cards;
 mod government;
+mod government_cards;
 mod government_read;
 mod government_words;
 mod meeting_news;
@@ -576,6 +582,7 @@ pub(crate) mod tests {
             standing_ask: None,
             meeting_done: None,
             nations: None,
+            paid_strikers: Vec::new(),
             engagement: None,
             body: OrganizerBodyDisclosure::Unavailable,
             body_scope: body_scope(),
@@ -1143,6 +1150,7 @@ pub(crate) mod tests {
                     standing_ask: None,
                     meeting_done: None,
                     nations: None,
+                    paid_strikers: Vec::new(),
                     engagement: None,
                     body: OrganizerBodyDisclosure::Unavailable,
                     body_scope: body_scope(),
@@ -1287,6 +1295,7 @@ pub(crate) mod tests {
                         standing_ask: None,
                         meeting_done: None,
                         nations: None,
+                        paid_strikers: Vec::new(),
                         engagement: None,
                         body: OrganizerBodyDisclosure::Unavailable,
                         body_scope: body_scope(),

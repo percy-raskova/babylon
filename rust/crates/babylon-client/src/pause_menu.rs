@@ -155,7 +155,14 @@ fn status_words(standing: &Standing) -> String {
     };
     standing.dice().map_or_else(
         || first.to_owned(),
-        |dice| format!("{first} This game's dice number is {dice}."),
+        |dice| {
+            let stop = if first.ends_with(['.', '!', '?']) {
+                ""
+            } else {
+                "."
+            };
+            format!("{first}{stop} This game's dice number is {dice}.")
+        },
     )
 }
 

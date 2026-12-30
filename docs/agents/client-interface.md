@@ -205,18 +205,21 @@ printed at its edges. The sheets, the glyphs
 and the sounds are made by `design/bevy-assets/cards/make_cards.py`, and `cards.toml` beside it
 pins them.
 
-**Φ, the sign of imperial rent.** `imperial_rent(ImperialRent { worked, worth, brightest, lost }, side)`
+**Φ, the sign of imperial rent.** `imperial_rent(ImperialRent { worked, worth, bright, lost }, side)`
 in `kit/imperial_rent.rs` is the one sign of imperial rent, wherever it is shown (ADR413). Give it
-the hours worked (V), the hours the pay is worth at the world's average pay (W), the Φ that burns
-brightest and the share of Φ lost, and change the `ImperialRent` component to move it. `side` is the
+the hours worked for a wage (V), the hours the pay is worth at the world's average pay (W), how
+brightly it burns and the share of Φ lost, and change the `ImperialRent` component to move it. `side` is the
 whole picture with its glow: the iron is seven eighths of it high, and it reads down to 48 pixels.
 Write the number in words beside it. Take W and Φ from the class rules' reading and work out
 neither, so that the sign and the class line agree. Where the reading has no hours, draw no sign.
-Until the class rules are in, no Φ goes on a screen of the game.
+`organizer/empire/sign.rs` lays it over the home map with the county's hours, and it opens the head of
+the empire (`organizer/empire/plate.rs`), where it is the great eye (ADR414). `empire/reading.rs` says
+what each part of that plate reads, with no system in it. A figure that the page of the world abroad
+doesn't hold is not drawn, and no screen says that the two jaws hold the same.
 Φ alone may glow, have depth and move by itself. Give nothing else that look.
 
 **Tables.** A board whose cards lie on the table takes the whole window: `organizer/table_room.rs`
-lays the wood and makes the room for Contact and for Doctrine. Add an inspector to `make_room` and
+lays the wood and makes the room for Contact and for Doctrine. Add an inspector to `place` and `make_room` there and
 call `table_room::boards` for the next one.
 
 **Rules.** A rule of the game is told by a tooltip over the thing it rules, not by a paragraph on the
@@ -234,8 +237,8 @@ carry their names; `classes/callouts.rs` sets every other name at the side with 
 `classes/standing.rs` says what one reading holds and where each part goes, with no system in it, and
 `classes/wells.rs` draws it. A part is placed by a count and never by a force. Hang what you add under
 `WellsRoot`, which carries the scale, and name a group by its `Particle::id`: a new period replaces the
-parts, so an entity or an index does not last. Φ carries no figure there while
-`standing::CLASS_RULES_IN` is false, because its hours are to come from the class rules. `Navigate::TurnPlate` turns to the next side.
+parts, so an entity or an index does not last. Φ carries no figure there
+where a part of the county's hours is missing. `Navigate::TurnPlate` turns to the next side.
 
 **Its third side.** `ClassesPlate::Ties` shows what ties a place to every other (ADR522). `classes/ties.rs`
 holds the numbers, with no system in it, `classes/ties_read.rs` reads them (the payments first, the people
@@ -533,13 +536,22 @@ Stage 3 built `Workspace`, its three rails and `Perspective`. These points say h
 - **The strike fund** (PER-403) is the page `OrganizerInspector::StrikeFund`. The board's
   "Strike fund" button opens it at the live period of a campaign that offers a call of a
   stoppage. It answers "How long can we pay the members who stop?" from the committed organizer
-  view. One sentence says how long the fund lasts if every member household stops, and four
-  cards (`organizer/fund_cards.rs`) say what we have, the dues in, the strike pay out and the
-  pay a strike would cost us; the rules are in boxes. What came in and went out comes from the
+  view. One sentence says how long the fund lasts if every member household stops, and five
+  cards (`organizer/fund_cards.rs`) say what we have, the dues in, the strike pay out, the
+  pay a strike would cost us and what else the money pays for; the rules are in boxes. The view
+  has no hours for members who joined at work, so with such members everyone's pay is told from the
+  dues of the period that closed, which are a share of it. What came in and went out comes from the
   closed period's committed receipts, and the closing report repeats them for the final period.
   A figure the view does not carry is stated as not known, with what is missing (UI-07). Its
   word in the control protocol is `"StrikeFund"`. The news of a period says what the fund paid in
   strike pay (`strike_fund::paid_news`).
+- **How a strike ended** (`organizer/strike_over.rs`) is the page `OrganizerInspector::StrikeOver`. It
+  opens once by itself in the period in which we learn that a strike of ours was won or lost. The
+  pages of what is decided (`organizer/ending.rs`) open one after the other: a strike's end, a vote on
+  our bill, a count; and a notice of a detention waits for them; the board's button reopens it in that period. One
+  sentence says the result, over a picture of its own for a win and for a loss. Under it stand the
+  members whom the books show walking out, by the strike pay they drew, and nobody else. Four cards
+  say what it brought, how the walkout went, what it cost us and what comes next.
 - **A gift under review** (`organizer/aid_cards.rs`): over the paper of a plan for local aid or remote
   solidarity, one sentence says what may go and to whom, and that nothing would go where the givers
   have no food to spare. Four cards say what the food takes, who pays the money, who gets it and
@@ -603,24 +615,34 @@ Stage 3 built `Workspace`, its three rails and `Perspective`. These points say h
 - **The land** (ADR440, ADR441) is the reading `OrganizerInspector::Land`. The board's "The land"
   button opens it at the live period of a game whose farms stand on land. It answers "How much
   soil does farming leave us, and whose soil does this country eat from?" from the committed page
-  of the land. `organizer/land_cards.rs` lays a card for common land, one for Michigan and the states
-  most worn, and one for each region abroad that is worn. Common land's card drafts the members'
+  of the land. `organizer/land_cards.rs` lays a card for common land, one for the country as a whole, one
+  for Michigan and the states most worn, and one for each region abroad that is worn. Common land's card drafts the members'
   standing order: to tend it, or back to their workplaces. The hours they gave come from the
   organizer view, and the soil they put back and the food they grew from the page.
 - **Tenants and landlords** (ADR430, ADR434) is the reading `OrganizerInspector::Tenants`.
   `organizer/tenant_cards.rs` lays a card for each landlord, one with a rent strike first and then
-  the one that lacks the fewest homes to win, with the orders its tenants can take now.
+  the one that lacks the fewest homes to win, with the orders its tenants can take now. Under them
+  stand the county as a whole and each kind of landlord that is too many to meet, without orders.
 - **The government** (ADR364, design G.3) is the reading `OrganizerInspector::Government`. The
   board's "Government" button opens it. It answers "Who holds the county, what law is in force
-  over us, and what can our seats do this period?": each seat, each row of law by government
-  with its status and, for a preempted row, the row that voids it, Michigan's election law with
-  its sources, the closed roads with their reasons, the motion, the roll call seat by seat, the
-  lapses, and the county's ledger, which a seat opens. Its controls move a bill of our programme.
+  over us, and what can our seats do this period?". `organizer/government_cards.rs` lays what a player
+  can act on first: our seats, each bill of our programme with the control that moves it, what a bill
+  needs, the last vote and the county's money. The law the game follows, and any law the county made,
+  stands on cards below. Laws nothing in the game follows yet, Michigan's election law and the closed
+  roads are folded into boxes over their headings. The record under the cards holds the roll call seat
+  by seat, the lapses, and the county's ledger, which a seat opens.
   Its word in the control protocol is `"Government"`.
-- **The election notice** (ADR364, design G.3) is the reading `OrganizerInspector::Election`. A
+- **How the commission voted** (ADR364, `organizer/county_vote.rs`) is the page
+  `OrganizerInspector::CountyVote`, in the period in which the commission votes on a bill of ours, or
+  drops it because we hold no seat. The result stands over a picture of its own, for a law and for a
+  bill that failed or that Michigan voids. A slip for each seat shows whose it is and how it voted. Four
+  cards say what changes and for how many people, how the vote went, what it took and what comes next.
+- **How the county voted** (ADR364, design G.3) is the reading `OrganizerInspector::Election`. Its head
+  (`organizer/election_page.rs`) is laid the same way: the seats we won, a slip for each seat with the
+  votes, what the seats let us do, whom we reached and what comes next. A
   count that is news in the live period, the primary's or the general's, pauses play and opens it
-  once, as a detention does; the board's "Election notice" button reopens it while a count is
-  news. It answers "What did the count say, and why?": each seat's count by row (kept, switched,
+  once, as a detention does; the board's "How the county voted" button reopens it while a count is
+  news. Under the head stands the count: each seat's count by row (kept, switched,
   without an hour, stayed home, never reached) and, after a primary, each line's nominee. It has
   no action. A god-mode event page opens the county's decision bodies (a count, the incumbents'
   filing, a roll call, a row of law, a lapsed bill) on their rows

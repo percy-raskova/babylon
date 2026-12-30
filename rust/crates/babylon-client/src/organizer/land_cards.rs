@@ -1,5 +1,5 @@
 //! The board of the land (ADR440, ADR441, ADR511): a sentence on what the country's fields lost, a card for the
-//! members' common land with its order, a card for the state we organize in and for the most worn, one for each state
+//! members' common land with its order, one for the country as a whole, a card for the state we organize in and for the most worn, one for each state
 //! whose wells have fallen furthest, and one for each place abroad whose soil this country eats from.
 
 use super::land::{self, ONE};
@@ -49,7 +49,7 @@ const RULES: &Rules = &[
 ];
 
 /// How many of the country's most worn places the board lays, beside the one we organize in.
-const WORST: usize = 6;
+const WORST: usize = 5;
 
 /// How many states' wells the board lays, the emptiest first.
 const EMPTIEST: usize = 4;
@@ -103,10 +103,13 @@ fn place_card(place: &LandPlace) -> Sheet {
     if place.abroad() && place.tons_lost > 0 {
         card.lines.push((
             Glyph::Bowl,
-            format!(
-                "{} of that was lost to feed this country.",
-                land::percent(place.tons_lost_for_others, place.tons_lost)
-            ),
+            match land::percent(place.tons_lost_for_others, place.tons_lost).as_str() {
+                _ if place.tons_lost_for_others == 0 => {
+                    "None of that was lost to feed this country.".into()
+                }
+                "0.0%" => "Almost none of that was lost to feed this country.".into(),
+                part => format!("{part} of that was lost to feed this country."),
+            },
         ));
     }
     if place.hours_factor_ppb >= ONE + ONE / 1_000 {
@@ -118,6 +121,16 @@ fn place_card(place: &LandPlace) -> Sheet {
             ),
         ));
     }
+    card
+}
+
+/// The country as a whole: what its worn soil does to the work of a harvest, and what its food costs others.
+fn country_card(page: &LandPage) -> Sheet {
+    let mut card = Sheet::named(CardStock::Index, "This country");
+    card.lines = vec![
+        (Glyph::Clock, land::more_work(land::home(page).hours_factor)),
+        (Glyph::Bowl, land::cost_abroad(page)),
+    ];
     card
 }
 
@@ -255,6 +268,7 @@ fn shown_of(client: &OrganizerClient, session: &ObserverSession) -> Option<Shown
             .common_land
             .map(|common| common_card(client, view, common, page))
             .into_iter()
+            .chain([country_card(page)])
             .chain(home.into_iter().map(place_card))
             .collect(),
         wells: wells(page),

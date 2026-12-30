@@ -1,5 +1,6 @@
 //! Typed decision and dispatch projections over admitted organizer records.
 
+use babylon_persistence::national_economy::government::CountyGovernmentPage;
 use babylon_persistence::runtime_session::{
     CityPdEncounter, OrganizerAidKind, OrganizerAidResolution, OrganizerChoice,
     OrganizerCollectionPreview, OrganizerCollectionResolution, OrganizerFight,
@@ -186,6 +187,25 @@ pub(super) enum RoutineEffect {
     Resumes,
 }
 
+/// The ayes a bill of ours has, and the ayes it needs to pass and to beat a veto. The incumbents vote only for a bill that pays owners,
+/// and no bill of a programme does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct BillVotes {
+    pub ours: usize,
+    pub to_pass: u16,
+    pub to_override: u16,
+}
+
+impl BillVotes {
+    fn of(page: &CountyGovernmentPage) -> Self {
+        Self {
+            ours: page.campaign.as_ref().map_or(0, |book| book.seats.len()),
+            to_pass: page.votes_to_pass,
+            to_override: page.votes_to_override,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum PossibleBenefit {
     Report {
@@ -218,6 +238,8 @@ pub(super) enum PossibleBenefit {
     DoctrineNotOpen,
     /// An act of the organization's campaign for the county's body (ADR364).
     Campaign,
+    /// A bill moved from our seats: what it would get and what it needs, where the page is held.
+    Bill(Option<BillVotes>),
     /// The members' contact hours at a prison, inside or with the families (ADR452).
     Prison,
     PauseRoutine,
@@ -422,7 +444,11 @@ fn captured_parties<'a>(
 }
 
 /// What `choice` may bring about, as the card names it.
-fn possible_benefit(view: &OrganizerView, choice: OrganizerChoice) -> PossibleBenefit {
+fn possible_benefit(
+    client: &OrganizerClient,
+    view: &OrganizerView,
+    choice: OrganizerChoice,
+) -> PossibleBenefit {
     match choice {
         OrganizerChoice::Inquiry(OrganizerInquiry::Workplace(_)) => {
             PossibleBenefit::WorkplaceInvestigation
@@ -457,8 +483,10 @@ fn possible_benefit(view: &OrganizerView, choice: OrganizerChoice) -> PossibleBe
         OrganizerChoice::DeclareCampaign { .. }
         | OrganizerChoice::FileCandidacy { .. }
         | OrganizerChoice::Canvass { .. }
-        | OrganizerChoice::SendMembers { .. }
-        | OrganizerChoice::MoveBill { .. } => PossibleBenefit::Campaign,
+        | OrganizerChoice::SendMembers { .. } => PossibleBenefit::Campaign,
+        OrganizerChoice::MoveBill { .. } => {
+            PossibleBenefit::Bill(client.government.as_ref().map(BillVotes::of))
+        }
         OrganizerChoice::SendToPrison { .. } => PossibleBenefit::Prison,
         OrganizerChoice::LocalAid => PossibleBenefit::LocalGift,
         OrganizerChoice::RemoteAid => PossibleBenefit::RemoteGift,
@@ -521,7 +549,7 @@ fn practice<'a>(
         _ if view.standing.authorized => RoutineEffect::ReplacesOnce,
         _ => RoutineEffect::RemainsPaused,
     };
-    let benefit = possible_benefit(view, choice);
+    let benefit = possible_benefit(client, view, choice);
     let (target, partner) = captured_parties(client, view, choice);
     PracticeChoice {
         allocation: client.draft.as_ref().map_or(

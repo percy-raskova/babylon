@@ -2135,7 +2135,9 @@ const fn plain_title(open: OrganizerInspector) -> &'static str {
         OrganizerInspector::ClosingReport => super::closing_report::TITLE,
         OrganizerInspector::StrikeFund => super::strike_fund::TITLE,
         OrganizerInspector::StrikeOver => super::strike_over::TITLE,
+        OrganizerInspector::CountyVote => super::county_vote::TITLE,
         OrganizerInspector::Abroad => super::abroad::TITLE,
+        OrganizerInspector::Empire => super::empire::TITLE,
         OrganizerInspector::Prisons => super::prisons::TITLE,
         OrganizerInspector::PrisonRoll => super::prisons::ROLL_TITLE,
         OrganizerInspector::Land => super::land::TITLE,
@@ -2382,11 +2384,17 @@ pub(super) fn inspector_text(
     if open == OrganizerInspector::StrikeOver {
         inspector_body = super::strike_over::reading(client, session);
     }
+    if open == OrganizerInspector::CountyVote {
+        inspector_body = super::county_vote::reading(client, session);
+    }
     if open == OrganizerInspector::Land {
         inspector_body = super::land::reading(client, session);
     }
     if open == OrganizerInspector::Abroad {
         inspector_body = super::abroad::reading(client, session, classes);
+    }
+    if open == OrganizerInspector::Empire {
+        inspector_body = super::empire::reading(client, session);
     }
     if open == OrganizerInspector::Prisons {
         inspector_body = super::prisons::reading(client, session);

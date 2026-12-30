@@ -211,7 +211,7 @@ pub(super) struct Side {
     /// What forms in a period.
     pub(super) returns: u128,
     /// The hours a batch takes against the opening's, weighted by the food made.
-    hours_factor: u64,
+    pub(super) hours_factor: u64,
 }
 
 fn side<'a>(places: impl Iterator<Item = &'a LandPlace> + Clone) -> Side {
@@ -233,7 +233,7 @@ fn side<'a>(places: impl Iterator<Item = &'a LandPlace> + Clone) -> Side {
 }
 
 /// What worn soil does to the work of a harvest.
-fn more_work(hours_factor: u64) -> String {
+pub(super) fn more_work(hours_factor: u64) -> String {
     let more = hours_factor.saturating_sub(ONE);
     if more < ONE / 2_000 {
         "The same food takes the work it took on the day we began.".to_owned()
@@ -282,18 +282,22 @@ pub(super) fn news(page: &LandPage) -> Option<String> {
     ))
 }
 
-/// The body of the reading.
+/// The body of the reading: why the board lays no cards, and nothing where it does.
 pub(super) fn reading(client: &OrganizerClient, session: &ObserverSession) -> String {
     if strike_fund::live_view(client, session).is_none() {
         return "The land is read at the live period. Return Live to read it.".into();
     }
-    let Some(page) = page_at(client, session.viewed_tick) else {
+    if page_at(client, session.viewed_tick).is_none() {
         return "This campaign's farms stand on no land that wears.".into();
-    };
+    }
+    String::new()
+}
+
+/// What feeding this country cost the soil of the places abroad.
+pub(super) fn cost_abroad(page: &LandPage) -> String {
     let abroad = side(page.places.iter().filter(|place| place.abroad()));
     format!(
-        "{}\nThe food this country bought abroad cost other people {} of their soil.",
-        more_work(home(page).hours_factor),
+        "The food it bought abroad cost other people {} of their soil.",
         if abroad.for_others == 0 {
             "none".into()
         } else {

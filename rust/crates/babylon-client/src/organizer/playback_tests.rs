@@ -364,6 +364,7 @@ fn closed(
         walkouts: Vec::new(),
         standing_ask: None,
         meeting_done: None,
+        paid_strikers: Vec::new(),
         engagement: None,
         view: row.view,
         collection_resolutions: row.collection_resolutions,

@@ -8,7 +8,7 @@ use babylon_kernel::level::Level;
 use babylon_persistence::runtime_session::{
     AbroadPage, AgentSheet, AskLevel, Barred, Buyers, ContradictionsPage, HomeMeasures,
     LocalAgainstPolice, PoliceAgainstOrganization, RegionAbroad, RegionHolder, RegionStanding,
-    SheetAct, SheetActor, SheetOption, StrikeLevels, StruckWorkplace,
+    SheetAct, SheetActor, SheetOption, StrikeLevels, StruckWorkplace, WageWork,
 };
 use babylon_practice_contract::{EventCost, ForceKind, OrganizerStrikeTerms, RankedParticipant};
 use bevy::prelude::*;
@@ -69,6 +69,7 @@ fn region(region: ForeignCounterpart, holder: RegionHolder, movement_hours: u64)
             holder,
             hours_given: 100,
             hours_back: 50,
+            hours_beyond: 0,
             needs_unmet_bps: 0,
             movement_hours,
             aid_hours: 0,
@@ -86,6 +87,7 @@ fn abroad() -> AbroadPage {
             went_without: 0,
             rent_hours: 1,
         },
+        wage_work: WageWork::default(),
         regions: vec![
             region(ForeignCounterpart::Mexico, RegionHolder::RulersOnACut, 25),
             region(ForeignCounterpart::India, RegionHolder::RulersOnACut, 75),

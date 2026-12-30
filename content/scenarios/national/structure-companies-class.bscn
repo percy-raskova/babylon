@@ -126,6 +126,9 @@
   (deffield region/persons int extensive)
   (deffield region/hours-given int extensive)
   (deffield region/hours-back int extensive)
+  ; The hours that those of them who are paid past what they gave got beyond it, at the world's average pay
+  ; (ADR414 S5). No rule reads it.
+  (deffield region/hours-beyond int extensive)
   (deffield region/state-hours int extensive)
   ; Of the goods the region's people needed in that period, at the prices shops posted, the part they went without,
   ; in basis points. No rule reads it.

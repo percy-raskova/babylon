@@ -16,6 +16,8 @@ pub(super) struct Active<B: SessionBackend, D: ArchiveControl> {
     pub(super) archive: D,
     verified_tick: u64,
     joined: bool,
+    /// The driver's refusal has reached the client.
+    refusal_told: bool,
 }
 impl<B: SessionBackend, D: ArchiveControl> Active<B, D> {
     pub(super) const fn new(backend: B, archive: D) -> Self {
@@ -24,6 +26,7 @@ impl<B: SessionBackend, D: ArchiveControl> Active<B, D> {
             archive,
             verified_tick: 0,
             joined: false,
+            refusal_told: false,
         }
     }
     fn refuse(
@@ -59,12 +62,16 @@ impl<B: SessionBackend, D: ArchiveControl> Active<B, D> {
                 request_id,
                 retrying: false,
                 ..
-            } => self.refuse(
-                output,
-                scope,
-                *request_id,
-                RuntimeSessionErrorCode::ArchiveRefused,
-            ),
+            } => {
+                self.refuse(
+                    output,
+                    scope,
+                    *request_id,
+                    RuntimeSessionErrorCode::ArchiveRefused,
+                )?;
+                self.refusal_told = true;
+                Ok(())
+            }
             ArchiveDriverEvent::Failure {
                 request_id,
                 retrying: true,
@@ -145,7 +152,11 @@ impl<B: SessionBackend, D: ArchiveControl> Active<B, D> {
             if self.archive.finished() {
                 let result = self.archive.join_finished();
                 self.joined = true;
-                result?;
+                // A refusal the client knows of belongs to the campaign it leaves, so the next one still opens. A
+                // player whose game stopped here can reopen it from its last saved period.
+                if expose_progress || !self.refusal_told {
+                    result?;
+                }
                 while let Ok(event) = events.try_recv() {
                     self.retiring_event(output, scope, event, expose_progress)?;
                 }

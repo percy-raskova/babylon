@@ -2,8 +2,8 @@
 //! register the period opened from and the one it closed in.
 
 use babylon_material_circuit::{
-    is_budget_period, AccountId, CircuitAccounting, MaterialCircuitState, PublicAccountId,
-    PublicAllocation, PublicTransferTreatment as Treatment, SiteId, DEBT_YEAR_PERIODS,
+    AccountId, CircuitAccounting, MaterialCircuitState, PublicAccountId, PublicAllocation,
+    PublicTransferTreatment as Treatment, SiteId, DEBT_YEAR_PERIODS,
 };
 use babylon_practice_contract::{
     CausalEvent, CountyBudgetRow, CountyBudgetVote, CountyReviewConfig, DecisionKind,
@@ -54,7 +54,7 @@ pub(crate) fn vote_of(
     before: &MaterialCircuitState,
     after: &MaterialCircuitState,
 ) -> Result<Option<CountyBudgetVote>, EventError> {
-    if !is_budget_period(period) {
+    if !babylon_material_circuit::is_budget_period(period) {
         return Ok(None);
     }
     let account = PublicAccountId::from_bytes(config.public_account_id);

@@ -1591,18 +1591,52 @@ const fn replaces_standing_work(choice: OrganizerChoice) -> bool {
     )
 }
 
+/// Which hours a command is weighed against as it is admitted.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Weighed {
+    /// The hours promised to the practice, within what the upkeep of the line held leaves its bodies.
+    AfterUpkeep,
+    /// The hours promised alone: how an order was accepted before the upkeep counted.
+    AsPromised,
+}
+
 /// The hours a preview weighs a choice against. A declaration draws on the organizer body's
 /// standing hours after the held nodes' upkeep, not on the hours promised to a practice.
+///
+/// Any other act draws on the promise within those standing hours, and where one body answers for the partner too, what
+/// the partner's side would lack comes off. Standing work goes on under `Hold` and pauses itself in a turn too short for
+/// it, and a gift is weighed as it is delivered, so both keep the promise alone.
 fn preview_hours(
     config: &OrganizerConfig,
     state: &OrganizerState,
     choice: OrganizerChoice,
+    weighed: Weighed,
 ) -> Result<u64, OrganizerError> {
     if matches!(choice, OrganizerChoice::DeclareDoctrine { .. }) {
-        super::doctrine::hours_after_upkeep(config, state)
-    } else {
-        committed_hours(config, config.controlled_actor_id)
+        return super::doctrine::hours_after_upkeep(config, state);
     }
+    let own = config.controlled_actor_id;
+    let promised = committed_hours(config, own)?;
+    if weighed == Weighed::AsPromised
+        || choice == OrganizerChoice::Hold
+        || super::aid::aid_kind(choice).is_some()
+    {
+        return Ok(promised);
+    }
+    let available =
+        super::doctrine::standing_after_upkeep(config, state)?.give(config, own, promised);
+    let Some(partner) = super::transition::partner_for_choice(config, choice) else {
+        return Ok(available);
+    };
+    if super::transition::partner_response(config, partner)?
+        != OrganizerPartnerResponse::Participated
+    {
+        return Ok(available);
+    }
+    let mut standing = super::doctrine::standing_after_upkeep(config, state)?;
+    standing.give(config, own, required_hours(config, state, choice));
+    let answered = standing.give(config, partner.actor_id, config.partner_response_hours);
+    Ok(available.saturating_sub(config.partner_response_hours - answered))
 }
 
 /// Preview one command without admitting it.
@@ -1620,8 +1654,17 @@ pub fn preview_organizer(
     state: &OrganizerState,
     command: &OrganizerCommand,
 ) -> Result<OrganizerPreview, OrganizerError> {
+    preview_weighed(config, state, command, Weighed::AfterUpkeep)
+}
+
+fn preview_weighed(
+    config: &OrganizerConfig,
+    state: &OrganizerState,
+    command: &OrganizerCommand,
+    weighed: Weighed,
+) -> Result<OrganizerPreview, OrganizerError> {
     validate_organizer_pair(config, state)?;
-    let available_hours = preview_hours(config, state, command.choice)?;
+    let available_hours = preview_hours(config, state, command.choice, weighed)?;
     let cost = required_hours(config, state, command.choice);
     let resolves_period = state
         .period
@@ -1725,7 +1768,16 @@ pub fn admit_organizer(
     state: &OrganizerState,
     command: &OrganizerCommand,
 ) -> Result<OrganizerCommitment, OrganizerError> {
-    let preview = preview_organizer(config, state, command)?;
+    admit_weighed(config, state, command, Weighed::AfterUpkeep)
+}
+
+fn admit_weighed(
+    config: &OrganizerConfig,
+    state: &OrganizerState,
+    command: &OrganizerCommand,
+    weighed: Weighed,
+) -> Result<OrganizerCommitment, OrganizerError> {
+    let preview = preview_weighed(config, state, command, weighed)?;
     if let Some(refusal) = preview.refusal {
         return Err(OrganizerError::Refused(refusal));
     }
@@ -1741,7 +1793,9 @@ pub fn admit_organizer(
 /// Admit again, as its period resolves or as a saved campaign is read, the command an accepted order
 /// carries. A saved campaign can hold
 /// an order that an earlier build accepted for a doctrine node that is not open (ADR411 N1): it is
-/// admitted on the whole tree's terms, so the campaign goes on, and the order then declares nothing.
+/// admitted on the whole tree's terms, so the campaign goes on, and the order then declares nothing. It
+/// can also hold an act accepted before the upkeep counted against the body's hours: it is admitted on the hours
+/// promised, and its turn finds it short of time.
 ///
 /// # Errors
 ///
@@ -1759,7 +1813,10 @@ pub fn admit_accepted(
                 }),
                 ..config.clone()
             };
-            admit_organizer(&whole, state, command)
+            admit_weighed(&whole, state, command, Weighed::AsPromised)
+        }
+        Err(OrganizerError::Refused(OrganizerRefusal::InsufficientCommittedTime)) => {
+            admit_weighed(config, state, command, Weighed::AsPromised)
         }
         admitted => admitted,
     }

@@ -5,8 +5,8 @@
 //! who was taken, for how long, and whose contacts went cold and until when. It reads only the
 //! committed organizer view of the live period, and it gives no sign of whom City PD watches:
 //! the view carries none.
+use super::ending::Opened;
 use super::meeting;
-use super::strike_over::Opened as StrikeOverOpened;
 use super::ui::OrganizerAction;
 use super::{OrganizerClient, OrganizerInspector};
 use crate::human_numbers;
@@ -62,10 +62,24 @@ pub(super) fn is_new(previous: Option<&OrganizerView>, next: &OrganizerView, per
 }
 
 /// What the message line says when a new detention pauses play.
-pub(super) fn pause_message(period: u64) -> String {
+pub(super) fn pause_message(view: Option<&OrganizerView>, period: u64) -> String {
     format!(
-        "Play paused: City PD detained one of our members in period {period}. Read the City PD detention notice."
+        "Play paused: City PD detained {} in period {period}. Read the City PD detention notice.",
+        taken_in(view, period)
     )
+}
+
+/// How many of our members were taken in `period`: "one of our members", "2 of our members".
+pub(super) fn taken_in(view: Option<&OrganizerView>, period: u64) -> String {
+    let count = view
+        .into_iter()
+        .flat_map(detentions)
+        .filter(|taken| taken.from_period == period)
+        .count();
+    match count {
+        0 | 1 => "one of our members".into(),
+        many => format!("{} of our members", human_numbers::grouped(many as u128)),
+    }
 }
 
 fn counted_members(count: usize) -> String {
@@ -242,12 +256,12 @@ pub(super) fn open_when_detained(
     client: Res<OrganizerClient>,
     session: Res<ObserverSession>,
     position: Navigation,
-    strike: Res<StrikeOverOpened>,
+    decided: Res<Opened>,
     mut opened_for: Local<Option<(Uuid, u64)>>,
     mut actions: MessageWriter<OrganizerAction>,
 ) {
-    // The end of a strike is read before what the police did in the same turn.
-    if strike.is_due(&client, &session) {
+    // What was won or lost is read before what the police did in the same turn.
+    if decided.is_due(&client, &session) {
         return;
     }
     let Some(notice) = meeting::notice(&client, &session) else {

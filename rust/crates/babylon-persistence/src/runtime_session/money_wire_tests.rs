@@ -108,6 +108,7 @@ fn reply(payer: i128, gift: i128, price: i128) -> RuntimeSessionResponse {
             standing_ask: None,
             meeting_done: None,
             nations: None,
+            paid_strikers: Vec::new(),
             engagement: None,
             body: OrganizerBodyDisclosure::Unavailable,
             body_scope: OrganizerBodyScope {

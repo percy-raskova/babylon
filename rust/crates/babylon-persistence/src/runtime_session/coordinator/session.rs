@@ -541,7 +541,7 @@ impl<'a, W: Write, B: SessionBackend, D: ArchiveControl> Coordinator<'a, W, B, D
         Ok(())
     }
 
-    fn retire(
+    pub(super) fn retire(
         &mut self,
         events: &Receiver<SessionEvent>,
         expose_progress: bool,

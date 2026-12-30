@@ -10,11 +10,12 @@ use crate::atlas::CountyAtlas;
 use crate::class_graph::read::{self, support as reading};
 use crate::classes::labels::TurnKey;
 use crate::classes::ties::{BothWays, Gate, People, Ties, Use};
-use crate::classes::ties_read::{self, TiesReading, WebCounty};
+use crate::classes::ties_read::{self, TiesReading};
 use crate::classes::{support, web, ClassesCommand};
 use crate::navigation::{
     support as navigation, ClassesPlate, NavigationSnapshot as At, Perspective, Place,
 };
+use crate::selection::Selection;
 use crate::tooltip::Span;
 
 fn county(code: &str) -> CountyGeoid {
@@ -354,14 +355,14 @@ fn the_known_only_view_says_why_there_is_no_web() {
 }
 
 #[test]
-fn turning_the_plate_on_brings_it_back_to_our_own_county() {
+fn turning_the_plate_leaves_the_player_where_they_stand() {
     let mut app = at_the_ties(Perspective::FullObserver, Some(wayne()));
     send(&mut app, ClassesCommand::Web(county("06037")));
-    assert_eq!(app.world().resource::<WebCounty>().0, county("06037"));
+    assert!(app.world().resource::<Selection>().is_in(county("06037")));
     send(&mut app, ClassesCommand::Turn);
     assert_eq!(
         *app.world().resource::<State<ClassesPlate>>().get(),
         ClassesPlate::Economy
     );
-    assert_eq!(app.world().resource::<WebCounty>().0, read::wayne());
+    assert!(app.world().resource::<Selection>().is_in(county("06037")));
 }

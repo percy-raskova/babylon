@@ -2,7 +2,6 @@
 
 use bevy::prelude::*;
 
-use super::ties_read::WebCounty;
 use super::{drawn, labels, mapping, scene, tooltip, web, wells};
 use crate::class_graph;
 use crate::class_graph::read::wayne;
@@ -111,14 +110,13 @@ pub(super) fn navigate(
     position: Navigation,
     mut intents: MessageWriter<Navigate>,
     mut pages: MessageWriter<WikiPageRequested>,
-    mut selected: Option<ResMut<Selection>>,
-    mut web: ResMut<WebCounty>,
+    mut selected: ResMut<Selection>,
 ) {
     // The reducer applies an intent after this system, so the commands of one frame follow
     // the place in this value, and the last one is asked for once. The shell's button sends
     // `ObserverCommand::Classes` through the shell's own handlers; it asks what `Open` asks.
     let mut reach = Reach::from(&position);
-    let county = selected.as_ref().and_then(|selected| selected.county());
+    let county = selected.county();
     let pressed: Vec<ClassesCommand> = shell
         .read()
         .filter_map(|command| match command {
@@ -140,7 +138,7 @@ pub(super) fn navigate(
                 intents.write(Navigate::TurnPlate);
             }
             ClassesCommand::Web(county) => {
-                web.set_if_neq(WebCounty(county));
+                selected.stand_in(Some(county));
                 intents.write(Navigate::ClosePopover);
                 intents.write(Navigate::ShowTies);
             }
@@ -149,9 +147,7 @@ pub(super) fn navigate(
             // county's own, where the map holds the county.
             ClassesCommand::OpenPage(relation) => {
                 if let Some(target) = class_page(relation) {
-                    if let Some(selected) = selected.as_mut() {
-                        selected.stand_in(Some(wayne()));
-                    }
+                    selected.stand_in(Some(wayne()));
                     pages.write(WikiPageRequested { target });
                     reach.show(Place::Map(MapRail::Dossier));
                 }

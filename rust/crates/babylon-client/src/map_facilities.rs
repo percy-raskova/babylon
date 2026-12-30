@@ -123,12 +123,12 @@ impl FacilityInput<'_> {
             return;
         }
         let mut choice = target.clone();
-        if choice.group.kind == MapSymbol::FoodShortage {
-            if self.anchors.0.contains_key(&choice.group.county) {
-                choice.scope = choice.group.county.parse().ok();
-                if self.selected.county() != choice.scope {
-                    self.selected.stand_in(choice.scope);
-                }
+        if choice.group.kind == MapSymbol::FoodShortage
+            && self.anchors.0.contains_key(&choice.group.county)
+        {
+            choice.scope = choice.group.county.parse().ok();
+            if self.selected.county() != choice.scope {
+                self.selected.stand_in(choice.scope);
             }
         }
         self.active.0 = (self.active.0.as_ref() != Some(&choice)).then_some(choice);

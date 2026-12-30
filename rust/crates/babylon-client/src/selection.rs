@@ -11,6 +11,7 @@ use babylon_material_circuit::FinalDemandPrincipalId;
 use bevy::prelude::*;
 
 use crate::atlas::{County, CountyAtlas};
+use crate::class_graph::read;
 
 /// A thing in the game that isn't a place.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -37,6 +38,12 @@ impl Selection {
     #[must_use]
     pub const fn county(&self) -> Option<CountyGeoid> {
         self.county
+    }
+
+    /// The county the player looks into: the one they stand in, or the organization's own when they
+    /// stand in none.
+    pub(crate) fn place(&self) -> CountyGeoid {
+        self.county.unwrap_or_else(read::wayne)
     }
 
     /// Stands in `county`, or in none. What was picked in another county is let go.

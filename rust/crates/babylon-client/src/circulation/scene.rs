@@ -35,6 +35,7 @@ use crate::observer_map3d::CIRCULATION_LAYER;
 use crate::observer_theme as theme;
 use crate::observer_ui::ObserverViewport;
 use crate::orbit::OrbitRig;
+use crate::selection::Selection;
 use crate::tessellate::{self, Tessellation};
 
 /// The vertical field of view of the camera, in radians.
@@ -42,20 +43,44 @@ const FIELD_OF_VIEW: f32 = 0.453_785_6;
 /// The shape of the view the camera's distances are set for. A narrower one stands farther back.
 const SHAPE: f32 = 16.0 / 9.0;
 
-/// What the maps show.
+/// Whether the maps stand close to one place, or far enough back for the whole country.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Near(pub(super) bool);
+
+/// What the maps show.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum View {
-    #[default]
     Country,
-    /// The place whose books hold this county.
+    /// The place whose books hold the county the player stands in.
     Place(CountyGeoid),
 }
 
+/// What shows, worked out of how close the maps stand, where the player stands and what is read.
+#[derive(SystemParam)]
+pub(super) struct Showing<'w> {
+    near: Res<'w, Near>,
+    selected: Res<'w, Selection>,
+    pub(super) current: Res<'w, Current>,
+}
+
+impl Showing<'_> {
+    pub(super) fn is_changed(&self) -> bool {
+        self.near.is_changed() || self.selected.is_changed() || self.current.is_changed()
+    }
+
+    pub(super) fn view(&self) -> View {
+        View::of(*self.near, &self.selected, &self.current)
+    }
+}
+
 impl View {
-    /// What can show now. Without a reading no one knows which counties a place holds, so the
-    /// country shows bare.
-    fn shown(self, current: &Current) -> Self {
-        current.reading().map_or(Self::Country, |_| self)
+    /// Without a reading no one knows which counties a place holds, so the country shows bare.
+    pub(super) fn of(near: Near, selected: &Selection, current: &Current) -> Self {
+        current
+            .reading()
+            .filter(|_| near.0)
+            .and_then(|reading| reading.books.place_of(selected.place()))
+            .map_or(Self::Country, Self::Place)
     }
 
     /// Where the camera looks, its pitch and how far back it stands.
@@ -127,6 +152,8 @@ struct Workshop<'w, 's> {
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
 struct Orbit {
     rig: OrbitRig,
+    /// What it looks at.
+    view: View,
     held: bool,
 }
 
@@ -134,6 +161,7 @@ impl Default for Orbit {
     fn default() -> Self {
         Self {
             rig: framed(View::Country, SHAPE),
+            view: View::Country,
             held: false,
         }
     }
@@ -388,7 +416,7 @@ fn find_ways(
 
 /// Draws the picture of what shows.
 fn paint(
-    (current, view): (Res<Current>, Res<View>),
+    showing: Showing,
     (geography, atlas): (Option<Res<Geography>>, Option<Res<CountyAtlas>>),
     mut ways: ResMut<Ways>,
     old: Query<Entity, With<PicturePart>>,
@@ -399,11 +427,11 @@ fn paint(
     let (Some(geography), Some(atlas), Ok(root)) = (geography, atlas, shop.roots.single()) else {
         return;
     };
-    if !current.is_changed() && !view.is_changed() && !geography.is_added() {
+    if !showing.is_changed() && !geography.is_added() {
         return;
     }
-    let reading = current.reading();
-    let shown = view.shown(&current);
+    let reading = showing.current.reading();
+    let shown = showing.view();
     let mut there = false;
     for (entity, sheet, mut visible) in &mut sheets {
         there |= sheet.0 == shown;
@@ -548,7 +576,7 @@ fn steer(
 fn sync_camera(
     position: Navigation,
     (viewport, windows): (Res<ObserverViewport>, Query<&Window, With<PrimaryWindow>>),
-    (view, current): (Res<View>, Res<Current>),
+    showing: Showing,
     mut orbit: ResMut<Orbit>,
     mut cameras: Query<(&mut Camera, &mut Transform), With<CirculationCamera>>,
     mut scenes: Query<&mut Visibility, With<CirculationScene>>,
@@ -579,11 +607,13 @@ fn sync_camera(
             camera.viewport = Some(next);
         }
     }
+    let view = showing.view();
     let mut next = *orbit;
-    next.held &= !view.is_changed();
+    next.held &= next.view == view;
+    next.view = view;
     if !next.held {
         let aspect = rect.map_or(SHAPE, |rect| rect.width() / rect.height());
-        next.rig = framed(view.shown(&current), aspect);
+        next.rig = framed(view, aspect);
     }
     if *orbit != next {
         *orbit = next;
@@ -630,7 +660,8 @@ pub(super) fn pressed(
 /// Registers the scene.
 pub(super) fn install(app: &mut App) {
     app.init_resource::<Inks>()
-        .init_resource::<View>()
+        .init_resource::<Near>()
+        .init_resource::<Selection>()
         .init_resource::<Ways>()
         .init_resource::<PictureNames>()
         .init_resource::<Orbit>()
@@ -655,6 +686,7 @@ pub(super) fn install(app: &mut App) {
 
 #[cfg(test)]
 mod tests {
+    use super::super::reading::support as reading;
     use super::*;
     use babylon_kernel::economic_location::ForeignCounterpart;
 
@@ -706,10 +738,13 @@ mod tests {
 
     #[test]
     fn a_place_shows_only_once_its_counties_are_read() {
-        let place = View::Place(crate::class_graph::read::wayne());
-        assert_eq!(place.shown(&Current::default()), View::Country);
-        let read = Current::of(Ok(Reading::default()));
-        assert_eq!(place.shown(&read), place);
+        let read = Current::of(Ok(reading::reading()));
+        // Oakland keeps its books in Wayne's place in this reading.
+        let selected = Selection::of_county(Some(reading::county("26125")));
+        let shown = |near, current: &Current| View::of(Near(near), &selected, current);
+        assert_eq!(shown(true, &Current::default()), View::Country);
+        assert_eq!(shown(false, &read), View::Country);
+        assert_eq!(shown(true, &read), View::Place(reading::county("26163")));
     }
 
     #[test]

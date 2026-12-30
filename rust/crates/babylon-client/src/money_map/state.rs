@@ -651,6 +651,20 @@ impl Target {
     }
 }
 
+impl MoneyView {
+    /// Reads another scope from the start. Only the measure and the kind of picture stay.
+    fn start_over(&mut self, scope: &Scope, change: impl FnOnce(&mut Scope)) {
+        let mut scope = scope.clone();
+        change(&mut scope);
+        *self = Self {
+            scope: Some(scope),
+            diagram: self.diagram,
+            measure: self.measure,
+            ..default()
+        };
+    }
+}
+
 pub(super) fn activate(
     target: &Target,
     observed: &Observation,
@@ -689,38 +703,18 @@ pub(super) fn activate(
         Action::Compare(periods)
             if target.scope.context.tick > 1 && *periods != target.scope.periods =>
         {
-            let mut scope = target.scope.clone();
-            scope.periods = *periods;
             let selected = view.selected.take();
-            *view = MoneyView {
-                scope: Some(scope),
-                measure: view.measure,
-                diagram: view.diagram,
-                selected,
-                ..default()
-            };
+            view.start_over(&target.scope, |scope| scope.periods = *periods);
+            view.selected = selected;
         }
         Action::Group(group) if *group != target.scope.group => {
-            let mut scope = target.scope.clone();
-            scope.group = *group;
-            *view = MoneyView {
-                scope: Some(scope),
-                diagram: view.diagram,
-                measure: view.measure,
-                ..default()
-            };
+            view.start_over(&target.scope, |scope| scope.group = *group);
         }
         Action::Geography(delta) => return view.geography.navigate(*delta),
         Action::Diagram(diagram) => view.diagram = *diagram,
         Action::Measure(measure) if *measure != target.scope.measure => {
-            let mut scope = target.scope.clone();
-            scope.measure = *measure;
-            *view = MoneyView {
-                measure: *measure,
-                scope: Some(scope),
-                diagram: view.diagram,
-                ..default()
-            };
+            view.measure = *measure;
+            view.start_over(&target.scope, |scope| scope.measure = *measure);
         }
         Action::Select(key) if view.rows.iter().any(|row| &row.key == key) => {
             let next = ChosenLink::for_scope(&target.scope, key);

@@ -17,25 +17,16 @@ use bevy::prelude::*;
 use bevy::tasks::{self, IoTaskPool, Task, TaskPool};
 
 use super::ties::{self, People, Ties};
-use crate::class_graph::read::{self, ClassGraphKey};
+use crate::class_graph::read::ClassGraphKey;
 use crate::navigation::{ClassesPlate, Navigation, Perspective, WorldLive};
 use crate::observer::ObserverSession;
 use crate::observer_controls::FULL_VIEW_KEY;
 use crate::observer_io::{ObservationCache, ObserverSet};
 use crate::observer_ui::ObserverFrame;
+use crate::selection::Selection;
 
 /// The wait before a read asks again for payments that are still being written down, in seconds.
 const RETRY: f64 = 3.0;
-
-/// The county whose ties the plate shows: Wayne until a gate or the map opens another.
-#[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct WebCounty(pub(crate) CountyGeoid);
-
-impl Default for WebCounty {
-    fn default() -> Self {
-        Self(read::wayne())
-    }
-}
 
 /// Why no web shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -299,7 +290,7 @@ fn follow(
     session: Option<Res<ObserverSession>>,
     frame: Option<Res<ObserverFrame>>,
     cache: Option<Res<ObservationCache>>,
-    county: Res<WebCounty>,
+    selected: Res<Selection>,
     position: Navigation,
     mut reading: ResMut<TiesReading>,
     mut worker: ResMut<Worker>,
@@ -314,7 +305,7 @@ fn follow(
     if position.classes_plate() != Some(ClassesPlate::Ties) {
         return;
     }
-    let (key, refused) = match wanted(&session, &frame, county.0) {
+    let (key, refused) = match wanted(&session, &frame, selected.place()) {
         Some(Ok(key)) => (Some(key), None),
         Some(Err(refusal)) => (None, Some(Err(refusal))),
         None => (None, None),
@@ -376,7 +367,7 @@ fn ask(reading: &TiesReading, worker: &mut Worker, cache: Option<&ObservationCac
 }
 
 pub(super) fn install(app: &mut App) {
-    app.init_resource::<WebCounty>()
+    app.init_resource::<Selection>()
         .init_resource::<TiesReading>()
         .init_resource::<Worker>()
         .add_systems(

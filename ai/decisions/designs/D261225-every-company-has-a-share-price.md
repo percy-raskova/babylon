@@ -5,7 +5,7 @@ status = "accepted"
 decided_by = "claude: piece 1 of the money markets design; Percy picked all five pieces on 2026-12-25"
 issue = "PER-393"
 open = []
-readings = ["The whole of the last year's rise is what buyers count on: the design said booms run about half over what profit bears, and with it the whole market runs up to a third over in a game of 76 turns", "The limit of twice and half came after the first long game, where a small company that began to earn again ran to eight times what its profit bears"]
+readings = ["The whole of the last year's rise is what buyers count on: the design said booms run about half over what profit bears, and with it the whole market runs up to a third over in a game of 76 turns", "A first price stood on a quarter that held two opening losses until 2026-12-30: one company rose 3,284 per cent in turn 4", "The limit of twice and half came after the first long game, where a small company that began to earn again ran to eight times what its profit bears"]
 approves = []
 changes = []
 +++
@@ -33,8 +33,10 @@ taxes as the workplaces' books hold them.
 R3. WHAT THEY ASK. One part in nineteen of their money a year. The loan rate, 4.21 per cent, is most of it, and the rest
 is for their risk. Nothing moves the loan rate yet.
 
-R4. THE PRICE is what they expect over what they ask. It is never under a tenth of the books, what the plants would fetch
-sold off, and never under nothing.
+R4. THE PRICE is what they expect over what they ask. It is never under 35 per cent of the books, what the plants would
+fetch sold off, and never under nothing. That is what plant, property and equipment recovers of its cost less wear when
+a firm is liquidated (Kermani and Ma, "Asset Specificity of Non-Financial Firms", NBER Working Paper 27642, 2020). It
+stood at a tenth, by design and without a source, until 2026-12-30.
 
 R5. HOPE. Buyers remember the price over the last year. As far as today's price stands over that memory, they pay that
 much more next period, and as far as it stands under, that much less. So a rise feeds itself until profit stops keeping
@@ -42,7 +44,10 @@ up, and then the fall feeds itself too. Nobody starts a boom and nobody ends one
 twice what R4 gives, or under half of it. That is Fischer Black's measure of a market that works: prices "within a
 factor of 2 of value" ("Noise", 1986, p. 533). Bouchaud and others (2017) find that prices turn back at about there.
 
-R6. THE OPENING. The market opens at the third close, when there is a quarter of profits to go by.
+R6. THE OPENING. The market opens at the fifth close, when there is a quarter of profits to go by: the third, fourth and
+fifth. The first two are no part of any company's record. The game is still finding its level in them: restaurants
+and hotels lose money in both and earn from the third on. With the two in the record (until 2026-12-30) such a company
+opened at what its plants would fetch and cost thirty times as much a turn later, at its first profit.
 
 R7. THE INDEX opens at 10,000. It moves as the hundred companies do that were dearest at the close before, all their
 shares counted.

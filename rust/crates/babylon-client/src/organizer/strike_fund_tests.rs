@@ -393,7 +393,7 @@ fn each_ask_states_the_readiness_it_needs_against_the_site_after_the_fade() {
 mod doctrine_tests;
 
 #[path = "strike_sites_tests.rs"]
-mod strike_sites_tests;
+pub(crate) mod strike_sites_tests;
 
 #[path = "contact_tests.rs"]
 mod contact_tests;

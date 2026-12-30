@@ -1098,6 +1098,44 @@ fn fixture_based_native_decided_page() {
     });
 }
 
+/// Bargaining on a won contract: the news that it opens, and the boards that lead to our order.
+#[test]
+#[ignore = "requires task-owned native X11 renderer and explicit evidence directory"]
+fn fixture_based_native_bargaining() {
+    use super::closing_report_tests::strike_fund_tests::strike_sites_tests as fixture;
+    let mut steps = VecDeque::from([
+        Step::Size(UVec2::new(1366, 768), false),
+        Step::GodMode(GodMode::Off),
+        Step::Tour(true),
+        Step::Named("Skip [Esc]", Activation::Keyboard),
+        Step::Tour(false),
+        Step::Capture("1366x768-bargaining-news".into()),
+    ]);
+    for (name, reading) in [
+        ("organize", OrganizerInspector::OrganizeSites),
+        ("strike", OrganizerInspector::StrikeSites),
+    ] {
+        steps.extend([
+            Step::Organizer(OrganizerAction::Inspect(reading), Activation::Pointer),
+            Step::Inspector(reading),
+        ]);
+        for (index, y) in [0.0, 400.0].iter().enumerate() {
+            steps.push_back(Step::Scroll(*y));
+            steps.push_back(Step::Capture(format!(
+                "1366x768-bargaining-{name}-{}",
+                index + 1
+            )));
+        }
+        steps.extend([
+            Step::Organizer(OrganizerAction::CloseInspector, Activation::Pointer),
+            Step::Inspector(OrganizerInspector::Closed),
+        ]);
+    }
+    run_capture_with(steps, &["26"], |client| {
+        fixture::bargaining(client.view.as_mut().expect("the fixture view"));
+    });
+}
+
 fn run_capture(steps: VecDeque<Step>, states: &[&str]) {
     run_capture_with(steps, states, |_| {});
 }

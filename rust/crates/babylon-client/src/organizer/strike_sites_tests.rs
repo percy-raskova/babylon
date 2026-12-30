@@ -172,6 +172,37 @@ fn fixture(
     app
 }
 
+/// Bargaining opens on the view's next order, at a county workplace whose raise we won and may ask for again.
+pub(crate) fn bargaining(view: &mut OrganizerView) {
+    view.strike = Some(notice(None));
+    fund(view, Some(200));
+    view.other_strike_workplaces = vec![ELSEWHERE];
+    view.strike_forecast = vec![losing(), winning()];
+    view.county_workplaces = vec![OrganizerCountyWorkplace {
+        workplace: ELSEWHERE,
+        label: "Wayne County Mills".into(),
+    }];
+    view.won_contracts = vec![OrganizationContract {
+        from_period: 1,
+        last_period: view.period + 2,
+        ..OrganizationContract::won(ELSEWHERE.site_id, ELSEWHERE.unit_id, 1, 1_250_000)
+            .expect("one term")
+    }];
+}
+
+/// The scene that the native capture draws opens bargaining on the next order.
+#[test]
+fn the_bargaining_scene_opens_bargaining_now() {
+    let mut app = both();
+    let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+    bargaining(client.view.as_mut().expect("the campaign"));
+    let news = dispatch_at(&mut app, 3);
+    assert!(
+        news.contains("BARGAINING OPENS at Wayne County Mills in period 4."),
+        "{news}"
+    );
+}
+
 fn both() -> App {
     fixture(
         Some(notice(None)),

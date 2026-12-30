@@ -7,6 +7,7 @@ mod company_decision;
 mod county_books;
 mod government;
 mod household;
+mod money_use;
 mod rent_reader;
 mod saved_readings;
 mod saved_view;
@@ -17,6 +18,7 @@ pub use bills::{AllBillsReading, BillStanding, SiteBillsReading};
 pub(crate) use closing_view::{ClosedView, ClosingPeriod, GameViews, ViewFounding};
 pub use county_books::CountyBooks;
 pub use household::HouseholdPeriodReport;
+pub use money_use::MoneyUseReading;
 pub use saved_readings::{FrameEvidence, SavedReadings, SiteReadings};
 pub use saved_view::{Keeper, SavedView, SavedViews, Wanted};
 pub use site_procurement::{

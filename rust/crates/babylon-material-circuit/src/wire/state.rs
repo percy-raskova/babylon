@@ -19,10 +19,10 @@ use crate::MaterialCatalog;
 use crate::{
     CapacityRow, CorridorCapacity, CorridorId, EquipmentDefinitionId, EquipmentPosition,
     FreightLotId, GoodId, IndustryFrontier, InputOutputCoefficient, InventoryRow, LaborCapacityRow,
-    LaborCoefficient, MaterialCircuitError, MaterialCircuitState, OrderAccessMode, OrderId,
-    OrderRow, ProcessGround, ProcessId, ProcessOutput, ProcessTechnique, ProductionCommitment,
-    RouteId, RouteStage, RouteStageCapacity, RoutedFreightLot, SiteId, SiteLogisticsNode,
-    SupplierRoute, UnitId, MAX_MATERIAL_CIRCUIT_ROWS,
+    LaborCoefficient, MachineSize, MaterialCircuitError, MaterialCircuitState, OrderAccessMode,
+    OrderId, OrderRow, ProcessGround, ProcessId, ProcessOutput, ProcessTechnique,
+    ProductionCommitment, RouteId, RouteStage, RouteStageCapacity, RoutedFreightLot, SiteId,
+    SiteLogisticsNode, SupplierRoute, UnitId, MAX_MATERIAL_CIRCUIT_ROWS,
 };
 use babylon_kernel::content_digest;
 
@@ -63,6 +63,9 @@ pub const MATERIAL_CIRCUIT_LIFECYCLE_BILLS_TECHNIQUES_STATE_SCHEMA_VERSION: u16 
 /// Each version from 22 to 34 with the public debt books (ADR362) as the frame's last tail, after the
 /// techniques' rows: the versions without the books in rising order become 35 to 46.
 pub const MATERIAL_CIRCUIT_FIRST_DEBT_STATE_SCHEMA_VERSION: u16 = 35;
+/// Each version from 22 to 46 with the sizes the businesses mean to have (ADR463) as the frame's last tail, after the
+/// debt books: 25 more, so 22 becomes 47 and 46 becomes 71.
+pub const MATERIAL_CIRCUIT_SIZES_STATE_SCHEMA_VERSIONS: u16 = 25;
 /// The versions without debt books, in the order their versions with the books follow 34.
 const VERSIONS_WITHOUT_DEBT: [u16; 12] = [22, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34];
 fn state_version(state: &MaterialCircuitState) -> u16 {
@@ -79,10 +82,21 @@ fn state_version(state: &MaterialCircuitState) -> u16 {
                 || !position.grounds.is_empty()
         },
     });
-    if debt {
-        with_debt(version)
-    } else {
+    let version = if debt { with_debt(version) } else { version };
+    if state.capacity_reservations.equipment.sizes.is_empty() {
         version
+    } else {
+        version + MATERIAL_CIRCUIT_SIZES_STATE_SCHEMA_VERSIONS
+    }
+}
+
+/// The version without the sizes of a version, and whether it has them.
+fn split_sizes(version: u16) -> (u16, bool) {
+    let last = MATERIAL_CIRCUIT_FIRST_DEBT_STATE_SCHEMA_VERSION + 11;
+    if version > last {
+        (version - MATERIAL_CIRCUIT_SIZES_STATE_SCHEMA_VERSIONS, true)
+    } else {
+        (version, false)
     }
 }
 
@@ -711,6 +725,13 @@ fn encode_canonical_state(
             super::debt::append(&mut output, &economy.financial.debt_books)?;
         }
     }
+    let sizes = &canonical.capacity_reservations.equipment.sizes;
+    if !sizes.is_empty() {
+        append_rows(&mut output, sizes, |b, row| {
+            b.extend_from_slice(&row.process_id.as_bytes());
+            b.extend_from_slice(&row.units.to_be_bytes());
+        })?;
+    }
     Ok(output)
 }
 
@@ -855,7 +876,8 @@ pub fn decode_material_circuit_state_for_encoding(
         return Err(MaterialCircuitError::WireDomain);
     }
     let version = cursor.u16()?;
-    let (without_debt, debt) = split_debt(version);
+    let (without_sizes, sizes) = split_sizes(version);
+    let (without_debt, debt) = split_debt(without_sizes);
     let Extensions {
         programs,
         bills,
@@ -896,6 +918,14 @@ pub fn decode_material_circuit_state_for_encoding(
                 return Err(MaterialCircuitError::WireNoncanonical)
             }
         }
+    }
+    if sizes {
+        state.capacity_reservations.equipment.sizes = decode_rows(&mut cursor, |bytes| {
+            Ok(MachineSize {
+                process_id: ProcessId::from_bytes(bytes.array()?),
+                units: bytes.u64()?,
+            })
+        })?;
     }
     cursor.finish()?;
     if state_version(&state) != version {

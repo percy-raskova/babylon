@@ -56,11 +56,21 @@ pub(crate) fn read(
             tick_hash,
         ),
     };
-    let Some(report) = response.map_err(journal_error)? else {
-        return Ok("No parent company was recorded for this site.".into());
+    let report = match response {
+        Ok(Some(report)) => report,
+        Ok(None) => return Ok("No parent company was recorded for this site.".into()),
+        Err(ObserverEconomyError::CompanyPortfoliosNotCaptured) => {
+            return Ok(EACH_FOR_ITSELF.into());
+        }
+        Err(error) => return Err(journal_error(error)),
     };
     committed_reading(&report, context, foundation, tick_hash, subject)
 }
+
+/// What the page says where each business judges for itself (ADR463) and its company ranks nothing.
+const EACH_FOR_ITSELF: &str = "The company doesn't share out money for machines. Each of its workplaces puts its own \
+profit where it earns most in a year: more machines, machines that save labor, or its owners' pockets.\n\
+Each workplace's page says what it did and why.";
 
 fn journal_error(error: ObserverEconomyError) -> JournalError {
     match error {
@@ -369,6 +379,16 @@ mod tests {
                 "From the company itself, up to  $0.00",
             ],
         );
+    }
+
+    #[test]
+    fn where_each_business_judges_for_itself_the_page_ranks_nothing() {
+        assert!(
+            super::EACH_FOR_ITSELF.starts_with("The company doesn't share out money for machines.")
+        );
+        for word in ["highest rate", "Place by that rate", "order"] {
+            assert!(!super::EACH_FOR_ITSELF.contains(word));
+        }
     }
 
     #[test]

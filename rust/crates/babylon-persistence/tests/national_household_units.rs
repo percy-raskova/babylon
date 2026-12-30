@@ -68,6 +68,8 @@ mod first_periods;
 mod household_accounts;
 #[path = "support/household_services.rs"]
 mod household_services;
+#[path = "support/machine_orders.rs"]
+mod machine_orders;
 #[path = "support/money_by_holder.rs"]
 mod money_by_holder;
 #[path = "support/money_circuit.rs"]
@@ -80,6 +82,8 @@ mod provider_plans;
 mod public_accounts;
 #[path = "support/region_politics.rs"]
 mod region_politics;
+#[path = "support/region_trades.rs"]
+mod region_trades;
 #[path = "support/reproduction.rs"]
 mod reproduction;
 #[path = "support/shared_custom_count.rs"]
@@ -1678,7 +1682,8 @@ fn counted(period: &BenchPeriod) -> [u64; 8] {
             | AdjustmentReceipt::DeliveryPayment(_)
             | AdjustmentReceipt::RestockSizing(_)
             | AdjustmentReceipt::Bill(_)
-            | AdjustmentReceipt::PublicDebt(_) => continue,
+            | AdjustmentReceipt::PublicDebt(_)
+            | AdjustmentReceipt::MoneyUse(_) => continue,
         };
         counts[at] += 1;
     }
@@ -3513,8 +3518,12 @@ fn captured_game_with_orders_given() -> CapturedEconomicCatalog {
     )
 }
 
+/// The game's defines with what a run asks to change: `BABYLON_TICK_BILLS` is `on` or `off`; `BABYLON_TICK_GROWTH` is
+/// `off`, or the least return, the most let go and the most added of growth out of surplus (ADR463), in basis points,
+/// as `1000,25,100`.
 fn game_defines() -> Vec<u8> {
     let defines = with_bills_asked(RecordedWorld::Game.defines(OPENING_GAME));
+    let defines = with_growth_asked(defines);
     let defines = match std::env::var("BABYLON_TICK_STOCKS").as_deref() {
         Ok("off") => without_stocks_by_trade(&defines),
         Ok("supplies") => with_supplies_alone(&defines),
@@ -3622,6 +3631,31 @@ fn removing_trade_stocks_keeps_the_other_tables_and_their_notes_byte_for_byte() 
         without_stocks_by_trade(source.as_bytes()),
         format!("{before}{after}").into_bytes()
     );
+}
+
+/// The defines with the terms of growth out of surplus that `BABYLON_TICK_GROWTH` asks for, or without its table.
+fn with_growth_asked(defines: Vec<u8>) -> Vec<u8> {
+    let Ok(asked) = std::env::var("BABYLON_TICK_GROWTH") else {
+        return defines;
+    };
+    let defines = String::from_utf8(defines).expect("the game's defines are text");
+    let start = defines
+        .find("[growth_out_of_surplus]\n")
+        .expect("the game gives the terms of growth");
+    let end = start + defines[start..].find("\n\n").expect("a table follows") + 1;
+    let table = if asked == "off" {
+        String::new()
+    } else {
+        let terms: Vec<&str> = asked.split(',').collect();
+        let [least, let_go, added] = terms[..] else {
+            panic!("BABYLON_TICK_GROWTH is off or three numbers, not {asked}");
+        };
+        format!(
+            "[growth_out_of_surplus]\nevidence_class = \"Designed\"\nleast_yearly_return_bps = {least}\n\
+             most_let_go_bps = {let_go}\nmost_added_bps = {added}\nusual_use_bps = 8000\n"
+        )
+    };
+    format!("{}{table}{}", &defines[..start], &defines[end..]).into_bytes()
 }
 
 fn captured_from(defines: &[u8]) -> CapturedEconomicCatalog {

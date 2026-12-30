@@ -1,4 +1,5 @@
 //! Cash-limited ordinary purchases; replacement and expansion are decision evidence.
+use super::growth::{MoneyUse, MoneyUseReceipt};
 use super::makers::Makers;
 use super::InvestmentPolicy;
 use super::InvestmentReceipt;
@@ -68,6 +69,15 @@ fn aim(
 fn at_its_bound_and_sold(planned: u64, capacity: u64, unsold: u64, buffer: u64) -> bool {
     super::surplus::at_bound(planned, capacity) && unsold <= buffer
 }
+/// The machines a process has installed with service left.
+fn standing_units(position: &EquipmentPosition, process: ProcessId) -> Result<u64> {
+    sum(
+        position.cohorts[super::cohorts_for(&position.cohorts, process)]
+            .iter()
+            .filter(|cohort| cohort.remaining_service_batches > 0)
+            .map(|cohort| cohort.units),
+    )
+}
 /// The whole machines a surplus pays for at a price; none at no price or no surplus.
 fn machines_paid_for(surplus: i128, price: Currency) -> Result<u64> {
     if surplus <= 0 || price.micro_units() <= 0 {
@@ -117,6 +127,10 @@ struct Evidence {
     ahead: Option<u64>,
     /// Where the market policy lets a business mechanize (PER-388), each site's wage of an hour of each labour.
     wages: Option<BTreeMap<(SiteId, UnitId), i128>>,
+    /// What growth out of surplus reads, where the market policy asks for it (ADR463).
+    prospects: Option<super::growth::Prospects>,
+    /// What each business did with its money, in the order the purchase decisions read them (ADR463).
+    uses: Vec<MoneyUseReceipt>,
 }
 impl Evidence {
     /// The price a machine is reckoned at before a maker is chosen: the one posted by the first maker the buyer
@@ -133,6 +147,28 @@ impl Evidence {
                 .get(&(p.supplier_site_id, want.1, want.2))
                 .copied(),
         }
+    }
+    /// What a process's plan, its machines and its product say of how far it may reach.
+    fn reach(
+        &self,
+        position: &EquipmentPosition,
+        p: &InvestmentPolicy,
+        (site, d): (SiteId, &super::EquipmentDefinition),
+        rate: &MachineRate,
+    ) -> Result<Reach> {
+        let plan = self.plans.get(&p.process_id);
+        let output = self
+            .outputs
+            .get(&p.process_id)
+            .ok_or(MaterialCircuitError::EquipmentInvariant)?;
+        Ok(Reach {
+            site,
+            planned: plan.map_or(0, |r| r.planned_batches),
+            capacity: super::surplus::runs(&position.cohorts, p.process_id, rate)?,
+            output: (site, output.good_id, output.unit_id),
+            buffer: plan.map_or(0, |r| r.output_buffer),
+            price: self.reckoning_price(p, (site, d.equipment_good_id, d.equipment_unit_id)),
+        })
     }
     /// The machines a process aims at beyond its plan's: as many as its site's net income of the period pays
     /// for at `price`, after the site's processes before it, where the process stands at its bound and sold
@@ -154,13 +190,20 @@ impl Evidence {
     /// Whether a process stands at its equipment's bound and its output on hand above its accepted orders is
     /// within its buffer.
     fn sold_at_bound(&self, reach: &Reach) -> bool {
-        let unsold = self
-            .observed_stock
+        at_its_bound_and_sold(
+            reach.planned,
+            reach.capacity,
+            self.unsold(reach),
+            reach.buffer,
+        )
+    }
+    /// A process's output on hand above its accepted orders.
+    fn unsold(&self, reach: &Reach) -> u64 {
+        self.observed_stock
             .get(&reach.output)
             .copied()
             .unwrap_or(0)
-            .saturating_sub(self.accepted.get(&reach.output).copied().unwrap_or(0));
-        at_its_bound_and_sold(reach.planned, reach.capacity, unsold, reach.buffer)
+            .saturating_sub(self.accepted.get(&reach.output).copied().unwrap_or(0))
     }
     /// A site's net income of the closed period not yet spent on machines: what a step (PER-388) and then the
     /// reach past the plan (PER-379) draw on.
@@ -174,7 +217,8 @@ impl Evidence {
     }
     /// Considers a step along a process's range where the market policy lets a business mechanize (PER-388):
     /// where it pays and the site's surplus left covers its machines, the surplus pays them and the step is
-    /// recorded pending in `position`.
+    /// recorded pending in `position`. Where the policy also asks for growth out of surplus (ADR463), `aim` weighs the
+    /// step against the business's other uses of its money instead.
     fn mechanize(
         &mut self,
         (catalog, costs): (&MaterialCatalog, &CostClose),
@@ -182,19 +226,36 @@ impl Evidence {
         (process, definition): (ProcessId, &super::EquipmentDefinition),
         reach: &Reach,
     ) -> Result<()> {
-        let Some(wages) = &self.wages else {
+        if self.prospects.is_some() {
             return Ok(());
+        }
+        if let Some(step) = self.step(catalog, position, (process, definition), reach, 0)? {
+            let left = self.surplus_left(costs, reach.site)?;
+            if step.cost <= *left {
+                *left -= step.cost;
+                super::mechanize::record(position, process, step.factor_ppb);
+            }
+        }
+        Ok(())
+    }
+    /// The step a process may take along its range, where the market policy lets a business mechanize and it pays; the
+    /// money of its batches is out `turnover` turns, in ten-thousandths.
+    fn step(
+        &self,
+        catalog: &MaterialCatalog,
+        position: &EquipmentPosition,
+        (process, definition): (ProcessId, &super::EquipmentDefinition),
+        reach: &Reach,
+        turnover: i128,
+    ) -> Result<Option<super::mechanize::Step>> {
+        let Some(wages) = &self.wages else {
+            return Ok(None);
         };
         let candidate = super::mechanize::Candidate {
             process,
             definition,
             planned: reach.planned,
-            installed: sum(
-                position.cohorts[super::cohorts_for(&position.cohorts, process)]
-                    .iter()
-                    .filter(|cohort| cohort.remaining_service_batches > 0)
-                    .map(|cohort| cohort.units),
-            )?,
+            installed: standing_units(position, process)?,
             wage: catalog
                 .labor_coefficients
                 .binary_search_by_key(&process, |row| row.process_id)
@@ -205,20 +266,121 @@ impl Evidence {
                         .copied()
                 }),
             price: reach.price,
+            turnover,
         };
-        if let Some((factor, cost)) = super::mechanize::step_of(catalog, position, &candidate)? {
-            let left = self.surplus_left(costs, reach.site)?;
-            if cost <= *left {
-                *left -= cost;
-                super::mechanize::record(position, process, factor);
-            }
-        }
-        Ok(())
+        super::mechanize::step_of(catalog, position, &candidate)
+    }
+    /// A site's cash above what it owes on bills, its equipment policy's floor and its need of a period: what it may
+    /// buy machines with.
+    fn free_cash(&self, book: &MonetaryBook, site: SiteId, p: &InvestmentPolicy) -> Result<i128> {
+        let cash = book.cash(AccountId::Site(site))?.micro_units();
+        Ok(self
+            .owing
+            .after_bills(site, cash)
+            .saturating_sub(p.cash_floor.micro_units())
+            .saturating_sub(self.need.get(&site).copied().unwrap_or(0))
+            .max(0))
     }
     /// The machines a process aims to hold: those its plan needs, or its replacement target where that is more,
     /// and no more than the policy's most machines unless the market policy sets that ceiling aside.
     fn target(&self, planned: u64, rate: &MachineRate, p: &InvestmentPolicy) -> Result<u64> {
         aim(self.without_ceiling, planned, rate, p)
+    }
+    /// The machines a process aims to hold and the most of them it replaces: `target`'s, and where the market policy
+    /// asks for growth out of surplus (ADR463), what the best use of its money of a year makes of them: more of the same
+    /// machines, a step of machines that save labour, or fewer.
+    fn aim(
+        &self,
+        catalog: &MaterialCatalog,
+        (position, definition): (&EquipmentPosition, &super::EquipmentDefinition),
+        p: &InvestmentPolicy,
+        reach: &Reach,
+        book: &MonetaryBook,
+    ) -> Result<super::growth::Aim> {
+        let aim = crate::technique::aim(catalog, position, p.process_id, definition)?;
+        let rate = crate::technique::rate(catalog, position, p.process_id, definition)?;
+        let usual = super::growth::Aim {
+            target: self.target(reach.planned, &aim, p)?,
+            replacement: p.replacement_target_units,
+            size: p.replacement_target_units,
+            step: None,
+            weighed: None,
+        };
+        let Some(prospects) = &self.prospects else {
+            return Ok(usual);
+        };
+        let sales = match (
+            self.offers.get(&reach.output),
+            self.outputs.get(&p.process_id),
+        ) {
+            (Some(price), Some(output)) => Some(
+                price
+                    .micro_units()
+                    .checked_mul(i128::from(output.quantity_per_batch))
+                    .ok_or(MaterialCircuitError::Arithmetic)?,
+            ),
+            _ => None,
+        };
+        let Some(yearly) = prospects.yearly_return_bps(
+            (p.process_id, reach.site),
+            &rate,
+            definition.service_batches_per_unit,
+            (sales, reach.price.map(Currency::micro_units)),
+            (reach.planned, reach.capacity),
+        )?
+        else {
+            return Ok(usual);
+        };
+        let standing = super::growth::Standing {
+            process: p.process_id,
+            period: self.period,
+            size: position
+                .sizes
+                .binary_search_by_key(&p.process_id, |row| row.process_id)
+                .map_or(p.replacement_target_units, |index| {
+                    position.sizes[index].units
+                }),
+            installed: standing_units(position, p.process_id)?,
+            needed: aim.units_for(reach.planned)?,
+            sold: self.unsold(reach) <= reach.buffer,
+        };
+        let steered = super::growth::steer(prospects.terms, yearly, &standing)?;
+        let process = (p.process_id, definition);
+        let turnover = prospects.turnover(reach.site);
+        let Some(step) = self.step(catalog, position, process, reach, turnover)? else {
+            return Ok(steered);
+        };
+        let rival = if steered.size > standing.size {
+            yearly
+        } else {
+            i128::from(prospects.terms.least_yearly_return_bps)
+        };
+        let weighed = |chosen| {
+            steered.weighed.map(|weighed| super::growth::Weighed {
+                chosen,
+                step: Some(step.yearly_bps),
+                ..weighed
+            })
+        };
+        if step.yearly_bps < rival || step.cost > self.free_cash(book, reach.site, p)? {
+            let chosen = steered
+                .weighed
+                .map_or(MoneyUse::Keep, |weighed| weighed.chosen);
+            return Ok(super::growth::Aim {
+                weighed: weighed(chosen),
+                ..steered
+            });
+        }
+        // The step's machines run what those it means to have run now.
+        let then = MachineRate::new(definition, step.factor_ppb)?;
+        let size = then.units_for(rate.capacity(&[(standing.size, u64::MAX)])?)?;
+        Ok(super::growth::Aim {
+            target: size.max(then.units_for(reach.planned)?),
+            replacement: standing.size,
+            size,
+            step: Some(step.factor_ppb),
+            weighed: weighed(MoneyUse::SaveLabor),
+        })
     }
     fn new(
         catalog: &MaterialCatalog,
@@ -282,7 +444,10 @@ impl Evidence {
             } else {
                 None
             },
+            prospects: None,
+            uses: Vec::new(),
         };
+        result.prospects = super::growth::Prospects::read(catalog, state, &result.offers)?;
         if super::makers::asked_for(catalog) {
             result.makers = Some(Makers::read(catalog, state, content, &result.offers, shut)?);
         }
@@ -359,7 +524,7 @@ impl Evidence {
 fn asked(
     without_ceiling: bool,
     p: &InvestmentPolicy,
-    target: u64,
+    (target, replaced): (u64, u64),
     held: u64,
 ) -> Result<(u64, u64)> {
     let most = if without_ceiling {
@@ -367,7 +532,7 @@ fn asked(
     } else {
         p.maximum_purchase_per_period
     };
-    let replacement = p.replacement_target_units.saturating_sub(held).min(most);
+    let replacement = replaced.saturating_sub(held).min(most);
     let expansion = target
         .saturating_sub(
             held.checked_add(replacement)
@@ -406,6 +571,10 @@ pub(crate) struct PlanNeed {
     /// The price of every machine the plans run and the workplace does not hold (ADR382), those that wore out or
     /// are about to with those it wants more.
     pub lacked: i128,
+    /// The price of the machines the workplace lets go at this close and will not replace (ADR463).
+    pub let_go: i128,
+    /// The price of the machines that wear out in a year where the workplace runs all it has (ADR463).
+    pub year: i128,
     /// The most of its equipment policies' cash floors.
     pub floor: Currency,
 }
@@ -434,7 +603,9 @@ pub(crate) fn plan_needs(
     state: &MaterialCircuitState,
 ) -> Result<BTreeMap<SiteId, PlanNeed>> {
     let mut needs = BTreeMap::new();
-    let Some(content) = catalog.equipment_content() else {
+    let (Some(content), CircuitAccounting::Monetary(economy)) =
+        (catalog.equipment_content(), &state.accounting)
+    else {
         return Ok(needs);
     };
     let withdrawn: BTreeSet<OrderId> = match state.period.checked_sub(1) {
@@ -456,23 +627,26 @@ pub(crate) fn plan_needs(
     )?;
     for p in &content.investment_policies {
         let (b, d) = content.definition(p.process_id)?;
-        let planned = evidence
-            .plans
-            .get(&p.process_id)
-            .map_or(0, |r| r.planned_batches);
         let aim = crate::technique::aim(catalog, position, p.process_id, d)?;
-        let target = evidence.target(planned, &aim, p)?;
         let rate = crate::technique::rate(catalog, position, p.process_id, d)?;
+        let reach = evidence.reach(position, p, (b.site_id, d), &rate)?;
+        let planned = reach.planned;
+        let super::growth::Aim {
+            target,
+            replacement: replaced,
+            size,
+            weighed,
+            ..
+        } = evidence.aim(catalog, (position, d), p, &reach, &economy.book)?;
         let held = evidence.position(content, (&position.cohorts, &rate), p, target)?;
-        let (replacement, expansion) = asked(evidence.without_ceiling, p, target, held.total)?;
-        let capacity = super::surplus::runs(&position.cohorts, p.process_id, &rate)?;
-        let bound = super::surplus::at_bound(planned, capacity);
+        let (replacement, expansion) =
+            asked(evidence.without_ceiling, p, (target, replaced), held.total)?;
+        let bound = super::surplus::at_bound(planned, reach.capacity);
         let runs = aim.units_for(planned)?;
-        let lacked = lacked_by_plan((runs, bound), held.total, replacement, expansion);
-        let want = (b.site_id, d.equipment_good_id, d.equipment_unit_id);
-        let price = evidence
-            .reckoning_price(p, want)
-            .map_or(0, |price| price.micro_units().max(0));
+        // What it adds past what it replaces is saved for as well, whatever its plan runs (ADR463).
+        let added = size.saturating_sub(replaced).min(expansion);
+        let lacked = lacked_by_plan((runs, bound), held.total, replacement, expansion).max(added);
+        let price = reach.price.map_or(0, |price| price.micro_units().max(0));
         let cost = |units: u64| {
             i128::from(units)
                 .checked_mul(price)
@@ -481,6 +655,8 @@ pub(crate) fn plan_needs(
         let row = needs.entry(b.site_id).or_insert(PlanNeed {
             expansion: 0,
             lacked: 0,
+            let_go: 0,
+            year: 0,
             floor: p.cash_floor,
         });
         row.expansion = row
@@ -490,6 +666,20 @@ pub(crate) fn plan_needs(
         row.lacked = row
             .lacked
             .checked_add(cost(lacked)?)
+            .ok_or(MaterialCircuitError::Arithmetic)?;
+        let let_go = weighed.map_or(0, |weighed| weighed.size_before.saturating_sub(size));
+        row.let_go = row
+            .let_go
+            .checked_add(cost(let_go)?)
+            .ok_or(MaterialCircuitError::Arithmetic)?;
+        // Batches in a year over the batches a machine lasts, each machine at its price.
+        let year = cost(reach.capacity)?
+            .checked_mul(super::growth::PERIODS_PER_YEAR)
+            .ok_or(MaterialCircuitError::Arithmetic)?
+            / i128::from(d.service_batches_per_unit).max(1);
+        row.year = row
+            .year
+            .checked_add(year)
             .ok_or(MaterialCircuitError::Arithmetic)?;
         row.floor = row.floor.max(p.cash_floor);
     }
@@ -512,47 +702,47 @@ fn decision(
     portfolios: &CompanyInvestment,
 ) -> Result<InvestmentReceipt> {
     let (b, d) = content.definition(p.process_id)?;
-    let plan = evidence.plans.get(&p.process_id);
-    let planned = plan.map_or(0, |r| r.planned_batches);
-    let buffer = plan.map_or(0, |r| r.output_buffer);
-    let output = evidence
-        .outputs
-        .get(&p.process_id)
-        .ok_or(MaterialCircuitError::EquipmentInvariant)?;
-    let key = (b.site_id, output.good_id, output.unit_id);
     let machine = (d.equipment_good_id, d.equipment_unit_id);
     let rate = crate::technique::rate(catalog, position, p.process_id, d)?;
-    let reach = Reach {
-        site: b.site_id,
-        planned,
-        capacity: super::surplus::runs(&position.cohorts, p.process_id, &rate)?,
-        output: key,
-        buffer,
-        price: evidence.reckoning_price(p, (b.site_id, machine.0, machine.1)),
-    };
+    let reach = evidence.reach(position, p, (b.site_id, d), &rate)?;
+    let (planned, buffer, key) = (reach.planned, reach.buffer, reach.output);
     // A step along the process's range is paid from the surplus first (PER-388); the target then aims at its
     // machines.
     evidence.mechanize((catalog, costs), position, (p.process_id, d), &reach)?;
-    let target = evidence
-        .target(
-            planned,
-            &crate::technique::aim(catalog, position, p.process_id, d)?,
-            p,
-        )?
+    let super::growth::Aim {
+        target,
+        replacement: replaced,
+        size,
+        step,
+        weighed,
+    } = evidence.aim(catalog, (position, d), p, &reach, book)?;
+    let used = weighed.map(|w| w.receipt(evidence.period, (p.process_id, b.site_id), size));
+    evidence.uses.extend(used);
+    if let Some(factor) = step {
+        super::mechanize::record(position, p.process_id, factor);
+    }
+    if evidence.prospects.is_some() {
+        super::growth::record(position, p.process_id, size);
+    }
+    let target = target
         .checked_add(evidence.rise(costs, &reach)?)
         .ok_or(MaterialCircuitError::Arithmetic)?;
     let position = evidence.position(content, (&position.cohorts, &rate), p, target)?;
-    let (replacement, requested) = asked(evidence.without_ceiling, p, target, position.total)?;
-    let (eligible, fraction) = earnings(evidence.from_fund, p, costs, b.site_id)?;
+    let (replacement, requested) = asked(
+        evidence.without_ceiling,
+        p,
+        (target, replaced),
+        position.total,
+    )?;
+    let cash = evidence.free_cash(book, b.site_id, p)?;
+    let (eligible, fraction) = if evidence.prospects.is_some() {
+        // Idle money is there to grow with, whatever it was earned as (ADR463).
+        (cash, cash)
+    } else {
+        earnings(evidence.from_fund, p, costs, b.site_id)?
+    };
     let available = *evidence.earnings.entry(b.site_id).or_insert(eligible);
     let budget = available.min(fraction);
-    let cash = book.cash(AccountId::Site(b.site_id))?.micro_units();
-    let cash = evidence
-        .owing
-        .after_bills(b.site_id, cash)
-        .saturating_sub(p.cash_floor.micro_units())
-        .saturating_sub(evidence.need.get(&b.site_id).copied().unwrap_or(0))
-        .max(0);
     // The units of a price: what the budget expands by, and what the cash admits of what is wanted.
     let reckon = |price: Currency| -> Result<(u64, (u64, u64))> {
         let expansion = u64::try_from((budget / price.micro_units()).min(i128::from(requested)))
@@ -607,6 +797,13 @@ fn decision(
     row.validate()?;
     Ok(row)
 }
+/// What the purchase decisions of a close did.
+#[derive(Debug, Default)]
+pub(crate) struct Invested {
+    pub(crate) receipts: Vec<InvestmentReceipt>,
+    /// What each business did with its money and what it weighed (ADR463).
+    pub(crate) uses: Vec<MoneyUseReceipt>,
+}
 pub(crate) fn invest(
     catalog: &MaterialCatalog,
     state: &mut MaterialCircuitState,
@@ -614,14 +811,14 @@ pub(crate) fn invest(
     transfers: &mut Vec<MoneyTransferReceipt>,
     portfolios: &CompanyInvestment,
     shut: &BTreeSet<SupplierKey>,
-) -> Result<Vec<InvestmentReceipt>> {
+) -> Result<Invested> {
     // A step decided at an earlier close takes effect before any decision reads the process (PER-388).
     super::mechanize::take_effect(catalog, state)?;
     let Some(content) = catalog.equipment_content() else {
-        return Ok(vec![]);
+        return Ok(Invested::default());
     };
     if content.investment_policies.is_empty() {
-        return Ok(vec![]);
+        return Ok(Invested::default());
     }
     let unsent = if super::makers::asked_for(catalog) {
         super::makers::withdraw_unsent(content, state, transfers)?
@@ -700,7 +897,14 @@ pub(crate) fn invest(
     if evidence.wages.is_some() {
         super::position_mut(state).techniques = position.techniques;
     }
-    Ok(receipts)
+    // The sizes the businesses mean to have from now on (ADR463).
+    if evidence.prospects.is_some() {
+        super::position_mut(state).sizes = position.sizes;
+    }
+    Ok(Invested {
+        receipts,
+        uses: evidence.uses,
+    })
 }
 
 #[cfg(test)]
@@ -759,8 +963,8 @@ mod tests {
     #[test]
     fn one_periods_order_is_within_the_policys_units_unless_the_ceilings_are_set_aside() {
         // Five aimed at and none held: two to replace and three to expand, of which the policy lets one.
-        assert_eq!(asked(false, &policy(), 5, 0), Ok((1, 0)));
-        assert_eq!(asked(true, &policy(), 5, 0), Ok((2, 3)));
+        assert_eq!(asked(false, &policy(), (5, 2), 0), Ok((1, 0)));
+        assert_eq!(asked(true, &policy(), (5, 2), 0), Ok((2, 3)));
     }
 
     #[test]

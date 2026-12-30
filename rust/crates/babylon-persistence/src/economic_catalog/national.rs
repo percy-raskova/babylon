@@ -1,5 +1,5 @@
 //! National admission uses supplied checked source bytes only.
-use super::preset::{ClassTheory, NationalGraph};
+use super::preset::{ClassTheory, NationalGraph, Roster};
 use super::{
     EconomicCatalogError, EconomicCatalogInput, EconomicOpening, EconomicSourceView,
     SourceArtifactKind as Kind,
@@ -46,6 +46,8 @@ pub(super) struct NationalSources {
     pub(super) representation: NationalGenerationWitness,
     /// Whether the opening seeds the class hypergraph of ADR342 (the policy's one setting).
     pub(super) class_hypergraph: bool,
+    /// Whether companies rank their workplaces for machines (ADR421): where growth out of surplus is off (ADR463).
+    pub(super) companies_rank: bool,
     /// The county's homes and their landlords (ADR430); `None` where the policy writes none.
     pub(super) homes: Option<HomesOpening>,
     /// The nations of the county's people (ADR480); `None` where the policy writes none.
@@ -86,16 +88,20 @@ fn captured_ages(
 }
 
 impl NationalSources {
-    /// Whether the roster holds the theory rules on the class bodies (ADR365), those on the regions abroad (ADR392) and the soil's (ADR440).
-    pub(super) const fn class_theory(&self) -> ClassTheory {
-        ClassTheory::Included {
-            abroad: self.abroad_politics.is_some(),
-            land: self.land.is_some(),
-            homes: self.homes.is_some(),
-            prisons: self.prisons.is_some(),
-            nations: self.nations.is_some(),
+    /// Whether the roster holds the theory rules on the class bodies (ADR365), those on the regions abroad (ADR392) and the
+    /// soil's (ADR440), and whether companies rank their workplaces (ADR421).
+    pub(super) const fn roster(&self) -> Roster {
+        Roster {
+            classes: ClassTheory::Included {
+                abroad: self.abroad_politics.is_some(),
+                land: self.land.is_some(),
+                homes: self.homes.is_some(),
+                prisons: self.prisons.is_some(),
+                nations: self.nations.is_some(),
+            }
+            .beside(self.class_hypergraph),
+            ranking: self.companies_rank,
         }
-        .beside(self.class_hypergraph)
     }
 }
 /// The commuting table, where the game's policy has its commuters work outside their own region.
@@ -194,6 +200,7 @@ impl NationalSources {
                 finances: opening.finances,
                 representation: opening.representation,
                 class_hypergraph: policy.class_hypergraph,
+                companies_rank: policy.growth.is_none(),
                 homes: opening.homes,
                 nations: opening.nations,
                 abroad_politics: policy.abroad_politics.clone(),
@@ -303,7 +310,7 @@ fn validate_graph_sources(
         return Err(EconomicCatalogError::Source(Kind::NationalGamePolicy));
     }
     validate_declarations(input)?;
-    admit_rule_pack(input, graph, ClassTheory::of_policy(Some(policy)))
+    admit_rule_pack(input, graph, Roster::of_policy(Some(policy)))
 }
 
 /// The captured rule pack holds every shipped rule the campaign's sections require, unchanged, and
@@ -311,16 +318,16 @@ fn validate_graph_sources(
 pub(super) fn admit_rule_pack(
     input: &EconomicCatalogInput,
     graph: NationalGraph,
-    class_theory: ClassTheory,
+    roster: Roster,
 ) -> Result<()> {
     let shipped = if input.county_review.is_some() {
-        super::preset::national_county_review_rules(graph, class_theory)
+        super::preset::national_county_review_rules(graph, roster)
     } else if input.city_pd.is_some() {
-        super::preset::national_city_pd_rules(graph, class_theory)
+        super::preset::national_city_pd_rules(graph, roster)
     } else if input.organizer.is_some() {
-        super::preset::national_organizer_rules(graph, class_theory)
+        super::preset::national_organizer_rules(graph, roster)
     } else {
-        super::preset::national_material_rules(graph, class_theory)
+        super::preset::national_material_rules(graph, roster)
     };
     let declarations = std::str::from_utf8(super::capture::source(input, Kind::GraphDeclarations)?)
         .map_err(|_| EconomicCatalogError::Source(Kind::GraphDeclarations))?;

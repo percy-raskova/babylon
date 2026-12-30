@@ -470,6 +470,20 @@ persons_bps = { no-earner-nonowner = 277, earning-lower-paid-half = 289, earning
 also_counted_bps = 1471
 source = "Observed: 65,589 residents born in Latin America outside Mexico, in Africa outside the north, or in Asia outside its west, Japan, Korea, Taiwan and Hong Kong (American Community Survey 2024, five-year, B05006). Derived: 9,649 of them born in Africa or the Caribbean are counted in the Black nation too"
 
+# Growth out of surplus (ADR463; *Capital* I, ch. 24, and II, ch. 21): before a business pays its owners, it works out
+# what one more of its machines would earn a year on the money it ties up, and puts its money where it earns most.
+# `least_yearly_return_bps`: what a machine must earn a year; under it the money goes to the owners.
+# `most_added_bps`: the most machines a business adds a turn past what its plan runs, of those it holds. `most_let_go_bps`: the most it lets go
+# when they wear out, where a machine earns less or stands idle; where one would lose money over a year it buys none. `usual_use_bps`: the part of its machines a business
+# runs in usual times, close to the 79.4% the Federal Reserve gives as the average use of US industry's capacity from
+# 1972 to 2025 (G.17, table 7); at that and above it is full.
+[growth_out_of_surplus]
+evidence_class = "Designed"
+least_yearly_return_bps = 1000
+most_let_go_bps = 25
+most_added_bps = 100
+usual_use_bps = 8000
+
 [economy_adjustment]
 enabled = true
 pay_fight_weighings = true

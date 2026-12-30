@@ -222,6 +222,11 @@ const REFUSED_SERVICES_CATALOG_SCHEMA_VERSION: u16 = 55;
 /// reserved for the earlier storing-share rows, which held just a site and its share.
 const TRADES_CATALOG_SCHEMA_VERSION: u16 = 63;
 
+/// `growth_out_of_surplus` (ADR463): a market policy that names the terms writes this version after 55 where that is
+/// written, else after every version before it, and before every other version, then every byte the same catalog
+/// writes without them, then the least yearly return as u32 and the two shares and the usual use as u16 each.
+const GROWTH_CATALOG_SCHEMA_VERSION: u16 = 56;
+
 /// `company_portfolios`: nothing is drawn for a company's machines (ADR421). The version of the
 /// catalog's own bytes, where it holds the terms companies choose by.
 const COMPANY_RANKING_CATALOG_SCHEMA_VERSION: u16 = 62;
@@ -709,6 +714,13 @@ fn append_tail_versions(
     if !kept_to_own_maker(catalog).is_empty() {
         out.extend_from_slice(&OTHERS_ONLY_WHILE_SHUT_CATALOG_SCHEMA_VERSION.to_be_bytes());
     }
+    if catalog
+        .market_clearing
+        .as_ref()
+        .is_some_and(|policy| policy.growth_out_of_surplus.is_some())
+    {
+        out.extend_from_slice(&GROWTH_CATALOG_SCHEMA_VERSION.to_be_bytes());
+    }
     let blocks = catalog
         .handling_coefficients
         .iter()
@@ -842,6 +854,16 @@ fn append_tails(
                 b.extend_from_slice(&process.as_bytes());
             },
         )?;
+    }
+    if let Some(terms) = catalog
+        .market_clearing
+        .as_ref()
+        .and_then(|policy| policy.growth_out_of_surplus)
+    {
+        out.extend_from_slice(&terms.least_yearly_return_bps.to_be_bytes());
+        out.extend_from_slice(&terms.most_let_go_bps.to_be_bytes());
+        out.extend_from_slice(&terms.most_added_bps.to_be_bytes());
+        out.extend_from_slice(&terms.usual_use_bps.to_be_bytes());
     }
     if !catalog.trades.is_empty() {
         append_trades(out, catalog)?;

@@ -257,6 +257,12 @@ pub struct MarketClearingPolicy {
     /// soonest makers, whatever they hold, and an order its maker did not send whole turns to a later one when no
     /// sooner one has any stock (ADR466). `false` ranks every maker by its price alone, and keeps bytes.
     pub equipment_soonest_maker_first: bool,
+    /// Growth out of surplus (ADR463): at the close and before its owners are paid, a business reckons what one more
+    /// of its machines would earn a year on the money it ties up, at today's prices and with its own turnover. Where
+    /// that is the terms' least or more and it sold what all its machines made, it saves for and orders more machines
+    /// than its plan needs; where it is less, or machines stand idle, it lets a share of those that wear out go. The
+    /// terms cap both a turn. Needs `equipment_fund_before_payout`. `None` keeps bytes.
+    pub growth_out_of_surplus: Option<crate::GrowthTerms>,
     /// Public debt (ADR362, PER-393 step 2): each account the terms name keeps a debt book, borrows the idle cash
     /// of its place's businesses when short, and pays its creditors or City PD's force first by its order. Needs
     /// budgets that follow receipts or spend idle cash. `None` keeps bytes.

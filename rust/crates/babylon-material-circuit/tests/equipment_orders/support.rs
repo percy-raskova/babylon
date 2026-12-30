@@ -8,17 +8,17 @@ use babylon_material_circuit::{
     CorridorId, DistributionPolicy, EmploymentTerms, EquipmentAssetId, EquipmentBinding,
     EquipmentCarryingValue, EquipmentCohortId, EquipmentDefinition, EquipmentDefinitionId,
     EquipmentPosition, EquityCarryingValue, FinalDemandPrincipal, FinalDemandPrincipalId,
-    FinancialInstitutions, GoodId, HistoricalCostBook, HouseholdTimeAccounting, InstallationPolicy,
-    InstallationTarget, InstalledEquipmentCohort, InstitutionLocation, InventoryRow,
-    InvestmentPolicy, LaborCapacityRow, LaborCoefficient, LaborCompensation, LogisticsNodeId,
-    MarketClearingPolicy, MaterialCatalog, MaterialCatalogDefinition, MaterialCircuitState,
-    MechanizationIndustry, MechanizationRange, MemberLaborCapacityRow, MonetaryBook,
-    MonetaryCircuit, OwnershipClaim, PricePolicy, ProcessId, ProcessOutput, ProductionDemandPolicy,
-    ProductiveEquipment, PublicAccountId, PublicAllocation, PublicBudget, PublicSpendingRule,
-    PublicTransferTreatment, RecurringEconomy, RollingCapacitySupply, RollingProcessSupply,
-    RouteId, RouteStage, RouteStageCapacity, SellerOffer, SharedCapacitySupply, SiteId,
-    SiteLogisticsNode, StaffingMemberId, StockCarryingValue, SupplierRoute, SupplierTransport,
-    UnitId,
+    FinancialInstitutions, GoodId, GrowthTerms, HistoricalCostBook, HouseholdTimeAccounting,
+    InstallationPolicy, InstallationTarget, InstalledEquipmentCohort, InstitutionLocation,
+    InventoryRow, InvestmentPolicy, LaborCapacityRow, LaborCoefficient, LaborCompensation,
+    LogisticsNodeId, MarketClearingPolicy, MaterialCatalog, MaterialCatalogDefinition,
+    MaterialCircuitState, MechanizationIndustry, MechanizationRange, MemberLaborCapacityRow,
+    MonetaryBook, MonetaryCircuit, OwnershipClaim, PricePolicy, ProcessId, ProcessOutput,
+    ProductionDemandPolicy, ProductiveEquipment, PublicAccountId, PublicAllocation, PublicBudget,
+    PublicSpendingRule, PublicTransferTreatment, RecurringEconomy, RollingCapacitySupply,
+    RollingProcessSupply, RouteId, RouteStage, RouteStageCapacity, SellerOffer,
+    SharedCapacitySupply, SiteId, SiteLogisticsNode, StaffingMemberId, StockCarryingValue,
+    SupplierRoute, SupplierTransport, UnitId,
 };
 
 pub fn money(micros: i128) -> Currency {
@@ -66,7 +66,7 @@ fn treasury() -> PublicAccountId {
     PublicAccountId::from_bytes([9; 32])
 }
 
-fn owner() -> AccountId {
+pub fn owner() -> AccountId {
     AccountId::Household(household())
 }
 
@@ -111,6 +111,8 @@ pub struct Rules {
     pub uncapped: bool,
     /// Mechanization on reinvestment (PER-388), with `mechanization_range` for the buyer's process.
     pub mechanize: bool,
+    /// Growth out of surplus (ADR463).
+    pub growth: Option<GrowthTerms>,
 }
 
 /// The buyer's process's mechanization range where `Rules::mechanize` is set: steps of a tenth of the hours, each
@@ -163,6 +165,8 @@ pub struct World {
     pub output_buffer: u64,
     /// The installed cohorts as (units, service left) where not empty, in place of the one of `installed`.
     pub cohorts: Vec<(u64, u64)>,
+    /// The price the buyer posts for a unit of its output, one a batch; `None` where it posts none.
+    pub output_price: Option<i128>,
     /// The machines the buyer holds uninstalled.
     pub machines_on_hand: u64,
     /// What the buyer's installation policy aims at, and the hours a machine takes to install.
@@ -198,6 +202,7 @@ impl World {
             batch_hours: 1,
             output_buffer: 0,
             cohorts: Vec::new(),
+            output_price: None,
             machines_on_hand: 0,
             installation: InstallationTarget::FixedUnits(0),
             installation_hours: 3,
@@ -312,6 +317,7 @@ impl World {
             households_limit_each_unit: false,
             hands_go_where_they_pay: false,
             equipment_soonest_maker_first: self.rules.soonest,
+            growth_out_of_surplus: self.rules.growth,
             public_debt: None,
             adjustments: Vec::new(),
             household_shares: Vec::new(),
@@ -507,16 +513,32 @@ impl World {
             household_stocks: vec![],
             household_purchases: vec![],
             offers: self
-                .makers
-                .iter()
-                .enumerate()
-                .map(|(index, row)| SellerOffer {
-                    site_id: maker(index),
-                    good_id: machine(),
+                .output_price
+                .map(|price| SellerOffer {
+                    site_id: buyer(),
+                    good_id: output(),
                     unit_id: unit(),
-                    unit_price: money(row.price),
-                    pricing: PricePolicy::Fixed,
+                    unit_price: money(price),
+                    pricing: PricePolicy::Responsive {
+                        minimum: money(1),
+                        maximum: money(price.max(1) * 10),
+                        step: money(1),
+                        target_stock: 1,
+                    },
                 })
+                .into_iter()
+                .chain(
+                    self.makers
+                        .iter()
+                        .enumerate()
+                        .map(|(index, row)| SellerOffer {
+                            site_id: maker(index),
+                            good_id: machine(),
+                            unit_id: unit(),
+                            unit_price: money(row.price),
+                            pricing: PricePolicy::Fixed,
+                        }),
+                )
                 .collect(),
             replenishment: vec![],
             production: vec![ProductionDemandPolicy {

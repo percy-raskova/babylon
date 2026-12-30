@@ -94,6 +94,7 @@ fn policy(good: GoodId, unit: UnitId, debt: bool) -> MarketClearingPolicy {
         households_limit_each_unit: false,
         hands_go_where_they_pay: false,
         equipment_soonest_maker_first: false,
+        growth_out_of_surplus: None,
         public_debt: debt.then(terms),
         household_shares: Vec::new(),
         seller_reaches: Vec::new(),

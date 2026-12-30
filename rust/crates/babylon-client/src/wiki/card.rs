@@ -258,6 +258,7 @@ mod tests {
         "business-cover",
         "business-staff",
         "business-hours",
+        "business-money-use",
         "business-money-flows",
         "business-procurement",
         "business-work-change",

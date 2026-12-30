@@ -34,8 +34,8 @@ use crate::national_economy::companies::{
 use babylon_kernel::content_digest;
 use babylon_kernel::geography::CountyGeoid;
 use babylon_material_circuit::{
-    CommodityKind, HouseholdNeedBasis, PayFightWeighings, ServiceStage, TradeTerms, UnitId,
-    MEMBER_DUES_BPS,
+    CommodityKind, GrowthTerms, HouseholdNeedBasis, PayFightWeighings, ServiceStage, TradeTerms,
+    UnitId, MEMBER_DUES_BPS,
 };
 use babylon_practice_contract::{
     BodyTerms, CountyElectionCalendar, GovernmentError, Nomination, Party, PartyLine, PartyTerms,
@@ -110,6 +110,7 @@ struct RawPolicy {
     /// The figures of a player's mods, each file a row (ADR460).
     #[serde(default)]
     mod_figures: Vec<RawModFigures>,
+    growth_out_of_surplus: Option<RawGrowth>,
     counterpart: BTreeMap<String, RawProfile>,
     dependency: RawProfile,
 }
@@ -1186,6 +1187,46 @@ struct RawMechanization {
     floor_hours_bps: u16,
 }
 
+/// The `[growth_out_of_surplus]` table as written (ADR463).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawGrowth {
+    evidence_class: String,
+    least_yearly_return_bps: u32,
+    most_let_go_bps: u16,
+    most_added_bps: u16,
+    usual_use_bps: u16,
+}
+
+/// The terms of growth out of surplus: read under the adjusted economy only, `Designed`, with each share no more than
+/// the whole and a use above none.
+///
+/// # Errors
+/// `Profile("growth_out_of_surplus")` for the table without the adjusted economy or a term out of its bounds;
+/// `Evidence` for a table that is not `Designed`.
+fn growth(policy: &mut RawPolicy) -> Result<Option<GrowthTerms>, Error> {
+    let Some(raw) = policy.growth_out_of_surplus.take() else {
+        return Ok(None);
+    };
+    if raw.evidence_class != "Designed" {
+        return Err(Error::Evidence);
+    }
+    let terms = GrowthTerms {
+        least_yearly_return_bps: raw.least_yearly_return_bps,
+        most_let_go_bps: raw.most_let_go_bps,
+        most_added_bps: raw.most_added_bps,
+        usual_use_bps: raw.usual_use_bps,
+    };
+    let adjusted = policy
+        .economy_adjustment
+        .as_ref()
+        .is_some_and(|table| table.enabled);
+    if !adjusted || !terms.valid() {
+        return Err(Error::Profile("growth_out_of_surplus".to_owned()));
+    }
+    Ok(Some(terms))
+}
+
 /// The `[freight]` table as written (ADR405, ADR470).
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1508,9 +1549,11 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
     let trades = trade_set(raw.schema_version);
     let (household_support_claimant, city_pd) = agencies(&mut raw)?;
     let (wages, freight) = (wages(&raw, trades)?, freight(&raw, trades)?);
+    let grain = grain(&raw.grain)?;
     let (county_review, county_government) = county_and_aid(&mut raw)?;
     let (homes, nations) = people_layers(&mut raw)?;
     let households = households(&raw.households, trades)?;
+    let growth = growth(&mut raw)?;
     let mut commodities = commodities(raw.commodity, trades)?;
     let crossing_services = crossing_services(&mut raw.markets, trades, &commodities)?;
     let recipes = recipes(raw.process, &commodities, trades)?;
@@ -1539,7 +1582,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
     let digests = source_digests(source, raw.companies.as_ref())?;
     Ok(NationalGamePolicy {
         companies: companies(raw.companies)?,
-        grain: grain(&raw.grain)?,
+        grain,
         source_digest: digests.0,
         grain_identity_policy_digest: digests.1,
         period_days: raw.period_days,
@@ -1597,6 +1640,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         stocks_by_trade: stocks_by_trade(raw.stocks_by_trade.take(), raw.mod_figures, trades)?,
         value_accounts: value_accounts(raw.value_accounts.take(), trades)?,
         pay_by_trade: pay_by_trade(raw.pay_by_trade.take(), trades)?,
+        growth,
         pay_fight_weighings: pay_fight_weighings(raw.economy_adjustment.as_ref()),
         member_dues_bps: member_dues_bps(raw.economy_adjustment.as_ref()),
         map_basis: keys.map_basis,

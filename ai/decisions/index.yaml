@@ -85,6 +85,7 @@ meta:
   # ADR450-459 = jails and prisons, claimed 2026-12-23.
   # ADR467 = the stored world writes each name once (mainline).
   # ADR468 = whose number a rule reads, and whole people (mainline).
+  # ADR460 to ADR464 are Volume 2's rules; ADR464 = a company holds profit back for a stopped plant (PER-370, not in).
 decisions:
   ADR474_no_raise_at_a_loss:
     title: A business that is losing money holds its pay, even when it cannot fill its hours
@@ -206,6 +207,11 @@ decisions:
     status: accepted
     date: '2026-12-23'
     file: ADR420_one_ontology_for_actors_acts_and_contradictions.yaml
+  ADR463_a_business_puts_its_money_where_it_earns_most_a_year:
+    title: Before its owners are paid, a business puts its money where it earns most a year, and grows or lets machines go by it
+    status: accepted
+    date: '2026-12-24'
+    file: ADR463_a_business_puts_its_money_where_it_earns_most_a_year.yaml
   ADR402_babylon_keeps_a_copy_of_city_pds_model:
     title: Babylon keeps its own public copy of City PD's model, and the game takes it only when the publisher's file is gone
     status: accepted

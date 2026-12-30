@@ -1,5 +1,4 @@
 //! Arrived materials enter bounded WIP and share the existing attendance residual.
-use super::equipment_site_installation_id;
 use super::EquipmentCohortId;
 use super::EquipmentDefinition;
 use super::InstallationId;
@@ -115,7 +114,7 @@ fn start_projects(
                 units - past,
             ),
             (
-                equipment_site_installation_id(period, policy.process_id),
+                super::equipment_site_installation_id(period, policy.process_id),
                 past,
             ),
         ] {

@@ -4,9 +4,8 @@ use super::{
     ProductiveEquipment, Result,
 };
 use babylon_material_circuit::{
-    equipment_site_installation_id, technique, EquipmentCohortId, EquipmentPosition,
-    InstallationPolicy, InstallationTarget, InstalledEquipmentCohort, MaterialCatalog, ProcessId,
-    Room,
+    technique, EquipmentCohortId, EquipmentPosition, InstallationPolicy, InstallationTarget,
+    InstalledEquipmentCohort, MaterialCatalog, ProcessId, Room,
 };
 use std::collections::BTreeMap;
 
@@ -53,7 +52,10 @@ pub(super) fn validate(
             r.process_id,
             r.units,
         )?;
-        if r.started && r.id == equipment_site_installation_id(r.period, r.process_id) {
+        if r.started
+            && r.id
+                == babylon_material_circuit::equipment_site_installation_id(r.period, r.process_id)
+        {
             super::add(&mut on_sites, r.process_id, r.units)?;
         }
     }

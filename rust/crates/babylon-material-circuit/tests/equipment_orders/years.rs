@@ -1,9 +1,8 @@
 //! One more machine is reckoned over a year (D261230-a-machine-is-reckoned-over-a-year): a business buys it only where it
 //! would have had work in enough of the last thirteen turns to earn the least return.
 
-use super::support::{self, World};
+use super::support::{self, Rules, World};
 use babylon_material_circuit::{
-    advance_material_circuit, decode_material_circuit_state, encode_material_circuit_state,
     AdjustmentReceipt, GrowthTerms, MaterialCircuitState, MaterialCircuitTransition, YearOfPlans,
 };
 
@@ -25,7 +24,7 @@ fn busy(site_turns: Option<u16>, price: i128, least: u32) -> World {
         cap: 10_000,
         floor: 0,
     });
-    world.rules = support::Rules {
+    world.rules = Rules {
         without_ceiling: true,
         fund: true,
         saves: true,
@@ -36,7 +35,7 @@ fn busy(site_turns: Option<u16>, price: i128, least: u32) -> World {
             most_added_bps: 0,
             usual_use_bps: 8_000,
         }),
-        ..support::Rules::default()
+        ..Rules::default()
     };
     world
 }
@@ -56,7 +55,11 @@ fn after_a_year(world: &World, turns: usize) -> MaterialCircuitState {
 }
 
 fn close(world: &World, state: MaterialCircuitState) -> MaterialCircuitTransition {
-    advance_material_circuit(&world.catalog(), &support::staffed(state, 100)).expect("the close")
+    babylon_material_circuit::advance_material_circuit(
+        &world.catalog(),
+        &support::staffed(state, 100),
+    )
+    .expect("the close")
 }
 
 /// The machines it asks for beyond those it replaces.
@@ -166,20 +169,30 @@ fn the_years_are_kept_with_the_state_and_come_back() {
     let world = busy(Some(4), 3, 500);
     let catalog = world.catalog();
     let state = close(&world, after_a_year(&world, 2)).state;
-    let bytes = encode_material_circuit_state(&catalog, &state).expect("it writes");
+    let bytes = babylon_material_circuit::encode_material_circuit_state(&catalog, &state)
+        .expect("it writes");
     assert_eq!(
-        decode_material_circuit_state(&catalog, &bytes).expect("it reads"),
+        babylon_material_circuit::decode_material_circuit_state(&catalog, &bytes)
+            .expect("it reads"),
         state
     );
     assert_eq!(bytes[bytes.len() - 8..], BUSY.to_be_bytes());
-    assert!(decode_material_circuit_state(&catalog, &bytes[..bytes.len() - 1]).is_err());
+    assert!(babylon_material_circuit::decode_material_circuit_state(
+        &catalog,
+        &bytes[..bytes.len() - 1]
+    )
+    .is_err());
     // A year of a process whose machines are not reckoned so, or one written twice, is refused.
     let mut other = state.clone();
     other.capacity_reservations.equipment.rooms.clear();
     other.capacity_reservations.equipment.pending.clear();
-    assert!(encode_material_circuit_state(&busy(None, 3, 500).catalog(), &other).is_err());
+    assert!(babylon_material_circuit::encode_material_circuit_state(
+        &busy(None, 3, 500).catalog(),
+        &other
+    )
+    .is_err());
     let mut twice = state;
     let years = &mut twice.capacity_reservations.equipment.years;
     years.push(years[0]);
-    assert!(encode_material_circuit_state(&catalog, &twice).is_err());
+    assert!(babylon_material_circuit::encode_material_circuit_state(&catalog, &twice).is_err());
 }

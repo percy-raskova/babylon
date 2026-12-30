@@ -2,9 +2,8 @@
 //! their site is finished, a worn machine is replaced as fast as before, and a business that weighs what a machine
 //! earns counts the turns its money waits.
 
-use super::support::{self, World};
+use super::support::{self, Rules, World};
 use babylon_material_circuit::{
-    advance_material_circuit, decode_material_circuit_state, encode_material_circuit_state,
     AdjustmentReceipt, EquipmentPosition, GrowthTerms, InstallationTarget, MachineSize,
     MaterialCatalog, MaterialCircuitState, MaterialCircuitTransition,
 };
@@ -35,7 +34,8 @@ fn installed(state: &MaterialCircuitState) -> u64 {
 
 /// The close of a period with people enough at the buyer.
 fn step(catalog: &MaterialCatalog, state: MaterialCircuitState) -> MaterialCircuitTransition {
-    advance_material_circuit(catalog, &support::staffed(state, 100)).expect("the close")
+    babylon_material_circuit::advance_material_circuit(catalog, &support::staffed(state, 100))
+        .expect("the close")
 }
 
 /// The first period a third machine can run in, of a world that never has more than three.
@@ -143,7 +143,7 @@ fn a_site_that_would_not_earn_the_least_return_is_not_built() {
             cap: 10_000,
             floor: 0,
         });
-        world.rules = support::Rules {
+        world.rules = Rules {
             without_ceiling: true,
             fund: true,
             saves: true,
@@ -154,7 +154,7 @@ fn a_site_that_would_not_earn_the_least_return_is_not_built() {
                 most_added_bps: 10_000,
                 usual_use_bps: 8_000,
             }),
-            ..support::Rules::default()
+            ..Rules::default()
         };
         let closed = step(&world.catalog(), world.state());
         let earns = closed
@@ -181,18 +181,28 @@ fn the_rooms_are_kept_with_the_state_and_come_back() {
     let world = one_more_than_it_had(4);
     let catalog = world.catalog();
     let state = step(&catalog, world.state()).state;
-    let bytes = encode_material_circuit_state(&catalog, &state).expect("it writes");
+    let bytes = babylon_material_circuit::encode_material_circuit_state(&catalog, &state)
+        .expect("it writes");
     assert_eq!(
-        decode_material_circuit_state(&catalog, &bytes).expect("it reads"),
+        babylon_material_circuit::decode_material_circuit_state(&catalog, &bytes)
+            .expect("it reads"),
         state
     );
     assert_eq!(bytes[bytes.len() - 8..], 3_u64.to_be_bytes());
     // A room with fewer machines than its sites hold, or of a process that builds none, is refused.
     let mut short = state.clone();
     short.capacity_reservations.equipment.rooms[0].units = 0;
-    assert!(encode_material_circuit_state(&catalog, &short).is_err());
-    assert!(encode_material_circuit_state(&one_more_than_it_had(0).catalog(), &state).is_err());
-    assert!(decode_material_circuit_state(&catalog, &bytes[..bytes.len() - 1]).is_err());
+    assert!(babylon_material_circuit::encode_material_circuit_state(&catalog, &short).is_err());
+    assert!(babylon_material_circuit::encode_material_circuit_state(
+        &one_more_than_it_had(0).catalog(),
+        &state
+    )
+    .is_err());
+    assert!(babylon_material_circuit::decode_material_circuit_state(
+        &catalog,
+        &bytes[..bytes.len() - 1]
+    )
+    .is_err());
 }
 
 #[test]

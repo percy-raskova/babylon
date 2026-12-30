@@ -13,6 +13,7 @@ use crate::{
     PendingInstallation, ProcessId, ProductiveEquipment,
 };
 use babylon_kernel::content_digest;
+use std::collections::BTreeMap;
 
 /// The turns from the start of a site to the first turn its machines run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -201,7 +202,7 @@ pub(crate) fn validate_rooms(
             .binary_search_by_key(&process, |row| row.process_id)
             .map_or(0, |index| position.rooms[index].units)
     };
-    let mut building = std::collections::BTreeMap::<ProcessId, u64>::new();
+    let mut building = BTreeMap::<ProcessId, u64>::new();
     for row in position.pending.iter().filter(|row| row.on_a_new_site()) {
         let units = building.entry(row.process_id).or_default();
         *units = units
@@ -224,8 +225,8 @@ pub(crate) fn validate_rooms(
 
 #[cfg(test)]
 mod tests {
-    use super::{equipment_site_installation_id, Room};
-    use crate::{equipment_installation_id, ProcessId};
+    use super::Room;
+    use crate::{equipment, ProcessId};
 
     #[test]
     fn a_machine_that_wears_out_is_replaced_while_a_site_is_built() {
@@ -260,8 +261,8 @@ mod tests {
     fn a_site_and_what_fills_the_room_are_two_installations() {
         let process = ProcessId::from_bytes([3; 32]);
         assert_ne!(
-            equipment_site_installation_id(4, process),
-            equipment_installation_id(4, process)
+            equipment::equipment_site_installation_id(4, process),
+            equipment::equipment_installation_id(4, process)
         );
     }
 }

@@ -3,6 +3,7 @@
 use crate::AdjustmentRule;
 use crate::CapacitySupply;
 use crate::MaintenanceBinding;
+use crate::SiteTurns;
 use crate::{
     AidMandate, AidTransport, HouseholdNeed, HouseholdTimeCommitment, HouseholdTimePolicy,
     HouseholdWant, MarketClearingPolicy, MaterialCatalogDefinition, MaterialCircuitError,
@@ -234,7 +235,7 @@ const GROWTH_CATALOG_SCHEMA_VERSION: u16 = 56;
 const SITES_CATALOG_SCHEMA_VERSION: u16 = 57;
 
 /// The turns the sites of a catalog's processes take; empty where none builds one.
-fn site_turns(catalog: &MaterialCatalogDefinition) -> &[crate::SiteTurns] {
+fn site_turns(catalog: &MaterialCatalogDefinition) -> &[SiteTurns] {
     let CapacitySupply::Rolling(rows) = &catalog.capacity_policy else {
         return &[];
     };

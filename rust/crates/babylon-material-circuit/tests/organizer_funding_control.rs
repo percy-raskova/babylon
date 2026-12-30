@@ -26,6 +26,8 @@ use babylon_material_circuit::CollectionOutcome;
 use babylon_material_circuit::CollectionReceipt;
 use babylon_material_circuit::CollectionResolveInput;
 use babylon_material_circuit::HouseholdCohort;
+use babylon_material_circuit::HouseholdNeed;
+use babylon_material_circuit::HouseholdNeedBasis;
 use babylon_material_circuit::IncomeReceipt;
 use babylon_material_circuit::MaterialCircuitError;
 use babylon_material_circuit::MaterialCircuitState;
@@ -1213,10 +1215,10 @@ fn fully_satisfied_need_releases_the_expired_surplus_unit_refund() {
 
 /// The donor needs one unit of utility per household, half what the provider can give, so the want has supply
 /// left to buy.
-fn leave_utility_to_spare(needs: &mut [babylon_material_circuit::HouseholdNeed]) {
+fn leave_utility_to_spare(needs: &mut [HouseholdNeed]) {
     for need in needs {
         if need.principal_id == control::donor() && need.good_id == control::good(3) {
-            need.basis = babylon_material_circuit::HouseholdNeedBasis::Households;
+            need.basis = HouseholdNeedBasis::Households;
         }
     }
 }

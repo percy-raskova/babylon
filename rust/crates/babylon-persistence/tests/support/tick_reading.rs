@@ -8,7 +8,7 @@ use super::country_bench::BenchPeriod;
 use super::equipment_count::EquipmentFacts;
 use super::first_periods::Facts;
 use super::household_accounts::Session;
-use super::machine_orders;
+use super::machine_orders::{self, Busy};
 use super::money_by_holder::{self, HolderCarried, HolderFacts, HolderOpen};
 use super::money_circuit::{self, Carried, CircuitFacts, CircuitOpen};
 use super::plan_terms::{self, PlanFacts, PlanOpen, PriceBase};
@@ -84,7 +84,7 @@ pub struct TickReaders {
     basket: Option<Basket>,
     carried: Carried,
     holders_carried: HolderCarried,
-    busy: machine_orders::Busy,
+    busy: Busy,
     stops_carried: StopsCarried,
     price_base: PriceBase,
     nameplates: BTreeMap<ProcessId, u64>,
@@ -167,7 +167,7 @@ impl TickReaders {
             basket: None,
             carried: Carried::default(),
             holders_carried: HolderCarried::default(),
-            busy: machine_orders::Busy::default(),
+            busy: Busy::default(),
             stops_carried: StopsCarried::default(),
             price_base: PriceBase::default(),
             nameplates: BTreeMap::new(),

@@ -59,6 +59,7 @@ use uuid::Uuid;
 
 #[path = "support/by_nation.rs"]
 mod by_nation;
+use by_nation::Reading;
 #[path = "support/county_page.rs"]
 mod county_page;
 #[path = "support/race.rs"]
@@ -871,7 +872,7 @@ fn county_line(live: &Live, view: &OrganizerView) -> String {
 
 /// The votes by nation, for the body's holder and against it, in the period that counts a primary or the general
 /// election. A seat that nobody contests is not counted.
-fn vote_line(live: &Live, reading: &by_nation::Reading) -> Option<String> {
+fn vote_line(live: &Live, reading: &Reading) -> Option<String> {
     let page = county_page::page(live)?;
     let now = live.completed_tick();
     let primary = page.primary.filter(|held| held.counted_period == now);
@@ -1071,7 +1072,7 @@ fn a_newcomer_plays_the_first_year() {
         for line in hiring_lines(&live) {
             say(&line);
         }
-        let reading = by_nation::Reading::of(&live);
+        let reading = Reading::of(&live);
         drop(receipts);
         for line in reading.lines(period) {
             say(&line);

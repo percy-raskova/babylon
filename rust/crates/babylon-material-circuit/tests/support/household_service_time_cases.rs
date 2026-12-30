@@ -3,6 +3,7 @@
 use babylon_material_circuit::AccountId;
 use babylon_material_circuit::AttendancePlan;
 use babylon_material_circuit::CircuitAccounting;
+use babylon_material_circuit::FinalDemandPrincipalId;
 use babylon_material_circuit::HouseholdCohort;
 use babylon_material_circuit::HouseholdKind;
 use babylon_material_circuit::HouseholdNeed;
@@ -309,7 +310,7 @@ fn a_region_has_its_own_births_and_a_save_keeps_them() {
     let HouseholdTimeAccounting::Modeled(time) = &mut e.household_time else {
         panic!("time")
     };
-    let nobody = babylon_material_circuit::FinalDemandPrincipalId::from_bytes([250; 32]);
+    let nobody = FinalDemandPrincipalId::from_bytes([250; 32]);
     let life = time.lifecycle.as_mut().expect("the book above");
     life.own_rates.insert(nobody, rates(1));
     assert!(

@@ -49,7 +49,6 @@ use uuid::Uuid;
 
 #[path = "support/county_page.rs"]
 mod county_page;
-use county_page::page;
 #[path = "support/region_politics.rs"]
 mod region_politics;
 
@@ -1052,7 +1051,7 @@ fn the_county_election_over_the_periods() {
         };
         let exact = money(live.material().state()) == opening;
         faults += u64::from(!exact);
-        let page = page(&live);
+        let page = county_page::page(&live);
         say(&format!(
             "ELECTION {period}: order {order} | outcome [{outcomes}] | {}{} | DEBT {} | money exact {} | world {} | {:.0} s",
             organization_line(&live),

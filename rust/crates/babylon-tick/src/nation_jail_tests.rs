@@ -1,4 +1,5 @@
-use super::{return_home, take, Jailing, NationJail};
+use super::{Jailing, NationJail};
+use crate::nation_jail;
 use crate::nation_work::{NationChances, NationWorkers, Work, Workers};
 use crate::street_away::{self, Doors, Home};
 use babylon_material_circuit::{FinalDemandPrincipalId, ORDINARY_CHANCE};
@@ -38,17 +39,17 @@ fn row(before: u64, home: u64, killed: u64) -> Jailing {
 fn a_county_as_the_record_counted_it_fills_its_jail_as_the_record_says() {
     let county = [6_200, 3_800];
     assert_eq!(
-        take(100, &county, &BY_THE_RECORD).expect("the people add up"),
+        nation_jail::take(100, &county, &BY_THE_RECORD).expect("the people add up"),
         [24, 76]
     );
     assert_eq!(
-        take(100, &county, &ALIKE).expect("the people add up"),
+        nation_jail::take(100, &county, &ALIKE).expect("the people add up"),
         [62, 38],
         "policy off"
     );
     // A force that can pay for half the hours arrests half as many of each.
     assert_eq!(
-        take(50, &county, &BY_THE_RECORD).expect("the people add up"),
+        nation_jail::take(50, &county, &BY_THE_RECORD).expect("the people add up"),
         [12, 38]
     );
 }
@@ -116,11 +117,11 @@ fn the_nations_and_the_households_lose_the_same_people() {
 #[test]
 fn whoever_comes_home_was_away() {
     let own = [6_200, 3_800];
-    let (left, home) =
-        return_home(&row(100, 50, 0), &own, &[0, 0], &BY_THE_RECORD).expect("the people add up");
+    let (left, home) = nation_jail::return_home(&row(100, 50, 0), &own, &[0, 0], &BY_THE_RECORD)
+        .expect("the people add up");
     assert_eq!((left, home), (vec![12, 38], vec![12, 38]));
-    let (left, home) =
-        return_home(&row(100, 10, 10), &own, &[90, 10], &BY_THE_RECORD).expect("the people add up");
+    let (left, home) = nation_jail::return_home(&row(100, 10, 10), &own, &[90, 10], &BY_THE_RECORD)
+        .expect("the people add up");
     assert_eq!((left, home), (vec![72, 8], vec![9, 1]));
 }
 

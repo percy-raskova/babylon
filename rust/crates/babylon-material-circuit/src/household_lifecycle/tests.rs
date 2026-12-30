@@ -1,8 +1,10 @@
 use super::JailedHousehold;
 use crate::{
-    FinalDemandPrincipalId, HouseholdLifecycleBook, HouseholdLifecycleRates, MarketClearingPolicy,
-    ResidentAges,
+    FinalDemandPrincipalId, HouseholdLifecycleBook, HouseholdLifecycleRates,
+    HouseholdLifecycleReceipt, MarketClearingPolicy, ResidentAges,
 };
+use babylon_kernel::economic_location::EconomicLocation;
+
 #[test]
 fn whole_people_and_carried_fraction_have_distinct_openings() {
     let h = FinalDemandPrincipalId::from_bytes([1; 32]);
@@ -630,13 +632,13 @@ fn jail_takes_people_out_of_their_jobs_and_brings_them_home_without() {
 /// A home of the same place where few have work, and many children grow up.
 const WITHOUT_WAGES: FinalDemandPrincipalId = FinalDemandPrincipalId::from_bytes([8; 32]);
 
-fn wayne() -> babylon_kernel::economic_location::EconomicLocation {
+fn wayne() -> EconomicLocation {
     "county:26163".parse().expect("a county")
 }
 
 /// 1,000 people aged 18 to 64 and 26 aged 16 or 17 with 900 at work or looking for work, and in the same place 1,000
 /// aged 18 to 64 and 520 aged 16 or 17 with 100, as the first close leaves them.
-fn grown(follows: bool, deaths: [u32; 4]) -> [crate::HouseholdLifecycleReceipt; 2] {
+fn grown(follows: bool, deaths: [u32; 4]) -> [HouseholdLifecycleReceipt; 2] {
     let rates = HouseholdLifecycleRates {
         births_per_million_working_age_per_period: 0,
         deaths_per_million_per_period: deaths,

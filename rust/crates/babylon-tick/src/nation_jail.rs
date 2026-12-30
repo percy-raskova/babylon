@@ -15,6 +15,7 @@ use crate::nation_work::WorkError;
 use crate::nations::{MEMBER_COUNTS, MEMBER_WORK, NATION, NATION_BODY};
 use babylon_graph::substrate::{GraphSubstrate, NodeId};
 use babylon_material_circuit::{self as circuit, FinalDemandPrincipalId, ORDINARY_CHANCE};
+use std::result::Result as StdResult;
 
 /// How often the police arrest one of a nation's people beside anyone else, in ten-thousandths, on its node.
 pub const ARRESTED_BPS: &str = "nation-body/arrested-bps";
@@ -55,7 +56,7 @@ impl NationJail {
     }
 }
 
-type Result<T> = std::result::Result<T, WorkError>;
+type Result<T> = StdResult<T, WorkError>;
 
 fn weights(people: &[u64], arrested: &[u64]) -> Result<Vec<u64>> {
     let rows = people.iter().zip(arrested);
@@ -99,15 +100,12 @@ pub(crate) fn take(total: u64, own: &[u64], arrested: &[u64]) -> Result<Vec<u64>
 
 /// How often the police arrest one of a household group's people, on the average of those of them who work or look for
 /// work, in ten-thousandths of anyone else. A group no nation is counted in is anyone.
-pub(crate) fn chance(
-    graph: &impl GraphSubstrate,
-    group: NodeId,
-) -> std::result::Result<u64, HomesError> {
+pub(crate) fn chance(graph: &impl GraphSubstrate, group: NodeId) -> StdResult<u64, HomesError> {
     let (mut force, mut people) = ([0_u128; 2], [0_u128; 2]);
     for nation in graph.hyperedges_of(group, NATION)? {
         let (body, _) = homes::anchored(graph, nation, NATION_BODY, "HOUSEHOLD")?;
         let often = u128::from(homes::node_count(graph, body, ARRESTED_BPS)?);
-        let held = |field: &str| -> std::result::Result<u128, HomesError> {
+        let held = |field: &str| -> StdResult<u128, HomesError> {
             let value = graph.membership_attribute(nation, group, field)?;
             Ok(u128::from(homes::whole(value, field)?))
         };

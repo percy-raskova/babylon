@@ -5,6 +5,7 @@ use babylon_practice_contract::{
     PartyLine, Road,
 };
 use babylon_tick::material_replay::MaterialReplaySession;
+use std::fs::{File, OpenOptions};
 use std::io::{BufRead, BufReader, Write as _};
 use std::time::Duration;
 
@@ -117,7 +118,7 @@ pub fn wishes(live: &Live) -> Vec<Wish> {
 /// Write down what the leading game ordered in a period.
 pub fn write(path: &str, choice: Option<OrganizerChoice>) {
     let line = serde_json::to_string(&choice).expect("an order is written");
-    let mut file = std::fs::OpenOptions::new()
+    let mut file = OpenOptions::new()
         .create(true)
         .append(true)
         .open(path)
@@ -129,7 +130,7 @@ pub fn write(path: &str, choice: Option<OrganizerChoice>) {
 pub fn read(path: &str, period: u64) -> Option<OrganizerChoice> {
     let at = usize::try_from(period - 1).expect("a period fits");
     loop {
-        let line = std::fs::File::open(path).ok().and_then(|file| {
+        let line = File::open(path).ok().and_then(|file| {
             let mut lines = BufReader::new(file).lines();
             lines.nth(at)
         });

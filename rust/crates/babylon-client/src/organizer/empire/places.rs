@@ -6,10 +6,11 @@
 
 use bevy::math::{Rect, Vec2};
 
+use super::reading::HOUR;
 use super::{Head, Sight, Tooth};
 
 /// The plate, in the units everything on it is placed in.
-pub(super) const PLATE: Vec2 = Vec2::new(1326.0, 634.0);
+pub(super) const PLATE: Vec2 = Vec2::new(1326.0, 688.0);
 /// The part of the plate the engraved head covers.
 pub(super) const ENGRAVED: Rect = Rect {
     min: Vec2::new(315.0, 16.0),
@@ -32,7 +33,7 @@ const CROWN: [Vec2; 5] = [
     Vec2::new(959.1, 197.1),
 ];
 /// The row of small eyes between the jaws: its first, and its last.
-const GRIP: (Vec2, Vec2) = (Vec2::new(588.0, 440.0), Vec2::new(813.0, 497.0));
+const GRIP: (Vec2, Vec2) = (Vec2::new(624.0, 446.0), Vec2::new(842.0, 502.0));
 /// How far apart two eyes of the row stand when each has its whole size.
 const APART: f32 = 37.5;
 /// The mouth: its middle, and half its width and its height.
@@ -43,8 +44,11 @@ const ROW: (f32, f32) = (453.0, 420.0);
 pub(super) const LONG: f32 = 1.75;
 /// The longest a tooth may be, so that a jaw of a few teeth still bites inside the mouth.
 const LONGEST: f32 = 140.0;
-/// An hour, in the unit the reading counts a pay in.
-const HOUR: f32 = 1_000_000.0;
+
+/// How wide the tooth of a billion hours is.
+const BILLION: f32 = 7.0;
+/// The gap a tooth leaves in the gum.
+const GAP: f32 = 16.0;
 
 /// How an eye is drawn: the hour it is held against, and how much white and iris stand around it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -54,11 +58,6 @@ struct Rank {
     white: f32,
 }
 
-const LARGE: Rank = Rank {
-    ring: 44.0,
-    iris: 9.0,
-    white: 9.0,
-};
 const ON_THE_CROWN: Rank = Rank {
     ring: 11.5,
     iris: 3.2,
@@ -81,11 +80,9 @@ pub(super) struct Eye {
     pub(super) ring: f32,
 }
 
-/// The eyes of a head.
+/// The small eyes of a head.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Eyes {
-    pub(super) here: Eye,
-    pub(super) third: Eye,
     pub(super) crown: Vec<Eye>,
     pub(super) grip: Vec<Eye>,
 }
@@ -109,7 +106,7 @@ fn eye(middle: Vec2, rank: Rank, scale: f32, sight: &Sight) -> Eye {
         clippy::cast_precision_loss,
         reason = "a radius on screen needs no more digits than a float holds"
     )]
-    let hours = sight.micro_hours as f32 / HOUR;
+    let hours = sight.micro_hours() as f32 / HOUR as f32;
     let pupil = ring * hours.sqrt();
     let iris = ring.max(pupil) + rank.iris * scale;
     Eye {
@@ -144,8 +141,6 @@ pub(super) fn eyes(head: &Head) -> Eyes {
     let step = ((last - first) / gaps).clamp_length_max(APART * 1.04);
     let scale = (step.length() / APART).min(1.0);
     Eyes {
-        here: eye(GREAT, LARGE, 1.0, &head.here),
-        third: eye(BITTEN, LARGE, 1.0, &head.third),
         crown: head
             .crown
             .iter()
@@ -173,50 +168,47 @@ fn lip(x: f32, upper: bool) -> f32 {
     }
 }
 
-/// Where the teeth of both jaws stand. The longer row fills its gum unless a tooth would outgrow the mouth, and
-/// both take one scale, so equal hours are equal areas wherever they stand. A tooth with no hours has no place in either jaw.
+/// Where the teeth of both jaws stand. Both rows take one scale, the same in every period, so equal hours are equal
+/// areas wherever they stand and a jaw that takes less has less in it. Only a row too long for its gum, or a tooth too
+/// long for the mouth, draws the whole of them smaller. A tooth with no hours leaves a gap.
 pub(super) fn teeth(head: &Head) -> (Vec<Set>, Vec<Set>) {
     #[expect(
         clippy::cast_precision_loss,
         reason = "a width on screen needs no more digits than a float holds"
     )]
-    let side = |tooth: &Tooth| (tooth.micro_hours as f32).sqrt();
-    let whole: f32 = head.upper.iter().map(side).sum();
-    let below: f32 = head.lower.iter().map(side).sum();
-    let widest = whole.max(below);
-    if widest <= 0.0 {
-        return (Vec::new(), Vec::new());
-    }
+    let side = |tooth: &Tooth| (tooth.hours as f32 / 1.0e9).sqrt() * BILLION;
+    let widths = |jaw: &[Tooth]| -> Vec<f32> { jaw.iter().map(side).collect() };
+    let (upper, lower) = (widths(&head.upper), widths(&head.lower));
+    let gaps = |jaw: &[f32]| GAP * steps(jaw.iter().filter(|width| **width <= 0.0).count());
     let (start, gum) = ROW;
-    let largest = head
-        .upper
-        .iter()
-        .chain(&head.lower)
-        .map(side)
-        .fold(0.0, f32::max);
-    let scale = (gum / widest).min(LONGEST / (LONG * largest));
-    let row = |jaw: &[Tooth], from: f32, upper: bool| {
-        let mut x = from;
+    let mut scale = 1.0_f32;
+    for jaw in [&upper, &lower] {
+        let whole: f32 = jaw.iter().sum();
+        let largest = jaw.iter().copied().fold(0.0, f32::max);
+        if whole > 0.0 {
+            scale = scale
+                .min((gum - gaps(jaw)) / whole)
+                .min(LONGEST / (LONG * largest));
+        }
+    }
+    let row = |jaw: &[f32], from: f32, to: f32, downward: bool| {
+        let whole = jaw.iter().sum::<f32>() * scale + gaps(jaw);
+        let mut x = from + (to - from - whole) * 0.5;
         jaw.iter()
-            .map(|tooth| {
-                let width = side(tooth) * scale;
+            .map(|width| {
+                let width = width * scale;
                 let (middle, long) = (x + width * 0.5, width * LONG);
-                x += width;
-                let gum = lip(middle, upper);
-                let top = if upper { gum } else { gum - long };
+                x += if width > 0.0 { width } else { GAP };
+                let gum = lip(middle, downward);
+                let top = if downward { gum } else { gum - long };
                 Set {
                     place: Rect::new(middle - width * 0.5, top, middle + width * 0.5, top + long),
                 }
             })
             .collect()
     };
-    let centred = MOUTH.0.x - below * scale * 0.5;
     (
-        row(
-            &head.upper,
-            start + (gum - whole * scale).max(0.0) * 0.5,
-            true,
-        ),
-        row(&head.lower, centred, false),
+        row(&upper, start, start + gum, true),
+        row(&lower, start, start + gum, false),
     )
 }

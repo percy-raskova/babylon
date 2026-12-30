@@ -12,9 +12,16 @@ use babylon_tick::labour_access::{self, Cause, Holder};
 use serde::{Deserialize, Serialize};
 use std::result::Result as StdResult;
 
+use crate::observer_reader::ClassRelation;
 use crate::runtime_session::RuntimeSessionErrorCode;
 
 type Result<T> = StdResult<T, RuntimeSessionErrorCode>;
+
+/// The two relations whose people work for a wage, by the ordinal a class body stores.
+const WAGE_SELLING: [u64; 2] = [
+    ClassRelation::Proletariat.ordinal(),
+    ClassRelation::LabourAristocracy.ordinal(),
+];
 
 /// Life at home in one closed period.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -28,6 +35,16 @@ pub struct HomeMeasures {
     pub went_without: u64,
     /// The imperial rent of every class of the country, in hours.
     pub rent_hours: u64,
+}
+
+/// The country's work for a wage in one closed period, as the class rules read it (ADR425).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WageWork {
+    /// The hours that people who work for a wage gave, on the clock and at home with it.
+    pub given: u64,
+    /// The hours their pay commands at the world's average pay of an hour given.
+    pub commanded: u64,
 }
 
 /// Who holds a region's government (ADR333 W4, ADR334 V1).
@@ -123,6 +140,8 @@ pub struct AbroadPage {
     pub period: u64,
     /// Life at home as the period closed.
     pub home: HomeMeasures,
+    /// The country's work for a wage as the period closed.
+    pub wage_work: WageWork,
     /// The regions in wire order.
     pub regions: Vec<RegionAbroad>,
 }
@@ -199,6 +218,26 @@ fn region(graph: &impl GraphSubstrate, node: NodeId) -> Result<RegionAbroad> {
     })
 }
 
+/// The imperial rent of every class of the country, and its work for a wage, summed over the class bodies.
+fn labour_at_home(graph: &impl GraphSubstrate) -> Result<(u64, WageWork)> {
+    let add = |total: &mut u64, body, field| {
+        *total = total
+            .checked_add(whole(graph, body, field)?)
+            .ok_or(RuntimeSessionErrorCode::StorageRefused)?;
+        Ok(())
+    };
+    let (mut rent, mut work) = (0, WageWork::default());
+    for body in graph.nodes("CLASS_BODY") {
+        add(&mut rent, body, "class-body/imperial-rent")?;
+        // The other relations hold nobody who is paid a wage: people who work for themselves have no pay to read.
+        if WAGE_SELLING.contains(&whole(graph, body, "class-body/relation")?) {
+            add(&mut work.given, body, "class-body/hours-given")?;
+            add(&mut work.commanded, body, "class-body/hours-commanded")?;
+        }
+    }
+    Ok((rent, work))
+}
+
 /// Read the page from the graph as `period` closed. None where the world has no region abroad on its graph.
 ///
 /// # Errors
@@ -218,15 +257,7 @@ pub(crate) fn read(graph: &impl GraphSubstrate, period: u64) -> Result<Option<Ab
         };
     };
     regions.sort_by_key(|row| row.region);
-    let rent = graph
-        .nodes("CLASS_BODY")
-        .into_iter()
-        .map(|body| whole(graph, body, "class-body/imperial-rent"))
-        .try_fold(0_u64, |total, rent| {
-            total
-                .checked_add(rent?)
-                .ok_or(RuntimeSessionErrorCode::StorageRefused)
-        })?;
+    let (rent, wage_work) = labour_at_home(graph)?;
     Ok(Some(AbroadPage {
         period,
         home: HomeMeasures {
@@ -235,6 +266,60 @@ pub(crate) fn read(graph: &impl GraphSubstrate, period: u64) -> Result<Option<Ab
             went_without: whole(graph, country, labour_access::WENT_WITHOUT)?,
             rent_hours: rent,
         },
+        wage_work,
         regions,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use babylon_graph::memory::MemoryGraph;
+
+    use super::*;
+
+    /// A class body with its given and commanded hours and its rent; a body without a field it needs is refused.
+    fn body(graph: &mut MemoryGraph, relation: ClassRelation, hours: [f64; 3]) {
+        let node = graph.add_node("CLASS_BODY").expect("a node");
+        for (field, value) in [
+            "class-body/hours-given",
+            "class-body/hours-commanded",
+            "class-body/imperial-rent",
+        ]
+        .into_iter()
+        .zip(hours)
+        {
+            graph.update_node(node, field, value).expect("a field");
+        }
+        let ordinal = f64::from(u32::try_from(relation.ordinal()).expect("six relations"));
+        graph
+            .update_node(node, "class-body/relation", ordinal)
+            .expect("a field");
+    }
+
+    #[test]
+    fn the_countrys_wage_work_leaves_out_those_who_are_paid_no_wage_and_its_rent_leaves_out_nobody()
+    {
+        let mut graph = MemoryGraph::new();
+        for _ in 0..2 {
+            body(&mut graph, ClassRelation::Proletariat, [10.0, 7.0, 0.0]);
+            body(
+                &mut graph,
+                ClassRelation::LabourAristocracy,
+                [180.0, 400.0, 220.0],
+            );
+            body(&mut graph, ClassRelation::Ownership, [30.0, 0.0, 0.0]);
+            body(&mut graph, ClassRelation::LabourReserve, [0.0; 3]);
+        }
+        let work = WageWork {
+            given: 380,
+            commanded: 814,
+        };
+        assert_eq!(labour_at_home(&graph), Ok((440, work)));
+        graph.add_node("CLASS_BODY").expect("a node");
+        assert_eq!(
+            labour_at_home(&graph),
+            Err(RuntimeSessionErrorCode::StorageRefused),
+            "a body that isn't written yet is not read as nothing"
+        );
+    }
 }

@@ -242,7 +242,7 @@ fn every_name_opens_its_own_box_and_a_box_makes_nothing_up() {
 }
 
 #[test]
-fn no_figure_stands_beside_phi_before_the_class_rules() {
+fn no_figure_stands_beside_phi_where_the_countys_hours_are_missing() {
     let standing = Standing::of(&plates::county());
     let mut words: Vec<String> = wells::names(&standing)
         .into_iter()
@@ -267,7 +267,7 @@ fn no_figure_stands_beside_phi_before_the_class_rules() {
     for line in words {
         assert!(
             !line.contains(|letter: char| letter.is_ascii_digit()),
-            "the class rules (PER-425) set the hours of Φ, and until they are in no screen gives one: {line}"
+            "the class rules (ADR425) set the hours of Φ, and a county read in part has none: {line}"
         );
     }
 }

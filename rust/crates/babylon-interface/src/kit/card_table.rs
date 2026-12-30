@@ -131,6 +131,19 @@ pub fn headed(node: Node, inset: f32) -> Node {
     }
 }
 
+/// A sheet that fills the width of its room, keeps the shape of `size`, and is never wider than `highest` hundredths
+/// of the window's height.
+#[must_use]
+pub fn sheet(size: Vec2, highest: f32) -> Node {
+    Node {
+        width: Val::Percent(100.0),
+        max_width: Val::Vh(highest),
+        aspect_ratio: Some(size.x / size.y),
+        flex_shrink: 0.0,
+        ..Node::default()
+    }
+}
+
 /// What covers `part` of a sheet that is `sheet` units wide and high, however large the sheet is shown.
 #[must_use]
 pub fn on_sheet(sheet: Vec2, part: Rect) -> Node {

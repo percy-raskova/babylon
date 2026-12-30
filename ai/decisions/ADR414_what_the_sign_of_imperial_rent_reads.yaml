@@ -1,0 +1,83 @@
+ADR414_what_the_sign_of_imperial_rent_reads:
+  status: accepted
+  date: '2026-12-30'
+  title: Φ burns over the home map with the county's hours and is the great eye of the head of the empire, where every eye, tooth and crack reads a figure of the class rules, and a figure the window doesn't get is named and not drawn
+  issue: PER-425
+  evidence_class: Design (a drawing of figures the class rules give; no rule and no saved byte changes)
+  authority:
+    - >-
+      Director, 2026-12-24, on the drawings of the rent screen: "In the beast's grip".
+    - >-
+      Director, 2026-12-24, shown the sign over the map and as the beast's eye and asked "Should I
+      build Φ into the game the way it's drawn?": "Build it".
+    - ADR425 C1 (pay at the world's average), C3 (whose labour the average holds), C4 (abroad).
+  context: |
+    ADR413 made the sign and kept it off every screen until the class rules read
+    pay at the world's average. They do (ADR425). The page of the world abroad
+    (ADR392) holds each region's hours given and brought back, the country's rent,
+    and that rent in the last period before each region broke away. The public
+    totals of the county's classes hold the county's hours and its rent.
+  decision: |
+    S1. WHAT THE RING AND THE LIGHT ARE. V is every hour that people who work for a
+    wage gave, on the clock and at home with it, and W is what that wage is worth.
+    People who work for themselves have no wage to set against their hours (ADR425
+    C2.1), so they are in neither. Φ in words is the class rules' own: the hours of
+    those who are paid past what they give. W less V is smaller than that by what
+    the others give, so the plate says both and never works Φ out from the two.
+
+    S2. OVER THE HOME MAP the ring, the light and the hours are Wayne's. A county of
+    which a class is withheld or unread has no sign.
+
+    S3. THE FIRE AND THE CRACKS are how much of the country's rent is gone since the
+    last period before the first region broke away, in both places, and the words
+    beside them say so. ADR413 I2 asked for the county against its opening, and for
+    the share lost against the best of two years. The full view can read both
+    (`county_rent_for_frame`), and the player's own view may not, so no sign uses
+    them. While every region is open the sign burns whole.
+
+    S4. THE HEAD. The great eye is the United States. The third world is the regions
+    that rulers on a cut hold (ADR334 V8), summed, and its Φ is caught between the
+    teeth until the last of them is free. China stands in the row between the jaws,
+    where the Director saw it, and is not summed with them. A region that breaks
+    free leaves an empty place in the row and a gap in the jaw.
+
+    S5. ABROAD THE LIGHT STOPS AT THE RING. The rules count nobody there for more
+    than they gave (ADR425 C4), so what some people in Canada, Japan or Europe are
+    paid past their hours is not in any figure the window gets. The plate says it
+    along its foot, and so does the box over each of those eyes.
+
+    S6. A TOOTH'S AREA IS ITS HOURS, on one scale for both jaws and for every period.
+    The upper jaw holds what each place abroad gives past what comes back, in red,
+    and what people here give who are paid less than they give, in bone. The lower
+    holds Φ, in gold. The two do not come to the same sum, and no screen says that
+    they do.
+
+    S7. A box over each part tells its hours.
+  alternatives_rejected:
+    - >-
+      Hours at the MELT for the first world's small eyes: profit is in that rate, so an
+      eye would jump with prices while no wage changed (ADR425 C1.2).
+    - >-
+      The first world's eyes drawn unlit: they would read as people who get nothing.
+    - >-
+      Teeth that fill the gum whatever they hold: when a region leaves, the others'
+      would grow.
+  consequences: |
+    The organizer's page of the world abroad carries the country's wage work,
+    `wage_work`, read from the class bodies as the page is made. Nothing new is
+    stored.
+
+    Three figures of the drawings of December 24 are still missing. What the first
+    world's people are paid past their hours needs one more sum for each region
+    in `RegionLife` and on the region's node, which a new game would carry. The
+    county's opening rent and its best of two years need the reader that has them
+    opened to the player's view, or two public sums on the class body. The hours
+    that workplaces give and take need a reading in hours at the world's average.
+  verification:
+    - empire_tests hold the plate and the sign to the page they read.
+  amends:
+    - ADR413 I2, what the brightness and the cracks are held against.
+  related:
+    - ADR392
+    - ADR413
+    - ADR425

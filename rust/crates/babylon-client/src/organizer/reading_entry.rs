@@ -4,8 +4,8 @@
 use super::ui::OrganizerAction;
 use super::{
     abroad, campaign, closing_report, contact, contradictions, county_vote, detention, doctrine,
-    election_notice, ending, government, land, organize_sites, prisons, strike_fund, strike_over,
-    strike_sites, tenants, OrganizerClient, OrganizerInspector,
+    election_notice, empire, ending, government, land, organize_sites, prisons, strike_fund,
+    strike_over, strike_sites, tenants, OrganizerClient, OrganizerInspector,
 };
 use crate::observer::ObserverSession;
 
@@ -37,6 +37,7 @@ pub(super) fn control_visible(
         .or_else(|| county_vote::control_visible(action, client, session, open))
         .or_else(|| contact::control_visible(action, client, session, open))
         .or_else(|| abroad::control_visible(action, client, session, open))
+        .or_else(|| empire::control_visible(action, client, session, open))
         .or_else(|| prisons::control_visible(action, client, session, open))
         .or_else(|| land::control_visible(action, client, session, open))
         .or_else(|| contradictions::control_visible(action, client, session, open))
@@ -63,6 +64,7 @@ pub(super) fn has_entry(
         OrganizerInspector::Election => Some(election_notice::has_entry(client, session)),
         OrganizerInspector::Contact => Some(contact::has_entry(client, session)),
         OrganizerInspector::Abroad => Some(abroad::has_entry(client, session)),
+        OrganizerInspector::Empire => Some(empire::has_entry(client, session)),
         OrganizerInspector::Prisons | OrganizerInspector::PrisonRoll => {
             Some(prisons::has_entry(client, session))
         }
@@ -92,6 +94,7 @@ pub(super) const fn has_own_control(action: OrganizerAction) -> bool {
                 | OrganizerInspector::Election
                 | OrganizerInspector::Contact
                 | OrganizerInspector::Abroad
+                | OrganizerInspector::Empire
                 | OrganizerInspector::Prisons
                 | OrganizerInspector::PrisonRoll
                 | OrganizerInspector::Land

@@ -10,7 +10,6 @@
 
 mod callouts;
 mod drawn;
-mod head;
 mod labels;
 mod living;
 pub(crate) mod mapping;

@@ -35,6 +35,7 @@ mod walkouts;
 
 pub use abroad::{
     AbroadPage, BreakCause, HomeMeasures, RegionAbroad, RegionHolder, RegionLoss, RegionStanding,
+    WageWork,
 };
 pub use collection_preview::OrganizerCollectionPreview;
 pub use contradictions::{ContradictionsPage, PoliceAgainstOrganization, StruckWorkplace};

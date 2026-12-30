@@ -63,6 +63,7 @@ mod doctrine_table;
 mod doctrine_tips;
 mod election_notice;
 mod election_page;
+mod empire;
 mod ending;
 mod fund_cards;
 mod government;

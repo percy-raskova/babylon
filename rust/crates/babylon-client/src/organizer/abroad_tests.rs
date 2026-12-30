@@ -8,6 +8,7 @@ use crate::organizer::{abroad, OrganizerClient, OrganizerInspector};
 use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
 use babylon_persistence::runtime_session::{
     AbroadPage, BreakCause, HomeMeasures, RegionAbroad, RegionHolder, RegionLoss, RegionStanding,
+    WageWork,
 };
 use bevy::prelude::*;
 
@@ -68,6 +69,7 @@ fn page(period: u64, regions: Vec<RegionAbroad>) -> AbroadPage {
     AbroadPage {
         period,
         home: NOW,
+        wage_work: WageWork::default(),
         regions,
     }
 }

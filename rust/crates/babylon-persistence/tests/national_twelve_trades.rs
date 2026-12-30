@@ -2924,7 +2924,7 @@ fn coarsened_sites_have_machines_for_their_force() {
 
 /// Pinned once from the first run: the domestic processes with machines and the cohorts they open with.
 const PROCESSES_WITH_MACHINES: u64 = 5_017;
-const OPENING_COHORTS: u64 = 36_740;
+const OPENING_COHORTS: u64 = 74_889;
 /// Thirteen four-week periods to the year (ADR257).
 const PERIODS_PER_YEAR: u64 = 13;
 
@@ -3036,7 +3036,7 @@ fn about_one_machine_in_a_hundred_is_due() {
     );
     // The machines worn between 5 and 15 in 1,000 of the machines.
     assert!(worn * 1_000 >= machines * 1_000_000 * 5 && worn * 1_000 <= machines * 1_000_000 * 15);
-    // Due in the first year, 5 to 15 in 1,000 a period: one period alone is lumpy (8 cohorts an eighth of a life apart).
+    // Due in the first year, 5 to 15 in 1,000 a period: one period alone is lumpy, because a cohort's age is a whole percent of its life.
     let year = u128::from(PERIODS_PER_YEAR);
     assert!(due * 1_000 >= machines * 5 * year && due * 1_000 <= machines * 15 * year);
     assert_eq!(processes.len() as u64, PROCESSES_WITH_MACHINES);

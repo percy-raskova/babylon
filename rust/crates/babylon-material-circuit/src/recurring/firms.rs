@@ -1007,6 +1007,17 @@ fn closed_in_parts(flow: u64, buffer: u64, stock: u64) -> u64 {
     }
 }
 
+/// The machines of the catalog: what is ordered at one close and sent in the period after it. Every other good is
+/// ordered and sent in one period, as far as the seller's stock goes.
+fn machines_made(catalog: &MaterialCatalog) -> BTreeSet<GoodId> {
+    catalog
+        .equipment_content()
+        .iter()
+        .flat_map(|content| &content.definitions)
+        .map(|row| row.equipment_good_id)
+        .collect()
+}
+
 pub(crate) fn plan_production(
     catalog: &MaterialCatalog,
     state: &mut MaterialCircuitState,
@@ -1062,6 +1073,7 @@ pub(crate) fn plan_production(
         .market_clearing
         .as_ref()
         .is_some_and(|rule| rule.makers_close_the_gap_in_parts);
+    let machines = machines_made(catalog);
     let mut receipts = Vec::new();
     for policy in &mut recurring.production {
         let output = catalog
@@ -1084,7 +1096,11 @@ pub(crate) fn plan_production(
             .checked_add(waiting)
             .and_then(|value| value.checked_add(policy.output_buffer))
             .ok_or(MaterialCircuitError::Arithmetic)?;
-        let wanted = if in_parts {
+        let wanted = if in_parts && machines.contains(&output.good_id) {
+            // What was sent was planned when it was ordered, a close ago. A maker of machines keeps as much again
+            // on its shelf for the next orders, and does not make it a second time.
+            closed_in_parts(waiting, policy.output_buffer.saturating_add(sent), stock)
+        } else if in_parts {
             closed_in_parts(sent.saturating_add(waiting), policy.output_buffer, stock)
         } else {
             target.saturating_sub(stock)
@@ -1529,6 +1545,23 @@ mod tests {
             assert!(stock <= buffer);
         }
         assert_eq!(stock, buffer);
+    }
+
+    #[test]
+    fn a_machine_ordered_at_one_close_is_planned_once() {
+        // 100 machines are ordered at every close and sent in the period after it.
+        let (orders, buffer) = (100, 40);
+        let rest = |plan: fn(u64, u64, u64) -> u64| {
+            let mut stock = buffer;
+            for _ in 0..80 {
+                stock = stock + plan(orders, buffer, stock) - orders;
+            }
+            stock
+        };
+        // Planned as they wait and again as they are sent, four turns of orders lie unsold beside the buffer.
+        assert_eq!(rest(|n, b, s| closed_in_parts(n + n, b, s)), 440);
+        // Planned once, one turn of orders does.
+        assert_eq!(rest(|n, b, s| closed_in_parts(n, b + n, s)), 140);
     }
 
     #[test]

@@ -16,6 +16,7 @@ use babylon_material_circuit::FinalDemandPrincipalId;
 use babylon_practice_contract as practice;
 use babylon_tick::class_orientation::HomeStanding;
 use babylon_tick::nation_homes::{self, NationHomes, NationShare};
+use babylon_tick::nation_jail::{BODY_JAIL, MEMBER_JAIL};
 use babylon_tick::nation_work::NationChances;
 use babylon_tick::nations::{
     BODY_CHANCES, BODY_COUNTS, BODY_HOMES, BODY_LUMPEN, BODY_MONEY, BODY_WORK, LIBERATION_HOURS,
@@ -262,11 +263,12 @@ impl NationsOpening {
                 nation.work.let_go,
                 nation.work.looking_at_first,
                 nation.work.record_at_first,
+                nation.work.arrested,
             ];
             for (field, value) in BODY_CHANCES.into_iter().zip(work) {
                 attributes.push(integer(field, value)?);
             }
-            for field in BODY_WORK.into_iter().chain([BODY_LUMPEN]) {
+            for field in BODY_WORK.into_iter().chain([BODY_LUMPEN]).chain(BODY_JAIL) {
                 attributes.push(integer(field, 0)?);
             }
             attributes.push(integer(OWNS_AT_FIRST, nation.owns_bps)?);
@@ -299,6 +301,7 @@ impl NationsOpening {
                     .into_iter()
                     .chain(MEMBER_WORK)
                     .chain([MEMBER_LUMPEN])
+                    .chain(MEMBER_JAIL)
                     .collect();
                 for (group, persons, also) in &nation.members {
                     let mut attributes = attributes(&counts, &MEMBER_MONEY, |field| match field {

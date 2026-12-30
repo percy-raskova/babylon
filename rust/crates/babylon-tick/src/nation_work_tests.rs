@@ -12,6 +12,7 @@ const SETTLER: NationChances = NationChances {
     let_go: 10_000,
     looking_at_first: 0,
     record_at_first: 0,
+    arrested: 10_000,
 };
 const BLACK: NationChances = NationChances {
     called: 7_400,

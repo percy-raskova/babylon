@@ -13,6 +13,8 @@
 //! everyone in the county turned away equally. `PLAY_CALLED` changes how often employers call Black people back, in
 //! ten-thousandths, and nothing else: by one, it shows how far two games drift apart by luck.
 //!
+//! `PLAY_ARREST=alike` has the police arrest people of every nation alike (ADR486).
+//!
 //! `PLAY_RACE` has it run for the home district's seat as well. `PLAY_ORDERS` is a file it writes its orders to, and
 //! with `PLAY_FOLLOW` a game plays the orders of that file instead of its own, so that two games differ by what
 //! employers do and not by what the player does; `PLAY_NO_STRIKES` leaves out its calls. Each period prints a
@@ -617,6 +619,9 @@ fn militia_line(live: &Live) -> String {
 /// `record` the nation (ADR482).
 fn game_input() -> EconomicCatalogInput {
     let mut input = economic_catalog::national_game_catalog_input();
+    if env::<String>("PLAY_ARREST").as_deref() == Some("alike") {
+        change(&mut input, &["policy = \"by-the-record\""], "\"alike\"");
+    }
     if let Some(called) = env::<u64>("PLAY_CALLED") {
         change(&mut input, &["called_bps = 7400"], called);
         return input;
@@ -657,7 +662,7 @@ fn level(input: &mut EconomicCatalogInput) {
 }
 
 /// Set every line of the game's defines that is one of `lines`, or whose field is, to `value`.
-fn change(input: &mut EconomicCatalogInput, lines: &[&str], value: u64) {
+fn change(input: &mut EconomicCatalogInput, lines: &[&str], value: impl std::fmt::Display) {
     let mut changed = 0;
     rewrite(input, |line| {
         let field = line.split(" = ").next().unwrap_or_default();
@@ -887,7 +892,6 @@ fn a_newcomer_plays_the_first_year() {
     let mut live = foundation.into_session().expect("a typed replay session");
     let mut player = Player::default();
     let mut last = None;
-    let mut held = by_nation::Held::new();
     for period in 1..=env::<u64>("BABYLON_TICK_PERIODS").unwrap_or(48) {
         let at = Instant::now();
         let before = view(&live, last.as_ref());
@@ -932,7 +936,7 @@ fn a_newcomer_plays_the_first_year() {
         for line in hiring_lines(&live) {
             say(&line);
         }
-        let reading = by_nation::Reading::of(&live, &receipts, &mut held);
+        let reading = by_nation::Reading::of(&live);
         drop(receipts);
         for line in reading.lines(period) {
             say(&line);

@@ -38,6 +38,7 @@ pub mod county_debt_period_events;
 pub mod homes;
 mod homes_period_events;
 pub mod nation_homes;
+pub mod nation_jail;
 pub mod nation_work;
 pub mod nations;
 pub mod owners_council;

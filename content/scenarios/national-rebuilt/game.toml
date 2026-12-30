@@ -511,6 +511,17 @@ work_source = "Observed: with a record 15 of 100 applications got a call or an o
 owns_bps = 6400
 homes_source = "Observed: 64 per cent of 693,446 households in Wayne County own their home (American Community Survey 2023, five-year, B25003). It stands for migrants and for people no nation is named for, whom the Census prints no such count of"
 
+# How the police choose whom they arrest: a policy with a name, one at a time (ADR486; the Director's design of
+# 2026-12-24, "Build it as designed"). `by-the-record` goes on as the count of the people held says the police have done,
+# and `alike` arrests people of every nation alike. This is the one place that holds the number. How many are arrested is
+# not in it: that goes by the hours the police are paid for (`prisons.bsl`).
+[nations.arrests]
+policy = "by-the-record"
+nation = "black"
+held_bps = 7600
+residents_bps = 3800
+source = "Observed: of the people in Wayne County's jail 76 per cent were Black, and of the county's residents 38 per cent (Vera Institute of Justice, Incarceration Trends, Wayne County, page updated August 2026). Derived: a Black resident is held 5.17 times as often as anyone else. It counts who is held and not who is arrested, so it takes both to be the same people"
+
 # The council of the oppressed nations' owners, a faction, and the contracts the county buys it off with (ADR484).
 [nations.council]
 # Designed (Amendment AO): how far the part of the police force's pay that goes to contracts moves in a period.

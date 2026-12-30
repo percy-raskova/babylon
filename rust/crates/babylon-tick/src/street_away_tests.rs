@@ -23,6 +23,7 @@ fn home(name: u8, looking: u64, workforce: u64, hours: u64, away: u64) -> Home {
         hours,
         away,
         record: 0,
+        chance: 10_000,
     }
 }
 
@@ -127,13 +128,22 @@ fn the_openings_people_leave_the_place_they_were_counted_in() {
         first_back: 80,
         ..DOORS
     };
-    let mut moved = street_away::share(doors, &county()).moved;
+    let shared = street_away::share(doors, &county());
+    let (mut moved, mut nations) = (shared.moved, shared.doors);
     let before = moved[0];
-    counted.leave(doors, &mut moved);
+    counted.leave(doors, &mut moved, &mut nations);
     assert_eq!((moved[0].taken, moved[0].idle), (before.taken + 150, 150));
     assert_eq!(moved[0].looking, before.looking);
     let gone: Vec<_> = moved[2..].iter().map(|row| (row.taken, row.idle)).collect();
     assert_eq!(gone, [(60, 60), (20, 20)]);
+    // An account that also lives on the street is told of both at once, and keeps whom it has away.
+    let told: Vec<_> = nations
+        .iter()
+        .filter(|row| row.principal == before.principal_id)
+        .map(|row| (row.before, row.idle, row.home))
+        .collect();
+    assert_eq!(told, [(400, 150, before.home)]);
+    assert_eq!(nations.iter().map(|row| row.idle).sum::<u64>(), 230);
 }
 
 /// The nations' shares give a group its opening count: each of its adults counts once, and nobody is rounded up.

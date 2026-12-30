@@ -829,6 +829,7 @@ impl MaterialBaseInputs<'_> {
         let (mut nations, contracts) = self.open_nations(graph, context)?;
         if let Some(nations) = &mut nations {
             nations.work().come_home(places.new_records());
+            nations.jail(places.doors())?;
         }
         let (homes, street) = places.books();
         let access = labour_access::read(graph, context, self.catalog)?;

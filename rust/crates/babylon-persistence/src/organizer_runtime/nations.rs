@@ -4,6 +4,7 @@
 
 use babylon_graph::stable_element::{StableElementKey, StableElementResolver};
 use babylon_graph::substrate::{GraphSubstrate, NodeId};
+use babylon_tick::nation_jail::{ARRESTED_BPS, BODY_JAIL};
 use babylon_tick::nations::{self, NATION_BODY, SETTLER_PROGRAM};
 use babylon_tick::owners_council::{COUNCIL_PAID, OWNERS_COUNCIL, SET_ASIDE};
 use serde::{Deserialize, Serialize};
@@ -35,6 +36,18 @@ pub struct NationRow {
     pub paid_micros: i64,
     pub work: NationWorkRow,
     pub homes: NationHomesRow,
+    pub jail: NationJailRow,
+}
+
+/// A nation's people in jail or prison (ADR486).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NationJailRow {
+    pub away: u64,
+    /// Those the police took in the closed period.
+    pub arrested: u64,
+    /// How often the police arrest one of them beside anyone else, in ten-thousandths.
+    pub arrested_bps: u64,
 }
 
 /// A nation's households by the home they have (ADR436).
@@ -150,9 +163,16 @@ fn nation(
         without: read(without)?,
         put_out: read(put_out)?,
     };
+    let [away, arrested] = BODY_JAIL;
+    let jail = NationJailRow {
+        away: read(away)?,
+        arrested: read(arrested)?,
+        arrested_bps: read(ARRESTED_BPS)?,
+    };
     Ok(NationRow {
         work,
         homes,
+        jail,
         key: key.to_owned(),
         oppressed: read(nations::OPPRESSED)? > 0,
         settler: read(nations::SETTLER)? > 0,

@@ -55,7 +55,11 @@ ADR495_who_has_a_felony_record:
     P6. SHOWN. The board's page Living off the books gives the count to the
     nearest thousand and says that it is an estimate.
   consequences: |
-    @@REC@@
+    162,922 of Wayne's adults open with a record: 68,896 in the lower-paid half,
+    44,221 in the better-paid forty, 35,545 in homes that rent and have no
+    earner, 10,296 among owners, 2,165 in owned homes with no earner and 1,799
+    in collective residences. Counted from two shares and the county's sums it
+    is 163,106, and the difference is each group's own mix of nations.
   left_for_later: |
     A clinic where members' hours clear records.
   alternatives_rejected:

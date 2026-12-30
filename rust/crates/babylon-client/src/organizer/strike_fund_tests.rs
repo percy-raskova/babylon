@@ -154,10 +154,11 @@ fn the_board_opens_the_strike_fund_with_its_question_and_every_figure() {
         told(&app).lines().collect::<Vec<_>>(),
         [
             "Our fund can pay all our households for 2 full periods on strike.",
-            "We have $40,000: That's as period 3 opens. Dues are 1.5% of each member household's pay, every period.",
+            "We have $40,000: That's as period 3 opens. Dues are 1.5% of the pay each member household takes home, every period.",
             "Dues in: $12.50: From 4 member households in period 3. 4 member households pay dues in period 3.",
             "Strike pay out: $3,100: To 2 member households in period 3. $3,100 is ordered for period 3, to 2 member households.",
             "All out costs us $16,096: That's a period's pay for our households: 640 hours at $25.15 an hour.",
+            "What else it pays for: Filing for a seat in a party's primary: $100 each. Freeing a member City PD holds, one period sooner. A cadre who leaves the job to work for us full time. Help for our partners, and a line that costs money to take up.",
         ]
     );
 }
@@ -211,13 +212,62 @@ fn the_fund_counts_our_members_by_the_households_our_slices_hold() {
             closed: None,
         }),
     )));
+    let told_of_two = told(&app);
     assert!(
-        told(&app).ends_with(
-            "640 hours at $25.15 an hour. It leaves out 37 households who joined at work: we don't know their hours."
+        told_of_two.contains(
+            "640 hours at $25.15 an hour. It leaves out 37 households who joined at work: we don't know their hours.\n"
         ),
-        "{}",
-        told(&app)
+        "{told_of_two}"
     );
+    let own = "Our fund can pay all our own households at ";
+    assert!(
+        told_of_two.starts_with(own),
+        "it names whom it counts: {told_of_two}"
+    );
+}
+
+/// What the board says of an organization with members who joined at work, who paid 2% of their pay as dues: so many
+/// households, so much in dues, and so much in our account.
+fn told_of_payers(households: u32, dues_micros: i128, cash_micros: i128) -> String {
+    told(&fixture_with_slices(Some(notice(
+        Some(PAY),
+        Some(OrganizerStrikeFund {
+            dues_share_bps: Some(200),
+            flows: Some(flows(cash_micros)),
+            closed: Some(closed(dues_micros, households, 0, 0)),
+        }),
+    ))))
+}
+
+#[test]
+fn the_fund_of_a_mass_organization_is_held_against_the_pay_of_everyone_who_pays_dues() {
+    // The race game's own figures at period 55: 471,203 households, $39.5 million in dues, $532.5 million.
+    let said = told_of_payers(471_203, 39_525_961_591_994, 532_494_009_800_206);
+    assert!(
+        said.starts_with("If all 471,203 households who paid us dues stopped, our $532.5 million wouldn't last one period.\n"),
+        "{said}"
+    );
+    assert!(
+        said.contains("Everyone's pay: $2 billion a period: That's what the 471,203 households who paid dues took home in period 3. Strike pay is counted before tax, so it comes to more. Our money pays 126,960 of them for one period, at most. Our own households at "),
+        "{said}"
+    );
+    assert!(
+        said.contains(" would give up $16,096: 640 hours at $25.15 an hour."),
+        "{said}"
+    );
+    // 40 households that take home $50,000 between them, and $1,000 in dues.
+    let lead = |cash| {
+        told_of_payers(40, 1_000_000_000, cash)
+            .lines()
+            .next()
+            .expect("a lead")
+            .to_owned()
+    };
+    assert!(lead(49_999_999_999).ends_with("wouldn't last one period."));
+    assert!(lead(50_000_000_000).ends_with("our $50,000 would last one period at most."));
+    assert!(lead(150_000_000_000).ends_with("our $150,000 would last 3 periods at most."));
+    assert!(told_of_payers(40, 1_000_000_000, 150_000_000_000)
+        .contains("Our money pays 40 of them for one period, at most."));
 }
 
 #[test]
@@ -248,6 +298,7 @@ fn a_figure_the_view_does_not_carry_is_not_known_and_never_zero() {
             "Dues in: We don't know yet: it's counted when a period closes. We don't know yet who is due to pay or be paid this period.",
             "Strike pay out: We don't know yet: it's counted when a period closes. We don't know yet who is due to pay or be paid this period.",
             "What a strike costs us: Not known: our members' rate and hours at Fixture workplace.",
+            "What else it pays for: Filing for a seat in a party's primary: $100 each. Freeing a member City PD holds, one period sooner. A cadre who leaves the job to work for us full time. Help for our partners, and a line that costs money to take up.",
         ]
     );
     assert!(!words.contains("$0") && !words.contains(" 0 "), "{words}");

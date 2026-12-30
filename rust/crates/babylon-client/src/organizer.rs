@@ -66,6 +66,7 @@ mod election_page;
 mod ending;
 mod fund_cards;
 mod government;
+mod government_cards;
 mod government_read;
 mod government_words;
 mod meeting_news;

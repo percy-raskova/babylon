@@ -62,10 +62,24 @@ pub(super) fn is_new(previous: Option<&OrganizerView>, next: &OrganizerView, per
 }
 
 /// What the message line says when a new detention pauses play.
-pub(super) fn pause_message(period: u64) -> String {
+pub(super) fn pause_message(view: Option<&OrganizerView>, period: u64) -> String {
     format!(
-        "Play paused: City PD detained one of our members in period {period}. Read the City PD detention notice."
+        "Play paused: City PD detained {} in period {period}. Read the City PD detention notice.",
+        taken_in(view, period)
     )
+}
+
+/// How many of our members were taken in `period`: "one of our members", "2 of our members".
+pub(super) fn taken_in(view: Option<&OrganizerView>, period: u64) -> String {
+    let count = view
+        .into_iter()
+        .flat_map(detentions)
+        .filter(|taken| taken.from_period == period)
+        .count();
+    match count {
+        0 | 1 => "one of our members".into(),
+        many => format!("{} of our members", human_numbers::grouped(many as u128)),
+    }
 }
 
 fn counted_members(count: usize) -> String {

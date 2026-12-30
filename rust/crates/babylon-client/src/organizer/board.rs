@@ -1079,7 +1079,7 @@ pub(super) fn install(app: &mut App) {
     super::fund_cards::install(app);
     super::ending::install(app);
     super::aid_cards::install(app);
-    super::government::install(app);
+    super::government_cards::install(app);
     super::prisons::install(app);
     super::government_read::install(app);
     super::land_cards::install(app);

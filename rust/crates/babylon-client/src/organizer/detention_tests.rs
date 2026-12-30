@@ -165,6 +165,22 @@ fn only_a_detention_that_begins_in_the_live_period_and_was_not_seen_pauses_play(
 }
 
 #[test]
+fn the_pause_line_counts_the_members_taken_in_the_period() {
+    let line = |rows| {
+        let app = fixture(Some(notice(rows, Vec::new())));
+        let client = app.world().resource::<OrganizerClient>();
+        detention::pause_message(client.view.as_ref(), 3)
+    };
+    assert!(
+        line(vec![taken(0xa1, 3), taken(0xa2, 3), taken(0xa3, 2)])
+            .contains("City PD detained 2 of our members in period 3."),
+        "one taken a period before is not news"
+    );
+    assert!(line(vec![taken(0xa1, 3), taken(0xa3, 2)])
+        .contains("City PD detained one of our members in period 3."));
+}
+
+#[test]
 fn a_new_detention_opens_the_reading_once_and_the_board_reopens_it() {
     let mut app = fixture(Some(notice(vec![taken(0xa1, 3)], vec![cold(0xa1, 3)])));
     assert_eq!(

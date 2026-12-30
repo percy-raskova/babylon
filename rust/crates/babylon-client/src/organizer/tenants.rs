@@ -162,6 +162,14 @@ pub(super) fn landlord_name(view: &OrganizerView, landlord: u64) -> String {
         )
 }
 
+/// The landlord's homes by their own name, once the landlord has been named: "the Seven Mile flats" for the owner of
+/// them.
+pub(super) fn homes_name(view: &OrganizerView, landlord: u64) -> String {
+    let name = landlord_name(view, landlord);
+    name.strip_prefix("the owner of ")
+        .map_or(name.clone(), str::to_owned)
+}
+
 /// The homes that must pay for a landlord to meet its lender, at the rent its tenants pay.
 pub(super) fn homes_its_lender_needs(row: &OrganizerLandlord) -> Option<u64> {
     if row.mortgage_due_micros <= 0 || row.sitting_rent_micros <= 0 {
@@ -363,6 +371,41 @@ pub(super) fn strike_news(name: &str, row: &OrganizerLandlord) -> Option<String>
     })
 }
 
+/// How our rent strike stands, for the home screen: how one ended this period, else the one that stands, else the one
+/// we have just called.
+pub(super) fn our_strike(view: &OrganizerView) -> Option<String> {
+    let name = |row: &OrganizerLandlord| homes_name(view, row.landlord);
+    let told = |of: fn(&OrganizerLandlord) -> bool| {
+        view.landlords
+            .iter()
+            .filter(|row| of(row))
+            .find_map(|row| strike_news(&name(row), row))
+    };
+    told(|row| row.strike_end.is_some())
+        .or_else(|| told(|row| row.striking > 0))
+        .or_else(|| {
+            let last = view.receipts.iter().rev().find_map(|receipt| {
+                let act = contract::tenant_act(receipt.choice)?;
+                (receipt.period == view.period).then_some(act)
+            })?;
+            (last.kind == OrganizerTenantActKind::Called).then(|| {
+                format!(
+                    "We called a rent strike at {}. Its homes put their rent aside from this period on.",
+                    homes_name(view, last.landlord)
+                )
+            })
+        })
+}
+
+/// What the message line says when the end of a rent strike pauses play.
+pub(super) fn pause_message(view: &OrganizerView) -> Option<String> {
+    view.landlords
+        .iter()
+        .filter(|row| row.strike_end.is_some())
+        .find_map(|row| strike_news(&homes_name(view, row.landlord), row))
+        .map(|news| format!("Play paused: {news}"))
+}
+
 /// How large the tenants' committee is at the landlord whose tenants we met this period, and how many homes
 /// make the landlord give way.
 fn committee_news(view: &OrganizerView) -> Option<String> {
@@ -378,7 +421,7 @@ fn committee_news(view: &OrganizerView) -> Option<String> {
     let row = known(view, met).filter(|row| row.striking == 0)?;
     let mut text = format!(
         "THE TENANTS' COMMITTEE at {}: {} of {} are in it, and this meeting's homes join next period.",
-        landlord_name(view, met),
+        homes_name(view, met),
         human_numbers::grouped(u128::from(row.organized)),
         homes(row.let_homes)
     );
@@ -434,7 +477,7 @@ pub(super) fn ready_committee(view: &OrganizerView) -> Option<String> {
         "{} of {} at {} are in the tenants' committee. As things stand, the landlord has to give way if they all hold back rent. We can call a rent strike.",
         human_numbers::grouped(u128::from(row.organized)),
         homes(row.let_homes),
-        landlord_name(view, row.landlord)
+        homes_name(view, row.landlord)
     ))
 }
 
@@ -466,7 +509,8 @@ pub(super) fn whom_to_meet(view: &OrganizerView) -> Option<String> {
         format!("Meet the tenants of {name}. As things stand, if {gives_way}")
     } else {
         format!(
-            "Go on meeting the tenants of {name}: {} are in their committee. As things stand, if {gives_way}",
+            "Go on meeting the tenants of {}: {} are in their committee. As things stand, if {gives_way}",
+            homes_name(view, row.landlord),
             homes(row.organized)
         )
     })
@@ -481,7 +525,7 @@ pub(super) fn news(view: &OrganizerView) -> HomesNews {
         strikes: view
             .landlords
             .iter()
-            .filter_map(|row| strike_news(&landlord_name(view, row.landlord), row))
+            .filter_map(|row| strike_news(&homes_name(view, row.landlord), row))
             .chain(committee_news(view))
             .chain(super::owners::doors_news(view))
             .chain(super::without_homes::news(view))

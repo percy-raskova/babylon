@@ -126,6 +126,11 @@ decisions:
     status: accepted
     date: '2026-12-30'
     file: ADR436_who_owns_who_rents_and_who_is_put_out_by_nation.yaml
+  ADR437_the_next_move_leads_to_the_nearest_win:
+    title: The home screen's next move is on the way to the nearest win the committed view shows, at home or at work, and the other way stands beside it
+    status: accepted
+    date: '2026-12-30'
+    file: ADR437_the_next_move_leads_to_the_nearest_win.yaml
   ADR467_a_saved_world_writes_each_name_once:
     title: A saved world writes each name once, so the game's graph takes under a sixth of the room it did and class rules and nation have space to grow
     status: accepted

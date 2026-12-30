@@ -988,7 +988,10 @@ impl OrganizerClient {
     fn strike_end(&self, snapshot: &OrganizerSnapshot, context: &StatusContext) -> Option<String> {
         let last = self.view.as_ref().map(|view| view.period);
         (context.observation.tick == context.durable_tick && last != Some(snapshot.view.period))
-            .then(|| super::strike_over::pause_message(&snapshot.view, &snapshot.walkouts))
+            .then(|| {
+                super::strike_over::pause_message(&snapshot.view, &snapshot.walkouts)
+                    .or_else(|| super::tenants::pause_message(&snapshot.view))
+            })
             .flatten()
     }
 

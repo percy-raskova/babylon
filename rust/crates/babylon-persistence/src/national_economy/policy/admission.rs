@@ -1515,7 +1515,6 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
     let (wages, freight) = (wages(&raw, trades)?, freight(&raw, trades)?);
     let (county_review, county_government) = county_and_aid(&mut raw)?;
     let (homes, nations, street) = people_layers(&mut raw)?;
-    let households = households(&raw.households, trades)?;
     let mut commodities = commodities(raw.commodity, trades)?;
     let crossing_services = crossing_services(&mut raw.markets, trades, &commodities)?;
     let recipes = recipes(raw.process, &commodities, trades)?;
@@ -1570,7 +1569,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         street,
         organizer: raw.organizer,
         financial: financial(raw.financial)?,
-        households,
+        households: households(&raw.households, trades)?,
         household_time,
         household_lifecycle: admit_optional(raw.household_lifecycle, RawHouseholdLifecycle::admit)?,
         markets,

@@ -14,7 +14,9 @@ use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_material_circuit::{
     CircuitAccounting, FinalDemandPrincipalId, HouseholdLifecycleReceipt,
 };
+use babylon_tick::company_graph;
 use babylon_tick::material_replay::MaterialReplaySession;
+use babylon_tick::material_staffing::HouseholdNodeBinding;
 use babylon_tick::material_world::{self, MaterialWorldRegister};
 use babylon_tick::replay_session::ReplayCommitDisposition;
 use babylon_tick::street;
@@ -251,13 +253,11 @@ fn street_groups(live: &MaterialReplaySession<HypergraphStore>) -> Vec<FinalDema
                 .expect("the group's node");
             graph
                 .membership_attribute(trade, node, street::PART)
-                .is_ok_and(|part| {
-                    [street::LIVES, street::RUNS]
-                        .map(|part| part as f64)
-                        .contains(&part)
-                })
+                .ok()
+                .and_then(company_graph::whole_number)
+                .is_some_and(|part| [street::LIVES, street::RUNS].contains(&part))
         })
-        .map(|row| row.principal())
+        .map(HouseholdNodeBinding::principal)
         .collect()
 }
 

@@ -223,6 +223,64 @@ fn holds_together(live: &Session) {
     );
 }
 
+/// ADR436: each group's homes are all counted, once, over its nations. Returns who owns, who rents, who has no home and
+/// who was put out, by nation.
+fn homes_add_up(live: &Session) -> BTreeMap<String, [i64; 4]> {
+    let graph = live.graph_session().graph();
+    let mut dealt: BTreeMap<NodeId, [i64; 4]> = BTreeMap::new();
+    let mut by_nation = BTreeMap::new();
+    for nation in graph.hyperedges(NATION) {
+        let (mut own, mut body) = ([0; 4], None);
+        for member in graph.members_of(nation).expect("members") {
+            if graph.node_type_of(member).expect("a type") != "HOUSEHOLD" {
+                body = Some(member);
+                continue;
+            }
+            let group = dealt.entry(member).or_default();
+            for (at, field) in nations::MEMBER_HOMES.into_iter().enumerate() {
+                let read = graph.membership_attribute(nation, member, field);
+                let held = whole(read.expect("a membership's count"));
+                assert!(held >= 0);
+                group[at] += held;
+                own[at] += held;
+            }
+        }
+        let body = body.expect("the nation's own node");
+        assert_eq!(
+            nations::BODY_HOMES.map(|field| count(graph, body, field)),
+            own
+        );
+        by_nation.insert(name(live, body), own);
+    }
+    let mut put_out = 0;
+    for (group, [owns, rents, without, out]) in dealt {
+        put_out += out;
+        let read = |field| graph.node_attribute(group, field).map(whole);
+        // A group whose homes the county does not count, such as people in collective residence, has none here either.
+        let Ok(owned) = read("household/owned-homes") else {
+            assert_eq!((owns, rents, without, out), (0, 0, 0, 0));
+            continue;
+        };
+        assert_eq!(owns, owned, "{}", name(live, group));
+        assert_eq!(Ok(without), read("household/unhoused").map_err(|_| ()));
+        assert!(rents > 0, "{}", name(live, group));
+    }
+    let landlords = graph.nodes("LANDLORD").into_iter();
+    let evicted: i64 = landlords
+        .map(|node| count(graph, node, "landlord/evicted"))
+        .sum();
+    assert!(
+        put_out >= evicted,
+        "owners are put out beside the {evicted} tenants"
+    );
+    by_nation
+}
+
+/// Of a hundred of a nation's households, those that own.
+fn owning([owns, rents, without, _]: [i64; 4]) -> i64 {
+    (100 * owns + (owns + rents + without) / 2) / (owns + rents + without)
+}
+
 fn say(live: &Session, period: u64) {
     let graph = live.graph_session().graph();
     let program = graph.nodes(SETTLER_PROGRAM)[0];
@@ -322,10 +380,23 @@ fn waynes_people_have_their_nations_and_every_period_keeps_the_counts() {
             counted[nation]
         );
     }
+    // The Census's own shares, give or take what dealing them inside each household group moves.
+    let homes = homes_add_up(&live);
+    for (nation, census) in [
+        ("nation-settler", 77),
+        ("nation-black", 47),
+        ("nation-chicano", 63),
+        ("nation-indigenous", 68),
+        ("nation-arab", 60),
+    ] {
+        let own = owning(homes[nation]);
+        assert!((own - census).abs() <= 5, "{nation}: {own} for {census}");
+    }
     let periods = std::env::var("BABYLON_TICK_PERIODS")
         .map_or(PERIODS, |text| text.parse().expect("a count of periods"));
     for period in 1..=periods {
         step(&mut live);
+        println!("HOMES p{period} {:?}", homes_add_up(&live));
         say(&live, period);
         println!("{}", region_politics::rent_line(&live));
         for line in region_politics::lines(&live) {

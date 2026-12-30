@@ -4,20 +4,23 @@
 //! No nation is a place: a nation's people live in every household group, and here only one county's are counted.
 //! The people no nation is named for are counted too, as nobody's nation, so that a group's counts add up.
 
+use super::homes::HomesOpening;
 use super::policy::UNNAMED;
 use super::{GameNation, GameNationsPolicy, GameOwnersCouncil, NationalOpeningError};
-use crate::economic_catalog::EconomicOpening;
+use crate::economic_catalog::{EconomicHouseholdSeed, EconomicOpening};
 use crate::national_household_allocation::HouseholdBudgetKey;
 use babylon_bsl::scenario_seed::{HyperedgeSeed, MemberSeed, NodeSeed, SeedAttribute, SeedValue};
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::FinalDemandPrincipalId;
 use babylon_practice_contract as practice;
+use babylon_tick::class_orientation::HomeStanding;
+use babylon_tick::nation_homes::{self, NationHomes, NationShare};
 use babylon_tick::nation_work::NationChances;
 use babylon_tick::nations::{
-    BODY_CHANCES, BODY_COUNTS, BODY_LUMPEN, BODY_MONEY, BODY_WORK, LIBERATION_HOURS, MEMBER_COUNTS,
-    MEMBER_LUMPEN, MEMBER_MONEY, MEMBER_WORK, NATION, NATION_BODY, OPPRESSED, PROGRAM_COUNTS,
-    PROGRAM_MONEY, SETTLER, SETTLER_PROGRAM,
+    BODY_CHANCES, BODY_COUNTS, BODY_HOMES, BODY_LUMPEN, BODY_MONEY, BODY_WORK, LIBERATION_HOURS,
+    MEMBER_COUNTS, MEMBER_HOMES, MEMBER_LUMPEN, MEMBER_MONEY, MEMBER_WORK, NATION, NATION_BODY,
+    OPPRESSED, OWNS_AT_FIRST, PROGRAM_COUNTS, PROGRAM_MONEY, SETTLER, SETTLER_PROGRAM,
 };
 use babylon_tick::owners_council::{COUNCIL_COUNTS, COUNCIL_PAID, OWNERS_COUNCIL};
 use std::collections::{BTreeMap, BTreeSet};
@@ -43,6 +46,10 @@ pub struct NationOpening {
     pub work: NationChances,
     /// By household group: the persons who belong, and those of them another nation counts too.
     pub members: Vec<(FinalDemandPrincipalId, u64, u64)>,
+    /// How many of its households own their home in the county, in basis points (ADR436).
+    pub owns_bps: u64,
+    /// By household group, its households by the home they have, where the county's homes are counted.
+    pub homes: BTreeMap<FinalDemandPrincipalId, NationHomes>,
 }
 
 /// A county's nations as the game opens.
@@ -63,6 +70,7 @@ pub(super) fn count(
     opening: &EconomicOpening,
     keys: &BTreeMap<FinalDemandPrincipalId, HouseholdBudgetKey>,
     policy: Option<&GameNationsPolicy>,
+    homes: Option<&HomesOpening>,
 ) -> Result<Option<NationsOpening>> {
     let Some(policy) = policy else {
         return Ok(None);
@@ -75,6 +83,8 @@ pub(super) fn count(
         settler: nation.is_some_and(|nation| nation.settler),
         work: nation.map_or(policy.unnamed, |nation| nation.work),
         members: Vec::new(),
+        owns_bps: nation.map_or(policy.owns_bps, |nation| nation.owns_bps),
+        homes: BTreeMap::new(),
     };
     let mut nations: Vec<NationOpening> = policy
         .nations
@@ -109,6 +119,7 @@ pub(super) fn count(
         );
         let own = practice::split_by_largest_remainder(u128::from(household.persons), &weights)
             .map_err(|_| NationalOpeningError::Arithmetic)?;
+        house(&mut nations, household, &own, homes)?;
         for (at, own) in own.into_iter().enumerate() {
             let share = policy
                 .nations
@@ -134,6 +145,44 @@ pub(super) fn count(
         council: policy.council,
         nations,
     }))
+}
+
+/// Deal a group's homes over the nations whose `own` persons it holds. Nothing for a group whose homes are not counted.
+fn house(
+    nations: &mut [NationOpening],
+    household: &EconomicHouseholdSeed,
+    own: &[u128],
+    homes: Option<&HomesOpening>,
+) -> Result<()> {
+    let group = household.principal_id;
+    let counted =
+        homes.and_then(|homes| Some((*homes.owned.get(&group)?, homes.waiting.get(&group)?.all())));
+    let Some((owned, without)) = counted else {
+        return Ok(());
+    };
+    let home = HomeStanding {
+        households: household.households,
+        owned,
+        without,
+        ..HomeStanding::default()
+    };
+    let shares = own
+        .iter()
+        .map(|persons| {
+            Ok(NationShare {
+                persons: u64::try_from(*persons).map_err(|_| NationalOpeningError::Arithmetic)?,
+                ..NationShare::default()
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let owns: Vec<u64> = nations.iter().map(|nation| nation.owns_bps).collect();
+    for (nation, homes) in nations
+        .iter_mut()
+        .zip(nation_homes::open(&home, &shares, &owns))
+    {
+        nation.homes.insert(group, homes);
+    }
+    Ok(())
 }
 
 fn integer(field: &str, value: u64) -> Result<SeedAttribute> {
@@ -220,6 +269,11 @@ impl NationsOpening {
             for field in BODY_WORK.into_iter().chain([BODY_LUMPEN]) {
                 attributes.push(integer(field, 0)?);
             }
+            attributes.push(integer(OWNS_AT_FIRST, nation.owns_bps)?);
+            for (figure, field) in BODY_HOMES.into_iter().enumerate() {
+                let homes = nation.homes.values().map(|homes| homes.counts()[figure]);
+                attributes.push(integer(field, homes.sum())?);
+            }
             nodes.push(NodeSeed {
                 local_name: nation.name.clone(),
                 node_type: NATION_BODY.to_owned(),
@@ -247,13 +301,18 @@ impl NationsOpening {
                     .chain([MEMBER_LUMPEN])
                     .collect();
                 for (group, persons, also) in &nation.members {
+                    let mut attributes = attributes(&counts, &MEMBER_MONEY, |field| match field {
+                        "nation/persons" => *persons,
+                        "nation/also-counted" => *also,
+                        _ => 0,
+                    })?;
+                    let homes = nation.homes.get(group).copied().unwrap_or_default();
+                    for (field, value) in MEMBER_HOMES.into_iter().zip(homes.counts()) {
+                        attributes.push(integer(field, value)?);
+                    }
                     members.push(MemberSeed {
                         local_name: home(*group).ok_or(NationalOpeningError::Identity)?,
-                        attributes: attributes(&counts, &MEMBER_MONEY, |field| match field {
-                            "nation/persons" => *persons,
-                            "nation/also-counted" => *also,
-                            _ => 0,
-                        })?,
+                        attributes,
                     });
                 }
                 Ok(HyperedgeSeed {

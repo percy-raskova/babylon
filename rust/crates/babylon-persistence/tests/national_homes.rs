@@ -25,6 +25,7 @@ use babylon_practice_contract::{
 use babylon_tick::homes;
 use babylon_tick::material_replay::MaterialReplaySession;
 use babylon_tick::material_world::{self, MaterialTickReceipts, PlaceMoves};
+use babylon_tick::nations;
 use babylon_tick::replay_session::ReplayCommitDisposition;
 use std::collections::BTreeMap;
 use std::time::Instant;
@@ -163,6 +164,7 @@ fn say(live: &Session, period: u64) {
         );
     }
     say_waiting(live);
+    say_nations(live);
     say_owners(live);
     for tenancy in graph.hyperedges(homes::TENANCY) {
         let members = graph.members_of(tenancy).expect("members");
@@ -186,6 +188,19 @@ fn say(live: &Session, period: u64) {
                 );
             }
         }
+    }
+}
+
+/// Who owns, rents, has no home and was put out, by nation (ADR436).
+fn say_nations(live: &Session) {
+    let graph = live.graph_session().graph();
+    for body in graph.nodes(nations::NATION_BODY) {
+        let [owns, rents, without, put_out] =
+            nations::BODY_HOMES.map(|field| count(graph, body, field));
+        println!(
+            "NATION {} owns {owns} rents {rents} without {without} put out {put_out}",
+            name(live, body)
+        );
     }
 }
 

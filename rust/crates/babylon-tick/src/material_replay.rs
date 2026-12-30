@@ -885,6 +885,7 @@ impl MaterialBaseInputs<'_> {
             context,
             class_hours.as_mut(),
             nations.as_mut(),
+            &homes,
         )?);
         let strikes =
             self.read_strikes(graph, context, strike_room, &transition, &mut class_writes)?;
@@ -1904,16 +1905,22 @@ fn validate_venue_sources(
 }
 
 /// Keep who works and who looks for work, by nation and record, for the next period (ADR482), and deal the lumpen that
-/// the classes hold over the nations (ADR485). A world without classes does neither.
+/// the classes hold over the nations (ADR485). A world without classes does neither. Their homes follow the county's
+/// (ADR436).
 fn follow_classes(
     graph: &mut impl GraphSubstrate,
     context: StaffingEffectContext<'_>,
     memory: Option<&mut ClassHoursRegister>,
     nations: Option<&mut Nations>,
+    homes: &BTreeMap<FinalDemandPrincipalId, HomeStanding>,
 ) -> Result<Vec<AuditReceipt>, NationsError> {
-    let Some((memory, nations)) = memory.zip(nations) else {
+    let Some(nations) = nations else {
         return Ok(Vec::new());
     };
-    memory.work = nations.remembered();
-    nations.follow_classes(graph, context)
+    let mut writes = nations.follow_homes(graph, context, homes)?;
+    if let Some(memory) = memory {
+        memory.work = nations.remembered();
+        writes.extend(nations.follow_classes(graph, context)?);
+    }
+    Ok(writes)
 }

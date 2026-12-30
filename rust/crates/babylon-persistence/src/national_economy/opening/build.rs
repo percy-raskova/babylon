@@ -280,11 +280,12 @@ impl<'a> Builder<'a> {
     }
 
     /// Who of the county's people belongs to which nation.
-    fn count_nations(&self) -> Result<Option<NationsOpening>> {
+    fn count_nations(&self, homes: Option<&HomesOpening>) -> Result<Option<NationsOpening>> {
         nations::count(
             &self.opening,
             &self.household_keys,
             self.policy.nations.as_ref(),
+            homes,
         )
     }
 
@@ -384,7 +385,7 @@ impl<'a> Builder<'a> {
             .map_err(NationalOpeningError::Treasury)?;
         // The landlords' money comes out of their owners' (ADR430), before the detail counts the households' cash.
         let homes = builder.wire_homes(companies.as_ref())?;
-        let nations = builder.count_nations()?;
+        let nations = builder.count_nations(homes.as_ref())?;
         let street = builder.wire_street()?;
         // The background workplace rows report each site's cash after its opening transfer.
         let detail = super::detail::partition(&builder, &builder.aid)?;

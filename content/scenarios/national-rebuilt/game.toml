@@ -505,6 +505,11 @@ groups_source = "Derived: each nation's persons laid over the household groups b
 called_with_record_bps = 5400
 record_bps = 590
 work_source = "Observed: with a record 15 of 100 applications got a call or an offer and without one 28 of 100, men, both nations together, New York City 2004 (Pager, Western and Sugie 2009): 100 people with a record count as 54. Observed: 8.11 per cent of adults had a felony record in 2010 and 23.42 per cent of Black adults, who were 12.5 per cent of adults (Shannon and others 2017). Derived: 5.9 per cent of everyone else. No count was found for Wayne by nation"
+# Who owns a home as the game opens (ADR436): each nation's own share of the county's households, dealt inside each
+# household group, so a group whose people own more still does. Who is put out afterwards has no figure here: it is who
+# is out of work.
+owns_bps = 6400
+homes_source = "Observed: 64 per cent of 693,446 households in Wayne County own their home (American Community Survey 2023, five-year, B25003). It stands for migrants and for people no nation is named for, whom the Census prints no such count of"
 
 # The council of the oppressed nations' owners, a faction, and the contracts the county buys it off with (ADR484).
 [nations.council]
@@ -526,7 +531,8 @@ oppressed = false
 settler = true
 persons_bps = { no-earner-nonowner = 2453, earning-lower-paid-half = 3854, earning-better-paid-forty = 5156, earning-owner = 6115, no-earner-owner = 6115, collective-residence = 4109 }
 looking_bps = 560
-source = "Observed: 848,912 non-Hispanic white residents (American Community Survey 2024, five-year, B03002). Derived: less the 120,640 of Arab ancestry, whom the Census counts as white (R5 of ADR367). Observed: 5.6 per cent of white people in the labor force were out of work (American Community Survey 2024, five-year, Wayne County)"
+owns_bps = 7700
+source = "Observed: 848,912 non-Hispanic white residents (American Community Survey 2024, five-year, B03002). Derived: less the 120,640 of Arab ancestry, whom the Census counts as white (R5 of ADR367). Observed: 5.6 per cent of white people in the labor force were out of work (American Community Survey 2024, five-year, Wayne County). Observed: 77 per cent of 353,282 white households that are not Hispanic own their home (American Community Survey 2023, five-year, B25003H), Arab households among them"
 
 # New Afrikans, the Black nation.
 [[nations.nation]]
@@ -538,7 +544,8 @@ called_bps = 7400
 let_go_bps = 18000
 looking_bps = 1370
 record_bps = 2342
-source = "Observed: 36.8 per cent of 1,772,259 residents, Black alone (American Community Survey 2024, five-year, S0501). Observed: white applicants got 36 per cent more calls than Black ones with the same papers, 28 pooled field experiments in this country (Quillian and others 2017), so 100 Black applicants count as 74; Black men went from work to looking for work 1.9 times as often as white men in a month and Black women 1.7 times as often as white women, 1994 to 2016 (Cajner, Radler, Ratner and Vidangos, Federal Reserve, 2017), quits included, so 1.8 for both together; 13.7 per cent were out of work (American Community Survey 2024, five-year, Wayne County)"
+owns_bps = 4700
+source = "Observed: 36.8 per cent of 1,772,259 residents, Black alone (American Community Survey 2024, five-year, S0501). Observed: white applicants got 36 per cent more calls than Black ones with the same papers, 28 pooled field experiments in this country (Quillian and others 2017), so 100 Black applicants count as 74; Black men went from work to looking for work 1.9 times as often as white men in a month and Black women 1.7 times as often as white women, 1994 to 2016 (Cajner, Radler, Ratner and Vidangos, Federal Reserve, 2017), quits included, so 1.8 for both together; 13.7 per cent were out of work (American Community Survey 2024, five-year, Wayne County). Observed: 47 per cent of 262,653 Black households own their home (American Community Survey 2023, five-year, B25003B)"
 
 # Chicanos: people of Mexican origin, born here or not.
 [[nations.nation]]
@@ -548,7 +555,8 @@ settler = false
 persons_bps = { no-earner-nonowner = 421, earning-lower-paid-half = 527, earning-better-paid-forty = 491, earning-owner = 335, no-earner-owner = 335, collective-residence = 471 }
 called_bps = 8100
 looking_bps = 770
-source = "Observed: 83,450 residents of Mexican origin (American Community Survey 2024, five-year, B03001). Observed: white applicants got 24 per cent more calls than Latino ones (28 pooled field experiments, Quillian and others 2017), so 100 count as 81; 7.7 per cent of Hispanic people were out of work (American Community Survey 2024, five-year, Wayne County). They also lose their work more often, but schooling explains much of that, so their layoffs are left alone"
+owns_bps = 6300
+source = "Observed: 83,450 residents of Mexican origin (American Community Survey 2024, five-year, B03001). Observed: white applicants got 24 per cent more calls than Latino ones (28 pooled field experiments, Quillian and others 2017), so 100 count as 81; 7.7 per cent of Hispanic people were out of work (American Community Survey 2024, five-year, Wayne County). They also lose their work more often, but schooling explains much of that, so their layoffs are left alone. Observed: 63 per cent of 35,092 Hispanic households own their home (American Community Survey 2023, five-year, B25003I)"
 
 # First Nations.
 [[nations.nation]]
@@ -556,7 +564,8 @@ key = "indigenous"
 oppressed = true
 settler = false
 persons_bps = { no-earner-nonowner = 31, earning-lower-paid-half = 41, earning-better-paid-forty = 21, earning-owner = 15, no-earner-owner = 15, collective-residence = 30 }
-source = "Observed: 0.3 per cent of residents, American Indian and Alaska Native alone (American Community Survey 2024, five-year). The Census count of those out of work here is too rough to use. Observed: 13,516 matched applications found no difference in calls for Indigenous applicants (Button and Walker 2020)"
+owns_bps = 6800
+source = "Observed: 0.3 per cent of residents, American Indian and Alaska Native alone (American Community Survey 2024, five-year). The Census count of those out of work here is too rough to use. Observed: 13,516 matched applications found no difference in calls for Indigenous applicants (Button and Walker 2020). Observed: 68 per cent of 2,258 American Indian and Alaska Native households own their home (American Community Survey 2023, five-year, B25003C)"
 
 # The Arab community, a national minority of its own (R5 of ADR367).
 [[nations.nation]]
@@ -565,7 +574,8 @@ oppressed = true
 settler = false
 persons_bps = { no-earner-nonowner = 762, earning-lower-paid-half = 698, earning-better-paid-forty = 627, earning-owner = 574, no-earner-owner = 574, collective-residence = 681 }
 looking_bps = 590
-source = "Observed: 120,640 residents of Arab ancestry, give or take 4,954 (American Community Survey 2024, five-year, B04006). The 2020 Census counts 139,751 of Middle Eastern or North African origin, a wider group. Yemen and Lebanon are the two largest birthplaces. Observed: 5.9 per cent were out of work, give or take 2 (S0201, 2025, one-year). The one experiment on hiring in this country is small and imprecise, so they count in full"
+owns_bps = 6000
+source = "Observed: 120,640 residents of Arab ancestry, give or take 4,954 (American Community Survey 2024, five-year, B04006). The 2020 Census counts 139,751 of Middle Eastern or North African origin, a wider group. Yemen and Lebanon are the two largest birthplaces. Observed: 5.9 per cent were out of work, give or take 2 (S0201, 2025, one-year). The one experiment on hiring in this country is small and imprecise, so they count in full. Observed: 60 per cent of 35,689 Arab households own their home (S0201, 2025, one-year)"
 
 # Third World migrants (R6 of ADR367): people whose nations are elsewhere and who are held down here.
 [[nations.nation]]

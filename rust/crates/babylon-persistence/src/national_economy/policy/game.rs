@@ -141,6 +141,9 @@ pub struct NationalGamePolicy {
     /// Growth out of surplus (ADR463), from `[growth_out_of_surplus]`; `None` lets a business grow only where its plan
     /// already needs the machines.
     pub growth: Option<GrowthTerms>,
+    /// The turns a new site takes in each trade that builds one before it has more machines than ever before
+    /// (D261230-a-new-site-takes-time), from the `site_...` rows of `[pace]`.
+    pub site_turns: BTreeMap<EconomicFunction, u16>,
     /// The pay fight's weighings (ADR323, PF5 and PF7; PER-371), an experiment switch: `On` exactly where
     /// `[economy_adjustment] pay_fight_weighings = true` is written, as the shipped game writes it (the Director's
     /// ruling of 2026-12-08); `Off` in the shipped ten-trade world. The weighings run

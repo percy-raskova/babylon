@@ -3520,10 +3520,11 @@ fn captured_game_with_orders_given() -> CapturedEconomicCatalog {
 
 /// The game's defines with what a run asks to change: `BABYLON_TICK_BILLS` is `on` or `off`; `BABYLON_TICK_GROWTH` is
 /// `off`, or the least return, the most let go and the most added of growth out of surplus (ADR463), in basis points,
-/// as `1000,25,100`.
+/// as `1000,25,100`; `BABYLON_TICK_SITE_TURNS` is the turns of a new mine and of a new factory
+/// (D261230-a-new-site-takes-time), as `16,6`, or `0,0` for none.
 fn game_defines() -> Vec<u8> {
     let defines = with_bills_asked(RecordedWorld::Game.defines(OPENING_GAME));
-    let defines = with_growth_asked(defines);
+    let defines = with_sites_asked(with_growth_asked(defines));
     let defines = match std::env::var("BABYLON_TICK_STOCKS").as_deref() {
         Ok("off") => without_stocks_by_trade(&defines),
         Ok("supplies") => with_supplies_alone(&defines),
@@ -3631,6 +3632,24 @@ fn removing_trade_stocks_keeps_the_other_tables_and_their_notes_byte_for_byte() 
         without_stocks_by_trade(source.as_bytes()),
         format!("{before}{after}").into_bytes()
     );
+}
+
+/// The defines with the turns of new sites that `BABYLON_TICK_SITE_TURNS` asks for.
+fn with_sites_asked(defines: Vec<u8>) -> Vec<u8> {
+    let Ok(asked) = std::env::var("BABYLON_TICK_SITE_TURNS") else {
+        return defines;
+    };
+    let mut defines = String::from_utf8(defines).expect("the game's defines are text");
+    let (mines, factories) = asked.split_once(',').expect("the turns of both");
+    for (row, turns) in [("site_mines", mines), ("site_factories", factories)] {
+        let at = defines
+            .find(&format!("[pace.{row}]\n"))
+            .expect("the game gives the turns of its sites");
+        let start = at + defines[at..].find("\nvalue = ").expect("its value") + "\nvalue = ".len();
+        let end = start + defines[start..].find('\n').expect("the line's end");
+        defines.replace_range(start..end, turns);
+    }
+    defines.into_bytes()
 }
 
 /// The defines with the terms of growth out of surplus that `BABYLON_TICK_GROWTH` asks for, or without its table.

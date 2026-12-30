@@ -1862,6 +1862,54 @@ fn the_politics_abroad_read_their_tuned_numbers_from_the_pace_table() {
     assert!(read(&PACE.replacen("value = 230", "value = 10001", 1)).is_err());
 }
 
+/// One row of `[pace]` on how long the sites of some trades take, as text.
+fn site_row(name: &str, trades: &str, value: u32) -> String {
+    format!(
+        "[pace.{name}]\ntrades = [{trades}]\nvalue = {value}\nunit = \"turns\"\ntarget = \"a target\"\n\
+         reason = \"a reason\"\nrecord = \"a record\"\n"
+    )
+}
+
+/// D261230-a-new-site-takes-time: a row named `site_...` gives its trades the turns of a new site, and 0 is none. A
+/// scenario without such a row builds no site.
+#[test]
+fn the_turns_of_a_new_site_are_read_by_trade_from_the_pace_table() {
+    let text = |rows: &str| format!("{TWELVE}\n{ABROAD}\n{PACE}\n{rows}");
+    let turns = |rows: &str| {
+        NationalGamePolicy::parse(&text(rows))
+            .expect("the rows admit")
+            .site_turns
+    };
+    assert!(turns("").is_empty());
+    let mines = site_row("site_mines", "\"extraction\"", 16);
+    let both = format!(
+        "{mines}{}",
+        site_row("site_factories", "\"manufacturing\", \"food\"", 6)
+    );
+    assert_eq!(
+        turns(&both),
+        BTreeMap::from([
+            (EconomicFunction::Extraction, 16),
+            (EconomicFunction::Manufacturing, 6),
+            (EconomicFunction::Food, 6),
+        ])
+    );
+    assert!(turns(&site_row("site_mines", "\"extraction\"", 0)).is_empty());
+    for (row, rows) in [
+        ("mines", site_row("mines", "\"extraction\"", 16)),
+        ("site_mines", site_row("site_mines", "", 16)),
+        ("site_mines", site_row("site_mines", "\"moons\"", 16)),
+        ("site_mines", site_row("site_mines", "\"extraction\"", 261)),
+        ("site_mines", mines.replacen("\"a reason\"", "\" \"", 1)),
+        (
+            "site_wells",
+            format!("{mines}{}", site_row("site_wells", "\"extraction\"", 6)),
+        ),
+    ] {
+        expect_error_on(&text(&rows), profile(&format!("pace.{row}")));
+    }
+}
+
 /// ADR471: a region's own rate on operating income comes with the share of its output that it is solved for and
 /// where that share is published, one row a region. The scenario without the table has none.
 #[test]

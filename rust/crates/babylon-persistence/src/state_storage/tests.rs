@@ -2830,7 +2830,7 @@ fn a_state_with_debt_books_is_stored_with_the_books_last_and_whole() {
     assert_eq!(parsed[index].raw(&bytes), books);
     assert_eq!(parsed[index].count, None);
     // Kept whole: no layout, so stored as it is and restored to the same bytes. The class layer's ledger
-    // frame (PER-412), the grounds of ADR440 and the sizes of ADR463 take higher numbers.
+    // frame (PER-412), the grounds of ADR440, the sizes of ADR463 and the rooms take higher numbers.
     assert!(layout::layout(debt::SECTION).is_none());
     assert_eq!(
         (
@@ -2838,7 +2838,7 @@ fn a_state_with_debt_books_is_stored_with_the_books_last_and_whole() {
             layout::CLASS_HOURS_SECTION,
             layout::LAST_SECTION
         ),
-        (79, 80, 82)
+        (79, 80, 83)
     );
     let mut lookup = TypedLookup::default();
     let framed = |selected: &Block| {
@@ -2944,6 +2944,11 @@ fn size_rows() -> Vec<u8> {
 /// The same register under the version that carries the machines the businesses mean to have (ADR463), with `rows`
 /// put at the end of the state and the state's length restated.
 fn with_sizes(bytes: &[u8], rows: &[u8]) -> (Vec<u8>, u16) {
+    with_tail(bytes, rows, 25)
+}
+
+/// The same register with `rows` put at the end of the state and `added` on its version.
+fn with_tail(bytes: &[u8], rows: &[u8], added: u16) -> (Vec<u8>, u16) {
     let parsed = schema::sections(bytes).expect("the register is walked");
     let start = |id| {
         parsed
@@ -2954,7 +2959,7 @@ fn with_sizes(bytes: &[u8], rows: &[u8]) -> (Vec<u8>, u16) {
     };
     let (state, end) = (start(1), start(69));
     let version = state + babylon_material_circuit::MATERIAL_CIRCUIT_STATE_DOMAIN_BYTES.len() + 1;
-    let new = u16::from_be_bytes(bytes[version..version + 2].try_into().expect("2 bytes")) + 25;
+    let new = u16::from_be_bytes(bytes[version..version + 2].try_into().expect("2 bytes")) + added;
     let length = u64::from_be_bytes(bytes[state - 8..state].try_into().expect("8 bytes"))
         + u64::try_from(rows.len()).expect("a short tail");
     let mut out = [&bytes[..end], rows, &bytes[end..]].concat();
@@ -3003,5 +3008,43 @@ fn a_state_with_sizes_is_stored_with_their_rows_last_and_restored() {
             rows
         );
         assert_eq!(lookup.entries().len(), 2, "each row's process is interned");
+    }
+}
+
+/// The rooms of the processes that have begun a site are the state's last rows, after the sizes, which are written even
+/// where no business has one of its own.
+#[test]
+fn a_state_with_rooms_is_stored_with_their_rows_after_the_sizes_and_restored() {
+    let base = opening(MichiganContentPreset::FourWeekStandard)
+        .initial_register()
+        .canonical_bytes()
+        .to_vec();
+    let rooms = size_rows();
+    for (sizes, count) in [(0_u32.to_be_bytes().to_vec(), 0), (size_rows(), 2)] {
+        let (bytes, version) = with_tail(&base, &[sizes, rooms.clone()].concat(), 50);
+        assert!((72..=83).contains(&version), "{version}");
+        let parsed = schema::sections(&bytes).expect("a state with rooms is walked");
+        let index = parsed
+            .iter()
+            .position(|section| section.id == layout::ROOMS)
+            .expect("the rooms' section");
+        assert_eq!(parsed[index + 1].id, 69, "the rooms end the state");
+        assert_eq!(parsed[index - 1].id, layout::SIZES);
+        assert_eq!(parsed[index - 1].count, Some(count));
+        assert_eq!(parsed[index].raw(&bytes), rooms);
+        let mut lookup = TypedLookup::default();
+        let selected = register::block(&bytes, &parsed[index], None, &mut lookup)
+            .expect("the rows are stored");
+        let mut wire = Vec::new();
+        register::append_block(&mut wire, &bytes, &parsed[index], &selected)
+            .expect("the stored rows are framed");
+        let stored =
+            register::stored_section(&mut Cursor::new(&wire)).expect("the section is read back");
+        assert_eq!(stored.id, layout::ROOMS);
+        assert_eq!(
+            restore_section(&stored, None, &lookup, lookup.entries().len())
+                .expect("the rows are restored"),
+            rooms
+        );
     }
 }

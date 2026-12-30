@@ -38,3 +38,6 @@ mod techniques;
 
 #[path = "equipment_orders/mechanize.rs"]
 mod mechanize;
+
+#[path = "equipment_orders/sites.rs"]
+mod sites;

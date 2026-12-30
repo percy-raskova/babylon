@@ -500,6 +500,7 @@ fn canonical_rows(
     crate::capacity::validate(catalog, &canonical)?;
     crate::technique::validate_techniques(catalog, &canonical)?;
     crate::equipment::growth::validate_sizes(catalog, &canonical)?;
+    crate::equipment::site::validate_rooms(catalog, &canonical)?;
     crate::aid::validate(catalog, &canonical)?;
     crate::valuation::validate(catalog, &canonical)?;
     if canonical.period == 0

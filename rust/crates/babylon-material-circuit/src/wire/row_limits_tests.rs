@@ -185,6 +185,7 @@ fn installed_equipment_cohorts_have_a_bound_of_their_own_on_the_wire() {
         frontiers: Vec::new(),
         grounds: Vec::new(),
         sizes: Vec::new(),
+        rooms: Vec::new(),
     };
     let mut bytes = Vec::new();
     wire::equipment::append_position(&mut bytes, &position)
@@ -210,6 +211,7 @@ fn installed_equipment_cohorts_have_a_bound_of_their_own_on_the_wire() {
         frontiers: Vec::new(),
         grounds: Vec::new(),
         sizes: Vec::new(),
+        rooms: Vec::new(),
     };
     let mut kept = vec![7, 8, 9];
     assert_eq!(
@@ -235,6 +237,7 @@ fn installations_in_work_keep_the_general_bound_on_the_wire() {
         frontiers: Vec::new(),
         grounds: Vec::new(),
         sizes: Vec::new(),
+        rooms: Vec::new(),
     };
     assert_eq!(
         wire::equipment::append_position(&mut Vec::new(), &over),

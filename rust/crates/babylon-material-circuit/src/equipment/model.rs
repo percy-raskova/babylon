@@ -2,7 +2,7 @@
 use crate::InstalledProcessCapacity;
 use crate::{
     GoodId, IndustryFrontier, MachineSize, ProcessGround, ProcessId, ProcessTechnique, SiteId,
-    UnitId,
+    SiteTurns, UnitId,
 };
 use babylon_kernel::currency::Currency;
 use std::fmt::{Debug, Formatter, Result as FmtResult};
@@ -97,6 +97,9 @@ pub struct ProductiveEquipment {
     pub installation_inputs: Vec<InstallationInput>,
     pub installation_policies: Vec<InstallationPolicy>,
     pub investment_policies: Vec<InvestmentPolicy>,
+    /// The turns a site for more machines than a process ever had room for takes (D261230-a-new-site-takes-time), in process order. A process
+    /// not named builds none.
+    pub site_turns: Vec<SiteTurns>,
 }
 
 /// Installed cohorts and work in progress; only these quantities change.
@@ -116,6 +119,9 @@ pub struct EquipmentPosition {
     /// The size each business means to have of a process (ADR463), in process order. Empty without growth out of
     /// surplus, and before its first close.
     pub sizes: Vec<MachineSize>,
+    /// The room of each process that has begun a site (D261230-a-new-site-takes-time), in process order: the machines it has room for once its
+    /// sites are finished. A process without a row has room for the machines it opened with.
+    pub rooms: Vec<MachineSize>,
 }
 
 /// The techniques and frontiers are shown only where there are any, so a position without mechanization reads as
@@ -136,6 +142,9 @@ impl Debug for EquipmentPosition {
         }
         if !self.sizes.is_empty() {
             out.field("sizes", &self.sizes);
+        }
+        if !self.rooms.is_empty() {
+            out.field("rooms", &self.rooms);
         }
         out.finish()
     }

@@ -26,6 +26,8 @@ pub(crate) mod need;
 
 mod receipts;
 
+pub(crate) mod site;
+
 mod surplus;
 
 mod validation;
@@ -47,6 +49,8 @@ pub(crate) use investment::invest;
 pub use model::*;
 
 pub use receipts::*;
+
+pub use site::{equipment_site_installation_id, Room, SiteTurns, MAX_SITE_TURNS};
 
 pub(crate) use validation::{
     canonicalize, canonicalize_position, row_limits_content, validate, validate_content,

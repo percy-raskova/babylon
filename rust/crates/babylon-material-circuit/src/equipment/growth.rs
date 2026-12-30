@@ -25,7 +25,7 @@ use super::Result;
 use crate::technique::MachineRate;
 use crate::{
     CircuitAccounting, EquipmentPosition, GoodId, InstallationDecisionReceipt, MaterialCatalog,
-    MaterialCircuitError, MaterialCircuitState, ProcessId, SiteId, UnitId,
+    MaterialCircuitError, MaterialCircuitState, ProcessId, ProductiveEquipment, SiteId, UnitId,
 };
 use babylon_kernel::currency::Currency;
 
@@ -165,6 +165,9 @@ pub(super) struct Standing {
     pub(super) needed: u64,
     /// Whether it sold what it made: no more is left than it keeps on hand.
     pub(super) sold: bool,
+    /// The most machines it may have without a new site, where one more on a new site would earn less than the least
+    /// return: its money would be out for the site's turns as well.
+    pub(super) without_a_site: Option<u64>,
 }
 
 /// What a business does with the money one of its processes could take, and why (ADR463).
@@ -306,7 +309,10 @@ pub(super) fn steer(terms: GrowthTerms, yearly: i128, standing: &Standing) -> Re
         installed,
         needed,
         sold,
+        without_a_site,
     } = standing;
+    // A site that would not pay is not built, whatever the plan runs.
+    let most = without_a_site.map_or(u64::MAX, |room| room.max(size));
     let pays = yearly >= i128::from(terms.least_yearly_return_bps);
     let spared = terms.with_spare(needed)?;
     let weighed = |chosen| {
@@ -326,9 +332,10 @@ pub(super) fn steer(terms: GrowthTerms, yearly: i128, standing: &Standing) -> Re
                 .ok_or(MaterialCircuitError::Arithmetic)?
         } else {
             size
-        };
+        }
+        .min(most);
         return Ok(Aim {
-            target: grown.max(needed),
+            target: grown.max(needed.min(most)),
             replacement: size,
             size: grown,
             step: None,
@@ -340,7 +347,7 @@ pub(super) fn steer(terms: GrowthTerms, yearly: i128, standing: &Standing) -> Re
         // Only what stands idle goes.
         let left = kept.max(spared.min(size));
         return Ok(Aim {
-            target: left.max(needed),
+            target: left.max(needed.min(most)),
             replacement: left,
             size: left,
             step: None,
@@ -393,10 +400,11 @@ pub(super) fn record(position: &mut EquipmentPosition, process: ProcessId, units
 /// # Errors
 /// `Arithmetic` on overflow.
 pub(super) fn install_to_size(
+    content: &ProductiveEquipment,
     position: &EquipmentPosition,
     decisions: &mut [InstallationDecisionReceipt],
 ) -> Result<()> {
-    for decision in decisions {
+    for (policy, decision) in content.installation_policies.iter().zip(decisions) {
         let Ok(index) = position
             .sizes
             .binary_search_by_key(&decision.process_id, |row| row.process_id)
@@ -407,7 +415,9 @@ pub(super) fn install_to_size(
             .installed_units
             .checked_add(decision.pending_units)
             .ok_or(MaterialCircuitError::Arithmetic)?;
-        decision.target_units = decision.target_units.max(position.sizes[index].units);
+        let room = super::choice::room(content, position, policy)?;
+        let size = super::site::held_for(room, position.sizes[index].units)?;
+        decision.target_units = decision.target_units.max(size);
         decision.requested_units = decision.target_units.saturating_sub(held);
     }
     Ok(())
@@ -566,6 +576,43 @@ impl Prospects {
     }
 }
 
+/// The turns a machine lasts at its nameplate: `None` where it runs nothing.
+///
+/// # Errors
+/// `Arithmetic` on overflow.
+fn life_in_turns(rate: &MachineRate, service: u64) -> Result<Option<i128>> {
+    let nameplate = i128::from(rate.capacity(&[(MANY, u64::MAX)])?);
+    let service = i128::from(service)
+        .checked_mul(i128::from(MANY))
+        .ok_or(MaterialCircuitError::Arithmetic)?;
+    Ok(service.checked_div(nameplate))
+}
+
+/// What a machine that would earn `yearly` earns a year where it waits `turns` for a new site first: what it earns
+/// over its life, over the turns of its life and of its site together, because its money is out for all of them.
+///
+/// # Errors
+/// `Arithmetic` on overflow.
+pub(super) fn on_a_new_site(
+    yearly: i128,
+    (rate, service): (&MachineRate, u64),
+    turns: u64,
+) -> Result<i128> {
+    let Some(life) = life_in_turns(rate, service)? else {
+        return Ok(yearly);
+    };
+    let whole = life
+        .checked_add(i128::from(turns))
+        .ok_or(MaterialCircuitError::Arithmetic)?;
+    if whole <= 0 {
+        return Ok(yearly);
+    }
+    Ok(yearly
+        .checked_mul(life)
+        .ok_or(MaterialCircuitError::Arithmetic)?
+        .div_euclid(whole))
+}
+
 /// The turns the money of a workplace is out, in ten-thousandths: the turn it is spent in and as many more as its
 /// stocks and what its buyers owe it hold of a turn's wages and inputs.
 fn turns_out(held: i128, cost: i128) -> Result<i128> {
@@ -611,6 +658,7 @@ mod tests {
             installed,
             needed,
             sold,
+            without_a_site: None,
         }
     }
 

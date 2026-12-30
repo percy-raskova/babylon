@@ -9,6 +9,7 @@ use super::MaterialCircuitState;
 use super::ProcessId;
 use super::ProductiveEquipment;
 use super::Result;
+use super::Room;
 use crate::financial::credit::Owing;
 use crate::inventory::InventoryLedger;
 use crate::portfolio::CompanyInvestment;
@@ -78,6 +79,23 @@ fn standing_units(position: &EquipmentPosition, process: ProcessId) -> Result<u6
             .filter(|cohort| cohort.remaining_service_batches > 0)
             .map(|cohort| cohort.units),
     )
+}
+/// The room of the process an investment policy is of, where it builds sites.
+fn room(
+    catalog: &MaterialCatalog,
+    position: &EquipmentPosition,
+    p: &InvestmentPolicy,
+) -> Result<Option<Room>> {
+    let Some(content) = catalog.equipment_content() else {
+        return Ok(None);
+    };
+    Room::of(content, position, p.process_id, p.replacement_target_units)
+}
+/// The turns a site of the process takes; 0 where it builds none.
+fn turns_of_a_site(catalog: &MaterialCatalog, process: ProcessId) -> u64 {
+    catalog
+        .equipment_content()
+        .map_or(0, |content| content.turns_of_a_site(process))
 }
 /// The whole machines a surplus pays for at a price; none at no price or no surplus.
 fn machines_paid_for(surplus: i128, price: Currency) -> Result<u64> {
@@ -332,6 +350,17 @@ impl Evidence {
         else {
             return Ok(usual);
         };
+        let room = room(catalog, position, p)?;
+        let without_a_site = match room {
+            Some(room) => {
+                let turns = turns_of_a_site(catalog, p.process_id);
+                let machine = (&rate, definition.service_batches_per_unit);
+                (super::growth::on_a_new_site(yearly, machine, turns)?
+                    < i128::from(prospects.terms.least_yearly_return_bps))
+                .then_some(room.whole())
+            }
+            None => None,
+        };
         let standing = Standing {
             process: p.process_id,
             period: self.period,
@@ -341,9 +370,13 @@ impl Evidence {
                 .map_or(p.replacement_target_units, |index| {
                     position.sizes[index].units
                 }),
-            installed: standing_units(position, p.process_id)?,
+            // What waits on a site was added before: it counts, or a business could add but once a site.
+            installed: standing_units(position, p.process_id)?
+                .checked_add(room.map_or(0, |room| room.building))
+                .ok_or(MaterialCircuitError::Arithmetic)?,
             needed: aim.units_for(reach.planned)?,
             sold: self.unsold(reach) <= reach.buffer,
+            without_a_site,
         };
         let steered = super::growth::steer(prospects.terms, yearly, &standing)?;
         let process = (p.process_id, definition);
@@ -639,11 +672,18 @@ pub(crate) fn plan_needs(
             weighed,
             ..
         } = evidence.aim(catalog, (position, d), p, &reach, &economy.book)?;
+        let room = room(catalog, position, p)?;
+        let held_for = |units: u64| super::site::held_for(room, units);
+        let target = held_for(target)?;
         let held = evidence.position(content, (&position.cohorts, &rate), p, target)?;
-        let (replacement, expansion) =
-            asked(evidence.without_ceiling, p, (target, replaced), held.total)?;
+        let (replacement, expansion) = asked(
+            evidence.without_ceiling,
+            p,
+            (target, held_for(replaced)?),
+            held.total,
+        )?;
         let bound = super::surplus::at_bound(planned, reach.capacity);
-        let runs = aim.units_for(planned)?;
+        let runs = held_for(aim.units_for(planned)?)?;
         // What it adds past what it replaces is saved for as well, whatever its plan runs (ADR463).
         let added = size.saturating_sub(replaced).min(expansion);
         let lacked = lacked_by_plan((runs, bound), held.total, replacement, expansion).max(added);
@@ -728,6 +768,9 @@ fn decision(
     let target = target
         .checked_add(evidence.rise(costs, &reach)?)
         .ok_or(MaterialCircuitError::Arithmetic)?;
+    let room = room(catalog, position, p)?;
+    let target = super::site::held_for(room, target)?;
+    let replaced = super::site::held_for(room, replaced)?;
     let position = evidence.position(content, (&position.cohorts, &rate), p, target)?;
     let (replacement, requested) = asked(
         evidence.without_ceiling,

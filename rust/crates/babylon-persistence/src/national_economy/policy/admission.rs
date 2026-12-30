@@ -35,7 +35,7 @@ use babylon_kernel::content_digest;
 use babylon_kernel::geography::CountyGeoid;
 use babylon_material_circuit::{
     CommodityKind, GrowthTerms, HouseholdNeedBasis, PayFightWeighings, ServiceStage, TradeTerms,
-    UnitId, MEMBER_DUES_BPS,
+    UnitId, MAX_SITE_TURNS, MEMBER_DUES_BPS,
 };
 use babylon_practice_contract::{
     BodyTerms, CountyElectionCalendar, GovernmentError, Nomination, Party, PartyLine, PartyTerms,
@@ -680,12 +680,64 @@ struct RawAbroadPolitics {
 /// The `[pace]` table as written: the numbers tuned for play, one row each
 /// (D261229-numbers-that-set-the-pace-stand-in-one-table).
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 struct RawPace {
     /// The part of a government's taxes that pays its police, in basis points.
     police_abroad: RawTuned,
     /// The members a movement abroad opens with, per million of the region's people.
     movements_abroad: RawTuned,
+    /// The rows named `site_...`: how long a new site takes (D261230-a-new-site-takes-time). Any other name is refused.
+    #[serde(flatten)]
+    sites: BTreeMap<String, RawSite>,
+}
+
+/// One row on how long the sites of the trades it names take: its value in turns, 0 for none, with what every tuned
+/// number says of itself.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawSite {
+    trades: Vec<String>,
+    value: u32,
+    unit: String,
+    target: String,
+    reason: String,
+    record: String,
+}
+
+/// The turns a new site takes in each trade that has to build one before it has more machines than ever before.
+///
+/// # Errors
+/// `Profile("pace.<row>")` for a row not named `site_...`, one that names no trade, an unknown one or one that another
+/// row names, one that does not say what it is and why, or one of more than twenty years.
+fn site_turns(
+    pace: Option<RawPace>,
+    trades: TradeSet,
+) -> Result<BTreeMap<EconomicFunction, u16>, Error> {
+    let mut turns = BTreeMap::new();
+    let mut named = BTreeSet::new();
+    for (key, row) in pace.map(|pace| pace.sites).unwrap_or_default() {
+        let refused = || Error::Profile(format!("pace.{key}"));
+        let tuned = RawTuned {
+            value: row.value,
+            unit: row.unit,
+            target: row.target,
+            reason: row.reason,
+            record: row.record,
+        };
+        let value = u16::try_from(tuned.read(&key)?).map_err(|_| refused())?;
+        if !key.starts_with("site_") || row.trades.is_empty() || value > MAX_SITE_TURNS {
+            return Err(refused());
+        }
+        for trade in &row.trades {
+            let trade = trades.from_source_key(trade).ok_or_else(refused)?;
+            if !named.insert(trade) {
+                return Err(refused());
+            }
+            if value > 0 {
+                turns.insert(trade, value);
+            }
+        }
+    }
+    Ok(turns)
 }
 
 /// One tuned number: its value, what it counts, what it is tuned to, why it stands where it does and the decision
@@ -1627,6 +1679,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         periphery_technique,
         abroad_ownership: abroad_ownership(raw.abroad.as_mut(), trades)?,
         abroad_politics: abroad_politics(raw.abroad.as_mut(), raw.pace.as_ref())?,
+        site_turns: site_turns(raw.pace, trades)?,
         land: admit_optional(raw.land, RawLand::admit)?,
         prisons: raw.prisons.take().map(prisons).transpose()?,
         abroad_operating_income_tax_bps: abroad_tax(raw.abroad.as_mut())?,

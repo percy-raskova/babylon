@@ -17,8 +17,8 @@ use babylon_material_circuit::{
     ProductionDemandPolicy, ProductiveEquipment, PublicAccountId, PublicAllocation, PublicBudget,
     PublicSpendingRule, PublicTransferTreatment, RecurringEconomy, RollingCapacitySupply,
     RollingProcessSupply, RouteId, RouteStage, RouteStageCapacity, SellerOffer,
-    SharedCapacitySupply, SiteId, SiteLogisticsNode, StaffingMemberId, StockCarryingValue,
-    SupplierRoute, SupplierTransport, UnitId,
+    SharedCapacitySupply, SiteId, SiteLogisticsNode, SiteTurns, StaffingMemberId,
+    StockCarryingValue, SupplierRoute, SupplierTransport, UnitId,
 };
 
 pub fn money(micros: i128) -> Currency {
@@ -175,6 +175,10 @@ pub struct World {
     /// The machines of the buyer's industry at the opening, where it mechanizes: it opens a step each time it has
     /// built a tenth of them, rounded up.
     pub opening_units: u64,
+    /// The turns the buyer's process builds a site for before it has more machines than it opened with; 0 for none.
+    pub site_turns: u16,
+    /// The periods the buyer's member has hours in.
+    pub periods: u64,
 }
 
 impl World {
@@ -207,6 +211,8 @@ impl World {
             installation: InstallationTarget::FixedUnits(0),
             installation_hours: 3,
             opening_units: 10,
+            site_turns: 0,
+            periods: 4,
         }
     }
 
@@ -243,6 +249,13 @@ impl World {
                 cash_floor: money(self.equipment_floor),
                 others_only_while_shut: self.rules.others_only_while_shut,
             }],
+            site_turns: (self.site_turns > 0)
+                .then_some(SiteTurns {
+                    process_id: process(),
+                    turns: self.site_turns,
+                })
+                .into_iter()
+                .collect(),
         }
     }
 
@@ -669,7 +682,7 @@ impl World {
             .collect();
         let costs = self.costs(&book, stocks, carried);
         let member = StaffingMemberId::from_bytes([1; 32]);
-        let labor: Vec<LaborCapacityRow> = (1..=4)
+        let labor: Vec<LaborCapacityRow> = (1..=self.periods)
             .map(|period| LaborCapacityRow {
                 site_id: buyer(),
                 unit_id: hours(),

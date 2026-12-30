@@ -84,6 +84,7 @@ pub struct TickReaders {
     basket: Option<Basket>,
     carried: Carried,
     holders_carried: HolderCarried,
+    busy: machine_orders::Busy,
     stops_carried: StopsCarried,
     price_base: PriceBase,
     nameplates: BTreeMap<ProcessId, u64>,
@@ -166,6 +167,7 @@ impl TickReaders {
             basket: None,
             carried: Carried::default(),
             holders_carried: HolderCarried::default(),
+            busy: machine_orders::Busy::default(),
             stops_carried: StopsCarried::default(),
             price_base: PriceBase::default(),
             nameplates: BTreeMap::new(),
@@ -295,6 +297,12 @@ impl TickReaders {
         reader(|| self.providers.close(&self.holders, stepped, state));
         reader(|| site_money::close(stepped, state));
         reader(|| machine_orders::close(&self.facts, stepped));
+        if let Some(content) = live.catalog().equipment_content() {
+            let equipment = &state.capacity_reservations.equipment;
+            reader(|| machine_orders::short(&self.facts, stepped, content));
+            reader(|| machine_orders::sites(&self.facts, equipment, content, period));
+            reader(|| self.busy.close(&self.facts, stepped, content));
+        }
         reader(|| self.regions.close(stepped, opens.buyers.clone()));
         reader(|| bills_reading::close(&self.holders, stepped, state));
         reader(|| {

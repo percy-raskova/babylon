@@ -31,8 +31,8 @@ pub const MATERIAL_CIRCUIT_STATE_DOMAIN_BYTES: &[u8] = b"babylon.material-circui
 
 /// SHA-256 of the current language-neutral material circuit contract source.
 pub const MATERIAL_CIRCUIT_SOURCE_SHA256: [u8; 32] = [
-    200, 79, 188, 247, 106, 145, 172, 110, 160, 117, 21, 190, 130, 165, 192, 107, 103, 146, 246,
-    197, 154, 0, 82, 183, 189, 212, 197, 184, 249, 57, 109, 44,
+    128, 48, 128, 149, 211, 27, 98, 244, 114, 94, 157, 15, 214, 52, 153, 123, 208, 36, 145, 93,
+    125, 50, 177, 232, 141, 191, 27, 92, 255, 61, 19, 28,
 ];
 
 /// Published schema version of one canonical material-circuit state frame.
@@ -66,6 +66,9 @@ pub const MATERIAL_CIRCUIT_FIRST_DEBT_STATE_SCHEMA_VERSION: u16 = 35;
 /// Each version from 22 to 46 with the sizes the businesses mean to have (ADR463) as the frame's last tail, after the
 /// debt books: 25 more, so 22 becomes 47 and 46 becomes 71.
 pub const MATERIAL_CIRCUIT_SIZES_STATE_SCHEMA_VERSIONS: u16 = 25;
+/// Each version from 22 to 46 with those sizes, none where there are none, and after them the rooms of the processes
+/// that have begun a site (D261230-a-new-site-takes-time): 50 more, so 22 becomes 72 and 46 becomes 96.
+pub const MATERIAL_CIRCUIT_ROOMS_STATE_SCHEMA_VERSIONS: u16 = 50;
 /// The versions without debt books, in the order their versions with the books follow 34.
 const VERSIONS_WITHOUT_DEBT: [u16; 12] = [22, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34];
 fn state_version(state: &MaterialCircuitState) -> u16 {
@@ -83,21 +86,53 @@ fn state_version(state: &MaterialCircuitState) -> u16 {
         },
     });
     let version = if debt { with_debt(version) } else { version };
-    if state.capacity_reservations.equipment.sizes.is_empty() {
-        version
-    } else {
+    let position = &state.capacity_reservations.equipment;
+    if !position.rooms.is_empty() {
+        version + MATERIAL_CIRCUIT_ROOMS_STATE_SCHEMA_VERSIONS
+    } else if !position.sizes.is_empty() {
         version + MATERIAL_CIRCUIT_SIZES_STATE_SCHEMA_VERSIONS
+    } else {
+        version
     }
 }
 
-/// The version without the sizes of a version, and whether it has them.
-fn split_sizes(version: u16) -> (u16, bool) {
+/// The version without the sizes and the rooms of a version, whether it has the sizes, and whether it has the rooms.
+fn split_sizes(version: u16) -> (u16, bool, bool) {
     let last = MATERIAL_CIRCUIT_FIRST_DEBT_STATE_SCHEMA_VERSION + 11;
-    if version > last {
-        (version - MATERIAL_CIRCUIT_SIZES_STATE_SCHEMA_VERSIONS, true)
+    if version > last + MATERIAL_CIRCUIT_SIZES_STATE_SCHEMA_VERSIONS {
+        (
+            version - MATERIAL_CIRCUIT_ROOMS_STATE_SCHEMA_VERSIONS,
+            true,
+            true,
+        )
+    } else if version > last {
+        (
+            version - MATERIAL_CIRCUIT_SIZES_STATE_SCHEMA_VERSIONS,
+            true,
+            false,
+        )
     } else {
-        (version, false)
+        (version, false, false)
     }
+}
+
+fn append_machine_sizes(
+    output: &mut Vec<u8>,
+    rows: &[MachineSize],
+) -> Result<(), MaterialCircuitError> {
+    append_rows(output, rows, |b, row| {
+        b.extend_from_slice(&row.process_id.as_bytes());
+        b.extend_from_slice(&row.units.to_be_bytes());
+    })
+}
+
+fn decode_machine_sizes(cursor: &mut Cursor<'_>) -> Result<Vec<MachineSize>, MaterialCircuitError> {
+    decode_rows(cursor, |bytes| {
+        Ok(MachineSize {
+            process_id: ProcessId::from_bytes(bytes.array()?),
+            units: bytes.u64()?,
+        })
+    })
 }
 
 /// The version of a frame with debt books whose other extensions write `version`.
@@ -725,12 +760,12 @@ fn encode_canonical_state(
             super::debt::append(&mut output, &economy.financial.debt_books)?;
         }
     }
-    let sizes = &canonical.capacity_reservations.equipment.sizes;
-    if !sizes.is_empty() {
-        append_rows(&mut output, sizes, |b, row| {
-            b.extend_from_slice(&row.process_id.as_bytes());
-            b.extend_from_slice(&row.units.to_be_bytes());
-        })?;
+    let position = &canonical.capacity_reservations.equipment;
+    if !position.sizes.is_empty() || !position.rooms.is_empty() {
+        append_machine_sizes(&mut output, &position.sizes)?;
+    }
+    if !position.rooms.is_empty() {
+        append_machine_sizes(&mut output, &position.rooms)?;
     }
     Ok(output)
 }
@@ -876,7 +911,7 @@ pub fn decode_material_circuit_state_for_encoding(
         return Err(MaterialCircuitError::WireDomain);
     }
     let version = cursor.u16()?;
-    let (without_sizes, sizes) = split_sizes(version);
+    let (without_sizes, sizes, rooms) = split_sizes(version);
     let (without_debt, debt) = split_debt(without_sizes);
     let Extensions {
         programs,
@@ -920,12 +955,10 @@ pub fn decode_material_circuit_state_for_encoding(
         }
     }
     if sizes {
-        state.capacity_reservations.equipment.sizes = decode_rows(&mut cursor, |bytes| {
-            Ok(MachineSize {
-                process_id: ProcessId::from_bytes(bytes.array()?),
-                units: bytes.u64()?,
-            })
-        })?;
+        state.capacity_reservations.equipment.sizes = decode_machine_sizes(&mut cursor)?;
+    }
+    if rooms {
+        state.capacity_reservations.equipment.rooms = decode_machine_sizes(&mut cursor)?;
     }
     cursor.finish()?;
     if state_version(&state) != version {

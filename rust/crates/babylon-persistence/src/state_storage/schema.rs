@@ -238,6 +238,7 @@ impl StateParser<'_> {
             techniques,
             books,
             sizes,
+            rooms,
         } = versions(version)?;
         // The admitting catalog digest authenticates the definitions this frame
         // was encoded against; the definitions themselves live in the catalog.
@@ -280,6 +281,9 @@ impl StateParser<'_> {
         if sizes {
             self.rows(layout::SIZES)?;
         }
+        if rooms {
+            self.rows(layout::ROOMS)?;
+        }
         self.cursor.done()
     }
 }
@@ -300,14 +304,18 @@ pub(super) struct Carried {
     pub techniques: bool,
     /// The public debt books (ADR362), after the rows.
     pub books: bool,
-    /// The machines the businesses mean to have (ADR463), the state's last rows.
+    /// The machines the businesses mean to have (ADR463), after the books.
     pub sizes: bool,
+    /// The rooms of the processes that have begun a site (D261230-a-new-site-takes-time), the state's last rows.
+    pub rooms: bool,
 }
 
 /// The last version of a state with public debt books and without the sizes the businesses mean to have (ADR463).
 const LAST_WITH_BOOKS: u16 = LIFECYCLE_BILLS_TECHNIQUES + 12;
 /// What a version with the sizes adds to the same version without them.
 const WITH_SIZES: u16 = babylon_material_circuit::MATERIAL_CIRCUIT_SIZES_STATE_SCHEMA_VERSIONS;
+/// What a version with the sizes and the rooms adds to the same version without them.
+const WITH_ROOMS: u16 = babylon_material_circuit::MATERIAL_CIRCUIT_ROOMS_STATE_SCHEMA_VERSIONS;
 
 /// The versions without public debt books, in rising order. The circuit numbers their versions with the books in
 /// this order, from `MATERIAL_CIRCUIT_FIRST_DEBT_STATE_SCHEMA_VERSION` on (ADR362): 22 becomes 35, and 34
@@ -338,15 +346,18 @@ const _: () = {
 };
 
 /// What a state of this version carries: the lifecycle section, the public programs' tail, the bills, the rows of
-/// the processes' techniques, the public debt books and the sizes the businesses mean to have. A version the circuit
+/// the processes' techniques, the public debt books, the sizes the businesses mean to have and the rooms of their sites. A version the circuit
 /// does not write is refused.
 pub(super) fn versions(version: usize) -> Result<Carried, StorageError> {
     let version = u16::try_from(version).map_err(|_| StorageError::Version)?;
     // A version past the last with books is one of the versions before it, with the sizes (ADR463).
-    let (version, sizes) = if version > LAST_WITH_BOOKS {
-        (version - WITH_SIZES, true)
+    // One past the last of those has the rooms as well.
+    let (version, sizes, rooms) = if version > LAST_WITH_BOOKS + WITH_SIZES {
+        (version - WITH_ROOMS, true, true)
+    } else if version > LAST_WITH_BOOKS {
+        (version - WITH_SIZES, true, false)
     } else {
-        (version, false)
+        (version, false, false)
     };
     // A version from the first with books on is the version without them at the same place in the order.
     let (without_books, books) = match version.checked_sub(FIRST_WITH_BOOKS) {
@@ -380,6 +391,7 @@ pub(super) fn versions(version: usize) -> Result<Carried, StorageError> {
         techniques,
         books,
         sizes,
+        rooms,
     })
 }
 /// The complete v24 lifecycle extension owns its declared byte length. A truncated row

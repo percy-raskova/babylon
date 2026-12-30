@@ -1835,6 +1835,7 @@ mod tests {
                     installation_inputs: vec![],
                     installation_policies: vec![],
                     investment_policies: vec![],
+                    site_turns: vec![],
                 })),
                 shared: vec![],
             }));

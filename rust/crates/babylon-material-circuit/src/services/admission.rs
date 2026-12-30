@@ -1192,8 +1192,8 @@ pub(super) fn carry_open(
     custom: &SharedCustom,
 ) -> Result<BTreeSet<(SiteId, GoodId, UnitId)>> {
     let mut open = BTreeSet::new();
-    for ((_, provider, good, unit), members) in phase_markets(catalog, requests, phase)? {
-        if members.iter().any(|r| shared_request(custom, r)) {
+    for ((place, provider, good, unit), members) in phase_markets(catalog, requests, phase)? {
+        if place.is_some() && members.iter().any(|r| shared_request(custom, r)) {
             open.insert((provider, good, unit));
         }
     }
@@ -1242,9 +1242,11 @@ pub(super) fn admit_stage(
     while at < walk.len() {
         let end = run_end(&walk, at);
         let run = &walk[at..end];
-        let shared = run
-            .iter()
-            .any(|(_, members)| members.iter().any(|r| shared_request(custom, r)));
+        // Public provision is dealt over its offices by their weights alone: it has no supply here to carry into.
+        let shared = walk[at].0 .0.is_some()
+            && run
+                .iter()
+                .any(|(_, members)| members.iter().any(|r| shared_request(custom, r)));
         let order = if shared {
             let mut shortages = vec![];
             for (key @ (_, provider, _, _), members) in run {
@@ -1311,7 +1313,13 @@ mod tests {
 
     /// The local services stage of the two-clinic world, run by hand with the clinics' potential output given.
     fn staged(potential: (u64, u64)) -> Vec<ServicePerformanceReceipt> {
-        let (catalog, mut state) = fixture::two_clinics_to_play(10_000, (1, 1));
+        staged_in(fixture::two_clinics_to_play(10_000, (1, 1)), potential)
+    }
+
+    fn staged_in(
+        (catalog, mut state): (MaterialCatalog, MaterialCircuitState),
+        potential: (u64, u64),
+    ) -> Vec<ServicePerformanceReceipt> {
         let mut custom = SharedCustom::open(&catalog, &state).expect("the weights read");
         let asked = requests(&catalog, &state, &custom).expect("the requests are made");
         register_asks(&state, &asked, &mut custom).expect("the asks are posted");
@@ -1366,6 +1374,25 @@ mod tests {
                 })
         };
         (of(need), of(comfort))
+    }
+
+    /// Two offices of one household: the service is left out of the paying order, so it is public provision.
+    /// Each is asked by its weight (6 and 4 of 10), at the posted price and before what it can do is known: one that
+    /// falls short falls short of its own part, and the other's part stands.
+    #[test]
+    fn two_offices_share_a_household_s_need_by_their_weights() {
+        let (catalog, state) = fixture::two_clinics_to_play(10_000, (1, 1));
+        let mut definition = (*catalog).clone();
+        let mut other = definition.commodities[0].clone();
+        other.good_id = GoodId::from_bytes([77; 32]);
+        let policy = definition.market_clearing.as_mut().expect("a policy");
+        policy.paying_order = vec![(other.good_id, other.unit_id)];
+        policy.household_wants.clear();
+        definition.commodities.push(other);
+        let catalog = MaterialCatalog::try_new(definition).expect("offices may be shared");
+        let performance = staged_in((catalog, state), (3, 0));
+        assert_eq!(at(&performance, fixture::s()), ((6, 6), (0, 0)));
+        assert_eq!(at(&performance, fixture::second_seller()), ((4, 4), (0, 0)));
     }
 
     #[test]

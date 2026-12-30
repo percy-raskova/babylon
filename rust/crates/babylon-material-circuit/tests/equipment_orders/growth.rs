@@ -229,7 +229,6 @@ fn a_policy_without_the_fund_refuses_the_terms() {
 
 #[test]
 fn the_size_a_business_means_to_have_is_kept_with_the_state_and_comes_back() {
-    use babylon_material_circuit::{decode_material_circuit_state, encode_material_circuit_state};
     let version = |bytes: &[u8]| {
         let at = babylon_material_circuit::MATERIAL_CIRCUIT_STATE_DOMAIN_BYTES.len() + 1;
         u16::from_be_bytes([bytes[at], bytes[at + 1]])
@@ -240,19 +239,26 @@ fn the_size_a_business_means_to_have_is_kept_with_the_state_and_comes_back() {
     let sizes = &state.capacity_reservations.equipment.sizes;
     assert_eq!(sizes.len(), 1);
     assert_eq!(sizes[0].units, 4, "it doubled from two");
-    let bytes = encode_material_circuit_state(&catalog, &state).expect("it writes");
+    let bytes = babylon_material_circuit::encode_material_circuit_state(&catalog, &state)
+        .expect("it writes");
     assert_eq!(
-        decode_material_circuit_state(&catalog, &bytes).expect("it reads"),
+        babylon_material_circuit::decode_material_circuit_state(&catalog, &bytes)
+            .expect("it reads"),
         state
     );
     // The size is the last tail: a count, a process and its machines.
     assert_eq!(bytes[bytes.len() - 8..], 4_u64.to_be_bytes());
     let mut without = state.clone();
     without.capacity_reservations.equipment.sizes.clear();
-    let plain = encode_material_circuit_state(&catalog, &without).expect("it writes");
+    let plain = babylon_material_circuit::encode_material_circuit_state(&catalog, &without)
+        .expect("it writes");
     assert_eq!(version(&bytes), version(&plain) + 25);
     assert_eq!(bytes.len(), plain.len() + 4 + 32 + 8);
-    assert!(decode_material_circuit_state(&catalog, &bytes[..bytes.len() - 1]).is_err());
+    assert!(babylon_material_circuit::decode_material_circuit_state(
+        &catalog,
+        &bytes[..bytes.len() - 1]
+    )
+    .is_err());
 }
 
 #[test]

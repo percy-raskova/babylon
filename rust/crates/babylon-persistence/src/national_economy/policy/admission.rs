@@ -1549,11 +1549,9 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
     let trades = trade_set(raw.schema_version);
     let (household_support_claimant, city_pd) = agencies(&mut raw)?;
     let (wages, freight) = (wages(&raw, trades)?, freight(&raw, trades)?);
-    let grain = grain(&raw.grain)?;
     let (county_review, county_government) = county_and_aid(&mut raw)?;
     let (homes, nations) = people_layers(&mut raw)?;
-    let households = households(&raw.households, trades)?;
-    let growth = growth(&mut raw)?;
+    let (households, growth) = (households(&raw.households, trades)?, growth(&mut raw)?);
     let mut commodities = commodities(raw.commodity, trades)?;
     let crossing_services = crossing_services(&mut raw.markets, trades, &commodities)?;
     let recipes = recipes(raw.process, &commodities, trades)?;
@@ -1571,7 +1569,6 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
     )?;
     let hours = (raw.period_days, raw.work_hours_per_person);
     let (time, surveys) = (raw.household_time, raw.unpaid_work);
-    let household_time = household_time(time, hours, &household_needs, surveys)?;
     let markets = markets(
         &raw.markets,
         trades,
@@ -1582,7 +1579,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
     let digests = source_digests(source, raw.companies.as_ref())?;
     Ok(NationalGamePolicy {
         companies: companies(raw.companies)?,
-        grain,
+        grain: grain(&raw.grain)?,
         source_digest: digests.0,
         grain_identity_policy_digest: digests.1,
         period_days: raw.period_days,
@@ -1608,7 +1605,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         organizer: raw.organizer,
         financial: financial(raw.financial)?,
         households,
-        household_time,
+        household_time: household_time(time, hours, &household_needs, surveys)?,
         household_lifecycle: admit_optional(raw.household_lifecycle, RawHouseholdLifecycle::admit)?,
         markets,
         equipment: equipment(raw.equipment, &commodities, trades)?,

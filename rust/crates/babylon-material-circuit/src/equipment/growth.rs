@@ -27,6 +27,7 @@ use crate::{
     CircuitAccounting, EquipmentPosition, GoodId, InstallationDecisionReceipt, MaterialCatalog,
     MaterialCircuitError, MaterialCircuitState, ProcessId, SiteId, UnitId,
 };
+use babylon_kernel::currency::Currency;
 
 /// The periods of a year.
 pub(super) const PERIODS_PER_YEAR: i128 = 13;
@@ -461,7 +462,7 @@ impl Prospects {
     pub(super) fn read(
         catalog: &MaterialCatalog,
         state: &MaterialCircuitState,
-        offers: &BTreeMap<(SiteId, GoodId, UnitId), babylon_kernel::currency::Currency>,
+        offers: &BTreeMap<(SiteId, GoodId, UnitId), Currency>,
     ) -> Result<Option<Self>> {
         let Some(terms) = terms(catalog) else {
             return Ok(None);

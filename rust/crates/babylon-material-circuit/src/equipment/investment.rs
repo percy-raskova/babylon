@@ -1,6 +1,7 @@
 //! Cash-limited ordinary purchases; replacement and expansion are decision evidence.
-use super::growth::{MoneyUse, MoneyUseReceipt};
+use super::growth::{Aim, MoneyUse, MoneyUseReceipt, Prospects, Standing, Weighed};
 use super::makers::Makers;
+use super::mechanize::{Candidate, Step};
 use super::InvestmentPolicy;
 use super::InvestmentReceipt;
 use super::MaterialCircuitError;
@@ -128,7 +129,7 @@ struct Evidence {
     /// Where the market policy lets a business mechanize (PER-388), each site's wage of an hour of each labour.
     wages: Option<BTreeMap<(SiteId, UnitId), i128>>,
     /// What growth out of surplus reads, where the market policy asks for it (ADR463).
-    prospects: Option<super::growth::Prospects>,
+    prospects: Option<Prospects>,
     /// What each business did with its money, in the order the purchase decisions read them (ADR463).
     uses: Vec<MoneyUseReceipt>,
 }
@@ -247,11 +248,11 @@ impl Evidence {
         (process, definition): (ProcessId, &super::EquipmentDefinition),
         reach: &Reach,
         turnover: i128,
-    ) -> Result<Option<super::mechanize::Step>> {
+    ) -> Result<Option<Step>> {
         let Some(wages) = &self.wages else {
             return Ok(None);
         };
-        let candidate = super::mechanize::Candidate {
+        let candidate = Candidate {
             process,
             definition,
             planned: reach.planned,
@@ -296,10 +297,10 @@ impl Evidence {
         p: &InvestmentPolicy,
         reach: &Reach,
         book: &MonetaryBook,
-    ) -> Result<super::growth::Aim> {
+    ) -> Result<Aim> {
         let aim = crate::technique::aim(catalog, position, p.process_id, definition)?;
         let rate = crate::technique::rate(catalog, position, p.process_id, definition)?;
-        let usual = super::growth::Aim {
+        let usual = Aim {
             target: self.target(reach.planned, &aim, p)?,
             replacement: p.replacement_target_units,
             size: p.replacement_target_units,
@@ -331,7 +332,7 @@ impl Evidence {
         else {
             return Ok(usual);
         };
-        let standing = super::growth::Standing {
+        let standing = Standing {
             process: p.process_id,
             period: self.period,
             size: position
@@ -356,7 +357,7 @@ impl Evidence {
             i128::from(prospects.terms.least_yearly_return_bps)
         };
         let weighed = |chosen| {
-            steered.weighed.map(|weighed| super::growth::Weighed {
+            steered.weighed.map(|weighed| Weighed {
                 chosen,
                 step: Some(step.yearly_bps),
                 ..weighed
@@ -366,7 +367,7 @@ impl Evidence {
             let chosen = steered
                 .weighed
                 .map_or(MoneyUse::Keep, |weighed| weighed.chosen);
-            return Ok(super::growth::Aim {
+            return Ok(Aim {
                 weighed: weighed(chosen),
                 ..steered
             });
@@ -374,7 +375,7 @@ impl Evidence {
         // The step's machines run what those it means to have run now.
         let then = MachineRate::new(definition, step.factor_ppb)?;
         let size = then.units_for(rate.capacity(&[(standing.size, u64::MAX)])?)?;
-        Ok(super::growth::Aim {
+        Ok(Aim {
             target: size.max(then.units_for(reach.planned)?),
             replacement: standing.size,
             size,
@@ -447,7 +448,7 @@ impl Evidence {
             prospects: None,
             uses: Vec::new(),
         };
-        result.prospects = super::growth::Prospects::read(catalog, state, &result.offers)?;
+        result.prospects = Prospects::read(catalog, state, &result.offers)?;
         if super::makers::asked_for(catalog) {
             result.makers = Some(Makers::read(catalog, state, content, &result.offers, shut)?);
         }
@@ -631,7 +632,7 @@ pub(crate) fn plan_needs(
         let rate = crate::technique::rate(catalog, position, p.process_id, d)?;
         let reach = evidence.reach(position, p, (b.site_id, d), &rate)?;
         let planned = reach.planned;
-        let super::growth::Aim {
+        let Aim {
             target,
             replacement: replaced,
             size,
@@ -709,7 +710,7 @@ fn decision(
     // A step along the process's range is paid from the surplus first (PER-388); the target then aims at its
     // machines.
     evidence.mechanize((catalog, costs), position, (p.process_id, d), &reach)?;
-    let super::growth::Aim {
+    let Aim {
         target,
         replacement: replaced,
         size,

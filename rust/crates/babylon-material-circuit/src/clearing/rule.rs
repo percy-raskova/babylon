@@ -4,6 +4,7 @@
 //! rises to the first level at which the two are equal, every buyer pays that price, and the seller
 //! keeps the difference. The rule is one pure function over exact integers.
 
+use crate::GrowthTerms;
 use crate::PublicDebtTerms;
 use crate::{
     AdjustmentRule, FinalDemandPrincipalId, GoodId, HouseholdPurchaseShare, HouseholdWant,
@@ -262,7 +263,7 @@ pub struct MarketClearingPolicy {
     /// that is the terms' least or more and it sold what all its machines made, it saves for and orders more machines
     /// than its plan needs; where it is less, or machines stand idle, it lets a share of those that wear out go. The
     /// terms cap both a turn. Needs `equipment_fund_before_payout`. `None` keeps bytes.
-    pub growth_out_of_surplus: Option<crate::GrowthTerms>,
+    pub growth_out_of_surplus: Option<GrowthTerms>,
     /// Public debt (ADR362, PER-393 step 2): each account the terms name keeps a debt book, borrows the idle cash
     /// of its place's businesses when short, and pays its creditors or City PD's force first by its order. Needs
     /// budgets that follow receipts or spend idle cash. `None` keeps bytes.

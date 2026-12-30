@@ -34,8 +34,8 @@ use crate::national_economy::companies::{
 use babylon_kernel::content_digest;
 use babylon_kernel::geography::CountyGeoid;
 use babylon_material_circuit::{
-    CommodityKind, HouseholdNeedBasis, PayFightWeighings, ServiceStage, TradeTerms, UnitId,
-    MEMBER_DUES_BPS,
+    CommodityKind, GrowthTerms, HouseholdNeedBasis, PayFightWeighings, ServiceStage, TradeTerms,
+    UnitId, MAX_SITE_TURNS, MEMBER_DUES_BPS,
 };
 use babylon_practice_contract::{
     BodyTerms, CountyElectionCalendar, GovernmentError, Nomination, Party, PartyLine, PartyTerms,
@@ -110,6 +110,7 @@ struct RawPolicy {
     /// The figures of a player's mods, each file a row (ADR460).
     #[serde(default)]
     mod_figures: Vec<RawModFigures>,
+    growth_out_of_surplus: Option<RawGrowth>,
     counterpart: BTreeMap<String, RawProfile>,
     dependency: RawProfile,
 }
@@ -679,12 +680,63 @@ struct RawAbroadPolitics {
 /// The `[pace]` table as written: the numbers tuned for play, one row each
 /// (D261229-numbers-that-set-the-pace-stand-in-one-table).
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 struct RawPace {
     /// The part of a government's taxes that pays its police, in basis points.
     police_abroad: RawTuned,
     /// The members a movement abroad opens with, per million of the region's people.
     movements_abroad: RawTuned,
+    /// The rows named `site_...`: how long a new site takes (D261230-a-new-site-takes-time). Any other name is refused.
+    #[serde(flatten)]
+    sites: BTreeMap<String, RawSite>,
+}
+
+/// One row on how long the sites of the trades it names take: its value in turns, 0 for none, with what every tuned
+/// number says of itself. It names the trades whose machines are big things: one more of them is reckoned over a year
+/// before it is bought (D261230-a-machine-is-reckoned-over-a-year), whatever the turns.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawSite {
+    trades: Vec<String>,
+    value: u32,
+    unit: String,
+    target: String,
+    reason: String,
+    record: String,
+}
+
+/// The turns a new site takes in each trade that has to build one before it has more machines than ever before.
+///
+/// # Errors
+/// `Profile("pace.<row>")` for a row not named `site_...`, one that names no trade, an unknown one or one that another
+/// row names, one that does not say what it is and why, or one of more than twenty years.
+fn site_turns(
+    pace: Option<RawPace>,
+    trades: TradeSet,
+) -> Result<BTreeMap<EconomicFunction, u16>, Error> {
+    let mut turns = BTreeMap::new();
+    let mut named = BTreeSet::new();
+    for (key, row) in pace.map(|pace| pace.sites).unwrap_or_default() {
+        let refused = || Error::Profile(format!("pace.{key}"));
+        let tuned = RawTuned {
+            value: row.value,
+            unit: row.unit,
+            target: row.target,
+            reason: row.reason,
+            record: row.record,
+        };
+        let value = u16::try_from(tuned.read(&key)?).map_err(|_| refused())?;
+        if !key.starts_with("site_") || row.trades.is_empty() || value > MAX_SITE_TURNS {
+            return Err(refused());
+        }
+        for trade in &row.trades {
+            let trade = trades.from_source_key(trade).ok_or_else(refused)?;
+            if !named.insert(trade) {
+                return Err(refused());
+            }
+            turns.insert(trade, value);
+        }
+    }
+    Ok(turns)
 }
 
 /// One tuned number: its value, what it counts, what it is tuned to, why it stands where it does and the decision
@@ -1186,6 +1238,46 @@ struct RawMechanization {
     floor_hours_bps: u16,
 }
 
+/// The `[growth_out_of_surplus]` table as written (ADR463).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawGrowth {
+    evidence_class: String,
+    least_yearly_return_bps: u32,
+    most_let_go_bps: u16,
+    most_added_bps: u16,
+    usual_use_bps: u16,
+}
+
+/// The terms of growth out of surplus: read under the adjusted economy only, `Designed`, with each share no more than
+/// the whole and a use above none.
+///
+/// # Errors
+/// `Profile("growth_out_of_surplus")` for the table without the adjusted economy or a term out of its bounds;
+/// `Evidence` for a table that is not `Designed`.
+fn growth(policy: &mut RawPolicy) -> Result<Option<GrowthTerms>, Error> {
+    let Some(raw) = policy.growth_out_of_surplus.take() else {
+        return Ok(None);
+    };
+    if raw.evidence_class != "Designed" {
+        return Err(Error::Evidence);
+    }
+    let terms = GrowthTerms {
+        least_yearly_return_bps: raw.least_yearly_return_bps,
+        most_let_go_bps: raw.most_let_go_bps,
+        most_added_bps: raw.most_added_bps,
+        usual_use_bps: raw.usual_use_bps,
+    };
+    let adjusted = policy
+        .economy_adjustment
+        .as_ref()
+        .is_some_and(|table| table.enabled);
+    if !adjusted || !terms.valid() {
+        return Err(Error::Profile("growth_out_of_surplus".to_owned()));
+    }
+    Ok(Some(terms))
+}
+
 /// The `[freight]` table as written (ADR405, ADR470).
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1504,13 +1596,12 @@ const fn trade_set(schema_version: u16) -> TradeSet {
 
 pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
     let mut raw = read_raw(source)?;
-    let raw_keys = raw_keys(&mut raw);
-    let trades = trade_set(raw.schema_version);
+    let (raw_keys, trades) = (raw_keys(&mut raw), trade_set(raw.schema_version));
     let (household_support_claimant, city_pd) = agencies(&mut raw)?;
     let (wages, freight) = (wages(&raw, trades)?, freight(&raw, trades)?);
     let (county_review, county_government) = county_and_aid(&mut raw)?;
     let (homes, nations) = people_layers(&mut raw)?;
-    let households = households(&raw.households, trades)?;
+    let (households, growth) = (households(&raw.households, trades)?, growth(&mut raw)?);
     let mut commodities = commodities(raw.commodity, trades)?;
     let crossing_services = crossing_services(&mut raw.markets, trades, &commodities)?;
     let recipes = recipes(raw.process, &commodities, trades)?;
@@ -1528,7 +1619,6 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
     )?;
     let hours = (raw.period_days, raw.work_hours_per_person);
     let (time, surveys) = (raw.household_time, raw.unpaid_work);
-    let household_time = household_time(time, hours, &household_needs, surveys)?;
     let markets = markets(
         &raw.markets,
         trades,
@@ -1565,7 +1655,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         organizer: raw.organizer,
         financial: financial(raw.financial)?,
         households,
-        household_time,
+        household_time: household_time(time, hours, &household_needs, surveys)?,
         household_lifecycle: admit_optional(raw.household_lifecycle, RawHouseholdLifecycle::admit)?,
         markets,
         equipment: equipment(raw.equipment, &commodities, trades)?,
@@ -1587,6 +1677,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         periphery_technique,
         abroad_ownership: abroad_ownership(raw.abroad.as_mut(), trades)?,
         abroad_politics: abroad_politics(raw.abroad.as_mut(), raw.pace.as_ref())?,
+        site_turns: site_turns(raw.pace, trades)?,
         land: admit_optional(raw.land, RawLand::admit)?,
         prisons: raw.prisons.take().map(prisons).transpose()?,
         abroad_operating_income_tax_bps: abroad_tax(raw.abroad.as_mut())?,
@@ -1597,6 +1688,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         stocks_by_trade: stocks_by_trade(raw.stocks_by_trade.take(), raw.mod_figures, trades)?,
         value_accounts: value_accounts(raw.value_accounts.take(), trades)?,
         pay_by_trade: pay_by_trade(raw.pay_by_trade.take(), trades)?,
+        growth,
         pay_fight_weighings: pay_fight_weighings(raw.economy_adjustment.as_ref()),
         member_dues_bps: member_dues_bps(raw.economy_adjustment.as_ref()),
         map_basis: keys.map_basis,

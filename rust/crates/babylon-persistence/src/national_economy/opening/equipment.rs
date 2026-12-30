@@ -14,8 +14,8 @@ use babylon_material_circuit::{
     AccountId, EquipmentAssetId, EquipmentBinding, EquipmentCarryingValue, EquipmentCohortId,
     EquipmentDefinition, EquipmentDefinitionId, EquipmentPosition, InstallationInput,
     InstallationPolicy, InstallationTarget, InstalledEquipmentCohort, InvestmentPolicy, ProcessId,
-    ProductiveEquipment, RollingProcessSupply, SiteId, StaffingPoolBinding, StaffingWorkSource,
-    SupplierRoute, SupplierTransport,
+    ProductiveEquipment, RollingProcessSupply, SiteId, SiteTurns, StaffingPoolBinding,
+    StaffingWorkSource, SupplierRoute, SupplierTransport,
 };
 use markets::Preferences;
 use markets::Providers;
@@ -53,6 +53,7 @@ pub(super) fn wire(
         installation_inputs: vec![],
         installation_policies: vec![],
         investment_policies: vec![],
+        site_turns: vec![],
     };
     let mut position = EquipmentPosition::default();
     for definition in &distinct {
@@ -95,7 +96,13 @@ pub(super) fn wire(
             .investment_policies
             .last()
             .filter(|row| Some(row.process_id) == actor.process_id)
-            .map(|row| row.supplier_site_id);
+            .map(|row| (row.process_id, row.supplier_site_id));
+        if let (Some((process_id, _)), Some(&turns)) =
+            (maker, builder.policy.site_turns.get(&actor.function))
+        {
+            equipment.site_turns.push(SiteTurns { process_id, turns });
+        }
+        let maker = maker.map(|(_, supplier)| supplier);
         opening_asset(
             builder,
             &actor,
@@ -123,6 +130,7 @@ pub(super) fn wire(
     equipment
         .investment_policies
         .sort_unstable_by_key(|r| r.process_id);
+    equipment.site_turns.sort_unstable_by_key(|r| r.process_id);
     bind_installation_work(builder, &equipment)?;
     builder.opening.equipment.sort_unstable_by_key(|r| r.asset);
     builder.opening.equipment_position = position;

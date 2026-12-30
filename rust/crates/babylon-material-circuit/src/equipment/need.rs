@@ -208,12 +208,24 @@ enum Counted {
     Services,
 }
 
-/// What every site's standing plan costs it in a period, as far as its equipment runs it.
-fn of_plans(
+/// What a batch of each process costs its site in wages and in inputs at their prices. An input the site has no
+/// priced row for costs nothing.
+///
+/// # Errors
+/// As `of_sites`.
+pub(crate) fn batch_costs(
+    catalog: &MaterialCatalog,
+    state: &MaterialCircuitState,
+) -> Result<BTreeMap<ProcessId, i128>> {
+    costs_of_batches(catalog, state, Counted::WagesAndInputs)
+}
+
+/// What a batch of each process costs its site, of what is counted.
+fn costs_of_batches(
     catalog: &MaterialCatalog,
     state: &MaterialCircuitState,
     counted: Counted,
-) -> Result<BTreeMap<SiteId, i128>> {
+) -> Result<BTreeMap<ProcessId, i128>> {
     let CircuitAccounting::Monetary(economy) = &state.accounting else {
         return Ok(BTreeMap::new());
     };
@@ -254,7 +266,16 @@ fn of_plans(
             price,
         )?;
     }
-    over_plans(catalog, state, &per_batch)
+    Ok(per_batch)
+}
+
+/// What every site's standing plan costs it in a period, as far as its equipment runs it.
+fn of_plans(
+    catalog: &MaterialCatalog,
+    state: &MaterialCircuitState,
+    counted: Counted,
+) -> Result<BTreeMap<SiteId, i128>> {
+    over_plans(catalog, state, &costs_of_batches(catalog, state, counted)?)
 }
 
 /// The sum over each site's processes of the batches its standing plan can run in the next period, times what a batch

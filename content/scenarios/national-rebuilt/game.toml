@@ -4,7 +4,7 @@ enabled = true
 # THE NUMBERS TUNED FOR PLAY (D261229-numbers-that-set-the-pace-stand-in-one-table). Each is changed here and nowhere
 # else: its `value`, with the reason beside it, and a decision record that `sets` the same value. The check on the
 # decision records (`python3 tools/decisions.py check`) fails where the newest record says another value.
-# Both have one target: the first region abroad leaves near turn 45 (R261223-first-region-breaks-near-turn-45).
+# The first two have one target: the first region abroad leaves near turn 45 (R261223-first-region-breaks-near-turn-45).
 [pace.police_abroad]
 value = 150
 unit = "hours of police work that a government abroad pays for, in every 10,000 hours of tax"
@@ -18,6 +18,28 @@ unit = "organized people in every 1,000,000, where a movement opens abroad"
 target = "the first region abroad leaves near turn 45"
 reason = "The game holds no count of organized people abroad. It was 1,000 while a region's people were read at their average. Read person by person (ADR425), more of them give more than they get back, so each movement grows faster from fewer."
 record = "D261229-numbers-that-set-the-pace-stand-in-one-table"
+
+# How long a new site takes (D261230-a-new-site-takes-time). A workplace has room for the machines it opened with and for
+# each it has built a site for since: a worn machine is replaced as fast as before. Machines past the room are bought
+# and stand idle until the site's turns are up. The trades named here also buy one more machine only where it would have
+# had work in enough of the last 13 turns (D261230-a-machine-is-reckoned-over-a-year), at 0 turns too. A trade that no row
+# names does neither: services, shops and offices. A trade split off from one of these is moved to its own row: copper and
+# steel with the mines, chips to a row `[pace.site_chips]` at 13.
+[pace.site_mines]
+trades = ["extraction"]
+value = 16
+unit = "turns from the start of a new site to its first output"
+target = "a mine lost abroad is not made good at home within a year"
+reason = "A new copper mine took 2.4 years to build, 31 turns (S&P Global for the National Mining Association, June 2024, 34 mines that opened 2002 to 2023). Growing a mine that stands is taken as half of that. The half is ours: no source gives it."
+record = "D261230-a-new-site-takes-time"
+
+[pace.site_factories]
+trades = ["food", "consumer_goods", "manufacturing", "capital_goods", "energy_utilities"]
+value = 6
+unit = "turns from the start of a new site to its first output"
+target = "jobs hold within 15% until the first region abroad leaves, and a factory can't double at once"
+reason = "Ours, with no source: about half a year to enlarge an ordinary factory or a power plant. The first number to shorten where jobs don't hold."
+record = "D261230-a-new-site-takes-time"
 
 # Food stamps (ADR404), the federal aid that goes on when a jobless person's weekly benefit ends. The rule
 # `vitality/food-stamps` (food-stamps.bsl) decides who is owed and how much, and the country's fund pays.
@@ -469,6 +491,20 @@ settler = false
 persons_bps = { no-earner-nonowner = 277, earning-lower-paid-half = 289, earning-better-paid-forty = 421, earning-owner = 746, no-earner-owner = 746, collective-residence = 370 }
 also_counted_bps = 1471
 source = "Observed: 65,589 residents born in Latin America outside Mexico, in Africa outside the north, or in Asia outside its west, Japan, Korea, Taiwan and Hong Kong (American Community Survey 2024, five-year, B05006). Derived: 9,649 of them born in Africa or the Caribbean are counted in the Black nation too"
+
+# Growth out of surplus (ADR463; *Capital* I, ch. 24, and II, ch. 21): before a business pays its owners, it works out
+# what one more of its machines would earn a year on the money it ties up, and puts its money where it earns most.
+# `least_yearly_return_bps`: what a machine must earn a year; under it the money goes to the owners.
+# `most_added_bps`: the most machines a business adds a turn past what its plan runs, of those it holds. `most_let_go_bps`: the most it lets go
+# when they wear out, where a machine earns less or stands idle; where one would lose money over a year it buys none. `usual_use_bps`: the part of its machines a business
+# runs in usual times, close to the 79.4% the Federal Reserve gives as the average use of US industry's capacity from
+# 1972 to 2025 (G.17, table 7); at that and above it is full.
+[growth_out_of_surplus]
+evidence_class = "Designed"
+least_yearly_return_bps = 1000
+most_let_go_bps = 25
+most_added_bps = 100
+usual_use_bps = 8000
 
 [economy_adjustment]
 enabled = true

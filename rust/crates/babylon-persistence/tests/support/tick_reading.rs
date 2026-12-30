@@ -8,12 +8,14 @@ use super::country_bench::BenchPeriod;
 use super::equipment_count::EquipmentFacts;
 use super::first_periods::Facts;
 use super::household_accounts::Session;
+use super::machine_orders;
 use super::money_by_holder::{self, HolderCarried, HolderFacts, HolderOpen};
 use super::money_circuit::{self, Carried, CircuitFacts, CircuitOpen};
 use super::plan_terms::{self, PlanFacts, PlanOpen, PriceBase};
 use super::provider_plans::ProviderFacts;
 use super::public_accounts;
 use super::region_politics;
+use super::region_trades::RegionFacts;
 use super::site_money;
 use super::value_basket::{Basket, BasketOpen};
 use super::value_lines::{ValueCarried, ValueFacts};
@@ -21,7 +23,8 @@ use super::where_it_stops::{self, StopsCarried, StopsOpen};
 use super::work_limits::{self, Customers, LimitFacts, RunOpen};
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_material_circuit::{
-    AdjustmentReceipt, HiringLimit, MaterialCatalog, PeriodOrders, ProcessId, RestartTest, StopHold,
+    AccountId, AdjustmentReceipt, HiringLimit, MaterialCatalog, OutboundOrderId, PeriodOrders,
+    ProcessId, RestartTest, StopHold,
 };
 use babylon_persistence::economic_catalog::EconomicOpening;
 use babylon_tick::material_world::{self, MaterialTickReceipts};
@@ -81,10 +84,12 @@ pub struct TickReaders {
     basket: Option<Basket>,
     carried: Carried,
     holders_carried: HolderCarried,
+    busy: machine_orders::Busy,
     stops_carried: StopsCarried,
     price_base: PriceBase,
     nameplates: BTreeMap<ProcessId, u64>,
     customers: Customers,
+    regions: RegionFacts,
 }
 
 /// The state at the open of a period, as each reader keeps it.
@@ -94,6 +99,7 @@ struct Opens {
     plan: PlanOpen,
     holders: HolderOpen,
     stops: StopsOpen,
+    buyers: BTreeMap<OutboundOrderId, AccountId>,
 }
 
 /// One kind of workplace in one period.
@@ -161,10 +167,12 @@ impl TickReaders {
             basket: None,
             carried: Carried::default(),
             holders_carried: HolderCarried::default(),
+            busy: machine_orders::Busy::default(),
             stops_carried: StopsCarried::default(),
             price_base: PriceBase::default(),
             nameplates: BTreeMap::new(),
             customers: Customers::default(),
+            regions: RegionFacts::read(opening),
         }
     }
 
@@ -220,6 +228,7 @@ impl TickReaders {
             plan: PlanOpen::read(state),
             holders: HolderOpen::read(&self.holders, &mut self.holders_carried, state),
             stops: StopsOpen::read(state),
+            buyers: RegionFacts::buyers(state),
         };
         let actions = babylon_practice_contract::organizer_action_batch(
             live.material().organizer_config().expect("the organizer"),
@@ -287,6 +296,15 @@ impl TickReaders {
         }
         reader(|| self.providers.close(&self.holders, stepped, state));
         reader(|| site_money::close(stepped, state));
+        reader(|| machine_orders::close(&self.facts, stepped));
+        reader(|| machine_orders::restarts(&self.facts, stepped));
+        if let Some(content) = live.catalog().equipment_content() {
+            let equipment = &state.capacity_reservations.equipment;
+            reader(|| machine_orders::short(&self.facts, stepped, content));
+            reader(|| machine_orders::sites(&self.facts, equipment, content, period));
+            reader(|| self.busy.close(&self.facts, stepped, content));
+        }
+        reader(|| self.regions.close(stepped, opens.buyers.clone()));
         reader(|| bills_reading::close(&self.holders, stepped, state));
         reader(|| {
             money_by_holder::close(

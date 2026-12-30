@@ -21,6 +21,7 @@ pub mod business_hours;
 pub mod business_identity;
 pub mod business_income;
 pub mod business_money_flows;
+pub mod business_money_use;
 pub mod business_procurement;
 pub mod business_sites;
 pub mod business_staff;

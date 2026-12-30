@@ -87,12 +87,14 @@ pub use clearing::{
 };
 pub use equipment::{
     equipment_advance_order_id, equipment_advance_return_order_id, equipment_installation_id,
-    equipment_purchase_order_id, order_equipment_at_opening, EquipmentAssetId, EquipmentBinding,
-    EquipmentCarryingValue, EquipmentCohortId, EquipmentDefinition, EquipmentDefinitionId,
-    EquipmentPosition, EquipmentWearReceipt, InstallationDecisionReceipt, InstallationId,
-    InstallationInput, InstallationPolicy, InstallationReceipt, InstallationTarget,
-    InstalledEquipmentCohort, InvestmentPolicy, InvestmentReceipt, PendingInstallation,
-    ProductiveEquipment, RollingProcessSupply, EQUIPMENT_ADVANCE_PARTS,
+    equipment_purchase_order_id, equipment_site_installation_id, order_equipment_at_opening,
+    EquipmentAssetId, EquipmentBinding, EquipmentCarryingValue, EquipmentCohortId,
+    EquipmentDefinition, EquipmentDefinitionId, EquipmentPosition, EquipmentWearReceipt,
+    GrowthTerms, InstallationDecisionReceipt, InstallationId, InstallationInput,
+    InstallationPolicy, InstallationReceipt, InstallationTarget, InstalledEquipmentCohort,
+    InvestmentPolicy, InvestmentReceipt, MachineSize, MoneyUse, MoneyUseReceipt,
+    PendingInstallation, ProductiveEquipment, RollingProcessSupply, Room, SiteTurns, YearOfPlans,
+    EQUIPMENT_ADVANCE_PARTS, MAX_SITE_TURNS, TURNS_OF_A_YEAR,
 };
 mod portfolio;
 pub use financial::{
@@ -186,6 +188,8 @@ pub use wire::{
     MATERIAL_CIRCUIT_LIFECYCLE_TECHNIQUES_STATE_SCHEMA_VERSION,
     MATERIAL_CIRCUIT_PUBLIC_PROGRAMS_STATE_SCHEMA_VERSION,
     MATERIAL_CIRCUIT_PUBLIC_PROGRAMS_TECHNIQUES_STATE_SCHEMA_VERSION,
+    MATERIAL_CIRCUIT_ROOMS_STATE_SCHEMA_VERSIONS, MATERIAL_CIRCUIT_SIZES_STATE_SCHEMA_VERSIONS,
     MATERIAL_CIRCUIT_SOURCE_SHA256, MATERIAL_CIRCUIT_STATE_DOMAIN_BYTES,
     MATERIAL_CIRCUIT_STATE_SCHEMA_VERSION, MATERIAL_CIRCUIT_TECHNIQUES_STATE_SCHEMA_VERSION,
+    MATERIAL_CIRCUIT_YEARS_STATE_SCHEMA_VERSIONS,
 };

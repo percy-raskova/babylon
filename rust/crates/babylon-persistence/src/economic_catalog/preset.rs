@@ -192,8 +192,8 @@ fn national_input(
 }
 
 /// Exact authored composition for the playable capture, sharing the economic core.
-pub(super) fn national_organizer_rules(graph: NationalGraph, classes: ClassTheory) -> Vec<u8> {
-    let mut rules = national_material_rules(graph, classes);
+pub(super) fn national_organizer_rules(graph: NationalGraph, roster: impl Into<Roster>) -> Vec<u8> {
+    let mut rules = national_material_rules(graph, roster);
     rules.push(b'\n');
     rules.extend_from_slice(include_bytes!(
         "../../../../../content/scenarios/national/organizer-cycle.bsl"
@@ -207,8 +207,8 @@ pub(super) fn national_organizer_rules(graph: NationalGraph, classes: ClassTheor
     rules
 }
 
-pub(super) fn national_city_pd_rules(graph: NationalGraph, classes: ClassTheory) -> Vec<u8> {
-    let mut rules = national_organizer_rules(graph, classes);
+pub(super) fn national_city_pd_rules(graph: NationalGraph, roster: impl Into<Roster>) -> Vec<u8> {
+    let mut rules = national_organizer_rules(graph, roster);
     rules.push(b'\n');
     rules.extend_from_slice(include_bytes!(
         "../../../../../content/scenarios/national/state-opponent-cycle.bsl"
@@ -217,8 +217,11 @@ pub(super) fn national_city_pd_rules(graph: NationalGraph, classes: ClassTheory)
 }
 
 /// The City PD's rules and the county review's session, which runs after them.
-pub(super) fn national_county_review_rules(graph: NationalGraph, classes: ClassTheory) -> Vec<u8> {
-    let mut rules = national_city_pd_rules(graph, classes);
+pub(super) fn national_county_review_rules(
+    graph: NationalGraph,
+    roster: impl Into<Roster>,
+) -> Vec<u8> {
+    let mut rules = national_city_pd_rules(graph, roster);
     rules.push(b'\n');
     rules.extend_from_slice(include_bytes!(
         "../../../../../content/scenarios/national/county-review-cycle.bsl"
@@ -289,6 +292,30 @@ pub(super) enum ClassTheory {
     },
 }
 
+/// Which of the shipped rules a campaign's roster holds beside those every campaign has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Roster {
+    pub(super) classes: ClassTheory,
+    /// Whether companies rank their workplaces for machines (ADR421). They don't where growth out of surplus is in
+    /// force (ADR463): then each business judges for itself, and a catalog that asks for both is refused.
+    pub(super) ranking: bool,
+}
+impl Roster {
+    pub(super) fn of_policy(policy: Option<&NationalGamePolicy>) -> Self {
+        Self {
+            classes: ClassTheory::of_policy(policy),
+            ranking: policy.is_none_or(|policy| policy.growth.is_none()),
+        }
+    }
+}
+impl From<ClassTheory> for Roster {
+    fn from(classes: ClassTheory) -> Self {
+        Self {
+            classes,
+            ranking: true,
+        }
+    }
+}
 impl ClassTheory {
     pub(super) fn of_policy(policy: Option<&NationalGamePolicy>) -> Self {
         policy.map_or(Self::Left, |policy| {
@@ -371,17 +398,21 @@ fn beside_floor(rules: &[u8]) -> Vec<u8> {
         .into_bytes()
 }
 
-/// The material rules: the period, the companies' portfolio choice on the company graph, and the theory
+/// The material rules: the period, the companies' ranking of their workplaces on the company graph where nothing else
+/// decides who buys machines, and the theory
 /// rules on the class bodies and food stamps when `classes` includes them (the class hypergraph of ADR342, declared only on the company
 /// graph).
-pub(super) fn national_material_rules(graph: NationalGraph, classes: ClassTheory) -> Vec<u8> {
+pub(super) fn national_material_rules(graph: NationalGraph, roster: impl Into<Roster>) -> Vec<u8> {
+    let Roster { classes, ranking } = roster.into();
     let mut rules =
         include_bytes!("../../../../../content/scenarios/national/material-cycle.bsl").to_vec();
     if graph == NationalGraph::Companies {
-        rules.push(b'\n');
-        rules.extend_from_slice(include_bytes!(
-            "../../../../../content/scenarios/national/company-portfolio.bsl"
-        ));
+        if ranking {
+            rules.push(b'\n');
+            rules.extend_from_slice(include_bytes!(
+                "../../../../../content/scenarios/national/company-portfolio.bsl"
+            ));
+        }
         if let ClassTheory::Included {
             abroad,
             land,
@@ -450,7 +481,7 @@ pub(super) fn capture_company_graph(input: &mut EconomicCatalogInput) {
                         Kind::Rules,
                         national_material_rules(
                             NationalGraph::Companies,
-                            ClassTheory::of_policy(policy.as_ref()),
+                            Roster::of_policy(policy.as_ref()),
                         ),
                     );
                 }

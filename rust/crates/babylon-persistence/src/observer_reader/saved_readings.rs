@@ -7,8 +7,12 @@ use super::bills;
 use super::company_decision::{self, CompanyDecisionReport, CompanyFounding, DecisionSubject};
 use super::county_books::{self, CountyBooks};
 use super::household;
+use super::money_use;
 use super::site_procurement;
-use super::{AllBillsReading, HouseholdPeriodReport, SiteBillsReading, SiteProcurementReading};
+use super::{
+    AllBillsReading, HouseholdPeriodReport, MoneyUseReading, SiteBillsReading,
+    SiteProcurementReading,
+};
 use super::{ObserverEconomyError, ObserverMaterialCursor};
 use crate::company_statements::{
     self, CompanyBalance, CompanyOpening, CompanyOpeningReport, CompanyStatementsError,
@@ -109,6 +113,8 @@ pub(super) mod wire {
 pub struct SiteReadings {
     pub procurement: SiteProcurementReading,
     pub bills: SiteBillsReading,
+    /// What it did with its money (ADR463).
+    pub money_use: Vec<MoneyUseReading>,
     company: Option<[u8; 32]>,
 }
 
@@ -196,6 +202,25 @@ impl FrameEvidence<'_> {
                 .of(campaign, tick, foundation, tick_hash)?
                 .site(site)?
                 .bills),
+        }
+    }
+
+    pub fn site_money_use_for_frame(
+        self,
+        campaign: CampaignId,
+        tick: u64,
+        site: SiteId,
+        foundation: [u8; 32],
+        tick_hash: [u8; 32],
+    ) -> Result<Vec<MoneyUseReading>> {
+        match self {
+            Self::Cursor(cursor) => {
+                cursor.site_money_use_for_frame(campaign, tick, site, foundation, tick_hash)
+            }
+            Self::Saved(saved) => Ok(saved
+                .of(campaign, tick, foundation, tick_hash)?
+                .site(site)?
+                .money_use),
         }
     }
 
@@ -414,6 +439,7 @@ pub(super) fn readings(
     let roster = founding.companies.unwrap_or_default();
     let mut procurement = site_procurement::readings(opening, close, |_| true)?;
     let (all, mut owed) = bills::readings(opening, close)?;
+    let mut used = money_use::readings(close)?;
     let mut sites = BTreeMap::new();
     for row in &opening.sites {
         let site = row.site_id;
@@ -426,6 +452,7 @@ pub(super) fn readings(
             SiteReadings {
                 procurement: procurement.remove(&site).unwrap_or_default(),
                 bills: owed.remove(&site).unwrap_or_default(),
+                money_use: used.remove(&site).unwrap_or_default(),
                 company,
             },
         );
@@ -555,11 +582,11 @@ impl SavedReadings {
 
     /// The company's investment decision in the period.
     /// # Errors
-    /// Refuses a company without one and a damaged file.
+    /// Refuses a period whose companies rank nothing (ADR463) or that holds no such company, and a damaged file.
     pub fn company_decision(&self, company: CompanyId) -> Result<CompanyDecisionReport> {
         self.read::<Decision>((Subject::Company, company.as_bytes()))?
             .map(|decision| decision.report(self.frame, company))
-            .ok_or(ObserverEconomyError::CompanyDecisionAbsent)
+            .ok_or(ObserverEconomyError::CompanyPortfoliosNotCaptured)
     }
 
     /// The decision of the company that owns a business; `None` where no company does.

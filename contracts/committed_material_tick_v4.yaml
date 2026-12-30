@@ -782,6 +782,15 @@ opening_records_receipts:
       9: advance_return
       10: delivery_payment
       11: restock_sizing
+      12: bill
+      13: public_debt
+      14: money_use
+    money_use: Process 32, site 32, use u8 (0 keep, 1 grow, 2 save labor, 3 let go, 4 let idle go), machine's
+      yearly return i64, step flag u8, step's yearly return i64, least yearly return u32, size before u64, size
+      after u64; returns in basis points (ADR463). Written only where the market policy names growth out of
+      surplus, one row a judged process at most. Grow, keep and let idle go need a machine that earns the least
+      return or more, let go one that earns less, and save labor a step that earns the least return or more. Keep
+      leaves the size as it was, grow never lowers it, let idle go lowers it.
     advance_return: Order 32, maker 32, buyer 32, units u64, advance per unit i128. The money under the
       identity of the order's return in the period, reserved from the maker's cash and settled to the buyer,
       is each exactly the units at the advance of one.

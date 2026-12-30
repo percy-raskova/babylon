@@ -69,7 +69,11 @@ fn organization_kind(member: &str) -> SeedAttribute {
 }
 
 /// One organization of kind business for each company (ADR420 R1).
-fn company_nodes(scope: &str, companies: Option<&CompanyCapture>) -> Result<Vec<NodeSeed>> {
+fn company_nodes(
+    scope: &str,
+    companies: Option<&CompanyCapture>,
+    opening: &EconomicOpening,
+) -> Result<Vec<NodeSeed>> {
     let Some(companies) = companies else {
         return Ok(Vec::new());
     };
@@ -77,8 +81,12 @@ fn company_nodes(scope: &str, companies: Option<&CompanyCapture>) -> Result<Vec<
         organization_kind("BUSINESS"),
         attribute("organization/county-fips", 0)?,
     ];
-    for field in company_graph::FIELDS {
-        fields.push(attribute(field, 0)?);
+    // What a company's script reads and orders, where companies rank their workplaces (ADR421): not beside growth out of
+    // surplus (ADR463).
+    if opening.policies.company_portfolios.is_some() {
+        for field in company_graph::FIELDS {
+            fields.push(attribute(field, 0)?);
+        }
     }
     companies
         .companies
@@ -361,7 +369,7 @@ pub(super) fn national_seed(
     organizer: Option<&OrganizerConfig>,
     city_pd: Option<&CityPdConfig>,
 ) -> Result<GraphSeed> {
-    let mut nodes = company_nodes(scope, sources.companies.as_ref())?;
+    let mut nodes = company_nodes(scope, sources.companies.as_ref(), opening)?;
     nodes.extend(county_nodes(sources)?);
     let seeks_in_place = opening.seeks_in_place();
     let pools: BTreeMap<_, _> = opening.staffing.iter().map(|r| (&r.workplace, r)).collect();

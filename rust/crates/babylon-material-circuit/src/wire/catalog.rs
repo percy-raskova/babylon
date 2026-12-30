@@ -222,6 +222,28 @@ const REFUSED_SERVICES_CATALOG_SCHEMA_VERSION: u16 = 55;
 /// reserved for the earlier storing-share rows, which held just a site and its share.
 const TRADES_CATALOG_SCHEMA_VERSION: u16 = 63;
 
+/// `growth_out_of_surplus` (ADR463): a market policy that names the terms writes this version after 55 where that is
+/// written, else after every version before it, and before every other version, then every byte the same catalog
+/// writes without them, then the least yearly return as u32 and the two shares and the usual use as u16 each.
+const GROWTH_CATALOG_SCHEMA_VERSION: u16 = 56;
+
+/// `site_turns` (D261230-a-new-site-takes-time): a catalog in which some process builds a site for more machines than it
+/// had room for writes this version after 56 where that is written, else after every version before it, and before every
+/// other version, then every byte the same catalog writes without them, then the count of processes as u32 and each
+/// one's process and turns as u16.
+const SITES_CATALOG_SCHEMA_VERSION: u16 = 57;
+
+/// The turns the sites of a catalog's processes take; empty where none builds one.
+fn site_turns(catalog: &MaterialCatalogDefinition) -> &[crate::SiteTurns] {
+    let CapacitySupply::Rolling(rows) = &catalog.capacity_policy else {
+        return &[];
+    };
+    match &rows.processes {
+        crate::RollingProcessSupply::Equipment(content) => &content.site_turns,
+        crate::RollingProcessSupply::CapturedNameplate(_) => &[],
+    }
+}
+
 /// `company_portfolios`: nothing is drawn for a company's machines (ADR421). The version of the
 /// catalog's own bytes, where it holds the terms companies choose by.
 const COMPANY_RANKING_CATALOG_SCHEMA_VERSION: u16 = 62;
@@ -709,6 +731,16 @@ fn append_tail_versions(
     if !kept_to_own_maker(catalog).is_empty() {
         out.extend_from_slice(&OTHERS_ONLY_WHILE_SHUT_CATALOG_SCHEMA_VERSION.to_be_bytes());
     }
+    if catalog
+        .market_clearing
+        .as_ref()
+        .is_some_and(|policy| policy.growth_out_of_surplus.is_some())
+    {
+        out.extend_from_slice(&GROWTH_CATALOG_SCHEMA_VERSION.to_be_bytes());
+    }
+    if !site_turns(catalog).is_empty() {
+        out.extend_from_slice(&SITES_CATALOG_SCHEMA_VERSION.to_be_bytes());
+    }
     let blocks = catalog
         .handling_coefficients
         .iter()
@@ -842,6 +874,23 @@ fn append_tails(
                 b.extend_from_slice(&process.as_bytes());
             },
         )?;
+    }
+    if let Some(terms) = catalog
+        .market_clearing
+        .as_ref()
+        .and_then(|policy| policy.growth_out_of_surplus)
+    {
+        out.extend_from_slice(&terms.least_yearly_return_bps.to_be_bytes());
+        out.extend_from_slice(&terms.most_let_go_bps.to_be_bytes());
+        out.extend_from_slice(&terms.most_added_bps.to_be_bytes());
+        out.extend_from_slice(&terms.usual_use_bps.to_be_bytes());
+    }
+    let sites = site_turns(catalog);
+    if !sites.is_empty() {
+        super::state::append_rows(out, sites, |b, row| {
+            b.extend_from_slice(&row.process_id.as_bytes());
+            b.extend_from_slice(&row.turns.to_be_bytes());
+        })?;
     }
     if !catalog.trades.is_empty() {
         append_trades(out, catalog)?;

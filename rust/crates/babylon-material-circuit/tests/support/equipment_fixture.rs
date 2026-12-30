@@ -81,6 +81,7 @@ pub(crate) fn opening_capacity() -> (CapacitySupply, EquipmentPosition) {
                 maximum_hours_per_period: 2,
             }],
             investment_policies: vec![],
+site_turns: vec![],
         })),
         shared: vec![],
     }));

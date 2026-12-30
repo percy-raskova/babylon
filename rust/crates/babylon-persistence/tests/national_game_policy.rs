@@ -1862,6 +1862,57 @@ fn the_politics_abroad_read_their_tuned_numbers_from_the_pace_table() {
     assert!(read(&PACE.replacen("value = 230", "value = 10001", 1)).is_err());
 }
 
+/// One row of `[pace]` on how long the sites of some trades take, as text.
+fn site_row(name: &str, trades: &str, value: u32) -> String {
+    format!(
+        "[pace.{name}]\ntrades = [{trades}]\nvalue = {value}\nunit = \"turns\"\ntarget = \"a target\"\n\
+         reason = \"a reason\"\nrecord = \"a record\"\n"
+    )
+}
+
+/// D261230-a-new-site-takes-time: a row named `site_...` gives its trades the turns of a new site, and 0 is none:
+/// such a trade is still reckoned over a year (D261230-a-machine-is-reckoned-over-a-year). A scenario without such a row builds no site.
+#[test]
+fn the_turns_of_a_new_site_are_read_by_trade_from_the_pace_table() {
+    let text = |rows: &str| format!("{TWELVE}\n{ABROAD}\n{PACE}\n{rows}");
+    let turns = |rows: &str| {
+        NationalGamePolicy::parse(&text(rows))
+            .expect("the rows admit")
+            .site_turns
+    };
+    assert!(turns("").is_empty());
+    let mines = site_row("site_mines", "\"extraction\"", 16);
+    let both = format!(
+        "{mines}{}",
+        site_row("site_factories", "\"manufacturing\", \"food\"", 6)
+    );
+    assert_eq!(
+        turns(&both),
+        BTreeMap::from([
+            (EconomicFunction::Extraction, 16),
+            (EconomicFunction::Manufacturing, 6),
+            (EconomicFunction::Food, 6),
+        ])
+    );
+    assert_eq!(
+        turns(&site_row("site_mines", "\"extraction\"", 0)),
+        BTreeMap::from([(EconomicFunction::Extraction, 0)])
+    );
+    for (row, rows) in [
+        ("mines", site_row("mines", "\"extraction\"", 16)),
+        ("site_mines", site_row("site_mines", "", 16)),
+        ("site_mines", site_row("site_mines", "\"moons\"", 16)),
+        ("site_mines", site_row("site_mines", "\"extraction\"", 261)),
+        ("site_mines", mines.replacen("\"a reason\"", "\" \"", 1)),
+        (
+            "site_wells",
+            format!("{mines}{}", site_row("site_wells", "\"extraction\"", 6)),
+        ),
+    ] {
+        expect_error_on(&text(&rows), profile(&format!("pace.{row}")));
+    }
+}
+
 /// ADR471: a region's own rate on operating income comes with the share of its output that it is solved for and
 /// where that share is published, one row a region. The scenario without the table has none.
 #[test]
@@ -2969,4 +3020,57 @@ fn the_stocks_by_trade_refuse_a_trade_out_of_place_and_a_figure_out_of_bounds() 
     );
     // The older country's defines keep one pace for every trade.
     expect_error_on(&format!("{SOURCE}\n{table}"), refused);
+}
+
+/// Growth out of surplus (ADR463): the game writes its four Designed numbers, and a text without the table lets a
+/// business grow only where its plan asks. The table is refused with a number out of its bounds, with a key it does
+/// not know, without the adjusted economy, or where it does not say that its numbers are Designed.
+#[test]
+fn growth_out_of_surplus_is_designed_bounded_and_absent_from_an_earlier_text() {
+    for shipped in [SOURCE, TWELVE] {
+        let policy = NationalGamePolicy::parse(shipped).expect("national policy");
+        assert_eq!(policy.growth, None);
+    }
+    let game = game_defines();
+    let terms = NationalGamePolicy::parse(&game)
+        .expect("the game's policy")
+        .growth
+        .expect("the game writes the terms");
+    assert_eq!(
+        (
+            terms.least_yearly_return_bps,
+            terms.most_let_go_bps,
+            terms.most_added_bps,
+            terms.usual_use_bps
+        ),
+        (1_000, 25, 100, 8_000)
+    );
+    let start = game.find("[growth_out_of_surplus]\n").expect("the table");
+    let end = start + game[start..].find("\n\n").expect("a table follows");
+    let table = &game[start..end];
+    let with = |from: &str, to: &str| {
+        assert_eq!(table.matches(from).count(), 1, "{from}");
+        [&game[..start], &table.replace(from, to), &game[end..]].concat()
+    };
+    for (from, to) in [
+        ("most_let_go_bps = 25", "most_let_go_bps = 10001"),
+        ("most_added_bps = 100", "most_added_bps = 10001"),
+        ("usual_use_bps = 8000", "usual_use_bps = 0"),
+        ("usual_use_bps = 8000", "usual_use_bps = 10001"),
+        ("usual_use_bps = 8000", "usual_use_bps = 8000\nmore = 1"),
+        ("usual_use_bps = 8000", ""),
+        ("\"Designed\"", "\"Observed\""),
+    ] {
+        assert!(
+            NationalGamePolicy::parse(&with(from, to)).is_err(),
+            "{from} to {to:?}"
+        );
+    }
+    let bounds = with("usual_use_bps = 8000", "usual_use_bps = 10000");
+    assert!(NationalGamePolicy::parse(&bounds).is_ok());
+    let alone = [SOURCE, "\n\n", table, "\n"].concat();
+    assert!(
+        NationalGamePolicy::parse(&alone).is_err(),
+        "without the adjusted economy"
+    );
 }

@@ -30,6 +30,7 @@ use babylon_material_circuit::FinancialInstitutions;
 use babylon_material_circuit::HouseholdTimeAccounting;
 use babylon_material_circuit::InstallationDecisionReceipt;
 use babylon_material_circuit::LaborCompensation;
+use babylon_material_circuit::MachineSize;
 use babylon_material_circuit::StaffingMemberId;
 use babylon_practice_contract::OrderedPracticeActionBatch;
 use babylon_tick::material_world;
@@ -1918,6 +1919,37 @@ fn installation_decision_must_join_current_plan_and_post_wear_position() {
         assert!(changed.2.installation_decisions[0].validate().is_ok());
         assert!(project(&changed).is_err());
     }
+}
+
+/// Growth out of surplus (ADR463): a business that meant at the last close to have more machines than its plan runs
+/// asks for that many, and for no more and no fewer.
+#[test]
+fn installation_decision_aims_at_the_size_the_business_meant_to_have() {
+    let evidence = pair(super::super::equipment_fixture::opening());
+    let decision = evidence.2.installation_decisions[0].clone();
+    let asks = |size: u64, target: u64| {
+        let mut changed = evidence.clone();
+        changed
+            .0
+            .capacity_reservations
+            .equipment
+            .sizes
+            .push(MachineSize {
+                process_id: decision.process_id,
+                units: size,
+            });
+        let held = decision.installed_units + decision.pending_units;
+        let row = &mut changed.2.installation_decisions[0];
+        row.target_units = target;
+        row.requested_units = target.saturating_sub(held);
+        assert!(row.validate().is_ok());
+        project(&changed).is_ok()
+    };
+    let plan = decision.target_units;
+    assert!(asks(plan + 1, plan + 1));
+    assert!(!asks(plan + 1, plan));
+    assert!(!asks(plan + 1, plan + 2));
+    assert!(asks(plan - 1, plan));
 }
 
 #[test]

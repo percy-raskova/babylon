@@ -3200,16 +3200,16 @@ mod tests {
                 })
             }),
         );
-        assert_eq!(read.cards.len(), 14);
+        assert_eq!(read.cards.len(), 15);
         let lines = fixtures::lines(&wiki_card_rows(Some(&read), "Wayne metal-parts workplace"));
         let shown = lines.join("\n");
         assert_eq!(
             count_of(&lines, MISSING_TEXT),
             1,
-            "thirteen cards share one absence, and it is said once:\n{shown}"
+            "fourteen cards share one absence, and it is said once:\n{shown}"
         );
         assert_eq!(
-            count_of(&lines, "The same holds for 12 other cards on this page."),
+            count_of(&lines, "The same holds for 13 other cards on this page."),
             1,
             "the page says how many cards the one line stands for:\n{shown}"
         );

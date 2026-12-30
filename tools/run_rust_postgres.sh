@@ -767,7 +767,8 @@ if [ "$status" -eq 0 ]; then
         statewide_qualified:: --locked -- --nocapture --ignored --test-threads=1 || status=$?
       ;;
     organizer)
-      run_phase organizer 900 cargo test -p babylon-persistence --test observer_material_live \
+      # Five whole games one after another: 752 to 828 seconds on a quiet machine, so 900 ended it on a busy one.
+      run_phase organizer 1500 cargo test -p babylon-persistence --test observer_material_live \
         organizer:: --locked -- --nocapture --ignored --test-threads=1 || status=$?
       ;;
     city_pd_pair)

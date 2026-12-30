@@ -36,6 +36,7 @@ pub(super) fn validate(
         .collect();
     let installed = units(post_wear.values().map(|r| (r.process_id, r.units)))?;
     let pending = units(position.pending.iter().map(|r| (r.process_id, r.units)))?;
+    let sizes = units(position.sizes.iter().map(|r| (r.process_id, r.units)))?;
     let mut started = Units::new();
     let mut continuing = Units::new();
     for r in &receipt.installation {
@@ -69,7 +70,9 @@ pub(super) fn validate(
                     .map_err(ProductionProjectionError::of_technique)?
                     .max(replacement_units)
             }
-        };
+        }
+        // Growth out of surplus (ADR463): never less than the size the business meant to have at the last close.
+        .max(sizes.get(&r.process_id).copied().unwrap_or(0));
         let live = installed.get(&r.process_id).copied().unwrap_or(0);
         let work_in_progress = pending.get(&r.process_id).copied().unwrap_or(0);
         let position = live

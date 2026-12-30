@@ -45,6 +45,7 @@ use crate::organizer::OrganizerClient;
 use crate::organizer::OrganizerInspector;
 use crate::organizer::OrganizerSceneRegion;
 use crate::production::ProductionCommand;
+use crate::trade_family::TradeFamily;
 use crate::ui;
 use crate::ui::dossier_card::{ActiveCountyDossier, DossierFetchState, DossierRefresh};
 use crate::ui::{Block, Interaction, Stand};
@@ -112,43 +113,19 @@ pub enum RoadLayer {
     CapturedRoads,
 }
 
-/// Industry filters affect presentation only; neighboring supplier/buyer endpoints stay visible.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+/// Trade filters affect presentation only; neighboring supplier/buyer endpoints stay visible.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum NetworkSector {
     #[default]
     All,
-    Agriculture,
-    Mining,
-    Manufacturing,
-    Production,
-    Maintenance,
-    Wholesale,
-    Retail,
-    EndBuyers,
+    Family(TradeFamily),
 }
 impl NetworkSector {
-    pub const GROUPS: [Self; 8] = [
-        Self::Agriculture,
-        Self::Mining,
-        Self::Manufacturing,
-        Self::Production,
-        Self::Maintenance,
-        Self::Wholesale,
-        Self::Retail,
-        Self::EndBuyers,
-    ];
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
-            Self::All => "All industries",
-            Self::Agriculture => "Agriculture / forestry",
-            Self::Mining => "Extraction",
-            Self::Manufacturing => "Manufacturing",
-            Self::Production => "Commodity / service producers",
-            Self::Maintenance => "Maintenance",
-            Self::Wholesale => "Wholesale",
-            Self::Retail => "Retail",
-            Self::EndBuyers => "End buyers",
+            Self::All => "All trades",
+            Self::Family(family) => family.label(),
         }
     }
 }
@@ -900,25 +877,18 @@ fn spawn_lens_controls(panel: &mut ChildSpawnerCommands) {
     });
     spawn_full_view_route(panel);
     panel.spawn(block_label(
-        "Network / industry and its trading neighbors",
+        "Network / trades and their trading neighbors",
         12.0,
         theme::GRAY,
     ));
-    for group in [
-        vec![
-            NetworkSector::All,
-            NetworkSector::Agriculture,
-            NetworkSector::Mining,
-        ],
-        vec![
-            NetworkSector::Manufacturing,
-            NetworkSector::Wholesale,
-            NetworkSector::Retail,
-        ],
-        vec![NetworkSector::Production, NetworkSector::Maintenance],
+    let [materials, factories, food, services, care] = TradeFamily::ALL.map(NetworkSector::Family);
+    for pair in [
+        [NetworkSector::All, food],
+        [materials, factories],
+        [services, care],
     ] {
         panel.spawn(row()).with_children(|bar| {
-            for sector in group {
+            for sector in pair {
                 button(bar, sector.label(), ObserverCommand::NetworkSector(sector));
             }
         });

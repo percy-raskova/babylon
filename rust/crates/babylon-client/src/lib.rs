@@ -49,6 +49,7 @@ pub mod tessellate;
 mod test_support;
 pub(crate) mod title_home;
 pub(crate) mod tooltip;
+pub mod trade_family;
 pub mod ui;
 pub(crate) mod visit_history;
 pub mod visual_assets;

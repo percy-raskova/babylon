@@ -74,6 +74,11 @@ which stay the client's colours until a screen moves to the kit. Do not round a 
 design has no radius. Size, space, type style and stroke bind for a client screen when that
 screen moves to the kit.
 
+A trade is drawn in the colour of its family, with the trade's name beside it, on every screen.
+`trade_family::TradeFamily` gives the family of a trade, its name and its colour: materials and
+power, factories and building, food, shops and services, care and public. A new trade joins a
+family and brings no colour. Where a screen filters by trade, it filters by family.
+
 **UI-06. Controls come from the kit.** Build a control or a frame from a kit widget. Kit widgets
 use Bevy's headless widgets, `Activate` observers, and the `Hovered` and `Pressed` components.
 Do not add a read of the deprecated `Interaction` component. The `Interaction` rule binds now in

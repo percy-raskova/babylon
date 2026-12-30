@@ -52,6 +52,13 @@ pub const READINESS_BANDS: [Color; 5] = [
     Color::srgb_u8(243, 154, 16),
     Color::srgb_u8(255, 215, 0),
 ];
+/// Designed: the five families of trades, each always paired with the trade's name. They were picked together: any
+/// two stay apart for people who see no red or no green, and each reads as text on a plate.
+pub const TRADE_MATERIALS: Color = Color::srgb_u8(219, 173, 118);
+pub const TRADE_FACTORIES: Color = Color::srgb_u8(90, 153, 211);
+pub const TRADE_FOOD: Color = Color::srgb_u8(114, 143, 70);
+pub const TRADE_SERVICES: Color = Color::srgb_u8(110, 215, 225);
+pub const TRADE_CARE: Color = Color::srgb_u8(191, 115, 154);
 /// Outline of the county the organizer works in.
 pub const COUNTY_FOCUS_OUTLINE: Color = YELLOW;
 /// Shade laid over the interface behind a guided step.

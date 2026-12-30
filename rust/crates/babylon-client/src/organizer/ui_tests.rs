@@ -3822,6 +3822,7 @@ fn assert_pending_frame(
 
 fn exercise_pending_committed_panels(app: &mut App, reading: Entity, measures: Entity) {
     use crate::observer_ui::{NetworkSector, RoadLayer};
+    use crate::trade_family::TradeFamily;
     for inspector in [
         OrganizerInspector::Relationships,
         OrganizerInspector::Receipts,
@@ -3865,7 +3866,7 @@ fn exercise_pending_committed_panels(app: &mut App, reading: Entity, measures: E
         ObserverCommand::EconomicDetails,
         ObserverCommand::Relationships,
         ObserverCommand::RoadLayer(RoadLayer::EconomyNetwork),
-        ObserverCommand::NetworkSector(NetworkSector::Manufacturing),
+        ObserverCommand::NetworkSector(NetworkSector::Family(TradeFamily::Factories)),
     ] {
         app.world_mut().write_message(command);
         app.update();

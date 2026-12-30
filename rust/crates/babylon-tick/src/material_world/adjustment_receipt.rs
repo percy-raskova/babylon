@@ -165,6 +165,13 @@ fn put_went_without(out: &mut Vec<u8>, r: &WentWithoutReceipt) {
     out.extend_from_slice(&r.units.to_be_bytes());
 }
 
+fn put_restock_sizing(out: &mut Vec<u8>, r: &RestockSizingReceipt) {
+    out.extend_from_slice(&r.order_id.as_bytes());
+    for quantity in [r.target_stock, r.maximum_purchase, r.moved_ask] {
+        out.extend_from_slice(&quantity.to_be_bytes());
+    }
+}
+
 fn put_fields(row: &AdjustmentReceipt, out: &mut Vec<u8>) {
     if let Some((parties, tag, amount)) = claim_fields(row) {
         put_claim(out, parties, tag, amount);
@@ -256,12 +263,7 @@ fn put_fields(row: &AdjustmentReceipt, out: &mut Vec<u8>) {
             put_money(out, r.unit_price);
             put_money(out, r.advance_per_unit);
         }
-        AdjustmentReceipt::RestockSizing(r) => {
-            out.extend_from_slice(&r.order_id.as_bytes());
-            for quantity in [r.target_stock, r.maximum_purchase, r.moved_ask] {
-                out.extend_from_slice(&quantity.to_be_bytes());
-            }
-        }
+        AdjustmentReceipt::RestockSizing(r) => put_restock_sizing(out, r),
         AdjustmentReceipt::MoneyUse(r) => put_money_use(out, r),
         AdjustmentReceipt::WentWithout(r) => put_went_without(out, r),
         // Written by `claim_fields` before the match.
@@ -465,6 +467,48 @@ fn priced(cursor: &mut ReceiptCursor<'_>, period: u64, tag: u8) -> Result<Adjust
     })
 }
 
+fn money_use(cursor: &mut ReceiptCursor<'_>, period: u64) -> Result<AdjustmentReceipt> {
+    Ok(AdjustmentReceipt::MoneyUse(MoneyUseReceipt {
+        period,
+        process_id: ProcessId::from_bytes(cursor.take()?),
+        site_id: SiteId::from_bytes(cursor.take()?),
+        chosen: {
+            let [tag] = cursor.take()?;
+            MoneyUse::of_tag(tag).ok_or(MaterialWorldError::Wire)?
+        },
+        machine_yearly_bps: i64::from_be_bytes(cursor.take()?),
+        step_yearly_bps: {
+            let present = flag(cursor)?;
+            optional(present, i64::from_be_bytes(cursor.take()?))?
+        },
+        least_yearly_bps: u32::from_be_bytes(cursor.take()?),
+        size_before: cursor.u64()?,
+        size_after: cursor.u64()?,
+    }))
+}
+
+fn jail(cursor: &mut ReceiptCursor<'_>, period: u64) -> Result<AdjustmentReceipt> {
+    Ok(AdjustmentReceipt::Jail(JailReceipt {
+        period,
+        principal_id: FinalDemandPrincipalId::from_bytes(cursor.take()?),
+        taken: cursor.u64()?,
+        looking: cursor.u64()?,
+        idle: cursor.u64()?,
+        home: cursor.u64()?,
+    }))
+}
+
+fn went_without(cursor: &mut ReceiptCursor<'_>, period: u64) -> Result<AdjustmentReceipt> {
+    Ok(AdjustmentReceipt::WentWithout(WentWithoutReceipt {
+        period,
+        process_id: ProcessId::from_bytes(cursor.take()?),
+        site_id: SiteId::from_bytes(cursor.take()?),
+        good_id: GoodId::from_bytes(cursor.take()?),
+        unit_id: UnitId::from_bytes(cursor.take()?),
+        units: cursor.u64()?,
+    }))
+}
+
 /// Read one adjustment row.
 ///
 /// # Errors
@@ -533,39 +577,9 @@ pub(super) fn decode(cursor: &mut ReceiptCursor<'_>, tick: u64) -> Result<Adjust
             },
             amount: money(cursor)?,
         }),
-        16 => AdjustmentReceipt::WentWithout(WentWithoutReceipt {
-            period,
-            process_id: ProcessId::from_bytes(cursor.take()?),
-            site_id: SiteId::from_bytes(cursor.take()?),
-            good_id: GoodId::from_bytes(cursor.take()?),
-            unit_id: UnitId::from_bytes(cursor.take()?),
-            units: cursor.u64()?,
-        }),
-        14 => AdjustmentReceipt::MoneyUse(MoneyUseReceipt {
-            period,
-            process_id: ProcessId::from_bytes(cursor.take()?),
-            site_id: SiteId::from_bytes(cursor.take()?),
-            chosen: {
-                let [tag] = cursor.take()?;
-                MoneyUse::of_tag(tag).ok_or(MaterialWorldError::Wire)?
-            },
-            machine_yearly_bps: i64::from_be_bytes(cursor.take()?),
-            step_yearly_bps: {
-                let present = flag(cursor)?;
-                optional(present, i64::from_be_bytes(cursor.take()?))?
-            },
-            least_yearly_bps: u32::from_be_bytes(cursor.take()?),
-            size_before: cursor.u64()?,
-            size_after: cursor.u64()?,
-        }),
-        15 => AdjustmentReceipt::Jail(JailReceipt {
-            period,
-            principal_id: FinalDemandPrincipalId::from_bytes(cursor.take()?),
-            taken: cursor.u64()?,
-            looking: cursor.u64()?,
-            idle: cursor.u64()?,
-            home: cursor.u64()?,
-        }),
+        14 => money_use(cursor, period)?,
+        15 => jail(cursor, period)?,
+        16 => went_without(cursor, period)?,
         _ => return Err(MaterialWorldError::Wire),
     };
     let pad = cursor

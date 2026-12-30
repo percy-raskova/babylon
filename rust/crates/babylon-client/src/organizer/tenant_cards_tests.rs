@@ -1,5 +1,6 @@
 //! The cards of the landlords (ADR430, ADR434): their order, what each says and what it offers.
 use super::super::{tests, OrganizerAction};
+use super::strike_fund_tests::strike_sites_tests;
 use crate::observer::ObserverSession;
 use crate::organizer::sheets::{Ink, Sheet};
 use crate::organizer::tenant_cards::{self, Shown};
@@ -37,6 +38,15 @@ fn board(landlords: Vec<OrganizerLandlord>) -> Shown {
 
 /// The board of the landlords with these numbers, where only `landlords` have figures.
 fn board_of(named: &[u64], landlords: Vec<OrganizerLandlord>) -> Shown {
+    board_after(named, landlords, None)
+}
+
+/// The same board after this order of ours in the period that closed.
+fn board_after(
+    named: &[u64],
+    landlords: Vec<OrganizerLandlord>,
+    order: Option<OrganizerChoice>,
+) -> Shown {
     let (mut app, _) = tests::admitted_scene_fixture();
     let mut client = app.world_mut().resource_mut::<OrganizerClient>();
     let view = client.view.as_mut().expect("the live view");
@@ -56,6 +66,9 @@ fn board_of(named: &[u64], landlords: Vec<OrganizerLandlord>) -> Shown {
         .map(county)
         .collect();
     view.landlords = landlords;
+    if let Some(order) = order {
+        view.receipts = vec![strike_sites_tests::tenant_receipt(view, order)];
+    }
     let (client, session) = (
         app.world().resource::<OrganizerClient>(),
         app.world().resource::<ObserverSession>(),
@@ -113,6 +126,32 @@ fn the_landlord_nearest_to_giving_way_stands_first_and_a_strike_before_all() {
         shown.lead
     );
     assert_eq!(shown.cards[0].ink, Ink::Black);
+}
+
+/// A strike that was just called shows in no figure until the next collection. The board says it all the same, and the
+/// card doesn't offer to call it twice.
+#[test]
+fn a_strike_just_called_is_said_and_not_offered_again() {
+    let shown = board_after(
+        &[2, 3],
+        vec![figures(3, 0, Some(22)), figures(2, 22, Some(22))],
+        Some(OrganizerChoice::CallRentStrike { landlord: 2 }),
+    );
+    assert_eq!(
+        shown.lead,
+        "We called a rent strike at Landlord 2. Its homes put their rent aside from this period on."
+    );
+    let [called, other] = &shown.cards[..] else {
+        panic!("two landlords")
+    };
+    assert!(called
+        .words()
+        .contains("A rent strike is called. Its homes put their rent aside from this period on."));
+    assert_eq!(
+        orders(called),
+        [choose(OrganizerChoice::MeetTenants { landlord: 2 })]
+    );
+    assert!(!other.words().contains("A rent strike is called."));
 }
 
 #[test]

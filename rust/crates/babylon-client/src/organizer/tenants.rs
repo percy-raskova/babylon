@@ -340,17 +340,23 @@ pub(super) fn our_strike(view: &OrganizerView) -> Option<String> {
     told(|row| row.strike_end.is_some())
         .or_else(|| told(|row| row.striking > 0))
         .or_else(|| {
-            let last = view.receipts.iter().rev().find_map(|receipt| {
-                let act = contract::tenant_act(receipt.choice)?;
-                (receipt.period == view.period).then_some(act)
-            })?;
-            (last.kind == OrganizerTenantActKind::Called).then(|| {
+            just_called(view).map(|landlord| {
                 format!(
                     "We called a rent strike at {}. Its homes put their rent aside from this period on.",
-                    homes_name(view, last.landlord)
+                    homes_name(view, landlord)
                 )
             })
         })
+}
+
+/// The landlord at whose homes we called a rent strike in the period that closed. Its homes put no rent aside until the
+/// next collection, so no figure of the landlord's shows the strike yet.
+pub(super) fn just_called(view: &OrganizerView) -> Option<u64> {
+    let last = view.receipts.iter().rev().find_map(|receipt| {
+        let act = contract::tenant_act(receipt.choice)?;
+        (receipt.period == view.period).then_some(act)
+    })?;
+    (last.kind == OrganizerTenantActKind::Called).then_some(last.landlord)
 }
 
 /// What the message line says when the end of a rent strike pauses play.

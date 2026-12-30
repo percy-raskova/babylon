@@ -1062,7 +1062,7 @@ fn our_rent_strike_leads_the_home_screen(view: &OrganizerView) {
 }
 
 /// What the live period's receipt says of an act with tenants.
-fn tenant_receipt(view: &OrganizerView, choice: OrganizerChoice) -> OrganizerReceipt {
+pub(crate) fn tenant_receipt(view: &OrganizerView, choice: OrganizerChoice) -> OrganizerReceipt {
     OrganizerReceipt {
         receipt_id: [3; 32],
         commitment_id: Some([4; 32]),

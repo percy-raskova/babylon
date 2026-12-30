@@ -85,12 +85,18 @@ fn lead(view: &OrganizerView) -> String {
     }) {
         return strike;
     }
+    if tenants::just_called(view).is_some() {
+        return tenants::our_strike(view).unwrap_or_default();
+    }
     tenants::ready_committee(view)
         .or_else(|| tenants::whom_to_meet(view))
         .unwrap_or_else(|| {
             "As things stand, no rent strike here would make a landlord give way.".into()
         })
 }
+
+/// What the card says of a strike that was just called, before any of its homes has put rent aside.
+const CALLED: &str = "A rent strike is called. Its homes put their rent aside from this period on.";
 
 /// How a strike there stands or ended.
 fn strike(row: &OrganizerLandlord) -> Option<(Glyph, String)> {
@@ -210,12 +216,16 @@ fn card(
     row: Option<&OrganizerLandlord>,
 ) -> Sheet {
     let mut card = Sheet::named(CardStock::Bill, &landlord.label);
+    let called = tenants::just_called(view) == Some(landlord.landlord);
     if let Some(row) = row {
         let won = row.strike_end == Some(OrganizerRentStrikeEnd::Won);
         if row.striking > 0 || won || ready(row) {
             card.ink = Ink::Red;
         }
         card.lines = lines(row);
+        if called {
+            card.lines.insert(0, (Glyph::Barricade, CALLED.into()));
+        }
     } else {
         card.lines.push((
             Glyph::Hourglass,
@@ -238,6 +248,9 @@ fn card(
             OrganizerChoice::EndRentStrike { landlord: id },
         ),
     ] {
+        if called && matches!(choice, OrganizerChoice::CallRentStrike { .. }) {
+            continue;
+        }
         match tenants::refusal(view, choice) {
             None => card.acts.push((label, OrganizerAction::Choose(choice))),
             // The committee's line says already that no strike can be called, and where none stands none can be ended.

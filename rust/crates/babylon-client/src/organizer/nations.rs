@@ -239,6 +239,32 @@ fn append_work(text: &mut String, page: &NationsPage) {
     }
 }
 
+/// How each nation's people lean, after what they lost and who offered them something (ADR487). Nothing before a period
+/// has closed.
+fn append_sides(text: &mut String, page: &NationsPage) {
+    let all = |row: &NationRow| {
+        let sides = row.sides;
+        sides.along + sides.movement + sides.fascist + sides.stranded
+    };
+    if page.nations.iter().all(|row| all(row) == 0) {
+        return;
+    }
+    text.push_str("\nWHICH WAY THEY TURN\n");
+    for row in page.nations.iter().filter(|row| all(row) > 0) {
+        let sides = row.sides;
+        let _ = writeln!(
+            text,
+            "{} · {} go along · {} with the movement · {} took the fascists' offer · {} stranded",
+            name(row),
+            people(sides.along),
+            people(sides.movement),
+            people(sides.fascist),
+            people(sides.stranded)
+        );
+    }
+    text.push_str("Whoever loses ground looks for a way out. The fascists' offer is to Settlers and to the police. The stranded went without or lost ground, and nobody who can help has reached them yet.\n");
+}
+
 /// Who owns, who rents, who has no home and who was put out this period, by nation (ADR436). Nothing where the county's
 /// homes are not counted.
 fn append_homes(text: &mut String, page: &NationsPage) {
@@ -316,6 +342,51 @@ fn append_employers(text: &mut String, page: &NationsPage) {
     }
 }
 
+/// The game's own figures for whom the police arrest, by which the source below is the one a page is read from.
+const SHIPPED_ARRESTS: (&str, u64) = ("black", 51_667);
+
+/// The policy that the police arrest by, by its name, and whom they took and hold of each nation (ADR486).
+fn append_arrests(text: &mut String, page: &NationsPage) {
+    let all = |row: &NationRow| row.jail.away + row.jail.arrested;
+    if page.nations.iter().all(|row| all(row) == 0) {
+        return;
+    }
+    text.push_str("\nWHOM THE POLICE ARREST\n");
+    let mut by_record = false;
+    for row in &page.nations {
+        if row.jail.arrested_bps != ORDINARY {
+            by_record = true;
+            let tenths = (row.jail.arrested_bps + 500) / 1_000;
+            let _ = writeln!(
+                text,
+                "Their policy: by the record. {} · one is arrested as often as {}.{} others",
+                name(row),
+                tenths / 10,
+                tenths % 10
+            );
+        }
+    }
+    if !by_record {
+        text.push_str("Their policy: everyone alike.\n");
+    }
+    for row in page.nations.iter().filter(|row| all(row) > 0) {
+        let _ = writeln!(
+            text,
+            "{} · {} taken this period · {} away in jail or prison",
+            name(row),
+            people(row.jail.arrested),
+            people(row.jail.away)
+        );
+    }
+    if page
+        .nations
+        .iter()
+        .any(|row| (row.key.as_str(), row.jail.arrested_bps) == SHIPPED_ARRESTS)
+    {
+        text.push_str("The record: of 100 people in Wayne's jail 76 were Black, and of 100 residents 38 (Vera Institute of Justice, 2026).\n");
+    }
+}
+
 fn append_hours(text: &mut String, page: &NationsPage) {
     text.push_str("\nHOURS AGAINST THE BOSSES, THE LANDLORDS AND THE POLICE\n");
     let mut any = false;
@@ -345,8 +416,10 @@ fn body(page: &NationsPage) -> String {
         append_nation(&mut text, row);
     }
     append_work(&mut text, page);
+    append_sides(&mut text, page);
     append_employers(&mut text, page);
     append_homes(&mut text, page);
+    append_arrests(&mut text, page);
     append_hours(&mut text, page);
     if let Some(council) = &page.council {
         append_council(&mut text, council);

@@ -5,8 +5,8 @@ use bevy::prelude::*;
 use super::intent::PopoverKind;
 use super::place::Place;
 use super::state::{
-    CirculationRail, ClassesRail, Launch, MapLevel, MapRail, OrganizerInspector, Overlay, Popover,
-    ProductionRail, Screen, TitleMenu, Workspace,
+    CirculationRail, ClassesRail, Launch, MapLevel, MapRail, MarketRail, OrganizerInspector,
+    Overlay, Popover, ProductionRail, Screen, TitleMenu, Workspace,
 };
 
 /// A position in the state tree that a pure function or a test can hold without a Bevy world.
@@ -180,6 +180,7 @@ impl NavigationSnapshot {
                 Self::current(world),
                 Self::current(world),
                 Self::current(world),
+                Self::current(world),
             ),
             Self::current(world),
         )
@@ -303,6 +304,15 @@ impl NavigationSnapshot {
     pub const fn circulation_rail(self) -> Option<CirculationRail> {
         match self.place {
             Some(Place::Circulation(rail)) => Some(rail),
+            _ => None,
+        }
+    }
+
+    /// The rail of the share market; `None` outside it.
+    #[must_use]
+    pub const fn market_rail(self) -> Option<MarketRail> {
+        match self.place {
+            Some(Place::Market(rail)) => Some(rail),
             _ => None,
         }
     }

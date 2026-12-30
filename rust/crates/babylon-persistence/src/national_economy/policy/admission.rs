@@ -9,9 +9,10 @@ use super::{
     GameHouseholdPolicy, GameHouseholdTimePolicy, GameJourneyTiming, GameLives, GameMachines,
     GameMarketPolicy, GameMechanization, GameNeed, GameOwnershipClaim, GamePeripheryTechnique,
     GamePrice, GamePrison, GamePrisonKind, GamePrisonPrices, GamePrisons, GameProcurement,
-    GameProfile, GameProfileWage, GamePublicDebt, GameRecipe, GameServiceReach, GameStocksByTrade,
-    GameUnpaidWork, GameValueAccounts, GameWages, InitialAgeDistribution, NationalGamePolicy,
-    NationalGamePolicyError, OwnershipIssuer, MAX_POLICY_BYTES, MAX_POLICY_BYTES_SCHEMA_8,
+    GameProfile, GameProfileWage, GamePublicDebt, GameRecipe, GameServiceReach, GameShareMarket,
+    GameStocksByTrade, GameUnpaidWork, GameValueAccounts, GameWages, InitialAgeDistribution,
+    NationalGamePolicy, NationalGamePolicyError, OwnershipIssuer, MAX_POLICY_BYTES,
+    MAX_POLICY_BYTES_SCHEMA_8,
 };
 use crate::national_economy::grain::NationalCommutePolicy;
 use crate::national_economy::grain::NationalGrainError;
@@ -721,6 +722,8 @@ pub(super) struct RawPace {
     pub(super) militia_leaves_one_in: Option<RawTuned>,
     /// The periods the rest of them sit out after it.
     pub(super) militia_out_periods: Option<RawTuned>,
+    /// It comes for nobody before it has this many of its people on the street.
+    pub(super) militia_comes_from_people: Option<RawTuned>,
     /// The lost fights that break a militia up (ADR507); 0 is never.
     pub(super) militia_breaks_up_at_losses: Option<RawTuned>,
     /// The periods from the first of those fights to the last, at most.
@@ -1211,6 +1214,44 @@ fn periphery_technique(
 struct RawCredit {
     bills: bool,
     public_debt: Option<RawPublicDebt>,
+    share_market: Option<RawShareMarket>,
+}
+
+/// `[credit.share_market]`: the switch and its numbers.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawShareMarket {
+    evidence_class: String,
+    loan_rate_bps: u32,
+    loan_rate_source: String,
+    opening_years: u32,
+    trust_in_rise_bps: u32,
+    most_over_profit_bps: u32,
+    least_of_books_bps: u32,
+    opens_at: u64,
+    index_members: u32,
+}
+
+/// The terms of the share market as written; the engine refuses figures its rule cannot read.
+fn admit_share_market(raw: &RawShareMarket) -> Result<GameShareMarket, Error> {
+    if raw.evidence_class != "Designed"
+        || raw.loan_rate_source.trim().is_empty()
+        || raw.loan_rate_bps > 10_000
+        || raw.trust_in_rise_bps > 10_000
+        || !(10_000..=1_000_000).contains(&raw.most_over_profit_bps)
+        || raw.least_of_books_bps > 10_000
+    {
+        return Err(Error::Profile("credit share market terms".into()));
+    }
+    Ok(GameShareMarket {
+        loan_rate_bps: raw.loan_rate_bps,
+        opening_years: raw.opening_years,
+        trust_in_rise_bps: raw.trust_in_rise_bps,
+        most_over_profit_bps: raw.most_over_profit_bps,
+        least_of_books_bps: raw.least_of_books_bps,
+        opens_at: raw.opens_at,
+        index_members: raw.index_members,
+    })
 }
 
 /// `[credit.public_debt]` (ADR362): the switch and its four numbers.
@@ -1269,6 +1310,11 @@ impl TryFrom<RawCredit> for GameCreditPolicy {
         Ok(Self {
             bills: raw.bills,
             public_debt,
+            share_market: raw
+                .share_market
+                .as_ref()
+                .map(admit_share_market)
+                .transpose()?,
         })
     }
 }

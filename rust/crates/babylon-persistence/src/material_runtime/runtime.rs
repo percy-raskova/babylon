@@ -21,7 +21,7 @@ use crate::foundation::{CampaignFoundation, FoundationContentBundle};
 use crate::graph_keyframe::{AdmittedGraph, GraphComponentDigests, GraphKeyframe};
 use crate::history_checkpoint;
 use crate::identity::CampaignId;
-use crate::material_envelope::{CommittedMaterialTickAttestation, CommittedMaterialTickEnvelope};
+use crate::material_envelope::CommittedMaterialTickAttestation;
 use crate::money_journal::{
     ClosedRecords, ClosedWorld, GameRecords, JournalFounding, RecordedPeriod, RecordsCarry,
 };
@@ -671,7 +671,7 @@ struct PreparedStorage {
     encoded: EncodedMaterial,
     class_hours: Option<ClassHoursKeyframe>,
     history_bytes: Option<Vec<u8>>,
-    envelope: CommittedMaterialTickEnvelope,
+    envelope: CommittedMaterialTickAttestation,
 }
 
 impl DurableMaterialRuntime {
@@ -1100,7 +1100,16 @@ impl DurableMaterialRuntime {
             let view = view.and_then(|(work, making)| Some((work.join().ok().flatten()?, making)));
             (storage, records, view)
         });
-        let history = start.orders.into_inner().flatten();
+        // The decoded receipts and the joined orders are among the largest things a turn makes, and storing it asks for
+        // neither.
+        let PeriodStart {
+            receipts,
+            completed,
+            orders,
+            ..
+        } = start;
+        drop((receipts, completed));
+        let history = orders.into_inner().flatten();
         let PreparedStorage {
             checkpoint,
             graph_digests,
@@ -1151,7 +1160,7 @@ impl DurableMaterialRuntime {
                 &self.session,
                 &self.lookup,
             )?;
-            if stored.envelope.canonical_bytes()? != envelope.canonical_bytes()
+            if stored.envelope != envelope
                 || stored.lookup_identity != material_storage::lookup_identity(&encoded.lookup)?
                 || stored.lookup_chain != encoded.lookup_chain
             {
@@ -1470,7 +1479,7 @@ fn prepare_storage(
     let envelope_started = Instant::now();
     // The envelope binds the register's stored form: a register with the class layer's ledger names the
     // ledger's frame by its length and SHA-256, which every period keeps (PER-412).
-    let envelope = CommittedMaterialTickEnvelope::compose(
+    let envelope = CommittedMaterialTickAttestation::of(
         start.campaign,
         &identity,
         families,
@@ -1544,7 +1553,7 @@ pub(crate) fn commit_material_envelope(
     config: &Config,
     campaign: CampaignId,
     identity: &IdentifiedMaterialTick,
-    envelope: &CommittedMaterialTickEnvelope,
+    envelope: &CommittedMaterialTickAttestation,
     authority: MaterialReadAuthority<'_, '_>,
     observation: MaterialCommitObservation<'_>,
 ) -> Result<ReplayCommitDisposition, MaterialRuntimeError> {
@@ -1612,7 +1621,7 @@ pub(crate) fn commit_material_envelope(
                 },
             )?;
             if stored.identity != *identity
-                || stored.envelope.canonical_bytes()? != envelope.canonical_bytes()
+                || stored.envelope != *envelope
                 || stored.lookup_identity != material_storage::lookup_identity(expected_lookup)?
                 || stored.lookup_chain != expected_lookup_chain
             {
@@ -2130,7 +2139,7 @@ pub(crate) fn marker_matches(
     source: StoredTickReadSource,
     campaign: CampaignId,
     identity: &IdentifiedMaterialTick,
-    envelope: &CommittedMaterialTickEnvelope,
+    envelope: &CommittedMaterialTickAttestation,
 ) -> Result<bool, MaterialRuntimeError> {
     let tick = i64::try_from(identity.resolve_tick()).map_err(|_| MaterialRuntimeError::Bounds)?;
     let row = capture_marker(client, source, campaign, tick)?;
@@ -2163,83 +2172,39 @@ pub(crate) fn admitted_marker_matches(
     Ok(true)
 }
 
-// Authenticated observation needs complete admission and the exact envelope
-// digest. Durable reconciliation additionally needs retained canonical bytes.
-pub(crate) enum StoredMaterialEnvelope {
-    Complete(CommittedMaterialTickEnvelope),
-    Attested(CommittedMaterialTickAttestation),
-}
-
-#[derive(Clone, Copy)]
-pub(crate) enum MaterialEnvelopeRead {
-    CanonicalBytes,
-    AuthenticatedRead,
-}
-
-impl MaterialEnvelopeRead {
-    fn admit(
-        self,
-        campaign: CampaignId,
-        identity: &IdentifiedMaterialTick,
-        families: CommittedTickRowFamilies,
-        register: &[u8],
-        receipts: &[u8],
-        history_checkpoint: Option<[u8; 32]>,
-    ) -> Result<StoredMaterialEnvelope, MaterialRuntimeError> {
-        use crate::production_projection::diagnostics::{Stage, Timing};
-        let tick = identity.resolve_tick();
-        let _timing = Timing::start(Stage::TickEnvelope, tick);
-        Ok(match self {
-            Self::CanonicalBytes => {
-                StoredMaterialEnvelope::Complete(CommittedMaterialTickEnvelope::compose(
-                    campaign,
-                    identity,
-                    families,
-                    register,
-                    receipts,
-                    history_checkpoint,
-                )?)
-            }
-            Self::AuthenticatedRead => {
-                let attested = CommittedMaterialTickEnvelope::attest(
-                    campaign,
-                    identity,
-                    families,
-                    register,
-                    receipts,
-                    history_checkpoint,
-                )?;
-                if std::env::var("BABYLON_TIMINGS").as_deref() == Ok("1") {
-                    eprintln!(
-                        "material_envelope_attestation tick={tick} canonical_bytes={} scratch_limit_bytes=65536",
-                        attested.encoded_bytes(),
-                    );
-                }
-                StoredMaterialEnvelope::Attested(attested)
-            }
-        })
+/// Complete admission of a stored period and the digest of its exact envelope.
+fn attest(
+    campaign: CampaignId,
+    identity: &IdentifiedMaterialTick,
+    families: CommittedTickRowFamilies,
+    register: &[u8],
+    receipts: &[u8],
+    history_checkpoint: Option<[u8; 32]>,
+) -> Result<CommittedMaterialTickAttestation, MaterialRuntimeError> {
+    use crate::production_projection::diagnostics::{Stage, Timing};
+    let tick = identity.resolve_tick();
+    let _timing = Timing::start(Stage::TickEnvelope, tick);
+    let attested = CommittedMaterialTickAttestation::of(
+        campaign,
+        identity,
+        families,
+        register,
+        receipts,
+        history_checkpoint,
+    )?;
+    if std::env::var("BABYLON_TIMINGS").as_deref() == Ok("1") {
+        eprintln!(
+            "material_envelope_attestation tick={tick} canonical_bytes={} scratch_limit_bytes=65536",
+            attested.encoded_bytes(),
+        );
     }
-}
-
-impl StoredMaterialEnvelope {
-    pub(super) fn digest(&self) -> [u8; 32] {
-        match self {
-            Self::Complete(envelope) => envelope.digest(),
-            Self::Attested(envelope) => envelope.digest(),
-        }
-    }
-    fn canonical_bytes(&self) -> Result<&[u8], MaterialRuntimeError> {
-        match self {
-            Self::Complete(envelope) => Ok(envelope.canonical_bytes()),
-            Self::Attested(_) => Err(MaterialRuntimeError::TailConflict),
-        }
-    }
+    Ok(attested)
 }
 
 /// A fully authenticated committed material tick, never a partial checkpoint read.
 pub(crate) struct StoredMaterialTick<'w> {
     pub(crate) identity: IdentifiedMaterialTick,
-    pub(super) envelope: StoredMaterialEnvelope,
+    pub(super) envelope: CommittedMaterialTickAttestation,
     /// The period's graph: its component digests and node rows, and the whole graph where the
     /// period keeps its keyframe (the tail and the period before it).
     pub(crate) graph: AdmittedGraph,
@@ -2385,17 +2350,14 @@ impl CapturedArchiveOrganizerRegister {
         let opening = admitted
             .opening()
             .map_err(|_| MaterialRuntimeError::FoundationMismatch)?;
-        let stored = self.checkpoint.admit(
-            MaterialReadAuthority::cold(
-                admitted.foundation_graph().scenario_scope(),
-                admitted.digest(),
-                &admitted.component_identity,
-                opening,
-                admitted.material_catalog(),
-                admitted.stable_resolver(),
-            ),
-            MaterialEnvelopeRead::AuthenticatedRead,
-        )?;
+        let stored = self.checkpoint.admit(MaterialReadAuthority::cold(
+            admitted.foundation_graph().scenario_scope(),
+            admitted.digest(),
+            &admitted.component_identity,
+            opening,
+            admitted.material_catalog(),
+            admitted.stable_resolver(),
+        ))?;
         if stored.identity.tick_content_hash().as_bytes() != &self.content_hash {
             return Err(MaterialRuntimeError::InvalidCheckpoint);
         }
@@ -2702,11 +2664,7 @@ impl CapturedMaterialTick {
         } else {
             read_material_lookup(client, source, campaign, tick, authority.opening)?
         };
-        let envelope_read = match source {
-            StoredTickReadSource::Runtime => MaterialEnvelopeRead::CanonicalBytes,
-            StoredTickReadSource::FullObserver => MaterialEnvelopeRead::AuthenticatedRead,
-        };
-        self.admit(campaign, tick, authority, decoded, envelope_read)
+        self.admit(campaign, tick, authority, decoded)
     }
 
     pub(super) fn capture(
@@ -2774,7 +2732,6 @@ impl CapturedMaterialTick {
         tick: u64,
         authority: MaterialReadAuthority<'_, 'w>,
         decoded: DecodedPeriodLookup,
-        envelope_read: MaterialEnvelopeRead,
     ) -> Result<StoredMaterialTick<'w>, MaterialRuntimeError> {
         use crate::production_projection::diagnostics::{Stage, Timing};
         let MaterialReadAuthority {
@@ -2855,7 +2812,7 @@ impl CapturedMaterialTick {
             archive_dirty_receipt: self.archive.admit()?,
         };
         drop(families_timing);
-        let envelope = envelope_read.admit(
+        let envelope = attest(
             campaign,
             &identity,
             families,

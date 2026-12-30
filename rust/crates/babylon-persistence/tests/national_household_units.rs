@@ -86,6 +86,8 @@ mod region_politics;
 mod region_trades;
 #[path = "support/reproduction.rs"]
 mod reproduction;
+#[path = "support/share_prices.rs"]
+mod share_prices;
 #[path = "support/shared_custom_count.rs"]
 mod shared_custom_count;
 #[path = "support/shared_custom_rows.rs"]
@@ -122,6 +124,7 @@ use money_by_holder::{HolderCarried, HolderFacts, HolderOpen};
 use money_circuit::{Carried, CircuitFacts, CircuitOpen, Made};
 use plan_terms::{PlanFacts, PlanOpen, PriceBase};
 use reproduction::ReproductionRun;
+use share_prices::SharePrices;
 use supply_chain::{ChainSite, Names};
 use tick_reading::TickReaders;
 use value_basket::Basket;
@@ -3385,7 +3388,9 @@ fn captured_with_ways(makers: u8) -> (CapturedEconomicCatalog, Census) {
 }
 
 /// The adjusted country on the real tick for `BABYLON_TICK_PERIODS` periods (thirteen unless set), with the
-/// bench's tables printed of each close (PER-370). Nothing is asserted but that no period is refused.
+/// bench's tables printed of each close (PER-370), the share market's prices and a digest of everything else in the
+/// state. `BABYLON_TICK_SHARES=off` plays the same game without the market: the digests of the two are the same.
+/// Nothing is asserted but that no period is refused.
 #[test]
 #[ignore = "PER-370: the adjusted country on the tick with the bench's readers, about a minute a period"]
 fn the_adjusted_country_is_read_on_the_tick() {
@@ -3410,11 +3415,15 @@ fn the_adjusted_country_is_read_on_the_tick() {
         TickReaders::read(opening.opening(), live.catalog()).with_value(value, basket);
     drop(opening);
     readers.open(&live);
+    let mut shares = SharePrices::read();
     for period in 1..=periods {
-        if let Err(error) = readers.close(&mut live, period) {
+        let closed =
+            readers.close_with_orders(&mut live, period, None, |receipts| shares.hear(receipts));
+        if let Err(error) = closed {
             println!("TICK REFUSED period {period} {error}");
             std::process::exit(1);
         }
+        shares.say(&live, period);
     }
 }
 
@@ -3422,8 +3431,8 @@ fn the_adjusted_country_is_read_on_the_tick() {
 /// workplace's people withhold every hour from `BABYLON_STRIKE_FROM` (period 6 unless set) for
 /// `BABYLON_STRIKE_PERIODS` periods (six unless set, to outlast the maker's stock: ADR343 G8); `BABYLON_STRIKE=off` runs the same periods without it,
 /// for the paired run. The run is `BABYLON_TICK_PERIODS` long (twenty unless set) under `BABYLON_TICK_SESSION`.
-/// Each period prints the tick readers' tables and a `STRIKE-READ` line of the workplace, its suppliers and its
-/// buyers. Nothing is asserted but that no period is refused and a workplace is found. The game's own weighings
+/// Each period prints the tick readers' tables, a `STRIKE-READ` line of the workplace, its suppliers and its buyers,
+/// and the share market's prices. Nothing is asserted but that no period is refused and a workplace is found. The game's own weighings
 /// are off in both runs: they write each period's orders, members' dues among them, and a period takes its
 /// orders from one hand alone.
 #[test]
@@ -3447,6 +3456,7 @@ fn a_strike_moves_its_suppliers_and_buyers_on_the_tick() {
     drop(opening);
     readers.open(&live);
     let mut strike = StrikeReading::default();
+    let mut shares = SharePrices::read();
     for period in 1..=periods {
         strike.open(&live);
         if period == from {
@@ -3460,12 +3470,14 @@ fn a_strike_moves_its_suppliers_and_buyers_on_the_tick() {
         if let Err(error) =
             readers.close_with_orders(&mut live, period, orders.as_ref(), |receipts| {
                 strike.read(period, receipts, struck_now);
+                shares.hear(receipts);
             })
         {
             println!("TICK REFUSED period {period} {error}");
             std::process::exit(1);
         }
         strike.cash(period, &live);
+        shares.say(&live, period);
     }
 }
 
@@ -3520,12 +3532,28 @@ fn captured_game_with_orders_given() -> CapturedEconomicCatalog {
     )
 }
 
+/// The game's defines without the share market's table where `BABYLON_TICK_SHARES` is `off`.
+fn with_or_without_shares(defines: String) -> String {
+    const TABLE: &str = "\n[credit.share_market]\n";
+    match std::env::var("BABYLON_TICK_SHARES").as_deref() {
+        Err(_) | Ok("on") => defines,
+        Ok("off") => {
+            let (head, rest) = defines.split_once(TABLE).expect("the market's table");
+            let end = rest.find("\n[").expect("a table after the market's");
+            format!("{head}{}", &rest[end..])
+        }
+        Ok(other) => panic!("BABYLON_TICK_SHARES is on or off, not {other}"),
+    }
+}
+
 /// The game's defines with what a run asks to change: `BABYLON_TICK_BILLS` is `on` or `off`; `BABYLON_TICK_GROWTH` is
 /// `off`, or the least return, the most let go and the most added of growth out of surplus (ADR463), in basis points,
 /// as `1000,25,100`; `BABYLON_TICK_SITE_TURNS` is the turns of a new mine and of a new
 /// factory (D261230-a-new-site-takes-time), as `16,6`, or `off` for none and no reckoning over a year.
 fn game_defines() -> Vec<u8> {
-    let defines = with_bills_asked(RecordedWorld::Game.defines(OPENING_GAME));
+    let defines = String::from_utf8(RecordedWorld::Game.defines(OPENING_GAME))
+        .expect("the game's defines are text");
+    let defines = with_bills_asked(with_or_without_shares(defines).into_bytes());
     let defines = with_sites_asked(with_growth_asked(defines));
     let defines = match std::env::var("BABYLON_TICK_STOCKS").as_deref() {
         Ok("off") => without_stocks_by_trade(&defines),

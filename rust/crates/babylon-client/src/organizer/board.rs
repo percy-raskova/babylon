@@ -9,6 +9,7 @@ use super::workspace::ALL_PRACTICES;
 use super::workspace_copy::{self as copy, Bulletin, DatedLink, Destination};
 use super::{presentation, OrganizerClient, OrganizerInspector};
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
+use crate::market::Current;
 use crate::navigation::PopoverKind;
 use crate::navigation::Workspace;
 use crate::observer::{ObserverSession, SessionPhase};
@@ -213,7 +214,7 @@ fn dossier(root: &mut ChildSpawnerCommands) {
             position_type: PositionType::Absolute,
             right: px(16),
             width: percent(26),
-            top: px(107),
+            top: px(crate::observer_layout::UNDER_THE_BARS),
             // The dispatch panel, its foot and a gap stand below.
             bottom: px(DISPATCH_HEIGHT + 26.0),
             padding: UiRect::all(px(12)),
@@ -510,6 +511,13 @@ fn comparison_cards(pair: &mut ChildSpawnerCommands) {
 /// The boards that belong together, under the heading they stand by.
 type Shelf = (&'static str, &'static [(&'static str, OrganizerInspector)]);
 
+/// The shelf of what lies past the county.
+const THE_WIDER_WORLD: &str = "The wider world";
+
+/// The way to the share market, on the shelf of the wider world. It is shut until shares have prices.
+#[derive(Component)]
+struct MarketDoor;
+
 /// Every board of the organization, sorted by what a player comes for.
 const SHELVES: [Shelf; 4] = [
     (
@@ -549,7 +557,7 @@ const SHELVES: [Shelf; 4] = [
         ],
     ),
     (
-        "The wider world",
+        THE_WIDER_WORLD,
         &[
             (super::land::TITLE, OrganizerInspector::Land),
             (super::empire::TITLE, OrganizerInspector::Empire),
@@ -587,15 +595,45 @@ fn boards(parent: &mut ChildSpawnerCommands) {
                     for (label, board) in boards {
                         ui::button(shelf, label, OrganizerAction::Inspect(*board));
                     }
+                    if heading == THE_WIDER_WORLD {
+                        shelf
+                            .spawn((lay_out::rank(0.0), MarketDoor))
+                            .with_children(|door| {
+                                crate::observer_ui::button(
+                                    door,
+                                    crate::market::OPEN_LABEL,
+                                    ObserverCommand::Market,
+                                );
+                            });
+                    }
                 });
         }
     });
 }
 
+fn open_the_market_door(
+    market: Option<Res<Current>>,
+    mut doors: Query<&mut Node, With<MarketDoor>>,
+) {
+    let wanted = if market.is_some_and(|market| market.has_prices()) {
+        Display::Flex
+    } else {
+        Display::None
+    };
+    for mut door in &mut doors {
+        if door.display != wanted {
+            door.display = wanted;
+        }
+    }
+}
+
+/// Every button that opens a board.
+type OpensABoard = Or<(With<ActionButton>, With<MarketDoor>)>;
+
 /// Puts a heading away while none of its boards has anything to read.
 fn close_shelves(
     shelves: Query<(Entity, &Children), With<ShelfOfBoards>>,
-    buttons: Query<(), With<ActionButton>>,
+    buttons: Query<(), OpensABoard>,
     mut nodes: Query<&mut Node>,
 ) {
     for (shelf, parts) in &shelves {
@@ -1093,6 +1131,7 @@ pub(super) fn install(app: &mut App) {
             fit_scene,
             (paint_cards, lay_tickets).chain(),
             close_cards,
+            open_the_market_door.before(close_shelves),
             close_shelves,
             paint_bulletin,
             paint_history_links,

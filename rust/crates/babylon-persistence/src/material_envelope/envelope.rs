@@ -41,19 +41,21 @@ pub(crate) fn material_component_lengths(
     Ok(())
 }
 
-/// Exact closed envelope, with material register and receipts inseparable from its claim.
+/// The whole envelope in one piece. The game stores and checks its digest alone; the tests measure that against this.
+#[cfg(test)]
 #[derive(Debug, PartialEq, Eq)]
-pub struct CommittedMaterialTickEnvelope {
+pub(crate) struct CommittedMaterialTickEnvelope {
     bytes: Vec<u8>,
     digest: [u8; 32],
 }
 
+#[cfg(test)]
 impl CommittedMaterialTickEnvelope {
     /// Frame six typed component families followed by register and material receipt families.
     /// # Errors
     /// Refuses component ordering/shape, aggregate bounds, hash mismatch and allocation failure.
     /// A present `history_checkpoint` digest closes the envelope as family 9.
-    pub fn compose(
+    pub(crate) fn compose(
         campaign: CampaignId,
         identity: &IdentifiedMaterialTick,
         families: CommittedTickRowFamilies,
@@ -63,15 +65,8 @@ impl CommittedMaterialTickEnvelope {
     ) -> Result<Self, RustPersistenceRuntimeError> {
         let (components, capacity) =
             prepare_components(identity, families, register, receipts, history_checkpoint)?;
-        let mut bytes = Vec::new();
-        bytes
-            .try_reserve_exact(capacity)
-            .map_err(|_| RustPersistenceRuntimeError::Allocation {
-                field: "material envelope",
-                requested: capacity,
-            })?;
         let bytes = encode_into(
-            BoundedSink::new(bytes, capacity),
+            BoundedSink::new(Vec::with_capacity(capacity), capacity),
             campaign,
             identity,
             &components,
@@ -83,17 +78,37 @@ impl CommittedMaterialTickEnvelope {
         Ok(Self { bytes, digest })
     }
 
-    /// Verify the same complete V4 framing without retaining a second copy.
-    /// This proof is for authenticated reads; durable reconciliation retains
-    /// canonical bytes and compares them exactly through `compose`.
-    pub(crate) fn attest(
+    pub(crate) fn canonical_bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+
+    pub(crate) const fn digest(&self) -> [u8; 32] {
+        self.digest
+    }
+}
+
+/// The SHA-256 of a period's exact closed envelope: material register and receipts are inseparable from its claim.
+/// Constructed only after complete component admission and exact framing.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct CommittedMaterialTickAttestation {
+    digest: [u8; 32],
+    encoded_bytes: usize,
+}
+
+impl CommittedMaterialTickAttestation {
+    /// Frame six typed component families followed by register and material receipt families, and hash them as they
+    /// are framed. The envelope of the whole country is hundreds of megabytes, so nobody holds it in one piece.
+    /// # Errors
+    /// Refuses component ordering/shape, aggregate bounds, hash mismatch and allocation failure.
+    /// A present `history_checkpoint` digest closes the envelope as family 9.
+    pub(crate) fn of(
         campaign: CampaignId,
         identity: &IdentifiedMaterialTick,
         families: CommittedTickRowFamilies,
         register: &[u8],
         receipts: &[u8],
         history_checkpoint: Option<[u8; 32]>,
-    ) -> Result<CommittedMaterialTickAttestation, RustPersistenceRuntimeError> {
+    ) -> Result<Self, RustPersistenceRuntimeError> {
         let (components, capacity) =
             prepare_components(identity, families, register, receipts, history_checkpoint)?;
         let digest = encode_into(
@@ -105,33 +120,17 @@ impl CommittedMaterialTickEnvelope {
             receipts,
             history_checkpoint,
         )?;
-        Ok(CommittedMaterialTickAttestation {
+        Ok(Self {
             digest,
             encoded_bytes: capacity,
         })
     }
-    #[must_use]
-    pub fn canonical_bytes(&self) -> &[u8] {
-        &self.bytes
-    }
-    #[must_use]
-    pub const fn digest(&self) -> [u8; 32] {
-        self.digest
-    }
-}
 
-/// Constructed only after complete component admission and exact framing.
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) struct CommittedMaterialTickAttestation {
-    digest: [u8; 32],
-    encoded_bytes: usize,
-}
-
-impl CommittedMaterialTickAttestation {
     #[must_use]
     pub(crate) const fn digest(&self) -> [u8; 32] {
         self.digest
     }
+
     #[must_use]
     pub(crate) const fn encoded_bytes(&self) -> usize {
         self.encoded_bytes

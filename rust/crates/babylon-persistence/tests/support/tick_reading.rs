@@ -205,13 +205,8 @@ impl TickReaders {
         ));
     }
 
-    /// Advances the tick one period and prints every reader's tables of it. A refusal is the error's text.
-    pub fn close(&mut self, live: &mut Session, period: u64) -> Result<(), String> {
-        self.close_with_orders(live, period, None, |_| {})
-    }
-
-    /// `close` with the orders of the period (ADR323), and `observe` shown the period's receipts before the
-    /// readers take them.
+    /// Advances the tick one period and prints every reader's tables of it. A refusal is the error's text. `orders` are
+    /// the period's (ADR323), and `observe` is shown the period's receipts before the readers take them.
     pub fn close_with_orders(
         &mut self,
         live: &mut Session,

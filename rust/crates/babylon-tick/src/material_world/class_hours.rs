@@ -50,7 +50,7 @@ pub struct GroupMemory {
     pub paid: Vec<u64>,
     /// Those who lost ground and count themselves with the people below.
     pub looking_down: u64,
-    /// Those who lost ground and took the fascist offer.
+    /// Those who lost ground without having been met. They take the fascist offer where it is made to them.
     pub turned: u64,
 }
 
@@ -83,10 +83,13 @@ impl WorkplaceMemory {
 /// What the class layer remembers between periods. It opens empty.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ClassHoursRegister {
+    /// Each household group, where no nation is counted.
     pub groups: BTreeMap<FinalDemandPrincipalId, GroupMemory>,
     pub workplaces: BTreeMap<SiteId, WorkplaceMemory>,
     /// Who works and who looks for work, by nation and prison record, where a county's nations are counted (ADR482).
     pub work: WorkBook,
+    /// Each nation's people of a household group where they are counted, in the nations' order (ADR487).
+    pub nations: BTreeMap<FinalDemandPrincipalId, Vec<GroupMemory>>,
 }
 
 impl ClassHoursRegister {
@@ -94,6 +97,7 @@ impl ClassHoursRegister {
         let groups = self
             .groups
             .values()
+            .chain(self.nations.values().flatten())
             .all(|row| !row.paid.is_empty() && row.paid.len() <= REMEMBERED_PERIODS);
         let workplaces = self.workplaces.values().all(|row| {
             !row.is_empty()
@@ -115,7 +119,8 @@ impl ClassHoursRegister {
 /// people met in each, the count of its groups and each one's principal and parts of people won. Where nations are
 /// counted the groups' work follows: their count, then each one's principal, the count of its nations and, for each
 /// nation's people without a record and then with one, those at work, the count of closes (one byte) and those looking at
-/// each. Counts are u64, and every number is big-endian.
+/// each. What each nation's people of a group remember comes last where it is counted: the groups' count, then each one's
+/// principal, the count of its nations and each one's memory as a group's. Counts are u64, and every number is big-endian.
 ///
 /// # Errors
 /// `ClassHours(Memory)` for a row no period leaves.
@@ -125,9 +130,7 @@ pub(super) fn encode(register: &ClassHoursRegister) -> Result<Vec<u8>, MaterialW
     put_count(&mut out, register.groups.len())?;
     for (principal, row) in &register.groups {
         out.extend_from_slice(&principal.as_bytes());
-        put_periods(&mut out, &row.paid)?;
-        out.extend_from_slice(&row.looking_down.to_be_bytes());
-        out.extend_from_slice(&row.turned.to_be_bytes());
+        put_memory(&mut out, row)?;
     }
     put_count(&mut out, register.workplaces.len())?;
     for (site, row) in &register.workplaces {
@@ -139,7 +142,7 @@ pub(super) fn encode(register: &ClassHoursRegister) -> Result<Vec<u8>, MaterialW
             out.extend_from_slice(&won.to_be_bytes());
         }
     }
-    if !register.work.is_empty() {
+    if !register.work.is_empty() || !register.nations.is_empty() {
         put_count(&mut out, register.work.len())?;
         for (principal, nations) in &register.work {
             out.extend_from_slice(&principal.as_bytes());
@@ -147,6 +150,16 @@ pub(super) fn encode(register: &ClassHoursRegister) -> Result<Vec<u8>, MaterialW
             for part in nations.iter().flatten() {
                 out.extend_from_slice(&part.at_work.to_be_bytes());
                 put_periods(&mut out, &part.looking)?;
+            }
+        }
+    }
+    if !register.nations.is_empty() {
+        put_count(&mut out, register.nations.len())?;
+        for (principal, nations) in &register.nations {
+            out.extend_from_slice(&principal.as_bytes());
+            put_count(&mut out, nations.len())?;
+            for row in nations {
+                put_memory(&mut out, row)?;
             }
         }
     }
@@ -166,12 +179,7 @@ pub(super) fn decode(bytes: &[u8]) -> Result<ClassHoursRegister, MaterialWorldEr
     let mut register = ClassHoursRegister::default();
     for _ in 0..reader.count(49)? {
         let principal = FinalDemandPrincipalId::from_bytes(reader.take()?);
-        let row = GroupMemory {
-            paid: reader.periods()?,
-            looking_down: reader.number()?,
-            turned: reader.number()?,
-        };
-        register.groups.insert(principal, row);
+        register.groups.insert(principal, reader.memory()?);
     }
     for _ in 0..reader.count(41)? {
         let site = SiteId::from_bytes(reader.take()?);
@@ -195,6 +203,15 @@ pub(super) fn decode(bytes: &[u8]) -> Result<ClassHoursRegister, MaterialWorldEr
             register.work.insert(principal, nations);
         }
     }
+    if !reader.rest.is_empty() {
+        for _ in 0..reader.count(40)? {
+            let principal = FinalDemandPrincipalId::from_bytes(reader.take()?);
+            let nations = (0..reader.count(17)?)
+                .map(|_| reader.memory())
+                .collect::<Result<_, _>>()?;
+            register.nations.insert(principal, nations);
+        }
+    }
     if !reader.rest.is_empty() || encode(&register)? != bytes {
         return Err(MaterialWorldError::Wire);
     }
@@ -204,6 +221,13 @@ pub(super) fn decode(bytes: &[u8]) -> Result<ClassHoursRegister, MaterialWorldEr
 fn put_count(out: &mut Vec<u8>, count: usize) -> Result<(), MaterialWorldError> {
     let count = u64::try_from(count).map_err(|_| MaterialWorldError::Arithmetic)?;
     out.extend_from_slice(&count.to_be_bytes());
+    Ok(())
+}
+
+fn put_memory(out: &mut Vec<u8>, row: &GroupMemory) -> Result<(), MaterialWorldError> {
+    put_periods(out, &row.paid)?;
+    out.extend_from_slice(&row.looking_down.to_be_bytes());
+    out.extend_from_slice(&row.turned.to_be_bytes());
     Ok(())
 }
 
@@ -237,6 +261,14 @@ impl Reader<'_> {
     fn periods(&mut self) -> Result<Vec<u64>, MaterialWorldError> {
         let [count] = self.take::<1>()?;
         (0..count).map(|_| self.number()).collect()
+    }
+
+    fn memory(&mut self) -> Result<GroupMemory, MaterialWorldError> {
+        Ok(GroupMemory {
+            paid: self.periods()?,
+            looking_down: self.number()?,
+            turned: self.number()?,
+        })
     }
 
     fn workers(&mut self) -> Result<Workers, MaterialWorldError> {

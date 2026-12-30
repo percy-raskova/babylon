@@ -24,6 +24,7 @@ LIVE_TEST_SHARDS = {
     f"{_PERSISTENCE}tests/observer_material_live/money_journal": "money_journal",
     f"{_PERSISTENCE}tests/observer_material_live/payment_flows.rs": "money_journal",
     f"{_PERSISTENCE}tests/observer_material_live/recorded_labor.rs": "money_journal",
+    f"{_PERSISTENCE}tests/observer_material_live/share_prices.rs": "money_journal",
     f"{_PERSISTENCE}tests/reader_role_live": "reader",
     "rust/crates/babylon-client/tests/dossier_cli_live": "client",
 }

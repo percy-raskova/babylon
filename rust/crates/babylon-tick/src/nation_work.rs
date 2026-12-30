@@ -33,6 +33,8 @@ pub struct NationChances {
     pub looking_at_first: u64,
     /// Of them all, who have a record as the game opens.
     pub record_at_first: u64,
+    /// How often the police arrest one of them, beside anyone else (ADR486).
+    pub arrested: u64,
 }
 
 impl Default for NationChances {
@@ -43,6 +45,7 @@ impl Default for NationChances {
             let_go: ORDINARY_CHANCE,
             looking_at_first: 0,
             record_at_first: 0,
+            arrested: ORDINARY_CHANCE,
         }
     }
 }
@@ -121,6 +124,8 @@ pub struct Work {
     young: BTreeMap<FinalDemandPrincipalId, u64>,
     /// The same, dealt over the account's nations.
     dealt: BTreeMap<FinalDemandPrincipalId, Vec<u64>>,
+    /// Each account's people who come home from jail or prison at this close, by nation.
+    home: BTreeMap<FinalDemandPrincipalId, Vec<u64>>,
 }
 
 /// What a group's people did at a close: at work and looking as it began, let go and taken on.
@@ -145,6 +150,7 @@ impl Work {
             new_records: BTreeMap::new(),
             young: BTreeMap::new(),
             dealt: BTreeMap::new(),
+            home: BTreeMap::new(),
         }
     }
 
@@ -167,6 +173,53 @@ impl Work {
             .map(|row| (row.principal_id, row.workforce_joined))
             .filter(|(_, people)| *people > 0)
             .collect();
+    }
+
+    /// How often the police arrest someone of each nation, beside anyone else.
+    pub(crate) fn arrested(&self) -> Vec<u64> {
+        self.nations.iter().map(|nation| nation.arrested).collect()
+    }
+
+    /// Take the people whom the police jail at this close out of an account's book and bring home those who come back,
+    /// `home` of each nation (ADR486). `at_work` and `looking` are those taken from either. Returns those of each nation
+    /// it took. Whom the book does not hold it leaves to the caller.
+    ///
+    /// # Errors
+    /// `Arithmetic` past the integers' range.
+    pub(crate) fn jail(
+        &mut self,
+        household: FinalDemandPrincipalId,
+        [at_work, looking]: [u64; 2],
+        home: Vec<u64>,
+    ) -> Result<Vec<u64>> {
+        let mut taken = vec![0; self.nations.len()];
+        if let Some(rows) = self.book.get_mut(&household) {
+            let arrested: Vec<u64> = self
+                .nations
+                .iter()
+                .flat_map(|nation| [nation.arrested; 2])
+                .collect();
+            let mut held: Vec<Vec<&mut u64>> =
+                cells(rows).map(|cell| vec![&mut cell.at_work]).collect();
+            take(&mut held, at_work, &arrested, &mut taken)?;
+            let mut held: Vec<Vec<&mut u64>> = cells(rows)
+                .map(|cell| cell.looking.iter_mut().collect())
+                .collect();
+            take(&mut held, looking, &arrested, &mut taken)?;
+            for (pair, home) in rows.iter_mut().zip(&home) {
+                let mut held: Vec<&mut u64> =
+                    pair.iter_mut().flat_map(|cell| &mut cell.looking).collect();
+                let looking = held.iter().map(|people| **people).sum::<u64>();
+                if looking == 0 {
+                    pair[0].looking = vec![*home];
+                } else {
+                    rescale(&mut held, looking + home)?;
+                }
+                pair.iter_mut().for_each(trim);
+            }
+        }
+        self.home.insert(household, home);
+        Ok(taken)
     }
 
     /// Bring the book to the people who stand in the pools before the close is staffed: it opens with them, and later
@@ -212,7 +265,7 @@ impl Work {
                 rescale(&mut held, looking)?;
             }
             let new = self.new_records.get(&household).copied().unwrap_or(0);
-            give_records(rows, new)?;
+            give_records(rows, new, self.home.get(&household))?;
             if young > 0 {
                 let dealt = deal(young, &self.persons[&household])?;
                 for ([clean, _], young) in rows.iter_mut().zip(&dealt) {
@@ -310,17 +363,38 @@ fn deal(total: u64, weights: &[u64]) -> Result<Vec<u64>> {
     )?)
 }
 
-/// `new` people who look for work and had no record have one from now on: dealt over the nations by who of each looks
-/// without one, those first who have looked the shortest.
-fn give_records(rows: &mut [NationWorkers], new: u64) -> Result<()> {
+/// Take `total` people out of the counts of a group's parts, nation by nation, each part by its people and how often
+/// the police arrest one of them, and add them to `taken` by nation.
+fn take(held: &mut [Vec<&mut u64>], total: u64, arrested: &[u64], taken: &mut [u64]) -> Result<()> {
+    let of = |part: &Vec<&mut u64>| part.iter().map(|people| **people).sum::<u64>();
+    let most: Vec<u64> = held.iter().map(of).collect();
+    let weights = most
+        .iter()
+        .zip(arrested)
+        .map(|(people, often)| people.checked_mul(*often).ok_or(WorkError::Arithmetic))
+        .collect::<Result<Vec<_>>>()?;
+    let total = total.min(most.iter().sum());
+    let gone = circuit::capped_shares(total, &weights, &most)?;
+    for (at, ((part, most), gone)) in held.iter_mut().zip(most).zip(gone).enumerate() {
+        rescale(part, most - gone)?;
+        taken[at / 2] += gone;
+    }
+    Ok(())
+}
+
+/// `new` people who look for work and had no record have one from now on: dealt over the nations by who of each came
+/// `home` from jail or prison, or where nobody counts that by who of each looks without one, those first who have
+/// looked the shortest.
+fn give_records(rows: &mut [NationWorkers], new: u64, home: Option<&Vec<u64>>) -> Result<()> {
     let clean: Vec<u64> = rows.iter().map(|[clean, _]| clean.all_looking()).collect();
     let new = new.min(clean.iter().sum());
     if new == 0 {
         return Ok(());
     }
+    let weights = home.unwrap_or(&clean);
     for ([clean, record], mut given) in rows
         .iter_mut()
-        .zip(circuit::capped_shares(new, &clean, &clean)?)
+        .zip(circuit::capped_shares(new, weights, &clean)?)
     {
         if record.looking.len() < clean.looking.len() {
             record.looking.resize(clean.looking.len(), 0);

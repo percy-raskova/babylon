@@ -14,6 +14,7 @@
 use crate::class_reading;
 use crate::homes::{self, HomesError};
 use crate::material_staffing::{self, StaffingComposition, StaffingEffectContext};
+use crate::nation_jail::Jailing;
 use crate::street_away::{self, Away, Counted, Doors, GROUP_AWAY, GROUP_RECORD};
 use babylon_bsl::causal_contract::AuditReceipt;
 use babylon_bsl::structural_verbs::{PendingWrite, WriteTarget};
@@ -132,6 +133,8 @@ pub struct Street {
     records: Vec<u64>,
     /// Each account's people who come home with their first record as the period closes.
     pub(crate) new_records: BTreeMap<FinalDemandPrincipalId, u64>,
+    /// What jail and prison did to each account, for its nations (ADR486).
+    pub(crate) doors: Vec<Jailing>,
     hour_pay: i128,
     stolen_pay_bps: u64,
 }
@@ -206,6 +209,30 @@ fn shops(
     Ok(rows.into_iter().collect())
 }
 
+/// Whom jail and prison take from the groups of `trade` this period and whom they send home; nobody where the county has
+/// no jail.
+fn away(
+    (graph, context, composition, state): (
+        &impl GraphSubstrate,
+        StaffingEffectContext<'_>,
+        &StaffingComposition,
+        &MaterialCircuitState,
+    ),
+    (county, trade): (u64, HyperedgeId),
+    (groups, nodes): (&[Group], &[NodeId]),
+    accounts: &BTreeMap<NodeId, FinalDemandPrincipalId>,
+) -> Result<Away> {
+    let Some(doors) = Doors::read(graph, context, county)? else {
+        return Ok(Away::default());
+    };
+    let of = groups.iter().map(|row| row.principal);
+    let work = homes::out_of_work(graph, context, composition, of)?;
+    let homes = street_away::homes(graph, state, trade, groups, nodes, &work)?;
+    let mut away = street_away::share(doors, &homes);
+    Counted::read(graph, accounts, state, county).leave(doors, &mut away.moved, &mut away.doors);
+    Ok(away)
+}
+
 impl Street {
     /// The street economy a period opens with; none where the graph holds no `STREET_TRADE`.
     ///
@@ -272,17 +299,12 @@ impl Street {
         let shops = shops(catalog, state, &book_groups)?;
         let hour_pay = homes::node_money(graph, node, HOUR_PAY)?;
         let county = homes::node_count(graph, node, COUNTY)?;
-        let away = match Doors::read(graph, context, county)? {
-            Some(doors) => {
-                let of = book_groups.iter().map(|row| row.principal);
-                let work = homes::out_of_work(graph, context, composition, of)?;
-                let homes = street_away::homes(graph, state, trade, &book_groups, &groups, &work)?;
-                let mut away = street_away::share(doors, &homes);
-                Counted::read(graph, &principals, state, county).leave(doors, &mut away.moved);
-                away
-            }
-            None => Away::default(),
-        };
+        let away = away(
+            (graph, context, composition, state),
+            (county, trade),
+            (&book_groups, &groups),
+            &principals,
+        )?;
         let new_records = book_groups
             .iter()
             .zip(&away.new_records)
@@ -316,6 +338,7 @@ impl Street {
             away: away.counts,
             records: away.records,
             new_records,
+            doors: away.doors,
             hour_pay,
             stolen_pay_bps: stolen_pay_bps?,
         }))

@@ -52,6 +52,9 @@ pub(super) enum Table {
     Statement,
     StockKey,
     Stock,
+
+    ShareLine,
+    SharePlace,
 }
 impl Table {
     pub(super) fn relation(self) -> (&'static str, &'static str) {
@@ -113,6 +116,15 @@ impl Table {
             Self::Stock => (
                 "babylon_state.site_stock_balance_v1",
                 "campaign_id,resolve_tick,site_key,commodity_ordinal",
+            ),
+
+            Self::ShareLine => (
+                "babylon_state.share_line_v1",
+                "campaign_id,resolve_tick,kind,line_id",
+            ),
+            Self::SharePlace => (
+                "babylon_state.share_place_v1",
+                "campaign_id,resolve_tick,location_key",
             ),
         }
     }

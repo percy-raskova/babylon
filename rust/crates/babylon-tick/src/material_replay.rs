@@ -7,7 +7,8 @@
 pub(crate) mod portfolios;
 use crate::causal_events::ClosedPay;
 use crate::class_orientation::{
-    self, ClassOrientationError, HomeStanding, Movement, OfferMade, OrientationReceipts,
+    self, ClassOrientationError, HomeStanding, Movement, NationSides, OfferMade,
+    OrientationReceipts,
 };
 use crate::class_reading::{self, ClassReadingError, ClassReceipts};
 use crate::farmland::{self, Farmland, FarmlandError, Harvest};
@@ -829,6 +830,7 @@ impl MaterialBaseInputs<'_> {
         let (mut nations, contracts) = self.open_nations(graph, context)?;
         if let Some(nations) = &mut nations {
             nations.work().come_home(places.new_records());
+            nations.jail(places.doors())?;
         }
         let (homes, street) = places.books();
         let access = labour_access::read(graph, context, self.catalog)?;
@@ -870,22 +872,22 @@ impl MaterialBaseInputs<'_> {
         let homes = places.standings()?;
         let movement = self.movement(&transition);
         let offer = self.offer(nations.as_ref(), &transition)?;
-        let (mut class_writes, mut class_hours, sanctuary, informants, transfer, landings) = self
-            .classes(
-            graph,
-            context,
-            &transition,
-            &access,
-            movement.as_ref(),
-            (&homes, offer.as_ref()),
-        )?;
+        let (mut class_writes, mut class_hours, sanctuary, informants, transfer, landings, sides) =
+            self.classes(
+                graph,
+                context,
+                &transition,
+                &access,
+                movement.as_ref(),
+                (&homes, offer.as_ref()),
+            )?;
         class_writes.extend(layer_writes);
         class_writes.extend(follow_classes(
             graph,
             context,
             class_hours.as_mut(),
             nations.as_mut(),
-            &homes,
+            (&homes, &sides),
         )?);
         class_writes.extend(places.count_shut_out(graph, context)?);
         let strikes =
@@ -1047,6 +1049,7 @@ type ClassReadingClose = (
     Vec<EngagementInformant>,
     TransferReading,
     Vec<FactionPlace>,
+    NationSides,
 );
 
 /// What stands around the classes as the period closes.
@@ -1104,6 +1107,7 @@ fn read_classes(
             Vec::new(),
             reading,
             Vec::new(),
+            NationSides::new(),
         ));
     };
     let read = class_reading::apply_class_reading(
@@ -1150,6 +1154,7 @@ fn read_classes(
     let sanctuary = oriented.sanctuary().to_vec();
     let informants = oriented.informants().to_vec();
     let found = oriented.found();
+    let sides = oriented.sides().clone();
     let mut receipts = read.into_audit_receipts();
     receipts.extend(oriented.into_audit_receipts());
     Ok((
@@ -1159,6 +1164,7 @@ fn read_classes(
         informants,
         reading,
         found,
+        sides,
     ))
 }
 
@@ -1913,7 +1919,10 @@ fn follow_classes(
     context: StaffingEffectContext<'_>,
     memory: Option<&mut ClassHoursRegister>,
     nations: Option<&mut Nations>,
-    homes: &BTreeMap<FinalDemandPrincipalId, HomeStanding>,
+    (homes, sides): (
+        &BTreeMap<FinalDemandPrincipalId, HomeStanding>,
+        &NationSides,
+    ),
 ) -> Result<Vec<AuditReceipt>, NationsError> {
     let Some(nations) = nations else {
         return Ok(Vec::new());
@@ -1921,7 +1930,7 @@ fn follow_classes(
     let mut writes = nations.follow_homes(graph, context, homes)?;
     if let Some(memory) = memory {
         memory.work = nations.remembered();
-        writes.extend(nations.follow_classes(graph, context)?);
+        writes.extend(nations.follow_classes(graph, context, sides)?);
     }
     Ok(writes)
 }

@@ -1,0 +1,73 @@
+ADR486_arrests_go_by_the_record_until_the_policy_changes:
+  status: accepted
+  date: '2026-12-30'
+  title: "Whom the police arrest is a policy with a name: arrests go by the record of whom Wayne's jail holds, until a law changes it"
+  issue: PER-371
+  evidence_class: "Observed (who the jail holds and who lives in the county) and Derived (how much more often one is arrested)"
+  authority:
+    - >-
+      Director, 2026-12-24 14:12Z, "Build it as designed". The design, section 5: "A
+      named policy: of the people Wayne's jail holds, 76% are Black, against 38% of the
+      county (Vera Institute, page updated August 2026). Arrests follow that record
+      until someone changes the policy or cuts the force."
+  amends:
+    - >-
+      ADR493 J3, only by whom the arrests are shared: times how often the police arrest a
+      group's people, and inside a group by nation. The rest of J3 stands.
+  context: |
+    The jail shared its arrests over household groups by their hours on the street
+    and their workers (ADR493 J3), and inside a group by who works and who looks. So
+    38 of 100 people arrested in a played game were Black, as in the county. ADR493
+    turned down sharing by nation because "no count of the game's own says so". This
+    is such a count, from outside the game, and it takes the place of that part of J3.
+  decision: |
+    A1. ONE POLICY AT A TIME, BY ITS NAME. `[nations.arrests]` of the game's rules
+    holds it: `by-the-record`, or `alike`, which arrests people of every nation alike.
+    The two counts and their source stand beside it and nowhere else.
+
+    A2. WHAT THE RECORD SAYS. A Black resident is held (76 / 38) / (24 / 62) = 5.17
+    times as often as anyone else. That one number goes on the nation's own node
+    (`nation-body/arrested-bps`), as how often employers call back does, so a rule can
+    write another there when a law passes. It is a rate and no quota: where fewer of a
+    nation's people stand on the street or live in the county, fewer are arrested.
+
+    A3. WHOSE PEOPLE. The arrests are shared over the groups by what shared them
+    before, times how often the group's people are arrested on the average, and inside
+    a group over its nations in the same way, those at work and those who look apart.
+    The book of who works loses exactly those people. Those who come home are of the
+    nation that was away, and those held as the game opens are of the nations the
+    record says.
+
+    A4. HOW MANY IS NOT IN IT. How many are arrested goes by the hours the police are
+    paid for and by the street (`prisons.bsl`), and which arrests are made at all is
+    the county's vote (ADR492). A smaller force arrests fewer of every nation, and the
+    share stays as the policy says.
+
+    A5. IT IS SAID. The page of Wayne's nations names the policy, whom the police took
+    in the period and who is away, by nation, and where the number comes from.
+
+    LIMIT. The count is of the people held and not of the people arrested. Where one
+    nation's people are held longer, as those who can't pay bail are, part of the 5.17
+    is that. One count covers one nation: Vera's page counts others too roughly here,
+    so everyone else is arrested alike.
+  left_for_later: |
+    A law, a fight or a card that changes the policy. It needs a bill on the county's
+    list and one rule that writes `nation-body/arrested-bps`.
+  alternatives_rejected:
+    - >-
+      Fix the share at 76 of 100. Then nothing anybody does moves it, and a year with
+      no Black people out of work would jail as many.
+    - >-
+      Give every nation a figure. The jail's count holds none for the others that is
+      large enough to use.
+  verification: |
+    `nation_jail_tests.rs`: a county as Vera counted it fills its jail as the record
+    says, half a force arrests half as many of each, `alike` takes 62 and 38 of 100,
+    and the nations and the households lose and get back the same people.
+    `national_nations.rs`: in the game's own county between 70 and 80 of 100 arrested
+    and held are Black, and every group's people away add up over its nations.
+  related:
+    - ADR480_waynes_people_have_nations_and_the_fascist_program_takes
+    - ADR482_hiring_counts_nation_and_a_prison_record
+    - ADR492_policing_the_street_is_a_vote
+    - ADR493_jail_costs_the_household

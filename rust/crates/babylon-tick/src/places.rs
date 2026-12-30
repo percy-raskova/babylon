@@ -6,6 +6,7 @@ use crate::homes::Homes;
 use crate::material_replay::MaterialBaseError;
 use crate::material_staffing::{StaffingComposition, StaffingEffectContext};
 use crate::material_world::{MaterialWorldRegister, PreparedMaterialWorld};
+use crate::nation_jail::Jailing;
 use crate::street::Street;
 use babylon_bsl::causal_contract::AuditReceipt;
 use babylon_graph::substrate::GraphSubstrate;
@@ -61,6 +62,11 @@ impl Places {
             .as_ref()
             .map(|street| street.new_records.clone())
             .unwrap_or_default()
+    }
+
+    /// What jail and prison did to each account, for its nations (ADR486).
+    pub(crate) fn doors(&self) -> &[Jailing] {
+        self.street.as_ref().map_or(&[], |street| &street.doors)
     }
 
     /// Take over the books as the close left them.

@@ -527,6 +527,7 @@ fn a_pledge_of_relief_and_the_voting_rule_say_whose_votes_to_win() {
         county_relief: Some(OrganizerReliefUnit {
             unit_micros: 90_000_000,
         }),
+        street_policing: None,
     };
     let app = as_player(fixture(Some(page(None, book(Some(campaign)), &known()))));
     let cards = board(&app);

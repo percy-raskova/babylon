@@ -8,7 +8,7 @@
 use super::country_bench::BenchPeriod;
 use super::first_periods::Facts;
 use babylon_material_circuit::{
-    AdjustmentReceipt, EquipmentPosition, MoneyUse, ProcessId, ProductiveEquipment,
+    AdjustmentReceipt, EquipmentPosition, MoneyUse, ProcessId, ProductiveEquipment, RestartTest,
 };
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -383,4 +383,40 @@ impl Busy {
             })
             .collect()
     }
+}
+
+/// Which test keeps a stopped workplace from restarting: `RESTARTS k trade owner`.
+pub fn restarts(facts: &Facts, stepped: &BenchPeriod) -> Vec<String> {
+    let mut trades: BTreeMap<(&str, &str), [u64; 7]> = BTreeMap::new();
+    for row in &stepped.adjustments {
+        let AdjustmentReceipt::Restart(row) = row else {
+            continue;
+        };
+        let owner = if facts.is_public(row.site_id) {
+            "public"
+        } else {
+            "private"
+        };
+        let at = match (row.test, row.inputs_short) {
+            (RestartTest::Restarted, _) => 1,
+            (RestartTest::NoBuyer, _) => 2,
+            (RestartTest::Failed, true) => 3,
+            (RestartTest::Failed, false) if row.turned > 0 => 4,
+            (RestartTest::Failed, false) => 5,
+            (RestartTest::NotTested | RestartTest::WithoutCash, _) => 6,
+        };
+        let name = facts.trade(row.site_id).unwrap_or("abroad");
+        let counts = trades.entry((name, owner)).or_default();
+        counts[0] += u64::from(at < 6);
+        counts[at] += 1;
+    }
+    trades
+        .iter()
+        .map(|((name, owner), [tested, restarted, unpaid, inputs, little, none, _])| {
+            format!(
+                "RESTARTS {} {name} {owner}: {tested} tested, {restarted} restarted, {unpaid} without an owner's money, {inputs} without inputs for a batch, {little} turned buyers away for less than a batch costs, {none} turned nobody away",
+                stepped.period
+            )
+        })
+        .collect()
 }

@@ -297,6 +297,7 @@ impl TickReaders {
         reader(|| self.providers.close(&self.holders, stepped, state));
         reader(|| site_money::close(stepped, state));
         reader(|| machine_orders::close(&self.facts, stepped));
+        reader(|| machine_orders::restarts(&self.facts, stepped));
         if let Some(content) = live.catalog().equipment_content() {
             let equipment = &state.capacity_reservations.equipment;
             reader(|| machine_orders::short(&self.facts, stepped, content));

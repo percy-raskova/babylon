@@ -31,8 +31,8 @@ pub const MATERIAL_CIRCUIT_STATE_DOMAIN_BYTES: &[u8] = b"babylon.material-circui
 
 /// SHA-256 of the current language-neutral material circuit contract source.
 pub const MATERIAL_CIRCUIT_SOURCE_SHA256: [u8; 32] = [
-    15, 123, 85, 29, 59, 30, 23, 193, 66, 141, 1, 145, 59, 118, 98, 170, 27, 186, 13, 15, 186, 16,
-    255, 40, 252, 184, 152, 172, 13, 217, 250, 213,
+    0x2d, 0x19, 0xda, 0xee, 0x92, 0x21, 0x66, 0xf4, 0xa2, 0x90, 0x1f, 0xb9, 0x80, 0x70, 0xc4, 0xaa,
+    0x89, 0xe5, 0x74, 0x57, 0x6b, 0xa2, 0xd7, 0x19, 0xdb, 0x4e, 0x1f, 0x14, 0x2d, 0x05, 0x13, 0x86,
 ];
 
 /// Published schema version of one canonical material-circuit state frame.
@@ -63,6 +63,13 @@ pub const MATERIAL_CIRCUIT_LIFECYCLE_BILLS_TECHNIQUES_STATE_SCHEMA_VERSION: u16 
 /// Each version from 22 to 34 with the public debt books (ADR362) as the frame's last tail, after the
 /// techniques' rows: the versions without the books in rising order become 35 to 46.
 pub const MATERIAL_CIRCUIT_FIRST_DEBT_STATE_SCHEMA_VERSION: u16 = 35;
+/// Each version from 22 to 46 with the share market as the frame's last tail, after the debt books: the versions
+/// without the market in rising order become 47 to 70.
+pub const MATERIAL_CIRCUIT_FIRST_SHARE_MARKET_STATE_SCHEMA_VERSION: u16 = 47;
+/// The versions without the share market, in the order their versions with it follow 46.
+const VERSIONS_WITHOUT_MARKET: [u16; 24] = [
+    22, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46,
+];
 /// The versions without debt books, in the order their versions with the books follow 34.
 const VERSIONS_WITHOUT_DEBT: [u16; 12] = [22, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34];
 fn state_version(state: &MaterialCircuitState) -> u16 {
@@ -79,11 +86,30 @@ fn state_version(state: &MaterialCircuitState) -> u16 {
                 || !position.grounds.is_empty()
         },
     });
-    if debt {
-        with_debt(version)
+    let version = if debt { with_debt(version) } else { version };
+    if state.share_market().is_some() {
+        with_market(version)
     } else {
         version
     }
+}
+
+/// The version of a frame with the share market whose other extensions write `version`.
+fn with_market(version: u16) -> u16 {
+    let at = VERSIONS_WITHOUT_MARKET
+        .iter()
+        .position(|&v| v == version)
+        .and_then(|at| u16::try_from(at).ok())
+        .unwrap_or(0);
+    MATERIAL_CIRCUIT_FIRST_SHARE_MARKET_STATE_SCHEMA_VERSION + at
+}
+
+/// The version without the share market of a version, and whether it has it.
+fn split_market(version: u16) -> (u16, bool) {
+    version
+        .checked_sub(MATERIAL_CIRCUIT_FIRST_SHARE_MARKET_STATE_SCHEMA_VERSION)
+        .and_then(|at| VERSIONS_WITHOUT_MARKET.get(usize::from(at)))
+        .map_or((version, false), |&base| (base, true))
 }
 
 /// The version of a frame with debt books whose other extensions write `version`.
@@ -710,6 +736,9 @@ fn encode_canonical_state(
         if economy.financial.has_debt() {
             super::debt::append(&mut output, &economy.financial.debt_books)?;
         }
+        if let Some(market) = &economy.financial.share_market {
+            super::share_market::append(&mut output, market)?;
+        }
     }
     Ok(output)
 }
@@ -855,7 +884,8 @@ pub fn decode_material_circuit_state_for_encoding(
         return Err(MaterialCircuitError::WireDomain);
     }
     let version = cursor.u16()?;
-    let (without_debt, debt) = split_debt(version);
+    let (without_market, market) = split_market(version);
+    let (without_debt, debt) = split_debt(without_market);
     let Extensions {
         programs,
         bills,
@@ -892,6 +922,15 @@ pub fn decode_material_circuit_state_for_encoding(
         let books = super::debt::decode(&mut cursor)?;
         match &mut state.accounting {
             CircuitAccounting::Monetary(economy) => economy.financial.debt_books = books,
+            CircuitAccounting::PhysicalControl => {
+                return Err(MaterialCircuitError::WireNoncanonical)
+            }
+        }
+    }
+    if market {
+        let market = super::share_market::decode(&mut cursor)?;
+        match &mut state.accounting {
+            CircuitAccounting::Monetary(economy) => economy.financial.share_market = Some(market),
             CircuitAccounting::PhysicalControl => {
                 return Err(MaterialCircuitError::WireNoncanonical)
             }
@@ -1029,7 +1068,10 @@ impl<'a> Cursor<'a> {
 
 #[cfg(test)]
 mod version_tests {
-    use super::{extensions_of, version_of, Extensions};
+    use super::{
+        extensions_of, split_debt, split_market, version_of, with_debt, with_market, Extensions,
+        VERSIONS_WITHOUT_DEBT,
+    };
 
     /// The extensions of `[lifecycle, programs, bills, techniques]`.
     const fn extensions([lifecycle, programs, bills, techniques]: [bool; 4]) -> Extensions {
@@ -1068,5 +1110,23 @@ mod version_tests {
         seen.sort_unstable();
         seen.dedup();
         assert_eq!(seen.len(), 12);
+    }
+
+    #[test]
+    fn the_debt_books_and_the_share_market_each_give_every_version_one_of_its_own() {
+        let mut seen = Vec::new();
+        for base in VERSIONS_WITHOUT_DEBT {
+            for version in [base, with_debt(base)] {
+                let listed = with_market(version);
+                assert_eq!(split_market(version), (version, false));
+                assert_eq!(split_market(listed), (version, true));
+                assert_eq!(split_debt(version), (base, version != base));
+                seen.extend([version, listed]);
+            }
+        }
+        seen.sort_unstable();
+        seen.dedup();
+        assert_eq!(seen.len(), 48);
+        assert_eq!(split_market(71), (71, false));
     }
 }

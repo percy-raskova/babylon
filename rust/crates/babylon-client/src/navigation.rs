@@ -36,7 +36,7 @@ pub use reach::Reach;
 pub use reducer::{NavigationRefusals, NavigationSet, Refusal};
 pub use snapshot::NavigationSnapshot;
 pub use state::{
-    CirculationRail, ClassesPlate, ClassesRail, Comparing, Launch, MapLevel, MapRail,
+    CirculationRail, ClassesPlate, ClassesRail, Comparing, Launch, MapLevel, MapRail, MarketRail,
     OrganizerInspector, Overlay, Perspective, Popover, ProductionRail, Screen, TitleMenu,
     Workspace, WorldLive,
 };

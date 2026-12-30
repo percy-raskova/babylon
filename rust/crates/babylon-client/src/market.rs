@@ -1,0 +1,26 @@
+//! What every company's shares sell for, and what moved them: a strip under the top bar, and a page.
+//!
+//! `read` brings the share market of one committed period from the save, for both of them. The papers print it, so
+//! the organization's view reads it as well as the full one. `words` turns a reading into what is written, with
+//! arithmetic alone. `strip` stands under the top bar of every workspace, `page` fills a workspace of its own, and
+//! `plugin` holds the key and what a press opens.
+//!
+//! The engine sets every price at the close of a period, so a number here changes once a turn and stands still
+//! between two turns.
+
+mod page;
+mod plugin;
+mod read;
+mod strip;
+mod words;
+
+pub use plugin::MarketPlugin;
+pub(crate) use plugin::OPEN_LABEL;
+pub(crate) use read::Current;
+pub(crate) use strip::HEIGHT as STRIP_HEIGHT;
+
+/// Test support: a world that has read a share market, and a small one to read.
+#[cfg(test)]
+pub(crate) use read::hold;
+#[cfg(test)]
+pub(crate) use words::support;

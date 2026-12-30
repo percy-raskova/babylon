@@ -25,6 +25,7 @@ use babylon_material_circuit::CircuitAccounting;
 use babylon_material_circuit::CollectionOutcome;
 use babylon_material_circuit::CollectionReceipt;
 use babylon_material_circuit::CollectionResolveInput;
+use babylon_material_circuit::CommodityKind;
 use babylon_material_circuit::HouseholdCohort;
 use babylon_material_circuit::IncomeReceipt;
 use babylon_material_circuit::MaterialCircuitError;
@@ -1263,6 +1264,7 @@ fn market_policy_opening(
         hands_go_where_they_pay: false,
         equipment_soonest_maker_first: false,
         public_debt: None,
+        share_market: None,
         household_shares: Vec::new(),
         seller_reaches: Vec::new(),
         adjustments: Vec::new(),
@@ -1276,12 +1278,7 @@ fn market_policy_opening(
     let services: Vec<_> = definition
         .commodities
         .iter()
-        .filter(|c| {
-            matches!(
-                c.kind,
-                babylon_material_circuit::CommodityKind::PeriodService { .. }
-            )
-        })
+        .filter(|c| matches!(c.kind, CommodityKind::PeriodService { .. }))
         .map(|c| (c.good_id, c.unit_id))
         .collect();
     let CircuitAccounting::Monetary(economy) = &mut state.accounting else {

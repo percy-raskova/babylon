@@ -100,6 +100,7 @@ fn policy(good: GoodId, unit: UnitId) -> MarketClearingPolicy {
         mechanization_industries: Vec::new(),
         services_follow_hours_worked: false,
         hiring_reads_refused_services: false,
+        share_market: None,
         services_serve_workplaces_first: false,
         bills_between_businesses: false,
         limits_share_the_margin: false,
@@ -222,6 +223,7 @@ pub(super) fn world() -> (MaterialCatalog, MaterialCircuitState) {
         }],
         public_allocations: rows(),
         debt_books: vec![debt],
+        share_market: None,
         ..FinancialInstitutions::empty()
     };
     let state = MaterialCircuitState {

@@ -128,7 +128,7 @@ pub fn build_app(mode: AppMode) -> Result<App, String> {
                 .add_plugins(crate::observer_map3d::ObserverMap3dPlugin)
                 .add_plugins(ObserverIoPlugin)
                 .add_plugins(crate::production::ProductionPlugin)
-                .add_plugins((ClassesPlugin, CirculationPlugin))
+                .add_plugins((ClassesPlugin, CirculationPlugin, crate::market::MarketPlugin))
                 .add_plugins(crate::observer_audio::ObserverAudioPlugin)
                 .add_plugins(crate::campaign_browser::CampaignBrowserPlugin)
                 .add_plugins(crate::observer_history::ObserverHistoryPlugin)

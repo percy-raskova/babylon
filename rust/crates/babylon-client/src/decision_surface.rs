@@ -23,13 +23,15 @@ pub enum SurfaceId {
     ClassHypergraph,
     /// The money and the work of the whole country, on two maps over each other.
     Circulation,
+    /// What every company's shares sell for, on its page and on the strip under the top bar.
+    Market,
     /// The small test economy's own scene, opened by `--small-world`.
     SmallWorld,
 }
 
 impl SurfaceId {
     /// Complete closed set used by the manifest-exhaustiveness sentinel.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::TitleLockup,
         Self::CountyDossier,
         Self::ObserverShell,
@@ -38,6 +40,7 @@ impl SurfaceId {
         Self::ArchiveWiki,
         Self::ClassHypergraph,
         Self::Circulation,
+        Self::Market,
         Self::SmallWorld,
     ];
 }
@@ -53,6 +56,7 @@ impl fmt::Display for SurfaceId {
             Self::ArchiveWiki => "archive-wiki",
             Self::ClassHypergraph => "class-hypergraph",
             Self::Circulation => "circulation",
+            Self::Market => "market",
             Self::SmallWorld => "small-world",
         })
     }
@@ -449,6 +453,26 @@ pub const SHIPPED_SURFACE_MANIFEST: &[DecisionSurfaceContract] = &[
         archive_subjects: &["county/<geoid>"],
         admin_debug_exempt: false,
     },
+    DecisionSurfaceContract {
+        id: SurfaceId::Market,
+        role: DecisionSurfaceRole::Observer,
+        decision_question: Some("What do buyers think each company's profit is worth, and what changed their minds?"),
+        visible_signals: &[
+            "what all the shares of each company sell for, and what they sold for the period before",
+            "the Babylon 100: the hundred companies whose shares cost most, 10,000 when the market opened",
+            "why each price moved: what the company sold, spent and paid, or a walkout and the hours it took",
+            "what each company owns less what it owes, under what its shares sell for",
+        ],
+        visible_uncertainty: &[
+            "a price is what buyers hope for: a year's profit at the pace of the last thirteen periods, and no promise of it",
+            "the loan rate stands still in this version, so no price moves because of it",
+        ],
+        fog_requirements: &["share prices are printed in the papers, so both views read them"],
+        actions: INVESTIGATE_SEALED,
+        expected_receipts: &["the share market of one committed period, as the engine closed it"],
+        archive_subjects: &["county/<geoid>"],
+        admin_debug_exempt: false,
+    },
     gameplay_surface(
         SurfaceId::CountyDossier,
         "What is true here, and what would Investigation reveal?",
@@ -616,7 +640,7 @@ mod tests {
             .decision_question
             .is_some_and(|question| question.ends_with('?')));
         assert!(SurfaceId::ALL.contains(&SurfaceId::ArchiveWiki));
-        assert_eq!(SurfaceId::ALL.len(), 9);
+        assert_eq!(SurfaceId::ALL.len(), 10);
         assert!(
             !contract.satisfies_gameplay_gate(),
             "no wiki display claims a gameplay gate before Gate 5"

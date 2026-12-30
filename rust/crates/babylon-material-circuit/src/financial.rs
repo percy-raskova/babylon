@@ -63,5 +63,6 @@ pub(crate) use validation::{canonicalize, validate};
 #[path = "financial/arithmetic.rs"]
 mod arithmetic;
 
+use arithmetic::available;
 pub(crate) use arithmetic::fraction;
-use arithmetic::{add, available, sub, zero, Result};
+pub(crate) use arithmetic::{add, sub, zero, Result};

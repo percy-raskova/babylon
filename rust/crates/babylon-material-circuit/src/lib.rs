@@ -64,6 +64,12 @@ mod payments;
 mod production;
 mod recurring;
 mod services;
+mod share_market;
+pub use share_market::{
+    line_plants, moved_by, price_over_plants, LinePlant, PlantHeldAbroad, PlantsAbroad, ShareLine,
+    ShareLineId, ShareMarket, ShareMarketTerms, ShareMove, ShareMoveCause, YearlyPace,
+    INDEX_AT_OPENING, MARKET_YEAR_PERIODS,
+};
 mod staffing;
 pub mod street;
 pub mod technique;
@@ -178,6 +184,7 @@ pub use wire::{
     MATERIAL_CIRCUIT_BILLS_STATE_SCHEMA_VERSION,
     MATERIAL_CIRCUIT_BILLS_TECHNIQUES_STATE_SCHEMA_VERSION,
     MATERIAL_CIRCUIT_FIRST_DEBT_STATE_SCHEMA_VERSION,
+    MATERIAL_CIRCUIT_FIRST_SHARE_MARKET_STATE_SCHEMA_VERSION,
     MATERIAL_CIRCUIT_LIFECYCLE_BILLS_STATE_SCHEMA_VERSION,
     MATERIAL_CIRCUIT_LIFECYCLE_BILLS_TECHNIQUES_STATE_SCHEMA_VERSION,
     MATERIAL_CIRCUIT_LIFECYCLE_PUBLIC_PROGRAMS_STATE_SCHEMA_VERSION,

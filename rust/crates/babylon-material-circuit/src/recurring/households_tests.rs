@@ -735,6 +735,7 @@ fn plain_policy() -> MarketClearingPolicy {
         mechanization: Vec::new(),
         mechanization_industries: Vec::new(),
         public_debt: None,
+        share_market: None,
         household_shares: Vec::new(),
         seller_reaches: Vec::new(),
         adjustments: Vec::new(),

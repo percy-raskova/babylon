@@ -3,7 +3,59 @@ use super::CostClose;
 use super::Result;
 use crate::{AccountId, MaterialCircuitError, SiteId, TaxBasis};
 use babylon_kernel::currency::Currency;
+use std::collections::BTreeMap;
+
+/// What an account sold and spent in the period in hand and what it owns less what it owes, as its books stand.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct PeriodResult {
+    pub(crate) sales: Currency,
+    /// The costs of its operations.
+    pub(crate) costs: Currency,
+    /// Every gain and loss outside its operations.
+    pub(crate) other: Currency,
+    pub(crate) equity: Currency,
+}
+
 impl CostClose {
+    /// The period's result of `account` as booked so far, nothing without the books of historical costs.
+    pub(crate) fn period_result(&self, account: AccountId) -> Result<PeriodResult> {
+        let Some(a) = &self.active else {
+            return Ok(PeriodResult {
+                sales: super::zero(),
+                costs: super::zero(),
+                other: super::zero(),
+                equity: super::zero(),
+            });
+        };
+        let row = a
+            .book
+            .accounts
+            .get(&account)
+            .ok_or(MaterialCircuitError::ValuationInvariant)?;
+        let statement = a
+            .income
+            .get(&account)
+            .ok_or(MaterialCircuitError::ValuationInvariant)?;
+        let operating = statement.operating_income()?;
+        let net = statement.net_income()?;
+        let of = |rows: &BTreeMap<AccountId, Currency>| {
+            rows.get(&account).copied().unwrap_or_else(super::zero)
+        };
+        let held = super::add(
+            super::add(row.opening_capital, row.contributed_capital)?,
+            super::add(row.retained_earnings, net)?,
+        )?;
+        let equity = super::sub(
+            super::add(held, of(&a.contributions))?,
+            of(&a.distributions),
+        )?;
+        Ok(PeriodResult {
+            sales: statement.sales,
+            costs: super::sub(statement.sales, operating)?,
+            other: super::sub(net, operating)?,
+            equity,
+        })
+    }
     pub(crate) fn tax_base(&self, account: AccountId, basis: TaxBasis) -> Result<Currency> {
         let Some(a) = &self.active else {
             return Ok(super::zero());

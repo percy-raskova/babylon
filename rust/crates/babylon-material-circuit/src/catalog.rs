@@ -467,6 +467,9 @@ impl MaterialCatalogDefinition {
                 return Err(MaterialCircuitError::MarketClearingInvariant);
             }
         }
+        if let Some(terms) = &policy.share_market {
+            crate::share_market::validate_terms(terms)?;
+        }
         let declared: BTreeMap<(GoodId, UnitId), bool> = self
             .commodities
             .iter()
@@ -748,6 +751,7 @@ mod tests {
             hands_go_where_they_pay: false,
             equipment_soonest_maker_first: false,
             public_debt: None,
+            share_market: None,
             household_shares: Vec::new(),
             seller_reaches: Vec::new(),
             adjustments: Vec::new(),

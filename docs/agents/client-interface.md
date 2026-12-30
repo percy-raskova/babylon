@@ -286,14 +286,14 @@ has a status line under its list: the entity `MenuDialogSlots.status`, marked `D
 caller writes its `Text`, and its wrapper takes no room while the text is empty.
 
 **Gallery.** From `rust/`, `cargo run -p babylon-interface --example gallery` shows the kit in
-one window and needs no database. It has five pages: `parts`, `menus`, `dialogs`, `cards` and
-`rent`, which shows Φ in made-up readings.
-`--page <name>` opens a page, and the keys `1` to `5` change the page. On `dialogs` the
+one window and needs no database. It has six pages: `parts`, `menus`, `dialogs`, `cards`,
+`rent`, which shows Φ in made-up readings, and `tables`.
+`--page <name>` opens a page, and the keys `1` to `6` change the page. On `dialogs` the
 `D` key changes between the menu dialog and the statement dialog. `--theme observer` opens the
 observer palette, and the `T` key changes the palette.
 
-`--tour` runs the tour of the opened page. The `cards` and `rent` pages hold no control
-and have no tour. The tour writes pointer and keyboard input inside
+`--tour` runs the tour of the opened page. The `cards`, `rent` and `tables` pages have no
+tour. The tour writes pointer and keyboard input inside
 the program and does not move the pointer of the desktop. It first prints the size of the
 page's content and the size of the window, and it fails when the content does not fit. At each
 step it prints the state that the real components report, and it exits with code 1 when a step
@@ -303,7 +303,7 @@ to see the look. A script that runs a tour must find the `tour: passed` line and
 The kit does not have these parts of the design system yet:
 
 - Structure: frame, tabs, popover, scroll area and inspector.
-- Data: data table, gauge, signal row, wiki link and load states.
+- Data: gauge, signal row, wiki link and load states.
 - Input: text input, checkbox, radio and slider.
 - Bars: context strip and phase readout.
 - Marks: icons. An unavailable row has no absent mark, and a critical tab has no warning mark.
@@ -322,6 +322,11 @@ pipeline of a gradient and of a sliced image when each is first used, so a cut p
 about half a second in a new window. The client warms those pipelines with a plate it spawns at
 start-up (see the next section). Add a part when a stage needs it, and add it to the gallery in
 the same change.
+
+**Tables and charts.** `kit/table_row.rs` lays a line of a table that can be pressed: `table_heading` over the table and
+`table_row` for each line, with the same `TableCell` widths, so their columns meet. `RowChosen` keeps the line lit whose
+subject shows beside the table. `kit/columns.rs` draws a figure over time as columns on one line, `mark` a hair line
+across it, and `bar` a sum beside another by one scale. The caller writes the cells' texts and redraws a chart whole.
 
 ## A kit surface in the client
 
@@ -384,9 +389,13 @@ Screen                          replaces OpeningStage and splash_visible
       │  └─ ProductionRail      Closed · Readings · History; built at stage 3
       ├─ Organizer
       │  └─ OrganizerInspector  Closed · the twenty-three readings · History; built at stage 3
-      └─ Classes                the class hypergraph of one county (ADR342)
-         ├─ ClassesRail         Closed · History
-         └─ ClassesPlate        Economy · Standing; the side of the plate (ADR500)
+      ├─ Classes                the class hypergraph of one county (ADR342)
+      │  ├─ ClassesRail         Closed · History
+      │  └─ ClassesPlate        Economy · Standing; the side of the plate (ADR500)
+      ├─ Circulation            the money and the work of the country (ADR524)
+      │  └─ CirculationRail     Closed · History
+      └─ Market                 what every company's shares cost
+         └─ MarketRail          Closed · History
 Perspective                     FullObserver · PlayerKnowledge; a root state, built at stage 3
 ```
 
@@ -493,7 +502,7 @@ Stage 3 built `Workspace`, its three rails and `Perspective`. These points say h
 
 - **A place.** `Place` is a workspace with its rail, as one value: `Place::Map(MapRail)`,
   `Place::Production(ProductionRail)`, `Place::Organizer(OrganizerInspector)` or
-  `Place::Classes(ClassesRail)`. One intent,
+  `Place::Classes(ClassesRail)`, and so for each later workspace. One intent,
   `Navigate::Show(place)`, moves the workspace and the rail together. One rail shows at a time.
 - **A rail forgets.** A rail takes its default when its workspace is entered, and the workspace
   is taken anew when the game is entered: the organizer's for an organizer campaign and the map
@@ -710,6 +719,17 @@ Stage 3 built `Workspace`, its three rails and `Perspective`. These points say h
   changes a river. `picture.rs` (the country) and `close.rs` (one place) turn the reading into
   parts and names with arithmetic alone, `scene.rs` draws them on render layer 4, and `names.rs`
   leaves out a name that has no room.
+- **The share market** (`D261225-every-company-has-a-share-price`) is the workspace `Workspace::Market`: what
+  every company's shares cost, what moved each price, and one company close. The `$` key opens it, read as the sign
+  and not as a key of one keyboard, and so does "The market [$]" on the shelf "The wider world", which stays shut until
+  shares have prices. `src/market/read.rs` holds the market of one committed period for both views, because the papers
+  print it (UI-09). While the market of a new period is being written down, the last one stays and what shows says
+  which period it is of. `words.rs` turns a reading into words with arithmetic alone, and `page.rs` lays its parts
+  once: a reading changes only what they say, and the table shows as many lines as the window has room for.
+- **The strip of the share market** (`src/market/strip.rs`) stands under the top bar of every workspace, on
+  `observer_layout::UNDER_THE_BARS`: start what a workspace holds there and never at a number of your own. It names the
+  Babylon 100, the three prices that moved most with a strike first, and what a loan costs. A press on a company sends
+  `MarketCommand::Open` with its line, and the page opens at it.
 - **The dossier** is a rail of the map only. The Archive command does nothing in another
   workspace.
 - **`Reach`.** The reducer applies an intent after the system that sent it. A system whose

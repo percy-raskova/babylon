@@ -95,6 +95,45 @@ opening_debt_usd = 534040000
 opening_debt_class = "Observed"
 opening_debt_source = "Wayne County, Michigan, Annual Comprehensive Financial Report for the fiscal year ended September 30, 2024, Management's Discussion and Analysis, long-term debt table: governmental activities general obligation bonds (backed by the County) $534,040 thousand; https://www.waynecountymi.gov/files/assets/mainsite/v/1/management-amp-budget/documents/financial-reporting/acfr/fiscal-year-2023-2024-acfr.pdf, read 2026-12-14"
 
+# The share market. At every close each company gets the price all its shares would fetch: the profit it makes a year,
+# averaged over the last year, over what buyers ask of their money a year. The plants that owners in this country hold
+# abroad themselves get a line for each region. It reads the period and moves no money: no other number of the game
+# reads a price yet. The table is Designed as a whole; its loan rate is Observed and carries its source.
+[credit.share_market]
+evidence_class = "Designed"
+# Observed: 4.21 per cent a year. Nothing moves it yet, so it stands still.
+loan_rate_bps = 421
+loan_rate_source = "Federal Reserve, H.15, market yield on US Treasury securities at 10-year constant maturity (FRED series GS10): average of the twelve months of 2024, 4.21 per cent"
+# Designed (Amendment AO): shares open at 19 years of profit, so buyers ask 5.26 per cent a year: the loan rate and,
+# for the rest, 1.05 points for their risk.
+# (1) Gameplay: with it the owners, the next tenth and the forty under them open near the thirds of net worth that the
+# Director ruled (24 December 2026), so the class ladder and the ticker tell one story.
+# (2) Realism: the shares of US companies stood near 24 years of profit in 2024 and near 16 over the long run.
+# (3) Effort: a principled figure needs buyers who weigh one use of their money against another, which comes with
+# bonds and banks.
+opening_years = 19
+# Designed (Amendment AO): buyers count on the whole of the last year's rise to go on, and on the whole of its fall.
+# (1) Gameplay: prices overshoot what profit bears and break by themselves within about two years, so a player
+# sees a boom that ends without anybody ending it.
+# (2) Realism: in surveys since 1963 those who hold shares expect the most after the best years (Greenwood and
+# Shleifer, 2014).
+# (3) Effort: a principled figure needs holders with memories and plans of their own.
+trust_in_rise_bps = 10000
+# Published: nobody pays more than twice what a company's profit bears, or sells for under half of it. Fischer Black
+# called a market efficient when its prices stay within a factor of 2 of value ("Noise", Journal of Finance 41, 1986,
+# p. 533), and prices were later measured to turn back at about that distance (Bouchaud and others, 2017). Without a
+# limit a small company that began to earn again cost eight times what its profit bears.
+most_over_profit_bps = 20000
+# Designed (Amendment AO): a company that earns nothing costs a tenth of its books, what its plants fetch sold off.
+# (1) Gameplay: a company in trouble stays on the ticker with a price that says so. (2) Realism: used plant sold in
+# haste fetches a small part of what stands on the books. (3) Effort: a principled figure needs a market for used
+# machines, which the game does not have.
+least_of_books_bps = 1000
+# Designed: a quarter, so that no price rests on the first period alone.
+opens_at = 3
+# The Babylon 100: the hundred dearest companies of the close before.
+index_members = 100
+
 # The county's government (ADR364; elections and government design, F.3 step 0): the Wayne County Commission,
 # the one body whose seats the game counts, from the county review's roster of Wayne's households. Absent, the
 # game has no county government. Each number below is Observed and names its source. The calendar is Derived

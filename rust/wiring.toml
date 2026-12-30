@@ -1083,6 +1083,14 @@ consumer = "rust/crates/babylon-client/src/circulation/scene.rs::paint"
 effect = "The 'Money [Y]' button and the Y key open two maps over each other: above, the period's payments between places as rivers as wide as their dollars and each place's cash as a pool, below, its stock and the people at work; a press on a place opens it on the same two maps (ADR524)."
 
 [[subsystem]]
+id = "feature/share-market"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-persistence/src/money_journal/share_prices/read.rs::share_market_for_frame"
+consumer = "rust/crates/babylon-client/src/market/page.rs::write"
+effect = "What the shares of every company cost and what moved each price: a strip under the top bar with the Babylon 100 and the three largest moves, and a page that the $ key, a press on the strip and 'The market [$]' on the organizing home open. A press on a company opens the page at that company, with a walkout told by its place and its hours."
+
+[[subsystem]]
 id = "feature/where-they-stand"
 kind = "feature"
 status = "god-mode"

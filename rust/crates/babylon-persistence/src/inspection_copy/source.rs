@@ -10,7 +10,7 @@ struct SourceSchema {
     marker: &'static str,
     footprints: [&'static str; 4],
 }
-const SOURCES: [SourceSchema; 19] = [
+const SOURCES: [SourceSchema; 20] = [
     // 2824cf38eb5c26fd721f1bf28c50989091448491, 155 catalog objects.
     SourceSchema {
         marker: "f984e7ee59fa650fc470f884b4663a6fc773c44ed4494254727273e50093d071",
@@ -215,6 +215,16 @@ const SOURCES: [SourceSchema; 19] = [
             "d29270a61b8d6f32fedb7ff085a3bf2a35e4fb9e8f4fc2e561b7518549e06eea",
         ],
     },
+    // 6676e27f2 (hours that go into no good, ADR322 H2, PR #1495): the last layout without a share market.
+    SourceSchema {
+        marker: BEFORE_SHARES,
+        footprints: [
+            "505f6ad967ec5f86a597183128e7c284175c1d12cf25a73067fab5e030e84d4d",
+            "594211e37d1330b65d8c4d1cfe4465a35d552baed4ade80be855dce5a963da22",
+            "1f3bfec9562f0957d0ab6dd8baa621e2a4f04ab04d3fc4ab39316957664adf05",
+            "11ca1cabb69dded39af6d9688932168ec749c4d3024112594c3f0cc4b29368ff",
+        ],
+    },
 ];
 /// The marker and the four ACL footprints of the layout this build installs (owner, reader,
 /// observer, reader and observer: the order of the fixtures `current_schema` embeds).
@@ -227,13 +237,13 @@ const SOURCES: [SourceSchema; 19] = [
 /// constants to the new layout's values. No live test restores a predecessor any longer: only a
 /// campaign at its founding crosses. Run the live focus `money_journal` for any such change.
 #[cfg(test)]
-const CURRENT_MARKER: &str = "48c91f9f2d012b6b2b3d49972472b4bf772448c2a6663ef6e5b9b645b4ac0f0d";
+const CURRENT_MARKER: &str = "fa48927fb615bf18aeac8f57bb8e48065632d4f0cf1724d58680b109a34f0e71";
 #[cfg(test)]
 const CURRENT_FOOTPRINTS: [&str; 4] = [
-    "505f6ad967ec5f86a597183128e7c284175c1d12cf25a73067fab5e030e84d4d",
-    "594211e37d1330b65d8c4d1cfe4465a35d552baed4ade80be855dce5a963da22",
-    "1f3bfec9562f0957d0ab6dd8baa621e2a4f04ab04d3fc4ab39316957664adf05",
-    "11ca1cabb69dded39af6d9688932168ec749c4d3024112594c3f0cc4b29368ff",
+    "d6a82aef1fa9f088e92e133d93b8a02254b24167ff76a2e81d636519dce0a6ea",
+    "53842963b6d8c8f70eaf073724ba7fe68c9f0138aa67a8ddda086369ffb2e438",
+    "031ea5e0440ff481fa50322572d158113b50536ec6ac82a062620b3e63c9e070",
+    "5c9b40382e10e97a30d48bbd7ee90d1415d57de408341dce552fe5a170dd2c18",
 ];
 const INTEL: &str = "c3eac28a2cc8dcc019a4d1158d1e22c79737113927816086ca7d268f7ad77184";
 
@@ -310,17 +320,21 @@ const BEFORE_NAMES_ONCE: &str = "2d067cabe89ed15d04112844d00c5406b7ccf9591102c96
 /// that go into no good (ADR322 H2). It holds every table the current layout holds.
 const BEFORE_STORES_NOTHING: &str =
     "859fecb219d6e3c74747797b7f650fd7cb9c204b6a8f695bb584a9c9ca11b31d";
-/// The predecessors that hold every table the current layout holds.
-const WITH_EVERY_TABLE: [&str; 4] = [
+/// The layout with an end for hours that go into no good, the last before the records of the share market. It holds
+/// every table the current layout holds but theirs, which no inspection copy carries.
+const BEFORE_SHARES: &str = "48c91f9f2d012b6b2b3d49972472b4bf772448c2a6663ef6e5b9b645b4ac0f0d";
+/// The predecessors that hold every table an inspection copy can carry.
+const WITH_EVERY_TABLE: [&str; 5] = [
     BEFORE_RENT,
     BEFORE_BLOCK_NODES,
     BEFORE_NAMES_ONCE,
     BEFORE_STORES_NOTHING,
+    BEFORE_SHARES,
 ];
 
 /// The table the layout of the player's continuation past the verdict period added (ADR370).
 const CONTINUATION: &str = "babylon_state.material_campaign_continuation_v1";
-/// The tables the layout of named actors added (ADR420); only the last four admitted predecessors have them.
+/// The tables the layout of named actors added (ADR420); only the last five admitted predecessors have them.
 const NAMES: [&str; 2] = ["babylon_state.actor_v1", "babylon_state.workplace_v1"];
 
 /// Whether the layout an admitted marker names holds the table. Decided by the marker alone.
@@ -455,7 +469,7 @@ mod tests {
                 "babylon_state.graph_hyperedge_member_v1"
             ));
         }
-        assert_eq!(WITHOUT_MEMBER_VALUES.len(), SOURCES.len() - 14);
+        assert_eq!(WITHOUT_MEMBER_VALUES.len(), SOURCES.len() - 15);
         for marker in WITHOUT_MEMBER_VALUES {
             assert!(SOURCES.iter().any(|s| s.marker == marker));
         }
@@ -490,6 +504,7 @@ mod tests {
             BEFORE_BLOCK_NODES,
             BEFORE_NAMES_ONCE,
             BEFORE_STORES_NOTHING,
+            BEFORE_SHARES,
         ] {
             assert!(
                 !carries(marker, MEMBER_MONEY),

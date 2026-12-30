@@ -931,6 +931,8 @@ pub(crate) fn read_commit_identity(
 
 // Catalog rows expose only safe identities. Dynamic material configuration is
 // opaque here; full observation independently reconstructs its stored content.
+/// The list of saved campaigns. It never asks for the view's `source_sha256`: the view hashes a save's whole opening
+/// for it, tens of megabytes for each, and with some dozens of saves the list ran past the database's time limit.
 pub(crate) const CAMPAIGN_CATALOG_SQL: &str = "SELECT header.campaign_id,header.preset_id,header.duration_kind,header.final_period,header.content_sha256,
  header.foundation_sha256,header.continued,COALESCE(max(marker.resolve_tick),0)::bigint AS durable_tick
 FROM public.v_material_campaign_identity_v2 AS header
@@ -942,7 +944,6 @@ WHERE header.preset_id=ANY($1::text[])
  AND octet_length(header.content_sha256)=32 AND header.content_sha256<>decode(repeat('00',32),'hex')
  AND octet_length(header.foundation_sha256)=32 AND header.foundation_sha256<>decode(repeat('00',32),'hex')
  AND octet_length(graph.foundation_sha256)=32 AND graph.foundation_sha256<>decode(repeat('00',32),'hex')
- AND octet_length(graph.source_sha256)=32 AND graph.source_sha256<>decode(repeat('00',32),'hex')
 GROUP BY header.campaign_id,header.preset_id,header.duration_kind,header.final_period,header.content_sha256,header.foundation_sha256,header.continued
 HAVING COALESCE(max(marker.resolve_tick),0)>=0 AND (header.duration_kind='continuous' OR header.continued OR COALESCE(max(marker.resolve_tick),0)<=header.final_period)
  AND bool_and(marker.envelope_layout_version IS NULL OR marker.envelope_layout_version=4)

@@ -1,0 +1,55 @@
+ADR437_the_next_move_leads_to_the_nearest_win:
+  status: accepted
+  date: '2026-12-30'
+  title: The home screen's next move is on the way to the nearest win the committed view shows, at home or at work, and the other way stands beside it
+  issue: PER-426
+  evidence_class: Designed (a rule of the screen; it moves no figure of the game)
+  authority:
+    - >-
+      Director, 2026-12-29, on 0.6.0: "a genuinely enjoyable, playable Wayne
+      County campaign", and "Prioritize the playable game."
+    - >-
+      ADR410 L11, the home screen opens on what is at stake and the most useful
+      thing to do next.
+    - >-
+      The coordinator's call of 2026-12-30, on the play below; not the
+      Director's own words.
+  context: |
+    ADR434 put whose tenants to meet beside the next move and never in its
+    place. A newcomer who takes only the next move never met tenants. On the
+    joined line of 2026-12-30, dice number 319, that newcomer won first on turn
+    15, a strike at work. One who took the way beside it won a rent strike on turn
+    8. The screen named the longer way first, and in the turn the rent strike was
+    won it said nothing of it.
+  decision: |
+    R1. The next move is, in this order: a strike of ours that stands; a tenants'
+    committee that is large enough to strike; a strike at work that would win and
+    that we can call, now or once people are readier; whose tenants to meet, with
+    the landlord and how many homes it takes; the way at work.
+
+    R2. The other way stands beside it, with its own control.
+
+    R3. Every word comes from the committed view: the engine's count of homes and
+    the forecast of a call. Nothing else is forecast, and no line is chosen for
+    the player.
+
+    R4. Where a strike would win at a place none of our members work, organizing
+    there comes before agitation, because readiness fades each period.
+
+    R5. A rent strike of ours that has been called, stands or has ended leads the
+    home screen as a strike at work does, and its end pauses play.
+    R6. The owner of some homes is named where the screen first sends us to its
+    tenants. After that the homes go by their own name, "the Seven Mile flats".
+  consequences: |
+    Played on the real tick to turn 15 with police on, taking only the next move,
+    from dice numbers 319 and 7: a rent strike called on turn 5 and won on turn 8,
+    and a second called on turn 11 and won on turn 14. Both games went the same.
+
+    `home_screen_play_tests` plays a newcomer who does what the screen says on the
+    real tick. It fails if ten turns pass in which the next move names nothing
+    that can be won and no strike of ours stands, or if nothing is won.
+  amends:
+    - ADR434 R4, that the tenants stand beside the other first steps and never in their place.
+  related:
+    - ADR434_the_engine_counts_what_a_rent_strike_takes
+    - ADR410_the_game_is_played_on_the_organizers_table

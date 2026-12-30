@@ -5,9 +5,10 @@
 //! stands and a plan already set. It names what a thing opens and never what it will bring: it forecasts
 //! nothing, and it chooses no line for the player.
 //!
-//! Beside it, once the first period has closed, stands whose tenants to meet (ADR434): homes are a second way to
-//! begin, open with no line taken up. Before it, while a campaign of ours stands or we hold a seat, stands our
-//! part in the county's election (ADR364): by when to file, when the county votes, and what the seat is good for.
+//! There are two ways to begin: at work, and at home, where a rent strike is open with no line taken up (ADR434).
+//! The next move is on the way to the nearest win the committed view shows (ADR437), and the other way stands beside
+//! it. Before that one, while a campaign of ours stands or we hold a seat, stands our part in the county's election
+//! (ADR364): by when to file, when the county votes, and what the seat is good for.
 use super::county_line::{self, Leads};
 use super::doctrine;
 use super::scene::OrganizerSubject;
@@ -194,8 +195,11 @@ pub(super) fn of(client: &OrganizerClient, session: &ObserverSession) -> Option<
     if session.phase == SessionPhase::Advancing || client.commitment.is_some() {
         return Some(next);
     }
-    // In the period in which a strike ends, the advice starts from the result.
-    let Some(news) = strike_over::news(client, session) else {
+    // In the period in which a strike ends, the advice starts from the result. A rent strike of ours that stands leads
+    // too, since everything else on the screen is about the next fight.
+    let news = strike_over::news(client, session)
+        .or_else(|| tenants::our_strike(doctrine::live_view(client, session)?));
+    let Some(news) = news else {
         return Some(next);
     };
     Some(NextMove {
@@ -289,7 +293,10 @@ pub(super) fn offers(
         .as_ref()
         .map_or(choice, |view| workspace::placed(view, choice));
     placed == AGITATE_AT_WORKPLACE
-        && of(client, session).is_some_and(|next| next.step == Some(Step::Agitate))
+        && [of(client, session), beside(client, session)]
+            .into_iter()
+            .flatten()
+            .any(|next| next.step == Some(Step::Agitate))
 }
 
 /// The move a tenants' committee opens once it is large enough to leave its landlord short.
@@ -300,22 +307,27 @@ fn tenants_move(view: &OrganizerView) -> Option<NextMove> {
     })
 }
 
-/// Whose tenants to meet, beside the next move and never in its place: none before the first period closes, once
-/// this period's plan is set or is itself at a landlord's homes, or where the next move is the tenants' already.
-pub(super) fn beside(client: &OrganizerClient, session: &ObserverSession) -> Option<String> {
+/// The other way to begin, beside the next move: whose tenants to meet where the next move is at work, and the way at
+/// work where it is to meet tenants. None once this period's plan is set or is itself at a landlord's homes, or where a
+/// committee is large enough to strike.
+pub(super) fn beside(client: &OrganizerClient, session: &ObserverSession) -> Option<NextMove> {
     let view = doctrine::live_view(client, session)?;
     let busy = session.phase == SessionPhase::Advancing || client.commitment.is_some();
     if busy || babylon_practice_contract::tenant_act(client.choice()).is_some() {
         return None;
     }
-    tenants::whom_to_meet(view)
+    let next = from_view(view)?;
+    if next.step == Some(Step::Tenants) {
+        return tenants_move(view).is_none().then(|| work_move(view))?;
+    }
+    meet_move(view)
 }
 
 /// Our part in the county's election, beside the next move: none while a period plays out or once its plan is set.
 pub(super) fn in_the_county(
     client: &OrganizerClient,
     session: &ObserverSession,
-) -> Option<(String, Step)> {
+) -> Option<NextMove> {
     let view = doctrine::live_view(client, session)?;
     if session.phase == SessionPhase::Advancing || client.commitment.is_some() {
         return None;
@@ -326,7 +338,10 @@ pub(super) fn in_the_county(
         Leads::Campaign => Step::Campaign,
         Leads::Government => Step::Government,
     };
-    Some((words, step))
+    Some(NextMove {
+        words,
+        step: Some(step),
+    })
 }
 
 /// A workplace to look into, once we can call a strike and know of none that would win. It comes before agitation:
@@ -352,7 +367,42 @@ fn look_first(view: &OrganizerView) -> Option<NextMove> {
     })
 }
 
+/// The next move of the two ways to begin. A call that stands and a committee that is large enough come first. A
+/// strike at work comes next where one can win and we can call it, now or once people are readier. Everywhere else the
+/// tenants are nearer: two meetings and a call, against a line, a workplace to find and organize, and agitation.
 fn from_view(view: &OrganizerView) -> Option<NextMove> {
+    let work = work_move(view)?;
+    let stands = view
+        .strike
+        .as_ref()
+        .is_some_and(|notice| notice.call.is_some());
+    if stands {
+        return Some(work);
+    }
+    tenants_move(view)
+        .or_else(|| (!wins_at_work(view)).then(|| meet_move(view))?)
+        .or(Some(work))
+}
+
+/// Whether we can call strikes, and the forecast has one win where our members work.
+fn wins_at_work(view: &OrganizerView) -> bool {
+    view.doctrine
+        .as_ref()
+        .is_some_and(|notice| notice.opens(CALL.0, CALL.1))
+        && !view.strike_forecast.is_empty()
+        && !strike_sites::none_wins(view)
+}
+
+/// Whose tenants to meet, and how many of their homes it takes.
+fn meet_move(view: &OrganizerView) -> Option<NextMove> {
+    Some(NextMove {
+        words: tenants::whom_to_meet(view)?,
+        step: Some(Step::Tenants),
+    })
+}
+
+/// The next move on the way to a strike at work.
+fn work_move(view: &OrganizerView) -> Option<NextMove> {
     let notice = view.doctrine.as_ref()?;
     let agitation = view.agitation?;
     view.strike.as_ref()?;
@@ -369,8 +419,15 @@ fn from_view(view: &OrganizerView) -> Option<NextMove> {
             step: Some(Step::Organize),
         });
     }
-    if let Some(next) = tenants_move(view) {
-        return Some(next);
+    // Readiness fades each period, so members come to work where a strike would win before anyone is made ready.
+    let elsewhere = calls && strike_sites::none_wins(view);
+    if let Some(place) = elsewhere.then(|| organize_sites::known_win(view)).flatten() {
+        return Some(NextMove {
+            words: format!(
+                "A strike would win at {place}, but none of our members work there yet. Organize there, and we can call it."
+            ),
+            step: Some(Step::Organize),
+        });
     }
     Some(if !agitates {
         line_move(
@@ -392,18 +449,8 @@ fn from_view(view: &OrganizerView) -> Option<NextMove> {
             CALL.0,
         )
     } else if strike_sites::none_wins(view) && !view.county_workplaces.is_empty() {
-        let words = organize_sites::known_win(view).map_or_else(
-            || {
-                "We can call a strike, but the forecast shows none winning at any workplace here now. Look again as pay and prices move.".into()
-            },
-            |place| {
-                format!(
-                    "A strike would win at {place}, but none of our members work there yet. Organize there, and we can call it."
-                )
-            },
-        );
         NextMove {
-            words,
+            words: "We can call a strike, but the forecast shows none winning at any workplace here now. Look again as pay and prices move.".into(),
             step: Some(Step::Organize),
         }
     } else if let Some((row, least)) = strike_sites::waits_for_readiness(view) {
@@ -433,29 +480,31 @@ fn from_view(view: &OrganizerView) -> Option<NextMove> {
 enum Told {
     Stakes,
     Next,
-    /// Whose tenants to meet, over the control that opens them.
+    /// The other way to begin, over its own control.
     Beside,
     /// Our part in the county's election, over the control that opens it.
     County,
 }
 
-/// Lays the next move with its control under it, then our part in the county's election with its own, then whose tenants to
-/// meet with theirs. The controls shown are
-/// the ones the two are made with.
+/// The control of a move, under its words.
+#[derive(Clone, Copy, Component, Debug, PartialEq, Eq)]
+struct Under(Told);
+
+/// Lays the next move with its control under it, then our part in the county's election with its own, then the other way
+/// to begin with its own. The controls shown are the ones the three are made with.
 pub(super) fn spawn(panel: &mut ChildSpawnerCommands) {
-    panel.spawn((ui::text("", 15.0, theme::PAPER), Told::Next));
-    for step in Step::ALL {
-        if step == Step::Campaign {
-            panel.spawn((ui::text("", 15.0, theme::PAPER), Told::County));
+    for told in [Told::Next, Told::County, Told::Beside] {
+        panel.spawn((ui::text("", 15.0, theme::PAPER), told));
+        for step in Step::ALL {
+            // A control takes no room until the screen names its step.
+            let mut place = lay_out::rank(0.0);
+            place.display = Display::None;
+            panel
+                .spawn((place, step, Under(told)))
+                .with_children(|place| {
+                    ui::button(place, step.caption(), step.action());
+                });
         }
-        if step == Step::Tenants {
-            panel.spawn((ui::text("", 15.0, theme::PAPER), Told::Beside));
-        }
-        panel
-            .spawn((lay_out::rank(0.0), step))
-            .with_children(|place| {
-                ui::button(place, step.caption(), step.action());
-            });
     }
 }
 
@@ -471,7 +520,7 @@ pub(super) fn spawn_stakes(panel: &mut ChildSpawnerCommands) {
 fn paint(
     scope: Scope,
     mut lines: Query<(&Told, &mut Text, &mut Node), Without<Step>>,
-    mut steps: Query<(&Step, &mut Node), Without<Told>>,
+    mut steps: Query<(&Step, &Under, &mut Node), Without<Told>>,
 ) {
     let ours = scope.client.view.as_ref().is_some_and(|view| {
         scope
@@ -489,24 +538,27 @@ fn paint(
     for (told, mut text, mut node) in &mut lines {
         let words = match told {
             Told::Stakes if ours => stakes(&scope.session),
-            Told::Next => next
-                .as_ref()
-                .map_or_else(String::new, |next| next.words.clone()),
-            Told::Beside => beside.clone().unwrap_or_default(),
-            Told::County => county
-                .as_ref()
-                .map_or_else(String::new, |(words, _)| words.clone()),
+            Told::Next => words_of(next.as_ref()),
+            Told::Beside => words_of(beside.as_ref()),
+            Told::County => words_of(county.as_ref()),
             Told::Stakes => String::new(),
         };
         show(&mut node, !words.is_empty());
         text.set_if_neq(Text::new(words));
     }
-    let step = next.and_then(|next| next.step);
-    for (own, mut node) in &mut steps {
-        let tenants = *own == Step::Tenants && beside.is_some();
-        let in_the_county = county.as_ref().is_some_and(|(_, leads)| leads == own);
-        show(&mut node, tenants || in_the_county || step == Some(*own));
+    for (own, under, mut node) in &mut steps {
+        let told = match under.0 {
+            Told::Beside => &beside,
+            Told::County => &county,
+            _ => &next,
+        };
+        let step = told.as_ref().and_then(|told| told.step);
+        show(&mut node, step == Some(*own));
     }
+}
+
+fn words_of(told: Option<&NextMove>) -> String {
+    told.map_or_else(String::new, |told| told.words.clone())
 }
 
 fn show(node: &mut Mut<Node>, shown: bool) {
@@ -519,3 +571,7 @@ fn show(node: &mut Mut<Node>, shown: bool) {
 pub(super) fn install(app: &mut App) {
     app.add_systems(Update, paint.in_set(ObserverSet::Paint));
 }
+
+#[cfg(test)]
+#[path = "home_screen_play_tests.rs"]
+mod play_tests;

@@ -994,6 +994,51 @@ fn a_lost_strike_says_why_the_landlord_could_wait(view: &mut OrganizerView) {
     }
 }
 
+/// The home screen says how a rent strike of ours ended before how another stands, and says one that was just called.
+fn our_rent_strike_leads_the_home_screen(view: &OrganizerView) {
+    let mut view = view.clone();
+    let told = |view: &OrganizerView| tenants::our_strike(view).expect("a strike of ours");
+    assert!(told(&view).starts_with("The rent strike at Linwood was lost"));
+    assert!(tenants::pause_message(&view)
+        .is_some_and(|text| text.starts_with("Play paused: The rent strike at Linwood was lost")));
+    view.landlords[0].strike_end = None;
+    assert!(told(&view).starts_with("RENT STRIKE at Dexter: 40 homes"));
+    assert_eq!(
+        tenants::pause_message(&view),
+        None,
+        "one that stands pauses nothing"
+    );
+    view.landlords[1].striking = 0;
+    assert_eq!(tenants::our_strike(&view), None);
+    view.receipts = vec![tenant_receipt(
+        &view,
+        OrganizerChoice::CallRentStrike { landlord: 8 },
+    )];
+    assert_eq!(
+        told(&view),
+        "We called a rent strike at Dexter. Its homes put their rent aside from this period on."
+    );
+}
+
+/// What the live period's receipt says of an act with tenants.
+fn tenant_receipt(view: &OrganizerView, choice: OrganizerChoice) -> OrganizerReceipt {
+    OrganizerReceipt {
+        receipt_id: [3; 32],
+        commitment_id: Some([4; 32]),
+        actor_id: view.actor_id,
+        period: view.period,
+        choice,
+        standing_work: false,
+        outcome: OrganizerOutcome::TenantsMet,
+        hours_spent: 2,
+        partner_actor_id: None,
+        partner_response: OrganizerPartnerResponse::NotRequested,
+        observation_ids: vec![],
+        contact_product_id: None,
+        time_use: vec![],
+    }
+}
+
 /// How a rent strike went leads the period's news, and the county's evictions are told after our own work. Both
 /// lead to the page of the landlords.
 #[test]
@@ -1061,26 +1106,15 @@ fn the_dispatch_tells_how_a_rent_strike_went_and_whom_landlords_put_out() {
         assert_eq!(super::presentation::choice_at(Some(&view), choice), named);
     }
     a_lost_strike_says_why_the_landlord_could_wait(&mut view);
+    our_rent_strike_leads_the_home_screen(&view);
     // The period we met a landlord's tenants says how large their committee is and what makes the landlord give way.
     view.landlords.truncate(1);
     view.landlords[0].strike_end = None;
     view.landlords[0].homes_to_win = Some(22);
-    let period = view.period;
-    view.receipts = vec![OrganizerReceipt {
-        receipt_id: [3; 32],
-        commitment_id: Some([4; 32]),
-        actor_id: view.actor_id,
-        period,
-        choice: OrganizerChoice::MeetTenants { landlord: 7 },
-        standing_work: false,
-        outcome: OrganizerOutcome::TenantsMet,
-        hours_spent: 2,
-        partner_actor_id: None,
-        partner_response: OrganizerPartnerResponse::NotRequested,
-        observation_ids: vec![],
-        contact_product_id: None,
-        time_use: vec![],
-    }];
+    view.receipts = vec![tenant_receipt(
+        &view,
+        OrganizerChoice::MeetTenants { landlord: 7 },
+    )];
     assert_eq!(
         tenants::news(&view).strikes,
         ["THE TENANTS' COMMITTEE at Linwood: 40 of 45 homes are in it, and this meeting's homes join next period. As things stand, the landlord has to give way if 22 homes hold back rent."]

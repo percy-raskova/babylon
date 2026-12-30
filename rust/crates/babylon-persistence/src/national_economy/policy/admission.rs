@@ -1259,6 +1259,8 @@ struct RawStocksByTrade {
     evidence_class: String,
     supplies_bps: BTreeMap<String, u64>,
     finished_bps: BTreeMap<String, u64>,
+    #[serde(default)]
+    supplies_of_bps: BTreeMap<String, u64>,
 }
 
 /// The figures of one mod file: the captured name and the rows it changes.
@@ -1370,12 +1372,12 @@ const MOST_STOCK_BPS: u64 = 130_000;
 /// stored good and no other.
 ///
 /// # Errors
-/// `Profile("stocks_by_trade")` for a trade missing, unknown or out of place, or a figure out of its bounds;
+/// `Profile("stocks_by_trade")` for a trade or a good missing, unknown or out of place, or a figure out of its bounds;
 /// `Evidence` for a table that is not `Derived`.
-fn stocks_by_trade(
-    raw: Option<RawStocksByTrade>,
-    mods: Vec<RawModFigures>,
+fn stocks(
+    (raw, mods): (Option<RawStocksByTrade>, Vec<RawModFigures>),
     trades: TradeSet,
+    goods: &BTreeMap<String, GameCommodity>,
 ) -> Result<Option<GameStocksByTrade>, Error> {
     let refused = || Error::Profile("stocks_by_trade".to_owned());
     let Some(raw) = with_mod_stocks(raw, mods)? else {
@@ -1406,18 +1408,31 @@ fn stocks_by_trade(
             Err(refused())
         }
     };
+    // A good with a figure of its own: one that keeps and is bought, and one period of it at the least.
+    let bought = |key: &String| goods.get(key).is_some_and(|good| good.cargo.is_some());
+    let range = StockTable::Supplies.least()..=MOST_STOCK_BPS;
+    if !raw
+        .supplies_of_bps
+        .iter()
+        .all(|(key, bps)| bought(key) && range.contains(bps))
+    {
+        return Err(refused());
+    }
     Ok(Some(GameStocksByTrade {
+        supplies_of_bps: raw.supplies_of_bps,
         supplies_bps: read(&raw.supplies_bps, StockTable::Supplies)?,
         finished_bps: read(&raw.finished_bps, StockTable::Finished)?,
     }))
 }
 
-/// The trades whose product is stored: food, resources, materials, consumer goods and machines.
-const MAKERS_OF_STORED_GOODS: [EconomicFunction; 5] = [
+/// The trades whose product is stored: food, resources, materials, consumer goods, copper, chips and machines.
+const MAKERS_OF_STORED_GOODS: [EconomicFunction; 7] = [
     EconomicFunction::Food,
     EconomicFunction::Extraction,
     EconomicFunction::Manufacturing,
     EconomicFunction::ConsumerGoods,
+    EconomicFunction::Copper,
+    EconomicFunction::Chips,
     EconomicFunction::CapitalGoods,
 ];
 
@@ -1468,6 +1483,8 @@ const PERIODS_PER_YEAR: u64 = 13;
 struct RawMarkets {
     foreign_procurement_bps: Option<u16>,
     import_bps: Option<BTreeMap<String, u16>>,
+    #[serde(default)]
+    import_origins: BTreeMap<String, BTreeMap<String, u16>>,
     place_services: Option<Vec<String>>,
     crossing_services: Option<Vec<String>>,
     country_services: Option<Vec<String>>,
@@ -1568,6 +1585,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         household_time,
         household_lifecycle: admit_optional(raw.household_lifecycle, RawHouseholdLifecycle::admit)?,
         markets,
+        stocks_by_trade: stocks((raw.stocks_by_trade, raw.mod_figures), trades, &commodities)?,
         equipment: equipment(raw.equipment, &commodities, trades)?,
         commodities,
         recipes,
@@ -1594,7 +1612,6 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         freight,
         economy_adjustment: economy_adjustment(raw.economy_adjustment.as_ref(), trades)?,
         mechanization: mechanization(raw.mechanization.take(), raw.economy_adjustment.as_ref())?,
-        stocks_by_trade: stocks_by_trade(raw.stocks_by_trade.take(), raw.mod_figures, trades)?,
         value_accounts: value_accounts(raw.value_accounts.take(), trades)?,
         pay_by_trade: pay_by_trade(raw.pay_by_trade.take(), trades)?,
         pay_fight_weighings: pay_fight_weighings(raw.economy_adjustment.as_ref()),
@@ -2296,7 +2313,7 @@ fn commodities(
     .into_iter()
     .collect();
     if trades == TradeSet::Twelve {
-        expected.extend(["consumer_goods", "leisure"]);
+        expected.extend(["consumer_goods", "leisure", "copper", "chips"]);
     }
     if raw.keys().map(String::as_str).collect::<BTreeSet<_>>() != expected {
         return Err(Error::Shape);
@@ -2309,16 +2326,13 @@ fn commodities(
         })
         .collect::<Result<_, Error>>()?;
     if trades == TradeSet::Twelve {
-        // Consumer goods are a good that keeps; leisure is a service of the period, of either
+        // Consumer goods, copper and chips are goods that keep; leisure is a service of the period, of either
         // stage. No other product is tied to a stage: a scenario may place a service in either.
         let kind_of = |key: &str| admitted.get(key).map(|commodity| &commodity.kind);
-        if !matches!(
-            kind_of("consumer_goods"),
-            Some(CommodityKind::Storable { .. })
-        ) {
-            return Err(Error::Profile(
-                "consumer_goods must be a storable good".into(),
-            ));
+        for good in ["consumer_goods", "copper", "chips"] {
+            if !matches!(kind_of(good), Some(CommodityKind::Storable { .. })) {
+                return Err(Error::Profile(format!("{good} must be a storable good")));
+            }
         }
         if !matches!(
             kind_of("leisure"),
@@ -2712,6 +2726,40 @@ fn paying_order(
     Ok(())
 }
 
+/// The regions a home buyer takes a stored good from, each at its part of what comes from abroad
+/// (`[markets.import_origins]`): the parts of a good add up to the whole. A good left out is taken from the one region
+/// its buyer's rotation gives.
+///
+/// # Errors
+/// `Profile("import_origins")` for a good that isn't bought abroad, a region with no name or no part, or parts that
+/// don't add up.
+fn import_origins(
+    raw: &BTreeMap<String, BTreeMap<String, u16>>,
+    imported: &BTreeMap<String, u16>,
+    goods: &BTreeMap<String, GameCommodity>,
+) -> Result<BTreeMap<String, BTreeMap<ForeignCounterpart, u16>>, Error> {
+    let refused = || Error::Profile("import_origins".to_owned());
+    raw.iter()
+        .map(|(good, rows)| {
+            let stored = goods.get(good).is_some_and(|good| good.cargo.is_some());
+            let whole: u32 = rows.values().copied().map(u32::from).sum();
+            if !stored || !imported.contains_key(good) || whole != 10_000 {
+                return Err(refused());
+            }
+            let parts = rows
+                .iter()
+                .map(|(region, bps)| {
+                    ForeignCounterpart::from_key(region)
+                        .filter(|_| *bps > 0)
+                        .map(|region| (region, *bps))
+                        .ok_or_else(refused)
+                })
+                .collect::<Result<_, _>>()?;
+            Ok((good.clone(), parts))
+        })
+        .collect()
+}
+
 fn markets(
     raw: &RawMarkets,
     trades: TradeSet,
@@ -2728,7 +2776,7 @@ fn markets(
         _ => return Err(Error::Shape),
     };
     let procurement = match (trades, raw.foreign_procurement_bps, &raw.import_bps) {
-        (TradeSet::Ten, Some(bps), None) => {
+        (TradeSet::Ten, Some(bps), None) if raw.import_origins.is_empty() => {
             if bps > 10_000 {
                 return Err(Error::Profile("market scope".to_owned()));
             }
@@ -2738,6 +2786,7 @@ fn markets(
             shares("import_bps", rows, goods, crossing)?;
             GameProcurement::ByProduct {
                 import_bps: rows.clone(),
+                origins: import_origins(&raw.import_origins, rows, goods)?,
             }
         }
         _ => return Err(Error::Shape),

@@ -1662,13 +1662,14 @@ artifacts:
     source_table: null
     generator: tools/make_national_cohort_reference_v2.py
     mode: register
-    rows: 66920
-    sha256: 09ff890974342878a98929adcca5de766fcc7aa54aae869d999827940eb34d12
+    rows: 67598
+    sha256: aa8fadade7eebc57129867e24e0291c10d9c83f36477d1f62c68a8b69de174b0
     home: src/babylon/data/reference/economy/national_cohort_reference_v2_2024.csv.gz
     material_relation: >-
-      Part of PER-371: the twelve-trade county cohort groups that stage 2's
-      native reader parses, in version 1's twelve columns. Members are the
-      151199 county leaf cells of the version 2 jobs basis, grouped by county,
+      Part of PER-371: the county cohort groups that stage 2's native reader
+      parses, in version 1's twelve columns. Members are the county leaf cells
+      of the version 2 jobs basis with the carved industries taken out of their
+      wider codes (151780 cells), grouped by county,
       trade and ownership; consumer goods and leisure and hospitality are
       groups of their own. Suppressed measures stay unknown, never zero.
       Admission allocates no workers, sites, recipes or money, and nothing
@@ -1678,8 +1679,8 @@ artifacts:
     source_table: null
     generator: tools/make_national_trade_pay.py
     mode: register
-    rows: 65065
-    sha256: c88289b106d37a723ab0756e5127b1f71fa665e2b92ba50873d3bc5ed0f03267
+    rows: 65743
+    sha256: dcf2c836434859f228977b8f4cad30072790c0981de0aeb5bf56046d69884bc8
     home: src/babylon/data/reference/economy/national_trade_pay_2024.csv.gz
     material_relation: >-
       Part of PER-371: rule O2 of the national opening. One row for each
@@ -1689,6 +1690,36 @@ artifacts:
       the county, its state, the nation, or the nation over all ownerships.
       Placed values are derived shares, never observations. Nothing hydrates a
       campaign, and the reader is babylon-persistence::national_trade_pay.
+  - name: national_carved_industries_2024
+    format: csv.gz
+    source_table: null
+    generator: tools/national_carved_industries.py
+    mode: register
+    rows: 755
+    sha256: a53bfc9022e0967194178303c492ac8f94b1fa587e0ed84760f799ec91a8886a
+    home: src/babylon/data/reference/economy/national_carved_industries_2024.csv.gz
+    material_relation: >-
+      Part of PER-405 (the land and raw materials design): the six-digit 2024
+      QCEW rows of the industries the version 3 function mapping carves out of
+      a wider code, one row for each county and code: copper, nickel, lead and
+      zinc mines, smelters of nonferrous metals but aluminum, and copper mills.
+      Counts the bureau withholds are the reference release's fills and are
+      marked. The cohort and pay tables take these out of the version 2 basis,
+      so every county keeps its totals. Nothing hydrates a campaign.
+  - name: national_carved_accounts_2024
+    format: csv.gz
+    source_table: null
+    generator: tools/national_carved_accounts.py
+    mode: register
+    rows: 724
+    sha256: db7c40a67efa3b1961049b8e455d13e4f6220f7a2f7aaeeb40b7d25170a67215
+    home: src/babylon/data/reference/economy/national_carved_accounts_2024.csv.gz
+    material_relation: >-
+      Part of PER-405: the use, supply, industry and jobs blocks of the
+      twelve-trade accounts with copper as a trade of its own, by the shares of
+      the 2017 detail use table and the Geological Survey's 2024 figures
+      (contracts/national_carved_accounts_v1.json). Every block keeps its
+      total. The opening's builder reads it.
   - name: county_land_cover_2024
     format: csv.gz
     source_table: null
@@ -1760,7 +1791,7 @@ artifacts:
     generator: rust/crates/babylon-persistence/tests/national_opening_census.rs
     mode: register
     rows: 187
-    sha256: 78ed342d6a5d9dc2f75ca56e423fe356c057504c0d3c9f3f5ccc386b2de14e65
+    sha256: 988b28949304536573a04835600e2840277f517bb1b34f3daf6f0ef52708166f
     home: src/babylon/data/reference/economy/national_opening_census_v13.json.gz
     material_relation: >-
       Part of PER-371: the persons, jobs and wages of the twelve-trade opening,

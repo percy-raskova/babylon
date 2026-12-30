@@ -25,7 +25,7 @@ ReferenceBuildError = county.ReferenceBuildError
 F = Fraction
 M = 10**6
 ECONOMY_DIR = ROOT / "src/babylon/data/reference/economy"
-ACCOUNTS = ECONOMY_DIR / "national_trade_accounts_2024.csv.gz"
+ACCOUNTS = ECONOMY_DIR / "national_carved_accounts_2024.csv.gz"
 CENSUS = ECONOMY_DIR / "national_opening_census_v13.json.gz"
 
 # ---- a hand economy ---------------------------------------------------------------------
@@ -333,8 +333,10 @@ def test_the_weights_follow_the_policy_order() -> None:
     assert sorted(r.TRADES) == [
         "business_services",
         "capital_goods",
+        "chips",
         "construction_housing",
         "consumer_goods",
+        "copper",
         "distribution_transport",
         "energy_utilities",
         "extraction",

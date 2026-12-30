@@ -181,6 +181,8 @@ const fn trade_kind(function: EconomicFunction) -> usize {
         EconomicFunction::CapitalGoods
         | EconomicFunction::ConstructionHousing
         | EconomicFunction::ConsumerGoods
+        | EconomicFunction::Chips
+        | EconomicFunction::Copper
         | EconomicFunction::EnergyUtilities
         | EconomicFunction::Extraction
         | EconomicFunction::Food

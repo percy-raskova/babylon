@@ -14,13 +14,13 @@ pub(super) const MAPPING_SHA256: [u8; 32] = [
     108, 164, 227, 76, 22, 116, 4, 66, 44, 34, 192, 125,
 ];
 
-pub(super) const DOCUMENT_V2: &[u8] = include_bytes!(concat!(
+pub(super) const DOCUMENT_V3: &[u8] = include_bytes!(concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../../contracts/national_qcew_function_mapping_v2.json"
+    "/../../../contracts/national_qcew_function_mapping_v3.json"
 ));
-pub(super) const MAPPING_V2_SHA256: [u8; 32] = [
-    139, 95, 34, 217, 121, 184, 43, 15, 168, 8, 189, 21, 121, 254, 235, 120, 39, 151, 104, 238,
-    217, 21, 171, 95, 137, 0, 165, 130, 13, 133, 28, 60,
+pub(super) const MAPPING_V3_SHA256: [u8; 32] = [
+    30, 221, 76, 198, 5, 252, 187, 24, 73, 178, 244, 220, 145, 193, 179, 77, 87, 250, 85, 58, 122,
+    112, 158, 145, 85, 168, 230, 51, 185, 208, 2, 225,
 ];
 
 /// What one trade set pins: its contract, its functions, its member codes (with 99) and its mapping digest.
@@ -39,10 +39,10 @@ const fn mapping_pins(set: TradeSet) -> MappingPins {
             sha256: MAPPING_SHA256,
         },
         TradeSet::Twelve => MappingPins {
-            contract: "NationalQcewFunctionMappingV2",
-            functions: 12,
-            codes: 64,
-            sha256: MAPPING_V2_SHA256,
+            contract: "NationalQcewFunctionMappingV3",
+            functions: 14,
+            codes: 68,
+            sha256: MAPPING_V3_SHA256,
         },
     }
 }
@@ -73,7 +73,7 @@ impl FunctionMapping {
         Self::decode_pinned(
             match set {
                 TradeSet::Ten => DOCUMENT,
-                TradeSet::Twelve => DOCUMENT_V2,
+                TradeSet::Twelve => DOCUMENT_V3,
             },
             set,
         )

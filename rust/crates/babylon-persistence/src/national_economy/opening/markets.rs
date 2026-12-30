@@ -877,7 +877,7 @@ fn producers(
                         buyer: actor.site_id,
                         key,
                         required,
-                        target_bps: builder.policy.supplies_target_bps(actor.function),
+                        target_bps: builder.policy.supplies_target_bps(actor.function, key),
                     },
                 )?,
                 CommodityKind::PeriodService { .. } => {
@@ -1172,7 +1172,7 @@ pub(super) fn foreign_share_bps(
             .and_then(|good| good.cargo)
             .map(|_| *bps)
             .ok_or(NationalOpeningError::Policy),
-        GameProcurement::ByProduct { import_bps } => {
+        GameProcurement::ByProduct { import_bps, .. } => {
             let export = match location {
                 EconomicLocation::County(_) => None,
                 EconomicLocation::Foreign(counterpart) => Some(

@@ -982,7 +982,7 @@ fn source_stocks(
             let units = if key == "resource_deposit" {
                 needed.checked_mul(policy.resource_reserve_output_periods)
             } else {
-                policy::stock_for(needed, policy.supplies_target_bps(trade))
+                policy::stock_for(needed, policy.supplies_target_bps(trade, key))
             };
             stocks.push(source_stock(
                 good,

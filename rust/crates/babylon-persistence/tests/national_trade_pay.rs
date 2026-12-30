@@ -13,8 +13,8 @@ fn the_committed_pay_table() {
     let cohorts =
         national_cohorts::national_cohort_reference_v2().expect("the twelve-trade cohorts load");
     let counties = national_counties::national_county_reference().expect("the county table loads");
-    assert_eq!(pay.rows().len(), 65_065);
-    assert_eq!(cohorts.admitted_cohorts().count(), 65_065);
+    assert_eq!(pay.rows().len(), 65_743);
+    assert_eq!(cohorts.admitted_cohorts().count(), 65_743);
     for group in cohorts.admitted_cohorts() {
         assert!(pay.row(group.key()).is_some(), "{:?}", group.key());
     }

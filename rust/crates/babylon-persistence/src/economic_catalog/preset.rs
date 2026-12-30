@@ -159,7 +159,7 @@ fn national_input(
             let bytes = match kind {
                 Kind::NationalGamePolicy => defines.unwrap_or(shipped),
                 Kind::NationalCohorts if twelve => crate::national_cohorts::ARTIFACT_V2,
-                Kind::CohortFunctionMapping if twelve => crate::national_cohorts::MAPPING_V2,
+                Kind::CohortFunctionMapping if twelve => crate::national_cohorts::MAPPING_V3,
                 _ => shipped,
             };
             SourceArtifact::capture(kind, bytes.to_vec())

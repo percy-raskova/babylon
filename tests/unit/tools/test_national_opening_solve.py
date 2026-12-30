@@ -20,7 +20,7 @@ import national_opening_solve as s  # type: ignore[import-not-found]  # noqa: E4
 ReferenceBuildError = county.ReferenceBuildError
 F = Fraction
 ECONOMY_DIR = ROOT / "src/babylon/data/reference/economy"
-ACCOUNTS = ECONOMY_DIR / "national_trade_accounts_2024.csv.gz"
+ACCOUNTS = ECONOMY_DIR / "national_carved_accounts_2024.csv.gz"
 CENSUS = ECONOMY_DIR / "national_opening_census_v13.json.gz"
 
 FOOD, CAP, HS, SHOP, PUB = (
@@ -695,6 +695,48 @@ def test_machines_are_netted() -> None:
     cut, census, settings, economy = _machines_world(45)
     with pytest.raises(ReferenceBuildError, match=r"^machines_netted: equipment$"):
         s.quantities(cut, census, settings, economy)
+
+
+ORE = "extraction"
+
+
+def test_a_material_sold_abroad_leaves_the_rest_to_the_workplaces() -> None:
+    """Its makers' output and the imports are used at home, but for what is sent abroad; households buy none."""
+    economy = replace(
+        economy_of((FOOD, ORE, CAP), {FOOD: "food", ORE: "resources", CAP: "equipment"}),
+        extraction_trade=None,
+        storable=frozenset({"food", "resources", "equipment"}),
+        material_trades=frozenset({ORE}),
+    )
+    cut, census, settings, _ = _machines_world(15)
+    trade = census.trades[FOOD]
+    cut = replace(
+        cut,
+        inputs={ORE: {CAP: F(30)}},
+        exports={**cut.exports, ORE: F(12)},
+        import_share={**cut.import_share, ORE: F(1, 5)},
+        domestic_output={**cut.domestic_output, ORE: F(40)},
+        accounts_payroll={**cut.accounts_payroll, ORE: F(1)},
+        accounts_jobs={**cut.accounts_jobs, ORE: 10},
+        accounts_margin={**cut.accounts_margin, ORE: F(1, 10)},
+    )
+    region = census.abroad["r1"]
+    census = replace(
+        census,
+        trades={**census.trades, ORE: trade},
+        abroad={"r1": replace(region, wage_micros={**region.wage_micros, ORE: 10**6})},
+        firm_assignment={**census.firm_assignment, ("resources", "r1", CAP): 10},
+    )
+    settings = replace(
+        settings,
+        crossing=frozenset({"equipment", "resources"}),
+        import_origins={},
+    )
+    q = s.quantities(cut, census, settings, economy)
+    assert q.imports[ORE] == 10  # 40 x 0.2 / 0.8
+    assert abs(q.final[ORE] - 12) < F(1, 10**6)  # sent abroad: 12 of the 40 made
+    used = q.coefficients[ORE][CAP] * q.output[CAP]
+    assert 0 <= 38 - used < F(1, 10**6)
 
 
 def _wear_world() -> tuple[s.Quantities, r.Settings, r.Economy]:

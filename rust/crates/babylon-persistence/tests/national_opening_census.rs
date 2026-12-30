@@ -18,7 +18,7 @@ mod opening_census;
 use opening_census::{MAX_GZ_BYTES, MAX_JSON_BYTES};
 
 /// The sha256 of the census text (never of the gzipped file): the builder names the census by it.
-const CENSUS_TEXT_SHA256: &str = "1971ebde3dabe477ca2d6bb45bc64e4fcdbdf2fddcc36f632a107c66695b2e97";
+const CENSUS_TEXT_SHA256: &str = "b5be131290cb42e8d6eeafb155a63d07ac76caa15f1c4323590fe53a20b39e33";
 
 const SCENARIO: &str = include_str!("../../../../content/scenarios/national-rebuilt/defines.toml");
 

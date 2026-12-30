@@ -74,6 +74,8 @@ _LABELS: Final[Mapping[str, tuple[str, str]]] = {
     "housing": ("Housing for one household for a day", "household-day housing"),
     "resources": ("A minute of extraction's output", "extraction minute"),
     "equipment": ("One machine", "machine"),
+    "copper": ("A day's food's worth of copper", "copper bundle"),
+    "chips": ("A day's food's worth of chips", "chip bundle"),
 }
 # A day's food's worth: the fixture's label with this suffix, and a unit label of its own.
 _DAYS_FOOD: Final[Mapping[str, str]] = {

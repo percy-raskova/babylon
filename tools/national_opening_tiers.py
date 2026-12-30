@@ -195,6 +195,11 @@ def _trade_of(economy: Economy) -> dict[str, str]:
     return {product: trade for trade, product in economy.product.items()}
 
 
+def _beyond_households(economy: Economy) -> frozenset[str | None]:
+    """The trades whose product no household wants: machines, ore and fuel, and the trades of one material."""
+    return economy.material_trades | {economy.capital_trade, economy.extraction_trade}
+
+
 class _Prices:
     """An account's own price of each product, by its sellers (decision 2)."""
 
@@ -204,7 +209,7 @@ class _Prices:
         self.regions: dict[str, Mapping[str, int]] = {}
         shop = economy.shop_trade
         self.shop_wage = half_up(o.quantities.wage[shop] * MICROS) if shop is not None else 0
-        out_of_reach = {economy.capital_trade, economy.extraction_trade}
+        out_of_reach = _beyond_households(economy)
         self.products = tuple(
             product for product in sorted(w.products) if self.trade_of[product] not in out_of_reach
         )
@@ -823,7 +828,7 @@ def national_prices(o: Opening, w: Written, economy: Economy) -> dict[str, Fract
         if (
             shop is not None
             and product in economy.shop_goods
-            and trade not in (economy.capital_trade, economy.extraction_trade)
+            and trade not in _beyond_households(economy)
             and w.products[product].handling is None
         ):
             # A shop good with no handling block has no shop price to post: refused, never passed
@@ -832,7 +837,7 @@ def national_prices(o: Opening, w: Written, economy: Economy) -> dict[str, Fract
     shop_wage = half_up(q.wage[shop] * MICROS) if shop is not None else 0
     for product, trade in sorted(trade_of.items()):
         made = w.products[product]
-        if trade in (economy.capital_trade, economy.extraction_trade):
+        if trade in _beyond_households(economy):
             continue
         if shop is not None and product in economy.shop_goods and made.handling is not None:
             res = q.final[trade] - o.exports.get(trade, _ZERO)
@@ -856,7 +861,7 @@ def households_buy(o: Opening, w: Written, economy: Economy) -> dict[str, Fracti
     q = o.quantities
     out: dict[str, Fraction] = {}
     for product, trade in sorted(_trade_of(economy).items()):
-        if trade in (economy.capital_trade, economy.extraction_trade, economy.public_trade):
+        if trade in {*_beyond_households(economy), economy.public_trade}:
             continue
         res = q.final[trade] - o.exports.get(trade, _ZERO)
         if res <= 0:
@@ -870,7 +875,7 @@ def households_spending(o: Opening, economy: Economy) -> dict[str, Fraction]:
     q = o.quantities
     out: dict[str, Fraction] = {}
     for product, trade in sorted(_trade_of(economy).items()):
-        if trade in (economy.capital_trade, economy.extraction_trade, economy.public_trade):
+        if trade in {*_beyond_households(economy), economy.public_trade}:
             continue
         res = q.final[trade] - o.exports.get(trade, _ZERO)
         value = o.household_purchases[trade]
@@ -1002,9 +1007,12 @@ def whole_contents(
             raise _fail("tiers_unsolved", f"whole units: {product}")
         for (kind, _), units in zip(rows, best[2], strict=True):
             (comfort if kind == "comfort" else luxury)[product] = units
-    if not _tier_money_holds(problem, comfort, luxury):
+    for reach in (0, 1):
+        off = max(_off_demand(problem, comfort, luxury, demand).values())
+        if _tier_money_holds(problem, comfort, luxury) and off <= _GAP:
+            break
         comfort, luxury = _swap_one_product(
-            problem, (comfort_x, luxury_x), (comfort, luxury), demand
+            problem, (comfort_x, luxury_x), (comfort, luxury), demand, reach
         )
     return (
         {p: int(v) for p, v in comfort.items()},
@@ -1042,34 +1050,59 @@ def _tier_money_holds(
     return not _tiers_out(problem, comfort, luxury)
 
 
+_GAP: Final = Fraction(1, 100)  # how far a tier's money or a product's bought units may be off
+
+
+def _off_demand(
+    problem: TierProblem,
+    comfort: Mapping[str, Fraction],
+    luxury: Mapping[str, Fraction],
+    demand: Mapping[str, Fraction],
+) -> dict[str, Fraction]:
+    """How far each product's bought units are off its `D`, as a share of `D`."""
+    bought = _units_at(problem, comfort, luxury)
+    return {p: abs(bought.get(p, _ZERO) / d - 1) for p, d in demand.items() if d != 0}
+
+
 def _swap_one_product(
     problem: TierProblem,
     exact: tuple[Mapping[str, Fraction], Mapping[str, Fraction]],
     whole: tuple[dict[str, Fraction], dict[str, Fraction]],
     demand: Mapping[str, Fraction],
+    reach: int = 0,
 ) -> tuple[dict[str, Fraction], dict[str, Fraction]]:
     """Decision 9's choice is made product by product, so its whole units can leave a tier's money
-    over 1% off its size by the rounding alone (ADR510). Then one product takes another of its own
-    floor and ceiling pairs: of those that put both tiers back in bounds, the one whose bought units
-    are nearest `D` as a share of `D`; a tie goes to the earlier product and then to more units.
-    With none, the contents stand and the check refuses them."""
+    over 1% off its size by the rounding alone (ADR510), or a product's bought units over 1% off
+    `D`, because what the others round away goes to it. Then one product takes another of its own
+    floor and ceiling pairs: of those that put both tiers back in bounds, the one that leaves the
+    bought units of every product nearest its `D`, by the product furthest off as a share of its
+    `D`, for what one product takes another's buyers no longer spend there; a tie goes to the
+    product's own units, then to the earlier product and then to more units. With `reach`, a pair
+    may lie that many units below the floor or above the ceiling: a unit of housing is 2% of what
+    is bought, so no floor and ceiling need come within 1%. With none, the contents stand and the
+    check refuses them."""
     comfort, luxury = whole
-    best: tuple[Fraction, int, Fraction, tuple[Fraction, Fraction]] | None = None
+    best: tuple[Fraction, Fraction, int, Fraction, tuple[Fraction, Fraction]] | None = None
     chosen: tuple[dict[str, Fraction], dict[str, Fraction]] = whole
     for at, product in enumerate(problem.shape.order):
         wanted = demand.get(product, _ZERO)
         if product not in exact[0] or product not in exact[1] or wanted == 0:
             continue
         ends = [
-            sorted({Fraction(math.floor(row[product])), Fraction(math.ceil(row[product]))})
+            [
+                Fraction(n)
+                for n in range(
+                    max(math.floor(row[product]) - reach, 0), math.ceil(row[product]) + reach + 1
+                )
+            ]
             for row in exact
         ]
         for pair in _product(ends):
             trial = ({**comfort, product: pair[0]}, {**luxury, product: pair[1]})
             if not _tier_money_holds(problem, *trial):
                 continue
-            bought = _units_at(problem, *trial).get(product, _ZERO)
-            score = (abs(bought / wanted - 1), at, -sum(pair, _ZERO), (pair[0], pair[1]))
+            off = _off_demand(problem, *trial, demand)
+            score = (max(off.values()), off[product], at, -sum(pair, _ZERO), (pair[0], pair[1]))
             if best is None or score < best:
                 best, chosen = score, trial
     return chosen

@@ -20,9 +20,9 @@ import national_opening_recut as r  # type: ignore[import-not-found]  # noqa: E4
 ReferenceBuildError = county.ReferenceBuildError
 
 ECONOMY_DIR = ROOT / "src/babylon/data/reference/economy"
-ACCOUNTS = ECONOMY_DIR / "national_trade_accounts_2024.csv.gz"
+ACCOUNTS = ECONOMY_DIR / "national_carved_accounts_2024.csv.gz"
 CENSUS = ECONOMY_DIR / "national_opening_census_v13.json.gz"
-CENSUS_TEXT_SHA256 = "1971ebde3dabe477ca2d6bb45bc64e4fcdbdf2fddcc36f632a107c66695b2e97"
+CENSUS_TEXT_SHA256 = "b5be131290cb42e8d6eeafb155a63d07ac76caa15f1c4323590fe53a20b39e33"
 
 FOOD, CAPITAL, HS, SHOP, PUBLIC = (
     "food",
@@ -215,14 +215,19 @@ def test_the_import_shares_of_the_committed_table() -> None:
     bps = {trade: (share * 10_000).__floor__() for trade, share in cut.import_share.items()}
     assert bps["food"] == 1_102
     assert bps["extraction"] == 2_294
-    assert bps["manufacturing"] == 2_221
+    assert bps["manufacturing"] == 2_205
+    # Copper brought in, less copper sent out, is 45 of every 100 used (USGS, 2024).
+    assert bps["copper"] == 4_500
+    assert bps["chips"] == 3_326
     assert bps["consumer_goods"] == 4_277
-    assert bps["capital_goods"] == 4_104
+    assert bps["capital_goods"] == 4_154
     assert bps["business_services"] == 233
     for trade in r.TRADES:
         if trade not in {
             "food",
             "extraction",
+            "copper",
+            "chips",
             "manufacturing",
             "consumer_goods",
             "capital_goods",
@@ -328,8 +333,8 @@ def test_the_committed_census_is_read() -> None:
     assert len(first.places) == 187
     assert [place.label for place in first.places] == sorted(place.label for place in first.places)
     assert sum(place.public_persons_served for place in first.places) == 334_922_499
-    assert sum(place.public_machines for place in first.places) == 243_842
-    assert sum(t.payroll_micros for t in first.trades.values()) == 824_609_360_659_708_640
+    assert sum(place.public_machines for place in first.places) == 243_841
+    assert sum(t.payroll_micros for t in first.trades.values()) == 824_552_091_929_254_880
     assert first.trades["distribution_transport"].machines == 0
     wayne = next(place for place in first.places if place.label == "26163")
     assert wayne.state == "26" and wayne.hub == "26163" and wayne.label == "26163"

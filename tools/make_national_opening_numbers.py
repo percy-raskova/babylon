@@ -115,6 +115,8 @@ PRODUCT_ORDER: Final[tuple[str, ...]] = (
     "public_provision",
     "consumer_goods",
     "leisure",
+    "copper",
+    "chips",
 )
 TRADE_ORDER: Final[tuple[str, ...]] = (
     "food",
@@ -128,6 +130,8 @@ TRADE_ORDER: Final[tuple[str, ...]] = (
     "public_provisioning",
     "consumer_goods",
     "leisure_hospitality",
+    "copper",
+    "chips",
 )
 # The six needs, in the fixture's order: (good, basis, units a basis).
 NEED_ROWS: Final[tuple[tuple[str, str], ...]] = (

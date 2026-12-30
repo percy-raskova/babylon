@@ -115,7 +115,7 @@ const V1_MAPPING: &[u8] = include_bytes!(concat!(
 ));
 const V2_MAPPING: &[u8] = include_bytes!(concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../../contracts/national_qcew_function_mapping_v2.json"
+    "/../../../contracts/national_qcew_function_mapping_v3.json"
 ));
 
 #[test]
@@ -123,15 +123,15 @@ fn the_v2_table_decodes_with_its_own_pins() {
     let reference = national_cohorts::national_cohort_reference_v2()
         .expect("the twelve-trade cohort table decodes");
     assert_eq!(reference.trades(), TradeSet::Twelve);
-    assert_eq!(reference.groups().len(), 66_920);
-    assert_eq!(reference.admitted_cohorts().count(), 65_065);
+    assert_eq!(reference.groups().len(), 67_598);
+    assert_eq!(reference.admitted_cohorts().count(), 65_743);
     assert_eq!(
         reference
             .groups()
             .iter()
             .map(|row| row.members().len())
             .sum::<usize>(),
-        151_199
+        151_780
     );
     assert!(reference
         .admitted_cohorts()
@@ -155,11 +155,11 @@ fn the_v2_table_decodes_with_its_own_pins() {
     };
     assert_eq!(
         hex(reference.artifact_sha256()),
-        "09ff890974342878a98929adcca5de766fcc7aa54aae869d999827940eb34d12"
+        "aa8fadade7eebc57129867e24e0291c10d9c83f36477d1f62c68a8b69de174b0"
     );
     assert_eq!(
         hex(reference.function_mapping_sha256()),
-        "8b5f22d979b82b0fa808bd1579feeb78279768eed915ab5f8900a5820d851c3c"
+        "1edd4cc605fcbb1849b2f4dc91c1b34d57fa553a7a709e9155a8e633b9d002e1"
     );
     // Version 1 keeps its meaning.
     let ten = national_cohorts::national_cohort_reference().expect("the ten-trade table decodes");

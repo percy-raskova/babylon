@@ -1,7 +1,7 @@
 {
   "contract": "CountyIndustriesV1",
   "issue": "PER-405",
-  "note": "The industries a county page names, each within one of the game's twelve trades. Data centers and hosting offices are one code in the source: no public count tells the halls from the offices. 'lines' marks the ones that carry power, gas and water: a page lists them after the mines, mills and plants.",
+  "note": "The industries a county page names, each within one of the game's trades, or with most of its jobs there (smelters and copper mills are the copper trade, the other works beside them manufacturing). Data centers and hosting offices are one code in the source: no public count tells the halls from the offices. 'lines' marks the ones that carry power, gas and water: a page lists them after the mines, mills and plants.",
   "industries": [
     {
       "key": "iron_mines",
@@ -14,7 +14,7 @@
     {
       "key": "copper_mines",
       "label": "Copper, nickel, lead and zinc mines",
-      "trade": "extraction",
+      "trade": "copper",
       "naics": [
         "212230"
       ]
@@ -167,7 +167,7 @@
     {
       "key": "chips",
       "label": "Computer chip plants",
-      "trade": "capital_goods",
+      "trade": "chips",
       "naics": [
         "334413"
       ]

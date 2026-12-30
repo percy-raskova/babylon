@@ -18,12 +18,12 @@ pub(crate) const ARTIFACT: &[u8] = include_bytes!(concat!(
 
 const MAX_COMPRESSED_BYTES: usize = 2_097_152;
 const MAX_CSV_BYTES: usize = 8_388_608;
-const ROW_COUNT: usize = 65_065;
+const ROW_COUNT: usize = 65_743;
 
 // Exact deterministic gzip digest recorded by the source builder.
 pub(crate) const ARTIFACT_SHA256: [u8; 32] = [
-    200, 130, 137, 177, 6, 211, 122, 114, 58, 176, 117, 110, 81, 39, 177, 247, 31, 166, 101, 226,
-    185, 43, 165, 8, 115, 211, 188, 94, 208, 240, 50, 103,
+    220, 242, 200, 54, 67, 72, 89, 242, 40, 151, 123, 143, 76, 173, 48, 7, 39, 144, 192, 152, 29,
+    224, 174, 181, 191, 86, 4, 109, 105, 136, 75, 200,
 ];
 
 static REFERENCE: OnceLock<Result<NationalTradePayReference, Error>> = OnceLock::new();

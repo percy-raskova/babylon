@@ -72,6 +72,11 @@ RECIPES: dict[str, tuple[int, int, dict[str, int], int | None]] = {
     "leisure_hospitality": (16, 160, {"food": 2}, 500),
 }
 PRODUCT_OF = r.TWELVE.product
+# Each trade of one material (copper, ...) taken out of the twelve: one hand price and recipe serve all.
+MATERIALS = tuple(PRODUCT_OF[t] for t in r.TRADES if t in r.TWELVE.material_trades)
+for material in MATERIALS:
+    PRODUCTS[material] = ("storable", 4_000_000, 5_000, None)
+    RECIPES[material] = (8, 16, {"resources": 1}, 300)
 
 
 def hand_written(*, rate: int = 1500, fund: int = 800, wage_rate: int | None = None) -> u.Written:
@@ -111,6 +116,7 @@ def hand_written(*, rate: int = 1500, fund: int = 800, wage_rate: int | None = N
             "consumer_goods": 400,
             "equipment": 0,
             "business_services": 700,
+            **dict.fromkeys(MATERIALS, 4500),
         },
         batch_hours_lost={},
         demand_moved={},
@@ -164,7 +170,11 @@ def hand_regions(scale: int | None = None) -> dict[str, ab.RegionOpening]:
     for index, key in enumerate(sorted(REGION_KEYS)):
         out[key] = ab.RegionOpening(
             key=key,
-            function_weights_bps=(1000, 500, 800, 500, 1000, 700, 700, 1000, 1000, 500, 1800, 500),
+            function_weights_bps=(
+                *(1000, 500, 800, 500, 1000, 700, 700, 1000, 1000, 500, 1800),
+                *(10 for _ in MATERIALS),
+                500 - 10 * len(MATERIALS),
+            ),
             export_bps=dict.fromkeys(goods, 100 + index),
             money_per_person_micros=1_000_000,
             sales_micros=10,
@@ -236,14 +246,16 @@ def test_the_template_has_every_marker() -> None:
 
 def test_the_template_facts_are_the_retired_fixtures() -> None:
     lines = sorted(
-        line for line in TEMPLATE_TEXT.split("\n") if line.startswith(("#@fact ", "#@cargo "))
+        line
+        for line in TEMPLATE_TEXT.split("\n")
+        if line.startswith(("#@fact ", "#@cargo ")) and line.split()[1] not in MATERIALS
     )
     assert len(lines) == 17
     assert hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest() == FACT_LINES_SHA256
     facts = mk.template_facts(TEMPLATE_TEXT)
     # Every product has its labels; the deposit has no price; a service has no grams.
     assert set(facts.labels) == set(facts.prices) | {"resource_deposit"}
-    storable = {"consumer_goods", "equipment", "food", "materials", "resources"}
+    storable = {"consumer_goods", "equipment", "food", "materials", "resources", *MATERIALS}
     assert set(facts.grams) == storable | {"resource_deposit"}
     assert set(mk.template_cargo(TEMPLATE_TEXT)) == storable
 
@@ -344,8 +356,9 @@ def test_render_writes_integers_only() -> None:
         "resource_deposit",
         "resources",
         "utility",
+        *MATERIALS,
     }
-    assert set(document["process"]) == {
+    assert set(document["process"]) - r.TWELVE.material_trades == {
         "business_services",
         "capital_goods",
         "construction_housing",
@@ -416,7 +429,7 @@ def test_render_writes_the_keys_of_the_rulings() -> None:
     assert document["equipment"]["life_periods_per_year"] == 13
     assert lives.keys() == document["equipment"]["workers_per_machine"].keys()
     assert lives["food"] == {"asset_class": "20.4", "class_life_years": 12}
-    assert len(document["equipment"]["workers_per_machine"]) == 11
+    assert len(document["equipment"]["workers_per_machine"]) == 11 + len(MATERIALS)
     assert [n["good"] for n in document["household_needs"]] == [g for g, _ in mk.NEED_ROWS]
     assert [n["units_per_basis"] for n in document["household_needs"]] == [28] * 5 + [1]
 

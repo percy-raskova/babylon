@@ -133,6 +133,8 @@ def test_subtree_follows_the_parent_code() -> None:
     assert pay.subtree("336", leaves) == ("3361", "3363")
     assert pay.subtree("31-33", leaves) == ("3361", "3363", "333", "3122", "3121")
     assert pay.subtree("115", leaves) == ("1151",)
+    # A carved six-digit industry is under its parent too, or its jobs would be placed twice.
+    assert pay.subtree("334", ("3341", "3344", "334413", "3351")) == ("3341", "3344", "334413")
     assert pay.subtree("11", leaves) == ("1151", "111")
     assert pay.subtree("10", leaves) == tuple(leaves)
 
@@ -223,6 +225,9 @@ def test_the_committed_pay_table() -> None:
     assert {r[5] for r in rows} <= set(pay.JOBS_RULES)
     assert {r[6] for r in rows} <= set(pay.WAGE_RULES)
     assert all(int(r[7]) > 0 and int(r[8]) > 0 for r in rows)
+    # Carving a trade out of another moves jobs and pay between them and adds none: the twelve trades' own totals.
+    assert abs(sum(int(r[3]) for r in rows) - 148_902_211) < 20
+    assert abs(sum(int(r[4]) for r in rows) - 11_046_012_000_000) < 1_000_000
     (wayne,) = [r for r in rows if r[:3] == [COUNTY, "consumer_goods", "5"]]
     assert int(wayne[3]) >= 53_000
     assert wayne[6] == "county"

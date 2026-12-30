@@ -163,11 +163,12 @@ fn parse_member(
     let disclosure = match fields[1] {
         "P" => QcewDisclosure::Published,
         "N" => QcewDisclosure::Suppressed,
+        "D" => QcewDisclosure::Carved,
         _ => return Err(Error::Disclosure),
     };
     let annual_average_establishments = integer(fields[2])?;
     let values = match disclosure {
-        QcewDisclosure::Published => {
+        QcewDisclosure::Published | QcewDisclosure::Carved => {
             if fields[3..].iter().any(|field| field.is_empty()) {
                 return Err(Error::Disclosure);
             }

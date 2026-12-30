@@ -18,6 +18,7 @@ import make_national_cohort_reference as cohort  # type: ignore[import-not-found
 import make_national_cohort_reference_v2 as builder  # type: ignore[import-not-found]  # noqa: E402
 import make_national_qcew_function_basis as basis  # type: ignore[import-not-found]  # noqa: E402
 import make_national_qcew_function_basis_v2 as v2  # type: ignore[import-not-found]  # noqa: E402
+import national_carved_industries as carved  # type: ignore[import-not-found]  # noqa: E402
 
 
 def source_row(
@@ -78,7 +79,7 @@ def test_restaurants_join_leisure() -> None:
 
 
 def test_the_committed_v2_cohorts() -> None:
-    mapping = v2.load_mapping_v2()
+    mapping = carved.load_mapping_v3()
     path, meta_path = builder.ARTIFACT_OUT, builder.METADATA_OUT
     assert path.stat().st_size < 2_097_152
     raw = gzip.decompress(path.read_bytes())
@@ -90,7 +91,7 @@ def test_the_committed_v2_cohorts() -> None:
     with gzip.open(cohort.ARTIFACT_OUT, "rt", newline="") as stream:
         assert header == next(csv.reader(stream))
     assert tuple(header) == cohort.COLUMNS
-    assert {r[1] for r in rows if r[1]} == set(v2.FUNCTION_IDS_V2)
+    assert {r[1] for r in rows if r[1]} == set(carved.FUNCTION_IDS_V3)
     members = 0
     for row in rows:
         assert int(row[4]) <= 13
@@ -99,7 +100,7 @@ def test_the_committed_v2_cohorts() -> None:
         members += len(parts)
         for member in parts:
             assert member.split("~")[0] in mapping.source_codes
-    assert members == 151_199
+    assert members == 151_780
     (wayne,) = [r for r in rows if r[:3] == ["26163", "consumer_goods", "5"]]
     assert 53_000 <= int(wayne[7]) < 54_000
 
@@ -128,7 +129,7 @@ def test_the_committed_v2_cohorts() -> None:
     )
     assert (
         metadata["sources"]["function_mapping"]["sha256"]
-        == hashlib.sha256(v2.MAPPING_V2_PATH.read_bytes()).hexdigest()
+        == hashlib.sha256(carved.MAPPING_V3_PATH.read_bytes()).hexdigest()
     )
 
     registry = yaml.safe_load((ROOT / "data-artifacts.yaml").read_text())

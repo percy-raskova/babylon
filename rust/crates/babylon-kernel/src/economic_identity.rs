@@ -1,17 +1,21 @@
 //! Source-axis identities for the Designed national QCEW function mapping.
 //! These classifications establish neither physical recipes nor class positions.
 
-/// Technical function in `NationalQcewFunctionMappingV1` and `NationalQcewFunctionMappingV2`, ordered by source key.
+/// Technical function in `NationalQcewFunctionMappingV1` and `NationalQcewFunctionMappingV3`, ordered by source key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum EconomicFunction {
     /// Mixed information, financial, professional and support activities.
     BusinessServices,
     /// Machinery and equipment proxy. Under twelve trades, consumer uses sit in `ConsumerGoods`.
     CapitalGoods,
+    /// Makers of semiconductors, taken out of capital goods.
+    Chips,
     /// Construction and real-estate activities, not measured dwelling stock.
     ConstructionHousing,
     /// Consumer manufacturing, present only in the twelve-trade list.
     ConsumerGoods,
+    /// Copper mines, smelters and mills: one material's makers, taken out of extraction and manufacturing.
+    Copper,
     /// Wholesale, retail and transportation/storage activities.
     DistributionTransport,
     /// Utilities and petroleum/coal products activities.
@@ -36,8 +40,10 @@ impl EconomicFunction {
         match value {
             "business_services" => Some(Self::BusinessServices),
             "capital_goods" => Some(Self::CapitalGoods),
+            "chips" => Some(Self::Chips),
             "construction_housing" => Some(Self::ConstructionHousing),
             "consumer_goods" => Some(Self::ConsumerGoods),
+            "copper" => Some(Self::Copper),
             "distribution_transport" => Some(Self::DistributionTransport),
             "energy_utilities" => Some(Self::EnergyUtilities),
             "extraction" => Some(Self::Extraction),
@@ -55,8 +61,10 @@ impl EconomicFunction {
         match self {
             Self::BusinessServices => "Business services",
             Self::CapitalGoods => "Capital goods",
+            Self::Chips => "Chips",
             Self::ConstructionHousing => "Construction/housing",
             Self::ConsumerGoods => "Consumer goods",
+            Self::Copper => "Copper",
             Self::DistributionTransport => "Distribution/transport",
             Self::EnergyUtilities => "Energy/utilities",
             Self::Extraction => "Extraction",
@@ -74,8 +82,10 @@ impl EconomicFunction {
         match self {
             Self::BusinessServices => "business_services",
             Self::CapitalGoods => "capital_goods",
+            Self::Chips => "chips",
             Self::ConstructionHousing => "construction_housing",
             Self::ConsumerGoods => "consumer_goods",
+            Self::Copper => "copper",
             Self::DistributionTransport => "distribution_transport",
             Self::EnergyUtilities => "energy_utilities",
             Self::Extraction => "extraction",
@@ -101,11 +111,13 @@ const TEN: [EconomicFunction; 10] = [
     EconomicFunction::PublicProvisioning,
 ];
 
-const TWELVE: [EconomicFunction; 12] = [
+const TWELVE: [EconomicFunction; 14] = [
     EconomicFunction::BusinessServices,
     EconomicFunction::CapitalGoods,
+    EconomicFunction::Chips,
     EconomicFunction::ConstructionHousing,
     EconomicFunction::ConsumerGoods,
+    EconomicFunction::Copper,
     EconomicFunction::DistributionTransport,
     EconomicFunction::EnergyUtilities,
     EconomicFunction::Extraction,
@@ -116,12 +128,13 @@ const TWELVE: [EconomicFunction; 12] = [
     EconomicFunction::PublicProvisioning,
 ];
 
-/// Which list of trades a scenario uses. Ten for schema 7 and earlier, twelve for schema 8.
+/// Which list of trades a scenario uses. Ten for schema 7 and earlier; schema 8's twelve, and beside them each trade
+/// of one material taken out of the twelve (the land and raw materials design): copper and chips so far.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum TradeSet {
     /// Today's ten trades.
     Ten,
-    /// The ten plus consumer goods and leisure and hospitality.
+    /// The ten plus consumer goods and leisure and hospitality, with the trades of one material taken out of them.
     Twelve,
 }
 
@@ -199,11 +212,13 @@ impl QcewOwnership {
 mod tests {
     use super::{EconomicFunction, TradeSet};
 
-    const TWELVE_KEYS: [&str; 12] = [
+    const TWELVE_KEYS: [&str; 14] = [
         "business_services",
         "capital_goods",
+        "chips",
         "construction_housing",
         "consumer_goods",
+        "copper",
         "distribution_transport",
         "energy_utilities",
         "extraction",
@@ -217,7 +232,7 @@ mod tests {
     #[test]
     fn twelve_trades_sort_where_the_builders_sort_them() {
         let functions = TradeSet::Twelve.functions();
-        assert_eq!(functions.len(), 12);
+        assert_eq!(functions.len(), 14);
         let keys: Vec<&str> = functions.iter().map(|f| f.source_key()).collect();
         assert_eq!(keys, TWELVE_KEYS);
         assert!(keys.windows(2).all(|pair| pair[0] < pair[1]));
@@ -243,6 +258,8 @@ mod tests {
         assert!(TradeSet::Ten.functions().windows(2).all(|p| p[0] < p[1]));
         assert!(!TradeSet::Ten.contains(ConsumerGoods));
         assert!(!TradeSet::Ten.contains(LeisureHospitality));
+        assert!(!TradeSet::Ten.contains(Chips));
+        assert!(!TradeSet::Ten.contains(Copper));
         assert!(TradeSet::Twelve.contains(ConsumerGoods));
         assert_eq!(TradeSet::Ten.from_source_key("consumer_goods"), None);
         assert_eq!(TradeSet::Ten.from_source_key("leisure_hospitality"), None);

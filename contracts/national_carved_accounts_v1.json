@@ -1,0 +1,141 @@
+{
+  "contract": "NationalCarvedAccountsV1",
+  "issue": "PER-405",
+  "evidence_class": "Derived",
+  "note": "How a trade of one material comes out of the twelve-trade accounts. The 2024 summary table has no line for copper; the 2017 detail table does. Its shares are carried to 2024 by the Geological Survey's price and tonnage.",
+  "sources": {
+    "detail_2017": "U.S. Bureau of Economic Analysis, 2017 benchmark input-output accounts, use table after redefinitions, producers' prices, and import matrix after redefinitions, 402 industries. U.S. government work, public domain.",
+    "survey_2024": "U.S. Geological Survey, Mineral Commodity Summaries 2026, Copper: 2024 apparent consumption, producer price and net import reliance. U.S. government work, public domain.",
+    "survey_2017": "U.S. Geological Survey, Mineral Commodity Summaries 2022, Copper: 2017 apparent consumption and producer price. U.S. government work, public domain.",
+    "origins_2024": "U.S. Census Bureau, 2024 U.S. imports for consumption by end-use code 14220 (copper) and country, as the project's ledger of 24 December 2026 holds them. U.S. government work, public domain.",
+    "trade_2017_2024": "U.S. Census Bureau, U.S. imports and exports by 5-digit end-use code 21320 (semiconductors), 2017 and 2024. U.S. government work, public domain. Only the growth is read: the code is wider than the makers' own.",
+    "output_2017_2024": "U.S. Bureau of Labor Statistics, Quarterly Census of Employment and Wages, private payroll of 334413, 2017 and 2024, as the project's release ci-data-v8 holds it. U.S. government work, public domain.",
+    "chip_buyers_2024": "Semiconductor Industry Association, 2025 Factbook, sales by end use in 2024 (World Semiconductor Trade Statistics). Six figures are used with the source named, nothing of the text."
+  },
+  "carved": {
+    "copper": {
+      "sold_code": "331420",
+      "sales_note": "What copper's own makers don't buy from each other: copper mill products sold at home. Refined gold, silver, zinc and lead leave the same smelter code and are not counted as copper.",
+      "sales_2017_usd_millions": {
+        "business_services": 53,
+        "capital_goods": 6824,
+        "construction_housing": 998,
+        "consumer_goods": 3145,
+        "distribution_transport": 38,
+        "energy_utilities": 1,
+        "household_services": 36,
+        "leisure_hospitality": 44,
+        "manufacturing": 3507,
+        "public_provisioning": 210
+      },
+      "buyers": [
+        "capital_goods"
+      ],
+      "buyers_note": "Designed. The makers of machines, wire, motors and electronics are copper's largest buyers and the only ones that already stand apart from workplaces that need none. The copper that the other trades buy stays inside the materials they buy, and an equal value of the materials that capital goods buys is named copper, so no trade's total costs move.",
+      "price_cents_per_pound": {
+        "2017": "285.4",
+        "2024": "431.8"
+      },
+      "apparent_consumption_kilotons": {
+        "2017": 1860,
+        "2024": 1860
+      },
+      "net_import_reliance_bps": 4500,
+      "makers": {
+        "212230": {
+          "from": "extraction",
+          "output": 12890,
+          "bought_inside": 352,
+          "bought_inside_from_abroad": 10,
+          "gross_operating_surplus": 4493,
+          "inputs": {
+            "extraction": 2279,
+            "energy_utilities": 739,
+            "manufacturing": 279,
+            "capital_goods": 280,
+            "construction_housing": 480,
+            "business_services": 1256
+          }
+        },
+        "331410": {
+          "from": "manufacturing",
+          "output": 10209,
+          "bought_inside": 4045,
+          "bought_inside_from_abroad": 6166,
+          "gross_operating_surplus": 2146,
+          "inputs": {
+            "extraction": 502,
+            "energy_utilities": 327,
+            "manufacturing": 656,
+            "capital_goods": 221,
+            "construction_housing": 44,
+            "business_services": 418
+          }
+        },
+        "331420": {
+          "from": "manufacturing",
+          "output": 21725,
+          "bought_inside": 12891,
+          "bought_inside_from_abroad": 891,
+          "gross_operating_surplus": 1156,
+          "inputs": {
+            "extraction": 23,
+            "energy_utilities": 203,
+            "manufacturing": 558,
+            "capital_goods": 194,
+            "construction_housing": 60,
+            "business_services": 536
+          }
+        }
+      },
+      "makers_note": "USD millions of 2017. `bought_inside_from_abroad` is by the product's code (ore, smelter metal, mill products), over all three makers together. Purchases below one in a hundred of what the makers sell outside stay with the wider trade."
+    },
+    "chips": {
+      "sold_code": "334413",
+      "sales_note": "Home output less what chip makers buy of one another. The 2017 table sends half of the chips to drug wholesalers and other leftovers, so its total stands and its buyers don't.",
+      "trade_2017_usd_millions": {
+        "output": 50455,
+        "imports": 30324,
+        "exports": 23058
+      },
+      "growth_usd_millions": {
+        "output": {
+          "2017": 27668,
+          "2024": 49420
+        },
+        "imports": {
+          "2017": 53780,
+          "2024": 81654
+        },
+        "exports": {
+          "2017": 47766,
+          "2024": 64953
+        }
+      },
+      "buyers": [
+        "capital_goods"
+      ],
+      "buyer_weights": {
+        "capital_goods": 1
+      },
+      "buyers_note": "Designed. Makers of machines and electronics take 77 of every hundred chips in the world (computers 34.9, communications 33.0, industry 8.4, government 1.0) and are the only buyers here. Cars take 12.7 and consumer goods 9.9, but car plants share a trade with clothes, and a chip shortage must not stop a clothes maker. They join when car plants stand apart. Until then those chips are counted with capital goods' own, and the machinery that consumer goods buys is unchanged.",
+      "makers": {
+        "334413": {
+          "from": "capital_goods",
+          "output": 50933,
+          "bought_inside": 4176,
+          "bought_inside_from_abroad": 2007,
+          "gross_operating_surplus": 19968,
+          "inputs": {
+            "energy_utilities": 1293,
+            "manufacturing": 2703,
+            "capital_goods": 807,
+            "business_services": 1174
+          }
+        }
+      },
+      "makers_note": "USD millions of 2017. Purchases below one in a hundred of what the makers sell outside stay with the wider trade.",
+      "growth_note": "Output grows as the chip makers' own payroll did. The growth of all computers and electronics (x1.16) would leave less than the payroll itself to pay it with."
+    }
+  }
+}

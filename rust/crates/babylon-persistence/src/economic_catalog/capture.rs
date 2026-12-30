@@ -1235,12 +1235,12 @@ mod tests {
         for row in &organizer.county_workplaces {
             assert_eq!(row.label, site_of(row.workplace.site_id).label);
         }
-        // Wayne's, as the shipped source writes it: 25 workplaces besides the organization's food store, among
-        // them the business-services and energy sites the strike forecast reads (ADR349), and the
-        // household-services enterprise whose owner and family do its work: its wage rows employ no one at the
-        // opening and take on helpers in play.
+        // Wayne's, as the shipped source writes it: 27 workplaces besides the organization's food store, among
+        // them its copper maker, its chip plants, the business-services and energy sites the strike forecast
+        // reads (ADR349), and the household-services enterprise whose owner and family do its work: its wage
+        // rows employ no one at the opening and take on helpers in play.
         assert_eq!(own.label, "Wayne County: Food (private)");
-        assert_eq!(organizer.county_workplaces.len(), 25);
+        assert_eq!(organizer.county_workplaces.len(), 27);
         let named = |prefix: [u8; 4]| {
             organizer
                 .county_workplaces

@@ -573,7 +573,9 @@ fn frame<'a>(
         .collect();
     let mut goods = Vec::new();
     for (key, good) in &policy.commodities {
-        if matches!(good.kind, CommodityKind::Storable { .. }) && good.cargo.is_some() {
+        // A good whose real sellers are named has no rotation: the builder reads its regions from the scenario.
+        let rotates = policy.import_origins(key).is_none();
+        if rotates && matches!(good.kind, CommodityKind::Storable { .. }) && good.cargo.is_some() {
             goods.push(Good {
                 key: key.clone(),
                 id: good.good_id,

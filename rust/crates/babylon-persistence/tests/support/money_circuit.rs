@@ -232,6 +232,8 @@ fn site_holder(function: EconomicFunction) -> Holder {
         EconomicFunction::CapitalGoods
         | EconomicFunction::ConstructionHousing
         | EconomicFunction::ConsumerGoods
+        | EconomicFunction::Chips
+        | EconomicFunction::Copper
         | EconomicFunction::EnergyUtilities
         | EconomicFunction::Extraction
         | EconomicFunction::Food

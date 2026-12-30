@@ -31,13 +31,15 @@ from typing import Final, Literal
 from make_national_county_reference import ROOT, ReferenceBuildError
 
 ACCOUNTS_PATH: Final = (
-    ROOT / "src/babylon/data/reference/economy/national_trade_accounts_2024.csv.gz"
+    ROOT / "src/babylon/data/reference/economy/national_carved_accounts_2024.csv.gz"
 )
 CENSUS_PATH: Final = ROOT / "src/babylon/data/reference/economy/national_opening_census_v13.json.gz"
 
 TRADES: Final[tuple[str, ...]] = (
     "food",
     "extraction",
+    "copper",
+    "chips",
     "energy_utilities",
     "manufacturing",
     "consumer_goods",
@@ -53,6 +55,8 @@ PRODUCT: Final[Mapping[str, str]] = MappingProxyType(
     {
         "food": "food",
         "extraction": "resources",
+        "copper": "copper",
+        "chips": "chips",
         "energy_utilities": "utility",
         "manufacturing": "materials",
         "consumer_goods": "consumer_goods",
@@ -122,12 +126,16 @@ class Economy:
     household_needs: tuple[str, ...]
     place_services: frozenset[str]
     power_trade: str | None = None
+    # The trades of one material, which only workplaces buy.
+    material_trades: frozenset[str] = frozenset()
 
 
 TWELVE: Final = Economy(
     trades=TRADES,
     product=PRODUCT,
-    storable=frozenset({"food", "resources", "materials", "consumer_goods", "equipment"}),
+    storable=frozenset(
+        {"food", "resources", "copper", "chips", "materials", "consumer_goods", "equipment"}
+    ),
     shop_trade="distribution_transport",
     public_trade="public_provisioning",
     capital_trade="capital_goods",
@@ -137,12 +145,15 @@ TWELVE: Final = Economy(
     household_needs=("materials", "housing"),
     place_services=frozenset({"housing", "household_services", "public_provision"}),
     power_trade="energy_utilities",
+    material_trades=frozenset({"copper", "chips"}),
 )
 
 _WORKERS_PER_MACHINE: Final[Mapping[str, int]] = MappingProxyType(
     {
         "food": 4,
         "extraction": 4,
+        "copper": 4,
+        "chips": 4,
         "energy_utilities": 4,
         "manufacturing": 4,
         "consumer_goods": 4,
@@ -169,6 +180,21 @@ def machine_lives(template: Path = LIVES_TEMPLATE) -> Mapping[str, int]:
         {
             trade: row["class_life_years"] * per_year
             for trade, row in sorted(equipment["class_lives"].items())
+        }
+    )
+
+
+def import_origins(template: Path = LIVES_TEMPLATE) -> Mapping[str, Mapping[str, Fraction]]:
+    """The goods whose real sellers abroad are named, each region's part of what the country takes from abroad, from
+    the template's `[markets.import_origins]` table. The scenario carries the table as written, so the game deals its
+    buyers by the same parts."""
+    rows = tomllib.loads(template.read_text(encoding="utf-8"))["markets"]["import_origins"]
+    return MappingProxyType(
+        {
+            good: MappingProxyType(
+                {region: Fraction(bps, 10_000) for region, bps in sorted(parts.items())}
+            )
+            for good, parts in sorted(rows.items())
         }
     )
 
@@ -204,11 +230,22 @@ class Settings:
         "household_services",
         "leisure",
         "resources",
+        "copper",
+        "chips",
     )
     # 2. The products that cross a border (ruling 2: V8, K1, E2). A service crosses between
     # businesses only.
     crossing: frozenset[str] = frozenset(
-        {"food", "resources", "materials", "consumer_goods", "equipment", "business_services"}
+        {
+            "food",
+            "resources",
+            "copper",
+            "chips",
+            "materials",
+            "consumer_goods",
+            "equipment",
+            "business_services",
+        }
     )
     # 3. The benefit's rule (ruling 3: V3 by its road (b), E8, D2): the compiler works the
     # amounts out.
@@ -251,6 +288,9 @@ class Settings:
     work_hours_per_person: int = 160
     workers_per_machine: Mapping[str, int] = field(default_factory=lambda: _WORKERS_PER_MACHINE)
     machine_lives: Mapping[str, int] = field(default_factory=machine_lives)
+    # The goods whose sellers abroad are the country's real ones, by region (the land and raw materials design,
+    # step 4): the census's rotation names no region for them.
+    import_origins: Mapping[str, Mapping[str, Fraction]] = field(default_factory=import_origins)
     days_per_period: int = 28
     public_fee_micros: int = 1_000_000
     laid_off_wage_share_bps: int = 5_000

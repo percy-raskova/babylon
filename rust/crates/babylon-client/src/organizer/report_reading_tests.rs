@@ -6,7 +6,7 @@ use super::{
     OrganizerEvidenceRequested, TextPart, WikiWayIn,
 };
 use crate::atlas::CountyAtlas;
-use crate::map::SelectedCounty;
+use crate::class_graph::read::wayne;
 use crate::navigation::support;
 use crate::navigation::Navigate;
 use crate::navigation::NavigationSnapshot;
@@ -18,6 +18,7 @@ use crate::observer_io::ObserverSet;
 use crate::observer_ui::{ObserverCommand, ObserverFrame};
 use crate::organizer::tests as organizer_fixtures;
 use crate::organizer::{OrganizerClient, OrganizerInspector};
+use crate::selection::Selection;
 use crate::visit_history::position::ReadingRegion;
 use crate::visit_history::NavigationAction;
 use crate::visit_history::NavigationButton;
@@ -318,8 +319,9 @@ fn world_earned_report_summary_opens_the_ordinary_evidence_reader_and_hides_stal
     app.add_observer(super::open_evidence);
     reports(&mut app.world_mut().resource_mut::<OrganizerClient>());
     support::show(&mut app, Place::entering(Workspace::Map));
-    let county = app.world().resource::<CountyAtlas>().index_of_fips("26163");
-    app.world_mut().resource_mut::<SelectedCounty>().0 = county;
+    app.world_mut()
+        .resource_mut::<Selection>()
+        .stand_in(Some(wayne()));
     settle(&mut app);
     let summary = {
         let world = app.world_mut();

@@ -25,7 +25,6 @@ use super::runtime::{InterfaceTour, TourControl};
 use super::view::Highlight;
 use super::{preferences, TourRoot};
 use crate::atlas::CountyAtlas;
-use crate::map::SelectedCounty;
 use crate::navigation::{support, Launch, NavigationSnapshot, TitleMenu};
 use crate::observer::{ObserverSession, SessionPhase};
 use crate::observer_focus::{
@@ -40,6 +39,8 @@ use crate::organizer::ui::TextPart;
 use crate::organizer::ui::{OrganizerAction, OrganizerActionRequested};
 use crate::organizer::{OrganizerClient, OrganizerInspector, RequestKind};
 use crate::production::{ProductionCommand, ProductionNavigation};
+use crate::selection::support::county;
+use crate::selection::Selection;
 use crate::visit_history::NavigationAction;
 
 fn admitted() -> (OrganizerClient, ObserverSession) {
@@ -83,7 +84,7 @@ fn fixture() -> (App, Entity, Entity, Receiver<RuntimeSessionRequest>) {
         )))
         .expect("captured atlas"),
     )
-    .insert_resource(SelectedCounty(Some(0)));
+    .insert_resource(Selection::of_county(Some(county("01001"))));
     app.init_resource::<ProductionNavigation>()
         .add_message::<ProductionCommand>()
         .add_systems(

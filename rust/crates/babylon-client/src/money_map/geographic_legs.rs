@@ -257,10 +257,12 @@ mod tests {
     use super::super::state::{Action, Diagram, Measure, Target};
     use super::*;
     use crate::atlas::CountyAtlas;
-    use crate::map::{MapPlugin, SelectedCounty};
+    use crate::map::MapPlugin;
     use crate::observer_focus::{ObserverFocusTarget, ObserverKeyboardActivate};
     use crate::observer_map3d::{CountyAnchors, MapOrbit};
     use crate::observer_ui::{ObserverFrame, ObserverViewport};
+    use crate::selection::support::macomb;
+    use crate::selection::Selection;
     use crate::ui::Interaction;
     use babylon_persistence::money_journal::LaborAmount;
     use babylon_persistence::observer_reader::ObserverCountyEconomy;
@@ -521,11 +523,7 @@ mod tests {
             );
             let (endpoint, enabled) = endpoints[0];
             assert!(enabled);
-            let destination = world
-                .resource::<CountyAtlas>()
-                .index_of_fips("26099")
-                .expect("Macomb");
-            let home = world.resource::<SelectedCounty>().0;
+            let home = world.resource::<Selection>().county();
             if measure == Measure::Money {
                 use bevy::ecs::system::RunSystemOnce;
                 world.entity_mut(endpoint).insert(Interaction::Pressed);
@@ -541,11 +539,11 @@ mod tests {
             let world = app.world_mut();
             world.flush();
             assert_eq!(
-                world.resource::<SelectedCounty>().0,
-                Some(destination),
+                world.resource::<Selection>().county(),
+                Some(macomb()),
                 "the {diagram:?} control opens its disclosed destination"
             );
-            world.resource_mut::<SelectedCounty>().0 = home;
+            world.resource_mut::<Selection>().stand_in(home);
             world.resource_mut::<MoneyView>().geography = Locations::default();
             world.trigger(ObserverKeyboardActivate {
                 entity: endpoint,
@@ -553,7 +551,7 @@ mod tests {
             });
             world.flush();
             assert_eq!(
-                world.resource::<SelectedCounty>().0,
+                world.resource::<Selection>().county(),
                 home,
                 "a previous geography page cannot open a county"
             );

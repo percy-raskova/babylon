@@ -1,0 +1,48 @@
+ADR570_one_selection_holds_what_the_player_picked:
+  status: accepted
+  date: '2026-12-30'
+  title: One selection holds what the player picked on any screen, by its game identity, and no screen keeps a copy
+  issue: PER-425
+  evidence_class: Designed (interface structure; no rule of the game changes)
+  authority:
+    - >-
+      Director, 2026-12-30: "I'd really like to focus in on the Bevy UI making
+      it all unified, connected, well architecdted", "in a coherent algebra and
+      like show how everything is connected".
+    - ADR350, whose UI-08 asks for one subject identity and one selection.
+  context: |
+    Twenty places in the client each kept what the player had picked. Seven of
+    them kept a county, in three spellings: a row of the county atlas, a code in
+    a string, and a code in a type. Systems copied one into another each frame,
+    and a screen that nobody copied to stayed on the county it opened with.
+  decision: |
+    S1. ONE PLACE. The resource `Selection` holds what is picked. Every screen
+    reads it and writes it. A screen shows its own image of that pick: the land
+    on the map, a yard in Production, a gate among the ties.
+
+    S2. BY IDENTITY. A thing is kept by the name the game gives it. A row of the
+    atlas is looked up from the county's code where a mesh needs it, and is
+    never kept as the choice.
+
+    S3. NO SCREEN TO SCREEN. A screen never works out another's pick from its
+    own. Two maps out of the same things do not agree about what lies between
+    them: a company picked on the market touches 91 places, and those places
+    hold many other companies. So the pick stays with the things, and each
+    screen maps it for itself.
+
+    S4. ONE AT A TIME. A screen moves its choice here in a commit of its own,
+    and that commit deletes the old one. The county is first.
+  alternatives_rejected:
+    - >-
+      Messages from screen to screen when a pick changes: each new screen adds a
+      message for each old one, and a screen that is closed misses it.
+    - >-
+      `ArchivePageRef` as the selection: most things a player can pick, like a
+      company or a household group, have no page in the Archive.
+  consequences: |
+    A county can be picked before the atlas is read, and a picked county that
+    the atlas does not draw has no row and is drawn nowhere. The county under
+    the pointer is kept by its code too. Six systems no longer read the atlas.
+  verification: |
+    The client's tests, whose map fixtures now stand in counties by code. No
+    look changes.

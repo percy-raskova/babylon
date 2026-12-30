@@ -9,7 +9,7 @@ use super::industry::{self, Sources as IndustrySources, Worker as IndustryWorker
 use super::publication::Publication;
 use super::{freight, freight_plot, freight_rail, geometry, rail, sankey};
 use crate::atlas::CountyAtlas;
-use crate::map::{CountyMapScope, MapScopeSet, SelectedCounty};
+use crate::map::{CountyMapScope, MapScopeSet};
 use crate::map_economy_lens::MapLens;
 use crate::navigation::Navigation;
 use crate::navigation::Workspace;
@@ -18,7 +18,9 @@ use crate::observer_focus::ObserverKeyboardActivate;
 use crate::observer_io::ObserverSet;
 use crate::observer_performance::RenderMode;
 use crate::observer_ui::{ObserverFrame, ObserverUiState};
+use crate::selection::Selection;
 use crate::ui::Interaction;
+use babylon_kernel::geography::CountyGeoid;
 use babylon_material_circuit::{CompanyId, SiteId};
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::money_journal::{
@@ -74,7 +76,7 @@ impl Quantity {
 
 /// A chosen direction within a foundation and county survives period reevaluation.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct Selection {
+pub(super) struct ChosenLink {
     campaign: CampaignId,
     foundation: String,
     home: String,
@@ -82,7 +84,7 @@ pub(super) struct Selection {
     measure: Measure,
     key: ConnectionKey,
 }
-impl Selection {
+impl ChosenLink {
     fn for_scope(scope: &Scope, key: &ConnectionKey) -> Self {
         Self {
             campaign: scope.context.campaign,
@@ -99,9 +101,8 @@ impl Selection {
             && observation.session.foundation_digest.as_deref() == Some(self.foundation.as_str())
             && observation
                 .selected
-                .0
-                .and_then(|index| observation.atlas.county(index))
-                .is_some_and(|c| c.fips == self.home)
+                .county()
+                .is_some_and(|county| county.as_str() == self.home)
     }
 }
 
@@ -227,7 +228,7 @@ pub(super) struct Observation<'w> {
     pub(super) ui: Res<'w, ObserverUiState>,
     pub(super) position: Navigation<'w>,
     pub(super) atlas: Res<'w, CountyAtlas>,
-    pub(super) selected: Res<'w, SelectedCounty>,
+    pub(super) selected: Res<'w, Selection>,
     pub(super) counties: Res<'w, CountyMapScope>,
 }
 
@@ -245,10 +246,11 @@ impl Observation<'_> {
             && !self.position.shows_history()
     }
 
-    pub(super) fn followable_county(&self, key: &ConnectionKey) -> Option<usize> {
+    pub(super) fn followable_county(&self, key: &ConnectionKey) -> Option<CountyGeoid> {
         let county = key.peer.as_deref()?.strip_prefix("county:")?;
-        let index = self.atlas.index_of_fips(county)?;
-        (self.counties.contains(index) && self.selected.0 != Some(index)).then_some(index)
+        let drawn = self.atlas.index_of_fips(county)?;
+        let county = county.parse().ok()?;
+        (self.counties.contains(drawn) && !self.selected.is_in(county)).then_some(county)
     }
 
     pub(super) fn scope(
@@ -261,7 +263,7 @@ impl Observation<'_> {
             return None;
         }
         let frame = self.frame.for_session(&self.session)?;
-        let selected = self.atlas.county(self.selected.0?)?;
+        let selected = self.selected.drawn(&self.atlas)?;
         Some(Scope {
             group,
             periods: periods.available(self.session.viewed_tick),
@@ -307,7 +309,7 @@ pub(crate) struct MoneyView {
     pub(super) offset: u64,
     pub(super) page: Option<Page>,
     pub(super) rows: Vec<Connection>,
-    pub(super) selected: Option<Selection>,
+    pub(super) selected: Option<ChosenLink>,
     pub(super) status: Status,
 }
 
@@ -633,7 +635,7 @@ impl Target {
         &self,
         observed: &Observation,
         view: &MoneyView,
-    ) -> Option<usize> {
+    ) -> Option<CountyGeoid> {
         let selected = &view.selected_row()?.key;
         let endpoint = match &self.action {
             Action::Follow => selected,
@@ -721,7 +723,7 @@ pub(super) fn activate(
             };
         }
         Action::Select(key) if view.rows.iter().any(|row| &row.key == key) => {
-            let next = Selection::for_scope(&target.scope, key);
+            let next = ChosenLink::for_scope(&target.scope, key);
             if view.selected.as_ref() != Some(&next) {
                 view.clear_selection_details();
             }
@@ -746,10 +748,12 @@ pub(super) fn activate(
             });
         }
         Action::Follow | Action::FollowLeg { .. } => {
-            let Some(index) = target.destination_county(observed, view) else {
+            let Some(county) = target.destination_county(observed, view) else {
                 return false;
             };
-            commands.insert_resource(SelectedCounty(Some(index)));
+            commands.queue(move |world: &mut World| {
+                world.resource_mut::<Selection>().stand_in(Some(county));
+            });
         }
         Action::Retry if matches!(view.status, Status::Failed(_)) => view.status = Status::Waiting,
         _ => return false,

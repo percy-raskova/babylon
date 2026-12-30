@@ -25,13 +25,15 @@ use super::{
     Workspace,
 };
 use crate::atlas::CountyAtlas;
-use crate::map::SelectedCounty;
+use crate::class_graph::read::wayne;
 use crate::observer::ObservationContext;
 use crate::observer::SessionPhase;
 use crate::observer_focus::ObserverFocusKind;
 use crate::observer_focus::ObserverKeyboardClaim;
 use crate::observer_ui::ObserverCommand;
 use crate::observer_ui::ObserverFrame;
+use crate::selection::support::county;
+use crate::selection::Selection;
 use crate::ui::{Block, Interaction, Stand};
 use crate::visit_history::position::ReadingRegion;
 use babylon_interface::kit::card_motion::{CardMotion, Pose};
@@ -479,10 +481,7 @@ fn scene_selection_and_privacy() {
         app.world().resource::<OrganizerClient>().selected_subject,
         Some(subject)
     );
-    assert_eq!(
-        app.world().resource::<SelectedCounty>().0,
-        app.world().resource::<CountyAtlas>().index_of_fips("26163")
-    );
+    assert_eq!(app.world().resource::<Selection>().county(), Some(wayne()));
     app.world_mut().write_message(OrganizerAction::SetSceneMode(
         OrganizerSceneMode::Relationships,
     ));
@@ -2884,7 +2883,7 @@ pub(super) fn organizer_navigation() -> (App, Entity, OrganizerDraft) {
         )))
         .expect("the authored literal parses as the declared type"),
     )
-    .insert_resource(SelectedCounty(Some(0)))
+    .insert_resource(Selection::of_county(Some(county("01001"))))
     .init_resource::<InputFocus>()
     .init_resource::<ButtonInput<KeyCode>>()
     .init_resource::<ObserverKeyboardClaim>()
@@ -3636,10 +3635,7 @@ fn organizer_archive_shortcut_opens_workplace_and_returns_to_unchanged_draft() {
         [OrganizerArchiveTarget::Workplace],
         "the shortcut must request the lawful workplace dossier"
     );
-    assert_eq!(
-        app.world().resource::<SelectedCounty>().0,
-        app.world().resource::<CountyAtlas>().index_of_fips("26163")
-    );
+    assert_eq!(app.world().resource::<Selection>().county(), Some(wayne()));
     assert!(
         app.world()
             .resource::<Messages<ObserverCommand>>()
@@ -3663,12 +3659,9 @@ fn pending_advance_paints_request_and_keeps_committed_navigation_and_notes_live(
     let (requests, replies) = crate::observer_io::tests::install_pending_command_fixture(&mut app);
     let (status, reading, measures) =
         crate::observer_ui::tests::install_pending_paint_fixture(&mut app);
-    let county = app
-        .world()
-        .resource::<CountyAtlas>()
-        .index_of_fips("26163")
-        .expect("the fixture call `index_of_fips` succeeds for the authored inputs");
-    app.world_mut().resource_mut::<SelectedCounty>().0 = Some(county);
+    app.world_mut()
+        .resource_mut::<Selection>()
+        .stand_in(Some(wayne()));
     app.world_mut()
         .resource_mut::<ObserverSession>()
         .foundation_digest = Some("foundation".into());

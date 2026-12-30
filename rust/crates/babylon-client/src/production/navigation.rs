@@ -3,18 +3,19 @@
 use super::ProductionReadingSection;
 use crate::navigation::Workspace;
 use crate::visit_history::NavigationHistory;
+use babylon_kernel::economic_location::EconomicLocation;
+use babylon_kernel::geography::CountyGeoid;
 use babylon_material_circuit::FinalDemandPrincipalId;
 use babylon_persistence::production_observation::{ProductionSite, ProductionSnapshot};
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
-use crate::atlas::CountyAtlas;
-use crate::map::SelectedCounty;
 use crate::navigation::{Navigate, Navigation, NavigationSnapshot, Place, ProductionRail, Reach};
 use crate::observer::ObserverSession;
 use crate::observer_focus::ObserverFocusWorld;
 use crate::observer_ui::ObserverFrame;
+use crate::selection::Selection;
 
 use super::{
     ProductionCommand, ProductionNavigation, ProductionObservation, ProductionPage, ProductionUi,
@@ -339,8 +340,7 @@ pub(crate) fn readings_panel_visible(
 
 #[derive(SystemParam)]
 pub(crate) struct NavigationScene<'w> {
-    atlas: Res<'w, CountyAtlas>,
-    selected: ResMut<'w, SelectedCounty>,
+    selected: ResMut<'w, Selection>,
     intents: MessageWriter<'w, Navigate>,
     position: Navigation<'w>,
 }
@@ -354,8 +354,8 @@ impl NavigationScene<'_> {
         let ProductionCommand::ResidentReceipt { county, .. } = command else {
             return None;
         };
-        let selected = self.selected.0.and_then(|index| self.atlas.county(index));
-        (view != Some(Workspace::Map) || selected.is_none_or(|place| place.fips != county))
+        let selected = self.selected.county();
+        (view != Some(Workspace::Map) || selected.is_none_or(|place| place.as_str() != county))
             .then_some("Select this resident county on the map first.")
     }
 }
@@ -422,8 +422,8 @@ pub(crate) fn navigate(
                 sync_county = true;
                 reach.enter(Workspace::Production);
                 scene.intents.write(Navigate::ClosePopover);
-                if let Some(county) = scene.selected.0.and_then(|index| scene.atlas.county(index)) {
-                    navigation.open_county(county.fips, snapshot, &mut reach);
+                if let Some(county) = scene.selected.county() {
+                    navigation.open_county(county.as_str(), snapshot, &mut reach);
                 }
             }
             ProductionCommand::Map => {
@@ -481,10 +481,18 @@ pub(crate) fn navigate(
         }
         accepted_navigation(event, &mut commands, shared_history.as_deref_mut());
         if sync_county {
-            sync_selected_county(&navigation, snapshot, &scene.atlas, &mut scene.selected);
+            sync_selected_county(&navigation, snapshot, &mut scene.selected);
         }
     }
     reach.ask(&mut scene.intents);
+}
+
+/// The county a workplace stands in. `None` for one abroad or in a territory.
+fn county_of(site: &ProductionSite) -> Option<CountyGeoid> {
+    match site.location {
+        EconomicLocation::County(county) => Some(county.geoid()),
+        _ => None,
+    }
 }
 
 fn accepted_navigation(
@@ -507,8 +515,7 @@ fn accepted_navigation(
 pub(super) fn sync_selected_county(
     navigation: &ProductionNavigation,
     snapshot: Option<&ProductionSnapshot>,
-    atlas: &CountyAtlas,
-    selected: &mut SelectedCounty,
+    selected: &mut Selection,
 ) {
     if let Some(site) = snapshot.and_then(|snapshot| {
         snapshot
@@ -516,19 +523,14 @@ pub(super) fn sync_selected_county(
             .iter()
             .find(|site| navigation.selected_site.as_ref() == Some(&site.id))
     }) {
-        selected.0 = (0..atlas.len()).find(|index| {
-            atlas
-                .county(*index)
-                .is_some_and(|county| site.is_in_county(county.fips))
-        });
+        selected.stand_in(county_of(site));
     }
 }
 
 pub(super) fn sync_world_county(
     observation: ProductionObservation,
     view: Navigation,
-    atlas: Res<CountyAtlas>,
-    selected: Res<SelectedCounty>,
+    selected: Res<Selection>,
     mut navigation: ResMut<ProductionNavigation>,
 ) {
     if view.workspace() != Some(Workspace::Map) {
@@ -538,11 +540,14 @@ pub(super) fn sync_world_county(
         .frame
         .for_session(&observation.state)
         .and_then(|frame| frame.production.as_ref());
-    let county = selected.0.and_then(|index| atlas.county(index));
-    if let (Some(snapshot), Some(county)) = (snapshot, county) {
-        if navigation.county_geoid.as_deref() != Some(county.fips) {
+    if let (Some(snapshot), Some(county)) = (snapshot, selected.county()) {
+        if navigation.county_geoid.as_deref() != Some(county.as_str()) {
             // On the map no readings show, so the reach has nothing to ask for.
-            navigation.open_county(county.fips, Some(snapshot), &mut Reach::at(view.place()));
+            navigation.open_county(
+                county.as_str(),
+                Some(snapshot),
+                &mut Reach::at(view.place()),
+            );
         }
     }
 }
@@ -608,8 +613,7 @@ pub(super) fn focus_opening(
     frame: Res<ObserverFrame>,
     view: Navigation,
     mut navigation: ResMut<ProductionNavigation>,
-    atlas: Res<CountyAtlas>,
-    mut selected: ResMut<SelectedCounty>,
+    mut selected: ResMut<Selection>,
 ) {
     if view.workspace() != Some(Workspace::Production)
         || navigation.selected_site.is_some()
@@ -625,9 +629,5 @@ pub(super) fn focus_opening(
         return;
     };
     navigation.selected_site = Some(site.id.clone());
-    selected.0 = (0..atlas.len()).find(|index| {
-        atlas
-            .county(*index)
-            .is_some_and(|county| site.is_in_county(county.fips))
-    });
+    selected.stand_in(county_of(site));
 }

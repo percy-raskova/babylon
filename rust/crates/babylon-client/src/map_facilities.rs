@@ -7,7 +7,6 @@ use super::{
     ObservationContext, ObserverFontRole, RelationshipObservation,
 };
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
-use crate::map::SelectedCounty;
 use crate::navigation::Navigation;
 use crate::navigation::Workspace;
 use crate::observer::ObserverSession;
@@ -16,11 +15,13 @@ use crate::observer_map3d::symbols::GeographicSymbol;
 use crate::observer_theme as theme;
 use crate::observer_ui::{ObserverFrame, ObserverUiState};
 use crate::production::ProductionCommand;
+use crate::selection::Selection;
 use crate::ui::Block;
 use crate::ui::Stand;
 use crate::visual_assets::{MapSymbol, VisualAssets};
 use babylon_interface::theme::ColorToken;
 use babylon_kernel::economic_identity::EconomicFunction;
+use babylon_kernel::geography::CountyGeoid;
 use babylon_persistence::production_observation::{ProductionSite, ProductionSiteRole};
 use bevy::ecs::system::SystemParam;
 use bevy::input_focus::tab_navigation::TabGroup;
@@ -66,23 +67,23 @@ struct Group {
 }
 
 #[derive(Clone, Component, PartialEq, Eq)]
-pub(super) struct Selection {
+pub(super) struct Choice {
     context: ObservationContext,
-    scope: Option<usize>,
+    scope: Option<CountyGeoid>,
     group: Group,
 }
 #[derive(Resource, Default)]
-pub(super) struct Active(Option<Selection>);
+pub(super) struct Active(Option<Choice>);
 
 /// Follow the same county's food control when the map rebuilds around a selection.
 #[derive(SystemParam)]
 pub(super) struct LegendFocus<'w, 's> {
     focus: Option<ResMut<'w, InputFocus>>,
-    controls: Query<'w, 's, &'static Selection>,
+    controls: Query<'w, 's, &'static Choice>,
 }
 
 impl LegendFocus<'_, '_> {
-    fn restore(&mut self, choice: &Selection, opened: bool, button: Entity) {
+    fn restore(&mut self, choice: &Choice, opened: bool, button: Entity) {
         let Some(focus) = self.focus.as_deref_mut() else {
             return;
         };
@@ -103,7 +104,7 @@ impl LegendFocus<'_, '_> {
 
 #[derive(SystemParam)]
 struct FacilityInput<'w> {
-    selected: ResMut<'w, SelectedCounty>,
+    selected: ResMut<'w, Selection>,
     active: ResMut<'w, Active>,
     session: Res<'w, ObserverSession>,
     frame: Res<'w, ObserverFrame>,
@@ -113,20 +114,20 @@ struct FacilityInput<'w> {
 }
 
 impl FacilityInput<'_> {
-    fn choose(&mut self, target: &Selection) {
+    fn choose(&mut self, target: &Choice) {
         if !super::usable(&self.ui, &self.position, self.position.workspace())
             || !self.session.accepts(&target.context)
-            || target.scope != self.selected.0
+            || target.scope != self.selected.county()
             || super::super::disclosed_snapshot(&self.frame, &self.session).is_none()
         {
             return;
         }
         let mut choice = target.clone();
         if choice.group.kind == MapSymbol::FoodShortage {
-            if let Some(anchor) = self.anchors.0.get(&choice.group.county) {
-                choice.scope = Some(anchor.index);
-                if self.selected.0 != choice.scope {
-                    self.selected.0 = choice.scope;
+            if self.anchors.0.contains_key(&choice.group.county) {
+                choice.scope = choice.group.county.parse().ok();
+                if self.selected.county() != choice.scope {
+                    self.selected.stand_in(choice.scope);
                 }
             }
         }
@@ -134,7 +135,7 @@ impl FacilityInput<'_> {
     }
 }
 
-fn pointer(event: On<PointerClick>, targets: Query<&Selection>, mut input: FacilityInput) {
+fn pointer(event: On<PointerClick>, targets: Query<&Choice>, mut input: FacilityInput) {
     if event.button != PointerButton::Primary {
         return;
     }
@@ -144,7 +145,7 @@ fn pointer(event: On<PointerClick>, targets: Query<&Selection>, mut input: Facil
 }
 fn keyboard(
     event: On<ObserverKeyboardActivate>,
-    targets: Query<&Selection>,
+    targets: Query<&Choice>,
     mut input: FacilityInput,
 ) {
     let Ok(target) = targets.get(event.entity) else {
@@ -171,7 +172,7 @@ fn caption(text: impl Into<String>, color: Color) -> impl Bundle {
 fn workplace_group(
     panel: &mut ChildSpawnerCommands,
     assets: &VisualAssets,
-    target: Selection,
+    target: Choice,
     sites: &[&NetworkNode],
     county_name: &str,
     selected: bool,
@@ -261,9 +262,9 @@ pub(super) fn spawn(
 ) {
     let groups = workplace_groups(projection);
     let current_county = obs.selected_place().map(|(county, _)| county);
-    let selection = |group: &Group| Selection {
+    let selection = |group: &Group| Choice {
         context: obs.session.context(),
-        scope: obs.selected.0,
+        scope: obs.selected.county(),
         group: group.clone(),
     };
     let resident_hubs = FoodPanel::represented(obs, projection, active);
@@ -362,7 +363,7 @@ pub(super) fn spawn(
 mod tests {
     use super::super::{EconomyNode, HoveredNode, NetworkScope, NodeKey};
     use super::*;
-    use crate::map::SelectedCounty;
+    use crate::class_graph::read::wayne;
     use crate::map_economy_lens::{EconomyMetric, MapLens};
     use crate::navigation::{support, NavigationPlugin, NavigationSnapshot};
     use crate::observer::{ObserverSession, Perspective};
@@ -370,6 +371,7 @@ mod tests {
     use crate::observer_map3d::scene::projection_fixture;
     use crate::observer_ui::ObserverUiState;
     use crate::production::ProductionNavigation;
+    use crate::selection::support::macomb;
     use std::collections::BTreeSet;
 
     fn mixed_county_scene() -> (App, ObservationContext) {
@@ -406,7 +408,7 @@ mod tests {
             .init_resource::<HoveredNode>()
             .init_resource::<Active>()
             .init_resource::<ProductionNavigation>()
-            .insert_resource(SelectedCounty(Some(1)))
+            .insert_resource(Selection::of_county(Some(wayne())))
             .insert_resource(session)
             .insert_resource(frame)
             .insert_resource(anchors)
@@ -482,7 +484,7 @@ mod tests {
         let (mut app, context) = shortage_scene();
         let world = app.world_mut();
         let (marker, label) = world
-            .query::<(Entity, &GeographicSymbol, &Selection)>()
+            .query::<(Entity, &GeographicSymbol, &Choice)>()
             .iter(world)
             .find_map(|(e, s, t)| {
                 (t.group.kind == MapSymbol::FoodShortage).then(|| (e, s.label.clone()))
@@ -558,7 +560,7 @@ mod tests {
         app.update();
         let world = app.world_mut();
         let marks: BTreeMap<_, _> = world
-            .query::<(Entity, &GeographicSymbol, &Selection)>()
+            .query::<(Entity, &GeographicSymbol, &Choice)>()
             .iter(world)
             .filter(|(_, m, _)| m.symbol == MapSymbol::FoodShortage)
             .map(|(e, _, t)| (t.group.county.clone(), e))
@@ -592,12 +594,12 @@ mod tests {
             duration: Duration::ZERO,
             count: 1,
         };
-        let before = app.world().resource::<SelectedCounty>().0;
+        let before = app.world().resource::<Selection>().county();
         for position in projection_fixture::covered_positions() {
             support::put_at(&mut app, position);
             app.world_mut().trigger(click());
             assert_eq!(
-                app.world().resource::<SelectedCounty>().0,
+                app.world().resource::<Selection>().county(),
                 before,
                 "a click at {position:?} selects nothing"
             );
@@ -607,7 +609,7 @@ mod tests {
         world.trigger(click());
         app.update();
         let world = app.world_mut();
-        assert_eq!(world.resource::<SelectedCounty>().0, Some(2));
+        assert_eq!(world.resource::<Selection>().county(), Some(macomb()));
         let copy = world
             .query::<&Text>()
             .iter(world)
@@ -714,16 +716,16 @@ mod tests {
             .set(entity, FocusCause::Navigated);
         production_tests::readings_key(&mut app, window, KeyCode::Enter);
         let world = app.world_mut();
-        assert_eq!(world.resource::<SelectedCounty>().0, Some(2));
+        assert_eq!(world.resource::<Selection>().county(), Some(macomb()));
         let focused = world
             .resource::<InputFocus>()
             .get()
             .expect("the expanded reading owns keyboard input");
         let control = world
-            .get::<Selection>(focused)
+            .get::<Choice>(focused)
             .expect("focus followed the resident county's legend control");
         assert_eq!(control.group.county, "26099");
-        assert_eq!(control.scope, Some(2));
+        assert_eq!(control.scope, Some(macomb()));
         assert!(
             world.get::<GeographicSymbol>(focused).is_none(),
             "the next Tab now reaches the receipt in the legend"
@@ -741,11 +743,10 @@ mod tests {
             "/../../../assets/map/county_atlas.bin"
         )))
         .expect("bundled county identities");
-        let wayne = atlas.index_of_fips("26163").expect("Wayne");
         let world = app.world_mut();
         world.insert_resource(atlas);
         world.insert_resource(CountyAnchors::default());
-        world.insert_resource(SelectedCounty(Some(wayne)));
+        world.insert_resource(Selection::of_county(Some(wayne())));
         app.update();
         let world = app.world_mut();
         assert!(!world
@@ -753,7 +754,7 @@ mod tests {
             .iter(world)
             .any(|m| m.symbol == MapSymbol::FoodShortage));
         let legend = world
-            .query::<(Entity, &Selection, &ObserverFocusTarget)>()
+            .query::<(Entity, &Choice, &ObserverFocusTarget)>()
             .iter(world)
             .find(|(_, t, f)| t.group.kind == MapSymbol::FoodShortage && f.available)
             .expect("keyboard fallback without a map coordinate")
@@ -819,7 +820,7 @@ mod tests {
             app.update();
             let world = app.world_mut();
             let anchors: BTreeMap<_, _> = world
-                .query::<(&Selection, &GeographicSymbol)>()
+                .query::<(&Choice, &GeographicSymbol)>()
                 .iter(world)
                 .map(|(selection, marker)| (selection.group.county.clone(), marker.anchor))
                 .collect();
@@ -848,7 +849,7 @@ mod tests {
         }
 
         let world = app.world_mut();
-        let mut buttons = world.query::<(Entity, &Selection, Has<GeographicSymbol>)>();
+        let mut buttons = world.query::<(Entity, &Choice, Has<GeographicSymbol>)>();
         let mut markers = BTreeSet::new();
         let mut shop_button = None;
         for (entity, selection, map) in buttons

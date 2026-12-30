@@ -7,7 +7,6 @@ use bevy::prelude::*;
 use controls::{ButtonPressed, ModalAdmission};
 
 use crate::atlas::CountyAtlas;
-use crate::map::SelectedCounty;
 use crate::navigation::{MapLevel, Navigate, Navigation, Place, PopoverKind, Reach};
 use crate::observer::{ObserverSession, SessionPhase};
 use crate::observer_focus::ObserverFocusSystems;
@@ -16,6 +15,7 @@ use crate::observer_map3d::MapOrbit;
 use crate::observer_ui::{ObserverFeedback, ObserverFrame, ObserverUiState};
 use crate::organizer::{OrganizerClient, OrganizerInspector};
 use crate::production::ProductionNavigation;
+use crate::selection::Selection;
 use crate::ui::dossier_card::DossierRefresh;
 use crate::ui::dossier_navigation::{ArchiveCapture, ArchiveDetails, ArchiveNavigation};
 
@@ -28,8 +28,7 @@ use super::NavigationAction;
 struct Capture<'w, 's> {
     session: Res<'w, ObserverSession>,
     ui: Res<'w, ObserverUiState>,
-    atlas: Res<'w, CountyAtlas>,
-    selected: Res<'w, SelectedCounty>,
+    selected: Res<'w, Selection>,
     organizer: Res<'w, OrganizerClient>,
     production: Option<Res<'w, ProductionNavigation>>,
     orbit: Option<Res<'w, MapOrbit>>,
@@ -45,11 +44,7 @@ impl Capture<'_, '_> {
                 period: ViewedPeriod::for_session(&self.session),
                 primary: self.at.workspace(),
                 map_level: self.at.map_level(),
-                county: self
-                    .selected
-                    .0
-                    .and_then(|index| self.atlas.county(index))
-                    .map(|county| county.fips.into()),
+                county: self.selected.county().map(|county| county.to_string()),
                 organizer: (self.at.workspace() == Some(Workspace::Organizer)).then(|| {
                     // History is the route's own panel, not a reading of the organizer's route.
                     self.organizer
@@ -126,7 +121,7 @@ struct Owners<'w> {
     client: ResMut<'w, OrganizerClient>,
     production: Option<ResMut<'w, ProductionNavigation>>,
     atlas: Res<'w, CountyAtlas>,
-    selected: ResMut<'w, SelectedCounty>,
+    selected: ResMut<'w, Selection>,
     frame: Option<Res<'w, ObserverFrame>>,
     refresh: Option<ResMut<'w, DossierRefresh>>,
     orbit: Option<ResMut<'w, MapOrbit>>,
@@ -246,12 +241,14 @@ impl Owners<'_> {
         self.ui.lens.clone_from(&visit.lens);
         self.ui.road_layer = visit.roads;
         self.ui.network_sector = visit.sector;
-        self.selected.0 = visit
+        let drawn = visit
             .route
             .county
             .as_deref()
-            .and_then(|county| self.atlas.index_of_fips(county));
-        if visit.route.county.is_some() && self.selected.0.is_none() {
+            .filter(|county| self.atlas.index_of_fips(county).is_some());
+        self.selected
+            .stand_in(drawn.and_then(|county| county.parse().ok()));
+        if visit.route.county.is_some() && self.selected.county().is_none() {
             reach.show(fallback(Place::MAP, visit));
             self.status(
                 Some(Workspace::Map),

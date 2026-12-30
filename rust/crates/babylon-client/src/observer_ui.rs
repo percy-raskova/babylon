@@ -12,9 +12,10 @@ use bevy::window::PrimaryWindow;
 
 use crate::atlas::CountyAtlas;
 use crate::campaign_browser::ComparisonPanel;
+use crate::class_graph::read::wayne;
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
 use crate::map::CountyMapScope;
-use crate::map::{HoveredCounty, SelectedCounty, UsState};
+use crate::map::{HoveredCounty, UsState};
 use crate::map_economy_lens::MapLensProjection;
 use crate::map_economy_lens::WorkforceMetric;
 use crate::map_economy_lens::{
@@ -45,6 +46,7 @@ use crate::organizer::OrganizerClient;
 use crate::organizer::OrganizerInspector;
 use crate::organizer::OrganizerSceneRegion;
 use crate::production::ProductionCommand;
+use crate::selection::{self, Selection};
 use crate::ui;
 use crate::ui::dossier_card::{ActiveCountyDossier, DossierFetchState, DossierRefresh};
 use crate::ui::{Block, Interaction, Stand};
@@ -1165,17 +1167,9 @@ fn menu_settings(panel: &mut ChildSpawnerCommands) {
     ));
 }
 
-fn spawn_shell(
-    mut commands: Commands,
-    atlas: Res<CountyAtlas>,
-    mut selected: ResMut<SelectedCounty>,
-) {
-    if selected.0.is_none() {
-        selected.0 = (0..atlas.len()).find(|index| {
-            atlas
-                .county(*index)
-                .is_some_and(|county| county.fips == "26163")
-        });
+fn spawn_shell(mut commands: Commands, mut selected: ResMut<Selection>) {
+    if selected.county().is_none() {
+        selected.stand_in(Some(wayne()));
     }
     commands.spawn((
         Camera2d,
@@ -1935,7 +1929,7 @@ pub(crate) struct KeyboardContext<'w> {
     claimed: Res<'w, ObserverKeyboardClaim>,
     scope: Option<Res<'w, CountyMapScope>>,
     atlas: Option<Res<'w, CountyAtlas>>,
-    selected: ResMut<'w, SelectedCounty>,
+    selected: ResMut<'w, Selection>,
 }
 
 pub(crate) fn keyboard(
@@ -2016,9 +2010,11 @@ pub(crate) fn keyboard(
     {
         let forward = keys.just_pressed(KeyCode::ArrowRight);
         if let Some(next) = scope.as_ref().zip(atlas).and_then(|(scope, atlas)| {
-            scope.adjacent(&atlas, position.open_state(), selected.0, forward)
+            let from = selected.row(&atlas);
+            let next = scope.adjacent(&atlas, position.open_state(), from, forward)?;
+            selection::county_at(&atlas, next)
         }) {
-            selected.0 = Some(next);
+            selected.stand_in(Some(next));
         }
     }
 }
@@ -2121,7 +2117,7 @@ struct ShellState<'w> {
     ui: Res<'w, ObserverUiState>,
     position: Navigation<'w>,
     atlas: Res<'w, CountyAtlas>,
-    selected: Res<'w, SelectedCounty>,
+    selected: Res<'w, Selection>,
     hovered: Res<'w, HoveredCounty>,
     dossier: Option<Res<'w, ActiveCountyDossier>>,
     dossier_refresh: Option<Res<'w, DossierRefresh>>,
@@ -2232,7 +2228,10 @@ fn repaint(
         dossier_refresh,
         dossier_fetch,
     } = shell;
-    let county = selected.0.and_then(|index| atlas.county(index));
+    let county = selected.drawn(&atlas);
+    let pointed = hovered
+        .0
+        .and_then(|county| selection::drawn(&atlas, county));
     let installed = frame.for_session(&state);
     let archive = dossier.as_ref().and_then(|dossier| {
         dossier.for_observer(
@@ -2282,8 +2281,8 @@ fn repaint(
             ObserverText::Measures if matches!(ui.lens, MapLens::Relationships) => "Choose an economic lens to inspect exact county readings.".into(),
             ObserverText::Measures => county.as_ref().map_or_else(|| "Select a county to inspect this lens.".into(), |county| format!("{}\n{}", lens.label, format_lens_reading(lens.county(county.fips), &lens.unit))),
             ObserverText::Hover if position.workspace() != Some(Workspace::Map) => String::new(),
-            ObserverText::Hover if matches!(ui.lens, MapLens::Money | MapLens::Relationships | MapLens::Readiness) => hovered.0.and_then(|index| atlas.county(index)).map_or_else(String::new, |county| county.name.to_owned()),
-            ObserverText::Hover => hovered.0.and_then(|index| atlas.county(index)).map_or_else(String::new, |county| format!("{}\n{}\n{}", county.name, lens.label, format_lens_reading(lens.county(county.fips), &lens.unit))),
+            ObserverText::Hover if matches!(ui.lens, MapLens::Money | MapLens::Relationships | MapLens::Readiness) => pointed.map_or_else(String::new, |county| county.name.to_owned()),
+            ObserverText::Hover => pointed.map_or_else(String::new, |county| format!("{}\n{}\n{}", county.name, lens.label, format_lens_reading(lens.county(county.fips), &lens.unit))),
             ObserverText::Evidence => format!("Viewing period {} / Archive processed through {}\n{}", state.viewed_tick, state.archive_verified_tick, archive_detail),
             ObserverText::EvidenceDetails => installed.map_or_else(String::new, |snapshot| {
                 let mut evidence = format!("CAMPAIGN\n{}\n\nCOMMITTED EVIDENCE / PERIOD {}\n{}\n\nWORLD IDENTITY\n{}", wrapped_identity(&snapshot.campaign_id), snapshot.resolve_tick, wrapped_identity(snapshot.tick_content_hash.as_deref().unwrap_or(&snapshot.foundation_digest)), snapshot.nominal_world_hash.as_deref().map_or_else(|| "Unavailable in this observation".to_owned(), wrapped_identity));
@@ -2593,6 +2592,8 @@ pub(crate) mod tests {
     use super::MenuColumn::{Campaigns, SavedGames, Settings};
     use crate::navigation::support;
     use crate::navigation::{Launch, MapRail, NavigationSnapshot, Place, PopoverKind, TitleMenu};
+    use crate::selection::support::macomb;
+    use babylon_kernel::geography::CountyGeoid;
     use bevy::ecs::system::RunSystemOnce as _;
     use bevy::prelude::Visibility::{Hidden, Visible};
     pub(crate) fn focus_clock(app: &mut App) -> Entity {
@@ -2624,7 +2625,7 @@ pub(crate) mod tests {
             .expect("captured county atlas"),
         )
         .init_resource::<ObserverFrame>()
-        .init_resource::<SelectedCounty>()
+        .init_resource::<Selection>()
         .init_resource::<HoveredCounty>()
         .init_resource::<ObserverViewport>()
         .add_systems(
@@ -3299,7 +3300,7 @@ pub(crate) mod tests {
         )
         .init_resource::<ObserverUiState>()
         .init_resource::<ObserverFrame>()
-        .init_resource::<SelectedCounty>()
+        .init_resource::<Selection>()
         .add_message::<ObserverCommand>()
         .configure_sets(Update, ObserverSet::Install.run_if(|| false))
         .configure_sets(Update, ObserverSet::Paint.run_if(|| false))
@@ -3689,9 +3690,11 @@ pub(crate) mod tests {
     #[test]
     fn focused_control_arrows_preserve_selected_county() {
         let (mut app, window, _) = focused_shell(false, ObserverCommand::History);
-        app.world_mut().resource_mut::<SelectedCounty>().0 = Some(0);
+        app.world_mut()
+            .resource_mut::<Selection>()
+            .stand_in(Some(macomb()));
         focus_key(&mut app, window, KeyCode::ArrowRight);
-        assert_eq!(app.world().resource::<SelectedCounty>().0, Some(0));
+        assert_eq!(app.world().resource::<Selection>().county(), Some(macomb()));
     }
 
     #[test]
@@ -3712,14 +3715,7 @@ pub(crate) mod tests {
         app.finish();
         app.cleanup();
         app.world_mut().run_schedule(Startup);
-        let atlas = app.world().resource::<CountyAtlas>();
-        let selected = app.world().resource::<SelectedCounty>().0;
-        assert_eq!(
-            selected
-                .and_then(|index| atlas.county(index))
-                .map(|county| county.fips),
-            Some("26163")
-        );
+        assert_eq!(app.world().resource::<Selection>().county(), Some(wayne()));
     }
 
     #[test]
@@ -4016,7 +4012,7 @@ pub(crate) mod tests {
             crate::test_support::HeadlessVisibilityPlugin,
         ))
         .insert_resource(atlas)
-        .init_resource::<SelectedCounty>()
+        .init_resource::<Selection>()
         .init_resource::<ObserverKeyboardClaim>()
         .add_message::<ObserverCommand>()
         // Exercise the actual input systems without launching catalog reads or applying
@@ -4117,7 +4113,7 @@ pub(crate) mod tests {
             crate::test_support::HeadlessVisibilityPlugin,
         ))
         .insert_resource(atlas)
-        .init_resource::<SelectedCounty>()
+        .init_resource::<Selection>()
         .init_resource::<ButtonInput<KeyCode>>()
         .init_resource::<ObserverKeyboardClaim>()
         .add_message::<ObserverCommand>()
@@ -4155,15 +4151,13 @@ pub(crate) mod tests {
         }
     }
 
-    fn county_arrow_app() -> (App, usize) {
+    fn county_arrow_app() -> (App, CountyGeoid) {
         let atlas = CountyAtlas::parse(include_bytes!(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../../assets/map/county_atlas.bin"
         )))
         .expect("atlas");
-        let county = (0..atlas.len())
-            .find(|index| atlas.county(*index).is_some_and(|row| row.fips == "26099"))
-            .expect("Macomb");
+        let county = macomb();
         let mut app = App::new();
         app.add_plugins((
             MinimalPlugins,
@@ -4171,7 +4165,7 @@ pub(crate) mod tests {
             crate::map::MapPlugin,
         ))
         .insert_resource(atlas)
-        .insert_resource(SelectedCounty(Some(county)))
+        .insert_resource(Selection::of_county(Some(county)))
         .init_resource::<ObserverUiState>()
         .init_resource::<ObserverKeyboardClaim>()
         .add_message::<ObserverCommand>()
@@ -4222,7 +4216,9 @@ pub(crate) mod tests {
                 Place::entering(view.expect("the case names a workspace")),
             );
             for key in [KeyCode::ArrowLeft, KeyCode::ArrowRight] {
-                app.world_mut().resource_mut::<SelectedCounty>().0 = Some(county);
+                app.world_mut()
+                    .resource_mut::<Selection>()
+                    .stand_in(Some(county));
                 app.world_mut()
                     .resource_mut::<Messages<KeyboardInput>>()
                     .write(KeyboardInput {
@@ -4234,7 +4230,7 @@ pub(crate) mod tests {
                         window: Entity::PLACEHOLDER,
                     });
                 app.update();
-                let after = app.world().resource::<SelectedCounty>().0;
+                let after = app.world().resource::<Selection>().county();
                 if view == Some(Workspace::Production) {
                     assert_eq!(after, Some(county));
                 } else {
@@ -4707,7 +4703,7 @@ pub(crate) mod tests {
             crate::test_support::HeadlessVisibilityPlugin,
         ))
         .insert_resource(atlas)
-        .init_resource::<SelectedCounty>()
+        .init_resource::<Selection>()
         .init_resource::<ButtonInput<KeyCode>>()
         .init_resource::<ObserverKeyboardClaim>()
         .add_message::<ObserverCommand>()

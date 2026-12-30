@@ -15,6 +15,7 @@ use crate::observer_theme as theme;
 use crate::observer_ui::NetworkSector;
 use crate::observer_ui::{ObserverUiState, ObserverViewport, RoadLayer};
 use crate::production::ProductionCommand;
+use babylon_kernel::geography::CountyGeoid;
 use babylon_persistence::production_observation::{ProductionSite, ProductionSiteRole};
 
 use bevy::ecs::system::SystemParam;
@@ -25,7 +26,7 @@ use std::fmt::Write as _;
 
 #[path = "map_facilities.rs"]
 mod facilities;
-use self::facilities::{Active, LegendFocus, Selection};
+use self::facilities::{Active, Choice, LegendFocus};
 use crate::map_economy_lens::MapLens;
 use crate::observer_map3d::symbols::GeographicSymbol;
 use crate::visual_assets::{MapSymbol, VisualAssets};
@@ -292,7 +293,7 @@ fn rebuild_network(
         &observation.frame,
         &observation.session,
         &observation.anchors,
-        observation.selected.0,
+        observation.selected.county(),
         observation.ui.network_sector,
         good,
     );
@@ -608,9 +609,9 @@ fn frame_network(
     observation: RelationshipObservation,
     viewport: Res<ObserverViewport>,
     mut orbit: ResMut<MapOrbit>,
-    markers: Query<&GeographicSymbol, With<Selection>>,
+    markers: Query<&GeographicSymbol, With<Choice>>,
     remaining: Query<&EconomyNode>,
-    mut framed: Local<Option<(CampaignId, usize)>>,
+    mut framed: Local<Option<(CampaignId, CountyGeoid)>>,
 ) {
     if observation.position.workspace() != Some(Workspace::Map)
         || observation.ui.lens == MapLens::Money
@@ -619,7 +620,7 @@ fn frame_network(
         *framed = None;
         return;
     }
-    let Some(county) = observation.selected.0 else {
+    let Some(county) = observation.selected.county() else {
         return;
     };
     let key = (observation.session.campaign, county);
@@ -700,12 +701,14 @@ fn place_legend(
 mod tests {
     use super::super::tests;
     use super::*;
+    use crate::class_graph::read::wayne;
     use crate::map_economy_lens::MaterialGoodKey;
     use crate::navigation::{support, NavigationSnapshot};
     use crate::observer::Perspective;
     use crate::observer::SessionPhase;
     use crate::observer_map3d::scene::projection_fixture;
     use crate::observer_ui::ObserverFrame;
+    use crate::selection::support::macomb;
     use babylon_persistence::observer_reader::ObserverVisibility;
 
     /// Runs the economy network at `position`: its legend, whether the camera framed it, and how
@@ -856,7 +859,7 @@ mod tests {
             &frame,
             &session,
             &anchors,
-            Some(2),
+            Some(macomb()),
             NetworkSector::All,
             None,
         );
@@ -881,7 +884,7 @@ mod tests {
             &frame,
             &session,
             &anchors,
-            Some(2),
+            Some(macomb()),
             NetworkSector::Retail,
             Some(&MaterialGoodKey {
                 good_id: "steel".into(),
@@ -911,7 +914,7 @@ mod tests {
             &frame,
             &session,
             &anchors,
-            Some(2),
+            Some(macomb()),
             NetworkSector::All,
             None,
         );
@@ -944,7 +947,7 @@ mod tests {
                     &frame,
                     &session,
                     &anchors,
-                    Some(2),
+                    Some(macomb()),
                     NetworkSector::All,
                     None
                 )
@@ -973,7 +976,7 @@ mod tests {
                 &frame,
                 &session,
                 &anchors,
-                Some(2),
+                Some(macomb()),
                 NetworkSector::All,
                 None,
             );
@@ -1010,7 +1013,7 @@ mod tests {
             &frame,
             &session,
             &anchors,
-            Some(1),
+            Some(wayne()),
             NetworkSector::All,
             None,
         );
@@ -1027,7 +1030,7 @@ mod tests {
             &frame,
             &session,
             &anchors,
-            Some(1),
+            Some(wayne()),
             NetworkSector::All,
             Some(&MaterialGoodKey {
                 good_id: "steel".into(),
@@ -1044,7 +1047,7 @@ mod tests {
             &frame,
             &session,
             &anchors,
-            Some(1),
+            Some(wayne()),
             NetworkSector::All,
             None,
         );

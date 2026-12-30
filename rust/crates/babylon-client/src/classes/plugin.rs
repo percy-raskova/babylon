@@ -4,15 +4,15 @@ use bevy::prelude::*;
 
 use super::ties_read::WebCounty;
 use super::{drawn, labels, mapping, scene, tooltip, web, wells};
-use crate::atlas::CountyAtlas;
 use crate::class_graph;
+use crate::class_graph::read::wayne;
 use crate::class_graph::read::WAYNE_FIPS;
 use crate::class_layout::HypergraphLayoutPlugin;
-use crate::map::SelectedCounty;
 use crate::navigation::{MapRail, Navigate, Navigation, NavigationSet, Place, Reach, Workspace};
 use crate::observer_focus::ObserverKeyboardClaim;
 use crate::observer_io::ObserverSet;
 use crate::observer_ui::ObserverCommand;
+use crate::selection::Selection;
 use crate::wiki::nav::{WikiPageRequested, WikiPageTarget};
 use babylon_kernel::geography::CountyGeoid;
 use babylon_persistence::observer_reader::ClassRelation;
@@ -111,18 +111,14 @@ pub(super) fn navigate(
     position: Navigation,
     mut intents: MessageWriter<Navigate>,
     mut pages: MessageWriter<WikiPageRequested>,
-    (atlas, mut selected): (Option<Res<CountyAtlas>>, Option<ResMut<SelectedCounty>>),
+    mut selected: Option<ResMut<Selection>>,
     mut web: ResMut<WebCounty>,
 ) {
     // The reducer applies an intent after this system, so the commands of one frame follow
     // the place in this value, and the last one is asked for once. The shell's button sends
     // `ObserverCommand::Classes` through the shell's own handlers; it asks what `Open` asks.
     let mut reach = Reach::from(&position);
-    let county = atlas
-        .as_ref()
-        .zip(selected.as_ref())
-        .and_then(|(atlas, selected)| atlas.county(selected.0?))
-        .and_then(|county| CountyGeoid::try_from(county.fips).ok());
+    let county = selected.as_ref().and_then(|selected| selected.county());
     let pressed: Vec<ClassesCommand> = shell
         .read()
         .filter_map(|command| match command {
@@ -153,13 +149,8 @@ pub(super) fn navigate(
             // county's own, where the map holds the county.
             ClassesCommand::OpenPage(relation) => {
                 if let Some(target) = class_page(relation) {
-                    if let (Some(atlas), Some(selected)) = (atlas.as_ref(), selected.as_mut()) {
-                        let county = std::str::from_utf8(&WAYNE_FIPS)
-                            .ok()
-                            .and_then(|fips| atlas.index_of_fips(fips));
-                        if county.is_some() {
-                            selected.0 = county;
-                        }
+                    if let Some(selected) = selected.as_mut() {
+                        selected.stand_in(Some(wayne()));
                     }
                     pages.write(WikiPageRequested { target });
                     reach.show(Place::Map(MapRail::Dossier));

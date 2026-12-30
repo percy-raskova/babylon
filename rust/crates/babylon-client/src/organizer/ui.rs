@@ -3,7 +3,9 @@
 use super::amount_editor::{self, AmountField};
 use super::navigation::OrganizerFocus;
 use super::{board, workspace, workspace_copy as copy};
+use crate::class_graph::read::wayne;
 use crate::class_graph::read::ClassGraphReading;
+use crate::selection::Selection;
 use crate::visit_history::position::NavigationFocus;
 use crate::visit_history::position::ReadingRegion;
 use crate::visit_history::NavigationHistory;
@@ -41,7 +43,6 @@ use bevy::prelude::*;
 
 use crate::atlas::CountyAtlas;
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
-use crate::map::SelectedCounty;
 use crate::navigation::Workspace;
 use crate::navigation::{Navigate, Navigation, NavigationSnapshot, Place, Reach};
 use crate::observer::ObserverSession;
@@ -1508,7 +1509,7 @@ pub(super) struct ActionState<'w> {
     pub(super) session: ResMut<'w, ObserverSession>,
     pub(super) focus: ResMut<'w, InputFocus>,
     pub(super) atlas: Res<'w, CountyAtlas>,
-    pub(super) selected: ResMut<'w, SelectedCounty>,
+    pub(super) selected: ResMut<'w, Selection>,
     pub(super) time: Res<'w, Time>,
     pub(super) navigate: MessageWriter<'w, Navigate>,
     pub(super) position: Navigation<'w>,
@@ -1690,7 +1691,7 @@ fn perform_action(
         client,
         session,
         focus,
-        atlas,
+        atlas: _,
         selected,
         time,
         navigate,
@@ -1700,14 +1701,14 @@ fn perform_action(
     match action {
         OrganizerAction::Follow(_) => unreachable!("dated links were routed above"),
         OrganizerAction::Open => {
-            open_organizer(reach, client, focus, atlas, selected);
+            open_organizer(reach, client, focus, selected);
             if position.world_live() {
                 navigate.write(Navigate::ClosePopover);
             }
         }
         OrganizerAction::SetSceneMode(mode) => client.scene_mode = mode,
         OrganizerAction::SelectSubject(subject) => {
-            select_subject(subject, client, atlas, selected, session, commands);
+            select_subject(subject, client, selected, session, commands);
         }
         OrganizerAction::ShowAidPartners => {
             commands.trigger(crate::observer_map3d::FrameOrganizerCounties(
@@ -1890,11 +1891,10 @@ fn open_organizer(
     reach: &mut Reach,
     client: &mut OrganizerClient,
     focus: &mut InputFocus,
-    atlas: &CountyAtlas,
-    selected: &mut SelectedCounty,
+    selected: &mut Selection,
 ) {
     reach.show(Place::ORGANIZER);
-    selected.0 = atlas.index_of_fips("26163");
+    selected.stand_in(Some(wayne()));
     if let Some(entity) = client.return_focus.take() {
         focus.set(entity, FocusCause::Navigated);
     }
@@ -1903,8 +1903,7 @@ fn open_organizer(
 fn select_subject(
     subject: OrganizerSubject,
     client: &mut OrganizerClient,
-    atlas: &CountyAtlas,
-    selected: &mut SelectedCounty,
+    selected: &mut Selection,
     session: &ObserverSession,
     commands: &mut Commands,
 ) {
@@ -1914,9 +1913,9 @@ fn select_subject(
             .selected_aid_partner(session)
             .and_then(partner_map::county)
     } else {
-        Some("26163".parse().expect("Wayne organizer home GEOID"))
+        Some(wayne())
     };
-    selected.0 = county.and_then(|county| atlas.index_of_fips(county.as_str()));
+    selected.stand_in(county);
     if let Some(county) = county {
         commands.trigger(crate::observer_map3d::FrameOrganizerCounties(vec![county]));
     }

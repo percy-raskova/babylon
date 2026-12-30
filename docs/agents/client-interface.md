@@ -97,6 +97,11 @@ Each drawn thing that stands for a game subject carries it, and one resource hol
 selection. Do not add a subject or selection type for one screen. Binds now for the wiki and the
 dossier. Binds at stage 5 for the other screens.
 
+That resource is `Selection` in `src/selection.rs` (ADR570). A screen reads what is picked there and
+writes it there, by the thing's game identity and never by a row of a file. The county stands there
+now, for every screen. A screen that still keeps a choice of its own moves it there, and the commit
+that moves it deletes the old copy.
+
 A subject kind is retained or live (ADR354), and `ArchiveSubjectKind::retained` says which. The
 Archive stores a page for a retained kind: county, place, workplace and organization. It stores
 nothing for a live kind: agency, stoppage and class. A live subject has the same identity type. Its

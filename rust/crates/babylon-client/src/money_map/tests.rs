@@ -118,13 +118,15 @@ use super::state::{
     Action, Connection, ConnectionKey, MoneyView, Observation, Page, Scope, Status, Target,
 };
 use crate::atlas::CountyAtlas;
-use crate::map::{CountyMapScope, SelectedCounty};
+use crate::class_graph::read::wayne;
+use crate::map::CountyMapScope;
 use crate::map_economy_lens::MapLens;
 use crate::navigation::{support, NavigationPlugin, NavigationSnapshot};
 use crate::observer::{ObserverSession, Perspective};
 use crate::observer_focus::{ObserverFocusTarget, ObserverKeyboardActivate};
 use crate::observer_io::tests as observer_io_tests;
 use crate::observer_ui::{ObserverFrame, ObserverUiState};
+use crate::selection::Selection;
 use babylon_persistence::identity::CampaignId;
 use bevy::a11y::AccessibilityNode;
 use bevy::ecs::system::RunSystemOnce as _;
@@ -141,7 +143,6 @@ pub(super) fn interaction_fixture() -> (App, Entity, Scope, Connection) {
         "/../../../assets/map/county_atlas.bin"
     )))
     .expect("installed atlas");
-    let county = atlas.index_of_fips("26163").expect("Wayne");
     let mut session = ObserverSession::new(CampaignId::from_uuid(Uuid::from_u128(71)));
     session.viewed_tick = 1;
     session.durable_tick = 1;
@@ -162,7 +163,7 @@ pub(super) fn interaction_fixture() -> (App, Entity, Scope, Connection) {
     app.insert_resource(atlas)
         .insert_resource(session)
         .insert_resource(ObserverFrame(Some(frame), None))
-        .insert_resource(SelectedCounty(Some(county)))
+        .insert_resource(Selection::of_county(Some(wayne())))
         .init_resource::<CountyMapScope>()
         .insert_resource(ObserverUiState {
             lens: MapLens::Money,

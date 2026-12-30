@@ -7,6 +7,7 @@ use crate::map_economy_lens::MaterialGoodKey;
 use crate::observer::ObserverSession;
 use crate::observer_ui::ObserverFrame;
 use babylon_kernel::economic_location::EconomicLocation;
+use babylon_kernel::geography::CountyGeoid;
 use babylon_persistence::production_observation::{
     ProductionSite, ProductionSiteRole, ProductionSnapshot,
 };
@@ -129,7 +130,7 @@ pub(super) fn project_network(
     frame: &ObserverFrame,
     session: &ObserverSession,
     anchors: &CountyAnchors,
-    selected: Option<usize>,
+    selected: Option<CountyGeoid>,
     sector: NetworkSector,
     good: Option<&MaterialGoodKey>,
 ) -> NetworkProjection {
@@ -151,7 +152,7 @@ pub(super) fn project_network(
         total_links: declarations.len(),
         ..crate::observer_map3d::default()
     };
-    let Some(county) = anchors.selected(selected) else {
+    let Some(county) = selected.and_then(|county| anchors.drawn(county)) else {
         return result;
     };
     result.selected_county = anchors.0.get(county).map(|a| a.name.clone());

@@ -261,10 +261,9 @@ mod tests {
     use super::super::state::{Action, Diagram, MoneyRail, Target};
     use super::super::{freight_plot, freight_rail, rail, tests};
     use super::{AccessDirection, Command, Point, Reference, Source};
-    use crate::atlas::CountyAtlas;
-    use crate::map::SelectedCounty;
     use crate::observer_focus::ObserverKeyboardActivate;
     use crate::observer_ui::ObserverFrame;
+    use crate::selection::Selection;
     use bevy::prelude::*;
 
     #[test]
@@ -422,11 +421,6 @@ mod tests {
             assert_directed_attachments(app.world_mut(), from, to);
         }
         let suffolk: super::CountyGeoid = "25025".parse().expect("Suffolk County GEOID");
-        let county = app
-            .world()
-            .resource::<CountyAtlas>()
-            .index_of_fips("25025")
-            .expect("Suffolk County in atlas");
         assert_eq!(
             app.world()
                 .resource::<super::MoneyView>()
@@ -435,7 +429,9 @@ mod tests {
                 .as_slice(),
             []
         );
-        app.world_mut().resource_mut::<SelectedCounty>().0 = Some(county);
+        app.world_mut()
+            .resource_mut::<Selection>()
+            .stand_in(Some(suffolk));
         app.world_mut()
             .resource_mut::<super::MoneyView>()
             .scope

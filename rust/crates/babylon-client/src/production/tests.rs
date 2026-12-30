@@ -9,7 +9,6 @@ use super::view::{
 };
 use super::{navigation, readings};
 use crate::atlas::CountyAtlas;
-use crate::map::SelectedCounty;
 use crate::navigation::support;
 use crate::navigation::Launch;
 use crate::navigation::Navigate;
@@ -33,6 +32,9 @@ use crate::production_brief;
 use crate::production_brief::DependencyDirection;
 use crate::production_layout;
 use crate::production_layout::ProductionLayout;
+use crate::selection;
+use crate::selection::support::county;
+use crate::selection::Selection;
 use babylon_material_circuit::FinalDemandPrincipalId;
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::observer_reader::{ObserverEconomySnapshot, ObserverVisibility};
@@ -1035,7 +1037,7 @@ fn deferred_organizer_evidence_preserves_world_before_render() {
         .insert_resource(atlas)
         .init_resource::<ObserverFrame>()
         .init_resource::<ProductionNavigation>()
-        .init_resource::<SelectedCounty>()
+        .init_resource::<Selection>()
         .init_resource::<InputFocus>()
         .init_resource::<ObserverFeedback>()
         .init_resource::<ObserverUiState>()
@@ -1139,13 +1141,7 @@ fn map_and_flat_controls_preserve_the_county_selected_on_geography() {
         "/../../../assets/map/county_atlas.bin"
     )))
     .expect("atlas");
-    let index = |fips: &str| {
-        (0..atlas.len())
-            .find(|index| atlas.county(*index).is_some_and(|row| row.fips == fips))
-            .expect("Michigan county")
-    };
-    let macomb = index("26099");
-    let wayne = index("26163");
+    let [macomb, wayne] = ["26099", "26163"].map(county);
     let mut production = snapshot();
     production.sites[1].industry_code = Some("332".into());
     let mut app = App::new();
@@ -1173,7 +1169,7 @@ fn map_and_flat_controls_preserve_the_county_selected_on_geography() {
         selected_site: Some("a".into()),
         ..default()
     })
-    .insert_resource(SelectedCounty(Some(macomb)))
+    .insert_resource(Selection::of_county(Some(macomb)))
     .init_resource::<ObserverFeedback>()
     .init_resource::<ObserverUiState>()
     .add_plugins(crate::navigation::NavigationPlugin)
@@ -1194,7 +1190,7 @@ fn map_and_flat_controls_preserve_the_county_selected_on_geography() {
             .resource_mut::<Messages<ProductionCommand>>()
             .write(command);
         app.update();
-        assert_eq!(app.world().resource::<SelectedCounty>().0, Some(macomb));
+        assert_eq!(app.world().resource::<Selection>().county(), Some(macomb));
         assert_eq!(support::position(&app).workspace(), Some(Workspace::Map));
         if closes {
             assert_popover_closed(&app);
@@ -1209,7 +1205,7 @@ fn map_and_flat_controls_preserve_the_county_selected_on_geography() {
             context,
         });
     app.update();
-    assert_eq!(app.world().resource::<SelectedCounty>().0, Some(wayne));
+    assert_eq!(app.world().resource::<Selection>().county(), Some(wayne));
     assert_eq!(
         support::position(&app).workspace(),
         Some(Workspace::Production)
@@ -1227,7 +1223,7 @@ fn map_and_flat_controls_preserve_the_county_selected_on_geography() {
             Some("b"),
             "reopening preserves the chosen industry rather than the county's first site"
         );
-        assert_eq!(app.world().resource::<SelectedCounty>().0, Some(wayne));
+        assert_eq!(app.world().resource::<Selection>().county(), Some(wayne));
     }
 }
 
@@ -1260,7 +1256,7 @@ fn opening_focus_uses_current_capability_and_preserves_selection() {
             )))
             .expect("atlas"),
         )
-        .init_resource::<SelectedCounty>()
+        .init_resource::<Selection>()
         .init_resource::<ProductionNavigation>()
         .add_systems(
             Update,
@@ -1712,7 +1708,7 @@ fn unstarted_dependency_navigation_app() -> App {
     .insert_resource(frame)
     .insert_resource(atlas)
     .init_resource::<ProductionNavigation>()
-    .init_resource::<SelectedCounty>()
+    .init_resource::<Selection>()
     .init_resource::<ObserverUiState>()
     .init_resource::<ButtonInput<KeyCode>>()
     .init_resource::<ObserverFeedback>()
@@ -1803,19 +1799,10 @@ fn county_selection_keeps_readings_closed_until_a_cohort_is_chosen() {
     send_command(&mut app, ProductionCommand::Details);
     assert!(support::position(&app).shows_readings());
     send_command(&mut app, ProductionCommand::Map);
-    let macomb = {
-        let atlas = app.world().resource::<CountyAtlas>();
-        (0..atlas.len())
-            .find(|index| {
-                atlas
-                    .county(*index)
-                    .expect("the fixture catalog holds the addressed county")
-                    .fips
-                    == "26099"
-            })
-            .expect("the fixture holds the searched element")
-    };
-    app.world_mut().resource_mut::<SelectedCounty>().0 = Some(macomb);
+    let macomb = county("26099");
+    app.world_mut()
+        .resource_mut::<Selection>()
+        .stand_in(Some(macomb));
     app.update();
     send_command(&mut app, ProductionCommand::Open);
     assert!(app.world().resource::<ProductionNavigation>().county_open);
@@ -2511,20 +2498,10 @@ fn world_focus_keeps_the_overview_and_reuses_authenticated_circuit_navigation() 
 fn world_county_list_enters_the_selected_circuit_and_rejects_old_observations() {
     let mut app = dependency_navigation_app();
     app.add_observer(view::keyboard_activate);
-    let county_index = |app: &App, fips: &str| {
-        let atlas = app.world().resource::<CountyAtlas>();
-        (0..atlas.len())
-            .find(|index| {
-                atlas
-                    .county(*index)
-                    .expect("the fixture catalog holds the addressed county")
-                    .fips
-                    == fips
-            })
-            .expect("the fixture holds the searched element")
-    };
-    let wayne = county_index(&app, "26163");
-    app.world_mut().resource_mut::<SelectedCounty>().0 = Some(wayne);
+    let wayne = county("26163");
+    app.world_mut()
+        .resource_mut::<Selection>()
+        .stand_in(Some(wayne));
     let root = app
         .world_mut()
         .spawn((Node::default(), ProductionCountyCohorts))
@@ -2571,8 +2548,10 @@ fn world_county_list_enters_the_selected_circuit_and_rejects_old_observations() 
             .as_deref(),
         Some("b")
     );
-    let macomb = county_index(&app, "26099");
-    app.world_mut().resource_mut::<SelectedCounty>().0 = Some(macomb);
+    let macomb = county("26099");
+    app.world_mut()
+        .resource_mut::<Selection>()
+        .stand_in(Some(macomb));
     app.update();
     assert_eq!(
         app.world()
@@ -3854,12 +3833,9 @@ fn resident_food_receipt_selects_the_exact_household_and_retailer_from_the_count
     let county = county
         .strip_prefix("county:")
         .expect("domestic resident account");
-    let index = app
-        .world()
-        .resource::<CountyAtlas>()
-        .index_of_fips(county)
-        .expect("resident county");
-    app.world_mut().insert_resource(SelectedCounty(Some(index)));
+    let resident = selection::support::county(county);
+    app.world_mut()
+        .insert_resource(Selection::of_county(Some(resident)));
     support::close_readings(&mut app);
     support::open_history(&mut app);
     let open = ProductionCommand::ResidentReceipt {
@@ -3900,7 +3876,8 @@ fn resident_food_receipt_selects_the_exact_household_and_retailer_from_the_count
     assert_map_receipt_controls(&mut app, window, body);
 
     send_command(&mut app, ProductionCommand::Map);
-    app.world_mut().insert_resource(SelectedCounty(Some(index)));
+    app.world_mut()
+        .insert_resource(Selection::of_county(Some(resident)));
     app.world_mut()
         .entity_mut(button)
         .insert(Interaction::Pressed);

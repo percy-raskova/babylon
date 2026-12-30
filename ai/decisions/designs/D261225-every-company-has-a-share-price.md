@@ -58,7 +58,18 @@ its hours.
 R10. WHO MAY READ IT. The papers print the market, so the organization's view reads every line's price and what moved it,
 as the full view does. What stands in each place is read in the full view alone.
 
-R11. EXACT. Whole numbers throughout, each division rounded toward nothing, so a replay gives the same prices.
+R11. IT ALL ADDS UP, to the millionth of a dollar or of a point. A company's profit is the sum of its workplaces'
+profits. Its own statement says less by what its workplaces made on goods they sold each other that have not left the
+company, and the reader gives that number too. A price moves by the sum of six parts: sales, costs, other gains and
+losses, what the plants would fetch, what buyers count on, and a region leaving or coming back. The index moves by the
+sum of what each of its hundred companies gave it: the index before, times the company's own rise, over what all hundred
+cost before. The hundred are picked anew at each close, so this holds from one close to the next and not over a whole
+game. The save refuses a line whose parts do not add up to its move.
+
+R12. FROM A COMPANY TO ITS PLANTS AND OWNERS. The full view reads a company's workplaces, each with its sales, profit,
+books and part of the price, and its owners by place. The organization's view reads neither.
+
+R13. EXACT. Whole numbers throughout, each division rounded toward nothing, so a replay gives the same prices.
 
 ## Left out
 

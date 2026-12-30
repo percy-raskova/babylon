@@ -790,6 +790,27 @@ impl MaterialBaseInputs<'_> {
         )
     }
 
+    /// What the households needed and could pay for as the period closed, and what those who went short did on the
+    /// street, for the rules of the next.
+    fn close_needs(
+        &self,
+        places: &mut Places,
+        graph: &mut impl GraphSubstrate,
+        context: StaffingEffectContext<'_>,
+        transition: &MaterialCircuitTransition,
+    ) -> Result<Vec<AuditReceipt>, MaterialBaseError> {
+        let mut writes = food_stamps::publish(
+            graph,
+            context,
+            self.labor,
+            self.catalog,
+            transition,
+            self.food,
+        )?;
+        writes.extend(places.close_street(graph, context, self.labor, transition)?);
+        Ok(writes)
+    }
+
     pub(crate) fn prepare(
         self,
         graph: &mut impl GraphSubstrate,
@@ -842,15 +863,7 @@ impl MaterialBaseInputs<'_> {
             self.staff(graph, context, closed, nations.as_mut())?;
         let layer_writes =
             self.close_layers((&mut places, &mut nations), graph, context, &transition)?;
-        let mut need_writes = food_stamps::publish(
-            graph,
-            context,
-            composition,
-            self.catalog,
-            &transition,
-            self.food,
-        )?;
-        need_writes.extend(places.close_street(graph, context, composition, &transition)?);
+        let need_writes = self.close_needs(&mut places, graph, context, &transition)?;
         // After payments and staffing close, the period's relations are read into the
         // class hypergraph (ADR342). Regions also use the transfer without a class layer.
         let home = Home::read(&access, self.opening.state(), &transition)?;

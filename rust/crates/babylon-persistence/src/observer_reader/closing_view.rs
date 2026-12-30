@@ -60,7 +60,7 @@ impl ViewFounding {
         let companies = saved_readings::companies_at_opening(&capture, opening.state())?;
         let accounts = FoundingAccounts::of_parts(&capture, opening)
             .map_err(ObserverEconomyError::EconomicFlow)?;
-        capture.let_go_of_bytes();
+        capture.keep_for_readers();
         Ok(Some(Self {
             capture,
             accounts,

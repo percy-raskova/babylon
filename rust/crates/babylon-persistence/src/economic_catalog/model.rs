@@ -298,6 +298,35 @@ pub struct EconomicOpening {
     pub market_clearing: Option<MarketClearingPolicy>,
 }
 
+impl EconomicOpening {
+    /// Give back what only a new game is founded from: who was hired on what terms, what everybody opened with and the
+    /// rules they buy by. A reader of the periods that follow asks who is where, what they make and how goods reach
+    /// them, and those stay.
+    pub(super) fn keep_for_readers(&mut self) {
+        self.staffing = Vec::new();
+        self.employment = Vec::new();
+        self.institutional_cash = Vec::new();
+        self.equity = Vec::new();
+        self.equipment = Vec::new();
+        self.equipment_position = EquipmentPosition::default();
+        let policies = &mut self.policies;
+        policies.company_payouts = Vec::new();
+        policies.household_time_policy = Vec::new();
+        policies.offers = Vec::new();
+        policies.replenishment = Vec::new();
+        policies.household_purchases = Vec::new();
+        policies.service_inputs = Vec::new();
+        policies.service_connections = Vec::new();
+        self.logistics.route_stages = Vec::new();
+        self.logistics.memberships = Vec::new();
+        // These lists grew as the opening was worked out, and hold room for more rows than they have.
+        self.logistics.supplier_routes.shrink_to_fit();
+        self.logistics.shared_capacity.shrink_to_fit();
+        self.sites.shrink_to_fit();
+        self.households.shrink_to_fit();
+    }
+}
+
 /// Fixed geographic coverage, separate from mutable economic stocks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CatalogGeography {

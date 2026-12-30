@@ -37,6 +37,10 @@ const OWNERS: Household = Household::Owner(At::A);
 const COMPANY: &str = "tower";
 const OWNER: &str = "terrace";
 
+/// What losing a home does afterwards, in the order of [`homes::AFTER_COUNTS`]: a record that lasts seven years,
+/// tenants who never move by themselves, no shelter, and members who take someone in for two hours a period.
+const AFTER: [u64; 5] = [91, 0, 0, 0, 2];
+
 /// What a test sets apart from the usual place.
 struct Place {
     /// The people of the retail workplace who look for work, beside the four who have it.
@@ -114,13 +118,42 @@ fn elements(place: &Place) -> String {
         format!(
             "(node court NodeType/HOUSING_COURT (housing-court/removals 3) (housing-court/rent-share-bps 5000)
     (housing-court/catch-up-bps 0) (housing-court/strike-cut-bps 1000) (housing-court/court-periods {})
-    (housing-court/lender-periods 3) (housing-court/meeting-homes 12))\n",
-            place.court_periods
+    (housing-court/lender-periods 3) (housing-court/meeting-homes 12) (housing-court/officer-hours 4)
+    (housing-court/neighbor-hours 2){})\n",
+            place.court_periods,
+            homes::AFTER_COUNTS
+                .iter()
+                .zip(AFTER)
+                .chain(homes::SPREAD.iter().map(|field| (field, 0)))
+                .fold(String::new(), |mut row, (field, value)| {
+                    write!(row, " ({field} {value})").expect("a string takes text");
+                    row
+                })
         ),
         tenancy(COMPANY, 36),
         tenancy(OWNER, 20),
     ]
     .concat()
+}
+
+/// Every group owns 44 homes and nobody is without one. No lender has a loan on them.
+fn household_fields() -> String {
+    let mut row = format!(
+        "({} 44) ({} 0) ({} 0$) ({} 0$)",
+        homes::OWNED_HOMES,
+        homes::UNHOUSED,
+        homes::EQUITY,
+        homes::EQUITY_BEFORE
+    );
+    for field in homes::STAKE_COUNTS
+        .into_iter()
+        .chain(homes::LOOKING)
+        .chain(homes::PRICED_OUT)
+        .chain(homes::WAIT_COUNTS)
+    {
+        write!(row, " ({field} 0)").expect("a string takes text");
+    }
+    row
 }
 
 fn organizer() -> OrganizerConfig {
@@ -166,10 +199,10 @@ impl Country {
             .collect();
         let live = country::open(
             &Additions {
-                node_types: "LANDLORD HOUSING_COURT",
-                hyperedge_types: "TENANCY HOLDERS MORTGAGE",
+                node_types: "LANDLORD HOUSING_COURT HOME_MARKET",
+                hyperedge_types: "TENANCY HOLDERS MORTGAGE HOME_LOAN",
                 fields: FIELDS,
-                household_fields: "(household/owned-homes 44) (household/unhoused 0)",
+                household_fields: &household_fields(),
                 elements: &elements(place),
                 rules: RULES,
                 accounts,
@@ -282,9 +315,17 @@ fn on_strike(place: &Place) -> Country {
     country.play(None);
     assert_eq!(country.tenancy(COMPANY, "tenancy/striking"), 12.0);
     assert_eq!(country.tenancy(OWNER, "tenancy/striking"), 0.0);
-    assert_eq!(country.rent.withheld, 12 * DOLLAR);
-    assert_eq!(country.rent.paid, 44 * DOLLAR);
+    assert_eq!(country.rent.withheld, 12 * company_rent(&country));
+    assert_eq!(country.rent.paid, 24 * company_rent(&country) + 20 * DOLLAR);
     country
+}
+
+/// What a tenant of the company pays a period. The company has no home standing empty, so it asks a hundredth more
+/// each period (ADR431), and those who live there pay a thirteenth of the way to it, until they strike.
+fn company_rent(country: &Country) -> i128 {
+    let rent = country.micros(COMPANY, "landlord/sitting-rent");
+    assert!((DOLLAR..DOLLAR * 11 / 10).contains(&rent), "{rent}");
+    rent
 }
 
 /// How the company's strike ended this period, as the organization reads it and as the graph holds it.
@@ -343,10 +384,13 @@ fn a_company_puts_out_those_who_cannot_pay_and_an_owner_waits() {
     assert_eq!(country.count(COMPANY, "landlord/files"), 1.0);
     assert_eq!(country.count(OWNER, "landlord/files"), 0.0);
 
+    // Who still owes a period later has a case (ADR432), and the court orders them out in the period after that.
     country.play(None);
     assert_eq!(country.count(COMPANY, "landlord/filings"), 10.0);
+    assert_eq!(steps(&country, COMPANY), [36.0, 0.0, 10.0, 0.0, 0.0, 0.0]);
+    country.play(None);
+    assert_eq!(country.count(COMPANY, "landlord/orders"), 10.0);
     assert_eq!(steps(&country, COMPANY), [36.0, 0.0, 0.0, 10.0, 0.0, 0.0]);
-    assert_eq!(country.micros(COMPANY, "landlord/owed"), 20 * DOLLAR);
 
     // The court's officers clear three homes a period. Their households have none.
     country.play(None);
@@ -356,11 +400,12 @@ fn a_company_puts_out_those_who_cannot_pay_and_an_owner_waits() {
     assert_eq!(country.count(&tenants, homes::UNHOUSED), 3.0);
     assert_eq!(steps(&country, OWNER), [20.0, 6.0, 0.0, 0.0, 0.0, 0.0]);
 
-    // The group still has money for a home that stands empty, and the officers clear the next three.
+    // Homes stand empty, but who was put out has to save what a landlord asks first (ADR432), and the officers clear
+    // the next three.
     country.play(None);
     let [homes, .., evicted, moved_in] = steps(&country, COMPANY);
-    assert_eq!([homes, evicted, moved_in], [33.0, 3.0, 3.0]);
-    assert_eq!(country.count(&tenants, homes::UNHOUSED), 3.0);
+    assert_eq!([homes, evicted, moved_in], [30.0, 3.0, 0.0]);
+    assert_eq!(country.count(&tenants, homes::UNHOUSED), 6.0);
 }
 
 /// The company owes its lender more a period than it has in hand.
@@ -371,18 +416,19 @@ fn a_rent_strike_wins_against_a_landlord_in_debt() {
         ..Place::default()
     });
     assert_eq!(country.count(COMPANY, "landlord/gives-way"), 1.0);
-    assert_eq!(country.micros(COMPANY, "landlord/withheld"), 12 * DOLLAR);
+    let rent = company_rent(&country);
+    assert_eq!(country.micros(COMPANY, "landlord/withheld"), 12 * rent);
     assert_eq!(strike_end(&country), None);
     country.play(None);
     assert_eq!(strike_end(&country), Some(OrganizerRentStrikeEnd::Won));
     // A tenth of the rent held comes back, and the rent of all 36 homes falls by a tenth.
-    assert_eq!(country.rent.returned, 12 * DOLLAR / 10);
-    assert_eq!(country.rent.released, 12 * DOLLAR * 9 / 10);
-    assert_eq!(country.rent.paid, 36 * DOLLAR * 9 / 10 + 20 * DOLLAR);
-    assert_eq!(
-        country.micros(COMPANY, "landlord/sitting-rent"),
-        DOLLAR * 9 / 10
-    );
+    let lower = rent - rent / 10;
+    assert_eq!(country.rent.returned, 12 * rent / 10);
+    assert_eq!(country.rent.released, 12 * rent - 12 * rent / 10);
+    assert_eq!(country.rent.paid, 36 * lower + 20 * DOLLAR);
+    // With no home empty the company asks a hundredth more again, a thirteenth of it from who lives there.
+    let after = country.micros(COMPANY, "landlord/sitting-rent");
+    assert!((lower..=lower + lower / 1_300).contains(&after), "{after}");
     assert_eq!(country.micros(OWNER, "landlord/sitting-rent"), DOLLAR);
     assert_eq!(country.tenancy(COMPANY, "tenancy/striking"), 0.0);
 }
@@ -392,15 +438,15 @@ fn a_rent_strike_wins_against_a_landlord_in_debt() {
 fn a_rent_strike_loses_in_court_against_a_landlord_that_owes_nothing() {
     let mut country = on_strike(&Place::default());
     assert_eq!(country.count(COMPANY, "landlord/gives-way"), 0.0);
+    let rent = company_rent(&country);
     country.play(None);
-    assert_eq!(country.micros(COMPANY, "landlord/withheld"), 24 * DOLLAR);
+    assert_eq!(country.micros(COMPANY, "landlord/withheld"), 24 * rent);
     assert_eq!(strike_end(&country), None);
     country.play(None);
     assert_eq!(strike_end(&country), Some(OrganizerRentStrikeEnd::Lost));
-    assert_eq!(country.rent.released, 24 * DOLLAR);
+    assert_eq!(country.rent.released, 24 * rent);
     assert_eq!(country.rent.returned, 0);
-    assert_eq!(country.rent.paid, 56 * DOLLAR);
-    assert_eq!(country.micros(COMPANY, "landlord/sitting-rent"), DOLLAR);
+    assert_eq!(country.rent.paid, 36 * rent + 20 * DOLLAR);
     // The strike is over and the committee stands.
     assert_eq!(country.tenancy(COMPANY, "tenancy/committee"), 12.0);
 }
@@ -409,11 +455,12 @@ fn a_rent_strike_loses_in_court_against_a_landlord_that_owes_nothing() {
 fn the_tenants_can_end_their_strike() {
     let mut country = on_strike(&Place::default());
     let landlord = identity(COMPANY);
+    let rent = company_rent(&country);
     country.play(Some(OrganizerChoice::EndRentStrike { landlord }));
-    assert_eq!(country.rent.withheld, 12 * DOLLAR);
+    assert_eq!(country.rent.withheld, 12 * rent);
     country.play(None);
     assert_eq!(strike_end(&country), Some(OrganizerRentStrikeEnd::Ended));
     assert_eq!(country.rent.withheld, 0);
-    assert_eq!(country.rent.released, 24 * DOLLAR);
-    assert_eq!(country.rent.paid, 56 * DOLLAR);
+    assert_eq!(country.rent.released, 24 * rent);
+    assert_eq!(country.rent.paid, 36 * rent + 20 * DOLLAR);
 }

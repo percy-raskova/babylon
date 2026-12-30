@@ -108,11 +108,14 @@ fn the_landlord_nearest_to_giving_way_stands_first_and_a_strike_before_all() {
 fn a_card_offers_only_what_the_tenants_there_can_do_now() {
     let mut striking = figures(1, 12, None);
     striking.striking = 12;
-    let shown = board(vec![
-        figures(3, 0, Some(22)),
-        figures(2, 22, Some(22)),
-        striking,
-    ]);
+    // Nobody is behind on rent there, so no officers can come and there is no door to stand at.
+    let quiet = OrganizerLandlord {
+        behind: 0,
+        filed: 0,
+        ordered: 0,
+        ..figures(3, 0, Some(22))
+    };
+    let shown = board(vec![quiet, figures(2, 22, Some(22)), striking]);
     let [strike, ready, new] = &shown.cards[..] else {
         panic!("three landlords, and none of the many")
     };
@@ -125,6 +128,7 @@ fn a_card_offers_only_what_the_tenants_there_can_do_now() {
         [
             choose(OrganizerChoice::MeetTenants { landlord: 2 }),
             choose(OrganizerChoice::CallRentStrike { landlord: 2 }),
+            choose(OrganizerChoice::StandAtDoors { at: 2 }),
         ]
     );
     assert_eq!(

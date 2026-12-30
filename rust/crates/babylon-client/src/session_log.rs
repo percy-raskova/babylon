@@ -643,7 +643,7 @@ fn log_camera(
 mod tests {
     use super::*;
     use crate::atlas::CountyAtlas;
-    use crate::class_graph::read::wayne;
+    use crate::class_graph::read;
     use crate::navigation::{
         support, Launch, MapRail, NavigationPlugin, Place, PopoverKind, TitleMenu,
     };
@@ -824,7 +824,7 @@ mod tests {
             let subject = ArchivePageRef::try_new(ArchiveSubjectKind::Place, "2674900".into())
                 .expect("the authored fixture satisfies the constructor invariants");
             app.insert_resource(atlas)
-                .insert_resource(Selection::of_county(Some(wayne())))
+                .insert_resource(Selection::of_county(Some(read::wayne())))
                 .insert_resource(DossierCampaignId(campaign))
                 .insert_resource(ObserverFrame(Some(frame), None))
                 .init_resource::<DossierRefresh>()

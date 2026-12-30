@@ -248,7 +248,7 @@ mod tests {
     use crate::observer_focus::{ObserverFocusTarget, ObserverKeyboardActivate};
     use crate::observer_map3d::{CountyAnchors, MapOrbit};
     use crate::observer_ui::{ObserverFrame, ObserverViewport};
-    use crate::selection::support::macomb;
+    use crate::selection;
     use crate::selection::Selection;
     use crate::ui::Interaction;
     use babylon_persistence::money_journal::LaborAmount;
@@ -527,7 +527,7 @@ mod tests {
             world.flush();
             assert_eq!(
                 world.resource::<Selection>().county(),
-                Some(macomb()),
+                Some(selection::support::macomb()),
                 "the {diagram:?} control opens its disclosed destination"
             );
             world.resource_mut::<Selection>().stand_in(home);

@@ -2567,7 +2567,7 @@ mod tests {
     use crate::observer_opening::{OpeningPresentation, ProductionSkip};
     use crate::observer_ui::ObserverFeedback;
     use crate::observer_warning::ContinueWarning;
-    use crate::selection::support::county;
+    use crate::selection;
     use crate::selection::Selection;
     use crate::ui::dossier_card::ActiveCountyDossier;
     use babylon_kernel::clock::CampaignDuration;
@@ -4416,7 +4416,9 @@ mod tests {
                 )))
                 .expect("fixture atlas parses"),
             )
-            .insert_resource(Selection::of_county(Some(county("01001"))))
+            .insert_resource(Selection::of_county(Some(selection::support::county(
+                "01001",
+            ))))
             .init_resource::<InputFocus>()
             .init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<ObserverKeyboardClaim>()

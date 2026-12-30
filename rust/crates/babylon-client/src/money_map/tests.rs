@@ -120,7 +120,7 @@ use super::state::{
     Action, Connection, ConnectionKey, MoneyView, Observation, Page, Scope, Status, Target,
 };
 use crate::atlas::CountyAtlas;
-use crate::class_graph::read::wayne;
+use crate::class_graph::read;
 use crate::map::CountyMapScope;
 use crate::map_economy_lens::MapLens;
 use crate::navigation::{support, NavigationPlugin, NavigationSnapshot};
@@ -168,7 +168,7 @@ pub(super) fn interaction_fixture() -> (App, Entity, Scope, Connection) {
     app.insert_resource(atlas)
         .insert_resource(session)
         .insert_resource(ObserverFrame(Some(frame), None))
-        .insert_resource(Selection::of_county(Some(wayne())))
+        .insert_resource(Selection::of_county(Some(read::wayne())))
         .init_resource::<CountyMapScope>()
         .insert_resource(ObserverUiState {
             lens: MapLens::Money,

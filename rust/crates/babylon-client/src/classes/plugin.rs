@@ -4,7 +4,7 @@ use bevy::prelude::*;
 
 use super::{drawn, labels, mapping, scene, tooltip, web, wells};
 use crate::class_graph;
-use crate::class_graph::read::wayne;
+use crate::class_graph::read;
 use crate::class_graph::read::WAYNE_FIPS;
 use crate::class_layout::HypergraphLayoutPlugin;
 use crate::navigation::{MapRail, Navigate, Navigation, NavigationSet, Place, Reach, Workspace};
@@ -147,7 +147,7 @@ pub(super) fn navigate(
             // county's own, where the map holds the county.
             ClassesCommand::OpenPage(relation) => {
                 if let Some(target) = class_page(relation) {
-                    selected.stand_in(Some(wayne()));
+                    selected.stand_in(Some(read::wayne()));
                     pages.write(WikiPageRequested { target });
                     reach.show(Place::Map(MapRail::Dossier));
                 }

@@ -13,7 +13,7 @@ use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
 use crate::atlas::CountyAtlas;
-use crate::class_graph::read::wayne;
+use crate::class_graph::read;
 use crate::county_palette;
 use crate::map::HoveredCounty;
 use crate::map_economy_lens::MapLens;
@@ -427,7 +427,7 @@ fn update_observation(
             theme::PAPER
         } else if stand == Stand::Pointed {
             theme::BLUE
-        } else if county.geoid == wayne() && stand != Stand::Outside {
+        } else if county.geoid == read::wayne() && stand != Stand::Outside {
             county_palette::WAYNE_OUTLINE
         } else {
             level.seam(color)
@@ -786,7 +786,7 @@ fn wayne_focus(
     geometry: &MapGeometry,
 ) -> Option<(Vec3, Vec2)> {
     let index = atlas
-        .index_of_fips(wayne().as_str())
+        .index_of_fips(read::wayne().as_str())
         .filter(|index| scope.counties().contains(index))?;
     let county = atlas.county(index)?;
     let extent = (county.bbox.max - county.bbox.min) * METRES_TO_SCENE * 4.0;
@@ -874,7 +874,7 @@ fn sync_camera(
                 orbit.rig.distance = extent.max_element() * 1.7;
                 orbit.fitted_distance = orbit.rig.distance;
                 if let Some(selected) = selected.as_deref_mut() {
-                    selected.stand_in(Some(wayne()));
+                    selected.stand_in(Some(read::wayne()));
                 }
             }
         }
@@ -990,7 +990,7 @@ mod tests {
     use crate::map_economy_lens::EconomyMetric;
     use crate::navigation::{support, MapLevel, NavigationPlugin, NavigationSnapshot, PopoverKind};
     use crate::observer_layout::{HistoryDrawerState, ObserverLayout};
-    use crate::selection::support::{county, macomb, washtenaw};
+    use crate::selection;
     use babylon_persistence::identity::CampaignId;
     use bevy::asset::AssetPlugin;
     use bevy::ecs::system::RunSystemOnce;
@@ -1515,7 +1515,7 @@ mod tests {
             let outline = materials.add(StandardMaterial::default());
             app.world_mut().spawn((
                 CountySlab {
-                    geoid: county(code),
+                    geoid: selection::support::county(code),
                     outline: outline.clone(),
                 },
                 Transform::default(),
@@ -1545,12 +1545,12 @@ mod tests {
         );
         app.world_mut()
             .resource_mut::<Selection>()
-            .stand_in(Some(wayne()));
+            .stand_in(Some(read::wayne()));
         app.update();
         assert_eq!(material_color(&app, &handles[0].0), geographic[0]);
         assert_eq!(material_color(&app, &handles[0].1), theme::PAPER);
         app.world_mut().resource_mut::<Selection>().stand_in(None);
-        app.world_mut().resource_mut::<HoveredCounty>().0 = Some(wayne());
+        app.world_mut().resource_mut::<HoveredCounty>().0 = Some(read::wayne());
         app.update();
         assert_eq!(material_color(&app, &handles[0].1), theme::BLUE);
         support::show(&mut app, Place::entering(Workspace::Map));
@@ -1567,7 +1567,7 @@ mod tests {
         assert_eq!(material_color(&app, &handles[1].0), theme::GRAY);
         let world = app.world_mut();
         for (county, transform) in world.query::<(&CountySlab, &Transform)>().iter(world) {
-            let expected = if county.geoid == wayne() {
+            let expected = if county.geoid == read::wayne() {
                 BASE_HEIGHT + DATA_HEIGHT
             } else {
                 BASE_HEIGHT
@@ -1608,7 +1608,7 @@ mod tests {
                 app.world_mut()
                     .spawn((
                         CountySlab {
-                            geoid: county(code),
+                            geoid: selection::support::county(code),
                             outline,
                         },
                         Transform::default(),
@@ -1637,7 +1637,7 @@ mod tests {
         let [michigan, ohio] =
             ["26163", "39095"].map(|county| UsState::of_county(county).expect("a state"));
 
-        app.world_mut().resource_mut::<HoveredCounty>().0 = Some(macomb());
+        app.world_mut().resource_mut::<HoveredCounty>().0 = Some(selection::support::macomb());
         app.update();
         let state = county_palette::state_color;
         assert_eq!(look(&app, 0).0, state(michigan));
@@ -1658,11 +1658,12 @@ mod tests {
         );
         app.world_mut()
             .resource_mut::<Selection>()
-            .stand_in(Some(washtenaw()));
+            .stand_in(Some(selection::support::washtenaw()));
         app.update();
         assert_eq!(look(&app, 1).0, theme::YELLOW, "the pick stands out");
         assert_eq!(look(&app, 0).0, county_palette::color("26099"));
-        app.world_mut().resource_mut::<HoveredCounty>().0 = Some(county("39095"));
+        app.world_mut().resource_mut::<HoveredCounty>().0 =
+            Some(selection::support::county("39095"));
         app.update();
         assert_eq!(look(&app, 2).1, theme::BLUE, "a press here opens Ohio");
         app.world_mut().resource_mut::<ObserverUiState>().lens =
@@ -1878,7 +1879,7 @@ mod tests {
         let entity = app
             .world_mut()
             .spawn(CountySlab {
-                geoid: wayne(),
+                geoid: read::wayne(),
                 outline: Handle::default(),
             })
             .observe(select_county)
@@ -1930,7 +1931,7 @@ mod tests {
             for (level, selects, opens) in [
                 (MapLevel::Country, None, vec![open(michigan)]),
                 (MapLevel::State(ohio), None, vec![open(michigan)]),
-                (MapLevel::State(michigan), Some(wayne()), Vec::new()),
+                (MapLevel::State(michigan), Some(read::wayne()), Vec::new()),
             ] {
                 let position = position.with_map_level(level);
                 support::put_at_keeping_place(&mut app, position);
@@ -1968,7 +1969,10 @@ mod tests {
         assert_eq!(app.world().resource::<HoveredCounty>().0, None);
         support::put_at_keeping_place(app, NavigationSnapshot::in_game());
         app.world_mut().trigger(over);
-        assert_eq!(app.world().resource::<HoveredCounty>().0, Some(wayne()));
+        assert_eq!(
+            app.world().resource::<HoveredCounty>().0,
+            Some(read::wayne())
+        );
     }
 
     #[test]
@@ -1986,7 +1990,7 @@ mod tests {
         let entity = app
             .world_mut()
             .spawn(CountySlab {
-                geoid: wayne(),
+                geoid: read::wayne(),
                 outline: Handle::default(),
             })
             .observe(hover_county)
@@ -2027,7 +2031,7 @@ mod tests {
             app.world_mut().trigger(over());
             assert_eq!(
                 app.world().resource::<HoveredCounty>().0,
-                hovered.then_some(wayne()),
+                hovered.then_some(read::wayne()),
                 "{view:?} hover at {position:?}"
             );
         }

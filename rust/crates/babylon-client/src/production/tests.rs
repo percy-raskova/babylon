@@ -33,7 +33,6 @@ use crate::production_brief::DependencyDirection;
 use crate::production_layout;
 use crate::production_layout::ProductionLayout;
 use crate::selection;
-use crate::selection::support::county;
 use crate::selection::Selection;
 use babylon_material_circuit::FinalDemandPrincipalId;
 use babylon_persistence::identity::CampaignId;
@@ -1176,7 +1175,7 @@ fn map_and_flat_controls_preserve_the_county_selected_on_geography() {
         "/../../../assets/map/county_atlas.bin"
     )))
     .expect("atlas");
-    let [macomb, wayne] = ["26099", "26163"].map(county);
+    let [macomb, wayne] = ["26099", "26163"].map(selection::support::county);
     let mut production = snapshot();
     production.sites[1].industry_code = Some("332".into());
     let mut app = App::new();
@@ -1798,7 +1797,7 @@ fn county_selection_keeps_readings_closed_until_a_cohort_is_chosen() {
     send_command(&mut app, ProductionCommand::Details);
     assert!(support::position(&app).shows_readings());
     send_command(&mut app, ProductionCommand::Map);
-    let macomb = county("26099");
+    let macomb = selection::support::county("26099");
     app.world_mut()
         .resource_mut::<Selection>()
         .stand_in(Some(macomb));
@@ -2431,7 +2430,7 @@ fn world_focus_keeps_the_overview_and_reuses_authenticated_circuit_navigation() 
 fn world_county_list_enters_the_selected_circuit_and_rejects_old_observations() {
     let mut app = dependency_navigation_app();
     app.add_observer(view::keyboard_activate);
-    let wayne = county("26163");
+    let wayne = selection::support::county("26163");
     app.world_mut()
         .resource_mut::<Selection>()
         .stand_in(Some(wayne));
@@ -2466,7 +2465,7 @@ fn world_county_list_enters_the_selected_circuit_and_rejects_old_observations() 
     assert_eq!(app.world().resource::<Selection>().site(), Some("b"));
     send_command(&mut app, ProductionCommand::Map);
     assert_eq!(app.world().resource::<Selection>().site(), Some("b"));
-    let macomb = county("26099");
+    let macomb = selection::support::county("26099");
     app.world_mut()
         .resource_mut::<Selection>()
         .stand_in(Some(macomb));
@@ -2513,7 +2512,7 @@ fn keyboard_pages_the_disclosed_county_then_enters_a_circuit_and_back() {
     }
     app.world_mut()
         .resource_mut::<Selection>()
-        .stand_in(Some(county("26163")));
+        .stand_in(Some(selection::support::county("26163")));
     app.world_mut()
         .resource_mut::<ProductionNavigation>()
         .county_open = true;
@@ -3094,7 +3093,7 @@ fn section_switches_keep_the_site_links_and_county_controls_for_the_installed_fr
     // Both workplaces are in Wayne, so its list of cohorts stays through the whole test.
     app.world_mut()
         .resource_mut::<Selection>()
-        .stand_in(Some(county("26163")));
+        .stand_in(Some(selection::support::county("26163")));
     let county = app
         .world_mut()
         .spawn((Node::default(), ProductionCountyCohorts))

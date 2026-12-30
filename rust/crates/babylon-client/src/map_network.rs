@@ -699,7 +699,7 @@ fn place_legend(
 mod tests {
     use super::super::tests;
     use super::*;
-    use crate::class_graph::read::wayne;
+    use crate::class_graph::read;
     use crate::map_economy_lens::MaterialGoodKey;
     use crate::navigation::{support, NavigationSet, NavigationSnapshot};
     use crate::observer::Perspective;
@@ -707,7 +707,7 @@ mod tests {
     use crate::observer_map3d::scene::projection_fixture;
     use crate::observer_ui::{ObserverFeedback, ObserverFrame};
     use crate::production::{self, ProductionNavigation};
-    use crate::selection::support::macomb;
+    use crate::selection;
     use crate::selection::Selection;
     use babylon_persistence::observer_reader::ObserverVisibility;
 
@@ -855,7 +855,7 @@ mod tests {
         command(&mut app, ProductionCommand::Map);
         assert_eq!(
             app.world().resource::<Selection>().county(),
-            Some(macomb()),
+            Some(selection::support::macomb()),
             "the player stands where the workplace is"
         );
         assert!(marked(&mut app).0 > 0, "the workplace's links are marked");
@@ -875,7 +875,7 @@ mod tests {
         assert!(marked(&mut app).0 > 0);
         app.world_mut()
             .resource_mut::<Selection>()
-            .stand_in(Some(wayne()));
+            .stand_in(Some(read::wayne()));
         for _ in 0..3 {
             app.update();
         }
@@ -948,7 +948,7 @@ mod tests {
             &frame,
             &session,
             &anchors,
-            Some(macomb()),
+            Some(selection::support::macomb()),
             NetworkSector::All,
             None,
         );
@@ -973,7 +973,7 @@ mod tests {
             &frame,
             &session,
             &anchors,
-            Some(macomb()),
+            Some(selection::support::macomb()),
             NetworkSector::Retail,
             Some(&MaterialGoodKey {
                 good_id: "steel".into(),
@@ -1003,7 +1003,7 @@ mod tests {
             &frame,
             &session,
             &anchors,
-            Some(macomb()),
+            Some(selection::support::macomb()),
             NetworkSector::All,
             None,
         );
@@ -1036,7 +1036,7 @@ mod tests {
                     &frame,
                     &session,
                     &anchors,
-                    Some(macomb()),
+                    Some(selection::support::macomb()),
                     NetworkSector::All,
                     None
                 )
@@ -1065,7 +1065,7 @@ mod tests {
                 &frame,
                 &session,
                 &anchors,
-                Some(macomb()),
+                Some(selection::support::macomb()),
                 NetworkSector::All,
                 None,
             );
@@ -1102,7 +1102,7 @@ mod tests {
             &frame,
             &session,
             &anchors,
-            Some(wayne()),
+            Some(read::wayne()),
             NetworkSector::All,
             None,
         );
@@ -1119,7 +1119,7 @@ mod tests {
             &frame,
             &session,
             &anchors,
-            Some(wayne()),
+            Some(read::wayne()),
             NetworkSector::All,
             Some(&MaterialGoodKey {
                 good_id: "steel".into(),
@@ -1136,7 +1136,7 @@ mod tests {
             &frame,
             &session,
             &anchors,
-            Some(wayne()),
+            Some(read::wayne()),
             NetworkSector::All,
             None,
         );

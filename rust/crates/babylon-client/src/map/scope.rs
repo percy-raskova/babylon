@@ -9,7 +9,7 @@ use bevy::prelude::*;
 
 use super::{HoveredCounty, UsState};
 use crate::atlas::CountyAtlas;
-use crate::class_graph::read::wayne;
+use crate::class_graph::read;
 use crate::observer::ObserverSession;
 use crate::observer::SessionPhase;
 use crate::observer_ui::ObserverFrame;
@@ -130,7 +130,7 @@ impl CountyMapScope {
                 .preferred
                 .or(selected.county())
                 .filter(holds)
-                .or_else(|| Some(wayne()).filter(holds))
+                .or_else(|| Some(read::wayne()).filter(holds))
                 .or_else(|| selection::county_at(atlas, first?));
             self.preferred = None;
             selected.stand_in(county);

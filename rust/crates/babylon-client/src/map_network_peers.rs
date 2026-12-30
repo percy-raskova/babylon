@@ -233,7 +233,7 @@ pub(super) fn place_peers(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::class_graph::read::wayne;
+    use crate::class_graph::read;
     use crate::navigation::{support, NavigationPlugin, NavigationSnapshot};
     use crate::observer::ObserverSession;
     use crate::observer_map3d::relationships::network::{ExternalPeer, NodeKey};
@@ -272,7 +272,7 @@ mod tests {
         app.insert_resource(session)
             .insert_resource(frame)
             .insert_resource(anchors)
-            .insert_resource(Selection::of_county(Some(wayne())))
+            .insert_resource(Selection::of_county(Some(read::wayne())))
             .init_resource::<ObserverUiState>()
             .insert_resource(ObserverViewport(Some(Rect::new(0.0, 0.0, 1000.0, 800.0))))
             .insert_resource(UiScale(1.0))

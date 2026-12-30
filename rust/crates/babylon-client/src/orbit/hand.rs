@@ -11,7 +11,7 @@ use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
-use super::{wheel_zoom, OrbitRig, PointerDrag, PointerGesture};
+use super::rig::{self, OrbitRig, PointerDrag, PointerGesture};
 use crate::navigation::{Navigation, Workspace};
 use crate::observer_focus::ObserverKeyboardClaim;
 use crate::observer_ui::ObserverViewport;
@@ -74,7 +74,7 @@ impl Hand<'_, '_> {
                 pans: self.mouse.pressed(MouseButton::Middle),
             },
             motion: self.motion.delta,
-            wheel: wheel_zoom(&self.scroll),
+            wheel: rig::wheel_zoom(&self.scroll),
         })
     }
 }

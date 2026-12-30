@@ -7,9 +7,9 @@
 //! an organization, whether money moves or hours do.
 use super::{BothWays, Flows};
 use crate::economic_content::EconomicContentAdmission;
-use crate::economic_flows::{self, FlowAccount};
+use crate::economic_flows::{self, FlowAccount, FoundingAccounts};
 use crate::identity::CampaignId;
-use crate::michigan_economy::digest_hex;
+use crate::michigan_economy;
 use crate::money_journal::{MoneyEndpoint, MoneyLocationKind};
 use crate::observer_material::{self, ClosedFrame};
 use crate::observer_reader::{ObserverEconomyError, ObserverEconomyReader, ObserverMaterialCursor};
@@ -17,6 +17,7 @@ use babylon_material_circuit::{
     AccountId, CashTransferPurpose, CircuitAccounting, MonetaryBook, MoneyTransferPurpose,
 };
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::RangeInclusive;
 
 /// What a payment was for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -146,7 +147,7 @@ fn read(close: ClosedFrame<'_>, admission: &EconomicContentAdmission) -> Turn {
     ) else {
         panic!("the game keeps books of money");
     };
-    let founding = economic_flows::FoundingAccounts::of(admission).expect("the founding accounts");
+    let founding = FoundingAccounts::of(admission).expect("the founding accounts");
     let (accounts, settled) =
         economic_flows::settle(close.receipts, &founding, close.opening, close.register)
             .expect("every payment has its two parties");
@@ -181,8 +182,8 @@ fn read(close: ClosedFrame<'_>, admission: &EconomicContentAdmission) -> Turn {
         closed: holdings(&after.book),
         day,
         earned,
-        foundation: digest_hex(&close.identity.foundation_digest()),
-        hash: digest_hex(close.identity.tick_content_hash().as_bytes()),
+        foundation: michigan_economy::digest_hex(&close.identity.foundation_digest()),
+        hash: michigan_economy::digest_hex(close.identity.tick_content_hash().as_bytes()),
     }
 }
 
@@ -200,7 +201,7 @@ fn party(end: &MoneyEndpoint) -> AccountId {
 }
 
 /// The turns to read, as `first-last`.
-fn turns() -> std::ops::RangeInclusive<u64> {
+fn turns() -> RangeInclusive<u64> {
     let text = std::env::var("BABYLON_PLAYED_TURNS").expect("BABYLON_PLAYED_TURNS=first-last");
     let (first, last) = text.split_once('-').expect("first-last");
     first.parse().expect("a turn")..=last.parse().expect("a turn")

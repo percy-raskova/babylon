@@ -3,7 +3,7 @@
 use super::amount_editor::{self, AmountField};
 use super::navigation::OrganizerFocus;
 use super::{board, workspace, workspace_copy as copy};
-use crate::class_graph::read::wayne;
+use crate::class_graph::read;
 use crate::class_graph::read::ClassGraphReading;
 use crate::selection::Selection;
 use crate::visit_history::position::NavigationFocus;
@@ -1895,7 +1895,7 @@ fn open_organizer(
     selected: &mut Selection,
 ) {
     reach.show(Place::ORGANIZER);
-    selected.stand_in(Some(wayne()));
+    selected.stand_in(Some(read::wayne()));
     if let Some(entity) = client.return_focus.take() {
         focus.set(entity, FocusCause::Navigated);
     }
@@ -1914,7 +1914,7 @@ fn select_subject(
             .selected_aid_partner(session)
             .and_then(partner_map::county)
     } else {
-        Some(wayne())
+        Some(read::wayne())
     };
     selected.stand_in(county);
     if let Some(county) = county {

@@ -31,7 +31,7 @@ use crate::observer_controls::ControlAvailability;
 use crate::navigation::{Navigate, Navigation, Place, Reach, Screen};
 use crate::observer_ui::{ObserverCommand, ObserverFeedback, ObserverFrame, ObserverUiState};
 
-use crate::class_graph::read::wayne;
+use crate::class_graph::read;
 use crate::game_dice::{self, NextDice};
 use crate::map::UsState;
 use crate::map_economy_lens::{CycleDirection, MapLens, ScopeTransition};
@@ -801,7 +801,7 @@ pub(crate) fn admit_campaign(
     if organizer {
         state.set_perspective(Perspective::PlayerKnowledge);
         if let Some(selected) = &mut reset.selected {
-            selected.stand_in(Some(wayne()));
+            selected.stand_in(Some(read::wayne()));
         }
         reset.organizer()?.admitted(*state.campaign.as_uuid());
         reset.show(Place::ORGANIZER);

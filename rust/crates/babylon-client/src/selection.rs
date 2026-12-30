@@ -181,7 +181,7 @@ pub(crate) mod support {
 
 #[cfg(test)]
 mod tests {
-    use super::support::{county, macomb, washtenaw};
+    use super::support;
     use super::{FinalDemandPrincipalId, Selection, ShareLineKind, Thing};
 
     fn household() -> FinalDemandPrincipalId {
@@ -191,7 +191,7 @@ mod tests {
     /// At the mill in Macomb, with the receipt of a household it sold to open.
     fn at_the_mill() -> Selection {
         let mut selection = Selection::default();
-        selection.pick(Thing::Site("mill".to_owned()), Some(macomb()));
+        selection.pick(Thing::Site("mill".to_owned()), Some(support::macomb()));
         selection.follow(household());
         selection
     }
@@ -199,7 +199,7 @@ mod tests {
     #[test]
     fn picking_a_workplace_stands_the_player_in_its_county() {
         let selection = at_the_mill();
-        assert_eq!(selection.county(), Some(macomb()));
+        assert_eq!(selection.county(), Some(support::macomb()));
         assert!(selection.is_site("mill") && !selection.is_site("bakery"));
         assert_eq!(selection.household(), Some(household()));
     }
@@ -209,7 +209,7 @@ mod tests {
         let mut selection = at_the_mill();
         let company = Some(ShareLineKind::Company([3; 32]));
         selection.pick_company(company);
-        selection.stand_in(Some(washtenaw()));
+        selection.stand_in(Some(support::washtenaw()));
         assert_eq!((selection.company(), selection.site()), (company, None));
         selection.pick(Thing::Site("bakery".to_owned()), None);
         assert_eq!(selection.company(), company);
@@ -217,7 +217,7 @@ mod tests {
 
     #[test]
     fn standing_in_another_county_lets_go_of_the_workplace_and_its_household() {
-        for elsewhere in [Some(washtenaw()), None] {
+        for elsewhere in [Some(support::washtenaw()), None] {
             let mut selection = at_the_mill();
             selection.stand_in(elsewhere);
             assert_eq!(selection, Selection::of_county(elsewhere));
@@ -227,16 +227,16 @@ mod tests {
     #[test]
     fn standing_in_the_same_county_keeps_them() {
         let mut selection = at_the_mill();
-        selection.stand_in(Some(county("26099")));
+        selection.stand_in(Some(support::county("26099")));
         assert_eq!(selection, at_the_mill());
     }
 
     #[test]
     fn a_household_belongs_to_the_workplace_that_sold_to_it() {
         let mut selection = at_the_mill();
-        selection.pick(Thing::Site("mill".to_owned()), Some(macomb()));
+        selection.pick(Thing::Site("mill".to_owned()), Some(support::macomb()));
         assert_eq!(selection.household(), Some(household()), "the same mill");
-        selection.pick(Thing::Site("bakery".to_owned()), Some(macomb()));
+        selection.pick(Thing::Site("bakery".to_owned()), Some(support::macomb()));
         assert_eq!(selection.household(), None, "another workplace");
         selection.let_go();
         selection.follow(household());
@@ -250,7 +250,7 @@ mod tests {
         assert!(!selection.unfollow());
         assert!(selection.is_site("mill"));
         selection.let_go();
-        assert_eq!(selection, Selection::of_county(Some(macomb())));
+        assert_eq!(selection, Selection::of_county(Some(support::macomb())));
     }
 
     #[test]

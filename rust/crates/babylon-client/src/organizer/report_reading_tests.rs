@@ -6,7 +6,7 @@ use super::{
     WikiWayIn,
 };
 use crate::atlas::CountyAtlas;
-use crate::class_graph::read::wayne;
+use crate::class_graph::read;
 use crate::navigation::support;
 use crate::navigation::Navigate;
 use crate::navigation::NavigationSnapshot;
@@ -323,7 +323,7 @@ fn world_earned_report_summary_opens_the_ordinary_evidence_reader_and_hides_stal
     support::show(&mut app, Place::entering(Workspace::Map));
     app.world_mut()
         .resource_mut::<Selection>()
-        .stand_in(Some(wayne()));
+        .stand_in(Some(read::wayne()));
     settle(&mut app);
     let summary = {
         let world = app.world_mut();

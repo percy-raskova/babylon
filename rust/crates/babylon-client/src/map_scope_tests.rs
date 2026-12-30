@@ -4,7 +4,7 @@ use super::scene;
 use super::CountySlab;
 use super::{MapGeometry, MapOrbit, ObserverMapCamera};
 use crate::atlas::CountyAtlas;
-use crate::class_graph::read::wayne;
+use crate::class_graph::read;
 use crate::map::CountyMapScope;
 use crate::map::{HoveredCounty, UsState};
 use crate::navigation::{support, MapLevel, Place};
@@ -12,7 +12,7 @@ use crate::observer::ObserverSession;
 use crate::observer::Perspective;
 use crate::observer_io::ObserverSet;
 use crate::observer_ui::ObserverFrame;
-use crate::selection::support::county;
+use crate::selection;
 use crate::selection::Selection;
 use babylon_kernel::geography::{CountyGeoid, NationalCountyRoster};
 use babylon_persistence::identity::CampaignId;
@@ -138,7 +138,7 @@ fn loading_same_campaign_preserves_meshes_but_switch_clears_stale_counties() {
 #[test]
 fn campaign_switch_installs_known_geography_and_preserves_admitted_wayne_selection() {
     let mut app = scene(vec!["26163".into()]);
-    let wayne = wayne();
+    let wayne = read::wayne();
     assert_eq!(app.world().resource::<Selection>().county(), Some(wayne));
     app.world_mut().resource_mut::<HoveredCounty>().0 = Some(wayne);
     let campaign = CampaignId::from_uuid(Uuid::from_u128(2));
@@ -225,12 +225,12 @@ fn organizer_camera_frames_admitted_wayne_and_restores_map_orbit() {
     let previous = app.world().resource::<MapOrbit>().clone();
     app.world_mut()
         .resource_mut::<Selection>()
-        .stand_in(Some(county("26165")));
+        .stand_in(Some(selection::support::county("26165")));
     support::show(&mut app, Place::entering(Workspace::Organizer));
     app.update();
     let world = app.world();
     let atlas = world.resource::<CountyAtlas>();
-    assert_eq!(world.resource::<Selection>().county(), Some(wayne()));
+    assert_eq!(world.resource::<Selection>().county(), Some(read::wayne()));
     let (target, _) = super::wayne_focus(
         atlas,
         world.resource::<CountyMapScope>(),
@@ -419,7 +419,7 @@ fn an_open_state_fills_the_view_and_the_country_comes_back_whole() {
 #[test]
 fn the_open_state_and_the_selected_county_keep_together() {
     let mut app = map_scene(&["17031", "26161", "26163", "39095"]);
-    let wayne = Some(wayne());
+    let wayne = Some(read::wayne());
     app.world_mut().resource_mut::<Selection>().stand_in(wayne);
     let michigan = open_state(&mut app, "26163");
     assert_eq!(

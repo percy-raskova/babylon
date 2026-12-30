@@ -39,7 +39,7 @@ use crate::organizer::ui::TextPart;
 use crate::organizer::ui::{OrganizerAction, OrganizerActionRequested};
 use crate::organizer::{OrganizerClient, OrganizerInspector, RequestKind};
 use crate::production::{ProductionCommand, ProductionNavigation};
-use crate::selection::support::county;
+use crate::selection;
 use crate::selection::Selection;
 use crate::visit_history::NavigationAction;
 
@@ -84,7 +84,9 @@ fn fixture() -> (App, Entity, Entity, Receiver<RuntimeSessionRequest>) {
         )))
         .expect("captured atlas"),
     )
-    .insert_resource(Selection::of_county(Some(county("01001"))));
+    .insert_resource(Selection::of_county(Some(selection::support::county(
+        "01001",
+    ))));
     app.init_resource::<ProductionNavigation>()
         .add_message::<ProductionCommand>()
         .add_systems(

@@ -2245,7 +2245,7 @@ impl Plugin for DossierCardPlugin {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::class_graph::read::wayne;
+    use crate::class_graph::read;
     use crate::navigation::Workspace;
     use crate::navigation::{support, MapRail, NavigationSnapshot, Place};
     use crate::observer::Perspective;
@@ -2361,7 +2361,7 @@ pub(crate) mod tests {
             "/../../../assets/map/county_atlas.bin"
         )))
         .expect("the authored literal parses as the declared type");
-        let selected = Selection::of_county(Some(wayne()));
+        let selected = Selection::of_county(Some(read::wayne()));
         let mut app = App::new();
         app.add_plugins((
             MinimalPlugins,
@@ -2465,7 +2465,7 @@ pub(crate) mod tests {
         let campaign = app.world().resource::<ObserverSession>().campaign;
         let mut snapshot = frame(app.world().resource::<ObserverSession>(), &"a".repeat(64));
         snapshot.0.as_mut().expect("fixture frame").visibility = ObserverVisibility::KnownPreview;
-        let county = wayne();
+        let county = read::wayne();
         app.world_mut()
             .resource_mut::<Selection>()
             .stand_in(Some(county));
@@ -3382,7 +3382,7 @@ pub(crate) mod tests {
             "/../../../assets/map/county_atlas.bin"
         )))
         .expect("fixture atlas");
-        let selected = Selection::of_county(Some(wayne()));
+        let selected = Selection::of_county(Some(read::wayne()));
         let (mut app, font) = crate::test_support::ui_text_app();
         app.insert_resource(atlas)
             .insert_resource(selected)
@@ -3677,7 +3677,7 @@ pub(crate) mod tests {
             "/../../../assets/map/county_atlas.bin"
         )))
         .expect("fixture atlas");
-        let selected = Selection::of_county(Some(wayne()));
+        let selected = Selection::of_county(Some(read::wayne()));
         let (mut app, _font) = crate::test_support::ui_text_app();
         app.insert_resource(atlas)
             .insert_resource(selected)

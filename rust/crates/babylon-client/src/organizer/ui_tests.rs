@@ -25,14 +25,14 @@ use super::{
     Workspace,
 };
 use crate::atlas::CountyAtlas;
-use crate::class_graph::read::wayne;
+use crate::class_graph::read;
 use crate::observer::ObservationContext;
 use crate::observer::SessionPhase;
 use crate::observer_focus::ObserverFocusKind;
 use crate::observer_focus::ObserverKeyboardClaim;
 use crate::observer_ui::ObserverCommand;
 use crate::observer_ui::ObserverFrame;
-use crate::selection::support::county;
+use crate::selection;
 use crate::selection::Selection;
 use crate::ui::{Block, Interaction, Stand};
 use crate::visit_history::position::ReadingRegion;
@@ -481,7 +481,10 @@ fn scene_selection_and_privacy() {
         app.world().resource::<OrganizerClient>().selected_subject,
         Some(subject)
     );
-    assert_eq!(app.world().resource::<Selection>().county(), Some(wayne()));
+    assert_eq!(
+        app.world().resource::<Selection>().county(),
+        Some(read::wayne())
+    );
     app.world_mut().write_message(OrganizerAction::SetSceneMode(
         OrganizerSceneMode::Relationships,
     ));
@@ -2883,7 +2886,9 @@ pub(super) fn organizer_navigation() -> (App, Entity, OrganizerDraft) {
         )))
         .expect("the authored literal parses as the declared type"),
     )
-    .insert_resource(Selection::of_county(Some(county("01001"))))
+    .insert_resource(Selection::of_county(Some(selection::support::county(
+        "01001",
+    ))))
     .init_resource::<InputFocus>()
     .init_resource::<ButtonInput<KeyCode>>()
     .init_resource::<ObserverKeyboardClaim>()
@@ -3635,7 +3640,10 @@ fn organizer_archive_shortcut_opens_workplace_and_returns_to_unchanged_draft() {
         [OrganizerArchiveTarget::Workplace],
         "the shortcut must request the lawful workplace dossier"
     );
-    assert_eq!(app.world().resource::<Selection>().county(), Some(wayne()));
+    assert_eq!(
+        app.world().resource::<Selection>().county(),
+        Some(read::wayne())
+    );
     assert!(
         app.world()
             .resource::<Messages<ObserverCommand>>()
@@ -3661,7 +3669,7 @@ fn pending_advance_paints_request_and_keeps_committed_navigation_and_notes_live(
         crate::observer_ui::tests::install_pending_paint_fixture(&mut app);
     app.world_mut()
         .resource_mut::<Selection>()
-        .stand_in(Some(wayne()));
+        .stand_in(Some(read::wayne()));
     app.world_mut()
         .resource_mut::<ObserverSession>()
         .foundation_digest = Some("foundation".into());

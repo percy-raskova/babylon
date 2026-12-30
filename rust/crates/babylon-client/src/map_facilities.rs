@@ -363,14 +363,14 @@ pub(super) fn spawn(
 mod tests {
     use super::super::{EconomyNode, HoveredNode, NetworkScope, NodeKey};
     use super::*;
-    use crate::class_graph::read::wayne;
+    use crate::class_graph::read;
     use crate::map_economy_lens::{EconomyMetric, MapLens};
     use crate::navigation::{support, NavigationPlugin, NavigationSnapshot};
     use crate::observer::{ObserverSession, Perspective};
     use crate::observer_map3d::relationships::tests as relationships_fixture;
     use crate::observer_map3d::scene::projection_fixture;
     use crate::observer_ui::ObserverUiState;
-    use crate::selection::support::macomb;
+    use crate::selection;
     use std::collections::BTreeSet;
 
     fn mixed_county_scene() -> (App, ObservationContext) {
@@ -406,7 +406,7 @@ mod tests {
             .init_resource::<NetworkScope>()
             .init_resource::<HoveredNode>()
             .init_resource::<Active>()
-            .insert_resource(Selection::of_county(Some(wayne())))
+            .insert_resource(Selection::of_county(Some(read::wayne())))
             .insert_resource(session)
             .insert_resource(frame)
             .insert_resource(anchors)
@@ -607,7 +607,10 @@ mod tests {
         world.trigger(click());
         app.update();
         let world = app.world_mut();
-        assert_eq!(world.resource::<Selection>().county(), Some(macomb()));
+        assert_eq!(
+            world.resource::<Selection>().county(),
+            Some(selection::support::macomb())
+        );
         let copy = world
             .query::<&Text>()
             .iter(world)
@@ -714,7 +717,10 @@ mod tests {
             .set(entity, FocusCause::Navigated);
         production_tests::readings_key(&mut app, window, KeyCode::Enter);
         let world = app.world_mut();
-        assert_eq!(world.resource::<Selection>().county(), Some(macomb()));
+        assert_eq!(
+            world.resource::<Selection>().county(),
+            Some(selection::support::macomb())
+        );
         let focused = world
             .resource::<InputFocus>()
             .get()
@@ -723,7 +729,7 @@ mod tests {
             .get::<Choice>(focused)
             .expect("focus followed the resident county's legend control");
         assert_eq!(control.group.county, "26099");
-        assert_eq!(control.scope, Some(macomb()));
+        assert_eq!(control.scope, Some(selection::support::macomb()));
         assert!(
             world.get::<GeographicSymbol>(focused).is_none(),
             "the next Tab now reaches the receipt in the legend"
@@ -744,7 +750,7 @@ mod tests {
         let world = app.world_mut();
         world.insert_resource(atlas);
         world.insert_resource(CountyAnchors::default());
-        world.insert_resource(Selection::of_county(Some(wayne())));
+        world.insert_resource(Selection::of_county(Some(read::wayne())));
         app.update();
         let world = app.world_mut();
         assert!(!world

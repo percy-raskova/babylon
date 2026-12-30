@@ -8,7 +8,7 @@ use babylon_persistence::money_journal::{JournalError, ShareLineKind, ShareMarke
 use babylon_persistence::observer_reader::{ObserverEconomyError, ObserverEconomyReader};
 use bevy::prelude::*;
 
-use super::page::close_line;
+use super::page;
 use crate::errand::Errand;
 use crate::navigation::{Navigation, Perspective, Workspace, WorldLive};
 use crate::observer::{ObservationContext, ObserverSession};
@@ -175,7 +175,7 @@ pub(crate) fn hold(world: &mut World, reading: ShareMarketReading) {
     )
     .and_then(Result::ok)
     .expect("a period has closed");
-    let line = close_line(None, &reading).expect("a line");
+    let line = page::close_line(None, &reading).expect("a line");
     let last = reading.history.last().map_or(1, |close| close.index.max(1));
     let closes = reading
         .history
@@ -305,7 +305,10 @@ fn follow_past(
         .held()
         .filter(|(_, reading)| !reading.history.is_empty())
         .and_then(|(key, reading)| {
-            Some((key.clone(), close_line(selection.company(), reading)?.kind))
+            Some((
+                key.clone(),
+                page::close_line(selection.company(), reading)?.kind,
+            ))
         });
     if past.of != of {
         // The closes that show stay until the ones of a later period are read.
@@ -357,6 +360,9 @@ pub(super) fn install(app: &mut App) {
 
 #[cfg(test)]
 mod tests {
+    use babylon_persistence::identity::CampaignId;
+    use uuid::Uuid;
+
     use super::super::words::support;
     use super::*;
 
@@ -399,8 +405,7 @@ mod tests {
         assert_eq!(current.reading(), None);
         let mut current = Current::of(4, Ok(support::market()));
         let mut other = TurnOnScreen::at(5);
-        other.context.campaign =
-            babylon_persistence::identity::CampaignId::from_uuid(uuid::Uuid::max());
+        other.context.campaign = CampaignId::from_uuid(Uuid::max());
         current.turn_to(&other.context, Some(other.clone()), None);
         assert_eq!(current.reading(), None);
     }

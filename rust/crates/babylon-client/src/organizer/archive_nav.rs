@@ -8,7 +8,7 @@ use super::evidence::EvidenceMode;
 use super::scene::OrganizerSubject;
 use super::ui::{ActionState, OrganizerAction, OrganizerArchiveRequested, OrganizerArchiveTarget};
 use super::{wiki_facts, OrganizerClient};
-use crate::class_graph::read::wayne;
+use crate::class_graph::read;
 use crate::navigation::{MapRail, Place, Reach};
 use crate::observer::{ObserverSession, SessionPhase};
 use crate::wiki::nav::{WikiPageRequested, WikiPageTarget};
@@ -104,7 +104,7 @@ pub(super) fn open_archive(
     if !reach.inspector().is_reading() {
         client.return_focus = focus.get();
     }
-    selected.stand_in(Some(wayne()));
+    selected.stand_in(Some(read::wayne()));
     commands.trigger(OrganizerArchiveRequested { target });
     reach.show(Place::Map(MapRail::Dossier));
     true
@@ -143,7 +143,7 @@ pub(super) fn open_organization_wiki(
     if !reach.inspector().is_reading() {
         client.return_focus = focus.get();
     }
-    selected.stand_in(Some(wayne()));
+    selected.stand_in(Some(read::wayne()));
     commands.trigger(OrganizerArchiveRequested {
         target: OrganizerArchiveTarget::Collective,
     });
@@ -210,7 +210,7 @@ pub(super) fn open_wiki_page(
     if !reach.inspector().is_reading() {
         client.return_focus = focus.get();
     }
-    selected.stand_in(Some(wayne()));
+    selected.stand_in(Some(read::wayne()));
     commands.trigger(OrganizerArchiveRequested {
         target: if way_in == WikiWayIn::Workplace {
             OrganizerArchiveTarget::Workplace

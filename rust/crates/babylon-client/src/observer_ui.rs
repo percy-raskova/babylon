@@ -12,7 +12,7 @@ use bevy::window::PrimaryWindow;
 
 use crate::atlas::CountyAtlas;
 use crate::campaign_browser::ComparisonPanel;
-use crate::class_graph::read::wayne;
+use crate::class_graph::read;
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
 use crate::map::CountyMapScope;
 use crate::map::{HoveredCounty, UsState};
@@ -1167,7 +1167,7 @@ fn menu_settings(panel: &mut ChildSpawnerCommands) {
 
 fn spawn_shell(mut commands: Commands, mut selected: ResMut<Selection>) {
     if selected.county().is_none() {
-        selected.stand_in(Some(wayne()));
+        selected.stand_in(Some(read::wayne()));
     }
     commands.spawn((
         Camera2d,
@@ -2565,7 +2565,7 @@ pub(crate) mod tests {
     use super::MenuColumn::{Campaigns, SavedGames, Settings};
     use crate::navigation::support;
     use crate::navigation::{Launch, MapRail, NavigationSnapshot, Place, PopoverKind, TitleMenu};
-    use crate::selection::support::macomb;
+    use crate::selection;
     use babylon_kernel::geography::CountyGeoid;
     use bevy::ecs::system::RunSystemOnce as _;
     use bevy::prelude::Visibility::{Hidden, Visible};
@@ -3635,9 +3635,12 @@ pub(crate) mod tests {
         let (mut app, window, _) = focused_shell(false, ObserverCommand::History);
         app.world_mut()
             .resource_mut::<Selection>()
-            .stand_in(Some(macomb()));
+            .stand_in(Some(selection::support::macomb()));
         focus_key(&mut app, window, KeyCode::ArrowRight);
-        assert_eq!(app.world().resource::<Selection>().county(), Some(macomb()));
+        assert_eq!(
+            app.world().resource::<Selection>().county(),
+            Some(selection::support::macomb())
+        );
     }
 
     #[test]
@@ -3658,7 +3661,10 @@ pub(crate) mod tests {
         app.finish();
         app.cleanup();
         app.world_mut().run_schedule(Startup);
-        assert_eq!(app.world().resource::<Selection>().county(), Some(wayne()));
+        assert_eq!(
+            app.world().resource::<Selection>().county(),
+            Some(read::wayne())
+        );
     }
 
     #[test]
@@ -4100,7 +4106,7 @@ pub(crate) mod tests {
             "/../../../assets/map/county_atlas.bin"
         )))
         .expect("atlas");
-        let county = macomb();
+        let county = selection::support::macomb();
         let mut app = App::new();
         app.add_plugins((
             MinimalPlugins,

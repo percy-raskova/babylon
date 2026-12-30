@@ -1,28 +1,22 @@
-//! Read-only plan for one period of street trade (ADR490 R2 through R4).
-//! Sales and theft move existing funds without creating labor. The caller
-//! supplies the previous decisions and account balances. No rule runs here
-//! and no payment is posted to the live book.
+//! The street economy inside the close (ADR490). The caller gives the close, for each household group of a place,
+//! what the group's people who go short lack and what the group spends on drugs, both decided by the rules of the
+//! period before; after wages, support and rent, and before a household buys anything, the close moves the money.
+//!
+//! Nothing is made here. Buyers pay sellers, the owner of the trade and a supplier outside; what sellers still lack is
+//! partly taken from homes and shops. Goods taken from a shop are booked as a sale the shop paid for itself: its cash
+//! goes to the taker, who buys with it, so the shop ends the period without the goods and with nothing for them.
+//! No hour of labour is entered for any of it: the cost book reads each payment as given without return.
 
-use crate::{AccountId, FinalDemandPrincipalId, SiteId};
+use crate::valuation::CostClose;
+use crate::{
+    AccountId, CashTransferPurpose, CircuitAccounting, FinalDemandPrincipalId, JailedHousehold,
+    MaterialCircuitError, MaterialCircuitState, MoneyTransferReceipt, SiteId,
+};
+use babylon_kernel::currency::Currency;
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt::{Display, Formatter, Result as FormatResult};
 use std::result::Result as StdResult;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Error {
-    Invalid,
-    Arithmetic,
-}
-
-impl Display for Error {
-    fn fmt(&self, f: &mut Formatter<'_>) -> FormatResult {
-        write!(f, "Street payments refused: {self:?}")
-    }
-}
-
-impl std::error::Error for Error {}
-
-type Result<T> = StdResult<T, Error>;
+type Result<T> = StdResult<T, MaterialCircuitError>;
 
 const BPS: i128 = 10_000;
 
@@ -71,6 +65,8 @@ pub struct Book {
     pub supplier: FinalDemandPrincipalId,
     /// The place's shops, each with its weight among them.
     pub shops: Vec<(SiteId, u64)>,
+    /// The people of its groups who go to jail or come home as the period ends (ADR493), in the order of the accounts.
+    pub jailed: Vec<JailedHousehold>,
     // What the period did.
     pub to_runners: i128,
     pub to_supplier: i128,
@@ -78,10 +74,10 @@ pub struct Book {
 }
 
 /// The period's payments, one row for each purpose, payer and payee.
-pub type Payments = BTreeMap<(Kind, AccountId, AccountId), i128>;
+type Payments = BTreeMap<(Kind, AccountId, AccountId), i128>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Kind {
+enum Kind {
     Sale,
     Theft,
 }
@@ -94,13 +90,15 @@ fn part_of(amount: i128, part: i128, whole: i128) -> Result<i128> {
     amount
         .checked_mul(part)
         .map(|product| product / whole)
-        .ok_or(Error::Arithmetic)
+        .ok_or(MaterialCircuitError::Arithmetic)
 }
 
 fn sum(rows: impl Iterator<Item = i128>) -> Result<i128> {
     let mut total = 0_i128;
     for row in rows {
-        total = total.checked_add(row).ok_or(Error::Arithmetic)?;
+        total = total
+            .checked_add(row)
+            .ok_or(MaterialCircuitError::Arithmetic)?;
     }
     Ok(total)
 }
@@ -126,26 +124,10 @@ fn shared(amount: i128, weights: &[i128]) -> Result<Vec<i128>> {
 }
 
 impl Book {
-    /// Plan one close using the balances after rent and before purchases.
-    /// The returned book records gross flows. Payments between different
-    /// accounts are separate by purpose. No balance or journal is changed.
-    ///
-    /// # Errors
-    /// Refuses unknown accounts, repeated payers, a prior close's results,
-    /// invalid terms or amounts and arithmetic overflow.
-    pub fn plan(&self, cash: impl Fn(AccountId) -> Option<i128>) -> Result<(Self, Payments)> {
-        let mut planned = self.clone();
-        let payments = planned.close(cash)?;
-        Ok((planned, payments))
-    }
-
     fn check(&self) -> Result<()> {
         let terms = self.terms;
-        let mut accounts = BTreeSet::new();
-        let mut sites = BTreeSet::new();
-        let sound = self.to_runners == 0
-            && self.to_supplier == 0
-            && self.from_shops == 0
+        let (mut accounts, mut sites) = (BTreeSet::new(), BTreeSet::new());
+        let sound = [self.to_runners, self.to_supplier, self.from_shops] == [0; 3]
             && self.shops.iter().all(|(site, _)| sites.insert(*site))
             && terms.sellers_bps > 0
             && terms.sellers_bps.saturating_add(terms.runners_bps) <= 10_000
@@ -164,21 +146,22 @@ impl Book {
         if sound {
             Ok(())
         } else {
-            Err(Error::Invalid)
+            Err(MaterialCircuitError::StreetInvariant)
         }
     }
 
     /// The period's payments. `cash` is each account's money as the step begins.
     ///
     /// # Errors
-    /// `Invalid` for figures out of range or an account the book does not hold; `Arithmetic` on overflow.
+    /// `StreetInvariant` for figures out of range, a book that has closed already, the same purse twice or an account
+    /// that is not there; `Arithmetic` on overflow.
     fn close(&mut self, cash: impl Fn(AccountId) -> Option<i128>) -> Result<Payments> {
         self.check()?;
         let mut payments = Payments::new();
         let purse = |account| {
             cash(account)
                 .filter(|amount| *amount >= 0)
-                .ok_or(Error::Invalid)
+                .ok_or(MaterialCircuitError::StreetInvariant)
         };
         purse(AccountId::Household(self.runners))?;
         purse(AccountId::Household(self.supplier))?;
@@ -223,8 +206,7 @@ impl Book {
             self.groups[at].spent = paid;
             purses[at] -= paid;
             for (to, amount) in shared(paid, &payees)?.into_iter().enumerate() {
-                // Each micro-unit goes to a payee once. The next buyer sees
-                // the remaining shares, including earlier rounding.
+                // The next buyer pays what is still owed, so rounding never pays anyone twice.
                 payees[to] -= amount;
                 let seller = match self.groups.get_mut(to) {
                     Some(row) => {
@@ -285,7 +267,6 @@ impl Book {
     ) -> Result<()> {
         let shares = shared(amount, wants)?;
         for ((row, left), amount) in self.groups.iter_mut().zip(wants).zip(shares) {
-            // A prior transfer may already have covered this group's claim.
             *left -= amount;
             row.took += amount;
             pay(payments, Kind::Theft, victim, row.principal, amount);
@@ -306,6 +287,40 @@ fn pay(
     if amount > 0 && from != to {
         *payments.entry((kind, from, to)).or_insert(0) += amount;
     }
+}
+
+/// The street economy of the period: what is sold and taken, checked and paid.
+///
+/// # Errors
+/// As [`Book::close`]; the monetary book's refusal or `RowLimit` for the payments.
+pub(crate) fn settle(
+    opened: Option<&Book>,
+    state: &mut MaterialCircuitState,
+    costs: &mut CostClose,
+    money_transfers: &mut Vec<MoneyTransferReceipt>,
+) -> Result<Option<Book>> {
+    let Some(opened) = opened else {
+        return Ok(None);
+    };
+    let mut street = opened.clone();
+    let CircuitAccounting::Monetary(economy) = &mut state.accounting else {
+        return Err(MaterialCircuitError::StreetInvariant);
+    };
+    let payments =
+        street.close(|account| economy.book.cash(account).ok().map(Currency::micro_units))?;
+    for ((kind, payer, payee), amount) in payments {
+        if u32::try_from(money_transfers.len()).map_or(true, |rows| rows == u32::MAX) {
+            return Err(MaterialCircuitError::RowLimit);
+        }
+        let amount = Currency::from_micro_units(amount);
+        let purpose = match kind {
+            Kind::Sale => CashTransferPurpose::StreetSale,
+            Kind::Theft => CashTransferPurpose::Theft,
+        };
+        money_transfers.push(economy.book.transfer_cash(payer, payee, amount, purpose)?);
+        costs.cash_gift(payer, payee, amount)?;
+    }
+    Ok(Some(street))
 }
 
 #[cfg(test)]

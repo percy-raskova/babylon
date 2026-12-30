@@ -213,6 +213,7 @@ fn births() -> (WayneNationLedger, Vec<HouseholdLifecycleReceipt>) {
             reached_16: 0,
             reached_18: 0,
             reached_65: 0,
+            from_jail: 0,
             opening_households: row.households,
             closing_households: row.households,
         })

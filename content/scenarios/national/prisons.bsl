@@ -3,8 +3,8 @@
 ; than four prisoners a guard, and whose end was one test, half organized or genocide. The Director, 2026-12-23, on how
 ; an uprising ends: "Inside and outside". Half organized inside holds the prison, and winning also takes support outside.
 ;
-; Each jail and prison is a workplace that a public agency holds, one PRISON node. People held stay in their class and
-; in their household group; the node counts how many of them it holds. The Director's survival rule (2026-12-17) is
+; Each jail and prison is a workplace that a public agency holds, one PRISON node. People held leave their
+; household and their work until they come home (ADR493); the node counts how many of them it holds. The Director's survival rule (2026-12-17) is
 ; read in persons: the people held rise once rising together carries more of them through than serving time quietly.
 ; With each other, that is the organized over the people the officers can hold by force, four an officer (the old
 ; pack's `carceral/control-capacity`). Going along, it is the part of what they need that the officers on duty can
@@ -16,13 +16,14 @@
 (intrinsic floor :params (real) :returns int :cost 5)
 
 ; What each jail and prison opens the period with. Officers are the posts filled at the opening, by the part of that
-; time's public hours that is still paid for. The police find people the same way, by their paid hours. The part of them
-; who were out of work rises and falls with the number who are, and the rest does not. It also carries the fields that a mod may write into the period as they stand: a field that
-; two rules write needs one that always sets it first.
+; time's public hours that is still paid for. The police find people the same way, by their paid hours. The part of
+; them held for selling or taking rises and falls with the hours people put into the street (ADR491), and the rest does
+; not. A policy that the county votes in says whom of them the police still jail (ADR492). It also carries the fields that a mod may write into the period as they stand: a field that two rules write needs
+; one that always sets it first.
 (rule control-ratio/prison-p1-doors
   :role mechanic
   :evidence designed
-  :material-basis "Public money pays the hours of the police and of the officers. The police's hours fill the jails, more so where more people are out of work, a jail sends part of its people on to prison, and a prison lets people go as their terms end."
+  :material-basis "Public money pays the hours of the police and of the officers. The police's hours fill the jails, more so where more people live by the street, a jail sends part of its people on to prison, and a prison lets people go as their terms end."
   :fuel 512
   (bindings
     (binding held :field prison/held)
@@ -40,12 +41,15 @@
     (binding elsewhere-bps :field prison/elsewhere-bps)
     (binding paid :field prison/public-hours)
     (binding paid-open :field prison/public-hours-open)
-    (binding workless :field prison/workless)
-    (binding workless-open :field prison/workless-open)
+    (binding street :field prison/street-hours)
+    (binding street-open :field prison/street-hours-open)
     (binding paid-for :expr (if (> paid-open 0) (/ paid paid-open) (- 1 0c)))
-    (binding workless-bps :field prison/workless-bps)
-    (binding more :expr (if (> workless-open 0) (/ workless workless-open) (- 1 0c)))
-    (binding met :expr (/ (+ (- 10000 workless-bps) (* workless-bps more)) 10000))
+    (binding drug-bps :field prison/drug-bps)
+    (binding theft-bps :field prison/theft-bps)
+    (binding policing :field prison/policing)
+    (binding jailed-bps :expr (if (= policing 3) 0 (if (= policing 2) theft-bps (+ drug-bps theft-bps))))
+    (binding more :expr (if (> street-open 0) (/ street street-open) (- 1 0c)))
+    (binding met :expr (/ (+ (- (- 10000 drug-bps) theft-bps) (* jailed-bps more)) 10000))
     (binding leaving :expr (if (= standing 1) 0 (floor (/ (+ (* held leave-bps) 5000) 10000))))
     (binding sent :expr (floor (/ (+ (* leaving sent-bps) 5000) 10000))))
   (when #t)
@@ -58,6 +62,8 @@
     (update-node self prison/deaths (set deaths))
     (update-node self prison/officers (set (floor (* filled paid-for))))
     (update-node self prison/taken (set (if (= standing 1) 0 (floor (* intake (* paid-for met))))))
+    (update-node self prison/taken-street
+      (set (if (= standing 1) 0 (floor (/ (* intake (* paid-for (* jailed-bps more))) 10000)))))
     (update-node self prison/leaving (set leaving))
     (update-node self prison/sent (set sent))
     (update-node self prison/elsewhere (set (floor (/ (+ (* sent elsewhere-bps) 5000) 10000))))
@@ -106,6 +112,9 @@
         0))
     (binding arrived :expr (if (= standing 1) 0 bound))
     (binding arrived-members :expr (if (= standing 1) 0 bound-members))
+    (binding for-street :field prison/held-street)
+    (binding taken-street :field prison/taken-street)
+    (binding first :field prison/first-held)
     (binding staying :expr (if (> held 0) (/ (- held leaving) held) (- 0 0c))))
   (when #t)
   (effects
@@ -116,6 +125,9 @@
     (update-node self prison/held (set (+ (- held leaving) (+ taken arrived))))
     (update-node self prison/members
       (set (+ (floor (* members staying)) (+ arrived-members (floor (/ (* taken organized-bps) 10000))))))
+    (update-node self prison/first-held (set (floor (* first staying))))
+    (update-node self prison/first-gone (set (- first (floor (* first staying)))))
+    (update-node self prison/held-street (set (+ (floor (* for-street staying)) taken-street)))
     (update-node self prison/families (set (floor (* families staying))))))
 
 ; Organizing. A member's hours and the hours of study sent from outside win people over, recruit-hours each, among
@@ -277,3 +289,83 @@
       (update-node self prison/moved-members (set (+ moved-members (- members dead))))
       (update-node self prison/held (set (- held members)))
       (update-node self prison/members (set 0)))))
+
+; What the period's doors and uprisings leave for the households outside (ADR493): how many went home from here, by the
+; end of a term or a settlement, and how many the State killed. No more can be held for the street than are held, and no
+; more can be left of those held as the game opened.
+(rule control-ratio/prison-p6-gone
+  :role mechanic
+  :evidence derived
+  :material-basis "Whoever leaves a jail or a prison goes on to another one, goes home or is dead."
+  :fuel 256
+  (bindings
+    (binding period :tick)
+    (binding kind :field prison/kind)
+    (binding held :field prison/held)
+    (binding moved :field prison/moved)
+    (binding for-street :field prison/held-street)
+    (binding first :field prison/first-held)
+    (binding first-gone :field prison/first-gone)
+    (binding standing :field prison/standing)
+    (binding since :field prison/since)
+    (binding released :field prison/released)
+    (binding freed :field prison/freed)
+    (binding dead :field prison/dead)
+    (binding out :expr (+ released (if (and (= standing 2) (= since period)) freed 0)))
+    (binding lost :expr (if (and (= standing 3) (= since period)) dead 0)))
+  (when #t)
+  (effects
+    (update-node self prison/held-street (set (if (> for-street held) held for-street)))
+    (update-node self prison/first-held (set (if (> first held) held first)))
+    (update-node self prison/first-gone
+      (set (if (> first held) (+ first-gone (- first held)) first-gone)))
+    (update-node self prison/out (set out))
+    (update-node self prison/lost (set lost))
+    (update-node self prison/state-had (set (if (= kind 2) (+ (+ held moved) (+ out lost)) moved)))
+    (update-node self prison/state-out (set (if (= kind 2) out 0)))
+    (update-node self prison/state-lost (set (if (= kind 2) lost 0)))))
+
+; A county's people in state prison (ADR493). The jail keeps their number: those it sends on join them, and each period
+; as large a part of them goes home or is killed as of everyone the State holds or has on the way. No record gives whose
+; term ends when, so nobody's county makes their term longer. From it and from the jail's own doors comes how many of the
+; county's people come home. Those who were in state prison as the game opened are counted apart, since the Census counted
+; them where they were held.
+; Whoever comes home from state prison has a felony record from then on (ADR495). Those who were there as the game opened
+; are among the people it opens with, and part of the others had one before. The count of all who came home is kept, so
+; that rounding loses nobody.
+(rule control-ratio/prison-p7-home
+  :role mechanic
+  :evidence derived
+  :material-basis "Someone taken to jail or prison is gone from their household and their work until they come home."
+  :fuel 512
+  (bindings
+    (binding kind :field prison/kind)
+    (binding sent :field prison/sent)
+    (binding moved :field prison/moved)
+    (binding out :field prison/out)
+    (binding lost :field prison/lost)
+    (binding away :field prison/away)
+    (binding first :field prison/first-away)
+    (binding there :expr (fold sum (nodes NodeType/PRISON) (field-of it prison/state-had)))
+    (binding out-there :expr (fold sum (nodes NodeType/PRISON) (field-of it prison/state-out)))
+    (binding lost-there :expr (fold sum (nodes NodeType/PRISON) (field-of it prison/state-lost)))
+    (binding ours :expr (+ away (+ sent moved)))
+    (binding out-part :expr (if (> there 0) (/ out-there there) (- 0 0c)))
+    (binding lost-part :expr (if (> there 0) (/ lost-there there) (- 0 0c)))
+    (binding back :expr (floor (* ours out-part)))
+    (binding killed :expr (floor (* ours lost-part)))
+    (binding first-back :expr (floor (* first (+ out-part lost-part))))
+    (binding had :field prison/had-record-bps)
+    (binding ended-before :field prison/ended)
+    (binding ended :expr (+ ended-before (if (> back first-back) (- back first-back) 0)))
+    (binding new-before :expr (floor (/ (* ended-before (- 10000 had)) 10000)))
+    (binding new :expr (floor (/ (* ended (- 10000 had)) 10000))))
+  (when (= kind 1))
+  (effects
+    (update-node self prison/first-back (set first-back))
+    (update-node self prison/ended (set ended))
+    (update-node self prison/new-record (set (- new new-before)))
+    (update-node self prison/first-away (set (- first first-back)))
+    (update-node self prison/away (set (- ours (+ back killed))))
+    (update-node self prison/home (set (+ out back)))
+    (update-node self prison/home-lost (set (+ lost killed)))))

@@ -14,7 +14,7 @@
 //! (`content/scenarios/national/nations.bsl`). A graph with no `NATION` hyperedge reads and writes nothing.
 
 use crate::class_orientation::OfferMade;
-use crate::class_reading::{self, Relation};
+use crate::class_reading;
 use crate::leaning::Part;
 use crate::material_staffing::{
     self, MaterialStaffingError, StaffingComposition, StaffingEffectContext,
@@ -78,6 +78,8 @@ pub const MEMBER_COUNTS: [&str; 3] = [
     "nation/also-counted",
     "nation/hours-against",
 ];
+/// The part of a nation's people who have a prison record as the game opens.
+pub const RECORD_AT_FIRST: &str = "nation-body/record-at-first-bps";
 /// How a nation's people fare with employers, on its node, in ten-thousandths (ADR482): how often one is called back
 /// beside someone nobody turns away, how often one with a prison record is beside one of the same nation without, and
 /// how often one is let go beside anyone else; then, as the game opens, who looks for work of those who work or look,
@@ -87,7 +89,7 @@ pub const BODY_CHANCES: [&str; 5] = [
     "nation-body/called-with-record-bps",
     "nation-body/let-go-bps",
     "nation-body/looking-at-first-bps",
-    "nation-body/record-at-first-bps",
+    RECORD_AT_FIRST,
 ];
 /// Who of a nation's people work, who looks for work, who has looked at every close of a year, and who of those at work
 /// or looking and of those shut out for the year has a prison record: of the nation, and of each of its groups.
@@ -566,19 +568,8 @@ impl Nations {
     ) -> Result<Vec<AuditReceipt>> {
         let mut lumpen: BTreeMap<_, u64> = BTreeMap::new();
         for member in self.bodies.iter().flat_map(|body| &body.members) {
-            let mut persons = 0;
-            for class in graph.hyperedges_of(member.household, class_reading::CLASS)? {
-                let relation = class_reading::relation(graph, context, class)
-                    .map_err(|error| NationsError::Effect(error.to_string()))?;
-                if relation == Relation::Lumpen {
-                    let held = graph.membership_attribute(
-                        class,
-                        member.household,
-                        class_reading::PERSONS,
-                    )?;
-                    persons += whole(held, class_reading::PERSONS)?;
-                }
-            }
+            let persons = class_reading::lumpen_of(graph, context, member.household)
+                .map_err(|error| NationsError::Effect(error.to_string()))?;
             lumpen.insert(member.principal, persons);
         }
         for member in self.bodies.iter_mut().flat_map(|body| &mut body.members) {

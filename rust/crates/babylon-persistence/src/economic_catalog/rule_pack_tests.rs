@@ -181,6 +181,7 @@ const GAME: ClassTheory = ClassTheory::Included {
     land: true,
     homes: true,
     nations: true,
+    street: true,
     prisons: true,
 };
 
@@ -264,6 +265,7 @@ fn the_game_keeps_its_class_theory_beside_its_prisons() {
             land: abroad,
             homes: true,
             nations: true,
+            street: true,
             prisons: held,
         });
         assert!(holds(&pack, theory));

@@ -328,6 +328,14 @@ pub struct Roster {
     pub away: Vec<AwayRow>,
 }
 
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde calls `skip_serializing_if` with a reference"
+)]
+const fn nobody(people: &u64) -> bool {
+    *people == 0
+}
+
 /// What the engine reports for one crew in one period.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -345,6 +353,9 @@ pub struct CrewPeriodFacts {
     pub left_at_work: u64,
     /// People looking for work who left the labor force.
     pub left_seeking: u64,
+    /// People who came home from jail or prison and look for work (ADR493). Not written when nobody did.
+    #[serde(default, skip_serializing_if = "nobody")]
+    pub came_home: u64,
     /// People hired.
     pub hires: u64,
     /// People laid off.

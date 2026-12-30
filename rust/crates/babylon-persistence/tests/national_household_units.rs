@@ -1683,7 +1683,8 @@ fn counted(period: &BenchPeriod) -> [u64; 8] {
             | AdjustmentReceipt::RestockSizing(_)
             | AdjustmentReceipt::Bill(_)
             | AdjustmentReceipt::PublicDebt(_)
-            | AdjustmentReceipt::MoneyUse(_) => continue,
+            | AdjustmentReceipt::MoneyUse(_)
+            | AdjustmentReceipt::Jail(_) => continue,
         };
         counts[at] += 1;
     }

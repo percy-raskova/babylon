@@ -46,7 +46,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::homes::RawHomes;
 use super::nations::RawNations;
-use super::{GameHomesPolicy, GameNationsPolicy};
+use super::street::RawStreet;
+use super::{GameHomesPolicy, GameNationsPolicy, GameStreetPolicy};
 
 type Error = NationalGamePolicyError;
 
@@ -81,6 +82,7 @@ struct RawPolicy {
     county_government: Option<RawCountyGovernment>,
     homes: Option<RawHomes>,
     nations: Option<RawNations>,
+    street: Option<RawStreet>,
     organizer: GameOrganizerPolicy,
     markets: RawMarkets,
     equipment: RawEquipment,
@@ -869,6 +871,7 @@ fn prisons(raw: RawPrisons) -> Result<GamePrisons, Error> {
         prices.recruit_hours,
         prices.search_hours,
         prices.shift_hours,
+        prices.month_hours,
         prices.control_capacity,
         prices.hold_bps,
         prices.hold_periods,
@@ -879,7 +882,9 @@ fn prisons(raw: RawPrisons) -> Result<GamePrisons, Error> {
             prices.search_bps,
             prices.hold_bps,
             prices.organized_bps,
-            prices.workless_bps,
+            prices.drug_bps.saturating_add(prices.theft_bps),
+            prices.looking_bps,
+            prices.had_record_bps,
             prices.visited_bps,
             prices.death_bps,
         ]
@@ -1600,7 +1605,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
     let (household_support_claimant, city_pd) = agencies(&mut raw)?;
     let (wages, freight) = (wages(&raw, trades)?, freight(&raw, trades)?);
     let (county_review, county_government) = county_and_aid(&mut raw)?;
-    let (homes, nations) = people_layers(&mut raw)?;
+    let (homes, nations, street) = people_layers(&mut raw)?;
     let (households, growth) = (households(&raw.households, trades)?, growth(&mut raw)?);
     let mut commodities = commodities(raw.commodity, trades)?;
     let crossing_services = crossing_services(&mut raw.markets, trades, &commodities)?;
@@ -1652,6 +1657,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         county_government,
         homes,
         nations,
+        street,
         organizer: raw.organizer,
         financial: financial(raw.financial)?,
         households,
@@ -1716,11 +1722,17 @@ fn agencies(
     ))
 }
 
+/// The homes, the nations and the street economy of the county's people.
+type PeopleLayers = (
+    Option<GameHomesPolicy>,
+    Option<GameNationsPolicy>,
+    Option<GameStreetPolicy>,
+);
+
 /// The county's homes (ADR430) and its nations (ADR480), read by the class layer's graph and paid in the adjusted
-/// economy, so refused without either.
-fn people_layers(
-    raw: &mut RawPolicy,
-) -> Result<(Option<GameHomesPolicy>, Option<GameNationsPolicy>), Error> {
+/// economy, so refused without either; and its street economy (ADR490), which reads what tenants pay in rent, so
+/// refused without homes.
+fn people_layers(raw: &mut RawPolicy) -> Result<PeopleLayers, Error> {
     let homes = admit_optional(raw.homes.take(), RawHomes::admit)?;
     let nations = admit_optional(raw.nations.take(), RawNations::admit)?;
     let classes = raw
@@ -1738,7 +1750,11 @@ fn people_layers(
             }
         }
     }
-    Ok((homes, nations))
+    let street = admit_optional(raw.street.take(), RawStreet::admit)?;
+    if street.is_some() && homes.is_none() {
+        return Err(Error::Profile("street".into()));
+    }
+    Ok((homes, nations, street))
 }
 
 /// Admits an optional table: absent stays absent, present must admit.

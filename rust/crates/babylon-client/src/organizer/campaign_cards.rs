@@ -458,6 +458,7 @@ const fn title(bill: OrganizerBill) -> &'static str {
         OrganizerBill::OrderWhenShort(CountyDebtOrder::Force) => "City PD paid first",
         OrganizerBill::PrivatePayFloor(_) => "Pay in the county",
         OrganizerBill::CountyRelief(_) => "County relief",
+        OrganizerBill::StreetPolicing(_) => "Police and the street",
     }
 }
 

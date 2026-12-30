@@ -1,20 +1,25 @@
 //! The game's nations played for some periods and followed twice: by the live graph, and by a ledger of its own that
 //! reads the closed receipts. The two agree at the opening, at every close and after a reload.
 
-use super::records::WayneRecordPolicy;
 use super::{policy, WayneNationCounts, WayneNationLedger};
 use crate::economic_catalog::{self, CapturedEconomicCatalog};
 use crate::identity::CampaignId;
 use crate::organizer_runtime::nations;
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_graph::hypergraph_store::HypergraphStore;
+use babylon_graph::stable_element::StableElementKey;
+use babylon_graph::substrate::GraphSubstrate;
 use babylon_kernel::content_digest;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
-use babylon_material_circuit::{CircuitAccounting, HouseholdLifecycleReceipt};
+use babylon_material_circuit::{
+    CircuitAccounting, FinalDemandPrincipalId, HouseholdLifecycleReceipt,
+};
+use babylon_tick::company_graph;
 use babylon_tick::material_replay::MaterialReplaySession;
+use babylon_tick::material_staffing::HouseholdNodeBinding;
 use babylon_tick::material_world::{self, MaterialWorldRegister};
 use babylon_tick::replay_session::ReplayCommitDisposition;
-use serde::Deserialize;
+use babylon_tick::street;
 use std::collections::BTreeSet;
 use uuid::Uuid;
 
@@ -227,26 +232,41 @@ fn national_wayne_memberships_follow_living_people() {
     check_register(&replay, &restored);
 }
 
-#[derive(Deserialize)]
-struct StreetFixture {
-    street: StreetTerms,
+/// The accounts of the household groups that live where the street trade is, off the live graph.
+fn street_groups(live: &MaterialReplaySession<HypergraphStore>) -> Vec<FinalDemandPrincipalId> {
+    let session = live.graph_session();
+    let graph = session.graph();
+    let trades = graph.hyperedges(street::TRADE);
+    let [trade] = trades[..] else {
+        panic!("one street trade, not {}", trades.len());
+    };
+    live.labor()
+        .households()
+        .iter()
+        .filter(|row| {
+            let StableElementKey::Node { local_name, .. } = row.subject() else {
+                panic!("a household is a node");
+            };
+            let node = session
+                .stable_resolver()
+                .node_handle_by_local_name(local_name)
+                .expect("the group's node");
+            graph
+                .membership_attribute(trade, node, street::PART)
+                .ok()
+                .and_then(company_graph::whole_number)
+                .is_some_and(|part| [street::LIVES, street::RUNS].contains(&part))
+        })
+        .map(HouseholdNodeBinding::principal)
+        .collect()
 }
 
-#[derive(Deserialize)]
-struct StreetTerms {
-    record: WayneRecordPolicy,
-}
-
-/// A capture before the first close, not a request to recalculate records
-/// from the next period's age bands. Existing prison rules remain in force.
+/// The household groups with a part in Wayne's street economy (ADR490) are the county's own, and a saved close keeps
+/// each of them with its nations and its class.
 #[test]
 #[ignore = "capture the national campaign and restore one complete register"]
 fn national_street_groups_survive_one_saved_close() {
     let table = policy::game_table();
-    let policy = toml::from_str::<StreetFixture>(include_str!("records.toml"))
-        .expect("ADR495 table")
-        .street
-        .record;
     let captured = CapturedEconomicCatalog::capture_national_campaign(
         economic_catalog::national_game_catalog_input(),
         CampaignId::from_uuid(Uuid::from_u128(0x0026_1631_7036)),
@@ -259,9 +279,6 @@ fn national_street_groups_survive_one_saved_close() {
             ReplaySeed::new(319),
         )
         .expect("foundation");
-    let records = policy
-        .opening(&foundation, &table)
-        .expect("opening records");
     let mut live = foundation.into_session().expect("campaign");
     check_register(&ledger, live.material());
     let (closed, rows) = advance(&mut live, &ledger);
@@ -298,14 +315,9 @@ fn national_street_groups_survive_one_saved_close() {
     assert_eq!(full.class_hours(), frame.class_hours());
     check_register(&closed, &full);
     let classes = full.class_hours().expect("class ledger");
-    assert_eq!(records.len(), 6);
-    for id in records.keys() {
+    let groups = street_groups(&live);
+    assert_eq!(groups.len(), 6);
+    for id in &groups {
         assert!(closed.groups().contains_key(id) && classes.groups.contains_key(id));
     }
-    eprintln!(
-        "ADR495 saved {} street groups in {} class groups, {} Wayne lifecycle receipts",
-        records.len(),
-        classes.groups.len(),
-        rows.len()
-    );
 }

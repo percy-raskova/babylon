@@ -13,10 +13,10 @@ use crate::observer_material::{self, ClosedFrame};
 use babylon_graph::stable_element::StableElementKey;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::{
-    AccountId, CashTransferPurpose, CircuitAccounting, FinalDemandPrincipalId, GoodId,
-    HouseholdContributionReceipt, HouseholdLifecycleReceipt, HouseholdStock, HouseholdTimeReceipt,
-    MoneyLocation, MoneyTransferPurpose, OutboundOrderId, PublicTransferTreatment, ResidentAges,
-    UnitId,
+    AccountId, AdjustmentReceipt, CashTransferPurpose, CircuitAccounting, FinalDemandPrincipalId,
+    GoodId, HouseholdContributionReceipt, HouseholdLifecycleReceipt, HouseholdStock,
+    HouseholdTimeReceipt, MoneyLocation, MoneyTransferPurpose, OutboundOrderId,
+    PublicTransferTreatment, ResidentAges, UnitId,
 };
 use babylon_tick::material_world::MaterialTickReceipts;
 use serde::{Deserialize, Serialize};
@@ -87,6 +87,9 @@ pub struct HouseholdPopulationReport {
     pub reached_16: u64,
     pub reached_18: u64,
     pub reached_65: u64,
+    /// Those taken to jail and those who came home from jail or prison as the period closed (ADR493).
+    pub taken_to_jail: u64,
+    pub came_home: u64,
 }
 
 /// Accrued claims and settled payments in nominal currency micros.
@@ -103,6 +106,12 @@ pub struct HouseholdCash {
     /// The rent of its homes, to a landlord or put aside in a rent strike (ADR430).
     #[serde(rename = "rent_paid_micros")]
     pub rent_paid: String,
+    /// What it spent with street sellers (ADR490).
+    #[serde(rename = "street_purchases_micros")]
+    pub street_purchases: String,
+    /// What was stolen from it (ADR490).
+    #[serde(rename = "stolen_micros")]
+    pub stolen: String,
     /// Absent when the period has no monetary accounting.
     pub other_income_received: Option<HouseholdOtherIncomeReceived>,
 }
@@ -120,6 +129,9 @@ pub struct HouseholdOtherIncomeReceived {
     pub public_support: String,
     #[serde(rename = "mutual_aid_micros")]
     pub mutual_aid: String,
+    /// What it took in on the street, from sales and from theft: neither a wage nor support (ADR490).
+    #[serde(rename = "street_micros")]
+    pub street: String,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HouseholdIncomeSupport {
@@ -177,6 +189,8 @@ pub struct HouseholdWorkforceRemoval {
     pub opening_reserve: u64,
     pub employed_removed: u64,
     pub reserve_removed: u64,
+    /// People who came home from jail and look for work here (ADR493).
+    pub reserve_returned: u64,
 }
 
 impl ObserverEconomyReader {
@@ -294,7 +308,7 @@ fn read_household(
         .household_lifecycle
         .iter()
         .find(|r| r.principal_id == id)
-        .map(HouseholdPopulationReport::from);
+        .map(|flow| population(flow, &rows.adjustments));
     let hours = rows.household_time.iter().find(|r| r.principal_id == id);
     let contribution_used = contributions
         .iter()
@@ -333,6 +347,7 @@ fn read_household(
             opening_reserve: r.opening_reserve,
             employed_removed: r.employed_removed,
             reserve_removed: r.reserve_removed,
+            reserve_returned: r.reserve_returned,
         })
         .collect();
     Ok(HouseholdPeriodReport {
@@ -415,6 +430,9 @@ fn cash(
     let mut rental_homes = 0_i128;
     let mut public_support = 0_i128;
     let mut mutual_aid = 0_i128;
+    let mut street = 0_i128;
+    let mut street_purchases = 0_i128;
+    let mut stolen = 0_i128;
     for settlement in settlements {
         if settlement.recipient != endpoint && settlement.payer != endpoint {
             continue;
@@ -454,6 +472,16 @@ fn cash(
                 ),
                 false,
             ) => &mut rent,
+            (
+                MoneyTransferPurpose::Cash(
+                    CashTransferPurpose::StreetSale | CashTransferPurpose::Theft,
+                ),
+                true,
+            ) => &mut street,
+            (MoneyTransferPurpose::Cash(CashTransferPurpose::StreetSale), false) => {
+                &mut street_purchases
+            }
+            (MoneyTransferPurpose::Cash(CashTransferPurpose::Theft), false) => &mut stolen,
             _ => continue,
         };
         *total = total
@@ -466,6 +494,8 @@ fn cash(
         goods_purchases_settled: goods.to_string(),
         service_purchases_settled: services.to_string(),
         rent_paid: rent.to_string(),
+        street_purchases: street_purchases.to_string(),
+        stolen: stolen.to_string(),
         other_income_received: match accounting {
             CatalogAccounting::Monetary => Some(HouseholdOtherIncomeReceived {
                 site_ownership: site_ownership.to_string(),
@@ -473,25 +503,33 @@ fn cash(
                 rental_homes: rental_homes.to_string(),
                 public_support: public_support.to_string(),
                 mutual_aid: mutual_aid.to_string(),
+                street: street.to_string(),
             }),
             CatalogAccounting::PhysicalControl => None,
         },
     })
 }
 
-impl From<&HouseholdLifecycleReceipt> for HouseholdPopulationReport {
-    fn from(flow: &HouseholdLifecycleReceipt) -> Self {
-        Self {
-            opening: (&flow.opening).into(),
-            closing: (&flow.closing).into(),
-            opening_households: flow.opening_households,
-            closing_households: flow.closing_households,
-            births: flow.births,
-            deaths: (&flow.deaths).into(),
-            reached_16: flow.reached_16,
-            reached_18: flow.reached_18,
-            reached_65: flow.reached_65,
-        }
+fn population(
+    flow: &HouseholdLifecycleReceipt,
+    adjustments: &[AdjustmentReceipt],
+) -> HouseholdPopulationReport {
+    let jail = adjustments.iter().find_map(|row| match row {
+        AdjustmentReceipt::Jail(row) if row.principal_id == flow.principal_id => Some(row),
+        _ => None,
+    });
+    HouseholdPopulationReport {
+        opening: (&flow.opening).into(),
+        closing: (&flow.closing).into(),
+        opening_households: flow.opening_households,
+        closing_households: flow.closing_households,
+        births: flow.births,
+        deaths: (&flow.deaths).into(),
+        reached_16: flow.reached_16,
+        reached_18: flow.reached_18,
+        reached_65: flow.reached_65,
+        taken_to_jail: jail.map_or(0, |row| row.taken.saturating_sub(row.idle)),
+        came_home: jail.map_or(0, |row| row.home),
     }
 }
 
@@ -593,7 +631,7 @@ mod tests {
     use babylon_kernel::currency::Currency;
     use babylon_material_circuit::CashTransferPurpose::{
         CapitalContribution, MutualAid, OwnershipDistribution, PublicTransfer, Rent, RentReturned,
-        RentTake, RentWithheld,
+        RentTake, RentWithheld, StreetSale, Theft,
     };
     use babylon_material_circuit::{
         CompanyId, MoneyPosting, MoneyTransferReceipt, OrganizationAccountId, PublicAccountId,
@@ -626,6 +664,10 @@ mod tests {
             (household, landlord, RentWithheld, 13),
             (landlord, household, RentReturned, 2),
             (landlord, household, RentTake, 19),
+            (another, household, StreetSale, 23),
+            (site, household, Theft, 29),
+            (household, another, StreetSale, 37),
+            (household, another, Theft, 41),
         ] {
             let ordinal = u64::try_from(receipts.money_transfers.len())
                 .expect("the fixture has few transfers");
@@ -657,6 +699,9 @@ mod tests {
         assert_eq!(income["mutual_aid_micros"], "7");
         assert_eq!(income["rental_homes_micros"], "19");
         assert_eq!(result["rent_paid_micros"], "24");
+        assert_eq!(income["street_micros"], "52");
+        assert_eq!(result["street_purchases_micros"], "37");
+        assert_eq!(result["stolen_micros"], "41");
         assert!(cash(&receipts, &[], id, CatalogAccounting::PhysicalControl)
             .expect("physical control has no monetary settlements")
             .other_income_received

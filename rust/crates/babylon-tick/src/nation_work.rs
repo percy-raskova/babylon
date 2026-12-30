@@ -115,6 +115,8 @@ pub struct Work {
     /// Each group's persons of each nation, by which a group's people are dealt as the book opens.
     persons: BTreeMap<FinalDemandPrincipalId, Vec<u64>>,
     book: WorkBook,
+    /// Each account's people who come home from prison with their first record at this close.
+    new_records: BTreeMap<FinalDemandPrincipalId, u64>,
 }
 
 /// What a group's people did at a close: at work and looking as it began, let go and taken on.
@@ -136,12 +138,19 @@ impl Work {
             nations,
             persons,
             book,
+            new_records: BTreeMap::new(),
         }
     }
 
     #[must_use]
     pub const fn book(&self) -> &WorkBook {
         &self.book
+    }
+
+    /// Take in how many people of each account come home from prison with their first record as the period closes
+    /// (ADR495). They look for work among everyone else who does, and employers call them back less often.
+    pub(crate) fn come_home(&mut self, new_records: BTreeMap<FinalDemandPrincipalId, u64>) {
+        self.new_records = new_records;
     }
 
     /// Bring the book to the people who stand in the pools before the close is staffed: it opens with them, and later
@@ -181,6 +190,8 @@ impl Work {
             } else {
                 rescale(&mut held, looking)?;
             }
+            let new = self.new_records.get(&household).copied().unwrap_or(0);
+            give_records(rows, new)?;
             cells(rows).for_each(trim);
         }
         Ok(())
@@ -265,6 +276,31 @@ fn deal(total: u64, weights: &[u64]) -> Result<Vec<u64>> {
         weights,
         &vec![total; weights.len()],
     )?)
+}
+
+/// `new` people who look for work and had no record have one from now on: dealt over the nations by who of each looks
+/// without one, those first who have looked the shortest.
+fn give_records(rows: &mut [NationWorkers], new: u64) -> Result<()> {
+    let clean: Vec<u64> = rows.iter().map(|[clean, _]| clean.all_looking()).collect();
+    let new = new.min(clean.iter().sum());
+    if new == 0 {
+        return Ok(());
+    }
+    for ([clean, record], mut given) in rows
+        .iter_mut()
+        .zip(circuit::capped_shares(new, &clean, &clean)?)
+    {
+        if record.looking.len() < clean.looking.len() {
+            record.looking.resize(clean.looking.len(), 0);
+        }
+        for (from, to) in clean.looking.iter_mut().zip(&mut record.looking) {
+            let moved = given.min(*from);
+            *from -= moved;
+            *to += moved;
+            given -= moved;
+        }
+    }
+    Ok(())
 }
 
 /// Bring some counts to a new total, each by its share.

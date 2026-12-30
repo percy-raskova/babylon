@@ -906,6 +906,8 @@ impl Roster {
 /// A step of the period: who is taken, from where, and what they become.
 #[derive(Debug, Clone, Copy)]
 pub(super) enum Move {
+    /// Somebody comes home from jail or prison and looks for work.
+    CameHome,
     LeftAtWork,
     LeftSeeking,
     Hire,
@@ -915,6 +917,8 @@ pub(super) enum Move {
 impl Move {
     fn eligible(self, key: &PositionKey) -> bool {
         match self {
+            // Any household of the crew may be the one that somebody was missing from.
+            Move::CameHome => true,
             Move::LeftAtWork | Move::Separation => key.at_work >= 1,
             Move::LeftSeeking | Move::Hire => key.seeking >= 1,
         }
@@ -923,6 +927,8 @@ impl Move {
     /// The level a household stands at; the lowest rank is taken first.
     fn rank(self, key: &PositionKey) -> i32 {
         match self {
+            // The fewer of its people work or look for work, the likelier it is missing one.
+            Move::CameHome => i32::from(key.at_work) + i32::from(key.seeking),
             Move::LeftAtWork | Move::Separation => -i32::from(key.at_work),
             Move::LeftSeeking => -i32::from(key.seeking),
             Move::Hire => i32::from(key.at_work),
@@ -934,6 +940,7 @@ impl Move {
         let up = |v: u16| v.checked_add(1).ok_or(CountyReviewError::Arithmetic);
         let mut moved = *key;
         match self {
+            Move::CameHome => moved.seeking = up(key.seeking)?,
             Move::LeftAtWork => moved.at_work = down(key.at_work)?,
             Move::LeftSeeking => moved.seeking = down(key.seeking)?,
             Move::Hire => {
@@ -1095,6 +1102,7 @@ fn roll_crew(
     {
         return Err(CountyReviewError::RosterEngineMismatch);
     }
+    apply_step(table, facts.came_home, Move::CameHome, placement)?;
     apply_step(table, facts.left_at_work, Move::LeftAtWork, placement)?;
     apply_step(table, facts.left_seeking, Move::LeftSeeking, placement)?;
     apply_step(table, facts.hires, Move::Hire, placement)?;

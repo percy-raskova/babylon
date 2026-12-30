@@ -551,6 +551,7 @@ const SHELVES: [Shelf; 4] = [
         "The wider world",
         &[
             (super::land::TITLE, OrganizerInspector::Land),
+            (super::empire::TITLE, OrganizerInspector::Empire),
             (super::abroad::TITLE, OrganizerInspector::Abroad),
             (
                 super::contradictions::TITLE,
@@ -1079,6 +1080,7 @@ pub(super) fn install(app: &mut App) {
     super::campaign_cards::install(app);
     super::fund_cards::install(app);
     super::ending::install(app);
+    super::empire::install(app);
     super::aid_cards::install(app);
     super::government_cards::install(app);
     super::prisons::install(app);

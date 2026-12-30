@@ -17,7 +17,7 @@ pub use crate::organizer_runtime::{
     OrganizerMaterialAidPreview, OrganizerSnapshot, OwnersCouncilRow, PaidStriker, PeopleThere,
     PoliceAgainstOrganization, PrisonOrganizing, PrisonRow, PrisonStanding, PrisonsPage,
     RegionAbroad, RegionHolder, RegionLoss, RegionStanding, SettlerProgramRow, SheetAct,
-    SheetActor, SheetOption, Standing, StrikeLevels, StruckWorkplace, WorkplaceWalkout,
+    SheetActor, SheetOption, Standing, StrikeLevels, StruckWorkplace, WageWork, WorkplaceWalkout,
     CITY_PD_ENCOUNTER_SCHEMA_VERSION,
 };
 pub use babylon_tick::strike_reading::{StrikeEnd, Walkout};

@@ -2137,6 +2137,7 @@ const fn plain_title(open: OrganizerInspector) -> &'static str {
         OrganizerInspector::StrikeOver => super::strike_over::TITLE,
         OrganizerInspector::CountyVote => super::county_vote::TITLE,
         OrganizerInspector::Abroad => super::abroad::TITLE,
+        OrganizerInspector::Empire => super::empire::TITLE,
         OrganizerInspector::Prisons => super::prisons::TITLE,
         OrganizerInspector::PrisonRoll => super::prisons::ROLL_TITLE,
         OrganizerInspector::Land => super::land::TITLE,
@@ -2410,6 +2411,7 @@ fn wider_reading(
         OrganizerInspector::CountyVote => super::county_vote::reading(client, session),
         OrganizerInspector::Land => super::land::reading(client, session),
         OrganizerInspector::Abroad => super::abroad::reading(client, session, classes),
+        OrganizerInspector::Empire => super::empire::reading(client, session),
         OrganizerInspector::Prisons => super::prisons::reading(client, session),
         OrganizerInspector::PrisonRoll => {
             super::prisons::roll(client, session, view_shown, god_mode)

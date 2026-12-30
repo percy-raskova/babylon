@@ -205,18 +205,21 @@ printed at its edges. The sheets, the glyphs
 and the sounds are made by `design/bevy-assets/cards/make_cards.py`, and `cards.toml` beside it
 pins them.
 
-**Φ, the sign of imperial rent.** `imperial_rent(ImperialRent { worked, worth, brightest, lost }, side)`
+**Φ, the sign of imperial rent.** `imperial_rent(ImperialRent { worked, worth, bright, lost }, side)`
 in `kit/imperial_rent.rs` is the one sign of imperial rent, wherever it is shown (ADR413). Give it
-the hours worked (V), the hours the pay is worth at the world's average pay (W), the Φ that burns
-brightest and the share of Φ lost, and change the `ImperialRent` component to move it. `side` is the
+the hours worked for a wage (V), the hours the pay is worth at the world's average pay (W), how
+brightly it burns and the share of Φ lost, and change the `ImperialRent` component to move it. `side` is the
 whole picture with its glow: the iron is seven eighths of it high, and it reads down to 48 pixels.
 Write the number in words beside it. Take W and Φ from the class rules' reading and work out
 neither, so that the sign and the class line agree. Where the reading has no hours, draw no sign.
-Until the class rules are in, no Φ goes on a screen of the game.
+`organizer/empire/sign.rs` lays it over the home map with the county's hours, and it opens the head of
+the empire (`organizer/empire/plate.rs`), where it is the great eye (ADR414). `empire/reading.rs` says
+what each part of that plate reads, with no system in it. A figure that the page of the world abroad
+doesn't hold is not drawn, and no screen says that the two jaws hold the same.
 Φ alone may glow, have depth and move by itself. Give nothing else that look.
 
 **Tables.** A board whose cards lie on the table takes the whole window: `organizer/table_room.rs`
-lays the wood and makes the room for Contact and for Doctrine. Add an inspector to `make_room` and
+lays the wood and makes the room for Contact and for Doctrine. Add an inspector to `place` and `make_room` there and
 call `table_room::boards` for the next one.
 
 **Rules.** A rule of the game is told by a tooltip over the thing it rules, not by a paragraph on the
@@ -234,8 +237,8 @@ carry their names; `classes/callouts.rs` sets every other name at the side with 
 `classes/standing.rs` says what one reading holds and where each part goes, with no system in it, and
 `classes/wells.rs` draws it. A part is placed by a count and never by a force. Hang what you add under
 `WellsRoot`, which carries the scale, and name a group by its `Particle::id`: a new period replaces the
-parts, so an entity or an index does not last. Φ carries no figure there while
-`standing::CLASS_RULES_IN` is false, because its hours are to come from the class rules. `Navigate::TurnPlate` turns to the next side.
+parts, so an entity or an index does not last. Φ carries no figure there
+where a part of the county's hours is missing. `Navigate::TurnPlate` turns to the next side.
 
 **Its third side.** `ClassesPlate::Ties` shows what ties a place to every other (ADR522). `classes/ties.rs`
 holds the numbers, with no system in it, `classes/ties_read.rs` reads them (the payments first, the people

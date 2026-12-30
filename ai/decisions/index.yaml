@@ -287,6 +287,11 @@ decisions:
     status: accepted
     date: '2026-12-24'
     file: ADR522_a_county_has_gates_to_every_other.yaml
+  ADR414_what_the_sign_of_imperial_rent_reads:
+    title: Φ burns over the home map with the county's hours and is the great eye of the head of the empire, where every eye, tooth and crack reads a figure of the class rules, and a figure the window doesn't get is named and not drawn
+    status: accepted
+    date: '2026-12-30'
+    file: ADR414_what_the_sign_of_imperial_rent_reads.yaml
   ADR412_a_member_goes_by_a_party_name:
     title: A member of the organization goes by a party name made from its own identity, and the money map says what an account is and where
     status: accepted

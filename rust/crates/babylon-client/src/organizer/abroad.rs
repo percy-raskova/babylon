@@ -68,7 +68,7 @@ pub(super) fn name(row: &RegionAbroad) -> String {
 }
 
 /// A region at the head of a card or a sentence.
-fn title(row: &RegionAbroad) -> String {
+pub(super) fn title(row: &RegionAbroad) -> String {
     let name = name(row);
     match name.strip_prefix("the ") {
         Some(rest) => format!("The {rest}"),

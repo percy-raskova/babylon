@@ -82,7 +82,7 @@ impl ClassRelation {
     }
 
     /// The declaration ordinal the graph stores for this relation.
-    const fn ordinal(self) -> u64 {
+    pub(crate) const fn ordinal(self) -> u64 {
         match self {
             Self::Proletariat => 0,
             Self::LabourAristocracy => 1,

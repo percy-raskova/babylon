@@ -263,6 +263,8 @@ pub enum OrganizerInspector {
     CountyVote,
     /// The notice of a count that is news: what it said, and why, row by row (ADR364, design G.3).
     Election,
+    /// The head of the empire: imperial rent, who gives the hours of it and who takes them (ADR413, ADR414).
+    Empire,
     /// The regions abroad: what each sends the country, which are cut off, and what the loss does at home
     /// (ADR392).
     Abroad,

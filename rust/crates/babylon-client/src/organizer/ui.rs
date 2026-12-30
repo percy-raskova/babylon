@@ -420,6 +420,7 @@ fn spawn_scene(commands: &mut Commands) {
                 SceneContent,
                 Pickable::IGNORE,
             ));
+            super::empire::spawn_sign(root);
         });
 }
 

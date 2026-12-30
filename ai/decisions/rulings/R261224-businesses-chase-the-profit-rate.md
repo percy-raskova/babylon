@@ -2,7 +2,6 @@
 date = "2026-12-24T07:35Z"
 topics = ["production", "value-theory"]
 how = "typed"
-asked = "Should I build rule 6, growth out of surplus?"
 said = ["the businesses as NPCs should obviously be pushing towards maximizing the profit rate, but they need to do that by like determining whether it's like in finances or it's like expanding production, increasing the turnover time of circulation ... And that also leads the way to the general tendency rate of profit to fall.", "Build it"]
 where = "Director, conversation with Claude, 07:35Z"
 +++

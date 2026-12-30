@@ -68,3 +68,8 @@ ADR413_imperial_rent_has_a_sign_that_burns:
     A screen that shows imperial rent spawns `imperial_rent(reading, side)` and
     writes the hours beside it. The screens come with the class rules: the home
     map, the rent screen, where Φ is the beast's great eye, and the board of wells.
+
+    The rent screen's plate is dark, because Φ is the light on it: the engraving is
+    lit by the fire in the great eye, and less of it as the fire dims. The third
+    world's Φ stands between the teeth. Two colour tokens, `ember` and `flame`,
+    belong to that plate and to nothing else.

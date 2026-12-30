@@ -29,9 +29,7 @@ use babylon_material_circuit::{
 };
 use babylon_persistence::economic_catalog::{self, CapturedEconomicCatalog};
 use babylon_persistence::identity::CampaignId;
-use babylon_persistence::national_economy::government::{
-    self, ContestPage, CountyGovernmentPage, CountyLedgerPage, GovernmentReader, GovernmentSources,
-};
+use babylon_persistence::national_economy::government::{ContestPage, CountyGovernmentPage};
 use babylon_persistence::qualification_audit::aid;
 use babylon_persistence::runtime_session::{
     RuntimeSessionResponse, RuntimeSessionScope, RUNTIME_SESSION_MAX_LINE_BYTES,
@@ -49,6 +47,9 @@ use babylon_tick::material_world::MaterialWorldRegister;
 use babylon_tick::replay_session::ReplayCommitDisposition;
 use uuid::Uuid;
 
+#[path = "support/county_page.rs"]
+mod county_page;
+use county_page::page;
 #[path = "support/region_politics.rs"]
 mod region_politics;
 
@@ -540,41 +541,6 @@ fn short(choice: &OrganizerChoice) -> String {
         OrganizerChoice::DeclareCampaign { .. } => "declare_campaign".to_owned(),
         other => serde_json::to_string(other).unwrap_or_else(|_| format!("{other:?}")),
     }
-}
-
-/// The page of the county's government as the full reader holds it at the session's close. The
-/// county's ledger is not read here (the reader that reads it is the crate's own); the debt line
-/// reads the county's debt book instead.
-fn page(live: &Live) -> Option<CountyGovernmentPage> {
-    let terms = live.county_government()?;
-    let county = live.material().county_review()?;
-    government::county_government_page(
-        &GovernmentSources {
-            terms,
-            government: county.state().government.as_ref(),
-            crews: &county.config().crews,
-            period: live.material().completed_tick(),
-            ledger: CountyLedgerPage {
-                cash_micros: 0,
-                spending_limit_micros: 0,
-                spending: None,
-                lines: Vec::new(),
-                debt: None,
-            },
-            book: live
-                .material()
-                .organizer_state()
-                .and_then(|state| state.election.clone()),
-            home_seat: live
-                .material()
-                .organizer_config()
-                .and_then(|config| config.election.as_ref())
-                .map(|election| election.home_seat),
-        },
-        &GovernmentReader::Full,
-    )
-    .map_err(|error| say(&format!("ELECTION PAGE REFUSED: {error}")))
-    .ok()
 }
 
 /// One contest: each slate's votes and the winner, and the rows summed.

@@ -394,6 +394,7 @@ fn load_hand(offer: &Offer, members: [OrganizationMemberId; 2]) -> OrganizerEnga
         hand,
         plays: [ENGAGEMENT_UNUSED; ENGAGEMENT_PLAY_MAX],
         auto: false,
+        seeks_faction: false,
     }
 }
 

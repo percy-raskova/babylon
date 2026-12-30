@@ -8,7 +8,7 @@ use bevy::prelude::{
     Added, App, Commands, Entity, IntoScheduleConfigs, MessageReader, Query, Res, Update,
 };
 
-use super::contact::ContactControl;
+use super::contact::{ContactControl, Them};
 use super::ui::{ActionButton, OrganizerAction};
 use crate::tooltip::{self, Composed, Span};
 
@@ -25,12 +25,14 @@ pub(super) enum Rule {
     Engine,
     /// What passing does.
     Pass,
+    /// What going to the militia brings and costs (ADR507).
+    GoToThem,
 }
 
 const PREFIX: &str = "contact/";
 
 impl Rule {
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 8] = [
         Self::Fight,
         Self::Lane(EngagementLane::Street),
         Self::Lane(EngagementLane::Word),
@@ -38,6 +40,7 @@ impl Rule {
         Self::Seal,
         Self::Engine,
         Self::Pass,
+        Self::GoToThem,
     ];
 
     const fn word(self) -> &'static str {
@@ -49,6 +52,7 @@ impl Rule {
             Self::Seal => "seal",
             Self::Engine => "engine",
             Self::Pass => "pass",
+            Self::GoToThem => "go-to-them",
         }
     }
 
@@ -68,6 +72,7 @@ impl Rule {
             ContactControl::Seal => Some(Self::Seal),
             ContactControl::Engine => Some(Self::Engine),
             ContactControl::Pass => Some(Self::Pass),
+            ContactControl::Face(Them::Militia) => Some(Self::GoToThem),
             _ => None,
         }
     }
@@ -107,6 +112,14 @@ impl Rule {
             Self::Pass => (
                 "Wait out the round",
                 &["A pass in Approach refuses battle."],
+            ),
+            Self::GoToThem => (
+                "Pick the fight ourselves",
+                &[
+                    "Beat them and some leave it for good. The rest stay off the street for a while.",
+                    "The county hears that we picked it, and winning proves nothing about what we provide.",
+                    "It counts as an attack of ours. Too many, and the county turns on us.",
+                ],
             ),
         }
     }

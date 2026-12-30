@@ -72,6 +72,7 @@ impl File {
             ),
             paid_bps: self.paid_bps,
             faction: None,
+            patrols_away: 0,
             ultra_left: false,
             informants: (0..if self.informants { 4 } else { 0 })
                 .map(|pool| EngagementInformant {

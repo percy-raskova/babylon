@@ -67,6 +67,7 @@ fn county_side() -> EngagementStateSide {
         ],
         outside: vec![police(ForceKind::StatePolice, 1)],
         paid_bps: ENGAGEMENT_PAID_WHOLE_BPS,
+        patrols_away: 0,
         ultra_left: false,
         informants: Vec::new(),
         faction: None,

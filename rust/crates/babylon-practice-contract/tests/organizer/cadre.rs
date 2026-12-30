@@ -313,6 +313,7 @@ impl Game {
             outside: vec![],
             paid_bps: 0,
             faction: None,
+            patrols_away: 0,
             ultra_left: false,
             informants: vec![],
         };
@@ -324,6 +325,7 @@ impl Game {
                 hand,
                 plays: [ENGAGEMENT_UNUSED; ENGAGEMENT_PLAY_MAX],
                 auto: true,
+                seeks_faction: false,
             },
             &deck,
             &nobody,

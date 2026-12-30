@@ -37,7 +37,8 @@ use babylon_practice_contract::OrganizerCollectionResolution;
 use babylon_practice_contract::OrganizerConfig;
 use babylon_practice_contract::OrganizerPeriodJournal;
 use babylon_practice_contract::{
-    EngagementCard, EngagementResult, EngagementStateSide, OrganizerChoice,
+    EngagementCard, EngagementFaction, EngagementResult, EngagementStateSide, FactionTarget,
+    OrganizerChoice,
 };
 use babylon_tick::material_world::{EngagementOffer, MaterialTickReceipts};
 use babylon_tick::roster_graph;
@@ -205,6 +206,9 @@ pub struct OrganizerFight {
     /// Whether the militia was on the other side, and not the State (ADR481).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub militia: bool,
+    /// Whether we went to it (ADR507).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sought: bool,
 }
 
 /// What an engagement at one site would be dealt in the next period (Contact): the movement's
@@ -218,6 +222,9 @@ pub struct OrganizerEngagementOffer {
     pub deck: Vec<EngagementCard>,
     pub deck_digest: [u8; 32],
     pub state: EngagementStateSide,
+    /// The militia, where we can go to it instead of to the State (ADR507).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sought: Option<EngagementFaction>,
     pub key: [u8; 32],
 }
 
@@ -229,6 +236,7 @@ impl From<EngagementOffer> for OrganizerEngagementOffer {
             deck: offer.deck,
             deck_digest: offer.deck_digest,
             state: offer.state,
+            sought: offer.sought,
             key: offer.key,
         }
     }
@@ -762,6 +770,7 @@ pub(crate) fn fight_history(
                 site: record.site,
                 result: record.result()?.clone(),
                 militia: record.faction.is_some(),
+                sought: record.faction == Some(FactionTarget::Sought),
             })
         })
         .collect()

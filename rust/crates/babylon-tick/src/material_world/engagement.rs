@@ -14,8 +14,8 @@ use std::collections::BTreeSet;
 use babylon_kernel::replay::RngSeedContext;
 use babylon_material_circuit::MaterialCircuitState;
 use babylon_practice_contract::{
-    EngagementCard, EngagementCityPd, EngagementStateSide, OrganizationMemberId, OrganizerConfig,
-    OrganizerState, PublicVenueHistory, StateForces, ENGAGEMENT_PAID_WHOLE_BPS,
+    EngagementCard, EngagementCityPd, EngagementFaction, EngagementStateSide, OrganizationMemberId,
+    OrganizerConfig, OrganizerState, PublicVenueHistory, StateForces, ENGAGEMENT_PAID_WHOLE_BPS,
 };
 
 use super::doctrine_purchase;
@@ -69,6 +69,8 @@ pub struct EngagementOffer {
     pub deck_digest: [u8; 32],
     /// The State's side of the county, from which the State's deck is dealt.
     pub state: EngagementStateSide,
+    /// The county's faction, where the organization can go to it instead of to the State (ADR507).
+    pub sought: Option<EngagementFaction>,
     /// The dice key of the period's engagement.
     pub key: [u8; 32],
 }
@@ -119,7 +121,7 @@ pub(crate) fn offer(
         .filter(|record| record.kind.brings_officers())
         .map(|record| record.source_id)
         .collect();
-    let state = babylon_practice_contract::engagement_state_side(
+    let mut state = babylon_practice_contract::engagement_state_side(
         city_pd.map(|pd| EngagementCityPd {
             config: &pd.config,
             cases: &pd.state.cases,
@@ -132,6 +134,12 @@ pub(crate) fn offer(
         informant,
         county,
     );
+    // Whoever weighs the fight is told what a win would do to the militia, whichever side goes to the other (ADR507).
+    let mut sought = babylon_practice_contract::sought_side(opening, period);
+    let chance = babylon_practice_contract::faction_chance(config, opening, period);
+    for side in state.faction.iter_mut().chain(&mut sought) {
+        side.chance = chance;
+    }
     let key = babylon_practice_contract::engagement_key(
         rng.session,
         rng.seed,
@@ -144,6 +152,7 @@ pub(crate) fn offer(
         deck_digest: babylon_practice_contract::engagement_deck_digest(&deck),
         deck,
         state,
+        sought,
         key,
     })
 }

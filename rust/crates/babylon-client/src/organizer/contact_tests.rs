@@ -4,11 +4,14 @@
 use super::super::super::{self as ui, tests, ActionButton, OrganizerAction};
 use crate::navigation::support;
 use crate::observer::ObserverSession;
-use crate::organizer::contact::ContactControl;
+use crate::organizer::contact::{ContactControl, Them};
 use crate::organizer::{contact, contact_table, table_room, OrganizerClient, OrganizerInspector};
 use babylon_interface::theme::InterfaceThemePlugin;
 use babylon_persistence::runtime_session::{OrganizerChoice, RuntimeSessionRequest};
-use babylon_practice_contract::{OrganizerAgitationNotice, ENGAGEMENT_UNUSED};
+use babylon_practice_contract::{
+    EngagementFaction, EngagementFactionCrew, FactionChance, FactionTarget,
+    OrganizerAgitationNotice, ENGAGEMENT_UNUSED,
+};
 use bevy::prelude::*;
 use table_room::Boards;
 
@@ -38,8 +41,8 @@ fn dealt() -> App {
             workplace_readiness_after_fade: 6,
             neighbourhood_readiness: 0,
         });
-        let offer = contact::dealt(period + 1, 11);
-        client.contact.follow(Some(&offer));
+        let mut offer = contact::dealt(period + 1, 11);
+        client.contact.follow(Some(&mut offer));
         client.engagement = Some(offer);
     }
     app.update();
@@ -62,6 +65,8 @@ fn control(label: &str) -> OrganizerAction {
         "Pass" => ContactControl::Pass,
         "Draft the engagement" => ContactControl::Draft,
         "Start over" => ContactControl::Reset,
+        "Go to the militia instead" => ContactControl::Face(Them::Militia),
+        "Go to the State instead" => ContactControl::Face(Them::State),
         other => panic!("no table control {other}"),
     })
 }
@@ -212,6 +217,63 @@ fn the_engine_takes_the_loaded_hand_with_no_plays() {
         .plays
         .iter()
         .all(|play| *play == ENGAGEMENT_UNUSED));
+}
+
+#[test]
+fn where_the_militia_can_be_found_we_choose_whom_we_go_to() {
+    let mut app = dealt();
+    // Nobody to go to: the table faces the State and offers no other side.
+    assert!(!shown(&mut app, "Go to the militia instead"));
+    assert!(!shown(&mut app, "Go to the State instead"));
+    {
+        let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+        let offer = client.engagement.as_mut().expect("the deal");
+        offer.sought = Some(EngagementFaction {
+            chance: FactionChance::Thins,
+            target: FactionTarget::Sought,
+            program_pays: true,
+            crews: vec![EngagementFactionCrew {
+                site: [1; 32],
+                people: 9,
+                beside_ours: false,
+            }],
+        });
+    }
+    pick(&mut app, 0);
+    assert!(body(&app).contains("against City PD"), "{}", body(&app));
+    tests::press_named(&mut app, "Go to the militia instead");
+    let text = body(&app);
+    assert!(text.contains("against the militia"), "{text}");
+    assert!(text.contains("We go to the militia: 9 people"), "{text}");
+    assert!(text.contains("loaded 1 of 6"), "the hand stays: {text}");
+
+    // The same deal told again leaves us facing whom we faced.
+    {
+        let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+        let client = &mut *client;
+        let mut again = client.engagement.clone().expect("the deal");
+        std::mem::swap(&mut again.state.faction, &mut again.sought);
+        client.engagement = Some(again);
+        client.contact.follow(client.engagement.as_mut());
+    }
+    assert!(body(&app).contains("against the militia"));
+
+    let drafted = |app: &mut App| {
+        tests::press_named(app, "Play it for us");
+        match app.world().resource::<OrganizerClient>().choice() {
+            OrganizerChoice::Engage(engagement) => engagement.seeks_faction,
+            other => panic!("the engine drafts the engagement, not {other:?}"),
+        }
+    };
+    assert!(drafted(&mut app));
+    // Drafting leaves the table; the choice is still there to change when we come back to it.
+    app.world_mut().write_message(CONTACT);
+    app.update();
+    app.update();
+    assert!(shown(&mut app, "Go to the State instead"));
+    tests::press_named(&mut app, "Go to the State instead");
+    assert!(body(&app).contains("against City PD"));
+    assert!(!drafted(&mut app));
 }
 
 #[test]

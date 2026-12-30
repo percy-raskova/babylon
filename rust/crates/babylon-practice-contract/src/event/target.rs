@@ -84,6 +84,8 @@ impl<'a> OrganizerActParties<'a> {
             | OrganizerChoice::EndRentStrike { landlord } => {
                 EventTarget::Actor(EventActor::Organization(landlord))
             }
+            // The county's faction holds no actor's place yet (ADR481), so going to it names nobody else.
+            OrganizerChoice::Engage(engagement) if engagement.seeks_faction => itself,
             OrganizerChoice::Engage(_) => agency(self.city_pd),
             OrganizerChoice::FileCandidacy { .. } | OrganizerChoice::MoveBill { .. } => {
                 agency(self.county_administration)

@@ -4,7 +4,8 @@ enabled = true
 # THE NUMBERS TUNED FOR PLAY (D261229-numbers-that-set-the-pace-stand-in-one-table). Each is changed here and nowhere
 # else: its `value`, with the reason beside it, and a decision record that `sets` the same value. The check on the
 # decision records (`python3 tools/decisions.py check`) fails where the newest record says another value.
-# The first two have one target: the first region abroad leaves near turn 45 (R261223-first-region-breaks-near-turn-45).
+# The two for abroad have one target: the first region leaves near turn 45 (R261223-first-region-breaks-near-turn-45).
+# The six for the militia are what a street fight costs it (ADR481, ADR507).
 [pace.police_abroad]
 value = 150
 unit = "hours of police work that a government abroad pays for, in every 10,000 hours of tax"
@@ -40,6 +41,48 @@ unit = "turns from the start of a new site to its first output"
 target = "jobs hold within 15% until the first region abroad leaves, and a factory can't double at once"
 reason = "Ours, with no source: about half a year to enlarge an ordinary factory or a power plant. The first number to shorten where jobs don't hold."
 record = "D261230-a-new-site-takes-time"
+
+[pace.militia_leaves_one_in]
+value = 4
+unit = "one in how many of the militia's people beaten in a fight leaves for good"
+target = "beating the militia sets it back, and brawling every turn is never the best play"
+reason = "Designed, approved by the Director on 25 December 2026 (Build it that way). A win thins the militia for good and leaves the rest to come back. One in four is the share of the movement's own losses that is final. No source at hand has a militia's membership before and after a defeat."
+record = "D261230-street-brawling-joins-the-wayne-version"
+
+[pace.militia_out_periods]
+value = 1
+unit = "turns that the rest of its beaten people stay off the street"
+target = "beating the militia sets it back, and brawling every turn is never the best play"
+reason = "Designed, approved by the Director on 25 December 2026 (Build it that way). The turn after a win there is nobody of it to find, so a brawl can't be repeated at once. No source."
+record = "D261230-street-brawling-joins-the-wayne-version"
+
+[pace.militia_breaks_up_at_losses]
+value = 2
+unit = "lost fights that break a militia up, 0 for never"
+target = "a small militia can be finished, a large one can't, and finishing it costs the easiest proof there is"
+reason = "Designed, approved by the Director on 25 December 2026 (Let it break up). The Silver Shirts' drive in Minneapolis ended in 1938 after the Teamsters' guard turned out twice, by Farrell Dobbs's account. One defeat did not break a group of thousands in London in 1936."
+record = "D261230-street-brawling-joins-the-wayne-version"
+
+[pace.militia_breaks_up_within_periods]
+value = 3
+unit = "turns from the first of those lost fights to the last, at most"
+target = "a small militia can be finished, a large one can't, and finishing it costs the easiest proof there is"
+reason = "Designed, approved by the Director on 25 December 2026 (Let it break up). In Minneapolis it took three months."
+record = "D261230-street-brawling-joins-the-wayne-version"
+
+[pace.militia_breaks_up_under_people]
+value = 12
+unit = "people: it breaks up only with fewer than this many left"
+target = "a small militia can be finished, a large one can't, and finishing it costs the easiest proof there is"
+reason = "Designed, approved by the Director on 25 December 2026 (Let it break up). Twelve is one card of the militia's in a fight. No source."
+record = "D261230-street-brawling-joins-the-wayne-version"
+
+[pace.militia_gone_periods]
+value = 13
+unit = "turns before another militia forms"
+target = "a small militia can be finished, a large one can't, and finishing it costs the easiest proof there is"
+reason = "Designed, approved by the Director on 25 December 2026 (Let it break up). A year. At 6 turns, finishing it would prove as much as only meeting it and leave more turns to organize, so there would be nothing to choose. No source."
+record = "D261230-street-brawling-joins-the-wayne-version"
 
 # Food stamps (ADR404), the federal aid that goes on when a jobless person's weekly benefit ends. The rule
 # `vitality/food-stamps` (food-stamps.bsl) decides who is owed and how much, and the country's fund pays.
@@ -521,6 +564,7 @@ step_bps = 1000
 # Whether a militia that acts for the settler program can form here (ADR481). It does once anybody has taken the
 # program's offer and gains more by it than a member's dues would cost.
 militia = true
+# What a lost fight costs it and what breaks it up are in `[pace]`.
 groups_source = "Derived: each nation's persons laid over the household groups by the household incomes of its census race (American Community Survey 2023, five-year, B19001A to I), poorest first. The Census prints no incomes for Arab households by bracket: theirs are the mix of the Black and the white tables that has their median, $56,907 (S0201, 2025, one-year). Migrants' incomes are those of the Asian, Black and Hispanic tables. Designed: people in collective residence are dealt by the county's own shares"
 # Hiring counts a worker's nation and a prison record, and layoffs count nation (ADR482; the Director, 2026-12-25:
 # "Count both"). Ten-thousandths: 10000 is someone nobody turns away and nobody picks out.

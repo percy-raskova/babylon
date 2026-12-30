@@ -143,8 +143,8 @@ impl Machine {
                 .and_then(|turns| self.batches.checked_mul(turns))
                 .zip(self.price.checked_mul(PERIODS_PER_YEAR))
                 .map(|(batches, price)| Self {
-                    batches,
                     price,
+                    batches,
                     ..*self
                 })
                 .ok_or(MaterialCircuitError::Arithmetic)?;

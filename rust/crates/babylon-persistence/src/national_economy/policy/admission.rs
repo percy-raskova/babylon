@@ -1596,8 +1596,7 @@ const fn trade_set(schema_version: u16) -> TradeSet {
 
 pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
     let mut raw = read_raw(source)?;
-    let raw_keys = raw_keys(&mut raw);
-    let trades = trade_set(raw.schema_version);
+    let (raw_keys, trades) = (raw_keys(&mut raw), trade_set(raw.schema_version));
     let (household_support_claimant, city_pd) = agencies(&mut raw)?;
     let (wages, freight) = (wages(&raw, trades)?, freight(&raw, trades)?);
     let (county_review, county_government) = county_and_aid(&mut raw)?;

@@ -127,7 +127,7 @@ fn a_room_once_built_stays() {
     }
     // Its plan runs two by now. The room for the third is still there.
     assert_eq!(installed(&state), 2);
-    assert!(position(&state).pending.is_empty());
+    assert_eq!(position(&state).pending.len(), 0);
 }
 
 #[test]

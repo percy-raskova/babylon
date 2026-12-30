@@ -7,6 +7,8 @@ use crate::atlas::CountyAtlas;
 use bevy::input::InputPlugin;
 
 use crate::observer_io::ObserverSet;
+use crate::selection::Selection;
+use babylon_kernel::geography::CountyGeoid;
 use bevy::mesh::MeshPlugin;
 use bevy::prelude::*;
 use bevy::sprite_render::ColorMaterialPlugin;
@@ -14,13 +16,9 @@ use bevy::sprite_render::ColorMaterialPlugin;
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct MapScopeSet;
 
-/// The atlas index under the cursor this frame, or `None`.
+/// The county under the cursor this frame, or `None`.
 #[derive(Resource, Default)]
-pub struct HoveredCounty(pub Option<usize>);
-
-/// The atlas index selected by the observer, or `None`.
-#[derive(Resource, Default)]
-pub struct SelectedCounty(pub Option<usize>);
+pub struct HoveredCounty(pub Option<CountyGeoid>);
 
 /// Loads the embedded geographic substrate before the observer builds its scene.
 ///
@@ -50,7 +48,7 @@ impl Plugin for MapPlugin {
             app.add_plugins(InputPlugin);
         }
         app.init_resource::<HoveredCounty>()
-            .init_resource::<SelectedCounty>()
+            .init_resource::<Selection>()
             .init_resource::<CountyMapScope>()
             .add_systems(
                 Update,

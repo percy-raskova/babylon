@@ -10,6 +10,7 @@ use crate::navigation::{Navigation, Workspace};
 use crate::observer::ObservationContext;
 use crate::observer_io::ObservationCache;
 use crate::observer_theme as theme;
+use crate::selection::Selection;
 use babylon_material_circuit::SiteId;
 use babylon_persistence::observer_reader::{
     CommodityOutcome, ObserverEconomyError, SiteProcurementOrder, SiteProcurementReading,
@@ -26,12 +27,14 @@ pub(super) fn rebuild_rows(
     observation: ProductionObservation,
     primary: Navigation,
     navigation: Res<ProductionNavigation>,
+    selected: Res<Selection>,
     cache: Option<Res<ObservationCache>>,
 ) {
     if !primary.is_changed()
         && !observation.frame.is_changed()
         && !observation.state.is_changed()
         && !navigation.is_changed()
+        && !selected.is_changed()
         && !cache.as_ref().is_some_and(DetectChanges::is_changed)
     {
         return;
@@ -66,9 +69,8 @@ pub(super) fn rebuild_rows(
     };
     panel.with_children(|parent| {
         let orders = (|| {
-            let buyer = navigation
-                .selected_site
-                .as_deref()
+            let buyer = selected
+                .site()
                 .and_then(cli::identity_bytes)
                 .map(SiteId::from_bytes)
                 .ok_or(ObserverEconomyError::SiteAbsent)?;

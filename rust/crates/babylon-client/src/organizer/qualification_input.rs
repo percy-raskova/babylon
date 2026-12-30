@@ -29,7 +29,6 @@ use super::workspace::DispatchDestination;
 use super::workspace_copy::{DatedLink, Destination};
 use super::{qualification_wire, ui, workspace, OrganizerClient, OrganizerInspector, RequestKind};
 use crate::atlas::CountyAtlas;
-use crate::map::SelectedCounty;
 use crate::navigation::{Launch, Navigation, NavigationSnapshot, Screen, TitleMenu, Workspace};
 use crate::observer::{ObservationContext, ObserverSession, Perspective, SessionPhase};
 use crate::observer_controls::ControlAvailability;
@@ -40,6 +39,7 @@ use crate::observer_ui::{
 };
 use crate::observer_warning::ContinueWarning;
 use crate::production::{ProductionCommand, ProductionNavigation, ProductionReadingSection};
+use crate::selection::Selection;
 use crate::ui::dossier_card::{
     ArchiveEvidenceApplied, ArchiveEvidenceReceipt, OpenArchiveEvidence,
 };
@@ -1112,7 +1112,7 @@ struct Situation<'w, 's> {
     frame: Option<Res<'w, ObserverFrame>>,
     navigation: Option<Res<'w, ProductionNavigation>>,
     atlas: Option<Res<'w, CountyAtlas>>,
-    selected: Option<Res<'w, SelectedCounty>>,
+    selected: Option<Res<'w, Selection>>,
 }
 
 impl Situation<'_, '_> {
@@ -1200,13 +1200,10 @@ impl Situation<'_, '_> {
         result["selected_county"] = json!(self
             .selected
             .as_ref()
-            .and_then(|selected| selected.0)
-            .and_then(|index| self.atlas.as_ref()?.county(index))
+            .and_then(|selected| selected.drawn(self.atlas.as_ref()?))
             .map(|county| county.fips));
-        result["selected_site"] = json!(self
-            .navigation
-            .as_ref()
-            .and_then(|nav| nav.selected_site.as_ref()));
+        result["selected_site"] =
+            json!(self.selected.as_ref().and_then(|selected| selected.site()));
         result["production_details_open"] = json!(qualification_wire::production_details_open(
             self.position.snapshot()
         ));
@@ -1230,7 +1227,7 @@ impl Situation<'_, '_> {
         if self.session.organizer_enabled && matches!(command, ProductionCommand::Open) {
             return true; // The ordinary handler routes this to earned Evidence.
         }
-        let Some(navigation) = self.navigation.as_ref() else {
+        let (Some(navigation), Some(selected)) = (&self.navigation, &self.selected) else {
             return false;
         };
         let snapshot = self
@@ -1242,6 +1239,7 @@ impl Situation<'_, '_> {
             &command,
             snapshot,
             navigation,
+            selected,
             &self.session,
             self.position.shows_readings(),
         )
@@ -1253,11 +1251,7 @@ impl Situation<'_, '_> {
             Action::Circuit => ProductionCommand::Open,
             Action::Flow => ProductionCommand::Reading(ProductionReadingSection::Flow),
             Action::SelectFirstCountyCohort => {
-                let county = self
-                    .selected
-                    .as_ref()?
-                    .0
-                    .and_then(|index| self.atlas.as_ref()?.county(index))?;
+                let county = self.selected.as_ref()?.drawn(self.atlas.as_ref()?)?;
                 let snapshot = self
                     .frame
                     .as_ref()?
@@ -2176,9 +2170,6 @@ fn presentation_applied(pending: &Pending, s: &Situation) -> bool {
             Action::Play => s.session.playing,
             Action::Speed => true,
             Action::World => s.position.workspace() == Some(Workspace::Map),
-            Action::Circuit if s.session.organizer_enabled => {
-                s.position.inspector() == OrganizerInspector::Evidence
-            }
             Action::Circuit => s.position.workspace() == Some(Workspace::Production),
             Action::Flow => s.navigation.as_ref().is_some_and(|nav| {
                 s.position.shows_readings() && nav.reading_section == ProductionReadingSection::Flow
@@ -2187,9 +2178,9 @@ fn presentation_applied(pending: &Pending, s: &Situation) -> bool {
                 s.production_command(action)
                     .is_some_and(|command| match command {
                         ProductionCommand::Select { site_id, .. } => s
-                            .navigation
+                            .selected
                             .as_ref()
-                            .is_some_and(|nav| nav.selected_site.as_ref() == Some(&site_id)),
+                            .is_some_and(|selected| selected.is_site(&site_id)),
                         _ => false,
                     })
             }
@@ -2569,7 +2560,6 @@ pub(crate) fn install(app: &mut App, transport: Transport) {
 mod tests {
     use super::*;
     use crate::atlas::CountyAtlas;
-    use crate::map::SelectedCounty;
     use crate::navigation::Navigate;
     use crate::navigation::NavigationSet;
     use crate::navigation::{support, NavigationSnapshot, Place};
@@ -2577,6 +2567,8 @@ mod tests {
     use crate::observer_opening::{OpeningPresentation, ProductionSkip};
     use crate::observer_ui::ObserverFeedback;
     use crate::observer_warning::ContinueWarning;
+    use crate::selection;
+    use crate::selection::Selection;
     use crate::ui::dossier_card::ActiveCountyDossier;
     use babylon_kernel::clock::CampaignDuration;
     use babylon_persistence::identity::CampaignId;
@@ -3889,7 +3881,7 @@ mod tests {
         let choice = app.world().resource::<OrganizerClient>().choice();
         let session = app.world().resource::<ObserverSession>().context();
         let tick = app.world().resource::<ObserverSession>().durable_tick;
-        let selected = app.world().resource::<SelectedCounty>().0;
+        let selected = app.world().resource::<Selection>().county();
         let (entity, context) = crate::ui::dossier_card::tests::evidence_control(&mut app);
         app.world_mut()
             .trigger(ObserverKeyboardActivate { entity, context });
@@ -3902,7 +3894,7 @@ mod tests {
         assert_eq!(app.world().resource::<OrganizerClient>().choice(), choice);
         assert_eq!(app.world().resource::<ObserverSession>().context(), session);
         assert_eq!(app.world().resource::<ObserverSession>().durable_tick, tick);
-        assert_eq!(app.world().resource::<SelectedCounty>().0, selected);
+        assert_eq!(app.world().resource::<Selection>().county(), selected);
     }
 
     #[test]
@@ -3952,7 +3944,7 @@ mod tests {
             let context = app.world().resource::<ObserverSession>().context();
             let durable_tick = app.world().resource::<ObserverSession>().durable_tick;
             let choice = app.world().resource::<OrganizerClient>().choice();
-            let selected = app.world().resource::<SelectedCounty>().0;
+            let selected = app.world().resource::<Selection>().county();
             let page = app.world().resource::<ActiveCountyDossier>().clone();
             incoming.send(Incoming::Input(input)).expect("send request");
             app.update();
@@ -3962,7 +3954,7 @@ mod tests {
                 durable_tick
             );
             assert_eq!(app.world().resource::<OrganizerClient>().choice(), choice);
-            assert_eq!(app.world().resource::<SelectedCounty>().0, selected);
+            assert_eq!(app.world().resource::<Selection>().county(), selected);
             assert_eq!(*app.world().resource::<ActiveCountyDossier>(), page);
             let reply: Value = serde_json::from_slice(
                 app.world()
@@ -4424,7 +4416,9 @@ mod tests {
                 )))
                 .expect("fixture atlas parses"),
             )
-            .insert_resource(SelectedCounty(Some(0)))
+            .insert_resource(Selection::of_county(Some(selection::support::county(
+                "01001",
+            ))))
             .init_resource::<InputFocus>()
             .init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<ObserverKeyboardClaim>()
@@ -5430,7 +5424,6 @@ mod tests {
             );
         let (_runtime_requests, _runtime_responses) =
             crate::observer_io::tests::install_pending_command_fixture(&mut app);
-        support::show(&mut app, Place::entering(Workspace::Map));
         {
             let mut client = app.world_mut().resource_mut::<OrganizerClient>();
             let view = client.view.as_mut().expect("view");
@@ -5467,7 +5460,7 @@ mod tests {
                 capture_dir: None,
             },
         );
-        let action = Action::Circuit;
+        let action = Action::InspectEvidence;
         let input = pending(
             app.world().resource::<ObserverSession>(),
             app.world().resource::<OrganizerClient>(),

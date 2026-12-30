@@ -6,10 +6,8 @@
 use crate::navigation::Workspace;
 use bevy::prelude::*;
 
-use crate::atlas::CountyAtlas;
 use crate::campaign_browser::CampaignBrowserCommand;
 use crate::campaign_browser::ComparisonSection;
-use crate::map::SelectedCounty;
 use crate::navigation::{
     Navigation, NavigationSnapshot, Overlay, Popover, PopoverKind, Screen, TitleMenu,
 };
@@ -22,6 +20,7 @@ use crate::observer_ui::RoadLayer;
 use crate::observer_ui::{ObserverCommand, ObserverFeedback, ObserverFrame, ObserverUiState};
 use crate::production::ProductionReadingSection;
 use crate::production::{ProductionCamera, ProductionCommand, ProductionNavigation};
+use crate::selection::Selection;
 use crate::ui::dossier_card::DossierFetchError;
 use crate::ui::dossier_card::{
     ActiveCountyDossier, DossierCampaignId, DossierFetchState, DossierPageView, DossierRefresh,
@@ -342,8 +341,7 @@ fn log_presentation(
     navigation: Option<Res<ProductionNavigation>>,
     audio: Option<Res<ObserverAudioSettings>>,
     scale: Option<Res<UiScale>>,
-    selected: Option<Res<SelectedCounty>>,
-    atlas: Option<Res<CountyAtlas>>,
+    selected: Option<Res<Selection>>,
     position: Navigation,
     mut last: Local<Option<PresentationSnapshot>>,
 ) {
@@ -367,22 +365,19 @@ fn log_presentation(
         snapshot
             .and_then(|snapshot| snapshot.production.as_ref())
             .and_then(|production| {
-                let selected = navigation.as_ref()?.selected_site.as_ref()?;
+                let selected = selected.as_ref()?;
                 production
                     .sites
                     .iter()
-                    .find(|site| &site.id == selected)
+                    .find(|site| selected.is_site(&site.id))
                     .map(|site| site.id.clone())
             })
     } else {
         None
     };
-    let county = selected.as_ref().and_then(|selected| {
-        atlas
-            .as_ref()?
-            .county(selected.0?)
-            .map(|county| county.fips.to_owned())
-    });
+    let county = selected
+        .as_ref()
+        .and_then(|selected| Some(selected.county()?.to_string()));
     let words = mode_words(position.snapshot());
     let next = PresentationSnapshot {
         perspective: session.context().perspective,
@@ -451,8 +446,7 @@ fn log_dossier(
     projection: Option<Res<ActiveCountyDossier>>,
     fetch: Option<Res<DossierFetchState>>,
     campaign: Option<Res<DossierCampaignId>>,
-    selected: Option<Res<SelectedCounty>>,
-    atlas: Option<Res<CountyAtlas>>,
+    selected: Option<Res<Selection>>,
     view: Option<Res<DossierPageView>>,
     frame: Option<Res<ObserverFrame>>,
     refresh: Option<Res<DossierRefresh>>,
@@ -473,9 +467,7 @@ fn log_dossier(
     {
         return;
     }
-    let county = selected
-        .as_ref()
-        .and_then(|selected| atlas.as_ref()?.county(selected.0?));
+    let county = selected.as_ref().and_then(|selected| selected.county());
     let card = projection.as_ref().and_then(|projection| {
         if !matches!(*fetch, DossierFetchState::Idle) || campaign.as_ref()?.0 != session.campaign {
             return None;
@@ -484,7 +476,7 @@ fn log_dossier(
             &session,
             frame.as_ref()?,
             refresh.as_ref()?.0,
-            county.as_ref()?.fips,
+            county.as_ref()?.as_str(),
         )
     });
     let status = match (&*fetch, card) {
@@ -503,9 +495,7 @@ fn log_dossier(
     };
     let next = DossierSnapshot {
         context: session.context(),
-        county: card
-            .and(county.as_ref())
-            .map(|county| county.fips.to_owned()),
+        county: card.and(county.as_ref()).map(ToString::to_string),
         // A requested identity is not itself a disclosure. Only a witnessed
         // retained page authorizes a subject identity in the applied log.
         subject: card
@@ -652,6 +642,8 @@ fn log_camera(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::atlas::CountyAtlas;
+    use crate::class_graph::read;
     use crate::navigation::{
         support, Launch, MapRail, NavigationPlugin, Place, PopoverKind, TitleMenu,
     };
@@ -768,7 +760,7 @@ mod tests {
             .init_resource::<ObserverAudioSettings>()
             .init_resource::<UiScale>()
             .init_resource::<Time<Real>>()
-            .init_resource::<SelectedCounty>()
+            .init_resource::<Selection>()
             .init_resource::<ActiveCountyDossier>()
             .init_resource::<DossierPageView>()
             .init_resource::<DossierFetchState>()
@@ -827,15 +819,12 @@ mod tests {
                 "/../../../assets/map/county_atlas.bin"
             )))
             .expect("the authored literal parses as the declared type");
-            let wayne = atlas
-                .index_of_fips("26163")
-                .expect("the fixture call `index_of_fips` succeeds for the authored inputs");
             let scope = ArchiveReadScope::committed(campaign, 1, [1; 32])
                 .expect("the fixture observation carries the committed value");
             let subject = ArchivePageRef::try_new(ArchiveSubjectKind::Place, "2674900".into())
                 .expect("the authored fixture satisfies the constructor invariants");
             app.insert_resource(atlas)
-                .insert_resource(SelectedCounty(Some(wayne)))
+                .insert_resource(Selection::of_county(Some(read::wayne())))
                 .insert_resource(DossierCampaignId(campaign))
                 .insert_resource(ObserverFrame(Some(frame), None))
                 .init_resource::<DossierRefresh>()
@@ -975,8 +964,8 @@ mod tests {
     fn preview_clears_logged_subjects_and_never_serializes_stale_requests_or_errors() {
         let log = captured(|app| {
             app.world_mut()
-                .resource_mut::<ProductionNavigation>()
-                .selected_site = Some(HIDDEN_SITE.into());
+                .resource_mut::<Selection>()
+                .pick_here(HIDDEN_SITE);
             app.update(); // Valid FullObserver selection can be identified.
             app.world_mut()
                 .resource_mut::<ObserverSession>()
@@ -1054,6 +1043,7 @@ mod tests {
                 app.world_mut()
                     .resource_mut::<ProductionNavigation>()
                     .set_changed();
+                app.world_mut().resource_mut::<Selection>().set_changed();
                 app.world_mut()
                     .resource_mut::<ObserverAudioSettings>()
                     .set_changed();

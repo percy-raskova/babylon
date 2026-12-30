@@ -1,6 +1,7 @@
 //! Leaf implementation for the parent module; public paths stay on the parent.
 
 use babylon_interface::kit::{CardCue, Gait};
+use babylon_kernel::geography::CountyGeoid;
 use bevy::asset::io::embedded::EmbeddedAssetRegistry;
 
 use bevy::audio::{AudioSinkPlayback, Volume};
@@ -11,8 +12,6 @@ use std::path::{Path, PathBuf};
 
 use super::catalog::{DEFAULT_TRACK_INDEX, MUSIC_TRACKS, TITLE_TRACK_INDEX};
 
-use crate::map::SelectedCounty;
-
 use crate::observer::{ObserverSession, SessionPhase};
 
 use crate::observer_io::ObserverSet;
@@ -21,6 +20,7 @@ use crate::navigation::{Navigation, Screen};
 
 use crate::observer_ui::ObserverCommand;
 use crate::organizer::ui::OrganizerFeedback;
+use crate::selection::Selection;
 
 // +3 dB. The Purge's decoded -6.19 dBTP peak leaves headroom at full volume.
 pub(crate) const TITLE_GAIN: f32 = 1.412_537_6;
@@ -206,8 +206,8 @@ pub(crate) fn feedback(
     bank: Res<AudioBank>,
     settings: Res<ObserverAudioSettings>,
     state: Res<ObserverSession>,
-    selection: Res<SelectedCounty>,
-    mut last: Local<Option<(u64, SessionPhase, Option<usize>)>>,
+    selection: Res<Selection>,
+    mut last: Local<Option<(u64, SessionPhase, Option<CountyGeoid>)>>,
 ) {
     let mut cue = None;
     for input in input.read() {
@@ -222,7 +222,7 @@ pub(crate) fn feedback(
         });
     }
     if let Some((tick, phase, selected)) = *last {
-        if selection.0 != selected {
+        if selection.county() != selected {
             cue = Some(bank.select.clone());
         }
         if state.durable_tick > tick {
@@ -232,7 +232,7 @@ pub(crate) fn feedback(
             cue = Some(bank.fault.clone());
         }
     }
-    *last = Some((state.durable_tick, state.phase, selection.0));
+    *last = Some((state.durable_tick, state.phase, selection.county()));
     if let Some(cue) = cue {
         let _ = effect(&mut commands, cue, settings.effects_volume);
     }
@@ -861,7 +861,7 @@ mod tests {
             ))
             .init_asset::<AudioSource>()
             .add_message::<ObserverCommand>()
-            .init_resource::<SelectedCounty>()
+            .init_resource::<Selection>()
             .insert_resource(ObserverSession::new(CampaignId::from_uuid(Uuid::nil())));
             app.finish();
             app.cleanup();

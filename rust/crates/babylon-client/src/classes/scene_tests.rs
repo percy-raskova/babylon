@@ -40,7 +40,7 @@ use crate::observer_theme as theme;
     reason = "the function stands in for the read, which can refuse"
 )]
 fn wayne(_: Option<ObserverEconomyReader>, key: &ClassGraphKey) -> Answer {
-    Ok(match key.context.perspective {
+    Ok(match key.turn.context.perspective {
         Perspective::FullObserver => ClassGraph::Full(Box::new(fixture::wayne_graph())),
         Perspective::PlayerKnowledge => ClassGraph::Public(fixture::wayne_public()),
     })
@@ -53,7 +53,7 @@ fn wayne(_: Option<ObserverEconomyReader>, key: &ClassGraphKey) -> Answer {
 )]
 fn growing(_: Option<ObserverEconomyReader>, key: &ClassGraphKey) -> Answer {
     let mut graph = fixture::wayne_graph();
-    graph.classes[0].persons += key.context.tick;
+    graph.classes[0].persons += key.turn.context.tick;
     Ok(ClassGraph::Full(Box::new(graph)))
 }
 

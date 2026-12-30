@@ -15,6 +15,7 @@ use crate::observer_theme as theme;
 use crate::observer_ui::NetworkSector;
 use crate::observer_ui::{ObserverUiState, ObserverViewport, RoadLayer};
 use crate::production::ProductionCommand;
+use babylon_kernel::geography::CountyGeoid;
 use babylon_persistence::production_observation::{ProductionSite, ProductionSiteRole};
 
 use bevy::ecs::system::SystemParam;
@@ -25,7 +26,7 @@ use std::fmt::Write as _;
 
 #[path = "map_facilities.rs"]
 mod facilities;
-use self::facilities::{Active, LegendFocus, Selection};
+use self::facilities::{Active, Choice, LegendFocus};
 use crate::map_economy_lens::MapLens;
 use crate::observer_map3d::symbols::GeographicSymbol;
 use crate::visual_assets::{MapSymbol, VisualAssets};
@@ -292,7 +293,7 @@ fn rebuild_network(
         &observation.frame,
         &observation.session,
         &observation.anchors,
-        observation.selected.0,
+        observation.selected.county(),
         observation.ui.network_sector,
         good,
     );
@@ -331,7 +332,7 @@ fn rebuild_network(
         &art.assets,
         &mut art.meshes,
         &projection,
-        observation.navigation.selected_site.as_deref(),
+        observation.selected.site(),
     );
     peers::spawn_peers(&mut commands, &projection, &context);
     spawn_network_nodes(
@@ -339,7 +340,7 @@ fn rebuild_network(
         &art.assets,
         projection,
         &context,
-        observation.navigation.selected_site.as_deref(),
+        observation.selected.site(),
     );
 }
 
@@ -561,9 +562,7 @@ fn place_network_labels(mut placement: NetworkLabelPlacement) {
     );
     for (label, computed, mut node, mut visibility) in &mut placement.labels {
         let focused = match &label.key {
-            NodeKey::Site(id) => {
-                placement.observation.navigation.selected_site.as_ref() == Some(id)
-            }
+            NodeKey::Site(id) => placement.observation.selected.is_site(id),
             NodeKey::EndBuyers(_) => false,
         };
         let show = active
@@ -608,9 +607,9 @@ fn frame_network(
     observation: RelationshipObservation,
     viewport: Res<ObserverViewport>,
     mut orbit: ResMut<MapOrbit>,
-    markers: Query<&GeographicSymbol, With<Selection>>,
+    markers: Query<&GeographicSymbol, With<Choice>>,
     remaining: Query<&EconomyNode>,
-    mut framed: Local<Option<(CampaignId, usize)>>,
+    mut framed: Local<Option<(CampaignId, CountyGeoid)>>,
 ) {
     if observation.position.workspace() != Some(Workspace::Map)
         || observation.ui.lens == MapLens::Money
@@ -619,7 +618,7 @@ fn frame_network(
         *framed = None;
         return;
     }
-    let Some(county) = observation.selected.0 else {
+    let Some(county) = observation.selected.county() else {
         return;
     };
     let key = (observation.session.campaign, county);
@@ -700,12 +699,16 @@ fn place_legend(
 mod tests {
     use super::super::tests;
     use super::*;
+    use crate::class_graph::read;
     use crate::map_economy_lens::MaterialGoodKey;
-    use crate::navigation::{support, NavigationSnapshot};
+    use crate::navigation::{support, NavigationSet, NavigationSnapshot};
     use crate::observer::Perspective;
     use crate::observer::SessionPhase;
     use crate::observer_map3d::scene::projection_fixture;
-    use crate::observer_ui::ObserverFrame;
+    use crate::observer_ui::{ObserverFeedback, ObserverFrame};
+    use crate::production::{self, ProductionNavigation};
+    use crate::selection;
+    use crate::selection::Selection;
     use babylon_persistence::observer_reader::ObserverVisibility;
 
     /// Runs the economy network at `position`: its legend, whether the camera framed it, and how
@@ -798,6 +801,95 @@ mod tests {
         );
     }
 
+    /// The map, with Production's commands running beside it.
+    fn map_beside_production() -> App {
+        let mut app = super::super::tests::road_layer_app();
+        *app.world_mut().resource_mut::<ObserverUiState>() = ObserverUiState::default();
+        app.world_mut().resource_mut::<Selection>().let_go();
+        app.init_resource::<Time>()
+            .init_resource::<ProductionNavigation>()
+            .init_resource::<ObserverFeedback>()
+            .add_message::<ProductionCommand>()
+            .add_systems(
+                Update,
+                production::navigation::navigate.before(NavigationSet::AfterInstall),
+            );
+        app
+    }
+
+    fn command(app: &mut App, command: ProductionCommand) {
+        app.world_mut().write_message(command);
+        for _ in 0..3 {
+            app.update();
+        }
+    }
+
+    /// The meshes the network draws: those marked as picked, and the others.
+    fn marked(app: &mut App) -> (usize, usize) {
+        let picked = app.world().resource::<NetworkAssets>().selected.id();
+        let world = app.world_mut();
+        let (marked, plain): (Vec<_>, Vec<_>) = world
+            .query_filtered::<&MeshMaterial3d<StandardMaterial>, With<EconomyEntity>>()
+            .iter(world)
+            .partition(|material| material.0.id() == picked);
+        (marked.len(), plain.len())
+    }
+
+    #[test]
+    fn a_workplace_picked_in_production_is_the_one_marked_on_the_map() {
+        let mut app = map_beside_production();
+        let context = app.world().resource::<ObserverSession>().context();
+        command(&mut app, ProductionCommand::Map);
+        assert_eq!(marked(&mut app).0, 0, "nothing is picked yet");
+        command(
+            &mut app,
+            ProductionCommand::Select {
+                site_id: "b".into(),
+                context,
+            },
+        );
+        assert_eq!(
+            support::position(&app).workspace(),
+            Some(Workspace::Production)
+        );
+        command(&mut app, ProductionCommand::Map);
+        assert_eq!(
+            app.world().resource::<Selection>().county(),
+            Some(selection::support::macomb()),
+            "the player stands where the workplace is"
+        );
+        assert!(marked(&mut app).0 > 0, "the workplace's links are marked");
+    }
+
+    #[test]
+    fn standing_in_another_county_lets_go_of_the_workplace_on_every_screen() {
+        let mut app = map_beside_production();
+        let context = app.world().resource::<ObserverSession>().context();
+        command(
+            &mut app,
+            ProductionCommand::Focus {
+                site_id: "b".into(),
+                context,
+            },
+        );
+        assert!(marked(&mut app).0 > 0);
+        app.world_mut()
+            .resource_mut::<Selection>()
+            .stand_in(Some(read::wayne()));
+        for _ in 0..3 {
+            app.update();
+        }
+        let (picked, others) = marked(&mut app);
+        assert_eq!(picked, 0, "the map marks nothing");
+        assert!(others > 0, "the network is still drawn");
+        command(&mut app, ProductionCommand::Open);
+        assert_eq!(app.world().resource::<Selection>().site(), None);
+        assert!(
+            app.world().resource::<ProductionNavigation>().county_open,
+            "Production opens the county, not the workplace left behind"
+        );
+    }
+
     fn retail_fixture() -> (ObserverSession, ObserverFrame, CountyAnchors) {
         let (session, mut frame, anchors) = tests::fixture();
         let snapshot = frame
@@ -856,7 +948,7 @@ mod tests {
             &frame,
             &session,
             &anchors,
-            Some(2),
+            Some(selection::support::macomb()),
             NetworkSector::All,
             None,
         );
@@ -881,7 +973,7 @@ mod tests {
             &frame,
             &session,
             &anchors,
-            Some(2),
+            Some(selection::support::macomb()),
             NetworkSector::Retail,
             Some(&MaterialGoodKey {
                 good_id: "steel".into(),
@@ -911,7 +1003,7 @@ mod tests {
             &frame,
             &session,
             &anchors,
-            Some(2),
+            Some(selection::support::macomb()),
             NetworkSector::All,
             None,
         );
@@ -944,7 +1036,7 @@ mod tests {
                     &frame,
                     &session,
                     &anchors,
-                    Some(2),
+                    Some(selection::support::macomb()),
                     NetworkSector::All,
                     None
                 )
@@ -973,7 +1065,7 @@ mod tests {
                 &frame,
                 &session,
                 &anchors,
-                Some(2),
+                Some(selection::support::macomb()),
                 NetworkSector::All,
                 None,
             );
@@ -1010,7 +1102,7 @@ mod tests {
             &frame,
             &session,
             &anchors,
-            Some(1),
+            Some(read::wayne()),
             NetworkSector::All,
             None,
         );
@@ -1027,7 +1119,7 @@ mod tests {
             &frame,
             &session,
             &anchors,
-            Some(1),
+            Some(read::wayne()),
             NetworkSector::All,
             Some(&MaterialGoodKey {
                 good_id: "steel".into(),
@@ -1044,7 +1136,7 @@ mod tests {
             &frame,
             &session,
             &anchors,
-            Some(1),
+            Some(read::wayne()),
             NetworkSector::All,
             None,
         );

@@ -100,6 +100,7 @@ mod storage_compression;
 mod stored_tick;
 mod territory_county_map;
 pub mod territory_storage;
+pub mod turn_graph;
 
 pub use archive::*;
 pub use archive_foundation_grants::{

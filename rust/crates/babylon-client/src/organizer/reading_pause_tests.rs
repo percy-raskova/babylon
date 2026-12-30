@@ -1,7 +1,7 @@
 //! Focused reading stops scheduling while an already detached tick settles once.
 
 use super::tests;
-use super::{OrganizerAction, OrganizerEvidenceRequested};
+use super::OrganizerAction;
 use crate::navigation::{support, Place};
 use crate::observer::ObserverSession;
 use crate::observer_io::tests as transport_tests;
@@ -17,12 +17,12 @@ use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
 use std::time::Duration;
 
-fn reading_app(action: Option<OrganizerAction>) -> (App, Option<OrganizerDraft>) {
+fn reading_app(action: OrganizerAction) -> (App, Option<OrganizerDraft>) {
     let (mut app, draft) = tests::admitted_scene_fixture();
-    if action == Some(OrganizerAction::OpenReferences) {
+    if action == OrganizerAction::OpenReferences {
         support::show(&mut app, Place::Organizer(OrganizerInspector::Notes));
     }
-    if action == Some(OrganizerAction::ArchiveOrganization) {
+    if action == OrganizerAction::ArchiveOrganization {
         support::show(&mut app, Place::Organizer(OrganizerInspector::Receipts));
     }
     transport_tests::install_playback(&mut app);
@@ -39,11 +39,10 @@ fn reading_app(action: Option<OrganizerAction>) -> (App, Option<OrganizerDraft>)
 #[test]
 fn accepted_detail_navigation_pauses_and_settles_one_pending_period_without_restarting() {
     for action in [
-        Some(OrganizerAction::Inspect(OrganizerInspector::Evidence)),
-        Some(OrganizerAction::OpenReferences),
-        Some(OrganizerAction::ArchiveWorkplace),
-        Some(OrganizerAction::ArchiveOrganization),
-        None,
+        OrganizerAction::Inspect(OrganizerInspector::Evidence),
+        OrganizerAction::OpenReferences,
+        OrganizerAction::ArchiveWorkplace,
+        OrganizerAction::ArchiveOrganization,
     ] {
         let (mut app, draft) = reading_app(action);
         let (requests, replies) = transport_tests::install_status_pipe(&mut app);
@@ -53,11 +52,7 @@ fn accepted_detail_navigation_pauses_and_settles_one_pending_period_without_rest
             let scope = session.runtime_scope().cloned().expect("connected scope");
             (session.begin_advance().expect("one detached period"), scope)
         };
-        if let Some(action) = action {
-            app.world_mut().write_message(action);
-        } else {
-            app.world_mut().trigger(OrganizerEvidenceRequested);
-        }
+        app.world_mut().write_message(action);
         app.update();
         let session = app.world().resource::<ObserverSession>();
         assert!(!session.playing, "accepted {action:?} pauses scheduling");

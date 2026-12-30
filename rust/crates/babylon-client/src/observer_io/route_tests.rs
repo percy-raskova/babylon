@@ -1,8 +1,8 @@
 //! The runtime commands that move the state tree, each sent the way the player sends it.
 
 use super::tests;
-use crate::atlas::CountyAtlas;
-use crate::map::{SelectedCounty, UsState};
+use crate::class_graph::read;
+use crate::map::UsState;
 use crate::map_economy_lens::{EconomyMetric, MaterialLensKind, WorkforceMetric};
 use crate::navigation::{
     support, Launch, MapLevel, MapRail, Navigate, NavigationSnapshot as At, Place, PopoverKind,
@@ -11,6 +11,7 @@ use crate::navigation::{
 use crate::observer::{ObserverSession, Perspective};
 use crate::observer_controls::{self, ControlAvailability};
 use crate::observer_ui::{NetworkSector, ObserverCommand, ObserverUiState, RoadLayer};
+use crate::selection::Selection;
 use babylon_persistence::runtime_session::{
     RuntimeSessionRequest, RuntimeSessionResponse, RuntimeSessionScope, RuntimeSessionTarget,
     RUNTIME_SESSION_PROTOCOL_VERSION,
@@ -208,11 +209,10 @@ fn the_selected_countys_state_opens_and_nothing_opens_with_no_county_selected() 
     app.world_mut()
         .run_system_once(crate::map::load_county_atlas)
         .expect("the embedded atlas loads");
-    let wayne = app.world().resource::<CountyAtlas>().index_of_fips("26163");
-    app.insert_resource(SelectedCounty(None));
+    app.insert_resource(Selection::of_county(None));
     tests::dispatch(&mut app, &[ObserverCommand::OpenSelectedState]);
     assert_eq!(support::position(&app), At::in_game());
-    app.insert_resource(SelectedCounty(wayne));
+    app.insert_resource(Selection::of_county(Some(read::wayne())));
     tests::dispatch(&mut app, &[ObserverCommand::OpenSelectedState]);
     assert_eq!(
         support::position(&app)

@@ -111,7 +111,7 @@ fn the_key_of_the_sessions_reads_is_read_only_by_the_named_files() {
     );
 }
 
-const KEY_READERS: [&str; 14] = [
+const KEY_READERS: [&str; 15] = [
     "class_graph/read.rs",
     "navigation/reducer.rs",
     "observer_controls.rs",
@@ -124,6 +124,7 @@ const KEY_READERS: [&str; 14] = [
     "production/navigation.rs",
     "production/view.rs",
     "session_log.rs",
+    "turn_money.rs",
     "visit_history/history.rs",
     "wiki/page.rs",
 ];

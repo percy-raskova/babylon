@@ -1,0 +1,39 @@
+ADR579_a_loader_sends_one_errand:
+  status: accepted
+  date: '2026-12-30'
+  title: Every loader of a screen sends for what it wants with one shared part, and throws away an answer to another question
+  issue: PER-425
+  evidence_class: Designed (interface structure; no rule and no number of the game changes)
+  authority:
+    - >-
+      Director, 2026-12-30: "I'd really like to focus in on the Bevy UI making
+      it all unified, connected, well architecdted".
+    - ADR350, whose UI-07 asks for one loader pattern.
+  context: |
+    A read of the store takes longer than a frame, so each screen starts it on
+    another thread, looks each frame whether it's done, and drops an answer that
+    is of another turn. Thirteen loaders did that with thirteen copies of the same
+    dozen lines, and three of them each had their own way to wait before asking
+    again for a turn that is still being written down.
+  decision: |
+    E1. ONE PART. `Errand` holds the read that is under way and the key it is
+    of. A loader sends with `send`, takes the answer with `back`, and compares
+    the key it comes with to the one it wants now.
+
+    E2. ONE READ AT A TIME for each loader. A read of the store can't be stopped
+    halfway, so a loader waits for the old one before it sends the next.
+
+    E3. RESTING IS PART OF IT. A loader that asks again later says until when,
+    and a new key ends the rest.
+  alternatives_rejected:
+    - >-
+      One queue for every screen: a slow page of the money map would hold up the
+      prices, and each answer has a type of its own.
+  consequences: |
+    Thirteen loaders are shorter by about 200 lines together. Those that do more
+    than ask and answer stay as they are: the installed frame itself, a page of
+    the money map with its notices from the store, the wiki, the Archive card,
+    the campaign list and the road reference, which is a file.
+  verification: |
+    The tests of `errand.rs`, and the tests of the thirteen loaders, whose checks
+    are unchanged.

@@ -1,5 +1,6 @@
 //! On-demand, full-observer disclosure of the source observations behind a function.
 use super::state::MoneyView;
+use crate::errand::Errand;
 use crate::observer_io::ObservationCache;
 use crate::observer_ui;
 use babylon_kernel::economic_identity::EconomicFunction;
@@ -8,7 +9,6 @@ use babylon_persistence::money_journal::FlowGroup;
 use babylon_persistence::national_cohorts::IndustrySourceComposition;
 use babylon_persistence::observer_reader::{ObserverEconomyError, ObserverEconomyReader};
 use bevy::prelude::*;
-use bevy::tasks::{self, IoTaskPool, Task};
 
 type Reading = Result<Option<IndustrySourceComposition>, ObserverEconomyError>;
 
@@ -66,15 +66,11 @@ impl Sources {
     }
 }
 
-struct Pending {
-    campaign: CampaignId,
-    foundation: String,
-    function: EconomicFunction,
-    read: Task<Reading>,
-}
+/// The opening of one game, and an industry in it.
+type Key = (CampaignId, String, EconomicFunction);
 
 #[derive(Resource, Default)]
-pub(super) struct Worker(Option<Pending>);
+pub(super) struct Worker(Errand<Key, Reading>);
 
 pub(super) fn update(
     mut view: ResMut<MoneyView>,
@@ -82,20 +78,17 @@ pub(super) fn update(
     cache: Option<Res<ObservationCache>>,
 ) {
     let function = selected(&view);
-    if let Some(pending) = &mut worker.0 {
-        let Some(result) =
-            tasks::block_on(tasks::futures_lite::future::poll_once(&mut pending.read))
-        else {
-            return;
-        };
-        if function == Some(pending.function)
+    if let Some(((campaign, foundation, asked), result)) = worker.0.back() {
+        if function == Some(asked)
             && view.scope.as_ref().is_some_and(|scope| {
-                scope.context.campaign == pending.campaign && scope.foundation == pending.foundation
+                scope.turn.context.campaign == campaign && scope.turn.foundation == foundation
             })
         {
             view.industry.result = Some(result);
         }
-        worker.0 = None;
+    }
+    if worker.0.is_out() {
+        return;
     }
     let (Some(function), Some(scope)) = (function, &view.scope) else {
         return;
@@ -103,17 +96,11 @@ pub(super) fn update(
     if !view.industry.expanded || view.industry.result.is_some() || view.freight.enabled {
         return;
     }
-    let campaign = scope.context.campaign;
-    let foundation = scope.foundation.clone();
-    let requested = foundation.clone();
+    let turn = &scope.turn;
+    let key = (turn.context.campaign, turn.foundation.clone(), function);
     let reader = cache.as_deref().and_then(ObservationCache::full_reader);
-    worker.0 = Some(Pending {
-        campaign,
-        foundation,
-        function,
-        read: IoTaskPool::get().spawn(async move {
-            let reader = reader.map_or_else(ObserverEconomyReader::from_observer_env, Ok)?;
-            reader.industry_source_composition(campaign, &requested, function)
-        }),
+    worker.0.send(&key, |(campaign, foundation, function)| {
+        let reader = reader.map_or_else(ObserverEconomyReader::from_observer_env, Ok)?;
+        reader.industry_source_composition(*campaign, foundation, *function)
     });
 }

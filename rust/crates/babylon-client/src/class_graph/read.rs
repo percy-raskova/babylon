@@ -34,13 +34,14 @@ use babylon_persistence::observer_reader::{
     ClassNode, CountyClassGraph, ObserverEconomyError, ObserverEconomyReader, PublicClassGraph,
 };
 use bevy::prelude::*;
-use bevy::tasks::{self, IoTaskPool, Task, TaskPool};
 
 use crate::cli;
+use crate::errand::Errand;
 use crate::navigation::{Navigation, OrganizerInspector, Perspective, Workspace, WorldLive};
-use crate::observer::{ObservationContext, ObserverSession, SessionPhase};
+use crate::observer::{ObserverSession, SessionPhase};
 use crate::observer_io::{ObservationCache, ObserverSet};
 use crate::observer_ui::ObserverFrame;
+use crate::turn_on_screen::TurnOnScreen;
 use crate::wiki::nav::WikiNavigation;
 
 /// The FIPS code of Wayne County, Michigan: the one county the workspace shows.
@@ -57,13 +58,8 @@ pub(crate) fn wayne() -> CountyGeoid {
 /// One committed observation of one county's class hypergraph.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ClassGraphKey {
-    /// The campaign, the view, the period and the generation of the session's reads.
-    pub(crate) context: ObservationContext,
+    pub(crate) turn: TurnOnScreen,
     pub(crate) county: CountyGeoid,
-    /// The foundation digest of the installed frame.
-    pub(crate) foundation: String,
-    /// The tick identity of the installed frame; absent only at the founding.
-    pub(crate) tick_hash: Option<String>,
 }
 
 impl ClassGraphKey {
@@ -71,12 +67,7 @@ impl ClassGraphKey {
     /// of the session's reads is left out: one committed period under one tick identity holds
     /// one graph, however often the session asked for it.
     fn same_observation(&self, other: &Self) -> bool {
-        self.context.campaign == other.context.campaign
-            && self.context.perspective == other.context.perspective
-            && self.context.tick == other.context.tick
-            && self.county == other.county
-            && self.foundation == other.foundation
-            && self.tick_hash == other.tick_hash
+        self.county == other.county && self.turn.is(&other.turn)
     }
 }
 
@@ -220,12 +211,12 @@ impl ClassGraphReading {
         page: &PageObservation,
     ) -> Option<Result<&CountyClassGraph, ClassGraphRefusal>> {
         let key = self.key.as_ref()?;
-        let asked = key.context.campaign == page.campaign
-            && key.context.perspective == Perspective::FullObserver
-            && key.context.tick == page.tick
+        let asked = key.turn.context.campaign == page.campaign
+            && key.turn.context.perspective == Perspective::FullObserver
+            && key.turn.context.tick == page.tick
             && key.county == page.county
-            && cli::identity_bytes(&key.foundation) == Some(page.foundation)
-            && key.tick_hash.as_deref().and_then(cli::identity_bytes) == Some(page.tick_hash);
+            && cli::identity_bytes(&key.turn.foundation) == Some(page.foundation)
+            && key.turn.tick_hash.as_deref().and_then(cli::identity_bytes) == Some(page.tick_hash);
         if !asked {
             return None;
         }
@@ -241,7 +232,7 @@ impl ClassGraphReading {
     pub(crate) fn graph_at(&self, period: u64) -> Option<&ClassGraph> {
         self.key
             .as_ref()
-            .filter(|key| key.context.tick == period)
+            .filter(|key| key.turn.context.tick == period)
             .and(self.graph())
     }
 
@@ -255,7 +246,7 @@ impl ClassGraphReading {
             Some(Err(refusal)) => Some(refusal.words()),
             None => Some(format!(
                 "Drawing Wayne County as period {} closed…",
-                key.context.tick
+                key.turn.context.tick
             )),
         }
     }
@@ -271,7 +262,9 @@ impl ClassGraphReading {
             self.held = Some(HeldGraph { key, graph });
         }
         // The founding stores no class reading, so no read is asked of the database.
-        let founding = wanted.as_ref().is_some_and(|key| key.context.tick == 0);
+        let founding = wanted
+            .as_ref()
+            .is_some_and(|key| key.turn.context.tick == 0);
         self.result = if founding {
             Some(Err(ClassGraphRefusal::NoPeriodClosed))
         } else {
@@ -290,7 +283,7 @@ impl ClassGraphReading {
     fn holds_another_view(&self, view: Option<Perspective>) -> bool {
         self.held
             .as_ref()
-            .is_some_and(|held| Some(held.key.context.perspective) != view)
+            .is_some_and(|held| Some(held.key.turn.context.perspective) != view)
     }
 
     /// Forgets the graph kept aside, so nothing of a view stays when that view ends.
@@ -307,7 +300,7 @@ impl ClassGraphReading {
             return;
         }
         let answer = answer.and_then(|graph| {
-            if graph.perspective() == key.context.perspective {
+            if graph.perspective() == key.turn.context.perspective {
                 Ok(graph)
             } else {
                 Err(ObserverEconomyError::Authority)
@@ -322,27 +315,11 @@ pub(crate) type Answer = Result<ClassGraph, ObserverEconomyError>;
 /// The read itself, as a value, so that a test answers without a database.
 pub(crate) type Source = fn(Option<ObserverEconomyReader>, &ClassGraphKey) -> Answer;
 
-struct Pending {
-    key: ClassGraphKey,
-    read: Task<Answer>,
-}
-
-impl Pending {
-    fn start(source: Source, reader: Option<ObserverEconomyReader>, key: &ClassGraphKey) -> Self {
-        let asked = key.clone();
-        Self {
-            key: key.clone(),
-            read: IoTaskPool::get_or_init(TaskPool::default)
-                .spawn(async move { source(reader, &asked) }),
-        }
-    }
-}
-
 /// The one read in flight and the function that answers it.
 #[derive(Resource)]
 struct Worker {
     source: Source,
-    pending: Option<Pending>,
+    errand: Errand<ClassGraphKey, Answer>,
     /// The reader of a session whose cache holds none: an organizer campaign's. Its clones
     /// share one admission of the campaign's founding, which takes the longest part of the
     /// first read, so the reads of later periods find it done.
@@ -353,7 +330,7 @@ impl Default for Worker {
     fn default() -> Self {
         Self {
             source: read,
-            pending: None,
+            errand: Errand::default(),
             own_reader: None,
         }
     }
@@ -386,21 +363,21 @@ impl Worker {
 /// the public sums alone: the reader projects them before it returns, so the client never
 /// holds a company's name or a figure of its own there.
 fn read(reader: Option<ObserverEconomyReader>, key: &ClassGraphKey) -> Answer {
-    let hash = key
-        .tick_hash
-        .as_deref()
+    let (foundation, hash) = key
+        .turn
+        .closed()
         .ok_or(ObserverEconomyError::SourceChanged)?;
     let reader = match reader {
         Some(reader) => reader,
         None => ObserverEconomyReader::from_observer_env()?,
     };
-    let (campaign, tick) = (key.context.campaign, key.context.tick);
-    match key.context.perspective {
+    let (campaign, tick) = (key.turn.context.campaign, key.turn.context.tick);
+    match key.turn.context.perspective {
         Perspective::FullObserver => reader
-            .county_class_graph_for_frame(campaign, tick, key.county, &key.foundation, hash)
+            .county_class_graph_for_frame(campaign, tick, key.county, foundation, hash)
             .map(|graph| ClassGraph::Full(Box::new(graph))),
         Perspective::PlayerKnowledge => reader
-            .county_public_class_graph_for_frame(campaign, tick, key.county, &key.foundation, hash)
+            .county_public_class_graph_for_frame(campaign, tick, key.county, foundation, hash)
             .map(ClassGraph::Public),
     }
 }
@@ -455,13 +432,9 @@ fn wanted(
     if position.perspective() != session.context().perspective {
         return None;
     }
-    let county = county_shown(session, position, wiki)?;
-    let installed = frame.for_session(session)?;
     Some(ClassGraphKey {
-        context: session.context(),
-        county,
-        foundation: installed.foundation_digest.clone(),
-        tick_hash: installed.tick_content_hash.clone(),
+        county: county_shown(session, position, wiki)?,
+        turn: TurnOnScreen::of(session, frame)?,
     })
 }
 
@@ -490,19 +463,18 @@ fn follow(
     if reading.holds_another_view(view) {
         reading.forget_held();
     }
-    if let Some(job) = &mut worker.pending {
-        let Some(answer) = tasks::block_on(tasks::futures_lite::future::poll_once(&mut job.read))
-        else {
-            return;
-        };
-        reading.take(&job.key, answer);
-        worker.pending = None;
+    if let Some((asked, answer)) = worker.errand.back() {
+        reading.take(&asked, answer);
+    }
+    if worker.errand.is_out() {
+        return;
     }
     if let (Some(key), None) = (&reading.key, &reading.result) {
         let shared = cache.as_deref().and_then(ObservationCache::full_reader);
         // Without a reader, `read` answers with the refusal of the connection it tries.
         let reader = worker.reader(shared, || ObserverEconomyReader::from_observer_env().ok());
-        worker.pending = Some(Pending::start(worker.source, reader, key));
+        let source = worker.source;
+        worker.errand.send(key, move |key| source(reader, key));
     }
 }
 
@@ -548,10 +520,12 @@ pub(crate) mod support {
     ) -> ClassGraphReading {
         ClassGraphReading {
             key: Some(super::ClassGraphKey {
-                context: session.context(),
+                turn: super::TurnOnScreen {
+                    context: session.context(),
+                    foundation: FOUNDATION.into(),
+                    tick_hash: hash(session.viewed_tick),
+                },
                 county: super::wayne(),
-                foundation: FOUNDATION.into(),
-                tick_hash: hash(session.viewed_tick),
             }),
             result: Some(Ok(graph)),
             held: None,
@@ -688,9 +662,9 @@ mod tests {
         reason = "the function stands in for the read, which can refuse"
     )]
     fn answers(_: Option<ObserverEconomyReader>, key: &ClassGraphKey) -> Answer {
-        Ok(match key.context.perspective {
-            Perspective::FullObserver => ClassGraph::Full(Box::new(graph(key.context.tick))),
-            Perspective::PlayerKnowledge => ClassGraph::Public(public(key.context.tick)),
+        Ok(match key.turn.context.perspective {
+            Perspective::FullObserver => ClassGraph::Full(Box::new(graph(key.turn.context.tick))),
+            Perspective::PlayerKnowledge => ClassGraph::Public(public(key.turn.context.tick)),
         })
     }
 
@@ -705,7 +679,7 @@ mod tests {
         reason = "the function stands in for the read, which can refuse"
     )]
     fn answers_full(_: Option<ObserverEconomyReader>, key: &ClassGraphKey) -> Answer {
-        Ok(ClassGraph::Full(Box::new(graph(key.context.tick))))
+        Ok(ClassGraph::Full(Box::new(graph(key.turn.context.tick))))
     }
 
     fn not_captured(_: Option<ObserverEconomyReader>, _: &ClassGraphKey) -> Answer {
@@ -728,7 +702,7 @@ mod tests {
     }
 
     fn in_flight(app: &App) -> bool {
-        app.world().resource::<Worker>().pending.is_some()
+        app.world().resource::<Worker>().errand.is_out()
     }
 
     #[test]
@@ -741,10 +715,12 @@ mod tests {
         assert_eq!(
             reading(&app).key(),
             Some(&ClassGraphKey {
-                context,
+                turn: super::TurnOnScreen {
+                    context,
+                    foundation: FOUNDATION.into(),
+                    tick_hash: reading::hash(1),
+                },
                 county: wayne(),
-                foundation: FOUNDATION.into(),
-                tick_hash: reading::hash(1),
             })
         );
         assert_eq!(wayne().as_str(), "26163");
@@ -883,7 +859,10 @@ mod tests {
         reading::settle(&mut app);
         let context = app.world().resource::<ObserverSession>().context();
         assert_eq!(context.perspective, Perspective::PlayerKnowledge);
-        assert_eq!(reading(&app).key().map(|key| &key.context), Some(&context));
+        assert_eq!(
+            reading(&app).key().map(|key| &key.turn.context),
+            Some(&context)
+        );
         assert_eq!(reading(&app).graph(), Some(&ClassGraph::Public(public(1))));
         assert_eq!(reading(&app).words(), None);
     }
@@ -939,10 +918,13 @@ mod tests {
         app.update();
         let second = reading(&app).key().cloned().expect("period 2 is asked for");
         assert_ne!(first, second);
-        assert_eq!(first.context.tick, 1);
-        assert_eq!(second.context.tick, 2);
-        assert_eq!(second.tick_hash, reading::hash(2));
-        assert_ne!(first.context.generation, second.context.generation);
+        assert_eq!(first.turn.context.tick, 1);
+        assert_eq!(second.turn.context.tick, 2);
+        assert_eq!(second.turn.tick_hash, reading::hash(2));
+        assert_ne!(
+            first.turn.context.generation,
+            second.turn.context.generation
+        );
         assert_eq!(reading(&app).result(), None, "the answer of period 1");
 
         reading::settle(&mut app);
@@ -997,7 +979,7 @@ mod tests {
         let mut app = app_at(At::in_game_at(Place::CLASSES), answers);
         app.update();
         let mut key = reading(&app).key().cloned().expect("period 1 is asked for");
-        key.tick_hash = None;
+        key.turn.tick_hash = None;
         assert_eq!(read(None, &key), Err(ObserverEconomyError::SourceChanged));
     }
 
@@ -1050,7 +1032,7 @@ mod tests {
     )]
     fn counted(_: Option<ObserverEconomyReader>, key: &ClassGraphKey) -> Answer {
         COUNTED_READS.fetch_add(1, Ordering::SeqCst);
-        Ok(full(key.context.tick))
+        Ok(full(key.turn.context.tick))
     }
 
     #[test]
@@ -1140,7 +1122,7 @@ mod tests {
     fn of_its_county(_: Option<ObserverEconomyReader>, key: &ClassGraphKey) -> Answer {
         Ok(ClassGraph::Full(Box::new(CountyClassGraph {
             county: key.county,
-            ..graph(key.context.tick)
+            ..graph(key.turn.context.tick)
         })))
     }
 

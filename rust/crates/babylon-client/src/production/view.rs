@@ -13,7 +13,7 @@ use babylon_material_circuit::FinalDemandPrincipalId;
 use babylon_persistence::production_observation::{ProductionSite, ProductionSnapshot};
 
 use bevy::camera::visibility::RenderLayers;
-use bevy::camera::{ScalingMode, Viewport};
+use bevy::camera::ScalingMode;
 use bevy::core_pipeline::tonemapping::Tonemapping;
 
 use bevy::ecs::system::SystemParam;
@@ -48,14 +48,15 @@ use crate::production_brief::{
     committed_plan_status, dependency_flow_summary, DependencyDirection,
 };
 
+use crate::orbit::{self, Hand, OrbitRig};
 use crate::production_layout::ProductionLayout;
 
 #[derive(Resource, Default)]
 pub struct ProductionNavigation {
-    pub selected_site: Option<String>,
     pub selected_process: Option<String>,
-    pub(super) household: Option<FinalDemandPrincipalId>,
-    pub(crate) county_geoid: Option<String>,
+    /// The county the pages and the history began in. They begin again when the player stands in
+    /// another one, which is the [`Selection`]'s to say.
+    pub(super) begun_in: Option<CountyGeoid>,
     pub(crate) county_open: bool,
     pub(super) cohort_page: usize,
     pub(super) relationship_page: usize,
@@ -98,22 +99,21 @@ impl ProductionReadingSection {
     }
 }
 
-#[derive(Resource)]
-pub(crate) struct ProductionOrbit {
-    pub(super) yaw: f32,
-    pitch: f32,
-    pub(super) distance: f32,
-}
+/// The pose of the camera over the workplaces, and the pose the view opens in.
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
+pub(crate) struct ProductionOrbit(pub(super) OrbitRig);
 
 impl Default for ProductionOrbit {
     fn default() -> Self {
-        Self {
-            yaw: 0.0,
-            pitch: 0.8,
-            distance: 1000.0,
-        }
+        Self(OrbitRig::new(Vec3::ZERO, 0.0, 0.8, 1000.0))
     }
 }
+
+/// How near and how far the camera goes, in scene units.
+const NEAREST: f32 = 550.0;
+const FARTHEST: f32 = 2200.0;
+/// How far from the middle the camera may look.
+const REACH: f32 = 600.0;
 
 #[derive(Component)]
 pub struct ProductionCamera;
@@ -216,15 +216,6 @@ pub(crate) struct ProductionObservation<'w> {
 pub(crate) struct ProductionUi<'w> {
     pub(super) feedback: ResMut<'w, ObserverFeedback>,
     pub(super) time: Res<'w, Time>,
-}
-
-#[derive(SystemParam)]
-pub(crate) struct ProductionPointer<'w, 's> {
-    windows: Query<'w, 's, &'static Window, With<PrimaryWindow>>,
-    buttons: Res<'w, ButtonInput<MouseButton>>,
-    motion: MessageReader<'w, 's, MouseMotion>,
-    wheel: MessageReader<'w, 's, MouseWheel>,
-    interactions: Query<'w, 's, &'static Interaction, With<Button>>,
 }
 
 pub(crate) type SceneGeometry = Or<(
@@ -602,41 +593,33 @@ pub(crate) fn readings_contents(panel: &mut ChildSpawnerCommands) {
     button(panel, "3D / 2D  [V]", ProductionCommand::Flat);
 }
 
+/// Gives the camera the pose the player's hand asks for. The flat view keeps its one pose, and a
+/// hand on a button doesn't move what's behind it.
 pub(crate) fn orbit_input(
-    position: Navigation,
-    viewport: Res<ObserverViewport>,
-    mut pointer: ProductionPointer,
+    hand: Hand,
+    navigation: Res<ProductionNavigation>,
+    buttons: Query<&Interaction, With<Button>>,
     mut orbit: ResMut<ProductionOrbit>,
 ) {
-    let delta: Vec2 = pointer.motion.read().map(|event| event.delta).sum();
-    let scroll: f32 = pointer.wheel.read().map(|event| event.y).sum();
-    if position.workspace() != Some(Workspace::Production) || !position.world_clear() {
-        return;
-    }
-    if !pointer
-        .windows
-        .single()
-        .ok()
-        .and_then(Window::cursor_position)
-        .is_some_and(|point| viewport.0.is_some_and(|rect| rect.contains(point)))
-    {
-        return;
-    }
-    if pointer
-        .interactions
+    let pressed = buttons
         .iter()
-        .any(|interaction| *interaction != Interaction::None)
-    {
+        .any(|interaction| *interaction != Interaction::None);
+    if !hand.holds(Workspace::Production) || navigation.flat || pressed {
         return;
     }
-    if pointer.buttons.pressed(MouseButton::Right) && delta != Vec2::ZERO {
-        orbit.yaw -= delta.x * 0.006;
-        orbit.pitch = (orbit.pitch + delta.y * 0.004).clamp(0.25, 1.35);
-    }
-    if scroll != 0.0 {
-        orbit.distance = (orbit.distance - scroll * 65.0).clamp(550.0, 2200.0);
-    }
+    let mut next = if hand.asks_home() {
+        ProductionOrbit::default()
+    } else {
+        *orbit
+    };
+    next.0 = hand.moved(next.0);
+    next.0.clamp_distance(NEAREST, FARTHEST);
+    next.0.clamp_target(Vec2::splat(REACH));
+    orbit.set_if_neq(next);
 }
+
+/// The words of the buttons that open the workplaces. They name the key, so the button is also the hint for it.
+pub(crate) const OPEN_LABEL: &str = "Work [P]";
 
 type ReceiptFocusTargets = Or<(With<CustomerControl>, With<ProductionDetails>)>;
 
@@ -646,6 +629,7 @@ pub(crate) struct ProductionInputContext<'w, 's> {
     receipt_targets: Query<'w, 's, (), ReceiptFocusTargets>,
     observation: ProductionObservation<'w>,
     navigation: Res<'w, ProductionNavigation>,
+    selected: Res<'w, Selection>,
     claim: Option<Res<'w, ObserverKeyboardClaim>>,
 }
 
@@ -665,6 +649,7 @@ pub(crate) fn inputs(
         receipt_targets,
         observation,
         navigation,
+        selected,
         claim,
     } = context;
     for (interaction, button) in &buttons {
@@ -672,11 +657,20 @@ pub(crate) fn inputs(
             queue_production_button(
                 &button.0,
                 &observation,
-                &navigation,
+                (&navigation, &selected),
                 position.snapshot(),
                 &mut ui,
                 &mut events,
             );
+        }
+    }
+    // The keys that open a workspace work with a button in focus too; a text field keeps its letters.
+    for (key, command) in [
+        (KeyCode::KeyP, ProductionCommand::Open),
+        (KeyCode::KeyM, ProductionCommand::Map),
+    ] {
+        if !claim.as_ref().is_some_and(|claim| claim.claimed(key)) && keys.just_pressed(key) {
+            events.write(command);
         }
     }
     if claim
@@ -685,7 +679,7 @@ pub(crate) fn inputs(
     {
         if position.workspace() == Some(Workspace::Production)
             && position.shows_readings()
-            && navigation.household.is_some()
+            && selected.household().is_some()
             && keys.just_pressed(KeyCode::Backspace)
             && focus
                 .as_ref()
@@ -710,17 +704,8 @@ pub(crate) fn inputs(
     {
         events.write(ProductionCommand::Map);
     }
-    for (key, command) in [
-        (KeyCode::KeyP, ProductionCommand::Open),
-        (KeyCode::KeyM, ProductionCommand::Map),
-        (KeyCode::Backspace, ProductionCommand::Back),
-    ] {
-        if key == KeyCode::KeyP && position.workspace() == Some(Workspace::Organizer) {
-            continue; // The organizer shell opens its earned workplace evidence.
-        }
-        if keys.just_pressed(key) {
-            events.write(command);
-        }
+    if keys.just_pressed(KeyCode::Backspace) {
+        events.write(ProductionCommand::Back);
     }
     if position.workspace() == Some(Workspace::Production) && keys.just_pressed(KeyCode::KeyV) {
         events.write(ProductionCommand::Flat);
@@ -744,7 +729,7 @@ pub(crate) fn production_command_context(
 pub(crate) fn queue_production_button(
     command: &ProductionCommand,
     observation: &ProductionObservation,
-    navigation: &ProductionNavigation,
+    (navigation, selected): (&ProductionNavigation, &Selection),
     position: NavigationSnapshot,
     ui: &mut ProductionUi,
     events: &mut MessageWriter<ProductionCommand>,
@@ -756,11 +741,12 @@ pub(crate) fn queue_production_button(
         .frame
         .for_session(&observation.state)
         .and_then(|frame| frame.production.as_ref());
-    let available = ProductionControlAvailability::for_snapshot(snapshot, navigation);
+    let available = ProductionControlAvailability::for_snapshot(snapshot, navigation, selected);
     if let Some(reason) = available.refusal(
         command,
         snapshot,
         navigation,
+        selected,
         &observation.state,
         position.shows_readings(),
     ) {
@@ -774,7 +760,7 @@ pub(crate) fn keyboard_activate(
     event: On<ObserverKeyboardActivate>,
     buttons: Query<&ProductionButton>,
     observation: ProductionObservation,
-    navigation: Res<ProductionNavigation>,
+    (navigation, selected): (Res<ProductionNavigation>, Res<Selection>),
     position: Navigation,
     mut ui: ProductionUi,
     mut events: MessageWriter<ProductionCommand>,
@@ -792,7 +778,7 @@ pub(crate) fn keyboard_activate(
     queue_production_button(
         &button.0,
         &observation,
-        &navigation,
+        (&navigation, &selected),
         position.snapshot(),
         &mut ui,
         &mut events,
@@ -809,6 +795,7 @@ pub(crate) type ProductionFocusOwners = Or<(
 pub(crate) fn focus_eligibility(
     observation: ProductionObservation,
     navigation: Res<ProductionNavigation>,
+    selected: Res<Selection>,
     ui: Res<ObserverUiState>,
     position: Navigation,
     mut targets: Query<
@@ -819,6 +806,7 @@ pub(crate) fn focus_eligibility(
     if !(observation.frame.is_changed()
         || observation.state.is_changed()
         || navigation.is_changed()
+        || selected.is_changed()
         || ui.is_changed()
         || position.is_changed()
         // Paint installs the reading's new scope after this PreUpdate pass.
@@ -831,7 +819,7 @@ pub(crate) fn focus_eligibility(
         .frame
         .for_session(&observation.state)
         .and_then(|frame| frame.production.as_ref());
-    let available = ProductionControlAvailability::for_snapshot(snapshot, &navigation);
+    let available = ProductionControlAvailability::for_snapshot(snapshot, &navigation, &selected);
     for (mut target, button) in &mut targets {
         let (context, admitted) = match button {
             Some(button) => (
@@ -841,6 +829,7 @@ pub(crate) fn focus_eligibility(
                         &button.0,
                         snapshot,
                         &navigation,
+                        &selected,
                         &observation.state,
                         position.shows_readings(),
                     )
@@ -881,15 +870,16 @@ pub(crate) struct InspectorScrollScope {
 pub(crate) fn reset_inspector_scroll(
     state: Res<ObserverSession>,
     navigation: Res<ProductionNavigation>,
+    selected: Res<Selection>,
     mut panels: InspectorScrolls,
     mut previous: Local<Option<InspectorScrollScope>>,
 ) {
     let scope = InspectorScrollScope {
         campaign: state.campaign,
         perspective: state.context().perspective,
-        site: navigation.selected_site.clone(),
+        site: selected.site().map(str::to_owned),
         section: navigation.reading_section,
-        household: navigation.household,
+        household: selected.household(),
     };
     if previous.as_ref() == Some(&scope) {
         return;
@@ -929,14 +919,14 @@ pub(crate) fn block(
 pub(crate) struct ProductionGeometryContext {
     observation: ObservationContext,
     flat: bool,
-    selected_site: Option<String>,
+    site: Option<String>,
     relationship_page: usize,
 }
 
 pub(crate) fn rebuild(
     mut commands: Commands,
     observation: ProductionObservation,
-    navigation: Res<ProductionNavigation>,
+    (navigation, selected): (Res<ProductionNavigation>, Res<Selection>),
     old: Query<Entity, (SceneGeometry, Without<ChildOf>)>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
@@ -947,7 +937,7 @@ pub(crate) fn rebuild(
     let geometry_key = ProductionGeometryContext {
         observation: context.clone(),
         flat: navigation.flat,
-        selected_site: navigation.selected_site.clone(),
+        site: selected.site().map(str::to_owned),
         relationship_page: navigation.relationship_page,
     };
     if !frame.is_changed() && last_context.as_ref() == Some(&geometry_key) {
@@ -963,11 +953,7 @@ pub(crate) fn rebuild(
     else {
         return;
     };
-    let layout = ProductionLayout::focused(
-        snapshot,
-        navigation.selected_site.as_deref(),
-        navigation.relationship_page,
-    );
+    let layout = ProductionLayout::focused(snapshot, selected.site(), navigation.relationship_page);
     for (center, size) in &layout.platforms {
         block(
             &mut commands,
@@ -983,7 +969,7 @@ pub(crate) fn rebuild(
         &mut meshes,
         &mut materials,
         snapshot,
-        &navigation,
+        (navigation.flat, &selected),
         &context,
         &layout,
     );
@@ -992,7 +978,7 @@ pub(crate) fn rebuild(
         &mut meshes,
         &mut materials,
         &layout,
-        &navigation,
+        &selected,
     );
     spawn_freight(
         &mut commands,
@@ -1009,7 +995,7 @@ pub(crate) fn spawn_sites(
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
     snapshot: &ProductionSnapshot,
-    navigation: &ProductionNavigation,
+    (flat, selection): (bool, &Selection),
     context: &ObservationContext,
     layout: &ProductionLayout,
 ) {
@@ -1033,8 +1019,8 @@ pub(crate) fn spawn_sites(
         let Some(&origin) = layout.positions.get(&site.id) else {
             continue;
         };
-        let height = if navigation.flat { 12.0 } else { 86.0 };
-        let selected = navigation.selected_site.as_ref() == Some(&site.id);
+        let height = if flat { 12.0 } else { 86.0 };
+        let selected = selection.is_site(&site.id);
         let color = if selected { theme::PAPER } else { theme::LAND };
         block(
             commands,
@@ -1134,23 +1120,23 @@ pub(crate) fn spawn_routes(
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
     layout: &ProductionLayout,
-    navigation: &ProductionNavigation,
+    selection: &Selection,
 ) {
+    let selected = selection.site();
     for (supplier, buyer) in &layout.links {
         let (Some(from), Some(to)) = (layout.positions.get(supplier), layout.positions.get(buyer))
         else {
             continue;
         };
-        let selected = navigation.selected_site.as_ref();
         let incident = selected.is_some_and(|site| site == supplier || site == buyer);
         let service = layout
             .maintenance_links
             .contains(&(supplier.clone(), buyer.clone()));
         let color = if service {
             theme::YELLOW
-        } else if selected == Some(supplier) {
+        } else if selected == Some(supplier.as_str()) {
             theme::COPPER
-        } else if selected == Some(buyer) {
+        } else if selected == Some(buyer.as_str()) {
             theme::BLUE
         } else {
             theme::GRAY
@@ -1321,19 +1307,11 @@ pub(crate) fn page_controls(
 pub(crate) fn spawn_county_cohorts(
     panel: &mut ChildSpawnerCommands,
     snapshot: &ProductionSnapshot,
-    navigation: &ProductionNavigation,
+    selected: &Selection,
+    cohort_page: usize,
     context: &ObservationContext,
 ) {
-    let mut sites: Vec<_> = snapshot
-        .sites
-        .iter()
-        .filter(|site| {
-            navigation
-                .county_geoid
-                .as_deref()
-                .is_some_and(|county| site.is_in_county(county))
-        })
-        .collect();
+    let mut sites: Vec<_> = navigation::cohorts_of(selected, snapshot).collect();
     sites.sort_by(|a, b| (&a.sector_code, &a.id).cmp(&(&b.sector_code, &b.id)));
     panel.spawn(text(
         format!("COUNTY COHORTS / {} disclosed", sites.len()),
@@ -1348,13 +1326,13 @@ pub(crate) fn spawn_county_cohorts(
     page_controls(
         panel,
         ProductionPage::Cohorts,
-        navigation.cohort_page,
+        cohort_page,
         sites.len(),
         context,
     );
     let page_sites = sites
         .into_iter()
-        .skip(navigation.cohort_page.saturating_mul(6))
+        .skip(cohort_page.saturating_mul(6))
         .take(6);
     for site in page_sites {
         let accounts: Vec<_> = snapshot
@@ -1476,7 +1454,7 @@ pub(crate) fn visible_dependency_directions<'a>(
 #[derive(PartialEq, Eq)]
 pub(crate) enum DependencyPage {
     County {
-        county: Option<String>,
+        county: Option<CountyGeoid>,
         page: usize,
     },
     Site {
@@ -1487,15 +1465,15 @@ pub(crate) enum DependencyPage {
 }
 
 impl DependencyPage {
-    fn for_navigation(navigation: &ProductionNavigation) -> Self {
+    fn for_navigation(navigation: &ProductionNavigation, selected: &Selection) -> Self {
         if navigation.county_open {
             Self::County {
-                county: navigation.county_geoid.clone(),
+                county: selected.county(),
                 page: navigation.cohort_page,
             }
         } else {
             Self::Site {
-                site: navigation.selected_site.clone(),
+                site: selected.site().map(str::to_owned),
                 relationship_page: navigation.relationship_page,
                 competitor_page: navigation.competitor_page,
             }
@@ -1509,18 +1487,20 @@ pub(crate) fn rebuild_dependencies(
     state: Res<ObserverSession>,
     frame: Res<ObserverFrame>,
     navigation: Res<ProductionNavigation>,
+    selected: Res<Selection>,
     mut last_context: Local<Option<(ObservationContext, DependencyPage)>>,
 ) {
     let context = state.context();
     if !frame.is_changed()
         && !navigation.is_changed()
+        && !selected.is_changed()
         && last_context
             .as_ref()
             .is_some_and(|(previous, _)| previous == &context)
     {
         return;
     }
-    let page = DependencyPage::for_navigation(&navigation);
+    let page = DependencyPage::for_navigation(&navigation, &selected);
     if !frame.is_changed()
         && last_context
             .as_ref()
@@ -1539,14 +1519,14 @@ pub(crate) fn rebuild_dependencies(
         };
         if navigation.county_open {
             commands.entity(root).with_children(|panel| {
-                spawn_county_cohorts(panel, snapshot, &navigation, &context);
+                spawn_county_cohorts(panel, snapshot, &selected, navigation.cohort_page, &context);
             });
             continue;
         }
         let Some(site) = snapshot
             .sites
             .iter()
-            .find(|site| navigation.selected_site.as_ref() == Some(&site.id))
+            .find(|site| selected.is_site(&site.id))
         else {
             continue;
         };
@@ -1608,25 +1588,21 @@ pub(crate) fn rebuild_county_cohorts(
     roots: Query<Entity, With<ProductionCountyCohorts>>,
     observation: ProductionObservation,
     navigation: Res<ProductionNavigation>,
-    mut last_context: Local<Option<(ObservationContext, Option<String>, usize)>>,
+    selected: Res<Selection>,
+    mut last_context: Local<Option<(ObservationContext, Option<CountyGeoid>, usize)>>,
 ) {
     let context = observation.state.context();
+    let county = selected.county();
     if !observation.frame.is_changed()
         && last_context
             .as_ref()
-            .is_some_and(|(previous, county, page)| {
-                previous == &context
-                    && county == &navigation.county_geoid
-                    && *page == navigation.cohort_page
+            .is_some_and(|(previous, listed, page)| {
+                previous == &context && *listed == county && *page == navigation.cohort_page
             })
     {
         return;
     }
-    *last_context = Some((
-        context.clone(),
-        navigation.county_geoid.clone(),
-        navigation.cohort_page,
-    ));
+    *last_context = Some((context.clone(), county, navigation.cohort_page));
     let snapshot = observation
         .frame
         .for_session(&observation.state)
@@ -1635,7 +1611,7 @@ pub(crate) fn rebuild_county_cohorts(
         commands.entity(root).despawn_related::<Children>();
         if let Some(snapshot) = snapshot {
             commands.entity(root).with_children(|panel| {
-                spawn_county_cohorts(panel, snapshot, &navigation, &context);
+                spawn_county_cohorts(panel, snapshot, &selected, navigation.cohort_page, &context);
             });
         }
     }
@@ -1647,6 +1623,7 @@ pub(crate) fn rebuild_county_cohorts(
 )]
 pub(crate) fn paint_disclosure(
     navigation: Res<ProductionNavigation>,
+    selected: Res<Selection>,
     observation: ProductionObservation,
     ui: Res<ObserverUiState>,
     position: Navigation,
@@ -1655,6 +1632,7 @@ pub(crate) fn paint_disclosure(
     mut labels: Query<&mut Text, With<ProductionDisclosureLabel>>,
 ) {
     if !navigation.is_changed()
+        && !selected.is_changed()
         && !observation.frame.is_changed()
         && !observation.state.is_changed()
         && !position.is_changed()
@@ -1667,7 +1645,7 @@ pub(crate) fn paint_disclosure(
         .frame
         .for_session(&observation.state)
         .and_then(|frame| frame.production.as_ref());
-    let available = ProductionControlAvailability::for_snapshot(snapshot, &navigation);
+    let available = ProductionControlAvailability::for_snapshot(snapshot, &navigation, &selected);
     for (button, mut node) in &mut controls {
         if let Some(next) = available.display(&button.0, &observation.state) {
             if node.display != next {
@@ -1676,8 +1654,7 @@ pub(crate) fn paint_disclosure(
         }
     }
     for mut node in &mut groups {
-        let next = if navigation::readings_panel_visible(&navigation, position.snapshot(), snapshot)
-        {
+        let next = if navigation::readings_panel_visible(position.snapshot(), snapshot) {
             Display::Flex
         } else {
             Display::None
@@ -1700,6 +1677,7 @@ pub(crate) fn paint_disclosure(
 
 pub(crate) fn paint_buttons(
     navigation: Res<ProductionNavigation>,
+    selection: Res<Selection>,
     view: Navigation,
     mut buttons: Query<ButtonVisuals>,
 ) {
@@ -1711,9 +1689,7 @@ pub(crate) fn paint_buttons(
             ProductionCommand::Details => view.shows_readings(),
             ProductionCommand::Reading(section) => navigation.reading_section == *section,
             ProductionCommand::Select { site_id, .. }
-            | ProductionCommand::Focus { site_id, .. } => {
-                navigation.selected_site.as_ref() == Some(site_id)
-            }
+            | ProductionCommand::Focus { site_id, .. } => selection.is_site(site_id),
             ProductionCommand::Process { process_id, .. } => {
                 navigation.selected_process.as_ref() == Some(process_id)
             }
@@ -1763,7 +1739,7 @@ pub(crate) fn paint_scene(
         .frame
         .for_session(&observation.state)
         .and_then(|frame| frame.production.as_ref());
-    let readings = navigation::readings_panel_visible(&navigation, position.snapshot(), snapshot);
+    let readings = navigation::readings_panel_visible(position.snapshot(), snapshot);
     let blocked = !position.world_live();
     for (mut panel, _) in &mut panels {
         panel.set_if_neq(
@@ -1786,17 +1762,7 @@ pub(crate) fn paint_scene(
         camera.is_active = visible;
     }
     if let (Some(rect), Ok(window)) = (viewport.0, windows.single()) {
-        let next_viewport = Viewport {
-            physical_position: (rect.min * window.scale_factor()).as_uvec2(),
-            physical_size: (rect.size() * window.scale_factor()).as_uvec2(),
-            ..default()
-        };
-        if camera.viewport.as_ref().is_none_or(|current| {
-            current.physical_position != next_viewport.physical_position
-                || current.physical_size != next_viewport.physical_size
-        }) {
-            camera.viewport = Some(next_viewport);
-        }
+        orbit::draw_to(&mut camera, rect, window);
     }
     if navigation.flat != matches!(&*projection, Projection::Orthographic(_)) {
         *projection = if navigation.flat {
@@ -1814,15 +1780,10 @@ pub(crate) fn paint_scene(
             Projection::Perspective(PerspectiveProjection::default())
         };
     }
-    let direction = Vec3::new(
-        orbit.yaw.sin() * orbit.pitch.cos(),
-        orbit.pitch.sin(),
-        orbit.yaw.cos() * orbit.pitch.cos(),
-    );
     transform.set_if_neq(if navigation.flat {
         Transform::from_xyz(0.0, 1300.0, 0.1).looking_at(Vec3::ZERO, Vec3::Y)
     } else {
-        Transform::from_translation(direction * orbit.distance).looking_at(Vec3::ZERO, Vec3::Y)
+        orbit.0.transform()
     });
 }
 
@@ -1925,13 +1886,13 @@ pub(crate) struct ReadingSources<'w> {
 pub(crate) struct BriefScope {
     context: ObservationContext,
     site: Option<String>,
-    county: Option<String>,
+    county: Option<CountyGeoid>,
     county_open: bool,
 }
 
 pub(crate) fn paint_readings(
     observation: ProductionObservation,
-    navigation: Res<ProductionNavigation>,
+    (navigation, selected): (Res<ProductionNavigation>, Res<Selection>),
     position: Navigation,
     sources: ReadingSources,
     mut details: Query<ReadingText, ReadingMarkers>,
@@ -1948,12 +1909,13 @@ pub(crate) fn paint_readings(
     let refresh_brief = frame.is_changed()
         || last_brief.as_ref().is_none_or(|previous| {
             previous.context != context
-                || previous.site != navigation.selected_site
+                || previous.site.as_deref() != selected.site()
                 || previous.county_open != navigation.county_open
-                || previous.county != navigation.county_geoid
+                || previous.county != selected.county()
         });
     let readings = position.shows_readings();
     if navigation.is_changed()
+        || selected.is_changed()
         || position.is_changed()
         || frame.is_changed()
         || refresh_brief
@@ -1964,9 +1926,9 @@ pub(crate) fn paint_readings(
         if refresh_brief {
             *last_brief = Some(BriefScope {
                 context: context.clone(),
-                site: navigation.selected_site.clone(),
+                site: selected.site().map(str::to_owned),
                 county_open: navigation.county_open,
-                county: navigation.county_geoid.clone(),
+                county: selected.county(),
             });
         }
         for mut target in &mut reading_targets {
@@ -1978,10 +1940,10 @@ pub(crate) fn paint_readings(
             .for_session(&state)
             .and_then(|frame| frame.production.as_ref());
         let site = snapshot.and_then(|snapshot| {
-            navigation
-                .selected_site
-                .as_ref()
-                .and_then(|id| snapshot.sites.iter().find(|site| site.id == *id))
+            snapshot
+                .sites
+                .iter()
+                .find(|site| selected.is_site(&site.id))
         });
         for (mut text, brief, subject, headline) in &mut details {
             if brief.is_some() && !refresh_brief {
@@ -1991,7 +1953,7 @@ pub(crate) fn paint_readings(
                 let next = match (snapshot, site) {
                     (_, Some(site))
                         if readings
-                            && navigation.household.is_some()
+                            && selected.household().is_some()
                             && accounting::authorized(&state) =>
                     {
                         if subject.is_some() {
@@ -2014,7 +1976,7 @@ pub(crate) fn paint_readings(
             }
             let next = match (snapshot, site, brief.is_some()) {
                 (Some(snapshot), Some(site), true) => production_brief::describe_brief(site, snapshot),
-                (_, Some(_), false) if readings && navigation.household.is_some()
+                (_, Some(_), false) if readings && selected.household().is_some()
                     && accounting::authorized(&state) => {
                     household.as_deref().map_or("Reading the household receipt…", Receipt::text).to_owned()
                 }
@@ -2028,7 +1990,7 @@ pub(crate) fn paint_readings(
                     }
                     reading
                 },
-                (Some(snapshot), None, true) if navigation.county_open => format!("COUNTY {}\nChoose a commodity cohort to follow its circuit.\n{}", navigation.county_geoid.as_deref().unwrap_or("unavailable"), snapshot.scenario_label),
+                (Some(snapshot), None, true) if navigation.county_open => format!("COUNTY {}\nChoose a commodity cohort to follow its circuit.\n{}", selected.county().as_ref().map_or("unavailable", CountyGeoid::as_str), snapshot.scenario_label),
                 (Some(snapshot), None, true) => production_brief::describe_overview(snapshot),
                 (None, _, true) => "No production relationships are disclosed at this period and perspective. Open World to explore the information available to you.".into(),
                 _ => String::new(),
@@ -2042,6 +2004,7 @@ pub struct ProductionPlugin;
 
 impl Plugin for ProductionPlugin {
     fn build(&self, app: &mut App) {
+        orbit::install(app);
         app.init_resource::<ProductionNavigation>()
             .init_resource::<AccountsView>()
             .init_resource::<Codes>()
@@ -2105,12 +2068,12 @@ use crate::observer_ui::ObserverFontRole;
 use crate::production_brief;
 use crate::production_freight;
 use crate::production_layout;
+use crate::selection::Selection;
 use crate::ui;
 use crate::ui::{Block, Interaction, Stand};
 use babylon_interface::theme::ColorToken;
+use babylon_kernel::geography::CountyGeoid;
 use babylon_persistence::identity::CampaignId;
-use bevy::input::mouse::MouseMotion;
-use bevy::input::mouse::MouseWheel;
 use bevy::ui::UiSystems;
 use bevy::ui_widgets::Button;
 use std::collections::BTreeMap;

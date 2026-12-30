@@ -20,7 +20,7 @@ pub(crate) use readings::{business_name, retailer_name, site_subject};
 #[path = "production/view.rs"]
 mod view;
 
-pub(crate) use view::{button, ProductionCountyCohorts};
+pub(crate) use view::{button, ProductionCountyCohorts, OPEN_LABEL};
 pub use view::{
     ProductionCamera, ProductionCommand, ProductionNavigation, ProductionPage, ProductionPlugin,
     ProductionReadingSection,

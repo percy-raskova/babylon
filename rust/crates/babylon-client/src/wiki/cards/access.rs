@@ -675,6 +675,7 @@ mod tests {
     use crate::classes::mapping::fixture;
     use crate::observer::{ObservationContext, Perspective};
     use crate::test_support::EnvVarGuard;
+    use crate::turn_on_screen::TurnOnScreen;
     use babylon_material_circuit::SiteId;
     use babylon_persistence::identity::CampaignId;
     use babylon_persistence::{ArchivePageRef, ArchiveSubjectKind};
@@ -840,15 +841,17 @@ mod tests {
     /// The key of the client's reading of the observation `class_request` names.
     fn key_of_the_request() -> ClassGraphKey {
         ClassGraphKey {
-            context: ObservationContext {
-                campaign: request().campaign,
-                perspective: Perspective::FullObserver,
-                tick: 3,
-                generation: 5,
+            turn: TurnOnScreen {
+                context: ObservationContext {
+                    campaign: request().campaign,
+                    perspective: Perspective::FullObserver,
+                    tick: 3,
+                    generation: 5,
+                },
+                foundation: "ab".repeat(32),
+                tick_hash: Some("cd".repeat(32)),
             },
             county: read::wayne(),
-            foundation: "ab".repeat(32),
-            tick_hash: Some("cd".repeat(32)),
         }
     }
 
@@ -875,20 +878,20 @@ mod tests {
     fn a_reading_of_another_observation_is_not_the_pages() {
         let changes: [(&str, Change); 7] = [
             ("campaign", |key| {
-                key.context.campaign = CampaignId::from_uuid(Uuid::from_u128(9));
+                key.turn.context.campaign = CampaignId::from_uuid(Uuid::from_u128(9));
             }),
-            ("period", |key| key.context.tick = 4),
+            ("period", |key| key.turn.context.tick = 4),
             ("view", |key| {
-                key.context.perspective = Perspective::PlayerKnowledge;
+                key.turn.context.perspective = Perspective::PlayerKnowledge;
             }),
             ("county", |key| {
                 key.county = CountyGeoid::try_from("26125").expect("five ASCII digits");
             }),
-            ("foundation", |key| key.foundation = "ef".repeat(32)),
+            ("foundation", |key| key.turn.foundation = "ef".repeat(32)),
             ("tick identity", |key| {
-                key.tick_hash = Some("ef".repeat(32));
+                key.turn.tick_hash = Some("ef".repeat(32));
             }),
-            ("no tick identity", |key| key.tick_hash = None),
+            ("no tick identity", |key| key.turn.tick_hash = None),
         ];
         for (what, change) in changes {
             let mut key = key_of_the_request();

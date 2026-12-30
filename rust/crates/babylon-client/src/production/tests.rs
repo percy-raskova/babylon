@@ -9,7 +9,6 @@ use super::view::{
 };
 use super::{navigation, readings};
 use crate::atlas::CountyAtlas;
-use crate::map::SelectedCounty;
 use crate::navigation::support;
 use crate::navigation::Launch;
 use crate::navigation::Navigate;
@@ -33,11 +32,14 @@ use crate::production_brief;
 use crate::production_brief::DependencyDirection;
 use crate::production_layout;
 use crate::production_layout::ProductionLayout;
+use crate::selection;
+use crate::selection::Selection;
 use babylon_material_circuit::FinalDemandPrincipalId;
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::observer_reader::{ObserverEconomySnapshot, ObserverVisibility};
 use babylon_persistence::production_observation::{ProductionInput, ProductionRoute};
 use babylon_persistence::production_observation::{ProductionSite, ProductionSnapshot};
+use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseScrollUnit};
 use bevy::input_focus::tab_navigation::TabGroup;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
@@ -832,89 +834,109 @@ fn labels_remain_inside_the_scene_when_history_reduces_a_small_window() {
 }
 
 /// A window, a viewport and `orbit_input`, with the right button held.
-fn orbit_app() -> (App, Entity) {
-    use bevy::input::mouse::{MouseMotion, MouseWheel};
-
+fn orbit_app() -> App {
     let mut app = App::new();
     let mut window = Window::default();
     window.set_cursor_position(Some(Vec2::splat(50.0)));
-    let window = app.world_mut().spawn((window, PrimaryWindow)).id();
+    app.world_mut().spawn((window, PrimaryWindow));
     app.add_plugins((
         MinimalPlugins,
         crate::test_support::HeadlessVisibilityPlugin,
     ))
     .insert_resource(ObserverViewport(Some(Rect::new(0.0, 0.0, 200.0, 200.0))))
     .init_resource::<ProductionOrbit>()
-    .init_resource::<ButtonInput<MouseButton>>()
-    .add_message::<MouseMotion>()
-    .add_message::<MouseWheel>()
+    .init_resource::<ProductionNavigation>()
     .add_systems(Update, view::orbit_input);
+    crate::orbit::install(&mut app);
     support::open(&mut app, Place::PRODUCTION);
     app.world_mut()
         .resource_mut::<ButtonInput<MouseButton>>()
         .press(MouseButton::Right);
-    (app, window)
+    app
 }
 
 /// Drags and scrolls once over the viewport, then runs a frame.
-fn orbit_gesture(app: &mut App, window: Entity) {
-    use bevy::input::mouse::{MouseMotion, MouseScrollUnit, MouseWheel};
-    use bevy::input::touch::TouchPhase;
-
-    app.world_mut()
-        .resource_mut::<Messages<MouseMotion>>()
-        .write(MouseMotion {
-            delta: Vec2::new(10.0, 5.0),
-        });
-    app.world_mut()
-        .resource_mut::<Messages<MouseWheel>>()
-        .write(MouseWheel {
-            unit: MouseScrollUnit::Line,
-            x: 0.0,
-            y: 1.0,
-            window,
-            phase: TouchPhase::Moved,
-        });
+fn orbit_gesture(app: &mut App) {
+    app.insert_resource(AccumulatedMouseMotion {
+        delta: Vec2::new(10.0, 5.0),
+    })
+    .insert_resource(AccumulatedMouseScroll {
+        unit: MouseScrollUnit::Line,
+        delta: Vec2::Y,
+    });
     app.update();
+}
+
+fn orbit(app: &App) -> ProductionOrbit {
+    *app.world().resource::<ProductionOrbit>()
 }
 
 #[test]
 fn open_drawers_block_scene_gestures_without_replaying_them_on_close() {
-    let (mut app, window) = orbit_app();
+    let mut app = orbit_app();
     support::place_at_keeping_place(&mut app, NavigationSnapshot::in_game());
     for kind in [PopoverKind::TimeControls, PopoverKind::LensPicker] {
         support::put_at_keeping_place(&mut app, NavigationSnapshot::in_game_with_popover(kind));
-        orbit_gesture(&mut app, window);
-        let orbit = app.world().resource::<ProductionOrbit>();
-        assert_eq!(orbit.yaw.to_bits(), 0.0_f32.to_bits());
-        assert_eq!(
-            orbit.distance.to_bits(),
-            ProductionOrbit::default().distance.to_bits()
-        );
+        orbit_gesture(&mut app);
+        assert_eq!(orbit(&app), ProductionOrbit::default());
     }
+    // The engine clears what the mouse did at the start of each frame.
+    app.insert_resource(AccumulatedMouseMotion::default())
+        .insert_resource(AccumulatedMouseScroll::default());
     support::put_at_keeping_place(&mut app, NavigationSnapshot::in_game());
     app.update();
+    assert_eq!(orbit(&app), ProductionOrbit::default());
+    orbit_gesture(&mut app);
+    let (opened, moved) = (ProductionOrbit::default().0, orbit(&app).0);
+    assert!(moved.distance < opened.distance, "the wheel goes nearer");
+    assert!(moved.yaw < opened.yaw && moved.pitch > opened.pitch);
+}
+
+#[test]
+fn the_workplaces_turn_and_zoom_as_the_map_does_within_their_own_reach() {
+    use crate::orbit::{PointerDrag, PointerGesture};
+    let mut app = orbit_app();
+    support::place_at_keeping_place(&mut app, NavigationSnapshot::in_game());
+    orbit_gesture(&mut app);
+    let asked = PointerGesture {
+        drag: PointerDrag {
+            turns: true,
+            pans: false,
+        },
+        motion: Vec2::new(10.0, 5.0),
+        wheel: crate::orbit::wheel_zoom(app.world().resource()),
+    };
     assert_eq!(
-        app.world().resource::<ProductionOrbit>().distance.to_bits(),
-        ProductionOrbit::default().distance.to_bits()
+        orbit(&app).0,
+        ProductionOrbit::default().0.with_pointer(asked)
     );
-    orbit_gesture(&mut app, window);
-    assert_eq!(
-        app.world().resource::<ProductionOrbit>().distance.to_bits(),
-        (ProductionOrbit::default().distance - 65.0).to_bits()
-    );
+    for _ in 0..40 {
+        orbit_gesture(&mut app);
+    }
+    let nearest = orbit(&app).0.distance;
+    orbit_gesture(&mut app);
+    assert_eq!(orbit(&app).0.distance.to_bits(), nearest.to_bits());
+    // Home brings back the pose the view opens in, and the flat view has one pose only.
+    app.insert_resource(AccumulatedMouseMotion::default())
+        .insert_resource(AccumulatedMouseScroll::default());
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyCode::Home);
+    app.update();
+    assert_eq!(orbit(&app), ProductionOrbit::default());
+    app.world_mut().resource_mut::<ProductionNavigation>().flat = true;
+    orbit_gesture(&mut app);
+    assert_eq!(orbit(&app), ProductionOrbit::default());
 }
 
 #[test]
 fn the_orbit_acts_only_where_the_world_is_live_with_no_popover() {
     for position in support::positions() {
-        let (mut app, window) = orbit_app();
+        let mut app = orbit_app();
         support::place_at_keeping_place(&mut app, position);
-        orbit_gesture(&mut app, window);
-        let moved = app.world().resource::<ProductionOrbit>().distance.to_bits()
-            != ProductionOrbit::default().distance.to_bits();
+        orbit_gesture(&mut app);
         assert_eq!(
-            moved,
+            orbit(&app) != ProductionOrbit::default(),
             position.world_clear(),
             "the orbit gesture at {position:?}"
         );
@@ -925,10 +947,8 @@ fn the_orbit_acts_only_where_the_world_is_live_with_no_popover() {
 fn inspector_scroll_resets_for_subject_or_capability_but_survives_tick_refresh() {
     let mut app = App::new();
     app.insert_resource(ObserverSession::new(CampaignId::from_uuid(Uuid::nil())))
-        .insert_resource(ProductionNavigation {
-            selected_site: Some("a".into()),
-            ..default()
-        })
+        .init_resource::<ProductionNavigation>()
+        .insert_resource(Selection::of_site("a"))
         .add_systems(Update, view::reset_inspector_scroll);
     let panel = app
         .world_mut()
@@ -965,9 +985,7 @@ fn inspector_scroll_resets_for_subject_or_capability_but_survives_tick_refresh()
             .y = 180.0;
         match change {
             0 => {
-                app.world_mut()
-                    .resource_mut::<ProductionNavigation>()
-                    .selected_site = Some("b".into());
+                app.world_mut().resource_mut::<Selection>().pick_here("b");
             }
             1 => {
                 app.world_mut()
@@ -1019,7 +1037,29 @@ fn inspector_scroll_resets_for_subject_or_capability_but_survives_tick_refresh()
 }
 
 #[test]
-fn deferred_organizer_evidence_preserves_world_before_render() {
+fn p_opens_the_workplaces_from_every_place_of_an_organizers_game_in_the_full_view() {
+    assert!(view::OPEN_LABEL.ends_with("[P]"));
+    for place in support::places() {
+        let mut app = dependency_navigation_app();
+        app.world_mut()
+            .resource_mut::<ObserverSession>()
+            .organizer_enabled = true;
+        support::view(&mut app, Perspective::FullObserver);
+        support::put_at(&mut app, NavigationSnapshot::in_game_at(place));
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::KeyP);
+        app.update();
+        assert_eq!(
+            support::position(&app).workspace(),
+            Some(Workspace::Production),
+            "P from {place:?}"
+        );
+    }
+}
+
+#[test]
+fn an_organizers_game_opens_the_workplaces_and_keeps_the_world_behind_them() {
     use crate::observer_ui::{self, ObserverUiCamera};
     use bevy::input_focus::InputFocus;
     let (client, session) = crate::organizer::tests::ready();
@@ -1035,7 +1075,7 @@ fn deferred_organizer_evidence_preserves_world_before_render() {
         .insert_resource(atlas)
         .init_resource::<ObserverFrame>()
         .init_resource::<ProductionNavigation>()
-        .init_resource::<SelectedCounty>()
+        .init_resource::<Selection>()
         .init_resource::<InputFocus>()
         .init_resource::<ObserverFeedback>()
         .init_resource::<ObserverUiState>()
@@ -1050,8 +1090,8 @@ fn deferred_organizer_evidence_preserves_world_before_render() {
                 .before(NavigationSet::AfterInstall),
         );
     support::place_at_keeping_place(&mut app, NavigationSnapshot::in_game());
+    support::view(&mut app, Perspective::FullObserver);
     app.world_mut().resource_mut::<ObserverSession>().playing = true;
-    crate::organizer::ui::install_evidence_observer_for_test(&mut app);
     observer_ui::install_ui_camera_clear(&mut app);
     let camera = app
         .world_mut()
@@ -1066,16 +1106,12 @@ fn deferred_organizer_evidence_preserves_world_before_render() {
     app.world_mut().write_message(ProductionCommand::Open);
     app.update();
     assert!(
-        !app.world().resource::<ObserverSession>().playing,
-        "shell Evidence pauses play"
+        app.world().resource::<ObserverSession>().playing,
+        "looking at the workplaces doesn't pause play"
     );
     assert_eq!(
         support::position(&app).workspace(),
-        Some(Workspace::Organizer)
-    );
-    assert_eq!(
-        support::position(&app).inspector(),
-        crate::organizer::OrganizerInspector::Evidence
+        Some(Workspace::Production)
     );
     assert!(matches!(
         app.world()
@@ -1139,13 +1175,7 @@ fn map_and_flat_controls_preserve_the_county_selected_on_geography() {
         "/../../../assets/map/county_atlas.bin"
     )))
     .expect("atlas");
-    let index = |fips: &str| {
-        (0..atlas.len())
-            .find(|index| atlas.county(*index).is_some_and(|row| row.fips == fips))
-            .expect("Michigan county")
-    };
-    let macomb = index("26099");
-    let wayne = index("26163");
+    let [macomb, wayne] = ["26099", "26163"].map(selection::support::county);
     let mut production = snapshot();
     production.sites[1].industry_code = Some("332".into());
     let mut app = App::new();
@@ -1169,11 +1199,12 @@ fn map_and_flat_controls_preserve_the_county_selected_on_geography() {
         None,
     ))
     .insert_resource(atlas)
-    .insert_resource(ProductionNavigation {
-        selected_site: Some("a".into()),
-        ..default()
+    .init_resource::<ProductionNavigation>()
+    .insert_resource({
+        let mut selected = Selection::of_county(Some(macomb));
+        selected.pick_here("a");
+        selected
     })
-    .insert_resource(SelectedCounty(Some(macomb)))
     .init_resource::<ObserverFeedback>()
     .init_resource::<ObserverUiState>()
     .add_plugins(crate::navigation::NavigationPlugin)
@@ -1194,7 +1225,7 @@ fn map_and_flat_controls_preserve_the_county_selected_on_geography() {
             .resource_mut::<Messages<ProductionCommand>>()
             .write(command);
         app.update();
-        assert_eq!(app.world().resource::<SelectedCounty>().0, Some(macomb));
+        assert_eq!(app.world().resource::<Selection>().county(), Some(macomb));
         assert_eq!(support::position(&app).workspace(), Some(Workspace::Map));
         if closes {
             assert_popover_closed(&app);
@@ -1209,7 +1240,7 @@ fn map_and_flat_controls_preserve_the_county_selected_on_geography() {
             context,
         });
     app.update();
-    assert_eq!(app.world().resource::<SelectedCounty>().0, Some(wayne));
+    assert_eq!(app.world().resource::<Selection>().county(), Some(wayne));
     assert_eq!(
         support::position(&app).workspace(),
         Some(Workspace::Production)
@@ -1220,14 +1251,11 @@ fn map_and_flat_controls_preserve_the_county_selected_on_geography() {
             .write(ProductionCommand::Open);
         app.update();
         assert_eq!(
-            app.world()
-                .resource::<ProductionNavigation>()
-                .selected_site
-                .as_deref(),
+            app.world().resource::<Selection>().site(),
             Some("b"),
             "reopening preserves the chosen industry rather than the county's first site"
         );
-        assert_eq!(app.world().resource::<SelectedCounty>().0, Some(wayne));
+        assert_eq!(app.world().resource::<Selection>().county(), Some(wayne));
     }
 }
 
@@ -1260,7 +1288,7 @@ fn opening_focus_uses_current_capability_and_preserves_selection() {
             )))
             .expect("atlas"),
         )
-        .init_resource::<SelectedCounty>()
+        .init_resource::<Selection>()
         .init_resource::<ProductionNavigation>()
         .add_systems(
             Update,
@@ -1268,39 +1296,19 @@ fn opening_focus_uses_current_capability_and_preserves_selection() {
         );
     support::open(&mut app, Place::PRODUCTION);
     app.update();
-    assert!(app
-        .world()
-        .resource::<ProductionNavigation>()
-        .selected_site
-        .is_some());
-    app.world_mut()
-        .resource_mut::<ProductionNavigation>()
-        .selected_site = Some("c".into());
+    assert!(app.world().resource::<Selection>().site().is_some());
+    app.world_mut().resource_mut::<Selection>().pick_here("c");
     app.update();
-    assert_eq!(
-        app.world()
-            .resource::<ProductionNavigation>()
-            .selected_site
-            .as_deref(),
-        Some("c")
-    );
+    assert_eq!(app.world().resource::<Selection>().site(), Some("c"));
     app.world_mut()
         .resource_mut::<ObserverSession>()
         .set_perspective(Perspective::PlayerKnowledge);
     app.update();
-    assert!(app
-        .world()
-        .resource::<ProductionNavigation>()
-        .selected_site
-        .is_none());
+    assert!(app.world().resource::<Selection>().site().is_none());
     // Even an installed frame with the old observer payload cannot select
     // a site while the player capability is still loading.
     app.update();
-    assert!(app
-        .world()
-        .resource::<ProductionNavigation>()
-        .selected_site
-        .is_none());
+    assert!(app.world().resource::<Selection>().site().is_none());
 }
 
 #[test]
@@ -1504,9 +1512,7 @@ fn a_control_is_admitted_to_focus_only_where_the_world_is_live() {
     for position in support::positions() {
         let mut app = dependency_navigation_app();
         app.add_systems(PreUpdate, view::focus_eligibility);
-        app.world_mut()
-            .resource_mut::<ProductionNavigation>()
-            .selected_site = Some("b".into());
+        app.world_mut().resource_mut::<Selection>().pick_here("b");
         app.update();
         app.update();
         support::put_at_keeping_place(&mut app, position);
@@ -1571,9 +1577,7 @@ fn site_control(app: &mut App, id: &str) -> (Entity, Option<ObservationContext>)
 fn a_pressed_control_acts_only_where_the_world_is_live() {
     for position in support::positions() {
         let mut app = dependency_navigation_app();
-        app.world_mut()
-            .resource_mut::<ProductionNavigation>()
-            .selected_site = Some("b".into());
+        app.world_mut().resource_mut::<Selection>().pick_here("b");
         app.update();
         support::put_at_keeping_place(&mut app, position);
         press_site(&mut app, "a");
@@ -1585,10 +1589,7 @@ fn a_pressed_control_acts_only_where_the_world_is_live() {
             "the pressed control wrote a command at {position:?}"
         );
         assert_eq!(
-            app.world()
-                .resource::<ProductionNavigation>()
-                .selected_site
-                .as_deref(),
+            app.world().resource::<Selection>().site(),
             Some(if live { "a" } else { "b" }),
             "the selection at {position:?}"
         );
@@ -1624,9 +1625,7 @@ fn a_shortcut_key_acts_only_where_the_world_is_live() {
 fn a_queued_command_is_applied_only_where_the_world_is_live() {
     for position in support::positions() {
         let mut app = dependency_navigation_app();
-        app.world_mut()
-            .resource_mut::<ProductionNavigation>()
-            .selected_site = Some("b".into());
+        app.world_mut().resource_mut::<Selection>().pick_here("b");
         app.update();
         support::put_at_keeping_place(&mut app, position);
         let context = app.world().resource::<ObserverSession>().context();
@@ -1638,10 +1637,7 @@ fn a_queued_command_is_applied_only_where_the_world_is_live() {
             },
         );
         assert_eq!(
-            app.world()
-                .resource::<ProductionNavigation>()
-                .selected_site
-                .as_deref(),
+            app.world().resource::<Selection>().site(),
             Some(if position.world_takes_input() {
                 "a"
             } else {
@@ -1658,9 +1654,7 @@ fn a_keyboard_activated_control_acts_only_where_the_world_is_live() {
     for position in support::positions() {
         let mut app = dependency_navigation_app();
         app.add_observer(view::keyboard_activate);
-        app.world_mut()
-            .resource_mut::<ProductionNavigation>()
-            .selected_site = Some("b".into());
+        app.world_mut().resource_mut::<Selection>().pick_here("b");
         app.update();
         support::put_at_keeping_place(&mut app, position);
         let (entity, context) = site_control(&mut app, "a");
@@ -1712,7 +1706,7 @@ fn unstarted_dependency_navigation_app() -> App {
     .insert_resource(frame)
     .insert_resource(atlas)
     .init_resource::<ProductionNavigation>()
-    .init_resource::<SelectedCounty>()
+    .init_resource::<Selection>()
     .init_resource::<ObserverUiState>()
     .init_resource::<ButtonInput<KeyCode>>()
     .init_resource::<ObserverFeedback>()
@@ -1803,19 +1797,10 @@ fn county_selection_keeps_readings_closed_until_a_cohort_is_chosen() {
     send_command(&mut app, ProductionCommand::Details);
     assert!(support::position(&app).shows_readings());
     send_command(&mut app, ProductionCommand::Map);
-    let macomb = {
-        let atlas = app.world().resource::<CountyAtlas>();
-        (0..atlas.len())
-            .find(|index| {
-                atlas
-                    .county(*index)
-                    .expect("the fixture catalog holds the addressed county")
-                    .fips
-                    == "26099"
-            })
-            .expect("the fixture holds the searched element")
-    };
-    app.world_mut().resource_mut::<SelectedCounty>().0 = Some(macomb);
+    let macomb = selection::support::county("26099");
+    app.world_mut()
+        .resource_mut::<Selection>()
+        .stand_in(Some(macomb));
     app.update();
     send_command(&mut app, ProductionCommand::Open);
     assert!(app.world().resource::<ProductionNavigation>().county_open);
@@ -2083,24 +2068,17 @@ fn undisclosed_scene_hides_controls_and_explains_keyboard_refusals() {
 #[test]
 fn back_ignores_history_without_a_different_disclosed_destination() {
     let mut app = production_panel_app();
-    {
-        let mut navigation = app.world_mut().resource_mut::<ProductionNavigation>();
-        navigation.selected_site = Some("b".into());
-        navigation.history = vec!["b".into(), "undisclosed-site".into()];
-    }
+    app.world_mut().resource_mut::<Selection>().pick_here("b");
+    app.world_mut()
+        .resource_mut::<ProductionNavigation>()
+        .history = vec!["b".into(), "undisclosed-site".into()];
     app.update();
     assert_eq!(
         control_display(&mut app, &ProductionCommand::Back),
         Display::None
     );
     send_command(&mut app, ProductionCommand::Back);
-    assert_eq!(
-        app.world()
-            .resource::<ProductionNavigation>()
-            .selected_site
-            .as_deref(),
-        Some("b")
-    );
+    assert_eq!(app.world().resource::<Selection>().site(), Some("b"));
     assert_eq!(
         app.world().resource::<ObserverFeedback>().message,
         Some("There is no previous work view in this observation.")
@@ -2112,11 +2090,8 @@ fn scoped_back_and_display_preferences_survive_refresh_without_blocking_recovery
     let mut app = production_panel_app();
     let full = app.world().resource::<ObserverFrame>().0.clone();
     let context = app.world().resource::<ObserverSession>().context();
-    {
-        let mut navigation = app.world_mut().resource_mut::<ProductionNavigation>();
-        navigation.selected_site = Some("b".into());
-        navigation.flat = true;
-    }
+    app.world_mut().resource_mut::<Selection>().pick_here("b");
+    app.world_mut().resource_mut::<ProductionNavigation>().flat = true;
     support::open_readings(&mut app);
     send_command(
         &mut app,
@@ -2147,13 +2122,7 @@ fn scoped_back_and_display_preferences_survive_refresh_without_blocking_recovery
         Display::Flex
     );
     send_command(&mut app, ProductionCommand::Back);
-    assert_eq!(
-        app.world()
-            .resource::<ProductionNavigation>()
-            .selected_site
-            .as_deref(),
-        Some("b")
-    );
+    assert_eq!(app.world().resource::<Selection>().site(), Some("b"));
     // Returning through World also supplies the county as a final Back destination.
     assert_eq!(
         control_display(&mut app, &ProductionCommand::Back),
@@ -2175,7 +2144,7 @@ fn scoped_back_and_display_preferences_survive_refresh_without_blocking_recovery
     assert!(navigation.flat);
     assert!(!support::position(&app).shows_readings());
     assert_eq!(navigation.history.len(), 0);
-    assert!(navigation.selected_site.is_none());
+    assert!(app.world().resource::<Selection>().site().is_none());
     assert_eq!(
         control_display(&mut app, &ProductionCommand::Back),
         Display::None
@@ -2185,9 +2154,7 @@ fn scoped_back_and_display_preferences_survive_refresh_without_blocking_recovery
 #[test]
 fn accepted_navigation_closes_drawers_but_display_toggles_keep_them() {
     let mut app = dependency_navigation_app();
-    app.world_mut()
-        .resource_mut::<ProductionNavigation>()
-        .selected_site = Some("b".into());
+    app.world_mut().resource_mut::<Selection>().pick_here("b");
     let context = app.world().resource::<ObserverSession>().context();
     for command in [
         ProductionCommand::Open,
@@ -2241,13 +2208,7 @@ fn accepted_navigation_closes_drawers_but_display_toggles_keep_them() {
         assert_eq!(support::refusals(&app), 0);
     }
     assert!(support::position(&app).shows_readings());
-    assert_eq!(
-        app.world()
-            .resource::<ProductionNavigation>()
-            .selected_site
-            .as_deref(),
-        Some("b")
-    );
+    assert_eq!(app.world().resource::<Selection>().site(), Some("b"));
 }
 
 #[test]
@@ -2265,9 +2226,7 @@ fn exact_readings_are_collapsed_until_requested_and_clear_with_capability() {
             .chain()
             .after(NavigationSet::AfterInstall),
     );
-    app.world_mut()
-        .resource_mut::<ProductionNavigation>()
-        .selected_site = Some("b".into());
+    app.world_mut().resource_mut::<Selection>().pick_here("b");
     app.update();
     let group = {
         let world = app.world_mut();
@@ -2369,13 +2328,7 @@ fn shared_freight_participant_buttons_navigate_and_expire_with_observation_scope
     send_command(&mut app, ProductionCommand::Details);
     press_site(&mut app, "mill");
     app.update();
-    assert_eq!(
-        app.world()
-            .resource::<ProductionNavigation>()
-            .selected_site
-            .as_deref(),
-        Some("mill")
-    );
+    assert_eq!(app.world().resource::<Selection>().site(), Some("mill"));
     app.world_mut()
         .resource_mut::<ObserverSession>()
         .set_perspective(Perspective::PlayerKnowledge);
@@ -2386,11 +2339,7 @@ fn shared_freight_participant_buttons_navigate_and_expire_with_observation_scope
             context,
         },
     );
-    assert!(app
-        .world()
-        .resource::<ProductionNavigation>()
-        .selected_site
-        .is_none());
+    assert!(app.world().resource::<Selection>().site().is_none());
     let world = app.world_mut();
     assert!(!world
         .query::<&Text>()
@@ -2402,9 +2351,7 @@ fn shared_freight_participant_buttons_navigate_and_expire_with_observation_scope
 fn keyboard_dependency_activation_uses_the_pointer_queue_and_rejects_changed_scope() {
     let mut app = dependency_navigation_app();
     app.add_observer(view::keyboard_activate);
-    app.world_mut()
-        .resource_mut::<ProductionNavigation>()
-        .selected_site = Some("b".into());
+    app.world_mut().resource_mut::<Selection>().pick_here("b");
     app.update();
     let context = app.world().resource::<ObserverSession>().context();
     let button = app
@@ -2420,20 +2367,12 @@ fn keyboard_dependency_activation_uses_the_pointer_queue_and_rejects_changed_sco
     });
     assert_eq!(
         app.world()
-            .resource::<ProductionNavigation>()
-            .selected_site
-            .as_deref(),
+            .resource::<Selection>().site(),
         Some("b"),
         "keyboard activation queues the existing command; it does not mutate navigation in PreUpdate"
     );
     app.update();
-    assert_eq!(
-        app.world()
-            .resource::<ProductionNavigation>()
-            .selected_site
-            .as_deref(),
-        Some("a")
-    );
+    assert_eq!(app.world().resource::<Selection>().site(), Some("a"));
     assert_eq!(
         app.world().resource::<ProductionNavigation>().history,
         ["b"]
@@ -2446,11 +2385,7 @@ fn keyboard_dependency_activation_uses_the_pointer_queue_and_rejects_changed_sco
         .resource_mut::<ObserverSession>()
         .set_perspective(Perspective::PlayerKnowledge);
     app.update();
-    assert!(app
-        .world()
-        .resource::<ProductionNavigation>()
-        .selected_site
-        .is_none());
+    assert!(app.world().resource::<Selection>().site().is_none());
     assert!(app.world().resource::<ObserverFeedback>().message.is_some());
 }
 
@@ -2467,13 +2402,7 @@ fn world_focus_keeps_the_overview_and_reuses_authenticated_circuit_navigation() 
         });
     app.update();
     assert_eq!(support::position(&app).workspace(), Some(Workspace::Map));
-    assert_eq!(
-        app.world()
-            .resource::<ProductionNavigation>()
-            .selected_site
-            .as_deref(),
-        Some("b")
-    );
+    assert_eq!(app.world().resource::<Selection>().site(), Some("b"));
     app.world_mut()
         .resource_mut::<Messages<ProductionCommand>>()
         .write(ProductionCommand::Open);
@@ -2482,13 +2411,7 @@ fn world_focus_keeps_the_overview_and_reuses_authenticated_circuit_navigation() 
         support::position(&app).workspace(),
         Some(Workspace::Production)
     );
-    assert_eq!(
-        app.world()
-            .resource::<ProductionNavigation>()
-            .selected_site
-            .as_deref(),
-        Some("b")
-    );
+    assert_eq!(app.world().resource::<Selection>().site(), Some("b"));
     app.world_mut()
         .resource_mut::<ObserverSession>()
         .set_perspective(Perspective::PlayerKnowledge);
@@ -2499,11 +2422,7 @@ fn world_focus_keeps_the_overview_and_reuses_authenticated_circuit_navigation() 
             context,
         });
     app.update();
-    assert!(app
-        .world()
-        .resource::<ProductionNavigation>()
-        .selected_site
-        .is_none());
+    assert!(app.world().resource::<Selection>().site().is_none());
     assert!(app.world().resource::<ObserverFeedback>().message.is_some());
 }
 
@@ -2511,20 +2430,10 @@ fn world_focus_keeps_the_overview_and_reuses_authenticated_circuit_navigation() 
 fn world_county_list_enters_the_selected_circuit_and_rejects_old_observations() {
     let mut app = dependency_navigation_app();
     app.add_observer(view::keyboard_activate);
-    let county_index = |app: &App, fips: &str| {
-        let atlas = app.world().resource::<CountyAtlas>();
-        (0..atlas.len())
-            .find(|index| {
-                atlas
-                    .county(*index)
-                    .expect("the fixture catalog holds the addressed county")
-                    .fips
-                    == fips
-            })
-            .expect("the fixture holds the searched element")
-    };
-    let wayne = county_index(&app, "26163");
-    app.world_mut().resource_mut::<SelectedCounty>().0 = Some(wayne);
+    let wayne = selection::support::county("26163");
+    app.world_mut()
+        .resource_mut::<Selection>()
+        .stand_in(Some(wayne));
     let root = app
         .world_mut()
         .spawn((Node::default(), ProductionCountyCohorts))
@@ -2532,11 +2441,8 @@ fn world_county_list_enters_the_selected_circuit_and_rejects_old_observations() 
     app.update();
     assert_eq!(support::position(&app).workspace(), Some(Workspace::Map));
     assert_eq!(
-        app.world()
-            .resource::<ProductionNavigation>()
-            .county_geoid
-            .as_deref(),
-        Some("26163")
+        app.world().resource::<ProductionNavigation>().begun_in,
+        Some(wayne)
     );
     let button = {
         let world = app.world_mut();
@@ -2556,36 +2462,19 @@ fn world_county_list_enters_the_selected_circuit_and_rejects_old_observations() 
         support::position(&app).workspace(),
         Some(Workspace::Production)
     );
-    assert_eq!(
-        app.world()
-            .resource::<ProductionNavigation>()
-            .selected_site
-            .as_deref(),
-        Some("b")
-    );
+    assert_eq!(app.world().resource::<Selection>().site(), Some("b"));
     send_command(&mut app, ProductionCommand::Map);
-    assert_eq!(
-        app.world()
-            .resource::<ProductionNavigation>()
-            .selected_site
-            .as_deref(),
-        Some("b")
-    );
-    let macomb = county_index(&app, "26099");
-    app.world_mut().resource_mut::<SelectedCounty>().0 = Some(macomb);
+    assert_eq!(app.world().resource::<Selection>().site(), Some("b"));
+    let macomb = selection::support::county("26099");
+    app.world_mut()
+        .resource_mut::<Selection>()
+        .stand_in(Some(macomb));
     app.update();
     assert_eq!(
-        app.world()
-            .resource::<ProductionNavigation>()
-            .county_geoid
-            .as_deref(),
-        Some("26099")
+        app.world().resource::<ProductionNavigation>().begun_in,
+        Some(macomb)
     );
-    assert!(app
-        .world()
-        .resource::<ProductionNavigation>()
-        .selected_site
-        .is_none());
+    assert!(app.world().resource::<Selection>().site().is_none());
     app.world_mut()
         .resource_mut::<ObserverSession>()
         .set_perspective(Perspective::PlayerKnowledge);
@@ -2596,11 +2485,7 @@ fn world_county_list_enters_the_selected_circuit_and_rejects_old_observations() 
             context,
         },
     );
-    assert!(app
-        .world()
-        .resource::<ProductionNavigation>()
-        .selected_site
-        .is_none());
+    assert!(app.world().resource::<Selection>().site().is_none());
     assert!(app
         .world()
         .get::<Children>(root)
@@ -2625,11 +2510,12 @@ fn keyboard_pages_the_disclosed_county_then_enters_a_circuit_and_back() {
             .collect();
         snapshot.routes.clear();
     }
-    {
-        let mut navigation = app.world_mut().resource_mut::<ProductionNavigation>();
-        navigation.county_geoid = Some("26163".into());
-        navigation.county_open = true;
-    }
+    app.world_mut()
+        .resource_mut::<Selection>()
+        .stand_in(Some(selection::support::county("26163")));
+    app.world_mut()
+        .resource_mut::<ProductionNavigation>()
+        .county_open = true;
     app.update();
     let context = app.world().resource::<ObserverSession>().context();
     let page_button = {
@@ -2661,13 +2547,7 @@ fn keyboard_pages_the_disclosed_county_then_enters_a_circuit_and_back() {
     );
     press_site(&mut app, "owner-06");
     app.update();
-    assert_eq!(
-        app.world()
-            .resource::<ProductionNavigation>()
-            .selected_site
-            .as_deref(),
-        Some("owner-06")
-    );
+    assert_eq!(app.world().resource::<Selection>().site(), Some("owner-06"));
     assert!(!app.world().resource::<ProductionNavigation>().county_open);
     send_command(&mut app, ProductionCommand::Back);
     assert!(app.world().resource::<ProductionNavigation>().county_open);
@@ -2687,15 +2567,14 @@ fn keyboard_pages_the_disclosed_county_then_enters_a_circuit_and_back() {
         .resource_mut::<ObserverSession>()
         .set_perspective(Perspective::PlayerKnowledge);
     app.update();
-    assert!(app
-        .world()
-        .resource::<ProductionNavigation>()
-        .county_geoid
-        .is_none());
+    let navigation = app.world().resource::<ProductionNavigation>();
+    assert_eq!(navigation.begun_in, None);
+    assert_eq!(navigation.cohort_page, 0);
+    assert!(!navigation.county_open);
 }
 
 #[test]
-fn accepted_world_buttons_release_focus_and_focused_keys_do_not_run_world_shortcuts() {
+fn accepted_world_buttons_release_focus_and_a_focused_button_leaves_the_doors_their_keys() {
     use crate::observer_focus::{ObserverFocusPlugin, ObserverFocusPolicy};
     use bevy::input::keyboard::{Key, KeyboardInput, NativeKey};
     use bevy::input::{ButtonState, InputPlugin};
@@ -2722,7 +2601,7 @@ fn accepted_world_buttons_release_focus_and_focused_keys_do_not_run_world_shortc
         .id();
     let button = app
         .world_mut()
-        .spawn((view::button_node(ProductionCommand::Open), ChildOf(group)))
+        .spawn((view::button_node(ProductionCommand::Map), ChildOf(group)))
         .id();
     app.update();
     app.world_mut()
@@ -2742,15 +2621,22 @@ fn accepted_world_buttons_release_focus_and_focused_keys_do_not_run_world_shortc
     key(&mut app, KeyCode::KeyP, ButtonState::Pressed);
     assert_eq!(
         support::position(&app).workspace(),
-        Some(Workspace::Map),
-        "focused controls own raw P, so it cannot also open the world"
+        Some(Workspace::Production),
+        "a button in focus leaves P to the workplaces, as it leaves G and Y to theirs"
     );
     key(&mut app, KeyCode::KeyP, ButtonState::Released);
-    key(&mut app, KeyCode::Enter, ButtonState::Pressed);
+    app.world_mut()
+        .resource_mut::<InputFocus>()
+        .set(button, FocusCause::Navigated);
+    key(&mut app, KeyCode::Backspace, ButtonState::Pressed);
     assert_eq!(
         support::position(&app).workspace(),
-        Some(Workspace::Production)
+        Some(Workspace::Production),
+        "a button in focus keeps every other key from the world"
     );
+    key(&mut app, KeyCode::Backspace, ButtonState::Released);
+    key(&mut app, KeyCode::Enter, ButtonState::Pressed);
+    assert_eq!(support::position(&app).workspace(), Some(Workspace::Map));
     assert_eq!(app.world().resource::<InputFocus>().get(), Some(window));
     assert!(app
         .world()
@@ -2764,7 +2650,7 @@ fn accepted_world_buttons_release_focus_and_focused_keys_do_not_run_world_shortc
     assert_eq!(
         app.world().resource::<InputFocus>().get(),
         Some(window),
-        "WORK releases focus even when work is already the active view"
+        "a door releases focus even when its view is already open"
     );
 }
 
@@ -2807,10 +2693,7 @@ fn readings_focus_app() -> ReadingsFocusFixture {
     // Install it before the fixture's first update, as the windowed app does.
     app.update();
     support::show(&mut app, Place::entering(Workspace::Production));
-    {
-        let mut navigation = app.world_mut().resource_mut::<ProductionNavigation>();
-        navigation.selected_site = Some("b".into());
-    }
+    app.world_mut().resource_mut::<Selection>().pick_here("b");
     support::open_readings(&mut app);
     app.world_mut()
         .run_system_once(|mut commands: Commands| view::setup_readings_panel(&mut commands))
@@ -2927,13 +2810,7 @@ fn reading_sections_switch_by_keyboard_without_changing_the_observed_period() {
         app.world().resource::<ObserverSession>().viewed_tick,
         period
     );
-    assert_eq!(
-        app.world()
-            .resource::<ProductionNavigation>()
-            .selected_site
-            .as_deref(),
-        Some("b")
-    );
+    assert_eq!(app.world().resource::<Selection>().site(), Some("b"));
 }
 
 #[test]
@@ -3103,10 +2980,9 @@ fn shared_freight_reading_enters_tab_order_and_pages_its_scroll_ancestor() {
         .as_mut()
         .expect("the fixture set the optional field before this borrow")
         .production = Some(crate::production_freight::tests::fixture());
-    {
-        let mut navigation = app.world_mut().resource_mut::<ProductionNavigation>();
-        navigation.selected_site = Some("panels".into());
-    }
+    app.world_mut()
+        .resource_mut::<Selection>()
+        .pick_here("panels");
     support::close_readings(&mut app);
     let body = app
         .world_mut()
@@ -3214,6 +3090,10 @@ fn repainted_reading_scope_reenters_tab_order_after_a_committed_period_refresh()
 #[test]
 fn section_switches_keep_the_site_links_and_county_controls_for_the_installed_frame() {
     let mut app = unstarted_dependency_navigation_app();
+    // Both workplaces are in Wayne, so its list of cohorts stays through the whole test.
+    app.world_mut()
+        .resource_mut::<Selection>()
+        .stand_in(Some(selection::support::county("26163")));
     let county = app
         .world_mut()
         .spawn((Node::default(), ProductionCountyCohorts))
@@ -3224,10 +3104,14 @@ fn section_switches_keep_the_site_links_and_county_controls_for_the_installed_fr
         .single(app.world())
         .expect("one circuit dependency panel");
     app.update();
-    app.world_mut()
-        .resource_mut::<ProductionNavigation>()
-        .selected_site = Some("b".into());
-    app.update();
+    let context = app.world().resource::<ObserverSession>().context();
+    send_command(
+        &mut app,
+        ProductionCommand::Select {
+            site_id: "b".into(),
+            context: context.clone(),
+        },
+    );
     let first = |app: &App, panel| app.world().get::<Children>(panel).expect("has rows")[0];
     let links = first(&app, site);
     let cohorts = first(&app, county);
@@ -3244,7 +3128,6 @@ fn section_switches_keep_the_site_links_and_county_controls_for_the_installed_fr
         );
         assert_eq!(first(&app, county), cohorts);
     }
-    let context = app.world().resource::<ObserverSession>().context();
     send_command(
         &mut app,
         ProductionCommand::Select {
@@ -3270,9 +3153,7 @@ fn section_switches_keep_the_site_links_and_county_controls_for_the_installed_fr
 #[test]
 fn native_dependency_navigation_preserves_back_and_rejects_late_contexts() {
     let mut app = dependency_navigation_app();
-    app.world_mut()
-        .resource_mut::<ProductionNavigation>()
-        .selected_site = Some("b".into());
+    app.world_mut().resource_mut::<Selection>().pick_here("b");
     app.update();
 
     support::put_at_keeping_place(
@@ -3281,32 +3162,17 @@ fn native_dependency_navigation_preserves_back_and_rejects_late_contexts() {
     );
     press_site(&mut app, "a");
     app.update();
-    assert_eq!(
-        app.world()
-            .resource::<ProductionNavigation>()
-            .selected_site
-            .as_deref(),
-        Some("b")
-    );
+    assert_eq!(app.world().resource::<Selection>().site(), Some("b"));
     support::put_at_keeping_place(&mut app, NavigationSnapshot::in_game());
     app.update();
     assert_eq!(
-        app.world()
-            .resource::<ProductionNavigation>()
-            .selected_site
-            .as_deref(),
+        app.world().resource::<Selection>().site(),
         Some("b"),
         "closing the modal does not replay blocked input"
     );
     press_site(&mut app, "a");
     app.update();
-    assert_eq!(
-        app.world()
-            .resource::<ProductionNavigation>()
-            .selected_site
-            .as_deref(),
-        Some("a")
-    );
+    assert_eq!(app.world().resource::<Selection>().site(), Some("a"));
     assert_eq!(
         app.world().resource::<ProductionNavigation>().history,
         ["b"]
@@ -3318,13 +3184,7 @@ fn native_dependency_navigation_preserves_back_and_rejects_late_contexts() {
     app.world_mut()
         .resource_mut::<ButtonInput<KeyCode>>()
         .clear();
-    assert_eq!(
-        app.world()
-            .resource::<ProductionNavigation>()
-            .selected_site
-            .as_deref(),
-        Some("b")
-    );
+    assert_eq!(app.world().resource::<Selection>().site(), Some("b"));
     assert_eq!(
         app.world().resource::<ProductionNavigation>().history.len(),
         0
@@ -3333,22 +3193,12 @@ fn native_dependency_navigation_preserves_back_and_rejects_late_contexts() {
     press_site(&mut app, "a");
     app.world_mut().resource_mut::<ObserverSession>().generation += 1;
     app.update();
-    assert_eq!(
-        app.world()
-            .resource::<ProductionNavigation>()
-            .selected_site
-            .as_deref(),
-        Some("b")
-    );
+    assert_eq!(app.world().resource::<Selection>().site(), Some("b"));
     app.world_mut()
         .resource_mut::<ObserverSession>()
         .key_view(Perspective::PlayerKnowledge);
     app.update();
-    assert!(app
-        .world()
-        .resource::<ProductionNavigation>()
-        .selected_site
-        .is_none());
+    assert!(app.world().resource::<Selection>().site().is_none());
     let world = app.world_mut();
     assert_eq!(world.query::<&ProductionButton>().iter(world).count(), 0);
 }
@@ -3669,7 +3519,7 @@ fn household_receipt_opens_from_zero_purchase_and_returns_to_its_retailer() {
         .set(entity, FocusCause::Navigated);
     readings_key(&mut app, window, KeyCode::Enter);
     assert_eq!(
-        app.world().resource::<ProductionNavigation>().household,
+        app.world().resource::<Selection>().household(),
         Some(principal)
     );
     assert_eq!(focused_customer_label(&app), "Back to retailer");
@@ -3686,9 +3536,9 @@ fn household_receipt_opens_from_zero_purchase_and_returns_to_its_retailer() {
         .resource_mut::<InputFocus>()
         .set(reading, FocusCause::Navigated);
     readings_key(&mut app, window, KeyCode::Backspace);
-    let nav = app.world().resource::<ProductionNavigation>();
-    assert_eq!(nav.selected_site.as_ref(), Some(&retailer));
-    assert!(support::position(&app).shows_readings() && nav.household.is_none());
+    let selected = app.world().resource::<Selection>();
+    assert_eq!(selected.site(), Some(retailer.as_str()));
+    assert!(support::position(&app).shows_readings() && selected.household().is_none());
     let label = focused_customer_label(&app);
     app.world_mut()
         .resource_mut::<ObserverFrame>()
@@ -3722,11 +3572,7 @@ fn household_receipt_opens_from_zero_purchase_and_returns_to_its_retailer() {
         context,
     };
     send_command(&mut app, wrong_retailer);
-    assert!(app
-        .world()
-        .resource::<ProductionNavigation>()
-        .household
-        .is_none());
+    assert!(app.world().resource::<Selection>().household().is_none());
     // An organizer campaign in the known-only view, as it opens: the view refuses the receipt.
     {
         let mut session = app.world_mut().resource_mut::<ObserverSession>();
@@ -3734,21 +3580,13 @@ fn household_receipt_opens_from_zero_purchase_and_returns_to_its_retailer() {
         session.key_view(Perspective::PlayerKnowledge);
     }
     send_command(&mut app, open.clone());
-    assert!(app
-        .world()
-        .resource::<ProductionNavigation>()
-        .household
-        .is_none());
+    assert!(app.world().resource::<Selection>().household().is_none());
     let mut session = app.world_mut().resource_mut::<ObserverSession>();
     session.organizer_enabled = false;
     session.key_view(Perspective::FullObserver);
     session.viewed_tick = 2;
     send_command(&mut app, open);
-    assert!(app
-        .world()
-        .resource::<ProductionNavigation>()
-        .household
-        .is_none());
+    assert!(app.world().resource::<Selection>().household().is_none());
 }
 
 #[test]
@@ -3766,7 +3604,7 @@ fn retailer_receipt_immediately_refuses_a_period_without_an_admitted_cursor() {
     app.update();
     app.update();
     assert_eq!(
-        app.world().resource::<ProductionNavigation>().household,
+        app.world().resource::<Selection>().household(),
         Some(principal)
     );
     app.init_resource::<Receipt>();
@@ -3854,12 +3692,9 @@ fn resident_food_receipt_selects_the_exact_household_and_retailer_from_the_count
     let county = county
         .strip_prefix("county:")
         .expect("domestic resident account");
-    let index = app
-        .world()
-        .resource::<CountyAtlas>()
-        .index_of_fips(county)
-        .expect("resident county");
-    app.world_mut().insert_resource(SelectedCounty(Some(index)));
+    let resident = selection::support::county(county);
+    app.world_mut()
+        .insert_resource(Selection::of_county(Some(resident)));
     support::close_readings(&mut app);
     support::open_history(&mut app);
     let open = ProductionCommand::ResidentReceipt {
@@ -3892,15 +3727,17 @@ fn resident_food_receipt_selects_the_exact_household_and_retailer_from_the_count
         support::position(&app).workspace(),
         Some(Workspace::Production)
     );
-    assert_eq!(navigation.household, Some(principal));
-    assert_eq!(navigation.selected_site.as_deref(), Some(retailer.as_str()));
+    let selected = app.world().resource::<Selection>();
+    assert_eq!(selected.household(), Some(principal));
+    assert_eq!(selected.site(), Some(retailer.as_str()));
     assert!(support::position(&app).shows_readings());
     assert!(!support::position(&app).shows_history());
     assert_eq!(navigation.reading_section, ProductionReadingSection::Flow);
     assert_map_receipt_controls(&mut app, window, body);
 
     send_command(&mut app, ProductionCommand::Map);
-    app.world_mut().insert_resource(SelectedCounty(Some(index)));
+    app.world_mut()
+        .insert_resource(Selection::of_county(Some(resident)));
     app.world_mut()
         .entity_mut(button)
         .insert(Interaction::Pressed);
@@ -3929,10 +3766,7 @@ fn assert_map_receipt_controls(app: &mut App, window: Entity, body: Entity) {
             > 0.0
     );
     readings_key(app, window, KeyCode::Backspace);
-    assert_eq!(
-        app.world().resource::<ProductionNavigation>().household,
-        None
-    );
+    assert_eq!(app.world().resource::<Selection>().household(), None);
     assert!(focused_customer_label(app).contains("/ food\n"));
 }
 

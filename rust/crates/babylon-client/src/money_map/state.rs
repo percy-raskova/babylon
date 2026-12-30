@@ -9,21 +9,24 @@ use super::industry::{self, Sources as IndustrySources, Worker as IndustryWorker
 use super::publication::Publication;
 use super::{freight, freight_plot, freight_rail, geometry, rail, sankey};
 use crate::atlas::CountyAtlas;
-use crate::map::{CountyMapScope, MapScopeSet, SelectedCounty};
+use crate::map::{CountyMapScope, MapScopeSet};
 use crate::map_economy_lens::MapLens;
 use crate::navigation::Navigation;
 use crate::navigation::Workspace;
-use crate::observer::{ObservationContext, ObserverSession, Perspective};
+use crate::observer::{ObserverSession, Perspective};
 use crate::observer_focus::ObserverKeyboardActivate;
 use crate::observer_io::ObserverSet;
 use crate::observer_performance::RenderMode;
 use crate::observer_ui::{ObserverFrame, ObserverUiState};
+use crate::selection::Selection;
+use crate::turn_on_screen::TurnOnScreen;
 use crate::ui::Interaction;
+use babylon_kernel::geography::CountyGeoid;
 use babylon_material_circuit::{CompanyId, SiteId};
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::money_journal::{
     FlowGroup, FlowPage, FlowQuery, FlowRow, JournalError, LaborAmount, LaborFlowPage,
-    LaborFlowRow, PeriodWindow,
+    LaborFlowRow, PeriodWindow, ShareLineKind,
 };
 use babylon_persistence::observer_reader::ObserverEconomyReader;
 use bevy::ecs::system::SystemParam;
@@ -74,7 +77,7 @@ impl Quantity {
 
 /// A chosen direction within a foundation and county survives period reevaluation.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct Selection {
+pub(super) struct ChosenLink {
     campaign: CampaignId,
     foundation: String,
     home: String,
@@ -82,11 +85,11 @@ pub(super) struct Selection {
     measure: Measure,
     key: ConnectionKey,
 }
-impl Selection {
+impl ChosenLink {
     fn for_scope(scope: &Scope, key: &ConnectionKey) -> Self {
         Self {
-            campaign: scope.context.campaign,
-            foundation: scope.foundation.clone(),
+            campaign: scope.turn.context.campaign,
+            foundation: scope.turn.foundation.clone(),
             home: scope.county.clone(),
             group: scope.group,
             measure: scope.measure,
@@ -99,9 +102,8 @@ impl Selection {
             && observation.session.foundation_digest.as_deref() == Some(self.foundation.as_str())
             && observation
                 .selected
-                .0
-                .and_then(|index| observation.atlas.county(index))
-                .is_some_and(|c| c.fips == self.home)
+                .county()
+                .is_some_and(|county| county.as_str() == self.home)
     }
 }
 
@@ -213,10 +215,8 @@ pub(super) struct Scope {
     pub(super) periods: Periods,
     pub(super) group: FlowGroup,
     pub(super) measure: Measure,
-    pub(super) context: ObservationContext,
+    pub(super) turn: TurnOnScreen,
     pub(super) county: String,
-    pub(super) foundation: String,
-    pub(super) tick_hash: Option<String>,
 }
 
 #[derive(SystemParam)]
@@ -227,7 +227,7 @@ pub(super) struct Observation<'w> {
     pub(super) ui: Res<'w, ObserverUiState>,
     pub(super) position: Navigation<'w>,
     pub(super) atlas: Res<'w, CountyAtlas>,
-    pub(super) selected: Res<'w, SelectedCounty>,
+    pub(super) selected: Res<'w, Selection>,
     pub(super) counties: Res<'w, CountyMapScope>,
 }
 
@@ -245,10 +245,11 @@ impl Observation<'_> {
             && !self.position.shows_history()
     }
 
-    pub(super) fn followable_county(&self, key: &ConnectionKey) -> Option<usize> {
+    pub(super) fn followable_county(&self, key: &ConnectionKey) -> Option<CountyGeoid> {
         let county = key.peer.as_deref()?.strip_prefix("county:")?;
-        let index = self.atlas.index_of_fips(county)?;
-        (self.counties.contains(index) && self.selected.0 != Some(index)).then_some(index)
+        let drawn = self.atlas.index_of_fips(county)?;
+        let county = county.parse().ok()?;
+        (self.counties.contains(drawn) && !self.selected.is_in(county)).then_some(county)
     }
 
     pub(super) fn scope(
@@ -260,16 +261,14 @@ impl Observation<'_> {
         if !self.active() {
             return None;
         }
-        let frame = self.frame.for_session(&self.session)?;
-        let selected = self.atlas.county(self.selected.0?)?;
+        let turn = TurnOnScreen::of(&self.session, &self.frame)?;
+        let selected = self.selected.drawn(&self.atlas)?;
         Some(Scope {
             group,
             periods: periods.available(self.session.viewed_tick),
             measure,
-            context: self.session.context(),
+            turn,
             county: selected.fips.to_owned(),
-            foundation: frame.foundation_digest.clone(),
-            tick_hash: frame.tick_content_hash.clone(),
         })
     }
 }
@@ -307,7 +306,7 @@ pub(crate) struct MoneyView {
     pub(super) offset: u64,
     pub(super) page: Option<Page>,
     pub(super) rows: Vec<Connection>,
-    pub(super) selected: Option<Selection>,
+    pub(super) selected: Option<ChosenLink>,
     pub(super) status: Status,
 }
 
@@ -354,8 +353,8 @@ impl MoneyView {
         if scope.group != selected.group
             || scope.measure != selected.measure
             || scope.county != selected.home
-            || scope.foundation != selected.foundation
-            || scope.context.campaign != selected.campaign
+            || scope.turn.foundation != selected.foundation
+            || scope.turn.context.campaign != selected.campaign
         {
             return None;
         }
@@ -374,7 +373,7 @@ fn read_report(scope: &Scope, offset: u64) -> Result<Report, JournalError> {
         Ok(page) => Ok(Report::Written(page)),
         Err(JournalError::CoverageAbsent) => ObserverEconomyReader::from_observer_env()
             .map_err(JournalError::Observer)?
-            .newest_recorded_period(scope.context.campaign, scope.context.tick)
+            .newest_recorded_period(scope.turn.context.campaign, scope.turn.context.tick)
             .map(Report::Behind),
         Err(error) => Err(error),
     }
@@ -394,8 +393,8 @@ impl PendingPage {
             let started = Instant::now();
             let result = read_report(&requested, offset);
             bevy::log::info!(target: "babylon_client::timing",
-                stage = "authenticated_flow_report", campaign = %requested.context.campaign.as_uuid(),
-                tick = requested.context.tick, generation = requested.context.generation,
+                stage = "authenticated_flow_report", campaign = %requested.turn.context.campaign.as_uuid(),
+                tick = requested.turn.context.tick, generation = requested.turn.context.generation,
                 measure = ?requested.measure, offset, queue_us = (started - queued).as_micros(),
                 elapsed_us = started.elapsed().as_micros(), success = matches!(result, Ok(Report::Written(_))),
                 "Frame-bound flow report read completed");
@@ -424,36 +423,23 @@ pub(super) fn flow_query(scope: &Scope, offset: u64) -> FlowQuery {
         focus_group: Some(FlowGroup::Location),
         focus: Some(format!("county:{}", scope.county)),
         window: PeriodWindow {
-            first: scope.context.tick,
-            last: scope.context.tick,
+            first: scope.turn.context.tick,
+            last: scope.turn.context.tick,
         },
-        comparison: scope.periods.window(scope.context.tick),
+        comparison: scope.periods.window(scope.turn.context.tick),
         offset,
         viewport_4269: None,
     }
 }
 pub(super) fn read_page(scope: &Scope, query: &FlowQuery) -> Result<Page, JournalError> {
-    let tick_hash = scope
-        .tick_hash
-        .as_deref()
-        .ok_or(JournalError::SourceChanged)?;
+    let (foundation, hash) = scope.turn.closed().ok_or(JournalError::SourceChanged)?;
     let reader = ObserverEconomyReader::from_observer_env().map_err(JournalError::Observer)?;
     match scope.measure {
         Measure::Money => reader
-            .economic_payment_flows_for_frame(
-                scope.context.campaign,
-                query,
-                &scope.foundation,
-                tick_hash,
-            )
+            .economic_payment_flows_for_frame(scope.turn.context.campaign, query, foundation, hash)
             .map(|page| Page::Money(Box::new(page))),
         Measure::Labor => reader
-            .recorded_labor_flows_for_frame(
-                scope.context.campaign,
-                query,
-                &scope.foundation,
-                tick_hash,
-            )
+            .recorded_labor_flows_for_frame(scope.turn.context.campaign, query, foundation, hash)
             .map(|page| Page::Labor(Box::new(page))),
     }
 }
@@ -481,7 +467,8 @@ fn refresh_scope(observation: &Observation, view: &mut MoneyView, loader: &mut L
                 .as_ref()
                 .zip(view.scope.as_ref())
                 .is_some_and(|(a, b)| {
-                    a.foundation == b.foundation && a.context.campaign == b.context.campaign
+                    a.turn.foundation == b.turn.foundation
+                        && a.turn.context.campaign == b.turn.context.campaign
                 }) {
             view.freight.next_frame()
         } else {
@@ -536,8 +523,8 @@ fn update(
                         view.page = Some(page);
                         view.status = Status::Ready;
                         bevy::log::info!(target: "babylon_client::timing",
-                            stage = "flow_report_installed", campaign = %scope.context.campaign.as_uuid(),
-                            tick = scope.context.tick, generation = scope.context.generation,
+                            stage = "flow_report_installed", campaign = %scope.turn.context.campaign.as_uuid(),
+                            tick = scope.turn.context.tick, generation = scope.turn.context.generation,
                             measure = ?scope.measure, offset, "Frame-bound flow report applied");
                     }
                     Ok(Report::Behind(written)) => {
@@ -556,7 +543,7 @@ fn update(
     if view.freight.enabled {
         return;
     }
-    if scope.context.tick == 0 {
+    if scope.turn.context.tick == 0 {
         if view.status != Status::Opening {
             view.status = Status::Opening;
         }
@@ -633,7 +620,7 @@ impl Target {
         &self,
         observed: &Observation,
         view: &MoneyView,
-    ) -> Option<usize> {
+    ) -> Option<CountyGeoid> {
         let selected = &view.selected_row()?.key;
         let endpoint = match &self.action {
             Action::Follow => selected,
@@ -646,6 +633,20 @@ impl Target {
             _ => return None,
         };
         observed.followable_county(endpoint)
+    }
+}
+
+impl MoneyView {
+    /// Reads another scope from the start. Only the measure and the kind of picture stay.
+    fn start_over(&mut self, scope: &Scope, change: impl FnOnce(&mut Scope)) {
+        let mut scope = scope.clone();
+        change(&mut scope);
+        *self = Self {
+            scope: Some(scope),
+            diagram: self.diagram,
+            measure: self.measure,
+            ..default()
+        };
     }
 }
 
@@ -669,7 +670,16 @@ pub(super) fn activate(
         Action::HouseholdReceipt(open) => return household::set_open(view, *open, commands),
         Action::CompanyAccounts(open) => {
             let id = company::selected(view);
-            return view.company.set_open(id, *open);
+            let changed = view.company.set_open(id, *open);
+            if let Some(company) = id.filter(|_| changed && *open) {
+                let company = ShareLineKind::Company(company.as_bytes());
+                commands.queue(move |world: &mut World| {
+                    world
+                        .resource_mut::<Selection>()
+                        .pick_company(Some(company));
+                });
+            }
+            return changed;
         }
         Action::CompanyInvestment { company, open } => {
             return company::selected(view) == Some(*company)
@@ -685,43 +695,23 @@ pub(super) fn activate(
                 .open_site(*site, *offset, observed, &target.scope, commands)
         }
         Action::Compare(periods)
-            if target.scope.context.tick > 1 && *periods != target.scope.periods =>
+            if target.scope.turn.context.tick > 1 && *periods != target.scope.periods =>
         {
-            let mut scope = target.scope.clone();
-            scope.periods = *periods;
             let selected = view.selected.take();
-            *view = MoneyView {
-                scope: Some(scope),
-                measure: view.measure,
-                diagram: view.diagram,
-                selected,
-                ..default()
-            };
+            view.start_over(&target.scope, |scope| scope.periods = *periods);
+            view.selected = selected;
         }
         Action::Group(group) if *group != target.scope.group => {
-            let mut scope = target.scope.clone();
-            scope.group = *group;
-            *view = MoneyView {
-                scope: Some(scope),
-                diagram: view.diagram,
-                measure: view.measure,
-                ..default()
-            };
+            view.start_over(&target.scope, |scope| scope.group = *group);
         }
         Action::Geography(delta) => return view.geography.navigate(*delta),
         Action::Diagram(diagram) => view.diagram = *diagram,
         Action::Measure(measure) if *measure != target.scope.measure => {
-            let mut scope = target.scope.clone();
-            scope.measure = *measure;
-            *view = MoneyView {
-                measure: *measure,
-                scope: Some(scope),
-                diagram: view.diagram,
-                ..default()
-            };
+            view.measure = *measure;
+            view.start_over(&target.scope, |scope| scope.measure = *measure);
         }
         Action::Select(key) if view.rows.iter().any(|row| &row.key == key) => {
-            let next = Selection::for_scope(&target.scope, key);
+            let next = ChosenLink::for_scope(&target.scope, key);
             if view.selected.as_ref() != Some(&next) {
                 view.clear_selection_details();
             }
@@ -746,10 +736,12 @@ pub(super) fn activate(
             });
         }
         Action::Follow | Action::FollowLeg { .. } => {
-            let Some(index) = target.destination_county(observed, view) else {
+            let Some(county) = target.destination_county(observed, view) else {
                 return false;
             };
-            commands.insert_resource(SelectedCounty(Some(index)));
+            commands.queue(move |world: &mut World| {
+                world.resource_mut::<Selection>().stand_in(Some(county));
+            });
         }
         Action::Retry if matches!(view.status, Status::Failed(_)) => view.status = Status::Waiting,
         _ => return false,
@@ -799,7 +791,7 @@ pub(super) fn keyboard(
     mut commands: Commands,
 ) {
     if let Ok(target) = targets.get(event.entity) {
-        if event.context.as_ref() == Some(&target.scope.context) {
+        if event.context.as_ref() == Some(&target.scope.turn.context) {
             activate(target, &obs, &mut view, &mut commands);
         }
     }

@@ -2,8 +2,10 @@
 //! with what we know of each; the known view shows the forecast of a call only where we have
 //! investigated or have members, the full view everywhere; its cards draft an investigation or a
 //! contact at the workplace picked, and an act at a workplace the view does not list is refused.
-use super::super::super::{tests, ActionButton, OrganizerAction, TextPart};
-use crate::navigation::{support, GodMode, Perspective};
+use super::super::super::{
+    tests, ActionButton, KnownWorkplacesRequested, OrganizerAction, TextPart,
+};
+use crate::navigation::{support, GodMode, Perspective, Place};
 use crate::observer::ObserverSession;
 use crate::organizer::{
     organize_cards, organize_sites, organizing_demand, presentation, workspace, workspace_copy,
@@ -197,6 +199,24 @@ fn organize(workplace: OrganizerStrikeTerms) -> OrganizerChoice {
 
 /// BESIDE's forecast, which the known view keeps until the workplace is investigated.
 const BESIDE_LOSS: &str = "the employer loses $0.55 for each $1 of pay the strikers give up";
+
+#[test]
+fn a_request_for_the_workplaces_opens_the_ones_we_know_and_says_so_where_there_are_none() {
+    for (county, expected) in [
+        (
+            county(),
+            Place::Organizer(OrganizerInspector::OrganizeSites),
+        ),
+        (Vec::new(), Place::PRODUCTION),
+    ] {
+        let mut app = as_player(fixture(county));
+        support::show(&mut app, Place::MAP);
+        app.world_mut().trigger(KnownWorkplacesRequested);
+        app.update();
+        assert_eq!(support::position(&app).place(), Some(expected));
+        assert_eq!(support::refusals(&app), 0);
+    }
+}
 
 #[test]
 fn the_board_opens_where_to_organize_with_what_we_know_of_each_workplace_of_the_county() {

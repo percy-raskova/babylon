@@ -31,9 +31,9 @@ use crate::observer_controls::ControlAvailability;
 use crate::navigation::{Navigate, Navigation, Place, Reach, Screen};
 use crate::observer_ui::{ObserverCommand, ObserverFeedback, ObserverFrame, ObserverUiState};
 
-use crate::atlas::CountyAtlas;
+use crate::class_graph::read;
 use crate::game_dice::{self, NextDice};
-use crate::map::{SelectedCounty, UsState};
+use crate::map::UsState;
 use crate::map_economy_lens::{CycleDirection, MapLens, ScopeTransition};
 use crate::observer_audio::ObserverAudioSettings;
 use crate::observer_controls;
@@ -42,6 +42,7 @@ use crate::observer_ui::ProductionEvidenceOutcome;
 use crate::observer_ui::RoadLayer;
 use crate::organizer::qualification_input::{HandlerReceipt, PlayInterlock};
 use crate::organizer::{OrganizerClient, StatusDisposition};
+use crate::selection::Selection;
 use crate::ui::dossier_card::{
     ActiveCountyDossier, DossierCampaignId, DossierFetchState, DossierPageView, DossierRefresh,
 };
@@ -537,8 +538,7 @@ pub(crate) fn next_response(
 pub(crate) struct CampaignReset<'w> {
     preference: Option<Res<'w, ContinuationPreference>>,
     organizer: Option<ResMut<'w, OrganizerClient>>,
-    atlas: Option<Res<'w, CountyAtlas>>,
-    selected: Option<ResMut<'w, SelectedCounty>>,
+    selected: Option<ResMut<'w, Selection>>,
     frame: Option<ResMut<'w, ObserverFrame>>,
     pending: Option<ResMut<'w, PendingObservation>>,
     campaign: Option<ResMut<'w, DossierCampaignId>>,
@@ -800,8 +800,8 @@ pub(crate) fn admit_campaign(
     state.set_organizer_control_pending(organizer);
     if organizer {
         state.set_perspective(Perspective::PlayerKnowledge);
-        if let (Some(atlas), Some(selected)) = (&reset.atlas, &mut reset.selected) {
-            selected.0 = atlas.index_of_fips("26163");
+        if let Some(selected) = &mut reset.selected {
+            selected.stand_in(Some(read::wayne()));
         }
         reset.organizer()?.admitted(*state.campaign.as_uuid());
         reset.show(Place::ORGANIZER);
@@ -1057,16 +1057,14 @@ pub(crate) struct CommandContext<'w> {
     feedback: ResMut<'w, ObserverFeedback>,
     time: Res<'w, Time>,
     navigate: MessageWriter<'w, Navigate>,
-    atlas: Option<Res<'w, CountyAtlas>>,
-    selected: Option<Res<'w, SelectedCounty>>,
+    selected: Option<Res<'w, Selection>>,
     dice: Option<ResMut<'w, NextDice>>,
 }
 
 impl CommandContext<'_> {
     /// The state of the selected county.
     fn selected_state(&self) -> Option<UsState> {
-        let county = self.selected.as_ref()?.0?;
-        UsState::of_county(self.atlas.as_ref()?.county(county)?.fips)
+        UsState::of_county(self.selected.as_ref()?.county()?.as_str())
     }
 }
 

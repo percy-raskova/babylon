@@ -1,0 +1,37 @@
+ADR577_the_full_view_keeps_a_year_of_turns:
+  status: accepted
+  date: '2026-12-30'
+  title: The full view of each of the last thirteen turns stays saved, so a turn back opens as fast as the newest
+  issue: PER-425
+  evidence_class: Designed (how many turns keep a copy is a design number; no rule and no number of the game changes)
+  authority:
+    - >-
+      Director, 2026-12-30: "I'd really like to focus in on the Bevy UI making
+      it all unified, connected, well architecdted".
+    - ADR399 for the saved view, whose R4 this amends.
+  context: |
+    ADR399 keeps the view of a campaign's newest turn. One turn back, the full
+    view had to be read out of the save again. In a national game at turn 23
+    the newest turn opened in 2.5 to 4 seconds and the one before it in 95 to
+    148. The strip of share prices, the topology and the map are each read
+    against the turn before, so that wait stood in the way of every comparison.
+  decision: |
+    P1. THIRTEEN TURNS KEEP THEIR VIEW in the campaign played last, a year, as
+    long as the save keeps who paid whom. The other three campaigns that keep
+    a view keep their newest.
+
+    P2. NOTHING ELSE CHANGES. A view is still a copy, checked against the save
+    before it's used, and an older turn is still read from the save.
+  alternatives_rejected:
+    - >-
+      Every turn: 260 of them would take about 30 GB beside a save of about the
+      same size.
+    - >-
+      Making an older view again when it's asked for and keeping that: the
+      first look back is the one that waits.
+  consequences: |
+    A national view is about 90 to 120 MB, so a campaign's year takes up to
+    1.6 GB of the cache folder instead of 120 MB. No memory is held for it. A
+    game saved before this version has its older views from the next turn on.
+  verification: |
+    `the_campaign_played_last_keeps_a_year_and_a_few_others_their_newest_view`.

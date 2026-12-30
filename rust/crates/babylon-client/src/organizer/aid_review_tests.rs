@@ -48,12 +48,8 @@ fn aid_map_frames_the_disclosed_counties_and_opens_the_selected_recipients_offer
         Destination::Subject(OrganizerSubject::AidPartner(recipient)),
     ));
     ordinary(&mut app, marker);
-    let cook = app
-        .world()
-        .resource::<CountyAtlas>()
-        .index_of_fips("17031")
-        .expect("Cook County in atlas");
-    assert_eq!(app.world().resource::<SelectedCounty>().0, Some(cook));
+    let cook = selection::support::county("17031");
+    assert_eq!(app.world().resource::<Selection>().county(), Some(cook));
     assert_eq!(app.world().resource::<Framed>().0[1], ["17031"]);
     assert_eq!(
         app.world().resource::<OrganizerClient>().choice(),

@@ -183,7 +183,7 @@ fn masthead(root: &mut ChildSpawnerCommands) {
                 ));
             super::processing_feedback::spawn(row);
             crate::production::button(row, "World", ProductionCommand::Map);
-            crate::production::button(row, "Evidence", ProductionCommand::Open);
+            crate::production::button(row, crate::production::OPEN_LABEL, ProductionCommand::Open);
             crate::observer_ui::button(row, crate::classes::OPEN_LABEL, ObserverCommand::Classes);
             crate::observer_ui::button(
                 row,

@@ -935,7 +935,7 @@ fn ordered(
     if call && env::<u64>("PLAY_NO_STRIKES").is_some() {
         return None;
     }
-    admit(live, choice)
+    admit(live, choice, None)
         .map(|accepted| (accepted, "as the other game"))
         .map_err(|error| say(&format!("CANNOT FOLLOW {period}: {choice:?}: {error}")))
         .ok()

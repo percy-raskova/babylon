@@ -28,6 +28,13 @@ mod counties;
 pub use class_graph::rent_history::{
     CountyRentCache, RentHistory as CountyRentHistory, RentHours as CountyRentHours,
 };
+#[cfg(test)]
+pub(crate) use class_graph::social_graph;
+pub use class_graph::social_graph::{
+    ActKind, ActPart, CrewSide, Figure, FigureBook, FigureUnit, PullSource, SocialAct, SocialCrew,
+    SocialGraph, SocialGroup, SocialMovement, SocialPlace, SocialPull, SocialTie, SocialTransfer,
+    TieEnd, TieKind,
+};
 pub use class_graph::{
     ClassLink, ClassLinkTarget, ClassNode, ClassOrientation, ClassRelation, ClassSurvival,
     CountyClassGraph, HouseholdGroup, HouseholdTie, MovementStanding, OtherOwners, OwnerNode,

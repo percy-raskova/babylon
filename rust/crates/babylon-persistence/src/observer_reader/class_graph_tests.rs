@@ -13,11 +13,11 @@ use std::collections::BTreeMap;
 
 const MILLION: f64 = 1_000_000.0;
 
-fn wayne() -> CountyGeoid {
+pub(super) fn wayne() -> CountyGeoid {
     CountyGeoid::try_from("26163").expect("a county of Michigan")
 }
 
-fn values(fields: &[(&str, f64)]) -> BTreeMap<String, u64> {
+pub(super) fn values(fields: &[(&str, f64)]) -> BTreeMap<String, u64> {
     fields
         .iter()
         .map(|(field, value)| ((*field).to_owned(), value.to_bits()))
@@ -33,7 +33,7 @@ const MONEY: [&str; 4] = [
 ];
 
 /// A stored membership: its money on the exact lane and its other amounts as binary64 bits.
-fn member(name: &str, fields: &[(&str, f64)]) -> StoredMember {
+pub(super) fn member(name: &str, fields: &[(&str, f64)]) -> StoredMember {
     let (money, counts): (Vec<_>, Vec<_>) = fields
         .iter()
         .copied()
@@ -95,7 +95,7 @@ fn class_edge(relation: ClassRelation, members: Vec<StoredMember>) -> StoredHype
 }
 
 /// Six class hyperedges over three households; `amounts` names the nonzero memberships.
-fn classes(amounts: &[(ClassRelation, &str, [f64; 4])]) -> Vec<StoredHyperedge> {
+pub(super) fn classes(amounts: &[(ClassRelation, &str, [f64; 4])]) -> Vec<StoredHyperedge> {
     ClassRelation::ALL
         .into_iter()
         .map(|relation| {
@@ -114,12 +114,12 @@ fn classes(amounts: &[(ClassRelation, &str, [f64; 4])]) -> Vec<StoredHyperedge> 
         .collect()
 }
 
-fn anchor(name: &str) -> StoredMember {
+pub(super) fn anchor(name: &str) -> StoredMember {
     member(name, &[])
 }
 
 /// A workforce membership: employed, left out of the transfer, hours, then wages.
-fn worker(name: &str, amounts: [f64; 4]) -> StoredMember {
+pub(super) fn worker(name: &str, amounts: [f64; 4]) -> StoredMember {
     member(
         name,
         &[
@@ -131,7 +131,7 @@ fn worker(name: &str, amounts: [f64; 4]) -> StoredMember {
     )
 }
 
-fn workforce(workplace: &str, members: Vec<StoredMember>) -> StoredHyperedge {
+pub(super) fn workforce(workplace: &str, members: Vec<StoredMember>) -> StoredHyperedge {
     let mut all = vec![anchor(workplace)];
     all.extend(members);
     StoredHyperedge {
@@ -141,7 +141,7 @@ fn workforce(workplace: &str, members: Vec<StoredMember>) -> StoredHyperedge {
     }
 }
 
-fn owners(company: &str, claimants: &[(&str, f64)]) -> StoredHyperedge {
+pub(super) fn owners(company: &str, claimants: &[(&str, f64)]) -> StoredHyperedge {
     let mut members = vec![anchor(company)];
     members.extend(
         claimants
@@ -185,7 +185,7 @@ fn workplaces() -> BTreeMap<&'static str, (EconomicFunction, WorkplacePlacement)
     ])
 }
 
-fn stored() -> StoredClassGraph {
+pub(super) fn stored() -> StoredClassGraph {
     let mut owner_edges: Vec<StoredHyperedge> = (0..10_u8)
         .map(|index| {
             let paid = f64::from(index + 1) * MILLION;
@@ -661,7 +661,7 @@ fn a_named_owner_takes_the_label_of_its_company_in_the_roster() {
 }
 
 /// Stored hours of each class body of Wayne.
-fn rents(amounts: [f64; 6]) -> BTreeMap<String, u64> {
+pub(super) fn rents(amounts: [f64; 6]) -> BTreeMap<String, u64> {
     ClassRelation::ALL
         .into_iter()
         .zip(amounts)
@@ -846,7 +846,7 @@ fn the_public_reading_refuses_what_the_full_reading_refuses() {
 }
 
 /// Write how each membership's persons lean, as `[liberal, revolutionary, fascist, stranded]` of its persons.
-fn lean(stored: &mut StoredClassGraph, by_household: impl Fn(&str, f64) -> [f64; 4]) {
+pub(super) fn lean(stored: &mut StoredClassGraph, by_household: impl Fn(&str, f64) -> [f64; 4]) {
     for member in stored.classes.iter_mut().flat_map(|edge| &mut edge.members) {
         let persons = f64::from_bits(member.values["class/persons"]);
         for (field, count) in super::LEANINGS
@@ -967,7 +967,7 @@ fn weighed_body(base: i128, movement: f64, before: bool) -> StoredBody {
 }
 
 /// Every class body of Wayne, the labour aristocracy's with no period before.
-fn weighed_bodies() -> BTreeMap<String, StoredBody> {
+pub(super) fn weighed_bodies() -> BTreeMap<String, StoredBody> {
     ClassRelation::ALL
         .into_iter()
         .map(|relation| {

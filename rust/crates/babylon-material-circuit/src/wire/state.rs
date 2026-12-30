@@ -32,8 +32,7 @@ pub const MATERIAL_CIRCUIT_STATE_DOMAIN_BYTES: &[u8] = b"babylon.material-circui
 
 /// SHA-256 of the current language-neutral material circuit contract source.
 pub const MATERIAL_CIRCUIT_SOURCE_SHA256: [u8; 32] = [
-    167, 169, 170, 48, 52, 79, 251, 87, 245, 160, 32, 44, 62, 203, 38, 238, 50, 216, 191, 14, 213,
-    88, 51, 226, 182, 186, 144, 89, 203, 76, 249, 0,
+    167, 169, 170, 48, 52, 79, 251, 87, 245, 160, 32, 44, 62, 203, 38, 238, 50, 216, 191, 14, 213, 88, 51, 226, 182, 186, 144, 89, 203, 76, 249, 0,
 ];
 
 /// Published schema version of one canonical material-circuit state frame.
@@ -815,6 +814,7 @@ fn encode_canonical_state(
             }
         })?;
     }
+    // The share market is the frame's last tail, after every other.
     if let Some(market) = canonical.share_market() {
         super::share_market::append(&mut output, market)?;
     }

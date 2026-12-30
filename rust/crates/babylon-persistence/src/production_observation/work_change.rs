@@ -56,7 +56,7 @@ struct People {
     close: u64,
     /// Taken on from the people looking for work at the workplace itself.
     hired: u64,
-    /// Taken on from the people looking for work at other workplaces of the place, once those had no work for them.
+    /// Taken on from the people looking for work at other workplaces, here or where they live (ADR550).
     arrived: u64,
     let_go: u64,
     /// At work at the open and gone from the living before the staffing decision.
@@ -145,7 +145,7 @@ fn flows(people: People) -> String {
         (people.hired, "hired where they were looking for work"),
         (
             people.arrived,
-            "hired by another workplace in the same county",
+            "hired from those looking at other workplaces",
         ),
         (people.let_go, "let go"),
         (people.died, "died"),

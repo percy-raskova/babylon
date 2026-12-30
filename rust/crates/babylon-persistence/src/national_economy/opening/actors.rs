@@ -51,7 +51,7 @@ fn workplace_label(
             ResidentWorkplaceSource::Representative(key) => match key.position {
                 ReservePosition::NoLaborForce => ", where nobody works",
                 ReservePosition::BelowCellReserveRate => ", where fewer are out of work",
-                ReservePosition::AtCellReserveRate => "",
+                ReservePosition::AtCellReserveRate | ReservePosition::WholeCell => "",
                 ReservePosition::AboveCellReserveRate => ", where more are out of work",
             },
             _ => "",

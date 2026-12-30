@@ -2578,22 +2578,22 @@ fn the_twelve_trades_sizes() {
     assert_eq!(sizes.places_with_households, 187);
     assert_eq!(
         sizes.workplaces_by_scope,
-        BTreeMap::from([("dependency", 60), ("domestic", 5050), ("foreign", 144)])
+        BTreeMap::from([("dependency", 95), ("domestic", 5619), ("foreign", 228)])
     );
     assert_eq!(
         sizes.household_accounts_by_scope,
         BTreeMap::from([("dependency", 5), ("domestic", 1126), ("foreign", 12)])
     );
-    assert_eq!(sizes.pools, 5254);
-    assert_eq!(sizes.members, 44276);
-    assert_eq!(sizes.employment_terms, 44276);
-    assert_eq!(sizes.member_labor_rows, 44276);
-    assert_eq!(sizes.offers_goods, 2902);
+    assert_eq!(sizes.pools, 5942);
+    assert_eq!(sizes.members, 48698);
+    assert_eq!(sizes.employment_terms, 48698);
+    assert_eq!(sizes.member_labor_rows, 48698);
+    assert_eq!(sizes.offers_goods, 4192);
     assert_eq!(sizes.offers_services, 3556);
-    assert_eq!(sizes.market_rows_at_most, 9360);
-    assert_eq!(sizes.members_outside_their_place, 29327);
-    assert_eq!(sizes.seeker_rows, 30498);
-    assert_eq!(sizes.members_with_seekers, 59825);
+    assert_eq!(sizes.market_rows_at_most, 11940);
+    assert_eq!(sizes.members_outside_their_place, 32168);
+    assert_eq!(sizes.seeker_rows, 34039);
+    assert_eq!(sizes.members_with_seekers, 66207);
 }
 
 /// The twelve trades open on the bench: the baseline closes one period under the scenario's own policy,
@@ -2688,7 +2688,7 @@ fn the_opening_names_every_band() {
     );
     // Wayne's average hourly pay by band, in millionths of a dollar: the wage bill over the band's waged
     // persons and hours a person, rounded down.
-    assert_eq!((owners, forty, half), (51_855_017, 43_998_413, 28_104_554));
+    assert_eq!((owners, forty, half), (51_962_116, 43_981_542, 28_104_521));
     assert!(
         owners >= forty,
         "owners {owners} under the better-paid forty {forty}"
@@ -3641,7 +3641,7 @@ fn with_sites_asked(defines: Vec<u8>) -> Vec<u8> {
         return defines;
     };
     let mut defines = String::from_utf8(defines).expect("the game's defines are text");
-    let rows = ["site_mines", "site_factories"];
+    let rows = ["site_mines", "site_chips", "site_factories"];
     let turns: Vec<&str> = asked.split(',').collect();
     for (at, row) in rows.into_iter().enumerate() {
         let header = format!("[pace.{row}]\n");
@@ -3967,8 +3967,8 @@ fn a_buyer_at_home_has_ways_to_its_nearest_makers() {
     );
     assert_eq!(
         buyers.len(),
-        4,
-        "materials, resources, food and consumer goods"
+        11,
+        "materials, resources, food, consumer goods, cars and the six goods of one material"
     );
     assert!(of_shops > 1_700, "{of_shops} goods of shops");
     assert!(full * 100 > count(&buyers) * 95, "{full} have eight makers");
@@ -4422,7 +4422,7 @@ fn the_setting_writes_the_seekers_the_bench_makes() {
         .map(|pool| pool.members.len())
         .sum();
     println!("SEEKERS members without {without}, with {with}");
-    assert_eq!((without, with), (44_276, 59_825));
+    assert_eq!((without, with), (48_698, 66_207));
     assert_eq!(members_of(own.members()), with);
     assert_eq!(
         adjusted.employment.len(),
@@ -5160,8 +5160,8 @@ fn with_table(table: &str) -> Result<CapturedEconomicCatalog, String> {
         .map_err(|error| format!("{error:?}"))
 }
 
-/// The twelve trades' recipe ids run from 1 to this; a template above it is a paced site's own.
-const TRADES: u16 = 12;
+/// The trades' recipe ids run from 1 to this; a template above it is a paced site's own.
+const TRADES: u16 = 19;
 
 /// Task 13: the country compiled with a table made up from its own opening. The opening compiles and validates,
 /// every key's weights sum to 1,000,000,000,000, every reach row equals the engine's `seller_reach` (at the
@@ -5380,10 +5380,13 @@ fn a_table_that_does_not_fit_the_opening_is_refused() {
 /// those 17, and in the ids of the two aid mandates, which are made from the settings file's hash, so the two change
 /// places. Nothing else moved: staffing is the same to the byte. The commit before still gives the digests that
 /// stood here in its own branch.
+/// Copper and then chips as trades of their own (D261229-copper-is-a-trade-of-its-own,
+/// D261229-chips-are-a-trade-of-their-own), and iron, steel, cars, lithium and cobalt beside them
+/// (D261230-iron-steel-and-car-plants-stand-apart, D261230-lithium-and-cobalt-stand-apart), then moved both.
 const DEALT_OPENING_CATALOG_DIGEST: &str =
-    "eef6bebfaeb5ceac9a64bff15a036449f16df7232794cc6f2a535aaa7fcfbae5";
+    "2657fea026efbe56e756c0b89a13434d3b95490b02c6f3cc470e0c5d8ff66211";
 const DEALT_OPENING_FOUNDATION_DIGEST: &str =
-    "8363fd5b57705133dc5d7ec7e9294619b1ac0eea0731cb725ed3485f8d575bca";
+    "6b7c5b5abb0b1ff9b371f18acec65663a884c1888675d6e6758ac34fb5ea68bc";
 
 /// Task 13, step 1: a side file with no demand row compiles every byte of Task 12's opening, catalog and state.
 #[test]
@@ -5567,11 +5570,11 @@ fn a_cash_table_that_does_not_fit_the_opening_is_refused_by_name() {
 
 /// The sha256 of the committed side file's text, as the census pins its text (`national_opening_census.rs`). The
 /// recorder writes the file; record it again, and this pin with it, whenever the numbers change.
-const DEMAND_TEXT_SHA256: &str = "0291776ae50befd117470d27b6efaacba0f897ac1575f79ab6ac487ad604bb34";
+const DEMAND_TEXT_SHA256: &str = "0ee9de77ed3668643e7b0c68a0947e881be7349e7b6cd69a628e51d3b2c0fd01";
 
 /// The sha256 of the game's own side file's text, pinned as the rebuilt country's is.
 const GAME_DEMAND_TEXT_SHA256: &str =
-    "4572af3a863d298da3b7f412e2156a0d0c31b221fff16af7a1be661d0c0fecf2";
+    "a4fecfb9ee09964f9c138408d2de1bc43669fc4fbfa14a3c71742cca099c17c9";
 
 /// The side file of the country a new national game plays (ADR373).
 const OPENING_GAME: &[u8] =
@@ -5899,7 +5902,7 @@ fn cash_rows_of(
 /// compiles the switch alone. Round `k` compiles the mean of the tables so far and the mean of the money each
 /// household opened with and was paid at the last close; a round is still when the counties' totals of each product
 /// and the counties' households' money, and those of the places abroad, move less than 5,000 parts in a million. It
-/// rests after two still rounds in a row, at most 40 rounds after the first, and writes the second still round's
+/// rests after two still rounds in a row, at most 120 rounds after the first, and writes the second still round's
 /// text. Run it once, by name, in the background.
 #[test]
 #[ignore = "writes content/scenarios/national-rebuilt/opening-custom.toml; run once, by name"]

@@ -1,0 +1,399 @@
+{
+  "contract": "NationalCarvedAccountsV1",
+  "issue": "PER-405",
+  "evidence_class": "Derived",
+  "note": "How a trade of its own comes out of the twelve-trade accounts. The 2024 summary table has no line for copper, chips, iron ore, steel, lithium or cobalt, and it holds cars with other goods; the 2017 detail table tells them apart. Its shares are carried to 2024 by published growth: price and tonnage where the Geological Survey counts them, else dollars. The trades are taken out in the order they stand here, since steel is bought by cars and iron ore by steel.",
+  "sources": {
+    "detail_2017": "U.S. Bureau of Economic Analysis, 2017 benchmark input-output accounts, use table after redefinitions, producers' prices, and import matrix after redefinitions, 402 industries. U.S. government work, public domain.",
+    "survey_2024": "U.S. Geological Survey, Mineral Commodity Summaries 2026, Copper: 2024 apparent consumption, producer price and net import reliance. U.S. government work, public domain.",
+    "survey_2017": "U.S. Geological Survey, Mineral Commodity Summaries 2022, Copper: 2017 apparent consumption and producer price. U.S. government work, public domain.",
+    "origins_2024": "U.S. Census Bureau, 2024 U.S. imports for consumption by end-use code 14220 (copper) and country, as the project's ledger of 24 December 2026 holds them. U.S. government work, public domain.",
+    "trade_2017_2024": "U.S. Census Bureau, U.S. imports and exports by 5-digit end-use code, 2017 and 2024: 21320 (semiconductors); 30000 to 30230 but tires (cars, trucks and parts). U.S. government work, public domain. Only the growth is read: a code is wider than the makers' own.",
+    "output_2017_2024": "U.S. Bureau of Labor Statistics, Quarterly Census of Employment and Wages, private payroll of 334413, 2017 and 2024, as the project's release ci-data-v8 holds it. U.S. government work, public domain.",
+    "chip_buyers_2024": "Semiconductor Industry Association, 2025 Factbook, sales by end use in 2024 (World Semiconductor Trade Statistics). Six figures are used with the source named, nothing of the text.",
+    "supply_2017": "U.S. Bureau of Economic Analysis, 2017 benchmark supply and use tables, 402 industries: margins and duties of cars, steel and ore, and what their makers buy at purchasers' prices. U.S. government work, public domain. The same bytes as the project's pinned detail tables.",
+    "steel_2017_2024": "U.S. Geological Survey, Mineral Commodity Summaries 2022 and 2026, Iron and steel: shipments, imports and exports of mill products and the producer price index. U.S. government work, public domain.",
+    "iron_ore_2024": "U.S. Geological Survey, Mineral Commodity Summaries 2026, Iron ore: 2024 shipments, imports, exports and the unit value at the mine. U.S. government work, public domain.",
+    "cars_2017_2024": "U.S. Bureau of Economic Analysis, gross output by industry, table TGO105-A as published on 23 December 2026: motor vehicles, bodies and trailers, and parts, 2017 and 2024. U.S. government work, public domain.",
+    "lithium_2024": "U.S. Geological Survey, Mineral Commodity Summaries 2026, Lithium: 2024 imports, exports and price of battery-grade carbonate. U.S. government work, public domain.",
+    "lithium_works_2018": "Albemarle Corporation, technical report on the Silver Peak operation, Exhibit 96.4 to its filing for 2024 with the Securities and Exchange Commission: about 6,500 tonnes of lithium carbonate in 2018. One figure is used with the source named.",
+    "cobalt_2024": "U.S. Geological Survey, Mineral Commodity Summaries 2026, Cobalt: 2024 imports, exports, secondary production and U.S. spot price. U.S. government work, public domain.",
+    "cobalt_uses_2023": "U.S. Geological Survey, Minerals Yearbook 2023, Cobalt: consumption by end use and imports by country. U.S. government work, public domain."
+  },
+  "carved": {
+    "cars": {
+      "sold_code": "3361MV",
+      "sales_note": "What car plants don't buy of one another. Parts go from one car plant to the next and are left out, those from abroad too.",
+      "trade_2017_usd_millions": {
+        "output": 577336,
+        "imports": 321772,
+        "exports": 102882
+      },
+      "growth_usd_millions": {
+        "output": {
+          "2017": 597171,
+          "2024": 786823
+        },
+        "imports": {
+          "2017": 346120,
+          "2024": 456234
+        },
+        "exports": {
+          "2017": 154464,
+          "2024": 169578
+        }
+      },
+      "supply_2017_usd_millions": {
+        "output_and_imports": 899107,
+        "trade_margins": 257114,
+        "transport_margins": 14709,
+        "import_duties": 4108,
+        "product_taxes": 31522,
+        "product_subsidies": 0
+      },
+      "buyers": [
+        "households"
+      ],
+      "buyer_weights": {
+        "households": 1
+      },
+      "buyers_note": "Designed. In 2017 households bought 350 billion dollars of cars, firms and governments 370, and 120 went abroad. A firm that can't get a truck puts it off and goes on working, but in the game a workplace that lacks something it buys stops. So the vehicles that firms buy stay inside the consumer goods they buy, and an equal value of what households buy is named cars. No trade's total costs move, and no office stops for want of a car. It makes a household's spending on cars about two and a half times what it is.",
+      "makers": {
+        "3361MV": {
+          "from": "consumer_goods",
+          "output": 578221,
+          "bought_inside": 172961,
+          "bought_inside_from_abroad": 47942,
+          "gross_operating_surplus": 80095,
+          "inputs": {
+            "manufacturing": 129020,
+            "capital_goods": 51869,
+            "business_services": 29727,
+            "consumer_goods": 10258,
+            "energy_utilities": 3899
+          }
+        }
+      },
+      "makers_note": "USD millions of 2017, at purchasers' prices. Purchases below one in a hundred of what the makers sell outside stay with the wider trade, but for power, which no plant runs without."
+    },
+    "steel": {
+      "sold_code": "331110",
+      "sales_note": "What steel mills and pipe, bar and wire makers don't buy of one another.",
+      "trade_2017_usd_millions": {
+        "output": 111220,
+        "imports": 37400,
+        "exports": 12251
+      },
+      "growth_index": {
+        "output": {
+          "2017": 15460500,
+          "2024": 22901700
+        },
+        "imports": {
+          "2017": 6484040,
+          "2024": 7624200
+        },
+        "exports": {
+          "2017": 1780300,
+          "2024": 2328000
+        }
+      },
+      "growth_note": "Mill products, thousand tonnes times the producer price index over ten: shipments 82.5 and 78.7 million tonnes, imports 34.6 and 26.2, exports 9.5 and 8.0; the index 187.4 and 291.0.",
+      "supply_2017_usd_millions": {
+        "output_and_imports": 148619,
+        "trade_margins": 15157,
+        "transport_margins": 6781,
+        "import_duties": 36,
+        "product_taxes": 929,
+        "product_subsidies": 0
+      },
+      "buyers": [
+        "capital_goods",
+        "cars"
+      ],
+      "buyer_weights": {
+        "capital_goods": 31844,
+        "cars": 19361
+      },
+      "buyers_note": "Designed. Makers of machines and car plants stand apart from workplaces that need no steel; metal shops share a trade with paper and plastics, and builders with landlords. So the steel that those buy stays inside the materials they buy, and an equal value of the materials of machine makers and car plants is named steel, split between the two as their own purchases of 2017 were. Much of it does reach them by way of the metal shops.",
+      "makers": {
+        "331110": {
+          "from": "manufacturing",
+          "output": 88108,
+          "bought_inside": 8165,
+          "bought_inside_from_abroad": 7204,
+          "gross_operating_surplus": 11070,
+          "inputs": {
+            "manufacturing": 9342,
+            "extraction": 6667,
+            "business_services": 3833,
+            "energy_utilities": 3344,
+            "capital_goods": 1321
+          },
+          "scrap": {
+            "manufacturing": 30485
+          }
+        },
+        "331200": {
+          "from": "manufacturing",
+          "output": 22941,
+          "bought_inside": 8073,
+          "bought_inside_from_abroad": 238,
+          "gross_operating_surplus": 1976,
+          "inputs": {
+            "manufacturing": 2256,
+            "business_services": 1140,
+            "energy_utilities": 467
+          },
+          "scrap": {
+            "manufacturing": 1830
+          }
+        }
+      },
+      "makers_note": "USD millions of 2017, at purchasers' prices. Purchases below one in a hundred of what the makers sell outside stay with the wider trade. The scrap the mills melt is offcuts and wrecks. The accounts give it a row that no trade sells, so here the metal shops of manufacturing sell it, out of what that trade buys of itself."
+    },
+    "iron_ore": {
+      "sold_code": "212210",
+      "sales_note": "Usable ore. All of it goes to steel: the Survey counts 98 in a hundred.",
+      "flows_2024_usd_thousands": {
+        "output": 4424420,
+        "imports": 310310,
+        "exports": 1051050
+      },
+      "flows_note": "44,200, 3,100 and 10,500 thousand tonnes at 100.10 dollars, the mines' own unit value of 2024.",
+      "supply_2017_usd_millions": {
+        "output_and_imports": 17430,
+        "trade_margins": 264,
+        "transport_margins": 2245,
+        "import_duties": 1,
+        "product_taxes": 377,
+        "product_subsidies": 0
+      },
+      "buyers": [
+        "steel"
+      ],
+      "buyer_weights": {
+        "steel": 1
+      },
+      "makers": {
+        "212210": {
+          "from": "extraction",
+          "output": 15624,
+          "bought_inside": 1727,
+          "bought_inside_from_abroad": 13,
+          "gross_operating_surplus": 3212,
+          "inputs": {
+            "energy_utilities": 2161,
+            "manufacturing": 1906,
+            "business_services": 1465,
+            "capital_goods": 930,
+            "consumer_goods": 249,
+            "construction_housing": 199,
+            "extraction": 186
+          }
+        }
+      },
+      "makers_note": "USD millions of 2017, at purchasers' prices, of the detail table's 2122A0: iron ore with gold, silver and other metal ores, which it doesn't tell apart. Only the mix is read; the size is the Survey's."
+    },
+    "copper": {
+      "sold_code": "331420",
+      "sales_note": "What copper's own makers don't buy from each other: copper mill products sold at home. Refined gold, silver, zinc and lead leave the same smelter code and are not counted as copper.",
+      "sales_2017_usd_millions": {
+        "business_services": 53,
+        "capital_goods": 6824,
+        "cars": 2990,
+        "construction_housing": 998,
+        "consumer_goods": 155,
+        "distribution_transport": 38,
+        "energy_utilities": 1,
+        "household_services": 36,
+        "leisure_hospitality": 44,
+        "manufacturing": 3507,
+        "public_provisioning": 210
+      },
+      "buyers": [
+        "capital_goods",
+        "cars"
+      ],
+      "buyers_note": "Designed. The makers of machines, wire, motors and electronics are copper's largest buyers, and car plants come next; both stand apart from workplaces that need none. The copper that the other trades buy stays inside the materials they buy, and an equal value of the materials of these two is named copper, so no trade's total costs move.",
+      "price_cents_per_pound": {
+        "2017": "285.4",
+        "2024": "431.8"
+      },
+      "apparent_consumption_kilotons": {
+        "2017": 1860,
+        "2024": 1860
+      },
+      "net_import_reliance_bps": 4500,
+      "makers": {
+        "212230": {
+          "from": "extraction",
+          "output": 12890,
+          "bought_inside": 352,
+          "bought_inside_from_abroad": 10,
+          "gross_operating_surplus": 4493,
+          "inputs": {
+            "extraction": 2279,
+            "energy_utilities": 739,
+            "manufacturing": 279,
+            "capital_goods": 280,
+            "construction_housing": 480,
+            "business_services": 1256
+          }
+        },
+        "331410": {
+          "from": "manufacturing",
+          "output": 10209,
+          "bought_inside": 4045,
+          "bought_inside_from_abroad": 6166,
+          "gross_operating_surplus": 2146,
+          "inputs": {
+            "extraction": 502,
+            "energy_utilities": 327,
+            "manufacturing": 656,
+            "capital_goods": 221,
+            "construction_housing": 44,
+            "business_services": 418
+          }
+        },
+        "331420": {
+          "from": "manufacturing",
+          "output": 21725,
+          "bought_inside": 12891,
+          "bought_inside_from_abroad": 891,
+          "gross_operating_surplus": 1156,
+          "inputs": {
+            "extraction": 23,
+            "energy_utilities": 203,
+            "manufacturing": 558,
+            "capital_goods": 194,
+            "construction_housing": 60,
+            "business_services": 536
+          }
+        }
+      },
+      "makers_note": "USD millions of 2017. `bought_inside_from_abroad` is by the product's code (ore, smelter metal, mill products), over all three makers together. Purchases below one in a hundred of what the makers sell outside stay with the wider trade."
+    },
+    "chips": {
+      "sold_code": "334413",
+      "sales_note": "Home output less what chip makers buy of one another. The 2017 table sends half of the chips to drug wholesalers and other leftovers, so its total stands and its buyers don't.",
+      "trade_2017_usd_millions": {
+        "output": 50455,
+        "imports": 30324,
+        "exports": 23058
+      },
+      "growth_usd_millions": {
+        "output": {
+          "2017": 27668,
+          "2024": 49420
+        },
+        "imports": {
+          "2017": 53780,
+          "2024": 81654
+        },
+        "exports": {
+          "2017": 47766,
+          "2024": 64953
+        }
+      },
+      "buyers": [
+        "capital_goods",
+        "cars"
+      ],
+      "buyer_weights": {
+        "capital_goods": 770,
+        "cars": 127
+      },
+      "buyers_note": "Designed. Makers of machines and electronics take 77 of every hundred chips in the world (computers 34.9, communications 33.0, industry 8.4, government 1.0) and cars 12.7. The 9.9 of consumer goods stay with these two, since makers of televisions share a trade with clothes, and a chip shortage must not stop a clothes maker.",
+      "makers": {
+        "334413": {
+          "from": "capital_goods",
+          "output": 50933,
+          "bought_inside": 4176,
+          "bought_inside_from_abroad": 2007,
+          "gross_operating_surplus": 19968,
+          "inputs": {
+            "energy_utilities": 1293,
+            "manufacturing": 2703,
+            "capital_goods": 807,
+            "business_services": 1174
+          }
+        }
+      },
+      "makers_note": "USD millions of 2017. Purchases below one in a hundred of what the makers sell outside stay with the wider trade.",
+      "growth_note": "Output grows as the chip makers' own payroll did. The growth of all computers and electronics (x1.16) would leave less than the payroll itself to pay it with."
+    },
+    "lithium": {
+      "sold_code": "212390",
+      "sold_among": "manufacturing",
+      "sold_note": "The accounts count lithium carbonate, the works' own and what comes in, with chemicals, in manufacturing. The works' jobs and purchases stand in extraction and leave from there.",
+      "sales_note": "Lithium carbonate used in the country. The Survey withholds what the one works makes, so its output is the 6,500 tonnes that its owner reports for 2018. With the net imports that leaves 52 in a hundred bought abroad; the Survey says more than 50.",
+      "flows_2024_usd_thousands": {
+        "output": 76700,
+        "imports": 83539,
+        "exports": 0
+      },
+      "flows_note": "Net of exports, as copper is: 3,020 tonnes of lithium brought in and 1,690 sent out, 5.323 tonnes of carbonate to one of lithium, at 11,800 dollars a tonne of carbonate.",
+      "buyers": [
+        "cars"
+      ],
+      "buyer_weights": {
+        "cars": 1
+      },
+      "buyers_note": "Designed. Of the world's lithium 88 in a hundred goes into batteries, and no public count splits the country's own by buyer. Battery plants (335910) share a trade with makers of other goods, so the car plants buy the lithium themselves. Every car plant buys it, though 7 in a hundred new cars of 2024 ran on a battery alone (EPA, Automotive Trends): no county count tells those plants apart.",
+      "makers": {
+        "212390": {
+          "from": "extraction",
+          "output": 16764,
+          "bought_inside": 356,
+          "bought_inside_from_abroad": 39,
+          "gross_operating_surplus": 3553,
+          "inputs": {
+            "business_services": 3045,
+            "energy_utilities": 1267,
+            "manufacturing": 848,
+            "capital_goods": 662,
+            "construction_housing": 655,
+            "extraction": 368
+          }
+        }
+      },
+      "makers_note": "USD millions of 2017, producers' prices, of the detail table's 2123A0: every quarry and mine of nonmetallic minerals but stone. Only the mix is read; the size is the works' own. Their vehicles and steel stay with the wider trade."
+    },
+    "cobalt": {
+      "sold_code": "331492",
+      "sales_note": "Cobalt used in the country: what is recovered from scrap here and what comes in net of exports. The cobalt in the ore of Michigan's Eagle mine is sent abroad and is not counted.",
+      "flows_2024_usd_thousands": {
+        "output": 75792,
+        "imports": 218871,
+        "exports": 0
+      },
+      "flows_note": "Net of exports, as copper is: 10,800 tonnes in, 4,880 out, 2,050 from scrap, at 16.77 dollars a pound.",
+      "buyers": [
+        "capital_goods"
+      ],
+      "buyer_weights": {
+        "capital_goods": 1
+      },
+      "buyers_note": "Designed. In 2023 half of the country's cobalt went into superalloys, mainly for jet engines, 24 in a hundred into steels, other alloys and cutting tools, and 26 into chemicals and ceramics. No public figure shows how much goes into batteries. Makers of engines and machines stand apart, so they buy all of it.",
+      "makers": {
+        "331492": {
+          "from": "manufacturing",
+          "output": 13942,
+          "bought_inside": 622,
+          "bought_inside_from_abroad": 210,
+          "gross_operating_surplus": 2283,
+          "inputs": {
+            "business_services": 784,
+            "manufacturing": 376,
+            "energy_utilities": 222
+          },
+          "scrap": {
+            "manufacturing": 5754
+          }
+        }
+      },
+      "makers_note": "USD millions of 2017, producers' prices, of the detail table's 331490, which holds all rolling and alloying of nonferrous metals but copper and aluminum. Designed: the metal that it buys is scrap here, from the metal shops, since this maker only recovers."
+    }
+  }
+}

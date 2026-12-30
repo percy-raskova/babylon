@@ -208,6 +208,7 @@ fn a_region_is_decided_at_the_world_only_where_help_from_other_movements_changes
         holder: RegionHolder::RulersOnACut,
         hours_given: 10,
         hours_back: 5,
+        hours_beyond: 0,
         needs_unmet_bps: 0,
         movement_hours: 60,
         helped_hours: 0,

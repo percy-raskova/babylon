@@ -1,6 +1,8 @@
 //! Lays the head on its dark plate: the engraving, the eyes and the teeth over it, Φ in the great socket and between
 //! the teeth, and the words at its sides. A box over each part tells its figures.
 
+use std::cmp::Ordering;
+
 use babylon_interface::kit::card_table;
 use babylon_interface::kit::{
     ImperialRent, TooltipAnchor, TooltipBodyRequested, TooltipKey, TooltipSystems,
@@ -23,7 +25,7 @@ use crate::tooltip::{self, Composed, Span};
 
 /// Where the names of the row in the jaws are listed: the right end of the hours, the left end of the names, the
 /// height of the first and the step to the next.
-const LIST: (f32, f32, f32, f32) = (1068.0, 1080.0, 262.0, 22.0);
+const LIST: (f32, f32, f32, f32) = (1068.0, 1080.0, 330.0, 22.0);
 /// How wide the plate may be, in hundredths of the window's height, so that the whole head is seen at once.
 const HIGHEST: f32 = 172.0;
 /// The width of a line round an eye.
@@ -37,8 +39,9 @@ const HERE: &str = "here";
 const THIRD: &str = "third";
 const CROWN: &str = "crown/";
 const GRIP: &str = "grip/";
+const RIVAL: &str = "rival/";
 const UPPER: &str = "upper/";
-const LOWER: &str = "lower";
+const LOWER: &str = "lower/";
 
 /// What the plate is printed with.
 #[derive(Clone, Copy)]
@@ -85,8 +88,9 @@ impl Press<'_> {
         self.words(plate, room, style, Justify::Center, words);
     }
 
-    /// A small eye: gold on the crown, red between the jaws. Its pupil is what comes back of an hour worked, and its ring
-    /// that hour. A country that has broken away leaves its place in the mouth empty.
+    /// A small eye: gold on the crown, red between the jaws, bone outside the head. Its ring is the hours given, the
+    /// light in it what comes back of them, and the light round it what some get beyond their own. A country that has
+    /// broken away leaves its place in the mouth empty.
     fn eye(self, plate: &mut ChildSpawnerCommands, eye: &Eye, iris: ColorToken, free: bool) {
         let dark = ColorToken::Field;
         let (white, ring, pupil) = (eye.white, eye.ring, eye.pupil);
@@ -96,7 +100,12 @@ impl Press<'_> {
             vec![(white, iris), (white - EDGE, dark)]
         };
         if !free {
-            spots.extend([(ring, ColorToken::Ink), (ring - EDGE, dark), (pupil, iris)]);
+            spots.extend([
+                (eye.past, iris),
+                (ring, ColorToken::Ink),
+                (ring - EDGE, dark),
+                (pupil.min(ring - EDGE), iris),
+            ]);
         }
         for (radius, ink) in spots {
             let room = Rect::from_center_half_size(eye.middle, Vec2::splat(radius));
@@ -117,7 +126,7 @@ impl Press<'_> {
             card_table::on_sheet(PLATE, room),
             ImperialRent {
                 worked: sight.given,
-                worth: sight.back,
+                worth: sight.worth(),
                 bright,
                 lost,
             },
@@ -141,9 +150,9 @@ impl Press<'_> {
             let mut print = self.prints.tooth(match tooth.kind {
                 ToothKind::Abroad => ToothPrint::Hatched,
                 ToothKind::Here => ToothPrint::Bone,
-                ToothKind::Got => ToothPrint::Gold,
+                ToothKind::Got | ToothKind::GotAbroad => ToothPrint::Gold,
             });
-            print.flip_y = tooth.kind == ToothKind::Got;
+            print.flip_y = matches!(tooth.kind, ToothKind::Got | ToothKind::GotAbroad);
             plate.spawn((
                 card_table::on_sheet(PLATE, set.place),
                 print,
@@ -185,7 +194,7 @@ impl Press<'_> {
                 Rect::new(243.0, 642.0, 1083.0, 682.0),
                 Justify::Center,
                 (TypeStyle::Caption, ColorToken::InkMuted),
-                "Abroad the light stops at the ring, because nobody there is counted for more hours than they give. So what people in the other rich countries take isn't in the lower jaw yet, and the jaws don't show who gets the rest.",
+                "The jaws don't hold the same. China and Russia stand outside them, and the world's average pay also counts the hours of people who work for themselves and of homes where nobody has a job. What owners keep is in neither jaw.",
             ),
         ] {
             self.words(plate, room, style, side, words);
@@ -206,8 +215,14 @@ impl Press<'_> {
             let far = near + side * f32::from(letters).mul_add(7.0, 10.0);
             // The words stand by the eye's upper side, but never past the head of the plate.
             let line = (eye.middle.y - eye.white - 2.0).max(38.0);
-            let slip = Rect::new(near.min(far), line - LINE, near.max(far), line + LINE);
-            self.slip(plate, slip, strong, &sight.name);
+            let row = |line: f32| Rect::new(near.min(far), line - LINE, near.max(far), line + LINE);
+            self.slip(plate, row(line), strong, &sight.name);
+            self.slip(
+                plate,
+                row(line + 2.0 * LINE),
+                toward(sight),
+                &reading::phi(sight),
+            );
         }
         let (great, bitten) = places::signs();
         let mut here = format!("{}\nΦ {}", head.here.name, reading::hours(head.rent));
@@ -244,12 +259,11 @@ impl Press<'_> {
         );
         for (sight, eye) in head.grip.iter().zip(&eyes.grip) {
             let row = |from: f32, to: f32| Rect::new(from, line - LINE, to, line + LINE);
-            let (told, ink) = if sight.free.is_some() {
-                ("free".into(), ColorToken::Gold)
+            let (told, style) = if sight.free.is_some() {
+                ("free".into(), (TypeStyle::BodySmStrong, ColorToken::Gold))
             } else {
-                (reading::phi(sight), ColorToken::CrimsonInk)
+                (reading::phi(sight), toward(sight))
             };
-            let style = (TypeStyle::BodySmStrong, ink);
             let figure = row(hours_end - 70.0, hours_end);
             self.words(plate, figure, style, Justify::Right, &told);
             let name = row(names_start, PLATE.x - 24.0);
@@ -263,18 +277,56 @@ impl Press<'_> {
         }
     }
 
+    /// The rivals, outside the head: what they are, and the hours that some there give and others get.
+    fn rivals(self, plate: &mut ChildSpawnerCommands, head: &Head, eyes: &Eyes) {
+        let muted = (TypeStyle::Caption, ColorToken::InkMuted);
+        let strong = (TypeStyle::BodySmStrong, ColorToken::Ink);
+        let heading = (TypeStyle::Nameplate, ColorToken::Ink);
+        let edge = PLATE.x - 24.0;
+        for (room, style, words) in [
+            (Rect::new(1048.0, 466.0, edge, 486.0), heading, "The rivals"),
+            (
+                Rect::new(1048.0, 488.0, edge, 524.0),
+                muted,
+                "They make machines and keep their own profit, so they stand outside the beast.",
+            ),
+        ] {
+            self.words(plate, room, style, Justify::Left, words);
+        }
+        for (sight, eye) in head.rivals.iter().zip(&eyes.rivals) {
+            self.eye(plate, eye, ColorToken::InkMuted, sight.free.is_some());
+            let (left, middle) = (eye.middle.x + 32.0, eye.middle.y);
+            let sides = format!(
+                "Some give {},\nothers take {}",
+                reading::hours(sight.short()),
+                reading::hours(sight.beyond)
+            );
+            for (room, style, words) in [
+                (
+                    Rect::new(left, middle - 28.0, left + 52.0, middle - 8.0),
+                    strong,
+                    sight.name.as_str(),
+                ),
+                (
+                    Rect::new(left + 54.0, middle - 28.0, edge, middle - 8.0),
+                    toward(sight),
+                    &reading::phi(sight),
+                ),
+                (
+                    Rect::new(left, middle - 8.0, edge, middle + 28.0),
+                    muted,
+                    &sides,
+                ),
+            ] {
+                self.words(plate, room, style, Justify::Left, words);
+            }
+        }
+    }
+
     /// What each jaw holds, beside it.
     fn jaws(self, plate: &mut ChildSpawnerCommands, head: &Head) {
         let strong = (TypeStyle::BodySmStrong, ColorToken::Ink);
         let heading = (TypeStyle::Nameplate, ColorToken::CrimsonInk);
-        let of = |jaw: &[Tooth], kind| {
-            reading::hours(
-                jaw.iter()
-                    .filter(|tooth| tooth.kind == kind)
-                    .map(|tooth| tooth.hours)
-                    .sum(),
-            )
-        };
         for (x, y, lines, style, words) in [
             (1048.0, 34.0, 1.0, heading, "The upper jaw gives".to_owned()),
             (
@@ -282,32 +334,56 @@ impl Press<'_> {
                 56.0,
                 2.0,
                 strong,
-                "People abroad, past what their pay brings back:".into(),
+                "People in the third world, past what their pay brings back:".into(),
             ),
+            (1048.0, 96.0, 1.0, strong, short(&head.grip)),
             (
                 1048.0,
-                98.0,
-                1.0,
+                122.0,
+                2.0,
                 strong,
-                of(&head.upper, ToothKind::Abroad),
+                "Some people in Canada, Japan and Europe:".into(),
             ),
+            (1048.0, 162.0, 1.0, strong, short(&head.crown)),
             (
                 1048.0,
-                126.0,
+                188.0,
                 2.0,
                 strong,
                 "People here who are paid less than they give:".into(),
             ),
-            (1048.0, 168.0, 1.0, strong, of(&head.upper, ToothKind::Here)),
-            (42.0, 338.0, 1.0, heading, "The lower jaw takes".into()),
+            (
+                1048.0,
+                228.0,
+                1.0,
+                strong,
+                reading::hours(head.here.short()),
+            ),
+            (42.0, 232.0, 1.0, heading, "The lower jaw takes".into()),
             (
                 42.0,
-                360.0,
+                254.0,
                 1.0,
                 strong,
                 "People here, past the hours they give:".into(),
             ),
-            (42.0, 382.0, 1.0, strong, of(&head.lower, ToothKind::Got)),
+            (42.0, 274.0, 1.0, strong, reading::hours(head.rent)),
+            (
+                42.0,
+                302.0,
+                1.0,
+                strong,
+                "People in Canada, Japan and Europe:".into(),
+            ),
+            (42.0, 322.0, 1.0, strong, beyond(&head.crown)),
+            (
+                42.0,
+                350.0,
+                1.0,
+                strong,
+                "Some people in the third world:".into(),
+            ),
+            (42.0, 370.0, 1.0, strong, beyond(&head.grip)),
         ] {
             let room = Rect::new(x, y, x + 252.0, y + lines * 2.0 * LINE);
             self.words(plate, room, style, Justify::Left, &words);
@@ -357,6 +433,7 @@ impl Press<'_> {
         self.sentence(plate);
         self.names(plate, head, &eyes);
         self.jaws(plate, head);
+        self.rivals(plate, head, &eyes);
         Self::boxes(plate, head, &eyes, (&upper, &lower));
     }
 
@@ -372,7 +449,11 @@ impl Press<'_> {
         if head.third.is_some() {
             Self::over(plate, bitten.inflate(-0.2 * bitten.width()), THIRD);
         }
-        for (row, part) in [(&eyes.crown, CROWN), (&eyes.grip, GRIP)] {
+        for (row, part) in [
+            (&eyes.crown, CROWN),
+            (&eyes.grip, GRIP),
+            (&eyes.rivals, RIVAL),
+        ] {
             for (at, eye) in row.iter().enumerate() {
                 let room = Rect::from_center_half_size(eye.middle, Vec2::splat(eye.white));
                 Self::over(plate, room, format!("{part}{at}"));
@@ -383,32 +464,77 @@ impl Press<'_> {
                 Self::over(plate, set.place, format!("{UPPER}{at}"));
             }
         }
-        for (tooth, set) in head.lower.iter().zip(lower) {
-            if tooth.hours > 0 {
-                Self::over(plate, set.place, LOWER);
-            }
+        for (at, set) in lower.iter().enumerate() {
+            Self::over(plate, set.place, format!("{LOWER}{at}"));
         }
     }
 }
 
-/// What the box over an eye abroad tells.
-fn abroad(sight: &Sight, period: u64) -> Composed {
-    let mut lines = vec![
-        format!(
-            "People there gave {} for their wages in period {period}, at work and at home.",
-            reading::hours(sight.given)
-        ),
-        if let Some(since) = sight.free {
-            format!("Its working people have held it since period {since}, and none of those hours come here.")
+/// What people of all of `places` give past what comes back.
+fn short(places: &[Sight]) -> String {
+    reading::hours(places.iter().map(Sight::short).sum())
+}
+
+/// What a jaw takes for all of `places`.
+fn beyond(places: &[Sight]) -> String {
+    reading::hours(places.iter().map(|sight| sight.beyond).sum())
+}
+
+/// How Φ of one hour is told: gold where these people get it, and red where it goes from them.
+fn toward(sight: &Sight) -> (TypeStyle, ColorToken) {
+    let ink = match reading::goes_to(sight) {
+        Ordering::Greater => ColorToken::Gold,
+        Ordering::Equal => ColorToken::Ink,
+        Ordering::Less => ColorToken::CrimsonInk,
+    };
+    (TypeStyle::BodySmStrong, ink)
+}
+
+/// Where an eye abroad stands, for its box.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Stands {
+    Crown,
+    Jaws,
+    Outside,
+}
+
+/// What the box over an eye abroad tells. An eye is an average, so the box says how much some gain and others lose.
+fn abroad(sight: &Sight, period: u64, stands: Stands) -> Composed {
+    let gave = format!(
+        "People there gave {} for their wages in period {period}, at work and at home.",
+        reading::hours(sight.given)
+    );
+    let mut lines = if let Some(since) = sight.free {
+        vec![
+            gave,
+            format!("Its working people have held it since period {since}, and none of those hours come here."),
+        ]
+    } else {
+        let worth = reading::worth_of_an_hour(sight);
+        let average = if reading::goes_to(sight) == Ordering::Equal {
+            format!("On the average, the pay of an hour is worth {worth}, so its figure reads 0.0. That isn't because nobody loses there: it hides two sides.")
         } else {
-            format!("Their pay brought back {}.", reading::hours(sight.back))
-        },
-    ];
-    if sight.free.is_none() {
-        lines.push(
-            "Nobody is counted for more than they gave, so what some there are paid past their hours isn't in it."
+            format!("On the average, the pay of an hour is worth {worth}. That hides two sides.")
+        };
+        vec![
+            gave,
+            average,
+            format!(
+                "Some don't get back {} of theirs. Others are paid for {} past those they give.",
+                reading::hours(sight.short()),
+                reading::hours(sight.beyond)
+            ),
+            "The game knows one average wage for each trade there, and spreads it as that trade's pay is spread here. So who is on which side is an estimate."
                 .into(),
-        );
+        ]
+    };
+    if stands == Stands::Outside {
+        lines.push("It makes its own machines, and its owners keep the profit. So it's a rival of the empire, and stands outside the beast.".into());
+    } else if stands == Stands::Jaws
+        && sight.free.is_none()
+        && reading::goes_to(sight) == Ordering::Equal
+    {
+        lines.push("It stays in the jaws, because rulers paid with a cut of what leaves still hold it. Its people can break it free.".into());
     }
     composed(&sight.name, lines)
 }
@@ -423,7 +549,7 @@ fn here(head: &Head) -> Composed {
         ),
         format!(
             "Their pay is worth {} at the world's average pay.",
-            reading::hours(head.here.back)
+            reading::hours(head.here.worth())
         ),
         format!(
             "Those who are paid for more than they give get {} past their own hours. That is Φ, imperial rent.",
@@ -442,7 +568,8 @@ fn here(head: &Head) -> Composed {
 
 fn tooth(tooth: &Tooth) -> Composed {
     let words = match tooth.kind {
-        ToothKind::Abroad => "that its people gave past what their pay brought back.",
+        ToothKind::Abroad => "that some of its people gave past what their pay brought back.",
+        ToothKind::GotAbroad => "that some of its people are paid for past the hours they give.",
         ToothKind::Here => "that people here gave past what their pay is worth: those who are paid less than they give.",
         ToothKind::Got => "that people here are paid for past the hours they give: Φ.",
     };
@@ -468,17 +595,29 @@ pub(super) fn told(key: &TooltipKey, head: &Head) -> Option<Composed> {
     let at = |prefix: &str| part.strip_prefix(prefix)?.parse::<usize>().ok();
     match part {
         HERE => return Some(here(head)),
-        THIRD => return head.third.as_ref().map(|third| abroad(third, head.period)),
-        LOWER => return head.lower.first().map(tooth),
+        THIRD => {
+            return head
+                .third
+                .as_ref()
+                .map(|third| abroad(third, head.period, Stands::Jaws))
+        }
         _ => {}
     }
-    if let Some(at) = at(UPPER) {
-        return head.upper.get(at).map(tooth);
+    for (jaw, prefix) in [(&head.upper, UPPER), (&head.lower, LOWER)] {
+        if let Some(at) = at(prefix) {
+            return jaw.get(at).map(tooth);
+        }
     }
-    let row = at(CROWN)
-        .map(|at| (&head.crown, at))
-        .or_else(|| at(GRIP).map(|at| (&head.grip, at)))?;
-    row.0.get(row.1).map(|sight| abroad(sight, head.period))
+    [
+        (CROWN, &head.crown, Stands::Crown),
+        (GRIP, &head.grip, Stands::Jaws),
+        (RIVAL, &head.rivals, Stands::Outside),
+    ]
+    .into_iter()
+    .find_map(|(prefix, row, stands)| {
+        row.get(at(prefix)?)
+            .map(|sight| abroad(sight, head.period, stands))
+    })
 }
 
 /// The plate, laid again when what it shows changes.

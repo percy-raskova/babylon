@@ -197,10 +197,6 @@ pub enum CompanyCaptureError {
     UnknownDivision(CountyGeoid),
     InvalidSource(SiteId),
     DuplicateSite(SiteId),
-    NoOperatingSite {
-        function: EconomicFunction,
-        division: CensusDivision,
-    },
     TooFewOperatingSites(EconomicFunction),
     ControllerCapacity {
         requested: u16,

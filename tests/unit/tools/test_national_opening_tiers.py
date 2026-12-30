@@ -24,7 +24,7 @@ ReferenceBuildError = county.ReferenceBuildError
 F = Fraction
 M = 10**6
 ECONOMY_DIR = ROOT / "src/babylon/data/reference/economy"
-ACCOUNTS = ECONOMY_DIR / "national_trade_accounts_2024.csv.gz"
+ACCOUNTS = ECONOMY_DIR / "national_carved_accounts_2024.csv.gz"
 CENSUS = ECONOMY_DIR / "national_opening_census_v13.json.gz"
 
 KEY: r.HouseholdKey = "earning_lower_paid_half"
@@ -115,7 +115,9 @@ NEEDS_ECONOMY = r.Economy(
     household_needs=("materials", "housing"),
     place_services=frozenset(),
 )
-SHAPE = t.shape_of(r.Settings(), NEEDS_ECONOMY)
+# The scenario's order of paying without cars, which this small world doesn't sell: nine unknowns.
+ORDER = tuple(p for p in r.Settings().paying_order if p != "cars")
+SHAPE = t.shape_of(replace(r.Settings(), paying_order=ORDER), NEEDS_ECONOMY)
 POSTED = {p: F((i + 1) * M) for i, p in enumerate(PRODUCTS)}
 # Contents on the grid chosen so that the first start (`z0`, half of tier 1) is dearer in tier 2 than the
 # nine unknowns' own size and the accounts reach leisure at it: the solve from `z0` is then regular.
@@ -181,7 +183,7 @@ def test_rounding_alone_does_not_break_a_tier(monkeypatch: pytest.MonkeyPatch) -
     problem = replace(problem, cbar_micros=cbar, sizes=(problem.sizes[0], c3 / cbar))
     demand = t._units_at(problem, comfort, luxury)
     after = t.whole_contents(problem, z, demand)
-    monkeypatch.setattr(t, "_swap_one_product", lambda _p, _exact, whole, _demand: whole)
+    monkeypatch.setattr(t, "_swap_one_product", lambda _p, _exact, whole, *_: whole)
     before = t.whole_contents(problem, z, demand)
     assert t._tiers_out(problem, *before)
     assert not t._tiers_out(problem, *after)
@@ -191,6 +193,34 @@ def test_rounding_alone_does_not_break_a_tier(monkeypatch: pytest.MonkeyPatch) -
         if (before[0].get(g), before[1].get(g)) != (after[0].get(g), after[1].get(g))
     }
     assert len(moved) == 1
+
+
+def test_a_good_the_nearest_units_leave_over_one_percent_off_goes_one_unit_further(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # 6.9 of consumer goods in both tiers: 7 and 7 is 1.44% over what is bought at 6.9, and no other
+    # pair of 6 and 7 is nearer. 6 in tier 2 and 8 in tier 3 is within the 1%.
+    problem, _ = hand_problem()
+    z = [F(204, 10), F(8), F(69, 10), F(18), F(84, 10), F(4), F(207, 10), F(1), F(40)]
+    comfort, luxury = t.contents_of(SHAPE, z)
+    c2 = sum((comfort[g] * POSTED[g] for g in SHAPE.tier2), F(0))
+    c3 = sum((luxury[g] * POSTED[g] for g in SHAPE.tier3), F(0))
+    cbar = c2 / problem.sizes[0]
+    problem = replace(problem, cbar_micros=cbar, sizes=(problem.sizes[0], c3 / cbar))
+    demand = t._units_at(problem, comfort, luxury)
+
+    def worst(whole: tuple[dict[str, int], dict[str, int]]) -> F:
+        units = [{p: F(v) for p, v in tier.items()} for tier in whole]
+        return max(t._off_demand(problem, units[0], units[1], demand).values())
+
+    after = t.whole_contents(problem, z, demand)
+    swap = t._swap_one_product
+    monkeypatch.setattr(t, "_swap_one_product", lambda *row: swap(*row[:4]))
+    nearest = t.whole_contents(problem, z, demand)
+    assert worst(nearest) > F(1, 100) >= worst(after)
+    assert (nearest[0]["consumer_goods"], nearest[1]["consumer_goods"]) == (7, 7)
+    assert (after[0]["consumer_goods"], after[1]["consumer_goods"]) == (6, 8)
+    assert not t._tiers_out(problem, *after)
 
 
 def test_the_held_patterns_give_the_true_residual() -> None:

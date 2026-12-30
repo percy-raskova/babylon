@@ -20,7 +20,7 @@ pub const BAND_PPM: u128 = 2_000;
 /// Pairs of this many units or fewer are not held to the band.
 pub const SMALL: u64 = 1_000;
 /// The most rounds the recorder plays after the first.
-pub const MAX_ROUNDS: usize = 40;
+pub const MAX_ROUNDS: usize = 120;
 /// A round is still when a total or the counties' money moves less than this many parts in a million of the first
 /// (R30: the rest is on totals).
 pub const STILL_PPM: u128 = 5_000;

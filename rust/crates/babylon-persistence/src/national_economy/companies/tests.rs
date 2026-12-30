@@ -28,6 +28,89 @@ fn site(id: u8, employed: u64, division: CensusDivision) -> Site {
 }
 
 #[test]
+fn a_region_without_a_working_site_has_no_company_of_the_trade() {
+    let targets = EmploymentTargets::try_new([3500, 3500, 3000]).expect("designed shares");
+    // Three divisions mine; New England has one mine where nobody works, and the other five none.
+    let sites = [
+        site(1, 40, CensusDivision::Mountain),
+        site(2, 30, CensusDivision::Mountain),
+        site(3, 20, CensusDivision::Mountain),
+        site(4, 90, CensusDivision::EastNorthCentral),
+        site(5, 60, CensusDivision::WestNorthCentral),
+        site(6, 0, CensusDivision::NewEngland),
+    ]
+    .map(|site| Site {
+        function: EconomicFunction::IronOre,
+        ..site
+    });
+    let plan = assign::for_function(EconomicFunction::IronOre, &sites, targets)
+        .expect("three regions and two nationals");
+    let regional: Vec<_> = plan
+        .companies
+        .iter()
+        .filter_map(|company| match company.key.band {
+            CompanyBand::Regional(division) => Some(division),
+            CompanyBand::FirstNational | CompanyBand::SecondNational => None,
+        })
+        .collect();
+    assert_eq!(plan.companies.len(), 5);
+    assert_eq!(regional.len(), 3);
+    assert!(!regional.contains(&CensusDivision::NewEngland));
+    assert!(plan.companies.iter().all(|company| company.employed > 0));
+    assert_eq!(
+        plan.members.len(),
+        sites.len(),
+        "the idle mine has an owner too"
+    );
+}
+
+#[test]
+fn a_trade_with_few_sites_has_only_the_companies_they_can_fill() {
+    let targets = EmploymentTargets::try_new([3500, 3500, 3000]).expect("designed shares");
+    let sites = [
+        site(1, 33, CensusDivision::Mountain),
+        site(2, 20, CensusDivision::Mountain),
+        site(3, 10, CensusDivision::Pacific),
+        site(4, 0, CensusDivision::Pacific),
+    ]
+    .map(|site| Site {
+        function: EconomicFunction::Lithium,
+        ..site
+    });
+    let bands = |sites: &[Site]| -> Vec<(CompanyBand, u64)> {
+        assign::for_function(EconomicFunction::Lithium, sites, targets)
+            .expect("somebody works")
+            .companies
+            .iter()
+            .map(|company| (company.key.band, company.employed))
+            .collect()
+    };
+    let mountain = CompanyBand::Regional(CensusDivision::Mountain);
+    let pacific = CompanyBand::Regional(CensusDivision::Pacific);
+    // One works is one company.
+    assert_eq!(bands(&sites[..1]), [(mountain, 33)]);
+    // The second in the same division belongs to a national company; one alone in its division doesn't.
+    assert_eq!(
+        bands(&sites[..2]),
+        [(CompanyBand::FirstNational, 33), (mountain, 20)]
+    );
+    assert_eq!(
+        bands(&sites),
+        [
+            (CompanyBand::FirstNational, 33),
+            (mountain, 20),
+            (pacific, 10)
+        ]
+    );
+    assert_eq!(
+        assign::for_function(EconomicFunction::Lithium, &sites[3..], targets),
+        Err(CompanyCaptureError::TooFewOperatingSites(
+            EconomicFunction::Lithium
+        ))
+    );
+}
+
+#[test]
 fn whole_sites_keep_all_companies_occupied_when_a_large_site_overshoots() {
     let targets = EmploymentTargets::try_new([3500, 3500, 3000]).expect("designed shares");
     let mut sites: Vec<_> = CensusDivision::ALL
@@ -68,12 +151,10 @@ fn whole_sites_keep_all_companies_occupied_when_a_large_site_overshoots() {
         .count();
     assert_eq!(regional, 9);
     sites.retain(|s| s.id != SiteId::from_bytes([13; 32]));
-    assert_eq!(
-        assign::for_function(EconomicFunction::Food, &sites, targets),
-        Err(CompanyCaptureError::TooFewOperatingSites(
-            EconomicFunction::Food
-        ))
-    );
+    let short = assign::for_function(EconomicFunction::Food, &sites, targets)
+        .expect("ten sites fill nine regions and one national");
+    assert_eq!(short.companies.len(), 10);
+    assert!(short.companies.iter().all(|company| company.employed > 0));
 }
 
 #[test]

@@ -1,7 +1,7 @@
 """Engraves the head of the empire: the beast of the imperial rent plate, with no figure on it.
 
 The game draws the eyes and the teeth over it from its own numbers. So the head has only their
-places: a socket for the one great eye, five small ones on the crown, and an open mouth.
+places: a socket for the one great eye, four small ones on the crown, and an open mouth.
 
 Every place is in plate units, on a plate of 1326 by 634. `SOCKETS`, `MOUTH` and `FRAME` are
 repeated in the client, where the eyes and the teeth are laid out.
@@ -22,7 +22,7 @@ EYE = 214
 GREAT_EYE = (MIDDLE, EYE)
 MOUTH = (MIDDLE, 474, 250, 118)
 # Where the crown carries the small eyes, in degrees around the skull.
-CROWN = (196, 225, 270, 315, 344)
+CROWN = (196, 231, 309, 344)
 
 
 def socket(degrees: float) -> tuple[float, float]:

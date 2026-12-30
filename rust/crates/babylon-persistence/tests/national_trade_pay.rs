@@ -13,18 +13,18 @@ fn the_committed_pay_table() {
     let cohorts =
         national_cohorts::national_cohort_reference_v2().expect("the twelve-trade cohorts load");
     let counties = national_counties::national_county_reference().expect("the county table loads");
-    assert_eq!(pay.rows().len(), 65_065);
-    assert_eq!(cohorts.admitted_cohorts().count(), 65_065);
+    assert_eq!(pay.rows().len(), 68_101);
+    assert_eq!(cohorts.admitted_cohorts().count(), 68_101);
     for group in cohorts.admitted_cohorts() {
         assert!(pay.row(group.key()).is_some(), "{:?}", group.key());
     }
     let wayne = CohortKey {
         county: CountyGeoid::try_from("26163").expect("a geoid"),
-        function: Some(EconomicFunction::ConsumerGoods),
+        function: Some(EconomicFunction::Cars),
         ownership: QcewOwnership::Private,
     };
-    let row = pay.row(wayne).expect("Wayne has consumer goods");
-    assert!(row.jobs >= 53_000, "{}", row.jobs);
+    let row = pay.row(wayne).expect("Wayne has car plants");
+    assert!(row.jobs >= 50_000, "{}", row.jobs);
     assert_eq!(row.wage_rule, WageRule::County);
     assert_eq!(counties.counties().len(), 3_144);
     for county in counties.counties() {

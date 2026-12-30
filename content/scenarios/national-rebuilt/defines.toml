@@ -1,4 +1,4 @@
-# THE REBUILT NATIONAL OPENING. Schema 8: twelve trades, observed wages, three earning accounts in
+# THE REBUILT NATIONAL OPENING. Schema 8: twelve trades and those of one material, observed wages, three earning accounts in
 # every place. It is written by tools/make_national_opening_numbers.py from the accounts table, the pay
 # table and the census of the twelve-trade opening, and is counted on the country bench. It is not yet
 # played by the game's own turn: the shipped scenario is content/scenarios/national/defines.toml.
@@ -25,7 +25,7 @@ next_forty_households_bps = 4000
 
 [markets]
 # A domestic buyer's share bought abroad, by product, and the services that cross a border.
-import_bps = { business_services = 358, consumer_goods = 4611, equipment = 2960, food = 1187, materials = 2525, resources = 2757 }
+import_bps = { business_services = 357, cars = 4305, chips = 4392, cobalt = 7428, consumer_goods = 5000, copper = 4500, equipment = 3124, food = 1193, iron_ore = 842, lithium = 5213, materials = 2556, resources = 2746, steel = 2061 }
 crossing_services = ["business_services"]
 country_services = ["business_services", "leisure", "utility"]
 # Services a buyer takes only in its own place.
@@ -33,7 +33,41 @@ place_services = ["household_services", "housing", "public_provision"]
 journey_timing = "slowest_profile" # Administrative hops do not add 28-day delays.
 service_reach = "same_state_or_own_counterpart"
 # The order of paying (ADR312): what a household buys first, and what last.
-paying_order = ["food", "materials", "consumer_goods", "utility", "housing", "business_services", "household_services", "leisure", "resources"]
+paying_order = ["food", "materials", "consumer_goods", "cars", "utility", "housing", "business_services", "household_services", "leisure", "resources", "copper", "chips", "iron_ore", "steel", "lithium", "cobalt"]
+
+# Who sells the country a good abroad, where the real sellers are what the good is in the game for: each region's
+# part of the country's imports, in ten thousandths (the land and raw materials design, step 4). A good left out is
+# taken from every region alike, one region to a buyer. Copper: U.S. imports for consumption in 2024, end-use code
+# 14220 (U.S. Census Bureau): Latin America 70.4 in a hundred (Chile 63.4, Peru 6.1), Canada 19.2, Mexico 5.3,
+# Africa south of the Sahara 3.5 (Congo 3.1). The 1.6 of every other region are spread over these.
+[markets.import_origins]
+copper = { canada = 1951, latin_america_caribbean = 7154, mexico = 539, sub_saharan_africa = 356 }
+# Chips: the same table, code 21320: rest of Asia and the Pacific 73.5 (Malaysia 19.8, Taiwan 19.1, South Korea 10.5, Vietnam
+# 10.4), West Asia 6.3 (Israel), European Union 6.0, Mexico 3.4, China 3.2, Japan 3.0, India 2.0, Latin America 1.7. The 0.9
+# of every other region are spread over these.
+chips = { china = 325, european_union = 601, india = 204, japan = 305, latin_america_caribbean = 168, mexico = 343, remaining_asia_pacific = 7421, west_asia_north_africa = 633 }
+# Iron ore: import sources of 2021 to 2024 (U.S. Geological Survey, Mineral Commodity Summaries 2026): Brazil 58 and Chile 4,
+# Canada 21, Sweden 10. The 7 of all others are spread over these.
+iron_ore = { canada = 2258, european_union = 1075, latin_america_caribbean = 6667 }
+# Steel: the customs table of 2024 again, code 14100, mill products: Canada 24.2, European Union 21.0, rest of Asia and the
+# Pacific 17.4 (South Korea 7.1), Latin America 15.0 (Brazil 11.8), Mexico 10.7, Japan 4.4, West Asia 2.7, the rest of Europe
+# 1.8, China 1.3. The 1.5 of every other region are spread over these.
+steel = { canada = 2461, china = 127, european_union = 2134, japan = 448, latin_america_caribbean = 1524, mexico = 1083, remaining_asia_pacific = 1765, remaining_europe = 184, west_asia_north_africa = 274 }
+# Lithium: import sources of 2021 to 2024 (the same Survey): Chile 54, Argentina 43. The 3 of all others go with them.
+lithium = { latin_america_caribbean = 10000 }
+# Cobalt: metal, oxides and salts, imports of 2023 by country (Minerals Yearbook 2023, Cobalt): of 9,500 tonnes Norway 2,380,
+# Canada 1,680, Japan 1,680, Finland 1,470, Madagascar 925, Morocco 222. It is mined in Congo and comes here refined. The
+# 1,143 of all others are spread over these.
+cobalt = { canada = 2010, european_union = 1759, japan = 2010, remaining_europe = 2848, sub_saharan_africa = 1107, west_asia_north_africa = 266 }
+# Cars: codes 30000 and 30100, cars, trucks and buses: Mexico 35.7, European Union 16.6, Japan 14.7, rest of Asia and the
+# Pacific 13.7 (South Korea), Canada 13.5, the rest of Europe 3.5, China 1.4. The 0.9 of every other region are spread over
+# these. Parts are not read: the car plants' trade with one another is left out of the accounts.
+cars = { canada = 1363, china = 138, european_union = 1672, japan = 1486, mexico = 3598, remaining_asia_pacific = 1386, remaining_europe = 357 }
+# Consumer goods: codes 40000 to 40050 and 41000, 41030, 41040, 41120, 41140, 41200, 41210, 41310 and 21610, what the trade
+# makes (clothes, shoes, furniture, appliances, toys, medical and office supplies; medicine and phones are other trades'): China
+# 30.2, rest of Asia and the Pacific 29.6, Mexico 12.1, European Union 9.8, Latin America 4.7, India 3.9, the rest of Europe 3.0.
+# The 6.7 of every other region are spread over these.
+consumer_goods = { china = 3236, european_union = 1053, india = 419, latin_america_caribbean = 498, mexico = 1299, remaining_asia_pacific = 3175, remaining_europe = 320 }
 
 [financial]
 operating_income_tax_bps = 2396
@@ -45,10 +79,10 @@ cross_border_ownership_bps = 2000
 # The country's fund: a share of each tax, place by place where the table below names it (O12, O13).
 [fund]
 evidence_class = "Designed"
-operating_income_tax_share_bps = 2657
+operating_income_tax_share_bps = 2654
 reserve_periods = 2
-wage_tax_share_bps = 2657
-share_by_part = { "01073" = 4129, "01089" = 379, "01097" = 4125, "02013" = 0, "02016" = 0, "02020" = 0, "02050" = 0, "02060" = 0, "02063" = 0, "02066" = 0, "02068" = 2712, "02070" = 0, "02090" = 0, "02100" = 0, "02105" = 0, "02110" = 0, "02122" = 0, "02130" = 0, "02150" = 0, "02158" = 0, "02164" = 0, "02170" = 0, "02180" = 0, "02185" = 0, "02188" = 0, "02195" = 0, "02198" = 0, "02220" = 0, "02230" = 0, "02240" = 0, "02275" = 0, "02282" = 0, "02290" = 0, "04013" = 2378, "04019" = 0, "04025" = 0, "05119" = 3546, "06019" = 0, "06029" = 0, "06037" = 5177, "06059" = 5714, "06065" = 2559, "06067" = 0, "06073" = 3516, "06075" = 6223, "06085" = 6537, "08031" = 4029, "08041" = 971, "09110" = 4851, "09180" = 4437, "09190" = 7265, "10003" = 4541, "10005" = 5856, "11001" = 0, "12011" = 4244, "12031" = 2963, "12057" = 4134, "12071" = 155, "12086" = 3801, "12095" = 3881, "13051" = 0, "13121" = 1688, "13135" = 4873, "13245" = 0, "15001" = 0, "15003" = 0, "15005" = 0, "15007" = 0, "15009" = 0, "16001" = 0, "17031" = 3540, "17043" = 5886, "17119" = 1802, "17201" = 0, "18003" = 4707, "18089" = 4678, "18097" = 3807, "18141" = 3509, "19153" = 4149, "20091" = 2759, "20173" = 3058, "20177" = 0, "21067" = 0, "21111" = 480, "21117" = 3084, "22019" = 0, "22033" = 194, "22051" = 0, "22055" = 1147, "23005" = 4042, "24005" = 0, "24031" = 0, "24043" = 0, "25007" = 4511, "25013" = 2668, "25017" = 6232, "25019" = 1371, "25025" = 507, "26065" = 773, "26081" = 4759, "26125" = 4226, "26163" = 2764, "27053" = 4623, "27137" = 2022, "28049" = 640, "29077" = 1625, "29095" = 3117, "29189" = 6180, "30111" = 0, "31055" = 4619, "31109" = 0, "32003" = 3521, "32031" = 1024, "33009" = 3755, "33011" = 4400, "34003" = 5768, "34007" = 3127, "34013" = 4755, "35001" = 0, "36001" = 0, "36005" = 3994, "36029" = 0, "36047" = 4176, "36055" = 2056, "36061" = 1422, "36067" = 0, "36081" = 3913, "36119" = 3679, "37051" = 0, "37081" = 3225, "37119" = 6051, "37183" = 2018, "38017" = 2274, "39035" = 4355, "39049" = 3158, "39061" = 6080, "39095" = 3956, "39113" = 1009, "40031" = 0, "40109" = 0, "40143" = 1781, "41039" = 2683, "41051" = 2734, "42003" = 5417, "42071" = 2629, "42077" = 6688, "42101" = 5294, "44007" = 2639, "45019" = 0, "45045" = 3926, "45079" = 0, "46099" = 328, "47037" = 3740, "47065" = 2216, "47093" = 3146, "47157" = 2354, "48029" = 1565, "48085" = 4868, "48113" = 3602, "48141" = 0, "48157" = 7048, "48201" = 6233, "48215" = 401, "48245" = 4221, "48355" = 4309, "48439" = 4964, "48453" = 1461, "48479" = 0, "49035" = 3181, "49053" = 0, "50007" = 3036, "51003" = 973, "51013" = 0, "51041" = 0, "51059" = 0, "51810" = 0, "53011" = 2526, "53033" = 7379, "53053" = 0, "53055" = 5235, "53061" = 1484, "53063" = 0, "53073" = 1638, "54039" = 0, "55025" = 1673, "55079" = 3544, "56021" = 0 }
+wage_tax_share_bps = 2654
+share_by_part = { "01073" = 4138, "01089" = 426, "01097" = 4148, "02013" = 0, "02016" = 0, "02020" = 0, "02050" = 0, "02060" = 0, "02063" = 0, "02066" = 0, "02068" = 2734, "02070" = 0, "02090" = 0, "02100" = 0, "02105" = 0, "02110" = 0, "02122" = 0, "02130" = 0, "02150" = 0, "02158" = 0, "02164" = 0, "02170" = 0, "02180" = 0, "02185" = 0, "02188" = 0, "02195" = 0, "02198" = 0, "02220" = 0, "02230" = 0, "02240" = 0, "02275" = 0, "02282" = 0, "02290" = 0, "04013" = 2351, "04019" = 0, "04025" = 0, "05119" = 3542, "06019" = 0, "06029" = 0, "06037" = 5173, "06059" = 5712, "06065" = 2553, "06067" = 0, "06073" = 3513, "06075" = 6210, "06085" = 6529, "08031" = 4019, "08041" = 952, "09110" = 4855, "09180" = 4450, "09190" = 7263, "10003" = 4536, "10005" = 5846, "11001" = 0, "12011" = 4235, "12031" = 2950, "12057" = 4126, "12071" = 148, "12086" = 3793, "12095" = 3874, "13051" = 0, "13121" = 1681, "13135" = 4877, "13245" = 0, "15001" = 0, "15003" = 0, "15005" = 0, "15007" = 0, "15009" = 0, "16001" = 0, "17031" = 3536, "17043" = 5887, "17119" = 1811, "17201" = 0, "18003" = 4755, "18089" = 4733, "18097" = 3812, "18141" = 3544, "19153" = 4154, "20091" = 2756, "20173" = 3104, "20177" = 0, "21067" = 0, "21111" = 505, "21117" = 3099, "22019" = 0, "22033" = 174, "22051" = 0, "22055" = 1141, "23005" = 4049, "24005" = 0, "24031" = 0, "24043" = 0, "25007" = 4495, "25013" = 2659, "25017" = 6227, "25019" = 1350, "25025" = 475, "26065" = 806, "26081" = 4780, "26125" = 4252, "26163" = 2829, "27053" = 4618, "27137" = 2026, "28049" = 652, "29077" = 1633, "29095" = 3113, "29189" = 6177, "30111" = 0, "31055" = 4606, "31109" = 0, "32003" = 3506, "32031" = 1018, "33009" = 3763, "33011" = 4402, "34003" = 5763, "34007" = 3121, "34013" = 4749, "35001" = 0, "36001" = 0, "36005" = 3989, "36029" = 0, "36047" = 4171, "36055" = 2064, "36061" = 1375, "36067" = 0, "36081" = 3908, "36119" = 3672, "37051" = 0, "37081" = 3219, "37119" = 6052, "37183" = 2010, "38017" = 2273, "39035" = 4367, "39049" = 3157, "39061" = 6087, "39095" = 3991, "39113" = 1046, "40031" = 0, "40109" = 0, "40143" = 1796, "41039" = 2675, "41051" = 2695, "42003" = 5417, "42071" = 2639, "42077" = 6687, "42101" = 5291, "44007" = 2629, "45019" = 0, "45045" = 3961, "45079" = 0, "46099" = 324, "47037" = 3749, "47065" = 2245, "47093" = 3151, "47157" = 2336, "48029" = 1553, "48085" = 4858, "48113" = 3574, "48141" = 0, "48157" = 7045, "48201" = 6229, "48215" = 398, "48245" = 4210, "48355" = 4346, "48439" = 4963, "48453" = 1438, "48479" = 0, "49035" = 3175, "49053" = 0, "50007" = 3028, "51003" = 971, "51013" = 0, "51041" = 0, "51059" = 0, "51810" = 0, "53011" = 2498, "53033" = 7377, "53053" = 0, "53055" = 5223, "53061" = 1532, "53063" = 0, "53073" = 1626, "54039" = 0, "55025" = 1682, "55079" = 3557, "56021" = 0 }
 
 [[programs]]
 half_periods = 13
@@ -73,295 +107,295 @@ recipients = "collective_residence_at_opening"
 share_bps = 10000
 
 [[place_grants]]
-amount_per_period_micros = 2098975430635
+amount_per_period_micros = 2103971684897
 part = "02013"
 
 [[place_grants]]
-amount_per_period_micros = 1060559199796
+amount_per_period_micros = 1058018648764
 part = "02016"
 
 [[place_grants]]
-amount_per_period_micros = 199450557100012
+amount_per_period_micros = 199760889090880
 part = "02020"
 
 [[place_grants]]
-amount_per_period_micros = 28174182693300
+amount_per_period_micros = 28197466171600
 part = "02050"
 
 [[place_grants]]
-amount_per_period_micros = 1005415397777
+amount_per_period_micros = 1005688040642
 part = "02060"
 
 [[place_grants]]
-amount_per_period_micros = 6862971227391
+amount_per_period_micros = 6863874269759
 part = "02063"
 
 [[place_grants]]
-amount_per_period_micros = 3596294708880
+amount_per_period_micros = 3600087536896
 part = "02066"
 
 [[place_grants]]
-amount_per_period_micros = 6456368770371
+amount_per_period_micros = 6462250084502
 part = "02070"
 
 [[place_grants]]
-amount_per_period_micros = 26301835814275
+amount_per_period_micros = 26362567395054
 part = "02090"
 
 [[place_grants]]
-amount_per_period_micros = 1658477158670
+amount_per_period_micros = 1661596518235
 part = "02100"
 
 [[place_grants]]
-amount_per_period_micros = 2633496167235
+amount_per_period_micros = 2637216102583
 part = "02105"
 
 [[place_grants]]
-amount_per_period_micros = 64251930874120
+amount_per_period_micros = 64286981735458
 part = "02110"
 
 [[place_grants]]
-amount_per_period_micros = 16509726821569
+amount_per_period_micros = 16503910308394
 part = "02122"
 
 [[place_grants]]
-amount_per_period_micros = 16355159094591
+amount_per_period_micros = 16335288355278
 part = "02130"
 
 [[place_grants]]
-amount_per_period_micros = 7223434067445
+amount_per_period_micros = 7217931606482
 part = "02150"
 
 [[place_grants]]
-amount_per_period_micros = 9274361536785
+amount_per_period_micros = 9285800491867
 part = "02158"
 
 [[place_grants]]
-amount_per_period_micros = 1757260754047
+amount_per_period_micros = 1759982549457
 part = "02164"
 
 [[place_grants]]
-amount_per_period_micros = 6848192439614
+amount_per_period_micros = 6818705221461
 part = "02170"
 
 [[place_grants]]
-amount_per_period_micros = 9024533233609
+amount_per_period_micros = 9045946330817
 part = "02180"
 
 [[place_grants]]
-amount_per_period_micros = 33563555185406
+amount_per_period_micros = 33582960407658
 part = "02185"
 
 [[place_grants]]
-amount_per_period_micros = 5384819906093
+amount_per_period_micros = 5387311862747
 part = "02188"
 
 [[place_grants]]
-amount_per_period_micros = 2473716095163
+amount_per_period_micros = 2470606774987
 part = "02195"
 
 [[place_grants]]
-amount_per_period_micros = 11072347573759
+amount_per_period_micros = 11081651118781
 part = "02198"
 
 [[place_grants]]
-amount_per_period_micros = 5202556278355
+amount_per_period_micros = 5203885896712
 part = "02220"
 
 [[place_grants]]
-amount_per_period_micros = 2914537557283
+amount_per_period_micros = 2916930788351
 part = "02230"
 
 [[place_grants]]
-amount_per_period_micros = 9694891497001
+amount_per_period_micros = 9686522493048
 part = "02240"
 
 [[place_grants]]
-amount_per_period_micros = 2428662352546
+amount_per_period_micros = 2430816796182
 part = "02275"
 
 [[place_grants]]
-amount_per_period_micros = 1420529241211
+amount_per_period_micros = 1422043474082
 part = "02282"
 
 [[place_grants]]
-amount_per_period_micros = 11137521868049
+amount_per_period_micros = 11147976906011
 part = "02290"
 
 [[place_grants]]
-amount_per_period_micros = 560869500246661
+amount_per_period_micros = 561879693798184
 part = "04019"
 
 [[place_grants]]
-amount_per_period_micros = 448548137887681
+amount_per_period_micros = 448733616785708
 part = "04025"
 
 [[place_grants]]
-amount_per_period_micros = 94783321705535
+amount_per_period_micros = 95219009896277
 part = "06019"
 
 [[place_grants]]
-amount_per_period_micros = 201915416841256
+amount_per_period_micros = 204753522145587
 part = "06029"
 
 [[place_grants]]
-amount_per_period_micros = 1183285416490857
+amount_per_period_micros = 1186998377376798
 part = "06067"
 
 [[place_grants]]
-amount_per_period_micros = 2775761106834487
+amount_per_period_micros = 2780239222730385
 part = "11001"
 
 [[place_grants]]
-amount_per_period_micros = 16515077797616
+amount_per_period_micros = 16431316179781
 part = "13051"
 
 [[place_grants]]
-amount_per_period_micros = 205907189306343
+amount_per_period_micros = 204243984154771
 part = "13245"
 
 [[place_grants]]
-amount_per_period_micros = 64898278239685
+amount_per_period_micros = 65018095069497
 part = "15001"
 
 [[place_grants]]
-amount_per_period_micros = 336430862227631
+amount_per_period_micros = 334233647189445
 part = "15003"
 
 [[place_grants]]
-amount_per_period_micros = 289046224882
+amount_per_period_micros = 289504042558
 part = "15005"
 
 [[place_grants]]
-amount_per_period_micros = 29066936625264
+amount_per_period_micros = 29166489412200
 part = "15007"
 
 [[place_grants]]
-amount_per_period_micros = 13190326268340
+amount_per_period_micros = 13400188531431
 part = "15009"
 
 [[place_grants]]
-amount_per_period_micros = 9617384908566
+amount_per_period_micros = 13995988577377
 part = "16001"
 
 [[place_grants]]
-amount_per_period_micros = 129846459619485
+amount_per_period_micros = 127122052025458
 part = "17201"
 
 [[place_grants]]
-amount_per_period_micros = 238841038222291
+amount_per_period_micros = 238413554407465
 part = "20177"
 
 [[place_grants]]
-amount_per_period_micros = 32993062380418
+amount_per_period_micros = 28103657404213
 part = "21067"
 
 [[place_grants]]
-amount_per_period_micros = 27118198992098
+amount_per_period_micros = 27558383342221
 part = "22019"
 
 [[place_grants]]
-amount_per_period_micros = 19578434423618
+amount_per_period_micros = 20469539199843
 part = "22051"
 
 [[place_grants]]
-amount_per_period_micros = 974273240682099
+amount_per_period_micros = 976700914275744
 part = "24005"
 
 [[place_grants]]
-amount_per_period_micros = 1345298585471585
+amount_per_period_micros = 1348483184827775
 part = "24031"
 
 [[place_grants]]
-amount_per_period_micros = 328376400643928
+amount_per_period_micros = 328425632620277
 part = "24043"
 
 [[place_grants]]
-amount_per_period_micros = 107976435752317
+amount_per_period_micros = 109335611683262
 part = "30111"
 
 [[place_grants]]
-amount_per_period_micros = 40523242636214
+amount_per_period_micros = 40220589947152
 part = "31109"
 
 [[place_grants]]
-amount_per_period_micros = 437609945324728
+amount_per_period_micros = 439518259940186
 part = "35001"
 
 [[place_grants]]
-amount_per_period_micros = 443424227537129
+amount_per_period_micros = 444104560647863
 part = "36001"
 
 [[place_grants]]
-amount_per_period_micros = 22924671758024
+amount_per_period_micros = 22916894538967
 part = "36029"
 
 [[place_grants]]
-amount_per_period_micros = 382132745896132
+amount_per_period_micros = 381355913173335
 part = "36067"
 
 [[place_grants]]
-amount_per_period_micros = 154488681143508
+amount_per_period_micros = 154836437300999
 part = "37051"
 
 [[place_grants]]
-amount_per_period_micros = 222954812241389
+amount_per_period_micros = 222893894530501
 part = "40031"
 
 [[place_grants]]
-amount_per_period_micros = 552211743568462
+amount_per_period_micros = 552294055006279
 part = "40109"
 
 [[place_grants]]
-amount_per_period_micros = 19416596998835
+amount_per_period_micros = 17636893803209
 part = "45019"
 
 [[place_grants]]
-amount_per_period_micros = 260013943190683
+amount_per_period_micros = 258984172200048
 part = "45079"
 
 [[place_grants]]
-amount_per_period_micros = 415569162179071
+amount_per_period_micros = 416077636962802
 part = "48141"
 
 [[place_grants]]
-amount_per_period_micros = 52868041326982
+amount_per_period_micros = 52749896617007
 part = "48479"
 
 [[place_grants]]
-amount_per_period_micros = 21565091218509
+amount_per_period_micros = 21683987574614
 part = "49053"
 
 [[place_grants]]
-amount_per_period_micros = 385783344079218
+amount_per_period_micros = 386553038601873
 part = "51013"
 
 [[place_grants]]
-amount_per_period_micros = 62777666860145
+amount_per_period_micros = 64941632353075
 part = "51041"
 
 [[place_grants]]
-amount_per_period_micros = 693490731723041
+amount_per_period_micros = 698838144584491
 part = "51059"
 
 [[place_grants]]
-amount_per_period_micros = 306677360254166
+amount_per_period_micros = 306112314816092
 part = "51810"
 
 [[place_grants]]
-amount_per_period_micros = 103974277491357
+amount_per_period_micros = 104484440265834
 part = "53053"
 
 [[place_grants]]
-amount_per_period_micros = 216256980000273
+amount_per_period_micros = 217669911794140
 part = "53063"
 
 [[place_grants]]
-amount_per_period_micros = 57556837713466
+amount_per_period_micros = 58124033545195
 part = "54039"
 
 [[place_grants]]
-amount_per_period_micros = 190016769809835
+amount_per_period_micros = 190473542194000
 part = "56021"
 
 # Designed time accounting. Domestic eligibility uses ACS age 16+ controls;
@@ -375,7 +409,7 @@ collective_provisioning_hours_per_person = 64
 unmet_hours_per_unit = { food = 1 }
 
 [equipment]
-workers_per_machine = { business_services = 40, capital_goods = 4, construction_housing = 4, consumer_goods = 4, energy_utilities = 4, extraction = 4, food = 4, household_services = 40, leisure_hospitality = 40, manufacturing = 4, public_provisioning = 40 }
+workers_per_machine = { business_services = 40, capital_goods = 4, cars = 4, chips = 4, cobalt = 4, construction_housing = 4, consumer_goods = 4, copper = 4, energy_utilities = 4, extraction = 4, food = 4, household_services = 40, iron_ore = 4, leisure_hospitality = 40, lithium = 4, manufacturing = 4, public_provisioning = 40, steel = 4 }
 installation_hours_per_unit = 32
 installation_inputs = { materials = 4 }
 installation_workforce_hours_bps = 625
@@ -395,9 +429,24 @@ business_services = { asset_class = "57.0", class_life_years = 9 }
 capital_goods = { asset_class = "35.0", class_life_years = 10 }
 # 15.0 Construction. Real estate (NAICS 531) has no class of its own.
 construction_housing = { asset_class = "15.0", class_life_years = 6 }
-# 37.11 Manufacture of Motor Vehicles, the trade's largest part (NAICS 3361-3363). 39.0 Athletic, Jewelry
-# and Other Goods and 24.4 Wood Products and Furniture are also 12 and 10 years.
-consumer_goods = { asset_class = "37.11", class_life_years = 12 }
+# 39.0 Manufacture of Athletic, Jewelry, and Other Goods. 24.4 Wood Products and Furniture is 10 years.
+consumer_goods = { asset_class = "39.0", class_life_years = 12 }
+# 37.11 Manufacture of Motor Vehicles.
+cars = { asset_class = "37.11", class_life_years = 12 }
+# 33.2 Manufacture of Primary Nonferrous Metals: smelters and mills, four in five of the trade's jobs. Mining (10.0) is
+# 10 years.
+copper = { asset_class = "33.2", class_life_years = 14 }
+# 36.0 Manufacture of Electronic Components, Products, and Systems. The machines that make the chips themselves (36.1)
+# are 5 years.
+chips = { asset_class = "36.0", class_life_years = 6 }
+# 10.0 Mining.
+iron_ore = { asset_class = "10.0", class_life_years = 10 }
+# 33.4 Manufacture of Primary Steel Mill Products.
+steel = { asset_class = "33.4", class_life_years = 15 }
+# 10.0 Mining: brine wells, ponds and the plant beside them.
+lithium = { asset_class = "10.0", class_life_years = 10 }
+# 33.2 Manufacture of Primary Nonferrous Metals.
+cobalt = { asset_class = "33.2", class_life_years = 14 }
 # 49.12 Electric Utility Steam Production Plant. Transmission and distribution (49.14) is 30 years, gas
 # distribution (49.21) 35, combustion turbines (49.15) 20 and petroleum refining (13.3) 16.
 energy_utilities = { asset_class = "49.12", class_life_years = 28 }
@@ -426,90 +475,90 @@ public_provisioning = { asset_class = "00.11", class_life_years = 10 }
 
 [commodity.food]
 cargo_class = "general"
-grams_per_unit = 89
-handling_hours = 4
-handling_units = 41
+grams_per_unit = 90
+handling_hours = 5
+handling_units = 52
 kind = "storable"
 label = "Food for one person for a day"
-maximum_price_micros = 7139056
-minimum_price_micros = 446191
-opening_price_micros = 1784764
-price_step_micros = 44619
+maximum_price_micros = 7199808
+minimum_price_micros = 449988
+opening_price_micros = 1799952
+price_step_micros = 44998
 unit_label = "person-day food"
 
 [commodity.resources]
 cargo_class = "dry_bulk"
-grams_per_unit = 773
+grams_per_unit = 777
 kind = "storable"
 label = "A minute of extraction's output"
-maximum_price_micros = 12371184
-minimum_price_micros = 773199
-opening_price_micros = 3092796
-price_step_micros = 77319
+maximum_price_micros = 12437076
+minimum_price_micros = 777317
+opening_price_micros = 3109269
+price_step_micros = 77731
 unit_label = "extraction minute"
 
 [commodity.materials]
 cargo_class = "general"
-grams_per_unit = 169
-handling_hours = 2
-handling_units = 9
+grams_per_unit = 161
+handling_hours = 6
+handling_units = 29
 kind = "storable"
 label = "Supplies for one household for a day"
-maximum_price_micros = 16265212
-minimum_price_micros = 1016575
-opening_price_micros = 4066303
-price_step_micros = 101657
+maximum_price_micros = 15479096
+minimum_price_micros = 967443
+opening_price_micros = 3869774
+price_step_micros = 96744
 unit_label = "household-day supplies"
 
 [commodity.equipment]
 cargo_class = "general"
-grams_per_unit = 49468298
+grams_per_unit = 51180150
 kind = "storable"
 label = "One machine"
-maximum_price_micros = 3165971053880
-minimum_price_micros = 197873190867
-opening_price_micros = 791492763470
-price_step_micros = 19787319086
+maximum_price_micros = 3275529611756
+minimum_price_micros = 204720600734
+opening_price_micros = 818882402939
+price_step_micros = 20472060073
 unit_label = "machine"
 
 [commodity.utility]
 grams_per_unit = 0
 kind = "utility"
 label = "Utility for one person for a day"
-maximum_price_micros = 4413964
-minimum_price_micros = 275872
-opening_price_micros = 1103491
-price_step_micros = 27587
+maximum_price_micros = 4419520
+minimum_price_micros = 276220
+opening_price_micros = 1104880
+price_step_micros = 27622
 unit_label = "person-day utility"
 
 [commodity.housing]
 grams_per_unit = 0
 kind = "utility"
 label = "Housing for one household for a day"
-maximum_price_micros = 27619168
-minimum_price_micros = 1726198
-opening_price_micros = 6904792
-price_step_micros = 172619
+maximum_price_micros = 27904768
+minimum_price_micros = 1744048
+opening_price_micros = 6976192
+price_step_micros = 174404
 unit_label = "household-day housing"
 
 [commodity.household_services]
 grams_per_unit = 0
 kind = "service"
 label = "A day's care and schooling for one person"
-maximum_price_micros = 92262460
-minimum_price_micros = 5766403
-opening_price_micros = 23065615
-price_step_micros = 576640
+maximum_price_micros = 93213168
+minimum_price_micros = 5825823
+opening_price_micros = 23303292
+price_step_micros = 582582
 unit_label = "person-day care"
 
 [commodity.business_services]
 grams_per_unit = 0
 kind = "utility"
 label = "Business support, a day's food's worth"
-maximum_price_micros = 7139056
-minimum_price_micros = 446191
-opening_price_micros = 1784764
-price_step_micros = 44619
+maximum_price_micros = 7199808
+minimum_price_micros = 449988
+opening_price_micros = 1799952
+price_step_micros = 44998
 unit_label = "business service unit"
 
 [commodity.public_provision]
@@ -524,108 +573,236 @@ unit_label = "person-period provision"
 
 [commodity.consumer_goods]
 cargo_class = "general"
-grams_per_unit = 37
-handling_hours = 4
-handling_units = 41
+grams_per_unit = 4
+handling_hours = 1
+handling_units = 104
 kind = "storable"
-label = "Consumer goods, a day's food's worth"
-maximum_price_micros = 7139056
-minimum_price_micros = 446191
-opening_price_micros = 1784764
-price_step_micros = 44619
+label = "Consumer goods, a tenth of a day's food's worth"
+maximum_price_micros = 719980
+minimum_price_micros = 44998
+opening_price_micros = 179995
+price_step_micros = 4499
 unit_label = "consumer goods bundle"
 
 [commodity.leisure]
 grams_per_unit = 0
 kind = "service"
 label = "Leisure and hospitality, a day's food's worth"
-maximum_price_micros = 7139056
-minimum_price_micros = 446191
-opening_price_micros = 1784764
-price_step_micros = 44619
+maximum_price_micros = 7199808
+minimum_price_micros = 449988
+opening_price_micros = 1799952
+price_step_micros = 44998
 unit_label = "leisure unit"
 
+[commodity.copper]
+cargo_class = "general"
+grams_per_unit = 75
+kind = "storable"
+label = "A day's food's worth of copper"
+maximum_price_micros = 7199808
+minimum_price_micros = 449988
+opening_price_micros = 1799952
+price_step_micros = 44998
+unit_label = "copper bundle"
+
+[commodity.chips]
+cargo_class = "general"
+grams_per_unit = 1
+kind = "storable"
+label = "A day's food's worth of chips"
+maximum_price_micros = 7199808
+minimum_price_micros = 449988
+opening_price_micros = 1799952
+price_step_micros = 44998
+unit_label = "chip bundle"
+
+[commodity.iron_ore]
+cargo_class = "dry_bulk"
+grams_per_unit = 18000
+kind = "storable"
+label = "A day's food's worth of iron ore"
+maximum_price_micros = 7199808
+minimum_price_micros = 449988
+opening_price_micros = 1799952
+price_step_micros = 44998
+unit_label = "iron ore bundle"
+
+[commodity.steel]
+cargo_class = "general"
+grams_per_unit = 930
+kind = "storable"
+label = "A day's food's worth of steel"
+maximum_price_micros = 7199808
+minimum_price_micros = 449988
+opening_price_micros = 1799952
+price_step_micros = 44998
+unit_label = "steel bundle"
+
+[commodity.cars]
+cargo_class = "general"
+grams_per_unit = 67
+handling_hours = 5
+handling_units = 52
+kind = "storable"
+label = "Cars, a day's food's worth"
+maximum_price_micros = 7199808
+minimum_price_micros = 449988
+opening_price_micros = 1799952
+price_step_micros = 44998
+unit_label = "car bundle"
+
+[commodity.lithium]
+cargo_class = "general"
+grams_per_unit = 3
+kind = "storable"
+label = "A fiftieth of a day's food's worth of lithium"
+maximum_price_micros = 143996
+minimum_price_micros = 8999
+opening_price_micros = 35999
+price_step_micros = 899
+unit_label = "lithium bundle"
+
+[commodity.cobalt]
+cargo_class = "general"
+grams_per_unit = 1
+kind = "storable"
+label = "A fiftieth of a day's food's worth of cobalt"
+maximum_price_micros = 143996
+minimum_price_micros = 8999
+opening_price_micros = 35999
+price_step_micros = 899
+unit_label = "cobalt bundle"
+
 [commodity.resource_deposit]
-grams_per_unit = 773
+grams_per_unit = 777
 kind = "storable"
 label = "Finite extractable reserve"
 unit_label = "extraction minute"
 
 [process.food]
-inputs = { business_services = 530, consumer_goods = 31, household_services = 1, housing = 24, leisure = 7, materials = 87, resources = 14, utility = 80 }
-labor_hours_per_batch = 50
-margin_bps = 1733
+inputs = { business_services = 2627, consumer_goods = 1592, household_services = 4, housing = 119, leisure = 34, materials = 463, resources = 68, utility = 397 }
+labor_hours_per_batch = 251
+margin_bps = 1791
 output = "food"
-output_units_per_batch = 2000
+output_units_per_batch = 10000
 
 [process.extraction]
-inputs = { business_services = 7972, consumer_goods = 301, food = 24, household_services = 2, housing = 278, leisure = 40, materials = 455, resource_deposit = 10000, utility = 729 }
+inputs = { business_services = 7932, consumer_goods = 3099, food = 24, household_services = 2, housing = 276, leisure = 40, materials = 486, resource_deposit = 10000, utility = 703 }
 labor_hours_per_batch = 167
-margin_bps = 730
+margin_bps = 753
 output = "resources"
 output_units_per_batch = 10000
 
 [process.energy_utilities]
-inputs = { consumer_goods = 460, food = 6, materials = 260, resources = 8446 }
-labor_hours_per_batch = 274
-margin_bps = 2785
+inputs = { consumer_goods = 4739, food = 6, materials = 279, resources = 8427 }
+labor_hours_per_batch = 276
+margin_bps = 2733
 output = "utility"
 output_units_per_batch = 50000
 
 [process.manufacturing]
-inputs = { business_services = 3039, consumer_goods = 190, food = 172, household_services = 8, housing = 149, leisure = 49, resources = 196, utility = 435 }
-labor_hours_per_batch = 244
-margin_bps = 1440
+inputs = { business_services = 2850, consumer_goods = 1888, food = 170, household_services = 8, housing = 143, leisure = 48, resources = 163, utility = 389 }
+labor_hours_per_batch = 233
+margin_bps = 1503
 output = "materials"
 output_units_per_batch = 5000
 
 [process.capital_goods]
-inputs = { business_services = 78484, consumer_goods = 8265, household_services = 81, housing = 3465, leisure = 525, materials = 17054, resources = 502, utility = 3608 }
-labor_hours_per_batch = 8144
-margin_bps = 1490
+inputs = { business_services = 73347, chips = 45508, cobalt = 3715, consumer_goods = 82856, copper = 5833, household_services = 81, housing = 3199, leisure = 509, materials = 4109, resources = 449, steel = 28726, utility = 2845 }
+labor_hours_per_batch = 7766
+margin_bps = 1411
 output = "equipment"
 output_units_per_batch = 1
 
 [process.construction_housing]
-inputs = { consumer_goods = 193, food = 4, materials = 405, resources = 59 }
-labor_hours_per_batch = 191
-margin_bps = 4585
+inputs = { consumer_goods = 500, food = 1, materials = 109, resources = 15 }
+labor_hours_per_batch = 48
+margin_bps = 4556
 output = "housing"
-output_units_per_batch = 2000
-
-[process.household_services]
-inputs = { business_services = 1028, consumer_goods = 61, food = 17, housing = 95, materials = 46, utility = 55 }
-labor_hours_per_batch = 258
-margin_bps = 319
-output = "household_services"
 output_units_per_batch = 500
 
+[process.household_services]
+inputs = { business_services = 820, consumer_goods = 507, food = 14, housing = 76, materials = 39, utility = 44 }
+labor_hours_per_batch = 208
+margin_bps = 330
+output = "household_services"
+output_units_per_batch = 400
+
 [process.business_services]
-inputs = { consumer_goods = 241, food = 9, materials = 159 }
-labor_hours_per_batch = 496
-margin_bps = 2460
+inputs = { consumer_goods = 2500, food = 10, materials = 171 }
+labor_hours_per_batch = 502
+margin_bps = 2422
 output = "business_services"
 output_units_per_batch = 20000
 
 [process.public_provisioning]
-inputs = { business_services = 3849, consumer_goods = 218, food = 171, housing = 374, materials = 146, resources = 47, utility = 496 }
+inputs = { business_services = 3808, consumer_goods = 2258, food = 171, housing = 371, materials = 156, resources = 47, utility = 493 }
 labor_hours_per_batch = 142
 output = "public_provision"
 output_units_per_batch = 32
 
 [process.consumer_goods]
-inputs = { business_services = 1043, food = 5, household_services = 1, housing = 34, leisure = 11, materials = 400, resources = 5, utility = 49 }
-labor_hours_per_batch = 107
-margin_bps = 1445
+inputs = { business_services = 863, food = 10, household_services = 2, housing = 36, leisure = 19, materials = 234, resources = 5, utility = 29 }
+labor_hours_per_batch = 131
+margin_bps = 1884
 output = "consumer_goods"
-output_units_per_batch = 5000
+output_units_per_batch = 50000
 
 [process.leisure_hospitality]
-inputs = { business_services = 1566, consumer_goods = 32, food = 157, housing = 102, materials = 33, utility = 131 }
-labor_hours_per_batch = 277
-margin_bps = 457
+inputs = { business_services = 1560, consumer_goods = 335, food = 157, housing = 101, materials = 35, utility = 131 }
+labor_hours_per_batch = 279
+margin_bps = 473
 output = "leisure"
 output_units_per_batch = 5000
+
+[process.copper]
+inputs = { business_services = 970, consumer_goods = 368, housing = 52, leisure = 2, materials = 71, resources = 209, utility = 215 }
+labor_hours_per_batch = 109
+margin_bps = 1281
+output = "copper"
+output_units_per_batch = 5000
+
+[process.chips]
+inputs = { business_services = 1201, consumer_goods = 772, housing = 64, leisure = 4, materials = 105, resources = 13, utility = 179 }
+labor_hours_per_batch = 109
+margin_bps = 1515
+output = "chips"
+output_units_per_batch = 10000
+
+[process.iron_ore]
+inputs = { business_services = 6545, consumer_goods = 4464, housing = 248, leisure = 10, materials = 1111, resources = 198, utility = 4547 }
+labor_hours_per_batch = 185
+margin_bps = 723
+output = "iron_ore"
+output_units_per_batch = 20000
+
+[process.steel]
+inputs = { business_services = 3303, consumer_goods = 1062, housing = 88, iron_ore = 555, leisure = 6, materials = 3535, resources = 488, utility = 1112 }
+labor_hours_per_batch = 194
+margin_bps = 997
+output = "steel"
+output_units_per_batch = 20000
+
+[process.cars]
+inputs = { business_services = 21466, chips = 5221, consumer_goods = 22850, copper = 1778, housing = 579, leisure = 38, lithium = 823, materials = 5586, resources = 114, steel = 12149, utility = 1223 }
+labor_hours_per_batch = 1450
+margin_bps = 1256
+output = "cars"
+output_units_per_batch = 100000
+
+[process.lithium]
+inputs = { business_services = 10626, consumer_goods = 1966, housing = 448, leisure = 11, materials = 469, resources = 344, utility = 2514 }
+labor_hours_per_batch = 103
+margin_bps = 976
+output = "lithium"
+output_units_per_batch = 1000000
+
+[process.cobalt]
+inputs = { business_services = 812, consumer_goods = 277, housing = 23, leisure = 2, materials = 737, resources = 5, utility = 97 }
+labor_hours_per_batch = 45
+margin_bps = 1092
+output = "cobalt"
+output_units_per_batch = 200000
 
 [[household_needs]]
 basis = "persons"
@@ -661,13 +838,19 @@ units_per_basis = 1
 basis = "persons"
 good = "business_services"
 tier = "comfort"
-units_per_basis = 127
+units_per_basis = 121
+
+[[household_wants]]
+basis = "persons"
+good = "cars"
+tier = "comfort"
+units_per_basis = 37
 
 [[household_wants]]
 basis = "persons"
 good = "consumer_goods"
 tier = "comfort"
-units_per_basis = 37
+units_per_basis = 41
 
 [[household_wants]]
 basis = "persons"
@@ -703,25 +886,31 @@ units_per_basis = 22
 basis = "persons"
 good = "business_services"
 tier = "luxury"
-units_per_basis = 127
+units_per_basis = 122
+
+[[household_wants]]
+basis = "persons"
+good = "cars"
+tier = "luxury"
+units_per_basis = 38
 
 [[household_wants]]
 basis = "persons"
 good = "consumer_goods"
 tier = "luxury"
-units_per_basis = 37
+units_per_basis = 41
 
 [[household_wants]]
 basis = "persons"
 good = "food"
 tier = "luxury"
-units_per_basis = 14
+units_per_basis = 13
 
 [[household_wants]]
 basis = "persons"
 good = "household_services"
 tier = "luxury"
-units_per_basis = 25
+units_per_basis = 24
 
 [[household_wants]]
 basis = "persons"
@@ -733,24 +922,24 @@ units_per_basis = 7
 basis = "persons"
 good = "leisure"
 tier = "luxury"
-units_per_basis = 1447
+units_per_basis = 1435
 
 [[household_wants]]
 basis = "persons"
 good = "materials"
 tier = "luxury"
-units_per_basis = 6
+units_per_basis = 5
 
 [[household_wants]]
 basis = "persons"
 good = "utility"
 tier = "luxury"
-units_per_basis = 15
+units_per_basis = 14
 
 # Counterpart shares are game allocations, not measured class or sector shares.
-# Function order (Ord of the twelve trades): business, capital, housing, consumer
-# goods, distribution, energy, extraction, food, household services, leisure,
-# manufacturing, public. Membership lives separately.
+# Function order (Ord of the trades): business, capital, cars, chips, cobalt, housing,
+# consumer goods, copper, distribution, energy, extraction, food, household services, iron
+# ore, leisure, lithium, manufacturing, public, steel. Membership lives separately.
 
 [counterpart."canada"]
 participation_bps = 4500
@@ -758,8 +947,8 @@ opening_employment_bps = 9000
 persons_per_household = 3
 lives = { ages_bps = [1600, 200, 6200, 2000], births_per_million_working_age = 1104, deaths_per_million = [21, 137, 137, 2583] }
 wage_fraction_bps = 8333
-export_bps = { business_services = 1486, consumer_goods = 725, equipment = 0, food = 703, materials = 1086, resources = 1719 }
-function_weights_bps = [1568, 309, 656, 279, 1923, 69, 51, 232, 3786, 10, 432, 685]
+export_bps = { business_services = 1493, cars = 1281, chips = 1949, cobalt = 0, consumer_goods = 339, copper = 0, equipment = 0, food = 708, iron_ore = 1475, lithium = 0, materials = 1125, resources = 1522, steel = 561 }
+function_weights_bps = [1560, 299, 120, 19, 1, 657, 135, 12, 1922, 70, 53, 233, 3788, 1, 10, 1, 409, 685, 25]
 price_scale_bps = 10000
 
 [counterpart."mexico"]
@@ -768,8 +957,8 @@ opening_employment_bps = 9000
 persons_per_household = 3
 lives = { ages_bps = [2560, 320, 6220, 900], births_per_million_working_age = 1912, deaths_per_million = [60, 299, 299, 2970] }
 wage_fraction_bps = 2916
-export_bps = { business_services = 367, consumer_goods = 179, equipment = 0, food = 174, materials = 268, resources = 425 }
-function_weights_bps = [1661, 273, 652, 241, 1924, 68, 50, 229, 3793, 9, 415, 685]
+export_bps = { business_services = 572, cars = 490, chips = 746, cobalt = 0, consumer_goods = 130, copper = 0, equipment = 0, food = 271, iron_ore = 565, lithium = 0, materials = 431, resources = 582, steel = 215 }
+function_weights_bps = [1633, 266, 117, 21, 1, 654, 162, 8, 1922, 69, 50, 228, 3764, 1, 9, 1, 390, 685, 19]
 price_scale_bps = 10000
 
 [counterpart."china"]
@@ -778,8 +967,8 @@ opening_employment_bps = 9000
 persons_per_household = 3
 lives = { ages_bps = [1600, 200, 6700, 1500], births_per_million_working_age = 777, deaths_per_million = [20, 145, 145, 3290] }
 wage_fraction_bps = 4166
-export_bps = { business_services = 30, consumer_goods = 15, equipment = 0, food = 14, materials = 22, resources = 35 }
-function_weights_bps = [1677, 250, 651, 217, 1923, 68, 49, 225, 3852, 9, 394, 685]
+export_bps = { business_services = 41, cars = 35, chips = 53, cobalt = 0, consumer_goods = 9, copper = 0, equipment = 0, food = 19, iron_ore = 40, lithium = 0, materials = 31, resources = 42, steel = 15 }
+function_weights_bps = [1664, 242, 83, 19, 1, 652, 143, 6, 1922, 68, 49, 226, 3841, 1, 9, 1, 373, 685, 15]
 price_scale_bps = 10000
 
 [counterpart."russia"]
@@ -788,8 +977,8 @@ opening_employment_bps = 9000
 persons_per_household = 3
 lives = { ages_bps = [1813, 227, 6160, 1800], births_per_million_working_age = 1049, deaths_per_million = [18, 372, 372, 3962] }
 wage_fraction_bps = 4583
-export_bps = { business_services = 380, consumer_goods = 185, equipment = 0, food = 180, materials = 278, resources = 440 }
-function_weights_bps = [1655, 270, 652, 239, 1924, 68, 49, 228, 3810, 9, 411, 685]
+export_bps = { business_services = 267, cars = 229, chips = 349, cobalt = 0, consumer_goods = 61, copper = 0, equipment = 0, food = 127, iron_ore = 264, lithium = 0, materials = 201, resources = 272, steel = 100 }
+function_weights_bps = [1654, 260, 81, 19, 1, 653, 137, 6, 1922, 69, 50, 230, 3818, 1, 9, 1, 388, 685, 16]
 price_scale_bps = 10000
 
 [counterpart."india"]
@@ -798,8 +987,8 @@ opening_employment_bps = 9000
 persons_per_household = 3
 lives = { ages_bps = [2560, 320, 6420, 700], births_per_million_working_age = 1915, deaths_per_million = [134, 285, 285, 4004] }
 wage_fraction_bps = 2083
-export_bps = { business_services = 22, consumer_goods = 11, equipment = 0, food = 10, materials = 16, resources = 26 }
-function_weights_bps = [1678, 250, 651, 216, 1923, 68, 49, 225, 3852, 9, 394, 685]
+export_bps = { business_services = 19, cars = 16, chips = 25, cobalt = 0, consumer_goods = 4, copper = 0, equipment = 0, food = 9, iron_ore = 19, lithium = 0, materials = 14, resources = 19, steel = 7 }
+function_weights_bps = [1666, 242, 83, 19, 1, 652, 138, 6, 1922, 68, 49, 226, 3844, 1, 9, 1, 373, 685, 15]
 price_scale_bps = 10000
 
 [counterpart."japan"]
@@ -808,8 +997,8 @@ opening_employment_bps = 9000
 persons_per_household = 3
 lives = { ages_bps = [1173, 147, 5680, 3000], births_per_million_working_age = 772, deaths_per_million = [7, 89, 89, 3234] }
 wage_fraction_bps = 9166
-export_bps = { business_services = 518, consumer_goods = 253, equipment = 0, food = 245, materials = 379, resources = 600 }
-function_weights_bps = [1639, 276, 652, 228, 1924, 68, 50, 223, 3843, 9, 403, 685]
+export_bps = { business_services = 555, cars = 476, chips = 724, cobalt = 0, consumer_goods = 126, copper = 0, equipment = 0, food = 263, iron_ore = 548, lithium = 0, materials = 418, resources = 565, steel = 209 }
+function_weights_bps = [1626, 267, 96, 20, 1, 654, 136, 7, 1922, 69, 50, 224, 3836, 1, 9, 1, 379, 685, 17]
 price_scale_bps = 10000
 
 [counterpart."european_union"]
@@ -818,8 +1007,8 @@ opening_employment_bps = 9000
 persons_per_household = 3
 lives = { ages_bps = [1522, 190, 6029, 2259], births_per_million_working_age = 1008, deaths_per_million = [15, 132, 132, 3275] }
 wage_fraction_bps = 9166
-export_bps = { business_services = 150, consumer_goods = 73, equipment = 0, food = 71, materials = 109, resources = 173 }
-function_weights_bps = [1667, 255, 651, 220, 1923, 68, 49, 225, 3852, 9, 396, 685]
+export_bps = { business_services = 188, cars = 161, chips = 246, cobalt = 0, consumer_goods = 43, copper = 0, equipment = 0, food = 89, iron_ore = 186, lithium = 0, materials = 142, resources = 192, steel = 71 }
+function_weights_bps = [1653, 247, 87, 19, 1, 652, 143, 6, 1922, 69, 49, 225, 3842, 1, 9, 1, 373, 685, 16]
 price_scale_bps = 10000
 
 [counterpart."remaining_europe"]
@@ -828,8 +1017,8 @@ opening_employment_bps = 9000
 persons_per_household = 3
 lives = { ages_bps = [1691, 211, 6131, 1967], births_per_million_working_age = 1058, deaths_per_million = [21, 212, 212, 3652] }
 wage_fraction_bps = 5833
-export_bps = { business_services = 411, consumer_goods = 201, equipment = 0, food = 194, materials = 301, resources = 476 }
-function_weights_bps = [1653, 269, 652, 236, 1924, 68, 50, 227, 3819, 9, 408, 685]
+export_bps = { business_services = 335, cars = 287, chips = 437, cobalt = 0, consumer_goods = 76, copper = 0, equipment = 0, food = 159, iron_ore = 331, lithium = 0, materials = 252, resources = 341, steel = 126 }
+function_weights_bps = [1648, 259, 84, 19, 1, 653, 142, 6, 1922, 69, 51, 229, 3820, 1, 9, 1, 385, 685, 16]
 price_scale_bps = 10000
 
 [counterpart."latin_america_caribbean"]
@@ -838,8 +1027,8 @@ opening_employment_bps = 9000
 persons_per_household = 3
 lives = { ages_bps = [2301, 288, 6378, 1033], births_per_million_working_age = 1654, deaths_per_million = [74, 249, 249, 3225] }
 wage_fraction_bps = 2916
-export_bps = { business_services = 76, consumer_goods = 37, equipment = 0, food = 36, materials = 56, resources = 88 }
-function_weights_bps = [1675, 254, 651, 219, 1924, 68, 49, 225, 3843, 9, 398, 685]
+export_bps = { business_services = 70, cars = 60, chips = 91, cobalt = 0, consumer_goods = 16, copper = 0, equipment = 0, food = 33, iron_ore = 69, lithium = 0, materials = 53, resources = 71, steel = 26 }
+function_weights_bps = [1664, 245, 82, 19, 1, 652, 140, 7, 1922, 69, 49, 226, 3837, 1, 9, 1, 375, 685, 16]
 price_scale_bps = 10000
 
 [counterpart."west_asia_north_africa"]
@@ -848,8 +1037,8 @@ opening_employment_bps = 9000
 persons_per_household = 3
 lives = { ages_bps = [3028, 379, 5950, 643], births_per_million_working_age = 2473, deaths_per_million = [128, 206, 206, 3351] }
 wage_fraction_bps = 3333
-export_bps = { business_services = 66, consumer_goods = 32, equipment = 0, food = 31, materials = 48, resources = 77 }
-function_weights_bps = [1675, 253, 651, 219, 1923, 68, 49, 225, 3846, 9, 397, 685]
+export_bps = { business_services = 50, cars = 43, chips = 65, cobalt = 0, consumer_goods = 11, copper = 0, equipment = 0, food = 24, iron_ore = 49, lithium = 0, materials = 38, resources = 51, steel = 19 }
+function_weights_bps = [1665, 244, 83, 19, 1, 652, 137, 6, 1922, 69, 49, 226, 3840, 1, 9, 1, 375, 685, 16]
 price_scale_bps = 10000
 
 [counterpart."sub_saharan_africa"]
@@ -858,8 +1047,8 @@ opening_employment_bps = 9000
 persons_per_household = 3
 lives = { ages_bps = [4314, 539, 4827, 320], births_per_million_working_age = 5229, deaths_per_million = [432, 559, 559, 4174] }
 wage_fraction_bps = 1666
-export_bps = { business_services = 29, consumer_goods = 14, equipment = 0, food = 14, materials = 21, resources = 33 }
-function_weights_bps = [1677, 250, 651, 217, 1924, 68, 49, 225, 3850, 9, 395, 685]
+export_bps = { business_services = 20, cars = 17, chips = 27, cobalt = 0, consumer_goods = 5, copper = 0, equipment = 0, food = 10, iron_ore = 20, lithium = 0, materials = 15, resources = 21, steel = 8 }
+function_weights_bps = [1667, 242, 83, 19, 1, 652, 137, 6, 1922, 69, 49, 226, 3843, 1, 9, 1, 373, 685, 15]
 price_scale_bps = 10000
 
 [counterpart."remaining_asia_pacific"]
@@ -868,8 +1057,8 @@ opening_employment_bps = 9000
 persons_per_household = 3
 lives = { ages_bps = [2832, 354, 6010, 804], births_per_million_working_age = 2329, deaths_per_million = [165, 286, 286, 3656] }
 wage_fraction_bps = 3750
-export_bps = { business_services = 35, consumer_goods = 17, equipment = 0, food = 16, materials = 25, resources = 40 }
-function_weights_bps = [1676, 251, 651, 217, 1923, 68, 49, 225, 3851, 9, 395, 685]
+export_bps = { business_services = 58, cars = 50, chips = 76, cobalt = 0, consumer_goods = 13, copper = 0, equipment = 0, food = 28, iron_ore = 57, lithium = 0, materials = 44, resources = 59, steel = 22 }
+function_weights_bps = [1663, 242, 84, 20, 1, 652, 142, 6, 1922, 69, 49, 226, 3839, 1, 9, 1, 373, 685, 16]
 price_scale_bps = 10000
 
 # A dependency opens with the persons its source counts. Nobody has counted residents in the
@@ -880,8 +1069,8 @@ opening_employment_bps = 9000
 persons_per_household = 3
 lives = { ages_bps = [1295, 162, 6142, 2401], births_per_million_working_age = 823, deaths_per_million = [27, 213, 213, 2633] }
 wage_fraction_bps = 10000
-export_bps = { business_services = 0, consumer_goods = 0, equipment = 0, food = 0, materials = 0, resources = 0 }
-function_weights_bps = [1678, 248, 651, 215, 1923, 68, 49, 225, 3856, 9, 393, 685]
+export_bps = { business_services = 0, cars = 0, chips = 0, cobalt = 0, consumer_goods = 0, copper = 0, equipment = 0, food = 0, iron_ore = 0, lithium = 0, materials = 0, resources = 0, steel = 0 }
+function_weights_bps = [1667, 240, 83, 18, 1, 652, 137, 6, 1922, 69, 49, 226, 3847, 1, 9, 1, 372, 685, 15]
 price_scale_bps = 10000
 
 # Designed terms captured in existing NationalGamePolicy artifact.
@@ -1115,68 +1304,68 @@ evidence_class = "Designed"
 
 # Luxury scales: an account whose money passes its three tiers buys its luxuries again (call 20).
 [luxury_scale.by_account]
-"02013:no-earner-owner" = 14402
-"02016:earning-owner" = 10652
-"02016:no-earner-owner" = 48426
-"02068:earning-owner" = 11447
-"02068:no-earner-owner" = 23645
-"02185:earning-owner" = 20328
-"02185:no-earner-owner" = 18686
-"02230:no-earner-owner" = 12147
-"02240:earning-owner" = 10624
-"02282:no-earner-owner" = 17471
-"06037:no-earner-owner" = 10347
-"06059:no-earner-owner" = 14224
-"06073:no-earner-owner" = 12825
-"06075:earning-better-paid-forty" = 11895
-"06075:earning-owner" = 37413
-"06075:no-earner-owner" = 45929
-"06085:earning-owner" = 20008
-"06085:no-earner-owner" = 25364
-"08031:earning-owner" = 11573
-"08031:no-earner-owner" = 16415
-"09110:no-earner-owner" = 12059
-"09190:earning-owner" = 11837
-"09190:no-earner-owner" = 12205
-"10003:no-earner-owner" = 11458
-"11001:earning-owner" = 22561
-"11001:no-earner-owner" = 24025
-"12011:no-earner-owner" = 12383
-"12086:no-earner-owner" = 14327
-"13121:earning-owner" = 23374
-"13121:no-earner-owner" = 29238
-"17031:earning-owner" = 13562
-"17031:no-earner-owner" = 13772
-"20091:no-earner-owner" = 11336
-"24031:earning-owner" = 10455
-"25007:no-earner-owner" = 17289
-"25017:earning-owner" = 11476
-"25017:no-earner-owner" = 11136
-"25019:no-earner-owner" = 17740
-"25025:earning-owner" = 25400
-"25025:no-earner-owner" = 29979
-"27053:earning-owner" = 10578
-"29189:no-earner-owner" = 10433
-"30111:no-earner-owner" = 11274
-"33011:no-earner-owner" = 12235
-"36061:earning-better-paid-forty" = 13160
-"36061:earning-owner" = 48268
-"36061:no-earner-owner" = 84842
-"37119:earning-owner" = 10920
-"37119:no-earner-owner" = 14064
-"37183:no-earner-owner" = 11824
-"39061:earning-owner" = 10025
-"39061:no-earner-owner" = 10201
-"42101:earning-owner" = 10840
-"48085:no-earner-owner" = 14754
-"48113:earning-owner" = 14672
-"48113:no-earner-owner" = 20313
-"48201:earning-owner" = 15731
-"48201:no-earner-owner" = 13471
-"48453:earning-owner" = 15203
-"48453:no-earner-owner" = 14894
-"51013:earning-owner" = 17708
-"51013:no-earner-owner" = 13174
-"51059:earning-owner" = 13073
-"53033:earning-owner" = 24898
-"53033:no-earner-owner" = 26456
+"02013:no-earner-owner" = 14312
+"02016:earning-owner" = 10741
+"02016:no-earner-owner" = 28317
+"02068:no-earner-owner" = 24425
+"02185:earning-owner" = 20299
+"02185:no-earner-owner" = 18749
+"02230:no-earner-owner" = 12082
+"02282:no-earner-owner" = 17219
+"06037:no-earner-owner" = 10307
+"06059:no-earner-owner" = 14199
+"06073:no-earner-owner" = 12814
+"06075:earning-better-paid-forty" = 11816
+"06075:earning-owner" = 37510
+"06075:no-earner-owner" = 45532
+"06085:earning-owner" = 20972
+"06085:no-earner-owner" = 25311
+"08031:earning-owner" = 11507
+"08031:no-earner-owner" = 16277
+"09110:no-earner-owner" = 12156
+"09190:earning-owner" = 11956
+"09190:no-earner-owner" = 12272
+"10003:no-earner-owner" = 11394
+"11001:earning-owner" = 22401
+"11001:no-earner-owner" = 23764
+"12011:no-earner-owner" = 12334
+"12086:no-earner-owner" = 14206
+"13121:earning-owner" = 23305
+"13121:no-earner-owner" = 29040
+"17031:earning-owner" = 13512
+"17031:no-earner-owner" = 13814
+"20091:no-earner-owner" = 11337
+"23005:no-earner-owner" = 10313
+"24031:earning-owner" = 10388
+"25007:no-earner-owner" = 17239
+"25017:earning-owner" = 11529
+"25017:no-earner-owner" = 11066
+"25019:no-earner-owner" = 17626
+"25025:earning-owner" = 25276
+"25025:no-earner-owner" = 29638
+"27053:earning-owner" = 10573
+"29189:no-earner-owner" = 10447
+"30111:no-earner-owner" = 11149
+"33011:no-earner-owner" = 12293
+"36061:earning-better-paid-forty" = 13172
+"36061:earning-owner" = 47867
+"36061:no-earner-owner" = 83961
+"37119:earning-owner" = 10974
+"37119:no-earner-owner" = 14062
+"37183:no-earner-owner" = 11691
+"39061:earning-owner" = 10178
+"39061:no-earner-owner" = 10421
+"42101:earning-owner" = 10964
+"48085:no-earner-owner" = 14608
+"48113:earning-owner" = 14520
+"48113:no-earner-owner" = 20004
+"48201:earning-owner" = 15663
+"48201:no-earner-owner" = 13429
+"48453:earning-owner" = 14934
+"48453:no-earner-owner" = 14733
+"49035:no-earner-owner" = 10511
+"51013:earning-owner" = 17613
+"51013:no-earner-owner" = 13024
+"51059:earning-owner" = 12942
+"53033:earning-owner" = 25032
+"53033:no-earner-owner" = 26405

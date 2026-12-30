@@ -315,6 +315,16 @@ fn a_region_that_breaks_away_sends_nothing_and_the_country_goes_short() {
         assert_eq!(calm.read(labour_access::HOLDER), 2);
         // The engine measures the region's hours in the first period, and the rule weighs them in the second.
         let left = period > 1;
+        if left {
+            assert_eq!(
+                (
+                    broken.read(labour_access::HOURS_BACK),
+                    broken.read(labour_access::HOURS_BEYOND)
+                ),
+                (broken.read(labour_access::HOURS_GIVEN), 0),
+                "its people get back what they give, and nobody there lives off anybody"
+            );
+        }
         assert_eq!(
             [
                 labour_access::HOLDER,

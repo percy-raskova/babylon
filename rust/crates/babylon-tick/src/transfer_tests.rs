@@ -58,10 +58,16 @@ fn pay_that_commands_more_than_all_the_hours_given_is_above_the_line() {
         office.returned, office.given,
         "nobody counts for more than they gave"
     );
+    assert_eq!(
+        office.beyond,
+        3_000 * 120 * hours / 3_500 - 60 * hours,
+        "what its pay commands past its own hours is kept apart"
+    );
     let field = reading.households[&accounts::home(FIELD)];
     assert_eq!((field.clock_over, field.gain), (0, 0));
     assert_eq!(field.given, 60 * hours);
     assert_eq!(field.returned, 500 * 120 * hours / 3_500);
+    assert_eq!(field.beyond, 0);
 }
 
 #[test]
@@ -88,6 +94,12 @@ fn an_average_above_the_line_hides_nobody_below_it() {
     let office = reading.households[&accounts::home(OFFICE)];
     assert_eq!(office.gain, 2_250 - 35 * 25);
     assert!(office.returned < office.given);
+    let hours = u128::from(HOUR);
+    assert_eq!(
+        office.beyond,
+        2_250 * 120 * hours / 3_500 - 30 * hours,
+        "those below the line take nothing off those above it"
+    );
 }
 
 #[test]
@@ -95,13 +107,14 @@ fn a_region_that_broke_away_takes_its_labour_out_of_what_pay_commands() {
     let reading = world(&[], &[FIELD]);
     // 3,000 for the office's own 60 hours: the line rises to 50 x 60 / 50 = 60, and its pay of 60 is not above it.
     let office = reading.households[&accounts::home(OFFICE)];
-    assert_eq!((office.clock_over, office.gain), (0, 0));
+    assert_eq!((office.clock_over, office.gain, office.beyond), (0, 0, 0));
     let field = reading.households[&accounts::home(FIELD)];
     assert_eq!(field.clock_over, 0);
     assert_eq!(
         field.returned, field.given,
         "nobody lives off them any more"
     );
+    assert_eq!(field.beyond, 0, "and they live off nobody");
     // The field alone gave 60 hours for 500, a line of 10 an hour. The office is paid 60, and still buys none of them.
     let office = world(&[], &[OFFICE]).households[&accounts::home(OFFICE)];
     assert_eq!((office.clock, office.clock_over, office.gain), (50, 0, 0));

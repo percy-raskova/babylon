@@ -14,7 +14,7 @@ and wages by TRADE (`food`, `extraction`, ...), as the solve keys them.
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from typing import Final, Literal
@@ -54,6 +54,8 @@ BATCHES: Final = (
     50000,
     100000,
 )
+# And for a good of small units (`_FINE`) alone, whose maker may put minutes of work in a batch of any size above.
+FINE_BATCHES: Final = (*BATCHES, 200000, 500000, 1000000, 2000000, 5000000, 10000000)
 COST_ERROR: Final = Fraction(1, 200)  # a batch's cost a unit, at most this far from the exact one
 HOURS_ERROR: Final = Fraction(1, 400)  # a batch's hours, at most this far from the exact ones
 SUPPLIER_ERROR: Final = Fraction(1, 1000)  # each supplier's output moved by one recipe, at most
@@ -74,13 +76,23 @@ _LABELS: Final[Mapping[str, tuple[str, str]]] = {
     "housing": ("Housing for one household for a day", "household-day housing"),
     "resources": ("A minute of extraction's output", "extraction minute"),
     "equipment": ("One machine", "machine"),
+    "copper": ("A day's food's worth of copper", "copper bundle"),
+    "chips": ("A day's food's worth of chips", "chip bundle"),
+    "iron_ore": ("A day's food's worth of iron ore", "iron ore bundle"),
+    "steel": ("A day's food's worth of steel", "steel bundle"),
+    "lithium": ("A fiftieth of a day's food's worth of lithium", "lithium bundle"),
+    "cobalt": ("A fiftieth of a day's food's worth of cobalt", "cobalt bundle"),
 }
 # A day's food's worth: the fixture's label with this suffix, and a unit label of its own.
 _DAYS_FOOD: Final[Mapping[str, str]] = {
     "consumer_goods": "consumer goods bundle",
+    "cars": "car bundle",
     "business_services": "business service unit",
     "leisure": "leisure unit",
 }
+# How many units make a day's food's worth of a good whose buyers would take only a handful: the metals that a batch holds
+# traces of, and the goods a person buys once cars are apart (4 of the whole units a period, so rounding alone is 2% off).
+_FINE: Final[Mapping[str, int]] = {"lithium": 50, "cobalt": 50, "consumer_goods": 10}
 DEPOSIT: Final = "resource_deposit"
 
 
@@ -196,8 +208,9 @@ def batch(
     *,
     refusal: bool = True,
     floor: int = 1,
+    sizes: Sequence[int] = BATCHES,
 ) -> Recipe:
-    """The batch of a trade: the first `n` of `BATCHES`, from `floor` up, that is judged close on three sides
+    """The batch of a trade: the first `n` of `sizes`, from `floor` up, that is judged close on three sides
     (decision 5) and passes O5's refusal (`price x n` at least the batch's labor, its inputs
     and its wear). Its cost a unit is within 1/200 of the exact one, its hours within 1/400,
     and for each input `shares[i] x |input / exact input - 1|` is within 1/1000: how far its
@@ -213,7 +226,7 @@ def batch(
     for good in inputs_per_unit:
         if good not in shares:
             raise _fail("recipe_demand", good)
-    for n in BATCHES:
+    for n in sizes:
         if n < floor:
             continue
         # Rounding rule: a batch's hours and each input, half up.
@@ -328,8 +341,8 @@ def _units(o: Opening, persons: int, settings: Settings, economy: Economy) -> di
     for product, trade in sorted(trade_of.items()):
         if product in units:
             continue
-        # A day's food in producer value: p[food] u[food] / p[i].
-        units[product] = p[trade_of["food"]] * units["food"] / p[trade]
+        # A day's food in producer value: p[food] u[food] / p[i], and a part of it for a good used in traces.
+        units[product] = p[trade_of["food"]] * units["food"] / p[trade] / _FINE.get(product, 1)
     return units
 
 
@@ -351,7 +364,8 @@ def _labels(product: str, template: TemplateFacts) -> tuple[str, str]:
         raise _fail("template_fact", product)
     label, unit = template.labels[product]
     if product in _DAYS_FOOD:
-        return f"{label}, a day's food's worth", _DAYS_FOOD[product]
+        part = "a tenth of " if _FINE.get(product) == 10 else ""
+        return f"{label}, {part}a day's food's worth", _DAYS_FOOD[product]
     return label, unit
 
 
@@ -460,6 +474,7 @@ def _recipes(
             shares,
             refusal=not public,
             floor=settings.batch_floor.get(trade, 1),
+            sizes=FINE_BATCHES if product.key in _FINE else BATCHES,
         )
         exact_inputs[trade] = {
             good: units * recipe.output_units_per_batch for good, units in per_unit.items()

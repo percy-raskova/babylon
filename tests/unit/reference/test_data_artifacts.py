@@ -63,7 +63,7 @@ class TestManifest:
             digest = hashlib.sha256(path.read_bytes()).hexdigest()
             assert digest == entry["sha256"], f"{entry['name']} drifted from its manifest hash"
             checked += 1
-        assert checked == 49
+        assert checked == 52
         # the county commuting table of ADR550 (tests/unit/tools/test_county_commuting_reference.py),
         # the two farmland sources of ADR440 (tests/unit/tools/test_farmland_reference.py), and
         # the four registered canonical CSVs (R1 pair post-demotion, ricci,

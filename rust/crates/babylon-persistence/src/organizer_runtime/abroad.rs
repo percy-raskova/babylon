@@ -76,8 +76,10 @@ pub struct RegionStanding {
     pub holder: RegionHolder,
     /// The hours its people gave on the clock.
     pub hours_given: u64,
-    /// The hours their wages brought back.
+    /// The hours their wages brought back, nobody counted for more than they gave.
     pub hours_back: u64,
+    /// The hours that those of them who are paid past what they gave got beyond it, at the world's average pay.
+    pub hours_beyond: u64,
     /// Of the goods they needed, at the prices shops posted, the part they went without, in basis points.
     pub needs_unmet_bps: u64,
     /// The hours its movement's own members gave. Not public.
@@ -210,6 +212,7 @@ fn region(graph: &impl GraphSubstrate, node: NodeId) -> Result<RegionAbroad> {
             holder,
             hours_given: read(labour_access::HOURS_GIVEN)?,
             hours_back: read(labour_access::HOURS_BACK)?,
+            hours_beyond: read(labour_access::HOURS_BEYOND)?,
             needs_unmet_bps: read(labour_access::NEEDS_UNMET_BPS)?,
             movement_hours: read(labour_access::MOVEMENT_HOURS)?,
             helped_hours: read(labour_access::MEMBERS_BY_HELP)?

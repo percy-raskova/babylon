@@ -518,7 +518,7 @@ fn claim(builder: &mut Builder<'_>, actor: &ActorContext, beneficiary: AccountId
 pub(super) const fn claimed_plants(trades: TradeSet) -> EconomicFunction {
     match trades {
         TradeSet::Ten => EconomicFunction::CapitalGoods,
-        TradeSet::Twelve => EconomicFunction::ConsumerGoods,
+        TradeSet::Twelve => EconomicFunction::Cars,
     }
 }
 
@@ -806,10 +806,7 @@ mod tests {
             claimed_plants(TradeSet::Ten),
             EconomicFunction::CapitalGoods
         );
-        assert_eq!(
-            claimed_plants(TradeSet::Twelve),
-            EconomicFunction::ConsumerGoods
-        );
+        assert_eq!(claimed_plants(TradeSet::Twelve), EconomicFunction::Cars);
     }
 
     const FIXTURE: &str =

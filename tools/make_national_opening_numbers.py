@@ -115,6 +115,13 @@ PRODUCT_ORDER: Final[tuple[str, ...]] = (
     "public_provision",
     "consumer_goods",
     "leisure",
+    "copper",
+    "chips",
+    "iron_ore",
+    "steel",
+    "cars",
+    "lithium",
+    "cobalt",
 )
 TRADE_ORDER: Final[tuple[str, ...]] = (
     "food",
@@ -128,6 +135,13 @@ TRADE_ORDER: Final[tuple[str, ...]] = (
     "public_provisioning",
     "consumer_goods",
     "leisure_hospitality",
+    "copper",
+    "chips",
+    "iron_ore",
+    "steel",
+    "cars",
+    "lithium",
+    "cobalt",
 )
 # The six needs, in the fixture's order: (good, basis, units a basis).
 NEED_ROWS: Final[tuple[tuple[str, str], ...]] = (
@@ -715,7 +729,7 @@ def _setting(value: object) -> object:
 
 def _claims(o: Opening, census: Census, w: Written) -> dict[str, Any]:
     """The two designed cross-border claims, which the solve leaves out (`financial.rs`
-    `foreign_claim`): `cross_border_ownership_bps` of Wayne's private consumer goods plants to
+    `foreign_claim`): `cross_border_ownership_bps` of Wayne's private car plants to
     Japan. Canada's plants to Wayne are not solved (the regions carry no operating income)."""
     del w
     wayne = next((p for p in census.places if p.label == "26163"), None)
@@ -724,7 +738,7 @@ def _claims(o: Opening, census: Census, w: Written) -> dict[str, Any]:
         "cross_border_ownership_bps": 2000,
     }
     if wayne is not None:
-        total, public = part_trade_income(o, census, wayne, "consumer_goods")
+        total, public = part_trade_income(o, census, wayne, "cars")
         claim["wayne_private_plants_operating_income_dollars"] = fr(total - public)
         claim["wayne_to_japan_dollars"] = fr((total - public) * 2000 / BASIS)
     return claim

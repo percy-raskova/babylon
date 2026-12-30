@@ -3,13 +3,14 @@ ADR414_what_the_sign_of_imperial_rent_reads:
   date: '2026-12-30'
   title: Φ burns over the home map with the county's hours and is the great eye of the head of the empire, where every eye, tooth and crack reads a figure of the class rules, and a figure the window doesn't get is named and not drawn
   issue: PER-425
-  evidence_class: Design (a drawing of figures the class rules give; no rule and no saved byte changes)
+  evidence_class: Design (a drawing of figures the class rules give; one figure more is measured for each region, and no rule reads it)
   authority:
     - >-
       Director, 2026-12-24, on the drawings of the rent screen: "In the beast's grip".
     - >-
       Director, 2026-12-24, shown the sign over the map and as the beast's eye and asked "Should I
       build Φ into the game the way it's drawn?": "Build it".
+    - ADR334 V1 and V8 (the core, the rivals and the drained, read from the books).
     - ADR425 C1 (pay at the world's average), C3 (whose labour the average holds), C4 (abroad).
   context: |
     ADR413 made the sign and kept it off every screen until the class rules read
@@ -37,20 +38,40 @@ ADR414_what_the_sign_of_imperial_rent_reads:
 
     S4. THE HEAD. The great eye is the United States. The third world is the regions
     that rulers on a cut hold (ADR334 V8), summed, and its Φ is caught between the
-    teeth until the last of them is free. China stands in the row between the jaws,
-    where the Director saw it, and is not summed with them. A region that breaks
-    free leaves an empty place in the row and a gap in the jaw.
+    teeth until the last of them is free. A region that breaks free leaves an empty
+    place in the row and a gap in the jaw. Canada, Japan, the European Union and the
+    rest of Europe are the small eyes of the crown.
 
-    S5. ABROAD THE LIGHT STOPS AT THE RING. The rules count nobody there for more
-    than they gave (ADR425 C4), so what some people in Canada, Japan or Europe are
-    paid past their hours is not in any figure the window gets. The plate says it
-    along its foot, and so does the box over each of those eyes.
+    S4.1 THE RIVALS STAND OUTSIDE. ADR334 V1, which the Director approved, says what the
+    books should show at the opening: a core, two rivals, China and Russia, that "make
+    machines and keep their profit", and the others, drained. So the two are neither
+    eyes of the beast nor in its grip. They stand beside the head with their own
+    figures, and their hours are in neither jaw. These are names on a screen, and no
+    rule reads them (ADR334 V8).
+
+    S5. ABROAD AS HERE. For each region the engine sums what the pay of those over the
+    line commands beyond the hours they gave (`region/hours-beyond`), as the class
+    bodies hold it for the country. It is measured for the screen: no rule reads it,
+    nobody's class changes, and a region's people still count for no more than they
+    gave wherever a rule weighs them (ADR425 C4). A region that broke away has none
+    (ADR425 C3).
+
+    S5.1 AN EYE IS AN AVERAGE. In every region some gain and others lose. So the light
+    in a small eye's ring is what comes back of the hours given, the light round it is
+    what some get beyond their own, and its figure is W less V for one hour. Its box
+    gives both sides, and says that who stands on which is an estimate: the game knows
+    one average wage for each trade there and spreads it by the pay of that trade here
+    (ADR425 C2). Where the two sides come out even the figure reads 0.0, and the box says
+    that it isn't because nobody loses.
 
     S6. A TOOTH'S AREA IS ITS HOURS, on one scale for both jaws and for every period.
-    The upper jaw holds what each place abroad gives past what comes back, in red,
-    and what people here give who are paid less than they give, in bone. The lower
-    holds Φ, in gold. The two do not come to the same sum, and no screen says that
-    they do.
+    The upper jaw holds what some in each eye of the crown and of the grip give past
+    what comes back, in red, and what people here give who are paid less than they give, in bone. The lower
+    holds what some in each place are paid past their hours, in gold: here that is Φ.
+    The two do not come to the same sum, and no screen says that they do. The world's
+    average is taken over all hours given (ADR425 C1), so it counts the hours of people
+    who work for themselves and of homes where nobody has a job, and neither is in the
+    upper jaw, and the rivals' hours are in neither. What owners keep is in neither (ADR425 C1.1), and the page says so.
 
     S7. A box over each part tells its hours.
 
@@ -62,26 +83,35 @@ ADR414_what_the_sign_of_imperial_rent_reads:
       Hours at the MELT for the first world's small eyes: profit is in that rate, so an
       eye would jump with prices while no wage changed (ADR425 C1.2).
     - >-
-      The first world's eyes drawn unlit: they would read as people who get nothing.
+      Only the first world's gains in the lower jaw: 136 billion hours, in the fifth
+      period of a played game, would have gone to nobody.
+    - >-
+      One light for each small eye, of W over V: China's would just fill its ring, and
+      hide that some there lose 40 billion hours and others gain 50.
     - >-
       Teeth that fill the gum whatever they hold: when a region leaves, the others'
       would grow.
   consequences: |
     The organizer's page of the world abroad carries the country's wage work,
-    `wage_work`, read from the class bodies as the page is made. Nothing new is
-    stored.
+    `wage_work`, read from the class bodies as the page is made. Each region's node has
+    one more field, so a game begun before it is refused as one of an older version.
 
-    Three figures of the drawings of December 24 are still missing. What the first
-    world's people are paid past their hours needs one more sum for each region
-    in `RegionLife` and on the region's node, which a new game would carry. The
-    county's opening rent and its best of two years need the reader that has them
-    opened to the player's view, or two public sums on the class body. The hours
-    that workplaces give and take need a reading in hours at the world's average.
+    By this reading China's people and those of the rest of Asia and the Pacific get
+    about as much as they give on the average, and the rest of the third world much
+    less. The Director was told on December 30 that the rivals
+    stand apart, and that she can say otherwise.
+
+    Two figures of the drawings of December 24 are still missing. The county's opening
+    rent and its best of two years need the reader that has them opened to the player's
+    view, or two public sums on the class body. The hours that workplaces give and take
+    need a reading in hours at the world's average.
   verification:
     - empire_tests hold the plate and the sign to the page they read.
+    - transfer_tests hold a household's gain in hours apart from its loss, and small_country holds a region that broke away to neither.
   amends:
     - ADR413 I2, what the brightness and the cracks are held against.
   related:
+    - ADR334
     - ADR392
     - ADR413
     - ADR425

@@ -69,6 +69,7 @@ fn region(region: ForeignCounterpart, holder: RegionHolder, movement_hours: u64)
             holder,
             hours_given: 100,
             hours_back: 50,
+            hours_beyond: 0,
             needs_unmet_bps: 0,
             movement_hours,
             helped_hours: 0,

@@ -1,8 +1,9 @@
 //! Where the eyes and the teeth of the head stand on its plate, and how large each is.
 //!
 //! The picture under them is `design/bevy-assets/cards/card_head.py`, which holds the same sockets and the same mouth.
-//! Nothing here is chosen for its look alone: a pupil's area is the labour an hour's pay is worth against the area of
-//! its ring, which is one hour, and a tooth's area is its hours on one scale for both jaws.
+//! Nothing here is chosen for its look alone. A ring's area is the hours its people gave. The light inside it is what
+//! comes back of them, and the light round it is what those paid past their hours get beyond them. A tooth's area is its
+//! hours on one scale for both jaws.
 
 use bevy::math::{Rect, Vec2};
 
@@ -25,15 +26,16 @@ const GREAT: Vec2 = Vec2::new(663.0, 214.0);
 /// The great eye the jaws hold.
 const BITTEN: Vec2 = Vec2::new(480.0, 470.0);
 /// The sockets on the crown, from the left.
-const CROWN: [Vec2; 5] = [
+const CROWN: [Vec2; 4] = [
     Vec2::new(366.9, 197.1),
-    Vec2::new(445.2, 111.3),
-    Vec2::new(663.0, 53.0),
-    Vec2::new(880.8, 111.3),
+    Vec2::new(469.2, 97.3),
+    Vec2::new(856.8, 97.3),
     Vec2::new(959.1, 197.1),
 ];
+/// Where the rivals stand, outside the head: the eye of the first, and the step to the next.
+const RIVALS: (Vec2, Vec2) = (Vec2::new(1071.0, 557.0), Vec2::new(0.0, 58.0));
 /// The row of small eyes between the jaws: its first, and its last.
-const GRIP: (Vec2, Vec2) = (Vec2::new(624.0, 446.0), Vec2::new(842.0, 502.0));
+const GRIP: (Vec2, Vec2) = (Vec2::new(664.0, 450.0), Vec2::new(853.0, 502.0));
 /// How far apart two eyes of the row stand when each has its whole size.
 const APART: f32 = 37.5;
 /// The mouth: its middle, and half its width and its height.
@@ -46,7 +48,7 @@ pub(super) const LONG: f32 = 1.75;
 const LONGEST: f32 = 140.0;
 
 /// How wide the tooth of a billion hours is.
-const BILLION: f32 = 7.0;
+const BILLION: f32 = 6.5;
 /// The gap a tooth leaves in the gum.
 const GAP: f32 = 16.0;
 
@@ -64,7 +66,7 @@ const ON_THE_CROWN: Rank = Rank {
     white: 2.6,
 };
 const IN_THE_GRIP: Rank = Rank {
-    ring: 12.5,
+    ring: 11.0,
     ..ON_THE_CROWN
 };
 
@@ -74,10 +76,13 @@ pub(super) struct Eye {
     pub(super) middle: Vec2,
     pub(super) white: f32,
     pub(super) iris: f32,
-    /// What an hour's pay is worth.
+    /// The hours that come back of those given, nobody counted for more than they gave.
     pub(super) pupil: f32,
-    /// The hour worked.
+    /// The hours given.
     pub(super) ring: f32,
+    /// Those and the hours that some get beyond their own: the light round the ring. No wider than the ring where
+    /// nobody does.
+    pub(super) past: f32,
 }
 
 /// The small eyes of a head.
@@ -85,6 +90,7 @@ pub(super) struct Eye {
 pub(super) struct Eyes {
     pub(super) crown: Vec<Eye>,
     pub(super) grip: Vec<Eye>,
+    pub(super) rivals: Vec<Eye>,
 }
 
 /// One tooth: the box it fills. A tooth of the upper jaw points down, and one of the lower jaw up.
@@ -102,19 +108,24 @@ pub(super) fn signs() -> (Rect, Rect) {
 
 fn eye(middle: Vec2, rank: Rank, scale: f32, sight: &Sight) -> Eye {
     let ring = rank.ring * scale;
-    #[expect(
-        clippy::cast_precision_loss,
-        reason = "a radius on screen needs no more digits than a float holds"
-    )]
-    let hours = sight.micro_hours() as f32 / HOUR as f32;
-    let pupil = ring * hours.sqrt();
-    let iris = ring.max(pupil) + rank.iris * scale;
+    let of_an_hour = |hours: u64| {
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "a radius on screen needs no more digits than a float holds"
+        )]
+        let share = sight.of_an_hour(hours) as f32 / HOUR as f32;
+        share
+    };
+    let pupil = ring * of_an_hour(sight.back).sqrt();
+    let past = ring * (1.0 + of_an_hour(sight.beyond)).sqrt();
+    let iris = past + rank.iris * scale;
     Eye {
         middle,
         white: iris + rank.white * scale,
         iris,
         pupil,
         ring,
+        past,
     }
 }
 
@@ -123,7 +134,7 @@ fn steps(count: usize) -> f32 {
     u16::try_from(count).map_or(f32::from(u16::MAX), f32::from)
 }
 
-/// Where every eye stands. The crown has five sockets; a sixth country there would share the row with the others, so
+/// Where every eye stands. The crown has four sockets; a fifth country there would share the row with the others, so
 /// the row is spread anew along the crown.
 pub(super) fn eyes(head: &Head) -> Eyes {
     let on_the_crown = |at: usize| {
@@ -137,6 +148,7 @@ pub(super) fn eyes(head: &Head) -> Eyes {
             })
     };
     let (first, last) = GRIP;
+    let (outside, below) = RIVALS;
     let gaps = steps(head.grip.len().saturating_sub(1)).max(1.0);
     let step = ((last - first) / gaps).clamp_length_max(APART * 1.04);
     let scale = (step.length() / APART).min(1.0);
@@ -152,6 +164,12 @@ pub(super) fn eyes(head: &Head) -> Eyes {
             .iter()
             .enumerate()
             .map(|(at, sight)| eye(first + step * steps(at), IN_THE_GRIP, scale, sight))
+            .collect(),
+        rivals: head
+            .rivals
+            .iter()
+            .enumerate()
+            .map(|(at, sight)| eye(outside + below * steps(at), ON_THE_CROWN, 1.0, sight))
             .collect(),
     }
 }

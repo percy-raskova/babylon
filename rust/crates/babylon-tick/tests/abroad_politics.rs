@@ -71,7 +71,7 @@ impl World {
                  (region/holder {}) (region/members {}) (region/movement-hours 0) (region/aid-hours 0) (region/members-by-help 0) \
                  (region/police-hours {}) (region/police-hours-before 0) (region/sent-hours 0) \
                  (region/needs-aid 0) (region/cause 0) (region/member-hours 2) (region/recruit-hours 4) \
-                 (region/arrest-hours 8) (region/police-bps 200))",
+                 (region/arrest-hours 8) (region/police-bps 200) (region/hours-beyond 0))",
                 index + 1,
                 region.back,
                 region.state_hours,

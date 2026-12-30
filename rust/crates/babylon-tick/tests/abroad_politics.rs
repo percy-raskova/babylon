@@ -164,7 +164,8 @@ fn a_region_breaks_away_once_its_movement_outweighs_going_along() {
     assert_eq!(world.read(POLICE_HOURS)[0], 200_000);
 }
 
-/// The hours of a movement that has won go in equal parts to those still fighting, and can carry one.
+/// The hours of a movement that has won go in equal parts to those still fighting. They win people over there, and
+/// the people they brought can carry a region.
 #[test]
 fn a_movement_that_has_won_sends_its_hours_to_the_others() {
     let won = Region {
@@ -177,25 +178,61 @@ fn a_movement_that_has_won_sends_its_hours_to_the_others() {
         ..DRAINED
     };
     let far = Region {
-        state_hours: 100_000_000,
+        state_hours: 100_000_000_000,
         ..DRAINED
     };
     let mut world = World::open("abroad/aid", &[won, near, far]);
-    world.close(1);
-    assert_eq!(world.read(SENT_HOURS), [300_000, 0, 0]);
-    assert_eq!(world.read(AID_HOURS), [0, 150_000, 150_000]);
+    let mut period = 0;
+    while world.read(HOLDER)[1] == 2 {
+        period += 1;
+        assert!(period < 10, "the help brings enough people");
+        world.close(period);
+        assert_eq!(world.read(SENT_HOURS), [300_000, 0, 0]);
+        assert_eq!(world.read(AID_HOURS), [0, 150_000, 150_000]);
+    }
     assert_eq!(world.read(HOLDER), [3, 3, 2]);
     assert_eq!(
         world.read(CAUSE),
         [0, 2, 0],
         "the revolution abroad carried it"
     );
-    world.close(2);
+    world.close(period + 1);
     assert_eq!(
         world.read(AID_HOURS)[2],
         world.read(SENT_HOURS)[0] + world.read(SENT_HOURS)[1],
         "the last one fighting gets all of it"
     );
+}
+
+/// Hours sent from abroad face no police: more of them than would break a region leave it held, until the people
+/// they win over outweigh its police (the Director, 2026-12-29: "Slow it down").
+#[test]
+fn hours_sent_from_abroad_do_not_face_the_police() {
+    let won = Region {
+        holder: 3,
+        members: 160_000,
+        ..DRAINED
+    };
+    // 600,000 hours of police and half the hours come back: it breaks past 300,000 hours. 320,000 are sent, which
+    // win over 80,000 people at the very most, who give 160,000.
+    let empty = Region {
+        state_hours: 30_000_000,
+        ..DRAINED
+    };
+    let mut world = World::open("abroad/faces-no-police", &[won, empty]);
+    world.close(1);
+    assert_eq!(world.read(AID_HOURS), [0, 320_000]);
+    assert_eq!(world.read(HOLDER), [3, 2], "the police there still hold it");
+    let mut period = 1;
+    while world.read(HOLDER)[1] == 2 {
+        assert_eq!(world.read(MOVEMENT_HOURS)[1], world.read(MEMBERS)[1] * 2);
+        assert!(world.read(MEMBERS)[1] <= 150_000);
+        period += 1;
+        assert!(period < 60, "the people it won over win in the end");
+        world.close(period);
+    }
+    assert!(world.read(MEMBERS)[1] > 150_000);
+    assert_eq!(world.read(CAUSE), [0, 2], "help had brought them all");
 }
 
 /// A movement that help from abroad started owes its win to that help, also when the help has stopped by then.

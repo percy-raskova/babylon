@@ -277,10 +277,14 @@ fn figures(row: &RegionAbroad, period: u64, full: bool) -> Vec<String> {
             in_a_hundred(standing.hours_back, standing.hours_given).min(100)
         ));
         if standing.aid_hours > 0 {
-            lines.push(format!(
-                "Of every 100 hours the movement has, {} come from revolutions abroad.",
-                in_a_hundred(standing.aid_hours, standing.movement_hours)
-            ));
+            lines.push(if standing.movement_hours == 0 {
+                "Revolutions abroad send hours to win people over there.".to_owned()
+            } else {
+                format!(
+                    "For every 100 hours its own people give, revolutions abroad send {} to win others over.",
+                    in_a_hundred(standing.aid_hours, standing.movement_hours)
+                )
+            });
         }
     }
     lines

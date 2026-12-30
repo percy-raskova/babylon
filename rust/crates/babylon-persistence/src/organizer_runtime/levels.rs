@@ -330,20 +330,21 @@ impl PoliceAgainstOrganization {
 
 impl RegionStanding {
     /// Where a region's rulers against its movement stand and are decided: in the region, as wide as a country, unless
-    /// movements that hold other regions sent hours; then it stands at the world, and is decided there where their
-    /// hours change who leads.
+    /// movements that hold other regions sent hours; then it stands at the world, and is decided there where the
+    /// members whom such hours brought change who leads.
     #[must_use]
     pub fn level(&self) -> Option<Standing> {
         if self.holder != RegionHolder::RulersOnACut || self.movement_hours == 0 {
             return None;
         }
         let alone = Self {
-            movement_hours: self.movement_hours.saturating_sub(self.aid_hours),
+            movement_hours: self.movement_hours.saturating_sub(self.helped_hours),
+            helped_hours: 0,
             aid_hours: 0,
             ..*self
         };
         Some(Standing {
-            stands: if self.aid_hours > 0 {
+            stands: if self.aid_hours > 0 || self.helped_hours > 0 {
                 Level::World
             } else {
                 Level::Country

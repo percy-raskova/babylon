@@ -105,9 +105,9 @@ pub const ENGINE_FIELDS: [&str; 15] = [
 pub const HOLDER: &str = "region/holder";
 /// The people in the region's movement.
 pub const MEMBERS: &str = "region/members";
-/// The hours the movement fielded in the last period, those that movements abroad sent it included.
+/// The hours the movement's own members gave in the last period, which face the police there.
 pub const MOVEMENT_HOURS: &str = "region/movement-hours";
-/// Those of them that movements holding other regions sent.
+/// The hours that movements holding other regions sent it in the last period. They win people over, and face no police.
 pub const AID_HOURS: &str = "region/aid-hours";
 /// Those of its members whom such hours have brought, over all the periods they came.
 pub const MEMBERS_BY_HELP: &str = "region/members-by-help";

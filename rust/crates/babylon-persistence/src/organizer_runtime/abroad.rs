@@ -63,9 +63,11 @@ pub struct RegionStanding {
     pub hours_back: u64,
     /// Of the goods they needed, at the prices shops posted, the part they went without, in basis points.
     pub needs_unmet_bps: u64,
-    /// The hours its movement fielded, those sent from abroad included. Not public.
+    /// The hours its movement's own members gave. Not public.
     pub movement_hours: u64,
-    /// The hours that movements holding other regions sent it. Not public.
+    /// Those given by the members whom hours sent from abroad ever brought. Not public.
+    pub helped_hours: u64,
+    /// The hours that movements holding other regions sent it, to win people over. Not public.
     pub aid_hours: u64,
     /// The hours of police that its government's taxes paid for. Not public.
     pub police_hours: u64,
@@ -191,6 +193,9 @@ fn region(graph: &impl GraphSubstrate, node: NodeId) -> Result<RegionAbroad> {
             hours_back: read(labour_access::HOURS_BACK)?,
             needs_unmet_bps: read(labour_access::NEEDS_UNMET_BPS)?,
             movement_hours: read(labour_access::MOVEMENT_HOURS)?,
+            helped_hours: read(labour_access::MEMBERS_BY_HELP)?
+                .checked_mul(read(labour_access::MEMBER_HOURS)?)
+                .ok_or(RuntimeSessionErrorCode::StorageRefused)?,
             aid_hours: read(labour_access::AID_HOURS)?,
             police_hours: read(labour_access::POLICE_HOURS)?,
         },

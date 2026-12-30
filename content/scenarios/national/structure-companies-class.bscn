@@ -133,9 +133,9 @@
   ; Who holds the region's government (ADR333 W4, ADR334 V1): 1 its own owners, 2 rulers on a cut of what
   ; leaves, 3 its working people, through their movement. The scenario opens it and a break changes it.
   (deffield region/holder int intensive)
-  ; The region's movement, one organization (ADR333 W3): its members, the hours it fielded in the last period,
-  ; those among them that revolutions abroad sent, those of its members whom such hours ever brought, and the hours
-  ; of police that the government's taxes paid for in the last period and in the one before.
+  ; The region's movement, one organization (ADR333 W3): its members, the hours they gave in the last period,
+  ; the hours that revolutions abroad sent to win people over, those of its members whom such hours ever brought, and
+  ; the hours of police that the government's taxes paid for in the last period and in the one before.
   (deffield region/members int extensive)
   (deffield region/movement-hours int extensive)
   (deffield region/aid-hours int extensive)

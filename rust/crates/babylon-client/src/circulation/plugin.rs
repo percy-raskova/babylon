@@ -189,6 +189,8 @@ mod tests {
     #[test]
     fn a_place_opens_as_the_one_that_keeps_its_books_and_the_key_leads_back() {
         let mut app = app_at(At::in_game_at(Place::CIRCULATION));
+        // The maps take in what the turn's money has, which is nothing here; then a reading comes.
+        app.update();
         app.insert_resource(Current::of(Ok(reading::reading())));
         // Oakland keeps its books in Wayne's place in this reading.
         tell(&mut app, CirculationCommand::Show(reading::county("26125")));
@@ -220,6 +222,7 @@ mod tests {
             found
         }
         let mut app = app_at(At::in_game_at(Place::CIRCULATION));
+        app.update();
         app.insert_resource(Current::of(Ok(reading::reading())));
         app.update();
         let first = buttons(&mut app);

@@ -9,7 +9,7 @@ use super::{Hung, WebOverlay, WebPart, WebRoot, WebTip, FRAME_GAP, LISTED};
 use crate::atlas::CountyAtlas;
 use crate::class_graph::read::{self, support as reading};
 use crate::classes::labels::TurnKey;
-use crate::classes::ties::{BothWays, Gate, People, Ties, Use};
+use crate::classes::ties::{BothWays, Gate, People, Ties};
 use crate::classes::ties_read::{self, TiesReading};
 use crate::classes::{support, web, ClassesCommand};
 use crate::navigation::{
@@ -17,6 +17,7 @@ use crate::navigation::{
 };
 use crate::selection::Selection;
 use crate::tooltip::Span;
+use crate::turn_money::{self, Money, PaidFor, TurnMoney};
 
 fn county(code: &str) -> CountyGeoid {
     CountyGeoid::try_from(code).expect("a county")
@@ -30,7 +31,7 @@ fn gate(end: Option<&str>, money: u128) -> Gate {
             into: 0,
         },
         uses: vec![(
-            Use::Services(Some("Business services".into())),
+            PaidFor::Services(Some("Business services".into())),
             BothWays {
                 out: money,
                 into: 0,
@@ -302,10 +303,12 @@ fn at_the_ties(view: Perspective, ties: Option<Ties>) -> App {
     reading::observe(&mut app, 1);
     if let Some(ties) = ties {
         let world = app.world();
-        let key = ties_read::wanted(world.resource(), world.resource(), read::wayne())
+        let key = turn_money::wanted(world.resource(), world.resource())
             .and_then(Result::ok)
             .expect("the plate asks for a period");
-        app.insert_resource(TiesReading::of(key, Ok(ties)));
+        let of = ties_read::at(&key, read::wayne());
+        app.insert_resource(TurnMoney::read(Some(key), Ok(Money::default())));
+        app.insert_resource(TiesReading::of(of, Ok(ties)));
     }
     send(&mut app, ClassesCommand::Web(read::wayne()));
     app

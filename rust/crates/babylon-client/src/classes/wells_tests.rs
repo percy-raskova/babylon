@@ -251,7 +251,10 @@ fn the_order_has_no_figure_where_the_countys_hours_are_missing() {
         .chain(standing.body_lines(BodyKind::Order))
         .collect();
     for particle in &standing.particles {
-        let paid = particle.pulls.iter().any(|pull| pull.from == BodyKind::Order);
+        let paid = particle
+            .pulls
+            .iter()
+            .any(|pull| pull.from == BodyKind::Order);
         let lines = standing.particle_lines(particle);
         words.extend(
             lines

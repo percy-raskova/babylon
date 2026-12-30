@@ -217,7 +217,10 @@ fn a_pull_is_set_in_the_hours_the_groups_own_wage_buys() {
         .iter()
         .find(|body| body.kind == BodyKind::Order)
         .expect("the order always stands");
-    assert_eq!(order.hours, 200, "a body is as large as the sum of its lines");
+    assert_eq!(
+        order.hours, 200,
+        "a body is as large as the sum of its lines"
+    );
 }
 
 #[test]

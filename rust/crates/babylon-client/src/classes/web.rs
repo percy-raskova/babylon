@@ -28,7 +28,7 @@ use bevy::window::PrimaryWindow;
 use super::labels;
 use super::scene::{self, ClassesCamera};
 use super::standing::{self, FRONT, PLATE_REACH};
-use super::ties::{BothWays, Gate, People, Ties, Use};
+use super::ties::{BothWays, Gate, People, Ties};
 use super::ties_read::{self, TiesReading};
 use super::{mapping, wells, ClassesCommand, ClassesScene};
 use crate::atlas::CountyAtlas;
@@ -44,6 +44,7 @@ use crate::observer_theme as theme;
 use crate::observer_ui::ObserverViewport;
 use crate::selection::Selection;
 use crate::tooltip::{self, Composed, Span};
+use crate::turn_money::PaidFor;
 
 /// The words of the key that turns the plate to its next side.
 const TURN_LABEL: &str = "The county's body [G]";
@@ -252,7 +253,7 @@ fn uses(gate: &Gate) -> Vec<String> {
         .iter()
         .map(|(what, amount)| {
             let name = match what {
-                Use::Services(Some(trade)) => format!("services ({})", trade.to_lowercase()),
+                PaidFor::Services(Some(trade)) => format!("services ({})", trade.to_lowercase()),
                 other => other.name().to_owned(),
             };
             let sides: Vec<String> = [(amount.out, "out"), (amount.into, "in")]

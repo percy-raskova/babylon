@@ -14,9 +14,11 @@ use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_material_circuit::{AccountId, PublicTransferTreatment};
 use babylon_persistence::economic_catalog::{self, CapturedEconomicCatalog, ModRules};
 use babylon_persistence::identity::CampaignId;
+use babylon_tick::class_orientation::LEANINGS;
 use babylon_tick::material_replay::MaterialReplaySession;
 use babylon_tick::material_world::{self, MaterialTickReceipts, PlaceMoves};
 use babylon_tick::nation_jail::{BODY_JAIL, MEMBER_JAIL};
+use babylon_tick::nation_sides::{BODY_SIDES, MEMBER_SIDES};
 use babylon_tick::nations::{self, CUT, LIBERATION_HOURS, NATION, NATION_BODY, SETTLER_PROGRAM};
 use babylon_tick::owners_council::{COUNCIL_PAID, OWNERS_COUNCIL};
 use babylon_tick::replay_session::ReplayCommitDisposition;
@@ -238,6 +240,44 @@ fn the_jailed_add_up(live: &Session) -> BTreeMap<String, [i64; 2]> {
     by_nation
 }
 
+/// ADR487: in every household group the nations' people of each side come to the classes', to the person.
+fn the_sides_add_up(live: &Session) {
+    let graph = live.graph_session().graph();
+    let mut by_group: BTreeMap<NodeId, [i64; 4]> = BTreeMap::new();
+    for nation in graph.hyperedges(NATION) {
+        for member in graph.members_of(nation).expect("members") {
+            if graph.node_type_of(member).expect("a type") == "HOUSEHOLD" {
+                let row = by_group.entry(member).or_default();
+                for (sum, field) in row.iter_mut().zip(MEMBER_SIDES) {
+                    let held = graph.membership_attribute(nation, member, field);
+                    *sum += whole(held.expect("a membership's count"));
+                }
+            }
+        }
+    }
+    let mut people = 0;
+    for (household, sides) in by_group {
+        let classes = graph
+            .hyperedges_of(household, "CLASS")
+            .expect("its classes");
+        let of_the_classes = LEANINGS.map(|field| {
+            let held = |class: &HyperedgeId| graph.membership_attribute(*class, household, field);
+            classes
+                .iter()
+                .filter_map(|class| held(class).ok())
+                .map(whole)
+                .sum::<i64>()
+        });
+        assert_eq!(sides, of_the_classes, "{}", name(live, household));
+        people += sides.iter().sum::<i64>();
+    }
+    assert!(people > 0, "somebody leans");
+    for body in graph.nodes(NATION_BODY) {
+        let sides = BODY_SIDES.map(|field| count(graph, body, field));
+        println!("  SIDES {} {sides:?}", name(live, body));
+    }
+}
+
 /// The program pays out what it took to the last cent, and only an oppressed nation's hours are liberation.
 fn holds_together(live: &Session) {
     let graph = live.graph_session().graph();
@@ -447,6 +487,7 @@ fn waynes_people_have_their_nations_and_every_period_keeps_the_counts() {
         }
         adds_up(&live, "household/living-persons");
         the_shut_out_add_up(&live);
+        the_sides_add_up(&live);
         holds_together(&live);
         println!("JAIL p{period} {:?}", the_jailed_add_up(&live));
     }
@@ -498,6 +539,7 @@ fn the_settler_program_moves_relief_and_no_new_money() {
     for _ in 0..2 {
         step(&mut live);
         holds_together(&live);
+        the_sides_add_up(&live);
     }
     say(&live, 2);
     let graph = live.graph_session().graph();

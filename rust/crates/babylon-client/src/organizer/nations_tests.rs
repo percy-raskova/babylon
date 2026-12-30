@@ -1,7 +1,7 @@
 use super::{self as nations};
 use babylon_persistence::runtime_session::{
-    NationHomesRow, NationJailRow, NationRow, NationWorkRow, NationsPage, OwnersCouncilRow,
-    SettlerProgramRow,
+    NationHomesRow, NationJailRow, NationRow, NationSidesRow, NationWorkRow, NationsPage,
+    OwnersCouncilRow, SettlerProgramRow,
 };
 
 fn row(key: &str, (oppressed, settler): (bool, bool), persons: u64) -> NationRow {
@@ -26,6 +26,7 @@ fn row(key: &str, (oppressed, settler): (bool, bool), persons: u64) -> NationRow
             arrested_bps: 10_000,
             ..NationJailRow::default()
         },
+        sides: NationSidesRow::default(),
     }
 }
 
@@ -201,4 +202,32 @@ fn the_page_names_the_policy_the_police_arrest_by() {
     let text = nations::body(&page);
     assert!(text.contains("Their policy: everyone alike.\n"));
     assert!(!text.contains("Vera"));
+}
+
+/// ADR487: whom a layoff pushed where stands on the page, nation by nation.
+#[test]
+fn the_page_says_which_way_each_nation_turns() {
+    let mut page = page(0, 0);
+    assert!(!nations::body(&page).contains("WHICH WAY THEY TURN"));
+    page.nations[0].sides = NationSidesRow {
+        along: 361_000,
+        movement: 40,
+        fascist: 12_500,
+        stranded: 0,
+    };
+    page.nations[1].sides = NationSidesRow {
+        along: 240_000,
+        movement: 310,
+        fascist: 0,
+        stranded: 26_800,
+    };
+    let text = nations::body(&page);
+    for words in [
+        "The Settler nation · 361,000 go along · 40 with the movement · 12,500 took the fascists' offer · 0 stranded\n",
+        "The Black nation · 240,000 go along · 310 with the movement · 0 took the fascists' offer · 26,800 stranded\n",
+        "The fascists' offer is to Settlers and to the police.",
+    ] {
+        assert!(text.contains(words), "{words}: {text}");
+    }
+    assert!(!text.contains("People of no nation named here · 0 go along"));
 }

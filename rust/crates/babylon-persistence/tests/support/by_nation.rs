@@ -1,8 +1,8 @@
 //! What a closed period did in the county by nation: a reading for long games that no rule uses.
 //!
 //! The game counts by nation who works, who looks for work and who is shut out of it (ADR482, ADR485), who is arrested
-//! and who is away in jail or prison (ADR486), and who is put out of a home (ADR436): those are read as they stand. It
-//! counts pay, votes and how people lean by household group and not by nation. This reading deals each of those over a
+//! and who is away in jail or prison (ADR486), who is put out of a home (ADR436), and how people lean (ADR487): those are
+//! read as they stand. It counts pay and votes by household group and not by nation. This reading deals each of those over a
 //! group's nations, by its people of each nation who stand where the figure falls: pay by those at work, a vote by
 //! those who work in a household that votes with someone at work. So two nations differ in them only as far as their
 //! people live in other groups and stand elsewhere in the labour market, and never because a rule treats a voter by
@@ -15,6 +15,7 @@ use babylon_persistence::national_economy::government::ContestPage;
 use babylon_tick::class_orientation::LEANINGS;
 use babylon_tick::material_replay::MaterialReplaySession;
 use babylon_tick::nation_jail::MEMBER_JAIL;
+use babylon_tick::nation_sides::MEMBER_SIDES;
 use babylon_tick::nations;
 use babylon_tick::street;
 
@@ -106,6 +107,8 @@ struct Group {
     people: Vec<People>,
     /// Those arrested and those away, by nation, and the households put out.
     done: Vec<[u64; 3]>,
+    /// How each nation's people lean, in the order of `LEANINGS`.
+    sides: Vec<[u64; LEANINGS.len()]>,
 }
 
 pub struct Reading {
@@ -173,17 +176,23 @@ fn groups(live: &Live, bodies: &[(HyperedgeId, NodeId)]) -> Vec<Group> {
         if people.iter().any(|row| row.all > 0) {
             let [away, arrested] = MEMBER_JAIL;
             let [.., put_out] = nations::MEMBER_HOMES;
-            let read = |nation: HyperedgeId| {
-                [arrested, away, put_out].map(|field| {
-                    let held = graph.membership_attribute(nation, node, field);
-                    held.map_or(0, whole)
-                })
+            let read = |nation: HyperedgeId, field: &str| {
+                let held = graph.membership_attribute(nation, node, field);
+                held.map_or(0, whole)
             };
+            let done = [arrested, away, put_out];
             groups.push(Group {
                 node,
                 principal: home.principal(),
                 people,
-                done: bodies.iter().map(|(nation, _)| read(*nation)).collect(),
+                done: bodies
+                    .iter()
+                    .map(|(nation, _)| done.map(|field| read(*nation, field)))
+                    .collect(),
+                sides: bodies
+                    .iter()
+                    .map(|(nation, _)| MEMBER_SIDES.map(|field| read(*nation, field)))
+                    .collect(),
             });
         }
     }
@@ -239,6 +248,9 @@ impl Reading {
                 row.arrested += arrested;
                 row.away += away;
                 row.put_out += put_out;
+                for (all, people) in row.leaning.iter_mut().zip(group.sides[at]) {
+                    *all += people;
+                }
             }
             for class in graph.hyperedges_of(group.node, "CLASS").unwrap_or_default() {
                 let relation = graph.hyperedge_attribute(class, "class/relation");
@@ -249,11 +261,6 @@ impl Reading {
                 };
                 for (row, part) in reading.rows.iter_mut().zip(of("class/without")) {
                     row.without += part;
-                }
-                for (which, field) in LEANINGS.into_iter().enumerate() {
-                    for (row, part) in reading.rows.iter_mut().zip(of(field)) {
-                        row.leaning[which] += part;
-                    }
                 }
             }
         }

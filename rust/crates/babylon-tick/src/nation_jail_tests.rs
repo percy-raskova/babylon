@@ -37,10 +37,20 @@ fn row(before: u64, home: u64, killed: u64) -> Jailing {
 #[test]
 fn a_county_as_the_record_counted_it_fills_its_jail_as_the_record_says() {
     let county = [6_200, 3_800];
-    assert_eq!(take(100, &county, &BY_THE_RECORD).unwrap(), [24, 76]);
-    assert_eq!(take(100, &county, &ALIKE).unwrap(), [62, 38], "policy off");
+    assert_eq!(
+        take(100, &county, &BY_THE_RECORD).expect("the people add up"),
+        [24, 76]
+    );
+    assert_eq!(
+        take(100, &county, &ALIKE).expect("the people add up"),
+        [62, 38],
+        "policy off"
+    );
     // A force that can pay for half the hours arrests half as many of each.
-    assert_eq!(take(50, &county, &BY_THE_RECORD).unwrap(), [12, 38]);
+    assert_eq!(
+        take(50, &county, &BY_THE_RECORD).expect("the people add up"),
+        [12, 38]
+    );
 }
 
 /// The groups' arrests follow the same record: of two groups with as many workers, the one whose people the police
@@ -106,9 +116,11 @@ fn the_nations_and_the_households_lose_the_same_people() {
 #[test]
 fn whoever_comes_home_was_away() {
     let own = [6_200, 3_800];
-    let (left, home) = return_home(&row(100, 50, 0), &own, &[0, 0], &BY_THE_RECORD).unwrap();
+    let (left, home) =
+        return_home(&row(100, 50, 0), &own, &[0, 0], &BY_THE_RECORD).expect("the people add up");
     assert_eq!((left, home), (vec![12, 38], vec![12, 38]));
-    let (left, home) = return_home(&row(100, 10, 10), &own, &[90, 10], &BY_THE_RECORD).unwrap();
+    let (left, home) =
+        return_home(&row(100, 10, 10), &own, &[90, 10], &BY_THE_RECORD).expect("the people add up");
     assert_eq!((left, home), (vec![72, 8], vec![9, 1]));
 }
 
@@ -156,15 +168,21 @@ fn the_book_of_work_follows_the_arrests_by_nation() {
             .collect::<Vec<_>>()
     };
     let mut by_record = work(BY_THE_RECORD);
-    let taken = by_record.jail(principal(1), [100, 0], vec![2, 10]).unwrap();
+    let taken = by_record
+        .jail(principal(1), [100, 0], vec![2, 10])
+        .expect("the people add up");
     assert_eq!(taken, [24, 76]);
     assert_eq!(sums(&by_record), [(6_176, 102), (3_724, 110)]);
     let mut alike = work(ALIKE);
-    let taken = alike.jail(principal(1), [100, 20], vec![0, 0]).unwrap();
+    let taken = alike
+        .jail(principal(1), [100, 20], vec![0, 0])
+        .expect("the people add up");
     assert_eq!(taken, [62 + 10, 38 + 10]);
     // An account the book does not hold is the caller's to deal.
     assert_eq!(
-        alike.jail(principal(2), [5, 5], vec![0, 0]).unwrap(),
+        alike
+            .jail(principal(2), [5, 5], vec![0, 0])
+            .expect("the people add up"),
         [0, 0]
     );
 }

@@ -1,10 +1,15 @@
 //! The class orientation's own rules: what a household group shows, and what its leaning deals the Contact decks.
 
-use super::{HomeStanding, Movement, OfferMade, OrientationReceipts, PoolCount, Standing};
+use super::{
+    ClassPeople, GroupPeople, HomeStanding, Movement, OfferMade, OrientationReceipts, PoolCount,
+    Standing,
+};
 use crate::class_orientation;
-use crate::class_reading::{Crew, HouseholdStake};
+use crate::class_reading::{Crew, HouseholdStake, Relation};
 use crate::leaning::{GroupLeaning, Leaning, Part, Showing};
 use crate::material_world::{ClassHoursRegister, GroupMemory, WorkplaceMemory, YEAR_PERIODS};
+use crate::nation_sides::NationPart;
+use babylon_graph::substrate::HyperedgeId;
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
     CommonHarvestReceipt, FinalDemandPrincipal, FinalDemandPrincipalId, GoodId,
@@ -516,28 +521,28 @@ fn hours_sent_away_from_the_workplace_do_not_count_as_meeting_its_workers() {
     assert_eq!(movement.workplaces[&site].given, 24);
 }
 
+/// A group's people at work, `settlers` of them of the Settler nation and `others` of an oppressed one.
+fn nations(settlers: u64, others: u64) -> Vec<NationPart> {
+    [(true, settlers), (false, others)]
+        .map(|(settler, at_work)| NationPart {
+            settler,
+            own: at_work,
+            at_work,
+            ..NationPart::default()
+        })
+        .to_vec()
+}
+
 /// An offer of 10 a period to six in ten of the first group, whose hundred waged people were paid 40,000.
 fn offer(dues_bps: u16) -> OfferMade {
-    let six_in_ten = Part { part: 6, whole: 10 };
     OfferMade {
-        to: BTreeMap::from([(principal(1), six_in_ten)]),
+        to: BTreeMap::from([(principal(1), nations(60, 40))]),
         police: Some(SiteId::from_bytes([9; 32])),
         each: 10,
         wages: BTreeMap::from([(principal(1), 40_000)]),
         dues_bps,
         pays: true,
     }
-}
-
-#[test]
-fn the_settler_program_is_offered_to_settlers_where_nations_are_counted_and_to_everyone_elsewhere()
-{
-    let offer = offer(200);
-    let nobody = HouseholdStake::default();
-    let to = |group, offer| super::offered_to(principal(group), offer, &nobody, 100);
-    assert_eq!(to(1, Some(&offer)).of(100), 60);
-    assert_eq!(to(2, Some(&offer)), Part::ALL, "a group outside the county");
-    assert_eq!(to(1, None), Part::ALL, "a world that counts no nations");
 }
 
 /// The people of `principal(1)` at work, by workplace; the police work at the ninth.
@@ -556,33 +561,101 @@ fn at_work(crews: &[(u8, u64)]) -> HouseholdStake {
     }
 }
 
+/// The leanings of `of`'s hundred people, whom going along paid `before` each for a year and pays `standing` now. All of
+/// them have something to lose. Only the nations of `principal(1)` are ever counted, in `offer`.
+fn leaning_of(
+    of: FinalDemandPrincipalId,
+    offer: Option<&OfferMade>,
+    stake: &HouseholdStake,
+    standing: &Standing,
+    (before, proven): (u64, bool),
+) -> Leaning {
+    let group = GroupPeople {
+        memberships: vec![ClassPeople {
+            class: HyperedgeId(1),
+            relation: Relation::LabourAristocracy,
+            persons: 100,
+            holding: 100,
+        }],
+        people: 100,
+        holding: 100,
+    };
+    let each = standing.going_along_pays().expect("in range") / 100;
+    let whole = Showing {
+        people: 100,
+        holding: 100,
+        paid_each: u64::try_from(each).expect("small"),
+        met: if proven { Part::ALL } else { Part::NONE },
+        without: 0,
+        won: 0,
+        provided_for: 0,
+        proven,
+        offered: Part::ALL,
+        bid: false,
+        outbid: 0,
+    };
+    let receipts = OrientationReceipts {
+        stakes: &BTreeMap::new(),
+        consumption: &[],
+        services: &[],
+        demand: &[],
+        markets: &[],
+        harvests: &[],
+        tiers: &[],
+        programs: &[],
+        labor_use: &[],
+        movement: None,
+        residents: &[],
+        homes: &BTreeMap::new(),
+        offer,
+    };
+    // A year at `before` a person, and then a year of what they are paid now.
+    let paid = [[before; YEAR_PERIODS], [whole.paid_each; YEAR_PERIODS]].concat();
+    let remembered = GroupMemory {
+        paid,
+        ..GroupMemory::default()
+    };
+    let mut memory = ClassHoursRegister {
+        groups: BTreeMap::from([(of, remembered.clone())]),
+        nations: BTreeMap::from([(principal(1), vec![remembered; 2])]),
+        ..ClassHoursRegister::default()
+    };
+    let around = (of, &receipts);
+    let sides = class_orientation::lean_group(&group, standing, stake, &whole, around, &mut memory)
+        .expect("the nations lean");
+    crate::nation_sides::sum(sides.into_iter().map(|side| side.holding))
+}
+
+/// The offer of [`offer`] with `settlers` of a hundred of the first group's people of the Settler nation.
+fn offer_to(settlers: u64) -> OfferMade {
+    OfferMade {
+        to: BTreeMap::from([(principal(1), nations(settlers, 100 - settlers))]),
+        ..offer(200)
+    }
+}
+
+#[test]
+fn the_settler_program_is_offered_to_settlers_where_nations_are_counted_and_to_everyone_elsewhere()
+{
+    let offer = offer(200);
+    // Everything is gone, so all of the hundred are threatened.
+    let fascist = |group, offer| {
+        let nothing = (&HouseholdStake::default(), &Standing::default());
+        leaning_of(principal(group), offer, nothing.0, nothing.1, (100, false)).fascist
+    };
+    assert_eq!(fascist(1, Some(&offer)), 60);
+    assert_eq!(fascist(2, Some(&offer)), 100, "a group outside the county");
+    assert_eq!(fascist(1, None), 100, "a world that counts no nations");
+}
+
 /// R2 of ADR367: "never fascist" is what the program pays and not what someone is.
 #[test]
 fn someone_of_an_oppressed_nation_takes_the_offer_only_on_a_police_wage() {
-    let lean = |settlers: u128, stake: &HouseholdStake| {
-        let mut offer = offer(200);
-        let settlers = Part {
-            part: settlers,
-            whole: 10,
-        };
-        offer.to = BTreeMap::from([(principal(1), settlers)]);
-        let showing = Showing {
-            people: 100,
-            holding: 100,
-            paid_each: 0,
-            met: Part::NONE,
-            without: 0,
-            won: 0,
-            provided_for: 0,
-            proven: false,
-            offered: super::offered_to(principal(1), Some(&offer), stake, 100),
-        };
-        // Two years at 100 a person, and then a year of nothing: all of them are threatened.
-        let mut memory = GroupMemory {
-            paid: [[100; YEAR_PERIODS], [0; YEAR_PERIODS]].concat(),
-            ..GroupMemory::default()
-        };
-        crate::leaning::lean(&showing, &mut memory).holding
+    // Everything is gone: all of them are threatened.
+    let lean = |settlers, stake| {
+        let nothing = Standing::default();
+        let offer = offer_to(settlers);
+        leaning_of(principal(1), Some(&offer), stake, &nothing, (100, false))
     };
     let took = |fascist| Leaning {
         fascist,
@@ -591,11 +664,11 @@ fn someone_of_an_oppressed_nation_takes_the_offer_only_on_a_police_wage() {
     };
     let elsewhere = at_work(&[(5, 100)]);
     let some_police = at_work(&[(5, 80), (9, 20)]);
-    assert_eq!(lean(10, &elsewhere), took(100), "all of them settlers");
+    assert_eq!(lean(100, &elsewhere), took(100), "all of them settlers");
     assert_eq!(lean(0, &elsewhere), took(0), "none of them, and no police");
     assert_eq!(lean(0, &some_police), took(20), "the police among them");
     assert_eq!(
-        lean(5, &some_police),
+        lean(50, &some_police),
         took(60),
         "half settlers, and a fifth of the rest"
     );
@@ -605,46 +678,23 @@ fn someone_of_an_oppressed_nation_takes_the_offer_only_on_a_police_wage() {
 /// them to the order whatever their nation, and no nation stands with the movement for being one.
 #[test]
 fn what_owners_gain_holds_them_to_the_order_whatever_their_nation() {
-    let lean = |settlers: u128| {
-        let mut offer = offer(200);
-        let settlers = Part {
-            part: settlers,
-            whole: 10,
-        };
-        offer.to = BTreeMap::from([(principal(1), settlers)]);
-        // Nobody pays them a wage: all of it is their share of profit.
-        let owners = HouseholdStake {
-            distributions: 200,
-            ..HouseholdStake::default()
-        };
-        let standing = Standing {
-            rent_share: super::rent_share(&owners).expect("in range"),
-            ..Standing::default()
-        };
-        let each = standing.going_along_pays().expect("in range") / 10;
-        let showing = Showing {
-            people: 10,
-            holding: 10,
-            paid_each: u64::try_from(each).expect("small"),
-            met: Part::ALL,
-            without: 0,
-            won: 0,
-            provided_for: 0,
-            proven: true,
-            offered: super::offered_to(principal(1), Some(&offer), &owners, 10),
-        };
-        let mut memory = GroupMemory {
-            paid: [20; 2 * YEAR_PERIODS].to_vec(),
-            ..GroupMemory::default()
-        };
-        crate::leaning::lean(&showing, &mut memory)
+    // Nobody pays them a wage: all of it is their share of profit.
+    let owners = HouseholdStake {
+        distributions: 2_000,
+        ..HouseholdStake::default()
+    };
+    let standing = Standing {
+        rent_share: super::rent_share(&owners).expect("in range"),
+        ..Standing::default()
     };
     let along = Leaning {
-        liberal: 10,
+        liberal: 100,
         ..Leaning::default()
     };
-    for settlers in [0, 4, 10] {
-        assert_eq!(lean(settlers).holding, along, "{settlers} in ten settlers");
+    for settlers in [0, 40, 100] {
+        let offer = offer_to(settlers);
+        let leaning = leaning_of(principal(1), Some(&offer), &owners, &standing, (20, true));
+        assert_eq!(leaning, along, "{settlers} in a hundred settlers");
     }
 }
 
@@ -660,14 +710,16 @@ fn the_militia_finds_those_who_took_the_offer_where_it_is_worth_more_than_dues()
         at_work: BTreeMap::from([(site, crew)]),
         ..HouseholdStake::default()
     };
-    let leaning = GroupLeaning {
+    let leaning = |liberal, fascist| GroupLeaning {
         holding: Leaning {
-            liberal: 30,
-            fascist: 10,
+            liberal,
+            fascist,
             ..Leaning::default()
         },
         ..GroupLeaning::default()
     };
+    // Ten of the settlers took the offer.
+    let sides = [leaning(14, 10), leaning(16, 0)];
     // Half of the 200 people at work there were met within the year.
     let mut memory = ClassHoursRegister::default();
     memory.workplaces.insert(
@@ -685,7 +737,7 @@ fn the_militia_finds_those_who_took_the_offer_where_it_is_worth_more_than_dues()
             principal(group),
             &offer(dues_bps),
             &stake,
-            &leaning,
+            &sides,
             (&memory, &workers),
         );
         found.into_values().collect::<Vec<_>>()

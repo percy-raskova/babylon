@@ -37,6 +37,17 @@
   (deffield nation-body/arrested int extensive)
   (deffield nation/away int extensive :member NodeType/HOUSEHOLD)
   (deffield nation/arrested int extensive :member NodeType/HOUSEHOLD)
+  ; How its people lean (ADR487), as `class/liberal` and the fields beside it count each class's: those who go along,
+  ; those who stand with the movement, those who took the fascist offer and those nobody has reached. The nations' add
+  ; up to the household groups'.
+  (deffield nation-body/liberal int extensive)
+  (deffield nation-body/revolutionary int extensive)
+  (deffield nation-body/fascist int extensive)
+  (deffield nation-body/stranded int extensive)
+  (deffield nation/liberal int extensive :member NodeType/HOUSEHOLD)
+  (deffield nation/revolutionary int extensive :member NodeType/HOUSEHOLD)
+  (deffield nation/fascist int extensive :member NodeType/HOUSEHOLD)
+  (deffield nation/stranded int extensive :member NodeType/HOUSEHOLD)
   ; Its people at work, those looking for work, those of them who have looked at every close of a year, and of the
   ; people at work or looking and of those shut out for the year the ones with a prison record. The engine counts them.
   (deffield nation-body/at-work int extensive)

@@ -5,6 +5,7 @@
 use babylon_graph::stable_element::{StableElementKey, StableElementResolver};
 use babylon_graph::substrate::{GraphSubstrate, NodeId};
 use babylon_tick::nation_jail::{ARRESTED_BPS, BODY_JAIL};
+use babylon_tick::nation_sides::BODY_SIDES;
 use babylon_tick::nations::{self, NATION_BODY, SETTLER_PROGRAM};
 use babylon_tick::owners_council::{COUNCIL_PAID, OWNERS_COUNCIL, SET_ASIDE};
 use serde::{Deserialize, Serialize};
@@ -37,6 +38,21 @@ pub struct NationRow {
     pub work: NationWorkRow,
     pub homes: NationHomesRow,
     pub jail: NationJailRow,
+    pub sides: NationSidesRow,
+}
+
+/// How a nation's people lean (ADR487). The four come to its people in the classes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NationSidesRow {
+    /// They go along, and it holds.
+    pub along: u64,
+    /// They stand with the movement.
+    pub movement: u64,
+    /// They took the fascist offer.
+    pub fascist: u64,
+    /// They went without or lost ground, and nobody who can help them has reached them.
+    pub stranded: u64,
 }
 
 /// A nation's people in jail or prison (ADR486).
@@ -169,10 +185,18 @@ fn nation(
         arrested: read(arrested)?,
         arrested_bps: read(ARRESTED_BPS)?,
     };
+    let [along, movement, fascist, stranded] = BODY_SIDES;
+    let sides = NationSidesRow {
+        along: read(along)?,
+        movement: read(movement)?,
+        fascist: read(fascist)?,
+        stranded: read(stranded)?,
+    };
     Ok(NationRow {
         work,
         homes,
         jail,
+        sides,
         key: key.to_owned(),
         oppressed: read(nations::OPPRESSED)? > 0,
         settler: read(nations::SETTLER)? > 0,

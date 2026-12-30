@@ -8,6 +8,10 @@
 //! pays nothing there is nothing to defend: those people go along while their needs are met, and meeting them wins
 //! them to a movement that has proven itself.
 //!
+//! Where a county's nations are counted the rule runs once for each nation of a group, over what its own people lost
+//! (ADR487), and the group's sides are the sum. Whom the fascist program does not pay finds nothing in its offer.
+//! Someone with nothing to lose who goes short takes its money where it pays them, unless the movement gives more.
+//!
 //! Every figure is a count or a ratio of two measured amounts, and none of them is tuned.
 
 use crate::material_world::{
@@ -109,6 +113,10 @@ pub struct Showing {
     pub proven: bool,
     /// The part of them to whom the fascist program is made.
     pub offered: Part,
+    /// Whether the program is law and pays them this period.
+    pub bid: bool,
+    /// Those with nothing to lose whom the movement gives more than it does.
+    pub outbid: u64,
 }
 
 /// Where some people stand. The four come to all of them.
@@ -174,15 +182,6 @@ impl Leaning {
         *self = of(left);
         of(taken)
     }
-
-    /// Strand up to `people` of those in `count`; returns how many are still to be stranded.
-    fn strand(&mut self, people: u64, count: fn(&mut Self) -> &mut u64) -> u64 {
-        let held = count(self);
-        let moved = people.min(*held);
-        *held -= moved;
-        self.stranded += moved;
-        people - moved
-    }
 }
 
 /// How one household group leans: the people whom going along pays, and those with nothing to lose.
@@ -209,8 +208,37 @@ impl GroupLeaning {
 /// longer threatened leave both sides, each by its share. Someone who took the offer keeps it as long as they are
 /// threatened: a tie made afterwards does not turn them, and the way back runs through losing the rest of what they
 /// defend (ADR366's gate).
+///
+/// Whom the offer is not made to never took it. They are stranded, and count themselves with the people below them once
+/// the movement has met them, before or after.
 #[must_use]
 pub fn lean(showing: &Showing, memory: &mut GroupMemory) -> GroupLeaning {
+    let sides = weigh(showing, memory);
+    let mut sides = [(*showing, sides)];
+    go_without(&mut sides, showing.without);
+    let [(_, leaning)] = sides;
+    leaning
+}
+
+/// As [`lean`], for the nations of one group: each by what it shows, with a memory of its own. `without` is the whole
+/// group's people who went without, which it counts together.
+#[must_use]
+pub fn lean_each(
+    showings: Vec<Showing>,
+    memories: &mut [GroupMemory],
+    without: u64,
+) -> Vec<GroupLeaning> {
+    let mut sides: Vec<_> = showings
+        .into_iter()
+        .zip(memories)
+        .map(|(showing, memory)| (showing, weigh(&showing, memory)))
+        .collect();
+    go_without(&mut sides, without);
+    sides.into_iter().map(|(_, leaning)| leaning).collect()
+}
+
+/// How some people lean by what the order pays them, before anybody goes without.
+fn weigh(showing: &Showing, memory: &mut GroupMemory) -> GroupLeaning {
     remember(&mut memory.paid, REMEMBERED_PERIODS, showing.paid_each);
     let holding = showing.holding.min(showing.people);
     let threatened = fall(&memory.paid).of(holding);
@@ -228,6 +256,14 @@ pub fn lean(showing: &Showing, memory: &mut GroupMemory) -> GroupLeaning {
         memory.looking_down += down;
         memory.turned += newly - down;
     }
+    let taken = showing.offered.nearest(memory.turned);
+    let unpaid = threatened - showing.offered.nearest(threatened);
+    let met = showing.met.nearest(unpaid);
+    let found = met
+        .saturating_sub(memory.looking_down)
+        .min(memory.turned - taken);
+    memory.looking_down += found;
+    memory.turned -= found;
     let steady = holding - threatened;
     let nothing = showing.people - holding;
     // Those with something to lose come over only for at least that much.
@@ -250,19 +286,58 @@ pub fn lean(showing: &Showing, memory: &mut GroupMemory) -> GroupLeaning {
     } else {
         leaning.holding.stranded += memory.looking_down;
     }
-    let taken = showing.offered.nearest(memory.turned);
     leaning.holding.fascist += taken;
     leaning.holding.stranded += memory.turned - taken;
-    // Whoever went without is stranded where no movement keeps them. Those with nothing to lose go without first, then
-    // those who only went along, then those whose offer did not feed them.
-    let already = leaning.holding.stranded;
-    let without = showing.without.min(showing.people).saturating_sub(already);
-    let without = leaning
-        .nothing_to_lose
-        .strand(without, |part| &mut part.liberal);
-    let without = leaning.holding.strand(without, |part| &mut part.liberal);
-    leaning.holding.strand(without, |part| &mut part.fascist);
     leaning
+}
+
+/// Some of a group's people, and where they go when they are stranded.
+type Count = fn(&mut GroupLeaning) -> [&mut u64; 2];
+
+/// Strand whoever of a group went without where no movement keeps them. Those with nothing to lose go without first,
+/// then those who only went along, then those whose offer did not feed them. Nothing says of which of the group's
+/// nations they are, so each time they are of each by its share. Those with nothing to lose whom the program pays take
+/// its money instead, but for those whom the movement gives more.
+fn go_without(sides: &mut [(Showing, GroupLeaning)], without: u64) {
+    let sum = |of: fn(&GroupLeaning) -> u64, sides: &[(Showing, GroupLeaning)]| {
+        sides.iter().map(|(_, row)| of(row)).sum::<u64>()
+    };
+    let mut left = without.saturating_sub(sum(|row| row.holding.stranded, sides));
+    let order: [Count; 3] = [
+        |row| {
+            [
+                &mut row.nothing_to_lose.liberal,
+                &mut row.nothing_to_lose.stranded,
+            ]
+        },
+        |row| [&mut row.holding.liberal, &mut row.holding.stranded],
+        |row| [&mut row.holding.fascist, &mut row.holding.stranded],
+    ];
+    for count in order {
+        let mut held: u128 = 0;
+        for (_, row) in sides.iter_mut() {
+            held += u128::from(*count(row)[0]);
+        }
+        let going = u128::from(left).min(held);
+        let (mut upto, mut gone) = (0, 0);
+        for (_, row) in sides.iter_mut() {
+            let [from, to] = count(row);
+            // One running sum, so that rounding loses nobody.
+            upto += u128::from(*from);
+            let now = going * upto / held.max(1);
+            let moved = u64::try_from(now - gone).unwrap_or(*from).min(*from);
+            *from -= moved;
+            *to += moved;
+            left -= moved;
+            gone = now;
+        }
+    }
+    for (showing, row) in sides.iter_mut().filter(|(showing, _)| showing.bid) {
+        let short = std::mem::take(&mut row.nothing_to_lose.stranded);
+        let kept = showing.outbid.min(short);
+        row.nothing_to_lose.revolutionary += kept;
+        row.nothing_to_lose.fascist += short - kept;
+    }
 }
 
 /// The people whom the movement's members met at a workplace this period, and what came of it: the one place where

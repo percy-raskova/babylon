@@ -13,14 +13,15 @@
 //! those hours are, and how much the program takes, is decided by rules in BSL
 //! (`content/scenarios/national/nations.bsl`). A graph with no `NATION` hyperedge reads and writes nothing.
 
-use crate::class_orientation::{HomeStanding, OfferMade};
+use crate::class_orientation::{HomeStanding, NationSides, OfferMade};
 use crate::class_reading;
-use crate::leaning::Part;
+use crate::leaning::Leaning;
 use crate::material_staffing::{
     self, MaterialStaffingError, StaffingComposition, StaffingEffectContext,
 };
 use crate::nation_homes::{self, NationHomes, NationShare};
 use crate::nation_jail::{self, Jailing, NationJail, ARRESTED_BPS, BODY_JAIL, MEMBER_JAIL};
+use crate::nation_sides::{NationPart, BODY_SIDES, MEMBER_SIDES};
 use crate::nation_work::{NationChances, Work, WorkBook, WorkError, Workers};
 use crate::owners_council::{Council, ForcePay};
 use babylon_bsl::causal_contract::{
@@ -369,7 +370,7 @@ fn validate_fields(context: StaffingEffectContext<'_>) -> Result<()> {
     let body = BODY_COUNTS.into_iter().chain(BODY_CHANCES).chain(BODY_WORK);
     let homes = BODY_HOMES.into_iter().chain([OWNS_AT_FIRST]);
     let body = body.chain(PROGRAM_COUNTS).chain([BODY_LUMPEN]);
-    for field in body.chain(homes).chain(BODY_JAIL) {
+    for field in body.chain(homes).chain(BODY_JAIL).chain(BODY_SIDES) {
         declared(context, field, &BslType::Int, false)?;
     }
     for field in BODY_MONEY.into_iter().chain(PROGRAM_MONEY) {
@@ -377,7 +378,7 @@ fn validate_fields(context: StaffingEffectContext<'_>) -> Result<()> {
     }
     let member = MEMBER_COUNTS.into_iter().chain(MEMBER_WORK);
     let member = member.chain([MEMBER_LUMPEN]).chain(MEMBER_HOMES);
-    for field in member.chain(MEMBER_JAIL) {
+    for field in member.chain(MEMBER_JAIL).chain(MEMBER_SIDES) {
         declared(context, field, &BslType::Int, true)?;
     }
     for field in MEMBER_MONEY {
@@ -543,7 +544,7 @@ impl Nations {
         }
     }
 
-    /// The settler program's offer as the period closed: the part of each household account's people it is made to, and
+    /// The settler program's offer as the period closed: each household account's people by nation, with whom it is made to, and
     /// what it would pay each of them a period if it took all of the relief that it can take. `wages` and `dues_bps` are
     /// what a member's dues are weighed on.
     ///
@@ -554,15 +555,8 @@ impl Nations {
         transition: &MaterialCircuitTransition,
         dues_bps: u16,
     ) -> Result<OfferMade> {
-        let mut own: BTreeMap<FinalDemandPrincipalId, [u64; 2]> = BTreeMap::new();
-        for body in &self.bodies {
-            for member in &body.members {
-                let [all, settler] = own.entry(member.principal).or_default();
-                *all += member.own();
-                *settler += if body.settler { member.own() } else { 0 };
-            }
-        }
         let mut offer = OfferMade {
+            to: self.parts()?,
             dues_bps,
             pays: self.program.is_some_and(|program| program.cut_bps > 0),
             ..OfferMade::default()
@@ -595,20 +589,43 @@ impl Nations {
                     paid * u128::from(oppressed) / u128::from(on_relief.max(1))
                 };
             }
-            let settlers: u64 = own.values().map(|[_, settler]| settler).sum();
+            let parts = offer.to.values().flatten();
+            let settlers: u64 = parts
+                .map(|part| if part.settler { part.own } else { 0 })
+                .sum();
             offer.each = pot / u128::from(settlers.max(1));
         }
-        offer.to = own
-            .into_iter()
-            .map(|(principal, [all, settler])| {
-                let part = Part {
-                    part: u128::from(settler),
-                    whole: u128::from(all.max(1)),
-                };
-                (principal, part)
-            })
-            .collect();
         Ok(offer)
+    }
+
+    /// Each household account's people by nation, in the bodies' order, as the class rules weigh them (ADR487).
+    fn parts(&self) -> Result<BTreeMap<FinalDemandPrincipalId, Vec<NationPart>>> {
+        let mut parts: BTreeMap<_, Vec<NationPart>> = BTreeMap::new();
+        let micros = |amount: i128| u128::try_from(amount).map_err(|_| NationsError::Arithmetic);
+        for (at, body) in self.bodies.iter().enumerate() {
+            for member in &body.members {
+                let [at_work, looking, ..] = member.work;
+                let row = parts
+                    .entry(member.principal)
+                    .or_insert_with(|| vec![NationPart::default(); self.bodies.len()]);
+                let on_relief = self.relief.get(&member.principal);
+                row[at] = NationPart {
+                    settler: body.settler,
+                    own: member.own(),
+                    at_work,
+                    looking,
+                    outside: member.outside_work(),
+                    owns: member.homes.owns,
+                    on_relief: on_relief
+                        .and_then(|rows| rows.get(at))
+                        .copied()
+                        .unwrap_or(0),
+                    taken: micros(member.taken)?,
+                    paid: micros(member.paid)?,
+                };
+            }
+        }
+        Ok(parts)
     }
 
     /// An account's people whom the relief is for, and those of them the program takes from.
@@ -643,7 +660,8 @@ impl Nations {
     }
 
     /// Deal the lumpen that the class reading counted in each household group over the group's nations, and write
-    /// them: by those of its people of each nation who neither work nor look for work. Call it once the closed period's
+    /// them: by those of its people of each nation who neither work nor look for work. With them it writes how each
+    /// nation's people of the group lean, as the class rules found it (ADR487). Call it once the closed period's
     /// classes stand on the graph.
     ///
     /// # Errors
@@ -653,6 +671,7 @@ impl Nations {
         &mut self,
         graph: &mut impl GraphSubstrate,
         context: StaffingEffectContext<'_>,
+        sides: &NationSides,
     ) -> Result<Vec<AuditReceipt>> {
         let mut lumpen: BTreeMap<_, u64> = BTreeMap::new();
         for member in self.bodies.iter().flat_map(|body| &body.members) {
@@ -680,15 +699,31 @@ impl Nations {
             }
         }
         let mut writes = Vec::new();
-        for body in &self.bodies {
+        for (place, body) in self.bodies.iter().enumerate() {
             let all = body.members.iter().map(|member| member.lumpen).sum();
             writes.push(count(WriteTarget::Node(body.node), BODY_LUMPEN, all)?);
+            let side = |member: &Member| -> Leaning {
+                let rows = sides.get(&member.principal);
+                rows.and_then(|rows| rows.get(place))
+                    .copied()
+                    .unwrap_or_default()
+            };
+            for (figure, field) in BODY_SIDES.into_iter().enumerate() {
+                let people = body
+                    .members
+                    .iter()
+                    .map(|member| side(member).counts()[figure]);
+                writes.push(count(WriteTarget::Node(body.node), field, people.sum())?);
+            }
             for member in &body.members {
                 let at = WriteTarget::Membership {
                     hyperedge: body.hyperedge,
                     member: member.household,
                 };
-                writes.push(count(at, MEMBER_LUMPEN, member.lumpen)?);
+                writes.push(count(at.clone(), MEMBER_LUMPEN, member.lumpen)?);
+                for (field, people) in MEMBER_SIDES.into_iter().zip(side(member).counts()) {
+                    writes.push(count(at.clone(), field, people)?);
+                }
             }
         }
         apply(&writes, graph, context)

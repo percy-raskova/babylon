@@ -50,6 +50,7 @@ fn remembered() -> ClassHoursRegister {
             },
         )]),
         work: WorkBook::new(),
+        nations: BTreeMap::new(),
     }
 }
 
@@ -66,6 +67,20 @@ fn with_nations() -> ClassHoursRegister {
             vec![
                 [part(40, &[3, 0, 2]), part(5, &[])],
                 [part(0, &year), part(0, &[])],
+            ],
+        )]),
+        nations: BTreeMap::from([(
+            home(1),
+            vec![
+                GroupMemory {
+                    paid: vec![100, 90],
+                    looking_down: 4,
+                    turned: 9,
+                },
+                GroupMemory {
+                    paid: vec![70],
+                    ..GroupMemory::default()
+                },
             ],
         )]),
         ..remembered()

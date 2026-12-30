@@ -239,6 +239,32 @@ fn append_work(text: &mut String, page: &NationsPage) {
     }
 }
 
+/// How each nation's people lean, after what they lost and who offered them something (ADR487). Nothing before a period
+/// has closed.
+fn append_sides(text: &mut String, page: &NationsPage) {
+    let all = |row: &NationRow| {
+        let sides = row.sides;
+        sides.along + sides.movement + sides.fascist + sides.stranded
+    };
+    if page.nations.iter().all(|row| all(row) == 0) {
+        return;
+    }
+    text.push_str("\nWHICH WAY THEY TURN\n");
+    for row in page.nations.iter().filter(|row| all(row) > 0) {
+        let sides = row.sides;
+        let _ = writeln!(
+            text,
+            "{} · {} go along · {} with the movement · {} took the fascists' offer · {} stranded",
+            name(row),
+            people(sides.along),
+            people(sides.movement),
+            people(sides.fascist),
+            people(sides.stranded)
+        );
+    }
+    text.push_str("Whoever loses ground looks for a way out. The fascists' offer is to Settlers and to the police. The stranded went without or lost ground, and nobody who can help has reached them yet.\n");
+}
+
 /// Who owns, who rents, who has no home and who was put out this period, by nation (ADR436). Nothing where the county's
 /// homes are not counted.
 fn append_homes(text: &mut String, page: &NationsPage) {
@@ -390,6 +416,7 @@ fn body(page: &NationsPage) -> String {
         append_nation(&mut text, row);
     }
     append_work(&mut text, page);
+    append_sides(&mut text, page);
     append_employers(&mut text, page);
     append_homes(&mut text, page);
     append_arrests(&mut text, page);

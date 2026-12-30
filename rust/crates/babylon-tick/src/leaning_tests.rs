@@ -19,6 +19,8 @@ fn steady() -> Showing {
         provided_for: 0,
         proven: false,
         offered: Part::ALL,
+        bid: false,
+        outbid: 0,
     }
 }
 

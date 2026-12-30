@@ -1,6 +1,7 @@
 use super::{self as nations};
 use babylon_persistence::runtime_session::{
-    NationHomesRow, NationRow, NationWorkRow, NationsPage, OwnersCouncilRow, SettlerProgramRow,
+    NationHomesRow, NationJailRow, NationRow, NationSidesRow, NationWorkRow, NationsPage,
+    OwnersCouncilRow, SettlerProgramRow,
 };
 
 fn row(key: &str, (oppressed, settler): (bool, bool), persons: u64) -> NationRow {
@@ -21,6 +22,11 @@ fn row(key: &str, (oppressed, settler): (bool, bool), persons: u64) -> NationRow
             ..NationWorkRow::default()
         },
         homes: NationHomesRow::default(),
+        jail: NationJailRow {
+            arrested_bps: 10_000,
+            ..NationJailRow::default()
+        },
+        sides: NationSidesRow::default(),
     }
 }
 
@@ -169,4 +175,59 @@ fn the_council_is_told_apart_and_its_contracts_begin_and_end_in_the_news() {
     assert!(nations::news(&with(0, 100)).is_some_and(|text| text.contains("OFFERS CONTRACTS")));
     assert_eq!(nations::news(&with(12, 200)), None);
     assert!(nations::news(&with(12, 0)).is_some_and(|text| text.contains("CONTRACTS END")));
+}
+
+/// ADR486: the policy the police arrest by has a name on the page, with whom it takes and where its number comes from.
+#[test]
+fn the_page_names_the_policy_the_police_arrest_by() {
+    let mut page = page(0, 0);
+    assert!(!nations::body(&page).contains("WHOM THE POLICE ARREST"));
+    page.nations[0].jail.arrested = 30;
+    page.nations[0].jail.away = 1_300;
+    page.nations[1].jail = NationJailRow {
+        away: 4_200,
+        arrested: 114,
+        arrested_bps: 51_667,
+    };
+    let text = nations::body(&page);
+    for words in [
+        "Their policy: by the record. The Black nation · one is arrested as often as 5.2 others\n",
+        "The Black nation · 114 taken this period · 4,200 away in jail or prison\n",
+        "The Settler nation · 30 taken this period · 1,300 away",
+        "of 100 people in Wayne's jail 76 were Black, and of 100 residents 38",
+    ] {
+        assert!(text.contains(words), "{words}: {text}");
+    }
+    page.nations[1].jail.arrested_bps = 10_000;
+    let text = nations::body(&page);
+    assert!(text.contains("Their policy: everyone alike.\n"));
+    assert!(!text.contains("Vera"));
+}
+
+/// ADR487: whom a layoff pushed where stands on the page, nation by nation.
+#[test]
+fn the_page_says_which_way_each_nation_turns() {
+    let mut page = page(0, 0);
+    assert!(!nations::body(&page).contains("WHICH WAY THEY TURN"));
+    page.nations[0].sides = NationSidesRow {
+        along: 361_000,
+        movement: 40,
+        fascist: 12_500,
+        stranded: 0,
+    };
+    page.nations[1].sides = NationSidesRow {
+        along: 240_000,
+        movement: 310,
+        fascist: 0,
+        stranded: 26_800,
+    };
+    let text = nations::body(&page);
+    for words in [
+        "The Settler nation · 361,000 go along · 40 with the movement · 12,500 took the fascists' offer · 0 stranded\n",
+        "The Black nation · 240,000 go along · 310 with the movement · 0 took the fascists' offer · 26,800 stranded\n",
+        "The fascists' offer is to Settlers and to the police.",
+    ] {
+        assert!(text.contains(words), "{words}: {text}");
+    }
+    assert!(!text.contains("People of no nation named here · 0 go along"));
 }

@@ -1,0 +1,90 @@
+ADR487_each_nation_picks_its_side_by_what_its_people_lost:
+  status: accepted
+  date: '2026-12-30'
+  title: Each nation's people of a household group weigh what they themselves lost, by the same rule and with a memory of their own, and the group's sides are the sum
+  issue: PER-371
+  evidence_class: Designed (it carries out rulings; it adds no number of its own)
+  authority:
+    - >-
+      Director, 2026-12-24 14:12Z, "Build it as designed". The design, section 4: "A
+      threatened Settler household can turn fascist. A threatened Black one can't,
+      unless it is paid by the police." Section 5: "One layoff, three households."
+    - >-
+      Director, 2026-12-17, the survival rule: "what determines the orientation of a
+      class is if it rates its probability of survival with a revolutionary movement as
+      being higher than the probability of survival of acquiescence to fascism."
+    - >-
+      ADR315 H1 and ADR367: nation is a hypergraph, no money account is split by it,
+      and nobody leans for being of a nation.
+  amends:
+    - >-
+      ADR425 C6, where a county's nations are counted: the fall is read for each nation's
+      people of a group, and a tie made afterwards turns those whom the offer was never
+      made to. The rest of C6 stands, and all of it stands where no nation is counted.
+  context: |
+    ADR483 made the fascist offer to a group's settlers and to its police. It read the
+    loss off the group. So when one nation lost a hundred jobs and another got them, the
+    group had lost nothing and nobody was threatened, and when a group did lose, its
+    nations were threatened in equal parts whoever had lost the work. Hiring and layoffs
+    count nation since ADR482, so most of what they did to people was read by no rule.
+  decision: |
+    S1. ONE GROUP, ONE PURSE, A MEMORY EACH. A household group is not split and its
+    money moves as before. Each nation in it remembers what going along paid its own
+    people, over the same two years. ADR425's rule runs once for each, unchanged, and
+    the group's sides are the sum, so whatever reads a group's sides reads the same
+    fields. Each nation's four counts are on its membership (`nation/liberal` and the
+    three beside it) and on its node.
+
+    S2. WHAT ITS PEOPLE WERE PAID is a reading of what the group was paid, by who drew
+    it. Pay beyond their own hours and a won raise, by who is at work: no rule pays by
+    nation, so all alike. What programs paid, by who looks for work, less what the
+    settler program took from them. The settler program, to those it pays. What owning a
+    home pays, by who owns. Profit and public transfers, by people alike, because
+    nothing in the game says whose they are.
+
+    S3. NATION DECIDES TWO THINGS. What its people lost, which are the counts above, and
+    whether the fascist program pays them: the Settler nation, and of any other those
+    who draw a police wage (ADR483 P1, P2). Two nations with the same counts whom it
+    does not pay come out alike.
+
+    S4. WHO WAS OFFERED NOTHING CAN STILL BE WON. ADR425 holds that whoever took the
+    offer keeps it, so a tie made afterwards does not turn them. Someone it was never
+    made to took nothing. They are stranded, and as many of them as the movement has
+    met count themselves with the people below them, whenever it met them.
+
+    S5. THE THIRD HOUSEHOLD. A Settler with nothing to lose who goes short takes the
+    program's money once it is law and pays them. The movement, once it has proven
+    itself, keeps as many as it gives more than that, after repression, out of what it
+    has left once it has kept its members who have something to lose. While the program
+    pays nothing they are stranded, as anyone is.
+
+    S6. THE PAGE of Wayne's nations shows each nation's four counts.
+
+    LIMITS. Members reach anyone at a workplace and nothing says of which nation, so
+    each nation of a group there is met in equal parts. Who of a group goes without is
+    counted for the group, and falls on its nations by their share. In counties whose
+    nations are not counted a group leans as a whole, as before.
+  alternatives_rejected:
+    - >-
+      A household group for each nation. It would split accounts, which the November 21
+      ruling forbids, and make several times as many of them.
+    - >-
+      Dealing the group's sides over its nations afterwards. The loss would still be the
+      group's, and the trade of a hundred jobs would still be nobody's.
+    - >-
+      A leaning of its own for each nation. R2 of ADR367: "never fascist" is what the
+      program pays and not what someone is.
+  verification: |
+    `class_orientation_nation_tests.rs`: a group of one nation leans as a group does,
+    period by period; with nothing gained or lost, changing a group's nation changes
+    nothing; the threatened Settler and Black worker, and the police wage; two nations
+    trade a hundred jobs; relief that the settler program takes is read as lost by those
+    it was taken from; one layoff sends three households three ways; whoever was offered
+    nothing can be met afterwards; the nations' people come to the group's.
+    `national_nations.rs::the_sides_add_up`: the same in the game's own county.
+  related:
+    - ADR367_the_nationalism_guard_and_the_fascist_offer
+    - ADR425_class_from_the_transfer_read_person_by_person
+    - ADR480_waynes_people_have_nations_and_the_fascist_program_takes
+    - ADR482_hiring_counts_nation_and_a_prison_record
+    - ADR483_whom_the_fascist_offer_reaches_by_nation

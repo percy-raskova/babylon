@@ -46,7 +46,8 @@ pub use levels::{AskLevel, Buyers, Standing, StrikeLevels};
 pub use locals::{LocalAgainstPolice, OrganizationLocal};
 pub use meeting_done::{HeldMemberAnswer, InvitedThere, MeetingDone};
 pub use nations::{
-    NationHomesRow, NationRow, NationWorkRow, NationsPage, OwnersCouncilRow, SettlerProgramRow,
+    NationHomesRow, NationJailRow, NationRow, NationSidesRow, NationWorkRow, NationsPage,
+    OwnersCouncilRow, SettlerProgramRow,
 };
 pub use paid_strikers::PaidStriker;
 pub use people_there::PeopleThere;

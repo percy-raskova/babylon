@@ -13,14 +13,16 @@
 //! those hours are, and how much the program takes, is decided by rules in BSL
 //! (`content/scenarios/national/nations.bsl`). A graph with no `NATION` hyperedge reads and writes nothing.
 
-use crate::class_orientation::{HomeStanding, OfferMade};
+use crate::class_orientation::{HomeStanding, NationSides, OfferMade};
 use crate::class_reading;
-use crate::leaning::Part;
+use crate::leaning::Leaning;
 use crate::material_staffing::{
     self, MaterialStaffingError, StaffingComposition, StaffingEffectContext,
 };
 use crate::nation_homes::{self, NationHomes, NationShare};
-use crate::nation_work::{NationChances, Work, WorkBook, Workers};
+use crate::nation_jail::{self, Jailing, NationJail, ARRESTED_BPS, BODY_JAIL, MEMBER_JAIL};
+use crate::nation_sides::{NationPart, BODY_SIDES, MEMBER_SIDES};
+use crate::nation_work::{NationChances, Work, WorkBook, WorkError, Workers};
 use crate::owners_council::{Council, ForcePay};
 use babylon_bsl::causal_contract::{
     self, AuditReceipt, ContractError, EvidenceClass, RuleContract, RuleRole,
@@ -84,13 +86,15 @@ pub const RECORD_AT_FIRST: &str = "nation-body/record-at-first-bps";
 /// How a nation's people fare with employers, on its node, in ten-thousandths (ADR482): how often one is called back
 /// beside someone nobody turns away, how often one with a prison record is beside one of the same nation without, and
 /// how often one is let go beside anyone else; then, as the game opens, who looks for work of those who work or look,
-/// and who of them has a record. The step reads them and writes none.
-pub const BODY_CHANCES: [&str; 5] = [
+/// and who of them has a record; and how often the police arrest one beside anyone else (ADR486). The step reads them
+/// and writes none.
+pub const BODY_CHANCES: [&str; 6] = [
     "nation-body/called-bps",
     "nation-body/called-with-record-bps",
     "nation-body/let-go-bps",
     "nation-body/looking-at-first-bps",
     RECORD_AT_FIRST,
+    ARRESTED_BPS,
 ];
 /// Who of a nation's people work, who looks for work, who has looked at every close of a year, and who of those at work
 /// or looking and of those shut out for the year has a prison record: of the nation, and of each of its groups.
@@ -184,6 +188,11 @@ impl From<MaterialStaffingError> for NationsError {
         Self::Node(error)
     }
 }
+impl From<WorkError> for NationsError {
+    fn from(_: WorkError) -> Self {
+        Self::Arithmetic
+    }
+}
 impl From<CountyReviewError> for NationsError {
     fn from(error: CountyReviewError) -> Self {
         Self::Split(error)
@@ -214,6 +223,8 @@ struct Member {
     lumpen: u64,
     /// Its households by the home they have (ADR436).
     homes: NationHomes,
+    /// Those of them in jail or prison, who are in no count above, and those who went or came back (ADR486).
+    jail: NationJail,
 }
 
 impl Member {
@@ -358,14 +369,16 @@ pub(crate) fn declared(
 fn validate_fields(context: StaffingEffectContext<'_>) -> Result<()> {
     let body = BODY_COUNTS.into_iter().chain(BODY_CHANCES).chain(BODY_WORK);
     let homes = BODY_HOMES.into_iter().chain([OWNS_AT_FIRST]);
-    for field in body.chain(PROGRAM_COUNTS).chain([BODY_LUMPEN]).chain(homes) {
+    let body = body.chain(PROGRAM_COUNTS).chain([BODY_LUMPEN]);
+    for field in body.chain(homes).chain(BODY_JAIL).chain(BODY_SIDES) {
         declared(context, field, &BslType::Int, false)?;
     }
     for field in BODY_MONEY.into_iter().chain(PROGRAM_MONEY) {
         declared(context, field, &BslType::Currency, false)?;
     }
     let member = MEMBER_COUNTS.into_iter().chain(MEMBER_WORK);
-    for field in member.chain([MEMBER_LUMPEN]).chain(MEMBER_HOMES) {
+    let member = member.chain([MEMBER_LUMPEN]).chain(MEMBER_HOMES);
+    for field in member.chain(MEMBER_JAIL).chain(MEMBER_SIDES) {
         declared(context, field, &BslType::Int, true)?;
     }
     for field in MEMBER_MONEY {
@@ -442,6 +455,62 @@ impl Nations {
         &mut self.work
     }
 
+    /// Deal the people whom the jail took and sent home at this close over each account's nations, by how often the
+    /// police arrest people of each, and by who of each was away (ADR486). Call it before the staffing follows the
+    /// pools, which the close has moved by the same people.
+    ///
+    /// # Errors
+    /// `Arithmetic` past the integers' range.
+    pub(crate) fn jail(&mut self, doors: &[Jailing]) -> Result<()> {
+        let arrested = self.work.arrested();
+        for row in doors {
+            let mut members: Vec<Option<&mut Member>> = self
+                .bodies
+                .iter_mut()
+                .map(|body| {
+                    let mut rows = body.members.iter_mut();
+                    rows.find(|member| member.principal == row.principal)
+                })
+                .collect();
+            if members.iter().all(Option::is_none) {
+                continue;
+            }
+            let count = |of: fn(&Member) -> u64| -> Vec<u64> {
+                let rows = members.iter();
+                rows.map(|member| member.as_deref().map_or(0, of)).collect()
+            };
+            let (own, away) = (count(Member::own), count(|member| member.jail.away));
+            let (left, home) = nation_jail::return_home(row, &own, &away, &arrested)?;
+            let from_work = [row.at_work, row.looking];
+            let mut taken = self.work.jail(row.principal, from_work, home.clone())?;
+            // Those that no book of work holds: a first period's, and any whom the staffing counts otherwise.
+            let others = (row.at_work + row.looking).saturating_sub(taken.iter().sum());
+            let room: Vec<u64> = own
+                .iter()
+                .zip(&taken)
+                .map(|(a, b)| a.saturating_sub(*b))
+                .collect();
+            for (taken, more) in taken
+                .iter_mut()
+                .zip(nation_jail::take(others, &room, &arrested)?)
+            {
+                *taken += more;
+            }
+            let idle = nation_jail::take(row.idle, &own, &arrested)?;
+            for (at, member) in members.iter_mut().enumerate() {
+                if let Some(member) = member {
+                    member.jail = NationJail {
+                        away: left[at] + taken[at],
+                        arrested: taken[at],
+                        idle: idle[at],
+                        home: home[at],
+                    };
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// What the next period remembers of it.
     pub(crate) fn remembered(&self) -> WorkBook {
         self.work.book().clone()
@@ -475,7 +544,7 @@ impl Nations {
         }
     }
 
-    /// The settler program's offer as the period closed: the part of each household account's people it is made to, and
+    /// The settler program's offer as the period closed: each household account's people by nation, with whom it is made to, and
     /// what it would pay each of them a period if it took all of the relief that it can take. `wages` and `dues_bps` are
     /// what a member's dues are weighed on.
     ///
@@ -486,15 +555,8 @@ impl Nations {
         transition: &MaterialCircuitTransition,
         dues_bps: u16,
     ) -> Result<OfferMade> {
-        let mut own: BTreeMap<FinalDemandPrincipalId, [u64; 2]> = BTreeMap::new();
-        for body in &self.bodies {
-            for member in &body.members {
-                let [all, settler] = own.entry(member.principal).or_default();
-                *all += member.own();
-                *settler += if body.settler { member.own() } else { 0 };
-            }
-        }
         let mut offer = OfferMade {
+            to: self.parts()?,
             dues_bps,
             pays: self.program.is_some_and(|program| program.cut_bps > 0),
             ..OfferMade::default()
@@ -527,20 +589,43 @@ impl Nations {
                     paid * u128::from(oppressed) / u128::from(on_relief.max(1))
                 };
             }
-            let settlers: u64 = own.values().map(|[_, settler]| settler).sum();
+            let parts = offer.to.values().flatten();
+            let settlers: u64 = parts
+                .map(|part| if part.settler { part.own } else { 0 })
+                .sum();
             offer.each = pot / u128::from(settlers.max(1));
         }
-        offer.to = own
-            .into_iter()
-            .map(|(principal, [all, settler])| {
-                let part = Part {
-                    part: u128::from(settler),
-                    whole: u128::from(all.max(1)),
-                };
-                (principal, part)
-            })
-            .collect();
         Ok(offer)
+    }
+
+    /// Each household account's people by nation, in the bodies' order, as the class rules weigh them (ADR487).
+    fn parts(&self) -> Result<BTreeMap<FinalDemandPrincipalId, Vec<NationPart>>> {
+        let mut parts: BTreeMap<_, Vec<NationPart>> = BTreeMap::new();
+        let micros = |amount: i128| u128::try_from(amount).map_err(|_| NationsError::Arithmetic);
+        for (at, body) in self.bodies.iter().enumerate() {
+            for member in &body.members {
+                let [at_work, looking, ..] = member.work;
+                let row = parts
+                    .entry(member.principal)
+                    .or_insert_with(|| vec![NationPart::default(); self.bodies.len()]);
+                let on_relief = self.relief.get(&member.principal);
+                row[at] = NationPart {
+                    settler: body.settler,
+                    own: member.own(),
+                    at_work,
+                    looking,
+                    outside: member.outside_work(),
+                    owns: member.homes.owns,
+                    on_relief: on_relief
+                        .and_then(|rows| rows.get(at))
+                        .copied()
+                        .unwrap_or(0),
+                    taken: micros(member.taken)?,
+                    paid: micros(member.paid)?,
+                };
+            }
+        }
+        Ok(parts)
     }
 
     /// An account's people whom the relief is for, and those of them the program takes from.
@@ -575,7 +660,8 @@ impl Nations {
     }
 
     /// Deal the lumpen that the class reading counted in each household group over the group's nations, and write
-    /// them: by those of its people of each nation who neither work nor look for work. Call it once the closed period's
+    /// them: by those of its people of each nation who neither work nor look for work. With them it writes how each
+    /// nation's people of the group lean, as the class rules found it (ADR487). Call it once the closed period's
     /// classes stand on the graph.
     ///
     /// # Errors
@@ -585,6 +671,7 @@ impl Nations {
         &mut self,
         graph: &mut impl GraphSubstrate,
         context: StaffingEffectContext<'_>,
+        sides: &NationSides,
     ) -> Result<Vec<AuditReceipt>> {
         let mut lumpen: BTreeMap<_, u64> = BTreeMap::new();
         for member in self.bodies.iter().flat_map(|body| &body.members) {
@@ -612,15 +699,31 @@ impl Nations {
             }
         }
         let mut writes = Vec::new();
-        for body in &self.bodies {
+        for (place, body) in self.bodies.iter().enumerate() {
             let all = body.members.iter().map(|member| member.lumpen).sum();
             writes.push(count(WriteTarget::Node(body.node), BODY_LUMPEN, all)?);
+            let side = |member: &Member| -> Leaning {
+                let rows = sides.get(&member.principal);
+                rows.and_then(|rows| rows.get(place))
+                    .copied()
+                    .unwrap_or_default()
+            };
+            for (figure, field) in BODY_SIDES.into_iter().enumerate() {
+                let people = body
+                    .members
+                    .iter()
+                    .map(|member| side(member).counts()[figure]);
+                writes.push(count(WriteTarget::Node(body.node), field, people.sum())?);
+            }
             for member in &body.members {
                 let at = WriteTarget::Membership {
                     hyperedge: body.hyperedge,
                     member: member.household,
                 };
-                writes.push(count(at, MEMBER_LUMPEN, member.lumpen)?);
+                writes.push(count(at.clone(), MEMBER_LUMPEN, member.lumpen)?);
+                for (field, people) in MEMBER_SIDES.into_iter().zip(side(member).counts()) {
+                    writes.push(count(at.clone(), field, people)?);
+                }
             }
         }
         apply(&writes, graph, context)
@@ -799,15 +902,15 @@ impl Nations {
         Ok(())
     }
 
-    /// Births and deaths fall on a group's memberships in proportion, in whole people, so that they go on adding up
-    /// to the group's living persons.
+    /// Whoever went to jail or came home is of their own nation (ADR486), and births and deaths fall on a group's
+    /// memberships in proportion, in whole people, so that they go on adding up to the group's living persons.
     fn move_people(&mut self, transition: &MaterialCircuitTransition) -> Result<()> {
         for row in &transition.household_lifecycle {
             let closing = row.closing.persons().map_err(NationsError::Lifecycle)?;
             self.share(
                 row.principal_id,
                 u128::from(closing),
-                |_, _, member| member.own(),
+                |_, _, member| member.jail.left_of(member.own()),
                 |member, part| {
                     // The people counted twice shrink or grow with the membership that shares them.
                     let also = if member.own() == 0 {
@@ -852,6 +955,13 @@ impl Nations {
             let paid: i128 = body.members.iter().map(|member| member.paid).sum();
             taken_all += taken;
             paid_all += paid;
+            let jail = [
+                sum(|member| member.jail.away),
+                sum(|member| member.jail.arrested),
+            ];
+            for (field, value) in BODY_JAIL.into_iter().zip(jail) {
+                writes.push(count(at.clone(), field, value)?);
+            }
             for (field, value) in BODY_MONEY.into_iter().zip([taken, paid]) {
                 writes.push(money(at.clone(), field, value));
             }
@@ -862,7 +972,10 @@ impl Nations {
                 };
                 let counts = [member.persons, member.also, member.against];
                 let counts = MEMBER_COUNTS.into_iter().zip(counts);
-                for (field, value) in counts.chain(MEMBER_WORK.into_iter().zip(member.work)) {
+                let jail = [member.jail.away, member.jail.arrested];
+                let jail = MEMBER_JAIL.into_iter().zip(jail);
+                let counts = counts.chain(MEMBER_WORK.into_iter().zip(member.work));
+                for (field, value) in counts.chain(jail) {
                     writes.push(count(at.clone(), field, value)?);
                 }
                 for (field, value) in MEMBER_MONEY.into_iter().zip([member.taken, member.paid]) {
@@ -1036,13 +1149,18 @@ fn read_body(
                     without: read(MEMBER_HOMES[2])?,
                     put_out: 0,
                 },
+                jail: NationJail {
+                    away: read(MEMBER_JAIL[0])?,
+                    ..NationJail::default()
+                },
             });
         } else {
             return Err(NationsError::Shape(hyperedge));
         }
     }
     let node = node.ok_or(NationsError::Shape(hyperedge))?;
-    let [called, called_with_record, let_go, looking_at_first, record_at_first] = BODY_CHANCES;
+    let [called, called_with_record, let_go, looking_at_first, record_at_first, arrested] =
+        BODY_CHANCES;
     let chance = |field: &'static str, most: u64| match node_count(graph, node, field)? {
         parts if parts <= most => Ok(parts),
         _ => Err(NationsError::Stored(field)),
@@ -1053,6 +1171,7 @@ fn read_body(
         let_go: chance(let_go, 10 * ORDINARY_CHANCE)?,
         looking_at_first: chance(looking_at_first, ORDINARY_CHANCE)?,
         record_at_first: chance(record_at_first, ORDINARY_CHANCE)?,
+        arrested: chance(arrested, 10 * ORDINARY_CHANCE)?,
     };
     let body = Body {
         chances,

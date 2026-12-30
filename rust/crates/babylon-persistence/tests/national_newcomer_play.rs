@@ -9,10 +9,22 @@
 //! from `PLAY_AID_FROM`, and `PLAY_LEAVE` has it leave the militia alone when it comes. When the
 //! militia comes (ADR481) it does what the warning offers: it meets them where its guess of the odds is good enough, and
 //! keeps to its routine where it is not. Once one more win breaks the militia up, it goes and finishes it (ADR507).
-//! `PLAY_BRAWL` has it fight every period from that one on, the militia where there is somebody of it to find and the State
-//! where there isn't. `PLAY_VIEWS` is a folder for the organizer's view of each period. `PLAY_SEED` starts another game, and `PLAY_HIRE` plays it without part of what
-//! employers go by (ADR482): `alike`, `nation` or `record`.
+//! `PLAY_BRAWL` has it fight every period from that one on, the militia where there is somebody of it to find and the
+//! State where there isn't. `PLAY_VIEWS` is a folder for the organizer's view of each period. `PLAY_SEED` starts another
+//! game.
+//!
+//! `PLAY_HIRE` plays it without part of what employers go by (ADR482): `alike`, `nation` or `record`, or `level` with
+//! everyone in the county turned away equally. `PLAY_CALLED` changes how often employers call Black people back, in
+//! ten-thousandths, and nothing else: by one, it shows how far two games drift apart by luck.
+//!
+//! `PLAY_ARREST=alike` has the police arrest people of every nation alike (ADR486).
+//!
+//! `PLAY_RACE` has it run for the home district's seat as well. `PLAY_ORDERS` is a file it writes its orders to, and
+//! with `PLAY_FOLLOW` a game plays the orders of that file instead of its own, so that two games differ by what
+//! employers do and not by what the player does; `PLAY_NO_STRIKES` leaves out its calls. Each period prints a
+//! `NATION` line a nation (`support/by_nation.rs`) and a `COUNTY` line.
 use std::cmp::{Ordering, Reverse};
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::io::Write as _;
 use std::time::Instant;
@@ -21,7 +33,9 @@ use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_graph::stable_element::StableElementKey;
 use babylon_graph::substrate::GraphSubstrate;
+use babylon_kernel::economic_location::EconomicLocation;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
+use babylon_material_circuit::SiteId;
 use babylon_persistence::economic_catalog::{
     self, CapturedEconomicCatalog, EconomicCatalogInput, SourceArtifact, SourceArtifactKind,
 };
@@ -34,11 +48,20 @@ use babylon_practice_contract::{
     TreeNodeId, ENGAGEMENT_HAND_MAX, ENGAGEMENT_PLAY_MAX, ENGAGEMENT_UNUSED,
 };
 use babylon_tick::material_replay::MaterialReplaySession;
-use babylon_tick::material_world::{self, EngagementOffer, PlaceMoves, StrikeForecastReceipts};
+use babylon_tick::material_world::{
+    self, EngagementOffer, MaterialTickReceipts, PlaceMoves, StrikeForecastReceipts,
+};
 use babylon_tick::nations;
+use babylon_tick::prisons;
 use babylon_tick::replay_session::ReplayCommitDisposition;
 use uuid::Uuid;
 
+#[path = "support/by_nation.rs"]
+mod by_nation;
+#[path = "support/county_page.rs"]
+mod county_page;
+#[path = "support/race.rs"]
+mod race;
 #[path = "support/region_politics.rs"]
 mod region_politics;
 
@@ -49,6 +72,7 @@ const LINE: [&str; 3] = [
     "from-the-masses-to-the-masses",
     "serve-the-people",
 ];
+const WAYNE: &str = "county:26163";
 /// The workplaces the player looks at before it settles for the best it knows.
 const LOOKS: usize = 5;
 /// The periods it gives a call that has not won.
@@ -390,12 +414,16 @@ impl Player {
         {
             wishes.push((OrganizerChoice::LocalAid, "local aid"));
         }
+        if env::<u64>("PLAY_RACE").is_some() {
+            wishes.extend(race::wishes(live));
+        }
         if !self.heard {
             let minutes = OrganizerHearingOffer::JointMinutes;
             wishes.push((OrganizerChoice::InviteToHearing(minutes), HEARING));
         }
         let catalog = babylon_practice_contract::doctrine_tree_catalog();
-        for slug in LINE {
+        let races = env::<u64>("PLAY_RACE").is_some();
+        for slug in if races { race::LINE } else { LINE } {
             let node = TreeNodeId::new(slug)
                 .ok()
                 .and_then(|id| catalog.get(&id))
@@ -694,33 +722,144 @@ fn keep_view(view: &OrganizerView, period: u64) {
 /// `record` the nation (ADR482).
 fn game_input() -> EconomicCatalogInput {
     let mut input = economic_catalog::national_game_catalog_input();
+    if env::<String>("PLAY_ARREST").as_deref() == Some("alike") {
+        change(&mut input, &["policy = \"by-the-record\""], "\"alike\"");
+    }
+    if let Some(called) = env::<u64>("PLAY_CALLED") {
+        change(&mut input, &["called_bps = 7400"], called);
+        return input;
+    }
     let ordinary: &[&str] = match env::<String>("PLAY_HIRE").as_deref() {
         None => return input,
+        Some("level") => {
+            level(&mut input);
+            return input;
+        }
         Some("alike") => &["called_bps", "let_go_bps", "called_with_record_bps"],
         Some("nation") => &["called_with_record_bps"],
         Some("record") => &["called_bps", "let_go_bps"],
-        Some(other) => panic!("PLAY_HIRE is alike, nation or record, not {other}"),
+        Some(other) => panic!("PLAY_HIRE is alike, level, nation or record, not {other}"),
     };
+    change(&mut input, ordinary, 10_000);
+    input
+}
+
+/// Employers turn everyone of the county away as often as they turn away the county's people on average in the game as it
+/// is, whatever their nation and whether or not they have a record. People who come in from outside carry no nation, so
+/// this keeps the county behind its neighbors as the game does and takes away only the sorting inside it. The two
+/// figures are the averages of the game with seed 319 over turns 3 to 49: 79.1 calls back for a hundred, by those who
+/// look for work, and 126.7 let go for a hundred, by those who have it.
+fn level(input: &mut EconomicCatalogInput) {
+    change(
+        input,
+        &["called_bps", "let_go_bps", "called_with_record_bps"],
+        10_000,
+    );
+    rewrite(input, |line| match line {
+        "called_bps = 10000" | "let_go_bps = 10000" => String::new(),
+        "settler = true" | "settler = false" => {
+            format!("{line}\ncalled_bps = 7910\nlet_go_bps = 12670")
+        }
+        _ => line.to_owned(),
+    });
+}
+
+/// Set every line of the game's defines that is one of `lines`, or whose field is, to `value`.
+fn change(input: &mut EconomicCatalogInput, lines: &[&str], value: impl std::fmt::Display) {
+    let mut changed = 0;
+    rewrite(input, |line| {
+        let field = line.split(" = ").next().unwrap_or_default();
+        if lines.contains(&field) || lines.contains(&line) {
+            changed += 1;
+            format!("{field} = {value}")
+        } else {
+            line.to_owned()
+        }
+    });
+    assert!(changed > 0, "the game says how employers hire");
+}
+
+/// Write the game's defines again, each line as `with` gives it.
+fn rewrite(input: &mut EconomicCatalogInput, with: impl FnMut(&str) -> String) {
     let source = input
         .sources
         .iter_mut()
         .find(|source| source.kind() == SourceArtifactKind::NationalGamePolicy)
         .expect("the game's defines");
     let text = std::str::from_utf8(source.bytes()).expect("the defines are text");
-    let mut changed = 0;
-    let lines = text.lines().map(|line| {
-        let field = line.split(" = ").next().unwrap_or_default();
-        if ordinary.contains(&field) {
-            changed += 1;
-            format!("{field} = 10000")
-        } else {
-            line.to_owned()
-        }
-    });
-    let lines = lines.collect::<Vec<_>>().join("\n") + "\n";
-    *source = SourceArtifact::capture(SourceArtifactKind::NationalGamePolicy, lines.into_bytes());
-    assert!(changed > 0, "the game says how employers hire");
-    input
+    let set = text.lines().map(with);
+    let set = set.collect::<Vec<_>>().join("\n") + "\n";
+    *source = SourceArtifact::capture(SourceArtifactKind::NationalGamePolicy, set.into_bytes());
+}
+
+/// The county as the period closed, whoever's people they are: what the jail took in and holds, who was put out of
+/// their homes, what each workplace pays an hour in cents, the lowest first, and the strike.
+fn county_line(live: &Live, view: &OrganizerView) -> String {
+    let graph = live.graph_session().graph();
+    let sum = |kind: &str, field: &str| -> f64 {
+        let nodes = graph.nodes(kind).into_iter();
+        nodes
+            .filter_map(|node| graph.node_attribute(node, field).ok())
+            .sum()
+    };
+    let jail = |field: &str| -> f64 {
+        let nodes = graph.nodes(prisons::PRISON).into_iter();
+        let of = |node, field: &str| graph.node_attribute(node, field).unwrap_or(0.0);
+        nodes
+            .filter(|node| of(*node, prisons::KIND).total_cmp(&1.0).is_eq())
+            .map(|node| of(node, field))
+            .sum()
+    };
+    let mut rates: Vec<_> = view
+        .county_forecast
+        .iter()
+        .chain(&view.strike_forecast)
+        .filter(|row| row.hours > 0)
+        .map(|row| {
+            (
+                row.rate_micros_per_hour / 10_000,
+                hex(&row.workplace.site_id[..4]),
+            )
+        })
+        .collect();
+    rates.sort();
+    let rates: Vec<_> = rates
+        .iter()
+        .map(|(rate, site)| format!("{site}:{rate}"))
+        .collect();
+    format!(
+        "taken {:.0} for the street {:.0} in jail {:.0} in prison {:.0} | evicted {:.0} filings {:.0} | rates {} | strike {:?} won {:?}",
+        jail("prison/taken"),
+        jail("prison/taken-street"),
+        jail("prison/held"),
+        jail("prison/away"),
+        sum("LANDLORD", "landlord/evicted"),
+        sum("LANDLORD", "landlord/filings"),
+        rates.join(" "),
+        view.strike,
+        view.won_contracts,
+    )
+}
+
+/// The votes by nation, for the body's holder and against it, in the period that counts a primary or the general
+/// election. A seat that nobody contests is not counted.
+fn vote_line(live: &Live, reading: &by_nation::Reading) -> Option<String> {
+    let page = county_page::page(live)?;
+    let now = live.completed_tick();
+    let primary = page.primary.filter(|held| held.counted_period == now);
+    let general = page.general.filter(|held| held.counted_period == now);
+    let (which, contests) = primary
+        .map(|held| ("primary", held.contests))
+        .or_else(|| general.map(|held| ("general", held.contests)))?;
+    let votes = reading.votes(live, &contests)?;
+    let rows: Vec<_> = reading
+        .names
+        .iter()
+        .zip(votes)
+        .map(|(name, [kept, against])| format!("{name} {kept} {against}"))
+        .collect();
+    let totals: Vec<_> = contests.iter().map(|row| &row.totals).collect();
+    Some(format!("{which}: {} | {totals:?}", rows.join(", ")))
 }
 
 /// Who works and who looks for work in the county, by nation: at work, looking, looking for all of a year, those of them
@@ -745,6 +884,92 @@ fn hiring_lines(live: &Live) -> Vec<String> {
         .collect()
 }
 
+/// What the player orders in `period`: its own choice, written to the file of `PLAY_ORDERS`, or with `PLAY_FOLLOW` the
+/// order that file holds.
+fn ordered(
+    live: &Live,
+    before: &OrganizerView,
+    player: &mut Player,
+    period: u64,
+) -> Option<(OrganizerCommitment, &'static str)> {
+    let Some(path) = env::<String>("PLAY_ORDERS") else {
+        return player.choose(live, before);
+    };
+    if env::<u64>("PLAY_FOLLOW").is_none() {
+        let picked = player.choose(live, before);
+        let choice = picked.as_ref().map(|(accepted, _)| accepted.command.choice);
+        race::write(&path, choice);
+        return picked;
+    }
+    let choice = race::read(&path, period)?;
+    let call = matches!(choice, OrganizerChoice::CallStrike { .. });
+    if call && env::<u64>("PLAY_NO_STRIKES").is_some() {
+        return None;
+    }
+    admit(live, choice)
+        .map(|accepted| (accepted, "as the other game"))
+        .map_err(|error| say(&format!("CANNOT FOLLOW {period}: {choice:?}: {error}")))
+        .ok()
+}
+
+/// An order with why, as the period's line names it.
+fn order_text((accepted, why): &(OrganizerCommitment, &'static str)) -> String {
+    let what = match accepted.command.choice {
+        OrganizerChoice::OrganizeAt { workplace }
+        | OrganizerChoice::Inquiry(OrganizerInquiry::Workplace(workplace)) => {
+            hex(&workplace.site_id[..4])
+        }
+        OrganizerChoice::CallStrike {
+            asked_steps,
+            workplace,
+        } => format!(
+            "{asked_steps} steps at {}",
+            workplace.map_or("own".to_owned(), |w| hex(&w.site_id[..4]))
+        ),
+        OrganizerChoice::Engage(fight) => format!("hand {:?}", fight.hand),
+        _ => String::new(),
+    };
+    format!("{why}: {what}")
+}
+
+/// The people at work as a period closed: those who live in the counties, and those at Wayne's workplaces by whether they
+/// live in Wayne.
+struct Jobs {
+    counties: u64,
+    own: u64,
+    others: u64,
+}
+
+impl Jobs {
+    fn of(
+        receipts: &MaterialTickReceipts,
+        moves: &PlaceMoves,
+        places: &BTreeMap<SiteId, EconomicLocation>,
+    ) -> Self {
+        let mut jobs = Self {
+            counties: 0,
+            own: 0,
+            others: 0,
+        };
+        for row in &receipts.staffing_members {
+            let people = moves.closing(row).expect("a member's close").0;
+            let home = row.member.residence().to_string();
+            let there = places.get(&row.site_id);
+            if home.starts_with("county:") {
+                jobs.counties += people;
+            }
+            if there.is_some_and(|place| place.to_string() == WAYNE) {
+                if home == WAYNE {
+                    jobs.own += people;
+                } else {
+                    jobs.others += people;
+                }
+            }
+        }
+        jobs
+    }
+}
+
 #[test]
 #[ignore = "a national game played by a newcomer: about a minute a period"]
 fn a_newcomer_plays_the_first_year() {
@@ -755,6 +980,8 @@ fn a_newcomer_plays_the_first_year() {
     .expect("the national campaign");
     let name: String =
         env("BABYLON_ELECTION_SESSION").unwrap_or_else(|| "adjusted/national-tick".to_owned());
+    let sites = captured.opening().sites.iter();
+    let places: BTreeMap<_, _> = sites.map(|site| (site.site_id, site.location)).collect();
     let foundation = captured
         .create_foundation(
             ReplaySessionId::try_from(name.as_str()).expect("the session"),
@@ -771,29 +998,10 @@ fn a_newcomer_plays_the_first_year() {
     for period in 1..=env::<u64>("BABYLON_TICK_PERIODS").unwrap_or(48) {
         let at = Instant::now();
         let before = view(&live, last.as_ref());
-        let accepted = player.choose(&live, &before);
-        let order = accepted.as_ref().map_or_else(
-            || "none".to_owned(),
-            |(accepted, why)| {
-                format!(
-                    "{why}: {}",
-                    match accepted.command.choice {
-                        OrganizerChoice::OrganizeAt { workplace }
-                        | OrganizerChoice::Inquiry(OrganizerInquiry::Workplace(workplace)) =>
-                            hex(&workplace.site_id[..4]),
-                        OrganizerChoice::CallStrike {
-                            asked_steps,
-                            workplace,
-                        } => format!(
-                            "{asked_steps} steps at {}",
-                            workplace.map_or("own".to_owned(), |w| hex(&w.site_id[..4]))
-                        ),
-                        OrganizerChoice::Engage(fight) => format!("hand {:?}", fight.hand),
-                        _ => String::new(),
-                    }
-                )
-            },
-        );
+        let accepted = ordered(&live, &before, &mut player, period);
+        let order = accepted
+            .as_ref()
+            .map_or_else(|| "none".to_owned(), order_text);
         let actions = babylon_practice_contract::organizer_action_batch(
             live.material().organizer_config().expect("the organizer"),
             live.material().organizer_state().expect("the organizer"),
@@ -811,14 +1019,8 @@ fn a_newcomer_plays_the_first_year() {
             .expect("the receipts");
         last = Some(StrikeForecastReceipts::of(&receipts));
         let moves = PlaceMoves::new(&receipts.adjustments).expect("the period's moves");
-        let at_work: u64 = receipts
-            .staffing_members
-            .iter()
-            .filter(|row| row.member.residence().to_string().starts_with("county:"))
-            .map(|row| moves.closing(row).expect("a member's close").0)
-            .sum();
+        let jobs = Jobs::of(&receipts, &moves, &places);
         drop(moves);
-        drop(receipts);
         live.commit_prepared_and_publish(&mut CollectingSink::default(), tick, |_, _| {
             Ok::<_, &str>(ReplayCommitDisposition::Committed)
         })
@@ -834,9 +1036,25 @@ fn a_newcomer_plays_the_first_year() {
             say(&line);
         }
         keep_view(&after, period);
-        say(&format!("JOBS {period}: {at_work} at work in the counties"));
+        say(&format!(
+            "JOBS {period}: {} at work in the counties",
+            jobs.counties
+        ));
         for line in hiring_lines(&live) {
             say(&line);
+        }
+        let reading = by_nation::Reading::of(&live);
+        drop(receipts);
+        for line in reading.lines(period) {
+            say(&line);
+        }
+        say(&format!(
+            "WAYNE JOBS {period}: {} held by people of the county, {} by people who live outside it",
+            jobs.own, jobs.others
+        ));
+        say(&format!("COUNTY {period}: {}", county_line(&live, &after)));
+        if let Some(line) = vote_line(&live, &reading) {
+            say(&format!("VOTES {period}: {line}"));
         }
         if env::<u64>("PLAY_FORECASTS").is_some() {
             say(&forecasts(&after));

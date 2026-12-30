@@ -15,11 +15,16 @@ use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_material_circuit::{AccountId, AdjustmentReceipt, PublicTransferTreatment};
 use babylon_persistence::economic_catalog::{self, CapturedEconomicCatalog, ModRules};
 use babylon_persistence::identity::CampaignId;
+use babylon_tick::class_orientation::LEANINGS;
 use babylon_tick::material_replay::MaterialReplaySession;
 use babylon_tick::material_world::{self, MaterialTickReceipts, PlaceMoves};
+use babylon_tick::nation_jail::{BODY_JAIL, MEMBER_JAIL};
+use babylon_tick::nation_sides::{BODY_SIDES, MEMBER_SIDES};
 use babylon_tick::nations::{self, CUT, LIBERATION_HOURS, NATION, NATION_BODY, SETTLER_PROGRAM};
 use babylon_tick::owners_council::{COUNCIL_PAID, OWNERS_COUNCIL};
 use babylon_tick::replay_session::ReplayCommitDisposition;
+use babylon_tick::street;
+use babylon_tick::street_away::GROUP_AWAY;
 use std::collections::BTreeMap;
 use std::time::Instant;
 use uuid::Uuid;
@@ -194,6 +199,84 @@ fn the_shut_out_add_up(live: &Session) {
     }
     assert!(of_the_class > 0, "somebody is shut out");
     assert_eq!(county, of_the_class);
+}
+
+/// ADR486: each group's people in jail or prison are all counted, once, over its nations, and so are those the police
+/// took in the period. Returns the county's by nation, those arrested first.
+fn the_jailed_add_up(live: &Session) -> BTreeMap<String, [i64; 2]> {
+    let graph = live.graph_session().graph();
+    let [trade] = graph.hyperedges(street::TRADE)[..] else {
+        panic!("one street trade");
+    };
+    let mut by_group: BTreeMap<NodeId, i64> = BTreeMap::new();
+    let mut by_nation = BTreeMap::new();
+    for nation in graph.hyperedges(NATION) {
+        let mut own = [0; 2];
+        let mut body = None;
+        for member in graph.members_of(nation).expect("members") {
+            if graph.node_type_of(member).expect("a type") != "HOUSEHOLD" {
+                body = Some(member);
+                continue;
+            }
+            let read = |field| {
+                let held = graph.membership_attribute(nation, member, field);
+                whole(held.expect("a membership's count"))
+            };
+            let [away, arrested] = MEMBER_JAIL.map(read);
+            *by_group.entry(member).or_default() += away;
+            own[0] += arrested;
+            own[1] += away;
+        }
+        let body = body.expect("the nation's node");
+        let [away, arrested] = BODY_JAIL.map(|field| count(graph, body, field));
+        assert_eq!([arrested, away], own);
+        by_nation.insert(name(live, body), own);
+    }
+    for (household, away) in by_group {
+        let group = graph
+            .membership_attribute(trade, household, GROUP_AWAY)
+            .map_or(0, whole);
+        assert_eq!(away, group, "{}", name(live, household));
+    }
+    by_nation
+}
+
+/// ADR487: in every household group the nations' people of each side come to the classes', to the person.
+fn the_sides_add_up(live: &Session) {
+    let graph = live.graph_session().graph();
+    let mut by_group: BTreeMap<NodeId, [i64; 4]> = BTreeMap::new();
+    for nation in graph.hyperedges(NATION) {
+        for member in graph.members_of(nation).expect("members") {
+            if graph.node_type_of(member).expect("a type") == "HOUSEHOLD" {
+                let row = by_group.entry(member).or_default();
+                for (sum, field) in row.iter_mut().zip(MEMBER_SIDES) {
+                    let held = graph.membership_attribute(nation, member, field);
+                    *sum += whole(held.expect("a membership's count"));
+                }
+            }
+        }
+    }
+    let mut people = 0;
+    for (household, sides) in by_group {
+        let classes = graph
+            .hyperedges_of(household, "CLASS")
+            .expect("its classes");
+        let of_the_classes = LEANINGS.map(|field| {
+            let held = |class: &HyperedgeId| graph.membership_attribute(*class, household, field);
+            classes
+                .iter()
+                .filter_map(|class| held(class).ok())
+                .map(whole)
+                .sum::<i64>()
+        });
+        assert_eq!(sides, of_the_classes, "{}", name(live, household));
+        people += sides.iter().sum::<i64>();
+    }
+    assert!(people > 0, "somebody leans");
+    for body in graph.nodes(NATION_BODY) {
+        let sides = BODY_SIDES.map(|field| count(graph, body, field));
+        println!("  SIDES {} {sides:?}", name(live, body));
+    }
 }
 
 /// The program pays out what it took to the last cent, and only an oppressed nation's hours are liberation.
@@ -474,7 +557,9 @@ fn waynes_people_have_their_nations_and_every_period_keeps_the_counts() {
         }
         adds_up(&live, "household/living-persons");
         the_shut_out_add_up(&live);
+        the_sides_add_up(&live);
         holds_together(&live);
+        println!("JAIL p{period} {:?}", the_jailed_add_up(&live));
     }
 }
 
@@ -503,6 +588,13 @@ fn employers_turn_some_nations_away_from_the_first_period() {
     };
     let (black, settler) = (out_of_work("nation-black"), out_of_work("nation-settler"));
     assert!(black > 2 * settler, "{black} and {settler} in a thousand");
+    // ADR486: arrests go by the record, which found 76 Black people of every 100 in the jail.
+    let jailed = the_jailed_add_up(&live);
+    for which in [0, 1] {
+        let all: i64 = jailed.values().map(|row| row[which]).sum();
+        let part = 100 * jailed["nation-black"][which] / all;
+        assert!((70..=80).contains(&part), "{part} of 100, of {all}");
+    }
 }
 
 /// Part of the relief of Wayne's oppressed people goes to its Settler people, and nobody else pays for it or gets it.
@@ -517,6 +609,7 @@ fn the_settler_program_moves_relief_and_no_new_money() {
     for _ in 0..2 {
         step(&mut live);
         holds_together(&live);
+        the_sides_add_up(&live);
     }
     say(&live, 2);
     let graph = live.graph_session().graph();

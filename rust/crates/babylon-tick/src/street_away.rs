@@ -3,13 +3,14 @@
 //! The rules of the jails (`content/scenarios/national/prisons.bsl`) say how many of a county's people are taken in a
 //! period, how many come home and how many are killed, and nothing about whose they are: no record says it. This step
 //! shares them over the county's household groups by what the game does count. Those taken for selling or taking are
-//! shared by the hours each group put into the street, the others by each group's workforce, and those who come home by
-//! the people each group has away. The close then moves them out of their household and their work, or back.
+//! shared by the hours each group put into the street, the others by each group's workforce, each times how often the
+//! police arrest the group's people (ADR486), and those who come home by the people each group has away. The close then moves them out of their household and their work, or back.
 //!
 //! Someone away eats, works, cares and organizes in no household. Their home stays, with its whole rent.
 
 use crate::homes::{self, HomesError};
 use crate::material_staffing::{self, StaffingEffectContext};
+use crate::nation_jail::{self, Jailing};
 use crate::nations::{MEMBER_COUNTS, NATION, NATION_BODY, RECORD_AT_FIRST};
 use crate::prisons;
 use crate::street::{self, StreetError};
@@ -98,6 +99,8 @@ pub(crate) struct Home {
     pub hours: u64,
     pub away: u64,
     pub record: u64,
+    /// How often the police arrest one of its people beside anyone else, in ten-thousandths.
+    pub chance: u64,
 }
 
 /// Each group's people away once the period has moved them, those it moves, and the street hours it misses.
@@ -109,6 +112,8 @@ pub(crate) struct Away {
     /// Each group's people with a felony record, and those of them who got it with this period's move.
     pub records: Vec<u64>,
     pub new_records: Vec<u64>,
+    /// What the doors did to each account that anybody left or came home to, for its nations.
+    pub doors: Vec<Jailing>,
 }
 
 /// `total` people over `weights`, no more of any group than it has `room` for.
@@ -128,24 +133,35 @@ fn less(all: &[u64], some: &[u64]) -> Vec<u64> {
 /// shared by workforce.
 pub(crate) fn share(doors: Doors, homes: &[Home]) -> Away {
     let column = |field: fn(&Home) -> u64| homes.iter().map(field).collect::<Vec<_>>();
-    let (workforce, hours) = (column(|row| row.workforce), column(|row| row.hours));
+    let workforce = column(|row| row.workforce);
+    let sought = |of: &[u64]| {
+        let rows = of.iter().zip(homes);
+        rows.map(|(count, row)| count.saturating_mul(row.chance))
+            .collect::<Vec<_>>()
+    };
+    let hours = sought(&column(|row| row.hours));
     let mut before = column(|row| row.away);
     if before.iter().all(|count| *count == 0) {
-        before = people(doors.before, &workforce, &workforce);
+        before = people(doors.before, &sought(&workforce), &workforce);
     }
     // Where nobody has put an hour into the street yet, those taken for it are taken from people without work.
     let on_street = if hours.iter().all(|count| *count == 0) {
-        column(|row| row.looking)
+        sought(&column(|row| row.looking))
     } else {
         hours.clone()
     };
     let street = people(doors.taken_street.min(doors.taken), &on_street, &workforce);
     let room = less(&workforce, &street);
-    let rest = people(doors.taken - street.iter().sum::<u64>(), &room, &room);
+    let rest = people(
+        doors.taken - street.iter().sum::<u64>(),
+        &sought(&room),
+        &room,
+    );
     let home = circuit::apportion_homes(doors.home, &before);
     let new_records = circuit::apportion_homes(doors.new_record, &before);
     let left = less(&before, &home);
-    let left = less(&left, &circuit::apportion_homes(doors.killed, &left));
+    let killed = circuit::apportion_homes(doors.killed, &left);
+    let left = less(&left, &killed);
 
     let mut away = Away {
         hours: circuit::apportion_homes(doors.street_hours, &hours),
@@ -162,11 +178,21 @@ pub(crate) fn share(doors: Doors, homes: &[Home]) -> Away {
     for (at, row) in homes.iter().enumerate() {
         let taken = street[at] + rest[at];
         let looking = |count: u64| count * doors.looking_bps / BPS;
+        let sought = looking(upto + taken) - looking(upto);
+        away.doors.push(Jailing {
+            principal: row.principal,
+            before: before[at],
+            at_work: taken - sought,
+            looking: sought,
+            idle: 0,
+            home: home[at],
+            killed: killed[at],
+        });
         if taken > 0 || home[at] > 0 {
             away.moved.push(JailedHousehold {
                 principal_id: row.principal,
                 taken,
-                looking: looking(upto + taken) - looking(upto),
+                looking: sought,
                 idle: 0,
                 home: home[at],
             });
@@ -231,7 +257,12 @@ impl Counted {
     }
 
     /// Take those who left out of the residents they were counted among.
-    pub fn leave(&self, doors: Doors, moved: &mut Vec<JailedHousehold>) {
+    pub fn leave(
+        &self,
+        doors: Doors,
+        moved: &mut Vec<JailedHousehold>,
+        nations: &mut Vec<Jailing>,
+    ) {
         let mut gone: BTreeMap<FinalDemandPrincipalId, (u64, u64)> = BTreeMap::new();
         if let Some(row) = self.county {
             gone.entry(row.principal).or_insert((0, row.adults)).0 += doors.first_gone;
@@ -248,6 +279,19 @@ impl Counted {
             let known = moved.iter_mut().find(|row| row.principal_id == principal);
             let taken = known.as_ref().map_or(0, |row| row.taken);
             let left = left.min(adults.saturating_sub(taken));
+            // Those among them who live on the street's trade have a row already, and one account gets one.
+            match nations.iter_mut().find(|row| row.principal == principal) {
+                Some(row) => row.idle += left,
+                None => nations.push(Jailing {
+                    principal,
+                    before: 0,
+                    at_work: 0,
+                    looking: 0,
+                    idle: left,
+                    home: 0,
+                    killed: 0,
+                }),
+            }
             match known {
                 Some(row) => {
                     row.taken += left;
@@ -293,6 +337,7 @@ pub(crate) fn homes(
             hours: read(street::GROUP_HOURS)?,
             away: read(GROUP_AWAY)?,
             record: read(GROUP_RECORD)?,
+            chance: nation_jail::chance(graph, *member)?,
         });
     }
     if rows.iter().all(|row| row.record == 0) {

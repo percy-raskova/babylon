@@ -106,7 +106,8 @@ pub fn rent_line(live: &MaterialReplaySession<HypergraphStore>) -> String {
     }
     let [mut looking_down, mut turned, mut won] = [0_u64; 3];
     if let Some(memory) = live.material().class_hours() {
-        for group in memory.groups.values() {
+        let nations = memory.nations.values().flatten();
+        for group in memory.groups.values().chain(nations) {
             looking_down += group.looking_down;
             turned += group.turned;
         }
@@ -115,7 +116,7 @@ pub fn rent_line(live: &MaterialReplaySession<HypergraphStore>) -> String {
         }
     }
     format!(
-        "RENT {} {:.1}m hours; {}; Wayne {}; lost ground in the country {}, {turned} of them for getting it back; \
+        "RENT {} {:.1}m hours; {}; Wayne {}; lost ground in the country {}, {turned} of them whom nobody had met; \
          came over for having nothing to lose {won}",
         live.completed_tick(),
         rent / 1e6,

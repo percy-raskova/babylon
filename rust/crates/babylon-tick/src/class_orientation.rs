@@ -15,6 +15,9 @@
 //!   with what is left of its provision after repression: q = min(1, O ÷ R), the hours its members gave last period over the paid hours the forces spent
 //!   against it then (the Director's "Keep O÷R").
 //!
+//! Where a county's nations are counted, each nation's people of a group weigh what they themselves lost, and the
+//! group's sides are the sum of theirs (ADR487, `crate::nation_sides`).
+//!
 //! Two questions are asked in one place each, so that a later rule can narrow or widen them: whom the movement
 //! *reached* ([`Movement::reached_at`]) and whether it has *proven* that it can keep people alive
 //! ([`Movement::has_proven_itself`]).
@@ -38,8 +41,9 @@ use crate::material_staffing::{
     self, MaterialStaffingError, StaffingComposition, StaffingEffectContext,
 };
 use crate::material_world::{
-    CityPdRegister, ClassHoursRegister, WorkplaceMemory, PERSON, YEAR_PERIODS,
+    CityPdRegister, ClassHoursRegister, GroupMemory, WorkplaceMemory, PERSON, YEAR_PERIODS,
 };
+use crate::nation_sides::{self, NationPart, OrderPaid, Stand};
 use babylon_bsl::causal_contract::{
     self, AuditReceipt, ContractError, EvidenceClass, RuleContract, RuleRole,
 };
@@ -545,8 +549,8 @@ impl HomeStanding {
 /// The settler program's offer as a period closed: whom it is made to and what it is worth to them (R2 of ADR367).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct OfferMade {
-    /// The part of each household group's people that it is made to as a nation's.
-    pub to: BTreeMap<FinalDemandPrincipalId, Part>,
+    /// Each household group's people by nation, in the nations' order, with whom it is made to and whom it takes from.
+    pub to: BTreeMap<FinalDemandPrincipalId, Vec<NationPart>>,
     /// The workplace whose wages are paid out of the budget for repression, whatever nation draws them.
     pub police: Option<SiteId>,
     /// What it would pay each of them a period, in micro-units.
@@ -766,11 +770,20 @@ fn held_out_of_work(stake: &HouseholdStake, home: &HomeStanding) -> Part {
     }
 }
 
+/// One household group's people of one class.
+#[derive(Clone, Copy, Debug)]
+struct ClassPeople {
+    class: HyperedgeId,
+    relation: Relation,
+    persons: u64,
+    /// Those of them whom going along pays.
+    holding: u64,
+}
+
 /// One household group's people in the classes this period: where each count is written, and which of its people the
 /// transfer reaches.
 struct GroupPeople {
-    /// Each membership with its people, and how many of those going along pays.
-    memberships: Vec<(HyperedgeId, u64, u64)>,
+    memberships: Vec<ClassPeople>,
     people: u64,
     holding: u64,
 }
@@ -811,7 +824,12 @@ impl GroupPeople {
                     .checked_add(part)
                     .ok_or(ClassOrientationError::Arithmetic)?;
             }
-            group.memberships.push((*hyperedge, persons, holding));
+            group.memberships.push(ClassPeople {
+                class: *hyperedge,
+                relation,
+                persons,
+                holding,
+            });
         }
         Ok(group)
     }
@@ -820,16 +838,10 @@ impl GroupPeople {
     fn share_out(&self, mut leaning: GroupLeaning) -> Vec<(HyperedgeId, Leaning)> {
         self.memberships
             .iter()
-            .map(|(hyperedge, persons, holding)| {
-                let some = leaning.holding.take(*holding);
-                let none = leaning.nothing_to_lose.take(persons - holding);
-                let both = Leaning {
-                    liberal: some.liberal + none.liberal,
-                    revolutionary: some.revolutionary + none.revolutionary,
-                    fascist: some.fascist + none.fascist,
-                    stranded: some.stranded + none.stranded,
-                };
-                (*hyperedge, both)
+            .map(|row| {
+                let some = leaning.holding.take(row.holding);
+                let none = leaning.nothing_to_lose.take(row.persons - row.holding);
+                (row.class, nation_sides::sum([some, none].into_iter()))
             })
             .collect()
     }
@@ -880,14 +892,28 @@ fn provided_for(
     if reached == 0 {
         return Ok(0);
     }
-    let bad = ClassOrientationError::Arithmetic;
+    let left = kept_after_repression(movement, principal, standing)?;
+    let covered = left / stake_each(standing, group)?.max(1);
+    Ok(u64::try_from(covered).unwrap_or(reached).min(reached))
+}
+
+/// What the movement gave the group and repression left of it, in micro-units.
+fn kept_after_repression(
+    movement: &Movement,
+    principal: FinalDemandPrincipalId,
+    standing: &Standing,
+) -> Result<u128, ClassOrientationError> {
     let (survived, whole) = movement.survival();
-    let left = standing
+    standing
         .provision(Some(movement), principal)?
         .checked_mul(u128::from(survived))
         .and_then(|given| given.checked_div(u128::from(whole)))
-        .ok_or(bad.clone())?;
-    let stake = standing
+        .ok_or(ClassOrientationError::Arithmetic)
+}
+
+/// What one of the group's people with something to lose gives up by leaving the order, in micro-units.
+fn stake_each(standing: &Standing, group: &GroupPeople) -> Result<u128, ClassOrientationError> {
+    standing
         .rent_share
         .checked_add(standing.won_order)
         .and_then(|sum| sum.checked_add(standing.home_share))
@@ -898,70 +924,42 @@ fn provided_for(
                 .checked_div(u128::from(group.people.max(1))),
         )
         .and_then(|(own, social)| own.checked_add(social))
-        .ok_or(bad)?;
-    let covered = left.checked_div(stake.max(1)).unwrap_or(0);
-    Ok(u64::try_from(covered).unwrap_or(reached).min(reached))
-}
-
-/// The part of the `people` of `principal` to whom the fascist program is made, where the group's nations are counted
-/// (R2 of ADR367): those of the Settler nation, and of everyone else those paid to keep the order. Where nations are not
-/// counted, in the rest of the country, it is everyone who lived off the transfer. The one place that says who it leaves
-/// out.
-fn offered_to(
-    principal: FinalDemandPrincipalId,
-    offer: Option<&OfferMade>,
-    stake: &HouseholdStake,
-    people: u64,
-) -> Part {
-    let Some((offer, settlers)) =
-        offer.and_then(|offer| Some((offer, offer.to.get(&principal).copied()?)))
-    else {
-        return Part::ALL;
-    };
-    let police = offer.police.and_then(|site| stake.at_work.get(&site));
-    let police = police.map_or(0, |crew| crew.people.min(people));
-    let (police, people) = (u128::from(police), u128::from(people));
-    if police == 0 {
-        return settlers;
-    }
-    let others = settlers.whole.saturating_sub(settlers.part);
-    Part {
-        part: settlers
-            .part
-            .saturating_mul(people)
-            .saturating_add(others.saturating_mul(police)),
-        whole: settlers.whole.saturating_mul(people),
-    }
+        .ok_or(ClassOrientationError::Arithmetic)
 }
 
 /// Add one household group's people at each workplace to what the county's faction finds there (ADR481): those at work,
 /// those who took the offer and gain more by it than a member's dues, and those of the offered whom the movement met.
+/// The police who took the offer keep their own pay for it, so only the settlers of those who took it are open.
 fn find_people(
     found: &mut BTreeMap<SiteId, FactionPlace>,
     principal: FinalDemandPrincipalId,
     offer: &OfferMade,
     stake: &HouseholdStake,
-    leaning: &GroupLeaning,
+    sides: &[GroupLeaning],
     (memory, workers): (&ClassHoursRegister, &Workers),
 ) {
-    let Some(offered) = offer.to.get(&principal).copied() else {
+    let Some(parts) = offer.to.get(&principal) else {
         return;
     };
-    let waged = stake.at_work.values().map(|crew| crew.waged()).sum();
-    // The police who took the offer keep their own pay for it, so of those who took it only the settlers' part is open.
-    let taken = offered_to(principal, Some(offer), stake, leaning.people());
-    let settlers = Part {
-        part: offered.part.saturating_mul(taken.whole),
-        whole: offered.whole.saturating_mul(taken.part).max(1),
+    let at_work = |of: fn(&NationPart) -> bool| -> u128 {
+        let rows = parts.iter().filter(|part| of(part));
+        rows.map(|part| u128::from(part.at_work)).sum()
     };
+    let offered = Part {
+        part: at_work(|part| part.settler),
+        whole: at_work(|_| true).max(1),
+    };
+    let waged = stake.at_work.values().map(|crew| crew.waged()).sum();
     let took = if offer.worth_joining_for(principal, waged) {
-        settlers.nearest(leaning.holding.fascist)
+        let rows = parts.iter().zip(sides).filter(|(part, _)| part.settler);
+        rows.map(|(_, side)| side.holding.fascist).sum()
     } else {
         0
     };
+    let holding: u64 = sides.iter().map(|side| side.holding.people()).sum();
     let took = Part {
         part: u128::from(took),
-        whole: u128::from(leaning.holding.people().max(1)),
+        whole: u128::from(holding.max(1)),
     };
     for (site, crew) in &stake.at_work {
         let all = workers.get(site).copied().unwrap_or(0);
@@ -983,6 +981,145 @@ fn find_people(
         place.open = place.open.saturating_add(took.of(holding));
         place.met = place.met.saturating_add(met.of(offered.of(holding)));
     }
+}
+
+/// How many of the group's people with nothing to lose the proven movement gives more than the settler program pays
+/// each of them, `each`: those its provision still reaches once it has kept `provided_for` of those with something to
+/// lose.
+fn outbid(
+    movement: Option<&Movement>,
+    principal: FinalDemandPrincipalId,
+    standing: &Standing,
+    group: &GroupPeople,
+    (provided_for, each): (u64, u128),
+) -> Result<u64, ClassOrientationError> {
+    let Some(movement) = movement.filter(|movement| movement.has_proven_itself()) else {
+        return Ok(0);
+    };
+    let members = movement.members.get(&principal).copied().unwrap_or(0);
+    let reached = if standing.grown > 0 {
+        group.people - group.holding
+    } else {
+        members.saturating_sub(provided_for)
+    };
+    let left = kept_after_repression(movement, principal, standing)?
+        .saturating_sub(stake_each(standing, group)?.saturating_mul(u128::from(provided_for)));
+    let covered = left / each.saturating_add(1);
+    Ok(u64::try_from(covered).unwrap_or(reached).min(reached))
+}
+
+/// Lean one household group: as a whole where no nation is counted, and else each nation's people by what they
+/// themselves lost, with a memory of their own (ADR487). The second gives a row for each nation, in their order.
+fn lean_group(
+    group: &GroupPeople,
+    standing: &Standing,
+    stake: &HouseholdStake,
+    whole: &Showing,
+    around: (FinalDemandPrincipalId, &OrientationReceipts<'_>),
+    memory: &mut ClassHoursRegister,
+) -> Result<Vec<GroupLeaning>, ClassOrientationError> {
+    let (principal, receipts) = around;
+    let nations = receipts
+        .offer
+        .and_then(|offer| Some((offer, offer.to.get(&principal)?)));
+    let Some((offer, parts)) = nations else {
+        let memory = memory.groups.entry(principal).or_default();
+        return Ok(vec![leaning::lean(whole, memory)]);
+    };
+    let showings = by_nation(
+        group,
+        standing,
+        stake,
+        whole,
+        (principal, receipts, offer, parts),
+    )?;
+    let memories = memory
+        .nations
+        .entry(principal)
+        .or_insert_with(|| vec![GroupMemory::default(); parts.len()]);
+    if memories.len() != parts.len() {
+        return Err(ClassOrientationError::Shape);
+    }
+    Ok(leaning::lean_each(showings, memories, whole.without))
+}
+
+/// What each nation's people of a group show: the group's own counts dealt by where its people stand, and what the
+/// order paid them.
+fn by_nation(
+    group: &GroupPeople,
+    standing: &Standing,
+    stake: &HouseholdStake,
+    whole: &Showing,
+    (principal, receipts, offer, parts): (
+        FinalDemandPrincipalId,
+        &OrientationReceipts<'_>,
+        &OfferMade,
+        &[NationPart],
+    ),
+) -> Result<Vec<Showing>, ClassOrientationError> {
+    let bad = |_| ClassOrientationError::Arithmetic;
+    let mut counts = vec![[0_u64; 3]; parts.len()];
+    for row in &group.memberships {
+        let stand = match row.relation {
+            Relation::LabourReserve => Stand::Looking,
+            Relation::Lumpen => Stand::Outside,
+            _ => Stand::AtWork,
+        };
+        let persons = nation_sides::deal(row.persons, stand, parts).map_err(bad)?;
+        let holding = nation_sides::part_of(row.holding, &persons).map_err(bad)?;
+        for (all, (persons, holding)) in counts.iter_mut().zip(persons.into_iter().zip(holding)) {
+            all[0] += persons;
+            all[1] += holding;
+            // Whoever works with nothing to lose by it is whom the movement wins at work.
+            if stand == Stand::AtWork {
+                all[2] += persons - holding;
+            }
+        }
+    }
+    let column = |at: usize| counts.iter().map(|row| row[at]).collect::<Vec<u64>>();
+    let won = nation_sides::part_of(whole.won, &column(2)).map_err(bad)?;
+    let provided_for = nation_sides::part_of(whole.provided_for, &column(1)).map_err(bad)?;
+    // The transfers of public budgets stand in the social wage beside what the programs paid.
+    let transfers = u128::from(stake.transfers);
+    let profit = u128::from(stake.distributions);
+    let paid = nation_sides::paid(
+        parts,
+        &OrderPaid {
+            work: standing.rent_share.saturating_sub(profit) + standing.won_order,
+            alike: profit + transfers,
+            programs: standing.social_wage.saturating_sub(transfers),
+            homes: standing.home_share,
+        },
+    );
+    let crews = stake.at_work.values();
+    let at_work = crews.map(|crew| crew.people).sum();
+    let police = offer.police.and_then(|site| stake.at_work.get(&site));
+    let police = police.map_or(0, |crew| crew.people);
+    let mut showings = Vec::with_capacity(parts.len());
+    for (at, part) in parts.iter().enumerate() {
+        let [people, holding, _] = counts[at];
+        let bid = part.settler && part.paid > 0;
+        let outbid = if bid {
+            let each = part.paid / u128::from(part.own.max(1));
+            let kept = (whole.provided_for, each);
+            outbid(receipts.movement, principal, standing, group, kept)?
+        } else {
+            0
+        };
+        showings.push(Showing {
+            people,
+            holding,
+            paid_each: u64::try_from(paid[at] / u128::from(people.max(1)))
+                .map_err(|_| ClassOrientationError::Arithmetic)?,
+            won: won[at],
+            provided_for: provided_for[at],
+            offered: nation_sides::offered(part, people, police, at_work),
+            bid,
+            outbid,
+            ..*whole
+        });
+    }
+    Ok(showings)
 }
 
 /// The people at work at each workplace.
@@ -1054,9 +1191,18 @@ pub struct ClassOrientationEffects {
     sanctuary: Vec<EngagementSanctuary>,
     informants: Vec<EngagementInformant>,
     found: BTreeMap<SiteId, FactionPlace>,
+    sides: NationSides,
 }
 
+/// How each nation's people of each household group lean, in the nations' order.
+pub(crate) type NationSides = BTreeMap<FinalDemandPrincipalId, Vec<Leaning>>;
+
 impl ClassOrientationEffects {
+    /// How each nation's people lean, where nations are counted (ADR487).
+    pub(crate) fn sides(&self) -> &NationSides {
+        &self.sides
+    }
+
     /// The workplaces of the county's people as its faction finds them, in workplace order (ADR481); none where no
     /// nations are counted.
     #[must_use]
@@ -1429,19 +1575,28 @@ pub fn apply_class_orientation(
             won: won.get(&principal).copied().unwrap_or(0),
             provided_for: provided_for(receipts.movement, principal, &standing, &group)?,
             proven: receipts.movement.is_some_and(Movement::has_proven_itself),
-            offered: offered_to(principal, receipts.offer, stake, group.people),
+            // Where no nation is counted, in the rest of the country, the offer is made to everyone who lived off the
+            // transfer, and no program bids for the others.
+            offered: Part::ALL,
+            bid: false,
+            outbid: 0,
         };
-        let leaning = leaning::lean(&showing, memory.groups.entry(principal).or_default());
+        let around = (principal, &receipts);
+        let sides = lean_group(&group, &standing, stake, &showing, around, memory)?;
+        let leaning = GroupLeaning {
+            holding: nation_sides::sum(sides.iter().map(|side| side.holding)),
+            nothing_to_lose: nation_sides::sum(sides.iter().map(|side| side.nothing_to_lose)),
+        };
         if let Some(offer) = receipts.offer {
             let people = (&*memory, &workers);
-            find_people(
-                &mut effects.found,
-                principal,
-                offer,
-                stake,
-                &leaning,
-                people,
-            );
+            find_people(&mut effects.found, principal, offer, stake, &sides, people);
+            if offer.to.contains_key(&principal) {
+                let all = |side: &GroupLeaning| {
+                    nation_sides::sum([side.holding, side.nothing_to_lose].into_iter())
+                };
+                let rows = sides.iter().map(all).collect();
+                effects.sides.insert(principal, rows);
+            }
         }
         let rent = Currency::from_micro_units(
             i128::try_from(standing.rent_share).map_err(|_| ClassOrientationError::Arithmetic)?,
@@ -1698,3 +1853,7 @@ mod tests;
 #[cfg(test)]
 #[path = "class_orientation_won_tests.rs"]
 mod won_tests;
+
+#[cfg(test)]
+#[path = "class_orientation_nation_tests.rs"]
+mod nation_tests;

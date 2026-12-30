@@ -4,7 +4,7 @@ use super::places::{self, Set, ENGRAVED, PLATE};
 use super::plate::{self, Plate};
 use super::reading::{self, Loss};
 use super::sign::{self, Sign};
-use super::{Head, ToothKind};
+use super::{Head, Sight, ToothKind};
 use crate::class_graph::read::support as graphs;
 use crate::class_graph::read::{ClassGraph, ClassGraphReading};
 use crate::navigation::support;
@@ -133,16 +133,80 @@ fn the_plate_takes_every_figure_from_the_page_and_sums_only_the_third_world() {
         (60 * BILLION, 130 * BILLION, 75 * BILLION)
     );
     let third = head.third.as_ref().expect("nobody has left");
-    // Mexico, India, Latin America, West Asia, Africa and the rest of Asia. China has owners of its own.
+    // Mexico, India, Latin America, West Asia, Africa and the rest of Asia.
     assert_eq!(
         (third.given, third.back, third.beyond),
         (677_123_000_000, 395_886_000_000, 86_126_000_000)
     );
     assert_eq!(reading::phi(third), "\u{2212}0.3 h");
-    let row: Vec<_> = head.grip.iter().map(|sight| sight.name.as_str()).collect();
-    assert_eq!(row.first(), Some(&"Sub-Saharan Africa"));
-    assert_eq!(row.last(), Some(&"China"));
-    assert_eq!(head.crown.len() + head.grip.len(), 12);
+    let sum = |hours: fn(&Sight) -> u64| head.grip.iter().map(hours).sum::<u64>();
+    assert_eq!(
+        (sum(|place| place.given), sum(|place| place.beyond)),
+        (third.given, third.beyond),
+        "the jaws hold the third world and nobody else"
+    );
+    let names = |row: &[Sight]| -> Vec<String> { row.iter().map(|it| it.name.clone()).collect() };
+    assert_eq!(names(&head.rivals), ["China", "Russia"]);
+    assert_eq!(
+        names(&head.crown),
+        [
+            "The rest of Europe",
+            "The European Union",
+            "Canada",
+            "Japan"
+        ]
+    );
+    assert_eq!(head.grip.len(), 6);
+}
+
+#[test]
+fn the_rivals_stand_outside_the_head_and_their_hours_are_in_neither_jaw() {
+    let head = head(&page(5, 75 * BILLION, &[]));
+    for tooth in head.upper.iter().chain(&head.lower) {
+        assert!(
+            !["China", "Russia"].contains(&tooth.name.as_str()),
+            "{tooth:?}"
+        );
+    }
+    let eyes = places::eyes(&head);
+    assert_eq!(eyes.rivals.len(), 2);
+    for eye in &eyes.rivals {
+        let room = Rect::from_center_half_size(eye.middle, Vec2::splat(eye.white));
+        assert!(ENGRAVED.intersect(room).is_empty(), "{eye:?}");
+    }
+    for at in 0..2 {
+        let key = TooltipKey::new(format!("empire/rival/{at}"));
+        let words = format!("{:?}", plate::told(&key, &head).expect("a rival's eye"));
+        assert!(
+            words.contains("its owners keep the profit") && !words.contains("jaws"),
+            "{words}"
+        );
+    }
+}
+
+#[test]
+fn a_place_that_comes_out_even_says_that_some_there_lose_and_others_gain() {
+    let head = head(&page(5, 75 * BILLION, &[]));
+    let told = |part: &str| {
+        let key = TooltipKey::new(format!("empire/{part}"));
+        format!("{:?}", plate::told(&key, &head).expect("an eye"))
+    };
+    assert_eq!(reading::phi(&head.grip[2]), "0.0 h");
+    let even = told("grip/2");
+    for words in [
+        "The rest of Asia and the Pacific",
+        "its figure reads 0.0",
+        "Some don't get back 40.8 billion hours of theirs",
+        "Others are paid for 46.1 billion hours",
+        "It stays in the jaws",
+    ] {
+        assert!(even.contains(words), "{words}: {even}");
+    }
+    let india = told("grip/1");
+    assert!(
+        !india.contains("reads 0.0") && !india.contains("stays in the jaws"),
+        "{india}"
+    );
 }
 
 #[test]
@@ -156,8 +220,8 @@ fn a_jaw_holds_only_hours_that_the_page_counts() {
             .map(|tooth| tooth.hours)
             .sum()
     };
-    assert_eq!(of(ToothKind::Abroad), 330_837_000_000);
-    assert_eq!(of(ToothKind::GotAbroad), 270_407_000_000);
+    assert_eq!(of(ToothKind::Abroad), 285_036_000_000);
+    assert_eq!(of(ToothKind::GotAbroad), 215_817_000_000);
     // Here Φ is 75 billion, and the country as a whole gets 70 past its hours: the others here give 5.
     assert_eq!(of(ToothKind::Here), 5 * BILLION);
     assert_eq!(of(ToothKind::Got), 75 * BILLION);
@@ -171,6 +235,7 @@ fn an_eye_is_told_as_the_average_of_those_who_gain_and_those_who_lose() {
             .crown
             .iter()
             .chain(&head.grip)
+            .chain(&head.rivals)
             .find(|sight| sight.name == name)
             .expect("a place abroad");
         reading::phi(sight)
@@ -185,7 +250,7 @@ fn an_eye_is_told_as_the_average_of_those_who_gain_and_those_who_lose() {
         "0.0 h",
         "nobody there gives hours away any more"
     );
-    let key = TooltipKey::new("empire/grip/6".to_owned());
+    let key = TooltipKey::new("empire/rival/0".to_owned());
     let words = format!("{:?}", plate::told(&key, &head).expect("China's eye"));
     for told in [
         "worth 1.1 hours",
@@ -200,13 +265,13 @@ fn an_eye_is_told_as_the_average_of_those_who_gain_and_those_who_lose() {
 #[test]
 fn the_lower_jaw_holds_everyone_who_takes_with_the_largest_in_the_middle() {
     let head = head(&page(5, 60 * BILLION, &[]));
-    assert_eq!(head.lower.len(), 13);
+    assert_eq!(head.lower.len(), 11);
     let largest = head.lower.iter().max_by_key(|tooth| tooth.hours);
-    assert_eq!(largest, head.lower.get(6));
+    assert_eq!(largest, head.lower.get(5));
     let free = self::head(&page(48, 60 * BILLION, &ALL_FREE));
     let kinds = |kind| free.lower.iter().filter(|tooth| tooth.kind == kind).count();
     assert_eq!(kinds(ToothKind::Got), 1);
-    assert_eq!(kinds(ToothKind::GotAbroad), 6, "a free place takes nothing");
+    assert_eq!(kinds(ToothKind::GotAbroad), 4, "a free place takes nothing");
 }
 
 #[test]
@@ -225,6 +290,7 @@ fn the_light_in_a_ring_is_what_comes_back_and_the_light_round_it_what_some_get_b
         .iter()
         .zip(eyes.crown)
         .chain(head.grip.iter().zip(eyes.grip))
+        .chain(head.rivals.iter().zip(eyes.rivals))
         .collect();
     assert_eq!(pairs.len(), 12);
     for (sight, eye) in pairs {
@@ -408,8 +474,8 @@ fn the_board_opens_the_head_over_the_whole_window_and_every_part_has_its_box() {
         .clone()
         .expect("the live period is on it");
     let boxes = boxes(&mut app, &head);
-    // The two signs, twelve eyes, and India's gap in either jaw of thirteen.
-    assert_eq!(boxes.len(), 2 + 12 + 12 + 12);
+    // The two signs, twelve eyes, and India's gap in either jaw of eleven.
+    assert_eq!(boxes.len(), 2 + 12 + 10 + 10);
     for (key, words) in boxes {
         let words = words.unwrap_or_else(|| panic!("{key} tells nothing"));
         assert!(

@@ -62,14 +62,14 @@ runtime = "assets/cards/head-lit.png"
 source = "design/bevy-assets/cards/card_head.py"
 width = 1392
 height = 1232
-sha256 = "977a14f68680e410f5491bde917583bca455712e348b6b4a2d85ab99d23b6eb7"
+sha256 = "463709df56a021a70396130091013b9e2a1de5f2f7ace8aeee3b332ed596919b"
 
 [[sheet]]
 runtime = "assets/cards/head.png"
 source = "design/bevy-assets/cards/card_head.py"
 width = 1392
 height = 1232
-sha256 = "42666b13faef3465b4bb4e4d10b4327d11c5373f43b8bfff28b9dbcf19bdd0ee"
+sha256 = "1c63411bb096f4850f574a9e8812ba1847c70c2190cd6b5065f579e0f240cabf"
 
 [[sheet]]
 runtime = "assets/cards/index.png"

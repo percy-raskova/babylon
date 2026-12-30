@@ -10,6 +10,7 @@ ADR414_what_the_sign_of_imperial_rent_reads:
     - >-
       Director, 2026-12-24, shown the sign over the map and as the beast's eye and asked "Should I
       build Φ into the game the way it's drawn?": "Build it".
+    - ADR334 V1 and V8 (the core, the rivals and the drained, read from the books).
     - ADR425 C1 (pay at the world's average), C3 (whose labour the average holds), C4 (abroad).
   context: |
     ADR413 made the sign and kept it off every screen until the class rules read
@@ -37,9 +38,16 @@ ADR414_what_the_sign_of_imperial_rent_reads:
 
     S4. THE HEAD. The great eye is the United States. The third world is the regions
     that rulers on a cut hold (ADR334 V8), summed, and its Φ is caught between the
-    teeth until the last of them is free. China stands in the row between the jaws,
-    where the Director saw it, and is not summed with them. A region that breaks
-    free leaves an empty place in the row and a gap in the jaw.
+    teeth until the last of them is free. A region that breaks free leaves an empty
+    place in the row and a gap in the jaw. Canada, Japan, the European Union and the
+    rest of Europe are the small eyes of the crown.
+
+    S4.1 THE RIVALS STAND OUTSIDE. ADR334 V1, which the Director approved, says what the
+    books should show at the opening: a core, two rivals, China and Russia, that "make
+    machines and keep their profit", and the others, drained. So the two are neither
+    eyes of the beast nor in its grip. They stand beside the head with their own
+    figures, and their hours are in neither jaw. These are names on a screen, and no
+    rule reads them (ADR334 V8).
 
     S5. ABROAD AS HERE. For each region the engine sums what the pay of those over the
     line commands beyond the hours they gave (`region/hours-beyond`), as the class
@@ -53,16 +61,17 @@ ADR414_what_the_sign_of_imperial_rent_reads:
     what some get beyond their own, and its figure is W less V for one hour. Its box
     gives both sides, and says that who stands on which is an estimate: the game knows
     one average wage for each trade there and spreads it by the pay of that trade here
-    (ADR425 C2).
+    (ADR425 C2). Where the two sides come out even the figure reads 0.0, and the box says
+    that it isn't because nobody loses.
 
     S6. A TOOTH'S AREA IS ITS HOURS, on one scale for both jaws and for every period.
-    The upper jaw holds what some in each place abroad give past what comes back, in
-    red, and what people here give who are paid less than they give, in bone. The lower
+    The upper jaw holds what some in each eye of the crown and of the grip give past
+    what comes back, in red, and what people here give who are paid less than they give, in bone. The lower
     holds what some in each place are paid past their hours, in gold: here that is Φ.
     The two do not come to the same sum, and no screen says that they do. The world's
     average is taken over all hours given (ADR425 C1), so it counts the hours of people
     who work for themselves and of homes where nobody has a job, and neither is in the
-    upper jaw. What owners keep is in neither (ADR425 C1.1), and the page says so.
+    upper jaw, and the rivals' hours are in neither. What owners keep is in neither (ADR425 C1.1), and the page says so.
 
     S7. A box over each part tells its hours.
   alternatives_rejected:
@@ -85,7 +94,8 @@ ADR414_what_the_sign_of_imperial_rent_reads:
 
     By this reading China's people and those of the rest of Asia and the Pacific get
     about as much as they give on the average, and the rest of the third world much
-    less. The Director has not ruled on where China stands in the picture.
+    less. The Director was told on December 30 that the rivals
+    stand apart, and that she can say otherwise.
 
     Two figures of the drawings of December 24 are still missing. The county's opening
     rent and its best of two years need the reader that has them opened to the player's
@@ -97,6 +107,7 @@ ADR414_what_the_sign_of_imperial_rent_reads:
   amends:
     - ADR413 I2, what the brightness and the cracks are held against.
   related:
+    - ADR334
     - ADR392
     - ADR413
     - ADR425

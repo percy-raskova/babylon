@@ -26,15 +26,16 @@ const GREAT: Vec2 = Vec2::new(663.0, 214.0);
 /// The great eye the jaws hold.
 const BITTEN: Vec2 = Vec2::new(480.0, 470.0);
 /// The sockets on the crown, from the left.
-const CROWN: [Vec2; 5] = [
+const CROWN: [Vec2; 4] = [
     Vec2::new(366.9, 197.1),
-    Vec2::new(445.2, 111.3),
-    Vec2::new(663.0, 53.0),
-    Vec2::new(880.8, 111.3),
+    Vec2::new(469.2, 97.3),
+    Vec2::new(856.8, 97.3),
     Vec2::new(959.1, 197.1),
 ];
+/// Where the rivals stand, outside the head: the eye of the first, and the step to the next.
+const RIVALS: (Vec2, Vec2) = (Vec2::new(1071.0, 557.0), Vec2::new(0.0, 58.0));
 /// The row of small eyes between the jaws: its first, and its last.
-const GRIP: (Vec2, Vec2) = (Vec2::new(624.0, 446.0), Vec2::new(842.0, 502.0));
+const GRIP: (Vec2, Vec2) = (Vec2::new(664.0, 450.0), Vec2::new(853.0, 502.0));
 /// How far apart two eyes of the row stand when each has its whole size.
 const APART: f32 = 37.5;
 /// The mouth: its middle, and half its width and its height.
@@ -89,6 +90,7 @@ pub(super) struct Eye {
 pub(super) struct Eyes {
     pub(super) crown: Vec<Eye>,
     pub(super) grip: Vec<Eye>,
+    pub(super) rivals: Vec<Eye>,
 }
 
 /// One tooth: the box it fills. A tooth of the upper jaw points down, and one of the lower jaw up.
@@ -132,7 +134,7 @@ fn steps(count: usize) -> f32 {
     u16::try_from(count).map_or(f32::from(u16::MAX), f32::from)
 }
 
-/// Where every eye stands. The crown has five sockets; a sixth country there would share the row with the others, so
+/// Where every eye stands. The crown has four sockets; a fifth country there would share the row with the others, so
 /// the row is spread anew along the crown.
 pub(super) fn eyes(head: &Head) -> Eyes {
     let on_the_crown = |at: usize| {
@@ -146,6 +148,7 @@ pub(super) fn eyes(head: &Head) -> Eyes {
             })
     };
     let (first, last) = GRIP;
+    let (outside, below) = RIVALS;
     let gaps = steps(head.grip.len().saturating_sub(1)).max(1.0);
     let step = ((last - first) / gaps).clamp_length_max(APART * 1.04);
     let scale = (step.length() / APART).min(1.0);
@@ -161,6 +164,12 @@ pub(super) fn eyes(head: &Head) -> Eyes {
             .iter()
             .enumerate()
             .map(|(at, sight)| eye(first + step * steps(at), IN_THE_GRIP, scale, sight))
+            .collect(),
+        rivals: head
+            .rivals
+            .iter()
+            .enumerate()
+            .map(|(at, sight)| eye(outside + below * steps(at), ON_THE_CROWN, 1.0, sight))
             .collect(),
     }
 }

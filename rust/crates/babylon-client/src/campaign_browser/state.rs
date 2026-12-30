@@ -615,6 +615,7 @@ pub(crate) fn request_catalog(browser: &mut CampaignBrowserState, session: &Obse
         AsyncComputeTaskPool::get().spawn(async move {
             reader(perspective)?
                 .campaigns()
+                .map(saves::started_by_a_player)
                 .map_err(|error| error.to_string())
         }),
     ));

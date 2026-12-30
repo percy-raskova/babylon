@@ -5,10 +5,11 @@ use babylon_material_circuit::{
     decode_material_circuit_state, AccountId, AidBook, CapacityReservations, CapacityRow,
     CapacitySupply, CashAccount, CircuitAccounting, CommodityDefinition, CommodityKind,
     EmploymentTerms, FinalDemandPrincipal, FinalDemandPrincipalId, GoodId, HistoricalCostBook,
-    InputOutputCoefficient, InventoryRow, LaborCapacityRow, LaborCoefficient, LogisticsNodeId,
-    MaterialCatalog, MaterialCircuitError, MaterialCircuitState, MaterialPurchase, MonetaryBook,
-    MonetaryCircuit, OrderId, ProcessId, ProcessOutput, ProductionCommitment, ServiceConnection,
-    ServiceOrder, ServiceStage, SiteId, SiteLogisticsNode, StockCarryingValue, UnitId,
+    InputOutputCoefficient, InputStop, InventoryRow, LaborCapacityRow, LaborCoefficient,
+    LogisticsNodeId, MaterialCatalog, MaterialCircuitError, MaterialCircuitState, MaterialPurchase,
+    MonetaryBook, MonetaryCircuit, OrderId, ProcessId, ProcessOutput, ProductionCommitment,
+    ServiceConnection, ServiceOrder, ServiceStage, SiteId, SiteLogisticsNode, StockCarryingValue,
+    UnitId,
 };
 
 use babylon_kernel::currency::Currency;
@@ -143,28 +144,28 @@ pub(crate) fn opening() -> (MaterialCatalog, MaterialCircuitState) {
                 good_id: good(4),
                 unit_id: unit(4),
                 quantity_per_batch: 1,
-                stops: babylon_material_circuit::InputStop::All,
+                stops: InputStop::All,
             },
             InputOutputCoefficient {
                 process_id: process(2),
                 good_id: good(1),
                 unit_id: unit(1),
                 quantity_per_batch: 1,
-                stops: babylon_material_circuit::InputStop::All,
+                stops: InputStop::All,
             },
             InputOutputCoefficient {
                 process_id: process(3),
                 good_id: good(1),
                 unit_id: unit(1),
                 quantity_per_batch: 1,
-                stops: babylon_material_circuit::InputStop::All,
+                stops: InputStop::All,
             },
             InputOutputCoefficient {
                 process_id: process(3),
                 good_id: good(2),
                 unit_id: unit(2),
                 quantity_per_batch: 1,
-                stops: babylon_material_circuit::InputStop::All,
+                stops: InputStop::All,
             },
         ],
         trades: vec![],
@@ -409,7 +410,7 @@ pub(crate) fn a_service_dependency_cycle_and_durable_service_stock_are_refused_a
             good_id: good(2),
             unit_id: unit(2),
             quantity_per_batch: 1,
-            stops: babylon_material_circuit::InputStop::All,
+            stops: InputStop::All,
         });
     });
     assert_eq!(

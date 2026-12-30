@@ -32,7 +32,8 @@ use crate::{
     InventoryRow, LaborCapacityRow, MaterialCatalog, MaterialCircuitError, MaterialCircuitState,
     MaterialCircuitTransition, OrderId, RealizationReceipt, RouteId, RouteStage,
     RoutedDispatchReceipt, RoutedFreightLot, SiteId, StaffingPoolBinding, StaffingWorkRequest,
-    UnitId, FREIGHT_LOSS_PARTS_PER_MILLION, MAX_MATERIAL_CIRCUIT_ROWS, MAX_ROUTE_STAGES_PER_ROUTE,
+    UnitId, WentWithoutReceipt, FREIGHT_LOSS_PARTS_PER_MILLION, MAX_MATERIAL_CIRCUIT_ROWS,
+    MAX_ROUTE_STAGES_PER_ROUTE,
 };
 
 use crate::adjustment::{GoodsOfferReceipt, HiringBound, RestingPriceReceipt, StopRound};
@@ -1585,7 +1586,7 @@ pub(crate) fn next_plans(
 pub(crate) struct ProductionStageReceipts {
     production: Vec<ProductionReceipt>,
     /// What the batches were made without, by workplace, process and good.
-    missing: Vec<crate::WentWithoutReceipt>,
+    missing: Vec<WentWithoutReceipt>,
     maintenance: Option<MaintenanceReceipt>,
     installation: Vec<InstallationReceipt>,
     installation_decisions: Vec<InstallationDecisionReceipt>,

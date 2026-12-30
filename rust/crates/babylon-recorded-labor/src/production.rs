@@ -5,9 +5,8 @@ use crate::model::{LaborBasis, LaborNode, LaborReceiptFamily, ReceiptRef, Record
 use crate::services;
 use crate::view::PeriodView;
 use babylon_material_circuit::{
-    gone_without, technique, CommodityKind, EquipmentWearReceipt, GoneWithout, GoodId,
-    MaintenanceReceipt, MaterialCatalog, MaterialCircuitState, ProcessOutput, ProductionReceipt,
-    ServiceStage, UnitId,
+    technique, CommodityKind, EquipmentWearReceipt, GoneWithout, GoodId, MaintenanceReceipt,
+    MaterialCatalog, MaterialCircuitState, ProcessOutput, ProductionReceipt, ServiceStage, UnitId,
 };
 use std::collections::BTreeMap;
 
@@ -135,7 +134,7 @@ pub fn execute(frame: &mut Frame, catalog: &MaterialCatalog, view: &PeriodView<'
             receipt: ReceiptRef::new(LaborReceiptFamily::Production, ordinal),
         });
     }
-    let mut without = gone_without(view.receipts.adjustments)
+    let mut without = babylon_material_circuit::gone_without(view.receipts.adjustments)
         .ok_or(RecordedLaborError::ReceiptMismatch("gone without"))?;
     let mut wear = BTreeMap::new();
     for (ordinal, row) in view.receipts.equipment_wear.iter().enumerate() {

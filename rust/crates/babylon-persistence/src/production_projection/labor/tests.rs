@@ -1,6 +1,6 @@
 use babylon_material_circuit::{
-    CapacityRow, CommodityDefinition, CommodityKind, GoodId, LaborCapacityRow, LaborCoefficient,
-    LogisticsNodeId, ProcessOutput, ProductionCommitment, SiteLogisticsNode,
+    CapacityRow, CommodityDefinition, CommodityKind, GoodId, InputStop, LaborCapacityRow,
+    LaborCoefficient, LogisticsNodeId, ProcessOutput, ProductionCommitment, SiteLogisticsNode,
 };
 use babylon_tick::material_world::MaterialWorldRegister;
 
@@ -318,7 +318,7 @@ fn maintenance_labor_is_debited_once_and_stays_separate_from_production_and_hand
             good_id: GoodId::from_bytes([21; 32]),
             unit_id: UnitId::from_bytes([6; 32]),
             quantity_per_batch: 1,
-            stops: babylon_material_circuit::InputStop::All,
+            stops: InputStop::All,
         });
     opening
         .inventory

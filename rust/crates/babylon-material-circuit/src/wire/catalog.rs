@@ -6,8 +6,8 @@ use crate::MaintenanceBinding;
 use crate::SiteTurns;
 use crate::{
     AidMandate, AidTransport, HouseholdNeed, HouseholdTimeCommitment, HouseholdTimePolicy,
-    HouseholdWant, MarketClearingPolicy, MaterialCatalogDefinition, MaterialCircuitError,
-    ProcessId, ServiceInputPolicy,
+    HouseholdWant, InputStop, MarketClearingPolicy, MaterialCatalogDefinition,
+    MaterialCircuitError, ProcessId, ServiceInputPolicy,
 };
 
 /// Canonical domain for one immutable material catalog.
@@ -962,7 +962,7 @@ fn has_soft_inputs(catalog: &MaterialCatalogDefinition) -> bool {
     catalog
         .input_coefficients
         .iter()
-        .any(|row| row.stops != crate::InputStop::All)
+        .any(|row| row.stops != InputStop::All)
 }
 
 /// The count of trades and, for each trade, whether it makes value in the accounts, its share (zero

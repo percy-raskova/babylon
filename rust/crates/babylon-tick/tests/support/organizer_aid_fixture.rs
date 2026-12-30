@@ -10,7 +10,6 @@ use babylon_kernel::content_digest::ContentDigest;
 use babylon_kernel::currency::Currency;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_kernel::tick_content_hash::RefDigest;
-use babylon_material_circuit::AccountId;
 use babylon_material_circuit::AidBook;
 use babylon_material_circuit::AidMandate;
 use babylon_material_circuit::AidReceiving;
@@ -82,6 +81,7 @@ use babylon_material_circuit::StockCarryingValue;
 use babylon_material_circuit::SupplierRoute;
 use babylon_material_circuit::SupplierTransport;
 use babylon_material_circuit::UnitId;
+use babylon_material_circuit::{AccountId, InputStop};
 use babylon_practice_contract::OrganizerAidBinding;
 use babylon_practice_contract::OrganizerAidKind;
 use babylon_practice_contract::OrganizerAllocation;
@@ -366,7 +366,7 @@ fn input_coefficients() -> Vec<InputOutputCoefficient> {
             good_id: good(owner - 1),
             unit_id: units(),
             quantity_per_batch: 1,
-            stops: babylon_material_circuit::InputStop::All,
+            stops: InputStop::All,
         })
         .collect()
 }

@@ -8,7 +8,7 @@ use babylon_material_circuit::{
     CorridorId, EmploymentTerms, FinalDemandOrder, FinalDemandPrincipal, FinalDemandPrincipalId,
     FinancialInstitutions, GoodId, HistoricalCostBook, HouseholdCohort, HouseholdKind,
     HouseholdNeed, HouseholdNeedBasis, HouseholdPurchasePolicy, HouseholdStock,
-    HouseholdTimeAccounting, HouseholdWant, InputOutputCoefficient, InstitutionLocation,
+    HouseholdTimeAccounting, HouseholdWant, InputOutputCoefficient, InputStop, InstitutionLocation,
     InventoryRow, LaborCapacityRow, LaborCoefficient, LaborCompensation, LogisticsNodeId,
     MarketClearingPolicy, MaterialCatalog, MaterialCatalogDefinition, MaterialCircuitState,
     MemberLaborCapacityRow, MerchantHandling, MerchantHandlingCoefficient, MerchantRole,
@@ -304,7 +304,7 @@ impl Fixture {
                     good_id: good(self.shelves[0].good),
                     unit_id: units(),
                     quantity_per_batch: 1,
-                    stops: babylon_material_circuit::InputStop::All,
+                    stops: InputStop::All,
                 });
                 50
             };

@@ -6,6 +6,8 @@ use super::services;
 use crate::CircuitAccounting;
 use crate::MaterialCatalogDefinition;
 
+#[cfg(test)]
+use crate::InputStop;
 use crate::{
     FinalDemandOrder, FinalDemandPrincipal, FinalDemandPrincipalId, MerchantHandling,
     MerchantHandlingCoefficient,
@@ -1082,7 +1084,7 @@ pub(crate) fn decode_input_coefficients(
             good_id: GoodId::from_bytes(bytes.array()?),
             unit_id: UnitId::from_bytes(bytes.array()?),
             quantity_per_batch: bytes.u64()?,
-            stops: crate::InputStop::All,
+            stops: InputStop::All,
         })
     })
 }

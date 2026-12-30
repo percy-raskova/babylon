@@ -6,8 +6,7 @@ use crate::michigan_material::MichiganMaterialCatalog;
 use std::collections::{BTreeMap, BTreeSet};
 
 use babylon_material_circuit::{
-    gone_without, GoodId, MaterialCatalog, MaterialCircuitState, OrderId, OrderRow, ProcessId,
-    SiteId, UnitId,
+    GoodId, MaterialCatalog, MaterialCircuitState, OrderId, OrderRow, ProcessId, SiteId, UnitId,
 };
 
 use babylon_tick::material_world::MaterialTickReceipts;
@@ -320,7 +319,8 @@ pub(in crate::production_projection) fn add_production(
             }
         }
     }
-    let mut without = gone_without(&receipt.adjustments).ok_or(ProductionProjectionError::State)?;
+    let mut without = babylon_material_circuit::gone_without(&receipt.adjustments)
+        .ok_or(ProductionProjectionError::State)?;
     for row in &receipt.production {
         let process = processes
             .get(&row.process_id)

@@ -21,6 +21,7 @@ use babylon_persistence::site_financial_statements::SiteFinancialStatements;
 use postgres::{Client, Config};
 use serde_json::Value;
 use std::process::Command;
+use std::time::{Duration, Instant};
 
 fn journal_cli(
     operation: &str,
@@ -441,13 +442,13 @@ fn the_shipped_game_keeps_the_records_and_the_view_of_work_done_without_a_good()
     let mut watch = observer
         .watch_journal_periods(campaign, PeriodWindow { first: 1, last: 2 })
         .expect("watch the coverage");
-    let started = std::time::Instant::now();
+    let started = Instant::now();
     while !watch
-        .wait(std::time::Duration::from_secs(1))
+        .wait(Duration::from_secs(1))
         .expect("read the coverage")
     {
         assert!(
-            started.elapsed() < std::time::Duration::from_secs(120),
+            started.elapsed() < Duration::from_secs(120),
             "the game stores the records of its own periods"
         );
     }
@@ -646,7 +647,7 @@ fn advance_new_national_campaign(
     let mut runtime = DurableMaterialRuntime::create(owner_config, campaign, foundation)
         .expect("national opening commits");
     assert!(watching
-        .wait(std::time::Duration::from_secs(3))
+        .wait(Duration::from_secs(3))
         .expect("actual enrollment wake"));
     assert_eq!(
         watching

@@ -28,10 +28,10 @@ use crate::custom::SharedCustom;
 use crate::financial::credit::Owing;
 use crate::{
     AccountId, CashTransferPurpose, CircuitAccounting, FinalDemandPrincipalId, GoodId,
-    HistoricalCostBook, IncomeReceipt, LaborCoefficient, MaterialCatalog, MaterialCircuitError,
-    MaterialCircuitState, MaterialCircuitTransition, MonetaryBook, MonetaryCircuit,
-    MoneyTransferReceipt, PricePolicy, ProcessId, PublicTransferTreatment, RecurringEconomy,
-    ServiceInputPolicy, SiteId, UnitId,
+    HistoricalCostBook, IncomeReceipt, InputStop, LaborCoefficient, MaterialCatalog,
+    MaterialCircuitError, MaterialCircuitState, MaterialCircuitTransition, MonetaryBook,
+    MonetaryCircuit, MoneyTransferReceipt, PricePolicy, ProcessId, PublicTransferTreatment,
+    RecurringEconomy, ServiceInputPolicy, SiteId, UnitId,
 };
 
 type Result<T> = StdResult<T, MaterialCircuitError>;
@@ -396,7 +396,7 @@ impl PlantTables {
             spared: catalog
                 .input_coefficients
                 .iter()
-                .filter(|row| row.stops != crate::InputStop::All)
+                .filter(|row| row.stops != InputStop::All)
                 .map(|row| (row.process_id, row.good_id, row.unit_id))
                 .collect(),
             handling: all_by(
@@ -2341,7 +2341,7 @@ mod tests {
                     good_id: service(),
                     unit_id: unit(),
                     quantity_per_batch: 1,
-                    stops: crate::InputStop::All,
+                    stops: InputStop::All,
                 });
             definition.service_inputs = [(second, 30), (first, 70)]
                 .into_iter()
@@ -3074,7 +3074,7 @@ mod tests {
                     good_id: second_good(),
                     unit_id: unit(),
                     quantity_per_batch: 1,
-                    stops: crate::InputStop::All,
+                    stops: InputStop::All,
                 });
             if let Some(policy) = definition.market_clearing.as_mut() {
                 policy.owners_put_in_wages = asking;

@@ -1,9 +1,9 @@
 use babylon_material_circuit::MaterialCatalogDefinition;
 use babylon_material_circuit::{
     CapacityRow, CommodityDefinition, CommodityKind, CorridorCapacity, CorridorId,
-    InputOutputCoefficient, InventoryRow, LaborCapacityRow, LaborCoefficient, LogisticsNodeId,
-    OrderAccessMode, ProcessOutput, ProductionCommitment, RouteId, RouteStage, RouteStageCapacity,
-    SiteLogisticsNode, SupplierRoute, SupplierTransport,
+    InputOutputCoefficient, InputStop, InventoryRow, LaborCapacityRow, LaborCoefficient,
+    LogisticsNodeId, OrderAccessMode, ProcessOutput, ProductionCommitment, RouteId, RouteStage,
+    RouteStageCapacity, SiteLogisticsNode, SupplierRoute, SupplierTransport,
 };
 use babylon_tick::material_world::MaterialWorldRegister;
 
@@ -216,7 +216,7 @@ fn production_state(specs: &[(u8, u64, u64, u64)], opening: u64) -> Parts {
             good_id: inventory.good_id,
             unit_id: inventory.unit_id,
             quantity_per_batch: input,
-            stops: babylon_material_circuit::InputStop::All,
+            stops: InputStop::All,
         });
         catalog.labor_coefficients.push(LaborCoefficient {
             process_id,

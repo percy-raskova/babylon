@@ -5,7 +5,7 @@ use babylon_material_circuit::FreightLotId;
 use babylon_material_circuit::MaterialCatalogDefinition;
 use babylon_material_circuit::{
     CapacityRow, CommodityDefinition, CorridorCapacity, CorridorId, GoodId, InputOutputCoefficient,
-    InventoryRow, LaborCapacityRow, LaborCoefficient, LogisticsNodeId, MaterialCatalog,
+    InputStop, InventoryRow, LaborCapacityRow, LaborCoefficient, LogisticsNodeId, MaterialCatalog,
     MaterialCircuitState, OrderAccessMode, OrderId, OrderRow, ProcessId, ProcessOutput, RouteId,
     RouteStage, RouteStageCapacity, SiteId, SiteLogisticsNode, SupplierRoute, SupplierTransport,
     UnitId, MATERIAL_CIRCUIT_STATE_DOMAIN_BYTES, MAX_ROUTE_STAGES_PER_ROUTE,
@@ -542,7 +542,7 @@ fn final_arrival_can_form_and_execute_following_period_production() {
         good_id: good(GOODS),
         unit_id: unit(GOODS_UNIT),
         quantity_per_batch: 2,
-        stops: babylon_material_circuit::InputStop::All,
+        stops: InputStop::All,
     });
     catalog.labor_coefficients.push(LaborCoefficient {
         process_id: process(18),

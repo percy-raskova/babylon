@@ -3,8 +3,8 @@
 use super::{lifecycle, ProductionProjectionError};
 use babylon_material_circuit::ProductionReceipt;
 use babylon_material_circuit::{
-    gone_without, AccountId, CommodityKind, GoodId, MaterialCatalog, MaterialCircuitState, OrderId,
-    ProcessId, SiteId, UnitId,
+    AccountId, CommodityKind, GoodId, MaterialCatalog, MaterialCircuitState, OrderId, ProcessId,
+    SiteId, UnitId,
 };
 use babylon_tick::material_world::MaterialTickReceipts;
 use std::collections::{BTreeMap, BTreeSet};
@@ -167,7 +167,8 @@ fn recipe_use(
         .iter()
         .map(|r| (r.process_id, r.site_id))
         .collect();
-    let without = gone_without(&receipt.adjustments).ok_or(ProductionProjectionError::State)?;
+    let without = babylon_material_circuit::gone_without(&receipt.adjustments)
+        .ok_or(ProductionProjectionError::State)?;
     let mut result = BTreeMap::new();
     for input in &catalog.input_coefficients {
         if !kinds.contains(&(input.good_id, input.unit_id)) {

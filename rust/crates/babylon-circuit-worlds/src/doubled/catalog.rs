@@ -7,10 +7,10 @@ use crate::{Good, Kind, Place, Workplace, WorldError};
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
     AdjustmentRule, CapacitySupply, CommodityDefinition, CommodityKind, HouseholdNeed,
-    HouseholdNeedBasis, HouseholdWant, InputOutputCoefficient, LaborCoefficient, LogisticsNodeId,
-    MarketClearingPolicy, MaterialCatalog, MaterialCatalogDefinition, MerchantHandling,
-    MerchantHandlingCoefficient, MerchantRole, ProcessOutput, ServiceInputPolicy, ServiceStage,
-    SiteLogisticsNode, SupplierRoute, SupplierTransport, WantTier,
+    HouseholdNeedBasis, HouseholdWant, InputOutputCoefficient, InputStop, LaborCoefficient,
+    LogisticsNodeId, MarketClearingPolicy, MaterialCatalog, MaterialCatalogDefinition,
+    MerchantHandling, MerchantHandlingCoefficient, MerchantRole, ProcessOutput, ServiceInputPolicy,
+    ServiceStage, SiteLogisticsNode, SupplierRoute, SupplierTransport, WantTier,
 };
 
 /// Units of power a farm batch takes, and the farm's hours a batch.
@@ -110,7 +110,7 @@ fn input_coefficients() -> Vec<InputOutputCoefficient> {
                     good_id: Good::Power.good_id(),
                     unit_id: ids::goods_unit(),
                     quantity_per_batch,
-                    stops: babylon_material_circuit::InputStop::All,
+                    stops: InputStop::All,
                 });
             }
         }

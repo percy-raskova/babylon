@@ -10,12 +10,12 @@ use babylon_material_circuit::{
     EmploymentTerms, FinalDemandPrincipal, FinalDemandPrincipalId, FinancialInstitutions, GoodId,
     HistoricalCostBook, HouseholdCohort, HouseholdKind, HouseholdNeed, HouseholdNeedBasis,
     HouseholdPurchasePolicy, HouseholdTimeAccounting, HouseholdWant, InputOutputCoefficient,
-    LaborCapacityRow, LaborCoefficient, LaborCompensation, LogisticsNodeId, MarketClearingPolicy,
-    MaterialCatalog, MaterialCatalogDefinition, MaterialCircuitState, MemberLaborCapacityRow,
-    MonetaryBook, MonetaryCircuit, OrderId, OutboundOrderId, PricePolicy, ProcessId, ProcessOutput,
-    ProductionCommitment, ProductionDemandPolicy, PurchaseEscrow, RecurringEconomy, SellerOffer,
-    ServiceConnection, ServiceInputPolicy, ServiceOrder, ServiceStage, SiteLogisticsNode,
-    StaffingMemberId, WantTier,
+    InputStop, LaborCapacityRow, LaborCoefficient, LaborCompensation, LogisticsNodeId,
+    MarketClearingPolicy, MaterialCatalog, MaterialCatalogDefinition, MaterialCircuitState,
+    MemberLaborCapacityRow, MonetaryBook, MonetaryCircuit, OrderId, OutboundOrderId, PricePolicy,
+    ProcessId, ProcessOutput, ProductionCommitment, ProductionDemandPolicy, PurchaseEscrow,
+    RecurringEconomy, SellerOffer, ServiceConnection, ServiceInputPolicy, ServiceOrder,
+    ServiceStage, SiteLogisticsNode, StaffingMemberId, WantTier,
 };
 
 /// The utility, a service of the first stage.
@@ -393,7 +393,7 @@ impl ServiceFixture {
                     good_id: support::good(UTILITY),
                     unit_id: support::units(),
                     quantity_per_batch: 1,
-                    stops: babylon_material_circuit::InputStop::All,
+                    stops: InputStop::All,
                 });
                 service_inputs.push(ServiceInputPolicy {
                     buyer_site_id: support::site(BUSINESS),
@@ -418,7 +418,7 @@ impl ServiceFixture {
                         good_id: support::good(LOCAL),
                         unit_id: support::units(),
                         quantity_per_batch: 1,
-                        stops: babylon_material_circuit::InputStop::All,
+                        stops: InputStop::All,
                     });
                     service_inputs.push(ServiceInputPolicy {
                         buyer_site_id: support::site(BUSINESS),
@@ -449,7 +449,7 @@ impl ServiceFixture {
                 good_id: support::good(UTILITY),
                 unit_id: support::units(),
                 quantity_per_batch: self.public_utility_a_batch,
-                stops: babylon_material_circuit::InputStop::All,
+                stops: InputStop::All,
             });
             service_inputs.push(ServiceInputPolicy {
                 buyer_site_id: support::site(PUBLIC_PROVIDER),

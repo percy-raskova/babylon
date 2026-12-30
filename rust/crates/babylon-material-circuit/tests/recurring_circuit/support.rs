@@ -3,7 +3,7 @@
 use babylon_material_circuit::{
     AttendancePlan, CapacityRow, CashAccount, CommodityDefinition, CorridorCapacity,
     EmploymentTerms, FinalDemandOrder, FinalDemandPrincipal, HouseholdCohort, HouseholdNeed,
-    HouseholdPurchasePolicy, HouseholdStock, InputOutputCoefficient, LaborCapacityRow,
+    HouseholdPurchasePolicy, HouseholdStock, InputOutputCoefficient, InputStop, LaborCapacityRow,
     LaborCoefficient, MerchantHandling, MerchantHandlingCoefficient, ProcessOutput,
     ProductionCommitment, ProductionDemandPolicy, ReplenishmentPolicy, RouteStage,
     RouteStageCapacity, SellerOffer, SiteLogisticsNode, StockCarryingValue, SupplierRoute,
@@ -182,7 +182,7 @@ pub(crate) fn opening() -> (MaterialCatalog, MaterialCircuitState) {
                 good_id: good(owner - 1),
                 unit_id: units(),
                 quantity_per_batch: 1,
-                stops: babylon_material_circuit::InputStop::All,
+                stops: InputStop::All,
             })
             .collect(),
         trades: vec![],

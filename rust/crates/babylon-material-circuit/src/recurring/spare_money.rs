@@ -725,7 +725,8 @@ pub(crate) fn extend(
 mod tests {
     use super::*;
     use crate::{
-        FinalDemandPrincipalId, GoodId, OrderId, ProcessId, ServicePriceDecision, SiteId, UnitId,
+        FinalDemandPrincipalId, GoodId, InputStop, OrderId, ProcessId, ServicePriceDecision,
+        SiteId, UnitId,
     };
     use babylon_kernel::currency::Currency;
 
@@ -820,7 +821,7 @@ mod tests {
             good_id: good,
             unit_id: unit,
             quantity_per_batch: 2,
-            stops: crate::InputStop::All,
+            stops: InputStop::All,
         };
         let tables = Tables {
             inputs_of: BTreeMap::from([(process, vec![&input])]),

@@ -670,6 +670,7 @@ mod tests {
             payroll_site_account_id: [payroll_site; 32],
             payroll_positions: 1,
             payroll_hours_per_position: 160,
+            payroll_site_hours: None,
             payroll_micros: 3_840_000_000,
             visits_per_period: 1,
             content_digest: [14; 32],

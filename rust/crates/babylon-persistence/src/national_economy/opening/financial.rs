@@ -57,11 +57,12 @@ pub(super) fn wire(builder: &mut Builder<'_>) -> Result<()> {
     }
     household_support(builder, &reserve, &mut budgets)?;
     let private_owners = private_owners(builder)?;
+    let served = people_by_state(builder)?;
     let actors: Vec<_> = builder.actors.values().cloned().collect();
     let mut grants = Vec::new();
     let paid = prices_paid_abroad(builder);
     for actor in actors {
-        ownership(builder, &actor, &private_owners)?;
+        ownership(builder, &actor, &private_owners, &served)?;
         push_tax(
             builder,
             AccountId::Site(actor.site_id),
@@ -343,10 +344,83 @@ const COUNTY_PRICE_SCALE_BPS: u16 = 10_000;
 
 type PrivateOwners = BTreeMap<FinancialDomainId, Vec<(FinalDemandPrincipalId, u64)>>;
 
+/// The people that each public account at home serves, by state.
+type PeopleByState = BTreeMap<[u8; 2], BTreeMap<AccountId, u64>>;
+
+/// Counts [`PeopleByState`] from the households of the opening.
+fn people_by_state(builder: &Builder<'_>) -> Result<PeopleByState> {
+    let mut served = PeopleByState::new();
+    for household in &builder.opening.households {
+        let EconomicLocation::County(county) = household.location else {
+            continue;
+        };
+        let account = builder
+            .domain(
+                AccountId::Household(household.principal_id),
+                household.location,
+            )?
+            .public_account();
+        let persons = served
+            .entry(county.geoid().state_fips())
+            .or_default()
+            .entry(AccountId::Public(account))
+            .or_default();
+        *persons = persons
+            .checked_add(household.persons)
+            .ok_or(NationalOpeningError::Arithmetic)?;
+    }
+    Ok(served)
+}
+
+/// Who holds `shares` of a public workplace, which is who it hands back what it was granted and could not use (the
+/// Director, 2026-12-25: money that came from the federal or a state government goes back to it, and a city's own
+/// stays with the city). In a scenario with a national fund a federal office is the fund's. A state office is held by
+/// the public accounts of its state by the people each serves, since no state has an account of its own yet. Every
+/// other public workplace is held by the account of its place.
+fn public_owners(
+    builder: &Builder<'_>,
+    actor: &ActorContext,
+    shares: u64,
+    served: &PeopleByState,
+) -> Result<Vec<(AccountId, u64)>> {
+    let place = AccountId::Public(
+        builder
+            .domain(AccountId::Site(actor.site_id), actor.location)?
+            .public_account(),
+    );
+    let EconomicLocation::County(county) = actor.location else {
+        return Ok(vec![(place, shares)]);
+    };
+    if builder.policy.fund.is_none() || actor.function != EconomicFunction::PublicProvisioning {
+        return Ok(vec![(place, shares)]);
+    }
+    match actor.source_ownership {
+        Some(QcewOwnership::FederalGovernment) => {
+            Ok(vec![(AccountId::Public(fund::fund_account()), shares)])
+        }
+        Some(QcewOwnership::StateGovernment) => {
+            let state = served
+                .get(&county.geoid().state_fips())
+                .ok_or(NationalOpeningError::Identity)?;
+            let people: Vec<u64> = state.values().copied().collect();
+            let parts = crate::national_resident_allocation::apportion(shares, &people)
+                .map_err(NationalOpeningError::Workforce)?;
+            Ok(state
+                .keys()
+                .copied()
+                .zip(parts)
+                .filter(|(_, part)| *part > 0)
+                .collect())
+        }
+        _ => Ok(vec![(place, shares)]),
+    }
+}
+
 fn ownership(
     builder: &mut Builder<'_>,
     actor: &ActorContext,
     private_owners: &PrivateOwners,
+    served: &PeopleByState,
 ) -> Result<()> {
     let is_public = actor
         .source_ownership
@@ -360,16 +434,9 @@ fn ownership(
     }
     if remote_share < 10_000 {
         if is_public {
-            claim(
-                builder,
-                actor,
-                AccountId::Public(
-                    builder
-                        .domain(AccountId::Site(actor.site_id), actor.location)?
-                        .public_account(),
-                ),
-                10_000 - remote_share,
-            );
+            for (owner, shares) in public_owners(builder, actor, 10_000 - remote_share, served)? {
+                claim(builder, actor, owner, shares);
+            }
         } else {
             private_claims(
                 builder,

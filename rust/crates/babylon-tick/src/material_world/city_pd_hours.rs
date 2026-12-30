@@ -61,9 +61,12 @@ impl OfficeHours {
         receipts: &[LaborUseReceipt],
         grant: (i128, i128),
     ) -> Result<Option<Self>, Error> {
-        // Opening capacity is the normal shift before any hours are withheld,
-        // added or cut from the attendance plan. Paid idle counts. Unpaid
-        // family work, working owners and the investigator's visit do not.
+        // The whole is the crew of the game's first period, so an office that
+        // has let people go pays fewer officers too. A campaign that did not
+        // count that crew measures against the period's own, before any hours
+        // are withheld, added or cut from the attendance plan. Paid idle
+        // counts. Unpaid family work, working owners and the investigator's
+        // visit do not.
         let mut shifts = capacity.iter().filter(|row| {
             row.period == period
                 && row.site_id.as_bytes() == config.payroll_site_account_id
@@ -81,10 +84,16 @@ impl OfficeHours {
                 funded: 0,
                 normal: 1,
             },
-            (Some(shift), Some(wage)) => Self {
-                funded: wage.funded_hours.min(shift.available),
-                normal: shift.available,
-            },
+            (Some(shift), Some(wage)) => {
+                let normal = config
+                    .payroll_site_hours
+                    .filter(|hours| *hours > 0)
+                    .unwrap_or(shift.available);
+                Self {
+                    funded: wage.funded_hours.min(normal),
+                    normal,
+                }
+            }
             _ => return Err(Error::Payroll),
         };
         if shifts.next().is_some() || wages.next().is_some() {
@@ -161,6 +170,38 @@ mod tests {
         assert_eq!(read(&wage, (1, 1)), Some((0, 40_000)));
         wage.funded_hours = 40_000;
         assert_eq!(read(&wage, (1, 1)), None);
+    }
+
+    /// An office that let half its crew go and pays everyone who stayed still pays half its officers.
+    #[test]
+    fn an_office_that_let_people_go_pays_fewer_officers() {
+        let (mut pd, mut shift, mut wage) = office();
+        pd.payroll_site_hours = Some(40_000);
+        let whole = (pd.payroll_micros, pd.payroll_micros);
+        let read = |pd: &CityPdConfig, shift: &LaborCapacityRow, wage: &LaborUseReceipt| {
+            OfficeHours::measured(
+                pd,
+                12,
+                std::slice::from_ref(shift),
+                std::slice::from_ref(wage),
+                whole,
+            )
+            .expect("one office")
+            .map(OfficeHours::share)
+        };
+        shift.available = 20_000;
+        wage.funded_hours = 20_000;
+        let half = read(&pd, &shift, &wage);
+        assert_eq!(half, Some((20_000, 40_000)));
+        let budget = state_tree_turn::force_budget_paid(&pd, half).expect("budget");
+        assert_eq!(budget.hours, 50 * 160);
+        // Hired back past its first crew, it pays the whole force and no more.
+        shift.available = 50_000;
+        wage.funded_hours = 45_000;
+        assert_eq!(read(&pd, &shift, &wage), None);
+        // A campaign that never counted its first crew keeps the period's own.
+        pd.payroll_site_hours = None;
+        assert_eq!(read(&pd, &shift, &wage), Some((45_000, 50_000)));
     }
 
     #[test]

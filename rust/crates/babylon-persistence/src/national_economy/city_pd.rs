@@ -125,6 +125,7 @@ pub(crate) fn assemble(
         PublicAccountId::from_bytes(public_account_id),
         books.payroll,
     )?;
+    let payroll_site_hours = opening_hours(&policy, opening, site.site_id)?;
     let agency_account_id =
         content_digest::sha256_of(b"babylon.national-wayne-city-pd-account.v1\0");
     let mut entitlement = b"babylon.city-pd-investigator-entitlement.v1\0".to_vec();
@@ -157,6 +158,7 @@ pub(crate) fn assemble(
     content.extend_from_slice(&payroll_site_account_id);
     content.extend_from_slice(&terms.positions.to_be_bytes());
     content.extend_from_slice(&policy.work_hours_per_person.to_be_bytes());
+    content.extend(payroll_site_hours.into_iter().flat_map(u64::to_be_bytes));
     content.extend_from_slice(&books.payroll.to_be_bytes());
     content.extend_from_slice(&terms.visits_per_period.to_be_bytes());
     let config = CityPdConfig {
@@ -178,6 +180,7 @@ pub(crate) fn assemble(
         payroll_site_account_id,
         payroll_positions: terms.positions,
         payroll_hours_per_position: policy.work_hours_per_person,
+        payroll_site_hours,
         payroll_micros: books.payroll,
         visits_per_period: terms.visits_per_period,
         content_digest: content_digest::sha256_of(&content),
@@ -389,6 +392,34 @@ fn is_local_government(source: &EconomicSiteSource, county: CountyGeoid) -> bool
         } => *source_ownership == Some(QcewOwnership::LocalGovernment),
         EconomicSiteSource::MichiganSector { .. } => false,
     }
+}
+
+/// The hours a site pays its crew in the game's first period: what `compile` opens its attendance plan at.
+///
+/// Counted from schema 8 on, `None` before: an earlier campaign keeps its books as they were captured.
+fn opening_hours(
+    policy: &NationalGamePolicy,
+    opening: &EconomicOpening,
+    site: SiteId,
+) -> Result<Option<u64>> {
+    if policy.fund.is_none() {
+        return Ok(None);
+    }
+    let pools = opening
+        .staffing
+        .iter()
+        .filter(|pool| pool.pool.site_id() == site);
+    let mut hours = 0_u64;
+    for pool in pools {
+        for member in &pool.members {
+            hours = member
+                .employed
+                .checked_mul(pool.pool.policy().hours_per_person())
+                .and_then(|own| hours.checked_add(own))
+                .ok_or(EconomicCatalogError::Arithmetic)?;
+        }
+    }
+    Ok(Some(hours))
 }
 
 /// Persons the site employs for a wage: staffing members whose terms there are a wage.

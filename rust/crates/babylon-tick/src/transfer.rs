@@ -115,6 +115,8 @@ pub struct HouseholdReading {
     pub given: u128,
     /// The micro-hours its wages brought back, nobody counted for more than they gave.
     pub returned: u128,
+    /// The micro-hours that the pay of its people who live off the transfer commands beyond those they gave.
+    pub beyond: u128,
     /// What its people who live off the transfer were paid beyond their own hours, in micro-units of money.
     pub gain: u128,
 }
@@ -446,6 +448,9 @@ impl HouseholdReading {
             .returned
             .checked_add(under.commanded.min(under.given))?
             .checked_add(over.given)?;
+        self.beyond = self
+            .beyond
+            .checked_add(over.commanded.saturating_sub(over.given))?;
         self.gain = self.gain.checked_add(gain)?;
         Some(())
     }

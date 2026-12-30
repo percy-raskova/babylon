@@ -79,15 +79,19 @@ pub const PERSONS: &str = "region/persons";
 pub const HOURS_GIVEN: &str = "region/hours-given";
 /// The hours that their wages brought back in it, nobody counted for more than they gave.
 pub const HOURS_BACK: &str = "region/hours-back";
+/// The hours that the pay of those of them who are paid past what they gave commands beyond it, at the world's
+/// average pay (ADR414 S5). It is measured for the screen, and no rule reads it.
+pub const HOURS_BEYOND: &str = "region/hours-beyond";
 /// The hours that the taxes the region's government collected in it would hire at the region's own wage.
 pub const STATE_HOURS: &str = "region/state-hours";
 /// Of the goods its people needed in it, at the prices shops posted, the part they went without, in basis points.
 pub const NEEDS_UNMET_BPS: &str = "region/needs-unmet-bps";
 /// The fields that only the engine writes.
-pub const ENGINE_FIELDS: [&str; 15] = [
+pub const ENGINE_FIELDS: [&str; 16] = [
     PERSONS,
     HOURS_GIVEN,
     HOURS_BACK,
+    HOURS_BEYOND,
     STATE_HOURS,
     NEEDS_UNMET_BPS,
     SHIPPED_GRAMS,
@@ -327,6 +331,7 @@ pub(crate) struct RegionLife {
     persons: u64,
     given: u64,
     back: u64,
+    beyond: u64,
     state: u64,
     unmet_bps: u64,
 }
@@ -374,6 +379,7 @@ impl RegionLife {
                 let totals = totals.entry(*region).or_default();
                 totals.given += read.given;
                 totals.back += read.returned;
+                totals.beyond += read.beyond;
             }
         }
         needs_of_regions(&homes, transition, &mut totals)?;
@@ -404,11 +410,12 @@ impl RegionLife {
     }
 
     /// The measures by field.
-    const fn fields(self) -> [(&'static str, u64); 5] {
+    const fn fields(self) -> [(&'static str, u64); 6] {
         [
             (PERSONS, self.persons),
             (HOURS_GIVEN, self.given),
             (HOURS_BACK, self.back),
+            (HOURS_BEYOND, self.beyond),
             (STATE_HOURS, self.state),
             (NEEDS_UNMET_BPS, self.unmet_bps),
         ]
@@ -464,6 +471,8 @@ struct Totals {
     given: u128,
     /// In micro-hours, nobody counted for more than they gave.
     back: u128,
+    /// In micro-hours, what those paid past what they gave got beyond it.
+    beyond: u128,
     wages: u128,
     taxes: u128,
     /// The goods needed and those gone without, in money at posted prices.
@@ -477,6 +486,7 @@ impl Totals {
             persons: u64::try_from(self.persons).ok()?,
             given: u64::try_from(self.given / MICROS_PER_HOUR).ok()?,
             back: u64::try_from(self.back / MICROS_PER_HOUR).ok()?,
+            beyond: u64::try_from(self.beyond / MICROS_PER_HOUR).ok()?,
             state: u64::try_from(
                 self.taxes
                     .checked_mul(self.clock)?

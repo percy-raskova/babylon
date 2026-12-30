@@ -11,7 +11,7 @@ use crate::navigation::support;
 use crate::observer::ObserverSession;
 use crate::organizer::ui::{tests, ActionButton, OrganizerAction, OrganizerInspectorRoot};
 use crate::organizer::{OrganizerClient, OrganizerInspector};
-use babylon_interface::kit::{ImperialRent, TooltipAnchor};
+use babylon_interface::kit::{ImperialRent, TooltipAnchor, TooltipKey};
 use babylon_interface::theme::InterfaceThemePlugin;
 use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart as Place};
 use babylon_kernel::geography::CountyGeoid;
@@ -27,20 +27,21 @@ use bevy::prelude::*;
 const BILLION: u64 = 1_000_000_000;
 const EMPIRE: OrganizerAction = OrganizerAction::Inspect(OrganizerInspector::Empire);
 
-/// Each place abroad with the hours, in millions, that its people gave and got back in period 20 of a played game.
-const PERIOD_20: [(Place, u64, u64); 12] = [
-    (Place::Canada, 5_767, 5_586),
-    (Place::Mexico, 18_918, 10_434),
-    (Place::China, 175_981, 137_533),
-    (Place::Russia, 21_322, 16_068),
-    (Place::India, 185_848, 84_971),
-    (Place::Japan, 14_790, 14_732),
-    (Place::EuropeanUnion, 59_398, 57_244),
-    (Place::RemainingEurope, 22_284, 20_214),
-    (Place::LatinAmericaCaribbean, 61_683, 40_181),
-    (Place::WestAsiaNorthAfrica, 86_515, 57_856),
-    (Place::SubSaharanAfrica, 145_093, 76_088),
-    (Place::RemainingAsiaPacific, 168_871, 130_219),
+/// Each place abroad in period 5 of a played game, in millions of hours: those its people gave, those that came back,
+/// and those that some got beyond their own.
+const PERIOD_5: [(Place, u64, u64, u64); 12] = [
+    (Place::Canada, 6_030, 5_857, 6_412),
+    (Place::Mexico, 19_612, 11_042, 1_752),
+    (Place::China, 177_016, 136_719, 49_547),
+    (Place::Russia, 21_259, 15_755, 5_043),
+    (Place::India, 192_900, 89_753, 8_913),
+    (Place::Japan, 15_532, 15_472, 26_862),
+    (Place::EuropeanUnion, 66_919, 65_818, 84_750),
+    (Place::RemainingEurope, 22_260, 19_795, 11_667),
+    (Place::LatinAmericaCaribbean, 63_335, 40_865, 9_034),
+    (Place::WestAsiaNorthAfrica, 88_745, 59_203, 14_372),
+    (Place::SubSaharanAfrica, 140_443, 63_700, 5_951),
+    (Place::RemainingAsiaPacific, 172_088, 131_323, 46_104),
 ];
 
 fn home(rent: u64) -> HomeMeasures {
@@ -54,8 +55,8 @@ fn home(rent: u64) -> HomeMeasures {
 
 /// The page of `period` with a rent of `rent` here. `free` are the places that left, each with its first period.
 fn page(period: u64, rent: u64, free: &[(Place, u64)]) -> AbroadPage {
-    let regions = PERIOD_20
-        .map(|(place, given, back)| {
+    let regions = PERIOD_5
+        .map(|(place, given, back, beyond)| {
             let since = free.iter().find(|(gone, _)| *gone == place);
             let own = [
                 Place::Canada,
@@ -77,8 +78,9 @@ fn page(period: u64, rent: u64, free: &[(Place, u64)]) -> AbroadPage {
                 standing: RegionStanding {
                     holder,
                     hours_given: given * 1_000_000,
-                    // In a region that broke away all of the hours come back (ADR425 C3).
+                    // In a region that broke away all of the hours come back, and nobody gets more (ADR425 C3).
                     hours_back: if since.is_some() { given } else { back } * 1_000_000,
+                    hours_beyond: if since.is_some() { 0 } else { beyond } * 1_000_000,
                     needs_unmet_bps: 0,
                     movement_hours: 0,
                     aid_hours: 0,
@@ -124,16 +126,19 @@ fn close(one: f32, other: f32) -> bool {
 
 #[test]
 fn the_plate_takes_every_figure_from_the_page_and_sums_only_the_third_world() {
-    let head = head(&page(20, 75 * BILLION, &[]));
+    let head = head(&page(5, 75 * BILLION, &[]));
+    let here = &head.here;
     assert_eq!(
-        (head.here.given, head.here.back),
-        (60 * BILLION, 130 * BILLION)
+        (here.given, here.worth(), here.beyond),
+        (60 * BILLION, 130 * BILLION, 75 * BILLION)
     );
     let third = head.third.as_ref().expect("nobody has left");
     // Mexico, India, Latin America, West Asia, Africa and the rest of Asia. China has owners of its own.
-    assert_eq!(third.given, 666_928_000_000);
-    assert_eq!(third.back, 399_749_000_000);
-    assert_eq!(reading::phi(third), "\u{2212}0.4 h");
+    assert_eq!(
+        (third.given, third.back, third.beyond),
+        (677_123_000_000, 395_886_000_000, 86_126_000_000)
+    );
+    assert_eq!(reading::phi(third), "\u{2212}0.3 h");
     let row: Vec<_> = head.grip.iter().map(|sight| sight.name.as_str()).collect();
     assert_eq!(row.first(), Some(&"Sub-Saharan Africa"));
     assert_eq!(row.last(), Some(&"China"));
@@ -142,7 +147,7 @@ fn the_plate_takes_every_figure_from_the_page_and_sums_only_the_third_world() {
 
 #[test]
 fn a_jaw_holds_only_hours_that_the_page_counts() {
-    let head = head(&page(20, 75 * BILLION, &[]));
+    let head = head(&page(5, 75 * BILLION, &[]));
     let of = |kind| -> u64 {
         head.upper
             .iter()
@@ -151,10 +156,57 @@ fn a_jaw_holds_only_hours_that_the_page_counts() {
             .map(|tooth| tooth.hours)
             .sum()
     };
-    assert_eq!(of(ToothKind::Abroad), 315_344_000_000);
+    assert_eq!(of(ToothKind::Abroad), 330_837_000_000);
+    assert_eq!(of(ToothKind::GotAbroad), 270_407_000_000);
     // Here Φ is 75 billion, and the country as a whole gets 70 past its hours: the others here give 5.
     assert_eq!(of(ToothKind::Here), 5 * BILLION);
     assert_eq!(of(ToothKind::Got), 75 * BILLION);
+}
+
+#[test]
+fn an_eye_is_told_as_the_average_of_those_who_gain_and_those_who_lose() {
+    let head = head(&page(5, 75 * BILLION, &ALL_FREE[..1]));
+    let phi = |name: &str| {
+        let sight = head
+            .crown
+            .iter()
+            .chain(&head.grip)
+            .find(|sight| sight.name == name)
+            .expect("a place abroad");
+        reading::phi(sight)
+    };
+    assert_eq!(phi("Japan"), "+1.7 h");
+    assert_eq!(phi("Mexico"), "\u{2212}0.3 h");
+    // Some of China's people gain more than the others lose, so on the average its light is just past the ring.
+    assert_eq!(phi("China"), "+0.1 h");
+    assert_eq!(phi("Russia"), "0.0 h");
+    assert_eq!(
+        phi("India"),
+        "0.0 h",
+        "nobody there gives hours away any more"
+    );
+    let key = TooltipKey::new("empire/grip/6".to_owned());
+    let words = format!("{:?}", plate::told(&key, &head).expect("China's eye"));
+    for told in [
+        "worth 1.1 hours",
+        "49.5 billion hours",
+        "40.3 billion hours",
+        "is an estimate",
+    ] {
+        assert!(words.contains(told), "{told}: {words}");
+    }
+}
+
+#[test]
+fn the_lower_jaw_holds_everyone_who_takes_with_the_largest_in_the_middle() {
+    let head = head(&page(5, 60 * BILLION, &[]));
+    assert_eq!(head.lower.len(), 13);
+    let largest = head.lower.iter().max_by_key(|tooth| tooth.hours);
+    assert_eq!(largest, head.lower.get(6));
+    let free = self::head(&page(48, 60 * BILLION, &ALL_FREE));
+    let kinds = |kind| free.lower.iter().filter(|tooth| tooth.kind == kind).count();
+    assert_eq!(kinds(ToothKind::Got), 1);
+    assert_eq!(kinds(ToothKind::GotAbroad), 6, "a free place takes nothing");
 }
 
 #[test]
@@ -165,8 +217,8 @@ fn a_period_in_which_nobody_was_paid_has_no_head() {
 }
 
 #[test]
-fn a_pupils_area_is_what_comes_back_of_an_hour() {
-    let head = head(&page(20, 75 * BILLION, &[]));
+fn the_light_in_a_ring_is_what_comes_back_and_the_light_round_it_what_some_get_beyond() {
+    let head = head(&page(5, 75 * BILLION, &[]));
     let eyes = places::eyes(&head);
     let pairs: Vec<_> = head
         .crown
@@ -176,10 +228,20 @@ fn a_pupils_area_is_what_comes_back_of_an_hour() {
         .collect();
     assert_eq!(pairs.len(), 12);
     for (sight, eye) in pairs {
-        let hours = (eye.pupil / eye.ring).powi(2);
-        let worth = f32::from(u16::try_from(sight.micro_hours() / 1_000).expect("small")) / 1_000.0;
-        assert!(close(hours, worth), "{}: {hours} for {worth}", sight.name);
-        assert!(eye.white > eye.iris && eye.iris > eye.pupil && eye.iris > eye.ring);
+        let share = |radius: f32| (radius / eye.ring).powi(2);
+        let of = |hours| {
+            let thousandths = sight.of_an_hour(hours) / 1_000;
+            f32::from(u16::try_from(thousandths).expect("small")) / 1_000.0
+        };
+        assert!(
+            close(share(eye.pupil), of(sight.back)),
+            "{sight:?}: {eye:?}"
+        );
+        assert!(
+            close(share(eye.past), 1.0 + of(sight.beyond)),
+            "{sight:?}: {eye:?}"
+        );
+        assert!(eye.white > eye.iris && eye.iris > eye.past);
     }
 }
 
@@ -346,8 +408,8 @@ fn the_board_opens_the_head_over_the_whole_window_and_every_part_has_its_box() {
         .clone()
         .expect("the live period is on it");
     let boxes = boxes(&mut app, &head);
-    // The two signs, twelve eyes, India's gap in the upper jaw of thirteen, and the lower jaw's one tooth.
-    assert_eq!(boxes.len(), 2 + 12 + 12 + 1);
+    // The two signs, twelve eyes, and India's gap in either jaw of thirteen.
+    assert_eq!(boxes.len(), 2 + 12 + 12 + 12);
     for (key, words) in boxes {
         let words = words.unwrap_or_else(|| panic!("{key} tells nothing"));
         assert!(

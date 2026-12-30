@@ -147,6 +147,7 @@ fn region_nodes(
                     attribute(labour_access::PERSONS, 0)?,
                     attribute(labour_access::HOURS_GIVEN, 0)?,
                     attribute(labour_access::HOURS_BACK, 0)?,
+                    attribute(labour_access::HOURS_BEYOND, 0)?,
                     attribute(labour_access::STATE_HOURS, 0)?,
                     attribute(labour_access::NEEDS_UNMET_BPS, 0)?,
                     attribute(labour_access::HOLDER, holder as u64)?,

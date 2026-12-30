@@ -1,5 +1,8 @@
 //! What the head of the empire shows of one period, from the page of the world abroad.
 
+use std::cmp::{Ordering, Reverse};
+use std::collections::VecDeque;
+
 use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
 use babylon_persistence::runtime_session::{AbroadPage, RegionAbroad, RegionHolder};
 
@@ -29,14 +32,17 @@ const CROWN: [ForeignCounterpart; 5] = [
     ForeignCounterpart::Russia,
 ];
 
-/// What an hour of work brings back in one place, at the world's average pay.
+/// What the pay of one place is worth, at the world's average pay. It is a sum over people of whom some are paid past
+/// the hours they give and some short of them, so both parts are kept, and neither hides the other.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Sight {
     pub(super) name: String,
     /// The hours its people gave for their wages, on the clock and at home.
     pub(super) given: u64,
-    /// The hours their pay brings back. Abroad nobody is counted for more than they gave (ADR425 C4).
+    /// The hours their pay brings back, nobody counted for more than they gave (ADR425 C4).
     pub(super) back: u64,
+    /// Φ: the hours that those paid past what they gave get beyond it.
+    pub(super) beyond: u64,
     /// The first period in which its people held it, so that its hours no longer come here.
     pub(super) free: Option<u64>,
 }
@@ -47,19 +53,30 @@ impl Sight {
             name: abroad::title(row),
             given: row.standing.hours_given,
             back: row.standing.hours_back,
+            beyond: row.standing.hours_beyond,
             free: row.loss.map(|loss| loss.since),
         }
     }
 
-    /// What the pay of one hour is worth, in millionths of an hour.
+    /// W: the hours that all of its pay is worth.
+    pub(super) const fn worth(&self) -> u64 {
+        self.back.saturating_add(self.beyond)
+    }
+
+    /// What the pay of one hour is worth on the average, in millionths of an hour.
     pub(super) fn micro_hours(&self) -> u64 {
-        (u128::from(self.back) * u128::from(HOUR))
+        self.of_an_hour(self.worth())
+    }
+
+    /// `hours` for each hour given, in millionths of an hour.
+    pub(super) fn of_an_hour(&self, hours: u64) -> u64 {
+        (u128::from(hours) * u128::from(HOUR))
             .checked_div(u128::from(self.given))
             .and_then(|hours| u64::try_from(hours).ok())
             .unwrap_or(0)
     }
 
-    /// The hours it gives past those that come back.
+    /// The hours that those paid less than they give don't get back.
     pub(super) const fn short(&self) -> u64 {
         self.given.saturating_sub(self.back)
     }
@@ -74,6 +91,8 @@ pub(super) enum ToothKind {
     Here,
     /// Hours that people here are paid for past the hours they give: Φ.
     Got,
+    /// Hours that some people abroad are paid for past the hours they give.
+    GotAbroad,
 }
 
 /// The hours of one place in one jaw.
@@ -184,13 +203,39 @@ fn third_world(page: &AbroadPage) -> Option<Sight> {
         name: "The third world".into(),
         given: 0,
         back: 0,
+        beyond: 0,
         free: None,
     };
     for row in held {
         sum.given = sum.given.checked_add(row.standing.hours_given)?;
         sum.back = sum.back.checked_add(row.standing.hours_back)?;
+        sum.beyond = sum.beyond.checked_add(row.standing.hours_beyond)?;
     }
     (sum.given > 0).then_some(sum)
+}
+
+/// Who takes hours: the largest in the middle, and the others by turns on either side of it.
+fn lower_jaw<'a>(here: &Sight, abroad: impl Iterator<Item = &'a Sight>) -> Vec<Tooth> {
+    let mut takes: Vec<_> = abroad
+        .map(|sight| (ToothKind::GotAbroad, sight))
+        .chain([(ToothKind::Got, here)])
+        .filter(|(_, sight)| sight.beyond > 0)
+        .collect();
+    takes.sort_by_key(|(_, sight)| Reverse(sight.beyond));
+    let mut jaw = VecDeque::new();
+    for (at, (kind, sight)) in takes.into_iter().enumerate() {
+        let tooth = Tooth {
+            kind,
+            name: sight.name.clone(),
+            hours: sight.beyond,
+        };
+        if at % 2 == 0 {
+            jaw.push_back(tooth);
+        } else {
+            jaw.push_front(tooth);
+        }
+    }
+    jaw.into()
 }
 
 impl Head {
@@ -199,10 +244,14 @@ impl Head {
         let here = Sight {
             name: "The United States".into(),
             given: page.wage_work.given,
-            back: page.wage_work.commanded,
+            back: page
+                .wage_work
+                .commanded
+                .saturating_sub(page.home.rent_hours),
+            beyond: page.home.rent_hours,
             free: None,
         };
-        if here.given == 0 || here.back == 0 {
+        if here.given == 0 || here.worth() == 0 {
             return None;
         }
         let sights = |order: &[ForeignCounterpart]| -> Vec<Sight> {
@@ -226,16 +275,12 @@ impl Head {
                 tooth(ToothKind::Abroad, &sight.name, gives)
             })
             .collect();
-        // Those paid for more than they give get Φ; what the whole country gets past its hours is less by what the
-        // others here give.
-        let rent = page.home.rent_hours;
-        let left_out = (rent + here.given).saturating_sub(here.back);
-        upper.push(tooth(ToothKind::Here, &here.name, left_out));
-        let lower = vec![tooth(ToothKind::Got, &here.name, rent)];
+        upper.push(tooth(ToothKind::Here, &here.name, here.short()));
+        let lower = lower_jaw(&here, crown.iter().chain(&grip));
         Some(Self {
             period: page.period,
+            rent: here.beyond,
             here,
-            rent,
             loss: Loss::of(page),
             third: third_world(page),
             crown,
@@ -251,16 +296,35 @@ pub(super) fn hours(hours: u64) -> String {
     human_numbers::hours_at_a_glance(u128::from(hours) * u128::from(HOUR))
 }
 
+/// `micros` of an hour in tenths, "1.9".
+fn tenths(micros: u64) -> String {
+    let tenths = micros.saturating_add(50_000) / 100_000;
+    format!("{}.{}", tenths / 10, tenths % 10)
+}
+
+/// What the pay of one hour is worth on the average, "1.9 hours".
+pub(super) fn worth_of_an_hour(sight: &Sight) -> String {
+    let worth = tenths(sight.micro_hours());
+    let unit = if worth == "1.0" { "hour" } else { "hours" };
+    format!("{worth} {unit}")
+}
+
+/// Which way Φ of one hour goes, once it is rounded as it is told: to these people, or from them.
+pub(super) fn goes_to(sight: &Sight) -> Ordering {
+    let worth = sight.micro_hours();
+    if worth.abs_diff(HOUR) < 50_000 {
+        Ordering::Equal
+    } else {
+        worth.cmp(&HOUR)
+    }
+}
+
 /// Φ of one hour: what its pay is worth past the hour, or how far it falls short, as "+1.1 h".
 pub(super) fn phi(sight: &Sight) -> String {
-    let worth = sight.micro_hours();
-    let tenths = worth.abs_diff(HOUR).saturating_add(50_000) / 100_000;
-    let sign = if tenths == 0 {
-        ""
-    } else if worth > HOUR {
-        "+"
-    } else {
-        "\u{2212}"
+    let sign = match goes_to(sight) {
+        Ordering::Equal => "",
+        Ordering::Greater => "+",
+        Ordering::Less => "\u{2212}",
     };
-    format!("{sign}{}.{} h", tenths / 10, tenths % 10)
+    format!("{sign}{} h", tenths(sight.micro_hours().abs_diff(HOUR)))
 }

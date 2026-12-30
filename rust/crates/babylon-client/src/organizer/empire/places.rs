@@ -1,8 +1,9 @@
 //! Where the eyes and the teeth of the head stand on its plate, and how large each is.
 //!
 //! The picture under them is `design/bevy-assets/cards/card_head.py`, which holds the same sockets and the same mouth.
-//! Nothing here is chosen for its look alone: a pupil's area is the labour an hour's pay is worth against the area of
-//! its ring, which is one hour, and a tooth's area is its hours on one scale for both jaws.
+//! Nothing here is chosen for its look alone. A ring's area is the hours its people gave. The light inside it is what
+//! comes back of them, and the light round it is what those paid past their hours get beyond them. A tooth's area is its
+//! hours on one scale for both jaws.
 
 use bevy::math::{Rect, Vec2};
 
@@ -46,7 +47,7 @@ pub(super) const LONG: f32 = 1.75;
 const LONGEST: f32 = 140.0;
 
 /// How wide the tooth of a billion hours is.
-const BILLION: f32 = 7.0;
+const BILLION: f32 = 6.5;
 /// The gap a tooth leaves in the gum.
 const GAP: f32 = 16.0;
 
@@ -64,7 +65,7 @@ const ON_THE_CROWN: Rank = Rank {
     white: 2.6,
 };
 const IN_THE_GRIP: Rank = Rank {
-    ring: 12.5,
+    ring: 11.0,
     ..ON_THE_CROWN
 };
 
@@ -74,10 +75,13 @@ pub(super) struct Eye {
     pub(super) middle: Vec2,
     pub(super) white: f32,
     pub(super) iris: f32,
-    /// What an hour's pay is worth.
+    /// The hours that come back of those given, nobody counted for more than they gave.
     pub(super) pupil: f32,
-    /// The hour worked.
+    /// The hours given.
     pub(super) ring: f32,
+    /// Those and the hours that some get beyond their own: the light round the ring. No wider than the ring where
+    /// nobody does.
+    pub(super) past: f32,
 }
 
 /// The small eyes of a head.
@@ -102,19 +106,24 @@ pub(super) fn signs() -> (Rect, Rect) {
 
 fn eye(middle: Vec2, rank: Rank, scale: f32, sight: &Sight) -> Eye {
     let ring = rank.ring * scale;
-    #[expect(
-        clippy::cast_precision_loss,
-        reason = "a radius on screen needs no more digits than a float holds"
-    )]
-    let hours = sight.micro_hours() as f32 / HOUR as f32;
-    let pupil = ring * hours.sqrt();
-    let iris = ring.max(pupil) + rank.iris * scale;
+    let of_an_hour = |hours: u64| {
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "a radius on screen needs no more digits than a float holds"
+        )]
+        let share = sight.of_an_hour(hours) as f32 / HOUR as f32;
+        share
+    };
+    let pupil = ring * of_an_hour(sight.back).sqrt();
+    let past = ring * (1.0 + of_an_hour(sight.beyond)).sqrt();
+    let iris = past + rank.iris * scale;
     Eye {
         middle,
         white: iris + rank.white * scale,
         iris,
         pupil,
         ring,
+        past,
     }
 }
 

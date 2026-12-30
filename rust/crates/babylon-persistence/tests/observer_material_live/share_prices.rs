@@ -52,7 +52,7 @@ pub(super) fn national(
         observer.share_market_for_frame(campaign, 1, frame),
         Ok(Some(market.clone()))
     );
-    // It opens at the close of period 3: until then a line has books and no price.
+    // It opens at the close of period 5: until then a line has books and no price.
     assert_eq!(market.history, []);
     assert_eq!(market.index_members, 100);
     let companies = market

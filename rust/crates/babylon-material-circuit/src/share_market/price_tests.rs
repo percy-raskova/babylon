@@ -1,3 +1,4 @@
+use super::close;
 use super::price::{self, Sale, Takings};
 use super::{
     PlantHeldAbroad, PlantsAbroad, ShareLine, ShareLineId, ShareMarket, ShareMarketTerms,
@@ -87,6 +88,42 @@ fn each_period_counts_one_part_in_thirteen_once_a_year_is_known() {
     // $1,300 more in one period raises the yearly pace by $1,300 and the price by twenty times that.
     assert_eq!(lines[13].pace.profit(), Ok(dollars(14_300)));
     assert_eq!(lines[13].price, dollars(286_000));
+}
+
+/// A first price once stood on the losses of a game's first two turns: the company cost next to nothing, and thirty
+/// times that at its first profit.
+#[test]
+fn a_loss_before_the_record_begins_is_no_part_of_a_first_price() {
+    let terms = ShareMarketTerms {
+        opens_at: 5,
+        ..terms(1_000_000)
+    };
+    let (loss, year) = (takings(1_000, 4_000, 90_000), takings(5_000, 4_000, 90_000));
+    let mut line: Option<ShareLine> = None;
+    for (period, takings) in (1_u64..).zip([loss, loss, year, year, year]) {
+        let sale = if period < terms.opens_at {
+            Sale::NotOpen
+        } else {
+            Sale::Open(1)
+        };
+        let counted = close::recorded(&terms, period);
+        line = Some(
+            price::after(&terms, (COMPANY, line.as_ref()), &takings, (counted, sale))
+                .expect("the figures fit"),
+        );
+    }
+    let line = line.expect("five closes");
+    assert_eq!(line.pace.profit(), Ok(dollars(13_000)));
+    assert_eq!(line.price, dollars(260_000));
+    // A market that opens at its third close or sooner counts from the first.
+    for opens_at in 1..=3 {
+        let early = ShareMarketTerms {
+            opens_at,
+            ..terms.clone()
+        };
+        assert_eq!(close::recorded(&early, 1), 1);
+        assert_eq!(close::recorded(&early, 4), 4);
+    }
 }
 
 /// A company whose profit doubles for good after two steady years.

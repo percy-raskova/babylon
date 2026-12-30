@@ -209,6 +209,13 @@ const fn sells_a_service(function: EconomicFunction) -> bool {
         | EconomicFunction::Extraction
         | EconomicFunction::Manufacturing
         | EconomicFunction::ConsumerGoods
+        | EconomicFunction::Cars
+        | EconomicFunction::Chips
+        | EconomicFunction::Copper
+        | EconomicFunction::IronOre
+        | EconomicFunction::Steel
+        | EconomicFunction::Lithium
+        | EconomicFunction::Cobalt
         | EconomicFunction::CapitalGoods
         | EconomicFunction::DistributionTransport => false,
         EconomicFunction::EnergyUtilities

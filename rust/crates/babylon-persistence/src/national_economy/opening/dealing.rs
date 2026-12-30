@@ -11,7 +11,7 @@ use crate::national_transport::CargoClass;
 
 use crate::economic_catalog::EconomicOpening;
 use babylon_kernel::economic_identity::{EconomicFunction, TradeSet};
-use babylon_kernel::economic_location::EconomicLocation;
+use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
 use babylon_material_circuit::{
     AccountId, CommodityKind, FinalDemandPrincipalId, GoodId, ReplenishmentPolicy, SiteId, UnitId,
 };
@@ -1060,9 +1060,72 @@ struct Split {
     own: Option<SiteId>,
 }
 
-/// Splits a need as `markets::procure` does: a home buyer takes its import share from the region its
-/// rotation gives and the rest from home; a buyer abroad takes its export share from the country and the rest
-/// from its own region.
+/// The sellers abroad of a home buyer's need, each with the units it is asked for. A good whose real sellers are
+/// named (`[markets.import_origins]`) comes from each of those regions at its part, the units a division leaves over
+/// going to the largest remainders; any other from the one region the buyer's rotation gives. A region with no maker
+/// or no route to the buyer sells nothing, and the buyer takes its part from home.
+fn sellers_abroad(
+    builder: &Builder<'_>,
+    providers: &ProviderLocations,
+    network: &mut Network<'_>,
+    (need, location, cargo): (&Need, EconomicLocation, CargoClass),
+) -> Result<Vec<(SiteId, u64)>> {
+    let share = markets::foreign_share_bps(builder.policy, location, &need.key)?;
+    let abroad = u64::try_from(u128::from(need.required) * u128::from(share) / 10_000)
+        .map_err(|_| NationalOpeningError::Arithmetic)?;
+    let Some(origins) = builder.policy.import_origins(&need.key) else {
+        let supplier = markets::secondary_supplier(builder, providers, network, need.buyer, cargo)?;
+        return Ok(supplier
+            .into_iter()
+            .map(|site| (site, abroad))
+            .filter(|(_, units)| *units > 0)
+            .collect());
+    };
+    let mut sellers = Vec::new();
+    for (region, units) in parts_of(abroad, origins)? {
+        let at = EconomicLocation::Foreign(region);
+        let Some(&maker) = providers.at(at).first() else {
+            continue;
+        };
+        if units > 0 && routable(builder, network, at, location, cargo)? {
+            sellers.push((maker, units));
+        }
+    }
+    Ok(sellers)
+}
+
+/// `units` over the regions of a good by their parts in ten thousand: the floors, then one more each to the largest
+/// remainders, the first region in order on a tie.
+fn parts_of(
+    units: u64,
+    origins: &BTreeMap<ForeignCounterpart, u16>,
+) -> Result<Vec<(ForeignCounterpart, u64)>> {
+    let mut parts = Vec::with_capacity(origins.len());
+    let mut remainders = Vec::with_capacity(origins.len());
+    let mut left = units;
+    for (at, (region, bps)) in origins.iter().enumerate() {
+        let product = u128::from(units) * u128::from(*bps);
+        let whole =
+            u64::try_from(product / 10_000).map_err(|_| NationalOpeningError::Arithmetic)?;
+        left = left
+            .checked_sub(whole)
+            .ok_or(NationalOpeningError::Arithmetic)?;
+        parts.push((*region, whole));
+        remainders.push((Reverse(product % 10_000), at));
+    }
+    remainders.sort_unstable();
+    for (_, at) in remainders {
+        if left == 0 {
+            break;
+        }
+        parts[at].1 += 1;
+        left -= 1;
+    }
+    Ok(parts)
+}
+
+/// Splits a need as `markets::procure` does: a home buyer takes its import share from `sellers_abroad` and the
+/// rest from home; a buyer abroad takes its export share from the country and the rest from its own region.
 fn split(
     builder: &mut Builder<'_>,
     providers: &ProviderLocations,
@@ -1077,29 +1140,20 @@ fn split(
         .ok_or(NationalOpeningError::Identity)?
         .location;
     let cargo = good.cargo.ok_or(NationalOpeningError::Policy)?;
-    let part = |builder: &Builder<'_>| -> Result<u64> {
-        let share = markets::foreign_share_bps(builder.policy, location, &need.key)?;
-        u64::try_from(u128::from(need.required) * u128::from(share) / 10_000)
-            .map_err(|_| NationalOpeningError::Arithmetic)
-    };
     if state(location).is_some() {
-        let secondary =
-            markets::secondary_supplier(builder, providers, network, need.buyer, cargo)?;
-        let abroad = if secondary.is_some() {
-            part(builder)?
-        } else {
-            0
-        };
-        if let Some(supplier) = secondary.filter(|_| abroad > 0) {
+        let sellers = sellers_abroad(builder, providers, network, (&need, location, cargo))?;
+        let mut abroad = 0;
+        for (supplier, units) in sellers {
             builder.add_procurement(ReplenishmentPolicy {
                 buyer_site_id: need.buyer,
                 supplier_site_id: supplier,
                 good_id: good.good_id,
                 unit_id: good.unit_id,
                 target_stock: super::stock_for(need.required, need.target_bps)?,
-                maximum_purchase: abroad,
+                maximum_purchase: units,
                 cash_floor: markets::payroll(builder, need.buyer)?,
             })?;
+            abroad += units;
         }
         return Ok(Split {
             home: need.required - abroad,
@@ -1110,9 +1164,12 @@ fn split(
     }
     let own =
         markets::primary_supplier(providers, network, preferences, location, need.buyer, good)?;
+    let share = markets::foreign_share_bps(builder.policy, location, &need.key)?;
+    let country = u64::try_from(u128::from(need.required) * u128::from(share) / 10_000)
+        .map_err(|_| NationalOpeningError::Arithmetic)?;
     Ok(Split {
         home: need.required,
-        country: part(builder)?,
+        country,
         own,
         need,
     })
@@ -1830,6 +1887,32 @@ mod tests {
         let mut bytes = [0_u8; 32];
         bytes[..4].copy_from_slice(&first.to_be_bytes());
         SiteId::from_bytes(bytes)
+    }
+
+    #[test]
+    fn a_named_goods_units_are_dealt_whole_over_its_regions() {
+        use ForeignCounterpart::{Canada, LatinAmericaCaribbean, Mexico, SubSaharanAfrica};
+        let origins = BTreeMap::from([
+            (Canada, 1_951),
+            (Mexico, 539),
+            (LatinAmericaCaribbean, 7_154),
+            (SubSaharanAfrica, 356),
+        ]);
+        let of = |units| -> BTreeMap<ForeignCounterpart, u64> {
+            parts_of(units, &origins)
+                .expect("a division")
+                .into_iter()
+                .collect()
+        };
+        let hundred = of(100);
+        assert_eq!(hundred[&LatinAmericaCaribbean], 72);
+        assert_eq!(hundred[&Canada], 19);
+        assert_eq!(hundred[&Mexico], 5);
+        assert_eq!(hundred[&SubSaharanAfrica], 4);
+        for units in [0, 1, 2, 3, 7, 99, 10_000, 123_457] {
+            assert_eq!(of(units).values().sum::<u64>(), units);
+        }
+        assert_eq!(of(1)[&LatinAmericaCaribbean], 1);
     }
 
     #[test]

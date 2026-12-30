@@ -127,6 +127,13 @@ pub(super) fn industry_color(key: Option<&str>) -> Color {
         Some(EconomicFunction::CapitalGoods) => theme::COPPER,
         Some(EconomicFunction::ConstructionHousing) => Color::srgb_u8(208, 145, 117),
         Some(EconomicFunction::ConsumerGoods) => Color::srgb_u8(214, 112, 92),
+        Some(EconomicFunction::Chips) => Color::srgb_u8(180, 180, 226),
+        Some(EconomicFunction::Cars) => Color::srgb_u8(196, 84, 110),
+        Some(EconomicFunction::Lithium) => Color::srgb_u8(196, 178, 220),
+        Some(EconomicFunction::Cobalt) => Color::srgb_u8(64, 96, 190),
+        Some(EconomicFunction::IronOre) => Color::srgb_u8(142, 92, 76),
+        Some(EconomicFunction::Steel) => Color::srgb_u8(120, 138, 156),
+        Some(EconomicFunction::Copper) => Color::srgb_u8(166, 206, 206),
         Some(EconomicFunction::DistributionTransport) => theme::BLUE,
         Some(EconomicFunction::EnergyUtilities) => theme::YELLOW,
         Some(EconomicFunction::Extraction) => Color::srgb_u8(178, 160, 134),
@@ -152,7 +159,7 @@ mod tests {
             .iter()
             .map(|function| industry_color(Some(function.source_key())))
             .collect();
-        assert_eq!(colors.len(), 12);
+        assert_eq!(colors.len(), 19);
         for (index, color) in colors.iter().enumerate() {
             assert_ne!(*color, theme::GRAY);
             assert!(colors[..index].iter().all(|other| other != color));

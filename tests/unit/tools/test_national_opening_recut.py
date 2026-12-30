@@ -20,9 +20,9 @@ import national_opening_recut as r  # type: ignore[import-not-found]  # noqa: E4
 ReferenceBuildError = county.ReferenceBuildError
 
 ECONOMY_DIR = ROOT / "src/babylon/data/reference/economy"
-ACCOUNTS = ECONOMY_DIR / "national_trade_accounts_2024.csv.gz"
+ACCOUNTS = ECONOMY_DIR / "national_carved_accounts_2024.csv.gz"
 CENSUS = ECONOMY_DIR / "national_opening_census_v13.json.gz"
-CENSUS_TEXT_SHA256 = "1971ebde3dabe477ca2d6bb45bc64e4fcdbdf2fddcc36f632a107c66695b2e97"
+CENSUS_TEXT_SHA256 = "4b6b73d5284dcc226dad6dcdfeba6c5d745b4540d4083fe369a052faff126e6a"
 
 FOOD, CAPITAL, HS, SHOP, PUBLIC = (
     "food",
@@ -214,15 +214,31 @@ def test_the_import_shares_of_the_committed_table() -> None:
     cut = r.recut(r.read_accounts(ACCOUNTS), r.Settings())
     bps = {trade: (share * 10_000).__floor__() for trade, share in cut.import_share.items()}
     assert bps["food"] == 1_102
-    assert bps["extraction"] == 2_294
-    assert bps["manufacturing"] == 2_221
-    assert bps["consumer_goods"] == 4_277
-    assert bps["capital_goods"] == 4_104
+    assert bps["extraction"] == 2_303
+    assert bps["manufacturing"] == 2_224
+    # Copper brought in, less copper sent out, is 45 of every 100 used (USGS, 2024).
+    assert bps["copper"] == 4_500
+    assert bps["steel"] == 1_884
+    assert bps["iron_ore"] == 655
+    # Net of exports, as copper is: 7,080 tonnes of carbonate beside the 6,500 made at home, and 5,920 of cobalt beside 2,050.
+    assert bps["lithium"] == 5_213
+    assert bps["cobalt"] == 7_427
+    assert bps["chips"] == 3_326
+    assert bps["cars"] == 3_771
+    assert bps["consumer_goods"] == 4_806
+    assert bps["capital_goods"] == 4_154
     assert bps["business_services"] == 233
     for trade in r.TRADES:
         if trade not in {
             "food",
             "extraction",
+            "copper",
+            "steel",
+            "iron_ore",
+            "lithium",
+            "cobalt",
+            "chips",
+            "cars",
             "manufacturing",
             "consumer_goods",
             "capital_goods",
@@ -328,8 +344,8 @@ def test_the_committed_census_is_read() -> None:
     assert len(first.places) == 187
     assert [place.label for place in first.places] == sorted(place.label for place in first.places)
     assert sum(place.public_persons_served for place in first.places) == 334_922_499
-    assert sum(place.public_machines for place in first.places) == 243_842
-    assert sum(t.payroll_micros for t in first.trades.values()) == 824_609_360_659_708_640
+    assert sum(place.public_machines for place in first.places) == 243_843
+    assert sum(t.payroll_micros for t in first.trades.values()) == 824_592_654_495_835_040
     assert first.trades["distribution_transport"].machines == 0
     wayne = next(place for place in first.places if place.label == "26163")
     assert wayne.state == "26" and wayne.hub == "26163" and wayne.label == "26163"

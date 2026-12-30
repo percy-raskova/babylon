@@ -9,6 +9,9 @@ use babylon_material_circuit::SiteId;
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
+/// How many companies of a trade work across the whole country.
+const NATIONAL_COMPANIES: usize = 2;
+
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Site {
     pub id: SiteId,
@@ -17,6 +20,12 @@ pub(super) struct Site {
     pub employed: u64,
 }
 
+/// The companies of one trade: one in each census division where the trade has a site with somebody at work, and two in
+/// the whole country, or as many of the two as it has working sites left for. The one lithium works is one company. A division without one has no regional company of it, as New England has no iron mine; a site there
+/// where nobody works goes to a national company.
+///
+/// # Errors
+/// `TooFewOperatingSites` when nobody works at any site of the trade.
 pub(super) fn for_function(
     function: EconomicFunction,
     sites: &[Site],
@@ -37,7 +46,14 @@ pub(super) fn for_function(
             .push(*site);
     }
     let mut remaining = sites.iter().filter(|s| s.employed > 0).count();
-    let mut vacant = CensusDivision::ALL.len() + 2;
+    let founding = divisions
+        .values()
+        .filter(|local| local.iter().any(|site| site.employed > 0))
+        .count();
+    if remaining == 0 {
+        return Err(CompanyCaptureError::TooFewOperatingSites(function));
+    }
+    let mut vacant = founding + NATIONAL_COMPANIES.min(remaining - founding);
     let mut populations = BTreeMap::<CompanyKey, CompanyPopulation>::new();
     let mut members = Vec::with_capacity(sites.len());
     let mut cells = Vec::with_capacity(CensusDivision::ALL.len());
@@ -45,12 +61,7 @@ pub(super) fn for_function(
         let mut local = divisions.remove(&division).unwrap_or_default();
         local.sort_unstable_by_key(|s| (Reverse(s.employed), s.id));
         let mut local_remaining = local.partition_point(|s| s.employed > 0);
-        if local_remaining == 0 {
-            return Err(CompanyCaptureError::NoOperatingSite { function, division });
-        }
-        if remaining < vacant {
-            return Err(CompanyCaptureError::TooFewOperatingSites(function));
-        }
+        let founded = local_remaining > 0;
         let total = local.iter().try_fold(0_u64, |n, s| {
             n.checked_add(s.employed)
                 .ok_or(CompanyCaptureError::Arithmetic)
@@ -63,14 +74,15 @@ pub(super) fn for_function(
             assigned_sites: [0; 3],
         };
         for site in local {
-            let constraint =
-                if site.employed > 0 && local_remaining == 1 && cell.assigned_employed[2] == 0 {
-                    Occupancy::RemainingRegionalSite
-                } else if site.employed > 0 && remaining == vacant {
-                    Occupancy::UnoccupiedCompany
-                } else {
-                    Occupancy::Open
-                };
+            let constraint = if !founded {
+                Occupancy::NationalCompany
+            } else if site.employed > 0 && local_remaining == 1 && cell.assigned_employed[2] == 0 {
+                Occupancy::RemainingRegionalSite
+            } else if site.employed > 0 && remaining == vacant {
+                Occupancy::UnoccupiedCompany
+            } else {
+                Occupancy::Open
+            };
             let (i, key) = choose(&cell, targets, &populations, constraint)?;
             let company = populations.entry(key).or_insert(CompanyPopulation {
                 key,
@@ -117,6 +129,7 @@ enum Occupancy {
     Open,
     UnoccupiedCompany,
     RemainingRegionalSite,
+    NationalCompany,
 }
 
 /// When positive sites run short, preserve one for each still-empty company and one
@@ -140,6 +153,7 @@ fn choose(
             experiment_partition: None,
         };
         if (constraint == Occupancy::RemainingRegionalSite && i != 2)
+            || (constraint == Occupancy::NationalCompany && i == 2)
             || (constraint == Occupancy::UnoccupiedCompany
                 && populations.get(&key).is_some_and(|p| p.employed > 0))
         {

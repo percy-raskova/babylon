@@ -1,0 +1,80 @@
+{
+  "artifact": {
+    "bytes": 7606,
+    "path": "src/babylon/data/reference/economy/national_carved_accounts_2024.csv.gz",
+    "rows": 1054,
+    "sha256": "4f72e6b14195c6201b48c881b86db9d08e6d7c0f2c370dc68b8ed01bdbf33615"
+  },
+  "carved_jobs": {
+    "cars": {
+      "consumer_goods": {
+        "jobs": 830113,
+        "payroll_usd": 66689385527
+      }
+    },
+    "chips": {
+      "capital_goods": {
+        "jobs": 190244,
+        "payroll_usd": 49410106209
+      }
+    },
+    "cobalt": {
+      "manufacturing": {
+        "jobs": 79,
+        "payroll_usd": 6743800
+      }
+    },
+    "copper": {
+      "extraction": {
+        "jobs": 6139,
+        "payroll_usd": 617755972
+      },
+      "manufacturing": {
+        "jobs": 25301,
+        "payroll_usd": 2238896653
+      }
+    },
+    "iron_ore": {
+      "extraction": {
+        "jobs": 3826,
+        "payroll_usd": 431632386
+      }
+    },
+    "lithium": {
+      "extraction": {
+        "jobs": 33,
+        "payroll_usd": 3013734
+      }
+    },
+    "steel": {
+      "manufacturing": {
+        "jobs": 134453,
+        "payroll_usd": 12660071686
+      }
+    }
+  },
+  "contract": "NationalCarvedAccounts2024V1",
+  "evidence_class": "Derived",
+  "issue": "PER-405",
+  "regeneration": "python tools/national_carved_accounts.py",
+  "semantics": {
+    "blocks": "use, supply, industry and jobs of the twelve-trade accounts, with each carved trade as a row and a column of its own. The make and split blocks are left out: the opening reads neither.",
+    "totals": "Every block adds up to what it did before the carving. What a carved trade sells leaves its wider trade's row with the wider trade's own margins; what it buys leaves the wider trade's column."
+  },
+  "sources": {
+    "accounts": {
+      "metadata_sha256": "18250cb4f482d40a0448177996f15420780bef6db3726f11071eb199e6bb5382",
+      "path": "src/babylon/data/reference/economy/national_trade_accounts_2024.csv.gz",
+      "sha256": "398d48d346a5676413823559a6244c34faa34a5e050f34262872c4c8e0e503b3"
+    },
+    "carved_industries": {
+      "metadata_sha256": "5efd44826b2a3e302e76b8cc5d7fd5ca0ad6a80ece0f21138372772b4fc61c5b",
+      "path": "src/babylon/data/reference/economy/national_carved_industries_2024.csv.gz",
+      "sha256": "b2cb745a647b20be140ffe3a35b63ce40d6712997a785ca5a3facba4f016fdb7"
+    },
+    "carving": {
+      "path": "contracts/national_carved_accounts_v1.json",
+      "sha256": "0abd3eff76e67acbd25a61ff8d9f03ad12013921cbec7516bf941f1225e6f740"
+    }
+  }
+}

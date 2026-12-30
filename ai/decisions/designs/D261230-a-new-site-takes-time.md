@@ -7,7 +7,7 @@ issue = "PER-370"
 open = []
 readings = []
 changes = []
-sets = ["national-rebuilt pace.site_mines = 16", "national-rebuilt pace.site_factories = 6"]
+sets = ["national-rebuilt pace.site_mines = 16", "national-rebuilt pace.site_chips = 13", "national-rebuilt pace.site_factories = 6"]
 +++
 # A new site takes time
 
@@ -50,12 +50,12 @@ for that is D261230-a-machine-is-reckoned-over-a-year.
 
 | Trades | Turns | From |
 | --- | ---: | --- |
-| Mines | 16 | half of the 31 a new copper mine takes to build (S&P Global, June 2024). The half is ours |
-| Factories and power plants | 6 | ours, with no source |
+| Mines, copper, iron ore, steel, lithium and cobalt | 16 | half of the 31 a new copper mine takes to build (S&P Global, June 2024). The half is ours |
+| Chips | 13 | about half of the 24 to 33 a new chip plant takes (Center for Security and Emerging Technology). The half is ours |
+| Factories, car plants and power plants | 6 | ours, with no source |
 
-Smelters and steel mills take as long as a mine by the same sources (43 and 31 turns for a new one), and a chip plant 24
-to 33. Here they are one trade with every other factory, so they take 6 until a scenario has them as trades of their
-own. Then smelters and steel join the row of the mines, and chips get a row of 13, about half of what a new plant takes.
+Smelters and steel mills take as long as a mine by the same sources (43 and 31 turns for a new one), so they stand in
+its row. No source here gives a car plant's time, so it takes a factory's.
 
 Where jobs don't hold within 15% before the first region leaves, the 6 is shortened first, never the mines or the chips.
 

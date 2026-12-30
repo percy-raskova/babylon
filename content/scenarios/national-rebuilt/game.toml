@@ -23,18 +23,26 @@ record = "D261229-numbers-that-set-the-pace-stand-in-one-table"
 # each it has built a site for since: a worn machine is replaced as fast as before. Machines past the room are bought
 # and stand idle until the site's turns are up. The trades named here also buy one more machine only where it would have
 # had work in enough of the last 13 turns (D261230-a-machine-is-reckoned-over-a-year), at 0 turns too. A trade that no row
-# names does neither: services, shops and offices. A trade split off from one of these is moved to its own row: copper and
-# steel with the mines, chips to a row `[pace.site_chips]` at 13.
+# names does neither: services, shops and offices. A trade split off from one of these gets its place here: metals with
+# the mines, chips in a row of their own, cars with the factories.
 [pace.site_mines]
-trades = ["extraction"]
+trades = ["extraction", "copper", "iron_ore", "steel", "lithium", "cobalt"]
 value = 16
 unit = "turns from the start of a new site to its first output"
 target = "a mine lost abroad is not made good at home within a year"
-reason = "A new copper mine took 2.4 years to build, 31 turns (S&P Global for the National Mining Association, June 2024, 34 mines that opened 2002 to 2023). Growing a mine that stands is taken as half of that. The half is ours: no source gives it."
+reason = "A new copper mine took 2.4 years to build, 31 turns (S&P Global for the National Mining Association, June 2024, 34 mines that opened 2002 to 2023), a new smelter 43 and a new steel mill 31 (land-and-materials/ledger.md). Growing one that stands is taken as half of a mine's. The half is ours: no source gives it."
+record = "D261230-a-new-site-takes-time"
+
+[pace.site_chips]
+trades = ["chips"]
+value = 13
+unit = "turns from the start of a new site to its first output"
+target = "a chip plant lost abroad is not made good at home within a year"
+reason = "A new chip plant took 24 to 33 turns to build (land-and-materials/ledger.md). Growing one that stands is taken as about half of that, a year. The half is ours: no source gives it."
 record = "D261230-a-new-site-takes-time"
 
 [pace.site_factories]
-trades = ["food", "consumer_goods", "manufacturing", "capital_goods", "energy_utilities"]
+trades = ["food", "consumer_goods", "manufacturing", "capital_goods", "cars", "energy_utilities"]
 value = 6
 unit = "turns from the start of a new site to its first output"
 target = "jobs hold within 15% until the first region abroad leaves, and a factory can't double at once"
@@ -238,9 +246,19 @@ evidence_class = "Derived"
 # least where the public figure comes to less: energy_utilities 0.71 (M3 petroleum, EIA coal and working gas); or
 # where it can only say "at most": extraction 1.43 (QFR mining, which counts what the mines dug) and
 # construction_housing 1.17 (what BEA's mining, utilities and construction leaves). Government: no public figure.
-supplies_bps = { business_services = 20366, capital_goods = 24079, construction_housing = 10000, consumer_goods = 10000, energy_utilities = 10000, extraction = 10000, food = 10000, household_services = 20366, leisure_hospitality = 20366, manufacturing = 13557, public_provisioning = 10000 }
+supplies_bps = { business_services = 20366, capital_goods = 24079, cars = 10000, chips = 24079, cobalt = 13557, construction_housing = 10000, consumer_goods = 10000, copper = 13557, energy_utilities = 10000, extraction = 10000, food = 10000, household_services = 20366, iron_ore = 10000, leisure_hospitality = 20366, lithium = 10000, manufacturing = 13557, public_provisioning = 10000, steel = 13557 }
 # M3 tables 1 and 6, finished goods over shipments; extraction is QFR mining inventories over net sales.
-finished_bps = { capital_goods = 5764, consumer_goods = 4737, extraction = 6318, food = 5423, manufacturing = 6338 }
+finished_bps = { capital_goods = 5764, cars = 4737, chips = 5764, cobalt = 6338, consumer_goods = 4737, copper = 6338, extraction = 6318, food = 5423, iron_ore = 6318, lithium = 6318, manufacturing = 6338, steel = 6338 }
+# What any trade holds of one good, where that good's own stocks are published. Copper: 123 thousand tonnes of refined
+# copper at the end of 2024, with producers, users and exchanges together, against 1,860 thousand used in the year (U.S.
+# Geological Survey, Mineral Commodity Summaries 2026): 0.86 periods, so the least a trade may keep.
+# Chips: 40 days of use, the median of 2019 that the Department of Commerce found among the chips' buyers (January 2022;
+# it had fallen under 5 days by 2021): 1.43 periods.
+# Iron ore: 5,870 thousand tonnes at mines, docks and steel plants at the end of 2024, against 36,800 used in the year (the
+# same Survey): 2.07 periods. Steel: 6.5 million tonnes in service centers against 91.1 used: 0.93, so the least.
+# Cobalt: 956 tonnes with its users at the end of 2024 against 7,830 used in the year (the same Survey): 1.59 periods. No
+# public figure gives the stocks of lithium, so a car plant holds of it what it holds of the rest.
+supplies_of_bps = { chips = 14286, cobalt = 15872, copper = 10000, iron_ore = 20736, steel = 10000 }
 
 # Unpaid work at home (ADR461): what time-use surveys find an adult does, in minutes a day over women and men alike,
 # those who did none included. It counts housework, cooking, shopping and the care of people in the household. Help
@@ -364,7 +382,7 @@ source = "The ILO's averages for Southern Asia (164), South-Eastern Asia and the
 # Public provision sells nothing and has no row.
 [value_accounts]
 evidence_class = "Designed"
-making_bps = { business_services = 7586, capital_goods = 10000, construction_housing = 8183, consumer_goods = 10000, distribution_transport = 10000, energy_utilities = 10000, extraction = 10000, food = 10000, household_services = 10000, leisure_hospitality = 10000, manufacturing = 10000 }
+making_bps = { business_services = 7586, capital_goods = 10000, cars = 10000, chips = 10000, cobalt = 10000, construction_housing = 8183, consumer_goods = 10000, copper = 10000, distribution_transport = 10000, energy_utilities = 10000, extraction = 10000, food = 10000, household_services = 10000, iron_ore = 10000, leisure_hospitality = 10000, lithium = 10000, manufacturing = 10000, steel = 10000 }
 
 # How each trade's people are paid beside one another (ADR425): the hourly pay of forty equal parts of them, lowest
 # first, in cents. The money flows pay everyone at a workplace its average. The class rules read its people along this
@@ -379,16 +397,23 @@ evidence_class = "Derived"
 [pay_by_trade.cents_an_hour]
 business_services = [1238, 1421, 1554, 1655, 1746, 1838, 1936, 2030, 2125, 2212, 2292, 2382, 2469, 2561, 2651, 2734, 2820, 2909, 3009, 3100, 3203, 3322, 3445, 3585, 3722, 3880, 4056, 4256, 4481, 4737, 5010, 5333, 5715, 6136, 6579, 7183, 7998, 9141, 10651, 18067]
 capital_goods = [1378, 1594, 1709, 1803, 1889, 1963, 2034, 2096, 2158, 2217, 2281, 2344, 2407, 2474, 2541, 2609, 2680, 2753, 2825, 2906, 3006, 3102, 3214, 3330, 3465, 3601, 3765, 3952, 4148, 4370, 4617, 4885, 5216, 5611, 6033, 6569, 7256, 8243, 9843, 14447]
+cars = [1288, 1439, 1526, 1598, 1662, 1719, 1765, 1811, 1857, 1901, 1943, 1999, 2047, 2102, 2157, 2201, 2260, 2313, 2374, 2436, 2505, 2581, 2669, 2743, 2826, 2918, 3012, 3103, 3231, 3385, 3548, 3723, 4000, 4326, 4697, 5201, 5844, 6645, 7973, 11735]
+chips = [1378, 1594, 1709, 1803, 1889, 1963, 2034, 2096, 2158, 2217, 2281, 2344, 2407, 2474, 2541, 2609, 2680, 2753, 2825, 2906, 3006, 3102, 3214, 3330, 3465, 3601, 3765, 3952, 4148, 4370, 4617, 4885, 5216, 5611, 6033, 6569, 7256, 8243, 9843, 14447]
+cobalt = [1288, 1439, 1526, 1598, 1662, 1719, 1765, 1811, 1857, 1901, 1943, 1999, 2047, 2102, 2157, 2201, 2260, 2313, 2374, 2436, 2505, 2581, 2669, 2743, 2826, 2918, 3012, 3103, 3231, 3385, 3548, 3723, 4000, 4326, 4697, 5201, 5844, 6645, 7973, 11735]
 construction_housing = [1241, 1414, 1535, 1624, 1691, 1749, 1804, 1854, 1910, 1961, 2009, 2059, 2107, 2150, 2194, 2240, 2285, 2341, 2401, 2462, 2533, 2612, 2687, 2770, 2862, 2942, 3071, 3198, 3356, 3519, 3702, 3909, 4163, 4464, 4753, 5151, 5761, 6580, 8015, 12776]
 consumer_goods = [1288, 1439, 1526, 1598, 1662, 1719, 1765, 1811, 1857, 1901, 1943, 1999, 2047, 2102, 2157, 2201, 2260, 2313, 2374, 2436, 2505, 2581, 2669, 2743, 2826, 2918, 3012, 3103, 3231, 3385, 3548, 3723, 4000, 4326, 4697, 5201, 5844, 6645, 7973, 11735]
+copper = [1288, 1439, 1526, 1598, 1662, 1719, 1765, 1811, 1857, 1901, 1943, 1999, 2047, 2102, 2157, 2201, 2260, 2313, 2374, 2436, 2505, 2581, 2669, 2743, 2826, 2918, 3012, 3103, 3231, 3385, 3548, 3723, 4000, 4326, 4697, 5201, 5844, 6645, 7973, 11735]
 distribution_transport = [1044, 1174, 1274, 1330, 1381, 1424, 1468, 1514, 1554, 1597, 1636, 1674, 1709, 1743, 1780, 1824, 1874, 1924, 1981, 2042, 2083, 2135, 2203, 2249, 2314, 2393, 2475, 2561, 2661, 2783, 2923, 3066, 3234, 3462, 3615, 3885, 4372, 5012, 6186, 10942]
 energy_utilities = [1869, 2148, 2326, 2466, 2587, 2686, 2776, 2855, 2934, 3026, 3107, 3184, 3260, 3338, 3418, 3478, 3550, 3628, 3712, 3799, 3904, 4019, 4132, 4252, 4374, 4501, 4627, 4809, 5007, 5244, 5513, 5799, 6126, 6518, 6976, 7468, 8149, 9195, 10928, 18064]
 extraction = [1525, 1699, 1792, 1885, 1992, 2077, 2158, 2235, 2296, 2360, 2420, 2489, 2552, 2615, 2680, 2747, 2805, 2868, 2926, 2993, 3069, 3151, 3244, 3344, 3435, 3538, 3658, 3783, 3942, 4111, 4284, 4516, 4762, 5095, 5493, 5941, 6435, 7164, 8755, 14588]
 food = [1001, 1118, 1197, 1264, 1313, 1360, 1402, 1437, 1473, 1512, 1545, 1580, 1616, 1648, 1679, 1711, 1740, 1769, 1800, 1835, 1874, 1915, 1959, 2018, 2069, 2128, 2192, 2255, 2330, 2438, 2547, 2696, 2848, 2979, 3181, 3505, 3832, 4375, 5429, 9721]
 household_services = [1097, 1284, 1389, 1466, 1533, 1600, 1653, 1703, 1749, 1801, 1858, 1914, 1975, 2033, 2098, 2167, 2211, 2273, 2342, 2417, 2500, 2590, 2696, 2791, 2901, 3006, 3126, 3271, 3427, 3604, 3784, 3983, 4224, 4515, 4853, 5303, 5909, 6796, 8203, 13498]
+iron_ore = [1525, 1699, 1792, 1885, 1992, 2077, 2158, 2235, 2296, 2360, 2420, 2489, 2552, 2615, 2680, 2747, 2805, 2868, 2926, 2993, 3069, 3151, 3244, 3344, 3435, 3538, 3658, 3783, 3942, 4111, 4284, 4516, 4762, 5095, 5493, 5941, 6435, 7164, 8755, 14588]
 leisure_hospitality = [853, 958, 1017, 1064, 1108, 1158, 1201, 1233, 1267, 1292, 1321, 1343, 1369, 1399, 1424, 1450, 1483, 1510, 1537, 1574, 1596, 1628, 1661, 1685, 1715, 1747, 1782, 1835, 1856, 1916, 1978, 2077, 2178, 2336, 2451, 2679, 2920, 3464, 3927, 7043]
+lithium = [1525, 1699, 1792, 1885, 1992, 2077, 2158, 2235, 2296, 2360, 2420, 2489, 2552, 2615, 2680, 2747, 2805, 2868, 2926, 2993, 3069, 3151, 3244, 3344, 3435, 3538, 3658, 3783, 3942, 4111, 4284, 4516, 4762, 5095, 5493, 5941, 6435, 7164, 8755, 14588]
 manufacturing = [1288, 1439, 1526, 1598, 1662, 1719, 1765, 1811, 1857, 1901, 1943, 1999, 2047, 2102, 2157, 2201, 2260, 2313, 2374, 2436, 2505, 2581, 2669, 2743, 2826, 2918, 3012, 3103, 3231, 3385, 3548, 3723, 4000, 4326, 4697, 5201, 5844, 6645, 7973, 11735]
 public_provisioning = [1444, 1650, 1788, 1889, 1962, 2032, 2092, 2156, 2217, 2273, 2333, 2387, 2442, 2487, 2535, 2584, 2641, 2703, 2761, 2838, 2924, 3008, 3094, 3196, 3277, 3378, 3518, 3657, 3833, 4027, 4220, 4447, 4717, 5081, 5396, 5796, 6428, 7181, 8562, 13979]
+steel = [1288, 1439, 1526, 1598, 1662, 1719, 1765, 1811, 1857, 1901, 1943, 1999, 2047, 2102, 2157, 2201, 2260, 2313, 2374, 2436, 2505, 2581, 2669, 2743, 2826, 2918, 3012, 3103, 3231, 3385, 3548, 3723, 4000, 4326, 4697, 5201, 5844, 6645, 7973, 11735]
 
 # The other ways fuel and ore may go (ADR470). The game counts coal, ore, oil and gas as one good, the output of a
 # minute of extraction, which goes as dry bulk. Without this it had only the railways, barges and ore docks: northern

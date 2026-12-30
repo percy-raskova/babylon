@@ -177,6 +177,9 @@ pub struct GameStocksByTrade {
     pub supplies_bps: BTreeMap<EconomicFunction, u64>,
     /// What a maker of a stored good keeps of its own output.
     pub finished_bps: BTreeMap<EconomicFunction, u64>,
+    /// What any trade holds of one good when a period closes, for a good whose own stocks are published: it stands
+    /// in place of the trade's figure.
+    pub supplies_of_bps: BTreeMap<String, u64>,
 }
 
 /// How much of each trade's hours makes value, in ten-thousandths (ADR461); a trade it does not name sells nothing
@@ -198,16 +201,31 @@ pub fn stock_for(quantity: u64, bps: u64) -> Option<u64> {
 }
 
 impl NationalGamePolicy {
-    /// What a trade's stock of its supplies and what is on its way come to, in basis points of a period's use:
+    /// What a trade's stock of the good `key` and what is on its way come to, in basis points of a period's use:
     /// the period a delivery takes, and what the trade holds at a close.
     #[must_use]
-    pub fn supplies_target_bps(&self, trade: EconomicFunction) -> u64 {
+    pub fn supplies_target_bps(&self, trade: EconomicFunction, key: &str) -> u64 {
         self.stocks_by_trade
             .as_ref()
-            .and_then(|stocks| stocks.supplies_bps.get(&trade))
+            .and_then(|stocks| {
+                stocks
+                    .supplies_of_bps
+                    .get(key)
+                    .or_else(|| stocks.supplies_bps.get(&trade))
+            })
             .map_or(self.opening_input_periods * PERIOD_BPS, |held| {
                 PERIOD_BPS + held
             })
+    }
+
+    /// Each region's part of what home buyers take of the good `key` from abroad, for a good whose real sellers are
+    /// named; `None` for any other.
+    #[must_use]
+    pub fn import_origins(&self, key: &str) -> Option<&BTreeMap<ForeignCounterpart, u16>> {
+        match &self.markets.procurement {
+            GameProcurement::Single(_) => None,
+            GameProcurement::ByProduct { origins, .. } => origins.get(key),
+        }
     }
 
     /// What a maker keeps of its own output, in basis points of what it makes in a period.
@@ -610,10 +628,11 @@ pub struct CashRow {
 }
 
 /// The products the table of day-one demand names: those households or workplaces buy, public provision left out.
-pub const DEMAND_PRODUCTS: [&str; 8] = [
+pub const DEMAND_PRODUCTS: [&str; 9] = [
     "food",
     "materials",
     "consumer_goods",
+    "cars",
     "utility",
     "housing",
     "household_services",
@@ -998,8 +1017,12 @@ pub struct GameMarketPolicy {
 pub enum GameProcurement {
     /// One cap for every good and both directions: schema 7 and earlier.
     Single(u16),
-    /// Schema 8: a domestic buyer's share bought abroad, by product key.
-    ByProduct { import_bps: BTreeMap<String, u16> },
+    /// Schema 8: a domestic buyer's share bought abroad, by product key, and for a good whose real sellers are named
+    /// each region's part of that share, in basis points.
+    ByProduct {
+        import_bps: BTreeMap<String, u16>,
+        origins: BTreeMap<String, BTreeMap<ForeignCounterpart, u16>>,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

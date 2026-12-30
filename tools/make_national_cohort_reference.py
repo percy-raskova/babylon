@@ -97,9 +97,9 @@ def observation(
     if row["county_geoid"] not in counties:
         raise ReferenceBuildError("source_county")
     code, ownership, disclosure = row["naics_code"], row["ownership_code"], row["disclosure_code"]
-    if code not in mapping.source_codes or row["agglvl_code"] != basis.aggregation_level(code):
+    if code not in mapping.source_codes or row["agglvl_code"] != mapping.level(code):
         raise ReferenceBuildError("source_naics")
-    if ownership not in basis.OWNERSHIP_CODES or disclosure not in {"", "N"}:
+    if ownership not in basis.OWNERSHIP_CODES or disclosure not in {"", "N", "D"}:
         raise ReferenceBuildError("source_ownership_disclosure")
     source_integer(row["annual_avg_establishments"])
     for key in basis.METRICS[1:]:
@@ -150,7 +150,7 @@ def member_text(row: basis.Observation) -> str:
     return "~".join(
         (
             row.naics_code,
-            "N" if row.disclosure_code else "P",
+            row.disclosure_code or "P",
             str(row.annual_avg_establishments),
             *(
                 "" if value is None else str(value)

@@ -497,7 +497,10 @@ fn process(
             let units = if key == "resource_deposit" {
                 super::quantity(needed, builder.policy.resource_reserve_output_periods)?
             } else {
-                super::stock_for(needed, builder.policy.supplies_target_bps(context.function))?
+                super::stock_for(
+                    needed,
+                    builder.policy.supplies_target_bps(context.function, key),
+                )?
             };
             opening_stock.push(stock(builder, key, units, context.price_scale_bps)?);
         }

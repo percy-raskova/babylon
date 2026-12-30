@@ -267,7 +267,7 @@ fn deal_machines(
 /// domestic process; a process whose own machines would pass it is skipped, and the next tried. Empty under
 /// schema 7 and earlier.
 pub(super) fn equipment_abroad(builder: &Builder<'_>) -> Result<BTreeSet<ProcessId>> {
-    let GameProcurement::ByProduct { import_bps } = &builder.policy.markets.procurement else {
+    let GameProcurement::ByProduct { import_bps, .. } = &builder.policy.markets.procurement else {
         return Ok(BTreeSet::new());
     };
     let share = *import_bps
@@ -1030,7 +1030,7 @@ fn policies(
                 buyer: actor.site_id,
                 key: &key,
                 required: super::quantity(starts, coefficient)?,
-                target_bps: builder.policy.supplies_target_bps(actor.function),
+                target_bps: builder.policy.supplies_target_bps(actor.function, &key),
             },
         )?;
     }

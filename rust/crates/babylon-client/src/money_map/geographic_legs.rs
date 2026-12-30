@@ -4,13 +4,13 @@ use super::state::{
     self, Action, Connection, ConnectionKey, Direction, MoneyView, Observation, Page, Quantity,
     Scope,
 };
+use crate::errand::Errand;
 use crate::observer_theme as theme;
 use crate::observer_ui::ObserverFontRole;
 use babylon_persistence::money_journal::{
     FlowDirection, FlowGroup, FlowPeer, FlowQuery, FlowRow, JournalError, LaborFlowRow,
 };
 use bevy::prelude::*;
-use bevy::tasks::{self, IoTaskPool, Task};
 
 pub(super) fn request(scope: &Scope, selected: &ConnectionKey, offset: u64) -> FlowQuery {
     let direction = match selected.direction {
@@ -195,27 +195,22 @@ fn location_controls(
     }
 }
 
-struct Pending {
-    scope: Scope,
-    selected: Connection,
-    offset: u64,
-    read: Task<Result<Geography, JournalError>>,
-}
+type Asked = (Scope, Connection, u64);
+
 #[derive(Resource, Default)]
-pub(super) struct Worker(Option<Pending>);
+pub(super) struct Worker(Errand<Asked, Result<Geography, JournalError>>);
+
 pub(super) fn update(mut view: ResMut<MoneyView>, mut worker: ResMut<Worker>) {
-    if let Some(job) = &mut worker.0 {
-        let Some(result) = tasks::block_on(tasks::futures_lite::future::poll_once(&mut job.read))
-        else {
-            return;
-        };
-        if view.scope.as_ref() == Some(&job.scope)
-            && view.selected_row() == Some(&job.selected)
-            && view.geography.offset == job.offset
+    if let Some(((scope, selected, offset), result)) = worker.0.back() {
+        if view.scope.as_ref() == Some(&scope)
+            && view.selected_row() == Some(&selected)
+            && view.geography.offset == offset
         {
             view.geography.result = Some(result);
         }
-        worker.0 = None;
+    }
+    if worker.0.is_out() {
+        return;
     }
     let Some(scope) = view.scope.as_ref() else {
         return;
@@ -226,18 +221,10 @@ pub(super) fn update(mut view: ResMut<MoneyView>, mut worker: ResMut<Worker>) {
     let Some(selected) = view.selected_row() else {
         return;
     };
-    let offset = view.geography.offset;
-    let requested = scope.clone();
-    let chosen = selected.clone();
-    worker.0 = Some(Pending {
-        scope: scope.clone(),
-        selected: selected.clone(),
-        offset,
-        read: IoTaskPool::get().spawn(async move {
-            let query = request(&requested, &chosen.key, offset);
-            let page = state::read_page(&requested, &query)?;
-            Geography::from_page(&page, &chosen)
-        }),
+    let asked = (scope.clone(), selected.clone(), view.geography.offset);
+    worker.0.send(&asked, |(scope, chosen, offset)| {
+        let page = state::read_page(scope, &request(scope, &chosen.key, *offset))?;
+        Geography::from_page(&page, chosen)
     });
 }
 pub(super) fn rows(view: &MoneyView) -> &[Connection] {
@@ -257,10 +244,12 @@ mod tests {
     use super::super::state::{Action, Diagram, Measure, Target};
     use super::*;
     use crate::atlas::CountyAtlas;
-    use crate::map::{MapPlugin, SelectedCounty};
+    use crate::map::MapPlugin;
     use crate::observer_focus::{ObserverFocusTarget, ObserverKeyboardActivate};
     use crate::observer_map3d::{CountyAnchors, MapOrbit};
     use crate::observer_ui::{ObserverFrame, ObserverViewport};
+    use crate::selection;
+    use crate::selection::Selection;
     use crate::ui::Interaction;
     use babylon_persistence::money_journal::LaborAmount;
     use babylon_persistence::observer_reader::ObserverCountyEconomy;
@@ -374,7 +363,7 @@ mod tests {
         });
         world.trigger(ObserverKeyboardActivate {
             entity,
-            context: Some(scope.context.clone()),
+            context: Some(scope.turn.context.clone()),
         });
         world.resource_mut::<MoneyView>().geography.result = Some(Ok(Geography {
             rows,
@@ -521,11 +510,7 @@ mod tests {
             );
             let (endpoint, enabled) = endpoints[0];
             assert!(enabled);
-            let destination = world
-                .resource::<CountyAtlas>()
-                .index_of_fips("26099")
-                .expect("Macomb");
-            let home = world.resource::<SelectedCounty>().0;
+            let home = world.resource::<Selection>().county();
             if measure == Measure::Money {
                 use bevy::ecs::system::RunSystemOnce;
                 world.entity_mut(endpoint).insert(Interaction::Pressed);
@@ -535,25 +520,25 @@ mod tests {
             } else {
                 world.trigger(ObserverKeyboardActivate {
                     entity: endpoint,
-                    context: Some(scope.context.clone()),
+                    context: Some(scope.turn.context.clone()),
                 });
             }
             let world = app.world_mut();
             world.flush();
             assert_eq!(
-                world.resource::<SelectedCounty>().0,
-                Some(destination),
+                world.resource::<Selection>().county(),
+                Some(selection::support::macomb()),
                 "the {diagram:?} control opens its disclosed destination"
             );
-            world.resource_mut::<SelectedCounty>().0 = home;
+            world.resource_mut::<Selection>().stand_in(home);
             world.resource_mut::<MoneyView>().geography = Locations::default();
             world.trigger(ObserverKeyboardActivate {
                 entity: endpoint,
-                context: Some(scope.context),
+                context: Some(scope.turn.context),
             });
             world.flush();
             assert_eq!(
-                world.resource::<SelectedCounty>().0,
+                world.resource::<Selection>().county(),
                 home,
                 "a previous geography page cannot open a county"
             );

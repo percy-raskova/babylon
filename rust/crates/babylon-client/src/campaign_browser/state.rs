@@ -57,7 +57,7 @@ use crate::observer_controls;
 use crate::observer_ui::{
     ObserverCampaignCatalog, ObserverCommand, ObserverFontRole, ObserverFrame, ObserverUiState,
 };
-use crate::production::ProductionNavigation;
+use crate::selection::Selection;
 use crate::ui;
 use crate::ui::{Block, Interaction, Stand};
 use crate::workforce;
@@ -1135,7 +1135,7 @@ pub(crate) struct BrowserPaintInput<'w> {
     ui: Res<'w, ObserverUiState>,
     browser: Res<'w, CampaignBrowserState>,
     frame: Res<'w, ObserverFrame>,
-    navigation: Option<Res<'w, ProductionNavigation>>,
+    selected: Option<Res<'w, Selection>>,
     progress: Option<Res<'w, OperationProgress>>,
 }
 
@@ -1208,7 +1208,7 @@ pub(crate) fn paint(
         ui,
         browser,
         frame,
-        navigation,
+        selected,
         progress,
     } = input;
     let valid = browser
@@ -1219,9 +1219,7 @@ pub(crate) fn paint(
     let context_changed = previous.context.as_ref() != Some(&context);
     let catalog_visible = valid && saved_games_page(&position);
     let comparison_visible = valid && position.comparing();
-    let selected_site = navigation
-        .as_ref()
-        .and_then(|navigation| navigation.selected_site.as_deref());
+    let selected_site = selected.as_ref().and_then(|selected| selected.site());
     if context_changed
         || previous.comparison_visible != comparison_visible
         || previous.comparison_section != browser.comparison_section
@@ -1272,7 +1270,7 @@ pub(crate) fn paint(
     if browser.is_changed()
         || frame.is_changed()
         || ui.is_changed()
-        || navigation.as_ref().is_some_and(DetectChanges::is_changed)
+        || selected.as_ref().is_some_and(DetectChanges::is_changed)
         || context_changed
         || previous.comparison_visible != comparison_visible
     {
@@ -1456,7 +1454,7 @@ mod tests {
     use crate::map_economy_lens::MaterialLensKind;
     use crate::navigation::support;
     use crate::navigation::{Launch, NavigationSnapshot, PopoverKind, Screen};
-    use crate::production::ProductionNavigation;
+    use crate::selection::Selection;
     use crate::test_support::EnvVarGuard;
     use babylon_persistence::production_observation::CompletedProductionStaffing;
     use babylon_persistence::production_observation::ProductionProcess;
@@ -1678,9 +1676,7 @@ mod tests {
     #[test]
     fn comparison_starts_with_selected_cohort_before_its_neighborhood() {
         let (mut app, text) = freight_comparison_app();
-        let mut navigation = ProductionNavigation::default();
-        navigation.selected_site = Some("panels".into());
-        app.insert_resource(navigation);
+        app.insert_resource(Selection::of_site("panels"));
         let reading = painted_comparison(&mut app, text);
         assert!(
             reading

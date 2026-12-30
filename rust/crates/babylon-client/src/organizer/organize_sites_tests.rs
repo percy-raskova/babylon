@@ -2,12 +2,17 @@
 //! with what we know of each; the known view shows the forecast of a call only where we have
 //! investigated or have members, the full view everywhere; its cards draft an investigation or a
 //! contact at the workplace picked, and an act at a workplace the view does not list is refused.
-use super::super::super::{tests, ActionButton, OrganizerAction, TextPart};
-use crate::navigation::{support, GodMode, Perspective};
+use super::super::super::{
+    tests, ActionButton, KnownWorkplacesRequested, OrganizerAction, TextPart,
+};
+use crate::class_graph::read;
+use crate::dossier;
+use crate::glance::named::Names;
+use crate::navigation::{support, GodMode, Perspective, Place};
 use crate::observer::ObserverSession;
 use crate::organizer::{
     organize_cards, organize_sites, organizing_demand, presentation, workspace, workspace_copy,
-    OrganizerClient, OrganizerInspector,
+    OrganizerClient, OrganizerInspector, OurCounty,
 };
 use babylon_persistence::runtime_session::{
     OrganizerAllocation, OrganizerChoice, OrganizerPreview, OrganizerStrikeNotice, PeopleThere,
@@ -197,6 +202,24 @@ fn organize(workplace: OrganizerStrikeTerms) -> OrganizerChoice {
 
 /// BESIDE's forecast, which the known view keeps until the workplace is investigated.
 const BESIDE_LOSS: &str = "the employer loses $0.55 for each $1 of pay the strikers give up";
+
+#[test]
+fn a_request_for_the_workplaces_opens_the_ones_we_know_and_says_so_where_there_are_none() {
+    for (county, expected) in [
+        (
+            county(),
+            Place::Organizer(OrganizerInspector::OrganizeSites),
+        ),
+        (Vec::new(), Place::PRODUCTION),
+    ] {
+        let mut app = as_player(fixture(county));
+        support::show(&mut app, Place::MAP);
+        app.world_mut().trigger(KnownWorkplacesRequested);
+        app.update();
+        assert_eq!(support::position(&app).place(), Some(expected));
+        assert_eq!(support::refusals(&app), 0);
+    }
+}
 
 #[test]
 fn the_board_opens_where_to_organize_with_what_we_know_of_each_workplace_of_the_county() {
@@ -564,6 +587,82 @@ fn where_we_have_members_the_forecast_is_known_without_an_investigation() {
         "{}",
         cards(&app)
     );
+}
+
+/// The names on the page that pick a workplace, each with its words.
+fn names_to_press(app: &mut App) -> Vec<(String, Names)> {
+    let world = app.world_mut();
+    let mut names: Vec<_> = world
+        .query::<(&Text, &Names)>()
+        .iter(world)
+        .map(|(text, names)| (text.0.clone(), names.clone()))
+        .collect();
+    names.sort_by(|a, b| a.0.cmp(&b.0));
+    names
+}
+
+#[test]
+fn the_name_on_a_card_picks_its_workplace() {
+    let mut app = fixture(county());
+    act(&mut app, SITES);
+    let picks =
+        |workplace: OrganizerStrikeTerms| Names::workplace(workplace.site_id, read::wayne());
+    assert_eq!(
+        names_to_press(&mut app),
+        [
+            ("business_services (3)".to_owned(), picks(THERE)),
+            ("energy_utilities (5)".to_owned(), picks(BESIDE)),
+        ]
+    );
+}
+
+#[test]
+fn the_bar_is_told_what_we_know_of_a_workplace_and_nothing_of_one_we_dont() {
+    let mut app = as_player(fixture(county()));
+    app.world_mut()
+        .resource_mut::<OrganizerClient>()
+        .people_there = [(HOME, 40), (BESIDE, 3_000)]
+        .map(|(workplace, at_work)| PeopleThere {
+            workplace,
+            at_work,
+            left_out: 0,
+            met: 0,
+            came_over: 0,
+        })
+        .to_vec();
+    let told = |app: &App, workplace: OrganizerStrikeTerms| {
+        let client = app.world().resource::<OrganizerClient>();
+        let ours = OurCounty::of(client, app.world().resource::<ObserverSession>());
+        ours.expect("the live view")
+            .workplace(&dossier::hex_bytes(workplace.site_id))
+            .map(|known| (known.name, known.at_work, known.pays, known.ours))
+    };
+    let known = |name: &str, at_work, pays, ours: &str| {
+        Some((name.to_owned(), at_work, pays, ours.to_owned()))
+    };
+    assert_eq!(
+        told(&app, THERE),
+        known(
+            "Wayne County: business_services (3)",
+            None,
+            Some(25_000_000),
+            "looked into in period 2"
+        )
+    );
+    assert_eq!(
+        told(&app, BESIDE),
+        known(
+            "Wayne County: energy_utilities (5)",
+            Some(3_000),
+            None,
+            "not looked into yet"
+        )
+    );
+    assert_eq!(
+        told(&app, HOME),
+        known("Wayne County Food", Some(40), None, "our workplace")
+    );
+    assert_eq!(told(&app, NOWHERE), None);
 }
 
 #[test]

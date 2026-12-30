@@ -25,6 +25,7 @@ pub(crate) mod event_page;
 mod events;
 mod evidence;
 mod hearing;
+mod known_workplace;
 pub(crate) mod land;
 mod land_cards;
 mod meeting;
@@ -97,6 +98,10 @@ mod withdraw;
 mod without_homes;
 mod workspace;
 pub(crate) use board::Overlay as OrganizerOverlay;
+pub(crate) use known_workplace::{KnownWorkplace, OurCounty};
+/// Test support: an organization that has done nothing yet.
+#[cfg(test)]
+pub(crate) use scene::tests::view as new_organization;
 pub(crate) use ui::SceneRoot as OrganizerSceneRegion;
 pub(crate) mod workspace_copy;
 

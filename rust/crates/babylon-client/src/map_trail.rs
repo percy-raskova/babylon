@@ -1,5 +1,6 @@
 //! The strip over the map: how close it stands, and the ways in and out.
 
+use babylon_kernel::geography::CountyGeoid;
 use bevy::ecs::system::SystemParam;
 use bevy::input_focus::tab_navigation::TabGroup;
 use bevy::prelude::*;
@@ -9,12 +10,13 @@ use super::{
 };
 use crate::atlas::CountyAtlas;
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
-use crate::map::{CountyMapScope, HoveredCounty, SelectedCounty, UsState};
+use crate::map::{CountyMapScope, HoveredCounty, UsState};
 use crate::map_economy_lens::MapLens;
 use crate::navigation::{Navigation, Workspace};
 use crate::observer_layout::UNDER_THE_BARS;
 use crate::observer_map3d::money_map::MoneyView;
 use crate::observer_theme as theme;
+use crate::selection::Selection;
 use crate::ui;
 
 /// The strip over the map that says how close it stands and leads back.
@@ -105,6 +107,10 @@ impl TrailWords {
     }
 }
 
+fn state_of(county: Option<CountyGeoid>) -> Option<UsState> {
+    UsState::of_county(county?.as_str())
+}
+
 #[derive(SystemParam)]
 pub(super) struct TrailView<'w> {
     position: Navigation<'w>,
@@ -112,7 +118,7 @@ pub(super) struct TrailView<'w> {
     money: Option<Res<'w, MoneyView>>,
     atlas: Res<'w, CountyAtlas>,
     scope: Option<Res<'w, CountyMapScope>>,
-    selected: Res<'w, SelectedCounty>,
+    selected: Res<'w, Selection>,
     hovered: Res<'w, HoveredCounty>,
 }
 
@@ -125,15 +131,11 @@ impl TrailView<'_> {
                 && self.money.as_deref().is_some_and(MoneyView::shows_sankey))
     }
 
-    fn state_of(&self, county: Option<usize>) -> Option<UsState> {
-        UsState::of_county(self.atlas.county(county?)?.fips)
-    }
-
     fn words(&self) -> TrailWords {
         TrailWords::new(
             self.position.open_state(),
-            self.state_of(self.hovered.0),
-            self.state_of(self.selected.0),
+            state_of(self.hovered.0),
+            state_of(self.selected.county()),
             |state| {
                 self.scope.as_ref().map_or(0, |scope| {
                     scope.counties_of(&self.atlas, Some(state)).count()

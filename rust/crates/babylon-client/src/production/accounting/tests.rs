@@ -1,5 +1,5 @@
 use super::reading::{Reading, Scope};
-use super::worker::{AccountsView, Selection};
+use super::worker::{AccountsView, Wanted};
 use crate::observer::{ObservationContext, Perspective};
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{AccountId, IncomeReceipt, IncomeStatement, SiteId};
@@ -50,7 +50,7 @@ fn physical_books_keep_cash_unknown_and_replies_follow_the_selected_generation()
     let mut view = AccountsView::default();
     let mut later = scope.clone();
     later.context.generation += 1;
-    view.select(Selection::Period(later.clone()));
+    view.select(Wanted::Period(later.clone()));
     view.receive(&scope, Ok(physical.clone()));
     assert!(!view.text().contains("Physical books only"));
     view.receive(&later, Err(JournalError::CoverageAbsent));
@@ -59,12 +59,12 @@ fn physical_books_keep_cash_unknown_and_replies_follow_the_selected_generation()
     assert!(view.text().contains("Physical books only"));
     let mut investment = later.clone();
     investment.reading = Reading::Investment(Vec::new());
-    view.select(Selection::Period(investment.clone()));
+    view.select(Wanted::Period(investment.clone()));
     view.receive(&later, Ok("Stale financial statements".into()));
     assert_eq!(view.text(), "Reading the company’s investment decision…");
     view.receive(&investment, Ok("Committed investment choice".into()));
     assert_eq!(view.text(), "Committed investment choice");
-    view.select(Selection::Opening);
+    view.select(Wanted::Opening);
     assert!(view.text().contains("first completed period"));
 }
 

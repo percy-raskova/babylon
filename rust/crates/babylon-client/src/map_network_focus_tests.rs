@@ -1,7 +1,9 @@
 use super::projection;
 use super::{heading, NetworkLinkKind, NodeKey};
+use crate::class_graph::read;
 use crate::observer_map3d::relationships::tests;
 use crate::observer_ui::NetworkSector;
+use crate::selection;
 use babylon_persistence::ProductionHouseholdKind;
 use bevy::prelude::*;
 use std::collections::BTreeSet;
@@ -31,7 +33,7 @@ fn county_network_keeps_direct_counterparts_and_local_isolates_but_not_second_ho
         &frame,
         &session,
         &anchors,
-        Some(1),
+        Some(read::wayne()),
         NetworkSector::All,
         None,
     );
@@ -50,7 +52,7 @@ fn county_network_keeps_direct_counterparts_and_local_isolates_but_not_second_ho
         &frame,
         &session,
         &anchors,
-        Some(2),
+        Some(selection::support::macomb()),
         NetworkSector::All,
         None,
     );
@@ -86,7 +88,7 @@ fn foreign_direct_counterpart_has_an_explicit_peer_and_no_county_geometry() {
         &frame,
         &session,
         &anchors,
-        Some(1),
+        Some(read::wayne()),
         NetworkSector::All,
         None,
     );
@@ -154,7 +156,7 @@ fn household_service_needs_are_visible_without_fabricating_retail_orders() {
         &frame,
         &session,
         &anchors,
-        Some(1),
+        Some(read::wayne()),
         NetworkSector::All,
         None,
     );

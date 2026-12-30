@@ -9,14 +9,13 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
 use super::ObserverFontRole;
-use crate::atlas::CountyAtlas;
 use crate::human_numbers;
-use crate::map::SelectedCounty;
 use crate::navigation::{Navigation, Workspace};
 use crate::observer::ObserverSession;
 use crate::observer_theme as theme;
 use crate::observer_ui::ObserverCommand;
 use crate::organizer::{self, OrganizerClient};
+use crate::selection::Selection;
 
 /// The days of a period, which a person eats a day's food in each of.
 const DAYS: i128 = 28;
@@ -188,8 +187,7 @@ pub(super) struct HoldingView<'w> {
     position: Navigation<'w>,
     session: Res<'w, ObserverSession>,
     organizer: Option<Res<'w, OrganizerClient>>,
-    atlas: Res<'w, CountyAtlas>,
-    selected: Res<'w, SelectedCounty>,
+    selected: Res<'w, Selection>,
 }
 
 impl HoldingView<'_> {
@@ -208,9 +206,9 @@ impl HoldingView<'_> {
         if self.position.workspace() != Some(Workspace::Map) {
             return None;
         }
-        let county = self.atlas.county(self.selected.0?)?;
+        let county = self.selected.county()?;
         let page = organizer::holding_page(self.organizer.as_deref()?, &self.session)?;
-        Some(if page.county == county.fips {
+        Some(if page.county == county.as_str() {
             counted(page)
         } else {
             uncounted()

@@ -274,6 +274,13 @@ pub(super) fn cuts_first(view: &OrganizerView) -> Vec<&OrganizerCountyWorkplace>
     rows
 }
 
+/// What `workplace` pays an hour since its employer cut pay at the close, which everybody knows.
+pub(super) fn cut_to(view: &OrganizerView, workplace: OrganizerStrikeTerms) -> Option<i128> {
+    let cuts = &view.pay_cuts.as_ref()?.county;
+    let cut = cuts.iter().find(|cut| cut.workplace == workplace)?;
+    Some(cut.new_rate_micros_per_hour)
+}
+
 /// The cut at `workplace` in one sentence, for its card.
 pub(super) fn card_line(view: &OrganizerView, workplace: OrganizerStrikeTerms) -> Option<String> {
     let cut = view

@@ -8,14 +8,14 @@ use std::collections::BTreeMap;
 
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_kernel::geography::CountyGeoid;
-use babylon_persistence::money_journal::{
-    MoneyPurpose, MoneyReferenceKind, PaymentSide, PlacePayment,
-};
 use babylon_persistence::observer_reader::{ClassRelation, CountyBooks};
 use babylon_persistence::production_observation::ProductionSnapshot;
+use babylon_persistence::turn_graph::Flows;
+
+use crate::turn_money::{PaidFor, Place};
 
 /// The money that crossed the border of a place, by its other end and by what it was for.
-pub(crate) type Crossed = BTreeMap<Option<EconomicLocation>, BTreeMap<Use, BothWays>>;
+pub(crate) type Crossed = BTreeMap<Place, BTreeMap<PaidFor, BothWays>>;
 
 /// The gates the plate draws; the others are a list.
 pub(crate) const DRAWN: usize = 10;
@@ -40,68 +40,6 @@ impl BothWays {
     }
 }
 
-/// What money that crosses a border is for.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum Use {
-    /// Work sold as it is done, by the industry that did it. It has no weight and is no freight.
-    Services(Option<String>),
-    /// Goods, paid for as they arrive.
-    Goods,
-    Taxes,
-    PublicMoney,
-    Profits,
-    Wages,
-    Rent,
-    Mortgages,
-    /// Bills between businesses, and public debt.
-    Debts,
-    Aid,
-    Other,
-}
-
-impl Use {
-    fn of(payment: &PlacePayment) -> Self {
-        match (payment.purpose, payment.reference) {
-            (MoneyPurpose::DeliverySettlement, Some(MoneyReferenceKind::Service)) => {
-                Self::Services(payment.trade.clone())
-            }
-            (MoneyPurpose::DeliverySettlement, _) => Self::Goods,
-            (MoneyPurpose::Tax, _) => Self::Taxes,
-            (MoneyPurpose::PublicTransfer, _) => Self::PublicMoney,
-            (MoneyPurpose::OwnershipDistribution, _) => Self::Profits,
-            (MoneyPurpose::WagePayment, _) => Self::Wages,
-            (MoneyPurpose::Rent | MoneyPurpose::RentTake, _) => Self::Rent,
-            (MoneyPurpose::MortgagePayment, _) => Self::Mortgages,
-            (
-                MoneyPurpose::TradeCredit
-                | MoneyPurpose::TradeCreditPayment
-                | MoneyPurpose::PublicDebtSale
-                | MoneyPurpose::PublicDebtInterest
-                | MoneyPurpose::PublicDebtRepayment,
-                _,
-            ) => Self::Debts,
-            (MoneyPurpose::MutualAid | MoneyPurpose::HouseholdTransfer, _) => Self::Aid,
-            _ => Self::Other,
-        }
-    }
-
-    pub(crate) const fn name(&self) -> &'static str {
-        match self {
-            Self::Services(_) => "services",
-            Self::Goods => "goods that arrived",
-            Self::Taxes => "taxes",
-            Self::PublicMoney => "public money",
-            Self::Profits => "profits",
-            Self::Wages => "wages",
-            Self::Rent => "rent",
-            Self::Mortgages => "mortgages",
-            Self::Debts => "debts",
-            Self::Aid => "aid",
-            Self::Other => "other payments",
-        }
-    }
-}
-
 /// Another place, and what goes between it and this one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Gate {
@@ -111,7 +49,7 @@ pub(crate) struct Gate {
     /// In millionths of a dollar.
     pub(crate) money: BothWays,
     /// The same money by what it is for, the most first.
-    pub(crate) uses: Vec<(Use, BothWays)>,
+    pub(crate) uses: Vec<(PaidFor, BothWays)>,
     /// In grams.
     pub(crate) goods: BothWays,
 }
@@ -213,31 +151,36 @@ pub(crate) fn goods(
     crossed
 }
 
-/// What people and workplaces of a place paid one another, and what went between them and each other end, by what it
+/// What people and workplaces at `home` paid one another, and what went between them and each other end, by what it
 /// was for.
-pub(crate) fn money(payments: &[PlacePayment]) -> (u128, Crossed) {
+pub(crate) fn money(flows: &Flows<Place, PaidFor>, home: Place) -> (u128, Crossed) {
     let mut inside = 0_u128;
     let mut crossed = Crossed::new();
-    for payment in payments {
-        let amount = payment.amount_micros;
-        let ways = match payment.side {
-            PaymentSide::Inside => {
-                inside = inside.saturating_add(amount);
-                continue;
-            }
-            PaymentSide::Out => BothWays {
-                out: amount,
-                into: 0,
-            },
-            PaymentSide::In => BothWays {
-                out: 0,
-                into: amount,
-            },
+    for (from, to, paid, amount) in flows.touching(&home).arrows() {
+        let (end, ways) = if from == to {
+            inside = inside.saturating_add(amount);
+            continue;
+        } else if *from == home {
+            (
+                *to,
+                BothWays {
+                    out: amount,
+                    into: 0,
+                },
+            )
+        } else {
+            (
+                *from,
+                BothWays {
+                    out: 0,
+                    into: amount,
+                },
+            )
         };
         crossed
-            .entry(payment.end)
+            .entry(end)
             .or_default()
-            .entry(Use::of(payment))
+            .entry(paid.clone())
             .or_default()
             .add(ways);
     }

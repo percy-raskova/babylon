@@ -12,7 +12,9 @@ use super::{
     board, organize_sites, part_walkout, presentation, strike_fund, OrganizerClient,
     OrganizerInspector,
 };
+use crate::class_graph::read;
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
+use crate::glance::named::{self, Names};
 use crate::human_numbers;
 use crate::observer::ObserverSession;
 use crate::observer_io::ObserverSet;
@@ -93,6 +95,8 @@ impl Reach {
 pub(super) struct Prospect {
     pub(super) workplace: Option<OrganizerStrikeTerms>,
     pub(super) name: String,
+    /// What a press on the name picks.
+    names: Option<Names>,
     pub(super) chance: Chance,
     /// The steps of the ask the card tells: the most that wins, or the one that gets furthest.
     steps: u16,
@@ -284,6 +288,14 @@ fn stock_words(bps: u64) -> String {
     format!("Its stock covers {covers} of sales.")
 }
 
+/// The workplace a card names. A call at our own names no site, and its forecast does.
+fn names(view: &OrganizerView, workplace: Option<OrganizerStrikeTerms>) -> Option<Names> {
+    let terms = strike_sites::forecast_at(view, workplace)
+        .map(|row| row.workplace)
+        .or(workplace)?;
+    Some(Names::workplace(terms.site_id, read::wayne()))
+}
+
 /// A place where we won a raise: what it is, and until when no call goes there.
 fn won(
     view: &OrganizerView,
@@ -305,6 +317,7 @@ fn won(
     Prospect {
         workplace,
         name,
+        names: names(view, workplace),
         chance: Chance::Won,
         steps: 0,
         reach: Reach(0),
@@ -328,6 +341,7 @@ fn prospect(view: &OrganizerView, workplace: Option<OrganizerStrikeTerms>) -> Pr
         return Prospect {
             workplace,
             name,
+            names: names(view, workplace),
             chance: Chance::Unknown,
             steps: 0,
             reach: Reach(0),
@@ -370,6 +384,7 @@ fn prospect(view: &OrganizerView, workplace: Option<OrganizerStrikeTerms>) -> Pr
     Prospect {
         workplace,
         name,
+        names: names(view, workplace),
         chance,
         steps: ask.asked_steps,
         reach: reach(ask),
@@ -581,7 +596,10 @@ fn card(cards: &mut ChildSpawnerCommands, theme: Theme, prospect: &Prospect) {
 }
 
 fn face(sheet: &mut ChildSpawnerCommands, theme: Theme, prospect: &Prospect) {
-    sheet.spawn(ui::text(&prospect.name, 15.0, theme::PRINT));
+    let mut name = sheet.spawn(ui::text(&prospect.name, 15.0, theme::PRINT));
+    if let Some(names) = &prospect.names {
+        name.insert(named::on_paper(names.clone()));
+    }
     let ink = if prospect.chance == Chance::Wins {
         theme::play(ColorToken::PrintRed)
     } else {

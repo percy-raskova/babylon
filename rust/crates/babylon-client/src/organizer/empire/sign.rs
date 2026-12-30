@@ -7,7 +7,6 @@
 
 use babylon_interface::kit::card_table;
 use babylon_interface::kit::ImperialRent;
-use babylon_persistence::observer_reader::ClassRelation;
 use babylon_persistence::runtime_session::AbroadPage;
 use bevy::prelude::*;
 
@@ -34,36 +33,6 @@ pub(super) struct Shown {
     pub(super) lines: Vec<String>,
 }
 
-/// The county's work for a wage and its imperial rent.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct WageWorkers {
-    given: u64,
-    worth: u64,
-    rent: u64,
-}
-
-/// The sums of the two classes that work for a wage; `None` where the reading withholds or lacks a part of them.
-fn wage_workers(graph: &ClassGraph) -> Option<WageWorkers> {
-    if let ClassGraph::Public(public) = graph {
-        if !public.withheld_classes.is_empty() {
-            return None;
-        }
-    }
-    let mut sum = WageWorkers::default();
-    for relation in [ClassRelation::Proletariat, ClassRelation::LabourAristocracy] {
-        let class = graph
-            .classes()
-            .iter()
-            .find(|class| class.relation == relation)?;
-        sum = WageWorkers {
-            given: sum.given.checked_add(class.hours_given_micros?)?,
-            worth: sum.worth.checked_add(class.hours_commanded_micros)?,
-            rent: sum.rent.checked_add(class.imperial_rent_micros?)?,
-        };
-    }
-    (sum.given > 0).then_some(sum)
-}
-
 /// The live period's page of the world abroad, on the map it goes over.
 fn live_page<'a>(client: &'a OrganizerClient, session: &ObserverSession) -> Option<&'a AbroadPage> {
     strike_fund::live_view(client, session)?;
@@ -73,7 +42,7 @@ fn live_page<'a>(client: &'a OrganizerClient, session: &ObserverSession) -> Opti
 
 /// The sign of one period: the county's ring, light and hours, and the country's fire and cracks.
 pub(super) fn of(page: &AbroadPage, graph: &ClassGraph) -> Option<Shown> {
-    let county = wage_workers(graph)?;
+    let county = graph.wage_workers()?;
     let loss = Loss::of(page);
     let (bright, gone) = reading::burning(loss);
     let mut lines = vec![format!("Imperial rent to Wayne, period {}", page.period)];

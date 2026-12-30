@@ -45,7 +45,7 @@ fn rented(_: Option<ObserverEconomyReader>, _: &ClassGraphKey) -> Answer {
 )]
 fn growing(_: Option<ObserverEconomyReader>, key: &ClassGraphKey) -> Answer {
     let mut graph = with_rent();
-    let persons = graph.classes[0].persons as f64 * 1.1_f64.powi(key.context.tick as i32);
+    let persons = graph.classes[0].persons as f64 * 1.1_f64.powi(key.turn.context.tick as i32);
     graph.classes[0].persons = persons as u64;
     Ok(ClassGraph::Full(Box::new(graph)))
 }

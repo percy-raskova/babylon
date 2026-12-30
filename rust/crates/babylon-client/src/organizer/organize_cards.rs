@@ -11,6 +11,8 @@ use super::strike_cards::Chance;
 use super::ui::ActionButton;
 use super::ui::{self, DetailControls, OrganizerAction};
 use super::{strike_fund, OrganizerClient, OrganizerInspector};
+use crate::class_graph::read;
+use crate::glance::named::Names;
 use crate::navigation::Navigation;
 use crate::observer::ObserverSession;
 use crate::observer_io::ObserverSet;
@@ -164,6 +166,7 @@ fn card(view: &OrganizerView, places: &[Place], place: &Place) -> Sheet {
         } else {
             Ink::Black
         },
+        names: Some(Names::workplace(place.workplace.site_id, read::wayne())),
         lines,
         acts: vec![
             (

@@ -12,7 +12,7 @@ use crate::human_numbers;
 use crate::observer_map3d::money_map::rail;
 
 /// Money at a glance, in as few letters as a table has room for: "$24.8tn", "$643bn", "$3.2m".
-pub(super) fn dollars(micros: i128) -> String {
+pub(crate) fn dollars(micros: i128) -> String {
     const MILLION: u128 = 1_000_000 * 1_000_000;
     let amount = micros.unsigned_abs();
     let sign = if micros < 0 { "-" } else { "" };
@@ -35,7 +35,7 @@ pub(super) fn dollars(micros: i128) -> String {
 }
 
 /// An index in whole points.
-pub(super) fn points(micropoints: u64) -> String {
+pub(crate) fn points(micropoints: u64) -> String {
     human_numbers::grouped((u128::from(micropoints) + 500_000) / 1_000_000)
 }
 
@@ -56,9 +56,9 @@ fn move_permille(before: i128, now: i128) -> Option<i128> {
 
 /// A move as it is written: which way, by how much, and in which ink. A fall is the only one in red.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct Moved {
-    pub(super) words: String,
-    pub(super) ink: ColorToken,
+pub(crate) struct Moved {
+    pub(crate) words: String,
+    pub(crate) ink: ColorToken,
 }
 
 pub(super) fn moved(before: Option<i128>, now: i128) -> Moved {
@@ -79,12 +79,12 @@ pub(super) fn moved(before: Option<i128>, now: i128) -> Moved {
 }
 
 impl Moved {
-    pub(super) fn of(line: &ShareQuote) -> Self {
+    pub(crate) fn of(line: &ShareQuote) -> Self {
         moved(line.price_before, line.price)
     }
 
     /// The index over its last close.
-    pub(super) fn of_index(reading: &ShareMarketReading) -> Self {
+    pub(crate) fn of_index(reading: &ShareMarketReading) -> Self {
         let [.., before, now] = reading.history.as_slice() else {
             return moved(None, 0);
         };
@@ -93,7 +93,7 @@ impl Moved {
 }
 
 /// The name of a line: the company's as the save has it, or the region that its plants stand in.
-pub(super) fn name(line: &ShareQuote) -> String {
+pub(crate) fn name(line: &ShareQuote) -> String {
     match line.kind {
         ShareLineKind::Company(_) => line.name.clone(),
         ShareLineKind::PlantsAbroad(region) => {
@@ -103,7 +103,7 @@ pub(super) fn name(line: &ShareQuote) -> String {
 }
 
 /// The name of a company on the strip, where a trade that takes in two goes by the first of them.
-pub(super) fn short_name(line: &ShareQuote) -> String {
+pub(crate) fn short_name(line: &ShareQuote) -> String {
     let name = name(line);
     let Some((trade, place)) = name.split_once(" · ") else {
         return name;

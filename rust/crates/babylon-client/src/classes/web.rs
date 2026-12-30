@@ -28,8 +28,8 @@ use bevy::window::PrimaryWindow;
 use super::labels;
 use super::scene::{self, ClassesCamera};
 use super::standing::{self, FRONT, PLATE_REACH};
-use super::ties::{BothWays, Gate, People, Ties, Use};
-use super::ties_read::{self, TiesReading, WebCounty};
+use super::ties::{BothWays, Gate, People, Ties};
+use super::ties_read::{self, TiesReading};
 use super::{mapping, wells, ClassesCommand, ClassesScene};
 use crate::atlas::CountyAtlas;
 use crate::class_graph::read;
@@ -42,7 +42,9 @@ use crate::observer_map3d::money_map::rail;
 use crate::observer_map3d::CLASSES_LAYER;
 use crate::observer_theme as theme;
 use crate::observer_ui::ObserverViewport;
+use crate::selection::Selection;
 use crate::tooltip::{self, Composed, Span};
+use crate::turn_money::PaidFor;
 
 /// The words of the key that turns the plate to its next side.
 const TURN_LABEL: &str = "The county's body [G]";
@@ -251,7 +253,7 @@ fn uses(gate: &Gate) -> Vec<String> {
         .iter()
         .map(|(what, amount)| {
             let name = match what {
-                Use::Services(Some(trade)) => format!("services ({})", trade.to_lowercase()),
+                PaidFor::Services(Some(trade)) => format!("services ({})", trade.to_lowercase()),
                 other => other.name().to_owned(),
             };
             let sides: Vec<String> = [(amount.out, "out"), (amount.into, "in")]
@@ -900,7 +902,7 @@ fn fill(
     mut commands: Commands,
     (reading, atlas): (Res<TiesReading>, Res<CountyAtlas>),
     look: Look,
-    county: Res<WebCounty>,
+    selected: Res<Selection>,
     mut overlays: Query<(Entity, &mut Shown), With<WebOverlay>>,
     parts: Query<Entity, With<OverlayPart>>,
 ) {
@@ -922,12 +924,13 @@ fn fill(
             low: false,
         },
     ));
-    if county.0 != read::wayne() {
+    let county = selected.place();
+    if county != read::wayne() {
         let home = web_key(&mut commands, &look, HOME_LABEL, read::wayne());
         commands.entity(corner).insert_children(0, &[home]);
     }
     if let Some(words) = reading.words() {
-        let kind = format!("What ties {} to others", place_name(county.0, 1, &atlas));
+        let kind = format!("What ties {} to others", place_name(county, 1, &atlas));
         let frame = labels::stand_in(
             &mut commands,
             root,
@@ -1132,17 +1135,11 @@ fn fill_bodies(
     }
 }
 
-/// The plate comes back to the player's own county when this side of it leaves the screen.
-fn forget_the_place(mut county: ResMut<WebCounty>) {
-    county.set_if_neq(WebCounty::default());
-}
-
 /// Registers this side of the plate and its reading.
 pub(super) fn install(app: &mut App) {
     ties_read::install(app);
     app.add_systems(Startup, setup)
         .add_systems(OnEnter(ClassesPlate::Ties), open)
-        .add_systems(OnExit(ClassesPlate::Ties), forget_the_place)
         .add_systems(
             Update,
             (hang, rebuild, show, fill)

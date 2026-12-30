@@ -416,6 +416,7 @@ mod tests {
     use crate::observer::Perspective;
     use crate::observer_ui::NetworkSector;
     use crate::observer_ui::RoadLayer;
+    use crate::trade_family::TradeFamily;
     use babylon_persistence::identity::CampaignId;
     use uuid::Uuid;
 
@@ -670,7 +671,7 @@ mod tests {
             .expect("the session begins the authored advance");
         for command in [
             ObserverCommand::RoadLayer(RoadLayer::EconomyNetwork),
-            ObserverCommand::NetworkSector(NetworkSector::Manufacturing),
+            ObserverCommand::NetworkSector(NetworkSector::Family(TradeFamily::Factories)),
         ] {
             assert_eq!(
                 availability(command, &state, GodMode::On),
@@ -884,7 +885,7 @@ mod tests {
     const FULL_VIEW_COMMANDS: [ObserverCommand; 3] = [
         ObserverCommand::Money,
         ObserverCommand::RoadLayer(RoadLayer::EconomyNetwork),
-        ObserverCommand::NetworkSector(NetworkSector::Manufacturing),
+        ObserverCommand::NetworkSector(NetworkSector::Family(TradeFamily::Factories)),
     ];
 
     #[test]
@@ -933,7 +934,7 @@ mod tests {
         );
         for command in [
             ObserverCommand::RoadLayer(RoadLayer::EconomyNetwork),
-            ObserverCommand::NetworkSector(NetworkSector::Manufacturing),
+            ObserverCommand::NetworkSector(NetworkSector::Family(TradeFamily::Factories)),
         ] {
             assert_eq!(
                 availability(command, &state, GodMode::Off),

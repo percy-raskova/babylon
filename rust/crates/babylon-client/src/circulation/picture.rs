@@ -48,6 +48,8 @@ pub(super) fn colour(stream: Stream) -> Color {
         Stream::Public => theme::CLASS_PUBLIC_REVENUE.mix(&theme::PAPER, 0.45),
         Stream::Profits => theme::CLASS_OWNERSHIP.mix(&theme::PAPER, 0.18),
         Stream::Wages => theme::CLASS_PROLETARIAT,
+        Stream::Homes => theme::CLASS_LUMPEN.mix(&theme::PAPER, 0.30),
+        Stream::Aid => theme::CLASS_LABOUR_ARISTOCRACY,
     }
 }
 

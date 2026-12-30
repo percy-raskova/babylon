@@ -1,4 +1,4 @@
-//! The finished full view of a campaign's newest closed period, kept in a file beside the saves (ADR399).
+//! The finished full view of each closed period of the last year, kept in files beside the saves (ADR399, ADR577).
 //!
 //! Reading the view authenticates the founding and the period and projects the whole country's books, which takes most
 //! of a minute and several gigabytes. The process that already does so for each closed period saves what it read, and
@@ -40,6 +40,8 @@ const MAKING: &str = "making";
 const LEVEL: i32 = 3;
 /// Designed: how many campaigns keep a saved view, about 120 MB each.
 const CAMPAIGNS_KEPT: usize = 4;
+/// Designed: how many of its newest periods the campaign played last keeps, a year of them. The others keep one.
+const PERIODS_KEPT: usize = 13;
 
 /// Where the saved views stand.
 #[derive(Clone, Debug)]
@@ -257,7 +259,7 @@ impl SavedViews {
         self.path(campaign, period).is_file()
     }
 
-    /// Save the view, in place of the campaign's earlier ones.
+    /// Save the view beside the campaign's earlier ones.
     fn save(&self, campaign: CampaignId, view: Reading) -> IoResult<()> {
         self.stand(&self.stage(campaign, view)?)
     }
@@ -301,10 +303,9 @@ impl SavedViews {
         self.load(campaign, &header.identity)?.ok_or_else(malformed)
     }
 
-    /// Put a written view in place of the campaign's earlier ones.
+    /// Put a written view with the campaign's earlier ones, and let go of what is no longer kept.
     pub(super) fn stand(&self, staged: &Staged) -> IoResult<()> {
         fs::rename(&staged.temporary, &staged.path)?;
-        remove_others(staged.path.parent().ok_or_else(malformed)?, &staged.path)?;
         self.keep_newest()
     }
 
@@ -318,9 +319,13 @@ impl SavedViews {
             }
         }
         folders.sort_unstable_by(|left, right| right.cmp(left));
-        for (_, folder) in folders.into_iter().skip(CAMPAIGNS_KEPT) {
-            remove_others(&folder, Path::new(""))?;
-            fs::remove_dir(&folder)?;
+        for (place, (_, folder)) in folders.into_iter().enumerate() {
+            if place < CAMPAIGNS_KEPT {
+                keep_periods(&folder, if place == 0 { PERIODS_KEPT } else { 1 })?;
+            } else {
+                keep_periods(&folder, 0)?;
+                fs::remove_dir(&folder)?;
+            }
         }
         Ok(())
     }
@@ -456,16 +461,26 @@ fn seal(path: &Path) -> IoResult<()> {
     file.sync_all()
 }
 
-/// Remove the views in `folder`, and what an interrupted save left there, except `kept`.
-fn remove_others(folder: &Path, kept: &Path) -> IoResult<()> {
+/// Keep the views of this many of the newest periods in `folder`. What an interrupted save left there goes too.
+fn keep_periods(folder: &Path, count: usize) -> IoResult<()> {
+    let mut views = Vec::new();
     for entry in fs::read_dir(folder)? {
         let path = entry?.path();
-        let ours = path
-            .extension()
-            .is_some_and(|extension| extension == SUFFIX || extension == "tmp");
-        if ours && path != kept {
-            fs::remove_file(path)?;
+        let extension = path.extension().and_then(|extension| extension.to_str());
+        match extension {
+            Some(SUFFIX) => {
+                let period = path
+                    .file_stem()
+                    .and_then(|name| name.to_str()?.parse().ok());
+                views.push((period.unwrap_or(0_u64), path));
+            }
+            Some("tmp") => fs::remove_file(path)?,
+            _ => {}
         }
+    }
+    views.sort_unstable_by(|left, right| right.cmp(left));
+    for (_, path) in views.into_iter().skip(count) {
+        fs::remove_file(path)?;
     }
     Ok(())
 }
@@ -735,7 +750,7 @@ mod tests {
     }
 
     #[test]
-    fn a_view_replaces_the_last_one_only_once_its_period_is_committed() {
+    fn a_view_joins_the_others_only_once_its_period_is_committed() {
         let (views, campaign) = (views(), CampaignId::from_uuid(Uuid::from_u128(7)));
         save(&views, campaign, &view(campaign, 3));
         let next = view(campaign, 4);
@@ -754,8 +769,8 @@ mod tests {
         let staged = stage();
         assert!(views.holds(campaign, 3) && !views.holds(campaign, 4));
         views.stand(&staged).expect("the view stands");
-        assert!(views.holds(campaign, 4));
-        assert_eq!(files().count(), 1);
+        assert!(views.holds(campaign, 3) && views.holds(campaign, 4));
+        assert_eq!(files().count(), 2);
         fs::remove_dir_all(&views.root).expect("the folder goes");
     }
 
@@ -771,21 +786,27 @@ mod tests {
     }
 
     #[test]
-    fn a_campaign_keeps_its_newest_view_and_the_folder_a_few_campaigns() {
+    fn the_campaign_played_last_keeps_a_year_and_a_few_others_their_newest_view() {
         let views = views();
         let campaigns: Vec<_> = (1..=6_u128)
             .map(|id| CampaignId::from_uuid(Uuid::from_u128(id)))
             .collect();
         for campaign in &campaigns {
-            for period in [1, 2] {
-                let saved = view(*campaign, period);
-                save(&views, *campaign, &saved);
+            for period in 1..=15 {
+                save(&views, *campaign, &view(*campaign, period));
             }
         }
-        let last = campaigns[5];
-        assert!(views.holds(last, 2) && !views.holds(last, 1));
-        let kept = fs::read_dir(&views.root).expect("the folder").count();
-        assert_eq!(kept, CAMPAIGNS_KEPT);
+        let kept = |campaign| {
+            (1..=15)
+                .filter(|period| views.holds(campaign, *period))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(kept(campaigns[5]), (3..=15).collect::<Vec<_>>());
+        for campaign in &campaigns[2..5] {
+            assert_eq!(kept(*campaign), [15]);
+        }
+        let folders = fs::read_dir(&views.root).expect("the folder").count();
+        assert_eq!(folders, CAMPAIGNS_KEPT);
         fs::remove_dir_all(&views.root).expect("the folder goes");
     }
 }

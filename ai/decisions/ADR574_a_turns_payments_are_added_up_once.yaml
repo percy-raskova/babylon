@@ -1,0 +1,42 @@
+ADR574_a_turns_payments_are_added_up_once:
+  status: accepted
+  date: '2026-12-30'
+  title: A turn's payments are read and added up once, and the money map and the ties are two pictures of that
+  issue: PER-425
+  evidence_class: Designed (interface structure and names; no rule and no number of the game changes)
+  authority:
+    - >-
+      Director, 2026-12-30: "making it all unified, connected, well
+      architecdted", "in a coherent algebra".
+    - ADR571, a closed turn is one graph, and every screen is a map out of it.
+  context: |
+    The money map and the ties plate each asked the save for the same payments,
+    with a query, a loader and a list of kinds of its own. The map filed rent,
+    mortgages and aid under trade. The plate gave each a line.
+  decision: |
+    P1. ONE READ. `TurnMoney` brings the payments of the turn on screen once, by
+    the places of their two ends and by what each was for. It is a `Flows` graph.
+    A screen that shows them takes its picture from it and asks the save nothing.
+
+    P2. ONE LIST OF KINDS, the finest a screen needs: services by trade, goods,
+    taxes, public money, profits, wages, rent, mortgages, bills between
+    businesses, public debt, aid, and the rest. A screen with fewer names maps
+    these to its own, and amounts add.
+
+    P3. RENT, MORTGAGES AND AID ARE NOT TRADE. Nobody makes or sells anything
+    for them. On the money map rent and mortgages are one stream and aid is
+    another. A bill between businesses is trade. What governments borrow is
+    public money.
+  alternatives_rejected:
+    - >-
+      Keeping a query for one county, which reads fewer rows: it would be a
+      second sum of the same payments, and the ties would wait for the save
+      again at each county the player turns to.
+  consequences: |
+    Turning from one county to another on the ties plate needs no read of the
+    payments. The plate's "debts" are two lines, bills between businesses and
+    public debt. The money map has two more colours, and its trade is smaller by
+    the rent, the mortgages and the aid.
+  verification: |
+    `rent_mortgages_and_aid_are_never_trade`, the ties' own tests on the shared
+    graph, and `check_country_money`, which holds the read to the settlements.

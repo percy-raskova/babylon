@@ -4,19 +4,20 @@ use babylon_persistence::money_journal::ShareLineKind;
 use bevy::input::keyboard::Key;
 use bevy::prelude::*;
 
-use super::page::{self, Chosen};
+use super::page;
 use super::{read, strip};
 use crate::navigation::{Navigate, Navigation, NavigationSet, Reach, Workspace};
 use crate::observer_focus::ObserverKeyboardClaim;
 use crate::observer_io::ObserverSet;
 use crate::observer_ui::ObserverCommand;
+use crate::selection::Selection;
 
 /// The words of the button that opens the workspace ([`ObserverCommand::Market`]), and the hint for its key.
 pub(crate) const OPEN_LABEL: &str = "The market [$]";
 
 /// What the player asks of the market.
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum MarketCommand {
+pub(crate) enum MarketCommand {
     /// Open the page, at this line where one is named.
     Open(Option<ShareLineKind>),
 }
@@ -59,7 +60,7 @@ fn obey(
     mut commands: MessageReader<MarketCommand>,
     mut shell: MessageReader<ObserverCommand>,
     position: Navigation,
-    mut chosen: ResMut<Chosen>,
+    mut selection: ResMut<Selection>,
     mut intents: MessageWriter<Navigate>,
 ) {
     let mut reach = Reach::from(&position);
@@ -72,8 +73,8 @@ fn obey(
         if !position.world_takes_input() {
             continue;
         }
-        if line.is_some() {
-            chosen.set_if_neq(Chosen(line));
+        if line.is_some() && line != selection.company() {
+            selection.pick_company(line);
         }
         reach.enter(Workspace::Market);
         intents.write(Navigate::ClosePopover);
@@ -188,7 +189,7 @@ mod tests {
         app.update();
         assert_eq!(navigation::position(&app), At::in_game_at(Place::MARKET));
         assert_eq!(
-            app.world().resource::<Chosen>().0,
+            app.world().resource::<Selection>().company(),
             Some(ShareLineKind::Company([1; 32]))
         );
     }
@@ -233,7 +234,9 @@ mod tests {
         app.insert_resource(Current::of(4, Ok(support::market())));
         app.update();
         assert_eq!(charts(&mut app), 2, "the index and its own");
-        app.insert_resource(Chosen(Some(ShareLineKind::Company([1; 32]))));
+        app.world_mut()
+            .resource_mut::<Selection>()
+            .pick_company(Some(ShareLineKind::Company([1; 32])));
         app.update();
         assert_eq!(charts(&mut app), 1, "no line borrows another's closes");
     }

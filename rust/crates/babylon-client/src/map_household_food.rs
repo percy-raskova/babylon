@@ -1,7 +1,6 @@
 //! Committed food use for resident cohorts represented on the national economic map.
 use super::{
-    Active, EconomyEntity, Group, LegendFocus, NetworkProjection, RelationshipObservation,
-    Selection,
+    Active, Choice, EconomyEntity, Group, LegendFocus, NetworkProjection, RelationshipObservation,
 };
 use crate::cli;
 use crate::decision_surface::DeclaredSurface;
@@ -148,7 +147,7 @@ pub(super) struct FoodPanel<'a> {
     snapshot: &'a ProductionSnapshot,
     food: Food<'a>,
     title: String,
-    target: Selection,
+    target: Choice,
     open: bool,
 }
 
@@ -180,9 +179,9 @@ impl<'a> FoodPanel<'a> {
             }))
         {
             panels.entry(county).or_insert_with(|| {
-                let target = Selection {
+                let target = Choice {
                     context: obs.session.context(),
-                    scope: obs.selected.0,
+                    scope: obs.selected.county(),
                     group: Group {
                         county: county.to_owned(),
                         kind: MapSymbol::FoodShortage,
@@ -356,7 +355,7 @@ impl<'a> FoodPanel<'a> {
 }
 fn food_button(
     panel: &mut ChildSpawnerCommands,
-    target: Selection,
+    target: Choice,
     caption_text: &str,
     county_name: &str,
     visual: &VisualAssets,

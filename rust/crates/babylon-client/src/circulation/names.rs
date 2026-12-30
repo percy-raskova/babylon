@@ -17,8 +17,7 @@ use bevy::window::PrimaryWindow;
 
 use super::picture::{Lean, Size};
 use super::plugin::{CirculationCommand, BACK_LABEL, HOME_LABEL};
-use super::read::Current;
-use super::scene::{self, CirculationCamera, CirculationPose, PictureNames, View};
+use super::scene::{self, CirculationCamera, CirculationPose, PictureNames, Showing, View};
 use crate::atlas::CountyAtlas;
 use crate::classes;
 use crate::decision_surface::SurfaceId;
@@ -326,21 +325,22 @@ const PLACE_READS: &str = "What came in is on the left, what went out on the rig
 
 /// Keeps what the corners say true.
 fn corners(
-    (view, current, atlas): (Res<View>, Res<Current>, Option<Res<CountyAtlas>>),
+    (showing, atlas): (Showing, Option<Res<CountyAtlas>>),
     mut lines: Query<(&Line, &mut Text)>,
     mut keys: Query<(&LeadsTo, &mut Node)>,
 ) {
+    let (view, current) = (showing.view(), &showing.current);
     let period = current
         .period()
         .map(|period| format!(", period {period}"))
         .unwrap_or_default();
-    let title = match (*view, current.reading(), atlas) {
+    let title = match (view, current.reading(), atlas) {
         (View::Place(county), Some(reading), Some(atlas)) => {
             scene::place_name(county, &reading.books, &atlas)
         }
         _ => "Money and work".to_owned(),
     };
-    let reads = current.words().unwrap_or_else(|| match *view {
+    let reads = current.words().unwrap_or_else(|| match view {
         View::Country => COUNTRY_READS.to_owned(),
         View::Place(_) => PLACE_READS.to_owned(),
     });
@@ -351,7 +351,7 @@ fn corners(
         }));
     }
     for (leads, mut node) in &mut keys {
-        let there = match *view {
+        let there = match view {
             View::Country => LeadsTo::Country,
             View::Place(_) => LeadsTo::Place,
         };

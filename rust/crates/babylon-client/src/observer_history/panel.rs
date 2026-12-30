@@ -35,6 +35,7 @@ use crate::observer_theme as theme;
 use crate::observer_ui::{grouped, ObserverFeedback, ObserverFrame, ObserverUiState};
 
 use crate::production::{ProductionCommand, ProductionNavigation};
+use crate::selection::Selection;
 
 use crate::ui::dossier_card::DossierRefresh;
 
@@ -213,7 +214,6 @@ pub(crate) struct HistoryInput<'w> {
     refresh: ResMut<'w, DossierRefresh>,
     feedback: ResMut<'w, ObserverFeedback>,
     time: Res<'w, Time>,
-    navigation: Res<'w, ProductionNavigation>,
 }
 
 pub(crate) fn history_button_context(button: &HistoryButton) -> &ObservationContext {
@@ -226,7 +226,6 @@ pub(crate) fn history_button_context(button: &HistoryButton) -> &ObservationCont
 
 pub(crate) fn history_control_visibility(
     button: &HistoryButton,
-    navigation: &ProductionNavigation,
     position: NavigationSnapshot,
     snapshot: Option<&babylon_persistence::production_observation::ProductionSnapshot>,
 ) -> ControlAvailability {
@@ -242,9 +241,7 @@ pub(crate) fn history_control_visibility(
         }
     } else if !position.shows_history() {
         Disabled("Open History to inspect committed developments")
-    } else if position.shows_dossier()
-        || navigation::readings_panel_visible(navigation, position, snapshot)
-    {
+    } else if position.shows_dossier() || navigation::readings_panel_visible(position, snapshot) {
         Disabled("Close the current readings to inspect the delivery log")
     } else {
         Enabled
@@ -290,12 +287,11 @@ pub(crate) fn apply_history_action(button: &HistoryButton, context: &mut History
         refresh,
         feedback,
         time,
-        navigation,
     } = context;
     let snapshot = frame
         .for_session(session)
         .and_then(|frame| frame.production.as_ref());
-    let visible = history_control_visibility(button, navigation, position.snapshot(), snapshot);
+    let visible = history_control_visibility(button, position.snapshot(), snapshot);
     let log = matches!(button, HistoryButton::DeliveryEvidence { .. })
         .then(|| {
             snapshot.and_then(|snapshot| {
@@ -352,13 +348,10 @@ pub(crate) fn focus_eligibility(
         history: _,
         ui,
         position,
-        navigation,
     } = presentation;
     if !(session.is_changed()
         || frame.is_changed()
         || ui.is_changed()
-        || position.is_changed()
-        || navigation.is_changed()
         || position.is_changed()
         || targets.iter_mut().any(|(target, _)| target.is_added()))
     {
@@ -385,7 +378,7 @@ pub(crate) fn focus_eligibility(
             |button| {
                 (
                     Some(history_button_context(button).clone()),
-                    history_control_visibility(button, &navigation, position.snapshot(), snapshot)
+                    history_control_visibility(button, position.snapshot(), snapshot)
                         == ControlAvailability::Enabled
                         && button_availability(button, &session, &frame, log.as_ref())
                             == ControlAvailability::Enabled,
@@ -446,6 +439,7 @@ pub(crate) fn update(
     frame: Res<ObserverFrame>,
     position: Navigation,
     navigation: Res<ProductionNavigation>,
+    selected: Res<Selection>,
     mut history: ResMut<HistoryState>,
     mut links: MessageWriter<ProductionCommand>,
 ) {
@@ -454,7 +448,7 @@ pub(crate) fn update(
     }
     let scope = HistoryScope {
         context: session.context(),
-        site: navigation.selected_site.clone(),
+        site: selected.site().map(str::to_owned),
         process: frame
             .for_session(&session)
             .and_then(|frame| frame.production.as_ref())
@@ -462,7 +456,7 @@ pub(crate) fn update(
                 snapshot
                     .sites
                     .iter()
-                    .find(|site| navigation.selected_site.as_ref() == Some(&site.id))
+                    .find(|site| selected.is_site(&site.id))
             })
             .and_then(|site| navigation.process(site))
             .map(|process| {
@@ -498,7 +492,7 @@ pub(crate) fn update(
         {
             if snapshot.events.contains(&event) {
                 if let Some(site) = event.subject_site_ids.first() {
-                    if navigation.selected_site.as_ref() != Some(site) {
+                    if !selected.is_site(site) {
                         links.write(ProductionCommand::Select {
                             site_id: site.clone(),
                             context: session.context(),
@@ -669,6 +663,7 @@ pub(crate) fn paint(
     ui: Res<ObserverUiState>,
     position: Navigation,
     navigation: Res<ProductionNavigation>,
+    selected: Res<Selection>,
     mut panels: Query<(Entity, &mut Visibility), With<HistoryPanel>>,
 ) {
     let Ok((panel, mut visibility)) = panels.single_mut() else {
@@ -685,6 +680,7 @@ pub(crate) fn paint(
         || ui.is_changed()
         || position.is_changed()
         || navigation.is_changed()
+        || selected.is_changed()
         || session.is_changed())
     {
         return;
@@ -724,7 +720,7 @@ pub(crate) fn paint(
                 panel.spawn(label(format!("SELECTED / PERIOD {} / {}\n{}\nRECEIPT {}", event.period, event.kind, event.description, event.receipt_digest), 12.0, theme::YELLOW));
             }
         }
-        let site=navigation.selected_site.as_ref().and_then(|id|snapshot.sites.iter().find(|site|site.id==*id));
+        let site=snapshot.sites.iter().find(|site|selected.is_site(&site.id));
         if let Some((owner, site))=site.and_then(|owner| navigation.process(owner).map(|process| (owner, process))) {
             panel.spawn(label(format!("{} / {} / {} {} per period | P planned / D produced",owner.name,site.name,site.output_unit,site.output_good),13.0,theme::YELLOW));
             if let Some(error)=&history.error {panel.spawn(label(error,13.0,theme::RED));}
@@ -761,7 +757,6 @@ pub(crate) struct LogPresentation<'w> {
     history: Res<'w, HistoryState>,
     ui: Res<'w, ObserverUiState>,
     position: Navigation<'w>,
-    navigation: Res<'w, ProductionNavigation>,
 }
 
 pub(crate) fn paint_log(
@@ -775,7 +770,6 @@ pub(crate) fn paint_log(
         history,
         ui,
         position,
-        navigation,
     } = presentation;
     let Ok((entity, mut visibility)) = panels.single_mut() else {
         return;
@@ -788,7 +782,7 @@ pub(crate) fn paint_log(
             || !position.world_live()
             || position.shows_dossier()
             || position.workspace() == Some(Workspace::Organizer)
-            || navigation::readings_panel_visible(&navigation, position.snapshot(), snapshot)
+            || navigation::readings_panel_visible(position.snapshot(), snapshot)
         {
             Visibility::Hidden
         } else {
@@ -1083,6 +1077,7 @@ mod tests {
             .init_resource::<HistoryState>()
             .init_resource::<HistoryKeyboardActions>()
             .init_resource::<ProductionNavigation>()
+            .init_resource::<Selection>()
             .init_resource::<DossierRefresh>()
             .init_resource::<ObserverFeedback>()
             .init_resource::<Time>()
@@ -1349,8 +1344,8 @@ mod tests {
         for position in support::positions() {
             let mut app = delivery_app(1, 3);
             app.world_mut()
-                .resource_mut::<ProductionNavigation>()
-                .selected_site = Some("supplier".into());
+                .resource_mut::<Selection>()
+                .pick_here("supplier");
             support::put_at_keeping_place(&mut app, position);
             app.update();
             app.update();
@@ -1802,7 +1797,6 @@ mod tests {
             let frame = world.resource::<ObserverFrame>();
             let session = world.resource::<ObserverSession>();
             assert!(navigation::readings_panel_visible(
-                world.resource::<ProductionNavigation>(),
                 support::position(&app),
                 frame
                     .for_session(session)
@@ -1955,6 +1949,7 @@ mod tests {
             .expect("the fixture set the optional field before this borrow")
             .events = events;
         app.init_resource::<ProductionNavigation>()
+            .init_resource::<Selection>()
             .init_resource::<HistoryPaintChanges>()
             .add_systems(Update, (paint, paint_log).chain().before(paint_buttons))
             .add_systems(PostUpdate, record_paint_changes);
@@ -2261,6 +2256,7 @@ mod tests {
         let (mut app, _) = history_app(event.clone());
         support::close_history(&mut app);
         app.init_resource::<ProductionNavigation>()
+            .init_resource::<Selection>()
             .add_message::<ProductionCommand>();
         let context = app.world().resource::<ObserverSession>().context();
         {
@@ -2278,8 +2274,8 @@ mod tests {
             .count();
         assert_eq!(messages, 1);
         app.world_mut()
-            .resource_mut::<ProductionNavigation>()
-            .selected_site = Some("other".into());
+            .resource_mut::<Selection>()
+            .pick_here("other");
         app.world_mut()
             .run_system_once(update)
             .expect("the Bevy system completes one run");

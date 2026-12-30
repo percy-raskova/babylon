@@ -25,13 +25,15 @@ use super::{
     Workspace,
 };
 use crate::atlas::CountyAtlas;
-use crate::map::SelectedCounty;
+use crate::class_graph::read;
 use crate::observer::ObservationContext;
 use crate::observer::SessionPhase;
 use crate::observer_focus::ObserverFocusKind;
 use crate::observer_focus::ObserverKeyboardClaim;
 use crate::observer_ui::ObserverCommand;
 use crate::observer_ui::ObserverFrame;
+use crate::selection;
+use crate::selection::Selection;
 use crate::ui::{Block, Interaction, Stand};
 use crate::visit_history::position::ReadingRegion;
 use babylon_interface::kit::card_motion::{CardMotion, Pose};
@@ -480,8 +482,8 @@ fn scene_selection_and_privacy() {
         Some(subject)
     );
     assert_eq!(
-        app.world().resource::<SelectedCounty>().0,
-        app.world().resource::<CountyAtlas>().index_of_fips("26163")
+        app.world().resource::<Selection>().county(),
+        Some(read::wayne())
     );
     app.world_mut().write_message(OrganizerAction::SetSceneMode(
         OrganizerSceneMode::Relationships,
@@ -2888,7 +2890,9 @@ pub(super) fn organizer_navigation() -> (App, Entity, OrganizerDraft) {
         )))
         .expect("the authored literal parses as the declared type"),
     )
-    .insert_resource(SelectedCounty(Some(0)))
+    .insert_resource(Selection::of_county(Some(selection::support::county(
+        "01001",
+    ))))
     .init_resource::<InputFocus>()
     .init_resource::<ButtonInput<KeyCode>>()
     .init_resource::<ObserverKeyboardClaim>()
@@ -3641,8 +3645,8 @@ fn organizer_archive_shortcut_opens_workplace_and_returns_to_unchanged_draft() {
         "the shortcut must request the lawful workplace dossier"
     );
     assert_eq!(
-        app.world().resource::<SelectedCounty>().0,
-        app.world().resource::<CountyAtlas>().index_of_fips("26163")
+        app.world().resource::<Selection>().county(),
+        Some(read::wayne())
     );
     assert!(
         app.world()
@@ -3667,12 +3671,9 @@ fn pending_advance_paints_request_and_keeps_committed_navigation_and_notes_live(
     let (requests, replies) = crate::observer_io::tests::install_pending_command_fixture(&mut app);
     let (status, reading, measures) =
         crate::observer_ui::tests::install_pending_paint_fixture(&mut app);
-    let county = app
-        .world()
-        .resource::<CountyAtlas>()
-        .index_of_fips("26163")
-        .expect("the fixture call `index_of_fips` succeeds for the authored inputs");
-    app.world_mut().resource_mut::<SelectedCounty>().0 = Some(county);
+    app.world_mut()
+        .resource_mut::<Selection>()
+        .stand_in(Some(read::wayne()));
     app.world_mut()
         .resource_mut::<ObserverSession>()
         .foundation_digest = Some("foundation".into());
@@ -3822,6 +3823,7 @@ fn assert_pending_frame(
 
 fn exercise_pending_committed_panels(app: &mut App, reading: Entity, measures: Entity) {
     use crate::observer_ui::{NetworkSector, RoadLayer};
+    use crate::trade_family::TradeFamily;
     for inspector in [
         OrganizerInspector::Relationships,
         OrganizerInspector::Receipts,
@@ -3865,7 +3867,7 @@ fn exercise_pending_committed_panels(app: &mut App, reading: Entity, measures: E
         ObserverCommand::EconomicDetails,
         ObserverCommand::Relationships,
         ObserverCommand::RoadLayer(RoadLayer::EconomyNetwork),
-        ObserverCommand::NetworkSector(NetworkSector::Manufacturing),
+        ObserverCommand::NetworkSector(NetworkSector::Family(TradeFamily::Factories)),
     ] {
         app.world_mut().write_message(command);
         app.update();
@@ -3953,10 +3955,12 @@ fn typing_key(app: &mut App, window: Entity, key_code: KeyCode, text: &str) {
 }
 
 #[test]
-fn focused_organizer_circuit_shortcut_opens_earned_evidence_and_restores_draft_focus() {
-    let (mut app, window, focus, draft) = focused_organizer(false);
+fn the_reports_open_over_a_card_in_focus_and_give_it_back_its_focus() {
+    let (mut app, _, focus, draft) = focused_organizer(false);
     app.world_mut().resource_mut::<ObserverSession>().playing = true;
-    typing_key(&mut app, window, KeyCode::KeyP, "p");
+    app.world_mut()
+        .write_message(OrganizerAction::Inspect(OrganizerInspector::Evidence));
+    app.update();
     assert!(!app.world().resource::<ObserverSession>().playing);
     let client = app.world().resource::<OrganizerClient>();
     assert_eq!(

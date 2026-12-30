@@ -17,6 +17,7 @@ pub mod hud_bar;
 pub mod imperial_rent;
 pub mod key;
 pub mod key_hints;
+pub mod link;
 pub mod menu_list;
 pub mod missing_state;
 pub mod plate;
@@ -47,6 +48,7 @@ pub use hud_bar::{HudBar, HudBarSlots, ViewBadgeSlot};
 pub use imperial_rent::{imperial_rent, ImperialRent};
 pub use key::{Key, KeyKind};
 pub use key_hints::{KeyCap, KeyHint, KeyHints};
+pub use link::{Link, LinkChosen};
 pub use menu_list::{
     MenuList, MenuListSelection, MenuListSlots, MenuListSpec, MenuRow, MenuRowSpec, RowUnavailable,
 };

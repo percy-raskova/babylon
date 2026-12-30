@@ -10,7 +10,7 @@
 //!   hours of work of the people in it. People left stranded stand outside every well, since
 //!   nobody keeps them alive.
 //! - A body is a side that commands hours: the businesses, the State and the organization. Over
-//!   them hangs Φ, imperial rent, as large as the hours it hands the county's people.
+//!   them hangs what the order pays the county's people beyond their own labor.
 //! - A pull is what a body pays a group, in the hours that group's own wage buys. No rate
 //!   joins an hour to a dollar for the county (ADR317 R1): each group's money is set against
 //!   that group's own hours alone.
@@ -160,11 +160,11 @@ pub(crate) struct Well {
     pub(crate) hours: u64,
 }
 
-/// The wage transfer between workers (ADR425 C1.1), separate from the shares on
-/// the lines (ADR500 T4). The reader checks the foundation and
-/// the workforce record. Require hours given and rent from every class.
-/// Do not promote a partial reading to a county total.
-fn worker_transfer_hours(graph: &CountyClassGraph) -> Option<u64> {
+/// Φ, imperial rent: the hours of others that the county's pay buys beyond the hours it gave
+/// (ADR425 C1.1). It is the one figure on the plate with that name. What the lines carry is
+/// another (ADR500 T4). The reader checks the foundation and the workforce record. Require hours
+/// given and rent from every class. Do not promote a partial reading to a county total.
+fn imperial_rent_hours(graph: &CountyClassGraph) -> Option<u64> {
     if graph.groups.is_empty()
         || graph
             .groups
@@ -183,8 +183,9 @@ fn worker_transfer_hours(graph: &CountyClassGraph) -> Option<u64> {
 /// A side that commands hours of work.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) enum BodyKind {
-    /// Φ: what the order pays the county's people beyond their own labour, profit included.
-    Phi,
+    /// What the order pays the county's people beyond their own labour, profit included. It isn't Φ:
+    /// a group's share is counted at the group's own wage, and profit is in it.
+    Order,
     /// The workplaces of the county's people that the State does not run.
     Businesses,
     /// The workplaces of public administration.
@@ -196,18 +197,18 @@ pub(crate) enum BodyKind {
 impl BodyKind {
     pub(crate) const fn name(self) -> &'static str {
         match self {
-            Self::Phi => "Φ, imperial rent",
+            Self::Order => "What the order pays",
             Self::Businesses => "The businesses",
             Self::State => "The State",
             Self::Organization => "Your organization",
         }
     }
 
-    /// Where the body stands: Φ over the middle of the plate, and any other over the well it
+    /// Where the body stands: the order over the middle of the plate, and any other over the well it
     /// holds people in, past its far wall.
     pub(crate) fn place(self) -> Vec3 {
         let (over, turn, height) = match self {
-            Self::Phi => return Vec3::new(0.0, 4.6, 0.0),
+            Self::Order => return Vec3::new(0.0, 4.6, 0.0),
             Self::Businesses => (WellKind::GoingAlong, 0.55, 2.4),
             Self::State => (WellKind::GoingAlong, -0.55, 2.4),
             Self::Organization => (WellKind::Movement, -0.62, 1.6),
@@ -281,8 +282,8 @@ pub(crate) struct Tie {
 /// The other side of the class plate, for one committed full reading.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Standing {
-    /// Hours transferred between workers, where both readings are complete.
-    worker_transfer: Option<u64>,
+    /// Φ in hours, where both readings are complete.
+    imperial_rent: Option<u64>,
     pub(crate) wells: [Well; 3],
     pub(crate) bodies: Vec<Body>,
     pub(crate) particles: Vec<Particle>,
@@ -324,7 +325,7 @@ fn particle(group: &HouseholdGroup) -> Particle {
         }
     }
     let pulls = [
-        (BodyKind::Phi, group.rent_share_micros.unwrap_or_default()),
+        (BodyKind::Order, group.rent_share_micros.unwrap_or_default()),
         (BodyKind::State, group.transfers_micros),
     ]
     .into_iter()
@@ -488,17 +489,17 @@ impl Standing {
                 .map(|group| group.hours)
                 .sum()
         };
-        // The hours of Φ the county's people were handed, in whole hours.
-        let phi: u128 = particles
+        // The body is as large as the sum of its lines, in whole hours.
+        let paid: u128 = particles
             .iter()
             .flat_map(|particle| &particle.pulls)
-            .filter(|pull| pull.from == BodyKind::Phi)
+            .filter(|pull| pull.from == BodyKind::Order)
             .filter_map(|pull| pull.micro_hours)
             .sum();
         let mut bodies = vec![
             Body {
-                kind: BodyKind::Phi,
-                hours: u64::try_from(phi / 1_000_000).unwrap_or(u64::MAX),
+                kind: BodyKind::Order,
+                hours: u64::try_from(paid / 1_000_000).unwrap_or(u64::MAX),
             },
             Body {
                 kind: BodyKind::Businesses,
@@ -519,7 +520,7 @@ impl Standing {
         }
         let balls = balls(&particles, depths_of(&wells));
         Self {
-            worker_transfer: worker_transfer_hours(graph),
+            imperial_rent: imperial_rent_hours(graph),
             balls,
             wells,
             bodies,
@@ -670,13 +671,12 @@ impl Standing {
             .find(|body| body.kind == kind)
             .map_or(0, |body| body.hours);
         let mut lines = vec![match kind {
-            BodyKind::Phi => self.worker_transfer.map_or_else(
-                || "The household total is unknown for this turn.".to_owned(),
-                |transfer| format!(
-                    "Household shares buy {} this turn, including profit. The transfer between workers alone is {}.",
-                    hours(commanded.into()),
-                    hours(transfer.into()),
-                ),
+            BodyKind::Order if self.imperial_rent.is_none() => {
+                "The household total is unknown for this turn.".to_owned()
+            }
+            BodyKind::Order => format!(
+                "Its lines add up to {} this turn, including profit.",
+                hours(commanded.into())
             ),
             BodyKind::Businesses | BodyKind::State | BodyKind::Organization => format!(
                 "Commands {} of work a turn. Its size shows them.",
@@ -684,7 +684,7 @@ impl Standing {
             ),
         }];
         lines.push(match kind {
-            BodyKind::Phi => "Each line shows what the group's share buys at its own wage. Groups without wages show money only."
+            BodyKind::Order => "Each line shows what the group's share buys at its own wage. Groups without wages show money only."
                 .to_owned(),
             BodyKind::Businesses => {
                 "The hours worked in the workplaces that the State doesn't run.".to_owned()
@@ -697,14 +697,20 @@ impl Standing {
                 hours(self.repression_hours.into())
             ),
         });
+        if let (BodyKind::Order, Some(rent)) = (kind, self.imperial_rent) {
+            lines.push(format!(
+                "Φ, imperial rent, is {}: what pay here buys of other workers' time, beyond the hours given.",
+                hours(rent.into())
+            ));
+        }
         lines
     }
 
-    /// What a body is called on the plate, over the hours it commands. Φ has no figure where a part of the
-    /// county's hours is missing (ADR425).
+    /// What a body is called on the plate, over the hours it commands. The order has no figure where a part of
+    /// the county's hours is missing (ADR425).
     pub(crate) fn body_name(&self, body: &Body) -> String {
         let name = body.kind.name();
-        if body.kind == BodyKind::Phi && self.worker_transfer.is_none() {
+        if body.kind == BodyKind::Order && self.imperial_rent.is_none() {
             return name.to_owned();
         }
         format!("{name}\n{}", hours(body.hours.into()))
@@ -739,13 +745,13 @@ impl Standing {
             ));
         }
         for pull in &particle.pulls {
-            if pull.from == BodyKind::Phi && self.worker_transfer.is_none() {
+            if pull.from == BodyKind::Order && self.imperial_rent.is_none() {
                 lines.push("The order pays them more than their own labor".to_owned());
                 continue;
             }
             let money = human_numbers::currency_to_dollar(pull.money_micros.into());
             let what = match pull.from {
-                BodyKind::Phi => "beyond their own labor, including profit",
+                BodyKind::Order => "beyond their own labor, including profit",
                 BodyKind::State | BodyKind::Businesses | BodyKind::Organization => {
                     "in public money"
                 }

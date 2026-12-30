@@ -1,6 +1,7 @@
 //! Selected-county supply relationships and captured physical road geometry.
 //! County anchors locate aggregate owners; they never locate factories.
 
+use babylon_kernel::geography::CountyGeoid;
 use std::collections::{BTreeMap, BTreeSet};
 
 use babylon_persistence::production_observation::{ProductionPhysicalEdge, ProductionSnapshot};
@@ -13,7 +14,6 @@ use bevy::prelude::*;
 use super::{ObserverMapCamera, BASE_HEIGHT, DATA_HEIGHT, MAP_LAYER};
 use crate::atlas::CountyAtlas;
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
-use crate::map::SelectedCounty;
 use crate::map_economy_lens::MaterialGoodKey;
 use crate::navigation::Navigation;
 use crate::navigation::Workspace;
@@ -23,8 +23,8 @@ use crate::observer_io::ObserverSet;
 use crate::observer_theme as theme;
 use crate::observer_ui::ObserverFontRole;
 use crate::observer_ui::{ObserverFrame, ObserverUiState, ObserverViewport, RoadLayer};
-use crate::production::ProductionNavigation;
 use crate::production_layout;
+use crate::selection::Selection;
 use crate::ui;
 use crate::ui::Interaction;
 use babylon_persistence::production_observation::PhysicalRouteIndex;
@@ -164,7 +164,6 @@ fn physical_index(
 
 #[derive(Clone)]
 struct CountyAnchor {
-    index: usize,
     name: String,
     position: Vec3,
 }
@@ -182,7 +181,6 @@ impl CountyAnchors {
                     Some((
                         county.fips.to_owned(),
                         CountyAnchor {
-                            index,
                             name: county.name.to_owned(),
                             position: super::scene_point(
                                 county.centroid,
@@ -217,10 +215,11 @@ impl CountyAnchors {
         Some(super::scene_point(point, self.1, BASE_HEIGHT + 5.0))
     }
 
-    fn selected(&self, index: Option<usize>) -> Option<&str> {
+    /// The name of `county`, where the game draws it.
+    fn drawn(&self, county: CountyGeoid) -> Option<&str> {
         self.0
-            .iter()
-            .find_map(|(fips, anchor)| (Some(anchor.index) == index).then_some(fips.as_str()))
+            .get_key_value(county.as_str())
+            .map(|(geoid, _)| geoid.as_str())
     }
 }
 
@@ -311,7 +310,7 @@ fn relation_roads(
 fn project(
     frame: &ObserverFrame,
     session: &ObserverSession,
-    selected: Option<usize>,
+    selected: Option<CountyGeoid>,
     anchors: &CountyAnchors,
     selected_site: Option<&str>,
     material: Option<&MaterialGoodKey>,
@@ -322,9 +321,11 @@ fn project(
         total: 0,
         available: snapshot.is_some(),
     };
-    let (Some(snapshot), Some(county), Some(selected_site)) =
-        (snapshot, anchors.selected(selected), selected_site)
-    else {
+    let (Some(snapshot), Some(county), Some(selected_site)) = (
+        snapshot,
+        selected.and_then(|county| anchors.drawn(county)),
+        selected_site,
+    ) else {
         return result;
     };
     let Ok(definitions) = PhysicalRouteIndex::try_new(snapshot) else {
@@ -404,12 +405,12 @@ struct RelationshipLabel {
 #[derive(Component)]
 struct RelationshipJump {
     context: ObservationContext,
-    selected_county: usize,
+    selected_county: CountyGeoid,
     key: RelationKey,
 }
 
 #[derive(Resource, Default)]
-struct RelationshipScope(Option<(ObservationContext, Option<usize>)>);
+struct RelationshipScope(Option<(ObservationContext, Option<CountyGeoid>)>);
 
 #[derive(Resource)]
 struct RelationshipAssets {
@@ -689,33 +690,28 @@ struct RelationshipObservation<'w> {
     atlas: Option<Res<'w, CountyAtlas>>,
     frame: Res<'w, ObserverFrame>,
     session: Res<'w, ObserverSession>,
-    selected: Res<'w, SelectedCounty>,
+    selected: Res<'w, Selection>,
     anchors: Res<'w, CountyAnchors>,
-    navigation: Res<'w, ProductionNavigation>,
     ui: Res<'w, ObserverUiState>,
     position: Navigation<'w>,
 }
 
 impl RelationshipObservation<'_> {
     fn selected_place(&self) -> Option<(&str, &str)> {
-        self.selected.0.and_then(|index| {
-            self.atlas
-                .as_ref()
-                .and_then(|atlas| atlas.county(index))
-                .map(|county| (county.fips, county.name))
-                .or_else(|| {
-                    self.anchors
-                        .0
-                        .iter()
-                        .find(|(_, a)| a.index == index)
-                        .map(|(fips, a)| (fips.as_str(), a.name.as_str()))
-                })
-        })
+        self.atlas
+            .as_ref()
+            .and_then(|atlas| self.selected.drawn(atlas))
+            .map(|county| (county.fips, county.name))
+            .or_else(|| {
+                self.anchors
+                    .0
+                    .get_key_value(self.selected.county()?.as_str())
+                    .map(|(geoid, anchor)| (geoid.as_str(), anchor.name.as_str()))
+            })
     }
     fn changed(&self) -> bool {
         self.anchors.is_changed()
             || self.frame.is_changed()
-            || self.navigation.is_changed()
             || self.ui.is_changed()
             || self.position.is_changed()
             || self.session.is_changed()
@@ -732,7 +728,7 @@ fn rebuild(
     mut scope: ResMut<RelationshipScope>,
     old: Query<Entity, With<RelationshipEntity>>,
 ) {
-    let current = (observation.session.context(), observation.selected.0);
+    let current = (observation.session.context(), observation.selected.county());
     if scope.0.as_ref() == Some(&current) && !observation.changed() {
         return;
     }
@@ -752,25 +748,23 @@ fn rebuild(
     let projection = project(
         &observation.frame,
         &observation.session,
-        observation.selected.0,
+        observation.selected.county(),
         &observation.anchors,
-        observation
-            .navigation
-            .selected_site
-            .as_deref()
-            .filter(|id| {
-                observation
-                    .frame
-                    .for_session(&observation.session)
-                    .and_then(|frame| frame.production.as_ref())
-                    .is_some_and(|snapshot| {
-                        snapshot.sites.iter().any(|site| {
-                            site.id == *id
-                                && site.county_geoid().as_deref()
-                                    == observation.anchors.selected(observation.selected.0)
-                        })
+        observation.selected.site().filter(|id| {
+            observation
+                .frame
+                .for_session(&observation.session)
+                .and_then(|frame| frame.production.as_ref())
+                .is_some_and(|snapshot| {
+                    snapshot.sites.iter().any(|site| {
+                        site.id == *id
+                            && observation.selected.county().is_some_and(|county| {
+                                observation.anchors.drawn(county).is_some()
+                                    && site.is_in_county(county.as_str())
+                            })
                     })
-            }),
+                })
+        }),
         match &observation.ui.lens {
             crate::map_economy_lens::MapLens::Material { good, .. } => good.as_ref(),
             _ => None,
@@ -814,8 +808,8 @@ fn rebuild(
     }
     let heading = relationship_heading(
         &projection,
-        observation.selected.0,
-        observation.navigation.selected_site.is_some(),
+        observation.selected.county(),
+        observation.selected.site().is_some(),
         observation.ui.road_layer,
         network.as_ref(),
     );
@@ -828,13 +822,13 @@ fn rebuild(
         &assets,
         &projection,
         &current.0,
-        observation.selected.0,
+        observation.selected.county(),
     );
 }
 
 fn relationship_heading(
     projection: &RelationshipProjection,
-    selected: Option<usize>,
+    selected: Option<CountyGeoid>,
     cohort_selected: bool,
     layer: RoadLayer,
     network: Option<&RoadSegments>,
@@ -867,7 +861,7 @@ fn spawn_relationships(
     assets: &RelationshipAssets,
     projection: &RelationshipProjection,
     context: &ObservationContext,
-    selected: Option<usize>,
+    selected: Option<CountyGeoid>,
 ) {
     for (index, relation) in projection.rows.iter().enumerate() {
         let anchor = spawn_connection(commands, assets, relation);
@@ -918,9 +912,9 @@ fn jump_target(
     jump: &RelationshipJump,
     frame: &ObserverFrame,
     session: &ObserverSession,
-    selected: Option<usize>,
+    selected: Option<CountyGeoid>,
     anchors: &CountyAnchors,
-) -> Option<usize> {
+) -> Option<CountyGeoid> {
     if !session.accepts(&jump.context) || selected != Some(jump.selected_county) {
         return None;
     }
@@ -946,7 +940,7 @@ fn jump_target(
     if supplier.location == buyer.location {
         return None;
     }
-    let county = anchors.selected(selected)?;
+    let county = anchors.drawn(selected?)?;
     let destination = if supplier.is_in_county(county) {
         buyer.county_geoid()?
     } else if buyer.is_in_county(county) {
@@ -954,7 +948,7 @@ fn jump_target(
     } else {
         return None;
     };
-    anchors.0.get(&destination).map(|anchor| anchor.index)
+    anchors.drawn(destination.parse().ok()?)?.parse().ok()
 }
 
 fn input(
@@ -964,7 +958,7 @@ fn input(
     anchors: Res<CountyAnchors>,
     navigation: Navigation,
     view: Navigation,
-    mut selected: ResMut<SelectedCounty>,
+    mut selected: ResMut<Selection>,
 ) {
     if view.workspace() != Some(Workspace::Map) || !navigation.world_clear() {
         return;
@@ -973,8 +967,8 @@ fn input(
         if *interaction != Interaction::Pressed {
             continue;
         }
-        if let Some(target) = jump_target(jump, &frame, &session, selected.0, &anchors) {
-            selected.0 = Some(target);
+        if let Some(target) = jump_target(jump, &frame, &session, selected.county(), &anchors) {
+            selected.stand_in(Some(target));
         }
     }
 }
@@ -1081,6 +1075,7 @@ pub(super) fn install(app: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::class_graph::read;
     use crate::map_economy_lens::MaterialGoodKey;
     use crate::map_economy_lens::MaterialLensKind;
     use crate::navigation::Place;
@@ -1089,7 +1084,7 @@ mod tests {
     use crate::observer::SessionPhase;
     use crate::observer_map3d::scene::projection_fixture;
     use crate::observer_map3d::MapOrbit;
-    use crate::production::ProductionNavigation;
+    use crate::selection;
     use babylon_persistence::identity::CampaignId;
     use babylon_persistence::observer_reader::{ObserverEconomySnapshot, ObserverVisibility};
     use babylon_persistence::production_observation::{ProductionInput, ProductionSite};
@@ -1258,7 +1253,6 @@ mod tests {
                 (
                     "26163".into(),
                     CountyAnchor {
-                        index: 1,
                         name: "Wayne County, MI".into(),
                         position: Vec3::new(0.0, CONNECTION_HEIGHT, 0.0),
                     },
@@ -1266,7 +1260,6 @@ mod tests {
                 (
                     "26099".into(),
                     CountyAnchor {
-                        index: 2,
                         name: "Macomb County, MI".into(),
                         position: Vec3::new(40.0, CONNECTION_HEIGHT, 10.0),
                     },
@@ -1274,7 +1267,6 @@ mod tests {
                 (
                     "26161".into(),
                     CountyAnchor {
-                        index: 3,
                         name: "Washtenaw County, MI".into(),
                         position: Vec3::new(-40.0, CONNECTION_HEIGHT, 5.0),
                     },
@@ -1288,25 +1280,34 @@ mod tests {
 
     #[test]
     fn county_overview_waits_for_an_explicit_cohort_before_drawing_shipments() {
+        let wayne = Some(read::wayne());
         let (session, frame, anchors) = fixture();
-        let overview = project(&frame, &session, Some(1), &anchors, None, None);
+        let overview = project(&frame, &session, wayne, &anchors, None, None);
         assert!(overview.available);
         assert!(overview.rows.is_empty());
         assert_eq!(overview.total, 0);
-        let selected = project(&frame, &session, Some(1), &anchors, Some("a"), None);
+        let selected = project(&frame, &session, wayne, &anchors, Some("a"), None);
         assert_eq!(selected.total, 2);
         assert!(
-            project(&frame, &session, Some(2), &anchors, Some("a"), None)
-                .rows
-                .is_empty(),
+            project(
+                &frame,
+                &session,
+                Some(selection::support::macomb()),
+                &anchors,
+                Some("a"),
+                None
+            )
+            .rows
+            .is_empty(),
             "moving to another county clears the previous cohort's paths"
         );
     }
 
     #[test]
     fn selected_incident_dependencies_keep_goods_units_and_direction_separate() {
+        let wayne = Some(read::wayne());
         let (session, mut frame, anchors) = fixture();
-        let rows = project(&frame, &session, Some(1), &anchors, Some("a"), None);
+        let rows = project(&frame, &session, wayne, &anchors, Some("a"), None);
         assert_eq!(rows.total, 2);
         assert!(rows.rows.iter().all(|row| row.outbound));
         assert_eq!(rows.rows[0].caption, "Wayne -> Macomb\nore | tonne");
@@ -1323,17 +1324,32 @@ mod tests {
             .sites
             .reverse();
         assert_eq!(
-            project(&frame, &session, Some(1), &anchors, Some("a"), None)
+            project(&frame, &session, wayne, &anchors, Some("a"), None)
                 .rows
                 .iter()
                 .map(|row| row.key.clone())
                 .collect::<Vec<_>>(),
             keys
         );
-        let inbound = project(&frame, &session, Some(2), &anchors, Some("b"), None);
+        let inbound = project(
+            &frame,
+            &session,
+            Some(selection::support::macomb()),
+            &anchors,
+            Some("b"),
+            None,
+        );
         assert!(inbound.rows.iter().all(|row| !row.outbound));
         assert_eq!(
-            project(&frame, &session, Some(3), &anchors, None, None).total,
+            project(
+                &frame,
+                &session,
+                Some(selection::support::washtenaw()),
+                &anchors,
+                None,
+                None
+            )
+            .total,
             0
         );
     }
@@ -1392,6 +1408,7 @@ mod tests {
 
     #[test]
     fn selected_physical_path_uses_captured_edges_and_exact_material_identity() {
+        let wayne = Some(read::wayne());
         let (session, mut frame, anchors) = fixture();
         let snapshot = frame
             .0
@@ -1405,14 +1422,7 @@ mod tests {
             good_id: "steel".into(),
             unit_id: "kg".into(),
         };
-        let projected = project(
-            &frame,
-            &session,
-            Some(1),
-            &anchors,
-            Some("a"),
-            Some(&filter),
-        );
+        let projected = project(&frame, &session, wayne, &anchors, Some("a"), Some(&filter));
         assert_eq!(projected.rows.len(), 1);
         assert_eq!(
             projected.rows[0].physical.len(),
@@ -1431,7 +1441,7 @@ mod tests {
         assert!(project(
             &frame,
             &session,
-            Some(1),
+            wayne,
             &anchors,
             Some("a"),
             Some(&other_unit)
@@ -1447,14 +1457,7 @@ mod tests {
             .expect("the fixture set the optional field before this borrow")
             .physical_edges
             .clear();
-        let missing = project(
-            &frame,
-            &session,
-            Some(1),
-            &anchors,
-            Some("a"),
-            Some(&filter),
-        );
+        let missing = project(&frame, &session, wayne, &anchors, Some("a"), Some(&filter));
         assert!(missing.rows[0].physical_missing);
         assert!(
             missing.rows[0].physical.is_empty(),
@@ -1514,7 +1517,7 @@ mod tests {
         app.insert_resource(session)
             .insert_resource(frame)
             .insert_resource(anchors)
-            .insert_resource(SelectedCounty(Some(1)))
+            .insert_resource(Selection::of_county(Some(read::wayne())))
             .add_plugins(NavigationPlugin)
             .insert_resource(ObserverUiState {
                 road_layer: RoadLayer::SelectedPaths,
@@ -1527,15 +1530,12 @@ mod tests {
                 },
                 ..default()
             })
-            .init_resource::<ProductionNavigation>()
             .init_resource::<RelationshipScope>()
             .init_resource::<Assets<Mesh>>()
             .init_resource::<Assets<StandardMaterial>>()
             .add_systems(Startup, setup)
             .add_systems(Update, rebuild);
-        app.world_mut()
-            .resource_mut::<ProductionNavigation>()
-            .selected_site = Some("a".into());
+        app.world_mut().resource_mut::<Selection>().pick_here("a");
         support::put_at(&mut app, NavigationSnapshot::in_game());
         network::install(&mut app);
         app.init_resource::<MapOrbit>()
@@ -1572,10 +1572,8 @@ mod tests {
     fn world_waits_for_county_then_shows_direct_economy_without_a_cohort_selection() {
         let mut app = road_layer_app();
         *app.world_mut().resource_mut::<ObserverUiState>() = ObserverUiState::default();
-        app.world_mut().resource_mut::<SelectedCounty>().0 = None;
-        app.world_mut()
-            .resource_mut::<ProductionNavigation>()
-            .selected_site = None;
+        app.world_mut().resource_mut::<Selection>().stand_in(None);
+        app.world_mut().resource_mut::<Selection>().let_go();
         app.update();
         assert!(
             app.world_mut()
@@ -1586,7 +1584,9 @@ mod tests {
                     .contains("Select a county to inspect its direct suppliers and buyers")),
             "No county selection must not create an unbounded all-actor scene"
         );
-        app.world_mut().resource_mut::<SelectedCounty>().0 = Some(1);
+        app.world_mut()
+            .resource_mut::<Selection>()
+            .stand_in(Some(read::wayne()));
         app.update();
         assert!(app
             .world_mut()
@@ -1596,28 +1596,20 @@ mod tests {
                 text.0.contains("Wayne County, MI + direct counterparts")
                     && text.0.contains("3 / 3 disclosed cohorts")
             }));
-        assert!(app
-            .world()
-            .resource::<ProductionNavigation>()
-            .selected_site
-            .is_none());
+        assert!(app.world().resource::<Selection>().site().is_none());
     }
 
     #[test]
     fn road_layer_batches_deduplicated_network_and_keeps_selected_paths_highlighted() {
         let mut app = road_layer_app();
-        app.world_mut()
-            .resource_mut::<ProductionNavigation>()
-            .selected_site = None;
+        app.world_mut().resource_mut::<Selection>().let_go();
         app.update();
         assert_eq!(road_batch_vertices(&mut app).len(), 0);
         app.world_mut().resource_mut::<ObserverUiState>().road_layer = RoadLayer::CapturedRoads;
         app.update();
         assert_eq!(road_batch_vertices(&mut app), [(RoadBatch::Captured, 24)]);
         app.world_mut().resource_mut::<ObserverUiState>().road_layer = RoadLayer::SelectedPaths;
-        app.world_mut()
-            .resource_mut::<ProductionNavigation>()
-            .selected_site = Some("a".into());
+        app.world_mut().resource_mut::<Selection>().pick_here("a");
         app.update();
         assert_eq!(road_batch_vertices(&mut app), [(RoadBatch::Selected, 18)]);
         app.world_mut().resource_mut::<ObserverUiState>().road_layer = RoadLayer::CapturedRoads;
@@ -1808,7 +1800,16 @@ mod tests {
             .expect("the fixture holds the addressed entry")
             .name = "Disclosed district".into();
         assert_eq!(
-            project(&frame, &session, Some(1), &anchors, Some("a"), None).rows[0].caption,
+            project(
+                &frame,
+                &session,
+                Some(read::wayne()),
+                &anchors,
+                Some("a"),
+                None
+            )
+            .rows[0]
+                .caption,
             "Disclosed district -> Macomb\nore | tonne"
         );
         assert_eq!(county_label("Wayne County, NE"), "Wayne County, NE");
@@ -1819,7 +1820,15 @@ mod tests {
         let (session, mut frame, mut anchors) = fixture();
         anchors.0.remove("26099");
         assert_eq!(
-            project(&frame, &session, Some(1), &anchors, Some("a"), None).total,
+            project(
+                &frame,
+                &session,
+                Some(read::wayne()),
+                &anchors,
+                Some("a"),
+                None
+            )
+            .total,
             0
         );
         let (_, _, anchors) = fixture();
@@ -1833,51 +1842,53 @@ mod tests {
             .sites
             .retain(|site| site.id != "a");
         assert_eq!(
-            project(&frame, &session, Some(2), &anchors, Some("b"), None).total,
+            project(
+                &frame,
+                &session,
+                Some(selection::support::macomb()),
+                &anchors,
+                Some("b"),
+                None
+            )
+            .total,
             0
         );
     }
 
     #[test]
     fn scope_and_known_capability_clear_relationships_and_refuse_stale_navigation() {
+        let macomb = Some(selection::support::macomb());
+        let wayne = Some(read::wayne());
         let (mut session, mut frame, anchors) = fixture();
-        let row = project(&frame, &session, Some(1), &anchors, Some("a"), None)
+        let row = project(&frame, &session, wayne, &anchors, Some("a"), None)
             .rows
             .remove(0);
         let jump = RelationshipJump {
             context: session.context(),
-            selected_county: 1,
+            selected_county: read::wayne(),
             key: row.key,
         };
         assert_eq!(
-            jump_target(&jump, &frame, &session, Some(1), &anchors),
-            Some(2)
+            jump_target(&jump, &frame, &session, wayne, &anchors),
+            macomb
         );
-        assert_eq!(
-            jump_target(&jump, &frame, &session, Some(2), &anchors),
-            None
-        );
+        assert_eq!(jump_target(&jump, &frame, &session, macomb, &anchors), None);
         frame
             .0
             .as_mut()
             .expect("the fixture set the optional field before this borrow")
             .resolve_tick = 2;
-        assert!(
-            project(&frame, &session, Some(1), &anchors, Some("a"), None)
-                .rows
-                .is_empty()
-        );
-        assert_eq!(
-            jump_target(&jump, &frame, &session, Some(1), &anchors),
-            None
-        );
+        assert!(project(&frame, &session, wayne, &anchors, Some("a"), None)
+            .rows
+            .is_empty());
+        assert_eq!(jump_target(&jump, &frame, &session, wayne, &anchors), None);
         frame
             .0
             .as_mut()
             .expect("the fixture set the optional field before this borrow")
             .resolve_tick = 3;
         session.set_perspective(Perspective::PlayerKnowledge);
-        assert!(!project(&frame, &session, Some(1), &anchors, Some("a"), None).available);
+        assert!(!project(&frame, &session, wayne, &anchors, Some("a"), None).available);
         frame
             .0
             .as_mut()
@@ -1888,11 +1899,8 @@ mod tests {
             .as_mut()
             .expect("the fixture set the optional field before this borrow")
             .production = None;
-        assert!(!project(&frame, &session, Some(1), &anchors, Some("a"), None).available);
-        assert_eq!(
-            jump_target(&jump, &frame, &session, Some(1), &anchors),
-            None
-        );
+        assert!(!project(&frame, &session, wayne, &anchors, Some("a"), None).available);
+        assert_eq!(jump_target(&jump, &frame, &session, wayne, &anchors), None);
         session.set_perspective(Perspective::FullObserver);
         let (_, valid, _) = fixture();
         frame = valid;
@@ -1901,11 +1909,9 @@ mod tests {
             .as_mut()
             .expect("the fixture set the optional field before this borrow")
             .campaign_id = Uuid::from_u128(9).to_string();
-        assert!(
-            project(&frame, &session, Some(1), &anchors, Some("a"), None)
-                .rows
-                .is_empty()
-        );
+        assert!(project(&frame, &session, wayne, &anchors, Some("a"), None)
+            .rows
+            .is_empty());
     }
 
     #[test]
@@ -1955,7 +1961,14 @@ mod tests {
                 .inputs
                 .push(next);
         }
-        let projection = project(&frame, &session, Some(1), &anchors, Some("a"), None);
+        let projection = project(
+            &frame,
+            &session,
+            Some(read::wayne()),
+            &anchors,
+            Some("a"),
+            None,
+        );
         assert_eq!(projection.total, 12);
         assert_eq!(projection.rows.len(), MAX_RELATIONSHIPS);
     }
@@ -2016,8 +2029,9 @@ mod tests {
 
     #[test]
     fn relationship_button_follows_county_only_in_the_visible_unblocked_map() {
+        let wayne = Some(read::wayne());
         let (session, frame, anchors) = fixture();
-        let key = project(&frame, &session, Some(1), &anchors, Some("a"), None)
+        let key = project(&frame, &session, wayne, &anchors, Some("a"), None)
             .rows
             .remove(0)
             .key;
@@ -2026,7 +2040,7 @@ mod tests {
         app.insert_resource(session)
             .insert_resource(frame)
             .insert_resource(anchors)
-            .insert_resource(SelectedCounty(Some(1)))
+            .insert_resource(Selection::of_county(wayne))
             .init_resource::<ObserverUiState>()
             .add_plugins(NavigationPlugin)
             .add_systems(Update, input);
@@ -2040,13 +2054,13 @@ mod tests {
                 Interaction::Pressed,
                 RelationshipJump {
                     context,
-                    selected_county: 1,
+                    selected_county: read::wayne(),
                     key,
                 },
             ))
             .id();
         app.update();
-        assert_eq!(app.world().resource::<SelectedCounty>().0, Some(1));
+        assert_eq!(app.world().resource::<Selection>().county(), wayne);
         support::show(&mut app, Place::entering(Workspace::Map));
         for position in projection_fixture::covered_positions() {
             support::put_at(&mut app, position);
@@ -2056,8 +2070,8 @@ mod tests {
                 .set_changed();
             app.update();
             assert_eq!(
-                app.world().resource::<SelectedCounty>().0,
-                Some(1),
+                app.world().resource::<Selection>().county(),
+                wayne,
                 "a press at {position:?} follows nothing"
             );
         }
@@ -2067,7 +2081,10 @@ mod tests {
             .expect("the fixture world holds the addressed component")
             .set_changed();
         app.update();
-        assert_eq!(app.world().resource::<SelectedCounty>().0, Some(2));
+        assert_eq!(
+            app.world().resource::<Selection>().county(),
+            Some(selection::support::macomb())
+        );
         assert_eq!(support::position(&app).workspace(), Some(Workspace::Map));
         assert_eq!(app.world().resource::<ObserverSession>().durable_tick, 3);
     }

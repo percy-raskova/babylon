@@ -156,12 +156,13 @@ fn evidence_back_closes_the_top_panel_before_returning_to_world() {
     let mut app = app();
     app.world_mut().write_message(ProductionCommand::Map);
     app.update();
-    app.world_mut().write_message(ProductionCommand::Open);
+    app.world_mut().write_message(OrganizerAction::Open);
     app.update();
+    inspect(&mut app, OrganizerInspector::Evidence);
     assert_eq!(
         support::position(&app).inspector(),
         OrganizerInspector::Evidence,
-        "organizer campaigns use earned evidence"
+        "the reports open in the organizer's workspace"
     );
     press(&mut app, NavigationAction::Back);
     assert_eq!(

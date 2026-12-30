@@ -2,8 +2,10 @@
 
 use super::amount_editor::{self, AmountField};
 use super::navigation::OrganizerFocus;
-use super::{board, workspace, workspace_copy as copy};
+use super::{board, workspace, workspace_copy as copy, OurCounty};
+use crate::class_graph::read;
 use crate::class_graph::read::ClassGraphReading;
+use crate::selection::{Selection, Thing};
 use crate::visit_history::position::NavigationFocus;
 use crate::visit_history::position::ReadingRegion;
 use crate::visit_history::NavigationHistory;
@@ -41,7 +43,6 @@ use bevy::prelude::*;
 
 use crate::atlas::CountyAtlas;
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
-use crate::map::SelectedCounty;
 use crate::navigation::Workspace;
 use crate::navigation::{Navigate, Navigation, NavigationSnapshot, Place, Reach};
 use crate::observer::ObserverSession;
@@ -127,8 +128,9 @@ pub(crate) enum OrganizerFeedback {
 #[derive(Event)]
 pub(crate) struct OrganizerActionRequested(pub OrganizerAction);
 
+/// Asks for the workplaces as the organization knows them.
 #[derive(Event)]
-pub(crate) struct OrganizerEvidenceRequested;
+pub(crate) struct KnownWorkplacesRequested;
 
 #[derive(Event)]
 pub(crate) struct OrganizerArchiveRequested {
@@ -379,7 +381,7 @@ fn spawn_scene(commands: &mut Commands) {
                 left: px(16),
                 right: percent(28),
                 top: px(crate::observer_layout::UNDER_THE_BARS),
-                bottom: px(266),
+                bottom: px(266.0 + crate::glance::RISE),
                 display: Display::None,
                 ..column()
             },
@@ -1508,7 +1510,7 @@ pub(super) struct ActionState<'w> {
     pub(super) session: ResMut<'w, ObserverSession>,
     pub(super) focus: ResMut<'w, InputFocus>,
     pub(super) atlas: Res<'w, CountyAtlas>,
-    pub(super) selected: ResMut<'w, SelectedCounty>,
+    pub(super) selected: ResMut<'w, Selection>,
     pub(super) time: Res<'w, Time>,
     pub(super) navigate: MessageWriter<'w, Navigate>,
     pub(super) position: Navigation<'w>,
@@ -1690,7 +1692,7 @@ fn perform_action(
         client,
         session,
         focus,
-        atlas,
+        atlas: _,
         selected,
         time,
         navigate,
@@ -1700,14 +1702,14 @@ fn perform_action(
     match action {
         OrganizerAction::Follow(_) => unreachable!("dated links were routed above"),
         OrganizerAction::Open => {
-            open_organizer(reach, client, focus, atlas, selected);
+            open_organizer(reach, client, focus, selected);
             if position.world_live() {
                 navigate.write(Navigate::ClosePopover);
             }
         }
         OrganizerAction::SetSceneMode(mode) => client.scene_mode = mode,
         OrganizerAction::SelectSubject(subject) => {
-            select_subject(subject, client, atlas, selected, session, commands);
+            select_subject(subject, client, selected, session, commands);
         }
         OrganizerAction::ShowAidPartners => {
             commands.trigger(crate::observer_map3d::FrameOrganizerCounties(
@@ -1890,11 +1892,10 @@ fn open_organizer(
     reach: &mut Reach,
     client: &mut OrganizerClient,
     focus: &mut InputFocus,
-    atlas: &CountyAtlas,
-    selected: &mut SelectedCounty,
+    selected: &mut Selection,
 ) {
     reach.show(Place::ORGANIZER);
-    selected.0 = atlas.index_of_fips("26163");
+    selected.stand_in(Some(read::wayne()));
     if let Some(entity) = client.return_focus.take() {
         focus.set(entity, FocusCause::Navigated);
     }
@@ -1903,8 +1904,7 @@ fn open_organizer(
 fn select_subject(
     subject: OrganizerSubject,
     client: &mut OrganizerClient,
-    atlas: &CountyAtlas,
-    selected: &mut SelectedCounty,
+    selected: &mut Selection,
     session: &ObserverSession,
     commands: &mut Commands,
 ) {
@@ -1914,9 +1914,15 @@ fn select_subject(
             .selected_aid_partner(session)
             .and_then(partner_map::county)
     } else {
-        Some("26163".parse().expect("Wayne organizer home GEOID"))
+        Some(read::wayne())
     };
-    selected.0 = county.and_then(|county| atlas.index_of_fips(county.as_str()));
+    selected.stand_in(county);
+    if let OrganizerSubject::Workplace(_) = subject {
+        // The one workplace among our groups is our own.
+        if let Some(home) = OurCounty::of(client, session).and_then(OurCounty::home) {
+            selected.pick(Thing::Site(crate::dossier::hex_bytes(home)), county);
+        }
+    }
     if let Some(county) = county {
         commands.trigger(crate::observer_map3d::FrameOrganizerCounties(vec![county]));
     }
@@ -1996,35 +2002,46 @@ fn change_evidence(
     }
 }
 
-/// The shell state that opening the evidence reader changes.
+/// The shell state that opening the known workplaces changes.
 #[derive(SystemParam)]
-struct EvidenceShell<'w> {
+struct WorkplacesShell<'w> {
     position: Navigation<'w>,
     navigate: MessageWriter<'w, Navigate>,
+    history: Option<ResMut<'w, NavigationHistory>>,
 }
 
-fn open_evidence(
-    _event: On<OrganizerEvidenceRequested>,
+/// Opens the workplaces as the organization knows them: the county's, with what it knows of each
+/// (ADR360). An organization that knows of none gets the production view, which says so.
+fn open_known_workplaces(
+    _event: On<KnownWorkplacesRequested>,
     mut client: ResMut<OrganizerClient>,
     focus: Res<InputFocus>,
     mut session: ResMut<ObserverSession>,
-    mut shell: EvidenceShell,
-    mut navigation: Option<ResMut<NavigationHistory>>,
+    mut shell: WorkplacesShell,
 ) {
-    if session.organizer_enabled && !shell.position.touring() {
+    if shell.position.touring() {
+        return;
+    }
+    if shell.position.world_live() {
+        shell.navigate.write(Navigate::ClosePopover);
+    }
+    let mut reach = Reach::from(&shell.position);
+    if super::organize_sites::has_entry(&client, &session) {
         session.pause_playback();
-        if shell.position.world_live() {
-            shell.navigate.write(Navigate::ClosePopover);
-        }
-        client.return_focus = focus.get();
-        // Only a game has a workspace. From the title, an organizer campaign opens in its own.
-        let mut reach = Reach::from(&shell.position);
-        reach.inspect(OrganizerInspector::Evidence);
-        reach.ask(&mut shell.navigate);
-        client.open_evidence_reports(session.viewed_tick);
-        if let Some(navigation) = navigation.as_deref_mut() {
-            navigation.accepted();
-        }
+        let period = session.viewed_tick;
+        inspect(
+            &mut client,
+            &mut reach,
+            &focus,
+            OrganizerInspector::OrganizeSites,
+            period,
+        );
+    } else {
+        reach.enter(Workspace::Production);
+    }
+    reach.ask(&mut shell.navigate);
+    if let Some(history) = shell.history.as_deref_mut() {
+        history.accepted();
     }
 }
 
@@ -2574,12 +2591,7 @@ pub(super) fn install(app: &mut App) {
         .add_observer(requested)
         .add_observer(keyboard_button)
         .add_observer(notes_input)
-        .add_observer(open_evidence);
-}
-
-#[cfg(test)]
-pub(crate) fn install_evidence_observer_for_test(app: &mut App) {
-    app.add_message::<Navigate>().add_observer(open_evidence);
+        .add_observer(open_known_workplaces);
 }
 
 #[cfg(test)]

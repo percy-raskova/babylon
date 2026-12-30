@@ -6,12 +6,12 @@ use bevy::window::PrimaryWindow;
 
 use super::names::{self, Pressable};
 use super::read::{self, Current};
-use super::scene::{self, View};
-use crate::class_graph::read as class_read;
+use super::scene::{self, Near};
 use crate::navigation::{Navigate, Navigation, NavigationSet, Reach, Workspace};
 use crate::observer_focus::ObserverKeyboardClaim;
 use crate::observer_io::ObserverSet;
 use crate::observer_ui::ObserverCommand;
+use crate::selection::Selection;
 
 /// The key that opens the workspace, and in it turns from the country to a place and back.
 const ENTRY_KEY: KeyCode = KeyCode::KeyY;
@@ -23,22 +23,12 @@ pub(super) const HOME_LABEL: &str = "Closer [Y]";
 
 /// What the player asks of the workspace.
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum CirculationCommand {
+pub(crate) enum CirculationCommand {
     Open,
-    /// From the country to the place shown last, Wayne at first, and back.
+    /// From the country to the place where the player stands, and back.
     Turn,
-    /// Open the place that keeps this county's books.
+    /// Stand in this county, and open the place that keeps its books.
     Show(CountyGeoid),
-}
-
-/// The place shown last.
-#[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
-struct Last(CountyGeoid);
-
-impl Default for Last {
-    fn default() -> Self {
-        Self(class_read::wayne())
-    }
 }
 
 /// Registers the money and the work of the country.
@@ -46,8 +36,7 @@ pub struct CirculationPlugin;
 
 impl Plugin for CirculationPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Last>()
-            .add_message::<CirculationCommand>()
+        app.add_message::<CirculationCommand>()
             .add_message::<ObserverCommand>()
             .add_systems(Update, inputs.in_set(ObserverSet::Input))
             .add_systems(
@@ -100,7 +89,7 @@ fn obey(
     ),
     position: Navigation,
     current: Res<Current>,
-    (mut view, mut last): (ResMut<View>, ResMut<Last>),
+    (mut near, mut selected): (ResMut<Near>, ResMut<Selection>),
     mut intents: MessageWriter<Navigate>,
 ) {
     let mut reach = Reach::from(&position);
@@ -120,21 +109,17 @@ fn obey(
                 intents.write(Navigate::ClosePopover);
             }
             CirculationCommand::Turn => {
-                let next = match *view {
-                    View::Country => View::Place(last.0),
-                    View::Place(_) => View::Country,
-                };
                 if current.reading().is_some() {
-                    view.set_if_neq(next);
+                    near.0 = !near.0;
                 }
             }
             CirculationCommand::Show(county) => {
-                let place = current
+                let kept = current
                     .reading()
                     .and_then(|reading| reading.books.place_of(county));
-                if let Some(place) = place {
-                    last.0 = place;
-                    view.set_if_neq(View::Place(place));
+                if kept.is_some() {
+                    selected.stand_in(Some(county));
+                    near.set_if_neq(Near(true));
                 }
             }
         }
@@ -147,6 +132,7 @@ mod tests {
     use bevy::ui_widgets::Button;
 
     use super::super::reading::support as reading;
+    use super::super::scene::View;
     use super::*;
     use crate::classes::support as base;
     use crate::navigation::{support as navigation, NavigationSnapshot as At, Place};
@@ -168,7 +154,12 @@ mod tests {
     }
 
     fn view(app: &App) -> View {
-        *app.world().resource::<View>()
+        let world = app.world();
+        View::of(
+            *world.resource::<Near>(),
+            world.resource::<Selection>(),
+            world.resource::<Current>(),
+        )
     }
 
     #[test]
@@ -198,6 +189,8 @@ mod tests {
     #[test]
     fn a_place_opens_as_the_one_that_keeps_its_books_and_the_key_leads_back() {
         let mut app = app_at(At::in_game_at(Place::CIRCULATION));
+        // The maps take in what the turn's money has, which is nothing here; then a reading comes.
+        app.update();
         app.insert_resource(Current::of(Ok(reading::reading())));
         // Oakland keeps its books in Wayne's place in this reading.
         tell(&mut app, CirculationCommand::Show(reading::county("26125")));
@@ -229,6 +222,7 @@ mod tests {
             found
         }
         let mut app = app_at(At::in_game_at(Place::CIRCULATION));
+        app.update();
         app.insert_resource(Current::of(Ok(reading::reading())));
         app.update();
         let first = buttons(&mut app);

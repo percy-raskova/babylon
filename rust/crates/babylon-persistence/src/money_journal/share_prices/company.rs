@@ -18,6 +18,9 @@ const PLANTS: &str = "
         ON a.account_kind='site_cash' AND (a.campaign_id,a.account_id)=(m.campaign_id,m.site_id)
     WHERE m.campaign_id=$1 AND s.resolve_tick=$2 AND m.company_id=$3 ORDER BY m.site_id";
 
+const COMPANY: &str = "
+    SELECT company_id FROM public.v_observer_economic_company_member_v1 WHERE campaign_id=$1 AND site_id=$2";
+
 const PRICE: &str = "
     SELECT price_micros::text AS price FROM public.v_share_line_v1
     WHERE campaign_id=$1 AND resolve_tick=$2 AND kind='company' AND line_id=$3";
@@ -27,7 +30,7 @@ const OWNERS: &str = "
     FROM public.v_observer_economic_company_claim_v1 c
     JOIN public.v_observer_economic_flow_account_v1 a
         ON (a.campaign_id,a.account_kind,a.account_id)=(c.campaign_id,c.beneficiary_kind,c.beneficiary_id)
-    WHERE c.campaign_id=$1 AND c.company_id=$2 GROUP BY a.location_key ORDER BY sum(c.weight) DESC, a.location_key";
+    WHERE c.campaign_id=$1 AND c.company_id=$2 AND c.weight>0 GROUP BY a.location_key ORDER BY sum(c.weight) DESC, a.location_key";
 
 /// One plant of a company in a period, in millionths of a dollar.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -117,6 +120,30 @@ impl ObserverEconomyReader {
             snapshot.plants(&company)
         })
         .map(Option::unwrap_or_default)
+    }
+
+    /// The company that a workplace is a plant of in a closed period, if the period still is the installed frame's;
+    /// `None` for one that no company holds, as a school is, and in a world without a share market.
+    /// # Errors
+    /// Refuses non-observer credentials, and what [`Self::share_market_for_frame`] refuses.
+    pub fn company_of_plant_for_frame(
+        &self,
+        campaign: CampaignId,
+        period: u64,
+        frame: (&str, &str),
+        site: &[u8; 32],
+    ) -> Result<Option<ShareLineKind>, JournalError> {
+        let client = storage::open_observer(self);
+        Self::in_share_market(client, (campaign, period), frame, |snapshot, _| {
+            let campaign = snapshot.campaign;
+            snapshot
+                .tx
+                .query_opt(COMPANY, &[campaign.as_uuid(), &site.as_slice()])
+                .map_err(|_| JournalError::Database)?
+                .map(|row| blob(&row, "company_id").map(ShareLineKind::Company))
+                .transpose()
+        })
+        .map(Option::flatten)
     }
 
     /// The owners of a company by the place where they live, the largest part first, if the period still is the

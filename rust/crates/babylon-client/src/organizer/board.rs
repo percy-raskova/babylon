@@ -183,7 +183,7 @@ fn masthead(root: &mut ChildSpawnerCommands) {
                 ));
             super::processing_feedback::spawn(row);
             crate::production::button(row, "World", ProductionCommand::Map);
-            crate::production::button(row, "Evidence", ProductionCommand::Open);
+            crate::production::button(row, crate::production::OPEN_LABEL, ProductionCommand::Open);
             crate::observer_ui::button(row, crate::classes::OPEN_LABEL, ObserverCommand::Classes);
             crate::observer_ui::button(
                 row,
@@ -216,7 +216,7 @@ fn dossier(root: &mut ChildSpawnerCommands) {
             width: percent(26),
             top: px(crate::observer_layout::UNDER_THE_BARS),
             // The dispatch panel, its foot and a gap stand below.
-            bottom: px(DISPATCH_HEIGHT + 26.0),
+            bottom: px(FOOT + DISPATCH_HEIGHT + 14.0),
             padding: UiRect::all(px(12)),
             row_gap: px(6),
             ..ui::column()
@@ -341,7 +341,7 @@ fn deck(root: &mut ChildSpawnerCommands) {
             position_type: PositionType::Absolute,
             left: px(16),
             right: percent(28),
-            bottom: px(12),
+            bottom: px(FOOT),
             padding: UiRect::all(px(12)),
             row_gap: px(6),
             ..ui::column()
@@ -654,6 +654,12 @@ fn close_shelves(
     }
 }
 
+/// How far the desk's lowest panels stand from the foot of the window: over the bar that names what is picked.
+const FOOT: f32 = 12.0 + crate::glance::RISE;
+
+/// The gap between the comparison and the map over it. On the smallest window the list on the map needs the rest.
+const OVER_THE_DECK: f32 = 5.0;
+
 /// The dispatch panel's height: the period's news, and the first boards under it.
 const DISPATCH_HEIGHT: f32 = 310.0;
 
@@ -664,7 +670,7 @@ fn dispatch_panel(root: &mut ChildSpawnerCommands) {
         Node {
             position_type: PositionType::Absolute,
             right: px(16),
-            bottom: px(12),
+            bottom: px(FOOT),
             width: percent(26),
             height: px(DISPATCH_HEIGHT),
             max_height: px(DISPATCH_HEIGHT),
@@ -1097,7 +1103,7 @@ fn fit_scene(
         return;
     }
     // Keep the map and its relation reading above the actual comparison text.
-    let bottom = px(deck.size().y * deck.inverse_scale_factor + 26.0);
+    let bottom = px(FOOT + deck.size().y * deck.inverse_scale_factor + OVER_THE_DECK);
     for mut scene in &mut scenes {
         if scene.bottom != bottom {
             scene.bottom = bottom;

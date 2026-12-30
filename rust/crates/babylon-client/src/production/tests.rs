@@ -1017,7 +1017,29 @@ fn inspector_scroll_resets_for_subject_or_capability_but_survives_tick_refresh()
 }
 
 #[test]
-fn deferred_organizer_evidence_preserves_world_before_render() {
+fn p_opens_the_workplaces_from_every_place_of_an_organizers_game_in_the_full_view() {
+    assert!(view::OPEN_LABEL.ends_with("[P]"));
+    for place in support::places() {
+        let mut app = dependency_navigation_app();
+        app.world_mut()
+            .resource_mut::<ObserverSession>()
+            .organizer_enabled = true;
+        support::view(&mut app, Perspective::FullObserver);
+        support::put_at(&mut app, NavigationSnapshot::in_game_at(place));
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::KeyP);
+        app.update();
+        assert_eq!(
+            support::position(&app).workspace(),
+            Some(Workspace::Production),
+            "P from {place:?}"
+        );
+    }
+}
+
+#[test]
+fn an_organizers_game_opens_the_workplaces_and_keeps_the_world_behind_them() {
     use crate::observer_ui::{self, ObserverUiCamera};
     use bevy::input_focus::InputFocus;
     let (client, session) = crate::organizer::tests::ready();
@@ -1048,8 +1070,8 @@ fn deferred_organizer_evidence_preserves_world_before_render() {
                 .before(NavigationSet::AfterInstall),
         );
     support::place_at_keeping_place(&mut app, NavigationSnapshot::in_game());
+    support::view(&mut app, Perspective::FullObserver);
     app.world_mut().resource_mut::<ObserverSession>().playing = true;
-    crate::organizer::ui::install_evidence_observer_for_test(&mut app);
     observer_ui::install_ui_camera_clear(&mut app);
     let camera = app
         .world_mut()
@@ -1064,16 +1086,12 @@ fn deferred_organizer_evidence_preserves_world_before_render() {
     app.world_mut().write_message(ProductionCommand::Open);
     app.update();
     assert!(
-        !app.world().resource::<ObserverSession>().playing,
-        "shell Evidence pauses play"
+        app.world().resource::<ObserverSession>().playing,
+        "looking at the workplaces doesn't pause play"
     );
     assert_eq!(
         support::position(&app).workspace(),
-        Some(Workspace::Organizer)
-    );
-    assert_eq!(
-        support::position(&app).inspector(),
-        crate::organizer::OrganizerInspector::Evidence
+        Some(Workspace::Production)
     );
     assert!(matches!(
         app.world()
@@ -2536,7 +2554,7 @@ fn keyboard_pages_the_disclosed_county_then_enters_a_circuit_and_back() {
 }
 
 #[test]
-fn accepted_world_buttons_release_focus_and_focused_keys_do_not_run_world_shortcuts() {
+fn accepted_world_buttons_release_focus_and_a_focused_button_leaves_the_doors_their_keys() {
     use crate::observer_focus::{ObserverFocusPlugin, ObserverFocusPolicy};
     use bevy::input::keyboard::{Key, KeyboardInput, NativeKey};
     use bevy::input::{ButtonState, InputPlugin};
@@ -2563,7 +2581,7 @@ fn accepted_world_buttons_release_focus_and_focused_keys_do_not_run_world_shortc
         .id();
     let button = app
         .world_mut()
-        .spawn((view::button_node(ProductionCommand::Open), ChildOf(group)))
+        .spawn((view::button_node(ProductionCommand::Map), ChildOf(group)))
         .id();
     app.update();
     app.world_mut()
@@ -2583,15 +2601,22 @@ fn accepted_world_buttons_release_focus_and_focused_keys_do_not_run_world_shortc
     key(&mut app, KeyCode::KeyP, ButtonState::Pressed);
     assert_eq!(
         support::position(&app).workspace(),
-        Some(Workspace::Map),
-        "focused controls own raw P, so it cannot also open the world"
+        Some(Workspace::Production),
+        "a button in focus leaves P to the workplaces, as it leaves G and Y to theirs"
     );
     key(&mut app, KeyCode::KeyP, ButtonState::Released);
-    key(&mut app, KeyCode::Enter, ButtonState::Pressed);
+    app.world_mut()
+        .resource_mut::<InputFocus>()
+        .set(button, FocusCause::Navigated);
+    key(&mut app, KeyCode::Backspace, ButtonState::Pressed);
     assert_eq!(
         support::position(&app).workspace(),
-        Some(Workspace::Production)
+        Some(Workspace::Production),
+        "a button in focus keeps every other key from the world"
     );
+    key(&mut app, KeyCode::Backspace, ButtonState::Released);
+    key(&mut app, KeyCode::Enter, ButtonState::Pressed);
+    assert_eq!(support::position(&app).workspace(), Some(Workspace::Map));
     assert_eq!(app.world().resource::<InputFocus>().get(), Some(window));
     assert!(app
         .world()
@@ -2605,7 +2630,7 @@ fn accepted_world_buttons_release_focus_and_focused_keys_do_not_run_world_shortc
     assert_eq!(
         app.world().resource::<InputFocus>().get(),
         Some(window),
-        "WORK releases focus even when work is already the active view"
+        "a door releases focus even when its view is already open"
     );
 }
 

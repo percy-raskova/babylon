@@ -43,7 +43,6 @@ use crate::organizer::interface_tour::TourRoot;
 use crate::organizer::ui::OrganizerAction;
 use crate::organizer::ui::OrganizerInspectorRoot;
 use crate::organizer::OrganizerClient;
-use crate::organizer::OrganizerInspector;
 use crate::organizer::OrganizerSceneRegion;
 use crate::production::ProductionCommand;
 use crate::selection::{self, Selection};
@@ -300,9 +299,6 @@ struct HistoryControls;
 struct VerificationDetails;
 #[derive(Component)]
 struct ControlHint;
-
-#[derive(Component)]
-struct CircuitNavigation;
 
 #[derive(Component, Clone, Copy)]
 enum ObserverText {
@@ -575,9 +571,11 @@ fn spawn_hud(commands: &mut Commands) {
                     width: px(12),
                     ..default()
                 });
-                let circuit =
-                    crate::production::button(bar, "Circuit [P]", ProductionCommand::Open);
-                bar.commands().entity(circuit).insert(CircuitNavigation);
+                crate::production::button(
+                    bar,
+                    crate::production::OPEN_LABEL,
+                    ProductionCommand::Open,
+                );
                 crate::production::button(bar, "World [M]", ProductionCommand::Map);
                 button(bar, crate::classes::OPEN_LABEL, ObserverCommand::Classes);
                 button(
@@ -1977,20 +1975,15 @@ pub(crate) fn keyboard(
         menu_shortcuts(&keys, &claimed, position.snapshot(), &mut commands);
         return;
     }
-    if position.workspace() == Some(Workspace::Organizer) {
-        for (key, action) in [
-            (
-                KeyCode::KeyP,
-                OrganizerAction::Inspect(OrganizerInspector::Evidence),
-            ),
-            (KeyCode::KeyI, OrganizerAction::ArchiveWorkplace),
-        ] {
-            // Reading and action focus retain navigation; editable notes claim their letters.
-            if keys.just_pressed(key) && !claimed.claimed(key) {
-                navigation.trigger(crate::organizer::ui::OrganizerActionRequested(action));
-                return;
-            }
-        }
+    // Reading and action focus retain navigation; editable notes claim their letters.
+    if position.workspace() == Some(Workspace::Organizer)
+        && keys.just_pressed(KeyCode::KeyI)
+        && !claimed.claimed(KeyCode::KeyI)
+    {
+        navigation.trigger(crate::organizer::ui::OrganizerActionRequested(
+            OrganizerAction::ArchiveWorkplace,
+        ));
+        return;
     }
     world_shortcuts(&keys, &claimed, &mut commands);
     if claimed.blocks_world_shortcuts() {
@@ -2335,25 +2328,6 @@ fn paint_menu_pages(
     }
 }
 
-fn paint_circuit_navigation(
-    session: Res<ObserverSession>,
-    controls: Query<&Children, With<CircuitNavigation>>,
-    mut labels: Query<&mut Text>,
-) {
-    let caption = if session.organizer_enabled {
-        "Evidence [P]"
-    } else {
-        "Circuit [P]"
-    };
-    for children in &controls {
-        for child in children {
-            if let Ok(mut text) = labels.get_mut(*child) {
-                text.set_if_neq(Text::new(caption));
-            }
-        }
-    }
-}
-
 /// Preserve the world beneath the UI camera across views.
 pub(crate) fn clear_ui_camera(mut cameras: Query<&mut Camera, With<ObserverUiCamera>>) {
     for mut camera in &mut cameras {
@@ -2580,7 +2554,6 @@ impl Plugin for ObserverShellPlugin {
                     paint_buttons,
                     paint_view_controls,
                     show_observer_chrome,
-                    paint_circuit_navigation,
                 )
                     .in_set(crate::observer_io::ObserverSet::Paint),
             );
@@ -2903,36 +2876,6 @@ pub(crate) mod tests {
         assert_eq!(labels, [crate::classes::OPEN_LABEL]);
     }
 
-    #[test]
-    fn circuit_navigation_names_the_actual_organizer_destination() {
-        let campaign = babylon_persistence::identity::CampaignId::from_uuid(Uuid::nil());
-        let mut app = App::new();
-        app.add_plugins((
-            MinimalPlugins,
-            crate::test_support::HeadlessVisibilityPlugin,
-        ))
-        .insert_resource(ObserverSession::new(campaign))
-        .add_systems(Startup, |mut commands: Commands| spawn_hud(&mut commands))
-        .add_systems(Update, paint_circuit_navigation);
-        app.update();
-        assert!(app
-            .world_mut()
-            .query::<&Text>()
-            .iter(app.world())
-            .any(|text| text.0 == "Circuit [P]"));
-        app.world_mut()
-            .resource_mut::<ObserverSession>()
-            .organizer_enabled = true;
-        app.update();
-        let world = app.world_mut();
-        let labels: Vec<_> = world
-            .query::<&Text>()
-            .iter(world)
-            .filter(|text| text.0 == "Circuit [P]" || text.0 == "Evidence [P]")
-            .map(|text| text.0.clone())
-            .collect();
-        assert_eq!(labels, ["Evidence [P]"]);
-    }
     use crate::navigation::Workspace;
     use crate::observer::SessionPhase;
     use crate::observer_progress::OperationProgress;

@@ -128,8 +128,9 @@ pub(crate) enum OrganizerFeedback {
 #[derive(Event)]
 pub(crate) struct OrganizerActionRequested(pub OrganizerAction);
 
+/// Asks for the workplaces as the organization knows them.
 #[derive(Event)]
-pub(crate) struct OrganizerEvidenceRequested;
+pub(crate) struct KnownWorkplacesRequested;
 
 #[derive(Event)]
 pub(crate) struct OrganizerArchiveRequested {
@@ -1995,35 +1996,46 @@ fn change_evidence(
     }
 }
 
-/// The shell state that opening the evidence reader changes.
+/// The shell state that opening the known workplaces changes.
 #[derive(SystemParam)]
-struct EvidenceShell<'w> {
+struct WorkplacesShell<'w> {
     position: Navigation<'w>,
     navigate: MessageWriter<'w, Navigate>,
+    history: Option<ResMut<'w, NavigationHistory>>,
 }
 
-fn open_evidence(
-    _event: On<OrganizerEvidenceRequested>,
+/// Opens the workplaces as the organization knows them: the county's, with what it knows of each
+/// (ADR360). An organization that knows of none gets the production view, which says so.
+fn open_known_workplaces(
+    _event: On<KnownWorkplacesRequested>,
     mut client: ResMut<OrganizerClient>,
     focus: Res<InputFocus>,
     mut session: ResMut<ObserverSession>,
-    mut shell: EvidenceShell,
-    mut navigation: Option<ResMut<NavigationHistory>>,
+    mut shell: WorkplacesShell,
 ) {
-    if session.organizer_enabled && !shell.position.touring() {
+    if shell.position.touring() {
+        return;
+    }
+    if shell.position.world_live() {
+        shell.navigate.write(Navigate::ClosePopover);
+    }
+    let mut reach = Reach::from(&shell.position);
+    if super::organize_sites::has_entry(&client, &session) {
         session.pause_playback();
-        if shell.position.world_live() {
-            shell.navigate.write(Navigate::ClosePopover);
-        }
-        client.return_focus = focus.get();
-        // Only a game has a workspace. From the title, an organizer campaign opens in its own.
-        let mut reach = Reach::from(&shell.position);
-        reach.inspect(OrganizerInspector::Evidence);
-        reach.ask(&mut shell.navigate);
-        client.open_evidence_reports(session.viewed_tick);
-        if let Some(navigation) = navigation.as_deref_mut() {
-            navigation.accepted();
-        }
+        let period = session.viewed_tick;
+        inspect(
+            &mut client,
+            &mut reach,
+            &focus,
+            OrganizerInspector::OrganizeSites,
+            period,
+        );
+    } else {
+        reach.enter(Workspace::Production);
+    }
+    reach.ask(&mut shell.navigate);
+    if let Some(history) = shell.history.as_deref_mut() {
+        history.accepted();
     }
 }
 
@@ -2573,12 +2585,7 @@ pub(super) fn install(app: &mut App) {
         .add_observer(requested)
         .add_observer(keyboard_button)
         .add_observer(notes_input)
-        .add_observer(open_evidence);
-}
-
-#[cfg(test)]
-pub(crate) fn install_evidence_observer_for_test(app: &mut App) {
-    app.add_message::<Navigate>().add_observer(open_evidence);
+        .add_observer(open_known_workplaces);
 }
 
 #[cfg(test)]

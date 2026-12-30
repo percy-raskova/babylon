@@ -2170,9 +2170,6 @@ fn presentation_applied(pending: &Pending, s: &Situation) -> bool {
             Action::Play => s.session.playing,
             Action::Speed => true,
             Action::World => s.position.workspace() == Some(Workspace::Map),
-            Action::Circuit if s.session.organizer_enabled => {
-                s.position.inspector() == OrganizerInspector::Evidence
-            }
             Action::Circuit => s.position.workspace() == Some(Workspace::Production),
             Action::Flow => s.navigation.as_ref().is_some_and(|nav| {
                 s.position.shows_readings() && nav.reading_section == ProductionReadingSection::Flow
@@ -5425,7 +5422,6 @@ mod tests {
             );
         let (_runtime_requests, _runtime_responses) =
             crate::observer_io::tests::install_pending_command_fixture(&mut app);
-        support::show(&mut app, Place::entering(Workspace::Map));
         {
             let mut client = app.world_mut().resource_mut::<OrganizerClient>();
             let view = client.view.as_mut().expect("view");
@@ -5462,7 +5458,7 @@ mod tests {
                 capture_dir: None,
             },
         );
-        let action = Action::Circuit;
+        let action = Action::InspectEvidence;
         let input = pending(
             app.world().resource::<ObserverSession>(),
             app.world().resource::<OrganizerClient>(),

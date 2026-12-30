@@ -3942,10 +3942,12 @@ fn typing_key(app: &mut App, window: Entity, key_code: KeyCode, text: &str) {
 }
 
 #[test]
-fn focused_organizer_circuit_shortcut_opens_earned_evidence_and_restores_draft_focus() {
-    let (mut app, window, focus, draft) = focused_organizer(false);
+fn the_reports_open_over_a_card_in_focus_and_give_it_back_its_focus() {
+    let (mut app, _, focus, draft) = focused_organizer(false);
     app.world_mut().resource_mut::<ObserverSession>().playing = true;
-    typing_key(&mut app, window, KeyCode::KeyP, "p");
+    app.world_mut()
+        .write_message(OrganizerAction::Inspect(OrganizerInspector::Evidence));
+    app.update();
     assert!(!app.world().resource::<ObserverSession>().playing);
     let client = app.world().resource::<OrganizerClient>();
     assert_eq!(

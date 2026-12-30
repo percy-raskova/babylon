@@ -638,6 +638,9 @@ pub(crate) fn orbit_input(
     }
 }
 
+/// The words of the buttons that open the workplaces. They name the key, so the button is also the hint for it.
+pub(crate) const OPEN_LABEL: &str = "Work [P]";
+
 type ReceiptFocusTargets = Or<(With<CustomerControl>, With<ProductionDetails>)>;
 
 #[derive(SystemParam)]
@@ -681,6 +684,15 @@ pub(crate) fn inputs(
             );
         }
     }
+    // The keys that open a workspace work with a button in focus too; a text field keeps its letters.
+    for (key, command) in [
+        (KeyCode::KeyP, ProductionCommand::Open),
+        (KeyCode::KeyM, ProductionCommand::Map),
+    ] {
+        if !claim.as_ref().is_some_and(|claim| claim.claimed(key)) && keys.just_pressed(key) {
+            events.write(command);
+        }
+    }
     if claim
         .as_ref()
         .is_some_and(|claim| claim.blocks_world_shortcuts())
@@ -712,17 +724,8 @@ pub(crate) fn inputs(
     {
         events.write(ProductionCommand::Map);
     }
-    for (key, command) in [
-        (KeyCode::KeyP, ProductionCommand::Open),
-        (KeyCode::KeyM, ProductionCommand::Map),
-        (KeyCode::Backspace, ProductionCommand::Back),
-    ] {
-        if key == KeyCode::KeyP && position.workspace() == Some(Workspace::Organizer) {
-            continue; // The organizer shell opens its earned workplace evidence.
-        }
-        if keys.just_pressed(key) {
-            events.write(command);
-        }
+    if keys.just_pressed(KeyCode::Backspace) {
+        events.write(ProductionCommand::Back);
     }
     if position.workspace() == Some(Workspace::Production) && keys.just_pressed(KeyCode::KeyV) {
         events.write(ProductionCommand::Flat);

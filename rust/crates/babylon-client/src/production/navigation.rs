@@ -424,8 +424,12 @@ pub(crate) fn navigate(
         if !scene.position.world_takes_input() {
             continue;
         }
-        if observation.state.organizer_enabled && matches!(event, ProductionCommand::Open) {
-            commands.trigger(crate::organizer::ui::OrganizerEvidenceRequested);
+        // The organization knows its workplaces by a page of its own. This view stands on the books.
+        if matches!(event, ProductionCommand::Open)
+            && observation.state.organizer_enabled
+            && scene.position.perspective() != Perspective::FullObserver
+        {
+            commands.trigger(crate::organizer::ui::KnownWorkplacesRequested);
             continue;
         }
         let available =

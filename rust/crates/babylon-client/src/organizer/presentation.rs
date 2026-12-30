@@ -2359,6 +2359,18 @@ fn collection_history(client: &OrganizerClient, view: &OrganizerView, period: u6
     text
 }
 
+/// The notice of the hearing of the viewed period.
+fn hearing_text(client: &OrganizerClient, session: &ObserverSession) -> String {
+    let historical = session.viewed_tick != session.durable_tick;
+    client.view.as_ref().map_or_else(String::new, |view| {
+        if super::hearing::has_entry(client, session) {
+            super::hearing::notice(view, session.viewed_tick, !historical)
+        } else {
+            "No hearing record is available for this period.".into()
+        }
+    })
+}
+
 /// The open inspector's title and body for the viewed period.
 pub(super) fn inspector_text(
     client: &OrganizerClient,
@@ -2432,14 +2444,7 @@ pub(super) fn inspector_text(
         inspector_body = super::contact::reading(client, session);
     }
     if open == OrganizerInspector::Hearing {
-        let historical = session.viewed_tick != session.durable_tick;
-        inspector_body = client.view.as_ref().map_or_else(String::new, |view| {
-            if super::hearing::has_entry(client, session) {
-                super::hearing::notice(view, session.viewed_tick, !historical)
-            } else {
-                "No hearing record is available for this period.".into()
-            }
-        });
+        inspector_body = hearing_text(client, session);
     }
     if open == OrganizerInspector::Relationships {
         if let Some((OrganizerBodyDisclosure::Partial(_), body_scope)) = client.body_for(session) {

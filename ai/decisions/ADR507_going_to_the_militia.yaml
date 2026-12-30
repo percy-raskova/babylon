@@ -18,7 +18,7 @@ ADR507_going_to_the_militia:
     - ADR481 (what the militia is, does and loses), ADR208 R1 (one faction machinery).
   amends:
     - 'ADR481: a militia beaten to nobody no longer always starts again the period after (R7).'
-    - 'ADR481 M7: the one in four and the one period are the campaign''s to set, in the `[nations]` table.'
+    - 'ADR481 M7: the one in four and the one period are the campaign''s to set, in the `[pace]` table.'
   context: |
     ADR481's militia comes for the movement and the movement meets it. The page
     the Director approved also lets the movement go to it, and says that picking
@@ -39,7 +39,9 @@ ADR507_going_to_the_militia:
     movement those who can't get away, and closes nothing.
 
     R4. The county hears that the movement picked it: a story card on Word,
-    solid, and heavy for an organization that keeps picking fights.
+    solid, and heavy for an organization that keeps picking fights. It lies on
+    top of the six cards the militia draws, as the police's file does (ADR504),
+    so the militia's own people never crowd it out.
 
     R5. It proves nothing about what the movement provides, and it counts toward
     the five fights in ten periods that turn the county against the movement.
@@ -47,7 +49,7 @@ ADR507_going_to_the_militia:
 
     R6. How many of those beaten leave, and how long the rest stay off the
     street, are `militia_leaves_one_in` and `militia_out_periods` in the
-    campaign's `[nations]` table, where a mod can change them.
+    campaign's `[pace]` table, where a mod can change them.
 
     R7. A militia breaks up when it loses two fights, the second at most three
     periods after the first, with fewer than twelve people left as that period
@@ -66,6 +68,11 @@ ADR507_going_to_the_militia:
     R9. The player is told. After a win, the news says by when one more breaks it
     up and with how few left. The fight's table says it before a hand is played.
     When it has broken up, the news says until when no other forms.
+    R10. A fight with the militia is a street fight, whoever picked it, so it
+    goes on the police file and brings officers from outside the city to the
+    movement's fights with the State for a year (ADR504). It counts as the
+    struggle in a learner's year (ADR503). The fight's table says that it goes on
+    file.
   consequences:
     - >-
       Going to it every period keeps it at one person and costs everything else:
@@ -102,8 +109,8 @@ ADR507_going_to_the_militia:
       whoever still holds the settler offer. Meeting those people is what stops
       that.
   not_built_yet: |
-    The fight on the police file (with ADR504), who stood together in it (with the
-    levels), and ties cut or made by it.
+    Who stood together in it (with the count of shared acts that ADR426 L6 waits
+    for), and ties cut or made by it.
   alternatives:
     - >-
       It never breaks up, as first built: its founder can't be beaten and signs

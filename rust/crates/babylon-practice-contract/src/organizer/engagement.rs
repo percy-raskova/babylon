@@ -34,17 +34,16 @@ use crate::{
 /// The stream of the campaign seed an engagement's dice are drawn from.
 pub const ENGAGEMENT_RNG_DOMAIN: &str = "organizer/engagement";
 
-/// The periods a force's reserve stays spent after the State commits it to an engagement: the
-/// period it was spent and the next.
+/// The periods officers whom the movement beat stay away for: the period of the fight and the next (ADR508). Officers
+/// who beat the movement are back at once.
 ///
-/// Designed (Amendment AO): a reserve that answers a call is out of the region until it has
-/// redeployed. It facilitates play (baiting the reserve and refusing battle buys the next period's
-/// fight without it, as the Contact design asks); it does not detract from realism (a tactical
-/// team that deployed is not on call the next day); a principled figure needs the force rosters
-/// the State's capture does not hold.
+/// Designed (Amendment AO), on the page the Director approved on 25 December 2026 ("Build it that way"). (1) Gameplay: a
+/// setback is something the movement wins, so losing on purpose no longer clears the street. (2) Realism: officers who
+/// were beaten back are not on call the next week. (3) Effort to principle: it needs the force rosters the State's
+/// capture does not hold.
 pub const ENGAGEMENT_RESERVE_RECOVERY_PERIODS: u64 = 2;
 
-/// The officers one force sent against the organization in one fight.
+/// The officers of one force whom the organization beat in one fight.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EngagementReserveSpent {
@@ -78,7 +77,7 @@ pub struct EngagementBook {
     /// window, oldest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fought: Vec<u64>,
-    /// The reserves the State spent against it that have not recovered, in force order.
+    /// The officers the organization beat who are still off the street, in force order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub reserves_spent: Vec<EngagementReserveSpent>,
     /// The first period the organization came through an engagement
@@ -211,14 +210,19 @@ impl OrganizerEngagementRecord {
         self.members_with(EngagementFate::Killed)
     }
 
-    /// The cards of officers `force` played in the engagement.
-    fn outside_cards_played(&self, force: ForceKind) -> u64 {
+    /// The cards of officers `force` played in the engagement: City PD's are patrols, and the others' are sent.
+    fn officer_cards_played(&self, force: ForceKind) -> u64 {
         let played = self
             .progress
             .iter()
             .flat_map(|progress| &progress.turns)
             .filter_map(|turn| turn.card.as_ref())
-            .filter(|card| card.kind == EngagementCardKind::Qrf && card.force == Some(force))
+            .filter(|card| {
+                matches!(
+                    card.kind,
+                    EngagementCardKind::Qrf | EngagementCardKind::Patrol
+                ) && card.force == Some(force)
+            })
             .count();
         u64::try_from(played).unwrap_or(u64::MAX)
     }
@@ -331,6 +335,25 @@ pub fn organizer_movement_deck(
     )
 }
 
+/// The cards of `force`'s officers still off the street in `period`, since the movement beat them (ADR508).
+fn cards_away(state: &OrganizerState, force: ForceKind, period: u64) -> u64 {
+    let beaten = state
+        .engagement
+        .as_ref()
+        .map_or(&[][..], |book| book.reserves_spent.as_slice());
+    beaten
+        .iter()
+        .filter(|row| {
+            row.force == force
+                && period
+                    < row
+                        .period
+                        .saturating_add(ENGAGEMENT_RESERVE_RECOVERY_PERIODS)
+        })
+        .map(|row| row.cards)
+        .sum()
+}
+
 /// The officers the forces above City PD can send in `period`, one card for each of the movement's `acts`, the
 /// fights and called strikes the file documents (ADR504 R3): the state police answer the first, the federal agents the second, and so on in turn, each
 /// less the cards still away from a fight of the last [`ENGAGEMENT_RESERVE_RECOVERY_PERIODS`] periods.
@@ -341,27 +364,11 @@ pub fn engagement_outside_forces(
     period: u64,
     acts: usize,
 ) -> Vec<EngagementOutsideForce> {
-    let spent = state
-        .engagement
-        .as_ref()
-        .map_or(&[][..], |book| book.reserves_spent.as_slice());
     let carried: Vec<(ForceKind, u64)> = [ForceKind::StatePolice, ForceKind::Federal]
         .into_iter()
         .filter_map(|kind| forces.get(kind).map(|force| (kind, force.positions)))
         .collect();
-    crate::outside_forces(&carried, acts, |kind| {
-        spent
-            .iter()
-            .filter(|row| {
-                row.force == kind
-                    && period
-                        < row
-                            .period
-                            .saturating_add(ENGAGEMENT_RESERVE_RECOVERY_PERIODS)
-            })
-            .map(|row| row.cards)
-            .sum()
-    })
+    crate::outside_forces(&carried, acts, |kind| cards_away(state, kind, period))
 }
 
 /// City PD's part of the State's side of a fight.
@@ -422,6 +429,7 @@ pub fn engagement_state_side(
         cases,
         outside: engagement_outside_forces(state, forces, period, acts.len()),
         paid_bps,
+        patrols_away: cards_away(state, ForceKind::CityPd, period),
         ultra_left: engagement_ultra_left(state, period),
         informants: if informant {
             state
@@ -573,8 +581,8 @@ impl OrganizationBook {
 /// Members killed leave the roster; members captured stay on it, held by City PD from the period's
 /// journal. The fight goes into the year of each member of the hand who is learning (ADR503). Each readiness card played uses [`ENGAGEMENT_READINESS_UNITS`] of the readiness at the
 /// site; a Word won raises readiness there as an act of agitation does, and a Word lost spends a
-/// card's worth more. Captured materiel joins the deck, and the reserves the State committed stay
-/// spent until they recover. The first engagement the organization comes through proves its
+/// card's worth more. Captured materiel joins the deck. Officers the organization beat, City PD's patrols among them,
+/// are off the street in the next period; officers who beat it are not (ADR508). The first engagement the organization comes through proves its
 /// provision from that period on. An aborted or refused engagement leaves the books as they were.
 ///
 /// # Errors
@@ -651,14 +659,26 @@ pub fn apply_engagement(
                 .period
                 .saturating_add(ENGAGEMENT_RESERVE_RECOVERY_PERIODS)
     });
-    for force in &result.reserves_spent {
-        engagement
-            .reserves_spent
-            .push(super::EngagementReserveSpent {
-                force: *force,
-                period: record.period,
-                cards: record.outside_cards_played(*force),
-            });
+    let beaten = record
+        .progress
+        .as_ref()
+        .is_some_and(EngagementProgress::beat_the_officers);
+    let forces = [
+        ForceKind::CityPd,
+        ForceKind::StatePolice,
+        ForceKind::Federal,
+    ];
+    for force in forces.into_iter().filter(|_| beaten) {
+        let cards = record.officer_cards_played(force);
+        if cards > 0 {
+            engagement
+                .reserves_spent
+                .push(super::EngagementReserveSpent {
+                    force,
+                    period: record.period,
+                    cards,
+                });
+        }
     }
     engagement.reserves_spent.sort();
     Ok(())

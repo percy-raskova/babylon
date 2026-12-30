@@ -7,7 +7,9 @@
 //! `BABYLON_TICK_PERIODS` periods, `PLAY_ODDS` the least chance in a hundred it fights at, `PLAY_FIGHT_FROM`, and `PLAY_SITE` the start of the
 //! identity of the one workplace it organizes at. `PLAY_AID` has it give local aid every that many periods. When the
 //! militia comes (ADR481) it does what the warning offers: it meets them where its guess of the odds is good enough, and
-//! keeps to its routine where it is not. `PLAY_SEED` starts another game, and `PLAY_HIRE` plays it without part of what
+//! keeps to its routine where it is not. Once one more win breaks the militia up, it goes and finishes it (ADR507).
+//! `PLAY_BRAWL` has it fight every period from that one on, the militia where there is somebody of it to find and the State
+//! where there isn't. `PLAY_VIEWS` is a folder for the organizer's view of each period. `PLAY_SEED` starts another game, and `PLAY_HIRE` plays it without part of what
 //! employers go by (ADR482): `alike`, `nation` or `record`.
 use std::cmp::{Ordering, Reverse};
 use std::fmt::Write as _;
@@ -24,11 +26,11 @@ use babylon_persistence::economic_catalog::{
 };
 use babylon_persistence::identity::CampaignId;
 use babylon_practice_contract::{
-    EngagementBook, EngagementLane, EngagementOutcome, EngagementResult, OrganizerAllocation,
-    OrganizerChoice, OrganizerCommand, OrganizerCommitment, OrganizerEngagement,
-    OrganizerHearingOffer, OrganizerInquiry, OrganizerMeetingOrder, OrganizerStrikeForecast,
-    OrganizerStrikeTerms, OrganizerView, TreeNodeId, ENGAGEMENT_HAND_MAX, ENGAGEMENT_PLAY_MAX,
-    ENGAGEMENT_UNUSED,
+    EngagementBook, EngagementLane, EngagementOutcome, EngagementResult, EngagementStateSide,
+    FactionChance, FactionTarget, OrganizerAllocation, OrganizerChoice, OrganizerCommand,
+    OrganizerCommitment, OrganizerEngagement, OrganizerHearingOffer, OrganizerInquiry,
+    OrganizerMeetingOrder, OrganizerStrikeForecast, OrganizerStrikeTerms, OrganizerView,
+    TreeNodeId, ENGAGEMENT_HAND_MAX, ENGAGEMENT_PLAY_MAX, ENGAGEMENT_UNUSED,
 };
 use babylon_tick::material_replay::MaterialReplaySession;
 use babylon_tick::material_world::{self, EngagementOffer, PlaceMoves, StrikeForecastReceipts};
@@ -138,6 +140,7 @@ fn already_won(view: &OrganizerView, workplace: OrganizerStrikeTerms) -> bool {
 /// the player's own and never the period's. With the chance in a hundred that the fight ends as `good` says.
 fn best_hand(
     offer: &EngagementOffer,
+    side: &EngagementStateSide,
     good: fn(&EngagementResult) -> bool,
 ) -> Option<(u32, OrganizerEngagement)> {
     let deck = &offer.deck;
@@ -176,14 +179,17 @@ fn best_hand(
                     hand: picked,
                     plays: [ENGAGEMENT_UNUSED; ENGAGEMENT_PLAY_MAX],
                     auto: true,
-                    seeks_faction: false,
+                    seeks_faction: side
+                        .faction
+                        .as_ref()
+                        .is_some_and(|faction| faction.target == FactionTarget::Sought),
                 };
                 // Use the disclosed file and the patrols answering this hand's cadre.
                 // Guess with independent dice, never the period's key.
                 let mut setup = babylon_practice_contract::engagement_setup(
                     &engagement,
                     deck,
-                    &offer.state,
+                    side,
                     [0x5a; 32],
                 )
                 .expect("the hand names distinct cards from this offer");
@@ -337,6 +343,9 @@ type Wish = (OrganizerChoice, &'static str);
 const HEARING: &str = "the hearing";
 const FIGHT: &str = "a fight";
 const MILITIA: &str = "meet the militia";
+const FINISH: &str = "go to the militia";
+/// Whom a brawler goes at when the militia can't be found.
+const BRAWL: &str = "brawl with the State";
 
 #[derive(Default)]
 struct Player {
@@ -350,6 +359,7 @@ impl Player {
     /// What the player would do next, best first, with why.
     fn wishes(&mut self, live: &Live, view: &OrganizerView) -> Vec<Wish> {
         let mut wishes = Vec::new();
+        let brawls = env::<u64>("PLAY_BRAWL").is_some_and(|from| view.period + 1 >= from);
         if view
             .faction
             .as_ref()
@@ -360,6 +370,16 @@ impl Player {
                 OrganizerChoice::Hold,
                 "keep to the routine, for the militia",
             ));
+        } else if brawls
+            || view
+                .faction
+                .as_ref()
+                .is_some_and(|notice| notice.close.is_some())
+        {
+            wishes.extend(self.seek(live, view, brawls));
+        }
+        if brawls {
+            wishes.extend(self.meet(live, view).map(|choice| (choice, BRAWL)));
         }
         if env::<u64>("PLAY_AID").is_some_and(|every| view.period.is_multiple_of(every)) {
             wishes.push((OrganizerChoice::LocalAid, "local aid"));
@@ -422,12 +442,29 @@ impl Player {
         } else {
             EngagementResult::came_through
         };
-        let (odds, engagement) = best_hand(&offer, good)?;
+        let (odds, engagement) = best_hand(&offer, &offer.state, good)?;
         self.odds = odds;
         if odds < env("PLAY_ODDS").unwrap_or(20) {
             return None;
         }
         Some(OrganizerChoice::Engage(engagement))
+    }
+
+    /// The hand it would go to the militia with (ADR507): a brawler whenever there is somebody to find, and anyone else
+    /// once one more win breaks it up.
+    fn seek(&mut self, live: &Live, view: &OrganizerView, brawls: bool) -> Option<Wish> {
+        let site = view.agitation?.workplace_cell;
+        let offer = live.engagement_offer(site).ok()??;
+        let faction = offer.sought.clone()?;
+        if !brawls && faction.chance == FactionChance::Thins {
+            return None;
+        }
+        let mut side = offer.state.clone();
+        side.faction = Some(faction);
+        let (odds, engagement) = best_hand(&offer, &side, held_the_street)?;
+        self.odds = odds;
+        (odds >= env("PLAY_ODDS").unwrap_or(20))
+            .then_some((OrganizerChoice::Engage(engagement), FINISH))
     }
 
     /// A fight, where the movement has not proven itself and the player's own guess of the odds is good enough.
@@ -589,6 +626,56 @@ fn militia_line(live: &Live) -> String {
     )
 }
 
+/// A fight of the period: whom with, how it ended and what it cost, and what City PD's file and the officers off the street
+/// make of the next one. Nothing in a period without either.
+fn fight_lines(live: &Live, view: &OrganizerView) -> Vec<String> {
+    let journal = live.material().organizer_journal().expect("the organizer");
+    let mut lines = Vec::new();
+    if let Some(record) = journal
+        .latest()
+        .and_then(|entries| entries.engagement.as_ref())
+    {
+        let hand: Vec<_> = record
+            .hand
+            .iter()
+            .map(|card| (card.kind, card.people))
+            .collect();
+        lines.push(format!(
+            "FIGHT with {:?}: {} | hand {hand:?} | taken {}, hurt {}, killed {}",
+            record.faction,
+            record.result().map_or_else(
+                || format!("refused {:?}", record.refusal),
+                |result| format!(
+                    "{:?}, word {:?}, came through {}",
+                    result.outcome,
+                    result.word,
+                    result.came_through()
+                )
+            ),
+            record.captured_members().len(),
+            record.members_beaten().len(),
+            record.killed_members().len(),
+        ));
+    }
+    let offer = view
+        .agitation
+        .and_then(|notice| live.engagement_offer(notice.workplace_cell).ok().flatten());
+    if let Some(offer) = offer {
+        let acts = offer.state.cases.iter().filter(|case| case.brings_officers);
+        lines.push(format!(
+            "STREET next: {} on file, {} of them fights or strikes, {} patrols off the street, outside {:?}, police paid {}, ultra-left {}, militia to find {:?}",
+            offer.state.cases.len(),
+            acts.count(),
+            offer.state.patrols_away,
+            offer.state.outside,
+            offer.state.paid_bps,
+            offer.state.ultra_left,
+            offer.sought,
+        ));
+    }
+    lines
+}
+
 /// The game's sources. `PLAY_HIRE` leaves out what employers go by: `alike` all of it, `nation` the record and
 /// `record` the nation (ADR482).
 fn game_input() -> EconomicCatalogInput {
@@ -729,6 +816,13 @@ fn a_newcomer_plays_the_first_year() {
             at.elapsed().as_secs_f64()
         ));
         say(&militia_line(&live));
+        for line in fight_lines(&live, &after) {
+            say(&line);
+        }
+        if let Some(folder) = env::<String>("PLAY_VIEWS") {
+            let text = serde_json::to_string(&after).expect("the view as text");
+            std::fs::write(format!("{folder}/{period}.json"), text).expect("the view is written");
+        }
         say(&format!("JOBS {period}: {at_work} at work in the counties"));
         for line in hiring_lines(&live) {
             say(&line);

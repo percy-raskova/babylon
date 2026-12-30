@@ -338,6 +338,14 @@ pub(super) fn state_words(offer: &OrganizerEngagementOffer) -> String {
             100 - unpaid
         );
     }
+    if state.patrols_away > 0 {
+        let _ = write!(
+            text,
+            "\n{} of City PD that we beat {} off the street this period.",
+            counted(state.patrols_away, "patrol"),
+            if state.patrols_away == 1 { "is" } else { "are" }
+        );
+    }
     if let Some(faction) = &offer.sought {
         text.push('\n');
         text.push_str(&super::militia::to_be_found(faction));
@@ -360,6 +368,11 @@ const fn force_words(force: ForceKind) -> &'static str {
 
 /// What City PD holds on us, the latest first, and the last period each thing counts (ADR504 R1).
 pub(super) fn file_words(offer: &OrganizerEngagementOffer) -> Vec<String> {
+    if offer.state.faction.is_some() {
+        return vec![
+            "It is a street fight all the same, and it goes on our police file. For a year it brings officers from outside the city to our fights with the State.".into(),
+        ];
+    }
     let mut cases = offer.state.cases.clone();
     cases.sort_by_key(|case| (std::cmp::Reverse(case.observed_period), case.case_id));
     if cases.is_empty() {
@@ -383,7 +396,7 @@ pub(super) fn file_words(offer: &OrganizerEngagementOffer) -> Vec<String> {
     };
     let mut lines = vec![format!("On our file: {acts}. {who_comes}")];
     if answered > 0 && offer.state.outside.is_empty() {
-        lines.push("Those officers are still away from the last fight.".into());
+        lines.push("We beat those officers in the last fight, and they are off the street.".into());
     }
     lines.extend(cases.iter().map(|case| {
         let what = match (case.brings_officers, case.observed_receipt) {
@@ -886,6 +899,7 @@ pub(super) fn dealt(period: u64, site: u64) -> OrganizerEngagementOffer {
             cases: Vec::new(),
             outside: Vec::new(),
             paid_bps: ENGAGEMENT_PAID_WHOLE_BPS,
+            patrols_away: 0,
             ultra_left: false,
             informants: Vec::new(),
             faction: None,
@@ -981,6 +995,20 @@ mod tests {
         next.period = 5;
         table.follow(Some(&mut next.clone()));
         assert_eq!(table.hand, Vec::<u8>::new());
+    }
+
+    /// Beating City PD's patrols shows on the next table: fewer officers, and why.
+    #[test]
+    fn the_table_says_which_patrols_we_beat_are_off_the_street() {
+        let mut offer = offer();
+        assert!(!state_words(&offer).contains("off the street"));
+        offer.state.patrols_away = 2;
+        let words = state_words(&offer);
+        assert!(words.contains("2 officers of City PD"), "{words}");
+        assert!(
+            words.contains("2 patrols of City PD that we beat are off the street this period."),
+            "{words}"
+        );
     }
 
     /// The news of a fight says first who held the street, then how the county reads it and what it cost.

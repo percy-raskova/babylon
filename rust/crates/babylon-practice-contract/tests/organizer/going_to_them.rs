@@ -5,12 +5,12 @@ use std::collections::BTreeSet;
 use babylon_practice_contract::{
     apply_engagement, close_faction, engagement_against, engagement_state_side, faction_chance,
     faction_side, fight_engagement, initial_organizer_state, organizer_alone,
-    organizer_movement_deck, preview_organizer, sought_side, state_deck, validate_organizer_config,
-    EngagementCardKind, EngagementStrength, FactionAct, FactionAttackEnd, FactionAttackRecord,
-    FactionBeaten, FactionBook, FactionChance, FactionCrew, FactionPlan, FactionTarget, MemberRole,
-    OrganizationMember, OrganizerChoice, OrganizerConfig, OrganizerEngagement,
-    OrganizerPeriodJournalEntries, OrganizerRefusal, OrganizerState, StateForces,
-    ENGAGEMENT_ULTRA_LEFT_ATTACKS,
+    organizer_movement_deck, preview_organizer, sought_side, state_deck, state_on_top,
+    validate_organizer_config, EngagementCard, EngagementCardKind, EngagementStrength, FactionAct,
+    FactionAttackEnd, FactionAttackRecord, FactionBeaten, FactionBook, FactionChance, FactionCrew,
+    FactionPlan, FactionTarget, MemberRole, OrganizationMember, OrganizerChoice, OrganizerConfig,
+    OrganizerEngagement, OrganizerPeriodJournalEntries, OrganizerRefusal, OrganizerState,
+    StateForces, ENGAGEMENT_PAID_WHOLE_BPS, ENGAGEMENT_ULTRA_LEFT_ATTACKS,
 };
 
 use super::faction::{coming, config, end, entries, ground, place, site, FOOD};
@@ -65,7 +65,15 @@ fn go(
     let period = state.period + 1;
     let deck = organizer_movement_deck(config, state, site(), None, &BTreeSet::new());
     let engagement = engagement(state, true);
-    let side = engagement_state_side(None, state, &StateForces::default(), period, false, None);
+    let side = engagement_state_side(
+        None,
+        ENGAGEMENT_PAID_WHOLE_BPS,
+        state,
+        &StateForces::default(),
+        period,
+        false,
+        None,
+    );
     let side = engagement_against(&engagement, state, side);
     let record = fight_engagement(&engagement, &deck, &side, [key; 32], period);
     assert_eq!(record.faction, Some(FactionTarget::Sought));
@@ -191,11 +199,22 @@ fn the_county_hears_that_we_picked_it_and_harder_where_we_keep_picking_it() {
     let story = |fought: Vec<u64>, book| {
         let mut state = with_cadre(4, book);
         state.engagement.get_or_insert_default().fought = fought;
-        let side = engagement_state_side(None, &state, &StateForces::default(), 5, false, None);
+        let side = engagement_state_side(
+            None,
+            ENGAGEMENT_PAID_WHOLE_BPS,
+            &state,
+            &StateForces::default(),
+            5,
+            false,
+            None,
+        );
         let side = engagement_against(&engagement(&state, true), &state, side);
-        state_deck(&side)
+        let told = |card: &&EngagementCard| card.kind == EngagementCardKind::Narrative;
+        assert_eq!(state_deck(&side).iter().filter(told).count(), 0);
+        // It lies on top of what they draw, so no card of theirs crowds it out.
+        state_on_top(&side, 0)
             .iter()
-            .filter(|card| card.kind == EngagementCardKind::Narrative)
+            .filter(told)
             .map(|card| card.strength)
             .collect::<Vec<_>>()
     };

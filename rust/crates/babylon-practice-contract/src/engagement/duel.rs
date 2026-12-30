@@ -300,6 +300,14 @@ impl EngagementProgress {
         }
     }
 
+    /// Whether the movement beat the State's officers on the street: Contact is where the two meet by force.
+    #[must_use]
+    pub fn beat_the_officers(&self) -> bool {
+        self.rounds
+            .iter()
+            .any(|(round, won)| *round == EngagementRound::Contact && *won)
+    }
+
     /// The cards on the table, by side and lane, in the order they were played.
     pub fn table(
         &self,

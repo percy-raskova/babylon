@@ -85,7 +85,7 @@ pub(crate) fn vote_of(
 /// The county's vote at the close of `next`'s period, as the act that is its news at `ordinal` and the body it cites.
 ///
 /// # Errors
-/// As [`vote_of`]; the event schema's refusal.
+/// `Arithmetic` for a year that does not fit; the event schema's refusal.
 pub fn county_budget_period_event(
     opening: &MaterialWorldRegister,
     next: &MaterialWorldRegister,

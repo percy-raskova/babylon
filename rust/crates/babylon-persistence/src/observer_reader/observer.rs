@@ -47,8 +47,8 @@ pub const OBSERVER_DSN_ENV: &str = "BABYLON_OBSERVER_DSN";
 
 pub const OBSERVER_ROLE_NAME: &str = "babylon_observer";
 
-// Every read of a period uses the runtime query budget after the catalog's authority checks, which keep their five
-// seconds. The player's own read had five seconds too, and on a busy computer the wait between two of its queries went
+// Every read of a period uses the runtime query budget after the catalog's authority checks, which have half a
+// minute. The player's own read had five seconds, and on a busy computer the wait between two of its queries went
 // past them: the database closed the connection and the game stopped.
 pub(crate) const MATERIAL_READ_TRANSACTION_OPTIONS: &str =
     "SET LOCAL statement_timeout = '120s'; SET LOCAL idle_in_transaction_session_timeout = '120s'";

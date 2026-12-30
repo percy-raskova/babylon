@@ -391,9 +391,17 @@ fn begin_install(client: &mut Client) -> Result<Transaction<'_>, CurrentSchemaEr
     let row = tx
         .query_one(WRITE_SETTINGS_SQL, &[])
         .map_err(|error| database(CurrentSchemaOperation::VerifySettings, &error))?;
-    for (index, expected) in ["serializable", "off", "pg_catalog", "on", "5s", "5s", "5s"]
-        .iter()
-        .enumerate()
+    for (index, expected) in [
+        "serializable",
+        "off",
+        "pg_catalog",
+        "on",
+        "30s",
+        "5s",
+        "30s",
+    ]
+    .iter()
+    .enumerate()
     {
         let actual: String = row
             .try_get(index)

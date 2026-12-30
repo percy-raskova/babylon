@@ -131,9 +131,31 @@ fn the_landlord_nearest_to_giving_way_stands_first_and_a_strike_before_all() {
 }
 
 /// A strike that was just called shows in no figure until the next collection. The board says it all the same, and the
-/// card doesn't offer to call it twice.
+/// card doesn't offer to call it twice. The call was the last period's order, so this period's may still go to the
+/// tenants, and to their doors where the court has ordered someone out.
 #[test]
 fn a_strike_just_called_is_said_and_not_offered_again() {
+    let after_the_call = |called: OrganizerLandlord| {
+        let shown = board_after(
+            &[2],
+            vec![called],
+            Some(OrganizerChoice::CallRentStrike { landlord: 2 }),
+        );
+        orders(&shown.cards[0])
+    };
+    let (meet, doors) = (
+        choose(OrganizerChoice::MeetTenants { landlord: 2 }),
+        choose(OrganizerChoice::StandAtDoors { at: 2 }),
+    );
+    assert_eq!(after_the_call(figures(2, 22, Some(22))), [meet, doors]);
+    let nobody_behind = OrganizerLandlord {
+        behind: 0,
+        filed: 0,
+        ordered: 0,
+        ..figures(2, 22, Some(22))
+    };
+    assert_eq!(after_the_call(nobody_behind), [meet]);
+
     let shown = board_after(
         &[2, 3],
         vec![figures(3, 0, Some(22)), figures(2, 22, Some(22))],
@@ -149,10 +171,7 @@ fn a_strike_just_called_is_said_and_not_offered_again() {
     assert!(called
         .words()
         .contains("A rent strike is called. Its homes put their rent aside from this period on."));
-    assert_eq!(
-        orders(called),
-        [choose(OrganizerChoice::MeetTenants { landlord: 2 })]
-    );
+    assert_eq!(orders(called), [meet, doors], "and no second call");
     assert!(!other.words().contains("A rent strike is called."));
 }
 

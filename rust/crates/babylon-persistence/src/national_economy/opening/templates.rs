@@ -174,7 +174,6 @@ pub(super) fn market_clearing(policy: &NationalGamePolicy) -> Result<Option<Mark
         public_budgets_spend_idle_cash: false,
         restart_reads_every_supplier: false,
         restart_counts_orders_and_idle_machines: false,
-        company_restart_return_bps: None,
         restart_prices_unoffered_input_free: false,
         owners_put_in_wages: false,
         equipment_on_order_at_opening: false,
@@ -208,7 +207,6 @@ pub(super) fn market_clearing(policy: &NationalGamePolicy) -> Result<Option<Mark
     };
     if policy.economy_adjustment {
         super::adjusted::adjust_market_clearing(&mut clearing);
-        clearing.company_restart_return_bps = policy.company_restart_return_bps;
     }
     clearing.growth_out_of_surplus = policy.growth;
     clearing.bills_between_businesses = policy.credit.bills;

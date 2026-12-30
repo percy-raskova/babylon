@@ -53,10 +53,6 @@ pub(super) fn reads_as_the_save_does(
             save.site_money_use_for_frame(campaign, period, site, foundation, tick_hash)
         );
         assert_eq!(
-            saved.site_company_hold_for_frame(campaign, period, site, foundation, tick_hash),
-            save.site_company_hold_for_frame(campaign, period, site, foundation, tick_hash)
-        );
-        assert_eq!(
             saved.site_company_decision_for_frame(campaign, period, site, foundation, tick_hash),
             save.site_company_decision_for_frame(campaign, period, site, foundation, tick_hash)
         );

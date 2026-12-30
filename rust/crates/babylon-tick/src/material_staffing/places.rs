@@ -11,16 +11,14 @@ use super::{
     MaterialStaffingError, StaffingComposition, StaffingEffectContext, StaffingEffects,
     EMPLOYED_POPULATION, PREVIOUS_UNRETAINED_HOURS, RESERVE_POPULATION, STAFFING_COMPOSITION_ID,
 };
-use crate::company_graph::{self, RESTART_DOLLARS, RESTART_PLANTS};
 use babylon_bsl::causal_contract::{self, EvidenceClass, RuleContract, RuleRole};
 use babylon_bsl::structural_verbs::{EffectExecutor, PendingWrite};
 use babylon_bsl::types::{BslType, FieldKind};
 use babylon_bsl::write_log::CollectingWriteLog;
 use babylon_graph::substrate::{GraphSubstrate, NodeId};
 use babylon_material_circuit::{
-    ClosedMaterialPeriod, CompanyId, CompanyPayoutPolicy, MaterialCatalog, PlaceStaffing,
-    PoolMembers, RestartAsk, SiteId, StaffingMemberReceipt, StopHold, UnitId, WorkplaceStanding,
-    WorkplaceStandingRow,
+    ClosedMaterialPeriod, MaterialCatalog, PlaceStaffing, PoolMembers, SiteId,
+    StaffingMemberReceipt, StopHold, UnitId, WorkplaceStanding, WorkplaceStandingRow,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -49,78 +47,7 @@ fn validate_standing_fields(
     Ok(())
 }
 
-/// The companies whose nodes keep what their stopped plants asked of them (ADR464): every company of a world that has
-/// them hold money back, else none.
-#[must_use]
-pub fn companies_asked(catalog: &MaterialCatalog) -> &[CompanyPayoutPolicy] {
-    let hold_back = catalog
-        .market_clearing
-        .as_ref()
-        .is_some_and(|policy| policy.company_restart_return_bps.is_some());
-    if hold_back {
-        &catalog.company_payouts
-    } else {
-        &[]
-    }
-}
-
-/// The node of each company, in the order given.
-fn company_nodes(
-    graph: &impl GraphSubstrate,
-    context: StaffingEffectContext<'_>,
-    companies: &[CompanyPayoutPolicy],
-) -> Result<Vec<(CompanyId, NodeId)>, MaterialStaffingError> {
-    let scope = context.resolver.scenario_scope();
-    companies
-        .iter()
-        .map(|row| {
-            let key = company_graph::company_key(scope, row.company);
-            Ok((
-                row.company,
-                composition::resolve_node(graph, context, &key, "ORGANIZATION")?,
-            ))
-        })
-        .collect()
-}
-
-/// What the stopped plants of each company asked of it at the last close, read from the companies' ORGANIZATION nodes (ADR464).
-fn read_asks(
-    graph: &impl GraphSubstrate,
-    context: StaffingEffectContext<'_>,
-    companies: &[CompanyPayoutPolicy],
-) -> Result<BTreeMap<CompanyId, RestartAsk>, MaterialStaffingError> {
-    company_nodes(graph, context, companies)?
-        .into_iter()
-        .map(|(company, node)| {
-            let ask = RestartAsk {
-                plants: composition::read_stock(graph, node, RESTART_PLANTS, &context)?,
-                dollars: composition::read_stock(graph, node, RESTART_DOLLARS, &context)?,
-            };
-            Ok((company, ask))
-        })
-        .collect()
-}
-
-/// The writes of what stopped plants asked of their companies at this close.
-fn ask_writes(
-    companies: &[(CompanyId, NodeId)],
-    asks: &BTreeMap<CompanyId, RestartAsk>,
-    writes: &mut Vec<PendingWrite>,
-) -> Result<(), MaterialStaffingError> {
-    for (company, node) in companies {
-        let ask = asks.get(company).copied().unwrap_or_default();
-        writes.push(composition::typed_write(*node, RESTART_PLANTS, ask.plants)?);
-        writes.push(composition::typed_write(
-            *node,
-            RESTART_DOLLARS,
-            ask.dollars,
-        )?);
-    }
-    Ok(())
-}
-
-/// What the stop rule remembers of every workplace, read from the BUSINESS nodes before the close, and what stopped
-/// plants asked of their companies (ADR464), from the companies' ORGANIZATION nodes.
+/// What the stop rule remembers of every workplace, read from the BUSINESS nodes before the close.
 ///
 /// A workplace the rule has not yet seen reads as free with nothing counted, which is the row the engine
 /// makes for it.
@@ -130,7 +57,6 @@ pub fn read_standing(
     graph: &impl GraphSubstrate,
     context: StaffingEffectContext<'_>,
     composition: &StaffingComposition,
-    companies: &[CompanyPayoutPolicy],
 ) -> Result<WorkplaceStanding, MaterialStaffingError> {
     validate_standing_fields(context)?;
     let mut rows = composition::reserved(composition.bindings().len())?;
@@ -148,9 +74,7 @@ pub fn read_standing(
             quiet_periods: composition::read_stock(graph, node, QUIET_PERIODS, &context)?,
         });
     }
-    let standing =
-        WorkplaceStanding::from_rows(rows).map_err(|_| MaterialStaffingError::Standing)?;
-    Ok(standing.with_restart_asks(read_asks(graph, context, companies)?))
+    WorkplaceStanding::from_rows(rows).map_err(|_| MaterialStaffingError::Standing)
 }
 
 /// Each pool's members, in the composition's order: by member id, which is the order the engine reads.
@@ -298,8 +222,6 @@ pub fn apply_place_staffing(
         workplaces.insert(receipt.binding().site_id(), opening.workplaces[index]);
     }
     standing_writes(&workplaces, &placed.standing, &mut pending)?;
-    let companies = company_nodes(graph, context, companies_asked(catalog))?;
-    ask_writes(&companies, placed.standing.restart_asks(), &mut pending)?;
     let mut log = CollectingWriteLog::new();
     log.records
         .try_reserve_exact(pending.len())

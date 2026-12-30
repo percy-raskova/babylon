@@ -37,7 +37,7 @@ use crate::{
 use crate::adjustment::{GoodsOfferReceipt, HiringBound, RestingPriceReceipt, StopRound};
 use crate::clearing::MarketTable;
 use crate::custom::SharedCustom;
-use crate::financial::{hold_back, FinancialClose, FoodAidClaim};
+use crate::financial::{FinancialClose, FoodAidClaim};
 use crate::inventory;
 use crate::inventory::InventoryLedger;
 use crate::orders::OrderedHours;
@@ -1917,8 +1917,6 @@ pub(crate) struct HouseholdSupportInputs<'a> {
     handling: &'a BTreeMap<SiteId, i128>,
     /// The places whose workplaces pay no owner elsewhere this period.
     kept_at: &'a [EconomicLocation],
-    /// What the rules remember from the last close: what stopped plants asked of their companies (ADR464).
-    standing: Option<&'a WorkplaceStanding>,
 }
 
 pub(crate) fn close_household_finance(
@@ -1962,11 +1960,10 @@ pub(crate) fn close_household_finance(
     )?;
     // Where the market policy asks, each workplace sets its fund for equipment aside before its owners are paid.
     crate::equipment::fund::set_aside(catalog, state, costs)?;
-    let asked = hold_back::asked(catalog, support.standing)?;
     finance.distribute(
         catalog,
         state,
-        (support.handling, support.kept_at, &asked),
+        (support.handling, support.kept_at),
         costs,
         money_transfers,
     )?;
@@ -2038,7 +2035,6 @@ fn close_support_parts(
     support: SupportInputs<'_>,
     portfolios: &mut CompanyInvestment,
     orders: Option<&PeriodOrders>,
-    standing: Option<&WorkplaceStanding>,
 ) -> Result<SupportClose, MaterialCircuitError> {
     let (aid_inputs, collection_inputs, agency_inputs, food_aid, homes, limits, grounds, kept_at) =
         support;
@@ -2118,7 +2114,6 @@ fn close_support_parts(
             agency: funded.agency.take(),
             handling: &handling,
             kept_at,
-            standing,
         },
     )?;
     Ok(SupportClose {
@@ -2392,8 +2387,7 @@ fn close_with_rules(
     let (previous, selections) = company;
     let (.., limits, _grounds, _kept_at) = support;
     let mut portfolios = CompanyInvestment::prepare(catalog, opening, previous, selections)?;
-    let mut close =
-        close_support_parts(catalog, opening, support, &mut portfolios, orders, standing)?;
+    let mut close = close_support_parts(catalog, opening, support, &mut portfolios, orders)?;
     let next_period = following_period(&close.state)?;
     let shut = crate::recurring::closed_ways::read(catalog, &close.state, limits);
     let invested = crate::equipment::invest(
@@ -2516,16 +2510,6 @@ fn close_with_rules(
     );
     // What each business did with its money, in the order of the equipment policies (ADR463).
     adjustments.extend(invested.uses.into_iter().map(AdjustmentReceipt::MoneyUse));
-    // What the companies held back for their stopped plants (ADR464); the restart writes what they took of it.
-    adjustments.extend(
-        close
-            .funded
-            .finance
-            .held_for_restarts
-            .iter()
-            .copied()
-            .map(AdjustmentReceipt::HeldForRestart),
-    );
     let mut transition = MaterialCircuitTransition {
         household_lifecycle,
         resident_workforce_attrition: Vec::new(),

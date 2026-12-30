@@ -16,7 +16,6 @@ use super::PREVIOUS_UNRETAINED_HOURS;
 use super::RESERVE_POPULATION;
 use super::STAFFING_COMPOSITION_ID;
 use super::STAFFING_FIELDS;
-use crate::company_graph;
 use babylon_bsl::causal_contract::{EvidenceClass, RuleRole};
 use babylon_bsl::identity_codec;
 use babylon_bsl::identity_codec::StableBslValue;
@@ -29,10 +28,9 @@ use babylon_graph::state_hash::CanonicalState;
 use babylon_graph::substrate::{GraphSubstrate, NodeId};
 use babylon_graph::working_copy::DetachedCopy;
 use babylon_material_circuit::{
-    CompanyId, CompanyPayoutPolicy, FinalDemandPrincipalId, HouseholdLifecycleReceipt, ProcessId,
-    ResidentAges, RestartAsk, SiteId, StaffingError, StaffingMemberBinding, StaffingMemberId,
-    StaffingPlace, StaffingPolicy, StaffingPoolBinding, StaffingPoolId, StaffingWorkRequest,
-    StaffingWorkSource, StopHold, UnitId,
+    FinalDemandPrincipalId, HouseholdLifecycleReceipt, ProcessId, ResidentAges, SiteId,
+    StaffingError, StaffingMemberBinding, StaffingMemberId, StaffingPlace, StaffingPolicy,
+    StaffingPoolBinding, StaffingPoolId, StaffingWorkRequest, StaffingWorkSource, StopHold, UnitId,
 };
 use std::collections::BTreeMap;
 
@@ -947,10 +945,7 @@ fn one_workplace_updates_two_resident_partitions_and_memory_without_duplicate_pe
 /// A fixture whose two workplaces declare what the stop rule remembers (PER-371). Workplace `a` is held, with
 /// three periods since it worked and two quiet ones; member `a` holds five people where four were captured.
 fn standing_fixture() -> Fixture {
-    fixture_from(STANDING_WORLD)
-}
-
-const STANDING_WORLD: &str = "(scenario staffing/fixture
+    let source = "(scenario staffing/fixture
           (deffield social-class/employed-population int extensive)
           (deffield social-class/reserve-population int extensive)
           (deffield business/previous-unretained-labor-hours int extensive)
@@ -964,8 +959,6 @@ const STANDING_WORLD: &str = "(scenario staffing/fixture
           (node b-workplace NodeType/BUSINESS (business/previous-unretained-labor-hours 160)
             (business/stop-hold 0) (business/periods-since-work 0) (business/quiet-periods 0))
           (node land NodeType/TERRITORY))";
-
-fn fixture_from(source: &str) -> Fixture {
     let mut graph = HypergraphStore::new();
     let scenario =
         scenario::load_scenario(source, &mut graph).expect("the authored scenario compiles");
@@ -1040,8 +1033,8 @@ fn the_stop_rule_s_memory_is_read_from_the_workplace_nodes() {
         enums: &fixture.enums,
         resolver: &fixture.resolver,
     };
-    let standing = super::read_standing(&fixture.graph, context, &two_pools(), &[])
-        .expect("the standing reads");
+    let standing =
+        super::read_standing(&fixture.graph, context, &two_pools()).expect("the standing reads");
     let rows = standing.rows();
     assert_eq!(rows.len(), 2);
     assert_eq!(
@@ -1069,58 +1062,9 @@ fn the_stop_rule_s_memory_is_read_from_the_workplace_nodes() {
         resolver: &plain.resolver,
     };
     assert_eq!(
-        super::read_standing(&plain.graph, context, &two_pools(), &[]).err(),
+        super::read_standing(&plain.graph, context, &two_pools()).err(),
         Some(MaterialStaffingError::FieldDeclaration(super::STOP_HOLD))
     );
-}
-
-#[test]
-fn what_stopped_plants_asked_of_a_company_is_read_from_its_node() {
-    let company = CompanyId::from_bytes([7; 32]);
-    let StableElementKey::Node { local_name, .. } =
-        company_graph::company_key("staffing/fixture", company)
-    else {
-        panic!("a company is a node");
-    };
-    let quiet = "(deffield business/quiet-periods int extensive)";
-    let land = "(node land NodeType/TERRITORY)";
-    let world = STANDING_WORLD
-        .replace(
-            quiet,
-            &format!(
-                "{quiet} (deffield organization/restart-plants int extensive) (deffield organization/restart-dollars int extensive)"
-            ),
-        )
-        .replace(
-            land,
-            &format!(
-                "(node {local_name} NodeType/ORGANIZATION (organization/restart-plants 2) (organization/restart-dollars 125000000)) {land}"
-            ),
-        );
-    let fixture = fixture_from(&world);
-    let context = StaffingEffectContext {
-        types: &fixture.types,
-        enums: &fixture.enums,
-        resolver: &fixture.resolver,
-    };
-    let payouts = [CompanyPayoutPolicy {
-        company,
-        earnings_bps: 10_000,
-        claims: Vec::new(),
-    }];
-    let read = |companies: &[CompanyPayoutPolicy]| {
-        super::read_standing(&fixture.graph, context, &two_pools(), companies)
-            .expect("the standing")
-            .restart_asks()
-            .clone()
-    };
-    let asked = RestartAsk {
-        plants: 2,
-        dollars: 125_000_000,
-    };
-    assert_eq!(read(&payouts), BTreeMap::from([(company, asked)]));
-    // A world whose companies hold nothing back, a game saved before ADR464 too, reads no company.
-    assert_eq!(read(&[]), BTreeMap::new());
 }
 
 #[test]

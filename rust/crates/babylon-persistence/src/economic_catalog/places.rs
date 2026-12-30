@@ -14,15 +14,6 @@ impl EconomicOpening {
             .is_some_and(|policy| policy.adjustments.contains(&AdjustmentRule::SeekingInPlace))
     }
 
-    /// Whether the opening's companies hold money back for their stopped plants (ADR464), so that each company's node
-    /// keeps what they asked.
-    #[must_use]
-    pub fn companies_hold_back(&self) -> bool {
-        self.market_clearing
-            .as_ref()
-            .is_some_and(|policy| policy.company_restart_return_bps.is_some())
-    }
-
     /// One place for each location that has a pool: places in location order, a place's pools in site order.
     /// The places are derived from the sites and never stored, so an opening and a run of it cannot differ.
     ///

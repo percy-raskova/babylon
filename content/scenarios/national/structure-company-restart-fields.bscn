@@ -1,2 +1,0 @@
-  (deffield organization/restart-plants int extensive)
-  (deffield organization/restart-dollars int extensive)

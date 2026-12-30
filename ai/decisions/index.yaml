@@ -85,7 +85,7 @@ meta:
   # ADR450-459 = jails and prisons, claimed 2026-12-23.
   # ADR467 = the stored world writes each name once (mainline).
   # ADR468 = whose number a rule reads, and whole people (mainline).
-  # ADR464 = a company holds profit back for a stopped plant (PER-370); ADR460 to ADR463 are Volume 2's other rules.
+  # ADR460 to ADR464 are Volume 2's rules; ADR464 = a company holds profit back for a stopped plant (PER-370, not in).
 decisions:
   ADR474_no_raise_at_a_loss:
     title: A business that is losing money holds its pay, even when it cannot fill its hours
@@ -177,11 +177,6 @@ decisions:
     status: accepted
     date: '2026-12-24'
     file: ADR470_fuel_goes_by_pipe_and_reaches_every_place.yaml
-  ADR464_a_company_holds_profit_back_for_a_stopped_plant:
-    title: Before it pays its shareholders, a company holds back what it takes to restart a stopped plant of its own that would pay
-    status: accepted
-    date: '2026-12-24'
-    file: ADR464_a_company_holds_profit_back_for_a_stopped_plant.yaml
   ADR405_goods_go_the_way_that_costs_least:
     title: In the adjusted economy goods go the way that costs least a tonne, so they take a ship before a plane and fly only where no ship or road goes
     status: accepted

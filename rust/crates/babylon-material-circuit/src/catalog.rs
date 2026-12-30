@@ -388,14 +388,6 @@ impl MaterialCatalogDefinition {
             return Ok(());
         };
         crate::adjustment::admit(&policy.adjustments)?;
-        // A company holds money back for the restart's test alone, so it needs the restart (ADR464).
-        let restarts = crate::adjustment::restart_outlay_periods(&policy.adjustments).is_some();
-        if policy
-            .company_restart_return_bps
-            .is_some_and(|least| least > 10_000 || !restarts)
-        {
-            return Err(MaterialCircuitError::MarketClearingInvariant);
-        }
         // PF4 reads the people looking for work in a workplace's place: it needs them.
         if policy.employers_move_pay
             && !crate::adjustment::asks(&policy.adjustments, crate::AdjustmentRule::SeekingInPlace)
@@ -688,7 +680,6 @@ mod tests {
             public_budgets_spend_idle_cash: false,
             restart_reads_every_supplier: false,
             restart_counts_orders_and_idle_machines: false,
-            company_restart_return_bps: None,
             restart_prices_unoffered_input_free: false,
             owners_put_in_wages: false,
             equipment_on_order_at_opening: false,
@@ -1059,39 +1050,6 @@ mod tests {
         let head = crate::wire::MATERIAL_CATALOG_DOMAIN_BYTES.len() + 1;
         assert_eq!(bytes[head..head + 2], 55_u16.to_be_bytes());
         assert_eq!(&bytes[head + 2..], &plain[head..]);
-    }
-
-    #[test]
-    fn a_company_that_holds_money_back_needs_the_restart_and_writes_version_fifty_six() {
-        use crate::AdjustmentRule::{
-            HiringWithinMeans, OwnerRestart, RestingPrice, SeekingInPlace, StopWithoutPay,
-        };
-        let restart = [
-            HiringWithinMeans,
-            SeekingInPlace,
-            StopWithoutPay,
-            RestingPrice,
-            OwnerRestart { outlay_periods: 1 },
-        ];
-        let holding = |rules: &[AdjustmentRule], least| {
-            let mut definition = asking(rules);
-            definition
-                .market_clearing
-                .as_mut()
-                .expect("a policy")
-                .company_restart_return_bps = least;
-            MaterialCatalog::try_new(definition)
-        };
-        let refusal = Err(MaterialCircuitError::MarketClearingInvariant);
-        assert_eq!(holding(&restart[..4], Some(1_000)).map(|_| ()), refusal);
-        assert_eq!(holding(&restart, Some(10_001)).map(|_| ()), refusal);
-        let plain = crate::wire::catalog_bytes(&holding(&restart, None).expect("valid"));
-        let bytes = crate::wire::catalog_bytes(&holding(&restart, Some(1_000)).expect("valid"));
-        let (plain, bytes) = (plain.expect("bytes"), bytes.expect("bytes"));
-        let head = crate::wire::MATERIAL_CATALOG_DOMAIN_BYTES.len() + 1;
-        assert_eq!(bytes[head..head + 2], 56_u16.to_be_bytes());
-        assert_eq!(bytes[head + 2..head + 4], 1_000_u16.to_be_bytes());
-        assert_eq!(&bytes[head + 4..], &plain[head..]);
     }
 
     #[test]

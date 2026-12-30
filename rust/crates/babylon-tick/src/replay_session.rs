@@ -918,7 +918,7 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> ReplayT
         &self,
         companies: bool,
     ) -> Result<(), ReplayTickError> {
-        use crate::company_graph::{FIELDS, LEAST_RATE, ORDER_PERIOD, RESTART_FIELDS};
+        use crate::company_graph::{FIELDS, LEAST_RATE, ORDER_PERIOD};
         use crate::food_stamps;
         use crate::material_replay::portfolios::DECISION_RULE;
         use crate::material_replay::MaterialBaseError;
@@ -978,7 +978,6 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> ReplayT
                     }
                     if STAFFING_FIELDS.contains(&field.as_str())
                         || STANDING_FIELDS.contains(&field.as_str())
-                        || RESTART_FIELDS.contains(&field.as_str())
                         || crate::labour_access::ENGINE_FIELDS.contains(&field.as_str())
                         || crate::prisons::ENGINE_FIELDS.contains(&field.as_str())
                         || crate::farmland::ENGINE_FIELDS.contains(&field.as_str())

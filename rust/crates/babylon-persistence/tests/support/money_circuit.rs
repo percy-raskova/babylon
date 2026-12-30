@@ -9,9 +9,9 @@ use super::economy_health;
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_identity::EconomicFunction;
 use babylon_material_circuit::{
-    AccountId, AdjustmentReceipt, CashTransferPurpose, CircuitAccounting, CommodityKind,
-    FinalDemandPrincipalId, GoodId, MaterialCatalog, MaterialCircuitState, MoneyLocation,
-    MoneyTransferPurpose, OrderId, OutboundOrderId, ProcessId, RestartTest, SiteId, UnitId,
+    AccountId, CashTransferPurpose, CircuitAccounting, CommodityKind, FinalDemandPrincipalId,
+    GoodId, MaterialCatalog, MaterialCircuitState, MoneyLocation, MoneyTransferPurpose, OrderId,
+    OutboundOrderId, ProcessId, SiteId, UnitId,
 };
 use babylon_persistence::economic_catalog::EconomicOpening;
 use std::collections::{BTreeMap, BTreeSet};
@@ -964,40 +964,6 @@ fn surplus_line(period: u64, name: &str, holders: &[Holder], sums: &Postings) ->
     (text, surplus)
 }
 
-/// What the companies held back for their stopped plants before they paid their owners, and what of it restarted one
-/// (ADR464).
-fn holds_line(period: u64, adjustments: &[AdjustmentReceipt]) -> String {
-    let (mut companies, mut plants) = (0_u64, 0_u64);
-    let (mut asked, mut held, mut put_in) = (0_i128, 0_i128, 0_i128);
-    let (mut restarted, mut money) = (0_u64, 0_i128);
-    for row in adjustments {
-        match row {
-            AdjustmentReceipt::HeldForRestart(row) => {
-                companies += 1;
-                plants += row.plants;
-                asked += row.asked.micro_units();
-                held += row.held.micro_units();
-                put_in += row.put_in.micro_units();
-            }
-            AdjustmentReceipt::Restart(row)
-                if row.test == RestartTest::Restarted
-                    && matches!(row.owner, Some(AccountId::Company(_))) =>
-            {
-                restarted += 1;
-                money += row.money.micro_units();
-            }
-            _ => {}
-        }
-    }
-    format!(
-        "MONEY-CIRCUIT {period} HELD FOR RESTARTS: {companies} companies asked by {plants} plants for {}, held {}, put in {}; {restarted} plants of companies restarted with {}",
-        bn(asked),
-        bn(held),
-        bn(put_in),
-        bn(money),
-    )
-}
-
 /// What the engine's own receipts say of payouts, equipment and taxes at the counties' private workplaces.
 fn decision_lines(period: u64, facts: &CircuitFacts, stepped: &BenchPeriod) -> Vec<String> {
     let private = |site: SiteId| {
@@ -1039,7 +1005,6 @@ fn decision_lines(period: u64, facts: &CircuitFacts, stepped: &BenchPeriod) -> V
         bn(company),
         paid_text = bn(paid),
     )];
-    lines.push(holds_line(period, &receipts.adjustments));
     let (mut rows, mut buying) = (0_u64, 0_u64);
     let (mut asked, mut admitted, mut free, mut budget) = (0_i128, 0_i128, 0_i128, 0_i128);
     for row in &receipts.investment {

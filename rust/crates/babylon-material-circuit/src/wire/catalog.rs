@@ -217,15 +217,10 @@ const RESTART_ORDERS_CATALOG_SCHEMA_VERSION: u16 = 54;
 /// and ADR380 R4).
 const REFUSED_SERVICES_CATALOG_SCHEMA_VERSION: u16 = 55;
 
-/// `company_restart_return_bps` (ADR464): a market policy that sets it writes this version after 55 where that is
-/// written, else after every version before it, and before every other version, then the return in basis points as u16,
-/// then every byte the same catalog writes without it.
-const COMPANY_RESTARTS_CATALOG_SCHEMA_VERSION: u16 = 56;
-
-/// `growth_out_of_surplus` (ADR463): a market policy that names the terms writes this version after 56 where that is
+/// `growth_out_of_surplus` (ADR463): a market policy that names the terms writes this version after 55 where that is
 /// written, else after every version before it, and before every other version, then every byte the same catalog
 /// writes without them, then the least yearly return as u32 and the two shares and the usual use as u16 each.
-const GROWTH_CATALOG_SCHEMA_VERSION: u16 = 57;
+const GROWTH_CATALOG_SCHEMA_VERSION: u16 = 56;
 
 /// `company_portfolios`: nothing is drawn for a company's machines (ADR421). The version of the
 /// catalog's own bytes, where it holds the terms companies choose by.
@@ -715,10 +710,6 @@ fn append_tail_versions(
         out.extend_from_slice(&OTHERS_ONLY_WHILE_SHUT_CATALOG_SCHEMA_VERSION.to_be_bytes());
     }
     if let Some(policy) = &catalog.market_clearing {
-        if let Some(least) = policy.company_restart_return_bps {
-            out.extend_from_slice(&COMPANY_RESTARTS_CATALOG_SCHEMA_VERSION.to_be_bytes());
-            out.extend_from_slice(&least.to_be_bytes());
-        }
     }
     if catalog
         .market_clearing

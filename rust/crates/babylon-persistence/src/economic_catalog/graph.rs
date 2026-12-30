@@ -67,8 +67,7 @@ fn organization_kind(member: &str) -> SeedAttribute {
     }
 }
 
-/// One organization of kind business for each company (ADR420 R1); and where companies hold money back for their
-/// stopped plants (ADR464), with nothing asked of it.
+/// One organization of kind business for each company (ADR420 R1).
 fn company_nodes(
     scope: &str,
     companies: Option<&CompanyCapture>,
@@ -85,11 +84,6 @@ fn company_nodes(
     // surplus (ADR463).
     if opening.policies.company_portfolios.is_some() {
         for field in company_graph::FIELDS {
-            fields.push(attribute(field, 0)?);
-        }
-    }
-    if opening.companies_hold_back() {
-        for field in company_graph::RESTART_FIELDS {
             fields.push(attribute(field, 0)?);
         }
     }

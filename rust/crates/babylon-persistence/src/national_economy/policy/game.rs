@@ -150,10 +150,6 @@ pub struct NationalGamePolicy {
     /// organization's member households pay it that share of their pay each period, in basis points, as shares
     /// of wages the weighings order; nothing of the opening reads it but the organizer's captured terms.
     pub member_dues_bps: Option<u16>,
-    /// The least a stopped plant must earn a year on the money its restart takes, in basis points, for the company that
-    /// owns it to hold that money back before it pays its shareholders (`[economy_adjustment]
-    /// company_restart_return_bps`, ADR464). A company holds nothing back where it is absent.
-    pub company_restart_return_bps: Option<u16>,
     pub counterparts: BTreeMap<ForeignCounterpart, GameProfile>,
     pub dependency: GameProfile,
 }

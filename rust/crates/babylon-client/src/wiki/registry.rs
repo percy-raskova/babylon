@@ -12,7 +12,6 @@ pub const WIKI_CARDS: &[CardSpec] = &[
     super::cards::business_income::SPEC,
     super::cards::business_cash_flow::SPEC,
     super::cards::business_accounts::SPEC,
-    super::cards::company_hold::SPEC,
     super::cards::business_bills::SPEC,
     super::cards::business_sites::SPEC,
     super::cards::business_stock::SPEC,

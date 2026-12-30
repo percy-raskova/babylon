@@ -28,7 +28,6 @@ pub mod business_stock;
 pub mod business_work_change;
 pub mod class_standing;
 pub mod class_ties;
-pub mod company_hold;
 pub mod country_bills;
 pub mod country_work_change;
 pub mod county_industries;

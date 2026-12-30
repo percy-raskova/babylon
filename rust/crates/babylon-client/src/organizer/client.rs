@@ -931,8 +931,8 @@ impl OrganizerClient {
         self.paid_strikers = snapshot.paid_strikers;
         self.nations = snapshot.nations;
         if context.observation.tick == context.durable_tick {
-            self.contact.follow(snapshot.engagement.as_ref());
             self.engagement = snapshot.engagement;
+            self.contact.follow(self.engagement.as_mut());
         }
         self.collection = snapshot.collection;
         self.city_pd_encounters = snapshot.city_pd_encounters;

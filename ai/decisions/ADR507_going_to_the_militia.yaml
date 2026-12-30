@@ -1,0 +1,135 @@
+ADR507_going_to_the_militia:
+  status: accepted
+  date: '2026-12-25'
+  title: The organization can go to the militia and pick the fight, which thins it, proves nothing and counts as an attack of its own; two losses close together break a small one up
+  issue: PER-210
+  evidence_class: Designed (the Director's approval of the brawling page; its numbers are Claude's, with no source)
+  authority:
+    - >-
+      Director, 2026-12-25 04:33Z: "street brawling should have some benefits. As
+      well as should be able to set back the person you're brawling with. It
+      should increase contradictions, but it also has drawbacks."
+    - >-
+      Director, 2026-12-25 08:18Z, on `social-topology/plan.md`, "Street brawling,
+      on paper": "Build it that way".
+    - >-
+      Director, 2026-12-25 12:51Z, asked "Should a small militia break up for a
+      year when you beat it twice?": "Let it break up".
+    - ADR481 (what the militia is, does and loses), ADR208 R1 (one faction machinery).
+  amends:
+    - 'ADR481: a militia beaten to nobody no longer always starts again the period after (R7).'
+    - 'ADR481 M7: the one in four and the one period are the campaign''s to set, in the `[pace]` table.'
+  context: |
+    ADR481's militia comes for the movement and the movement meets it. The page
+    the Director approved also lets the movement go to it, and says that picking
+    the fight is not defending.
+  decision: |
+    R1. The organizer's Contact fight can be against the militia instead of the
+    State. The same table, the same hand and the same act: it takes the
+    organizer's period. Where the militia comes for the movement in that period,
+    the fight is that one, and there is nobody else to go to.
+
+    R2. It meets those of the militia who are on the street. Those beaten in the
+    period before are off it, so a militia beaten whole can't be found, and the
+    order is refused.
+
+    R3. The militia still does what it had picked for the period. A win costs it
+    what any lost fight costs it: one in four of those beaten for good, and the
+    rest out for a period, in which they sign nobody up. A lost fight costs the
+    movement those who can't get away, and closes nothing.
+
+    R4. The county hears that the movement picked it: a story card on Word,
+    solid, and heavy for an organization that keeps picking fights. It lies on
+    top of the six cards the militia draws, as the police's file does (ADR504),
+    so the militia's own people never crowd it out.
+
+    R5. It proves nothing about what the movement provides, and it counts toward
+    the five fights in ten periods that turn the county against the movement.
+    Meeting the militia when it comes does neither.
+
+    R6. How many of those beaten leave, and how long the rest stay off the
+    street, are `militia_leaves_one_in` and `militia_out_periods` in the
+    campaign's `[pace]` table, where a mod can change them.
+
+    R7. A militia breaks up when it loses two fights, the second at most three
+    periods after the first, with fewer than twelve people left as that period
+    closes. Any fight it loses counts, whoever picked it. It is checked after the
+    fight and the period's losses, and before the militia picks its next act. No
+    other forms for the 13 periods after. Then one forms as the first did, as soon
+    as anybody holds the settler offer. Whoever it hurt stays hurt, and what the
+    movement proved stays proven.
+
+    R8. The four numbers of R7 are `militia_breaks_up_at_losses` (0 for a militia
+    that never does), `militia_breaks_up_within_periods`,
+    `militia_breaks_up_under_people` and `militia_gone_periods` in the same table.
+    Two losses and three periods come from Minneapolis in 1938. Twelve people, one
+    card, and the year have no source.
+
+    R9. The player is told. After a win, the news says by when one more breaks it
+    up and with how few left. The fight's table says it before a hand is played.
+    When it has broken up, the news says until when no other forms.
+    R10. A fight with the militia is a street fight, whoever picked it, so it
+    goes on the police file and brings officers from outside the city to the
+    movement's fights with the State for a year (ADR504). It counts as the
+    struggle in a learner's year (ADR503). The fight's table says that it goes on
+    file.
+  consequences:
+    - >-
+      Going to it every period keeps it at one person and costs everything else:
+      400 runs over four years, from the period it forms, with cadre in periods
+      25, 38 and 45, by the rule alone:
+
+        what the player does           its people   proven   periods left to organize
+        leaves it alone                    31          0         39
+        meets it each time it comes         6         37         31
+        that, and goes every fifth          6         36         26
+        that, and goes every other          2         23         20
+        goes every period                   1          3          1
+
+      These are without R7.
+    - >-
+      With R7, the same runs. Finishing it two periods after a win is a second
+      good plan beside only meeting it:
+
+        what the player does           its people   proven   periods left to organize
+        meets it each time it comes         6         37         31
+        that, and finishes it               2         26         35
+        goes every period it is there       0          0         33
+        no cadre: meets and finishes it     2         27         34
+
+      It is first gone in period 18, four after it formed: in all of the runs with
+      cadre and in 98 of 100 without.
+    - >-
+      Going to it pays for an organizer with no cadre, while it is small. Meeting
+      it alone lets it reach 27 people and break up 4 programs of 8. Going to it
+      every fifth period as well holds it at 5, saves all but 1 of them, and costs
+      8 periods.
+    - >-
+      Breaking it up doesn't end it for good. Another forms after a year from
+      whoever still holds the settler offer. Meeting those people is what stops
+      that.
+  not_built_yet: |
+    Who stood together in it (with the count of shared acts that ADR426 L6 waits
+    for), and ties cut or made by it.
+  alternatives:
+    - >-
+      It never breaks up, as first built: its founder can't be beaten and signs
+      somebody up the period after. The page the Director approved said it does.
+    - >-
+      Another may form after 6 periods. Finishing it would then prove as much as
+      only meeting it and leave more periods, so there would be nothing to choose.
+    - >-
+      The militia does nothing else in a period we go to it. It would stop
+      recruiting without losing, and going to it would beat it even in a fight
+      that nobody wins.
+    - >-
+      A win proves the movement as one against the State does. The page says it
+      doesn't, and then brawling would be the cheapest proof there is.
+  evidence: |
+    `tests/organizer/going_to_them.rs` in babylon-practice-contract finds only
+    those on the street, refuses an order that would find nobody, takes one in
+    four, and counts and proves what R5 says. `contact_tests.rs` in babylon-client
+    turns the table from the State to the militia and back with the hand kept.
+    The same contract file breaks a small one up, holds one of a dozen together,
+    keeps any other from forming for a year and sets R7's numbers;
+    `militia_tests.rs` in babylon-client has what the player is told.

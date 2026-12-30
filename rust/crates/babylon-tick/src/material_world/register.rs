@@ -1929,10 +1929,11 @@ impl PreparedMaterialWorld {
             &detentions.held_members(),
             engagement.site,
         )?;
+        let side = babylon_practice_contract::engagement_against(engagement, opening, offer.state);
         Ok(babylon_practice_contract::fight_engagement(
             engagement,
             &offer.deck,
-            &offer.state,
+            &side,
             offer.key,
             offer.period,
         ))

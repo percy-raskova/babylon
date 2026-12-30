@@ -161,7 +161,7 @@ pub(super) fn flavor(view: &OrganizerView, choice: OrganizerChoice) -> &'static 
             "Talk it up on the street; readiness rises here and next door, and fades if left alone."
         }
         OrganizerChoice::Engage(_) => {
-            "Fight a duel at the street with the cards we have loaded; the State plays its own, at recorded odds."
+            "Fight a duel at the street with the cards we have loaded; the other side plays its own, at recorded odds."
         }
         OrganizerChoice::DeclareDoctrine { .. } => {
             "Take up a line, or study it over periods. It changes what we can do, and takes hours each period."
@@ -270,9 +270,9 @@ pub(super) fn refusal(value: OrganizerRefusal) -> &'static str {
         OrganizerRefusal::StrikeWorkplaceWithoutMembers => {
             "None of our members works there. We can only call a strike where we have members."
         }
-        OrganizerRefusal::AidBrokenUp | OrganizerRefusal::OrganizerHurt => {
-            super::militia::refusal_words(value)
-        }
+        OrganizerRefusal::AidBrokenUp
+        | OrganizerRefusal::OrganizerHurt
+        | OrganizerRefusal::FactionOffTheStreet => super::militia::refusal_words(value),
         OrganizerRefusal::NoStrikeCalled => "There's no strike to call off.",
         OrganizerRefusal::TenantsUnavailable
         | OrganizerRefusal::NotACountyLandlord
@@ -1239,7 +1239,7 @@ pub(super) fn approach(view: &OrganizerView, choice: OrganizerChoice) -> String 
         OrganizerChoice::CallRentStrike { landlord } => format!("{hours} organizer-hours\nAt {}\n{}\nThe rent is put aside, not lost; the strike stands until the landlord gives way, the court rules or we end it\n{displacement}\nHappens in period {resolves}", super::tenants::landlord_name(view, landlord), super::tenants::strike_terms(view, landlord)),
         OrganizerChoice::EndRentStrike { landlord } => format!("{hours} organizer-hours\nEnd the rent strike at {}\nThe rent put aside goes to the landlord\nHappens in period {resolves}", super::tenants::landlord_name(view, landlord)),
         OrganizerChoice::Agitate { site } => format!("{}\nReadiness rises there and next door, and fades each period\n{displacement}\nHappens in period {resolves}", agitation(view, site, &hours)),
-        OrganizerChoice::Engage(engagement) => format!("{hours} organizer-hours\n{} · against {}\n{}\n{displacement}\nHappens in period {resolves}", super::contact::site_name(view, engagement.site), super::militia::who_comes(view), super::contact::hand_line(&engagement)),
+        OrganizerChoice::Engage(engagement) => format!("{hours} organizer-hours\n{} · against {}\n{}\n{displacement}\nHappens in period {resolves}", super::contact::site_name(view, engagement.site), super::militia::who_is_met(view, &engagement), super::contact::hand_line(&engagement)),
         OrganizerChoice::DeclareDoctrine { .. } => format!("{}{}\n{displacement}\nHappens in period {resolves}", super::doctrine::declaration_terms(choice), super::doctrine::study_terms(view, choice).map(|terms| format!("\n{terms}")).unwrap_or_default()),
         OrganizerChoice::DeclareCampaign { .. } | OrganizerChoice::FileCandidacy { .. } | OrganizerChoice::Canvass { .. } | OrganizerChoice::MoveBill { .. } => format!("{hours} organizer-hours\n{displacement}\nHappens in period {resolves}"),
         OrganizerChoice::SendToPrison { .. } => format!("A standing order; no organizer-hours{}\nHappens in period {resolves}", super::prisons::order_ended(view, choice)),

@@ -1,0 +1,42 @@
+ADR508_officers_we_beat_stay_off_the_street:
+  status: accepted
+  date: '2026-12-25'
+  title: Officers the movement beats are off the street for a period, City PD's patrols among them, and officers who beat it come back at once
+  issue: PER-210
+  evidence_class: Designed (the Director's approval of the brawling page; the one period is Claude's, with no source)
+  authority:
+    - >-
+      Director, 2026-12-25 04:33Z: "street brawling should have some benefits. As
+      well as should be able to set back the person you're brawling with. It
+      should increase contradictions, but it also has drawbacks."
+    - >-
+      Director, 2026-12-25 08:18Z, on `social-topology/plan.md`, "Street brawling,
+      on paper", whose first addition this is: "Build it that way".
+  context: |
+    Officers from outside the city were away for a period after any fight, won or
+    lost, and City PD's patrols never were. So losing on purpose cleared the street
+    for the next fight, and beating a patrol set nobody back.
+  decision: |
+    R1. Where the movement wins Contact, the officers whose cards were on the table
+    are off the street in the next period: the state police's, the federal agents'
+    and City PD's patrols alike. They are back in the period after.
+
+    R2. Where it does not, nobody is away. A battle refused leaves the books as they
+    were, as before.
+
+    R3. City PD answers the next fight with the patrols it has left. The one it sends
+    for each cadre comes out of the same officers. Where the county pays the force
+    for a part of its hours, the shift that comes whole or not at all (ADR504 R2)
+    is short of the same patrols.
+  consequences:
+    - >-
+      Four years of brawling every period prove the movement for 7 periods and not
+      8, and nobody else's row moves (1,500 runs of the game's own fight, in
+      `social-topology/brawl.rs`). Fighting every sixth period proves 12.
+    - >-
+      One thing Contact's design counted on changes. Baiting the state police into
+      a fight the movement loses no longer buys a street without them.
+  evidence: |
+    `tests/organizer/engagement_books.rs` in babylon-practice-contract holds R1 and
+    R2 for the state police and for City PD's patrols. `contact.rs` in
+    babylon-client says on the table which patrols are off the street.

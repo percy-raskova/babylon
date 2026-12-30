@@ -4,31 +4,39 @@ use std::collections::BTreeSet;
 
 use babylon_practice_contract::{
     self as practice, EngagementCard, EngagementCardKind, EngagementResult, EngagementStrength,
-    FactionAct, FactionAttackEnd, FactionBook, FactionCrew, FactionGround, FactionKind,
-    FactionPlace, FactionPlan, FactionTarget, OrganizerAidKind, OrganizerChoice, OrganizerConfig,
-    OrganizerEngagementRecord, OrganizerFactionTerms, OrganizerPeriodJournalEntries,
-    OrganizerRefusal, OrganizerState, StateForces, ENGAGEMENT_FACTION_CARDS_MAX,
-    ENGAGEMENT_PAID_WHOLE_BPS, FACTION_ATTACK_PERIODS,
+    FactionAct, FactionAttackEnd, FactionBook, FactionBreakUp, FactionCrew, FactionGround,
+    FactionKind, FactionPlace, FactionPlan, FactionTarget, OrganizerAidKind, OrganizerChoice,
+    OrganizerConfig, OrganizerEngagementRecord, OrganizerFactionTerms,
+    OrganizerPeriodJournalEntries, OrganizerRefusal, OrganizerState, StateForces,
+    ENGAGEMENT_FACTION_CARDS_MAX, ENGAGEMENT_PAID_WHOLE_BPS, FACTION_ATTACK_PERIODS,
 };
 
 use super::{agitation, organization};
 
-const FOOD: FactionTarget = FactionTarget::Program(OrganizerAidKind::Local);
+pub(super) const FOOD: FactionTarget = FactionTarget::Program(OrganizerAidKind::Local);
 
-fn config() -> OrganizerConfig {
+pub(super) fn config() -> OrganizerConfig {
     let mut config = organization::dues_config();
     config.agitation = Some(agitation::terms());
     config.faction = Some(OrganizerFactionTerms {
         kind: FactionKind::FascistVehicle,
+        beaten_leave_one_in: 4,
+        beaten_out_periods: 1,
+        break_up: FactionBreakUp {
+            losses: 2,
+            within_periods: 3,
+            under_people: 12,
+            gone_periods: 13,
+        },
     });
     config
 }
 
-fn at(period: u64) -> OrganizerState {
+pub(super) fn at(period: u64) -> OrganizerState {
     agitation::at_period(&config(), period)
 }
 
-const fn place(site: u8, workers: u64, open: u64, met: u64) -> FactionPlace {
+pub(super) const fn place(site: u8, workers: u64, open: u64, met: u64) -> FactionPlace {
     FactionPlace {
         site: [site; 32],
         workers,
@@ -37,18 +45,18 @@ const fn place(site: u8, workers: u64, open: u64, met: u64) -> FactionPlace {
     }
 }
 
-fn ground(places: &[FactionPlace]) -> FactionGround {
+pub(super) fn ground(places: &[FactionPlace]) -> FactionGround {
     FactionGround {
         places: places.to_vec(),
         program_pays: true,
     }
 }
 
-fn entries(period: u64) -> OrganizerPeriodJournalEntries {
+pub(super) fn entries(period: u64) -> OrganizerPeriodJournalEntries {
     OrganizerPeriodJournalEntries::new(period)
 }
 
-fn crews(rows: &[(u8, u64)]) -> Vec<FactionCrew> {
+pub(super) fn crews(rows: &[(u8, u64)]) -> Vec<FactionCrew> {
     rows.iter()
         .map(|(site, people)| FactionCrew {
             site: [*site; 32],
@@ -58,7 +66,7 @@ fn crews(rows: &[(u8, u64)]) -> Vec<FactionCrew> {
 }
 
 /// A faction of `rows` that comes for `target` in `period`.
-fn coming(rows: &[(u8, u64)], period: u64, target: FactionTarget) -> FactionBook {
+pub(super) fn coming(rows: &[(u8, u64)], period: u64, target: FactionTarget) -> FactionBook {
     FactionBook {
         formed: 1,
         crews: crews(rows),
@@ -71,6 +79,8 @@ fn coming(rows: &[(u8, u64)], period: u64, target: FactionTarget) -> FactionBook
         turned_back: None,
         broke_up: None,
         injuries: Vec::new(),
+        lost: Vec::new(),
+        folded: None,
         program_pays: true,
     }
 }
@@ -93,7 +103,7 @@ fn alone(state: &OrganizerState, key: u8) -> OrganizerEngagementRecord {
     babylon_practice_contract::fight_engagement(&engagement, &deck, &side, [key; 32], period)
 }
 
-fn site() -> u64 {
+pub(super) fn site() -> u64 {
     agitation::terms().workplace_cell
 }
 
@@ -112,7 +122,7 @@ fn settle(state: &OrganizerState, key: u8) -> (OrganizerState, OrganizerPeriodJo
     (next, entries)
 }
 
-fn end(entries: &OrganizerPeriodJournalEntries) -> FactionAttackEnd {
+pub(super) fn end(entries: &OrganizerPeriodJournalEntries) -> FactionAttackEnd {
     let attack = entries.faction.and_then(|record| record.attack);
     attack.expect("it came").end
 }

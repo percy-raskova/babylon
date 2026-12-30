@@ -191,6 +191,11 @@ fn rail(rail: &mut ChildSpawnerCommands) {
     ));
     rail.spawn(lay_out::filling(lay_out::file(0.0)));
     for (label, control) in [
+        (
+            "Go to the militia instead",
+            ContactControl::Face(Them::Militia),
+        ),
+        ("Go to the State instead", ContactControl::Face(Them::State)),
         ("Seal the hand", ContactControl::Seal),
         ("Play it for us", ContactControl::Engine),
         ("Start over", ContactControl::Reset),
@@ -364,10 +369,7 @@ impl Deal<'_> {
             format!(
                 "{place} · period {} · against {}. Press a card to load it. Press it again to take it out.",
                 self.offer.period,
-                match Them::of(self.offer) {
-                    Them::State => "City PD",
-                    Them::Militia => Them::Militia.name(),
-                }
+                Them::of(self.offer).faced()
             ),
             14.0,
             theme::GRAY,

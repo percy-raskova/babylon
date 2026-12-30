@@ -1470,10 +1470,9 @@ pub(crate) fn apply_presentation_command(
         }
         ObserverCommand::MaterialLens(kind) => {
             ui.economic_details_open = true;
-            let good = if let MapLens::Material { good, .. } = &ui.lens {
-                good.clone()
-            } else {
-                None
+            let good = match &ui.lens {
+                MapLens::Material { good, .. } => good.clone(),
+                _ => None,
             };
             ui.lens = MapLens::Material { kind, good };
             ui.lens
@@ -1530,9 +1529,12 @@ pub(crate) fn apply_presentation_command(
             navigate.write(Navigate::TogglePopover(disclosure));
         }
         ObserverCommand::Evidence => ui.evidence_open = !ui.evidence_open,
-        // The Classes plugin reads the same messages and opens its workspace; the shell's
+        // The plugin of each workspace reads the same messages and opens it; the shell's
         // own state does not change.
-        ObserverCommand::Classes | ObserverCommand::Circulation | ObserverCommand::CountyWeb => {}
+        ObserverCommand::Classes
+        | ObserverCommand::Circulation
+        | ObserverCommand::Market
+        | ObserverCommand::CountyWeb => {}
         _ => unreachable!("transport commands are applied before presentation dispatch"),
     }
 }

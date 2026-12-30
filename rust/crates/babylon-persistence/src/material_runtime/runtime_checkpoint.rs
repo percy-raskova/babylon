@@ -1,8 +1,8 @@
 //! Owned checkpoint and organizer witnesses shared by Open and Archive admission.
 use super::{
     CampaignId, CapturedMaterialTick, GenericClient, MaterialComponentIdentity,
-    MaterialEnvelopeRead, MaterialReadAuthority, MaterialRuntimeError, MaterialWorldRegister,
-    OrderedPracticeActionBatch, StoredMaterialTick, StoredTickReadSource,
+    MaterialReadAuthority, MaterialRuntimeError, MaterialWorldRegister, OrderedPracticeActionBatch,
+    StoredMaterialTick, StoredTickReadSource,
 };
 use crate::organizer_archive::CapturedOrganizerProjection;
 use crate::organizer_runtime::CapturedOrganizerCommand;
@@ -65,7 +65,6 @@ impl CapturedRuntimeCheckpoint {
     pub(super) fn admit(
         self,
         authority: MaterialReadAuthority<'_, '_>,
-        envelope_read: MaterialEnvelopeRead,
     ) -> Result<StoredMaterialTick<'static>, MaterialRuntimeError> {
         use crate::production_projection::diagnostics::{Stage, Timing};
         let (lookup, prior_lookup) =
@@ -79,7 +78,6 @@ impl CapturedRuntimeCheckpoint {
                 self.tick - 1,
                 authority,
                 prior_lookup.ok_or(MaterialRuntimeError::InvalidCheckpoint)?,
-                MaterialEnvelopeRead::AuthenticatedRead,
             )?;
             authority.components.validate_sections(&prior.sections)?;
             if prior.identity.foundation_digest() != authority.foundation_digest {
@@ -93,9 +91,9 @@ impl CapturedRuntimeCheckpoint {
             None
         };
         let current_timing = Timing::start(Stage::ArchiveCurrentCheckpoint, self.tick);
-        let stored =
-            self.current
-                .admit(self.campaign, self.tick, authority, lookup, envelope_read)?;
+        let stored = self
+            .current
+            .admit(self.campaign, self.tick, authority, lookup)?;
         drop(current_timing);
         let validation_timing = Timing::start(Stage::ArchiveOrganizerValidation, self.tick);
         if stored.identity.foundation_digest() != authority.foundation_digest {

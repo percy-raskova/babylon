@@ -421,6 +421,56 @@ fn national_foundation(session: &str) -> MaterialRuntimeFoundation {
 
 #[test]
 #[ignore = "requires the task-owned disposable PostgreSQL runtime and national sources"]
+fn a_games_share_market_reads_the_same_in_both_views() {
+    use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
+    use babylon_persistence::economic_catalog::{self, CapturedEconomicCatalog};
+    let mut target = DisposableTarget::create();
+    let campaign = CampaignId::from_uuid(Uuid::from_u128(0x7393));
+    let foundation = CapturedEconomicCatalog::capture_national_campaign(
+        economic_catalog::national_game_catalog_input(),
+        campaign,
+    )
+    .expect("the game's catalog")
+    .create_foundation(
+        ReplaySessionId::try_from("national-share-market").expect("session"),
+        ReplaySeed::new(561),
+    )
+    .expect("the game's founding");
+    super::provision_observer_role(&target.writer).expect("observer grants");
+    let observer_config = target.login("babylon_observer", "gameshares");
+    let observer =
+        ObserverEconomyReader::connect(&observer_config, ObserverVisibility::FullObserver)
+            .expect("observer target");
+    let writer = MoneyJournalWriter::connect(&target.writer).expect("owner target");
+    let mut runtime = DurableMaterialRuntime::create(&target.writer, campaign, foundation)
+        .expect("the game's opening commits");
+    super::advance_material_period(&mut runtime);
+    let mut journal = JournalQueue::connect(&observer, &writer, None)
+        .expect("a session that finds a closed period");
+    assert_eq!(
+        journal.publish_batch().expect("the period is written down"),
+        1
+    );
+    let source = observer
+        .committed_material_receipts(campaign, 1)
+        .expect("source authenticates");
+    super::share_prices::national(&mut target, &observer, campaign, &source.identity);
+    // Prices come at the third close and move from the fourth on. `BABYLON_SHARE_PERIODS` plays on to them, at half a
+    // minute a period.
+    let periods = std::env::var("BABYLON_SHARE_PERIODS")
+        .map_or(1, |text| text.parse().expect("a count of periods"));
+    for period in 2..=periods {
+        super::advance_material_period(&mut runtime);
+        journal.publish_batch().expect("the period is written down");
+        let source = observer
+            .committed_material_receipts(campaign, period)
+            .expect("source authenticates");
+        super::share_prices::sums_hold(&observer, campaign, &source.identity);
+    }
+}
+
+#[test]
+#[ignore = "requires the task-owned disposable PostgreSQL runtime and national sources"]
 fn national_money_journal_matches_nonzero_source_and_sql_aggregation() {
     let mut target = DisposableTarget::create();
     let campaign = CampaignId::from_uuid(Uuid::from_u128(0x7392));
@@ -449,6 +499,7 @@ fn national_money_journal_matches_nonzero_source_and_sql_aggregation() {
         &expected,
     );
     super::payment_flows::national(&observer, &observer_config, campaign, &expected);
+    super::share_prices::none_in_the_observers_world(&observer, campaign, &source.identity);
     let cli = journal_cli("flows", &observer_config, None, campaign);
     assert_eq!(cli["request"]["group"], "location");
     assert_eq!(cli["page"]["total"]["current"]["net_micros"], "0");

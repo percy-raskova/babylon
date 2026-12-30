@@ -99,6 +99,7 @@ fn policy(good: GoodId, unit: UnitId, debt: bool) -> MarketClearingPolicy {
         household_shares: Vec::new(),
         seller_reaches: Vec::new(),
         adjustments: Vec::new(),
+        share_market: None,
     }
 }
 

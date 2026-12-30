@@ -218,6 +218,12 @@ const RESTART_ORDERS_CATALOG_SCHEMA_VERSION: u16 = 54;
 /// and ADR380 R4).
 const REFUSED_SERVICES_CATALOG_SCHEMA_VERSION: u16 = 55;
 
+/// `share_market`: a market policy that carries the terms writes this version after 55 where that is written, else
+/// after every version before it, and before every other version, then every byte the same catalog writes without
+/// it, then its terms as a tail after the public debt terms. 56 to 60 are other rules'.
+const SHARE_MARKET_CATALOG_SCHEMA_VERSION: u16 = 61;
+
+/// The bytes of a market policy's public debt terms, written last where it carries them: the base rate, the step,
 /// A catalog naming its trades (ADR322 H2, ADR425) writes this version after the other tail versions.
 /// Trades follow every other tail, including any processes kept to their own maker. Version 60 remains
 /// reserved for the earlier storing-share rows, which held just a site and its share.
@@ -666,6 +672,69 @@ fn flag_versions(policy: &MarketClearingPolicy) -> [(bool, u16); 25] {
     ]
 }
 
+/// The versions of the rules a catalog names after `flag_versions`, each with whether its policy asks for the rule, in
+/// the order they are written.
+fn rule_versions(policy: &MarketClearingPolicy) -> [(bool, u16); 14] {
+    [
+        (
+            policy.mechanize_on_reinvest,
+            MECHANIZATION_CATALOG_SCHEMA_VERSION,
+        ),
+        (
+            policy.employers_move_pay,
+            EMPLOYERS_MOVE_PAY_CATALOG_SCHEMA_VERSION,
+        ),
+        (
+            policy.public_debt.is_some(),
+            PUBLIC_DEBT_CATALOG_SCHEMA_VERSION,
+        ),
+        (
+            policy.public_grants_cover_shortfalls,
+            GRANTS_COVER_SHORTFALLS_CATALOG_SCHEMA_VERSION,
+        ),
+        (
+            policy.payouts_without_period_cap,
+            PAYOUTS_WITHOUT_CAP_CATALOG_SCHEMA_VERSION,
+        ),
+        (
+            policy.equipment_fund_counts_savings,
+            FUND_COUNTS_SAVINGS_CATALOG_SCHEMA_VERSION,
+        ),
+        (
+            policy.households_budget_each_want,
+            WANT_BUDGET_CATALOG_SCHEMA_VERSION,
+        ),
+        (
+            policy.households_limit_each_unit,
+            UNIT_LIMIT_CATALOG_SCHEMA_VERSION,
+        ),
+        (
+            policy.hands_go_where_they_pay,
+            HANDS_PAY_CATALOG_SCHEMA_VERSION,
+        ),
+        (
+            policy.equipment_soonest_maker_first,
+            SOONEST_MAKER_CATALOG_SCHEMA_VERSION,
+        ),
+        (
+            policy.restock_soonest_maker_first,
+            RESTOCK_SOONEST_CATALOG_SCHEMA_VERSION,
+        ),
+        (
+            policy.restart_counts_orders_and_idle_machines,
+            RESTART_ORDERS_CATALOG_SCHEMA_VERSION,
+        ),
+        (
+            policy.hiring_reads_refused_services,
+            REFUSED_SERVICES_CATALOG_SCHEMA_VERSION,
+        ),
+        (
+            policy.share_market.is_some(),
+            SHARE_MARKET_CATALOG_SCHEMA_VERSION,
+        ),
+    ]
+}
+
 /// Canonical bytes for one validated catalog.
 ///
 /// # Errors
@@ -689,44 +758,10 @@ fn append_tail_versions(
                 out.extend_from_slice(&version.to_be_bytes());
             }
         }
-        if policy.mechanize_on_reinvest {
-            out.extend_from_slice(&MECHANIZATION_CATALOG_SCHEMA_VERSION.to_be_bytes());
-        }
-        if policy.employers_move_pay {
-            out.extend_from_slice(&EMPLOYERS_MOVE_PAY_CATALOG_SCHEMA_VERSION.to_be_bytes());
-        }
-        if policy.public_debt.is_some() {
-            out.extend_from_slice(&PUBLIC_DEBT_CATALOG_SCHEMA_VERSION.to_be_bytes());
-        }
-        if policy.public_grants_cover_shortfalls {
-            out.extend_from_slice(&GRANTS_COVER_SHORTFALLS_CATALOG_SCHEMA_VERSION.to_be_bytes());
-        }
-        if policy.payouts_without_period_cap {
-            out.extend_from_slice(&PAYOUTS_WITHOUT_CAP_CATALOG_SCHEMA_VERSION.to_be_bytes());
-        }
-        if policy.equipment_fund_counts_savings {
-            out.extend_from_slice(&FUND_COUNTS_SAVINGS_CATALOG_SCHEMA_VERSION.to_be_bytes());
-        }
-        if policy.households_budget_each_want {
-            out.extend_from_slice(&WANT_BUDGET_CATALOG_SCHEMA_VERSION.to_be_bytes());
-        }
-        if policy.households_limit_each_unit {
-            out.extend_from_slice(&UNIT_LIMIT_CATALOG_SCHEMA_VERSION.to_be_bytes());
-        }
-        if policy.hands_go_where_they_pay {
-            out.extend_from_slice(&HANDS_PAY_CATALOG_SCHEMA_VERSION.to_be_bytes());
-        }
-        if policy.equipment_soonest_maker_first {
-            out.extend_from_slice(&SOONEST_MAKER_CATALOG_SCHEMA_VERSION.to_be_bytes());
-        }
-        if policy.restock_soonest_maker_first {
-            out.extend_from_slice(&RESTOCK_SOONEST_CATALOG_SCHEMA_VERSION.to_be_bytes());
-        }
-        if policy.restart_counts_orders_and_idle_machines {
-            out.extend_from_slice(&RESTART_ORDERS_CATALOG_SCHEMA_VERSION.to_be_bytes());
-        }
-        if policy.hiring_reads_refused_services {
-            out.extend_from_slice(&REFUSED_SERVICES_CATALOG_SCHEMA_VERSION.to_be_bytes());
+        for (asked, version) in rule_versions(policy) {
+            if asked {
+                out.extend_from_slice(&version.to_be_bytes());
+            }
         }
     }
     if !kept_to_own_maker(catalog).is_empty() {
@@ -843,7 +878,8 @@ pub(crate) fn bytes(catalog: &MaterialCatalogDefinition) -> Result<Vec<u8>, Mate
 }
 
 /// The tails after the body, in order: handling blocks, want scales and shares where their versions were written,
-/// then mechanization ranges, public debt terms, processes kept to their own maker and finally trades.
+/// then mechanization ranges, public debt terms, the share market's terms, processes kept to their own maker and
+/// finally trades.
 fn append_tails(
     out: &mut Vec<u8>,
     catalog: &MaterialCatalogDefinition,
@@ -865,6 +901,13 @@ fn append_tails(
     }
     append_mechanization(out, catalog)?;
     append_public_debt(out, catalog)?;
+    if let Some(terms) = catalog
+        .market_clearing
+        .as_ref()
+        .and_then(|policy| policy.share_market.as_ref())
+    {
+        super::share_market::append_terms(out, terms)?;
+    }
     let kept = kept_to_own_maker(catalog);
     if !kept.is_empty() {
         super::state::append_bounded_rows(

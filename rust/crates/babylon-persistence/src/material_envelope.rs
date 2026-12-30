@@ -8,4 +8,6 @@ mod streaming_controls;
 mod envelope;
 
 pub(crate) use envelope::CommittedMaterialTickAttestation;
-pub use envelope::{CommittedMaterialTickEnvelope, MAX_COMMITTED_MATERIAL_TICK_BYTES};
+#[cfg(test)]
+pub(crate) use envelope::CommittedMaterialTickEnvelope;
+pub use envelope::MAX_COMMITTED_MATERIAL_TICK_BYTES;

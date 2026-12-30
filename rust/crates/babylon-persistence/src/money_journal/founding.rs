@@ -6,7 +6,7 @@ use crate::economic_flows::FoundingAccounts;
 use crate::material_runtime::MaterialRuntimeFoundation;
 use crate::national_economy::companies::{CompanyCapture, CompanyFinances};
 use crate::recorded_labor::{LaborId, RecordedLaborPeriod};
-use babylon_material_circuit::{MaterialCatalog, SiteId};
+use babylon_material_circuit::{MaterialCatalog, ShareMarketTerms, SiteId};
 use babylon_tick::material_world::MaterialWorldRegister;
 use std::collections::BTreeMap;
 
@@ -20,6 +20,8 @@ pub(crate) struct JournalFounding {
     /// All admitted sites in order, including those without stock.
     pub(super) sites: Vec<SiteId>,
     pub(super) companies: Option<CompanyDirectory>,
+    /// None in a world without a share market.
+    pub(super) shares: Option<ShareMarketTerms>,
 }
 
 /// The founding's companies, who their members are and who first owned them.
@@ -89,6 +91,10 @@ impl JournalFounding {
                 .collect(),
             sites,
             companies,
+            shares: catalog
+                .market_clearing
+                .as_ref()
+                .and_then(|policy| policy.share_market.clone()),
         })
     }
 

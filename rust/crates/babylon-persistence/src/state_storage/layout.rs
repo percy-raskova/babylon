@@ -401,8 +401,8 @@ pub(super) const ROOMS: u16 = 83;
 /// The last year's plans of the processes a machine is reckoned over a year for
 /// (D261230-a-machine-is-reckoned-over-a-year), after the rooms.
 pub(super) const YEARS: u16 = 84;
-/// The highest section a stored state names: those plans.
-pub(super) const LAST_SECTION: u16 = YEARS;
+/// The highest section a stored state names: the share market.
+pub(super) const LAST_SECTION: u16 = super::market::SECTION;
 pub(super) fn layout(id: u16) -> Option<Layout> {
     LAYOUTS
         .iter()

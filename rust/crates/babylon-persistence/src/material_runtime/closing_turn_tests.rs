@@ -3,14 +3,13 @@
 //! leaves them out, so only a test that asks for them sees it.
 use super::{
     GameViews, JournalFounding, MaterialRuntimeFoundation, OpeningRegister, OrderHistory,
-    PeriodStart, RecordsCarry, SavedViews,
+    PeriodStart, PlayedFrom, ReadPeriod, RecordsCarry, SavedViews,
 };
 use crate::economic_catalog::{self, CapturedEconomicCatalog};
 use crate::identity::CampaignId;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_material_circuit::AdjustmentReceipt;
 use std::collections::BTreeSet;
-use std::sync::OnceLock;
 use uuid::Uuid;
 
 fn shipped_game(campaign: CampaignId) -> MaterialRuntimeFoundation {
@@ -59,15 +58,15 @@ fn the_shipped_game_s_turn_leaves_its_records_and_its_view() {
         .prepare_advance_with_organizer(&actions, None)
         .expect("the period closes");
     let start = PeriodStart {
-        campaign,
-        session: &session,
-        lookup: &lookup,
-        lookup_chain: [0; 32],
-        history: Some(&history),
+        from: PlayedFrom {
+            campaign,
+            session: &session,
+            lookup: &lookup,
+            lookup_chain: [0; 32],
+            history: Some(&history),
+        },
         closing: &closing,
-        receipts: OnceLock::new(),
-        completed: OnceLock::new(),
-        orders: OnceLock::new(),
+        read: ReadPeriod::default(),
     };
     let lacked: BTreeSet<_> = start
         .receipts()

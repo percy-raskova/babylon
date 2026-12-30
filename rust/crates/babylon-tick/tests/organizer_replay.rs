@@ -716,6 +716,32 @@ fn rejected_commit_publishes_nothing_and_identical_pending_input_retries_determi
     assert_eq!(receipts[0].hours_spent, 8);
 }
 
+#[test]
+fn a_period_without_its_encoded_receipts_is_taken_into_the_session_all_the_same() {
+    let [kept, let_go] = [false, true].map(|let_go| {
+        let mut session = session();
+        let mut sink = CollectingSink::default();
+        let mut candidate = prepare(&session, None);
+        assert_ne!(candidate.material().receipt_bytes(), b"");
+        if let_go {
+            candidate.let_go_of_receipt_bytes();
+            assert_eq!(candidate.material().receipt_bytes(), b"");
+        }
+        commit(&mut session, &mut sink, candidate);
+        // The next period goes on from what the session took in.
+        let next = *prepare(&session, None).identity();
+        (
+            session.material().digest(),
+            session
+                .current_world_hash()
+                .expect("the committed session publishes a world hash"),
+            sink.events,
+            next,
+        )
+    });
+    assert_eq!(kept, let_go);
+}
+
 /// The receipts the candidate's period wrote into the organizer journal.
 fn period_receipts(candidate: &Candidate) -> Vec<OrganizerReceipt> {
     candidate

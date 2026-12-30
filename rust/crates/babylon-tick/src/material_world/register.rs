@@ -2390,9 +2390,13 @@ impl PreparedMaterialWorld {
     pub const fn register(&self) -> &MaterialWorldRegister {
         &self.register
     }
+    /// The period's encoded receipts; empty once they are let go of.
     #[must_use]
     pub fn receipt_bytes(&self) -> &[u8] {
         &self.receipt_bytes
+    }
+    pub(crate) fn let_go_of_receipt_bytes(&mut self) {
+        self.receipt_bytes = Vec::new();
     }
     #[must_use]
     pub(crate) fn into_parts(self) -> (MaterialWorldRegister, Vec<AdmittedPublicVenueSource>) {

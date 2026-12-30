@@ -1393,6 +1393,11 @@ impl<G> PreparedMaterialTick<G> {
     pub const fn material(&self) -> &PreparedMaterialWorld {
         &self.material
     }
+    /// Give back the encoded receipts, once the period's storage and its digest are made from them. Taking the period
+    /// into the session reads none of them.
+    pub fn let_go_of_receipt_bytes(&mut self) {
+        self.material.let_go_of_receipt_bytes();
+    }
     #[must_use]
     pub const fn identity(&self) -> &IdentifiedMaterialTick {
         &self.identity

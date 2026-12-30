@@ -1060,7 +1060,7 @@ impl DurableMaterialRuntime {
             .as_mut()
             .and_then(|host| host.city_pd_odds(self.session.material()));
         self.ready_records();
-        let candidate = self.session.prepare_advance_with_recorded_odds(
+        let mut candidate = self.session.prepare_advance_with_recorded_odds(
             actions,
             pending.as_ref(),
             None,
@@ -1074,40 +1074,55 @@ impl DurableMaterialRuntime {
         let closed_fund = ClosedFundReceipts::of_close(candidate.material())?;
         detail.preparation.diagnostic_choices = adjudicated.elapsed();
         // The period's records are worked out beside its own storage, while the world on both sides of it is here.
-        let start = PeriodStart {
+        let from = PlayedFrom {
             campaign: self.campaign,
             session: &self.session,
             lookup: &self.lookup,
             lookup_chain: self.lookup_chain,
             history: self.history.as_ref(),
+        };
+        let start = PeriodStart {
+            from,
             closing: &candidate,
-            receipts: OnceLock::new(),
-            completed: OnceLock::new(),
-            orders: OnceLock::new(),
+            read: ReadPeriod::default(),
         };
         let work = self.records.closing();
         let view_work = self.views.closing(self.campaign);
-        let (storage, records, view) = thread::scope(|scope| {
+        let (storage, records) = thread::scope(|scope| {
             let start = &start;
-            let view = view_work.map(|(founding, making)| {
-                (scope.spawn(move || start.work_out_view(founding)), making)
-            });
             let records = work.map(|(founding, carry)| {
                 scope.spawn(move || start.work_out_records(founding, carry))
             });
             let storage = prepare_storage(start, &mut detail);
-            let records = records.and_then(|work| work.join().ok().flatten());
-            let view = view.and_then(|(work, making)| Some((work.join().ok().flatten()?, making)));
-            (storage, records, view)
+            (storage, records.and_then(|work| work.join().ok().flatten()))
+        });
+        // The view is worked out after both: each makes hundreds of megabytes on its way that only it needs. It reads
+        // the decoded receipts, so the bytes they are stored from can go first.
+        if view_work.is_some() {
+            start.receipts();
+        }
+        let read = start.read;
+        candidate.let_go_of_receipt_bytes();
+        let start = PeriodStart {
+            from,
+            closing: &candidate,
+            read,
+        };
+        let view = view_work.and_then(|(founding, making)| {
+            let start = &start;
+            let view = thread::scope(|scope| {
+                let work = scope.spawn(move || start.work_out_view(founding));
+                work.join().ok().flatten()
+            });
+            Some((view?, making))
         });
         // The decoded receipts and the joined orders are among the largest things a turn makes, and storing it asks for
         // neither.
-        let PeriodStart {
+        let ReadPeriod {
             receipts,
             completed,
             orders,
-            ..
-        } = start;
+        } = start.read;
         drop((receipts, completed));
         let history = orders.into_inner().flatten();
         let PreparedStorage {
@@ -1321,26 +1336,38 @@ impl DurableMaterialRuntime {
     }
 }
 
-/// A period that is being prepared: where it goes on from, and the world it closes with.
-struct PeriodStart<'a> {
+/// Where a period goes on from.
+#[derive(Clone, Copy)]
+struct PlayedFrom<'a> {
     campaign: CampaignId,
     session: &'a MaterialReplaySession<HypergraphStore>,
     lookup: &'a OpeningRegister,
     lookup_chain: [u8; 32],
     history: Option<&'a OrderHistory>,
-    closing: &'a PreparedMaterialTick<HypergraphStore>,
-    /// The period's receipts, once anyone has read them. `None` where they can't be read.
+}
+
+/// What anyone has read of a period that is being prepared, each part once.
+#[derive(Default)]
+struct ReadPeriod {
+    /// The period's receipts. `None` where they can't be read.
     receipts: OnceLock<Option<MaterialTickReceipts>>,
-    /// The period's own orders and what moved on them, once anyone has joined them. `None` where they don't carry one
-    /// world to the other.
+    /// The period's own orders and what moved on them. `None` where they don't carry one world to the other.
     completed: OnceLock<Option<CompletedPeriod>>,
-    /// The orders after the period, once anyone has worked them out. `None` where they can't be.
+    /// The orders after the period. `None` where they can't be worked out.
     orders: OnceLock<Option<OrderHistory>>,
+}
+
+/// A period that is being prepared: where it goes on from, and the world it closes with.
+struct PeriodStart<'a> {
+    from: PlayedFrom<'a>,
+    closing: &'a PreparedMaterialTick<HypergraphStore>,
+    read: ReadPeriod,
 }
 
 impl PeriodStart<'_> {
     fn receipts(&self) -> Option<&MaterialTickReceipts> {
-        self.receipts
+        self.read
+            .receipts
             .get_or_init(|| {
                 material_world::decode_material_receipts(self.closing.material().receipt_bytes())
                     .ok()
@@ -1350,15 +1377,16 @@ impl PeriodStart<'_> {
 
     /// Joining a country's orders takes several seconds, so the orders after the period and its view read one join.
     fn completed(&self) -> Option<&CompletedPeriod> {
-        self.completed
+        self.read
+            .completed
             .get_or_init(|| {
                 diagnostics::timed_projection(
                     Stage::LifecycleOrders,
                     self.closing.identity().resolve_tick(),
                     || {
                         production_projection::complete(
-                            self.session.catalog(),
-                            self.session.material().state(),
+                            self.from.session.catalog(),
+                            self.from.session.material().state(),
                             self.closing.material().register().state(),
                             self.receipts().ok_or(ProductionProjectionError::State)?,
                         )
@@ -1371,12 +1399,13 @@ impl PeriodStart<'_> {
 
     /// Whoever asks first works them out, and the others wait for that.
     fn orders(&self) -> Option<&OrderHistory> {
-        self.orders
+        self.read
+            .orders
             .get_or_init(|| {
                 history_checkpoint::orders_after(
-                    self.history,
-                    self.session.catalog(),
-                    self.session.material().state(),
+                    self.from.history,
+                    self.from.session.catalog(),
+                    self.from.session.material().state(),
                     self.closing.material().register().state(),
                     self.receipts()?,
                     self.completed()?,
@@ -1391,8 +1420,8 @@ impl PeriodStart<'_> {
         ClosedView::of(
             founding,
             &ClosingPeriod {
-                campaign: self.campaign,
-                session: self.session,
+                campaign: self.from.campaign,
+                session: self.from.session,
                 closing: self.closing,
                 receipts: self.receipts()?,
                 completed: self.completed()?,
@@ -1414,14 +1443,14 @@ impl PeriodStart<'_> {
         let _timing = Timing::start(Stage::JournalSource, identity.resolve_tick());
         let world = ClosedWorld {
             period: RecordedPeriod {
-                campaign_id: self.campaign,
+                campaign_id: self.from.campaign,
                 identity: *identity,
             },
-            opening: self.session.material(),
+            opening: self.from.session.material(),
             closing: self.closing.material().register(),
             receipts: self.receipts()?,
         };
-        ClosedRecords::of(founding, carry, self.session.catalog(), &world)
+        ClosedRecords::of(founding, carry, self.from.session.catalog(), &world)
             .inspect_err(|cause| eprintln!("the records of a period: {cause}"))
             .ok()
     }
@@ -1438,7 +1467,7 @@ fn prepare_storage(
         .map_err(|_| MaterialRuntimeError::Bounds)?;
     let checkpoint_started = Instant::now();
     let checkpoint =
-        CommittedFullCheckpoint::capture(start.campaign, tick, candidate.graph_report())?;
+        CommittedFullCheckpoint::capture(start.from.campaign, tick, candidate.graph_report())?;
     detail.preparation.full_checkpoint = checkpoint_started.elapsed();
     let families_started = Instant::now();
     let families =
@@ -1456,8 +1485,8 @@ fn prepare_storage(
     let encoded = material_storage::encode(
         candidate.material().register(),
         candidate.material().receipt_bytes(),
-        start.lookup,
-        start.lookup_chain,
+        start.from.lookup,
+        start.from.lookup_chain,
     )?;
     let class_hours = ClassHoursKeyframe::compose(candidate.material().register())
         .map_err(|_| MaterialRuntimeError::Bounds)?;
@@ -1468,7 +1497,7 @@ fn prepare_storage(
             orders,
             &identity,
             history_checkpoint::LookupChains {
-                previous: start.lookup_chain,
+                previous: start.from.lookup_chain,
                 current: encoded.lookup_chain,
             },
         )
@@ -1480,7 +1509,7 @@ fn prepare_storage(
     // The envelope binds the register's stored form: a register with the class layer's ledger names the
     // ledger's frame by its length and SHA-256, which every period keeps (PER-412).
     let envelope = CommittedMaterialTickAttestation::of(
-        start.campaign,
+        start.from.campaign,
         &identity,
         families,
         &candidate

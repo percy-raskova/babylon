@@ -13,7 +13,7 @@ use babylon_material_circuit::FinalDemandPrincipalId;
 use babylon_persistence::production_observation::{ProductionSite, ProductionSnapshot};
 
 use bevy::camera::visibility::RenderLayers;
-use bevy::camera::{ScalingMode, Viewport};
+use bevy::camera::ScalingMode;
 use bevy::core_pipeline::tonemapping::Tonemapping;
 
 use bevy::ecs::system::SystemParam;
@@ -48,6 +48,7 @@ use crate::production_brief::{
     committed_plan_status, dependency_flow_summary, DependencyDirection,
 };
 
+use crate::orbit::{self, Hand, OrbitRig};
 use crate::production_layout::ProductionLayout;
 
 #[derive(Resource, Default)]
@@ -98,22 +99,21 @@ impl ProductionReadingSection {
     }
 }
 
-#[derive(Resource)]
-pub(crate) struct ProductionOrbit {
-    pub(super) yaw: f32,
-    pitch: f32,
-    pub(super) distance: f32,
-}
+/// The pose of the camera over the workplaces, and the pose the view opens in.
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
+pub(crate) struct ProductionOrbit(pub(super) OrbitRig);
 
 impl Default for ProductionOrbit {
     fn default() -> Self {
-        Self {
-            yaw: 0.0,
-            pitch: 0.8,
-            distance: 1000.0,
-        }
+        Self(OrbitRig::new(Vec3::ZERO, 0.0, 0.8, 1000.0))
     }
 }
+
+/// How near and how far the camera goes, in scene units.
+const NEAREST: f32 = 550.0;
+const FARTHEST: f32 = 2200.0;
+/// How far from the middle the camera may look.
+const REACH: f32 = 600.0;
 
 #[derive(Component)]
 pub struct ProductionCamera;
@@ -216,15 +216,6 @@ pub(crate) struct ProductionObservation<'w> {
 pub(crate) struct ProductionUi<'w> {
     pub(super) feedback: ResMut<'w, ObserverFeedback>,
     pub(super) time: Res<'w, Time>,
-}
-
-#[derive(SystemParam)]
-pub(crate) struct ProductionPointer<'w, 's> {
-    windows: Query<'w, 's, &'static Window, With<PrimaryWindow>>,
-    buttons: Res<'w, ButtonInput<MouseButton>>,
-    motion: MessageReader<'w, 's, MouseMotion>,
-    wheel: MessageReader<'w, 's, MouseWheel>,
-    interactions: Query<'w, 's, &'static Interaction, With<Button>>,
 }
 
 pub(crate) type SceneGeometry = Or<(
@@ -602,40 +593,29 @@ pub(crate) fn readings_contents(panel: &mut ChildSpawnerCommands) {
     button(panel, "3D / 2D  [V]", ProductionCommand::Flat);
 }
 
+/// Gives the camera the pose the player's hand asks for. The flat view keeps its one pose, and a
+/// hand on a button doesn't move what's behind it.
 pub(crate) fn orbit_input(
-    position: Navigation,
-    viewport: Res<ObserverViewport>,
-    mut pointer: ProductionPointer,
+    hand: Hand,
+    navigation: Res<ProductionNavigation>,
+    buttons: Query<&Interaction, With<Button>>,
     mut orbit: ResMut<ProductionOrbit>,
 ) {
-    let delta: Vec2 = pointer.motion.read().map(|event| event.delta).sum();
-    let scroll: f32 = pointer.wheel.read().map(|event| event.y).sum();
-    if position.workspace() != Some(Workspace::Production) || !position.world_clear() {
-        return;
-    }
-    if !pointer
-        .windows
-        .single()
-        .ok()
-        .and_then(Window::cursor_position)
-        .is_some_and(|point| viewport.0.is_some_and(|rect| rect.contains(point)))
-    {
-        return;
-    }
-    if pointer
-        .interactions
+    let pressed = buttons
         .iter()
-        .any(|interaction| *interaction != Interaction::None)
-    {
+        .any(|interaction| *interaction != Interaction::None);
+    if !hand.holds(Workspace::Production) || navigation.flat || pressed {
         return;
     }
-    if pointer.buttons.pressed(MouseButton::Right) && delta != Vec2::ZERO {
-        orbit.yaw -= delta.x * 0.006;
-        orbit.pitch = (orbit.pitch + delta.y * 0.004).clamp(0.25, 1.35);
-    }
-    if scroll != 0.0 {
-        orbit.distance = (orbit.distance - scroll * 65.0).clamp(550.0, 2200.0);
-    }
+    let mut next = if hand.asks_home() {
+        ProductionOrbit::default()
+    } else {
+        *orbit
+    };
+    next.0 = hand.moved(next.0);
+    next.0.clamp_distance(NEAREST, FARTHEST);
+    next.0.clamp_target(Vec2::splat(REACH));
+    orbit.set_if_neq(next);
 }
 
 /// The words of the buttons that open the workplaces. They name the key, so the button is also the hint for it.
@@ -1782,17 +1762,7 @@ pub(crate) fn paint_scene(
         camera.is_active = visible;
     }
     if let (Some(rect), Ok(window)) = (viewport.0, windows.single()) {
-        let next_viewport = Viewport {
-            physical_position: (rect.min * window.scale_factor()).as_uvec2(),
-            physical_size: (rect.size() * window.scale_factor()).as_uvec2(),
-            ..default()
-        };
-        if camera.viewport.as_ref().is_none_or(|current| {
-            current.physical_position != next_viewport.physical_position
-                || current.physical_size != next_viewport.physical_size
-        }) {
-            camera.viewport = Some(next_viewport);
-        }
+        orbit::draw_to(&mut camera, rect, window);
     }
     if navigation.flat != matches!(&*projection, Projection::Orthographic(_)) {
         *projection = if navigation.flat {
@@ -1810,15 +1780,10 @@ pub(crate) fn paint_scene(
             Projection::Perspective(PerspectiveProjection::default())
         };
     }
-    let direction = Vec3::new(
-        orbit.yaw.sin() * orbit.pitch.cos(),
-        orbit.pitch.sin(),
-        orbit.yaw.cos() * orbit.pitch.cos(),
-    );
     transform.set_if_neq(if navigation.flat {
         Transform::from_xyz(0.0, 1300.0, 0.1).looking_at(Vec3::ZERO, Vec3::Y)
     } else {
-        Transform::from_translation(direction * orbit.distance).looking_at(Vec3::ZERO, Vec3::Y)
+        orbit.0.transform()
     });
 }
 
@@ -2039,6 +2004,7 @@ pub struct ProductionPlugin;
 
 impl Plugin for ProductionPlugin {
     fn build(&self, app: &mut App) {
+        orbit::install(app);
         app.init_resource::<ProductionNavigation>()
             .init_resource::<AccountsView>()
             .init_resource::<Codes>()
@@ -2108,8 +2074,6 @@ use crate::ui::{Block, Interaction, Stand};
 use babylon_interface::theme::ColorToken;
 use babylon_kernel::geography::CountyGeoid;
 use babylon_persistence::identity::CampaignId;
-use bevy::input::mouse::MouseMotion;
-use bevy::input::mouse::MouseWheel;
 use bevy::ui::UiSystems;
 use bevy::ui_widgets::Button;
 use std::collections::BTreeMap;

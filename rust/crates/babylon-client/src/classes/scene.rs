@@ -30,10 +30,8 @@
 use std::collections::BTreeMap;
 
 use bevy::camera::visibility::RenderLayers;
-use bevy::camera::Viewport;
 use bevy::core_pipeline::tonemapping::Tonemapping;
 use bevy::ecs::system::SystemParam;
-use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
 use bevy::prelude::*;
 use bevy::render::render_resource::Face;
 use bevy::window::PrimaryWindow;
@@ -53,12 +51,11 @@ use crate::class_layout::{LayoutFrame, LayoutGraph, LayoutPositions, LayoutSetti
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
 use crate::navigation::{ClassesPlate, Navigation, Perspective, Workspace};
 use crate::observer::ObservationContext;
-use crate::observer_focus::ObserverKeyboardClaim;
 use crate::observer_io::ObserverSet;
 use crate::observer_map3d::CLASSES_LAYER;
 use crate::observer_theme as theme;
 use crate::observer_ui::ObserverViewport;
-use crate::orbit::{self, OrbitRig, PointerDrag, PointerGesture};
+use crate::orbit::{self, Hand, OrbitRig};
 
 /// The lane of the arrow of a won raise out of the owners' profit, in the lanes of
 /// [`LANE_GAP`]: past the hours commanded back (lane -1), apart from the income (lane 0).
@@ -1153,57 +1150,17 @@ struct Breath<'w> {
     pulses: Res<'w, ClassPulses>,
 }
 
-/// The pointer over the scene's rectangle.
-#[derive(SystemParam)]
-pub(crate) struct Pointer<'w, 's> {
-    windows: Query<'w, 's, &'static Window, With<PrimaryWindow>>,
-    viewport: Res<'w, ObserverViewport>,
-    mouse: Res<'w, ButtonInput<MouseButton>>,
-    motion: Res<'w, AccumulatedMouseMotion>,
-    scroll: Res<'w, AccumulatedMouseScroll>,
-}
-
-impl Pointer<'_, '_> {
-    /// What the pointer asks of the camera; `None` while it is outside the scene.
-    pub(crate) fn gesture(&self) -> Option<PointerGesture> {
-        let cursor = self.windows.single().ok()?.cursor_position()?;
-        self.viewport.0?.contains(cursor).then(|| PointerGesture {
-            drag: PointerDrag {
-                turns: self.mouse.pressed(MouseButton::Right),
-                pans: self.mouse.pressed(MouseButton::Middle),
-            },
-            motion: self.motion.delta,
-            wheel: orbit::wheel_zoom(&self.scroll),
-        })
-    }
-}
-
-/// Turns the pointer and the keys into the camera's pose, as the map does: right-drag
-/// turns, middle-drag pans, the wheel and the equals and minus keys zoom, W, A, S and D
-/// turn, and Home returns to the fitted pose.
-fn steer(
-    position: Navigation,
-    pointer: Pointer,
-    keys: Res<ButtonInput<KeyCode>>,
-    claim: Option<Res<ObserverKeyboardClaim>>,
-    time: Res<Time>,
-    mut orbit: ResMut<ClassesOrbit>,
-) {
-    if position.workspace() != Some(Workspace::Classes) || !position.world_clear() {
+/// Gives the camera the pose the player's hand asks for.
+fn steer(hand: Hand, mut orbit: ResMut<ClassesOrbit>) {
+    if !hand.holds(Workspace::Classes) {
         return;
     }
     let mut next = *orbit;
-    let keyboard = !claim.is_some_and(|claim| claim.blocks_world_shortcuts());
-    if keyboard && keys.just_pressed(KeyCode::Home) {
+    if hand.asks_home() {
         next = next.home();
     }
     let before = next.rig;
-    if keyboard {
-        next.rig = next.rig.with_keys(&keys, time.delta_secs().min(0.1));
-    }
-    if let Some(gesture) = pointer.gesture() {
-        next.rig = next.rig.with_pointer(gesture);
-    }
+    next.rig = hand.moved(next.rig);
     // A turn keeps the fit. A zoom or a pan is the player's own framing.
     if next.rig.distance.to_bits() != before.distance.to_bits() || next.rig.target != before.target
     {
@@ -1213,15 +1170,6 @@ fn steer(
     // A write marks the resource changed, so the pose is written only when it moves.
     if *orbit != next {
         *orbit = next;
-    }
-}
-
-/// The part of the window the camera draws to, in physical pixels.
-pub(crate) fn physical_viewport(rect: Rect, window: &Window) -> Viewport {
-    Viewport {
-        physical_position: (rect.min * window.scale_factor()).as_uvec2(),
-        physical_size: (rect.size() * window.scale_factor()).as_uvec2(),
-        ..default()
     }
 }
 
@@ -1279,13 +1227,7 @@ fn sync_camera(
         .map(|rect| above_note(rect, note))
         .filter(|rect| rect.width() >= 1.0 && rect.height() >= 1.0);
     if let (Some(rect), Ok(window)) = (rect, windows.single()) {
-        let next = physical_viewport(rect, window);
-        if camera.viewport.as_ref().is_none_or(|old| {
-            old.physical_position != next.physical_position
-                || old.physical_size != next.physical_size
-        }) {
-            camera.viewport = Some(next);
-        }
+        orbit::draw_to(&mut camera, rect, window);
     }
     let aspect = rect.map_or(UNMEASURED_ASPECT, |rect| rect.width() / rect.height());
     let mut next = *orbit;
@@ -1299,14 +1241,11 @@ fn sync_camera(
 /// Registers the scene: its root, its camera, and the systems that draw the reading.
 pub(crate) fn install(app: &mut App) {
     living::install(app);
+    orbit::install(app);
     app.init_resource::<ClassSceneModel>()
         .init_resource::<ClassPulses>()
         .init_resource::<ReadPeriods>()
         .init_resource::<ClassesOrbit>()
-        .init_resource::<ObserverViewport>()
-        .init_resource::<ButtonInput<MouseButton>>()
-        .init_resource::<AccumulatedMouseMotion>()
-        .init_resource::<AccumulatedMouseScroll>()
         .insert_resource(LayoutSettings {
             steps_per_frame: SETTLE_STEPS_PER_FRAME,
             repulsion: REPULSION,

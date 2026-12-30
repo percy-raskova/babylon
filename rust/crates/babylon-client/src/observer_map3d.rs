@@ -5,7 +5,6 @@
 use crate::map::{CountyMapScope, UsState};
 use babylon_kernel::geography::CountyGeoid;
 use bevy::asset::RenderAssetUsages;
-use bevy::camera::Viewport;
 use bevy::ecs::system::SystemParam;
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
 use bevy::mesh::PrimitiveTopology;
@@ -924,17 +923,7 @@ fn sync_camera(
             ),
         }
         orbit.set_if_neq(fitted);
-        let value = Viewport {
-            physical_position: (rect.min * window.scale_factor()).as_uvec2(),
-            physical_size: (rect.size() * window.scale_factor()).as_uvec2(),
-            ..default()
-        };
-        if camera.viewport.as_ref().is_none_or(|old| {
-            old.physical_position != value.physical_position
-                || old.physical_size != value.physical_size
-        }) {
-            camera.viewport = Some(value);
-        }
+        orbit::draw_to(&mut camera, rect, window);
     }
     transform.set_if_neq(orbit.transform());
     let far = scene::camera_far(geometry.extent, &orbit);

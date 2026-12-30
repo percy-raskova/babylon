@@ -2,12 +2,16 @@
 //!
 //! The rig is plain arithmetic. It knows no scene: the owner of a camera decides when the
 //! pointer and the keys may move it, and bounds the result to its scene. The gestures that
-//! every orbit camera of the client shares are here too, so the map and the class hypergraph
-//! turn, pan and zoom alike: [`OrbitRig::with_pointer`] and [`OrbitRig::with_keys`].
+//! every orbit camera of the client shares are here too, so every scene turns, pans and zooms
+//! alike: [`OrbitRig::with_pointer`] and [`OrbitRig::with_keys`]. [`Hand`] reads both.
 //! Motion is direct, with no inertia and no drift.
+
+mod hand;
 
 use bevy::input::mouse::{AccumulatedMouseScroll, MouseScrollUnit};
 use bevy::prelude::*;
+
+pub(crate) use hand::{draw_to, install, Hand};
 
 /// The lowest pitch, in radians above the ground plane.
 pub(crate) const MIN_PITCH: f32 = 0.25;

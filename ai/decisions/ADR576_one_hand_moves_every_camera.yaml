@@ -1,0 +1,40 @@
+ADR576_one_hand_moves_every_camera:
+  status: accepted
+  date: '2026-12-30'
+  title: One hand moves every camera, and each scene says only when and how far
+  issue: PER-425
+  evidence_class: Designed (interface structure; no rule and no number of the game changes)
+  authority:
+    - >-
+      Director, 2026-12-30: "I'd really like to focus in on the Bevy UI making
+      it all unified, connected, well architecdted".
+    - >-
+      docs/agents/client-interface.md: a part that several screens need has one
+      home.
+  context: |
+    The map, Classes and Money turned by the shared rig in `orbit.rs`, and
+    each read the mouse and the keys with a copy of the same code. The
+    workplaces had a camera of their own: it turned faster, it zoomed by even
+    steps, it couldn't move sideways, and no key moved it. Five scenes held the
+    same dozen lines that fit a camera to its part of the window.
+  decision: |
+    P1. ONE HAND. `orbit::Hand` reads the mouse and the keys and gives back the
+    moved rig. Classes, Money and the workplaces take their pose from it. The
+    map takes the same gestures, behind the gate of the organizer's desk.
+
+    P2. A SCENE KEEPS ITS OWN POSE AND ITS OWN BOUNDS, since each has a size of
+    its own. A pose is never shared from one scene to another.
+
+    P3. ONE WAY TO DRAW TO A PART OF THE WINDOW, `orbit::draw_to`, for every
+    camera.
+  alternatives_rejected:
+    - >-
+      One camera entity that moves from scene to scene: the scenes stand in
+      layers with projections and backgrounds of their own, and each would have
+      to be put back at every change of workspace.
+  consequences: |
+    The workplaces now turn, pan and zoom as the map does, with the same keys,
+    and Home brings back the pose the view opens in. That pose is unchanged.
+  verification: |
+    `the_workplaces_turn_and_zoom_as_the_map_does_within_their_own_reach`, and
+    the camera tests of Classes, Money and the map, unchanged.

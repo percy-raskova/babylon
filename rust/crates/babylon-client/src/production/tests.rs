@@ -40,6 +40,7 @@ use babylon_persistence::identity::CampaignId;
 use babylon_persistence::observer_reader::{ObserverEconomySnapshot, ObserverVisibility};
 use babylon_persistence::production_observation::{ProductionInput, ProductionRoute};
 use babylon_persistence::production_observation::{ProductionSite, ProductionSnapshot};
+use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseScrollUnit};
 use bevy::input_focus::tab_navigation::TabGroup;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
@@ -834,89 +835,109 @@ fn labels_remain_inside_the_scene_when_history_reduces_a_small_window() {
 }
 
 /// A window, a viewport and `orbit_input`, with the right button held.
-fn orbit_app() -> (App, Entity) {
-    use bevy::input::mouse::{MouseMotion, MouseWheel};
-
+fn orbit_app() -> App {
     let mut app = App::new();
     let mut window = Window::default();
     window.set_cursor_position(Some(Vec2::splat(50.0)));
-    let window = app.world_mut().spawn((window, PrimaryWindow)).id();
+    app.world_mut().spawn((window, PrimaryWindow));
     app.add_plugins((
         MinimalPlugins,
         crate::test_support::HeadlessVisibilityPlugin,
     ))
     .insert_resource(ObserverViewport(Some(Rect::new(0.0, 0.0, 200.0, 200.0))))
     .init_resource::<ProductionOrbit>()
-    .init_resource::<ButtonInput<MouseButton>>()
-    .add_message::<MouseMotion>()
-    .add_message::<MouseWheel>()
+    .init_resource::<ProductionNavigation>()
     .add_systems(Update, view::orbit_input);
+    crate::orbit::install(&mut app);
     support::open(&mut app, Place::PRODUCTION);
     app.world_mut()
         .resource_mut::<ButtonInput<MouseButton>>()
         .press(MouseButton::Right);
-    (app, window)
+    app
 }
 
 /// Drags and scrolls once over the viewport, then runs a frame.
-fn orbit_gesture(app: &mut App, window: Entity) {
-    use bevy::input::mouse::{MouseMotion, MouseScrollUnit, MouseWheel};
-    use bevy::input::touch::TouchPhase;
-
-    app.world_mut()
-        .resource_mut::<Messages<MouseMotion>>()
-        .write(MouseMotion {
-            delta: Vec2::new(10.0, 5.0),
-        });
-    app.world_mut()
-        .resource_mut::<Messages<MouseWheel>>()
-        .write(MouseWheel {
-            unit: MouseScrollUnit::Line,
-            x: 0.0,
-            y: 1.0,
-            window,
-            phase: TouchPhase::Moved,
-        });
+fn orbit_gesture(app: &mut App) {
+    app.insert_resource(AccumulatedMouseMotion {
+        delta: Vec2::new(10.0, 5.0),
+    })
+    .insert_resource(AccumulatedMouseScroll {
+        unit: MouseScrollUnit::Line,
+        delta: Vec2::Y,
+    });
     app.update();
+}
+
+fn orbit(app: &App) -> ProductionOrbit {
+    *app.world().resource::<ProductionOrbit>()
 }
 
 #[test]
 fn open_drawers_block_scene_gestures_without_replaying_them_on_close() {
-    let (mut app, window) = orbit_app();
+    let mut app = orbit_app();
     support::place_at_keeping_place(&mut app, NavigationSnapshot::in_game());
     for kind in [PopoverKind::TimeControls, PopoverKind::LensPicker] {
         support::put_at_keeping_place(&mut app, NavigationSnapshot::in_game_with_popover(kind));
-        orbit_gesture(&mut app, window);
-        let orbit = app.world().resource::<ProductionOrbit>();
-        assert_eq!(orbit.yaw.to_bits(), 0.0_f32.to_bits());
-        assert_eq!(
-            orbit.distance.to_bits(),
-            ProductionOrbit::default().distance.to_bits()
-        );
+        orbit_gesture(&mut app);
+        assert_eq!(orbit(&app), ProductionOrbit::default());
     }
+    // The engine clears what the mouse did at the start of each frame.
+    app.insert_resource(AccumulatedMouseMotion::default())
+        .insert_resource(AccumulatedMouseScroll::default());
     support::put_at_keeping_place(&mut app, NavigationSnapshot::in_game());
     app.update();
+    assert_eq!(orbit(&app), ProductionOrbit::default());
+    orbit_gesture(&mut app);
+    let (opened, moved) = (ProductionOrbit::default().0, orbit(&app).0);
+    assert!(moved.distance < opened.distance, "the wheel goes nearer");
+    assert!(moved.yaw < opened.yaw && moved.pitch > opened.pitch);
+}
+
+#[test]
+fn the_workplaces_turn_and_zoom_as_the_map_does_within_their_own_reach() {
+    use crate::orbit::{PointerDrag, PointerGesture};
+    let mut app = orbit_app();
+    support::place_at_keeping_place(&mut app, NavigationSnapshot::in_game());
+    orbit_gesture(&mut app);
+    let asked = PointerGesture {
+        drag: PointerDrag {
+            turns: true,
+            pans: false,
+        },
+        motion: Vec2::new(10.0, 5.0),
+        wheel: crate::orbit::wheel_zoom(app.world().resource()),
+    };
     assert_eq!(
-        app.world().resource::<ProductionOrbit>().distance.to_bits(),
-        ProductionOrbit::default().distance.to_bits()
+        orbit(&app).0,
+        ProductionOrbit::default().0.with_pointer(asked)
     );
-    orbit_gesture(&mut app, window);
-    assert_eq!(
-        app.world().resource::<ProductionOrbit>().distance.to_bits(),
-        (ProductionOrbit::default().distance - 65.0).to_bits()
-    );
+    for _ in 0..40 {
+        orbit_gesture(&mut app);
+    }
+    let nearest = orbit(&app).0.distance;
+    orbit_gesture(&mut app);
+    assert_eq!(orbit(&app).0.distance.to_bits(), nearest.to_bits());
+    // Home brings back the pose the view opens in, and the flat view has one pose only.
+    app.insert_resource(AccumulatedMouseMotion::default())
+        .insert_resource(AccumulatedMouseScroll::default());
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyCode::Home);
+    app.update();
+    assert_eq!(orbit(&app), ProductionOrbit::default());
+    app.world_mut().resource_mut::<ProductionNavigation>().flat = true;
+    orbit_gesture(&mut app);
+    assert_eq!(orbit(&app), ProductionOrbit::default());
 }
 
 #[test]
 fn the_orbit_acts_only_where_the_world_is_live_with_no_popover() {
     for position in support::positions() {
-        let (mut app, window) = orbit_app();
+        let mut app = orbit_app();
         support::place_at_keeping_place(&mut app, position);
-        orbit_gesture(&mut app, window);
-        let moved = app.world().resource::<ProductionOrbit>().distance.to_bits()
-            != ProductionOrbit::default().distance.to_bits();
+        orbit_gesture(&mut app);
         assert_eq!(
-            moved,
+            orbit(&app) != ProductionOrbit::default(),
             position.world_clear(),
             "the orbit gesture at {position:?}"
         );

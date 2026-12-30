@@ -24,17 +24,14 @@ use super::read::Current;
 use super::reading::Reading;
 use super::rivers::{self, Network};
 use crate::atlas::CountyAtlas;
-use crate::classes;
-use crate::classes::scene::Pointer;
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
 use crate::navigation::{Navigation, Workspace};
-use crate::observer_focus::ObserverKeyboardClaim;
 use crate::observer_io::ObserverSet;
 use crate::observer_map3d::money_map::rail;
 use crate::observer_map3d::CIRCULATION_LAYER;
 use crate::observer_theme as theme;
 use crate::observer_ui::ObserverViewport;
-use crate::orbit::OrbitRig;
+use crate::orbit::{self, Hand, OrbitRig};
 use crate::selection::Selection;
 use crate::tessellate::{self, Tessellation};
 
@@ -540,28 +537,16 @@ fn water(ribbons: &[Ribbon]) -> Mesh {
     mesh
 }
 
-/// Turns the pointer and the keys into the camera's pose, as on the map and in Classes.
-fn steer(
-    position: Navigation,
-    pointer: Pointer,
-    keys: Res<ButtonInput<KeyCode>>,
-    claim: Option<Res<ObserverKeyboardClaim>>,
-    time: Res<Time>,
-    mut orbit: ResMut<Orbit>,
-) {
-    if position.workspace() != Some(Workspace::Circulation) || !position.world_clear() {
+/// Gives the camera the pose the player's hand asks for.
+fn steer(hand: Hand, mut orbit: ResMut<Orbit>) {
+    if !hand.holds(Workspace::Circulation) {
         return;
     }
     let mut next = *orbit;
-    if !claim.is_some_and(|claim| claim.blocks_world_shortcuts()) {
-        if keys.just_pressed(KeyCode::Home) {
-            next.held = false;
-        }
-        next.rig = next.rig.with_keys(&keys, time.delta_secs().min(0.1));
+    if hand.asks_home() {
+        next.held = false;
     }
-    if let Some(gesture) = pointer.gesture() {
-        next.rig = next.rig.with_pointer(gesture);
-    }
+    next.rig = hand.moved(next.rig);
     if next.rig != orbit.rig {
         next.held = true;
         next.rig.clamp_distance(5.0, 90.0);
@@ -599,13 +584,7 @@ fn sync_camera(
         .0
         .filter(|rect| rect.width() >= 1.0 && rect.height() >= 1.0);
     if let (Some(rect), Ok(window)) = (rect, windows.single()) {
-        let next = classes::scene::physical_viewport(rect, window);
-        if camera.viewport.as_ref().is_none_or(|old| {
-            old.physical_position != next.physical_position
-                || old.physical_size != next.physical_size
-        }) {
-            camera.viewport = Some(next);
-        }
+        orbit::draw_to(&mut camera, rect, window);
     }
     let view = showing.view();
     let mut next = *orbit;
@@ -659,6 +638,7 @@ pub(super) fn pressed(
 
 /// Registers the scene.
 pub(super) fn install(app: &mut App) {
+    orbit::install(app);
     app.init_resource::<Inks>()
         .init_resource::<Near>()
         .init_resource::<Selection>()

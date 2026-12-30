@@ -27,7 +27,7 @@ use babylon_circuit_worlds::{
     Lasts, PeriodResult, Place, Places, Runner, RunnerError, Shock, Workplace, World,
 };
 use bevy::camera::visibility::RenderLayers;
-use bevy::camera::{ScalingMode, Viewport};
+use bevy::camera::ScalingMode;
 use bevy::core_pipeline::tonemapping::Tonemapping;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
@@ -458,18 +458,8 @@ fn fit_viewport(
     if width <= RAIL_WIDTH || height <= HEADER_HEIGHT + BAR_HEIGHT {
         return;
     }
-    let scale = window.scale_factor();
-    let value = Viewport {
-        physical_position: (Vec2::new(0.0, HEADER_HEIGHT) * scale).as_uvec2(),
-        physical_size: (Vec2::new(width - RAIL_WIDTH, height - HEADER_HEIGHT - BAR_HEIGHT) * scale)
-            .as_uvec2(),
-        ..default()
-    };
-    if camera.viewport.as_ref().is_none_or(|old| {
-        old.physical_position != value.physical_position || old.physical_size != value.physical_size
-    }) {
-        camera.viewport = Some(value);
-    }
+    let rect = Rect::new(0.0, HEADER_HEIGHT, width - RAIL_WIDTH, height - BAR_HEIGHT);
+    crate::orbit::draw_to(&mut camera, rect, window);
 }
 
 /// The parts of the scene a command changes.

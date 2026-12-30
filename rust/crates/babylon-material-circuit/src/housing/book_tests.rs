@@ -1,6 +1,9 @@
 use super::{self as book, Book, Decided, Group, Landlord, Owners, StrikeEnd, Tenancy, Terms};
 use crate::housing::waiting::{AfterTerms, Waiting};
-use crate::{AccountId, CompanyId, FinalDemandPrincipalId, HousingPayment, OrganizationAccountId};
+use crate::{
+    AccountId, CompanyId, FinalDemandPrincipalId, HousingPayment, HousingPaymentKind,
+    OrganizationAccountId,
+};
 use std::collections::BTreeMap;
 
 const DOLLAR: i128 = 1_000_000;
@@ -272,6 +275,44 @@ fn a_household_without_a_home_takes_an_empty_one_it_can_pay_for() {
     money.period(&mut book);
     assert_eq!(book.landlords[0].turned_away, 1);
     assert_eq!(book.groups[0].unhoused, 1);
+}
+
+/// Two groups live with one landlord, and only the first has people who look for a home.
+#[test]
+fn nobody_s_rent_changes_because_someone_else_moved_in() {
+    let mut book = book();
+    let second = FinalDemandPrincipalId::from_bytes([77; 32]);
+    let mut other = book.groups[0];
+    other.principal = second;
+    book.groups[0].owned = 235;
+    book.groups[0].unhoused = 5;
+    book.groups[0].waiting.arrive(5);
+    other.owned = 270;
+    book.groups.push(other);
+    book.landlords[0].tenants[0].homes = 60;
+    book.landlords[0].tenants.push(Tenancy {
+        group: 1,
+        homes: 30,
+        ..Tenancy::default()
+    });
+    let rows = book
+        .open(|_| Some(3_000_000 * DOLLAR))
+        .expect("the period opens");
+    let paid = |principal| -> i128 {
+        rows.iter()
+            .filter(|row| {
+                row.kind == HousingPaymentKind::Rent && row.payer == AccountId::Household(principal)
+            })
+            .map(|row| row.amount.micro_units())
+            .sum()
+    };
+    assert_eq!(book.landlords[0].tenants[0].moved_in, 5);
+    assert_eq!(paid(TENANTS), (60 * 800 + 5 * 820) * DOLLAR);
+    assert_eq!(paid(second), 30 * 800 * DOLLAR);
+    assert_eq!(
+        book.landlords[0].sitting,
+        (90 * 800 + 5 * 820) * DOLLAR / 95
+    );
 }
 
 #[test]

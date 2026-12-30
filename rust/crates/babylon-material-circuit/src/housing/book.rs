@@ -205,6 +205,19 @@ impl Landlord {
         let closed = u128::from(self.homes) * u128::from(self.closed_bps.min(10_000)) / BPS;
         u64::try_from(closed).unwrap_or(self.homes)
     }
+    /// The mean rent of the let homes, those let in the period at the asking rent. It moves once every tenant has
+    /// paid, since nobody's rent changes because someone else moved in.
+    fn mean_with_newcomers(&mut self) -> Result<()> {
+        let new: u64 = self.tenants.iter().map(|row| row.moved_in).sum();
+        if new > 0 {
+            let homes = self.let_homes();
+            self.sitting = times(self.sitting, homes - new)?
+                .checked_add(times(self.asking, new)?)
+                .ok_or(MaterialCircuitError::Arithmetic)?
+                / i128::from(homes);
+        }
+        Ok(())
+    }
     /// Keep the empty homes open to someone with a record inside what its homes allow, after homes were let,
     /// bought or left, or it changed whom it takes.
     pub(super) fn settle_open(&mut self) {
@@ -480,6 +493,7 @@ impl Book {
             self.collect_loans(group, purse, &mut payments)?;
         }
         for landlord in &mut self.landlords {
+            landlord.mean_with_newcomers()?;
             landlord.pay_lender(terms, &mut payments)?;
         }
         self.buy_homes(&mut payments)?;
@@ -815,17 +829,11 @@ impl Book {
                 .ok_or(MaterialCircuitError::Arithmetic)?;
             let covers = u64::try_from(left.max(0) / two).unwrap_or(u64::MAX);
             let landlord = &mut self.landlords[*at];
-            let let_before = landlord.let_homes();
             let taken = seekers.min(covers).min(landlord.open_empty);
             if taken == 0 {
                 continue;
             }
             let rent = times(*asking, taken)?;
-            // The mean rent of the let homes, the new ones at the asking rent.
-            landlord.sitting = times(landlord.sitting, let_before)?
-                .checked_add(rent)
-                .ok_or(MaterialCircuitError::Arithmetic)?
-                / i128::from(let_before + taken);
             let row = &mut landlord.tenants[*tenancy];
             row.homes += taken;
             row.moved_in += taken;

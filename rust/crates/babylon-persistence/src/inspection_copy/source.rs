@@ -240,7 +240,12 @@ const SOURCES: [SourceSchema; 20] = [
 #[cfg(test)]
 const CURRENT_MARKER: &str = "d83a2c6c5722f3c7f844b2ba2d8d258a828439c469bfee198a9412f8a19ffe6b";
 #[cfg(test)]
-const CURRENT_FOOTPRINTS: [&str; 4] = ["6a8e5fe0b39e5679240ea7953fd53a6f044fce0f6da702a4e218b0eeb52c675f", "3a43b94fc75972296965dda1460f2d7ee73830649d1557ff14f42bfae3adf7fa", "ec6d3efbe2720a5d7f1c49a1ce147d184be886f90536961210f96d54318babb6", "c737116daefdcb469b8a480f59362443b7dff4ed97f5e0018b5ccb25f690d8d4"];
+const CURRENT_FOOTPRINTS: [&str; 4] = [
+    "6a8e5fe0b39e5679240ea7953fd53a6f044fce0f6da702a4e218b0eeb52c675f",
+    "3a43b94fc75972296965dda1460f2d7ee73830649d1557ff14f42bfae3adf7fa",
+    "ec6d3efbe2720a5d7f1c49a1ce147d184be886f90536961210f96d54318babb6",
+    "c737116daefdcb469b8a480f59362443b7dff4ed97f5e0018b5ccb25f690d8d4",
+];
 const INTEL: &str = "c3eac28a2cc8dcc019a4d1158d1e22c79737113927816086ca7d268f7ad77184";
 
 /// The table the layout of memberships carrying a value added; no admitted predecessor has it.

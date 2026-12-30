@@ -8,17 +8,20 @@
 //!
 //! Someone away eats, works, cares and organizes in no household. Their home stays, with its whole rent.
 
-use super::Result;
 use crate::homes::{self, HomesError};
 use crate::material_staffing::{self, StaffingEffectContext};
 use crate::nations::{MEMBER_COUNTS, NATION, NATION_BODY, RECORD_AT_FIRST};
 use crate::prisons;
+use crate::street::{self, StreetError};
 use babylon_bsl::types::BslType;
 use babylon_graph::substrate::{GraphSubstrate, HyperedgeId, NodeId};
 use babylon_material_circuit::{
     apportion_homes, FinalDemandPrincipalId, JailedHousehold, MaterialCircuitState, StreetGroup,
 };
 use std::collections::BTreeMap;
+use std::result::Result as StdResult;
+
+type Result<T> = StdResult<T, StreetError>;
 
 /// A group's people in jail or prison.
 pub const GROUP_AWAY: &str = "street-trade/away";
@@ -28,7 +31,7 @@ const BPS: u64 = 10_000;
 
 /// What the jails of a county did in the period, in people, by the fields the rules write.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) struct Doors {
+pub(crate) struct Doors {
     pub taken: u64,
     /// Those of them for selling or taking.
     pub taken_street: u64,
@@ -88,7 +91,7 @@ impl Doors {
 /// What the step reads of one household group: whose it is, its people looking for work and its whole workforce, and
 /// the hours it put into the street.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct Home {
+pub(crate) struct Home {
     pub principal: FinalDemandPrincipalId,
     pub looking: u64,
     pub workforce: u64,
@@ -99,7 +102,7 @@ pub(super) struct Home {
 
 /// Each group's people away once the period has moved them, those it moves, and the street hours it misses.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(super) struct Away {
+pub(crate) struct Away {
     pub counts: Vec<u64>,
     pub moved: Vec<JailedHousehold>,
     pub hours: Vec<u64>,
@@ -123,7 +126,7 @@ fn less(all: &[u64], some: &[u64]) -> Vec<u64> {
 
 /// Share the doors' people over the groups. A first period finds nobody away yet: those held as the game opens are
 /// shared by workforce.
-pub(super) fn share(doors: Doors, homes: &[Home]) -> Away {
+pub(crate) fn share(doors: Doors, homes: &[Home]) -> Away {
     let column = |field: fn(&Home) -> u64| homes.iter().map(field).collect::<Vec<_>>();
     let (workforce, hours) = (column(|row| row.workforce), column(|row| row.hours));
     let mut before = column(|row| row.away);
@@ -179,7 +182,7 @@ pub(super) fn share(doors: Doors, homes: &[Home]) -> Away {
 ///
 /// It counted them among those who live in no household. They leave that count as they leave the jail or the prison, so
 /// that nobody is counted there and at home.
-pub(super) struct Counted {
+pub(crate) struct Counted {
     /// The residents of the county who live in no household, and those of the other places of its state.
     county: Option<Residents>,
     state: Vec<Residents>,
@@ -267,7 +270,7 @@ impl Counted {
 /// Each group as the last period left it: `work` is its people looking for work and its whole workforce. Until a period
 /// has closed nobody is written down with a record yet, and each group opens with the part of its adults that its
 /// nations' shares come to (ADR482 W8, ADR495); with nobody, where no nation is counted.
-pub(super) fn homes(
+pub(crate) fn homes(
     graph: &impl GraphSubstrate,
     state: &MaterialCircuitState,
     trade: HyperedgeId,
@@ -287,7 +290,7 @@ pub(super) fn homes(
             principal: group.principal,
             looking: *looking,
             workforce: *workforce,
-            hours: read(super::GROUP_HOURS)?,
+            hours: read(street::GROUP_HOURS)?,
             away: read(GROUP_AWAY)?,
             record: read(GROUP_RECORD)?,
         });
@@ -342,7 +345,7 @@ fn records_of(adults: u64, nations: &[(u64, u64)]) -> Option<u64> {
     (whole >= parts).then(|| u64::try_from(record / u128::from(BPS)).ok())?
 }
 
-pub(super) fn validate(context: StaffingEffectContext<'_>) -> Result<()> {
+pub(crate) fn validate(context: StaffingEffectContext<'_>) -> Result<()> {
     for field in [GROUP_AWAY, GROUP_RECORD] {
         homes::declared(context, field, &BslType::Int, true)?;
     }
@@ -350,5 +353,5 @@ pub(super) fn validate(context: StaffingEffectContext<'_>) -> Result<()> {
 }
 
 #[cfg(test)]
-#[path = "away_tests.rs"]
+#[path = "street_away_tests.rs"]
 mod tests;

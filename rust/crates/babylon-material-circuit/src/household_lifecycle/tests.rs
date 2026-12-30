@@ -1,3 +1,4 @@
+use super::JailedHousehold;
 use crate::{
     FinalDemandPrincipalId, HouseholdLifecycleBook, HouseholdLifecycleRates, MarketClearingPolicy,
     ResidentAges,
@@ -526,8 +527,8 @@ fn rebase_gives_every_row_of_a_shared_need_the_same_cap() {
 
 const HOME: FinalDemandPrincipalId = FinalDemandPrincipalId::from_bytes([7; 32]);
 
-fn jailed(taken: u64, looking: u64, home: u64) -> super::JailedHousehold {
-    super::JailedHousehold {
+fn jailed(taken: u64, looking: u64, home: u64) -> JailedHousehold {
+    JailedHousehold {
         principal_id: HOME,
         taken,
         looking,

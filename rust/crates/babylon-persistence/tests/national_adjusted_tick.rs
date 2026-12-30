@@ -638,7 +638,8 @@ fn two_names_of_one_country_are_read_side_by_side() {
 const STORED_PERIODS: u64 = 3;
 
 /// Each period's register and receipts go through the storage a campaign writes to its database, and come
-/// back as the same bytes. The sizes printed are the three stored columns of a period.
+/// back as the same bytes. The class memory that ends the register is kept beside it (PER-412), so the read is
+/// given it, as a reopened game is. The sizes printed are the three stored columns of a period.
 #[test]
 #[ignore = "PER-371 step 7: three periods of the adjusted country through record storage, about four minutes"]
 fn the_adjusted_country_s_periods_are_stored_and_read_back() {
@@ -682,6 +683,15 @@ fn the_adjusted_country_s_periods_are_stored_and_read_back() {
         assert!(stored.register_storage_bytes.len() <= MAX_STORED_MATERIAL_REGISTER_BYTES);
         assert!(stored.receipt_storage_bytes.len() <= MAX_STORED_MATERIAL_RECEIPT_BYTES);
         assert!(stored.lookup_delta_bytes.len() <= MAX_STORED_MATERIAL_LOOKUP_DELTA_BYTES);
+        let memory = register
+            .class_hours_framed()
+            .expect("the class memory is framed")
+            .map(|kept| {
+                let bytes = register.canonical_bytes();
+                let length = usize::try_from(kept.framed_length).expect("its length");
+                &bytes[bytes.len() - length..]
+            });
+        assert!(memory.is_some(), "the game keeps who paid each group");
         let started = Instant::now();
         let (read_register, read_receipts) = material_storage::decode(
             MaterialProvenance {
@@ -694,7 +704,7 @@ fn the_adjusted_country_s_periods_are_stored_and_read_back() {
             &stored.receipt_storage_bytes,
             &stored.lookup,
             stored.lookup_chain,
-            None,
+            memory,
         )
         .unwrap_or_else(|error| panic!("period {period} is not read back: {error:?}"));
         println!("STORED {period}: read back in {:?}", started.elapsed());

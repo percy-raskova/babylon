@@ -14,12 +14,14 @@ use super::money_circuit::{self, Carried, CircuitFacts, CircuitOpen};
 use super::plan_terms::{self, PlanFacts, PlanOpen, PriceBase};
 use super::provider_plans::ProviderFacts;
 use super::public_accounts;
+use super::region_trades::RegionFacts;
 use super::site_money;
 use super::where_it_stops::{self, StopsCarried, StopsOpen};
 use super::work_limits::{self, Customers, LimitFacts, RunOpen};
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_material_circuit::{
-    AdjustmentReceipt, HiringLimit, MaterialCatalog, PeriodOrders, ProcessId, RestartTest, StopHold,
+    AccountId, AdjustmentReceipt, HiringLimit, MaterialCatalog, OutboundOrderId, PeriodOrders,
+    ProcessId, RestartTest, StopHold,
 };
 use babylon_persistence::economic_catalog::EconomicOpening;
 use babylon_tick::material_world::{self, MaterialTickReceipts};
@@ -79,6 +81,7 @@ pub struct TickReaders {
     price_base: PriceBase,
     nameplates: BTreeMap<ProcessId, u64>,
     customers: Customers,
+    regions: RegionFacts,
 }
 
 /// The state at the open of a period, as each reader keeps it.
@@ -88,6 +91,7 @@ struct Opens {
     plan: PlanOpen,
     holders: HolderOpen,
     stops: StopsOpen,
+    buyers: BTreeMap<OutboundOrderId, AccountId>,
 }
 
 /// One kind of workplace in one period.
@@ -156,6 +160,7 @@ impl TickReaders {
             price_base: PriceBase::default(),
             nameplates: BTreeMap::new(),
             customers: Customers::default(),
+            regions: RegionFacts::read(opening),
         }
     }
 
@@ -203,6 +208,7 @@ impl TickReaders {
             plan: PlanOpen::read(state),
             holders: HolderOpen::read(&self.holders, &mut self.holders_carried, state),
             stops: StopsOpen::read(state),
+            buyers: RegionFacts::buyers(state),
         };
         let actions = babylon_practice_contract::organizer_action_batch(
             live.material().organizer_config().expect("the organizer"),
@@ -261,6 +267,7 @@ impl TickReaders {
         reader(|| self.providers.close(&self.holders, stepped, state));
         reader(|| site_money::close(stepped, state));
         reader(|| machine_orders::close(&self.facts, stepped));
+        reader(|| self.regions.close(stepped, opens.buyers.clone()));
         reader(|| bills_reading::close(&self.holders, stepped, state));
         reader(|| {
             money_by_holder::close(

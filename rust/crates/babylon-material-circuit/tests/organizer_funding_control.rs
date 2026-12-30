@@ -1211,6 +1211,16 @@ fn fully_satisfied_need_releases_the_expired_surplus_unit_refund() {
     assert_eq!(control::cash(&closed.state, donor), floor);
 }
 
+/// The donor needs one unit of utility per household, half what the provider can give, so the want has supply
+/// left to buy.
+fn leave_utility_to_spare(needs: &mut [babylon_material_circuit::HouseholdNeed]) {
+    for need in needs {
+        if need.principal_id == control::donor() && need.good_id == control::good(3) {
+            need.basis = babylon_material_circuit::HouseholdNeedBasis::Households;
+        }
+    }
+}
+
 /// The worked control under a market policy with the given wants, each seller posting its price
 /// through bounds that both equal it.
 fn market_policy_opening(
@@ -1311,13 +1321,7 @@ fn market_policy_opening(
         };
     }
     if spare_utility {
-        // The donor needs one unit of utility per household, half what the provider can give, so
-        // the want has supply left to buy.
-        for need in &mut definition.household_needs {
-            if need.principal_id == control::donor() && need.good_id == control::good(3) {
-                need.basis = babylon_material_circuit::HouseholdNeedBasis::Households;
-            }
-        }
+        leave_utility_to_spare(&mut definition.household_needs);
     }
     (
         MaterialCatalog::try_new(definition).expect("the policy catalog is valid"),

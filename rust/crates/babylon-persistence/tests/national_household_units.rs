@@ -79,6 +79,8 @@ mod plan_terms;
 mod provider_plans;
 #[path = "support/public_accounts.rs"]
 mod public_accounts;
+#[path = "support/region_trades.rs"]
+mod region_trades;
 #[path = "support/reproduction.rs"]
 mod reproduction;
 #[path = "support/shared_custom_count.rs"]

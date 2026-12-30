@@ -762,7 +762,7 @@ fn tell_county(scope: &Scope, period: u64, bulletin: &mut Bulletin) {
         period,
         "See how each seat voted".into(),
         Destination::Detail(DispatchDestination::Inspector(
-            OrganizerInspector::Government,
+            OrganizerInspector::CountyVote,
         )),
     );
 }

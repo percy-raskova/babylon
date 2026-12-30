@@ -1918,6 +1918,7 @@ fn every_board_of_the_dispatch_panel_scrolls_into_reach() {
         OrganizerInspector::Meeting,
         OrganizerInspector::StrikeFund,
         OrganizerInspector::StrikeOver,
+        OrganizerInspector::CountyVote,
         OrganizerInspector::StrikeSites,
         OrganizerInspector::OrganizeSites,
         OrganizerInspector::Contact,

@@ -541,8 +541,9 @@ Stage 3 built `Workspace`, its three rails and `Perspective`. These points say h
   word in the control protocol is `"StrikeFund"`. The news of a period says what the fund paid in
   strike pay (`strike_fund::paid_news`).
 - **How a strike ended** (`organizer/strike_over.rs`) is the page `OrganizerInspector::StrikeOver`. It
-  opens once by itself in the period in which we learn that a strike of ours was won or lost, and
-  before a notice of a detention or an election; the board's button reopens it in that period. One
+  opens once by itself in the period in which we learn that a strike of ours was won or lost. The
+  pages of what is decided (`organizer/ending.rs`) open one after the other: a strike's end, a vote on
+  our bill, a count; and a notice of a detention waits for them; the board's button reopens it in that period. One
   sentence says the result, over a picture of its own for a win and for a loss. Under it stand the
   members whom the books show walking out, by the strike pay they drew, and nobody else. Four cards
   say what it brought, how the walkout went, what it cost us and what comes next.
@@ -623,10 +624,17 @@ Stage 3 built `Workspace`, its three rails and `Perspective`. These points say h
   its sources, the closed roads with their reasons, the motion, the roll call seat by seat, the
   lapses, and the county's ledger, which a seat opens. Its controls move a bill of our programme.
   Its word in the control protocol is `"Government"`.
-- **The election notice** (ADR364, design G.3) is the reading `OrganizerInspector::Election`. A
+- **How the commission voted** (ADR364, `organizer/county_vote.rs`) is the page
+  `OrganizerInspector::CountyVote`, in the period in which the commission votes on a bill of ours, or
+  drops it because we hold no seat. The result stands over a picture of its own, for a law and for a
+  bill that failed or that Michigan voids. A slip for each seat shows whose it is and how it voted. Four
+  cards say what changes and for how many people, how the vote went, what it took and what comes next.
+- **How the county voted** (ADR364, design G.3) is the reading `OrganizerInspector::Election`. Its head
+  (`organizer/election_page.rs`) is laid the same way: the seats we won, a slip for each seat with the
+  votes, what the seats let us do, whom we reached and what comes next. A
   count that is news in the live period, the primary's or the general's, pauses play and opens it
-  once, as a detention does; the board's "Election notice" button reopens it while a count is
-  news. It answers "What did the count say, and why?": each seat's count by row (kept, switched,
+  once, as a detention does; the board's "How the county voted" button reopens it while a count is
+  news. Under the head stands the count: each seat's count by row (kept, switched,
   without an hour, stayed home, never reached) and, after a primary, each line's nominee. It has
   no action. A god-mode event page opens the county's decision bodies (a count, the incumbents'
   filing, a roll call, a row of law, a lapsed bill) on their rows

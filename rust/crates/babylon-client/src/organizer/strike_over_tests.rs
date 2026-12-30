@@ -6,7 +6,7 @@ use super::ELSEWHERE;
 use crate::navigation::support;
 use crate::observer::ObserverSession;
 use crate::organizer::{
-    act_costs, meeting_news, strike_cards, strike_over, OrganizerClient, OrganizerInspector,
+    act_costs, ending, meeting_news, strike_cards, strike_over, OrganizerClient, OrganizerInspector,
 };
 use babylon_persistence::runtime_session::{
     InvitedThere, MeetingDone, OrganizerChoice, PaidStriker, PeopleThere, StrikeEnd, Walkout,
@@ -280,7 +280,7 @@ fn the_result_and_the_message_line_name_the_place_and_the_raise() {
     let session = app.world().resource::<ObserverSession>();
     let result =
         "We won the strike at Another workplace of our members (site 15151515): $1.25 more an hour.";
-    assert_eq!(strike_over::news(client, session).as_deref(), Some(result));
+    assert_eq!(ending::news(client, session).as_deref(), Some(result));
     assert_eq!(
         strike_over::pause_message(client.view.as_ref().expect("the view"), &client.walkouts),
         Some(format!("Play paused: {result}"))

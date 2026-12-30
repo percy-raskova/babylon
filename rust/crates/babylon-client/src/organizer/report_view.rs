@@ -32,7 +32,7 @@ fn spawn_boards(body: &mut ChildSpawnerCommands) {
     crate::organizer::meeting_cards::spawn(body);
     crate::organizer::campaign_cards::spawn(body);
     crate::organizer::fund_cards::spawn(body);
-    crate::organizer::strike_over::spawn(body);
+    crate::organizer::ending::spawn(body);
 }
 
 pub(super) fn spawn(commands: &mut Commands) {

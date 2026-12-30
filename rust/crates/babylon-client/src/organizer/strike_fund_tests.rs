@@ -428,3 +428,6 @@ fn the_news_says_what_our_fund_paid_the_members_who_stopped() {
         .contains("Our strike fund paid $4,745 to 2 member households on strike."));
     assert!(!told(closed(244_500_000, 1, 0, 0)).contains("strike fund paid"));
 }
+
+#[path = "ending_tests.rs"]
+pub(crate) mod ending_tests;

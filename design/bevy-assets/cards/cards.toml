@@ -99,6 +99,13 @@ width = 304
 height = 440
 sha256 = "eac9923cc569a50a53963226082d77ebfde83be31bd54cd6b30748d58645813e"
 
+[[sheet]]
+runtime = "assets/cards/votes.png"
+source = "design/bevy-assets/cards/card_prints.py"
+width = 1410
+height = 880
+sha256 = "0754984cfe101158eafa4d57dc0082b03a037918ef387f21e936fa3ec8d8ba92"
+
 [[sound]]
 runtime = "assets/cards/fed.ogg"
 source = "design/bevy-assets/cards/card_sounds.py"
@@ -198,3 +205,23 @@ cut_from = "assets/visual/hero-red-apparatus.webp"
 ended = "lost"
 place = 1
 cut_from = "assets/visual/group-workplace-committee.webp"
+
+[[vote]]
+ended = "seats-won"
+place = 0
+cut_from = "assets/visual/group-wayne-collective.webp"
+
+[[vote]]
+ended = "seats-lost"
+place = 1
+cut_from = "assets/visual/concept-carceral-circuit.webp"
+
+[[vote]]
+ended = "bill-won"
+place = 2
+cut_from = "assets/visual/group-neighborhood-contact.webp"
+
+[[vote]]
+ended = "bill-lost"
+place = 3
+cut_from = "assets/visual/hero-empire-anatomized.webp"

@@ -1075,6 +1075,29 @@ fn fixture_based_native_prisons_board() {
     });
 }
 
+/// The page of a count or of a vote on our bill, by the name of its end in `BABYLON_NATIVE_CAPTURE_END`: each opens by
+/// itself.
+#[test]
+#[ignore = "requires task-owned native X11 renderer and explicit evidence directory"]
+fn fixture_based_native_decided_page() {
+    use super::closing_report_tests::strike_fund_tests::ending_tests as fixture;
+    let end = std::env::var("BABYLON_NATIVE_CAPTURE_END").expect("the name of an end");
+    let (inspector, page, county) = fixture::ended(&end);
+    let mut steps = VecDeque::from([
+        Step::Size(UVec2::new(1366, 768), false),
+        Step::GodMode(GodMode::Off),
+        Step::Inspector(inspector),
+    ]);
+    for (index, y) in [0.0, 500.0].iter().enumerate() {
+        steps.push_back(Step::Scroll(*y));
+        steps.push_back(Step::Capture(format!("1366x768-{end}-{}", index + 1)));
+    }
+    run_capture_with(steps, &["26"], |client| {
+        client.government = Some(page);
+        client.county_review = Some(county);
+    });
+}
+
 fn run_capture(steps: VecDeque<Step>, states: &[&str]) {
     run_capture_with(steps, states, |_| {});
 }

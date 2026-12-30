@@ -208,7 +208,7 @@ fn named_row(page: &CountyGovernmentPage, id: LawRowId) -> String {
     )
 }
 
-fn status_words(page: &CountyGovernmentPage, line: &LawLine) -> String {
+pub(super) fn status_words(page: &CountyGovernmentPage, line: &LawLine) -> String {
     match line.status {
         None => "its term has ended".into(),
         Some(LawStatus::Pending) => format!(

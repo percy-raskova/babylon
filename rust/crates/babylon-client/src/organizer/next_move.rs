@@ -14,7 +14,7 @@ use super::scene::OrganizerSubject;
 use super::ui::{self, OrganizerAction, Scope};
 use super::workspace::{self, AGITATE_AT_WORKPLACE};
 use super::{
-    organize_sites, presentation, strike_over, strike_sites, tenants, OrganizerClient,
+    ending, organize_sites, presentation, strike_sites, tenants, OrganizerClient,
     OrganizerInspector,
 };
 use crate::observer::{ObserverSession, SessionPhase};
@@ -189,8 +189,8 @@ pub(super) fn of(client: &OrganizerClient, session: &ObserverSession) -> Option<
     if session.phase == SessionPhase::Advancing || client.commitment.is_some() {
         return Some(next);
     }
-    // In the period in which a strike ends, the advice starts from the result.
-    let Some(news) = strike_over::news(client, session) else {
+    // In the period in which a strike, a bill or a race of ours ends, the advice starts from the result.
+    let Some(news) = ending::news(client, session) else {
         return Some(next);
     };
     Some(NextMove {

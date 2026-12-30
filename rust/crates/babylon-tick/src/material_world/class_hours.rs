@@ -5,7 +5,7 @@
 //!
 //! - for each household group, what going along paid each of its people in the last two years, period by period, and
 //!   the two parts of those who lost ground: who counts themselves with the people below, and who took the fascist
-//!   offer;
+//!   offer; and the people whom the movement's programs kept in each period of the last year;
 //! - for each workplace, the people the movement's members met there for the first time in each period of the last
 //!   year, and the people who came over, by household group;
 //! - where a county's nations are counted, who works and for how long the others have looked for work, by household
@@ -20,7 +20,7 @@ use std::collections::BTreeMap;
 
 /// The domain that leads the section's frame in the register.
 pub(super) const CLASS_HOURS_FRAME_DOMAIN: &[u8] =
-    b"babylon.material-world-register.class-hours.v2\0";
+    b"babylon.material-world-register.class-hours.v3\0";
 
 /// The periods of a year: thirteen four-week periods.
 pub const YEAR_PERIODS: usize = 13;
@@ -52,6 +52,18 @@ pub struct GroupMemory {
     pub looking_down: u64,
     /// Those who lost ground without having been met. They take the fascist offer where it is made to them.
     pub turned: u64,
+    /// The people whom the movement's programs gave all they were short of, in each period of the last year, oldest
+    /// first: at most `YEAR_PERIODS`, the oldest above zero.
+    pub kept: Vec<u64>,
+}
+
+impl GroupMemory {
+    /// The people a program of the movement has kept in the last year: the most in any one period, since the same people
+    /// may come every time.
+    #[must_use]
+    pub fn kept_in_a_year(&self) -> u64 {
+        self.kept.iter().copied().max().unwrap_or(0)
+    }
 }
 
 /// What a workplace remembers of the movement.
@@ -98,7 +110,12 @@ impl ClassHoursRegister {
             .groups
             .values()
             .chain(self.nations.values().flatten())
-            .all(|row| !row.paid.is_empty() && row.paid.len() <= REMEMBERED_PERIODS);
+            .all(|row| {
+                !row.paid.is_empty()
+                    && row.paid.len() <= REMEMBERED_PERIODS
+                    && row.kept.len() <= YEAR_PERIODS
+                    && row.kept.first() != Some(&0)
+            });
         let workplaces = self.workplaces.values().all(|row| {
             !row.is_empty()
                 && row.met.len() <= YEAR_PERIODS
@@ -115,12 +132,13 @@ impl ClassHoursRegister {
 }
 
 /// The section's frame: its domain; the groups' count, then each one's principal, its periods' count (one byte), what
-/// each paid, and its two parts; the workplaces' count, then each one's site, its periods' count (one byte), the
-/// people met in each, the count of its groups and each one's principal and parts of people won. Where nations are
-/// counted the groups' work follows: their count, then each one's principal, the count of its nations and, for each
-/// nation's people without a record and then with one, those at work, the count of closes (one byte) and those looking at
-/// each. What each nation's people of a group remember comes last where it is counted: the groups' count, then each one's
-/// principal, the count of its nations and each one's memory as a group's. Counts are u64, and every number is big-endian.
+/// each paid, its two parts, and the count (one byte) and people of the periods in which programs kept some; the
+/// workplaces' count, then each one's site, its periods' count (one byte), the people met in each, the count of its
+/// groups and each one's principal and parts of people won. Where nations are counted the groups' work follows: their
+/// count, then each one's principal, the count of its nations and, for each nation's people without a record and then
+/// with one, those at work, the count of closes (one byte) and those looking at each. What each nation's people of a
+/// group remember comes last where it is counted: the groups' count, then each one's principal, the count of its
+/// nations and each one's memory as a group's. Counts are u64, and every number is big-endian.
 ///
 /// # Errors
 /// `ClassHours(Memory)` for a row no period leaves.
@@ -177,7 +195,7 @@ pub(super) fn decode(bytes: &[u8]) -> Result<ClassHoursRegister, MaterialWorldEr
             .ok_or(MaterialWorldError::Wire)?,
     };
     let mut register = ClassHoursRegister::default();
-    for _ in 0..reader.count(49)? {
+    for _ in 0..reader.count(50)? {
         let principal = FinalDemandPrincipalId::from_bytes(reader.take()?);
         register.groups.insert(principal, reader.memory()?);
     }
@@ -206,7 +224,7 @@ pub(super) fn decode(bytes: &[u8]) -> Result<ClassHoursRegister, MaterialWorldEr
     if !reader.rest.is_empty() {
         for _ in 0..reader.count(40)? {
             let principal = FinalDemandPrincipalId::from_bytes(reader.take()?);
-            let nations = (0..reader.count(17)?)
+            let nations = (0..reader.count(18)?)
                 .map(|_| reader.memory())
                 .collect::<Result<_, _>>()?;
             register.nations.insert(principal, nations);
@@ -228,7 +246,7 @@ fn put_memory(out: &mut Vec<u8>, row: &GroupMemory) -> Result<(), MaterialWorldE
     put_periods(out, &row.paid)?;
     out.extend_from_slice(&row.looking_down.to_be_bytes());
     out.extend_from_slice(&row.turned.to_be_bytes());
-    Ok(())
+    put_periods(out, &row.kept)
 }
 
 fn put_periods(out: &mut Vec<u8>, periods: &[u64]) -> Result<(), MaterialWorldError> {
@@ -268,6 +286,7 @@ impl Reader<'_> {
             paid: self.periods()?,
             looking_down: self.number()?,
             turned: self.number()?,
+            kept: self.periods()?,
         })
     }
 

@@ -299,6 +299,8 @@ pub(crate) mod tests {
             strike: None,
             aid_options: vec![],
             other_strike_workplaces: Vec::new(),
+            strike_spread: Vec::new(),
+            strike_help: None,
             strike_forecast: Vec::new(),
             county_workplaces: Vec::new(),
             county_landlords: Vec::new(),
@@ -315,6 +317,7 @@ pub(crate) mod tests {
             cadre_jobs: Vec::new(),
             won_contracts: Vec::new(),
             common_land: None,
+            care: None,
             pay_cuts: None,
             prison_work: None,
         }

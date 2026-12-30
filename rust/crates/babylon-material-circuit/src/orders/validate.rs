@@ -241,7 +241,8 @@ fn validate_share_dues(
     Ok(())
 }
 
-/// Each harvest from common land (ADR441): at least one unit, of a good that a household of the place needs.
+/// Each harvest from common land (ADR441) and each service members give: at least one unit, of a good or service that a
+/// household of the place needs.
 ///
 /// # Errors
 /// `NoHarvest`.

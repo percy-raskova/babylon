@@ -7,7 +7,7 @@ use crate::material_world::{ClassHoursRegister, YEAR_PERIODS};
 use crate::nation_sides::{self, NationPart};
 use babylon_graph::substrate::HyperedgeId;
 use babylon_material_circuit::{FinalDemandPrincipalId, SiteId};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// What work above the line pays beyond one's own hours, and what relief pays someone who looks for work.
 const GAIN: u128 = 1_000;
@@ -108,6 +108,8 @@ impl Period {
             without: self.without,
             won: 0,
             provided_for: 0,
+            kept: 0,
+            kept_each: 0,
             proven: self
                 .movement
                 .as_ref()
@@ -128,6 +130,7 @@ impl Period {
             demand: &[],
             markets: &[],
             harvests: &[],
+            public_offices: &BTreeSet::new(),
             tiers: &[],
             programs: &[],
             labor_use: &[],

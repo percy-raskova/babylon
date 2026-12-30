@@ -309,7 +309,7 @@ pub(super) fn resolve(
                 period,
                 config: inputs.config,
                 opening: inputs.opening,
-                call: resolved.state.strike_call,
+                calls: &resolved.state.standing_calls().collect::<Vec<_>>(),
                 receipts,
                 book: register.book(),
                 organized_at: inputs.commitment.and_then(|commitment| {

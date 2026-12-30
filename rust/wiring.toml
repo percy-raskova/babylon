@@ -1207,6 +1207,22 @@ consumer = "rust/crates/babylon-tick/src/farmland.rs::common_harvest"
 effect = "The board The land sends the organization's members to tend common land and brings them back (ADR441). Each hour they give puts back the soil that an hour of the state's farm work wears, up to the most it can come back to, and grows food by hand that goes first to the county's households that would go without. A proven movement can win over whoever it feeds. The board says the hours given, the tons put back against those lost, and the food grown."
 
 [[subsystem]]
+id = "feature/spreading-strike"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-practice-contract/src/organizer/strike_workplace.rs::put_call"
+consumer = "rust/crates/babylon-tick/src/material_world/pay_fight.rs::strike_calls"
+effect = "While a strike stands, calling out another workplace takes the same strike there (ADR506). Each employer weighs its own losses, one fund pays everyone out, a raise won at one workplace leaves the strike standing at the others, and calling it off ends it everywhere. Where to strike, the news and the strike's own page name every workplace it stands at."
+
+[[subsystem]]
+id = "feature/members-at-a-strike"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-practice-contract/src/organizer/campaign.rs::send_members"
+consumer = "rust/crates/babylon-practice-contract/src/organizer/organization_period.rs::contact_offers"
+effect = "Members who work where the strike doesn't stand can be sent to give their hours to it (ADR506 R7). They talk with everyone who works there and invite whoever hasn't joined, and sign nobody up at their own workplaces meanwhile. The strike's card sends them and brings them back, and the order ends with the strike there."
+
+[[subsystem]]
 id = "feature/full-time-cadre"
 kind = "feature"
 status = "live"
@@ -1489,3 +1505,11 @@ status = "live"
 producer = "rust/crates/babylon-persistence/src/national_economy/grain/commute.rs::apply"
 consumer = "rust/crates/babylon-client/src/wiki/cards/county_commutes.rs::render"
 effect = "A new game opens with people who live in one region and work in another, at the Census Bureau's counts; everyone who looks for work looks in each region their neighbors work in, and a county's page shows who comes in, who goes out and where the pay goes."
+
+[[subsystem]]
+id = "feature/care-program"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-tick/src/material_replay.rs::orders_with_programs"
+consumer = "rust/crates/babylon-tick/src/class_orientation.rs::kept"
+effect = "Members sent to a care program look after people of the county who go without care, one period later, and the movement is proven for a year to those whose whole shortfall it covered (D261230-a-care-program-proves-itself-to-those-it-carries)."

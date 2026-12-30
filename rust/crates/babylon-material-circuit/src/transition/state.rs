@@ -2175,7 +2175,8 @@ fn close_support_parts(
         &dispatches,
         &outbound,
     )?;
-    let grown = crate::orders::share_harvests(catalog, &mut state, orders)?;
+    let grown =
+        crate::orders::share_harvests(catalog, &mut state, orders, &funded.services.household)?;
     funded.orders.extend(grown);
     let (households, collections) = close_household_finance(
         MaterialContext {

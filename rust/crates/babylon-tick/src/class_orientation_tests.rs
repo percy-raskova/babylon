@@ -22,7 +22,7 @@ use babylon_practice_contract::{
     OrganizerMemberContactHours, OrganizerMemberContacts, OrganizerPrisonHours,
     OrganizerPrisonWork, OrganizerStrikeTerms,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 fn principal(byte: u8) -> FinalDemandPrincipalId {
     FinalDemandPrincipalId::from_bytes([byte; 32])
@@ -251,6 +251,7 @@ fn those_who_went_without_are_the_largest_share_of_any_one_need_and_programs_are
         demand: &[],
         markets: &[],
         harvests: &[],
+        public_offices: &BTreeSet::new(),
         tiers: &[],
         programs: &programs,
         labor_use: &[],
@@ -313,6 +314,7 @@ fn a_household_short_of_a_service_goes_without_as_one_short_of_a_good_does() {
         demand: &[],
         markets: &[],
         harvests: &[],
+        public_offices: &BTreeSet::new(),
         tiers: &[],
         programs: &[],
         labor_use: &[],
@@ -424,6 +426,7 @@ fn fed_in_a_shortage(paid: i128, grown: u64) -> Standing {
         tiers: &[],
         programs: &[],
         harvests: &[harvest],
+        public_offices: &BTreeSet::new(),
         labor_use: &[],
         movement: None,
         residents: &[],
@@ -501,6 +504,7 @@ fn hours_sent_away_from_the_workplace_do_not_count_as_meeting_its_workers() {
         at_prison: None,
         on_common_land: false,
         standing: false,
+        giving_care: false,
     };
     let site = SiteId::from_bytes([1; 32]);
     movement.record_contacts(&contacts, &[]);
@@ -589,6 +593,8 @@ fn leaning_of(
         without: 0,
         won: 0,
         provided_for: 0,
+        kept: 0,
+        kept_each: 0,
         proven,
         offered: Part::ALL,
         bid: false,
@@ -601,6 +607,7 @@ fn leaning_of(
         demand: &[],
         markets: &[],
         harvests: &[],
+        public_offices: &BTreeSet::new(),
         tiers: &[],
         programs: &[],
         labor_use: &[],
@@ -765,4 +772,68 @@ fn those_met_longest_ago_are_turned_back_first() {
     assert_eq!(memory.met, [4, 2]);
     crate::leaning::turn_back(&mut memory, 100);
     assert_eq!(memory.met, [0_u64; 0]);
+}
+
+/// A household of 100 that lacks a tenth of its care, a fifth of what an office does and, where `cold`, half its power.
+fn carried(given: u64, cold: bool) -> Standing {
+    let unit = UnitId::from_bytes([5; 32]);
+    let service = |good: u8, unmet: u64| HouseholdServiceReceipt {
+        period: 6,
+        principal_id: principal(1),
+        good_id: GoodId::from_bytes([good; 32]),
+        unit_id: unit,
+        required_quantity: 100,
+        performed_quantity: 100 - unmet,
+        satisfied_quantity: 100 - unmet,
+        unmet_quantity: unmet,
+        unused_quantity: 0,
+    };
+    let (care, office, power) = (2, 3, 4);
+    let harvests = [CommonHarvestReceipt {
+        period: 6,
+        household: principal(1),
+        good_id: GoodId::from_bytes([care; 32]),
+        unit_id: unit,
+        quantity: given,
+        hours: given,
+    }];
+    let standings = class_orientation::standings(&OrientationReceipts {
+        stakes: &BTreeMap::new(),
+        consumption: &[],
+        services: &[
+            service(care, 10),
+            service(office, 20),
+            service(power, if cold { 50 } else { 0 }),
+        ],
+        demand: &[],
+        markets: &[],
+        harvests: &harvests,
+        public_offices: &BTreeSet::from([(GoodId::from_bytes([office; 32]), unit)]),
+        tiers: &[],
+        programs: &[],
+        labor_use: &[],
+        movement: None,
+        residents: &[],
+        homes: &BTreeMap::new(),
+        offer: None,
+    })
+    .expect("the arithmetic stays in range");
+    standings[&principal(1)]
+}
+
+#[test]
+fn a_program_keeps_those_whose_whole_shortfall_it_covers_whatever_the_offices_leave_undone() {
+    let kept = |given, cold| carried(given, cold).kept(100);
+    assert_eq!(kept(0, false), 0);
+    assert_eq!(kept(4, false), 4);
+    assert_eq!(kept(10, false), 10);
+    assert_eq!(kept(10, true), 0, "care doesn't warm a cold home");
+    assert_eq!(
+        carried(10, false).without,
+        Part {
+            part: 20,
+            whole: 100
+        },
+        "they still lack the office"
+    );
 }

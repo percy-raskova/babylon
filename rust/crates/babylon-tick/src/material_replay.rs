@@ -34,7 +34,7 @@ use crate::replay_session::{
 };
 use crate::roster_graph::{self, RosterGraphError};
 use crate::street::StreetError;
-use crate::strike_reading::{self, StrikeBooks, StrikeReadingError, StrikeRoom};
+use crate::strike_reading::{self, HoursByHome, StrikeBooks, StrikeReadingError, StrikeRoom};
 use crate::transfer::{self, TransferReading, TransferReceipts};
 use crate::workplace_events::WorkplaceChanges;
 use babylon_bsl::causal_contract::AuditReceipt;
@@ -45,7 +45,7 @@ use babylon_practice_contract::CountyGovernmentTerms;
 use babylon_practice_contract::EventError;
 use babylon_practice_contract::PublicVenueHistory;
 use babylon_practice_contract::StateForces;
-use babylon_practice_contract::{EngagementInformant, EngagementSanctuary};
+use babylon_practice_contract::{EngagementInformant, EngagementSanctuary, OrganizerState};
 use babylon_practice_contract::{FactionGround, FactionPlace};
 pub use portfolios::CompanyGraphError;
 use std::borrow::Cow;
@@ -69,10 +69,10 @@ use babylon_kernel::clock::CampaignDuration;
 use babylon_kernel::content_digest;
 use babylon_material_circuit::{
     AgencyAttendanceInput, AidResolveInput, AidTransport, CircuitAccounting, ClosedMaterialPeriod,
-    CollectionResolveInput, CompanyPortfolioSelection, FinalDemandPrincipalId, GoodId,
-    GrantOpening, MaterialCatalog, MaterialCircuitError, MaterialCircuitTransition, OrderReceipt,
-    OrganizationAccountId, PayStepReceipt, PeriodCloseInputs, PeriodOrderError, PeriodOrders,
-    SetAsideClaim, SiteId, UnitId, WithheldReceipt,
+    CollectionResolveInput, CommonHarvestOrder, CompanyPortfolioSelection, FinalDemandPrincipalId,
+    GoodId, GrantOpening, MaterialCatalog, MaterialCircuitError, MaterialCircuitTransition,
+    OrderReceipt, OrganizationAccountId, PayStepReceipt, PeriodCloseInputs, PeriodOrderError,
+    PeriodOrders, SetAsideClaim, SiteId, UnitId, WithheldReceipt,
 };
 use babylon_practice_contract::{
     CityPdRecordedOdds, OrderedPracticeActionBatch, OrganizerCommitment, PeriodEvents,
@@ -691,21 +691,38 @@ impl MaterialBaseInputs<'_> {
         Some((self.opening.organized_county()?, hours)).filter(|(_, hours)| *hours > 0)
     }
 
-    /// The orders of the period with the food that common land grew, where it grew any (ADR441).
-    fn orders_with_harvest(&self, farmland: &Farmland) -> Option<Cow<'_, PeriodOrders>> {
+    /// The care that the members' hours of the last resolved period come to, for the people of the organization's
+    /// county; none where they gave none.
+    fn care(&self) -> Option<CommonHarvestOrder> {
+        let hours = self.opening.organizer_journal()?.care_hours();
+        let care = self.opening.organizer_config()?.organization?.care?;
+        let quantity = care.units_in(hours).filter(|units| *units > 0)?;
+        Some(CommonHarvestOrder {
+            location: self.opening.organized_county()?,
+            good_id: GoodId::from_bytes(care.good_id),
+            unit_id: UnitId::from_bytes(care.unit_id),
+            quantity,
+            hours,
+        })
+    }
+
+    /// The orders of the period with what the members' programs give: the food that common land grew (ADR441) and care.
+    fn orders_with_programs(&self, farmland: &Farmland) -> Option<Cow<'_, PeriodOrders>> {
         let orders = self.orders.map(Cow::Borrowed);
         let harvest = self
             .opening
             .organized_county()
             .and_then(|county| farmland.common_harvest(self.catalog, county));
-        let Some(harvest) = harvest else {
+        let mut given: Vec<_> = harvest.into_iter().chain(self.care()).collect();
+        if given.is_empty() {
             return orders;
-        };
+        }
+        given.sort_by_key(|row| (row.location, row.good_id, row.unit_id));
         let mut orders = orders.map_or_else(
             || PeriodOrders::none(self.opening.state().period),
             Cow::into_owned,
         );
-        orders.common_harvests = vec![harvest];
+        orders.common_harvests = given;
         Some(Cow::Owned(orders))
     }
 
@@ -835,7 +852,7 @@ impl MaterialBaseInputs<'_> {
         let (homes, street) = places.books();
         let access = labour_access::read(graph, context, self.catalog)?;
         let farmland = farmland::read(graph, context, composition, self.catalog)?;
-        let orders = self.orders_with_harvest(&farmland);
+        let orders = self.orders_with_programs(&farmland);
         let food_aid = food_stamps::claims(graph, context, composition, self.opening.state())?;
         let closed = self.close(
             &*graph,
@@ -940,6 +957,9 @@ impl MaterialBaseInputs<'_> {
             period,
             withheld: &withheld_of(transition),
             ended: &|site| strike_reading::how_it_ended(self.opening, site, period),
+            called: &|site| strike_reading::first_called(self.opening, site),
+            worked: &|site| worked_at(transition, site),
+            helped: &|site| strike_reading::helped(self.opening, site),
         };
         let (receipts, shape) =
             strike_reading::apply_strike_reading(graph, context, self.labor, Some(room), books)
@@ -1029,6 +1049,18 @@ fn publish_regions(
 }
 
 /// The hours withheld by order in one closed period (ADR323), in member order.
+/// The hours each group attended at `site`.
+fn worked_at(transition: &MaterialCircuitTransition, site: SiteId) -> HoursByHome {
+    let mut worked = HoursByHome::new();
+    for row in &transition.member_labor_use {
+        if row.site_id == site && row.attended_hours > 0 {
+            let hours = worked.entry(row.payee).or_default();
+            *hours = hours.saturating_add(row.attended_hours);
+        }
+    }
+    worked
+}
+
 fn withheld_of(transition: &MaterialCircuitTransition) -> Vec<WithheldReceipt> {
     transition
         .orders
@@ -1062,6 +1094,19 @@ struct Around<'a> {
     access: &'a LabourAccess,
     /// The settler program's offer, where nations are counted.
     offer: Option<&'a OfferMade>,
+}
+
+/// The household needs that no market orders by price: what only the State's offices provide.
+fn public_offices(catalog: &MaterialCatalog) -> BTreeSet<(GoodId, UnitId)> {
+    let Some(policy) = &catalog.market_clearing else {
+        return BTreeSet::new();
+    };
+    catalog
+        .household_needs
+        .iter()
+        .map(|need| (need.good_id, need.unit_id))
+        .filter(|need| !policy.paying_order.contains(need))
+        .collect()
 }
 
 /// The class reading of one closed period, read from the transition's receipts, and how each household group leans
@@ -1142,6 +1187,7 @@ fn read_classes(
             tiers: &transition.household_tiers,
             programs: &transition.public_programs,
             harvests: &harvests,
+            public_offices: &public_offices(catalog),
             labor_use: &transition.member_labor_use,
             movement: around.movement,
             residents: &opening.state().final_demand_principals,
@@ -1719,17 +1765,19 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
                 (Some(config), Some(state)) => PayFightAsks::of(config, state),
                 _ => PayFightAsks::default(),
             };
-            // The call as the period opened: one withdrawn in it still stood through its stoppage.
-            let stood = self
+            // The calls as the period opened: one withdrawn in it still stood through its stoppage.
+            let stood: Vec<_> = self
                 .material
                 .organizer_state()
-                .and_then(|state| state.strike_call);
+                .into_iter()
+                .flat_map(OrganizerState::standing_calls)
+                .collect();
             // The contracts' dates of this close, read as the period opened, as the close's staffing read them.
             let renewing = self.material.contract_dates(commitment).renewing;
             Some(material.weigh_pay_fight(
                 &self.catalog,
                 &asks,
-                stood,
+                &stood,
                 &renewing,
                 self.graph.stable_resolver(),
             )?)

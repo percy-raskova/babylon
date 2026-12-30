@@ -3,6 +3,7 @@
 //! it drafts a declaration that is reviewed and confirmed, and it names a node of the State's
 //! tree only once City PD has used it on the organization.
 use super::super::super::{self as ui, tests, ActionButton, OrganizerAction, TextPart};
+use super::organize_sites_tests;
 use crate::navigation::{support, GodMode, Perspective};
 use crate::observer::ObserverSession;
 use crate::organizer::doctrine_table::{Pamphlet, StateSide};
@@ -781,7 +782,7 @@ fn a_standing_call_says_people_decide_only_until_its_first_close() {
             told.words.starts_with("Our strike call stands.")
                 && told
                     .words
-                    .ends_with("look into the workplace we could strike next."),
+                    .ends_with("look into the workplace it could spread to next."),
             "{}",
             told.words
         );
@@ -898,11 +899,14 @@ fn a_call_that_cannot_win_at_our_workplace_sends_us_to_the_countys_others() {
         "with nobody ready, we still look for a strike that wins before we agitate"
     );
     assert_eq!(told(Some(3), false, 0).step, Some(Step::Agitate));
+    let unready = told(None, true, 0);
     assert_eq!(
-        told(None, true, 0),
-        told(None, true, 2),
-        "readiness fades, so members go where a strike would win before anyone is made ready"
+        unready.step,
+        Some(Step::Agitate),
+        "with nobody ready we would invite nobody there: {}",
+        unready.words
     );
+    assert!(unready.words.contains("A strike would win at The mill"));
     assert_eq!(unknown.step, Some(Step::Organize));
     assert!(
         unknown
@@ -1305,4 +1309,50 @@ fn once_the_owner_is_named_its_homes_go_by_their_own_name() {
     assert!(say(16, 0)
         .starts_with("16 of 45 homes at the Seven Mile flats are in the tenants' committee."));
     assert!(say(16, 16).starts_with("RENT STRIKE at the Seven Mile flats: 16 homes"));
+}
+
+/// The crew that leaves unless we go back this period leads the home screen, except where a strike can be called. Then it
+/// stands beside the call, and it never stands there twice.
+#[test]
+fn a_crew_about_to_leave_leads_the_home_screen_at_the_last_chance() {
+    let lines = [
+        (SOCIAL_INVESTIGATION, 1),
+        (FROM_THE_MASSES_TO_THE_MASSES, 2),
+        (LABOUR_ARISTOCRACY_THESIS, 3),
+    ];
+    let told = |talked: u64, readiness: u32| {
+        let mut app = playing(&lines, 2);
+        let crew = organize_sites_tests::crew_talked_with_in(talked);
+        {
+            let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+            let view = client.view.as_mut().expect("fixture status");
+            view.strike_forecast = vec![forecast(1, Some(3))];
+            view.period = crew.period;
+            view.meeting = crew.meeting;
+            view.organizing_demands = crew.organizing_demands;
+        }
+        {
+            let mut session = app.world_mut().resource_mut::<ObserverSession>();
+            session.viewed_tick = crew.period;
+            session.durable_tick = crew.period;
+        }
+        let next = next(&mut app, readiness, None);
+        let beside = next_move::about_to_leave(
+            app.world().resource::<OrganizerClient>(),
+            app.world().resource::<ObserverSession>(),
+        );
+        (next, beside)
+    };
+    let (next, beside) = told(8, 0);
+    assert!(next.words.contains("leave in period 22"), "{}", next.words);
+    assert_eq!(next.step, Some(Step::Organize));
+    assert_eq!(beside, None, "the next move says it");
+    let (next, beside) = told(8, 2);
+    assert_eq!(next.step, Some(Step::Call), "{}", next.words);
+    assert!(beside
+        .is_some_and(|beside| beside.words.contains("leave in period 22")
+            && beside.step == Some(Step::Organize)));
+    let (next, beside) = told(10, 0);
+    assert_eq!(next.step, Some(Step::Agitate), "{}", next.words);
+    assert!(beside.is_some_and(|beside| beside.words.contains("leave in period 24")));
 }

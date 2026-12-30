@@ -5,8 +5,8 @@
 //! which book it is from ([`Figure`]). Every tie, act and pull names the homes, workplaces and companies it runs through by
 //! the ids that the map, the workplace pages and the company pages use, so a reader can go from any of them to the others.
 //!
-//! What is not here is not in the game yet: hours that two groups gave together or against each other, kitchens, study.
-//! They come in as more [`TieKind`]s and [`ActKind`]s, and nothing below has to change for them.
+//! What is not here is not in the game yet: kitchens and study. They come in as more [`ActKind`]s, and nothing below has to
+//! change for them.
 
 use super::{
     ClassNode, ClassRelation, CountyClassGraph, KeptGraph, MovementStanding, Reading,
@@ -20,6 +20,7 @@ use babylon_graph::stable_state::StableGraphState;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_kernel::geography::CountyGeoid;
 use babylon_material_circuit::{CompanyId, FinalDemandPrincipalId, SiteId};
+use babylon_tick::common_hours::{self, Common, Stood, Turned};
 use babylon_tick::company_graph;
 use babylon_tick::strike_reading::StrikeEnd;
 use std::collections::{BTreeMap, BTreeSet};
@@ -49,7 +50,7 @@ pub enum FigureBook {
     Owners,
     /// Where people's survival puts them, and what they weighed (ADR366).
     Orientation,
-    /// The hours each group struck, by strike (ADR502).
+    /// The hours each group struck, gave in help and worked through, by strike (ADR502).
     Strikes,
 }
 
@@ -123,8 +124,15 @@ pub enum TieEnd {
 /// What a tie is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum TieKind {
-    /// Two groups with people at the same workplaces, and nothing more on the books.
+    /// Two groups with people at the same workplaces, and as many hours together over the past year as against each other,
+    /// as a rule none.
     SideBySide,
+    /// Two groups that gave more hours together than against each other to the acts of the past year. Never where one of
+    /// them drew profit from the other's work: that has to stop first.
+    Solidarity,
+    /// Two groups that gave more hours against each other than together to the acts of the past year: one side worked
+    /// through what the other struck for.
+    Against,
     /// The two sides of the line at one workplace: the order pays one more than its own hours buy, and leaves the other
     /// out.
     BoughtOff,
@@ -154,40 +162,104 @@ pub struct SocialTie {
     /// What passed from the second end to the first this period: the profit that the first drew from the companies the
     /// second works for, all of it and never a part per worker. `None` where nothing on the books passes.
     pub drawn: Option<Figure>,
-    /// Every crew it runs through, in the order of the workplaces' ids and then the groups'; never empty.
+    /// Every crew it runs through, in the order of the workplaces' ids and then the groups'; empty only where neither end
+    /// has people at a workplace of the acts that tie them.
     pub through: Vec<SocialCrew>,
+    /// The hours that the two groups gave to the same acts in the past year; `None` where they shared none, and for a tie
+    /// that is not between two groups as they stand beside each other.
+    pub common: Option<CommonHours>,
+}
+
+/// The hours two groups gave to the same acts in the past year. Hours that had nobody
+/// of the other group beside them or against them are in neither.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CommonHours {
+    pub together: Figure,
+    pub against: Figure,
+}
+
+impl CommonHours {
+    /// How many hours more against than together: what the tie is short of solidarity, and below nothing past it.
+    #[must_use]
+    pub fn short_hours(&self) -> i128 {
+        i128::from(self.against.amount) - i128::from(self.together.amount)
+    }
 }
 
 /// What an act is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ActKind {
-    Strike {
-        /// How it stands or how it ended.
-        end: StrikeEnd,
-    },
+    Strike,
 }
 
-/// What one group gave to an act.
+/// One workplace of an act, and how the act went there.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ActPlace {
+    /// The local name of the tie that holds the act here on the graph, the same from one period to the next.
+    pub id: String,
+    pub place: SocialPlace,
+    /// The first period of it here.
+    pub began: u64,
+    pub periods: Figure,
+    /// How it stands here, or how it ended.
+    pub end: StrikeEnd,
+}
+
+/// What one group did in an act at one workplace: on the act's side, against it, or some of its people each.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ActPart {
     pub home: FinalDemandPrincipalId,
+    pub place: SocialPlace,
+    /// The hours it struck.
     pub hours: Figure,
+    /// The periods it was out.
     pub periods: Figure,
+    /// The hours its members gave to talking with people there.
+    pub helped: Figure,
+    /// The hours it worked there while people were out.
+    pub through: Figure,
 }
 
-/// An act that groups took part in together, one tie among all of them.
+/// An act that groups took part in together, one tie among all of them: a strike that spread is one act with several
+/// workplaces, and never one for each (ADR506).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SocialAct {
-    /// The local name of the act's own tie on the graph, the same from one period to the next.
-    pub id: String,
     pub kind: ActKind,
-    /// The workplaces it is at, in the order of their ids; never empty.
-    pub places: Vec<SocialPlace>,
-    /// The first period of it.
-    pub began: u64,
-    pub periods: Figure,
-    /// Every group in it, of this county or another, in the order of their ids.
+    /// The period in which the organization called it, or the first period of it where nobody did.
+    pub called: u64,
+    /// The workplaces it came to that somebody of this county was in it at, the earliest first; never empty.
+    pub places: Vec<ActPlace>,
+    /// What every group there did, of this county or another, by group and then workplace.
     pub parts: Vec<ActPart>,
+}
+
+impl SocialAct {
+    /// The last period of it anywhere.
+    #[must_use]
+    pub fn last(&self) -> u64 {
+        let last = |here: &ActPlace| (here.began + here.periods.amount).saturating_sub(1);
+        self.places.iter().map(last).max().unwrap_or(self.called)
+    }
+
+    /// What each group gave to it and worked through it, over all of its workplaces; none on overflow.
+    fn stood(&self) -> Option<BTreeMap<FinalDemandPrincipalId, Stood>> {
+        let mut stood: BTreeMap<_, Stood> = BTreeMap::new();
+        for part in &self.parts {
+            let side = stood.entry(part.home).or_default();
+            let given = part.hours.amount.checked_add(part.helped.amount)?;
+            side.given = side.given.checked_add(given)?;
+            side.through = side.through.checked_add(part.through.amount)?;
+        }
+        Some(stood)
+    }
+
+    /// Whether it still stands anywhere.
+    #[must_use]
+    pub fn stands(&self) -> bool {
+        self.places
+            .iter()
+            .any(|here| here.end == StrikeEnd::Standing)
+    }
 }
 
 /// Who pulls on a group.
@@ -245,7 +317,7 @@ pub struct SocialGraph {
     pub groups: Vec<SocialGroup>,
     /// In the order of [`TieKind`], then by ends.
     pub ties: Vec<SocialTie>,
-    /// By first period, then by name.
+    /// By the period they were called in, then by their first tie's name.
     pub acts: Vec<SocialAct>,
     /// By the group pulled, then by source. A pull of nothing is left out.
     pub pulls: Vec<SocialPull>,
@@ -325,9 +397,12 @@ impl SocialNames {
 const STRIKE: &str = "STRIKE";
 const BEGAN: &str = "strike/began";
 const TURNS: &str = "strike/turns";
+const CALLED: &str = "strike/called";
 const END: &str = "strike/end";
 const HOURS: &str = "strike/hours";
 const TURNS_OUT: &str = "strike/turns-out";
+const HELPED: &str = "strike/helped";
+const THROUGH: &str = "strike/through";
 /// How a strike stands, in the order the campaign declares.
 const ENDS: [StrikeEnd; 4] = [
     StrikeEnd::Standing,
@@ -411,6 +486,7 @@ fn side_by_side(crews: &Crews) -> Reading<Vec<SocialTie>> {
                 people: [of(ends[0])?, of(ends[1])?],
                 drawn: None,
                 through,
+                common: None,
             })
         })
         .collect()
@@ -440,6 +516,7 @@ fn across_the_line(crews: &Crews) -> Reading<Vec<SocialTie>> {
             people: [gains, missed],
             drawn: None,
             through: here.values().copied().collect(),
+            common: None,
         });
     }
     Ok(ties)
@@ -505,59 +582,165 @@ fn extraction(
                 people: [None, people(&through, |crew| crew.workers.amount)?],
                 drawn: Some(drawn),
                 through,
+                common: None,
             })
         })
         .collect()
 }
 
-fn acts(strikes: &[StoredHyperedge], names: &SocialNames) -> Reading<Vec<SocialAct>> {
-    let mut acts = strikes
-        .iter()
-        .map(|strike| {
-            let mut places = Vec::new();
-            let mut parts = Vec::new();
-            for member in &strike.members {
-                if let Some(place) = names.places.get(&member.name) {
-                    places.push(*place);
+/// What two groups gave together and against each other in a year, and where.
+type InCommon = (Common, BTreeSet<SocialPlace>);
+
+/// The hours any two groups of the county gave to the same acts, of those that count once `period` has closed, and the
+/// workplaces of those acts.
+fn in_common(
+    acts: &[SocialAct],
+    period: u64,
+    ours: &BTreeSet<FinalDemandPrincipalId>,
+) -> Reading<BTreeMap<[FinalDemandPrincipalId; 2], InCommon>> {
+    let mut found: BTreeMap<_, (Common, BTreeSet<SocialPlace>)> = BTreeMap::new();
+    for act in acts {
+        if !common_hours::counts(act.last(), period) {
+            continue;
+        }
+        let mut stood = act.stood().ok_or(REFUSED)?;
+        stood.retain(|home, _| ours.contains(home));
+        for (first, one) in &stood {
+            for (second, other) in stood.range(*first..).skip(1) {
+                let common = Common::of(*one, *other).ok_or(REFUSED)?;
+                if common == Common::default() {
                     continue;
                 }
-                let figure = |field, unit| {
-                    Ok(Figure::new(
-                        super::amount(&member.values, field)?,
-                        unit,
-                        FigureBook::Strikes,
-                    ))
-                };
-                parts.push(ActPart {
-                    home: names.home(&member.name)?,
-                    hours: figure(HOURS, FigureUnit::Hours)?,
-                    periods: figure(TURNS_OUT, FigureUnit::Periods)?,
-                });
+                let (sum, places) = found.entry([*first, *second]).or_default();
+                *sum = sum.plus(common).ok_or(REFUSED)?;
+                places.extend(act.places.iter().map(|here| here.place));
             }
-            if places.is_empty() {
-                return Err(REFUSED);
-            }
-            places.sort();
-            parts.sort_by_key(|part| part.home);
-            let end = usize::try_from(super::amount(&strike.values, END)?).map_err(|_| REFUSED)?;
-            Ok(SocialAct {
-                id: strike.local_name.clone(),
-                kind: ActKind::Strike {
-                    end: *ENDS.get(end).ok_or(REFUSED)?,
-                },
-                places,
-                began: super::amount(&strike.values, BEGAN)?,
-                periods: Figure::new(
-                    super::amount(&strike.values, TURNS)?,
+        }
+    }
+    Ok(found)
+}
+
+/// `ties` of groups side by side turned by the hours they gave to the same acts, with a tie more for each two groups that
+/// only an act has brought together. `drawing` are the pairs in which one draws profit from the other's work.
+fn turn(
+    mut ties: Vec<SocialTie>,
+    mut common: BTreeMap<[FinalDemandPrincipalId; 2], (Common, BTreeSet<SocialPlace>)>,
+    crews: &Crews,
+    drawing: &BTreeSet<[FinalDemandPrincipalId; 2]>,
+) -> Reading<Vec<SocialTie>> {
+    let hours = |amount| Figure::new(amount, FigureUnit::Hours, FigureBook::Strikes);
+    let turned = |ends: &[FinalDemandPrincipalId; 2], common: Common| {
+        let kind = match common.turned() {
+            Turned::Against => TieKind::Against,
+            Turned::Together if !drawing.contains(ends) => TieKind::Solidarity,
+            Turned::Together | Turned::Neither => TieKind::SideBySide,
+        };
+        let told = CommonHours {
+            together: hours(common.together),
+            against: hours(common.against),
+        };
+        (kind, Some(told))
+    };
+    for tie in &mut ties {
+        let [TieEnd::Home(first), TieEnd::Home(second)] = tie.ends else {
+            return Err(REFUSED);
+        };
+        let ends = [first, second];
+        if let Some((sum, _)) = common.remove(&ends) {
+            (tie.kind, tie.common) = turned(&ends, sum);
+        }
+    }
+    for (ends, (sum, places)) in common {
+        let through: Vec<SocialCrew> = places
+            .iter()
+            .filter_map(|place| crews.get(place))
+            .flat_map(|here| ends.iter().filter_map(|end| here.get(end)))
+            .copied()
+            .collect();
+        let of = |end| {
+            let theirs = through.iter().filter(|crew| crew.home == end);
+            people(theirs, |crew: &SocialCrew| crew.workers.amount)
+        };
+        let (kind, told) = turned(&ends, sum);
+        ties.push(SocialTie {
+            kind,
+            ends: ends.map(TieEnd::Home),
+            people: [of(ends[0])?, of(ends[1])?],
+            drawn: None,
+            through,
+            common: told,
+        });
+    }
+    Ok(ties)
+}
+
+/// The acts that the strikes of `strikes` are parts of. Every tie of a strike that spread names the period the whole of it
+/// was called in, and people come out in a later one. A walkout nobody called names its own first period: it is an act by
+/// itself, whatever else began then.
+fn acts(strikes: &[StoredHyperedge], names: &SocialNames) -> Reading<Vec<SocialAct>> {
+    let mut acts: BTreeMap<(u64, Option<&str>), SocialAct> = BTreeMap::new();
+    for strike in strikes {
+        let (here, parts) = strike_at(strike, names)?;
+        let called = super::amount(&strike.values, CALLED)?;
+        if called > here.began {
+            return Err(REFUSED);
+        }
+        let alone = (called == here.began).then_some(strike.local_name.as_str());
+        let act = acts.entry((called, alone)).or_insert_with(|| SocialAct {
+            kind: ActKind::Strike,
+            called,
+            places: Vec::new(),
+            parts: Vec::new(),
+        });
+        act.places.push(here);
+        act.parts.extend(parts);
+    }
+    let mut acts: Vec<SocialAct> = acts.into_values().collect();
+    for act in &mut acts {
+        act.places
+            .sort_by(|a, b| (a.began, a.place, &a.id).cmp(&(b.began, b.place, &b.id)));
+        act.parts.sort_by_key(|part| (part.home, part.place));
+    }
+    Ok(acts)
+}
+
+/// How a strike went at the workplace of its tie, and what each group gave to it there.
+fn strike_at(strike: &StoredHyperedge, names: &SocialNames) -> Reading<(ActPlace, Vec<ActPart>)> {
+    let mut at = strike
+        .members
+        .iter()
+        .filter_map(|member| names.places.get(&member.name));
+    let (Some(place), None) = (at.next(), at.next()) else {
+        return Err(REFUSED);
+    };
+    let figure = |amount, unit| Figure::new(amount, unit, FigureBook::Strikes);
+    let parts = strike
+        .members
+        .iter()
+        .filter(|member| !names.places.contains_key(&member.name))
+        .map(|member| {
+            Ok(ActPart {
+                home: names.home(&member.name)?,
+                place: *place,
+                hours: figure(super::amount(&member.values, HOURS)?, FigureUnit::Hours),
+                periods: figure(
+                    super::amount(&member.values, TURNS_OUT)?,
                     FigureUnit::Periods,
-                    FigureBook::Strikes,
                 ),
-                parts,
+                helped: figure(super::amount(&member.values, HELPED)?, FigureUnit::Hours),
+                through: figure(super::amount(&member.values, THROUGH)?, FigureUnit::Hours),
             })
         })
         .collect::<Reading<Vec<_>>>()?;
-    acts.sort_by(|a, b| (a.began, &a.id).cmp(&(b.began, &b.id)));
-    Ok(acts)
+    let end = usize::try_from(super::amount(&strike.values, END)?).map_err(|_| REFUSED)?;
+    let here = ActPlace {
+        id: strike.local_name.clone(),
+        place: *place,
+        began: super::amount(&strike.values, BEGAN)?,
+        periods: figure(super::amount(&strike.values, TURNS)?, FigureUnit::Periods),
+        end: *ENDS.get(end).ok_or(REFUSED)?,
+    };
+    Ok((here, parts))
 }
 
 /// Φ of each class that is paid for its labour.
@@ -590,6 +773,7 @@ pub(crate) fn read(
     county: CountyGeoid,
     stored: &StoredClassGraph,
     strikes: &[StoredHyperedge],
+    period: u64,
     names: &SocialNames,
 ) -> Result<SocialGraph, ObserverEconomyError> {
     let homes = super::read_classes(county, &stored.classes)?.homes;
@@ -651,9 +835,25 @@ pub(crate) fn read(
     }));
     groups.sort_by_key(|group| group.home);
     pulls.sort_by_key(|pull| (pull.to, pull.from));
-    let mut ties = side_by_side(&crews)?;
+    let acts = acts(strikes, names)?;
+    let extraction = extraction(&crews, &drawn)?;
+    let drawing = extraction
+        .iter()
+        .filter_map(|tie| match tie.ends {
+            [TieEnd::Home(owner), TieEnd::Home(worker)] => {
+                Some([owner.min(worker), owner.max(worker)])
+            }
+            _ => None,
+        })
+        .collect();
+    let ours = groups
+        .iter()
+        .map(|group: &SocialGroup| group.home)
+        .collect();
+    let common = in_common(&acts, period, &ours)?;
+    let mut ties = turn(side_by_side(&crews)?, common, &crews, &drawing)?;
     ties.extend(across_the_line(&crews)?);
-    ties.extend(extraction(&crews, &drawn)?);
+    ties.extend(extraction);
     ties.sort_by_key(|tie| (tie.kind, tie.ends));
     let hours = |amount| Figure::new(amount, FigureUnit::Hours, FigureBook::Orientation);
     let movement = classes
@@ -668,26 +868,27 @@ pub(crate) fn read(
         county,
         groups,
         ties,
-        acts: acts(strikes, names)?,
+        acts,
         pulls,
         transfer: transfer(&classes),
         movement,
     })
 }
 
-/// One county's social graph from a period's whole stable graph.
+/// One county's social graph from the whole stable graph that the close of `period` left.
 ///
 /// # Errors
 /// Those of [`read`], and of the county's class rows.
 pub(crate) fn of_period(
     graph: &StableGraphState,
+    period: u64,
     county: CountyGeoid,
     names: &SocialNames,
 ) -> Result<SocialGraph, ObserverEconomyError> {
     let stored = super::county_rows(graph, county)?;
     let homes = super::read_classes(county, &stored.classes)?.homes;
     let strikes = strikes(&KeptGraph::new(graph), &homes)?;
-    read(county, &stored, &strikes, names)
+    read(county, &stored, &strikes, period, names)
 }
 
 impl ObserverEconomyReader {
@@ -713,7 +914,7 @@ impl ObserverEconomyReader {
             let classes =
                 super::full_reading(county, &super::county_rows(&graph, county)?, expected)?;
             let names = SocialNames::of(scope, expected.economic_catalog());
-            let social = of_period(&graph, county, &names)?;
+            let social = of_period(&graph, tick, county, &names)?;
             Ok(((classes, social), Some(hash)))
         })
     }

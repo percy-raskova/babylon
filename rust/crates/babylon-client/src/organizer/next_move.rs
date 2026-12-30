@@ -15,8 +15,8 @@ use super::scene::OrganizerSubject;
 use super::ui::{self, OrganizerAction, Scope};
 use super::workspace::{self, AGITATE_AT_WORKPLACE};
 use super::{
-    ending, organize_sites, presentation, strike_sites, tenants, OrganizerClient,
-    OrganizerInspector,
+    ending, organize_sites, organizing_demand, presentation, strike_sites, tenants,
+    OrganizerClient, OrganizerInspector,
 };
 use crate::observer::{ObserverSession, SessionPhase};
 use crate::observer_io::ObserverSet;
@@ -234,6 +234,17 @@ fn without_news(client: &OrganizerClient, session: &ObserverSession) -> Option<N
             return Some(next);
         }
     }
+    // A crew that leaves unless we go back this period comes before anything but a strike we can call.
+    if let Some(leaving) =
+        organizing_demand::runs_out(view, client.choice()).filter(|leaving| leaving.last_chance)
+    {
+        if from_view(view).is_none_or(|next| next.step != Some(Step::Call)) {
+            return Some(NextMove {
+                words: leaving.words,
+                step: Some(Step::Organize),
+            });
+        }
+    }
     if matches!(
         client.choice(),
         OrganizerChoice::DeclareDoctrine { .. }
@@ -279,6 +290,28 @@ fn without_news(client: &OrganizerClient, session: &ObserverSession) -> Option<N
         });
     }
     from_view(view)
+}
+
+/// The crew about to leave us, beside the next move: none while a period plays out, once its plan is set, once we have
+/// picked to go back there, or where the next move says it already.
+pub(super) fn about_to_leave(
+    client: &OrganizerClient,
+    session: &ObserverSession,
+) -> Option<NextMove> {
+    let view = doctrine::live_view(client, session)?;
+    if session.phase == SessionPhase::Advancing || client.commitment.is_some() {
+        return None;
+    }
+    let next = of(client, session);
+    organizing_demand::runs_out(view, client.choice())
+        .filter(|leaving| {
+            next.as_ref()
+                .is_none_or(|next| !next.words.ends_with(&leaving.words))
+        })
+        .map(|leaving| NextMove {
+            words: leaving.words,
+            step: Some(Step::Organize),
+        })
 }
 
 /// Whether the home screen offers `choice` as the next move.
@@ -415,18 +448,32 @@ fn work_move(view: &OrganizerView) -> Option<NextMove> {
             "Our strike call stands. Each household decides whether to stop, and we learn it when the period closes."
         };
         return Some(NextMove {
-            words: format!("{now} Meanwhile, look into the workplace we could strike next."),
+            words: format!("{now} Meanwhile, look into the workplace it could spread to next."),
             step: Some(Step::Organize),
         });
     }
-    // Readiness fades each period, so members come to work where a strike would win before anyone is made ready.
-    let elsewhere = calls && strike_sites::none_wins(view);
+    // Each unit of readiness lets us reach one household we don't know (ADR348 R3), so with none nobody new is reached
+    // wherever we organize. A few are made ready first, and are used up where a strike would win.
+    let elsewhere = calls && agitates && strike_sites::none_wins(view);
     if let Some(place) = elsewhere.then(|| organize_sites::known_win(view)).flatten() {
-        return Some(NextMove {
-            words: format!(
-                "A strike would win at {place}, but none of our members work there yet. Organize there, and we can call it."
-            ),
-            step: Some(Step::Organize),
+        let ready = agitation.workplace_readiness_after_fade;
+        let nobody =
+            format!("A strike would win at {place}, but none of our members work there yet.");
+        return Some(if ready == 0 {
+            NextMove {
+                words: format!("{nobody} We reach new people only once agitation has made them ready. Agitate, then organize there."),
+                step: Some(Step::Agitate),
+            }
+        } else {
+            let households = if ready == 1 {
+                "household"
+            } else {
+                "households"
+            };
+            NextMove {
+                words: format!("{nobody} Organize there now: people are ready enough for us to invite up to {ready} {households}."),
+                step: Some(Step::Organize),
+            }
         });
     }
     Some(if !agitates {
@@ -480,6 +527,8 @@ fn work_move(view: &OrganizerView) -> Option<NextMove> {
 enum Told {
     Stakes,
     Next,
+    /// The crew about to leave us, over the control that goes back to it.
+    Leaving,
     /// The other way to begin, over its own control.
     Beside,
     /// Our part in the county's election, over the control that opens it.
@@ -493,7 +542,7 @@ struct Under(Told);
 /// Lays the next move with its control under it, then our part in the county's election with its own, then the other way
 /// to begin with its own. The controls shown are the ones the three are made with.
 pub(super) fn spawn(panel: &mut ChildSpawnerCommands) {
-    for told in [Told::Next, Told::County, Told::Beside] {
+    for told in [Told::Next, Told::Leaving, Told::County, Told::Beside] {
         panel.spawn((ui::text("", 15.0, theme::PAPER), told));
         for step in Step::ALL {
             // A control takes no room until the screen names its step.
@@ -535,10 +584,14 @@ fn paint(
     let county = ours
         .then(|| in_the_county(&scope.client, &scope.session))
         .flatten();
+    let leaving = ours
+        .then(|| about_to_leave(&scope.client, &scope.session))
+        .flatten();
     for (told, mut text, mut node) in &mut lines {
         let words = match told {
             Told::Stakes if ours => stakes(&scope.session),
             Told::Next => words_of(next.as_ref()),
+            Told::Leaving => words_of(leaving.as_ref()),
             Told::Beside => words_of(beside.as_ref()),
             Told::County => words_of(county.as_ref()),
             Told::Stakes => String::new(),
@@ -548,6 +601,7 @@ fn paint(
     }
     for (own, under, mut node) in &mut steps {
         let told = match under.0 {
+            Told::Leaving => &leaving,
             Told::Beside => &beside,
             Told::County => &county,
             _ => &next,

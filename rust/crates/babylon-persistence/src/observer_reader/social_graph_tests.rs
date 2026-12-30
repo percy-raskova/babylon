@@ -2,10 +2,10 @@
 
 use super::super::tests as rows;
 use super::{
-    ActKind, ActPart, CrewSide, Figure, FigureBook, FigureUnit, PullSource, SocialCrew,
-    SocialGraph, SocialNames, SocialPlace, SocialTie, SocialTransfer, TieEnd, TieKind,
+    ActKind, CrewSide, Figure, FigureBook, FigureUnit, PullSource, SocialCrew, SocialGraph,
+    SocialNames, SocialPlace, SocialTie, SocialTransfer, TieEnd, TieKind,
 };
-use crate::observer_reader::class_graph::{StoredClassGraph, StoredHyperedge};
+use crate::observer_reader::class_graph::{StoredClassGraph, StoredHyperedge, StoredMember};
 use crate::observer_reader::{ClassRelation, MovementStanding, ObserverEconomyError};
 use babylon_material_circuit::{CompanyId, FinalDemandPrincipalId, SiteId};
 use babylon_tick::strike_reading::StrikeEnd;
@@ -57,18 +57,36 @@ fn names() -> SocialNames {
     }
 }
 
-fn strike(name: &str, end: f64, members: &[(&str, f64, f64)]) -> StoredHyperedge {
-    let mut all = vec![rows::anchor("plant")];
-    all.extend(members.iter().map(|(home, hours, turns)| {
-        rows::member(
-            home,
-            &[("strike/hours", *hours), ("strike/turns-out", *turns)],
-        )
-    }));
+/// A group's hours struck, its periods out, its hours of help and those it worked through.
+fn stood(home: &str, [hours, turns, helped, through]: [f64; 4]) -> StoredMember {
+    rows::member(
+        home,
+        &[
+            ("strike/hours", hours),
+            ("strike/turns-out", turns),
+            ("strike/helped", helped),
+            ("strike/through", through),
+        ],
+    )
+}
+
+/// A strike at `at` in periods 7 and 8 that was called in `called`.
+fn strike(
+    name: &str,
+    (at, called, end): (&str, f64, f64),
+    members: &[(&str, f64, f64)],
+) -> StoredHyperedge {
+    let mut all = vec![rows::anchor(at)];
+    all.extend(
+        members
+            .iter()
+            .map(|(home, hours, turns)| stood(home, [*hours, *turns, 0.0, 0.0])),
+    );
     StoredHyperedge {
         local_name: name.to_owned(),
         values: rows::values(&[
             ("strike/began", 7.0),
+            ("strike/called", called),
             ("strike/turns", 2.0),
             ("strike/end", end),
         ]),
@@ -77,7 +95,12 @@ fn strike(name: &str, end: f64, members: &[(&str, f64, f64)]) -> StoredHyperedge
 }
 
 fn read_with(stored: &StoredClassGraph, strikes: &[StoredHyperedge]) -> SocialGraph {
-    super::read(rows::wayne(), stored, strikes, &names()).expect("the stored rows are whole")
+    read_in(8, stored, strikes)
+}
+
+fn read_in(period: u64, stored: &StoredClassGraph, strikes: &[StoredHyperedge]) -> SocialGraph {
+    super::read(rows::wayne(), stored, strikes, period, &names())
+        .expect("the stored rows are whole")
 }
 
 fn workers(amount: u64) -> Figure {
@@ -118,6 +141,7 @@ fn an_owner_is_tied_to_each_group_that_works_for_the_company_and_the_tie_says_wh
         people: [None, Some(workers(people))],
         drawn,
         through,
+        common: None,
     };
     assert_eq!(
         of_kind(&read_with(&rows::stored(), &[]), TieKind::Extraction),
@@ -139,9 +163,111 @@ fn two_groups_stand_side_by_side_where_both_have_people() {
             people: [Some(workers(8)), Some(workers(2))],
             drawn: None,
             through: vec![crew(1, 1, 8, 1), crew(1, 2, 2, 0)],
+            common: None,
         }],
         "h1 has people at the depot too, but h2 has none there"
     );
+}
+
+/// The strike at the plant in periods 7 and 8 with what each group did there: struck, was out, helped, worked through.
+fn at_the_plant(groups: &[(&str, [f64; 4])]) -> StoredHyperedge {
+    let mut read = strike("strike-m1", ("plant", 6.0, 0.0), &[]);
+    let groups = groups.iter().map(|(home, did)| stood(home, *did));
+    read.members.extend(groups);
+    read
+}
+
+fn pair(read: &SocialGraph, one: u8, other: u8) -> Option<(TieKind, Option<(u64, u64)>)> {
+    let ends = [one, other].map(|id| TieEnd::Home(home(id)));
+    let mut found = read.ties.iter().filter(|tie| {
+        tie.ends == ends && !matches!(tie.kind, TieKind::Extraction | TieKind::BoughtOff)
+    });
+    let tie = found.next()?;
+    assert_eq!(
+        found.next(),
+        None,
+        "one tie of two groups beside each other"
+    );
+    let hours = |figure: Figure| {
+        assert_eq!(
+            (figure.unit, figure.book),
+            (FigureUnit::Hours, FigureBook::Strikes)
+        );
+        figure.amount
+    };
+    let common = tie.common;
+    Some((
+        tie.kind,
+        common.map(|common| (hours(common.together), hours(common.against))),
+    ))
+}
+
+/// Two groups at one plant: what the same strike makes of their tie is a matter of who came out and who worked through it.
+#[test]
+fn a_tie_turns_by_the_hours_two_groups_gave_together_and_against_each_other() {
+    let stored = rows::stored();
+    let turned = |one, other| {
+        let read = read_with(&stored, &[at_the_plant(&[("h1", one), ("h2", other)])]);
+        pair(&read, 1, 2)
+    };
+    assert_eq!(
+        turned([300.0, 2.0, 0.0, 900.0], [0.0, 0.0, 0.0, 320.0]),
+        Some((TieKind::Against, Some((0, 300)))),
+        "all of h2 worked through it"
+    );
+    assert_eq!(
+        turned([300.0, 2.0, 0.0, 0.0], [100.0, 2.0, 0.0, 0.0]),
+        Some((TieKind::Solidarity, Some((200, 0))))
+    );
+    assert_eq!(
+        turned([300.0, 2.0, 0.0, 100.0], [100.0, 2.0, 0.0, 300.0]),
+        Some((TieKind::Against, Some((150, 250)))),
+        "a quarter of h2 came out for h1's 300 hours, and three quarters of h1 for its 100"
+    );
+    assert_eq!(
+        turned([0.0, 0.0, 0.0, 900.0], [0.0, 0.0, 0.0, 320.0]),
+        Some((TieKind::SideBySide, None)),
+        "neither gave it an hour"
+    );
+}
+
+#[test]
+fn a_tie_goes_back_a_year_after_the_last_period_of_the_act() {
+    let act = [at_the_plant(&[
+        ("h1", [300.0, 2.0, 0.0, 0.0]),
+        ("h2", [100.0, 2.0, 0.0, 0.0]),
+    ])];
+    let kind = |period| pair(&read_in(period, &rows::stored(), &act), 1, 2);
+    assert_eq!(kind(20), Some((TieKind::Solidarity, Some((200, 0)))));
+    assert_eq!(kind(21), Some((TieKind::SideBySide, None)));
+}
+
+/// h3 has nobody at the plant. Its members came from elsewhere to help, so an act ties two groups that work nowhere
+/// together. It owns part of the company too, and that has to stop before the tie can be solidarity.
+#[test]
+fn help_ties_a_group_from_elsewhere_and_never_an_owner_in_solidarity() {
+    let act = [at_the_plant(&[
+        ("h1", [300.0, 2.0, 0.0, 0.0]),
+        ("h3", [0.0, 0.0, 6.0, 0.0]),
+    ])];
+    let mut stored = rows::stored();
+    assert_eq!(pair(&read_with(&stored, &[]), 1, 3), None);
+    let read = read_with(&stored, &act);
+    assert_eq!(
+        pair(&read, 1, 3),
+        Some((TieKind::SideBySide, Some((12, 0))))
+    );
+    let draws = |tie: &SocialTie| tie.ends.contains(&TieEnd::Home(home(3)));
+    assert!(of_kind(&read, TieKind::Extraction).iter().any(draws));
+    stored.owners.clear();
+    let read = read_with(&stored, &act);
+    assert_eq!(
+        pair(&read, 1, 3),
+        Some((TieKind::Solidarity, Some((12, 0))))
+    );
+    let tie = &of_kind(&read, TieKind::Solidarity)[0];
+    assert_eq!(tie.people, [Some(workers(8)), Some(workers(0))]);
+    assert_eq!(tie.through, [crew(1, 1, 8, 1)]);
 }
 
 /// The line runs through a workplace and not between two groups: one group has people on both sides of it.
@@ -160,6 +286,7 @@ fn a_workplace_is_split_where_it_has_people_on_both_sides_of_the_line() {
             people: [Some(workers(9)), Some(workers(1))],
             drawn: None,
             through: vec![crew(1, 1, 8, 1), crew(1, 2, 2, 0)],
+            common: None,
         }],
         "nobody at the depot, the office or the ghost is left out"
     );
@@ -174,55 +301,87 @@ fn a_workplace_is_split_where_it_has_people_on_both_sides_of_the_line() {
     );
 }
 
+/// The strike called in period 6 stands at the plant and won at the depot: one act of three groups at two workplaces. What
+/// began in the same period with nobody's call is another act at each place.
 #[test]
-fn a_strike_is_one_act_of_everyone_in_it_with_the_hours_each_gave() {
+fn a_strike_that_spread_is_one_act_of_everyone_in_it() {
     let read = read_with(
         &rows::stored(),
         &[
-            strike("strike-m9", 0.0, &[("h2", 20.0, 1.0), ("h1", 300.0, 2.0)]),
-            strike("strike-m4", 1.0, &[("x9", 8.0, 1.0), ("h1", 40.0, 1.0)]),
+            strike(
+                "strike-m9",
+                ("plant", 6.0, 0.0),
+                &[("h2", 20.0, 1.0), ("h1", 300.0, 2.0)],
+            ),
+            strike(
+                "strike-m4",
+                ("depot", 6.0, 1.0),
+                &[("x9", 8.0, 1.0), ("h1", 40.0, 1.0)],
+            ),
+            strike("strike-m5", ("plant", 7.0, 3.0), &[("h2", 5.0, 1.0)]),
+            strike("strike-m6", ("depot", 7.0, 3.0), &[("h1", 5.0, 1.0)]),
         ],
     );
-    let part = |id, hours, periods| ActPart {
-        home: home(id),
-        hours: Figure {
-            amount: hours,
-            unit: FigureUnit::Hours,
-            book: FigureBook::Strikes,
-        },
-        periods: Figure {
-            amount: periods,
-            unit: FigureUnit::Periods,
-            book: FigureBook::Strikes,
-        },
+    let [act, one, other] = &read.acts[..] else {
+        panic!("one strike and two walkouts: {:?}", read.acts);
     };
-    let [won, standing] = &read.acts[..] else {
-        panic!("two strikes: {:?}", read.acts);
-    };
-    assert_eq!(
-        (won.id.as_str(), standing.id.as_str()),
-        ("strike-m4", "strike-m9")
+    assert_eq!((act.kind, act.called), (ActKind::Strike, 6));
+    assert!(
+        act.stands(),
+        "it won at one workplace and stands at the other"
     );
+    let mut at: Vec<_> = act
+        .places
+        .iter()
+        .map(|here| (here.place, here.id.as_str(), here.end, here.periods.amount))
+        .collect();
+    at.sort_by_key(|row| row.1);
+    let (plant, depot) = (names().places["plant"], names().places["depot"]);
     assert_eq!(
-        won.kind,
-        ActKind::Strike {
-            end: StrikeEnd::Won
-        }
+        at,
+        [
+            (depot, "strike-m4", StrikeEnd::Won, 2),
+            (plant, "strike-m9", StrikeEnd::Standing, 2),
+        ]
     );
+    let mut gave: Vec<_> = act
+        .parts
+        .iter()
+        .map(|part| {
+            (
+                part.home,
+                part.place,
+                part.hours.amount,
+                part.periods.amount,
+            )
+        })
+        .collect();
+    gave.sort_by_key(|row| row.2);
     assert_eq!(
-        won.parts,
-        [part(1, 40, 1), part(9, 8, 1)],
+        gave,
+        [
+            (home(9), depot, 8, 1),
+            (home(2), plant, 20, 1),
+            (home(1), depot, 40, 1),
+            (home(1), plant, 300, 2),
+        ],
         "people from another county are in it as the others are"
     );
-    assert_eq!(
-        standing.kind,
-        ActKind::Strike {
-            end: StrikeEnd::Standing
-        }
+    assert_eq!((one.places.len(), other.places.len()), (1, 1));
+    assert!(!one.stands() && !other.stands());
+}
+
+#[test]
+#[should_panic(expected = "the stored rows are whole")]
+fn a_strike_is_never_called_after_people_came_out() {
+    read_with(
+        &rows::stored(),
+        &[strike(
+            "strike-m9",
+            ("plant", 8.0, 0.0),
+            &[("h2", 20.0, 1.0)],
+        )],
     );
-    assert_eq!(standing.parts, [part(1, 300, 2), part(2, 20, 1)]);
-    assert_eq!((standing.began, standing.periods.amount), (7, 2));
-    assert_eq!(standing.places, [place(1)]);
 }
 
 #[test]
@@ -316,7 +475,12 @@ fn a_name_the_campaign_never_opened_with_refuses_the_reading() {
         super::read(
             rows::wayne(),
             &rows::stored(),
-            &[strike("strike-m1", 0.0, &[("h1", 1.0, 1.0)])],
+            &[strike(
+                "strike-m1",
+                ("plant", 6.0, 0.0),
+                &[("h1", 1.0, 1.0)],
+            )],
+            8,
             &names,
         )
     };
@@ -334,9 +498,9 @@ fn a_name_the_campaign_never_opened_with_refuses_the_reading() {
         read_without(|names| names.companies.retain(|name, _| name != "c03")),
         refused
     );
-    let unknown_end = strike("strike-m1", 4.0, &[("h1", 1.0, 1.0)]);
+    let unknown_end = strike("strike-m1", ("plant", 6.0, 4.0), &[("h1", 1.0, 1.0)]);
     assert_eq!(
-        super::read(rows::wayne(), &rows::stored(), &[unknown_end], &names()),
+        super::read(rows::wayne(), &rows::stored(), &[unknown_end], 8, &names()),
         refused
     );
     let nowhere = StoredHyperedge {
@@ -352,7 +516,7 @@ fn a_name_the_campaign_never_opened_with_refuses_the_reading() {
         )],
     };
     assert_eq!(
-        super::read(rows::wayne(), &rows::stored(), &[nowhere], &names()),
+        super::read(rows::wayne(), &rows::stored(), &[nowhere], 8, &names()),
         refused
     );
 }

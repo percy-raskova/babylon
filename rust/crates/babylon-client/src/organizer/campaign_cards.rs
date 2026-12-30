@@ -272,9 +272,15 @@ impl Race<'_> {
             .as_ref()
             .and_then(|notice| Some(super::prisons::name(Some(notice), notice.work?.prison)));
         let on_land = self.view.common_land.is_some_and(|land| land.ordered);
-        // An order to a prison or to common land stands over the campaign's own.
+        let at_strike = self.view.strike_help.as_ref().and_then(|help| help.sent_to);
+        let care = self.view.care;
+        // An order to a prison, to common land, to a care program or to a strike stands over the campaign's own.
         let go = if on_land {
             Some(OrganizerMemberHours::CommonLand)
+        } else if care.is_some_and(|care| care.ordered) {
+            Some(OrganizerMemberHours::Care)
+        } else if let Some(place) = at_strike {
+            Some(OrganizerMemberHours::Strike(place))
         } else {
             self.campaign.map(|campaign| campaign.members_to)
         };
@@ -291,6 +297,16 @@ impl Race<'_> {
             ),
             Some(OrganizerMemberHours::CommonLand) => (
                 Some("They tend common land."),
+                OrganizerMemberHours::Workplaces,
+                "Send them back to work",
+            ),
+            Some(OrganizerMemberHours::Care) => (
+                Some("They look after people who go without care."),
+                OrganizerMemberHours::Workplaces,
+                "Send them back to work",
+            ),
+            Some(OrganizerMemberHours::Strike(_)) => (
+                Some("They give their hours to the strike at another workplace."),
                 OrganizerMemberHours::Workplaces,
                 "Send them back to work",
             ),
@@ -323,6 +339,11 @@ impl Race<'_> {
         } else {
             let send = OrganizerChoice::SendMembers { to: other };
             self.offer(&mut sheet, label, send);
+            if care.is_some_and(|care| !care.ordered) {
+                let to = OrganizerMemberHours::Care;
+                let send = OrganizerChoice::SendMembers { to };
+                self.offer(&mut sheet, "Send them to look after people", send);
+            }
         }
         sheet
     }

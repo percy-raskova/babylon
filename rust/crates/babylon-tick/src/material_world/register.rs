@@ -2081,7 +2081,7 @@ impl PreparedMaterialWorld {
     /// funds paying strike pay to its members who stop and each of its dues taken from the next period's pay
     /// (PF3). The section becomes the book after them and the next period's orders. A call whose employer gave
     /// way ends in the organizer's record (PF11), and the organization's book keeps where its whole members are
-    /// paid a wage as the next period opens (ADR349 R10). `stood` is the organization's call as the period opened:
+    /// paid a wage as the next period opens (ADR349 R10). `stood` is the organization's calls as the period opened:
     /// one withdrawn in the period still ends won where its employer gives way at this close (ADR323, the order
     /// inside a period). Returns what the weighings decided.
     ///
@@ -2092,7 +2092,7 @@ impl PreparedMaterialWorld {
         &mut self,
         catalog: &MaterialCatalog,
         asks: &PayFightAsks,
-        stood: Option<OrganizerStrikeCall>,
+        stood: &[OrganizerStrikeCall],
         renewing: &[OrganizationContract],
         resolver: &StableElementResolver,
     ) -> Result<PayFightOutcomes, MaterialWorldError> {
@@ -2171,7 +2171,7 @@ impl PreparedMaterialWorld {
                 .strike_call
                 .filter(|_| config.strike.is_some())
                 .map(|call| call.called_period);
-            outcomes.ended = pay_fight::end_won_call(
+            outcomes.ended = pay_fight::end_won_calls(
                 config,
                 state,
                 stood,
@@ -3324,6 +3324,7 @@ pub fn encode_material_receipts(
     super::order_receipt::validate_common_harvests(
         &babylon_material_circuit::common_harvests_of(&transition.orders),
         &transition.household_consumption,
+        &transition.household_services,
         tick,
     )?;
     super::order_receipt::validate_off_the_job(
@@ -3975,6 +3976,7 @@ pub fn decode_material_receipts(bytes: &[u8]) -> Result<MaterialTickReceipts, Ma
     super::order_receipt::validate_common_harvests(
         &result.common_harvests,
         &result.household_consumption,
+        &result.household_services,
         resolve_tick,
     )?;
     super::order_receipt::validate_off_the_job(

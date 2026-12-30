@@ -41,6 +41,8 @@ pub use organization::*;
 mod organization_period;
 pub use organization_period::*;
 
+mod strike_help;
+pub use strike_help::OrganizerStrikeHelp;
 mod strike_workplace;
 pub use strike_workplace::*;
 mod street;
@@ -66,7 +68,7 @@ pub use transition::*;
 mod types;
 
 pub use types::{
-    OrganizerAgreement, OrganizerAllocation, OrganizerChoice, OrganizerCommand,
+    OrganizerAgreement, OrganizerAllocation, OrganizerCare, OrganizerChoice, OrganizerCommand,
     OrganizerCommitment, OrganizerCommonLand, OrganizerConfig, OrganizerContactProduct,
     OrganizerContribution, OrganizerCountyWorkplace, OrganizerDuesTerms, OrganizerEngagement,
     OrganizerError, OrganizerHouseholdBinding, OrganizerInquiry, OrganizerInvestigatedWorkplace,

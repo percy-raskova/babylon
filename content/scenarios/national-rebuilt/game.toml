@@ -99,6 +99,13 @@ target = "a small militia can be finished, a large one can't, and finishing it c
 reason = "Designed, approved by the Director on 25 December 2026 (Let it break up). A year. At 6 turns, finishing it would prove as much as only meeting it and leave more turns to organize, so there would be nothing to choose. No source."
 record = "D261230-street-brawling-joins-the-wayne-version"
 
+[pace.care_hours_per_household]
+value = 20
+unit = "hours a turn that a member's household gives to the care program"
+target = "going to a care program every turn proves the movement to a small group, and costs the contacts the members would have made"
+reason = "Designed. Five hours a week. At the hours the paid providers take, one household covers the whole care of 1.4 people for a turn. No source."
+record = "D261230-a-care-program-proves-itself-to-those-it-carries"
+
 # Food stamps (ADR404), the federal aid that goes on when a jobless person's weekly benefit ends. The rule
 # `vitality/food-stamps` (food-stamps.bsl) decides who is owed and how much, and the country's fund pays.
 # `jobless_periods` is the law's limit for an adult able to work and without a child: three months in three years.

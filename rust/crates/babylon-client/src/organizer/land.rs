@@ -69,7 +69,8 @@ pub(super) const fn drafts(choice: OrganizerChoice) -> bool {
     )
 }
 
-/// Whether the contract would admit an order that sends the members to common land, or brings them back from it.
+/// Whether the contract would admit an order that sends the members to common land, to a care program or to a strike, or brings them back
+/// from one.
 /// `None` for any other choice, and for one that a campaign's order decides.
 pub(super) fn admits(
     view: &OrganizerView,
@@ -86,7 +87,15 @@ pub(super) fn admits(
             Err(OrganizerRefusal::NoMemberToName)
         }),
         (OrganizerMemberHours::Workplaces, Some(land)) if land.ordered => Some(Ok(())),
-        _ => None,
+        (OrganizerMemberHours::Care, _) => Some(match view.care {
+            None => Err(OrganizerRefusal::InvalidCommand),
+            Some(care) if care.members => Ok(()),
+            Some(_) => Err(OrganizerRefusal::NoMemberToName),
+        }),
+        (OrganizerMemberHours::Workplaces, _) if view.care.is_some_and(|care| care.ordered) => {
+            Some(Ok(()))
+        }
+        _ => super::strike_sites::admits_help(view, to),
     }
 }
 
@@ -96,8 +105,14 @@ pub(super) const fn order_words(to: OrganizerMemberHours) -> &'static str {
         OrganizerMemberHours::CommonLand => {
             "Their hours save soil and grow food for neighbors who go without · they invite nobody at work meanwhile"
         }
+        OrganizerMemberHours::Care => {
+            "Their hours look after people who go without care, one period later · whoever gets all they were short of has proof of us · they invite nobody at work meanwhile"
+        }
         OrganizerMemberHours::Doors => {
             "Their hours carry our programme door to door · they invite nobody at work meanwhile"
+        }
+        OrganizerMemberHours::Strike(_) => {
+            "Members who work elsewhere give their hours to the strike there: they talk with the strikers and invite whoever hasn't joined · they invite nobody at their own workplaces meanwhile"
         }
         OrganizerMemberHours::Workplaces => "Their hours go to their fellow workers again",
     }

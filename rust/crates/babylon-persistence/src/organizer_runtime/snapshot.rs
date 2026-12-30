@@ -13,7 +13,7 @@ use super::{
 
 use babylon_practice_contract::{
     CountyPayments, CountyReviewProjection, OrganizerCommand, OrganizerCommitment,
-    OrganizerPreview, OrganizerView,
+    OrganizerPreview, OrganizerStrikeCall, OrganizerView,
 };
 
 use postgres::{GenericClient, IsolationLevel};
@@ -173,10 +173,10 @@ pub struct OrganizerSnapshot {
     /// The most recent walkout for each workplace we can call at, from the same close.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub walkouts: Vec<WorkplaceWalkout>,
-    /// What our standing call asks for in a year, and what stoppages there have cost the employer, as the rule weighs
-    /// them. Absent while no call stands.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub standing_ask: Option<StruckWorkplace>,
+    /// What our standing strike asks for in a year at each workplace it stands at, and what stoppages there have cost the
+    /// employer, as the rule weighs them. Absent while no call stands.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub standing_asks: Vec<StruckWorkplace>,
     /// What the organization's meeting of the period that closed did. Absent before the first close, and for a
     /// campaign that keeps no organization book.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -378,11 +378,15 @@ pub(crate) fn aid_snapshot_matches(
         && fight_history(journal, &expected_view) == snapshot.fights
         && super::meeting_done::read(journal, expected_view.period) == snapshot.meeting_done
         && super::paid_strikers::read(state) == snapshot.paid_strikers
-        && super::contradictions::standing_ask(
-            register,
-            expected_view.strike.and_then(|notice| notice.call),
-        )? == snapshot.standing_ask
+        && super::contradictions::standing_asks(register, standing_calls(&expected_view))?
+            == snapshot.standing_asks
         && county == snapshot.county_review)
+}
+
+/// The calls of the standing strike that `view` tells of, the first one first (ADR506).
+fn standing_calls(view: &OrganizerView) -> impl Iterator<Item = OrganizerStrikeCall> + '_ {
+    let first = view.strike.and_then(|notice| notice.call);
+    first.into_iter().chain(view.strike_spread.iter().copied())
 }
 
 /// Whether what the snapshot says the strike fund took and paid in the period that closed is what that
@@ -527,10 +531,7 @@ pub(crate) fn captured_organizer_snapshot(
         allies: Vec::new(),
         people_there: Vec::new(),
         walkouts: Vec::new(),
-        standing_ask: super::contradictions::standing_ask(
-            register,
-            view.strike.and_then(|notice| notice.call),
-        )?,
+        standing_asks: super::contradictions::standing_asks(register, standing_calls(&view))?,
         meeting_done: super::meeting_done::read(journal, view.period),
         paid_strikers: super::paid_strikers::read(state),
         nations: None,

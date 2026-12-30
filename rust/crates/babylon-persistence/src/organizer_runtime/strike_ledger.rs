@@ -1,6 +1,6 @@
 //! The strikes a played game's graph tells of, set against the game's own books (ADR502).
 //!
-//! The ledger keeps every period's withheld-hours receipts, the workplace the organization's call stood at as the
+//! The ledger keeps every period's withheld-hours receipts, the workplaces the organization's strike stood at as the
 //! period opened, and the contracts won, and from them alone writes out each strike the long way: every unbroken
 //! run of periods out at one workplace, cut where a contract says it was won.
 
@@ -92,7 +92,7 @@ pub(crate) fn reported(session: &MaterialReplaySession<HypergraphStore>) -> Vec<
 #[derive(Default)]
 pub(crate) struct StrikeLedger {
     withheld: Vec<WithheldReceipt>,
-    called: Option<SiteId>,
+    called: BTreeSet<SiteId>,
     withdrawn: BTreeSet<(SiteId, u64)>,
     won: BTreeSet<(SiteId, u64)>,
     last: u64,
@@ -109,7 +109,7 @@ impl StrikeLedger {
         self.withheld.extend_from_slice(withheld);
         let (Some(config), Some(state)) = (opening.organizer_config(), opening.organizer_state())
         else {
-            self.called = None;
+            self.called.clear();
             return;
         };
         for row in state.organization.iter().flat_map(|book| &book.contracts) {
@@ -117,8 +117,9 @@ impl StrikeLedger {
                 .insert((SiteId::from_bytes(row.site_id), row.from_period));
         }
         let standing = material_world::strike_calls(config, state)
-            .first()
-            .map(|call| call.site_id);
+            .iter()
+            .map(|call| call.site_id)
+            .collect();
         let withdrawn = opening
             .organizer_journal()
             .and_then(|log| log.latest())
@@ -141,17 +142,17 @@ impl StrikeLedger {
     fn decisions(
         &mut self,
         period: u64,
-        standing: Option<SiteId>,
+        standing: BTreeSet<SiteId>,
         withdrawn: bool,
         raises: impl IntoIterator<Item = SiteId>,
     ) {
         if withdrawn {
-            if let Some(site) = self.called.filter(|site| Some(*site) != standing) {
-                self.withdrawn.insert((site, period));
+            for site in self.called.difference(&standing) {
+                self.withdrawn.insert((*site, period));
             }
         }
         for site in raises {
-            if Some(site) != standing {
+            if !standing.contains(&site) {
                 self.won.insert((site, period));
             }
         }
@@ -350,8 +351,8 @@ fn withdrawing_at_one_workplace_does_not_end_another_call_or_cancel_a_win() {
             last: 2,
             ..StrikeLedger::default()
         };
-        ledger.decisions(1, Some(here), false, []);
-        ledger.decisions(2, None, true, raises);
+        ledger.decisions(1, [here].into(), false, []);
+        ledger.decisions(2, BTreeSet::new(), true, raises);
         ledger
             .strikes()
             .into_iter()

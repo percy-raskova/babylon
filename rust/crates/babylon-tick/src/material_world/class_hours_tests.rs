@@ -32,6 +32,7 @@ fn remembered() -> ClassHoursRegister {
                     paid: vec![7, 0, 9],
                     looking_down: 3,
                     turned: 4,
+                    kept: vec![5, 0, 2],
                 },
             ),
             (
@@ -76,6 +77,7 @@ fn with_nations() -> ClassHoursRegister {
                     paid: vec![100, 90],
                     looking_down: 4,
                     turned: 9,
+                    kept: vec![6],
                 },
                 GroupMemory {
                     paid: vec![70],

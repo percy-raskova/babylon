@@ -732,6 +732,8 @@ pub(super) struct RawPace {
     pub(super) militia_breaks_up_under_people: Option<RawTuned>,
     /// The periods no other forms after that.
     pub(super) militia_gone_periods: Option<RawTuned>,
+    /// The hours a period a member household gives a care program once the members are sent there.
+    care_hours_per_household: Option<RawTuned>,
     /// The rows named `site_...`: how long a new site takes (D261230-a-new-site-takes-time). Any other name is refused.
     #[serde(flatten)]
     sites: BTreeMap<String, RawSite>,
@@ -1810,7 +1812,6 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
     let crossing_services = crossing_services(&mut raw.markets, trades, &commodities)?;
     let recipes = recipes(raw.process, &commodities, trades)?;
     let household_needs = needs(raw.household_needs, &commodities)?;
-    let periphery_technique = periphery_technique(raw.abroad.as_mut(), &household_needs)?;
     let profile = |key: &str, raw| profile(key, raw, trades, &commodities, &crossing_services);
     let counterparts = counterparts(raw.counterpart, profile)?;
     let dependency = profile("dependency", raw.dependency)?;
@@ -1866,6 +1867,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         commodities,
         missing_goods: missing_goods(raw.missing_goods, trades, &recipes)?,
         recipes,
+        periphery_technique: periphery_technique(raw.abroad.as_mut(), &household_needs)?,
         household_needs,
         household_wants: keys.wants,
         fund: keys.fund,
@@ -1879,9 +1881,9 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         equipment_ways: equipment_ways(raw.equipment_ways.take(), trades)?,
         class_hypergraph: raw.class_hypergraph.is_some_and(|table| table.enabled),
         abroad_owning_class: raw.abroad.as_ref().is_some_and(|table| table.owning_class),
-        periphery_technique,
         abroad_ownership: abroad_ownership(raw.abroad.as_mut(), trades)?,
         abroad_politics: abroad_politics(raw.abroad.as_mut(), raw.pace.as_ref())?,
+        care_hours: care_hours(raw.pace.as_ref())?,
         site_turns: site_turns(raw.pace, trades)?,
         land: admit_optional(raw.land, RawLand::admit)?,
         prisons: raw.prisons.take().map(prisons).transpose()?,
@@ -1899,6 +1901,19 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         counterparts,
         dependency,
     })
+}
+
+/// The hours of a care program, no more than a period has; none where the tuned numbers say nothing of one.
+fn care_hours(pace: Option<&RawPace>) -> Result<u64, Error> {
+    const KEY: &str = "care_hours_per_household";
+    let Some(row) = pace.and_then(|pace| pace.care_hours_per_household.as_ref()) else {
+        return Ok(0);
+    };
+    let hours = row.read(KEY)?;
+    if !(1..=672).contains(&hours) {
+        return Err(Error::Profile(format!("pace.{KEY}")));
+    }
+    Ok(hours.into())
 }
 
 /// The days of a period and the hours a person works in it.

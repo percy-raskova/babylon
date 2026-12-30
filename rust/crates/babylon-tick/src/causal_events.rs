@@ -284,7 +284,7 @@ fn push_pay_events(
 ///
 /// The events take `ordinal` onward in the weighings' own order: the act of each
 /// employer that gave way (PF7) with the rate order it wrote, by workplace and
-/// unit; the act of each that refused, in the same order; the call that ended as won (PF11), caused also by its employer giving way;
+/// unit; the act of each that refused, in the same order; each call that ended as won (PF11), caused also by its employer giving way;
 /// then each household's decision for the next period (PF5), by workplace,
 /// unit and household.
 ///
@@ -343,7 +343,7 @@ pub fn pay_fight_events(
             (period, following(ordinal, events.len())?),
         ));
     }
-    if let Some(ended) = outcomes.ended {
+    for ended in &outcomes.ended {
         let won = gave_way_events
             .get(&(ended.site_id, ended.unit_id))
             .ok_or(EventError::InputMismatch)?;
@@ -496,7 +496,7 @@ fn organizer_acts(
 }
 
 /// The workplace of the last call the organization put before `period`: the call a withdrawal in
-/// `period` takes back, since one call stands at a time.
+/// `period` takes back, and with it every call of the same strike (ADR506).
 fn latest_call(
     config: &OrganizerConfig,
     journal: &OrganizerPeriodJournal,

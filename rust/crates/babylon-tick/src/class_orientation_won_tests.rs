@@ -22,7 +22,7 @@ use babylon_graph::substrate::{GraphSubstrate, NodeId};
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::{
-    FinalDemandPrincipalId, HouseholdTierReceipt, LaborCompensation, MemberLaborUseReceipt,
+    FinalDemandPrincipalId, GoodId, HouseholdTierReceipt, LaborCompensation, MemberLaborUseReceipt,
     ProcessId, SiteId, StaffingMemberBinding, StaffingMemberId, StaffingPolicy,
     StaffingPoolBinding, StaffingPoolId, StaffingWorkSource, UnitId, WantTier,
 };
@@ -30,7 +30,7 @@ use babylon_practice_contract::{
     MemberRole, OrganizationBook, OrganizationContract, OrganizationMember, OrganizationRoster,
     SlideRecord, StrikeLine,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 const SCOPE: &str = "orientation/fixture";
@@ -127,6 +127,9 @@ fn movement(provision: u128, concessions: Vec<Concession>) -> Movement {
     }
 }
 
+/// A world whose State has no offices.
+static NO_OFFICES: BTreeSet<(GoodId, UnitId)> = BTreeSet::new();
+
 /// A world whose graph holds no homes.
 static NO_HOMES: BTreeMap<FinalDemandPrincipalId, HomeStanding> = BTreeMap::new();
 
@@ -145,6 +148,7 @@ fn receipts<'a>(
         tiers,
         programs: &[],
         harvests: &[],
+        public_offices: &NO_OFFICES,
         labor_use: labor,
         movement,
         residents: &[],

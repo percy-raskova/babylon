@@ -65,9 +65,9 @@ use babylon_practice_contract::{
     CityPdOutcome, EngagementInformant, EngagementSanctuary, FactionGround, FactionPlace,
     ForceKind, OrganizationBook, OrganizationMemberId, OrganizerFullTimeRow,
     OrganizerMemberContacts, OrganizerPeriodJournal, OrganizerPeriodJournalEntries, OrganizerState,
-    StateForces, StrikeLine,
+    OrganizerStrikeCall, StateForces, StrikeLine,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Formatter;
 use std::fmt::Result as FmtResult;
 
@@ -278,7 +278,7 @@ impl Movement {
                 there.given = there.given.saturating_add(row.hours);
             }
         }
-        if !contacts.at_doors && !contacts.on_common_land && contacts.at_prison.is_none() {
+        if contacts.at_work() {
             let met = self.talked_with.entry(site).or_default();
             *met = met.saturating_add(contacts.households_reached);
         }
@@ -366,15 +366,26 @@ impl Movement {
                 .or_default();
             *households = households.saturating_add(member.slice_households().unwrap_or(1));
         }
-        if struck_hours_count(state.strike_call.and_then(|call| call.line)) {
-            for row in withheld {
-                if movement.members.contains_key(&row.payee) {
-                    movement.organization_hours = movement
-                        .organization_hours
-                        .saturating_add(row.withheld_hours);
-                    let there = movement.workplaces.entry(row.site_id).or_default();
-                    there.given = there.given.saturating_add(row.withheld_hours);
-                }
+        // Struck hours count by the line of the call at the workplace they were struck at: a strike may stand at
+        // several, each called on the line held then (ADR506). A call that names none is at the organization's own.
+        let counts = |row: &WithheldReceipt| {
+            let named = |call: &OrganizerStrikeCall| {
+                call.workplace
+                    .is_some_and(|terms| terms.site_id == row.site_id.as_bytes())
+            };
+            state
+                .standing_calls()
+                .find(named)
+                .or_else(|| state.standing_calls().find(|call| call.workplace.is_none()))
+                .is_some_and(|call| struck_hours_count(call.line))
+        };
+        for row in withheld {
+            if movement.members.contains_key(&row.payee) && counts(row) {
+                movement.organization_hours = movement
+                    .organization_hours
+                    .saturating_add(row.withheld_hours);
+                let there = movement.workplaces.entry(row.site_id).or_default();
+                there.given = there.given.saturating_add(row.withheld_hours);
             }
         }
         if let Some(journal) = journal {
@@ -501,8 +512,10 @@ pub struct OrientationReceipts<'a> {
     pub markets: &'a [MarketClearingReceipt],
     pub tiers: &'a [HouseholdTierReceipt],
     pub programs: &'a [PublicProgramReceipt],
-    /// What each household took of the food grown on common land.
+    /// What each household took of what the members' programs gave: the food grown on common land, and care.
     pub harvests: &'a [CommonHarvestReceipt],
+    /// The needs that only the State's offices meet, which no program of a movement can.
+    pub public_offices: &'a BTreeSet<(GoodId, UnitId)>,
     /// Each member's waged hours at each workplace, which a won raise is paid on.
     pub labor_use: &'a [MemberLaborUseReceipt],
     /// The movement as the period opened; none in a campaign without an organization.
@@ -643,6 +656,13 @@ pub struct Standing {
     pub won_movement: u128,
     /// What the food it took from common land (ADR441) would have cost it at the least price a seller it faced posts.
     pub grown: u128,
+    /// The largest share of any need that a program can meet which would have gone unmet without the movement's programs,
+    /// and the largest that did with them. A home, power, food, goods and care are such needs. Public offices aren't, so
+    /// what proves the movement never reads them.
+    pub short_without_us: Part,
+    pub short_with_us: Part,
+    /// What the care it was given would have cost it.
+    pub cared: u128,
 }
 
 impl Default for Standing {
@@ -656,6 +676,9 @@ impl Default for Standing {
             won_order: 0,
             won_movement: 0,
             grown: 0,
+            short_without_us: Part::NONE,
+            short_with_us: Part::NONE,
+            cared: 0,
         }
     }
 }
@@ -672,7 +695,16 @@ impl Standing {
             .unwrap_or_default()
             .checked_add(self.won_movement)
             .and_then(|paid| paid.checked_add(self.grown))
+            .and_then(|paid| paid.checked_add(self.cared))
             .ok_or(ClassOrientationError::Arithmetic)
+    }
+
+    /// Of `people`, those whom the movement's programs gave all they were short of: the fewest who would have gone
+    /// without, less the fewest who still did.
+    fn kept(&self, people: u64) -> u64 {
+        self.short_without_us
+            .of(people)
+            .saturating_sub(self.short_with_us.of(people))
     }
 
     /// What going along pays the whole group.
@@ -868,6 +900,15 @@ fn met_part(stake: &HouseholdStake, memory: &ClassHoursRegister, workers: &Worke
     }
 }
 
+/// The part of what the movement gives that survives repression.
+fn survives(movement: Option<&Movement>, given: u128) -> Result<u128, ClassOrientationError> {
+    let (survived, whole) = movement.map_or((1, 1), Movement::survival);
+    given
+        .checked_mul(u128::from(survived))
+        .and_then(|given| given.checked_div(u128::from(whole)))
+        .ok_or(ClassOrientationError::Arithmetic)
+}
+
 /// How many of those with something to lose the proven movement gives at least that much after repression.
 /// It reaches its members, and also those it feeds from common land (ADR441 C5). A delivery is not a meeting
 /// at a workplace and never writes the workplace's memory.
@@ -903,12 +944,10 @@ fn kept_after_repression(
     principal: FinalDemandPrincipalId,
     standing: &Standing,
 ) -> Result<u128, ClassOrientationError> {
-    let (survived, whole) = movement.survival();
-    standing
-        .provision(Some(movement), principal)?
-        .checked_mul(u128::from(survived))
-        .and_then(|given| given.checked_div(u128::from(whole)))
-        .ok_or(ClassOrientationError::Arithmetic)
+    survives(
+        Some(movement),
+        standing.provision(Some(movement), principal)?,
+    )
 }
 
 /// What one of the group's people with something to lose gives up by leaving the order, in micro-units.
@@ -1079,6 +1118,7 @@ fn by_nation(
     let column = |at: usize| counts.iter().map(|row| row[at]).collect::<Vec<u64>>();
     let won = nation_sides::part_of(whole.won, &column(2)).map_err(bad)?;
     let provided_for = nation_sides::part_of(whole.provided_for, &column(1)).map_err(bad)?;
+    let kept = nation_sides::part_of(whole.kept, &column(0)).map_err(bad)?;
     // The transfers of public budgets stand in the social wage beside what the programs paid.
     let transfers = u128::from(stake.transfers);
     let profit = u128::from(stake.distributions);
@@ -1113,6 +1153,7 @@ fn by_nation(
                 .map_err(|_| ClassOrientationError::Arithmetic)?,
             won: won[at],
             provided_for: provided_for[at],
+            kept: kept[at],
             offered: nation_sides::offered(part, people, police, at_work),
             bid,
             outbid,
@@ -1512,6 +1553,8 @@ fn write_bodies(
 fn stand_at_home(standing: &mut Standing, home: &HomeStanding) {
     let share = unmet_share(home.without, home.households.max(1));
     standing.without = standing.without.max(share);
+    standing.short_without_us = standing.short_without_us.max(share);
+    standing.short_with_us = standing.short_with_us.max(share);
     standing.home_share = home.pays();
 }
 
@@ -1566,6 +1609,7 @@ pub fn apply_class_orientation(
         let weighed = weighed(&standing, won_raise, receipts.movement, principal)?;
         let group = GroupPeople::read(graph, context, *household, hyperedges, stake, home)?;
         let paid_each = standing.going_along_pays()? / u128::from(group.people.max(1));
+        let kept = standing.kept(group.people);
         let showing = Showing {
             people: group.people,
             holding: group.holding,
@@ -1574,6 +1618,11 @@ pub fn apply_class_orientation(
             without: standing.without.of(group.people),
             won: won.get(&principal).copied().unwrap_or(0),
             provided_for: provided_for(receipts.movement, principal, &standing, &group)?,
+            kept,
+            kept_each: u64::try_from(
+                survives(receipts.movement, standing.cared)? / u128::from(kept.max(1)),
+            )
+            .map_err(|_| ClassOrientationError::Arithmetic)?,
             proven: receipts.movement.is_some_and(Movement::has_proven_itself),
             // Where no nation is counted, in the rest of the country, the offer is made to everyone who lived off the
             // transfer, and no program bids for the others.
@@ -1738,6 +1787,56 @@ pub(crate) fn posted_prices(
     Ok(prices)
 }
 
+/// Weigh what the members' programs gave each household: food that common land grew at a shop's price, care at a
+/// provider's.
+fn weigh_programs(
+    receipts: &OrientationReceipts<'_>,
+    standings: &mut BTreeMap<FinalDemandPrincipalId, Standing>,
+) -> Result<(), ClassOrientationError> {
+    let served: BTreeSet<_> = receipts
+        .services
+        .iter()
+        .map(|row| (row.good_id, row.unit_id))
+        .collect();
+    let (care, food): (Vec<&CommonHarvestReceipt>, Vec<_>) = receipts
+        .harvests
+        .iter()
+        .partition(|row| served.contains(&(row.good_id, row.unit_id)));
+    for row in care {
+        let price = receipts
+            .markets
+            .iter()
+            .filter(|market| {
+                market.moment == MarketMoment::LocalService
+                    && (market.good_id, market.unit_id) == (row.good_id, row.unit_id)
+            })
+            .map(|market| market.quote_price)
+            .min();
+        let Some(price) = price else {
+            continue;
+        };
+        let standing = standings.entry(row.household).or_default();
+        standing.cared = micros(price)?
+            .checked_mul(u128::from(row.quantity))
+            .and_then(|worth| worth.checked_add(standing.cared))
+            .ok_or(ClassOrientationError::Arithmetic)?;
+    }
+    if !food.is_empty() {
+        let prices = posted_prices(receipts.markets, receipts.demand)?;
+        for row in food {
+            let Some(price) = prices.get(&(row.household, row.good_id, row.unit_id)) else {
+                continue;
+            };
+            let standing = standings.entry(row.household).or_default();
+            standing.grown = price
+                .checked_mul(u128::from(row.quantity))
+                .and_then(|worth| worth.checked_add(standing.grown))
+                .ok_or(ClassOrientationError::Arithmetic)?;
+        }
+    }
+    Ok(())
+}
+
 /// What each household with a receipt shows this period, but its rent share and transfers, which
 /// the class reading's stakes carry.
 fn standings(
@@ -1759,33 +1858,36 @@ fn standings(
     for row in receipts.programs {
         entry(row.recipient);
     }
+    let given: BTreeMap<_, _> = receipts
+        .harvests
+        .iter()
+        .map(|row| ((row.household, row.good_id, row.unit_id), row.quantity))
+        .collect();
+    let given = |need| given.get(&need).copied().unwrap_or(0);
+    // What was grown is in what they used. Care that members gave comes after what the paid providers left unmet.
     let goods = receipts.consumption.iter().map(|row| {
-        let share = unmet_share(row.unmet_quantity, row.required_quantity);
-        (row.principal_id, share)
+        let need = (row.principal_id, row.good_id, row.unit_id);
+        let bought = row.consumed_quantity.saturating_sub(given(need));
+        let without_us = row.required_quantity.saturating_sub(bought);
+        (need, row.required_quantity, without_us, row.unmet_quantity)
     });
     let services = receipts.services.iter().map(|row| {
-        let share = unmet_share(row.unmet_quantity, row.required_quantity);
-        (row.principal_id, share)
+        let need = (row.principal_id, row.good_id, row.unit_id);
+        let with_us = row.unmet_quantity.saturating_sub(given(need));
+        (need, row.required_quantity, row.unmet_quantity, with_us)
     });
-    for (principal, share) in goods.chain(services) {
+    for ((principal, good, unit), required, without_us, with_us) in goods.chain(services) {
         let standing = standings
             .get_mut(&principal)
             .ok_or(ClassOrientationError::Arithmetic)?;
-        standing.without = standing.without.max(share);
-    }
-    if !receipts.harvests.is_empty() {
-        let prices = posted_prices(receipts.markets, receipts.demand)?;
-        for row in receipts.harvests {
-            let Some(price) = prices.get(&(row.household, row.good_id, row.unit_id)) else {
-                continue;
-            };
-            let standing = standings.entry(row.household).or_default();
-            standing.grown = price
-                .checked_mul(u128::from(row.quantity))
-                .and_then(|worth| worth.checked_add(standing.grown))
-                .ok_or(ClassOrientationError::Arithmetic)?;
+        let [without_us, with_us] = [without_us, with_us].map(|unmet| unmet_share(unmet, required));
+        standing.without = standing.without.max(with_us);
+        if !receipts.public_offices.contains(&(good, unit)) {
+            standing.short_without_us = standing.short_without_us.max(without_us);
+            standing.short_with_us = standing.short_with_us.max(with_us);
         }
     }
+    weigh_programs(receipts, &mut standings)?;
     for row in receipts.tiers {
         let standing = standings
             .get_mut(&row.principal_id)

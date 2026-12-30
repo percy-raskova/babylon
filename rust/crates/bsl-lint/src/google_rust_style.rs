@@ -46,6 +46,7 @@ const EXC_04_REGISTERED_FILES: &[&str] = &[
     "rust/crates/babylon-persistence/src/economic_content.rs",
     "rust/crates/babylon-persistence/src/state_storage/register.rs",
     "rust/crates/babylon-persistence/src/observer_material/snapshot.rs",
+    "rust/crates/babylon-persistence/src/production_observation/shared_text.rs",
     "rust/crates/babylon-persistence/src/observer_reader/saved_readings.rs",
     "rust/crates/babylon-persistence/src/economic_catalog/sources.rs",
     "rust/crates/babylon-persistence/src/archive_worker.rs",
@@ -639,6 +640,7 @@ impl<'a> StyleVisitor<'a> {
                     "NationalCountyRoster"
                         | "MaterialReceiptHandle"
                         | "SharedCanonicalBytes"
+                        | "SharedText"
                         | "EconomicContentHandle"
                         | "PeriodRegister"
                         | "ArchiveWorkerCancellation"
@@ -1442,6 +1444,10 @@ fn registered_owner(file: &str, owner: &str) -> bool {
         (
             "babylon-persistence/src/observer_material/snapshot.rs",
             &["PeriodRegister"],
+        ),
+        (
+            "babylon-persistence/src/production_observation/shared_text.rs",
+            &["SharedText"],
         ),
         (
             "babylon-persistence/src/observer_reader/saved_readings.rs",

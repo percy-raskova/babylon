@@ -7,7 +7,7 @@ use crate::michigan_content::MichiganContentPreset;
 use crate::michigan_economy;
 use crate::michigan_material::MichiganDeliveryPreset;
 use crate::production_observation::{
-    ProductionFreightOrderDefinition, ProductionFreightReservation,
+    Names, ProductionFreightOrderDefinition, ProductionFreightReservation,
 };
 use babylon_material_circuit::RollingProcessSupply;
 use babylon_material_circuit::{MaterialCatalog, MaterialCircuitState};
@@ -414,7 +414,8 @@ fn reservations_for_later_legs_debit_the_future_period_without_claiming_arrival(
         vec![(1, 160_000, 0), (2, 120_000, 40_000)]
     );
     assert_eq!(receipt.arrivals.len(), 0);
-    let mut stages = super::super::routes::stage_index(&material, &next)
+    let mut names = Names::default();
+    let mut stages = super::super::routes::stage_index(&material, &next, &mut names)
         .expect("the fixture call `stage_index` succeeds for the authored inputs");
     let legs = stages
         .remove(&sheet.id())

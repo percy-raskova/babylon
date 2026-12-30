@@ -270,6 +270,7 @@ that Babylon needs.
 | `babylon-persistence/src/economic_content.rs` `EconomicContentHandle`, `EconomicContentRef`, `EconomicAdmissionOwner` | Admitted immutable foundation shared across worker and reader threads. The cursor holds only a weak reference. |
 | `babylon-persistence/src/state_storage/register.rs` `OpeningRegister` | Cloned opening readers share one parsed section table and one interned lookup. |
 | `babylon-persistence/src/observer_material/snapshot.rs` `PeriodRegister` | Observation-history clones share one immutable completed period register. |
+| `babylon-persistence/src/production_observation/shared_text.rs` `SharedText` | The rows of one immutable full view, a few million places, hold each of its few hundred thousand names once. |
 | `babylon-persistence/src/observer_reader/saved_readings.rs` `SavedReadings` | The window and the page tasks it starts read one open file through one index of several megabytes. |
 | `babylon-persistence/src/economic_catalog/sources.rs` `SourceArtifact` | Captured immutable source bytes shared by every artifact clone. |
 | `babylon-persistence/src/archive_worker.rs` `ArchiveWorkerCancellation` | `Arc<AtomicBool>` cancellation flag read by the worker thread. |

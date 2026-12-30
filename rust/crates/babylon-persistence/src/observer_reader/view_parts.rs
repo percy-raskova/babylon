@@ -4,7 +4,7 @@
 
 use super::ObserverEconomySnapshot;
 use crate::production_observation::{
-    ProductionEvent, ProductionFreight, ProductionFreightOrderDefinition, ProductionRoute,
+    self, ProductionEvent, ProductionFreight, ProductionFreightOrderDefinition, ProductionRoute,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -33,7 +33,10 @@ fn pack(part: &impl Serialize) -> IoResult<Vec<u8>> {
 }
 
 fn unpack<T: DeserializeOwned>(packed: &[u8]) -> IoResult<T> {
-    Ok(serde_json::from_slice(&zstd::decode_all(packed)?)?)
+    let text = zstd::decode_all(packed)?;
+    Ok(production_observation::reading_shared(|| {
+        serde_json::from_slice(&text)
+    })?)
 }
 
 fn finish<T>(part: ScopedJoinHandle<'_, IoResult<T>>) -> IoResult<T> {

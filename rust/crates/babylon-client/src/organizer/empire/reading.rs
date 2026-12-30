@@ -12,25 +12,25 @@ use crate::organizer::abroad;
 /// An hour worked, in the unit a pay is counted in.
 pub(super) const HOUR: u64 = 1_000_000;
 
-/// The places the jaws hold, from the left. China is the one of them that no rulers on a cut hold (ADR334 V8): it stands
-/// in the row, because its people get back less than they give, and it is not summed with the third world.
-const GRIP: [ForeignCounterpart; 7] = [
+/// The third world, in the jaws from the left: the places that ADR334 V1 calls drained.
+const GRIP: [ForeignCounterpart; 6] = [
     ForeignCounterpart::SubSaharanAfrica,
     ForeignCounterpart::India,
     ForeignCounterpart::RemainingAsiaPacific,
     ForeignCounterpart::WestAsiaNorthAfrica,
     ForeignCounterpart::LatinAmericaCaribbean,
     ForeignCounterpart::Mexico,
-    ForeignCounterpart::China,
 ];
-/// The rest, on the crown from the left.
-const CROWN: [ForeignCounterpart; 5] = [
+/// The first world beside this country, on the crown from the left: the core of ADR334 V1.
+const CROWN: [ForeignCounterpart; 4] = [
     ForeignCounterpart::RemainingEurope,
     ForeignCounterpart::EuropeanUnion,
     ForeignCounterpart::Canada,
     ForeignCounterpart::Japan,
-    ForeignCounterpart::Russia,
 ];
+/// The rivals of ADR334 V1, which make machines and keep their profit. They stand outside the beast, and their hours are
+/// in neither of its jaws.
+const RIVALS: [ForeignCounterpart; 2] = [ForeignCounterpart::China, ForeignCounterpart::Russia];
 
 /// What the pay of one place is worth, at the world's average pay. It is a sum over people of whom some are paid past
 /// the hours they give and some short of them, so both parts are kept, and neither hides the other.
@@ -76,9 +76,13 @@ impl Sight {
             .unwrap_or(0)
     }
 
-    /// The hours that those paid less than they give don't get back.
+    /// The hours that those paid less than they give don't get back. In a place that is free there are none.
     pub(super) const fn short(&self) -> u64 {
-        self.given.saturating_sub(self.back)
+        if self.free.is_some() {
+            0
+        } else {
+            self.given.saturating_sub(self.back)
+        }
     }
 }
 
@@ -176,6 +180,7 @@ pub(super) struct Head {
     pub(super) third: Option<Sight>,
     pub(super) crown: Vec<Sight>,
     pub(super) grip: Vec<Sight>,
+    pub(super) rivals: Vec<Sight>,
     /// Who gives hours. A place that is free keeps an empty one, and its gap stays in the jaw.
     pub(super) upper: Vec<Tooth>,
     /// Who takes them.
@@ -266,14 +271,7 @@ impl Head {
         let mut upper: Vec<_> = grip
             .iter()
             .chain(&crown)
-            .map(|sight| {
-                let gives = if sight.free.is_some() {
-                    0
-                } else {
-                    sight.short()
-                };
-                tooth(ToothKind::Abroad, &sight.name, gives)
-            })
+            .map(|sight| tooth(ToothKind::Abroad, &sight.name, sight.short()))
             .collect();
         upper.push(tooth(ToothKind::Here, &here.name, here.short()));
         let lower = lower_jaw(&here, crown.iter().chain(&grip));
@@ -285,6 +283,7 @@ impl Head {
             third: third_world(page),
             crown,
             grip,
+            rivals: sights(&RIVALS),
             upper,
             lower,
         })

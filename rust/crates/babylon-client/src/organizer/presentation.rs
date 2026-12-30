@@ -8,7 +8,7 @@ use babylon_persistence::runtime_session::{
     OrganizerObservation, OrganizerOutcome, OrganizerPartnerFacts, OrganizerPartnerResponse,
     OrganizerPauseReason, OrganizerPreview, OrganizerRefusal, OrganizerReport, OrganizerView,
 };
-use babylon_practice_contract::OrganizerStrikeTerms;
+use babylon_practice_contract::{OrganizerMemberHours, OrganizerStrikeTerms};
 use std::fmt::Write as _;
 
 use super::evidence::EvidenceMode;
@@ -176,7 +176,7 @@ pub(super) fn flavor(view: &OrganizerView, choice: OrganizerChoice) -> &'static 
             "Knock on the neighborhood's doors; the readiness agitation left there reaches more."
         }
         OrganizerChoice::SendMembers { .. } => {
-            "Send the members' contact hours to doors in our district, to common land, or back to their workplaces."
+            "Send the members' contact hours to doors in our district, to common land, to a strike at another workplace, or back to their own."
         }
         OrganizerChoice::SendToPrison { work: Some(_) } => {
             "Send the members' contact hours to the people held in one prison, or to their families."
@@ -265,7 +265,7 @@ pub(super) fn refusal(value: OrganizerRefusal) -> &'static str {
             "This game has no pay fight, so we can't call a strike."
         }
         OrganizerRefusal::StrikeAlreadyCalled => {
-            "We've already called a strike there. One demand at a time."
+            "Our strike already stands there."
         }
         OrganizerRefusal::StrikeWorkplaceWithoutMembers => {
             "None of our members works there. We can only call a strike where we have members."
@@ -1243,6 +1243,7 @@ pub(super) fn approach(view: &OrganizerView, choice: OrganizerChoice) -> String 
         OrganizerChoice::DeclareDoctrine { .. } => format!("{}{}\n{displacement}\nHappens in period {resolves}", super::doctrine::declaration_terms(choice), super::doctrine::study_terms(view, choice).map(|terms| format!("\n{terms}")).unwrap_or_default()),
         OrganizerChoice::DeclareCampaign { .. } | OrganizerChoice::FileCandidacy { .. } | OrganizerChoice::Canvass { .. } | OrganizerChoice::MoveBill { .. } => format!("{hours} organizer-hours\n{displacement}\nHappens in period {resolves}"),
         OrganizerChoice::SendToPrison { .. } => format!("A standing order; no organizer-hours{}\nHappens in period {resolves}", super::prisons::order_ended(view, choice)),
+        OrganizerChoice::SendMembers { to: to @ OrganizerMemberHours::Strike(place) } => format!("A standing order; no organizer-hours\nAt {}\n{}{}\nIt ends with the strike there\nHappens in period {resolves}", super::strike_sites::place_name(view, place), super::land::order_words(to), super::prisons::order_ended(view, choice)),
         OrganizerChoice::SendMembers { to } => format!("A standing order; no organizer-hours\n{}{}\nHappens in period {resolves}", super::land::order_words(to), super::prisons::order_ended(view, choice)),
         OrganizerChoice::Hold => {
             let routine = if view.standing.authorized {
@@ -1255,7 +1256,7 @@ pub(super) fn approach(view: &OrganizerView, choice: OrganizerChoice) -> String 
         OrganizerChoice::PauseStanding => format!("{hours} organizer-hours\nStop our neighborhood routine\nIt stays paused until we start it again\nHappens in period {resolves}"),
         OrganizerChoice::ResumeStanding => format!("{hours} organizer-hours · neighborhood group\nStart our routine again\nIt goes on from then\nHappens in period {resolves} · they decide whether to take part"),
         OrganizerChoice::CallStrike { asked_steps, workplace } => format!("{hours} organizer-hours\nAt {} · everyone who works there\n{}\nEach household decides whether to stop; the call stands until withdrawn or won\n{displacement}\nHappens in period {resolves}", super::strike_sites::workplace_name(view, workplace), asked(view, asked_steps, workplace)),
-        OrganizerChoice::WithdrawStrike => format!("{hours} organizer-hours\nWithdraw the call at {}\nWhoever stopped goes back\nHappens in period {resolves}", super::strike_sites::workplace_name(view, view.strike.and_then(|notice| notice.call).and_then(|call| call.workplace))),
+        OrganizerChoice::WithdrawStrike => format!("{hours} organizer-hours\nCall off the strike at {}\nWhoever stopped goes back\nHappens in period {resolves}", super::strike_sites::standing_places(view)),
     }
 }
 
@@ -3928,6 +3929,8 @@ mod tests {
             strike: None,
             aid_options: vec![],
             other_strike_workplaces: Vec::new(),
+            strike_spread: Vec::new(),
+            strike_help: None,
             strike_forecast: Vec::new(),
             county_workplaces: Vec::new(),
             county_landlords: Vec::new(),

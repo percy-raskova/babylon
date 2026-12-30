@@ -43,10 +43,7 @@ pub(super) fn without_a_demand(
         .investigated_workplaces
         .iter()
         .any(|row| row.workplace == workplace);
-    let called = view
-        .strike
-        .and_then(|notice| notice.call)
-        .is_some_and(|call| call.workplace == Some(workplace));
+    let called = super::strike_sites::call_stands_at(view, Some(workplace));
     (!known && !called).then_some(
         "We haven't looked into it, so we'd ask for no raise there, and people have less reason to join. Investigate it first.",
     )

@@ -170,27 +170,28 @@ pub(super) fn owners(
     Ok(owners)
 }
 
-/// What our standing call asks for in a year, against what stoppages there have cost the employer: the two amounts the
-/// rule itself weighs (ADR323 PF7), at the workplace of the call. The ask is priced on the hours it had when the call
-/// was first put (ADR349 R11), and not on today's as a new call's would be. None while no call stands.
+/// What our standing strike asks for in a year, against what stoppages there have cost the employer, at each workplace it
+/// stands at (ADR506): the two amounts the rule itself weighs (ADR323 PF7). An ask is priced on the hours it had when the
+/// call was first put there (ADR349 R11), and not on today's as a new call's would be. None while no call stands.
 ///
 /// # Errors
 /// `StorageRefused` for an amount past the page's range.
-pub(super) fn standing_ask(
+pub(super) fn standing_asks(
     register: &MaterialWorldRegister,
-    call: Option<OrganizerStrikeCall>,
-) -> Result<Option<StruckWorkplace>> {
-    let Some(call) = call else {
-        return Ok(None);
-    };
+    calls: impl IntoIterator<Item = OrganizerStrikeCall>,
+) -> Result<Vec<StruckWorkplace>> {
     let home = register.organizer_config().and_then(|config| config.strike);
-    let Some(at) = call.workplace.or(home) else {
-        return Ok(None);
-    };
-    Ok(owners(register)?
-        .into_values()
-        .flatten()
-        .find(|row| row.workplace == at))
+    let mut calls = calls
+        .into_iter()
+        .filter_map(|call| call.workplace.or(home))
+        .peekable();
+    if calls.peek().is_none() {
+        return Ok(Vec::new());
+    }
+    let weighed: Vec<StruckWorkplace> = owners(register)?.into_values().flatten().collect();
+    Ok(calls
+        .filter_map(|at| weighed.iter().find(|row| row.workplace == at).copied())
+        .collect())
 }
 
 /// The hours the orientation read of the movement and of the forces against it, the same on every class body.

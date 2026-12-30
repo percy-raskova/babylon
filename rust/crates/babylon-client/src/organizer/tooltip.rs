@@ -533,6 +533,14 @@ fn strike_tip(view: &OrganizerView) -> Composed {
             tooltip::counted(pay.member_hours.into(), "member hour", "member hours")
         ))]));
     }
+    for call in &view.strike_spread {
+        lines.push(line(vec![words(format!(
+            "Spread to {} in period {}, asking {} more pay",
+            strike_sites::workplace_name(view, call.workplace),
+            call.called_period,
+            presentation::asked_percent(call.asked_steps)
+        ))]));
+    }
     Composed {
         heading: "Stoppage".into(),
         lines,

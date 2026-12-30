@@ -162,7 +162,7 @@ fn the_events_keep_the_weighings_order_whatever_order_the_rows_come_in() {
             decision(site(1), 8, Stoppage::Stops),
         ],
         called_period: Some(4),
-        ended: Some(call(site(3))),
+        ended: vec![call(site(3))],
         ..PayFightOutcomes::default()
     };
     let events = causal_events::pay_fight_events(&outcomes, CALL, SCOPE, PERIOD, 4)
@@ -261,7 +261,7 @@ fn rows_that_are_not_this_closes_are_refused() {
     assert_eq!(
         causal_events::pay_fight_events(
             &PayFightOutcomes {
-                ended: Some(call(site(1))),
+                ended: vec![call(site(1))],
                 ..PayFightOutcomes::default()
             },
             CALL,

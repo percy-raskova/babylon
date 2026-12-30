@@ -6,19 +6,19 @@ use super::super::super::{tests, ActionButton, OrganizerAction, TextPart};
 use crate::navigation::{support, GodMode, Perspective};
 use crate::observer::ObserverSession;
 use crate::organizer::{
-    organize_cards, organize_sites, organizing_demand, presentation, workspace, workspace_copy,
-    OrganizerClient, OrganizerInspector,
+    organize_cards, organize_sites, organizing_demand, presentation, strike_sites, workspace,
+    workspace_copy, OrganizerClient, OrganizerInspector,
 };
 use babylon_persistence::runtime_session::{
-    OrganizerAllocation, OrganizerChoice, OrganizerPreview, OrganizerStrikeNotice, PeopleThere,
-    RuntimeSessionRequest,
+    OrganizerAllocation, OrganizerChoice, OrganizerPreview, OrganizerStrikeNotice, OrganizerView,
+    PeopleThere, RuntimeSessionRequest,
 };
 use babylon_practice_contract::{
-    OrganizationMemberId, OrganizerCountyWorkplace, OrganizerInquiry,
-    OrganizerInvestigatedWorkplace, OrganizerMeetingNotice, OrganizerOrganizingDemand,
-    OrganizerOutcome, OrganizerPartnerResponse, OrganizerPayCut, OrganizerPayCuts,
-    OrganizerReceipt, OrganizerRefusal, OrganizerSliceNotice, OrganizerStrikeAskForecast,
-    OrganizerStrikeForecast, OrganizerStrikeTerms,
+    OrganizationContract, OrganizationMemberId, OrganizerCountyWorkplace, OrganizerInquiry,
+    OrganizerInvestigatedWorkplace, OrganizerLearnerNotice, OrganizerMeetingNotice,
+    OrganizerOrganizingDemand, OrganizerOutcome, OrganizerPartnerResponse, OrganizerPayCut,
+    OrganizerPayCuts, OrganizerReceipt, OrganizerRefusal, OrganizerSliceNotice,
+    OrganizerStrikeAskForecast, OrganizerStrikeCall, OrganizerStrikeForecast, OrganizerStrikeTerms,
 };
 use bevy::prelude::*;
 
@@ -718,6 +718,127 @@ fn a_demand_a_year_old_no_longer_counts() {
             THERE
         ),
         "Our demand there · none now: the one our contact of period 2 declared counted through period 15. A contact there declares it again."
+    );
+}
+
+/// A view of period 20 with 12 members at `THERE`, one of them learning, where the organizer last talked in `talked`.
+pub(super) fn crew_talked_with_in(talked: u64) -> OrganizerView {
+    let mut app = fixture(county());
+    let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+    let view = client.view.as_mut().expect("fixture status");
+    view.period = 20;
+    view.organizing_demands = vec![OrganizerOrganizingDemand {
+        workplace: THERE,
+        period: talked,
+    }];
+    let member = |byte: u8| OrganizationMemberId::from_bytes([byte; 32]);
+    view.meeting = Some(OrganizerMeetingNotice {
+        slices: [(1, 9), (2, 3)]
+            .map(|(byte, households)| OrganizerSliceNotice {
+                member: member(byte),
+                household: [byte; 32],
+                site_id: THERE.site_id,
+                unit_id: THERE.unit_id,
+                households,
+                joined_period: 9,
+            })
+            .to_vec(),
+        learners: vec![OrganizerLearnerNotice {
+            member: member(2),
+            began: 10,
+            turns: 10,
+            struggle: None,
+            last_turn: None,
+        }],
+        items: Vec::new(),
+        struggle_hours_per_item: 2,
+        hours_available: 8,
+        slides: Vec::new(),
+        split_threshold: 3,
+        member_count: 12,
+        detentions: Vec::new(),
+        cold: Vec::new(),
+        left: Vec::new(),
+        cadre: Vec::new(),
+        full_time: Vec::new(),
+        can_go_full_time: Vec::new(),
+        can_learn: Vec::new(),
+    });
+    view.clone()
+}
+
+/// A crew weighs a year of dues against the raise we organize for, which counts through the thirteenth period after our
+/// last contact (ADR363 R1). The home screen says so three periods ahead, and going back there puts it off.
+#[test]
+fn a_crew_that_is_about_to_leave_is_named_three_periods_ahead() {
+    let told =
+        |talked| organizing_demand::runs_out(&crew_talked_with_in(talked), OrganizerChoice::Hold);
+    assert_eq!(told(7), None, "it has left already");
+    assert_eq!(told(11), None, "too early to say");
+    let last = told(8).expect("the last chance");
+    assert!(last.last_chance);
+    assert_eq!(
+        last.words,
+        format!(
+            "All 12 of our members at {} leave in period 22 unless we go back to talk there: this period is the last to go \
+             back in. We were last there in period 8, and we haven't won them anything yet. One of them is learning to be \
+             cadre.",
+            strike_sites::workplace_name(&crew_talked_with_in(8), Some(THERE))
+        )
+    );
+    let ahead = told(10).expect("three periods ahead");
+    assert!(!ahead.last_chance);
+    assert!(
+        ahead.words.contains("leave in period 24") && ahead.words.contains("go back by period 23"),
+        "{}",
+        ahead.words
+    );
+}
+
+#[test]
+fn a_crew_stays_while_we_go_back_or_strike_or_have_won_there() {
+    let view = crew_talked_with_in(8);
+    let there = OrganizerChoice::OrganizeAt { workplace: THERE };
+    assert_eq!(
+        organizing_demand::runs_out(&view, there),
+        None,
+        "we go back"
+    );
+    let mut struck = view.clone();
+    struck.strike = Some(OrganizerStrikeNotice {
+        call: Some(OrganizerStrikeCall {
+            asked_steps: 1,
+            called_period: 20,
+            workplace: Some(THERE),
+            line: None,
+        }),
+        pay: None,
+        fund: None,
+    });
+    assert_eq!(
+        organizing_demand::runs_out(&struck, OrganizerChoice::Hold),
+        None
+    );
+    let mut won = view.clone();
+    won.won_contracts = vec![OrganizationContract {
+        site_id: THERE.site_id,
+        unit_id: THERE.unit_id,
+        from_period: 12,
+        last_period: 69,
+        rise_micros_per_hour: 600_000,
+        line: None,
+    }];
+    assert_eq!(
+        organizing_demand::runs_out(&won, OrganizerChoice::Hold),
+        None
+    );
+    let mut cadre = view;
+    let meeting = cadre.meeting.as_mut().expect("the meeting");
+    meeting.slices.clear();
+    assert_eq!(
+        organizing_demand::runs_out(&cadre, OrganizerChoice::Hold),
+        None,
+        "nobody of ours works there"
     );
 }
 

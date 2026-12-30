@@ -5,6 +5,7 @@ use super::super::super::{ActionButton, OrganizerAction, TextPart};
 use super::campaign_tests::{self, INCUMBENTS, LIVE, OURS};
 use crate::navigation::support;
 use crate::observer::ObserverSession;
+use crate::observer_focus::ObserverFocusTarget;
 use crate::organizer::ui::county_tests;
 use crate::organizer::{county_vote, election_page, ending, OrganizerClient, OrganizerInspector};
 use babylon_persistence::national_economy::government::{
@@ -244,14 +245,16 @@ fn told(text: &str, lines: &[&str]) {
     }
 }
 
-/// Whether a control for `reading` shows on the open page.
+/// Whether a control for `reading` shows on the open page and works.
 fn leads_to(app: &mut App, reading: OrganizerInspector) -> bool {
     let action = OrganizerAction::Inspect(reading);
     let world = app.world_mut();
     world
-        .query::<(&ActionButton, &Node)>()
+        .query::<(&ActionButton, &Node, &ObserverFocusTarget)>()
         .iter(world)
-        .any(|(button, node)| button.0 == action && node.display != Display::None)
+        .any(|(button, node, target)| {
+            button.0 == action && node.display != Display::None && target.available
+        })
 }
 
 /// Where on its sheet the picture across the page is cut from.
@@ -298,6 +301,7 @@ fn a_count_that_we_won_opens_its_page_with_the_seats_the_votes_and_what_they_let
         ],
     );
     assert_eq!(picture(&mut app), [0.0], "the picture of a win");
+    assert!(leads_to(&mut app, OrganizerInspector::Government));
 }
 
 #[test]
@@ -314,6 +318,7 @@ fn a_count_that_we_lost_says_so_and_who_keeps_the_county() {
         ],
     );
     assert_eq!(picture(&mut app), [220.0], "the picture of a loss");
+    assert!(leads_to(&mut app, OrganizerInspector::Campaign));
 }
 
 #[test]

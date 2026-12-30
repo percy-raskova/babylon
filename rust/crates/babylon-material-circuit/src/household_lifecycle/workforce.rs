@@ -1,4 +1,4 @@
-use super::HouseholdLifecycleReceipt;
+use super::{HouseholdLifecycleReceipt, ResidentAges};
 use crate::{
     AdjustmentReceipt, FinalDemandPrincipalId, JailReceipt, StaffingError, StaffingMemberId,
     StaffingMemberState, StaffingPoolId,
@@ -102,7 +102,7 @@ pub fn reconcile_resident_workforce(
         }
         let before_jail = r
             .before_jail()
-            .and_then(super::ResidentAges::eligible)
+            .and_then(ResidentAges::eligible)
             .map_err(|_| StaffingError::Arithmetic)?;
         let excess = force.saturating_sub(before_jail);
         let mut removed = crate::staffing::proportional_shares(excess, &weights)?;

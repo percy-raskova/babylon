@@ -12,9 +12,10 @@ use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::FinalDemandPrincipalId;
 use babylon_tick::street::{
-    COUNTY, EVIDENCE, FIGURES, GOES_SHORT, GROUP_AWAY, GROUP_HOURS, GROUP_MONEY, GROUP_RECORD,
-    HOURS, HOURS_KNOWN, HOUR_PAY, LIVES, MONEY, PART, RUNS, SPENDING, STREET, SUPPLIES, TRADE,
+    COUNTY, EVIDENCE, FIGURES, GOES_SHORT, GROUP_HOURS, GROUP_MONEY, HOURS, HOURS_KNOWN, HOUR_PAY,
+    LIVES, MONEY, PART, RUNS, SPENDING, STREET, SUPPLIES, TRADE,
 };
+use babylon_tick::street_away::{GROUP_AWAY, GROUP_RECORD};
 use std::collections::BTreeMap;
 use std::result::Result as StdResult;
 

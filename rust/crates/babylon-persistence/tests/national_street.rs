@@ -19,8 +19,10 @@ use babylon_tick::nations;
 use babylon_tick::prisons;
 use babylon_tick::replay_session::ReplayCommitDisposition;
 use babylon_tick::street;
+use babylon_tick::street_away;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
+use std::io::Write as _;
 use std::time::Instant;
 use uuid::Uuid;
 
@@ -159,7 +161,7 @@ fn away_from_home(live: &Session, receipts: &MaterialTickReceipts) -> String {
         .into_iter()
         .filter_map(|member| {
             graph
-                .membership_attribute(trade, member, street::GROUP_AWAY)
+                .membership_attribute(trade, member, street_away::GROUP_AWAY)
                 .ok()
         })
         .sum();
@@ -216,7 +218,7 @@ fn with_a_record(live: &Session, before: u64) -> u64 {
                 .parse()
                 .expect("people")
         };
-        let count = people(of(street::GROUP_RECORD));
+        let count = people(of(street_away::GROUP_RECORD));
         println!("  record {} {count}", name(live, member));
         all += count;
     }
@@ -306,6 +308,17 @@ fn evidence(live: &Session, member: NodeId) -> String {
         let name = field.trim_start_matches("household/");
         write!(text, " {name} {value:.0}").expect("a string takes text");
     }
+    let nations = graph
+        .hyperedges_of(member, nations::NATION)
+        .unwrap_or_default();
+    let shut_out: f64 = nations
+        .into_iter()
+        .filter_map(|nation| {
+            let held = graph.membership_attribute(nation, member, nations::MEMBER_LUMPEN);
+            held.ok()
+        })
+        .sum();
+    write!(text, " shut-out {shut_out:.0}").expect("a string takes text");
     text
 }
 
@@ -554,6 +567,6 @@ fn who_lives_off_the_street() {
                 row.kept_out, row.hours, row.lacks, row.records
             );
         }
-        std::io::Write::flush(&mut std::io::stdout()).expect("the lines are out");
+        std::io::stdout().flush().expect("the lines are out");
     }
 }

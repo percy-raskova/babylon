@@ -13,6 +13,7 @@
 
 use crate::homes::{self, HomesError};
 use crate::material_staffing::{self, StaffingComposition, StaffingEffectContext};
+use crate::street_away::{self, Away, Counted, Doors, GROUP_AWAY, GROUP_RECORD};
 use babylon_bsl::causal_contract::AuditReceipt;
 use babylon_bsl::structural_verbs::{PendingWrite, WriteTarget};
 use babylon_bsl::types::BslType;
@@ -112,10 +113,6 @@ impl<E: Into<HomesError>> From<E> for StreetError {
     }
 }
 
-mod away;
-use away::{Away, Counted, Doors};
-pub use away::{GROUP_AWAY, GROUP_RECORD};
-
 type Result<T> = StdResult<T, StreetError>;
 
 /// A place's street economy as the period opened, with where each figure stands on the graph.
@@ -152,7 +149,7 @@ fn validate_fields(context: StaffingEffectContext<'_>) -> Result<()> {
     for field in [PART, GROUP_HOURS] {
         homes::declared(context, field, &BslType::Int, true)?;
     }
-    away::validate(context)?;
+    street_away::validate(context)?;
     for field in GROUP_MONEY {
         homes::declared(context, field, &BslType::Currency, true)?;
     }
@@ -275,8 +272,8 @@ impl Street {
             Some(doors) => {
                 let of = book_groups.iter().map(|row| row.principal);
                 let work = homes::out_of_work(graph, context, composition, of)?;
-                let homes = away::homes(graph, state, trade, &book_groups, &groups, &work)?;
-                let mut away = away::share(doors, &homes);
+                let homes = street_away::homes(graph, state, trade, &book_groups, &groups, &work)?;
+                let mut away = street_away::share(doors, &homes);
                 Counted::read(graph, &principals, state, county).leave(doors, &mut away.moved);
                 away
             }

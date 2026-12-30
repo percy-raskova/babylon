@@ -7,6 +7,20 @@ use crate::financial::Result;
 use crate::valuation::CostClose;
 use crate::{CircuitAccounting, MaterialCatalog, MaterialCircuitState, SharedCapacitySupply};
 
+/// The closes behind a first price. What a company did before them is no part of its record: a game's first turns are
+/// still finding their level, and a loss made in them says nothing of what the company earns.
+const CLOSES_BEHIND_A_FIRST_PRICE: u64 = 3;
+
+/// How many closes the record holds at the close of `period`, with that one. A close before the record begins stands
+/// for itself alone.
+pub(super) fn recorded(terms: &ShareMarketTerms, period: u64) -> u64 {
+    let begins = terms
+        .opens_at
+        .saturating_sub(CLOSES_BEHIND_A_FIRST_PRICE)
+        .saturating_add(1);
+    period.saturating_sub(begins).saturating_add(1).max(1)
+}
+
 /// Whether a line's shares can be sold at the close of `period`.
 fn sale(
     terms: &ShareMarketTerms,
@@ -48,11 +62,12 @@ pub(crate) fn close(
         return Ok(());
     };
     let before = economy.financial.share_market.as_ref();
+    let counted = recorded(terms, period);
     let mut lines = Vec::new();
     for (id, takings) in book::takings(terms, economy, costs)? {
         let held = before.and_then(|market| market.line(id));
         let sale = sale(terms, id, period, limits);
-        lines.push(price::after(terms, (id, held), &takings, (period, sale))?);
+        lines.push(price::after(terms, (id, held), &takings, (counted, sale))?);
     }
     let index = if period < terms.opens_at {
         0

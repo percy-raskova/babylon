@@ -30,7 +30,7 @@ const OWNERS: &str = "
     FROM public.v_observer_economic_company_claim_v1 c
     JOIN public.v_observer_economic_flow_account_v1 a
         ON (a.campaign_id,a.account_kind,a.account_id)=(c.campaign_id,c.beneficiary_kind,c.beneficiary_id)
-    WHERE c.campaign_id=$1 AND c.company_id=$2 GROUP BY a.location_key ORDER BY sum(c.weight) DESC, a.location_key";
+    WHERE c.campaign_id=$1 AND c.company_id=$2 AND c.weight>0 GROUP BY a.location_key ORDER BY sum(c.weight) DESC, a.location_key";
 
 /// One plant of a company in a period, in millionths of a dollar.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

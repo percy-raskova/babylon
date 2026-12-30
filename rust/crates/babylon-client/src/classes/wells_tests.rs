@@ -242,16 +242,16 @@ fn every_name_opens_its_own_box_and_a_box_makes_nothing_up() {
 }
 
 #[test]
-fn no_figure_stands_beside_phi_where_the_countys_hours_are_missing() {
+fn the_order_has_no_figure_where_the_countys_hours_are_missing() {
     let standing = Standing::of(&plates::county());
     let mut words: Vec<String> = wells::names(&standing)
         .into_iter()
         .map(|(_, _, words)| words)
-        .filter(|words| words.contains('Φ'))
-        .chain(standing.body_lines(BodyKind::Phi))
+        .filter(|words| words.starts_with(BodyKind::Order.name()))
+        .chain(standing.body_lines(BodyKind::Order))
         .collect();
     for particle in &standing.particles {
-        let paid = particle.pulls.iter().any(|pull| pull.from == BodyKind::Phi);
+        let paid = particle.pulls.iter().any(|pull| pull.from == BodyKind::Order);
         let lines = standing.particle_lines(particle);
         words.extend(
             lines
@@ -267,20 +267,20 @@ fn no_figure_stands_beside_phi_where_the_countys_hours_are_missing() {
     for line in words {
         assert!(
             !line.contains(|letter: char| letter.is_ascii_digit()),
-            "the class rules (ADR425) set the hours of Φ, and a county read in part has none: {line}"
+            "the class rules (ADR425) set these hours, and a county read in part has none: {line}"
         );
     }
 }
 
 #[test]
-fn the_plate_keeps_phis_place_and_gives_its_number() {
+fn the_plate_keeps_the_orders_place_and_gives_its_number() {
     let standing = Standing::of(&measured_county());
     let (part, _, words) = wells::names(&standing)
         .into_iter()
-        .find(|(_, tip, _)| *tip == StandingTip::Body(BodyKind::Phi))
-        .expect("Φ always has its place");
-    assert_eq!(words, "Φ, imperial rent\n200 hours");
-    assert_eq!(part.at, BodyKind::Phi.place());
+        .find(|(_, tip, _)| *tip == StandingTip::Body(BodyKind::Order))
+        .expect("the order always has its place");
+    assert_eq!(words, "What the order pays\n200 hours");
+    assert_eq!(part.at, BodyKind::Order.place());
 }
 
 #[test]
@@ -349,11 +349,11 @@ fn a_well_takes_the_ink_of_its_side_as_far_as_it_is_deep_and_an_empty_side_none(
     assert!(ink(WellKind::Movement) < 0.02, "nobody stands there");
 }
 
-fn rent_on_the_plate(graph: &CountyClassGraph) -> String {
+fn paid_on_the_plate(graph: &CountyClassGraph) -> String {
     wells::names(&Standing::of(graph))
         .into_iter()
-        .find(|(_, tip, _)| *tip == StandingTip::Body(BodyKind::Phi))
-        .expect("the county's rent")
+        .find(|(_, tip, _)| *tip == StandingTip::Body(BodyKind::Order))
+        .expect("what the order pays")
         .2
 }
 
@@ -375,10 +375,10 @@ fn measured_county() -> CountyClassGraph {
 }
 
 #[test]
-fn the_plate_distinguishes_household_shares_from_the_transfer_between_workers() {
+fn imperial_rent_is_the_transfer_between_workers_and_never_the_sum_of_the_lines() {
     let mut graph = measured_county();
     let reading = Standing::of(&graph);
-    let words = reading.body_lines(BodyKind::Phi);
+    let words = reading.body_lines(BodyKind::Order);
     assert!(
         words
             .iter()
@@ -394,11 +394,11 @@ fn the_plate_distinguishes_household_shares_from_the_transfer_between_workers() 
     );
     // ADR500 counts what goes to households. ADR425 counts only the wage transfer.
     graph.groups[1].rent_share_micros = Some(250_000_000);
-    assert_eq!(rent_on_the_plate(&graph), "Φ, imperial rent\n100 hours");
-    for item in [words, Standing::of(&graph).body_lines(BodyKind::Phi)] {
+    assert_eq!(paid_on_the_plate(&graph), "What the order pays\n100 hours");
+    for item in [words, Standing::of(&graph).body_lines(BodyKind::Order)] {
         assert!(
             item.iter()
-                .any(|line| line.contains("100 hours") && line.contains("workers")),
+                .any(|line| line.starts_with("Φ, imperial rent, is 100 hours")),
             "{item:?}"
         );
     }
@@ -410,15 +410,15 @@ fn recorded_zero_rent_is_distinct_from_an_incomplete_reading() {
     graph.classes[1].hours_given_micros = Some(600_000_000);
     graph.classes[1].imperial_rent_micros = Some(0);
     graph.groups[1].rent_share_micros = Some(0);
-    assert_eq!(rent_on_the_plate(&graph), "Φ, imperial rent\n0 hours");
+    assert_eq!(paid_on_the_plate(&graph), "What the order pays\n0 hours");
     graph.classes[0].hours_given_micros = None;
-    assert_eq!(rent_on_the_plate(&graph), "Φ, imperial rent");
+    assert_eq!(paid_on_the_plate(&graph), "What the order pays");
     let mut graph = measured_county();
     graph.classes[5].imperial_rent_micros = None;
-    assert_eq!(rent_on_the_plate(&graph), "Φ, imperial rent");
+    assert_eq!(paid_on_the_plate(&graph), "What the order pays");
     let mut graph = measured_county();
     graph.groups[0].rent_share_micros = None;
-    assert_eq!(rent_on_the_plate(&graph), "Φ, imperial rent");
+    assert_eq!(paid_on_the_plate(&graph), "What the order pays");
 }
 
 #[test]
@@ -433,5 +433,5 @@ fn unwaged_households_are_paid_in_money_only() {
             .any(|line| line.contains("75") && line.contains("Nobody there is paid a wage")),
         "{lines:?}"
     );
-    assert_eq!(rent_on_the_plate(&graph), "Φ, imperial rent\n200 hours");
+    assert_eq!(paid_on_the_plate(&graph), "What the order pays\n200 hours");
 }

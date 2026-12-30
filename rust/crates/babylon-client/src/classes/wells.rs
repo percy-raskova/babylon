@@ -9,8 +9,8 @@
 //! The known-only view withholds where persons stand, so words stand in place of the picture
 //! there (UI-09).
 //!
-//! The place over the middle is Φ's. The look of Φ itself is not drawn here: the plate keeps
-//! its place, its number and the lines that run from it.
+//! What the order pays hangs over the middle as a mark, with its number and the lines that run
+//! from it. Φ is named in its box, and drawn on the emblem and the map.
 
 use std::collections::BTreeMap;
 use std::f32::consts::TAU;
@@ -74,8 +74,8 @@ const WELL_INK: f32 = 0.5;
 const PULL_INK: f32 = 0.6;
 /// The radius of the largest body.
 const BODY_RADIUS: f32 = 0.72;
-/// The radius of the mark that keeps Φ's place, where its lines meet.
-const PHI_MARK: f32 = 0.07;
+/// The radius of the mark where the lines of what the order pays meet.
+const ORDER_MARK: f32 = 0.07;
 /// The radius of the thinnest and of the widest pull, and of the thinnest and widest tie.
 const PULL_RADIUS: (f32, f32) = (0.012, 0.11);
 const TIE_RADIUS: (f32, f32) = (0.012, 0.06);
@@ -428,14 +428,14 @@ pub(super) fn between(range: (f32, f32), share: f32) -> f32 {
 
 /// The radius a body is drawn with: its volume is its hours' share of the largest body's.
 pub(crate) fn body_radius(standing: &Standing, kind: BodyKind) -> f32 {
-    if kind == BodyKind::Phi {
-        return PHI_MARK;
+    if kind == BodyKind::Order {
+        return ORDER_MARK;
     }
     let drawn = || {
         standing
             .bodies
             .iter()
-            .filter(|body| body.kind != BodyKind::Phi)
+            .filter(|body| body.kind != BodyKind::Order)
     };
     let largest = drawn().map(|body| body.hours).max().unwrap_or(0);
     drawn().find(|body| body.kind == kind).map_or(0.0, |body| {
@@ -551,7 +551,7 @@ fn spawn_bodies(commands: &mut Commands, root: Entity, standing: &Standing, asse
             continue;
         }
         let material = match body.kind {
-            BodyKind::Phi => &assets.pull,
+            BodyKind::Order => &assets.pull,
             BodyKind::Businesses => &assets.businesses,
             BodyKind::State => &assets.state,
             BodyKind::Organization => &assets.organization,
@@ -681,7 +681,7 @@ pub(crate) enum StandingTip {
 
 const KEY_PREFIX: &str = "classes/standing/";
 const BODIES: [BodyKind; 4] = [
-    BodyKind::Phi,
+    BodyKind::Order,
     BodyKind::Businesses,
     BodyKind::State,
     BodyKind::Organization,

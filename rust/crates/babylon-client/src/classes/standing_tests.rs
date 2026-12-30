@@ -209,15 +209,15 @@ fn a_pull_is_set_in_the_hours_the_groups_own_wage_buys() {
     };
     // $30 at $2.50 an hour bought, and $500 at $2.50.
     assert_eq!(pulls(0), [(BodyKind::State, Some(12_000_000))]);
-    assert_eq!(pulls(1), [(BodyKind::Phi, Some(200_000_000))]);
+    assert_eq!(pulls(1), [(BodyKind::Order, Some(200_000_000))]);
     assert_eq!(pulls(2), []);
     assert_eq!(standing.strongest_pull(), 200_000_000);
-    let phi = standing
+    let order = standing
         .bodies
         .iter()
-        .find(|body| body.kind == BodyKind::Phi)
-        .expect("Φ always stands");
-    assert_eq!(phi.hours, 200, "Φ is as large as the hours it hands out");
+        .find(|body| body.kind == BodyKind::Order)
+        .expect("the order always stands");
+    assert_eq!(order.hours, 200, "a body is as large as the sum of its lines");
 }
 
 #[test]

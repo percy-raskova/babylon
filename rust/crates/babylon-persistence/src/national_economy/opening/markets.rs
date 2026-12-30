@@ -474,8 +474,8 @@ fn retail_hours(builder: &Builder<'_>, accounts: &[usize]) -> Result<u64> {
 /// What an account buys of one good in a period: its need and its wants.
 pub(super) struct Purchase {
     pub(super) key: String,
-    need: u64,
-    want: u64,
+    pub(super) need: u64,
+    pub(super) want: u64,
 }
 
 /// An account's purchases, needs first in their order and then the goods only wanted; a want of

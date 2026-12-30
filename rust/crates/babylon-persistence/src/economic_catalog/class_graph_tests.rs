@@ -855,10 +855,20 @@ fn check_requests(
             );
         }
     }
-    assert!(spending
-        .rows
+    // The municipal office asks only for what its money doesn't cover, so it has a row in the periods it asks, and
+    // always in the first.
+    let office_asked = receipts
+        .public_budgets
         .iter()
-        .any(|row| row.label == "Municipal offices"));
+        .any(|row| row.treatment == PublicTransferTreatment::CityOfficeGrant);
+    assert!(office_asked || spending.period > 1);
+    assert_eq!(
+        spending
+            .rows
+            .iter()
+            .any(|row| row.label == "Municipal offices"),
+        office_asked
+    );
     assert!(spending
         .rows
         .iter()

@@ -516,7 +516,9 @@ impl MaterialCatalogDefinition {
             return Err(MaterialCircuitError::MarketClearingInvariant);
         }
         crate::technique::validate_ranges(policy, self.equipment_content())?;
-        validate_shares(policy, &named)
+        let services = declared.iter().filter(|(_, storable)| !**storable);
+        let shareable = named.into_iter().chain(services.map(|(&key, _)| key));
+        validate_shares(policy, &shareable.collect())
     }
 
     pub(crate) fn route_stages(&self, route: RouteId) -> &[RouteStage] {
@@ -539,11 +541,12 @@ impl MaterialCatalogDefinition {
 
 /// The two tables of shared custom (C1, C4) stand on their own: bounded, canonical, every weight and every
 /// reach under a share positive, every seller of a share with a reach row, every product one that clears by
-/// price (so that a product's markets are contiguous in the paying order), and no reach without a share (it
+/// price (so that a product's markets are contiguous in the paying order) or a service left out of that order,
+/// which is public provision and is dealt by its weights alone, and no reach without a share (it
 /// would lie outside the digest, which writes the tables only when there are shares).
 fn validate_shares(
     policy: &crate::MarketClearingPolicy,
-    named: &BTreeSet<(GoodId, UnitId)>,
+    shareable: &BTreeSet<(GoodId, UnitId)>,
 ) -> Result<(), MaterialCircuitError> {
     let (shares, reaches) = (&policy.household_shares, &policy.seller_reaches);
     if shares.len() > MAX_HOUSEHOLD_NEEDS || reaches.len() > MAX_HOUSEHOLD_NEEDS {
@@ -561,7 +564,7 @@ fn validate_shares(
         let reach = policy.reach_of(share.seller_site_id, share.good_id, share.unit_id);
         if share.weight == 0
             || reach.is_none_or(|units| units == 0)
-            || !named.contains(&(share.good_id, share.unit_id))
+            || !shareable.contains(&(share.good_id, share.unit_id))
         {
             return Err(MaterialCircuitError::FinalDemandInvariant);
         }

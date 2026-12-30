@@ -5646,6 +5646,67 @@ fn the_game_opens_from_the_demand_of_its_own_world() {
     assert_eq!(game.sources, written.sources);
 }
 
+/// D261230-offices-serve-the-country: the country's offices are asked for no more than their people can do, so nobody
+/// opens without public provision because of where an office stands. When each place used only its own offices, and
+/// each account one of them, 50.5 million people opened short of it.
+#[test]
+fn the_country_s_offices_can_serve_everybody_at_the_opening() {
+    let catalog = CapturedEconomicCatalog::capture_national_campaign(
+        economic_catalog::national_game_catalog_input(),
+        campaign(),
+    )
+    .expect("the game captures");
+    let opening = catalog.opening();
+    let public = public_products(opening);
+    let clearing = opening.market_clearing.as_ref().expect("a market policy");
+    // A person needs one unit a period.
+    let persons: BTreeMap<_, _> = opening
+        .households
+        .iter()
+        .filter(|h| economy_health::scope(&h.location.to_string()) == "domestic")
+        .map(|h| (h.principal_id, u128::from(h.persons)))
+        .collect();
+    let mut asked = BTreeMap::<SiteId, u128>::new();
+    let mut read = BTreeSet::new();
+    for row in &opening.policies.household_purchases {
+        let key = (row.principal_id, row.good_id, row.unit_id);
+        let Some(&ask) = persons.get(&row.principal_id) else {
+            continue;
+        };
+        if !public.contains(&(row.good_id, row.unit_id)) || !read.insert(key) {
+            continue;
+        }
+        let shares = clearing.shares_of(row.principal_id, row.good_id, row.unit_id);
+        if shares.is_empty() {
+            *asked.entry(row.retailer_site_id).or_default() += ask;
+        }
+        for share in shares {
+            *asked.entry(share.seller_site_id).or_default() +=
+                ask * u128::from(share.weight) / 1_000_000_000_000;
+        }
+    }
+    let can: BTreeMap<_, _> = clearing
+        .seller_reaches
+        .iter()
+        .filter(|row| public.contains(&(row.good_id, row.unit_id)))
+        .map(|row| (row.site_id, u128::from(row.opening_reach)))
+        .collect();
+    let all: u128 = asked.values().sum();
+    let short: u128 = asked
+        .iter()
+        .map(|(office, units)| units.saturating_sub(can.get(office).copied().unwrap_or(0)))
+        .sum();
+    println!(
+        "OFFICES {} asked for {all} units, {short} more than they can do",
+        asked.len()
+    );
+    assert!(all > 330_000_000, "every person needs a unit: {all}");
+    assert!(
+        short * 200 < all,
+        "{short} of {all} units have no office to do them"
+    );
+}
+
 /// The world a recorder fits its table to.
 #[derive(Clone, Copy)]
 enum RecordedWorld {

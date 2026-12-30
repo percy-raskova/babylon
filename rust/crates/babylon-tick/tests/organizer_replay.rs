@@ -742,6 +742,38 @@ fn a_period_without_its_encoded_receipts_is_taken_into_the_session_all_the_same(
     assert_eq!(kept, let_go);
 }
 
+#[test]
+fn a_register_that_gave_its_bytes_back_writes_the_same_ones_again() {
+    let mut session = session();
+    let mut sink = CollectingSink::default();
+    let mut candidate = prepare(&session, None);
+    let given = candidate.material().register().clone();
+    let bytes = given.canonical_bytes().to_vec();
+    // The second time there is nothing to give back, and nothing changes.
+    for _ in 0..2 {
+        candidate
+            .let_go_of_register_bytes()
+            .expect("the closing register walks");
+    }
+    let register = candidate.material().register();
+    assert_eq!(register, &given);
+    assert_eq!(
+        content_digest::sha256_of(register.canonical_bytes()),
+        register.digest()
+    );
+    assert_eq!(register.canonical_bytes(), bytes);
+    assert_eq!(
+        register.stored_form().expect("the closing register walks"),
+        given.stored_form().expect("the given register walks")
+    );
+    // Asked for once, the bytes are held again, and can be given back again.
+    candidate
+        .let_go_of_register_bytes()
+        .expect("the closing register walks");
+    commit(&mut session, &mut sink, candidate);
+    assert_eq!(session.material().canonical_bytes(), bytes);
+}
+
 /// The receipts the candidate's period wrote into the organizer journal.
 fn period_receipts(candidate: &Candidate) -> Vec<OrganizerReceipt> {
     candidate

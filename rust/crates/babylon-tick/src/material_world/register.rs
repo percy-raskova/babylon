@@ -34,6 +34,7 @@ use super::pay_fight::PayFightOutcomes;
 use super::pay_fight::PayFightReceipts;
 use super::pay_fight::PayFightRegister;
 use super::recurring_receipt;
+use super::register_bytes::RegisterBytes;
 use super::service_receipt;
 use super::workforce_receipt;
 use super::AgencyPaidReceipt;
@@ -463,7 +464,7 @@ pub struct SharedCanonicalBytes(
 );
 
 impl SharedCanonicalBytes {
-    fn from_vec(bytes: Vec<u8>) -> Self {
+    pub(super) fn from_vec(bytes: Vec<u8>) -> Self {
         // STYLE-EXCEPTION(EXC-04): adopts the caller's canonical byte allocation.
         Self(Arc::new(bytes))
     }
@@ -503,7 +504,7 @@ pub struct MaterialWorldRegister {
     /// Present exactly for a register read from its stored form without its ledger: the ledger's frame by its
     /// length and SHA-256 (PER-412).
     class_hours_reference: Option<ClassHoursReference>,
-    canonical_bytes: SharedCanonicalBytes,
+    canonical_bytes: RegisterBytes,
     /// Digest of the immutable catalog that admitted this register's state frame.
     catalog_digest: [u8; 32],
     digest: [u8; 32],
@@ -769,7 +770,7 @@ impl MaterialWorldRegister {
             pay_fight,
             class_hours,
             class_hours_reference: None,
-            canonical_bytes: SharedCanonicalBytes::from_vec(bytes),
+            canonical_bytes: RegisterBytes::of(SharedCanonicalBytes::from_vec(bytes)),
             catalog_digest: catalog.catalog_digest(),
             digest,
         })
@@ -811,7 +812,7 @@ impl MaterialWorldRegister {
         }
         // The private material state and frame were admitted under this exact
         // immutable catalog. Rebind components without admitting the core again.
-        let canonical_bytes = self.canonical_bytes;
+        let canonical_bytes = self.shared_canonical_bytes();
         let mut sections = canonical_bytes
             .as_slice()
             .get(REGISTER_DOMAIN.len() + 12..)
@@ -1096,12 +1097,23 @@ impl MaterialWorldRegister {
     }
     #[must_use]
     pub fn canonical_bytes(&self) -> &[u8] {
-        self.canonical_bytes.as_slice()
+        self.held_bytes().as_slice()
     }
     /// Share the immutable canonical allocation without cloning the state or bytes.
     #[must_use]
     pub fn shared_canonical_bytes(&self) -> SharedCanonicalBytes {
-        self.canonical_bytes.clone()
+        self.held_bytes().clone()
+    }
+    fn held_bytes(&self) -> &SharedCanonicalBytes {
+        self.canonical_bytes.get(self.catalog_digest, &self.state)
+    }
+    /// Give back the register's bytes, once its period is stored from them. Playing on from the register reads none of
+    /// them, and whoever asks for them later gets them written again.
+    ///
+    /// # Errors
+    /// Refuses canonical bytes that do not walk.
+    pub fn let_go_of_canonical_bytes(&mut self) -> Result<(), MaterialWorldError> {
+        self.canonical_bytes.let_go(REGISTER_DOMAIN.len() + 12)
     }
     #[must_use]
     pub const fn digest(&self) -> [u8; 32] {
@@ -1380,7 +1392,7 @@ impl MaterialWorldRegister {
             pay_fight,
             class_hours,
             class_hours_reference,
-            canonical_bytes,
+            canonical_bytes: RegisterBytes::of(canonical_bytes),
             catalog_digest: catalog.catalog_digest(),
             digest,
         })
@@ -2397,6 +2409,9 @@ impl PreparedMaterialWorld {
     }
     pub(crate) fn let_go_of_receipt_bytes(&mut self) {
         self.receipt_bytes = Vec::new();
+    }
+    pub(crate) fn let_go_of_register_bytes(&mut self) -> Result<(), MaterialWorldError> {
+        self.register.let_go_of_canonical_bytes()
     }
     #[must_use]
     pub(crate) fn into_parts(self) -> (MaterialWorldRegister, Vec<AdmittedPublicVenueSource>) {

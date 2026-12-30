@@ -1097,12 +1097,13 @@ impl DurableMaterialRuntime {
             (storage, records.and_then(|work| work.join().ok().flatten()))
         });
         // The view is worked out after both: each makes hundreds of megabytes on its way that only it needs. It reads
-        // the decoded receipts, so the bytes they are stored from can go first.
+        // the decoded receipts and the closing world itself, so the bytes that both are stored from can go first.
         if view_work.is_some() {
             start.receipts();
         }
         let read = start.read;
         candidate.let_go_of_receipt_bytes();
+        candidate.let_go_of_register_bytes()?;
         let start = PeriodStart {
             from,
             closing: &candidate,

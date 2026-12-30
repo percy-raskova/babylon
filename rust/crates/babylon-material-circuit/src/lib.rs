@@ -186,8 +186,8 @@ pub use transition::{
 };
 pub use wire::{
     admit_material_circuit_state, decode_material_circuit_state,
-    decode_material_circuit_state_for_encoding, encode_material_circuit_state,
-    material_circuit_state_digest, DecodedMaterialCircuitState,
+    decode_material_circuit_state_for_encoding, encode_admitted_circuit_state,
+    encode_material_circuit_state, material_circuit_state_digest, DecodedMaterialCircuitState,
     MATERIAL_CIRCUIT_BILLS_STATE_SCHEMA_VERSION,
     MATERIAL_CIRCUIT_BILLS_TECHNIQUES_STATE_SCHEMA_VERSION,
     MATERIAL_CIRCUIT_FIRST_DEBT_STATE_SCHEMA_VERSION,

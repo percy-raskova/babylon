@@ -770,6 +770,18 @@ pub fn admit_material_circuit_state(
     Ok((canonical, bytes))
 }
 
+/// Write again the bytes of a state that [`admit_material_circuit_state`] answered under the catalog of
+/// `catalog_digest`. The admission isn't repeated.
+///
+/// # Errors
+/// Returns the first wire-bound refusal.
+pub fn encode_admitted_circuit_state(
+    catalog_digest: [u8; 32],
+    admitted: &MaterialCircuitState,
+) -> Result<Vec<u8>, MaterialCircuitError> {
+    encode_canonical_state(catalog_digest, admitted)
+}
+
 fn encode_canonical_state(
     catalog_digest: [u8; 32],
     canonical: &MaterialCircuitState,

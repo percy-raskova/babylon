@@ -1398,6 +1398,15 @@ impl<G> PreparedMaterialTick<G> {
     pub fn let_go_of_receipt_bytes(&mut self) {
         self.material.let_go_of_receipt_bytes();
     }
+    /// Give back the closing register's bytes, once the period is stored from them. Whoever asks for them later gets
+    /// them written again.
+    ///
+    /// # Errors
+    /// Refuses canonical bytes that do not walk.
+    pub fn let_go_of_register_bytes(&mut self) -> Result<(), MaterialReplayError> {
+        self.material.let_go_of_register_bytes()?;
+        Ok(())
+    }
     #[must_use]
     pub const fn identity(&self) -> &IdentifiedMaterialTick {
         &self.identity

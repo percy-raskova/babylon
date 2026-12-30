@@ -24,7 +24,7 @@ use babylon_tick::material_replay::MaterialReplaySession;
 use babylon_tick::material_staffing::{
     StaffingNodeBinding, EMPLOYED_POPULATION, RESERVE_POPULATION,
 };
-use babylon_tick::material_world::{self, MaterialTickReceipts, PlaceMoves};
+use babylon_tick::material_world::{self, MaterialTickReceipts, MaterialWorldRegister, PlaceMoves};
 use babylon_tick::replay_session::ReplayCommitDisposition;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write as _;
@@ -637,8 +637,22 @@ fn two_names_of_one_country_are_read_side_by_side() {
 /// returned advance.
 const STORED_PERIODS: u64 = 3;
 
+/// The class rules' memory, with which a register ends.
+fn class_memory(register: &MaterialWorldRegister) -> &[u8] {
+    let named = register
+        .class_hours_framed()
+        .expect("the register is walked")
+        .expect("the adjusted country keeps the class rules' memory");
+    let bytes = register.canonical_bytes();
+    let length = usize::try_from(named.framed_length).expect("a length in bytes");
+    &bytes[bytes.len() - length..]
+}
+
 /// Each period's register and receipts go through the storage a campaign writes to its database, and come
-/// back as the same bytes. The sizes printed are the three stored columns of a period.
+/// back as the same bytes. The register's package names the class rules' memory by length and digest, and a
+/// campaign keeps that memory itself beside its last two periods (PER-412). So it is handed back here as reopening
+/// a saved game hands it back, and the register comes back whole. Without it, as an older period is read, the
+/// register comes back in its stored form. The sizes printed are the three stored columns of a period.
 #[test]
 #[ignore = "PER-371 step 7: three periods of the adjusted country through record storage, about four minutes"]
 fn the_adjusted_country_s_periods_are_stored_and_read_back() {
@@ -682,26 +696,40 @@ fn the_adjusted_country_s_periods_are_stored_and_read_back() {
         assert!(stored.register_storage_bytes.len() <= MAX_STORED_MATERIAL_REGISTER_BYTES);
         assert!(stored.receipt_storage_bytes.len() <= MAX_STORED_MATERIAL_RECEIPT_BYTES);
         assert!(stored.lookup_delta_bytes.len() <= MAX_STORED_MATERIAL_LOOKUP_DELTA_BYTES);
+        let memory = class_memory(register);
+        let read = |memory| {
+            material_storage::decode(
+                MaterialProvenance {
+                    catalog: live.catalog(),
+                    opening: &opening,
+                    resolver: Some(live.graph_session().stable_resolver()),
+                },
+                period,
+                &stored.register_storage_bytes,
+                &stored.receipt_storage_bytes,
+                &stored.lookup,
+                stored.lookup_chain,
+                memory,
+            )
+            .unwrap_or_else(|error| panic!("period {period} is not read back: {error:?}"))
+        };
         let started = Instant::now();
-        let (read_register, read_receipts) = material_storage::decode(
-            MaterialProvenance {
-                catalog: live.catalog(),
-                opening: &opening,
-                resolver: Some(live.graph_session().stable_resolver()),
-            },
-            period,
-            &stored.register_storage_bytes,
-            &stored.receipt_storage_bytes,
-            &stored.lookup,
-            stored.lookup_chain,
-            None,
-        )
-        .unwrap_or_else(|error| panic!("period {period} is not read back: {error:?}"));
+        let (read_register, read_receipts) = read(Some(memory));
         println!("STORED {period}: read back in {:?}", started.elapsed());
         assert!(
             read_register == register.canonical_bytes(),
-            "the register is the same"
+            "the register is the same, the class rules' memory included"
         );
+        let (without, same_receipts) = read(None);
+        assert!(
+            without == *register.stored_form().expect("the stored form"),
+            "without the memory the register is its stored form"
+        );
+        assert!(
+            without != read_register,
+            "and the memory is missing from it"
+        );
+        assert!(same_receipts == receipts, "the receipts don't need it");
         assert!(read_receipts == receipts, "the receipts are the same");
         live.commit_prepared_and_publish(&mut CollectingSink::default(), tick, |_, _| {
             Ok::<_, &str>(ReplayCommitDisposition::Committed)

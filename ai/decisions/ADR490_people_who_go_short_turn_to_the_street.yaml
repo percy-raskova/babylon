@@ -98,6 +98,15 @@ ADR490_people_who_go_short_turn_to_the_street:
     The street is largest at first, $42 million in period 3, falls to $6
     million by period 7 as jobless benefits start and people find work, and
     then runs between $0.4 million and $31 million.
+
+    Played again on the nations and the commutes, from one start in
+    `adjusted/national-tick`, beside the same game with nobody on the street.
+    158.5 million are at work in both at the end, and the two are never half a
+    per cent apart. People put 3,900 people's full-time hours into the street on
+    average, 38,400 at most in period 2, and none in 23 of the 52 periods. By
+    who is kept out of work in each group 53% of the hours are Black people's
+    and 29% Settlers'. OPEN: `street/goes-short` reads those who look for work,
+    and not the 56,000 whom the labour market shuts out.
   left_for_later: |
     With prisons: arrests that follow the hours on the street and the hours City
     PD is paid for, a named policing policy the county can change, records from

@@ -322,7 +322,7 @@ pub(super) struct Carried {
     /// The rooms of the processes that have begun a site (D261230-a-new-site-takes-time), after the sizes.
     pub rooms: bool,
     /// The last year's plans of the processes a machine is reckoned over a year for
-    /// (D261230-a-machine-is-reckoned-over-a-year), the state's last rows.
+    /// (D261230-a-machine-is-reckoned-over-a-year), after the rooms.
     pub years: bool,
     /// The share market (D261225-every-company-has-a-share-price), the state's last tail.
     pub market: bool,

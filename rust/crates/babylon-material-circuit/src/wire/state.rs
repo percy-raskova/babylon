@@ -815,6 +815,7 @@ fn encode_canonical_state(
             }
         })?;
     }
+    // The share market is the frame's last tail, after every other.
     if let Some(market) = canonical.share_market() {
         super::share_market::append(&mut output, market)?;
     }

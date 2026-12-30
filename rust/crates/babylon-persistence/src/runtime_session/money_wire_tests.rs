@@ -164,6 +164,7 @@ fn reply(payer: i128, gift: i128, price: i128) -> RuntimeSessionResponse {
                 county_landlords: Vec::new(),
                 faction: None,
                 landlords: Vec::new(),
+                street: None,
                 investigated_workplaces: Vec::new(),
                 organizing_demands: Vec::new(),
                 won_contracts: Vec::new(),

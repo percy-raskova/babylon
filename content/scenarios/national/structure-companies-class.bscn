@@ -1,6 +1,6 @@
 (scenario economy/national-world
-  (defvocabulary NodeType (TERRITORY BUSINESS HOUSEHOLD SOCIAL_CLASS ORGANIZATION PARTICIPANT_BODY CLASS_BODY REGION COUNTRY LANDLORD HOUSING_COURT LAND PRISON NATION_BODY SETTLER_PROGRAM OWNERS_COUNCIL))
-  (defvocabulary HyperedgeType (ORGANIZATION_BODY COALITION WORKFORCE OWNERS CLASS TENANCY HOLDERS MORTGAGE HOLDING STRIKE NATION))
+  (defvocabulary NodeType (TERRITORY BUSINESS HOUSEHOLD SOCIAL_CLASS ORGANIZATION PARTICIPANT_BODY CLASS_BODY REGION COUNTRY LANDLORD HOUSING_COURT LAND PRISON NATION_BODY SETTLER_PROGRAM OWNERS_COUNCIL STREET))
+  (defvocabulary HyperedgeType (ORGANIZATION_BODY COALITION WORKFORCE OWNERS CLASS TENANCY HOLDERS MORTGAGE HOLDING STRIKE NATION STREET_TRADE))
   (defvocabulary EdgeType (CONTACT HOLDS ORGANIZES))
   ; The most organizations, and ties of each kind, that a campaign may hold as its rules found locals: room for one
   ; at every workplace of the county where people can organize. No rule makes a workplace or a contact; their
@@ -249,6 +249,8 @@
   ; other counties' courts and from parole, arrived here, and gone home. A retaken prison's people are on their way for
   ; a period.
   (deffield prison/taken int extensive)
+  ; Those of them for selling or taking (ADR491).
+  (deffield prison/taken-street int extensive)
   (deffield prison/leaving int extensive)
   (deffield prison/sent int extensive)
   (deffield prison/elsewhere int extensive)
@@ -270,13 +272,41 @@
   (deffield prison/freed int extensive)
   (deffield prison/dead int extensive)
   (deffield prison/deaths int extensive)
-  ; What the engine measures at each close: the hours of public work paid for in the prison's county or state and the
-  ; people out of work there, now and at the first close, and the hours the organization sent here, for study and for
-  ; families.
+  ; What it comes to for the households outside (ADR493): those held here for selling or taking, those who went home from
+  ; here and those the State killed here, in the last period. A jail also carries how many of its county's people are in
+  ; state prison, how many of them and of its own came home, and how many were killed.
+  (deffield prison/held-street int extensive)
+  (deffield prison/out int extensive)
+  (deffield prison/lost int extensive)
+  ; The same of the State's prisons alone, with everyone they had or had on the way.
+  (deffield prison/state-had int extensive)
+  (deffield prison/state-out int extensive)
+  (deffield prison/state-lost int extensive)
+  (deffield prison/away int extensive)
+  (deffield prison/home int extensive)
+  (deffield prison/home-lost int extensive)
+  ; Those who were held as the game opened: the Census counted them where they were held, so they leave that count as
+  ; they leave. Here, and of a jail's county's people in state prison; those left, and those gone in the last period.
+  (deffield household/held-county int extensive)
+  (deffield household/held-state int extensive)
+  (deffield prison/first-held int extensive)
+  (deffield prison/first-gone int extensive)
+  (deffield prison/first-away int extensive)
+  (deffield prison/first-back int extensive)
+  ; Of a jail's county's people sent to prison in play, those home again since the game opened, and those among the last
+  ; period's who had no felony record before (ADR495).
+  (deffield prison/ended int extensive)
+  (deffield prison/new-record int extensive)
+  ; What the engine measures at each close: the hours of public work paid for in the prison's county or state, now and at
+  ; the first close; the hours people there put into the street, now and those that go with the arrests of the opening;
+  ; and the hours the organization sent here, for study and for families.
   (deffield prison/public-hours int extensive)
   (deffield prison/public-hours-open int extensive)
-  (deffield prison/workless int extensive)
-  (deffield prison/workless-open int extensive)
+  (deffield prison/street-hours int extensive)
+  (deffield prison/street-hours-open int extensive)
+  ; How the police of the jail's county go after the street (ADR492): 0 where no law says, so as at the opening; 1 by
+  ; sweeps; 2 only for reported thefts; 3 not to jail.
+  (deffield prison/policing int extensive)
   (deffield prison/study-hours int extensive)
   (deffield prison/family-hours int extensive)
   ; Counts at the opening, from public records (`prisons.toml`), in parts of 10,000 where they are shares.
@@ -284,7 +314,11 @@
   (deffield prison/leave-bps int intensive)
   (deffield prison/sent-bps int intensive)
   (deffield prison/elsewhere-bps int intensive)
-  (deffield prison/workless-bps int intensive)
+  (deffield prison/drug-bps int intensive)
+  (deffield prison/theft-bps int intensive)
+  (deffield prison/looking-bps int intensive)
+  (deffield prison/had-record-bps int intensive)
+  (deffield prison/month-hours int intensive)
   (deffield prison/share-from int intensive)
   (deffield prison/share-to int intensive)
   (deffield prison/visited-bps int intensive)

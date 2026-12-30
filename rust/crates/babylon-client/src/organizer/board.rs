@@ -532,6 +532,7 @@ const SHELVES: [Shelf; 4] = [
             (super::tenants::TITLE, OrganizerInspector::Tenants),
             (super::prisons::TITLE, OrganizerInspector::Prisons),
             (super::nations::TITLE, OrganizerInspector::Nations),
+            (super::off_the_books::TITLE, OrganizerInspector::OffTheBooks),
             ("Food run", OrganizerInspector::FoodRun),
         ],
     ),

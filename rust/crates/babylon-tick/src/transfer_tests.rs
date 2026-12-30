@@ -192,6 +192,7 @@ fn group(at_work: u64, households: u64) -> (StaffingMemberReceipt, HouseholdLife
         reached_16: 0,
         reached_18: 0,
         reached_65: 0,
+        from_jail: 0,
         opening_households: households,
         closing_households: households,
     };

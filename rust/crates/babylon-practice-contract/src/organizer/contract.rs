@@ -653,6 +653,7 @@ pub fn validate_organizer_pair(
     super::campaign::validate_book_pair(config, state)?;
     super::prison_work::validate_state(config, state)?;
     super::tenants::validate_pair(config, state)?;
+    super::street::validate(state)?;
     if state.period == 0
         && state.learned_authority_index != learned_authority_index(&config.initial_observations)
     {
@@ -1021,6 +1022,7 @@ pub fn initial_organizer_state(config: &OrganizerConfig) -> Result<OrganizerStat
         tenant_act: None,
         landlords: vec![],
         faction: None,
+        street: None,
     })
 }
 
@@ -1354,6 +1356,7 @@ pub fn organizer_view(
         county_workplaces: config.county_workplaces.clone(),
         county_landlords: config.county_landlords.clone(),
         landlords: state.landlords.clone(),
+        street: state.street.clone(),
         investigated_workplaces: state
             .organization
             .as_ref()

@@ -105,6 +105,7 @@ impl Fixture {
             period,
             requests,
             &[],
+            &[],
         )
     }
 }
@@ -272,6 +273,7 @@ fn residents_lost_at_close_leave_membership_and_next_opening_without_staffing_se
         reached_65: 0,
         opening_households: 1,
         closing_households: 0,
+        from_jail: 0,
     };
     for p in 1..=2 {
         let context = StaffingEffectContext {
@@ -286,6 +288,7 @@ fn residents_lost_at_close_leave_membership_and_next_opening_without_staffing_se
             p,
             &requests(&composition, p, [480, 320]),
             std::slice::from_ref(&row),
+            &[],
         )
         .expect("employment and reserve follow living membership");
         if p == 1 {
@@ -852,6 +855,7 @@ fn dropping_a_successful_detached_candidate_does_not_publish_its_writes() {
         &composition,
         1,
         &requests(&composition, 1, [0, 0]),
+        &[],
         &[],
     )
     .expect("the fixture applies the authored staffing");

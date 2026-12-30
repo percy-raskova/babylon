@@ -68,6 +68,7 @@ fn pool(site: &str, open: u64, close: u64) -> ProductionStaffingAccount {
             opening_reserve: 0,
             employed_removed: 0,
             reserve_removed: 0,
+            reserve_returned: 0,
             previous_unretained_hours: 0,
             current_unretained_hours: close * 160,
             retained_hours: close * 160,
@@ -226,7 +227,7 @@ fn the_flows_of_the_opening_line_add_up() {
     (done.arrived, done.employed_removed, done.hires) = (20, 2, 10);
     assert_eq!(
         super::work_change_lines(&snapshot, WorkChangeScope::County("26125"))[0],
-        "300 at work at the open, 328 at the close (+9.3%): 10 hired where they were looking for work, 20 hired from those looking at other workplaces, 2 died."
+        "300 at work at the open, 328 at the close (+9.3%): 10 hired where they were looking for work, 20 hired from those looking at other workplaces, 2 died or were taken to jail."
     );
 }
 

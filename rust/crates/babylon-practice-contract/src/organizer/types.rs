@@ -30,7 +30,7 @@ use super::{
     OrganizerBill, OrganizerCampaignPayment, OrganizerElectionBook, OrganizerElectionTerms,
     OrganizerMemberHours, OrganizerMotion, OrganizerProgramme,
 };
-use super::{OrganizerCountyLandlord, OrganizerLandlord, OrganizerTenantAct};
+use super::{OrganizerCountyLandlord, OrganizerLandlord, OrganizerStreet, OrganizerTenantAct};
 use super::{OrganizerPrisonNotice, OrganizerPrisonTerms, OrganizerPrisonWork};
 use crate::county_review::{ContactPreview, PositionKey};
 use crate::{EngagementBook, EngagementOutcome, OrganizerEngagementRecord};
@@ -1082,6 +1082,9 @@ pub struct OrganizerState {
     /// forms.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub faction: Option<FactionBook>,
+    /// What the organization can see of its county's street economy as the period closed (ADR490).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub street: Option<OrganizerStreet>,
 }
 
 /// Exact evidence produced by one resolved organizer period.
@@ -1405,6 +1408,10 @@ pub struct OrganizerView {
     /// What the public sees of each of them as the last period closed (ADR430). Empty before the first close.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub landlords: Vec<OrganizerLandlord>,
+    /// What it can see of the county's street economy as the last period closed (ADR490). Absent before the first
+    /// close and in a campaign without one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub street: Option<OrganizerStreet>,
     /// The cuts of pay at the close (ADR323, PF4). Absent until the world that moves pay discloses them from the
     /// period that closed.
     #[serde(default, skip_serializing_if = "Option::is_none")]

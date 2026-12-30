@@ -3,7 +3,6 @@
 use super::national::NationalSources;
 use super::{EconomicCatalogError, EconomicHouseholdSeed, EconomicOpening};
 use crate::national_economy::companies::CompanyCapture;
-use crate::national_economy::homes::HomesOpening;
 use crate::national_economy::{
     self, GameAbroadPolitics, GameLand, NationalAidCapture, NationalOpeningError,
     NationalSupportClaimant,
@@ -392,7 +391,7 @@ pub(super) fn national_seed(
         return Err(EconomicCatalogError::Opening("extra workplace memory"));
     }
     for household in &opening.households {
-        let fields = household_fields(household, sources.homes.as_ref())?;
+        let fields = household_fields(household, sources)?;
         nodes.push(node(scope, &household.subject, "HOUSEHOLD", fields)?);
     }
     for pool in &opening.staffing {
@@ -435,27 +434,34 @@ pub(super) fn national_seed(
     GraphSeed::try_new(nodes, edges, hyperedges).map_err(EconomicCatalogError::from)
 }
 
-/// A household's opening fields: its persons and households, and where the country has homes, whose they are.
+/// A household's opening fields: its persons and households, and where the country has homes, whose they are,
+/// and a street economy, what its rules read.
 fn household_fields(
     household: &EconomicHouseholdSeed,
-    homes: Option<&HomesOpening>,
+    sources: &NationalSources,
 ) -> Result<Vec<SeedAttribute>> {
     let mut fields = vec![
         attribute("household/persons", household.persons)?,
         attribute("household/households", household.households)?,
     ];
-    if let Some(homes) = homes {
+    if let Some(homes) = &sources.homes {
         fields.extend(
             homes
                 .household(household.principal_id)
                 .map_err(EconomicCatalogError::NationalOpening)?,
         );
     }
+    if let Some(street) = &sources.street {
+        fields.extend(street.household(household.principal_id));
+    }
+    if sources.class_hypergraph {
+        fields.extend(super::prisons::household(household, sources)?);
+    }
     Ok(fields)
 }
 
-/// The layers over the households: the class bodies with the regions abroad (ADR342), the homes (ADR430) and the
-/// nations (ADR480), each where the scenario has it.
+/// The layers over the households: the class bodies with the regions abroad (ADR342), the homes (ADR430), the
+/// nations (ADR480) and the street economy (ADR490), each where the scenario has it.
 fn append_layers(
     scope: &str,
     opening: &EconomicOpening,
@@ -484,6 +490,11 @@ fn append_layers(
     }
     if let Some(nations) = &sources.nations {
         append(nodes, hyperedges, nations.nodes(), nations.hyperedges(home))?;
+    }
+    if let Some(street) = &sources.street {
+        let node = street.node().map(|node| vec![node]);
+        let trade = street.hyperedge(home).map(|trade| vec![trade]);
+        append(nodes, hyperedges, node, trade)?;
     }
     Ok(())
 }

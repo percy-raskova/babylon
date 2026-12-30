@@ -3,7 +3,7 @@ use crate::national_economy::companies::CompanyPolicy;
 use crate::national_economy::grain::NationalGrainError;
 use crate::national_economy::grain::NationalGrainPolicy;
 
-use super::{admission, GameHomesPolicy, GameLand, GameNationsPolicy};
+use super::{admission, GameHomesPolicy, GameLand, GameNationsPolicy, GameStreetPolicy};
 use babylon_practice_contract::OrganizerSharingBasis;
 use babylon_practice_contract::{BodyTerms, CountyElectionCalendar, PartyTerms};
 
@@ -67,6 +67,9 @@ pub struct NationalGamePolicy {
     pub homes: Option<GameHomesPolicy>,
     /// The nations of the county's people (`[nations]`, ADR480); `None` when absent.
     pub nations: Option<GameNationsPolicy>,
+    /// The county's street economy (`[street]`, ADR490); `None` when absent, and the country has none. Admitted only
+    /// beside `[homes]`, whose rent its rules read.
+    pub street: Option<GameStreetPolicy>,
     pub organizer: GameOrganizerPolicy,
     pub financial: GameFinancialPolicy,
     pub households: GameHouseholdPolicy,
@@ -408,8 +411,16 @@ pub struct GamePrisonPrices {
     pub terms_periods: u16,
     /// The part of the people held who are organized at the opening, and of those who come in from outside.
     pub organized_bps: u16,
-    /// The part of the people arrested who were out of work, at the opening.
-    pub workless_bps: u16,
+    /// The part of the people in jail who are held for drugs, whose arrests follow the hours on the street (ADR491).
+    pub drug_bps: u16,
+    /// The part held for property, whose arrests follow them too.
+    pub theft_bps: u16,
+    /// The part of the people taken who were looking for work; the others had a job (ADR493).
+    pub looking_bps: u16,
+    /// The part of the people sent to prison who had a felony record before (ADR495).
+    pub had_record_bps: u16,
+    /// The hours a period that someone in jail for the street would have given it.
+    pub month_hours: u16,
     /// The part of the people held whose family still visits.
     pub visited_bps: u16,
     /// The part of those who rose who die when the State retakes a prison.

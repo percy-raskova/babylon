@@ -1,0 +1,41 @@
+  ; The street economy (ADR490). A STREET is a place's, with its figures and what the last period moved. STREET_TRADE
+  ; joins it to the household groups that live there, the one that runs the trade and the households that supply it.
+  (deffield street/county-fips int extensive)
+  ; The figures, seeded from the scenario's [street] table.
+  (deffield street/sellers-bps int intensive)
+  (deffield street/runners-bps int intensive)
+  (deffield street/selling-bps int intensive)
+  (deffield street/taken-bps int intensive)
+  (deffield street/shops-bps int intensive)
+  (deffield street/stolen-pay-bps int intensive)
+  (deffield street/hour-pay currency intensive)
+  ; The hours on the street that go with the arrests the county's jail opens with.
+  (deffield street/hours-known int extensive)
+  ; What the period did.
+  (deffield street/hours int extensive)
+  (deffield street/sold currency extensive)
+  (deffield street/to-runners currency extensive)
+  (deffield street/to-supplier currency extensive)
+  (deffield street/taken currency extensive)
+  (deffield street/from-shops currency extensive)
+  ; The pay employers kept under the legal minimum, an estimate shown beside the rest.
+  (deffield street/stolen-pay currency extensive)
+  ; 1 lives where the trade is, 2 lives there and runs it, 3 supplies it from outside.
+  (deffield street-trade/part int intensive :member NodeType/HOUSEHOLD)
+  (deffield street-trade/hours int extensive :member NodeType/HOUSEHOLD)
+  ; Its people in jail or prison (ADR493): they are gone from its people and its work.
+  (deffield street-trade/away int extensive :member NodeType/HOUSEHOLD)
+  ; Its people with a felony record (ADR495), at home or away. The game opens with the nations' shares of it.
+  (deffield street-trade/record int extensive :member NodeType/HOUSEHOLD)
+  (deffield street-trade/spent currency extensive :member NodeType/HOUSEHOLD)
+  (deffield street-trade/earned currency extensive :member NodeType/HOUSEHOLD)
+  (deffield street-trade/took currency extensive :member NodeType/HOUSEHOLD)
+  (deffield street-trade/robbed currency extensive :member NodeType/HOUSEHOLD)
+  ; What the rules read (street.bsl), in whole dollars and people, and what they decide, in dollars.
+  (deffield household/rent-paid int extensive)
+  (deffield household/paid int extensive)
+  (deffield household/unearned int extensive)
+  (deffield household/looking int extensive)
+  (deffield household/workforce int extensive)
+  (deffield household/goes-short real extensive)
+  (deffield household/street-spending real extensive)

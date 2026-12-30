@@ -66,6 +66,7 @@ pub mod pay_step_events;
 pub mod police_reading;
 pub mod workplace_events;
 
+mod places;
 pub mod prisons;
 pub mod profit_rate;
 
@@ -78,6 +79,7 @@ pub mod replay_identity;
 
 pub mod replay_session;
 pub mod state_opponent;
+pub mod street;
 pub mod strike_reading;
 pub mod transfer;
 pub mod value_accounts;

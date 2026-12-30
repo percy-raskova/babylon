@@ -78,6 +78,8 @@ pub const MEMBER_COUNTS: [&str; 3] = [
     "nation/also-counted",
     "nation/hours-against",
 ];
+/// The part of a nation's people who have a prison record as the game opens.
+pub const RECORD_AT_FIRST: &str = "nation-body/record-at-first-bps";
 /// How a nation's people fare with employers, on its node, in ten-thousandths (ADR482): how often one is called back
 /// beside someone nobody turns away, how often one with a prison record is beside one of the same nation without, and
 /// how often one is let go beside anyone else; then, as the game opens, who looks for work of those who work or look,
@@ -87,7 +89,7 @@ pub const BODY_CHANCES: [&str; 5] = [
     "nation-body/called-with-record-bps",
     "nation-body/let-go-bps",
     "nation-body/looking-at-first-bps",
-    "nation-body/record-at-first-bps",
+    RECORD_AT_FIRST,
 ];
 /// Who of a nation's people work, who looks for work, who has looked at every close of a year, and who of those at work
 /// or looking and of those shut out for the year has a prison record: of the nation, and of each of its groups.

@@ -4,8 +4,8 @@
 use super::ui::OrganizerAction;
 use super::{
     abroad, campaign, closing_report, contact, contradictions, detention, doctrine,
-    election_notice, government, land, nations, organize_sites, prisons, strike_fund, strike_over,
-    strike_sites, tenants, OrganizerClient, OrganizerInspector,
+    election_notice, government, land, nations, off_the_books, organize_sites, prisons,
+    strike_fund, strike_over, strike_sites, tenants, OrganizerClient, OrganizerInspector,
 };
 use crate::observer::ObserverSession;
 
@@ -21,6 +21,7 @@ pub(super) fn control_visible(
         .or_else(|| strike_sites::control_visible(action, client, session, open))
         .or_else(|| organize_sites::control_visible(action, client, session, open))
         .or_else(|| tenants::control_visible(action, client, session, open))
+        .or_else(|| off_the_books::control_visible(action, client, session, open))
         .or_else(|| detention::control_visible(action, client, session, open))
         .or_else(|| campaign::control_visible(action, client, session, open))
         .or_else(|| government::control_visible(action, client, session, open))
@@ -47,6 +48,7 @@ pub(super) fn has_entry(
         OrganizerInspector::StrikeSites => Some(strike_sites::has_entry(client, session)),
         OrganizerInspector::OrganizeSites => Some(organize_sites::has_entry(client, session)),
         OrganizerInspector::Tenants => Some(tenants::has_entry(client, session)),
+        OrganizerInspector::OffTheBooks => Some(off_the_books::has_entry(client, session)),
         OrganizerInspector::Detention => Some(detention::has_entry(client, session)),
         OrganizerInspector::Doctrine => Some(doctrine::has_entry(client, session)),
         OrganizerInspector::Campaign => Some(campaign::has_entry(client, session)),
@@ -77,6 +79,7 @@ pub(super) const fn has_own_control(action: OrganizerAction) -> bool {
                 | OrganizerInspector::StrikeSites
                 | OrganizerInspector::OrganizeSites
                 | OrganizerInspector::Tenants
+                | OrganizerInspector::OffTheBooks
                 | OrganizerInspector::Detention
                 | OrganizerInspector::Campaign
                 | OrganizerInspector::Government
@@ -103,6 +106,7 @@ pub(super) const fn closes_on_choice(reading: OrganizerInspector) -> bool {
             | OrganizerInspector::StrikeSites
             | OrganizerInspector::OrganizeSites
             | OrganizerInspector::Tenants
+            | OrganizerInspector::OffTheBooks
             | OrganizerInspector::Campaign
             | OrganizerInspector::Government
             | OrganizerInspector::Prisons

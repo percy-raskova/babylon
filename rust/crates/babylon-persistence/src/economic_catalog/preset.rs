@@ -243,6 +243,10 @@ const HOMES_FIELDS: &[u8] =
 /// The fields of a county's nations (ADR480), added the same way where the policy writes `[nations]`.
 const NATIONS_FIELDS: &[u8] =
     include_bytes!("../../../../../content/scenarios/national/structure-nations-fields.bscn");
+/// The fields of a county's street economy (ADR490), added the same way where the policy writes `[street]`, which only a
+/// policy with homes may.
+const STREET_FIELDS: &[u8] =
+    include_bytes!("../../../../../content/scenarios/national/structure-street-fields.bscn");
 /// The company graph's declarations: with the class hypergraph's exactly when that setting is on, and with
 /// the adjusted economy's fields exactly when that one is. `None` reads as a policy with both off.
 pub(super) fn company_structure(policy: Option<&NationalGamePolicy>) -> Vec<u8> {
@@ -267,6 +271,10 @@ pub(super) fn company_structure(policy: Option<&NationalGamePolicy>) -> Vec<u8> 
         text.push(b'\n');
         text.extend_from_slice(NATIONS_FIELDS.trim_ascii_end());
     }
+    if policy.is_some_and(|policy| policy.street.is_some()) {
+        text.push(b'\n');
+        text.extend_from_slice(STREET_FIELDS.trim_ascii_end());
+    }
     text.extend_from_slice(b")\n");
     text
 }
@@ -284,6 +292,8 @@ pub(super) enum ClassTheory {
         abroad: bool,
         land: bool,
         homes: bool,
+        /// The rules of the street economy (ADR490).
+        street: bool,
         prisons: bool,
         nations: bool,
     },
@@ -296,6 +306,7 @@ impl ClassTheory {
                 abroad: policy.abroad_politics.is_some(),
                 land: policy.land.is_some(),
                 homes: policy.homes.is_some(),
+                street: policy.street.is_some(),
                 prisons: policy.prisons.is_some(),
                 nations: policy.nations.is_some(),
             }
@@ -312,6 +323,7 @@ impl ClassTheory {
                 abroad,
                 land,
                 homes,
+                street,
                 prisons,
                 nations,
             } if class_hypergraph => Self::Included {
@@ -319,6 +331,7 @@ impl ClassTheory {
                 // The regions' file declares the rounding that the soil's rule uses, and a roster declares it once.
                 land: abroad && land,
                 homes,
+                street,
                 prisons,
                 nations,
             },
@@ -349,6 +362,8 @@ const HOMES_RULES: &[u8] = include_bytes!("../../../../../content/scenarios/nati
 /// The nationalism guard and the settler program (ADR480), in the roster exactly when the policy writes `[nations]`.
 const NATIONS_RULES: &[u8] =
     include_bytes!("../../../../../content/scenarios/national/nations.bsl");
+/// The rules of the street economy (ADR490), in the roster exactly when the policy writes `[street]`.
+const STREET_RULES: &[u8] = include_bytes!("../../../../../content/scenarios/national/street.bsl");
 
 /// The rule by which farming wears the soil (ADR440), in the roster where the defines give the places land.
 pub(super) const SOIL: &[u8] = include_bytes!("../../../../../content/scenarios/national/soil.bsl");
@@ -387,6 +402,7 @@ pub(super) fn national_material_rules(graph: NationalGraph, classes: ClassTheory
             land,
             homes,
             nations,
+            street,
             prisons,
         } = classes
         {
@@ -401,6 +417,7 @@ pub(super) fn national_material_rules(graph: NationalGraph, classes: ClassTheory
                 (abroad, LABOUR_ACCESS),
                 (land, SOIL),
                 (homes, HOMES_RULES),
+                (street, STREET_RULES),
                 (prisons, &prison_rules),
                 (nations, NATIONS_RULES),
             ];

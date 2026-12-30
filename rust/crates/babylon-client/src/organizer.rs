@@ -68,6 +68,7 @@ mod government_words;
 mod meeting_news;
 mod militia;
 mod next_move;
+mod off_the_books;
 mod organize_cards;
 mod organize_sites;
 mod organizing_demand;
@@ -222,6 +223,7 @@ pub(crate) mod tests {
             county_landlords: Vec::new(),
             faction: None,
             landlords: Vec::new(),
+            street: None,
             investigated_workplaces: Vec::new(),
             organizing_demands: Vec::new(),
             county_forecast: Vec::new(),

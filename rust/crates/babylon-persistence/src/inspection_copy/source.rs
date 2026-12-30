@@ -10,7 +10,7 @@ struct SourceSchema {
     marker: &'static str,
     footprints: [&'static str; 4],
 }
-const SOURCES: [SourceSchema; 19] = [
+const SOURCES: [SourceSchema; 20] = [
     // 2824cf38eb5c26fd721f1bf28c50989091448491, 155 catalog objects.
     SourceSchema {
         marker: "f984e7ee59fa650fc470f884b4663a6fc773c44ed4494254727273e50093d071",
@@ -215,6 +215,17 @@ const SOURCES: [SourceSchema; 19] = [
             "d29270a61b8d6f32fedb7ff085a3bf2a35e4fb9e8f4fc2e561b7518549e06eea",
         ],
     },
+    // 1f65b6b54 (people who live in one region and work in another, ADR550): the last layout whose money journal refused
+    // what is sold and taken on the street.
+    SourceSchema {
+        marker: BEFORE_STREET,
+        footprints: [
+            "505f6ad967ec5f86a597183128e7c284175c1d12cf25a73067fab5e030e84d4d",
+            "594211e37d1330b65d8c4d1cfe4465a35d552baed4ade80be855dce5a963da22",
+            "1f3bfec9562f0957d0ab6dd8baa621e2a4f04ab04d3fc4ab39316957664adf05",
+            "11ca1cabb69dded39af6d9688932168ec749c4d3024112594c3f0cc4b29368ff",
+        ],
+    },
 ];
 /// The marker and the four ACL footprints of the layout this build installs (owner, reader,
 /// observer, reader and observer: the order of the fixtures `current_schema` embeds).
@@ -227,14 +238,9 @@ const SOURCES: [SourceSchema; 19] = [
 /// constants to the new layout's values. No live test restores a predecessor any longer: only a
 /// campaign at its founding crosses. Run the live focus `money_journal` for any such change.
 #[cfg(test)]
-const CURRENT_MARKER: &str = "48c91f9f2d012b6b2b3d49972472b4bf772448c2a6663ef6e5b9b645b4ac0f0d";
+const CURRENT_MARKER: &str = "d83a2c6c5722f3c7f844b2ba2d8d258a828439c469bfee198a9412f8a19ffe6b";
 #[cfg(test)]
-const CURRENT_FOOTPRINTS: [&str; 4] = [
-    "505f6ad967ec5f86a597183128e7c284175c1d12cf25a73067fab5e030e84d4d",
-    "594211e37d1330b65d8c4d1cfe4465a35d552baed4ade80be855dce5a963da22",
-    "1f3bfec9562f0957d0ab6dd8baa621e2a4f04ab04d3fc4ab39316957664adf05",
-    "11ca1cabb69dded39af6d9688932168ec749c4d3024112594c3f0cc4b29368ff",
-];
+const CURRENT_FOOTPRINTS: [&str; 4] = ["6a8e5fe0b39e5679240ea7953fd53a6f044fce0f6da702a4e218b0eeb52c675f", "3a43b94fc75972296965dda1460f2d7ee73830649d1557ff14f42bfae3adf7fa", "ec6d3efbe2720a5d7f1c49a1ce147d184be886f90536961210f96d54318babb6", "c737116daefdcb469b8a480f59362443b7dff4ed97f5e0018b5ccb25f690d8d4"];
 const INTEL: &str = "c3eac28a2cc8dcc019a4d1158d1e22c79737113927816086ca7d268f7ad77184";
 
 /// The table the layout of memberships carrying a value added; no admitted predecessor has it.
@@ -310,12 +316,16 @@ const BEFORE_NAMES_ONCE: &str = "2d067cabe89ed15d04112844d00c5406b7ccf9591102c96
 /// that go into no good (ADR322 H2). It holds every table the current layout holds.
 const BEFORE_STORES_NOTHING: &str =
     "859fecb219d6e3c74747797b7f650fd7cb9c204b6a8f695bb584a9c9ca11b31d";
+/// The last layout before the money journal admitted what is sold and taken on the street (ADR490). It holds every
+/// table the current layout holds: the two differ in the purposes the journal's checks name.
+const BEFORE_STREET: &str = "48c91f9f2d012b6b2b3d49972472b4bf772448c2a6663ef6e5b9b645b4ac0f0d";
 /// The predecessors that hold every table the current layout holds.
-const WITH_EVERY_TABLE: [&str; 4] = [
+const WITH_EVERY_TABLE: [&str; 5] = [
     BEFORE_RENT,
     BEFORE_BLOCK_NODES,
     BEFORE_NAMES_ONCE,
     BEFORE_STORES_NOTHING,
+    BEFORE_STREET,
 ];
 
 /// The table the layout of the player's continuation past the verdict period added (ADR370).
@@ -455,7 +465,7 @@ mod tests {
                 "babylon_state.graph_hyperedge_member_v1"
             ));
         }
-        assert_eq!(WITHOUT_MEMBER_VALUES.len(), SOURCES.len() - 14);
+        assert_eq!(WITHOUT_MEMBER_VALUES.len(), SOURCES.len() - 15);
         for marker in WITHOUT_MEMBER_VALUES {
             assert!(SOURCES.iter().any(|s| s.marker == marker));
         }
@@ -490,6 +500,7 @@ mod tests {
             BEFORE_BLOCK_NODES,
             BEFORE_NAMES_ONCE,
             BEFORE_STORES_NOTHING,
+            BEFORE_STREET,
         ] {
             assert!(
                 !carries(marker, MEMBER_MONEY),

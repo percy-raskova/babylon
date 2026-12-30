@@ -392,6 +392,7 @@ fn a_canvass_requires_the_made_receipt_and_its_closed_debit() {
                 }),
                 order_when_short: None,
                 private_pay_floor: None,
+                street_policing: None,
                 county_relief: None,
             },
         },

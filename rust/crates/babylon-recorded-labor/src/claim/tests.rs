@@ -194,6 +194,8 @@ fn each_purpose_enters_as_its_kind() -> TestResult {
         (cash_in(CashTransferPurpose::MutualAid, 5), [0, 0, 5, 0]),
         (cash_in(CashTransferPurpose::RentTake, 5), [0, 5, 0, 0]),
         (cash_in(CashTransferPurpose::RentReturned, 5), [0, 0, 5, 0]),
+        (cash_in(CashTransferPurpose::StreetSale, 5), [0, 0, 5, 0]),
+        (cash_in(CashTransferPurpose::Theft, 5), [0, 0, 5, 0]),
     ];
     for (receipt, kinds) in enters {
         let mut purses = Purses::empty();

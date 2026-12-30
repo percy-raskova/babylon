@@ -334,6 +334,7 @@ fn relief_race(
         county_pay_floor: None,
         order_when_short: None,
         private_pay_floor: None,
+        street_policing: None,
         county_relief: Some(OrganizerReliefUnit {
             unit_micros: config.unit_price_micros * 2,
         }),
@@ -457,6 +458,7 @@ fn a_relief_bill_needs_ten_seats_and_the_reach_at_work_that_wins_them_is_found()
         county_relief: Some(OrganizerReliefUnit {
             unit_micros: config.unit_price_micros * 2,
         }),
+        street_policing: None,
     };
     let race = |bps: u64| {
         let (reach, households) = reached_at_work(roster, bps);

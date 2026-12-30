@@ -12,6 +12,7 @@ use crate::national_economy::companies::{CompanyCapture, CompanyFinances};
 use crate::national_economy::grain::NationalGenerationWitness;
 use crate::national_economy::homes::HomesOpening;
 use crate::national_economy::nations::NationsOpening;
+use crate::national_economy::street::StreetOpening;
 use crate::national_economy::{
     GameAbroadPolitics, GameLand, GamePrisons, NationalGamePolicy, ValueOpening,
 };
@@ -50,6 +51,8 @@ pub(super) struct NationalSources {
     pub(super) homes: Option<HomesOpening>,
     /// The nations of the county's people (ADR480); `None` where the policy writes none.
     pub(super) nations: Option<NationsOpening>,
+    /// The county's street economy (ADR490); `None` where the policy writes none.
+    pub(super) street: Option<StreetOpening>,
     /// Who holds the regions abroad, and what their movements open with (ADR392).
     pub(super) abroad_politics: Option<GameAbroadPolitics>,
     /// Each place's farmland (ADR440).
@@ -92,6 +95,7 @@ impl NationalSources {
             abroad: self.abroad_politics.is_some(),
             land: self.land.is_some(),
             homes: self.homes.is_some(),
+            street: self.street.is_some(),
             prisons: self.prisons.is_some(),
             nations: self.nations.is_some(),
         }
@@ -196,6 +200,7 @@ impl NationalSources {
                 class_hypergraph: policy.class_hypergraph,
                 homes: opening.homes,
                 nations: opening.nations,
+                street: opening.street,
                 abroad_politics: policy.abroad_politics.clone(),
                 land: policy.land.clone(),
                 prisons: policy.prisons.clone(),

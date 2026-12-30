@@ -240,7 +240,6 @@ fn game_table() -> WayneNationPolicy {
 
 mod living;
 mod membership;
-mod records;
 mod replay;
 mod tests;
 use living::WayneNationLedger;

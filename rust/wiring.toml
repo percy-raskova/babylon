@@ -234,6 +234,14 @@ consumer = "rust/crates/babylon-persistence/src/economic_catalog/preset.rs::nati
 effect = "Which hours count as national liberation, by what they are spent against, and how much of the relief owed to oppressed nations the settler program takes (ADR480). How often employers take on and let go each nation's people stands on its node, for a rule to change (ADR482)."
 
 [[subsystem]]
+id = "rule/national/street"
+kind = "rule-file"
+status = "live"
+producer = "content/scenarios/national/street.bsl"
+consumer = "rust/crates/babylon-persistence/src/economic_catalog/preset.rs::national/street.bsl"
+effect = "What a household group's people who go short lack, which sends them to the street, and what the group spends on drugs (ADR490)."
+
+[[subsystem]]
 id = "rule/national/class-theory"
 kind = "rule-file"
 status = "live"
@@ -275,7 +283,7 @@ kind = "rule-file"
 status = "live"
 producer = "content/scenarios/national/prisons.bsl"
 consumer = "rust/crates/babylon-persistence/src/economic_catalog/preset.rs::national/prisons.bsl"
-effect = "Wayne County's jail and Michigan's 26 state prisons take people in, send them on and let them go, everyone counted once. The people held rise once the organized among them, over those the officers can hold by force, pass the part of their needs that the officers still meet; half of them hold the prison, and winning also takes support outside (ADR450, ADR451)."
+effect = "Wayne County's jail and Michigan's 26 state prisons take people in, send them on and let them go, everyone counted once. The people held rise once the organized among them, over those the officers can hold by force, pass the part of their needs that the officers still meet; half of them hold the prison, and winning also takes support outside (ADR450, ADR451). They also count the county's people who are away and who comes home, and whoever is taken is gone from their household and their work (ADR493). Whoever comes home from state prison keeps a felony record, and the page Living off the books says how many people have one (ADR495)."
 
 [[subsystem]]
 id = "rule/michigan/material-cycle"
@@ -925,6 +933,14 @@ status = "live"
 producer = "rust/crates/babylon-material-circuit/src/housing/payments.rs::settle"
 consumer = "rust/crates/babylon-tick/src/material_replay.rs::Homes"
 effect = "Wayne's tenants pay rent out of each period's wages; those who cannot are filed on, ordered out and removed, and a household without a home goes without (ADR430)."
+
+[[subsystem]]
+id = "feature/street-economy"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-material-circuit/src/street.rs::settle"
+consumer = "rust/crates/babylon-client/src/organizer/off_the_books.rs::reading"
+effect = "People in Wayne who still go short after wages, relief and rent sell drugs or take part of what they lack (ADR490). Every dollar comes from someone, and the board's page Living off the books shows it under what employers kept by paying below the legal minimum."
 
 [[subsystem]]
 id = "feature/tenants-and-landlords"

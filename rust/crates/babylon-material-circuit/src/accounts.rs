@@ -250,6 +250,10 @@ pub enum CashTransferPurpose {
     MortgagePayment,
     /// A holder of homes takes the rent left after the lender: landlord to the owner's household (ADR430).
     RentTake,
+    /// A household buys drugs: from people who sell them, whoever runs the trade, and its supplier (ADR490).
+    StreetSale,
+    /// Money or goods taken from a home or a shop, by what they are worth (ADR490).
+    Theft,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

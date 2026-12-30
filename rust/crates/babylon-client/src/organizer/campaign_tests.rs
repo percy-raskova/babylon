@@ -152,6 +152,7 @@ pub(crate) fn our_campaign(filed: &[u16], doors: u64) -> OrganizerCampaign {
             county_pay_floor: None,
             order_when_short: Some(CountyDebtOrder::Creditors),
             private_pay_floor: None,
+            street_policing: None,
             county_relief: None,
         },
         candidacies: filed
@@ -530,6 +531,7 @@ fn with_the_countys_relief_known_the_controls_offer_a_programme_of_county_relief
             county_pay_floor: None,
             order_when_short: None,
             private_pay_floor: None,
+            street_policing: None,
             county_relief: Some(OrganizerReliefUnit {
                 unit_micros: unit * campaign::RELIEF_PLEDGE_TIMES,
             }),
@@ -546,8 +548,8 @@ fn with_the_countys_relief_known_the_controls_offer_a_programme_of_county_relief
     );
     assert_eq!(
         campaign::programmes(None).len(),
-        2,
-        "without the county's relief the reading offers the two orders when short"
+        4,
+        "without the county's relief the reading offers the two orders when short and two ways to police"
     );
 }
 

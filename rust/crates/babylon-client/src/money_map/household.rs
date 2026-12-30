@@ -198,8 +198,17 @@ fn population(report: &HouseholdPeriodReport) -> String {
     .into_iter()
     .map(u128::from)
     .sum();
+    let jail = if p.taken_to_jail == 0 && p.came_home == 0 {
+        String::new()
+    } else {
+        format!(
+            "Taken to jail: {} · came home from jail or prison: {}\n",
+            observer_ui::grouped(p.taken_to_jail),
+            observer_ui::grouped(p.came_home)
+        )
+    };
     format!(
-        "Residents · opening → closing\nD · under 18: {} → {}\nP · ages 18–64: {} → {}\nD′ · age 65+: {} → {}\nOccupied households: {} → {}\n{} births · {} deaths\nTurned 16: {} · 18: {} · 65: {}\n{source}",
+        "Residents · opening → closing\nD · under 18: {} → {}\nP · ages 18–64: {} → {}\nD′ · age 65+: {} → {}\nOccupied households: {} → {}\n{} births · {} deaths\nTurned 16: {} · 18: {} · 65: {}\n{jail}{source}",
         under_18(opening.under_16, opening.age_16_17),
         under_18(closing.under_16, closing.age_16_17),
         observer_ui::grouped(opening.age_18_64),
@@ -263,13 +272,14 @@ fn income_received(report: &HouseholdPeriodReport) -> String {
         return "Income received\nCash accounting unavailable for this period.".into();
     };
     format!(
-        "Income received\nWages: {}\nOwnership payments from sites: {}\nOwnership payments from companies: {}\nRents from homes it lets: {}\nPublic cash support: {}\nMutual aid received in cash: {}",
+        "Income received\nWages: {}\nOwnership payments from sites: {}\nOwnership payments from companies: {}\nRents from homes it lets: {}\nPublic cash support: {}\nMutual aid received in cash: {}\nMoney from the street: {}",
         rail::amount(&report.cash.wages_paid),
         rail::amount(&income.site_ownership),
         rail::amount(&income.company_ownership),
         rail::amount(&income.rental_homes),
         rail::amount(&income.public_support),
         rail::amount(&income.mutual_aid),
+        rail::amount(&income.street),
     )
 }
 
@@ -332,18 +342,18 @@ fn support_and_time(report: &HouseholdPeriodReport) -> String {
         text.push_str("Household time was not recorded in this period.");
     }
     if !report.workforce_attrition.is_empty() {
-        let (employed, reserve) =
-            report
-                .workforce_attrition
-                .iter()
-                .fold((0_u128, 0_u128), |(e, r), row| {
-                    (
-                        e + u128::from(row.employed_removed),
-                        r + u128::from(row.reserve_removed),
-                    )
-                });
-        write!(text, "\nWorkforce members removed to stay within the living 16+ population: {} employed · {} reserve.",
-            human_numbers::grouped(employed), human_numbers::grouped(reserve)).expect("String write");
+        let (employed, reserve, home) = report.workforce_attrition.iter().fold(
+            (0_u128, 0_u128, 0_u128),
+            |(e, r, home), row| {
+                (
+                    e + u128::from(row.employed_removed),
+                    r + u128::from(row.reserve_removed),
+                    home + u128::from(row.reserve_returned),
+                )
+            },
+        );
+        write!(text, "\nGone from the workforce by death or jail: {} who had work · {} who looked for it. More came home to look for work than left it: {}.",
+            human_numbers::grouped(employed), human_numbers::grouped(reserve), human_numbers::grouped(home)).expect("String write");
     }
     text
 }
@@ -412,11 +422,13 @@ pub(crate) fn sections(result: Option<&Reading>, atlas: &CountyAtlas) -> Vec<Str
     ];
     if report.cash.other_income_received.is_some() {
         sections.push(format!(
-            "Wages accrued {}\nPurchases settled: goods {} · services {}\nRent paid {}",
+            "Wages accrued {}\nPurchases settled: goods {} · services {}\nRent paid {}\nSpent on the street {} · stolen from it {}",
             rail::amount(&report.cash.wages_accrued),
             rail::amount(&report.cash.goods_purchases_settled),
             rail::amount(&report.cash.service_purchases_settled),
-            rail::amount(&report.cash.rent_paid)
+            rail::amount(&report.cash.rent_paid),
+            rail::amount(&report.cash.street_purchases),
+            rail::amount(&report.cash.stolen)
         ));
     }
     sections.push(support_and_time(report));
@@ -436,9 +448,10 @@ mod tests {
             "opening_role": {"budget": "no-earner-owner", "authored_subject": null},
             "cash": {"wages_accrued_micros":"0","wages_paid_micros":"0",
                     "goods_purchases_settled_micros":"0","service_purchases_settled_micros":"0", "rent_paid_micros":"0",
+                    "street_purchases_micros":"0", "stolen_micros":"0",
                     "other_income_received": {"site_ownership_micros":"0",
                         "company_ownership_micros":"4500000", "public_support_micros":"0",
-                        "rental_homes_micros":"0", "mutual_aid_micros":"0"}},
+                        "rental_homes_micros":"0", "mutual_aid_micros":"0", "street_micros":"0"}},
             "income_support": [], "services": [], "time": null, "workforce_attrition": [],
             "goods": [{"good": "food", "unit":"parcels", "retailer_site_id":"17".repeat(32),
                         "retailer_name":"Wayne County: distribution_transport (5)", "opening_stock":4,

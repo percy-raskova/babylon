@@ -127,7 +127,7 @@ households that work in them. A mod can set it to 1 or 0 on any region.
 Each jail and prison is a `PRISON` node. `prison/code` is its number, its place
 in `content/scenarios/national-rebuilt/prisons.toml`: 1 is Wayne County's jail.
 The engine writes the hours of public work paid for (`prison/public-hours`), the
-people out of work (`prison/workless`) and the hours our members gave
+hours people put into the street (`prison/street-hours`) and the hours our members gave
 (`prison/study-hours`, `prison/family-hours`) as a period closes. A mod that runs
 `:after metabolism` can write them again, and next period's rules read what it
 wrote. It can also write the prices: `prison/search-bps` is the part of the

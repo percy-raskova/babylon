@@ -353,6 +353,8 @@ fn cash_kind(purpose: CashTransferPurpose) -> &'static str {
         CashTransferPurpose::RentReturned => "rent returned",
         CashTransferPurpose::MortgagePayment => "mortgage payments",
         CashTransferPurpose::RentTake => "rent to owners",
+        CashTransferPurpose::StreetSale => "street sales",
+        CashTransferPurpose::Theft => "thefts",
     }
 }
 

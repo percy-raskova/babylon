@@ -748,6 +748,26 @@ fn tell_land(scope: &Scope, period: u64, bulletin: &mut Bulletin) {
     );
 }
 
+/// How the commission voted on our bill this period, with the way to each seat's vote.
+fn tell_county(scope: &Scope, period: u64, bulletin: &mut Bulletin) {
+    let page = scope.client.government.as_ref();
+    let Some(news) = page
+        .filter(|page| page.period == period)
+        .and_then(super::government_words::vote_news)
+    else {
+        return;
+    };
+    bulletin.tell(&news);
+    bulletin.link(
+        &scope.session,
+        period,
+        "See how each seat voted".into(),
+        Destination::Detail(DispatchDestination::Inspector(
+            OrganizerInspector::Government,
+        )),
+    );
+}
+
 /// The live contract names both the deadline and the board that can answer it.
 fn tell_bargaining(scope: &Scope, bulletin: &mut Bulletin) {
     let Some(view) = super::strike_fund::live_view(&scope.client, &scope.session) else {
@@ -859,6 +879,7 @@ pub(super) fn bulletin(scope: &Scope) -> Bulletin {
     if let Some(news) = live.and_then(super::strike_fund::paid_news) {
         bulletin.tell(&news);
     }
+    tell_county(scope, dispatch.period, &mut bulletin);
     tell_members(scope, live, dispatch.period, &mut bulletin);
     let homes = live.map(super::tenants::news).unwrap_or_default();
     bulletin.tell_all(&homes.strikes);

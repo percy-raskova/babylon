@@ -9,7 +9,7 @@ use crate::observer::ObserverSession;
 use crate::organizer::county_line::{self, Leads};
 use crate::organizer::government_read::GovernmentRead;
 use crate::organizer::workspace::{self, BillVotes, PossibleBenefit};
-use crate::organizer::{government, OrganizerClient, OrganizerInspector};
+use crate::organizer::{government, government_words, OrganizerClient, OrganizerInspector};
 use babylon_persistence::national_economy::government::GovernmentReader;
 use babylon_practice_contract::{
     CountyDebtOrder, CountyGovernment, CountyLaw, CountyMotion, CountyRollCall, EnactingAct,
@@ -272,7 +272,7 @@ fn moving_a_bill_is_refused_by_name_without_a_seat_and_admitted_with_one() {
 #[test]
 fn the_card_of_a_bill_says_before_the_hours_are_spent_whether_it_can_pass() {
     let card = |ours| {
-        crate::organizer::government_words::our_bill_on_the_card(BillVotes {
+        government_words::our_bill_on_the_card(BillVotes {
             ours,
             to_pass: 8,
             to_override: 10,
@@ -288,7 +288,7 @@ fn the_card_of_a_bill_says_before_the_hours_are_spent_whether_it_can_pass() {
 /// The home panel follows our campaign: file by a period, reach households before the count, and then the seat.
 #[test]
 fn the_home_panel_says_what_our_campaign_needs_and_what_our_seat_is_good_for() {
-    let line = |government: &CountyGovernment, filed: Option<&[u16]>, seats: Vec<u16>, period| {
+    let said = |government: &CountyGovernment, filed: Option<&[u16]>, seats: Vec<u16>, period| {
         let book = OrganizerElectionBook {
             campaign: filed.map(|filed| campaign_tests::our_campaign(filed, 0)),
             seats,
@@ -302,8 +302,8 @@ fn the_home_panel_says_what_our_campaign_needs_and_what_our_seat_is_good_for() {
     let page = campaign_tests::page(Some(&standing), book(vec![]), &campaign_tests::known());
     let cycle = page.cycle.expect("the cycle of 2028");
 
-    assert_eq!(line(&standing, None, vec![], live), None, "no campaign");
-    let (words, leads) = line(&standing, Some(&[]), vec![], live).expect("declared");
+    assert_eq!(said(&standing, None, vec![], live), None, "no campaign");
+    let (words, leads) = said(&standing, Some(&[]), vec![], live).expect("declared");
     assert_eq!(leads, Leads::Campaign);
     assert_eq!(
         words,
@@ -314,20 +314,20 @@ fn the_home_panel_says_what_our_campaign_needs_and_what_our_seat_is_good_for() {
     );
     // The last period an act can still file in is the one that closes with the filing.
     let (words, _) =
-        line(&standing, Some(&[]), vec![], cycle.filing_closes - 1).expect("still open");
+        said(&standing, Some(&[]), vec![], cycle.filing_closes - 1).expect("still open");
     assert!(words.contains("File in a party's primary by"), "{words}");
-    let (words, _) = line(&standing, Some(&[]), vec![], cycle.filing_closes).expect("petitions");
+    let (words, _) = said(&standing, Some(&[]), vec![], cycle.filing_closes).expect("petitions");
     assert!(
         words.ends_with(&format!("File by period {}.", cycle.qualifying_closes)),
         "{words}"
     );
-    let (words, _) = line(&standing, Some(&[]), vec![], cycle.qualifying_closes).expect("closed");
+    let (words, _) = said(&standing, Some(&[]), vec![], cycle.qualifying_closes).expect("closed");
     assert!(
         words.ends_with("Filing is closed for this election."),
         "{words}"
     );
 
-    let (words, _) = line(&standing, Some(&[1]), vec![], live).expect("filed");
+    let (words, _) = said(&standing, Some(&[1]), vec![], live).expect("filed");
     assert!(
         words.starts_with(&format!(
             "We stand for seat 1: the primary is counted in period {}, and the county votes in period {}.",
@@ -335,7 +335,7 @@ fn the_home_panel_says_what_our_campaign_needs_and_what_our_seat_is_good_for() {
         )),
         "{words}"
     );
-    let (words, _) = line(&standing, Some(&[1]), vec![], cycle.primary).expect("on the ballot");
+    let (words, _) = said(&standing, Some(&[1]), vec![], cycle.primary).expect("on the ballot");
     assert!(
         words.starts_with(&format!(
             "We stand for seat 1: the county votes in period {}.",
@@ -349,20 +349,68 @@ fn the_home_panel_says_what_our_campaign_needs_and_what_our_seat_is_good_for() {
         line: PartyLine::LargerParty,
         organization: OURS + 1,
     }];
-    let (words, _) = line(&lost, Some(&[1]), vec![], cycle.primary).expect("lost");
+    let (words, _) = said(&lost, Some(&[1]), vec![], cycle.primary).expect("lost");
     assert!(words.starts_with("We lost the primary"), "{words}");
 
     assert_eq!(
-        line(&governed(true), Some(&[1]), vec![], cycle.count),
+        said(&governed(true), Some(&[1]), vec![], cycle.count),
         None,
         "counted, and no seat"
     );
-    let (words, leads) = line(&governed(true), None, vec![1], live).expect("seated");
+    let (words, leads) = said(&governed(true), None, vec![1], live).expect("seated");
     assert_eq!(leads, Leads::Government);
     assert_eq!(
         words,
         "We hold seat 1 on the county commission, and the county's books are open to us. A bill of ours has 1 of the 8 votes it needs."
     );
-    let (words, _) = line(&governed(true), None, vec![1, 4, 9], live).expect("seated");
+    let (words, _) = said(&governed(true), None, vec![1, 4, 9], live).expect("seated");
     assert!(words.starts_with("We hold seats 1, 4 and 9 on"), "{words}");
+}
+
+/// The dispatch of the period in which the body votes on our bill says how it went, and no other period's does.
+#[test]
+fn the_dispatch_says_how_the_commission_voted_on_our_bill() {
+    let voted = |change: &dyn Fn(&mut CountyRollCall)| {
+        let mut government = governed(true);
+        let record = government.law.roll_call.as_mut().expect("a roll call");
+        record.voted_period = campaign_tests::LIVE;
+        change(record);
+        campaign_tests::page(Some(&government), book(vec![1]), &campaign_tests::known())
+    };
+    let news = |change: &dyn Fn(&mut CountyRollCall)| government_words::vote_news(&voted(change));
+    let down = "THE COMMISSION VOTED DOWN OUR BILL, 1 to 14. It needed 8 ayes to pass, and 10 to beat the Executive's veto. The incumbents vote for a bill only when it pays owners, and this one doesn't.";
+    assert_eq!(news(&|_| {}).as_deref(), Some(down));
+    let passed = |ayes: u16, vetoed, overridden| {
+        news(&move |record| {
+            record.roll_call = RollCall {
+                ayes,
+                nays: 15 - ayes,
+                passed: true,
+                vetoed,
+                overridden,
+                ..record.roll_call.clone()
+            };
+        })
+        .expect("our bill")
+    };
+    assert_eq!(
+        passed(8, false, false),
+        "OUR BILL PASSED, 8 to 7. It is law from period 2."
+    );
+    assert!(passed(9, true, false).starts_with(
+        "THE EXECUTIVE VETOED OUR BILL. It passed 9 to 6, and beating the veto takes 10 votes."
+    ));
+    assert!(
+        passed(11, true, true).starts_with("OUR BILL PASSED OVER THE EXECUTIVE'S VETO, 11 to 4.")
+    );
+    assert_eq!(news(&|record| record.voted_period -= 1), None, "old news");
+    assert_eq!(
+        news(&|record| record.roll_call.mover = OURS + 1),
+        None,
+        "another's bill"
+    );
+
+    let mut app = campaign_tests::as_player(campaign_tests::fixture(Some(voted(&|_| {}))));
+    let dispatch = campaign_tests::painted(&mut app, |part| matches!(part, TextPart::Aftermath));
+    assert!(dispatch.contains(down), "{dispatch}");
 }

@@ -639,6 +639,18 @@ fn a_graph_shows_one_label_for_each_node_and_no_words() {
         .all(|declared| declared.id == SurfaceId::ClassHypergraph));
 }
 
+/// The note's ink is the plate's, and the camera leaves the plate out behind it: it was dark on dark.
+#[test]
+fn the_note_of_the_scene_stands_on_a_slip_of_the_plates_paper() {
+    let mut app = app_reading(wayne);
+    let world = app.world_mut();
+    let ground = world
+        .query_filtered::<&ThemedBackground, With<SceneNote>>()
+        .single(world)
+        .expect("one note of the scene");
+    assert_eq!(ground.0, ColorToken::Paper);
+}
+
 #[test]
 fn a_refused_read_shows_its_words_and_no_graph() {
     let mut app = app_reading(not_captured);

@@ -2,19 +2,17 @@
 //! fight costs us.
 use std::collections::BTreeSet;
 
-use babylon_practice_contract::{
-    apply_engagement, close_faction, engagement_against, engagement_state_side, faction_chance,
-    faction_side, fight_engagement, initial_organizer_state, organizer_alone,
-    organizer_movement_deck, preview_organizer, sought_side, state_deck, state_on_top,
-    validate_organizer_config, EngagementCard, EngagementCardKind, EngagementStrength, FactionAct,
-    FactionAttackEnd, FactionAttackRecord, FactionBeaten, FactionBook, FactionChance, FactionCrew,
-    FactionPlan, FactionTarget, MemberRole, OrganizationMember, OrganizerChoice, OrganizerConfig,
+use babylon_practice_contract as practice;
+use practice::{
+    EngagementCard, EngagementCardKind, EngagementStrength, FactionAct, FactionAttackEnd,
+    FactionAttackRecord, FactionBeaten, FactionBook, FactionChance, FactionCrew, FactionPlan,
+    FactionTarget, MemberRole, OrganizationMember, OrganizerChoice, OrganizerConfig,
     OrganizerEngagement, OrganizerPeriodJournalEntries, OrganizerRefusal, OrganizerState,
     StateForces, ENGAGEMENT_PAID_WHOLE_BPS, ENGAGEMENT_ULTRA_LEFT_ATTACKS,
 };
 
-use super::faction::{coming, config, end, entries, ground, place, site, FOOD};
-use super::{agitation, organization};
+use super::faction::FOOD;
+use super::{agitation, faction, organization};
 
 /// A faction of `rows` that signs people up in `period`.
 fn recruiting(rows: &[(u8, u64)], period: u64) -> FactionBook {
@@ -23,13 +21,13 @@ fn recruiting(rows: &[(u8, u64)], period: u64) -> FactionBook {
             period,
             act: FactionAct::Recruit,
         }),
-        ..coming(rows, period, FOOD)
+        ..faction::coming(rows, period, FOOD)
     }
 }
 
 /// Three cadre and the faction `book`, as `period` closes.
 fn with_cadre(period: u64, book: FactionBook) -> OrganizerState {
-    let mut state = agitation::at_period(&config(), period);
+    let mut state = agitation::at_period(&faction::config(), period);
     let organization = state.organization.as_mut().expect("an organization");
     for household in 101..104 {
         let cadre = OrganizationMember::new(
@@ -47,8 +45,15 @@ fn with_cadre(period: u64, book: FactionBook) -> OrganizerState {
 
 /// The whole organization goes to the faction, or to the State where `seeks` is false.
 fn engagement(state: &OrganizerState, seeks: bool) -> OrganizerEngagement {
-    let deck = organizer_movement_deck(&config(), state, site(), None, &BTreeSet::new());
-    let mut engagement = organizer_alone(site(), &deck).expect("the organizer is there");
+    let deck = practice::organizer_movement_deck(
+        &faction::config(),
+        state,
+        faction::site(),
+        None,
+        &BTreeSet::new(),
+    );
+    let mut engagement =
+        practice::organizer_alone(faction::site(), &deck).expect("the organizer is there");
     engagement.seeks_faction = seeks;
     for (slot, index) in engagement.hand.iter_mut().zip(0..deck.len().min(4)) {
         *slot = u8::try_from(index).expect("a short hand");
@@ -63,9 +68,10 @@ fn go(
     key: u8,
 ) -> (OrganizerState, OrganizerPeriodJournalEntries) {
     let period = state.period + 1;
-    let deck = organizer_movement_deck(config, state, site(), None, &BTreeSet::new());
+    let deck =
+        practice::organizer_movement_deck(config, state, faction::site(), None, &BTreeSet::new());
     let engagement = engagement(state, true);
-    let side = engagement_state_side(
+    let side = practice::engagement_state_side(
         None,
         ENGAGEMENT_PAID_WHOLE_BPS,
         state,
@@ -74,15 +80,18 @@ fn go(
         false,
         None,
     );
-    let side = engagement_against(&engagement, state, side);
-    let record = fight_engagement(&engagement, &deck, &side, [key; 32], period);
+    let side = practice::engagement_against(&engagement, state, side);
+    let record = practice::fight_engagement(&engagement, &deck, &side, [key; 32], period);
     assert_eq!(record.faction, Some(FactionTarget::Sought));
-    let (mut next, mut entries) = (state.clone(), entries(period));
+    let (mut next, mut entries) = (state.clone(), faction::entries(period));
     next.period = period;
-    apply_engagement(config, &mut next, &record).expect("the fight posts");
+    practice::apply_engagement(config, &mut next, &record).expect("the fight posts");
     entries.engagement = Some(record);
-    let county = ground(&[place(1, 1_000, 500, 0), place(2, 1_000, 500, 0)]);
-    close_faction(config, &mut next, &mut entries, &county, None);
+    let county = faction::ground(&[
+        faction::place(1, 1_000, 500, 0),
+        faction::place(2, 1_000, 500, 0),
+    ]);
+    practice::close_faction(config, &mut next, &mut entries, &county, None);
     (next, entries)
 }
 
@@ -94,7 +103,7 @@ fn going(
 ) -> (OrganizerState, FactionAttackRecord) {
     (0..=u8::MAX)
         .map(|key| go(config, state, key))
-        .find(|(_, entries)| end(entries) == wanted)
+        .find(|(_, entries)| faction::end(entries) == wanted)
         .map(|(next, entries)| {
             let attack = entries.faction.and_then(|record| record.attack);
             (next, attack.expect("a fight"))
@@ -106,7 +115,7 @@ fn going(
 fn only_those_on_the_street_are_found() {
     let mut book = recruiting(&[(1, 9), (2, 3)], 5);
     let found = |book: &FactionBook, period| {
-        sought_side(&with_cadre(period - 1, book.clone()), period).map(|side| {
+        practice::sought_side(&with_cadre(period - 1, book.clone()), period).map(|side| {
             assert_eq!(side.target, FactionTarget::Sought);
             side.crews
                 .iter()
@@ -127,9 +136,12 @@ fn only_those_on_the_street_are_found() {
     assert_eq!(found(&book, 5), None);
 
     // Where it comes for us, there is nobody to go and find: we meet it.
-    let state = with_cadre(4, coming(&[(1, 9)], 5, FOOD));
-    assert_eq!(sought_side(&state, 5), None);
-    assert_eq!(faction_side(&state, 5).map(|side| side.target), Some(FOOD));
+    let state = with_cadre(4, faction::coming(&[(1, 9)], 5, FOOD));
+    assert_eq!(practice::sought_side(&state, 5), None);
+    assert_eq!(
+        practice::faction_side(&state, 5).map(|side| side.target),
+        Some(FOOD)
+    );
 }
 
 #[test]
@@ -138,8 +150,8 @@ fn an_order_to_go_to_them_is_refused_while_they_are_off_the_street() {
         let mut state = with_cadre(4, recruiting(&[(1, 9)], 5));
         state.faction = book;
         let choice = OrganizerChoice::Engage(engagement(&state, seeks));
-        let command = super::support::command(&config(), &state, choice);
-        preview_organizer(&config(), &state, &command)
+        let command = super::support::command(&faction::config(), &state, choice);
+        practice::preview_organizer(&faction::config(), &state, &command)
             .expect("a preview")
             .refusal
     };
@@ -160,7 +172,7 @@ fn an_order_to_go_to_them_is_refused_while_they_are_off_the_street() {
 #[test]
 fn a_win_takes_one_in_four_and_the_rest_are_off_the_street_for_a_turn() {
     let state = with_cadre(4, recruiting(&[(1, 9), (2, 3)], 5));
-    let (next, attack) = going(&config(), &state, FactionAttackEnd::Beaten);
+    let (next, attack) = going(&faction::config(), &state, FactionAttackEnd::Beaten);
     assert_eq!((attack.came, attack.left, attack.out), (12, 3, 9));
     let book = next.faction.as_ref().expect("it stands");
     // It signed somebody up that turn too: it was not coming for anybody, and it does not count as having come.
@@ -179,7 +191,7 @@ fn a_win_takes_one_in_four_and_the_rest_are_off_the_street_for_a_turn() {
 #[test]
 fn going_to_them_proves_nothing_and_counts_as_an_attack_of_our_own() {
     let state = with_cadre(4, recruiting(&[(1, 9)], 5));
-    let (next, attack) = going(&config(), &state, FactionAttackEnd::Beaten);
+    let (next, attack) = going(&faction::config(), &state, FactionAttackEnd::Beaten);
     let engagement = next.engagement.expect("a fight on the books");
     assert!(!attack.proved);
     assert_eq!((engagement.proven, engagement.fought), (None, vec![5]));
@@ -188,7 +200,7 @@ fn going_to_them_proves_nothing_and_counts_as_an_attack_of_our_own() {
 #[test]
 fn losing_to_them_closes_nothing() {
     let state = with_cadre(4, recruiting(&[(1, 100), (2, 100)], 5));
-    let (next, attack) = going(&config(), &state, FactionAttackEnd::BrokeUp);
+    let (next, attack) = going(&faction::config(), &state, FactionAttackEnd::BrokeUp);
     let book = next.faction.expect("it stands");
     assert_eq!((attack.left, attack.out, book.broke_up), (0, 0, None));
     assert_eq!(book.people(), 201);
@@ -199,7 +211,7 @@ fn the_county_hears_that_we_picked_it_and_harder_where_we_keep_picking_it() {
     let story = |fought: Vec<u64>, book| {
         let mut state = with_cadre(4, book);
         state.engagement.get_or_insert_default().fought = fought;
-        let side = engagement_state_side(
+        let side = practice::engagement_state_side(
             None,
             ENGAGEMENT_PAID_WHOLE_BPS,
             &state,
@@ -208,11 +220,11 @@ fn the_county_hears_that_we_picked_it_and_harder_where_we_keep_picking_it() {
             false,
             None,
         );
-        let side = engagement_against(&engagement(&state, true), &state, side);
+        let side = practice::engagement_against(&engagement(&state, true), &state, side);
         let told = |card: &&EngagementCard| card.kind == EngagementCardKind::Narrative;
-        assert_eq!(state_deck(&side).iter().filter(told).count(), 0);
+        assert_eq!(practice::state_deck(&side).iter().filter(told).count(), 0);
         // It lies on top of what they draw, so no card of theirs crowds it out.
-        state_on_top(&side, 0)
+        practice::state_on_top(&side, 0)
             .iter()
             .filter(told)
             .map(|card| card.strength)
@@ -223,12 +235,12 @@ fn the_county_hears_that_we_picked_it_and_harder_where_we_keep_picking_it() {
     assert_eq!(story(vec![], going()), [EngagementStrength::Solid]);
     assert_eq!(story(often.clone(), going()), [EngagementStrength::Heavy]);
     // Meeting it when it comes for a program is no fight of our picking.
-    assert_eq!(story(often, coming(&[(1, 9)], 5, FOOD)), []);
+    assert_eq!(story(often, faction::coming(&[(1, 9)], 5, FOOD)), []);
 }
 
 #[test]
 fn what_a_win_takes_is_the_campaigns_to_set() {
-    let mut config = config();
+    let mut config = faction::config();
     let state = with_cadre(4, recruiting(&[(1, 9), (2, 3)], 5));
     let terms = config.faction.as_mut().expect("a faction");
     (terms.beaten_leave_one_in, terms.beaten_out_periods) = (2, 3);
@@ -245,25 +257,31 @@ fn what_a_win_takes_is_the_campaigns_to_set() {
     for (one_in, periods, sound) in [(0, 1, false), (1, 0, true), (4, 13, true), (4, 14, false)] {
         let terms = config.faction.as_mut().expect("a faction");
         (terms.beaten_leave_one_in, terms.beaten_out_periods) = (one_in, periods);
-        assert_eq!(validate_organizer_config(&config).is_ok(), sound);
-        assert_eq!(initial_organizer_state(&config).is_ok(), sound);
+        assert_eq!(practice::validate_organizer_config(&config).is_ok(), sound);
+        assert_eq!(practice::initial_organizer_state(&config).is_ok(), sound);
     }
 }
 
 /// One more period of `state` with nobody fighting.
 fn quiet(config: &OrganizerConfig, state: &mut OrganizerState) -> OrganizerPeriodJournalEntries {
     state.period += 1;
-    let mut entries = entries(state.period);
-    let county = ground(&[place(1, 1_000, 500, 0), place(2, 1_000, 500, 0)]);
-    close_faction(config, state, &mut entries, &county, None);
+    let mut entries = faction::entries(state.period);
+    let county = faction::ground(&[
+        faction::place(1, 1_000, 500, 0),
+        faction::place(2, 1_000, 500, 0),
+    ]);
+    practice::close_faction(config, state, &mut entries, &county, None);
     entries
 }
 
 #[test]
 fn two_wins_within_three_turns_break_a_small_one_up_and_no_other_forms_for_a_year() {
-    let config = config();
+    let config = faction::config();
     let state = with_cadre(4, recruiting(&[(1, 9), (2, 3)], 5));
-    assert_eq!(faction_chance(&config, &state, 5), FactionChance::Thins);
+    assert_eq!(
+        practice::faction_chance(&config, &state, 5),
+        FactionChance::Thins
+    );
     let (mut next, _) = going(&config, &state, FactionAttackEnd::Beaten);
     assert_eq!(next.faction.as_ref().expect("it stands").lost, [5]);
     // The rest are off the street for a period, and back in the second and the third.
@@ -275,7 +293,7 @@ fn two_wins_within_three_turns_break_a_small_one_up_and_no_other_forms_for_a_yea
     quiet(&config, &mut too_late);
     for state in [&next, &later] {
         assert_eq!(
-            faction_chance(&config, state, state.period + 1),
+            practice::faction_chance(&config, state, state.period + 1),
             FactionChance::BreaksUp
         );
         let (gone, attack) = going(&config, state, FactionAttackEnd::Beaten);
@@ -284,7 +302,7 @@ fn two_wins_within_three_turns_break_a_small_one_up_and_no_other_forms_for_a_yea
         assert_eq!((book.people(), book.folded), (0, Some(gone.period)));
     }
     assert_eq!(
-        faction_chance(&config, &too_late, too_late.period + 1),
+        practice::faction_chance(&config, &too_late, too_late.period + 1),
         FactionChance::Thins
     );
     let (stands, _) = going(&config, &too_late, FactionAttackEnd::Beaten);
@@ -295,7 +313,7 @@ fn two_wins_within_three_turns_break_a_small_one_up_and_no_other_forms_for_a_yea
     for _ in 0..13 {
         let entries = quiet(&config, &mut gone);
         assert_eq!(entries.faction, None);
-        assert_eq!(sought_side(&gone, gone.period + 1), None);
+        assert_eq!(practice::sought_side(&gone, gone.period + 1), None);
     }
     let formed = quiet(&config, &mut gone).faction.expect("another forms");
     assert!(formed.formed);
@@ -305,11 +323,14 @@ fn two_wins_within_three_turns_break_a_small_one_up_and_no_other_forms_for_a_yea
 
 #[test]
 fn a_dozen_left_hold_it_together() {
-    let config = config();
+    let config = faction::config();
     let mut book = recruiting(&[(1, 40)], 5);
     book.lost = vec![3];
     let state = with_cadre(4, book);
-    assert_eq!(faction_chance(&config, &state, 5), FactionChance::Thins);
+    assert_eq!(
+        practice::faction_chance(&config, &state, 5),
+        FactionChance::Thins
+    );
     let (next, _) = going(&config, &state, FactionAttackEnd::Beaten);
     let book = next.faction.expect("it stands");
     assert_eq!((book.folded, book.lost), (None, vec![3, 5]));
@@ -319,7 +340,7 @@ fn a_dozen_left_hold_it_together() {
     book.lost = vec![3];
     let state = with_cadre(4, book);
     assert_eq!(
-        faction_chance(&config, &state, 5),
+        practice::faction_chance(&config, &state, 5),
         FactionChance::MayBreakUp { under: 12 }
     );
 }
@@ -327,7 +348,7 @@ fn a_dozen_left_hold_it_together() {
 #[test]
 fn what_breaks_it_up_is_the_campaigns_to_set() {
     let with = |losses, within, under, gone| {
-        let mut config = config();
+        let mut config = faction::config();
         let rule = &mut config.faction.as_mut().expect("a faction").break_up;
         rule.losses = losses;
         rule.within_periods = within;
@@ -357,6 +378,6 @@ fn what_breaks_it_up_is_the_campaigns_to_set() {
         (2, 3, 53, false),
     ] {
         let config = with(losses, within, 12, gone);
-        assert_eq!(validate_organizer_config(&config).is_ok(), sound);
+        assert_eq!(practice::validate_organizer_config(&config).is_ok(), sound);
     }
 }

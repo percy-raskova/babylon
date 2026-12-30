@@ -5,7 +5,8 @@
 //!
 //! `cargo test -p babylon-persistence --test national_newcomer_play -- --ignored --nocapture`, with
 //! `BABYLON_TICK_PERIODS` periods, `PLAY_ODDS` the least chance in a hundred it fights at, `PLAY_FIGHT_FROM`, and `PLAY_SITE` the start of the
-//! identity of the one workplace it organizes at. `PLAY_AID` has it give local aid every that many periods. When the
+//! identity of the one workplace it organizes at. `PLAY_AID` has it give local aid every that many periods, counted
+//! from `PLAY_AID_FROM`, and `PLAY_LEAVE` has it leave the militia alone when it comes. When the
 //! militia comes (ADR481) it does what the warning offers: it meets them where its guess of the odds is good enough, and
 //! keeps to its routine where it is not. Once one more win breaks the militia up, it goes and finishes it (ADR507).
 //! `PLAY_BRAWL` has it fight every period from that one on, the militia where there is somebody of it to find and the State
@@ -360,11 +361,11 @@ impl Player {
     fn wishes(&mut self, live: &Live, view: &OrganizerView) -> Vec<Wish> {
         let mut wishes = Vec::new();
         let brawls = env::<u64>("PLAY_BRAWL").is_some_and(|from| view.period + 1 >= from);
-        if view
+        let comes = view
             .faction
             .as_ref()
-            .is_some_and(|notice| notice.coming.is_some())
-        {
+            .is_some_and(|notice| notice.coming.is_some());
+        if comes && env::<u64>("PLAY_LEAVE").is_none() {
             wishes.extend(self.meet(live, view).map(|choice| (choice, MILITIA)));
             wishes.push((
                 OrganizerChoice::Hold,
@@ -381,7 +382,12 @@ impl Player {
         if brawls {
             wishes.extend(self.meet(live, view).map(|choice| (choice, BRAWL)));
         }
-        if env::<u64>("PLAY_AID").is_some_and(|every| view.period.is_multiple_of(every)) {
+        let from = env::<u64>("PLAY_AID_FROM").unwrap_or(0);
+        let since = view.period.checked_sub(from);
+        if env::<u64>("PLAY_AID")
+            .zip(since)
+            .is_some_and(|(every, since)| since.is_multiple_of(every))
+        {
             wishes.push((OrganizerChoice::LocalAid, "local aid"));
         }
         if !self.heard {
@@ -459,9 +465,9 @@ impl Player {
         if !brawls && faction.chance == FactionChance::Thins {
             return None;
         }
-        let mut side = offer.state.clone();
-        side.faction = Some(faction);
-        let (odds, engagement) = best_hand(&offer, &side, held_the_street)?;
+        let mut table = offer.state.clone();
+        table.faction = Some(faction);
+        let (odds, engagement) = best_hand(&offer, &table, held_the_street)?;
         self.odds = odds;
         (odds >= env("PLAY_ODDS").unwrap_or(20))
             .then_some((OrganizerChoice::Engage(engagement), FINISH))
@@ -676,6 +682,14 @@ fn fight_lines(live: &Live, view: &OrganizerView) -> Vec<String> {
     lines
 }
 
+/// Keep the organizer's view of the period in `PLAY_VIEWS`, where the game names a folder.
+fn keep_view(view: &OrganizerView, period: u64) {
+    if let Some(folder) = env::<String>("PLAY_VIEWS") {
+        let text = serde_json::to_string(view).expect("the view as text");
+        std::fs::write(format!("{folder}/{period}.json"), text).expect("the view is written");
+    }
+}
+
 /// The game's sources. `PLAY_HIRE` leaves out what employers go by: `alike` all of it, `nation` the record and
 /// `record` the nation (ADR482).
 fn game_input() -> EconomicCatalogInput {
@@ -819,10 +833,7 @@ fn a_newcomer_plays_the_first_year() {
         for line in fight_lines(&live, &after) {
             say(&line);
         }
-        if let Some(folder) = env::<String>("PLAY_VIEWS") {
-            let text = serde_json::to_string(&after).expect("the view as text");
-            std::fs::write(format!("{folder}/{period}.json"), text).expect("the view is written");
-        }
+        keep_view(&after, period);
         say(&format!("JOBS {period}: {at_work} at work in the counties"));
         for line in hiring_lines(&live) {
             say(&line);

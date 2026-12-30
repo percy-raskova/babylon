@@ -701,9 +701,8 @@ pub(super) struct RawPace {
 
 impl RawPace {
     /// The value of a row that only some scenarios need, refused where this one needs it and it isn't there.
-    pub(super) fn of(row: &Option<RawTuned>, key: &str) -> Result<u64, Error> {
-        row.as_ref()
-            .ok_or_else(|| Error::Profile(format!("pace.{key}")))?
+    pub(super) fn of(row: Option<&RawTuned>, key: &str) -> Result<u64, Error> {
+        row.ok_or_else(|| Error::Profile(format!("pace.{key}")))?
             .read(key)
             .map(u64::from)
     }

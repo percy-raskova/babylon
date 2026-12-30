@@ -260,9 +260,7 @@ pub(super) fn refusal(value: OrganizerRefusal) -> &'static str {
         }
         OrganizerRefusal::AidBrokenUp
         | OrganizerRefusal::OrganizerHurt
-        | OrganizerRefusal::FactionOffTheStreet => {
-            super::militia::refusal_words(value)
-        }
+        | OrganizerRefusal::FactionOffTheStreet => super::militia::refusal_words(value),
         OrganizerRefusal::NoStrikeCalled => "There's no strike to call off.",
         OrganizerRefusal::TenantsUnavailable
         | OrganizerRefusal::NotACountyLandlord

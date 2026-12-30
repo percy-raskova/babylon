@@ -965,6 +965,23 @@ mod tests {
         );
     }
 
+    /// Beating the militia is a fight like any other to City PD, and the table says what it brings before we pick one.
+    #[test]
+    fn the_table_says_a_fight_with_the_militia_goes_on_file() {
+        use babylon_practice_contract::{EngagementFaction, FactionChance, FactionTarget};
+        let mut offer = offer();
+        offer.state.faction = Some(EngagementFaction {
+            target: FactionTarget::Sought,
+            program_pays: false,
+            chance: FactionChance::Thins,
+            crews: Vec::new(),
+        });
+        assert_eq!(
+            file_words(&offer),
+            ["It is a street fight all the same, and it goes on our police file. For a year it brings officers from outside the city to our fights with the State."]
+        );
+    }
+
     /// Police paid for a part of their hours come to that part of the fights, and the table says so before we load a hand.
     #[test]
     fn the_table_says_how_often_unpaid_police_stay_away() {

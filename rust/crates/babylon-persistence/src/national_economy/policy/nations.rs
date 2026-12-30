@@ -113,22 +113,25 @@ fn militia_terms(pace: Option<&RawPace>) -> Result<OrganizerFactionTerms, Error>
     let pace = pace.ok_or_else(|| Error::Profile("nations.militia without pace".to_owned()))?;
     let terms = OrganizerFactionTerms {
         kind: FactionKind::FascistVehicle,
-        beaten_leave_one_in: RawPace::of(&pace.militia_leaves_one_in, "militia_leaves_one_in")?,
-        beaten_out_periods: RawPace::of(&pace.militia_out_periods, "militia_out_periods")?,
+        beaten_leave_one_in: RawPace::of(
+            pace.militia_leaves_one_in.as_ref(),
+            "militia_leaves_one_in",
+        )?,
+        beaten_out_periods: RawPace::of(pace.militia_out_periods.as_ref(), "militia_out_periods")?,
         break_up: FactionBreakUp {
             losses: RawPace::of(
-                &pace.militia_breaks_up_at_losses,
+                pace.militia_breaks_up_at_losses.as_ref(),
                 "militia_breaks_up_at_losses",
             )?,
             within_periods: RawPace::of(
-                &pace.militia_breaks_up_within_periods,
+                pace.militia_breaks_up_within_periods.as_ref(),
                 "militia_breaks_up_within_periods",
             )?,
             under_people: RawPace::of(
-                &pace.militia_breaks_up_under_people,
+                pace.militia_breaks_up_under_people.as_ref(),
                 "militia_breaks_up_under_people",
             )?,
-            gone_periods: RawPace::of(&pace.militia_gone_periods, "militia_gone_periods")?,
+            gone_periods: RawPace::of(pace.militia_gone_periods.as_ref(), "militia_gone_periods")?,
         },
     };
     if terms.sound() {
@@ -240,6 +243,8 @@ impl RawNations {
 
 #[cfg(test)]
 mod tests {
+    use std::fmt::Write as _;
+
     use super::*;
 
     const TABLE: &str = r#"
@@ -283,15 +288,12 @@ nation = [
             ("militia_breaks_up_under_people", 12),
             ("militia_gone_periods", 13),
         ];
-        let text: String = rows
-            .iter()
-            .map(|(name, usual)| {
-                let value = if *name == key { value } else { *usual };
-                format!(
-                    "[{name}]\nvalue = {value}\nunit = \"u\"\ntarget = \"t\"\nreason = \"r\"\nrecord = \"d\"\n"
-                )
-            })
-            .collect();
+        let mut text = String::new();
+        for (name, usual) in rows {
+            let value = if name == key { value } else { usual };
+            let row = "unit = \"u\"\ntarget = \"t\"\nreason = \"r\"\nrecord = \"d\"\n";
+            writeln!(text, "[{name}]\nvalue = {value}\n{row}").expect("text takes a line");
+        }
         toml::from_str(&text).expect("the rows are whole")
     }
 

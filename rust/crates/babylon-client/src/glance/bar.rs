@@ -7,6 +7,7 @@ use bevy::input_focus::tab_navigation::TabGroup;
 use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
 
+use super::named;
 use super::owner::{self, Owner};
 use super::reading::{Said, Sources, Stop};
 use crate::atlas::CountyAtlas;
@@ -16,10 +17,11 @@ use crate::decision_surface::SurfaceId;
 use crate::kit_surface::KitSurface;
 use crate::map::UsState;
 use crate::market::{Current, MarketCommand};
-use crate::navigation::{Navigate, Navigation, Screen, WorldLive};
+use crate::navigation::{Navigate, Navigation, Screen};
 use crate::observer::ObserverSession;
 use crate::observer_io::ObserverSet;
 use crate::observer_ui::{ObserverCommand, ObserverFrame};
+use crate::organizer::{OrganizerClient, OurCounty};
 use crate::production::ProductionCommand;
 use crate::selection::Selection;
 use crate::turn_money::{self, TurnMoney};
@@ -57,12 +59,15 @@ impl Plugin for GlancePlugin {
             .add_message::<ProductionCommand>()
             .add_message::<MarketCommand>()
             .add_message::<CirculationCommand>()
+            .add_observer(named::pick)
+            .add_observer(named::press_by_key)
             .add_systems(OnEnter(Screen::InGame), lay)
             .add_systems(
                 Update,
-                (write, light)
+                // Under an open page as well: a name on the page picks.
+                (write, light, named::light)
                     .in_set(ObserverSet::Paint)
-                    .run_if(in_state(WorldLive)),
+                    .run_if(in_state(Screen::InGame)),
             );
     }
 }
@@ -138,6 +143,7 @@ struct Readings<'w> {
     owner: Res<'w, Owner>,
     money: Res<'w, TurnMoney>,
     classes: Res<'w, ClassGraphReading>,
+    organizer: Option<Res<'w, OrganizerClient>>,
     position: Navigation<'w>,
 }
 
@@ -157,6 +163,10 @@ impl Readings<'_> {
             owner: &self.owner,
             money: &self.money,
             classes: &self.classes,
+            ours: self
+                .organizer
+                .as_deref()
+                .and_then(|client| OurCounty::of(client, session)),
         })
     }
 
@@ -166,6 +176,10 @@ impl Readings<'_> {
             || self.owner.is_changed()
             || self.money.is_changed()
             || self.classes.is_changed()
+            || self
+                .organizer
+                .as_ref()
+                .is_some_and(DetectChanges::is_changed)
             || self.position.is_changed()
             || self.session.as_ref().is_some_and(DetectChanges::is_changed)
             || self.frame.as_ref().is_some_and(DetectChanges::is_changed)

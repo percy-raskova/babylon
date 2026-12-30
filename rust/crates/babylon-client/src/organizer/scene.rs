@@ -251,13 +251,13 @@ impl OrganizerScene {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use babylon_persistence::runtime_session::{
         OrganizerBodyDisclosure, OrganizerPauseReason, OrganizerStandingWork, OrganizerView,
     };
 
-    fn view() -> OrganizerView {
+    pub(crate) fn view() -> OrganizerView {
         OrganizerView {
             doctrine: None,
             meeting: None,

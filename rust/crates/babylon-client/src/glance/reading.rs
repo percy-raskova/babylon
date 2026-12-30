@@ -9,7 +9,7 @@ use babylon_kernel::economic_location::EconomicLocation;
 use babylon_kernel::geography::CountyGeoid;
 use babylon_persistence::money_journal::{CompanyPlant, ShareLineKind, ShareQuote};
 use babylon_persistence::observer_reader::{ClassNode, ObserverEconomySnapshot};
-use babylon_persistence::production_observation::ProductionSite;
+use babylon_persistence::production_observation::{ProductionLaborCompensation, ProductionSite};
 
 use super::owner::{Known, Owner};
 use crate::atlas::CountyAtlas;
@@ -20,6 +20,7 @@ use crate::map_economy_lens::{self, MapLens, WorkforceMetric};
 use crate::market::words::{self, Moved};
 use crate::market::Current;
 use crate::navigation::{Perspective, Workspace};
+use crate::organizer::{KnownWorkplace, OurCounty};
 use crate::production;
 use crate::selection::Selection;
 use crate::turn_money::TurnMoney;
@@ -107,6 +108,8 @@ pub(super) struct Sources<'a> {
     pub(super) owner: &'a Owner,
     pub(super) money: &'a TurnMoney,
     pub(super) classes: &'a ClassGraphReading,
+    /// What the organization knows of its county's workplaces.
+    pub(super) ours: Option<OurCounty<'a>>,
 }
 
 /// The county as an end of a payment.
@@ -141,18 +144,27 @@ impl<'a> Sources<'a> {
         self.sites()?.iter().find(|site| site.id == id)
     }
 
+    /// The picked workplace as the organization knows it, in its own view.
+    fn known(self) -> Option<KnownWorkplace> {
+        self.ours
+            .filter(|_| !self.full())?
+            .workplace(self.selection.site()?)
+    }
+
     fn county_name(self, county: CountyGeoid) -> String {
         self.atlas
             .and_then(|atlas| atlas.county(atlas.index_of_fips(county.as_str())?))
             .map_or_else(|| county.to_string(), |county| county.name.to_owned())
     }
 
-    /// The company the bar tells of: the owner of the picked plant, else the one the player follows.
+    /// The company the bar tells of: the owner of the picked plant, or the one the player follows where no plant is
+    /// picked. The followed one is never told as the owner of a plant.
     pub(super) fn line(self) -> Option<ShareLineKind> {
-        self.owner
-            .company()
-            .map(|company| company.line)
-            .or_else(|| self.selection.company())
+        let owner = self.owner.company().map(|company| company.line);
+        match self.selection.site() {
+            Some(_) => owner,
+            None => owner.or_else(|| self.selection.company()),
+        }
     }
 
     /// What the market has of that company in the turn on screen.
@@ -186,10 +198,11 @@ impl<'a> Sources<'a> {
             .county()
             .map(|county| self.county_name(county));
         if self.selection.site().is_some() {
-            return Said::number(match (self.site(), place) {
-                (Some(site), _) => production::site_subject(site),
-                (None, Some(place)) => format!("A workplace in {place}"),
-                (None, None) => "A workplace abroad".to_owned(),
+            return Said::number(match (self.site(), self.known(), place) {
+                (Some(site), _, _) => production::site_subject(site),
+                (None, Some(known), _) => known.name,
+                (None, None, Some(place)) => format!("A workplace in {place}"),
+                (None, None, None) => "A workplace abroad".to_owned(),
             });
         }
         let company = self.quote().map(words::name);
@@ -259,6 +272,10 @@ impl<'a> Sources<'a> {
         }
         if self.selection.site().is_none() && self.selection.company().is_some() {
             return Said::why(self.no_plants());
+        }
+        if let Some(at_work) = self.known().and_then(|known| known.at_work) {
+            let people = human_numbers::grouped(u128::from(at_work));
+            return Said::number(format!("{people} at work there"));
         }
         match self.selection.county() {
             Some(county) => self.at_work(county),
@@ -366,8 +383,11 @@ impl<'a> Sources<'a> {
         Said::number(counted(count, ["workplace", "workplaces"]))
     }
 
-    /// The people on the rolls of a workplace that no company holds.
+    /// The people on the rolls of a workplace that no company holds. In the organization's view, who of ours is there.
     fn crew(self, site: &str) -> Said {
+        if let Some(known) = self.known() {
+            return Said::number(known.ours);
+        }
         let production = self
             .snapshot
             .and_then(|snapshot| snapshot.production.as_ref());
@@ -389,16 +409,51 @@ impl<'a> Sources<'a> {
         Said::number(format!("{} at work", human_numbers::grouped(people)))
     }
 
+    /// What an hour's work is paid at a workplace that has no books of a company.
+    fn pay_at(self, site: &str) -> Said {
+        let say = |rate| Said::number(format!("pays {} an hour", human_numbers::money(rate)));
+        if !self.full() {
+            let pays = self.known().and_then(|known| known.pays);
+            return pays.map_or_else(|| Said::why(NOT_KNOWN), say);
+        }
+        let production = self
+            .snapshot
+            .and_then(|snapshot| snapshot.production.as_ref());
+        let Some(production) = production else {
+            return self.not_counted();
+        };
+        let crews = production
+            .staffing_accounts
+            .iter()
+            .filter(|account| account.site_id == site)
+            .flat_map(|account| &account.members);
+        let (mut paid, mut people) = (0_i128, 0_i128);
+        for crew in crews {
+            if let Some(ProductionLaborCompensation::Wage { hourly_micro_units }) =
+                crew.compensation
+            {
+                let employed = i128::from(crew.employed);
+                paid = paid.saturating_add(hourly_micro_units.saturating_mul(employed));
+                people += employed;
+            }
+        }
+        match paid.checked_div(people) {
+            Some(rate) => say(rate),
+            None => Said::why("pays no wage"),
+        }
+    }
+
     /// What the plant made, what the company paid its owners, or what the county's money came to.
     fn money_says(self) -> Said {
         if let Some(plant) = self.plant() {
             let (made, profit) = by_sign(plant.profit, ["made", "lost"]);
             return Said::number(format!("{made} {profit}"));
         }
-        if self.selection.site().is_none() {
-            if let Some(turn) = self.quote().and_then(|quote| quote.turn) {
-                return Said::number(format!("paid its owners {}", words::dollars(turn.paid_out)));
-            }
+        if let Some(site) = self.selection.site() {
+            return self.pay_at(site);
+        }
+        if let Some(turn) = self.quote().and_then(|quote| quote.turn) {
+            return Said::number(format!("paid its owners {}", words::dollars(turn.paid_out)));
         }
         if !self.full() {
             return self.public_total(
@@ -456,12 +511,17 @@ mod tests {
     use babylon_persistence::observer_reader::{
         ClassOrientation, ClassRelation, ObserverVisibility, PublicClassGraph,
     };
+    use babylon_persistence::runtime_session::{OrganizerView, PeopleThere};
+    use babylon_practice_contract::{
+        OrganizerCountyWorkplace, OrganizerPayCut, OrganizerPayCuts, OrganizerStrikeTerms,
+    };
 
     use super::super::owner::{Asked, Company};
     use super::*;
     use crate::circulation::support as payments;
     use crate::class_graph::read::ClassGraphKey;
     use crate::market::support as prices;
+    use crate::organizer;
     use crate::selection::support as counties;
     use crate::turn_money::Refusal;
     use crate::turn_on_screen::TurnOnScreen;
@@ -479,6 +539,8 @@ mod tests {
         owner: Owner,
         money: TurnMoney,
         classes: ClassGraphReading,
+        /// The organization, and the people at each workplace of its county.
+        ours: Option<(OrganizerView, Vec<PeopleThere>)>,
     }
 
     fn class(relation: ClassRelation, given: u64, worth: u64, rent: u64) -> ClassNode {
@@ -570,6 +632,7 @@ mod tests {
                 owner: Owner::default(),
                 money: TurnMoney::read(None, Ok(payments::money())),
                 classes: ClassGraphReading::of(key(), Ok(wayne())),
+                ours: None,
             }
         }
 
@@ -594,6 +657,10 @@ mod tests {
                 owner: &self.owner,
                 money: &self.money,
                 classes: &self.classes,
+                ours: self
+                    .ours
+                    .as_ref()
+                    .map(|(view, people)| OurCounty::over(view, people)),
             }
         }
 
@@ -691,7 +758,7 @@ mod tests {
         turn.owner = Owner::read(Asked::Plant(PLANT), Ok(None));
         assert_eq!(
             turn.says()[1..5],
-            ["no company", NOT_COUNTED, "no crew", "$3bn more came in"].map(str::to_owned)
+            ["no company", NOT_COUNTED, "no crew", "pays no wage"].map(str::to_owned)
         );
     }
 
@@ -758,6 +825,61 @@ mod tests {
             turn.selection.stand_in(elsewhere);
             assert_eq!(turn.says()[3..5], [NOT_KNOWN; 2].map(str::to_owned));
         }
+    }
+
+    #[test]
+    fn a_workplace_that_the_organization_may_organize_at_is_told_as_it_knows_it() {
+        let workplace = OrganizerStrikeTerms {
+            site_id: PLANT,
+            unit_id: [1; 32],
+        };
+        let mut view = organizer::new_organization();
+        view.county_workplaces = vec![OrganizerCountyWorkplace {
+            workplace,
+            label: "Wayne County: Steel (private)".to_owned(),
+        }];
+        let people = vec![PeopleThere {
+            workplace,
+            at_work: 4_100,
+            left_out: 0,
+            met: 0,
+            came_over: 0,
+        }];
+        let mut turn = Turn::known();
+        turn.ours = Some((view, people));
+        // The player follows a company, which is not told as the owner of the workplace.
+        turn.selection.pick_company(Some(BREAD));
+        turn.selection.stand_in(Some(read::wayne()));
+        turn.selection.pick_here(&"07".repeat(32));
+        assert_eq!(
+            turn.says()[..5],
+            [
+                "Wayne County: Steel (private)",
+                "owner not known to us",
+                "4,100 at work there",
+                "not looked into yet",
+                NOT_KNOWN,
+            ]
+        );
+        // A cut in pay is in the papers.
+        let (view, _) = turn.ours.as_mut().expect("the organization");
+        view.pay_cuts = Some(OrganizerPayCuts {
+            county: vec![OrganizerPayCut {
+                workplace,
+                workers: 4_100,
+                old_rate_micros_per_hour: 30_000_000,
+                new_rate_micros_per_hour: 28_500_000,
+                opening_rate_micros_per_hour: 30_000_000,
+            }],
+            ..OrganizerPayCuts::default()
+        });
+        assert_eq!(turn.says()[4], "pays $28.50 an hour");
+        // Another workplace stays unnamed, and the full view tells the plant's own books.
+        turn.selection.pick_here(&"08".repeat(32));
+        assert_eq!(turn.says()[0], "A workplace in 26163");
+        turn.view = Perspective::FullObserver;
+        turn.selection.pick_here(&"07".repeat(32));
+        assert_eq!(turn.says()[0], "A workplace in 26163");
     }
 
     #[test]

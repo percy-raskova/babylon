@@ -111,6 +111,8 @@ impl Current {
         match (&self.key, &self.result) {
             (_, Some(Ok(_))) => None,
             (_, Some(Err(refusal))) => Some(refusal.words()),
+            // The other view asks again for the same prices.
+            (Some(key), None) if shown == Some(key.context.tick) => None,
             (Some(key), None) => Some(match (shown, self.unwritten) {
                 (Some(period), _) => format!(
                     "The prices of period {} are being written down. These are period {period}'s.",
@@ -413,6 +415,11 @@ mod tests {
         );
         current.result = Some(Ok(support::market()));
         assert_eq!(current.reading().map(|(period, _)| period), Some(5));
+        // The other view asks again for the prices that show.
+        current.turn_to(&next.context, Some(next.clone()), None);
+        current.result = None;
+        current.last = Some((next.clone(), support::market()));
+        assert_eq!(current.words(), None);
         // Going back to an earlier period, or to another game, keeps nothing.
         let earlier = TurnOnScreen::at(3);
         current.turn_to(&earlier.context, Some(earlier.clone()), None);

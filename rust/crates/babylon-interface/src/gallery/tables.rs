@@ -1,12 +1,12 @@
-//! The `tables` page: a table with rows to press, and a figure over time.
+//! The `tables` page: a table with rows to press, a name to press, and a figure over time.
 
 use bevy::input_focus::tab_navigation::TabGroup;
 use bevy::prelude::{Commands, Entity, Node, UiRect, Val};
 
 use super::shared;
-use crate::kit::{card_table, columns, plate, table_row};
+use crate::kit::{card_table, columns, link, plate, table_row};
 use crate::kit::{BodyPadding, CellRoom, Column, PartState, PlateSpec, RowChosen, TableCell};
-use crate::theme::{themed, ColorToken, InterfaceFonts, Theme, TypeStyle};
+use crate::theme::{text, themed, ColorToken, InterfaceFonts, Theme, TypeStyle};
 
 /// Rows of the example table: a good, its price and what moved it.
 const ROWS: [(&str, &str, &str); 4] = [
@@ -55,6 +55,18 @@ pub(super) fn spawn(commands: &mut Commands, theme: Theme, fonts: &InterfaceFont
         commands.entity(table.body).add_child(slots.root);
     }
     let chart = plate::plate(commands, &theme, fonts, titled("Coal so far"));
+    let owner = text::text(
+        &theme,
+        fonts,
+        TypeStyle::Body,
+        ColorToken::Ink,
+        "The mine at Harlan",
+    );
+    let owner = commands
+        .spawn(owner)
+        .insert(link::link(ColorToken::Ink, ColorToken::Gold))
+        .id();
+    commands.entity(chart.body).add_child(owner);
     let bars: Vec<Column> = [0.4_f32, 0.5, 0.45, 0.6, 0.72, 0.7, 0.9]
         .into_iter()
         .map(|height| Column {
@@ -97,7 +109,7 @@ mod tests {
     use super::super::test_support;
     use super::super::GalleryPage;
     use super::ROWS;
-    use crate::kit::{Columns, RowChosen, TableRow};
+    use crate::kit::{Columns, Link, RowChosen, TableRow};
     use crate::theme::Theme;
 
     #[test]
@@ -107,6 +119,7 @@ mod tests {
             assert_eq!(test_support::count::<TableRow>(&mut app), ROWS.len());
             assert_eq!(test_support::count::<RowChosen>(&mut app), 1);
             assert_eq!(test_support::count::<Columns>(&mut app), 1);
+            assert_eq!(test_support::count::<Link>(&mut app), 1);
         }
     }
 }

@@ -2,10 +2,10 @@
 
 use super::amount_editor::{self, AmountField};
 use super::navigation::OrganizerFocus;
-use super::{board, workspace, workspace_copy as copy};
+use super::{board, workspace, workspace_copy as copy, OurCounty};
 use crate::class_graph::read;
 use crate::class_graph::read::ClassGraphReading;
-use crate::selection::Selection;
+use crate::selection::{Selection, Thing};
 use crate::visit_history::position::NavigationFocus;
 use crate::visit_history::position::ReadingRegion;
 use crate::visit_history::NavigationHistory;
@@ -1917,6 +1917,12 @@ fn select_subject(
         Some(read::wayne())
     };
     selected.stand_in(county);
+    if let OrganizerSubject::Workplace(_) = subject {
+        // The one workplace among our groups is our own.
+        if let Some(home) = OurCounty::of(client, session).and_then(OurCounty::home) {
+            selected.pick(Thing::Site(crate::dossier::hex_bytes(home)), county);
+        }
+    }
     if let Some(county) = county {
         commands.trigger(crate::observer_map3d::FrameOrganizerCounties(vec![county]));
     }

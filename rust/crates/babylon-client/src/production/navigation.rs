@@ -574,7 +574,15 @@ pub(super) fn invalidate_navigation(
         state.lifecycle_epoch(),
     );
     if scope.as_ref() != Some(&current) {
-        selected.let_go();
+        // The full view has every workplace that the organization knows. The organization doesn't have every one that
+        // the full view has, so the way back lets go.
+        let opened = scope.is_some_and(|(campaign, view, _)| {
+            campaign == current.0
+                && (view, current.1) == (Perspective::PlayerKnowledge, Perspective::FullObserver)
+        });
+        if !opened {
+            selected.let_go();
+        }
         navigation.selected_process = None;
         navigation.county_open = false;
         navigation.begun_in = None;

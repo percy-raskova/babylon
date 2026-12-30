@@ -3,6 +3,8 @@
 //! ours is refused, the full view adds the inputs and rules, and a forecast the view does not
 //! carry is not known and never zero.
 use super::super::super::{tests, ActionButton, OrganizerAction, TextPart};
+use crate::class_graph::read;
+use crate::glance::named::Names;
 use crate::navigation::{support, GodMode, Perspective};
 use crate::observer::ObserverSession;
 use crate::organizer::strike_cards::Prospect;
@@ -209,6 +211,18 @@ fn both() -> App {
         vec![ELSEWHERE],
         vec![losing(), winning()],
     )
+}
+
+#[test]
+fn every_name_on_the_strike_page_picks_its_workplace_ours_too() {
+    let mut app = both();
+    act(&mut app, SITES);
+    let world = app.world_mut();
+    let picked: Vec<Names> = world.query::<&Names>().iter(world).cloned().collect();
+    assert_eq!(picked.len(), 2);
+    for workplace in [OWN, ELSEWHERE] {
+        assert!(picked.contains(&Names::workplace(workplace.site_id, read::wayne())));
+    }
 }
 
 /// The app showing only what the player knows. The scene fixture leaves a request in flight

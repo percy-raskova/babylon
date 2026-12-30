@@ -51,6 +51,16 @@ ADR570_one_selection_holds_what_the_player_picked:
     organization's view the bar tells what is in the papers and the public
     totals of Wayne, and never where a company's plants stand or who owns a
     plant (UI-09).
+
+    S7. A NAME PICKS. A page of the organization keeps no way of its own to a
+    workplace. The workplace's name on a card is a link that picks it, and the
+    bar says what the organization knows of it: its name, the people at work
+    there, who of ours is among them and what an hour is paid. It never says
+    who owns the workplace. Our own workplace in the list of groups and places
+    is picked the same way.
+    A pick goes along into the full view. Back in the organization's view it is
+    let go, because the full view has workplaces that the organization doesn't
+    know.
   alternatives_rejected:
     - >-
       Messages from screen to screen when a pick changes: each new screen adds a
@@ -91,4 +101,6 @@ ADR570_one_selection_holds_what_the_player_picked:
     The client's tests, whose map fixtures now stand in counties by code. Tests
     of the selection itself, and one that picks a workplace in Production and
     finds it marked on the map. Tests of what the bar says of a company, a plant,
-    a county and nothing, in both views, and of where each press goes.
+    a county and nothing, in both views, and of where each press goes. Tests of
+    the names on both pages, of what the bar says of a workplace that the
+    organization knows, and of the pick that goes along into the full view.

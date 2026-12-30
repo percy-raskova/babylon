@@ -4,9 +4,11 @@
 //! every workspace. A press on a number goes to its screen, at the same thing.
 //!
 //! `owner` brings the company a picked plant belongs to and that company's plants. `reading` makes the words out of
-//! what the screens themselves have read, with no system in it. `bar` lays the bar and takes the presses.
+//! what the screens themselves have read, with no system in it. `bar` lays the bar and takes the presses. `named` makes
+//! a name on any page pick what it names.
 
 mod bar;
+pub(crate) mod named;
 mod owner;
 mod reading;
 

@@ -108,7 +108,7 @@ enum Shown {
 }
 
 /// The last period the organization investigated `workplace`, if it has.
-fn investigated(view: &OrganizerView, workplace: OrganizerStrikeTerms) -> Option<u64> {
+pub(super) fn investigated(view: &OrganizerView, workplace: OrganizerStrikeTerms) -> Option<u64> {
     view.investigated_workplaces
         .iter()
         .find(|row| row.workplace == workplace)
@@ -227,6 +227,15 @@ pub(super) fn known_win(view: &OrganizerView) -> Option<String> {
 /// Whether the known view may show what a call at `workplace` would do (ADR360 R7).
 fn forecast_is_known(view: &OrganizerView, workplace: OrganizerStrikeTerms) -> bool {
     investigated(view, workplace).is_some() || view.other_strike_workplaces.contains(&workplace)
+}
+
+/// What `workplace` pays an hour, where we know it: by the forecast there, or by a cut in the papers.
+pub(super) fn pays(view: &OrganizerView, workplace: OrganizerStrikeTerms) -> Option<i128> {
+    let known = super::pay_cuts::is_own(view, workplace) || forecast_is_known(view, workplace);
+    forecast_at(view, workplace)
+        .filter(|_| known)
+        .map(|row| row.rate_micros_per_hour)
+        .or_else(|| super::pay_cuts::cut_to(view, workplace))
 }
 
 /// How many of our member households work at a place, in one sentence.

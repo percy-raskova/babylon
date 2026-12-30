@@ -1309,6 +1309,13 @@ fn opening_focus_uses_current_capability_and_preserves_selection() {
     // a site while the player capability is still loading.
     app.update();
     assert!(app.world().resource::<Selection>().site().is_none());
+    // What the organization picked stays picked in the full view, which has it too.
+    app.world_mut().resource_mut::<Selection>().pick_here("c");
+    app.world_mut()
+        .resource_mut::<ObserverSession>()
+        .set_perspective(Perspective::FullObserver);
+    app.update();
+    assert_eq!(app.world().resource::<Selection>().site(), Some("c"));
 }
 
 #[test]

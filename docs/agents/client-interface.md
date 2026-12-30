@@ -126,6 +126,10 @@ each screen. A new screen gets a `Stop` in `glance/reading.rs`: its name, its wo
 a plant, a company, a county and nothing. Take the number out of the reading that the screen draws, and give
 words where there is none. Whatever stands at the foot of a workspace rises by `glance::RISE` to leave it its line.
 
+A name on a page that stands for a thing in the game picks it: put `glance::named::on_paper` on the text node of the
+name. It is the kit's `link`, and it stays lit while its thing is picked. A page adds no button that leads to
+another screen: the bar does that.
+
 A subject kind is retained or live (ADR354), and `ArchiveSubjectKind::retained` says which. The
 Archive stores a page for a retained kind: county, place, workplace and organization. It stores
 nothing for a live kind: agency, stoppage and class. A live subject has the same identity type. Its
@@ -197,7 +201,7 @@ and the play palette outside one (UI-09). It runs after `NavigationSet::AfterIns
 
 **Kit.** A widget is a function that spawns its entities and returns the root or its named
 slots. These widgets exist: plate, card, well, HUD bar, view badge, chip, key, key hints,
-missing state, ramp rule, menu list, menu dialog and statement dialog. The key uses Bevy's
+missing state, ramp rule, menu list, menu dialog, statement dialog and link, which is a name that can be pressed. The key uses Bevy's
 headless button and has five looks: rest, hover, pressed, focus and disabled. Add
 `InterfaceThemePlugin` and then `KitPlugin`, after `DefaultPlugins`. The kit reads
 `ButtonInput<KeyCode>`, so Bevy's input plugin must be present.

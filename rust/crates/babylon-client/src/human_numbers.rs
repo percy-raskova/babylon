@@ -64,26 +64,37 @@ pub(crate) fn currency_to_dollar(micros: i128) -> String {
 /// Display common-currency micros for a glance: whole units under a million, and past it millions or billions to
 /// one decimal place, rounded half away from zero.
 pub(crate) fn currency_at_a_glance(micros: i128) -> String {
+    let sign = if micros < 0 { "-" } else { "" };
+    past_a_million(micros.unsigned_abs())
+        .map_or_else(|| currency_to_dollar(micros), |sum| format!("{sign}${sum}"))
+}
+
+/// Display micro-hours for a glance, rounded as [`currency_at_a_glance`] rounds a sum.
+pub(crate) fn hours_at_a_glance(micro_hours: u128) -> String {
+    let hours = past_a_million(micro_hours).unwrap_or_else(|| micro_hours_to_hour(micro_hours));
+    format!("{hours} hours")
+}
+
+/// An amount in micros of its unit, in millions or billions to one decimal place. None under a million.
+fn past_a_million(amount: u128) -> Option<String> {
     const UNIT: u128 = 1_000_000;
-    let amount = micros.unsigned_abs();
     // Past the million, a sum that would round up to a thousand of them is already told in billions.
     let (scale, word) = if amount >= 999_950_000 * UNIT {
         (1_000_000_000 * UNIT, "billion")
     } else if amount >= 1_000_000 * UNIT {
         (1_000_000 * UNIT, "million")
     } else {
-        return currency_to_dollar(micros);
+        return None;
     };
     let tenth = scale / 10;
     // A u128 divided by 10^11 at least, plus one, cannot overflow.
     let tenths = amount / tenth + u128::from(amount % tenth >= tenth / 2);
-    let sign = if micros < 0 { "-" } else { "" };
     let (whole, part) = (grouped(tenths / 10), tenths % 10);
-    if part == 0 {
-        format!("{sign}${whole} {word}")
+    Some(if part == 0 {
+        format!("{whole} {word}")
     } else {
-        format!("{sign}${whole}.{part} {word}")
-    }
+        format!("{whole}.{part} {word}")
+    })
 }
 
 /// Micro-hours as an exact decimal of hours, trailing zeros dropped, the whole hours grouped:
@@ -123,6 +134,11 @@ mod tests {
         assert_eq!(money(91_102_923_453_438), "$91.1 million");
         assert_eq!(money(-2_500_000_000_000_000), "-$2.5 billion");
         assert_eq!(money(0), "$0.00");
+        assert_eq!(
+            hours_at_a_glance(592_300_000_000_000_000),
+            "592.3 billion hours"
+        );
+        assert_eq!(hours_at_a_glance(1_234_000_000), "1,234 hours");
         assert_eq!(money(-5_000), "-$0.005");
         let widest = "$170,141,183,460,469,231,731,687.3 billion";
         assert_eq!(money(i128::MAX), widest);

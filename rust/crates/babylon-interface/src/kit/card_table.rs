@@ -2,7 +2,7 @@
 
 use bevy::prelude::{
     children, AlignContent, AlignItems, AlignSelf, BackgroundColor, BorderColor, Bundle,
-    FlexDirection, FlexWrap, JustifyContent, Node, PositionType, UiRect, Val,
+    FlexDirection, FlexWrap, JustifyContent, Node, PositionType, Rect, UiRect, Val, Vec2,
 };
 use bevy::ui::Overflow;
 
@@ -128,6 +128,20 @@ pub fn headed(node: Node, inset: f32) -> Node {
         left: Val::Px(inset),
         top: Val::Px(inset),
         ..node
+    }
+}
+
+/// What covers `part` of a sheet that is `sheet` units wide and high, however large the sheet is shown.
+#[must_use]
+pub fn on_sheet(sheet: Vec2, part: Rect) -> Node {
+    let share = |length: f32, whole: f32| Val::Percent(length / whole * 100.0);
+    Node {
+        position_type: PositionType::Absolute,
+        left: share(part.min.x, sheet.x),
+        top: share(part.min.y, sheet.y),
+        width: share(part.width(), sheet.x),
+        height: share(part.height(), sheet.y),
+        ..Node::default()
     }
 }
 

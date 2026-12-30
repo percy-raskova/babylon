@@ -12,6 +12,7 @@ import io
 import subprocess
 
 import card_glyphs
+import card_head
 import card_prints
 import card_sheets
 import card_sounds
@@ -106,10 +107,14 @@ def glyphs() -> Image.Image:
 
 
 MADE_FROM = {
+    "disc.png": "design/bevy-assets/cards/card_head.py",
     "glyphs.png": "design/bevy-assets/cards/card_glyphs.py",
+    "head.png": "design/bevy-assets/cards/card_head.py",
+    "head-lit.png": "design/bevy-assets/cards/card_head.py",
     "prints.png": "design/bevy-assets/cards/card_prints.py",
     "strikes.png": "design/bevy-assets/cards/card_prints.py",
     "votes.png": "design/bevy-assets/cards/card_prints.py",
+    "teeth.png": "design/bevy-assets/cards/card_head.py",
 }
 
 
@@ -194,6 +199,10 @@ def main() -> None:
     card_sheets.plate().quantize(48, dither=Image.Dither.NONE).save(
         RUNTIME / "plate.png", optimize=True
     )
+    card_head.disc().save(RUNTIME / "disc.png", optimize=True)
+    card_head.engraving().save(RUNTIME / "head.png", optimize=True)
+    card_head.firelight().save(RUNTIME / "head-lit.png", optimize=True)
+    write(card_head.teeth(), "teeth.png", 64)
     card_sounds.main()
     (card_prints.REPOSITORY / "design/bevy-assets/cards/cards.toml").write_text(record())
 

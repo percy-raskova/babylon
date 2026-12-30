@@ -12,7 +12,7 @@ pub mod text;
 pub mod themed;
 
 pub use card_prints::{
-    CardBack, CardPrints, CardStock, Glyph, PrintedGlyph, PrintedStock, SheetLight,
+    CardBack, CardPrints, CardStock, Glyph, PrintedGlyph, PrintedStock, SheetLight, ToothPrint,
 };
 pub use cut_block::{draw_block, CutBlockSpec, Rise};
 pub use cut_frame::{

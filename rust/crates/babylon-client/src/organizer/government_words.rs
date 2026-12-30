@@ -702,6 +702,36 @@ pub(super) fn roll_call_words(record: &CountyRollCall, names: Names<'_>) -> Stri
     text
 }
 
+/// How the body voted on our bill, in the period it voted: the count, and whether the bill is law. None for another
+/// organization's bill, and once the vote is a period old.
+pub(super) fn vote_news(page: &CountyGovernmentPage) -> Option<String> {
+    let record = page
+        .roll_call
+        .as_ref()
+        .filter(|record| record.voted_period == page.period)?;
+    let call = &record.roll_call;
+    if page.organization != Some(call.mover) {
+        return None;
+    }
+    let (ayes, nays, from) = (call.ayes, call.nays, call.bill.effective.from);
+    Some(match (call.passed, call.vetoed, call.overridden) {
+        (false, _, _) => format!(
+            "THE COMMISSION VOTED DOWN OUR BILL, {ayes} to {nays}. {}",
+            why_not_law(call)
+        ),
+        (true, false, _) => format!(
+            "OUR BILL PASSED, {ayes} to {nays}. It is law from period {from}."
+        ),
+        (true, true, false) => format!(
+            "THE EXECUTIVE VETOED OUR BILL. It passed {ayes} to {nays}, and beating the veto takes {} votes.",
+            page.votes_to_override
+        ),
+        (true, true, true) => format!(
+            "OUR BILL PASSED OVER THE EXECUTIVE'S VETO, {ayes} to {nays}. It is law from period {from}."
+        ),
+    })
+}
+
 /// A motion that lapsed, and why.
 pub(super) fn lapsed_words(lapse: &CountyLapsedMotion, names: Names<'_>) -> String {
     format!(

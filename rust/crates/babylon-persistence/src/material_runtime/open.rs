@@ -3,9 +3,8 @@
 use super::{
     capture_identity, material_storage, runtime_checkpoint, CampaignId, CapturedMaterialFoundation,
     Config, DurableMaterialRuntime, FoundationReadSource, HypergraphStore, IdentifiedMaterialTick,
-    MaterialComponentIdentity, MaterialEnvelopeRead, MaterialReadAuthority, MaterialReplaySession,
-    MaterialRuntimeError, MaterialRuntimeFoundation, NoTls, StoredMaterialTick,
-    StoredTickReadSource,
+    MaterialComponentIdentity, MaterialReadAuthority, MaterialReplaySession, MaterialRuntimeError,
+    MaterialRuntimeFoundation, NoTls, StoredMaterialTick, StoredTickReadSource,
 };
 use crate::campaign_names::CampaignNames;
 use crate::history_checkpoint;
@@ -120,17 +119,14 @@ pub(super) fn restore<C>(
     let stored = if let Some(checkpoint) = captured.checkpoint {
         let scope = foundation.graph.stable_resolver().scenario_scope();
         let components = MaterialComponentIdentity::from_foundation(&foundation.graph_foundation);
-        Some(checkpoint.admit(
-            MaterialReadAuthority::cold(
-                scope,
-                digest,
-                &components,
-                &lookup,
-                foundation.material_catalog(),
-                foundation.graph.stable_resolver(),
-            ),
-            MaterialEnvelopeRead::CanonicalBytes,
-        )?)
+        Some(checkpoint.admit(MaterialReadAuthority::cold(
+            scope,
+            digest,
+            &components,
+            &lookup,
+            foundation.material_catalog(),
+            foundation.graph.stable_resolver(),
+        ))?)
     } else {
         None
     };

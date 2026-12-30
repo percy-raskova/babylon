@@ -808,6 +808,9 @@ impl ObserverEconomyReader {
             .read_only(true)
             .start()
             .map_err(|_| JournalError::Database)?;
+        // A period whose detail is gone is rebuilt from its receipts while this transaction waits.
+        tx.batch_execute(crate::observer_reader::MATERIAL_READ_TRANSACTION_OPTIONS)
+            .map_err(|_| JournalError::Database)?;
         let marker = tx.query_opt("SELECT movement_sha256,movement_count,detail_retained,source_identity_bytes,receipt_sha256 FROM public.v_observer_money_journal_period_v1 WHERE campaign_id=$1 AND resolve_tick=$2", &[campaign.as_uuid(), &tick]).map_err(|_| JournalError::Database)?.ok_or(JournalError::CoverageAbsent)?;
         let retained: bool = marker
             .try_get("detail_retained")

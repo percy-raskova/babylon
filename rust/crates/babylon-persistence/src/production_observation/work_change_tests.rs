@@ -186,12 +186,15 @@ fn the_country_reading_names_who_let_people_go_and_why() {
         vec![
             "1,800 at work at the open, 1,360 at the close (-24.4%): 10 hired where they were looking for work, 450 let go.",
             "Where work fell most: Manufacturing, 1,000 at work at the open, 600 at the close (-40.0%); Food, 500 at work at the open, 450 at the close (-10.0%).",
-            "Payroll failures 1. Hiring holds 1. Planned hours cut for next turn by recorded limit — inputs or stock 500. 1 workplace cut planned output or planned none with staff on hand. 1 workplace had at least one restocking order cut.",
+            "1 workplace couldn't pay everyone, and 1 can't hire before paying everyone.",
+            "Hours cut from next turn's hiring plans: 500 for want of inputs or stock.",
+            "1 workplace planned to make less, or nothing, with people on hand.",
+            "1 workplace had at least one order for supplies cut.",
             "Workplaces with the largest drops in employment:",
-            "  Wayne: mill (Manufacturing): 1,000 at work at the open, 600 at the close (-40.0%). Requests were 0 hours last turn and 96,000 this turn. Staffing used 96,000 hours (higher request, 160 hours per person). The target before transfers was 600 people. Could not pay all its people. Hiring blocked until it pays everyone. May employ at most 600. Restocking approval for steel covered 10 of 40 tonnes requested.",
-            "  Wayne: farm (Food): 500 at work at the open, 450 at the close (-10.0%). Requests were 0 hours last turn and 72,000 this turn. Staffing used 72,000 hours (higher request, 160 hours per person). The target before transfers was 450 people. Plans 6 batches after making 9. Sold 30, holds 70 against a buffer of 40.",
-            "Household shortages — bread, had 1,550 of 1,800 baskets wanted (1 household group short).",
-            "Cuts to restocking orders — steel, approved 10 of 40 tonnes wanted (1 order short).",
+            "  Wayne: mill (Manufacturing): 1,000 at work at the open, 600 at the close (-40.0%). It asked for 0 hours of work last turn and 96,000 this turn. It keeps people for the higher of the two, 96,000 hours at 160 a person: 600 people, before any changed workplaces. Could not pay all its people. Hiring blocked until it pays everyone. May employ at most 600. steel: 10 approved of the 40 it asked a supplier for.",
+            "  Wayne: farm (Food): 500 at work at the open, 450 at the close (-10.0%). It asked for 0 hours of work last turn and 72,000 this turn. It keeps people for the higher of the two, 72,000 hours at 160 a person: 450 people, before any changed workplaces. Plans 6 batches after making 9. Sold 30, holds 70 against a buffer of 40.",
+            "What households went short of. bread: had 1,550 of 1,800 wanted (1 household group short).",
+            "Orders for supplies that were cut. steel: approved 10 of 40 wanted (1 order short).",
         ]
     );
 }
@@ -204,9 +207,9 @@ fn a_county_reading_keeps_to_its_own_workplaces_and_households() {
         vec![
             "300 at work at the open, 310 at the close (+3.3%): 10 hired where they were looking for work.",
             "No kind of work fell.",
-            "Planned hours cut for next turn by recorded limit — inputs or stock 500.",
+            "Hours cut from next turn's hiring plans: 500 for want of inputs or stock.",
             "No recorded household shortages.",
-            "No recorded cuts to restocking orders.",
+            "No recorded cuts to orders for supplies.",
         ]
     );
 }
@@ -234,11 +237,11 @@ fn the_flows_of_the_opening_line_add_up() {
 fn a_workplace_reading_has_its_own_people_and_causes_and_no_households() {
     let lines = super::work_change_lines(&country(), WorkChangeScope::Workplace("bb"));
     assert_eq!(
-        lines[3..],
+        lines,
         [
-            "Workplaces with the largest drops in employment:",
-            "  Wayne: farm (Food): 500 at work at the open, 450 at the close (-10.0%). Requests were 0 hours last turn and 72,000 this turn. Staffing used 72,000 hours (higher request, 160 hours per person). The target before transfers was 450 people. Plans 6 batches after making 9. Sold 30, holds 70 against a buffer of 40.",
-            "No recorded cuts to restocking orders.",
+            "500 at work at the open, 450 at the close (-10.0%): 50 let go.",
+            "  Wayne: farm (Food): 500 at work at the open, 450 at the close (-10.0%). It asked for 0 hours of work last turn and 72,000 this turn. It keeps people for the higher of the two, 72,000 hours at 160 a person: 450 people, before any changed workplaces. Plans 6 batches after making 9. Sold 30, holds 70 against a buffer of 40.",
+            "No recorded cuts to orders for supplies.",
         ]
     );
 }
@@ -267,13 +270,15 @@ fn a_service_that_let_people_go_says_what_its_people_could_make_and_its_buyers_a
         ..ProductionWorkplaceCause::default()
     });
     let lines = super::work_change_lines(&snapshot, WorkChangeScope::Workplace("ee"));
-    assert_eq!(
-        lines[2],
-        "1 workplace shed service jobs or planned no service with staff on hand."
+    assert!(
+        super::work_change_lines(&snapshot, WorkChangeScope::County("26163")).contains(
+            &"1 workplace gave services with fewer people, or planned none with people on hand."
+                .to_owned()
+        )
     );
     assert_eq!(
-        lines[4],
-        "  Wayne County: Leisure and hospitality (private): 400 at work at the open, 100 at the close (-75.0%). Requests were 0 hours last turn and 16,000 this turn. Staffing used 16,000 hours (higher request, 160 hours per person). The target before transfers was 100 people. Demand was 3,000 below what the opening crew could supply (4,000). Output was 900 plates of meals. Buyers asked for 1,000 and the plan for next turn is 1,000."
+        lines[1],
+        "  Wayne County: Leisure and hospitality (private): 400 at work at the open, 100 at the close (-75.0%). It asked for 0 hours of work last turn and 16,000 this turn. It keeps people for the higher of the two, 16,000 hours at 160 a person: 100 people, before any changed workplaces. meals: buyers asked for 1,000, 3,000 less than its people at the open could supply (4,000). It made 900, and next turn's plan is 1,000."
     );
 }
 
@@ -299,11 +304,11 @@ fn idle_workplaces_distinguish_failed_restarts_from_requests_for_wages() {
     let country = super::work_change_lines(&snapshot, WorkChangeScope::Country).join(" ");
     assert!(
         country
-            .contains("Of 1 workplace tested for restart, 0 restarted, 1 failed (1 lacked inputs)"),
+            .contains("Of 1 workplace that stood idle and got a test for a restart, 0 restarted, 1 failed the test (1 for want of inputs) and 0 passed it but got no money from the owner."),
         "{country}"
     );
     assert!(
-        country.contains("Owners contributed to 1 of 2 requests for wages."),
+        country.contains("2 workplaces asked the owner for money to pay wages, and 1 got some."),
         "{country}"
     );
     let workplace =
@@ -311,6 +316,7 @@ fn idle_workplaces_distinguish_failed_restarts_from_requests_for_wages() {
     let mill = workplace("aa");
     assert!(
         mill.contains("Wayne: mill (Manufacturing)")
+            && mill.contains("nobody at work at the open or the close")
             && mill.contains("It failed its restart for want of a batch's inputs."),
         "{mill}"
     );
@@ -343,10 +349,10 @@ fn next_turn_can_lose_hours_even_when_no_goods_order_was_cut() {
     let mut snapshot = country();
     snapshot.staffing_accounts[2] = pool("cc", 300, 290);
     let lines = super::work_change_lines(&snapshot, WorkChangeScope::Workplace("cc"));
-    assert!(lines[4].contains(
-        "Next turn’s hiring plan is limited by available inputs or stock to 1,500 of 2,000 hours"
+    assert!(lines[1].contains(
+        "Next turn's hiring plan is held by available inputs or stock to 1,500 of 2,000 hours"
     ));
-    assert_eq!(lines[5], "No recorded cuts to restocking orders.");
+    assert_eq!(lines[2], "No recorded cuts to orders for supplies.");
 }
 
 #[test]
@@ -354,7 +360,7 @@ fn missing_evidence_does_not_rule_out_a_cause() {
     let mut snapshot = country();
     snapshot.workplace_causes.clear();
     let lines = super::work_change_lines(&snapshot, WorkChangeScope::Workplace("aa"));
-    assert!(lines[4].contains("No further cause was recorded"));
+    assert!(lines[1].contains("No further cause was recorded"));
 }
 
 #[test]
@@ -374,7 +380,6 @@ fn staffing_keeps_each_pools_higher_request_before_transfers() {
         .previous_unretained_hours = 320;
     snapshot.staffing_accounts.push(other);
     let lines = super::work_change_lines(&snapshot, WorkChangeScope::Workplace("aa"));
-    assert!(lines[4].contains("Requests were 96,320 hours last turn and 81,600 this turn."));
-    assert!(lines[4].contains("Staffing used 97,600 hours"));
-    assert!(lines[4].contains("The target before transfers was 610 people."));
+    assert!(lines[1].contains("It asked for 96,320 hours of work last turn and 81,600 this turn."));
+    assert!(lines[1].contains("Each of its 2 crews keeps people for its own higher request, 97,600 hours in all: 610 people, before any changed workplaces."));
 }

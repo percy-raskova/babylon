@@ -301,7 +301,7 @@ fn a_state_with_sizes_and_a_share_market_reads_back_from_its_bytes() {
         .expect("the close")
         .state;
     assert!(state.share_market().is_some());
-    assert!(!state.capacity_reservations.equipment.sizes.is_empty());
+    assert_ne!(state.capacity_reservations.equipment.sizes, Vec::new());
     let bytes = babylon_material_circuit::encode_material_circuit_state(&catalog, &state)
         .expect("the state's bytes");
     assert_eq!(

@@ -224,10 +224,17 @@ pub(super) fn news(view: &OrganizerView) -> Vec<String> {
     }
     if let Some(last) = notice.last {
         if last.formed {
-            news.push(
-                "A MILITIA HAS FORMED. It signs up people who took the settler program's offer."
-                    .into(),
-            );
+            let waits = if notice.comes_from_people > 1 {
+                format!(
+                    " It comes for us once it has {}.",
+                    grouped(notice.comes_from_people)
+                )
+            } else {
+                String::new()
+            };
+            news.push(format!(
+                "A MILITIA HAS FORMED. It signs up people who took the settler program's offer.{waits}"
+            ));
         }
         if last.turned_back > 0 {
             news.push(format!(

@@ -1758,6 +1758,9 @@ fn full_reading(
     Ok(graph)
 }
 
+#[path = "social_graph.rs"]
+pub(crate) mod social_graph;
+
 #[path = "rent_history.rs"]
 pub(super) mod rent_history;
 

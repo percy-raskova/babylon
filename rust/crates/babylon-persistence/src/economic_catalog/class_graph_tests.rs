@@ -14,6 +14,8 @@ use crate::identity::CampaignId;
 use crate::material_envelope::{CommittedMaterialTickEnvelope, MAX_COMMITTED_MATERIAL_TICK_BYTES};
 use crate::material_runtime::MaterialRuntimeFoundation;
 use crate::national_economy::government::{self, GovernmentReader, Known, NotHeld};
+use crate::observer_reader::social_graph::{self, SocialNames};
+use crate::observer_reader::{SocialTransfer, TieEnd, TieKind};
 use crate::organizer_runtime::{self, ClosedFundReceipts, OrganizerSnapshot};
 use crate::runtime;
 use crate::state_storage::OpeningRegister;
@@ -25,6 +27,7 @@ use babylon_graph::stable_state::{self, StableGraphState};
 use babylon_graph::substrate::{GraphSubstrate, HyperedgeId, NodeId};
 use babylon_kernel::content_digest;
 use babylon_kernel::economic_location::EconomicLocation;
+use babylon_kernel::geography::CountyGeoid;
 use babylon_material_circuit::{
     FinancialInstitutions, PublicBudgetReceipt, PublicTransferTreatment,
 };
@@ -659,6 +662,54 @@ fn stores_its_ledger_by_reference(
     );
 }
 
+/// Wayne's social graph of a real period holds the class reading's own groups and figures, and every home, workplace and
+/// company it names is one of the campaign's.
+fn reads_its_social_graph(period: u64, graph: &StableGraphState, names: &SocialNames) {
+    let wayne = CountyGeoid::try_from("26163").expect("a county of Michigan");
+    let started = Instant::now();
+    let read = social_graph::of_period(graph, wayne, names).expect("Wayne's social graph");
+    let count = |kind| read.ties.iter().filter(|tie| tie.kind == kind).count();
+    println!(
+        "class game period {period}: Wayne has {} groups, {} ties side by side, {} bought off, {} of extraction, {} \
+         pulls, transfer {:?}, read in {:?}",
+        read.groups.len(),
+        count(TieKind::SideBySide),
+        count(TieKind::BoughtOff),
+        count(TieKind::Extraction),
+        read.pulls.len(),
+        read.transfer
+            .iter()
+            .map(SocialTransfer::phi_micro_hours)
+            .collect::<Vec<_>>(),
+        started.elapsed()
+    );
+    let across: Vec<_> = read
+        .ties
+        .iter()
+        .filter(|tie| tie.kind == TieKind::BoughtOff)
+        .collect();
+    let homes: BTreeSet<_> = read.groups.iter().map(|group| group.home).collect();
+    assert!(homes.len() == read.groups.len() && homes.len() > 1);
+    let known = |end: &TieEnd| match end {
+        TieEnd::Home(home) => homes.contains(home),
+        TieEnd::Crew { .. } => true,
+    };
+    assert!(read
+        .ties
+        .iter()
+        .all(|tie| tie.ends.iter().all(known) && tie.ends[0] != tie.ends[1]));
+    let at_work = across.iter().flat_map(|tie| tie.people).flatten();
+    let on_the_books = across.iter().flat_map(|tie| &tie.through);
+    let sums: (u64, u64) = (
+        at_work.map(|people| people.amount).sum(),
+        on_the_books.map(|crew| crew.workers.amount).sum(),
+    );
+    assert_eq!(sums.0, sums.1, "the two sides are everyone who works there");
+    assert!(count(TieKind::BoughtOff) > 0 && count(TieKind::Extraction) > 0);
+    assert_eq!(read.transfer.len(), 2, "the two classes that are paid");
+    assert!(read.acts.is_empty(), "nobody has struck");
+}
+
 /// Close the next period, in which the player orders nothing.
 fn close_period(
     live: &mut MaterialReplaySession<HypergraphStore>,
@@ -1089,6 +1140,14 @@ fn the_class_game_plays_the_same_periods_from_its_stored_bytes() {
 #[test]
 fn the_class_game_prepares_its_first_periods_for_storage() {
     let (campaign, foundation) = class_game_foundation();
+    let names = SocialNames::of(
+        foundation.graph.stable_resolver().scenario_scope(),
+        foundation
+            .graph_foundation()
+            .content_bundle()
+            .economic_catalog()
+            .expect("the class game's catalog"),
+    );
     let mut live = foundation.into_session().expect("a typed replay session");
     let opening =
         OpeningRegister::from_opening(live.material()).expect("the game's opening is admitted");
@@ -1096,6 +1155,11 @@ fn the_class_game_prepares_its_first_periods_for_storage() {
         let candidate = close_period(&mut live);
         let sizes = prepare_for_storage(campaign, period, &candidate);
         stores_its_ledger_by_reference(period, &opening, candidate.material().register());
+        reads_its_social_graph(
+            period,
+            candidate.graph_report().result_stable_graph(),
+            &names,
+        );
         assert!(sizes.largest_section <= MAX_CHECKPOINT_SECTION_BYTES);
         // The graph's section, stored with each name once, is far inside the bound.
         assert!(sizes.graph_section * 6 < MAX_CHECKPOINT_SECTION_BYTES);

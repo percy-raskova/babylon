@@ -9,6 +9,7 @@
 //! from `PLAY_AID_FROM`, and `PLAY_LEAVE` has it leave the militia alone when it comes. When the
 //! militia comes (ADR481) it does what the warning offers: it meets them where its guess of the odds is good enough, and
 //! keeps to its routine where it is not. Once one more win breaks the militia up, it goes and finishes it (ADR507).
+//! `PLAY_TRAIN` has it bring up cadre from that period on, one at a time.
 //! `PLAY_BRAWL` has it fight every period from that one on, the militia where there is somebody of it to find and the
 //! State where there isn't. `PLAY_VIEWS` is a folder for the organizer's view of each period. `PLAY_SEED` starts another
 //! game.
@@ -42,10 +43,10 @@ use babylon_persistence::economic_catalog::{
 use babylon_persistence::identity::CampaignId;
 use babylon_practice_contract::{
     EngagementBook, EngagementLane, EngagementOutcome, EngagementResult, EngagementStateSide,
-    FactionChance, FactionTarget, OrganizerAllocation, OrganizerChoice, OrganizerCommand,
-    OrganizerCommitment, OrganizerEngagement, OrganizerHearingOffer, OrganizerInquiry,
-    OrganizerMeetingOrder, OrganizerStrikeForecast, OrganizerStrikeTerms, OrganizerView,
-    TreeNodeId, ENGAGEMENT_HAND_MAX, ENGAGEMENT_PLAY_MAX, ENGAGEMENT_UNUSED,
+    FactionChance, FactionTarget, OrganizationMemberId, OrganizerAllocation, OrganizerChoice,
+    OrganizerCommand, OrganizerCommitment, OrganizerEngagement, OrganizerHearingOffer,
+    OrganizerInquiry, OrganizerMeetingOrder, OrganizerStrikeForecast, OrganizerStrikeTerms,
+    OrganizerView, TreeNodeId, ENGAGEMENT_HAND_MAX, ENGAGEMENT_PLAY_MAX, ENGAGEMENT_UNUSED,
 };
 use babylon_tick::material_replay::MaterialReplaySession;
 use babylon_tick::material_world::{
@@ -97,14 +98,21 @@ fn hex(bytes: &[u8]) -> String {
     })
 }
 
-fn admit(live: &Live, choice: OrganizerChoice) -> Result<OrganizerCommitment, String> {
+fn admit(
+    live: &Live,
+    choice: OrganizerChoice,
+    train: Option<OrganizationMemberId>,
+) -> Result<OrganizerCommitment, String> {
     let config = live.material().organizer_config().ok_or("no organizer")?;
     let state = live.material().organizer_state().ok_or("no organizer")?;
     babylon_practice_contract::admit_organizer(
         config,
         state,
         &OrganizerCommand {
-            meeting: OrganizerMeetingOrder::default(),
+            meeting: OrganizerMeetingOrder {
+                train,
+                ..OrganizerMeetingOrder::default()
+            },
             allocation: if choice == OrganizerChoice::LocalAid {
                 OrganizerAllocation::Aid {
                     food_quantity: 1,
@@ -521,10 +529,14 @@ impl Player {
         live: &Live,
         view: &OrganizerView,
     ) -> Option<(OrganizerCommitment, &'static str)> {
+        let train = learner(view);
         let picked = self
             .wishes(live, view)
             .into_iter()
-            .find_map(|(choice, why)| admit(live, choice).ok().map(|accepted| (accepted, why)))?;
+            .find_map(|(choice, why)| {
+                let accepted = admit(live, choice, train).ok()?;
+                Some((accepted, why))
+            })?;
         match picked.1 {
             HEARING => self.heard = true,
             FIGHT => self.fought = Some(view.period + 1),
@@ -532,6 +544,14 @@ impl Player {
         }
         Some(picked)
     }
+}
+
+/// Whom it names to learn, the first the meeting offers, one after another from `PLAY_TRAIN` on.
+fn learner(view: &OrganizerView) -> Option<OrganizationMemberId> {
+    let from = env::<u64>("PLAY_TRAIN")?;
+    let meeting = view.meeting.as_ref()?;
+    (view.period + 1 >= from && meeting.learners.is_empty())
+        .then(|| meeting.can_learn.first().copied())?
 }
 
 /// How many workplaces Where to organize lists before the first one where an ask is sure to win.
@@ -622,9 +642,17 @@ fn organization_line(live: &Live, view: &OrganizerView, odds: u32) -> String {
             )
         })
         .collect();
+    let cadre: Vec<_> = view.meeting.iter().flat_map(|row| &row.cadre).collect();
+    let learners: Vec<_> = view
+        .meeting
+        .iter()
+        .flat_map(|row| &row.learners)
+        .map(|row| (row.turns, row.struggle, row.last_turn))
+        .collect();
     format!(
-        "members {members} held {} proven {:?} odds {odds} call {:?} won {} callable [{}] ready {} | sure wins in the \
+        "cadre {} learning {learners:?} members {members} held {} proven {:?} odds {odds} call {:?} won {} callable [{}] ready {} | sure wins in the \
          county {} of {}, the first after {:?}",
+        cadre.len(),
         book.map_or(0, |book| book.detentions.len()),
         state.engagement.as_ref().and_then(|book| book.proven),
         view.strike

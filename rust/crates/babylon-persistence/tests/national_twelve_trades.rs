@@ -1559,7 +1559,7 @@ fn fixture_text() -> &'static str {
 fn fund_text(table: &str) -> String {
     let text = replace_once(
         fixture_text(),
-        "operating_income_tax_share_bps = 2653\nreserve_periods = 2\nwage_tax_share_bps = 2653\n",
+        "operating_income_tax_share_bps = 2654\nreserve_periods = 2\nwage_tax_share_bps = 2654\n",
         "operating_income_tax_share_bps = 2530\nreserve_periods = 2\nwage_tax_share_bps = 2530\n",
     );
     without_grants(&replace_line(&text, "share_by_part = ", table))
@@ -3046,15 +3046,15 @@ fn about_one_machine_in_a_hundred_is_due() {
 // ---- Task 5: trade by product ----
 
 /// The scenario with its wants replaced by two (so that the shop buys consumer goods), and Canada's
-/// consumer goods at 1,000 in its export shares. The imports are the text's own: food 1,194, consumer goods
-/// 5,001 and equipment 3,124.
+/// consumer goods at 1,000 in its export shares. The imports are the text's own: food 1,193, consumer goods
+/// 5,000 and equipment 3,124.
 fn trade_text() -> String {
     let text = wants_text(2, "");
     let start = text.find("[counterpart.\"canada\"]").expect("canada");
     let end = start + text[start..].find("\n\n").expect("its blank line");
     let block = replace_once(
         &text[start..end],
-        "consumer_goods = 385,",
+        "consumer_goods = 339,",
         "consumer_goods = 1000,",
     );
     let changed = format!("{}{block}{}", &text[..start], &text[end..]);
@@ -3104,7 +3104,7 @@ fn imports_follow_each_product() {
         .iter()
         .map(|s| (s.site_id, s.location))
         .collect();
-    for (good, share, pinned_under) in [("food", 1_194_u64, 1_u32), ("consumer_goods", 5_001, 0)] {
+    for (good, share, pinned_under) in [("food", 1_193_u64, 1_u32), ("consumer_goods", 5_000, 0)] {
         // A workplace that sells the good for want of a shop in its place, and whose recipe takes it, has two needs
         // of it whose shares abroad are one row, each rounded down: its row abroad may be one unit under.
         let commodity = &policy.commodities[good];
@@ -3232,8 +3232,8 @@ fn the_fixture_sends_no_equipment_abroad_by_share() {
     let catalog = CATALOG.get_or_init(|| {
         captured_text(&replace_once(
             fixture_text(),
-            "equipment = 3124, food = 1194,",
-            "equipment = 0, food = 1194,",
+            "equipment = 3124, food = 1193,",
+            "equipment = 0, food = 1193,",
         ))
     });
     let equipment = productive_equipment(catalog);
@@ -3325,13 +3325,13 @@ fn the_map_does_not_follow_the_food_recipe() {
     // The food recipe's batch (10,000 units in 251 hours) and the food need (28 a person) as the text has
     // them, each replaced by another. The new batch is made far more productive (25 hours for 10,000 units, about
     // ten times the units an hour), because a less productive one is now UnderCost at the nation's wage (O5, Task 14b).
-    let recipe = "labor_hours_per_batch = 251\nmargin_bps = 1790\noutput = \"food\"\noutput_units_per_batch = 10000\n";
+    let recipe = "labor_hours_per_batch = 251\nmargin_bps = 1791\noutput = \"food\"\noutput_units_per_batch = 10000\n";
     let need = "[[household_needs]]\nbasis = \"persons\"\ngood = \"food\"\nunits_per_basis = 28\n";
     let changed = replace_once(
         &replace_once(
             text,
             recipe,
-            "labor_hours_per_batch = 25\nmargin_bps = 1790\noutput = \"food\"\noutput_units_per_batch = 10000\n",
+            "labor_hours_per_batch = 25\nmargin_bps = 1791\noutput = \"food\"\noutput_units_per_batch = 10000\n",
         ),
         need,
         "[[household_needs]]\nbasis = \"persons\"\ngood = \"food\"\nunits_per_basis = 1\n",
@@ -3556,13 +3556,13 @@ fn country_services_are_bought_across_the_country() {
     // Units of each service dealt out of state, units dealt to a provider at home, and units whose provider is
     // abroad (set aside from both sums; `crossing_rows_fit_their_bounds` holds those rows). They follow the numbers.
     for (key, pinned_out, pinned_dealt, pinned_abroad) in [
-        ("utility", 1_456_459_815_u64, 21_300_409_525_u64, 0u64),
-        ("leisure", 31_479_116, 999_174_813, 0),
+        ("utility", 1_456_404_884_u64, 21_297_551_000_u64, 0u64),
+        ("leisure", 31_461_961, 998_397_961, 0),
         (
             "business_services",
-            11_363_034_449,
-            119_081_513_385,
-            4_408_595_075,
+            11_351_425_579,
+            118_962_400_788,
+            4_404_185_324,
         ),
     ] {
         let (with, providers, without, all) = custom_of(catalog, &policy, key);
@@ -3900,8 +3900,8 @@ fn no_household_crosses() {
     println!("{checked} household rows of {CROSSING_KEY}");
 }
 
-const CROSSING_SERVICE_INPUTS: usize = 18_760;
-const CROSSING_CONNECTIONS: usize = 24_288;
+const CROSSING_SERVICE_INPUTS: usize = 18_763;
+const CROSSING_CONNECTIONS: usize = 24_291;
 
 #[test]
 fn crossing_rows_fit_their_bounds() {
@@ -4316,7 +4316,7 @@ fn the_dealing_of_goods_fits_its_bounds() {
     println!("restocking rows, supplier routes, route stages, memberships: {counts:?}; {pools} hundredths of a pool a stage on mean");
     assert!(counts.0 <= 262_144 && counts.1 <= 262_144);
     assert!(counts.2 <= 65_536 && counts.3 <= 262_144);
-    assert_eq!(counts, (52_662, 57_968, 10_335, 58_652));
+    assert_eq!(counts, (83_924, 89_230, 10_334, 58_731));
 }
 
 // ---- Task 14b: own prices, the shop's paid price and the refusal under cost ----
@@ -4559,7 +4559,7 @@ fn a_public_provider_posts_the_scenario_s_fee() {
 fn a_product_under_cost_is_refused() {
     let text = replace_once(
         fixture_text(),
-        "label = \"Food for one person for a day\"\nmaximum_price_micros = 7195668\nminimum_price_micros = 449729\nopening_price_micros = 1798917\nprice_step_micros = 44972\n",
+        "label = \"Food for one person for a day\"\nmaximum_price_micros = 7199808\nminimum_price_micros = 449988\nopening_price_micros = 1799952\nprice_step_micros = 44998\n",
         "label = \"Food for one person for a day\"\nmaximum_price_micros = 1\nminimum_price_micros = 1\nopening_price_micros = 1\nprice_step_micros = 1\n",
     );
     match capture_text(&text) {

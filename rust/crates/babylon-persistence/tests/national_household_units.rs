@@ -5365,9 +5365,9 @@ fn a_table_that_does_not_fit_the_opening_is_refused() {
 /// Copper and then chips as trades of their own (D261229-copper-is-a-trade-of-its-own,
 /// D261229-chips-are-a-trade-of-their-own) then moved both.
 const DEALT_OPENING_CATALOG_DIGEST: &str =
-    "d87657cc17eeb1f1420967588b421d0871e615f5721157753353fe1a9b60991a";
+    "2657fea026efbe56e756c0b89a13434d3b95490b02c6f3cc470e0c5d8ff66211";
 const DEALT_OPENING_FOUNDATION_DIGEST: &str =
-    "7523d0309e767f4949514ca301ecc5a69b9107958bcf38b79ff94dab2350d27e";
+    "6b7c5b5abb0b1ff9b371f18acec65663a884c1888675d6e6758ac34fb5ea68bc";
 
 /// Task 13, step 1: a side file with no demand row compiles every byte of Task 12's opening, catalog and state.
 #[test]
@@ -5551,11 +5551,11 @@ fn a_cash_table_that_does_not_fit_the_opening_is_refused_by_name() {
 
 /// The sha256 of the committed side file's text, as the census pins its text (`national_opening_census.rs`). The
 /// recorder writes the file; record it again, and this pin with it, whenever the numbers change.
-const DEMAND_TEXT_SHA256: &str = "5f494447be120c65aa12d0e6d8e95039f94505d9005616eb2a24e208532ca413";
+const DEMAND_TEXT_SHA256: &str = "0ee9de77ed3668643e7b0c68a0947e881be7349e7b6cd69a628e51d3b2c0fd01";
 
 /// The sha256 of the game's own side file's text, pinned as the rebuilt country's is.
 const GAME_DEMAND_TEXT_SHA256: &str =
-    "99122ae4ef595a242e4549739da8d0587340d5dc5976d73e73fb2e85274f6f86";
+    "a4fecfb9ee09964f9c138408d2de1bc43669fc4fbfa14a3c71742cca099c17c9";
 
 /// The side file of the country a new national game plays (ADR373).
 const OPENING_GAME: &[u8] =
@@ -5883,7 +5883,7 @@ fn cash_rows_of(
 /// compiles the switch alone. Round `k` compiles the mean of the tables so far and the mean of the money each
 /// household opened with and was paid at the last close; a round is still when the counties' totals of each product
 /// and the counties' households' money, and those of the places abroad, move less than 5,000 parts in a million. It
-/// rests after two still rounds in a row, at most 80 rounds after the first, and writes the second still round's
+/// rests after two still rounds in a row, at most 120 rounds after the first, and writes the second still round's
 /// text. Run it once, by name, in the background.
 #[test]
 #[ignore = "writes content/scenarios/national-rebuilt/opening-custom.toml; run once, by name"]

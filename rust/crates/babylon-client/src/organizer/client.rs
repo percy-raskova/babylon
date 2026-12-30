@@ -920,7 +920,7 @@ impl OrganizerClient {
         } else {
             None
         };
-        self.install_county(snapshot.county_review);
+        self.install_county(snapshot.county_review, snapshot.nations);
         self.government = snapshot.government;
         self.abroad = snapshot.abroad;
         self.prisons = snapshot.prisons;
@@ -934,7 +934,6 @@ impl OrganizerClient {
         self.walkouts = snapshot.walkouts;
         self.standing_ask = snapshot.standing_ask;
         self.meeting_done = snapshot.meeting_done;
-        self.nations = snapshot.nations;
         self.paid_strikers = snapshot.paid_strikers;
         if context.observation.tick == context.durable_tick {
             self.contact.follow(snapshot.engagement.as_ref());
@@ -1033,9 +1032,14 @@ impl OrganizerClient {
             .or_else(|| county_update(self.county_review.as_ref(), snapshot.county_review.as_ref()))
     }
 
-    fn install_county(&mut self, county: Option<CountyReviewProjection>) {
+    fn install_county(
+        &mut self,
+        county: Option<CountyReviewProjection>,
+        nations: Option<NationsPage>,
+    ) {
         super::county::keep_page(self, county.as_ref());
         self.county_review = county;
+        self.nations = nations;
     }
 
     fn install_body(

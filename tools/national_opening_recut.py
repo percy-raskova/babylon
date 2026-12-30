@@ -705,8 +705,10 @@ _PLACE_TRADE_FIELDS: Final = (
     "working_owner_persons",
 )
 _REGION_FIELDS: Final = ("employed", "households", "labor_force", "persons", "wage_micros")
-_SHOP_GOODS: Final = ("consumer_goods", "food", "materials")
-_ASSIGNED_GOODS: Final = ("consumer_goods", "equipment", "food", "materials", "resources")
+# The stored goods a buyer takes from one region abroad. A good whose real sellers are named (`import_origins`) comes
+# from each of them, so the census records no region for it.
+_SHOP_GOODS: Final = ("food", "materials")
+_ASSIGNED_GOODS: Final = ("equipment", "food", "materials", "resources")
 _SELLER_PRODUCTS: Final = (
     "business_services",
     "cars",
@@ -827,9 +829,7 @@ def _read_place(label: str, value: object, regions: Mapping[str, Region]) -> Pla
         spath = f"{path}.sellers.{census_key}"
         wages = _object(sellers_block[census_key], spath, _SELLERS_NEEDED, _SELLER_PRODUCTS)
         apath = f"{path}.abroad.{census_key}"
-        regions_of = _object(
-            abroad_block[census_key], apath, ("consumer_goods", "food"), _SHOP_GOODS
-        )
+        regions_of = _object(abroad_block[census_key], apath, ("food",), _SHOP_GOODS)
         row: dict[str, Seller] = {}
         for product in _SELLER_PRODUCTS:
             if product not in wages:

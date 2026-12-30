@@ -63,6 +63,11 @@ cobalt = { canada = 2010, european_union = 1759, japan = 2010, remaining_europe 
 # Pacific 13.7 (South Korea), Canada 13.5, the rest of Europe 3.5, China 1.4. The 0.9 of every other region are spread over
 # these. Parts are not read: the car plants' trade with one another is left out of the accounts.
 cars = { canada = 1363, china = 138, european_union = 1672, japan = 1486, mexico = 3598, remaining_asia_pacific = 1386, remaining_europe = 357 }
+# Consumer goods: codes 40000 to 40050 and 41000, 41030, 41040, 41120, 41140, 41200, 41210, 41310 and 21610, what the trade
+# makes (clothes, shoes, furniture, appliances, toys, medical and office supplies; medicine and phones are other trades'): China
+# 30.2, rest of Asia and the Pacific 29.6, Mexico 12.1, European Union 9.8, Latin America 4.7, India 3.9, the rest of Europe 3.0.
+# The 6.7 of every other region are spread over these.
+consumer_goods = { china = 3236, european_union = 1053, india = 419, latin_america_caribbean = 498, mexico = 1299, remaining_asia_pacific = 3175, remaining_europe = 320 }
 
 [financial]
 #@builder financial

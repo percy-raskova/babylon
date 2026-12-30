@@ -1791,7 +1791,7 @@ artifacts:
     generator: rust/crates/babylon-persistence/tests/national_opening_census.rs
     mode: register
     rows: 187
-    sha256: 9f3d44b010b00dcfd040c8df866571f05c4690e13a396f151448ecb1e5048391
+    sha256: e56c337ffb3fdb4f180e351ac772d02f494813c10cdae0e1f88f77595d8a6715
     home: src/babylon/data/reference/economy/national_opening_census_v13.json.gz
     material_relation: >-
       Part of PER-371: the persons, jobs and wages of the twelve-trade opening,

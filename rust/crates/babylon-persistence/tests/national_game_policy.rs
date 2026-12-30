@@ -763,7 +763,7 @@ fn schema_8_needs_all_its_keys() {
         "work_hours_per_person = 160\ndefault_wage_micros_per_hour = 24000000\n",
     ));
     shape_or_profile(&TWELVE.replace(
-        "function_weights_bps = [1536, 302, 118, 19, 1, 657, 183, 12, 1922, 70, 52, 231, 3772, 1, 10, 1, 404, 685, 24]",
+        "function_weights_bps = [1560, 299, 120, 19, 1, 657, 135, 12, 1922, 70, 53, 233, 3788, 1, 10, 1, 409, 685, 25]",
         "function_weights_bps = [1200, 300, 1000, 1200, 800, 1800, 800, 2000, 600, 300]",
     ));
     // A schema 7 wage key under schema 8 is a shape fault, not a profile fault.
@@ -851,74 +851,74 @@ fn schema_8_weights_split_consumer_goods_from_capital_and_leisure_from_services(
         (
             ForeignCounterpart::Canada,
             [
-                1536, 302, 118, 19, 1, 657, 183, 12, 1922, 70, 52, 231, 3772, 1, 10, 1, 404, 685,
-                24,
+                1560, 299, 120, 19, 1, 657, 135, 12, 1922, 70, 53, 233, 3788, 1, 10, 1, 409, 685,
+                25,
             ],
         ),
         (
             ForeignCounterpart::Mexico,
             [
-                1633, 266, 117, 21, 1, 653, 155, 8, 1922, 69, 50, 228, 3773, 1, 9, 1, 389, 685, 19,
+                1633, 266, 117, 21, 1, 654, 162, 8, 1922, 69, 50, 228, 3764, 1, 9, 1, 390, 685, 19,
             ],
         ),
         (
             ForeignCounterpart::China,
             [
-                1664, 241, 83, 19, 1, 652, 138, 6, 1922, 69, 49, 226, 3847, 1, 9, 1, 372, 685, 15,
+                1664, 242, 83, 19, 1, 652, 143, 6, 1922, 68, 49, 226, 3841, 1, 9, 1, 373, 685, 15,
             ],
         ),
         (
             ForeignCounterpart::Russia,
             [
-                1646, 261, 80, 19, 1, 653, 155, 7, 1922, 69, 50, 229, 3810, 1, 9, 1, 386, 685, 16,
+                1654, 260, 81, 19, 1, 653, 137, 6, 1922, 69, 50, 230, 3818, 1, 9, 1, 388, 685, 16,
             ],
         ),
         (
             ForeignCounterpart::India,
             [
-                1664, 242, 83, 19, 1, 652, 138, 6, 1922, 69, 49, 225, 3847, 1, 9, 1, 372, 685, 15,
+                1666, 242, 83, 19, 1, 652, 138, 6, 1922, 68, 49, 226, 3844, 1, 9, 1, 373, 685, 15,
             ],
         ),
         (
             ForeignCounterpart::Japan,
             [
-                1617, 268, 95, 20, 1, 654, 151, 7, 1922, 69, 50, 222, 3834, 1, 9, 1, 377, 685, 17,
+                1626, 267, 96, 20, 1, 654, 136, 7, 1922, 69, 50, 224, 3836, 1, 9, 1, 379, 685, 17,
             ],
         ),
         (
             ForeignCounterpart::EuropeanUnion,
             [
-                1651, 247, 87, 19, 1, 652, 141, 6, 1922, 69, 49, 225, 3846, 1, 9, 1, 373, 685, 16,
+                1653, 247, 87, 19, 1, 652, 143, 6, 1922, 69, 49, 225, 3842, 1, 9, 1, 373, 685, 16,
             ],
         ),
         (
             ForeignCounterpart::RemainingEurope,
             [
-                1642, 260, 83, 19, 1, 653, 153, 7, 1922, 69, 51, 228, 3817, 1, 9, 1, 383, 685, 16,
+                1648, 259, 84, 19, 1, 653, 142, 6, 1922, 69, 51, 229, 3820, 1, 9, 1, 385, 685, 16,
             ],
         ),
         (
             ForeignCounterpart::LatinAmericaCaribbean,
             [
-                1662, 245, 82, 19, 1, 652, 141, 7, 1922, 69, 49, 226, 3839, 1, 9, 1, 374, 685, 16,
+                1664, 245, 82, 19, 1, 652, 140, 7, 1922, 69, 49, 226, 3837, 1, 9, 1, 375, 685, 16,
             ],
         ),
         (
             ForeignCounterpart::WestAsiaNorthAfrica,
             [
-                1662, 244, 82, 19, 1, 652, 140, 6, 1922, 69, 49, 226, 3843, 1, 9, 1, 374, 685, 15,
+                1665, 244, 83, 19, 1, 652, 137, 6, 1922, 69, 49, 226, 3840, 1, 9, 1, 375, 685, 16,
             ],
         ),
         (
             ForeignCounterpart::SubSaharanAfrica,
             [
-                1664, 242, 83, 19, 1, 652, 139, 6, 1922, 69, 49, 226, 3845, 1, 9, 1, 372, 685, 15,
+                1667, 242, 83, 19, 1, 652, 137, 6, 1922, 69, 49, 226, 3843, 1, 9, 1, 373, 685, 15,
             ],
         ),
         (
             ForeignCounterpart::RemainingAsiaPacific,
             [
-                1662, 242, 84, 20, 1, 652, 139, 6, 1922, 69, 49, 226, 3845, 1, 9, 1, 372, 685, 15,
+                1663, 242, 84, 20, 1, 652, 142, 6, 1922, 69, 49, 226, 3839, 1, 9, 1, 373, 685, 16,
             ],
         ),
     ];
@@ -930,7 +930,7 @@ fn schema_8_weights_split_consumer_goods_from_capital_and_leisure_from_services(
     }
     assert_eq!(
         policy.dependency.function_weights_bps,
-        [1665, 240, 83, 19, 1, 652, 137, 6, 1922, 69, 49, 225, 3851, 1, 9, 1, 370, 685, 15]
+        [1667, 240, 83, 18, 1, 652, 137, 6, 1922, 69, 49, 226, 3847, 1, 9, 1, 372, 685, 15]
     );
 }
 
@@ -970,11 +970,11 @@ fn the_rebuilt_scenario_takes_the_fund_and_the_programs() {
     let policy = NationalGamePolicy::parse(TWELVE).expect("the schema 8 scenario");
     assert_eq!(policy.household_wants.len(), 17);
     let fund = policy.fund.as_ref().expect("a fund");
-    assert_eq!(fund.wage_tax_share_bps, 2_653);
-    assert_eq!(fund.operating_income_tax_share_bps, 2_653);
+    assert_eq!(fund.wage_tax_share_bps, 2_654);
+    assert_eq!(fund.operating_income_tax_share_bps, 2_654);
     assert_eq!(fund.reserve_periods, 2);
     assert_eq!(fund.share_by_part.len(), 187);
-    assert_eq!(fund.share_by_part["01073"], 4_136);
+    assert_eq!(fund.share_by_part["01073"], 4_138);
     let keys: Vec<_> = policy.programs.iter().map(|p| p.key.as_str()).collect();
     assert_eq!(keys, ["laid_off", "no_earner", "residence"]);
     assert!(policy.programs.iter().all(|p| p.rank == 0));
@@ -1041,16 +1041,16 @@ fn the_rebuilt_scenario_takes_the_places_and_the_markets() {
             .collect::<Vec<_>>(),
         [
             ("business_services", 357),
-            ("cars", 4_308),
+            ("cars", 4_305),
             ("chips", 4_392),
             ("cobalt", 7_428),
-            ("consumer_goods", 5_001),
+            ("consumer_goods", 5_000),
             ("copper", 4_500),
             ("equipment", 3_124),
-            ("food", 1_194),
+            ("food", 1_193),
             ("iron_ore", 842),
             ("lithium", 5_213),
-            ("materials", 2_558),
+            ("materials", 2_556),
             ("resources", 2_746),
             ("steel", 2_061),
         ]
@@ -1063,19 +1063,19 @@ fn the_rebuilt_scenario_takes_the_places_and_the_markets() {
             .map(|(k, v)| (k.as_str(), *v))
             .collect::<Vec<_>>(),
         [
-            ("business_services", 1_690),
-            ("cars", 1_453),
-            ("chips", 2_184),
+            ("business_services", 1_493),
+            ("cars", 1_281),
+            ("chips", 1_949),
             ("cobalt", 0),
-            ("consumer_goods", 385),
+            ("consumer_goods", 339),
             ("copper", 0),
             ("equipment", 0),
-            ("food", 804),
-            ("iron_ore", 1_653),
+            ("food", 708),
+            ("iron_ore", 1_475),
             ("lithium", 0),
-            ("materials", 1_275),
-            ("resources", 1_713),
-            ("steel", 630),
+            ("materials", 1_125),
+            ("resources", 1_522),
+            ("steel", 561),
         ]
     );
     assert!(policy
@@ -1128,23 +1128,23 @@ fn the_rebuilt_scenario_takes_the_machines_and_the_handling() {
     }
     // Every recipe carries the margin the builder observed, but public provision, which has none.
     let margins = [
-        (EconomicFunction::Food, 1_790),
+        (EconomicFunction::Food, 1_791),
         (EconomicFunction::Extraction, 753),
-        (EconomicFunction::EnergyUtilities, 2_737),
+        (EconomicFunction::EnergyUtilities, 2_733),
         (EconomicFunction::Manufacturing, 1_503),
         (EconomicFunction::CapitalGoods, 1_411),
-        (EconomicFunction::ConstructionHousing, 4_564),
+        (EconomicFunction::ConstructionHousing, 4_556),
         (EconomicFunction::HouseholdServices, 330),
-        (EconomicFunction::BusinessServices, 2_426),
+        (EconomicFunction::BusinessServices, 2_422),
         (EconomicFunction::ConsumerGoods, 1_884),
         (EconomicFunction::Copper, 1_281),
         (EconomicFunction::Chips, 1_515),
         (EconomicFunction::IronOre, 723),
-        (EconomicFunction::Steel, 999),
-        (EconomicFunction::Cars, 1_258),
-        (EconomicFunction::Lithium, 977),
-        (EconomicFunction::Cobalt, 1_094),
-        (EconomicFunction::LeisureHospitality, 472),
+        (EconomicFunction::Steel, 997),
+        (EconomicFunction::Cars, 1_256),
+        (EconomicFunction::Lithium, 976),
+        (EconomicFunction::Cobalt, 1_092),
+        (EconomicFunction::LeisureHospitality, 473),
     ];
     for (function, margin) in margins {
         assert_eq!(
@@ -1272,7 +1272,7 @@ fn schema_8_needs_the_builder_keys() {
         1,
     );
     let no_handling = TWELVE.replacen("handling_hours = 5\nhandling_units = 52\n", "", 1);
-    let no_margin = TWELVE.replacen("margin_bps = 1790\n", "", 1);
+    let no_margin = TWELVE.replacen("margin_bps = 1791\n", "", 1);
     for changed in [
         no_fund,
         no_programs,
@@ -1317,8 +1317,8 @@ fn bad_builder_values_are_refused() {
         (TWELVE.replacen("handling_hours = 5", "handling_hours = 0", 1), profile("handling")),
         (TWELVE.replacen("handling_units = 52", "handling_units = 0", 1), profile("handling")),
         (TWELVE.replacen("import_bps = { business_services = 357", "import_bps = { business_services = 10001", 1), profile("import_bps")),
-        (TWELVE.replacen("export_bps = { business_services = 1690", "export_bps = { business_services = 10001", 1), profile("export_bps")),
-        (TWELVE.replacen("margin_bps = 1790", "margin_bps = 100001", 1), profile("margin_bps")),
+        (TWELVE.replacen("export_bps = { business_services = 1493", "export_bps = { business_services = 10001", 1), profile("export_bps")),
+        (TWELVE.replacen("margin_bps = 1791", "margin_bps = 100001", 1), profile("margin_bps")),
         (TWELVE.replacen("food = 4,", "food = 0,", 1), profile("workers_per_machine")),
         (TWELVE.replacen("life_periods_per_year = 13\n", "", 1), profile("life_periods_per_year")),
         (TWELVE.replacen("life_periods_per_year = 13", "life_periods_per_year = 12", 1), profile("life_periods_per_year")),
@@ -1327,7 +1327,7 @@ fn bad_builder_values_are_refused() {
         (TWELVE.replacen("food = { asset_class = \"20.4\", class_life_years = 12 }", "food = { asset_class = \"food\", class_life_years = 12 }", 1), profile("class_lives")),
         (TWELVE.replacen("food = { asset_class = \"20.4\", class_life_years = 12 }\n", "", 1), profile("class_lives")),
         (TWELVE.replacen("food = { asset_class = \"20.4\", class_life_years = 12 }", "food = { asset_class = \"20.4\", class_life_years = 12 }\ndistribution_transport = { asset_class = \"40.0\", class_life_years = 7 }", 1), profile("class_lives")),
-        (TWELVE.replace("wage_tax_share_bps = 2653", "wage_tax_share_bps = 10001"), profile("fund")),
+        (TWELVE.replace("wage_tax_share_bps = 2654", "wage_tax_share_bps = 10001"), profile("fund")),
         (TWELVE.replace("reserve_periods = 2", "reserve_periods = 0"), profile("fund")),
         (TWELVE.replace("reserve_periods = 2", "reserve_periods = 17"), profile("fund")),
         (TWELVE.replace("key = \"no_earner\"", "key = \"other\""), profile("program")),
@@ -1359,7 +1359,7 @@ fn bad_builder_values_are_refused() {
         (TWELVE.replace("food_grams_per_unit = 14000", "food_grams_per_unit = 0"), profile("grain basis")),
         (TWELVE.replace("food_output_units_per_batch = 16", "food_output_units_per_batch = 0"), profile("grain basis")),
         (TWELVE.replace("food_units_per_person = 1", "food_units_per_person = 0"), profile("grain basis")),
-        (TWELVE.replace("operating_income_tax_share_bps = 2653", "operating_income_tax_share_bps = 10001"), profile("fund")),
+        (TWELVE.replace("operating_income_tax_share_bps = 2654", "operating_income_tax_share_bps = 10001"), profile("fund")),
         (TWELVE.replacen("food = 4, ", "", 1), profile("workers_per_machine")),
     ];
     for (index, (changed, expected)) in cases.into_iter().enumerate() {
@@ -1575,7 +1575,7 @@ fn a_crossing_service_has_its_shares() {
     let canada = &policy.counterparts[&ForeignCounterpart::Canada];
     let export = canada.export_bps.as_ref().expect("export shares");
     assert_eq!(export.len(), 13);
-    assert_eq!(export["business_services"], 1_690);
+    assert_eq!(export["business_services"], 1_493);
 
     let ok = with_crossing("[\"business_services\"]");
     expect_error_on(
@@ -1588,7 +1588,7 @@ fn a_crossing_service_has_its_shares() {
     );
     expect_error_on(
         &ok.replacen(
-            "export_bps = { business_services = 1690, ",
+            "export_bps = { business_services = 1493, ",
             "export_bps = { ",
             1,
         ),

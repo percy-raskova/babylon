@@ -60,7 +60,7 @@ pub(super) fn national(
         .iter()
         .filter(|line| matches!(line.kind, ShareLineKind::Company(_)))
         .count();
-    assert_eq!((companies, market.lines.len()), (121, 133));
+    assert_eq!((companies, market.lines.len()), (177, 189));
     for line in &market.lines {
         assert_eq!(
             (line.price, line.price_before, line.reason),

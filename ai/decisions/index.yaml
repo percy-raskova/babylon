@@ -116,6 +116,11 @@ decisions:
     status: accepted
     date: '2026-12-24'
     file: ADR434_the_engine_counts_what_a_rent_strike_takes.yaml
+  ADR435_what_an_owner_has_to_lose_is_read_by_the_class_rules:
+    title: The class rules read what a group owns in its homes, from one place, as part of what going along pays it
+    status: accepted
+    date: '2026-12-30'
+    file: ADR435_what_an_owner_has_to_lose_is_read_by_the_class_rules.yaml
   ADR467_a_saved_world_writes_each_name_once:
     title: A saved world writes each name once, so the game's graph takes under a sixth of the room it did and class rules and nation have space to grow
     status: accepted

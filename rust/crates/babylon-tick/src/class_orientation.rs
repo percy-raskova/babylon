@@ -37,7 +37,7 @@ use crate::leaning::{self, GroupLeaning, Leaning, Meeting, Part, Showing};
 use crate::material_staffing::{
     self, MaterialStaffingError, StaffingComposition, StaffingEffectContext,
 };
-use crate::material_world::{CityPdRegister, ClassHoursRegister, PERSON};
+use crate::material_world::{CityPdRegister, ClassHoursRegister, PERSON, YEAR_PERIODS};
 use babylon_bsl::causal_contract::{
     self, AuditReceipt, ContractError, EvidenceClass, RuleContract, RuleRole,
 };
@@ -83,7 +83,7 @@ const RENT_SHARE: &str = "class/rent-share";
 /// The sums each class body carries of what its households weighed this period, in micro-units
 /// (the class screen's survival panel), each beside the field that keeps the period before's.
 /// The before-field is written only where the period before wrote its own.
-const BODY_MONEY: [(&str, Option<&str>); 6] = [
+const BODY_MONEY: [(&str, Option<&str>); 7] = [
     (
         "class-body/rent-share",
         Some("class-body/rent-share-before"),
@@ -98,6 +98,10 @@ const BODY_MONEY: [(&str, Option<&str>); 6] = [
     (
         "class-body/strike-pay",
         Some("class-body/strike-pay-before"),
+    ),
+    (
+        "class-body/home-share",
+        Some("class-body/home-share-before"),
     ),
 ];
 /// The movement as the period opened, the same on every body: whether there is one and its
@@ -500,11 +504,40 @@ pub struct OrientationReceipts<'a> {
     /// Where each final-demand principal lives: a household pool's county, which its Contact
     /// cards are dealt in (ADR368 and ADR369 as amended 2026-12-18).
     pub residents: &'a [FinalDemandPrincipal],
-    /// Each group's households with no home, out of all its households, where the graph holds a place's homes
-    /// (ADR430).
-    pub unhoused: &'a BTreeMap<FinalDemandPrincipalId, (u64, u64)>,
+    /// What each group has in the homes it lives in and who of it has none, where the graph holds a place's homes
+    /// (ADR430, ADR435). The one place the class rules read a home from.
+    pub homes: &'a BTreeMap<FinalDemandPrincipalId, HomeStanding>,
     /// The settler program's offer in the county whose nations are counted; none without them (ADR480).
     pub offer: Option<&'a OfferMade>,
+}
+
+/// How one household group stands with its homes as a period closed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HomeStanding {
+    pub households: u64,
+    /// Those of them that own their home.
+    pub owned: u64,
+    /// Those with no home.
+    pub without: u64,
+    /// The tenants and the owners among them whom the court's officers put out this period.
+    pub tenants_put_out: u64,
+    pub owners_put_out: u64,
+    /// Those that own their home and owe nothing on it.
+    pub paid_off: u64,
+    /// The price of its homes less what is owed on each, in micro-units.
+    pub equity: u128,
+    /// The interest it paid on its home loans this period, in micro-units.
+    pub interest: u128,
+}
+
+impl HomeStanding {
+    /// What owning pays a group that goes along (ADR435; the Director, 2026-12-24, "Take all four"): when the order
+    /// falls it loses the price of its homes and the debt on them and keeps the roof, so it is what it owns spread
+    /// over a year, less the interest that would end. Nothing where the interest is more.
+    #[must_use]
+    pub const fn pays(&self) -> u128 {
+        (self.equity / YEAR_PERIODS as u128).saturating_sub(self.interest)
+    }
 }
 
 /// The settler program's offer as a period closed: whom it is made to and what it is worth to them (R2 of ADR367).
@@ -593,6 +626,8 @@ pub struct Standing {
     pub rent_share: u128,
     /// What the State pays it.
     pub social_wage: u128,
+    /// What owning its homes pays it (`HomeStanding::pays`).
+    pub home_share: u128,
     /// The largest share of any one need or service that went unmet: unmet over required.
     pub without: Part,
     /// What a won raise the order pays it brought it this period, beyond what its rent share
@@ -610,6 +645,7 @@ impl Default for Standing {
             margin: 0,
             rent_share: 0,
             social_wage: 0,
+            home_share: 0,
             without: Part::NONE,
             won_order: 0,
             won_movement: 0,
@@ -637,6 +673,7 @@ impl Standing {
     fn going_along_pays(&self) -> Result<u128, ClassOrientationError> {
         self.rent_share
             .checked_add(self.social_wage)
+            .and_then(|sum| sum.checked_add(self.home_share))
             .and_then(|sum| sum.checked_add(self.won_order))
             .ok_or(ClassOrientationError::Arithmetic)
     }
@@ -660,6 +697,8 @@ pub struct Weighed {
     /// What the movement gave it: what its fund paid its members, a raise counted with the movement, and the food
     /// its members grew on common land.
     pub strike_pay: u128,
+    /// What owning its homes pays it.
+    pub home_share: u128,
 }
 
 impl Weighed {
@@ -671,6 +710,7 @@ impl Weighed {
             (&mut self.won_in_rent, other.won_in_rent),
             (&mut self.comforts, other.comforts),
             (&mut self.strike_pay, other.strike_pay),
+            (&mut self.home_share, other.home_share),
         ] {
             *total = total
                 .checked_add(value)
@@ -679,7 +719,7 @@ impl Weighed {
         Ok(())
     }
 
-    const fn money(&self) -> [u128; 6] {
+    const fn money(&self) -> [u128; 7] {
         [
             self.rent_share,
             self.social_wage,
@@ -687,6 +727,7 @@ impl Weighed {
             self.won_in_rent,
             self.comforts,
             self.strike_pay,
+            self.home_share,
         ]
     }
 }
@@ -702,6 +743,27 @@ pub fn movement_code(movement: Option<&Movement>) -> u8 {
     }
 }
 
+/// The part of a group's people looking for work who have something to lose. It is the part the transfer reaches of
+/// those at work for a wage, since that is the work they left and look for. Where nobody of the group is paid it is
+/// the part whose homes are paid off, property that stands in for the wage (ADR435; the Director, 2026-12-24, "Take
+/// all four").
+fn held_out_of_work(stake: &HouseholdStake, home: &HomeStanding) -> Part {
+    let crews = stake.at_work.values();
+    let (over, at_work) = crews.fold((0_u128, 0_u128), |(over, all), crew| {
+        (over + u128::from(crew.over), all + u128::from(crew.waged()))
+    });
+    if at_work > 0 {
+        return Part {
+            part: over,
+            whole: at_work,
+        };
+    }
+    Part {
+        part: u128::from(home.paid_off),
+        whole: u128::from(home.households.max(1)),
+    }
+}
+
 /// One household group's people in the classes this period: where each count is written, and which of its people the
 /// transfer reaches.
 struct GroupPeople {
@@ -714,23 +776,16 @@ struct GroupPeople {
 impl GroupPeople {
     /// Read a group's memberships. Those in the labour aristocracy live off the transfer and those in the proletariat
     /// do not. Those who work for themselves have their business to lose, whatever it paid this period. Of the people
-    /// looking for work, the part that the transfer reaches is the part it reaches of the group's people at work for a
-    /// wage, since that is the work they left and look for. The lumpen have none of it.
+    /// looking for work, `held_out_of_work` says which part does. The lumpen have nothing.
     fn read(
         graph: &impl GraphSubstrate,
         context: StaffingEffectContext<'_>,
         household: NodeId,
         hyperedges: &[HyperedgeId],
         stake: &HouseholdStake,
+        home: &HomeStanding,
     ) -> Result<Self, ClassOrientationError> {
-        let crews = stake.at_work.values();
-        let (over, at_work) = crews.fold((0_u128, 0_u128), |(over, all), crew| {
-            (over + u128::from(crew.over), all + u128::from(crew.waged()))
-        });
-        let reaches = Part {
-            part: over,
-            whole: at_work.max(1),
-        };
+        let reaches = held_out_of_work(stake, home);
         let mut group = Self {
             memberships: Vec::with_capacity(hyperedges.len()),
             people: 0,
@@ -833,6 +888,7 @@ fn provided_for(
     let stake = standing
         .rent_share
         .checked_add(standing.won_order)
+        .and_then(|sum| sum.checked_add(standing.home_share))
         .and_then(|sum| sum.checked_div(u128::from(group.holding.max(1))))
         .zip(
             standing
@@ -1281,6 +1337,7 @@ fn weighed(
             .ok_or(ClassOrientationError::Arithmetic)?,
         comforts: standing.margin,
         strike_pay: standing.provision(movement, principal)?,
+        home_share: standing.home_share,
     })
 }
 
@@ -1302,13 +1359,12 @@ fn write_bodies(
     Ok(())
 }
 
-/// A household put out of its home, with none it can pay for, goes without (ADR430). `unhoused` is a group's households
-/// without a home, of all its households.
-fn go_without_a_home(standing: &mut Standing, unhoused: Option<&(u64, u64)>) {
-    if let Some((homeless, households)) = unhoused {
-        let share = unmet_share(*homeless, (*households).max(1));
-        standing.without = standing.without.max(share);
-    }
+/// A household put out of its home, with none it can pay for, goes without (ADR430), and one that owns has that to
+/// lose (ADR435).
+fn stand_at_home(standing: &mut Standing, home: &HomeStanding) {
+    let share = unmet_share(home.without, home.households.max(1));
+    standing.without = standing.without.max(share);
+    standing.home_share = home.pays();
 }
 
 /// Orient every household group of the class hypergraph for one closed period, and age `memory`, what the class layer
@@ -1342,6 +1398,7 @@ pub fn apply_class_orientation(
     let mut pending = Vec::new();
     let mut classes: BTreeMap<HyperedgeId, Weighed> = BTreeMap::new();
     let no_stake = HouseholdStake::default();
+    let no_home = HomeStanding::default();
     for (household, hyperedges) in &memberships {
         let principal = principals
             .get(household)
@@ -1349,7 +1406,8 @@ pub fn apply_class_orientation(
             .ok_or(ClassOrientationError::UnknownHousehold(*household))?;
         let stake = stakes.get(&principal).copied().unwrap_or(&no_stake);
         let mut standing = standings.get(&principal).copied().unwrap_or_default();
-        go_without_a_home(&mut standing, receipts.unhoused.get(&principal));
+        let home = receipts.homes.get(&principal).unwrap_or(&no_home);
+        stand_at_home(&mut standing, home);
         standing.rent_share = rent_share(stake)?;
         let won_raise = standing.won_order;
         standing.won_order = won_beyond_rent(won_raise, stake)?;
@@ -1358,7 +1416,7 @@ pub fn apply_class_orientation(
             .checked_add(u128::from(stake.transfers))
             .ok_or(ClassOrientationError::Arithmetic)?;
         let weighed = weighed(&standing, won_raise, receipts.movement, principal)?;
-        let group = GroupPeople::read(graph, context, *household, hyperedges, stake)?;
+        let group = GroupPeople::read(graph, context, *household, hyperedges, stake, home)?;
         let paid_each = standing.going_along_pays()? / u128::from(group.people.max(1));
         let showing = Showing {
             people: group.people,

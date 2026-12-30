@@ -1,6 +1,6 @@
 //! The class orientation's own rules: what a household group shows, and what its leaning deals the Contact decks.
 
-use super::{Movement, OfferMade, OrientationReceipts, PoolCount, Standing};
+use super::{HomeStanding, Movement, OfferMade, OrientationReceipts, PoolCount, Standing};
 use crate::class_orientation;
 use crate::class_reading::{Crew, HouseholdStake};
 use crate::leaning::{GroupLeaning, Leaning, Part, Showing};
@@ -37,6 +37,57 @@ fn the_rent_share_is_the_pay_beyond_their_own_hours_plus_distributions() {
         ..stake
     };
     assert!(class_orientation::rent_share(&most).is_err());
+}
+
+#[test]
+fn an_owner_stands_to_lose_the_home_s_worth_over_a_year_less_the_interest_that_would_end() {
+    let owner = |equity, interest| HomeStanding {
+        households: 1,
+        equity,
+        interest,
+        ..HomeStanding::default()
+    };
+    assert_eq!(owner(1_300, 40).pays(), 60);
+    assert_eq!(owner(1_300, 0).pays(), 100, "paid off, it has most to lose");
+    assert_eq!(
+        owner(0, 40).pays(),
+        0,
+        "owing all it is worth, it has nothing in it to lose"
+    );
+    let mut standing = Standing {
+        rent_share: 5,
+        social_wage: 7,
+        ..Standing::default()
+    };
+    class_orientation::stand_at_home(&mut standing, &owner(1_300, 40));
+    assert_eq!(
+        standing.going_along_pays(),
+        Ok(72),
+        "counted once, beside pay"
+    );
+}
+
+#[test]
+fn where_nobody_is_paid_a_paid_off_home_is_what_the_jobless_have_to_lose() {
+    let home = HomeStanding {
+        households: 10,
+        paid_off: 6,
+        ..HomeStanding::default()
+    };
+    let part = |part, whole| Part { part, whole };
+    let held = |stake: &HouseholdStake, home: &HomeStanding| {
+        class_orientation::held_out_of_work(stake, home)
+    };
+    let nobody = HouseholdStake::default();
+    assert_eq!(held(&nobody, &home).of(50), 30);
+    assert_eq!(held(&nobody, &HomeStanding::default()).of(50), 0);
+    let paid = at_work(&[(1, 5)]);
+    assert_eq!(
+        held(&paid, &home),
+        held(&paid, &HomeStanding::default()),
+        "pay decides it for a group that is paid"
+    );
+    assert_ne!(held(&paid, &home), part(6, 10));
 }
 
 #[test]
@@ -200,7 +251,7 @@ fn those_who_went_without_are_the_largest_share_of_any_one_need_and_programs_are
         labor_use: &[],
         movement: None,
         residents: &[],
-        unhoused: &BTreeMap::new(),
+        homes: &BTreeMap::new(),
         offer: None,
     })
     .expect("the arithmetic stays in range");
@@ -214,10 +265,16 @@ fn those_who_went_without_are_the_largest_share_of_any_one_need_and_programs_are
     );
     assert_eq!(shown.social_wage, 30);
     let mut housed = shown;
-    class_orientation::go_without_a_home(&mut housed, Some(&(1, 10)));
+    let without = |without| HomeStanding {
+        households: 10,
+        without,
+        ..HomeStanding::default()
+    };
+    class_orientation::stand_at_home(&mut housed, &without(1));
     assert_eq!(housed.without, shown.without, "the hungry hold more");
-    class_orientation::go_without_a_home(&mut housed, Some(&(9, 10)));
+    class_orientation::stand_at_home(&mut housed, &without(9));
     assert_eq!(housed.without, Part { part: 9, whole: 10 });
+    assert_eq!(housed.home_share, 0, "nobody of the group owns");
 }
 
 #[test]
@@ -256,7 +313,7 @@ fn a_household_short_of_a_service_goes_without_as_one_short_of_a_good_does() {
         labor_use: &[],
         movement: None,
         residents: &[],
-        unhoused: &BTreeMap::new(),
+        homes: &BTreeMap::new(),
         offer: None,
     })
     .expect("the arithmetic stays in range");
@@ -365,7 +422,7 @@ fn fed_in_a_shortage(paid: i128, grown: u64) -> Standing {
         labor_use: &[],
         movement: None,
         residents: &[],
-        unhoused: &BTreeMap::new(),
+        homes: &BTreeMap::new(),
         offer: None,
     })
     .expect("the arithmetic stays in range");

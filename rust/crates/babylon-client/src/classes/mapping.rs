@@ -1528,6 +1528,7 @@ mod tests {
                 won_raise_micros: won,
                 comforts_micros: 0,
                 strike_pay_micros: 0,
+                home_share_micros: 0,
                 organization_hours: 0,
                 repression_hours: 0,
             },

@@ -17,6 +17,7 @@ use super::loans::{
     PRICE, REDEEMING, STAKE_COUNTS, WORTH,
 };
 use super::waiting::{self, AFTER_COUNTS, LOOKING, PRICED_OUT, SPREAD, WAIT_COUNTS};
+use crate::class_orientation::HomeStanding;
 use crate::company_graph;
 use crate::material_staffing::{
     self, MaterialStaffingError, StaffingComposition, StaffingEffectContext, StaffingNodeBinding,
@@ -574,6 +575,39 @@ impl Place {
     }
 }
 
+/// A landlord whose books, owners and tenants are not read yet.
+fn without_books(scope: &str, name: &str) -> Landlord {
+    Landlord {
+        account: landlord_account(scope, name),
+        strike_account: strike_account(scope, name),
+        lender: None,
+        owners: Vec::new(),
+        homes: 0,
+        asking: 0,
+        sitting: 0,
+        floor: 0,
+        mortgage: 0,
+        reserve: 0,
+        missed: 0,
+        receiver: false,
+        strike_periods: 0,
+        decided: LandlordDecided::default(),
+        tenants: Vec::new(),
+        cash: 0,
+        collected: 0,
+        taken: 0,
+        new_filings: 0,
+        new_orders: 0,
+        evicted: 0,
+        turned_away: 0,
+        stood_empty: 0,
+        bought: 0,
+        closed_bps: 0,
+        open_empty: 0,
+        strike_end: StrikeEnd::None,
+    }
+}
+
 /// The landlord's books on the node `at`, its rules' decisions among them.
 ///
 /// # Errors
@@ -683,33 +717,10 @@ impl Homes {
             let (scope, name) = (context.resolver.scenario_scope(), node_name(context, node)?);
             places.push(read_place(graph, context, node, tenancy)?);
             let mut landlord = Landlord {
-                account: landlord_account(scope, &name),
-                strike_account: strike_account(scope, &name),
                 lender: lenders.get(&node).copied(),
                 owners: owners.remove(&node).unwrap_or_default(),
-                homes: 0,
-                asking: 0,
-                sitting: 0,
-                floor: 0,
-                mortgage: 0,
-                reserve: 0,
-                missed: 0,
-                receiver: false,
-                strike_periods: 0,
-                decided: LandlordDecided::default(),
                 tenants,
-                cash: 0,
-                collected: 0,
-                taken: 0,
-                new_filings: 0,
-                new_orders: 0,
-                evicted: 0,
-                turned_away: 0,
-                stood_empty: 0,
-                bought: 0,
-                closed_bps: 0,
-                open_empty: 0,
-                strike_end: StrikeEnd::None,
+                ..without_books(scope, &name)
             };
             read_books(graph, node, &mut landlord)?;
             book.landlords.push(landlord);
@@ -849,12 +860,43 @@ impl Homes {
         rows
     }
 
-    /// Each group's households with no home, out of all its households.
-    pub(crate) fn unhoused(&self) -> BTreeMap<FinalDemandPrincipalId, (u64, u64)> {
+    /// How each group stands with its homes (ADR435): who has none, who owns one outright, what it has in them and
+    /// the interest it paid.
+    ///
+    /// # Errors
+    /// The book's refusal, or a sum past its range.
+    pub(crate) fn standings(&self) -> Result<BTreeMap<FinalDemandPrincipalId, HomeStanding>> {
+        let amount = |micros: i128| {
+            u128::try_from(micros)
+                .map_err(|_| HomesError::from(MaterialCircuitError::HousingInvariant))
+        };
+        let owners = &self.book.owners;
         self.book
             .groups
             .iter()
-            .map(|row| (row.principal, (row.unhoused, row.households)))
+            .enumerate()
+            .map(|(at, row)| {
+                let stake = owners.stake(at, row.owned)?;
+                let loans = owners.loans.iter().filter(|loans| loans.group == at);
+                let standing = HomeStanding {
+                    households: row.households,
+                    owned: row.owned,
+                    without: row.unhoused,
+                    tenants_put_out: self
+                        .book
+                        .landlords
+                        .iter()
+                        .flat_map(|landlord| &landlord.tenants)
+                        .filter(|tenants| tenants.group == at)
+                        .map(|tenants| tenants.evicted)
+                        .sum(),
+                    owners_put_out: loans.clone().map(|loans| loans.put_out).sum(),
+                    paid_off: stake.paid_off,
+                    equity: amount(stake.equity)?,
+                    interest: amount(loans.map(|loans| loans.interest).sum())?,
+                };
+                Ok((row.principal, standing))
+            })
             .collect()
     }
 

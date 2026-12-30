@@ -106,9 +106,9 @@ pub(super) fn national(
 }
 
 /// Every company of a written-down period is the sum of its plants, to the millionth of a dollar: its profit, its price
-/// and, but for its own cash, its books. What it made on sales to others is that profit less what its plants made on
-/// goods still inside the company. The index moves by the sum of what each of its companies gave it, and a price by
-/// the sum of what moved it. Every company has owners.
+/// and, but for its own cash, its books. Its own statement has less by what its plants made on goods still inside the
+/// company, and more by what the company took in itself. The index moves by the sum of what each of its companies gave
+/// it, and a price by the sum of what moved it. Every company has owners.
 pub(super) fn sums_hold(
     observer: &ObserverEconomyReader,
     campaign: CampaignId,
@@ -121,7 +121,7 @@ pub(super) fn sums_hold(
         .share_market_for_frame(campaign, period, frame)
         .expect("the market is written down")
         .expect("the national game has a share market");
-    let mut inside = 0;
+    let (mut inside, mut lenders) = (0, 0);
     for line in &market.lines {
         let plants = observer
             .company_plants_for_frame(campaign, period, frame, line.kind)
@@ -143,14 +143,21 @@ pub(super) fn sums_hold(
         assert_eq!(sum(|plant| plant.profit), line.profit, "{}", line.name);
         assert_eq!(sum(|plant| plant.price), line.price, "{}", line.name);
         assert!(sum(|plant| plant.books) <= line.books, "{}", line.name);
-        assert_eq!(turn.profit + turn.inside, line.profit, "{}", line.name);
+        assert_eq!(
+            turn.profit + turn.inside - turn.own,
+            line.profit,
+            "{}",
+            line.name
+        );
+        assert!(turn.own >= 0, "{}", line.name);
+        lenders += usize::from(turn.own > 0);
         assert!(!plants.is_empty() && !owners.is_empty(), "{}", line.name);
         assert!(owners
             .iter()
             .all(|owner| owner.weight > 0 && owner.groups > 0));
         inside += turn.inside.abs();
     }
-    assert!(inside > 0, "some company sells to itself");
+    assert_eq!(lenders, 1, "one company lends to the landlords");
     // What the shares cost over the places is what they cost in all.
     let places = observer
         .share_places_for_frame(campaign, period, frame)
@@ -175,4 +182,7 @@ pub(super) fn sums_hold(
     } else {
         assert_eq!((counted.count(), given), (0, 0));
     }
+    println!(
+        "SUMS {period}: all hold; {inside} millionths of a dollar made or given back inside the companies"
+    );
 }

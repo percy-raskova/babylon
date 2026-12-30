@@ -347,6 +347,7 @@ pub(crate) mod support {
                 sales: 7 * BILLION,
                 profit: BILLION / 2,
                 inside: 0,
+                own: 0,
                 paid_out: BILLION / 5,
             }),
         }

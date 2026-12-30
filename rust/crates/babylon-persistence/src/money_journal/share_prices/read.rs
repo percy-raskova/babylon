@@ -26,7 +26,8 @@ const LINES: &str = "
         moved_other_micros::text AS moved_other, moved_sold_off_micros::text AS moved_sold_off,
         moved_hope_micros::text AS moved_hope, moved_region_micros::text AS moved_region,
         sales_micros::text AS sales, outside_profit_micros::text AS outside_profit,
-        inside_profit_micros::text AS inside_profit, distributions_micros::text AS paid_out
+        inside_profit_micros::text AS inside_profit, own_profit_micros::text AS own_profit,
+        distributions_micros::text AS paid_out
     FROM public.v_share_line_v1
     WHERE campaign_id=$1 AND resolve_tick=$2 ORDER BY price_micros DESC, kind, line_id";
 
@@ -63,11 +64,14 @@ pub struct Walkout {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CompanyTurn {
     pub sales: i128,
-    /// What it made on what it sold to others: the profit of its plants, less `inside`.
+    /// What it made on its dealings with others: the profit of its plants, less `inside`, and `own`.
     pub profit: i128,
     /// The profit its plants made on goods that they sold to one another and that have not left the company yet, over
     /// what left it of the goods of earlier periods.
     pub inside: i128,
+    /// What the company took in itself and none of its plants did: what landlords pay on the loans it made them. Its
+    /// price does not count it.
+    pub own: i128,
     /// What it paid its owners.
     pub paid_out: i128,
 }
@@ -213,6 +217,7 @@ fn quote(row: &Row) -> Result<ShareQuote, JournalError> {
                 sales: amount(row, "sales")?,
                 profit: amount(row, "outside_profit")?,
                 inside: amount(row, "inside_profit")?,
+                own: amount(row, "own_profit")?,
                 paid_out: amount(row, "paid_out")?,
             })
         })

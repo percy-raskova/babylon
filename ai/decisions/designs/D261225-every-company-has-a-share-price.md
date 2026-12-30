@@ -60,7 +60,9 @@ as the full view does. What stands in each place is read in the full view alone.
 
 R11. IT ALL ADDS UP, to the millionth of a dollar or of a point. A company's profit is the sum of its workplaces'
 profits. Its own statement says less by what its workplaces made on goods they sold each other that have not left the
-company, and the reader gives that number too. A price moves by the sum of six parts: sales, costs, other gains and
+company, and more by what the company takes in itself: one company lends to Wayne's landlords, and their payments go to
+no workplace. The reader gives both numbers. The price counts the workplaces' profit alone; the loans go to banks in a
+later piece. A price moves by the sum of six parts: sales, costs, other gains and
 losses, what the plants would fetch, what buyers count on, and a region leaving or coming back. The index moves by the
 sum of what each of its hundred companies gave it: the index before, times the company's own rise, over what all hundred
 cost before. The hundred are picked anew at each close, so this holds from one close to the next and not over a whole

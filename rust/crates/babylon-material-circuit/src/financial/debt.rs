@@ -579,7 +579,7 @@ pub(crate) fn idle_cash(
         .collect()
 }
 
-/// City PD's visit stays first. A county protecting creditors pays its offices together after service.
+/// City PD's visit stays first. An account protecting creditors pays its offices together after service.
 /// In a county protecting its force, service comes after the other offices (ADR362 R5).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Place {
@@ -740,7 +740,9 @@ pub(crate) fn sell(
 }
 
 /// R5: what each row and the service are paid from `free`, the rows offered `offers`, in the order a book with
-/// `protects` pays them. Returns the rows' payments in the rows' order and the service's.
+/// `protects` pays them. Offices that are all paid at one place in it and can't all be paid in full are each cut in
+/// proportion to what they were offered (D261230-a-short-budget-cuts-its-offices-together). Returns the rows' payments
+/// in the rows' order and the service's.
 ///
 /// # Errors
 /// `FinancialInvariant` for mismatched rows and offers or invalid shares. `Arithmetic` on overflow.
@@ -765,14 +767,10 @@ pub(crate) fn ordered_payments(
     order.sort_by_key(|&(place, _)| place);
     let mut paid = vec![0_i128; rows.len() + 1];
     let mut remaining = free.max(0);
-    let shares = protects == DebtOrder::Creditors
-        && rows.iter().any(|row| {
-            row.priority == 0 && row.treatment == PublicTransferTreatment::AgencyPayroll
-        });
     for group in order.chunk_by(|a, b| a.0 == b.0) {
-        if shares && group[0].0 == Place::FirstClass {
-            // The council has already borrowed all it can. Divide what is
-            // left after service over actual offers, including their caps.
+        if group[0].0 == Place::FirstClass {
+            // The account has already borrowed all it can. The offices divide what is left over their actual
+            // offers, including their caps, so that none is closed for coming last (G10 of the public agencies).
             let weights: Vec<_> = group
                 .iter()
                 .map(|&(_, i)| offers[i].micro_units())

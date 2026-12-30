@@ -469,18 +469,17 @@ impl FinancialClose {
         Ok(())
     }
     /// Budgets follow receipts (PER-380): the budget is offered whole to the rows, each its share of the rows'
-    /// amounts, and the rows are paid in their order what the free cash still covers. A row's receipt asks for
-    /// its standing amount, or for the offer where that is more.
+    /// amounts, and paid what the free cash still covers (`follow::paid_from_receipts`). A row's receipt asks for its
+    /// standing amount, or for the offer where that is more.
     fn fund_from_receipts(
         &mut self,
         run: &mut FundingRun<'_>,
         rows: &[PublicAllocation],
         offers: &[RowOffer],
-        mut remaining: Currency,
+        free: Currency,
     ) -> Result<()> {
-        for (r, offer) in rows.iter().zip(offers) {
-            let amount = offer.offer.min(remaining);
-            remaining = super::sub(remaining, amount)?;
+        let paid = follow::paid_from_receipts(rows, offers, free)?;
+        for ((r, offer), amount) in rows.iter().zip(offers).zip(paid) {
             self.pay_public(run, r, offer.requested, amount)?;
         }
         Ok(())

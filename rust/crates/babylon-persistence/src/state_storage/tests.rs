@@ -2719,8 +2719,8 @@ fn every_section_raised_to_the_circuits_bound_is_stored_and_restored_at_that_bou
 fn every_state_version_the_circuit_decodes_is_a_version_the_store_walks() {
     use babylon_material_circuit::{
         MaterialCircuitError, MATERIAL_CIRCUIT_FIRST_DEBT_STATE_SCHEMA_VERSION,
-        MATERIAL_CIRCUIT_FIRST_SHARE_MARKET_STATE_SCHEMA_VERSION,
-        MATERIAL_CIRCUIT_STATE_DOMAIN_BYTES, MATERIAL_CIRCUIT_STATE_SCHEMA_VERSION,
+        MATERIAL_CIRCUIT_SHARE_MARKET_STATE_SCHEMA_VERSIONS, MATERIAL_CIRCUIT_STATE_DOMAIN_BYTES,
+        MATERIAL_CIRCUIT_STATE_SCHEMA_VERSION,
     };
     let foundation = opening(MichiganContentPreset::FourWeekStandard);
     let catalog = foundation.material_catalog();
@@ -2757,7 +2757,7 @@ fn every_state_version_the_circuit_decodes_is_a_version_the_store_walks() {
     for published in [
         MATERIAL_CIRCUIT_STATE_SCHEMA_VERSION,
         MATERIAL_CIRCUIT_FIRST_DEBT_STATE_SCHEMA_VERSION,
-        MATERIAL_CIRCUIT_FIRST_SHARE_MARKET_STATE_SCHEMA_VERSION,
+        MATERIAL_CIRCUIT_STATE_SCHEMA_VERSION + MATERIAL_CIRCUIT_SHARE_MARKET_STATE_SCHEMA_VERSIONS,
     ] {
         assert!(decoded.contains(&published), "version {published}");
     }
@@ -2809,11 +2809,7 @@ fn with_books(bytes: &[u8], books: &[u8]) -> (Vec<u8>, u16, usize) {
 
 /// The same register under its version with a share market, with `market` as the state's last tail.
 fn with_market(bytes: &[u8], market: &[u8]) -> (Vec<u8>, u16, usize) {
-    with_last_tail(bytes, market, |old| match old {
-        22 => 47,
-        24..=46 => old + 24,
-        other => panic!("the state is of version {other}"),
-    })
+    with_last_tail(bytes, market, |old| old + 300)
 }
 
 /// A state with public debt books (ADR362) is walked under each of its versions, with the books as its last
@@ -2951,7 +2947,7 @@ fn a_state_with_a_share_market_is_stored_with_the_market_last_and_whole() {
     let (indebted, _, _) = with_books(&base, &debt::tests::books());
     for (state, before) in [(&base, None), (&indebted, Some(debt::SECTION))] {
         let (bytes, version, at) = with_market(state, &lines);
-        assert!(matches!(version, 47..=70));
+        assert!(matches!(version, 322..=346));
         let parsed = schema::sections(&bytes).expect("a state with a market is walked");
         let whole = parsed
             .iter()

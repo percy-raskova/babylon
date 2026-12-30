@@ -13,7 +13,7 @@ meta:
   bills_techniques_schema_version: 33
   lifecycle_bills_techniques_schema_version: 34
   first_public_debt_schema_version: 35
-  first_share_market_schema_version: 47
+  share_market_schema_versions_added: 300 # Every other version with the share market as its last tail: 322 to 346.
   evidence_class: Designed
   rust_owner: babylon-material-circuit
 
@@ -1456,7 +1456,7 @@ error_codes:
   market_clearing_invariant: 38
   public_program_invariant: 39
   housing_invariant: 40
-  share_market_invariant: 41
+  share_market_invariant: 42
 
 monetary_accounting:
   opening: capture explicit cash endowments and employment terms; no default accounts, credit, or hidden issuance
@@ -1710,8 +1710,8 @@ financial_institutions:
     overdue_i128]: two distinct sites with accounts, neither part negative, not both 0. Version 27 has no lifecycle
     book, 28 has one (PER-393); 33 and 34 are 27 and 28 with the techniques' rows after the bills (PER-388).
   share_market: >-
-    The frame's very last tail, written only under schema versions 47 to 70: the versions 22 and 24 to 46 in rising
-    order, each with the market. It holds [index_u64 in millionths of a point, lines_u32 then for each line in id order
+    The frame's very last tail, after every other, written only where 300 is added to the version the frame would have
+    without it: 322 to 346. It holds [index_u64 in millionths of a point, lines_u32 then for each line in id order
     kind_u8, id, books_i128, yearly_sales_i128, yearly_costs_i128, yearly_other_i128, price_i128, remembered_i128].
     kind_u8: {company: 1, plants_abroad: 2}, the id of the second being its region's lane. It is there from the close
     of period 1 on exactly where the catalog carries the market's terms

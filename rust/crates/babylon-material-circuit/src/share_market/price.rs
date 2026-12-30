@@ -126,15 +126,17 @@ pub(super) fn after(
     })
 }
 
-/// The index after a close: it moves as the price of the companies in it does, and they are the dearest of the close
-/// before, the first by id among equals.
-pub(super) fn index_after(
+/// The companies that the index counts over the close after `before`: the dearest of `before`, the first by id among
+/// equals. None before the market opens.
+///
+/// # Errors
+/// `Arithmetic` for more members than a list can hold.
+pub fn index_members<'a>(
     terms: &ShareMarketTerms,
-    before: Option<&ShareMarket>,
-    lines: &[ShareLine],
-) -> Result<u64> {
+    before: Option<&'a ShareMarket>,
+) -> Result<Vec<&'a ShareLine>> {
     let Some(before) = before.filter(|market| market.index > 0) else {
-        return Ok(INDEX_AT_OPENING);
+        return Ok(Vec::new());
     };
     let mut members: Vec<&ShareLine> = before
         .lines
@@ -142,28 +144,71 @@ pub(super) fn index_after(
         .filter(|line| matches!(line.id, ShareLineId::Company(_)))
         .collect();
     members.sort_by(|a, b| b.price.cmp(&a.price).then(a.id.cmp(&b.id)));
-    let count =
-        usize::try_from(terms.index_members).map_err(|_| MaterialCircuitError::Arithmetic)?;
-    let (mut was, mut is) = (0_i128, 0_i128);
-    for member in members.into_iter().take(count) {
-        was = was
-            .checked_add(member.price.micro_units())
-            .ok_or(MaterialCircuitError::Arithmetic)?;
-        if let Ok(at) = lines.binary_search_by_key(&member.id, |line| line.id) {
-            is = is
-                .checked_add(lines[at].price.micro_units())
-                .ok_or(MaterialCircuitError::Arithmetic)?;
-        }
-    }
-    if was == 0 {
-        return Ok(before.index);
-    }
+    members.truncate(
+        usize::try_from(terms.index_members).map_err(|_| MaterialCircuitError::Arithmetic)?,
+    );
+    Ok(members)
+}
+
+/// What each company of the index gave it over the close from `before` to `lines`, in millionths of a point and in the
+/// order of [`index_members`]: the index before, by the company's rise over the price of all of them together. The
+/// fractions fall on the next in order, so the parts sum to the whole move of the index.
+///
+/// # Errors
+/// `Arithmetic` for a figure that does not fit.
+pub fn index_points(
+    terms: &ShareMarketTerms,
+    before: Option<&ShareMarket>,
+    lines: &[ShareLine],
+) -> Result<Vec<(ShareLineId, i64)>> {
+    let members = index_members(terms, before)?;
+    let index = i128::from(before.map_or(0, |market| market.index));
+    let was = members
+        .iter()
+        .try_fold(0_i128, |sum, member| {
+            sum.checked_add(member.price.micro_units())
+        })
+        .ok_or(MaterialCircuitError::Arithmetic)?;
+    let (mut upto, mut given) = (0_i128, 0_i128);
+    members
+        .into_iter()
+        .map(|member| {
+            let now = lines
+                .binary_search_by_key(&member.id, |line| line.id)
+                .map_or(0, |at| lines[at].price.micro_units());
+            upto += now - member.price.micro_units();
+            let reached = if was == 0 {
+                0
+            } else {
+                index
+                    .checked_mul(upto)
+                    .map(|product| product.div_euclid(was))
+                    .ok_or(MaterialCircuitError::Arithmetic)?
+            };
+            let part = reached - given;
+            given = reached;
+            i64::try_from(part)
+                .map(|part| (member.id, part))
+                .map_err(|_| MaterialCircuitError::Arithmetic)
+        })
+        .collect()
+}
+
+/// The index after a close: it moves as the price of the companies in it does, taken together.
+pub(super) fn index_after(
+    terms: &ShareMarketTerms,
+    before: Option<&ShareMarket>,
+    lines: &[ShareLine],
+) -> Result<u64> {
+    let Some(index) = before.map(|market| market.index).filter(|index| *index > 0) else {
+        return Ok(INDEX_AT_OPENING);
+    };
+    let moved: i128 = index_points(terms, before, lines)?
+        .into_iter()
+        .map(|(_, part)| i128::from(part))
+        .sum();
     // An index is never nothing: every company has plants that would fetch something.
-    i128::from(before.index)
-        .checked_mul(is)
-        .map(|product| (product / was).max(1))
-        .and_then(|index| u64::try_from(index).ok())
-        .ok_or(MaterialCircuitError::Arithmetic)
+    u64::try_from((i128::from(index) + moved).max(1)).map_err(|_| MaterialCircuitError::Arithmetic)
 }
 
 /// Why a line's price moved over a close, by what moved it most in the direction it went.
@@ -187,11 +232,59 @@ pub enum ShareMoveCause {
     CameBack,
 }
 
+/// What moved a line's price over a close, each in money of the price. They sum to the change, to the last millionth
+/// of a dollar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShareMoveParts {
+    /// It sold more, or below zero less.
+    pub sales: Currency,
+    /// It spent less, or below zero more.
+    pub costs: Currency,
+    /// Taxes, written-off bills and grants.
+    pub other: Currency,
+    /// What its plants would fetch sold off, where its price stood or stands on that and not on its profit, and what
+    /// the division drops.
+    pub sold_off: Currency,
+    /// What buyers count on of the last year's move.
+    pub hope: Currency,
+    /// The region broke away or can be sold again: the whole price.
+    pub region: Currency,
+}
+
+impl ShareMoveParts {
+    fn none() -> Self {
+        let nothing = financial::zero();
+        Self {
+            sales: nothing,
+            costs: nothing,
+            other: nothing,
+            sold_off: nothing,
+            hope: nothing,
+            region: nothing,
+        }
+    }
+
+    /// Every part, in the order of the fields.
+    #[must_use]
+    pub const fn all(&self) -> [Currency; 6] {
+        [
+            self.sales,
+            self.costs,
+            self.other,
+            self.sold_off,
+            self.hope,
+            self.region,
+        ]
+    }
+}
+
 /// How far a line's price moved over a close, and why.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ShareMove {
     /// The change in what all its shares cost.
     pub change: Currency,
+    /// The change by what made it.
+    pub parts: ShareMoveParts,
     /// The change over what they cost before, in parts per million; `None` where they cost nothing before.
     pub change_ppm: Option<i64>,
     /// `None` where the price stood still.
@@ -214,30 +307,39 @@ pub fn moved_by(
     } else {
         None
     };
-    let cause = if change == financial::zero() {
-        None
-    } else if matches!(now.id, ShareLineId::PlantsAbroad(_)) && now.price == financial::zero() {
-        Some(ShareMoveCause::BrokeAway)
-    } else if matches!(now.id, ShareLineId::PlantsAbroad(_)) && before.price == financial::zero() {
-        Some(ShareMoveCause::CameBack)
+    let abroad = matches!(now.id, ShareLineId::PlantsAbroad(_));
+    let nothing = financial::zero();
+    let (parts, cause) = if abroad && (now.price == nothing) != (before.price == nothing) {
+        let parts = ShareMoveParts {
+            region: change,
+            ..ShareMoveParts::none()
+        };
+        let cause = if now.price == nothing {
+            ShareMoveCause::BrokeAway
+        } else {
+            ShareMoveCause::CameBack
+        };
+        (parts, Some(cause))
     } else {
-        weightiest(terms, before, now, change)?
+        let parts = parts_of(terms, before, now, change)?;
+        (parts, weightiest(&parts, change)?)
     };
     Ok(ShareMove {
         change,
+        parts,
         change_ppm,
         cause,
     })
 }
 
-/// The part of the price that moved most the way the price went: each part of the profit in the price it stands
-/// for, and for the rest what buyers count on of the last year's move.
-fn weightiest(
+/// The change by what made it: each part of the profit in the price it stands for, and for the rest what buyers count
+/// on of the last year's move.
+fn parts_of(
     terms: &ShareMarketTerms,
     before: &ShareLine,
     now: &ShareLine,
     change: Currency,
-) -> Result<Option<ShareMoveCause>> {
+) -> Result<ShareMoveParts> {
     let priced = |more: Currency, less: Currency| {
         scaled(financial::sub(more, less)?, WHOLE_PPM, terms.ask_ppm())
     };
@@ -245,28 +347,47 @@ fn weightiest(
         plain(terms, &now.pace, now.books)?,
         plain(terms, &before.pace, before.books)?,
     )?;
+    let sales = priced(now.pace.sales, before.pace.sales)?;
+    let costs = priced(before.pace.costs, now.pace.costs)?;
+    let other = priced(now.pace.other, before.pace.other)?;
+    let by_profit = financial::add(financial::add(sales, costs)?, other)?;
+    Ok(ShareMoveParts {
+        sales,
+        costs,
+        other,
+        sold_off: financial::sub(plain_moved, by_profit)?,
+        hope: financial::sub(change, plain_moved)?,
+        region: financial::zero(),
+    })
+}
+
+/// The part that moved the price most the way it went.
+fn weightiest(parts: &ShareMoveParts, change: Currency) -> Result<Option<ShareMoveCause>> {
     let parts = [
         (
-            priced(now.pace.sales, before.pace.sales)?,
+            parts.sales,
             ShareMoveCause::SoldMore,
             ShareMoveCause::SoldLess,
         ),
         (
-            priced(before.pace.costs, now.pace.costs)?,
+            parts.costs,
             ShareMoveCause::CostsDown,
             ShareMoveCause::CostsUp,
         ),
         (
-            priced(now.pace.other, before.pace.other)?,
+            parts.other,
             ShareMoveCause::OtherGains,
             ShareMoveCause::OtherLosses,
         ),
         (
-            financial::sub(change, plain_moved)?,
+            parts.hope,
             ShareMoveCause::PriceRising,
             ShareMoveCause::PriceFalling,
         ),
     ];
+    if change == financial::zero() {
+        return Ok(None);
+    }
     let up = change > financial::zero();
     let mut most = financial::zero();
     let mut cause = None;

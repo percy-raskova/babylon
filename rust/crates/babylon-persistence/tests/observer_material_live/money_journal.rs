@@ -445,18 +445,28 @@ fn a_games_share_market_reads_the_same_in_both_views() {
     let mut runtime = DurableMaterialRuntime::create(&target.writer, campaign, foundation)
         .expect("the game's opening commits");
     super::advance_material_period(&mut runtime);
-    drop(runtime);
+    let mut journal = JournalQueue::connect(&observer, &writer, None)
+        .expect("a session that finds a closed period");
     assert_eq!(
-        JournalQueue::connect(&observer, &writer, None)
-            .expect("a session that finds a closed period")
-            .publish_batch()
-            .expect("the period is written down"),
+        journal.publish_batch().expect("the period is written down"),
         1
     );
     let source = observer
         .committed_material_receipts(campaign, 1)
         .expect("source authenticates");
     super::share_prices::national(&mut target, &observer, campaign, &source.identity);
+    // Prices come at the third close and move from the fourth on. `BABYLON_SHARE_PERIODS` plays on to them, at half a
+    // minute a period.
+    let periods = std::env::var("BABYLON_SHARE_PERIODS")
+        .map_or(1, |text| text.parse().expect("a count of periods"));
+    for period in 2..=periods {
+        super::advance_material_period(&mut runtime);
+        journal.publish_batch().expect("the period is written down");
+        let source = observer
+            .committed_material_receipts(campaign, period)
+            .expect("source authenticates");
+        super::share_prices::sums_hold(&observer, campaign, &source.identity);
+    }
 }
 
 #[test]

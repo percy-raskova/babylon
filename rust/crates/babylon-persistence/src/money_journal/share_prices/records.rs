@@ -4,8 +4,8 @@ use crate::money_journal::{ClosedWorld, JournalError, MoneyLocationKind};
 use crate::site_financial_statements::SiteStatementSummary;
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
-    CircuitAccounting, LinePlant, ShareLine, ShareLineId, ShareMarketTerms, ShareMoveCause, SiteId,
-    MARKET_YEAR_PERIODS,
+    CircuitAccounting, LinePlant, ShareLine, ShareLineId, ShareMarketTerms, ShareMoveCause,
+    ShareMoveParts, SiteId, MARKET_YEAR_PERIODS,
 };
 use babylon_tick::material_world::MaterialTickReceipts;
 use std::collections::BTreeMap;
@@ -102,7 +102,13 @@ pub(super) struct Crews {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct LineRecord {
     pub(super) line: ShareLine,
+    /// What its plants made in the period, each by the line's shares in it: the profit that its price reads.
+    pub(super) profit: Currency,
     pub(super) price_before: Currency,
+    /// What moved the price, part by part; `None` for a first price.
+    pub(super) moved: Option<ShareMoveParts>,
+    /// What a company of the index gave it, in millionths of a point; `None` for a line the index does not count.
+    pub(super) points: Option<i64>,
     pub(super) reason: Option<ShareReason>,
     pub(super) crews: Crews,
 }
@@ -141,6 +147,7 @@ fn sum(a: Currency, b: Currency) -> Result<Currency, JournalError> {
 struct Workplaces<'a> {
     places: BTreeMap<SiteId, &'a str>,
     books: BTreeMap<SiteId, Currency>,
+    profits: BTreeMap<SiteId, Currency>,
     worked: BTreeMap<SiteId, u64>,
     withheld: BTreeMap<SiteId, u64>,
 }
@@ -176,6 +183,10 @@ impl<'a> Workplaces<'a> {
             books: statements
                 .iter()
                 .map(|row| (row.site_id, row.closing.total_equity))
+                .collect(),
+            profits: statements
+                .iter()
+                .map(|row| (row.site_id, row.income.net_income))
                 .collect(),
             worked,
             withheld,
@@ -213,17 +224,29 @@ impl<'a> Workplaces<'a> {
 
     /// The line's part of the books of each of its plants.
     fn books(&self, plants: &[LinePlant]) -> Result<Vec<Currency>, JournalError> {
-        plants
-            .iter()
-            .map(|plant| {
-                let books = self
-                    .books
-                    .get(&plant.site)
-                    .ok_or(JournalError::Projection)?;
-                plant.of_amount(*books).map_err(|_| JournalError::Range)
-            })
-            .collect()
+        parts(&self.books, plants)
     }
+
+    /// What the line's plants made in the period, each by the line's shares in it.
+    fn profit(&self, plants: &[LinePlant]) -> Result<Currency, JournalError> {
+        parts(&self.profits, plants)?
+            .into_iter()
+            .try_fold(nothing(), sum)
+    }
+}
+
+/// The line's part of an amount of each of its plants.
+fn parts(
+    amounts: &BTreeMap<SiteId, Currency>,
+    plants: &[LinePlant],
+) -> Result<Vec<Currency>, JournalError> {
+    plants
+        .iter()
+        .map(|plant| {
+            let amount = amounts.get(&plant.site).ok_or(JournalError::Projection)?;
+            plant.of_amount(*amount).map_err(|_| JournalError::Range)
+        })
+        .collect()
 }
 
 /// Whether the hours withheld are the larger part of what a line sold less. Had its crews' part of the hours been
@@ -265,6 +288,11 @@ impl ShareRecords {
         let workplaces = Workplaces::of(accounts, statements, world.receipts);
         let plants = babylon_material_circuit::line_plants(terms, &economy.financial.ownership)
             .map_err(|_| JournalError::Projection)?;
+        let points: BTreeMap<_, _> =
+            babylon_material_circuit::index_points(terms, opened, &market.lines)
+                .map_err(|_| JournalError::Range)?
+                .into_iter()
+                .collect();
         let mut places = BTreeMap::<String, PlaceRecord>::new();
         let mut lines = Vec::with_capacity(market.lines.len());
         for line in &market.lines {
@@ -287,23 +315,29 @@ impl ShareRecords {
             let before = opened
                 .filter(|opened| opened.index > 0)
                 .and_then(|opened| opened.line(line.id));
-            let reason = before
+            let moved = before
                 .map(|before| {
-                    let moved = babylon_material_circuit::moved_by(terms, before, line)
-                        .map_err(|_| JournalError::Projection)?;
-                    Ok::<_, JournalError>(moved.cause.map(|cause| {
-                        let sold_less = cause == ShareMoveCause::SoldLess;
-                        if sold_less && struck(before, line, &crews, world.receipts.resolve_tick) {
-                            ShareReason::Strike
-                        } else {
-                            ShareReason::of(cause)
-                        }
-                    }))
+                    babylon_material_circuit::moved_by(terms, before, line)
+                        .map(|moved| (before, moved))
+                        .map_err(|_| JournalError::Projection)
                 })
-                .transpose()?
-                .flatten();
+                .transpose()?;
+            let reason = moved.and_then(|(before, moved)| {
+                let cause = moved.cause?;
+                let sold_less = cause == ShareMoveCause::SoldLess;
+                Some(
+                    if sold_less && struck(before, line, &crews, world.receipts.resolve_tick) {
+                        ShareReason::Strike
+                    } else {
+                        ShareReason::of(cause)
+                    },
+                )
+            });
             lines.push(LineRecord {
                 line: line.clone(),
+                profit: workplaces.profit(plants)?,
+                points: points.get(&line.id).copied(),
+                moved: moved.map(|(_, moved)| moved.parts),
                 price_before: before.map_or(nothing(), |before| before.price),
                 reason,
                 crews,

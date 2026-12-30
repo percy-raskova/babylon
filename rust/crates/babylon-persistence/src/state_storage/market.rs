@@ -1,12 +1,12 @@
-//! The share market of a state of version 47 to 70 (D261225-every-company-has-a-share-price): its index and its
+//! The share market of a state whose version it adds 300 to (D261225-every-company-has-a-share-price): its index and its
 //! lines. It is the state's last tail, after the public debt books where the version names those too, and is kept
-//! whole, as section 82.
+//! whole, as section 90.
 use super::schema::Cursor;
 use super::StorageError;
 use babylon_material_circuit::MAX_MATERIAL_CIRCUIT_ROWS;
 
 /// The section the market is stored as.
-pub(super) const SECTION: u16 = 82;
+pub(super) const SECTION: u16 = 90;
 
 /// The index, in millionths of a point.
 const INDEX: usize = 8;

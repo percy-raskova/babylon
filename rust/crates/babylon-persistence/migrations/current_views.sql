@@ -549,14 +549,17 @@ SELECT p.campaign_id,p.resolve_tick,p.foundation_sha256,p.tick_content_hash,
 FROM public.v_observer_money_journal_period_v1 p
 LEFT JOIN babylon_state.share_market_period_v1 m USING(campaign_id,resolve_tick);
 CREATE VIEW public.v_share_line_v1 WITH (security_barrier = true) AS
-SELECT l.*,c.label,i.sales_micros,i.profit_micros,i.distributions_micros
+SELECT l.*,c.label,i.sales_micros,i.profit_micros AS outside_profit_micros,i.distributions_micros,
+    e.margin_created_micros-e.margin_realized_micros AS inside_profit_micros
 FROM babylon_state.share_line_v1 l
 JOIN public.v_observer_money_journal_period_v1 p USING(campaign_id,resolve_tick)
 LEFT JOIN public.v_observer_economic_company_v1 c
     ON l.kind='company' AND (c.campaign_id,c.company_id)=(l.campaign_id,l.line_id)
 LEFT JOIN babylon_state.company_statement_income_v1 i
     ON l.kind='company' AND i.scope='consolidated'
-    AND (i.campaign_id,i.resolve_tick,i.company_id)=(l.campaign_id,l.resolve_tick,l.line_id);
+    AND (i.campaign_id,i.resolve_tick,i.company_id)=(l.campaign_id,l.resolve_tick,l.line_id)
+LEFT JOIN babylon_state.company_elimination_v1 e
+    ON l.kind='company' AND (e.campaign_id,e.resolve_tick,e.company_id)=(l.campaign_id,l.resolve_tick,l.line_id);
 -- What the shares cost over the places where the plants stand, for the full observer.
 CREATE VIEW public.v_observer_share_place_v1 AS
 SELECT b.*

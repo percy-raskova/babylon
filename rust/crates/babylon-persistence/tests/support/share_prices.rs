@@ -2,15 +2,17 @@
 //! which two games that differ by the market alone share.
 
 use babylon_graph::hypergraph_store::HypergraphStore;
+use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_identity::EconomicFunction;
 use babylon_kernel::economic_location::ForeignCounterpart;
 use babylon_material_circuit::{
-    CircuitAccounting, CompanyId, HouseholdTimeAccounting, ShareLine, ShareLineId, ShareMarket,
-    ShareMarketTerms,
+    AccountId, CircuitAccounting, CompanyId, HouseholdTimeAccounting, LinePlant, OwnershipClaim,
+    ShareLine, ShareLineId, ShareMarket, ShareMarketTerms, SiteId, MARKET_YEAR_PERIODS,
 };
 use babylon_persistence::national_economy::companies::{CensusDivision, CompanyBand, CompanyKey};
 use babylon_tick::labour_access;
 use babylon_tick::material_replay::MaterialReplaySession;
+use babylon_tick::material_world::MaterialTickReceipts;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fmt::{Result, Write};
@@ -34,6 +36,15 @@ const FUNCTIONS: [&str; 12] = [
 pub struct SharePrices {
     names: BTreeMap<ShareLineId, String>,
     before: BTreeMap<ShareLineId, ShareLine>,
+    /// The market of the last close, for the index.
+    last: Option<ShareMarket>,
+    /// What each workplace sold, spent and otherwise gained in the period, from its own statement.
+    plants: BTreeMap<SiteId, [Currency; 3]>,
+}
+
+/// The line's part of an amount of the plant's.
+fn of_plant(plant: LinePlant, amount: Currency) -> i128 {
+    amount.micro_units() * i128::from(plant.shares) / i128::from(plant.of)
 }
 
 struct Hashed(Sha256);
@@ -75,7 +86,80 @@ impl SharePrices {
         Self {
             names,
             before: BTreeMap::new(),
+            last: None,
+            plants: BTreeMap::new(),
         }
+    }
+
+    /// Take the statement that each workplace made up over the period.
+    pub fn hear(&mut self, receipts: &MaterialTickReceipts) {
+        self.plants = receipts
+            .income
+            .iter()
+            .filter_map(|row| {
+                let AccountId::Site(site) = row.account else {
+                    return None;
+                };
+                let of = |amount: std::result::Result<Currency, _>| amount.expect("a statement");
+                let sales = row.statement.sales;
+                let operating = of(row.statement.operating_income());
+                let less = |a: Currency, b: Currency| {
+                    Currency::from_micro_units(a.micro_units() - b.micro_units())
+                };
+                Some((
+                    site,
+                    [
+                        sales,
+                        less(sales, operating),
+                        less(row.net_income, operating),
+                    ],
+                ))
+            })
+            .collect();
+    }
+
+    /// Two sums hold at every close, and the game stops where one does not. What a line sold, spent and otherwise
+    /// gained is the sum of what its plants did, by their own statements: its yearly pace is recomputed here from
+    /// those sums. And the index moves by the sum of what each company of it gave.
+    fn sums_hold(
+        &self,
+        terms: &ShareMarketTerms,
+        market: &ShareMarket,
+        ownership: &[OwnershipClaim],
+        period: u64,
+    ) {
+        let plants = babylon_material_circuit::line_plants(terms, ownership).expect("the plants");
+        let year = i128::from(MARKET_YEAR_PERIODS);
+        let counted = i128::from(period.clamp(1, MARKET_YEAR_PERIODS));
+        let mut widest = 0;
+        for line in &market.lines {
+            let held = self.before.get(&line.id).map_or([0; 3], |line| {
+                [line.pace.sales, line.pace.costs, line.pace.other].map(Currency::micro_units)
+            });
+            let sums = plants[&line.id].iter().fold([0_i128; 3], |sum, plant| {
+                let part = |at: usize| of_plant(*plant, self.plants[&plant.site][at]);
+                [sum[0] + part(0), sum[1] + part(1), sum[2] + part(2)]
+            });
+            let found = [line.pace.sales, line.pace.costs, line.pace.other];
+            for ((held, sum), found) in held.into_iter().zip(sums).zip(found) {
+                let expected = held + (sum * year - held) / counted;
+                widest = widest.max((found.micro_units() - expected).abs());
+            }
+        }
+        let given: i64 =
+            babylon_material_circuit::index_points(terms, self.last.as_ref(), &market.lines)
+                .expect("the points")
+                .into_iter()
+                .map(|(_, part)| part)
+                .sum();
+        let was = self.last.as_ref().map_or(0, |market| market.index);
+        let index = if was == 0 {
+            0
+        } else {
+            i128::from(market.index) - i128::from(was) - i128::from(given)
+        };
+        println!("SHARE-SUMS {period}: a line's results lie at most {widest} millionths of a dollar a year from the sum of its plants'; the index lies {index} millionths of a point from the sum of its companies'");
+        assert_eq!((widest, index), (0, 0), "both sums hold");
     }
 
     /// Print the market after the close of `period`, and the digest of the state without it.
@@ -105,7 +189,11 @@ impl SharePrices {
             .as_ref()
             .and_then(|policy| policy.share_market.as_ref())
             .expect("a market has its terms");
+        if let CircuitAccounting::Monetary(economy) = &live.material().state().accounting {
+            self.sums_hold(terms, market, &economy.financial.ownership, period);
+        }
         self.say_market(terms, market, period);
+        self.last = Some(market.clone());
     }
 
     fn say_market(&mut self, terms: &ShareMarketTerms, market: &ShareMarket, period: u64) {

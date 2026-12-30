@@ -64,8 +64,8 @@ pub use place_payments::{PaymentSide, PlacePayment};
 pub use publication_watch::JournalPublicationWatch;
 pub use queue::{JournalQueue, JournalQueueError};
 pub use share_prices::{
-    CompanyTurn, PlaceShares, ShareIndex, ShareLineKind, ShareMarketReading, ShareQuote,
-    ShareReason, Walkout,
+    CompanyOwners, CompanyPlant, CompanyTurn, PlaceShares, ShareIndex, ShareLineKind,
+    ShareMarketReading, ShareMoved, ShareQuote, ShareReason, Walkout,
 };
 pub use statement_read::PublishedSitePeriod;
 pub(crate) use storage::VIEWS;

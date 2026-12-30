@@ -16,4 +16,4 @@ pub use model::{
     YearlyPace, INDEX_AT_OPENING, MARKET_YEAR_PERIODS,
 };
 pub use plants::{line_plants, price_over_plants, LinePlant};
-pub use price::{moved_by, ShareMove, ShareMoveCause};
+pub use price::{index_members, index_points, moved_by, ShareMove, ShareMoveCause, ShareMoveParts};

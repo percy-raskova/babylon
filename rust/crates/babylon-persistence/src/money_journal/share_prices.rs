@@ -3,14 +3,17 @@
 //!
 //! The turn that closes a period works the rows out from the market that the close left, the workplaces' books and
 //! the hours that crews withheld. The rows are kept for good, so a price can be followed over the whole game.
+mod company;
 mod read;
 mod records;
 mod store;
 #[cfg(test)]
 mod tests;
 
+pub use company::{CompanyOwners, CompanyPlant};
 pub use read::{
-    CompanyTurn, PlaceShares, ShareIndex, ShareLineKind, ShareMarketReading, ShareQuote, Walkout,
+    CompanyTurn, PlaceShares, ShareIndex, ShareLineKind, ShareMarketReading, ShareMoved,
+    ShareQuote, Walkout,
 };
 pub use records::ShareReason;
 pub(super) use records::ShareRecords;

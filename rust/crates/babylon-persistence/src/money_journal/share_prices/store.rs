@@ -39,6 +39,15 @@ struct LineRow<'a> {
     yearly_other_micros: String,
     price_micros: String,
     price_before_micros: String,
+    profit_micros: String,
+    in_index: bool,
+    index_points_micros: i64,
+    moved_sales_micros: String,
+    moved_costs_micros: String,
+    moved_other_micros: String,
+    moved_sold_off_micros: String,
+    moved_hope_micros: String,
+    moved_region_micros: String,
     moved_by: Option<&'static str>,
     crew_hours: u64,
     withheld_hours: u64,
@@ -110,6 +119,10 @@ pub(in crate::money_journal) fn publish(
         Table::ShareLine,
         records.lines.iter().map(|row| {
             let (kind, id) = records::key(row.line.id);
+            let [sales, costs, other, sold_off, hope, region] = row.moved.map_or_else(
+                || std::array::from_fn(|_| "0".to_owned()),
+                |moved| moved.all().map(micros),
+            );
             LineRow {
                 campaign_id: &campaign_text,
                 resolve_tick: tick,
@@ -121,6 +134,15 @@ pub(in crate::money_journal) fn publish(
                 yearly_other_micros: micros(row.line.pace.other),
                 price_micros: micros(row.line.price),
                 price_before_micros: micros(row.price_before),
+                profit_micros: micros(row.profit),
+                in_index: row.points.is_some(),
+                index_points_micros: row.points.unwrap_or(0),
+                moved_sales_micros: sales,
+                moved_costs_micros: costs,
+                moved_other_micros: other,
+                moved_sold_off_micros: sold_off,
+                moved_hope_micros: hope,
+                moved_region_micros: region,
                 moved_by: row.reason.map(ShareReason::as_str),
                 crew_hours: row.crews.hours,
                 withheld_hours: row.crews.withheld,

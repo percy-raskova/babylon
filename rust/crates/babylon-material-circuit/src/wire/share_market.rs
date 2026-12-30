@@ -1,4 +1,4 @@
-//! The share market as the state frame's last tail, in versions 47 to 70, and its terms in the catalog.
+//! The share market as the state frame's last tail, which adds 300 to its version, and its terms in the catalog.
 use super::accounting;
 use super::Cursor;
 use crate::{

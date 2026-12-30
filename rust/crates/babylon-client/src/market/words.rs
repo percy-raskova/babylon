@@ -315,7 +315,7 @@ pub(super) fn turn(line: &ShareQuote) -> String {
 #[cfg(test)]
 pub(crate) mod support {
     use babylon_kernel::economic_location::ForeignCounterpart;
-    use babylon_persistence::money_journal::{CompanyTurn, ShareIndex};
+    use babylon_persistence::money_journal::{CompanyTurn, ShareIndex, ShareMoved};
 
     use super::*;
 
@@ -331,6 +331,12 @@ pub(crate) mod support {
             yearly_other: 0,
             price: price * BILLION,
             price_before: Some(before * BILLION),
+            profit: BILLION / 2,
+            moved: ShareMoved {
+                sales: (price - before) * BILLION,
+                ..ShareMoved::default()
+            },
+            points: Some(0),
             reason: (before != price).then_some(if price > before {
                 ShareReason::SoldMore
             } else {
@@ -340,6 +346,7 @@ pub(crate) mod support {
             turn: Some(CompanyTurn {
                 sales: 7 * BILLION,
                 profit: BILLION / 2,
+                inside: 0,
                 paid_out: BILLION / 5,
             }),
         }

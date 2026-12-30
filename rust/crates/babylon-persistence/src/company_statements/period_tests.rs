@@ -143,6 +143,16 @@ fn native_freight_sales_and_parent_funding_reconcile_at_every_close() {
             assert_eq!(r.eliminations.contributions.micro_units(), 10);
             assert_eq!(r.consolidated.income.contributions.micro_units(), 0);
         }
+        // A company's profit is the sum of its plants' profits, less what they made on goods sold to one another
+        // that have not left the company yet; what it takes in from its plants' payouts is no second profit.
+        let of = |books: &crate::company_statements::CompanyBookPeriod| {
+            books.income.profit.micro_units()
+        };
+        let inside = r.eliminations.margin_created.micro_units()
+            - r.eliminations.margin_realized.micro_units();
+        let paid_up = r.eliminations.distributions.micro_units();
+        assert_eq!(of(&r.parent), paid_up);
+        assert_eq!(of(&r.consolidated), of(&r.subsidiaries) - inside);
         internal |= r.eliminations.margin_created.micro_units() > 0;
         dividend |= r.eliminations.distributions.micro_units() > 0;
         released |= r.eliminations.margin_realized.micro_units() > 0;

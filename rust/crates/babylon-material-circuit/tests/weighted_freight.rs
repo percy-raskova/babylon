@@ -523,8 +523,8 @@ fn successor_refusal_registry_includes_accounting_and_rejects_unknown_codes() {
         Ok(MaterialCircuitError::HousingInvariant)
     );
     assert_eq!(
-        MaterialCircuitError::try_from(41),
+        MaterialCircuitError::try_from(42),
         Ok(MaterialCircuitError::ShareMarketInvariant)
     );
-    assert!(MaterialCircuitError::try_from(42).is_err());
+    assert!(MaterialCircuitError::try_from(43).is_err());
 }

@@ -40,9 +40,9 @@ const STATE_VERSION: u16 = babylon_material_circuit::MATERIAL_CIRCUIT_STATE_SCHE
 /// The first version of a state with public debt books (ADR362).
 const FIRST_WITH_BOOKS: u16 =
     babylon_material_circuit::MATERIAL_CIRCUIT_FIRST_DEBT_STATE_SCHEMA_VERSION;
-/// The first version of a state with a share market.
-const FIRST_WITH_MARKET: u16 =
-    babylon_material_circuit::MATERIAL_CIRCUIT_FIRST_SHARE_MARKET_STATE_SCHEMA_VERSION;
+/// What a share market adds to the version of a state.
+const MARKET_ADDS: u16 =
+    babylon_material_circuit::MATERIAL_CIRCUIT_SHARE_MARKET_STATE_SCHEMA_VERSIONS;
 #[derive(Clone, Debug)]
 pub(super) struct Section {
     pub id: u16,
@@ -342,19 +342,9 @@ const _: () = {
 /// refused.
 pub(super) fn versions(version: usize) -> Result<Carried, StorageError> {
     let version = u16::try_from(version).map_err(|_| StorageError::Version)?;
-    // The versions with a market are every version without one, in the same order, from the first with one on.
-    let (version, market) = match version.checked_sub(FIRST_WITH_MARKET).map(usize::from) {
-        Some(at) => (
-            WITHOUT_BOOKS
-                .iter()
-                .copied()
-                .chain((FIRST_WITH_BOOKS..).take(WITHOUT_BOOKS.len()))
-                .nth(at)
-                .ok_or(StorageError::Version)?,
-            true,
-        ),
-        None => (version, false),
-    };
+    let (version, market) = version
+        .checked_sub(MARKET_ADDS)
+        .map_or((version, false), |without| (without, true));
     // A version from the first with books on is the version without them at the same place in the order.
     let (without_books, books) = match version.checked_sub(FIRST_WITH_BOOKS) {
         Some(at) => (

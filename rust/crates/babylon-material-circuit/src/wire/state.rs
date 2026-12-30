@@ -31,8 +31,8 @@ pub const MATERIAL_CIRCUIT_STATE_DOMAIN_BYTES: &[u8] = b"babylon.material-circui
 
 /// SHA-256 of the current language-neutral material circuit contract source.
 pub const MATERIAL_CIRCUIT_SOURCE_SHA256: [u8; 32] = [
-    0x2d, 0x19, 0xda, 0xee, 0x92, 0x21, 0x66, 0xf4, 0xa2, 0x90, 0x1f, 0xb9, 0x80, 0x70, 0xc4, 0xaa,
-    0x89, 0xe5, 0x74, 0x57, 0x6b, 0xa2, 0xd7, 0x19, 0xdb, 0x4e, 0x1f, 0x14, 0x2d, 0x05, 0x13, 0x86,
+    0xbd, 0x6e, 0xb7, 0x0f, 0x64, 0x6e, 0x61, 0xc6, 0xac, 0x6b, 0x3b, 0x13, 0x25, 0xbc, 0x9a, 0xa6,
+    0xb9, 0xcf, 0x6c, 0xc2, 0x94, 0xbc, 0x59, 0x3a, 0x6a, 0xba, 0xee, 0x04, 0x1a, 0xe7, 0x04, 0x18,
 ];
 
 /// Published schema version of one canonical material-circuit state frame.
@@ -63,13 +63,9 @@ pub const MATERIAL_CIRCUIT_LIFECYCLE_BILLS_TECHNIQUES_STATE_SCHEMA_VERSION: u16 
 /// Each version from 22 to 34 with the public debt books (ADR362) as the frame's last tail, after the
 /// techniques' rows: the versions without the books in rising order become 35 to 46.
 pub const MATERIAL_CIRCUIT_FIRST_DEBT_STATE_SCHEMA_VERSION: u16 = 35;
-/// Each version from 22 to 46 with the share market as the frame's last tail, after the debt books: the versions
-/// without the market in rising order become 47 to 70.
-pub const MATERIAL_CIRCUIT_FIRST_SHARE_MARKET_STATE_SCHEMA_VERSION: u16 = 47;
-/// The versions without the share market, in the order their versions with it follow 46.
-const VERSIONS_WITHOUT_MARKET: [u16; 24] = [
-    22, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46,
-];
+/// Added to a version that carries the share market as the frame's last tail, after every other: 22 becomes 322. It
+/// stands far past the other versions, so that a later tail may take the next ones.
+pub const MATERIAL_CIRCUIT_SHARE_MARKET_STATE_SCHEMA_VERSIONS: u16 = 300;
 /// The versions without debt books, in the order their versions with the books follow 34.
 const VERSIONS_WITHOUT_DEBT: [u16; 12] = [22, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34];
 fn state_version(state: &MaterialCircuitState) -> u16 {
@@ -95,21 +91,16 @@ fn state_version(state: &MaterialCircuitState) -> u16 {
 }
 
 /// The version of a frame with the share market whose other extensions write `version`.
-fn with_market(version: u16) -> u16 {
-    let at = VERSIONS_WITHOUT_MARKET
-        .iter()
-        .position(|&v| v == version)
-        .and_then(|at| u16::try_from(at).ok())
-        .unwrap_or(0);
-    MATERIAL_CIRCUIT_FIRST_SHARE_MARKET_STATE_SCHEMA_VERSION + at
+const fn with_market(version: u16) -> u16 {
+    version + MATERIAL_CIRCUIT_SHARE_MARKET_STATE_SCHEMA_VERSIONS
 }
 
 /// The version without the share market of a version, and whether it has it.
-fn split_market(version: u16) -> (u16, bool) {
-    version
-        .checked_sub(MATERIAL_CIRCUIT_FIRST_SHARE_MARKET_STATE_SCHEMA_VERSION)
-        .and_then(|at| VERSIONS_WITHOUT_MARKET.get(usize::from(at)))
-        .map_or((version, false), |&base| (base, true))
+const fn split_market(version: u16) -> (u16, bool) {
+    match version.checked_sub(MATERIAL_CIRCUIT_SHARE_MARKET_STATE_SCHEMA_VERSIONS) {
+        Some(without) => (without, true),
+        None => (version, false),
+    }
 }
 
 /// The version of a frame with debt books whose other extensions write `version`.
@@ -1127,6 +1118,6 @@ mod version_tests {
         seen.sort_unstable();
         seen.dedup();
         assert_eq!(seen.len(), 48);
-        assert_eq!(split_market(71), (71, false));
+        assert_eq!(split_market(299), (299, false));
     }
 }

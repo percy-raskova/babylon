@@ -247,6 +247,110 @@ fn the_index_opens_at_ten_thousand_and_follows_the_dearest_of_the_close_before()
     assert_eq!(index, INDEX_AT_OPENING * 3 / 4);
 }
 
+/// The index is the sum of its companies: what each gave it over a close sums to the whole move, and the index stands
+/// to the one before as what all their shares cost now stands to what they cost then, to the last millionth of a
+/// point. A company it does not count gives it nothing.
+#[test]
+fn the_index_moves_by_the_sum_of_what_each_of_its_companies_gave_it() {
+    let terms = ShareMarketTerms {
+        index_members: 3,
+        ..terms(0)
+    };
+    let mut index = INDEX_AT_OPENING;
+    let mut lines: Vec<_> = (1_u8..=5)
+        .map(|tag| line(tag, 7 + 13 * i128::from(tag)))
+        .collect();
+    for close in 1_i128..=40 {
+        let before = ShareMarket {
+            index,
+            lines: lines.clone(),
+        };
+        for (at, line) in (1_i128..).zip(&mut lines) {
+            // Each company rises and falls at a pace of its own.
+            let price = line.price.micro_units() * (90 + (close * at * 7) % 23) / 100 + at;
+            line.price = Currency::from_micro_units(price);
+        }
+        let members = price::index_members(&terms, Some(&before)).expect("the figures fit");
+        let points = price::index_points(&terms, Some(&before), &lines).expect("the figures fit");
+        index = price::index_after(&terms, Some(&before), &lines).expect("the figures fit");
+        let given: i64 = points.iter().map(|(_, part)| part).sum();
+        assert_eq!(
+            i128::from(index) - i128::from(before.index),
+            i128::from(given)
+        );
+        assert_eq!(points.len(), 3);
+        let of = |lines: &[ShareLine]| -> i128 {
+            lines
+                .iter()
+                .filter(|line| members.iter().any(|member| member.id == line.id))
+                .map(|line| line.price.micro_units())
+                .sum()
+        };
+        let (was, is) = (of(&before.lines), of(&lines));
+        assert_eq!(
+            i128::from(index),
+            i128::from(before.index) * is / was,
+            "close {close}"
+        );
+    }
+    assert_eq!(price::index_points(&terms, None, &lines), Ok(Vec::new()));
+}
+
+/// What moved a price sums to its change, to the last millionth of a dollar, whatever moved it.
+#[test]
+fn the_parts_of_a_move_sum_to_the_change_of_the_price() {
+    let terms = terms(1_000_000);
+    let periods: Vec<_> = (1_i128..=60)
+        .map(|at| Takings {
+            other: Currency::from_micro_units(at * at * 77_777_777 - 90_000_000_001),
+            ..takings(
+                5_000 + (at * 331) % 700,
+                4_000 + (at * 997) % 1_900,
+                90_000 - at * 701,
+            )
+        })
+        .collect();
+    let lines = play(&terms, COMPANY, &periods);
+    let mut stood_on_books = 0;
+    for pair in lines.windows(2) {
+        let moved = price::moved_by(&terms, &pair[0], &pair[1]).expect("a move");
+        let sum: i128 = moved
+            .parts
+            .all()
+            .iter()
+            .map(|part| part.micro_units())
+            .sum();
+        assert_eq!(sum, moved.change.micro_units());
+        stood_on_books += usize::from(moved.parts.sold_off.micro_units().abs() > 1_000);
+    }
+    assert!(
+        stood_on_books > 0,
+        "a price that stands on what the plants would fetch is among them"
+    );
+}
+
+#[test]
+fn a_region_that_breaks_away_takes_its_whole_price_and_brings_it_back() {
+    let terms = terms(1_000_000);
+    let steady = takings(5_000, 4_000, 90_000);
+    let before = play(&terms, REGION, &[steady; 3]).pop().expect("a line");
+    let gone = price::after(&terms, (REGION, Some(&before)), &steady, (4, Sale::CutOff))
+        .expect("the figures fit");
+    let back = price::after(&terms, (REGION, Some(&gone)), &steady, (5, Sale::Open(5)))
+        .expect("the figures fit");
+    for (from, to) in [(&before, &gone), (&gone, &back)] {
+        let moved = price::moved_by(&terms, from, to).expect("a move");
+        assert_eq!(moved.parts.region, moved.change);
+        let sum: i128 = moved
+            .parts
+            .all()
+            .iter()
+            .map(|part| part.micro_units())
+            .sum();
+        assert_eq!(sum, moved.change.micro_units());
+    }
+}
+
 #[test]
 fn terms_the_rule_cannot_read_are_refused() {
     let sound = terms(1_000_000);

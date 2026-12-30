@@ -3410,7 +3410,9 @@ fn the_adjusted_country_is_read_on_the_tick() {
     readers.open(&live);
     let mut shares = SharePrices::read();
     for period in 1..=periods {
-        if let Err(error) = readers.close(&mut live, period) {
+        let closed =
+            readers.close_with_orders(&mut live, period, None, |receipts| shares.hear(receipts));
+        if let Err(error) = closed {
             println!("TICK REFUSED period {period} {error}");
             std::process::exit(1);
         }
@@ -3461,6 +3463,7 @@ fn a_strike_moves_its_suppliers_and_buyers_on_the_tick() {
         if let Err(error) =
             readers.close_with_orders(&mut live, period, orders.as_ref(), |receipts| {
                 strike.read(period, receipts, struck_now);
+                shares.hear(receipts);
             })
         {
             println!("TICK REFUSED period {period} {error}");

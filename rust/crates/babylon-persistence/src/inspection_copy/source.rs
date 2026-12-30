@@ -237,13 +237,13 @@ const SOURCES: [SourceSchema; 20] = [
 /// constants to the new layout's values. No live test restores a predecessor any longer: only a
 /// campaign at its founding crosses. Run the live focus `money_journal` for any such change.
 #[cfg(test)]
-const CURRENT_MARKER: &str = "fa48927fb615bf18aeac8f57bb8e48065632d4f0cf1724d58680b109a34f0e71";
+const CURRENT_MARKER: &str = "d7ac76cb4cfb5e0bfb835377f1073126464646612fe60bb10d369bf9eddf2dd7";
 #[cfg(test)]
 const CURRENT_FOOTPRINTS: [&str; 4] = [
-    "d6a82aef1fa9f088e92e133d93b8a02254b24167ff76a2e81d636519dce0a6ea",
-    "53842963b6d8c8f70eaf073724ba7fe68c9f0138aa67a8ddda086369ffb2e438",
-    "031ea5e0440ff481fa50322572d158113b50536ec6ac82a062620b3e63c9e070",
-    "5c9b40382e10e97a30d48bbd7ee90d1415d57de408341dce552fe5a170dd2c18",
+    "e24dfc19dc2c28ceba1047e3b268b5a405260022b9185c3c4d3e8c2432d91039",
+    "b34f8cb453514e036151c95d7760427dd372e2b082e0b9c4dfdfff812a7e4bf8",
+    "7603e5779fbf0c70c70d79c3c1c5d020f79b861b7a860c1e50b12506ed32dc6b",
+    "de5fe5015cbd04d945def9a023e11cf7dfdefe9d7b35752724779829819a5301",
 ];
 const INTEL: &str = "c3eac28a2cc8dcc019a4d1158d1e22c79737113927816086ca7d268f7ad77184";
 

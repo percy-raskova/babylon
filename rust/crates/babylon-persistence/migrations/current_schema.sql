@@ -2990,12 +2990,26 @@ CREATE TABLE babylon_state.share_line_v1 (
     yearly_other_micros numeric(39,0) NOT NULL,
     price_micros numeric(39,0) NOT NULL CHECK(price_micros>=0),
     price_before_micros numeric(39,0) NOT NULL CHECK(price_before_micros>=0),
+    -- What its plants made in the period, each by the line's shares in it.
+    profit_micros numeric(39,0) NOT NULL,
+    in_index boolean NOT NULL,
+    index_points_micros bigint NOT NULL,
+    -- What moved the price, part by part. The parts sum to the change; a first price has none.
+    moved_sales_micros numeric(39,0) NOT NULL,
+    moved_costs_micros numeric(39,0) NOT NULL,
+    moved_other_micros numeric(39,0) NOT NULL,
+    moved_sold_off_micros numeric(39,0) NOT NULL,
+    moved_hope_micros numeric(39,0) NOT NULL,
+    moved_region_micros numeric(39,0) NOT NULL,
     moved_by text CHECK(moved_by IN ('strike','sold_more','sold_less','costs_down','costs_up','other_gains',
         'other_losses','price_rising','price_falling','broke_away','came_back')),
     crew_hours bigint NOT NULL CHECK(crew_hours>=0),
     withheld_hours bigint NOT NULL CHECK(withheld_hours BETWEEN 0 AND crew_hours),
     walkouts bigint NOT NULL CHECK(walkouts>=0),
     walkout_location text,
+    CHECK(in_index OR index_points_micros=0),
+    CHECK(moved_sales_micros+moved_costs_micros+moved_other_micros+moved_sold_off_micros+moved_hope_micros+moved_region_micros
+        IN (price_micros-price_before_micros, CASE WHEN price_before_micros=0 THEN 0 END)),
     CHECK((walkouts=0)=(withheld_hours=0) AND (walkouts=0)=(walkout_location IS NULL)),
     PRIMARY KEY(campaign_id,resolve_tick,kind,line_id),
     FOREIGN KEY(campaign_id,resolve_tick) REFERENCES babylon_state.share_market_period_v1 ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED

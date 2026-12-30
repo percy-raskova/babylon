@@ -274,6 +274,8 @@ fn residents_lost_at_close_leave_membership_and_next_opening_without_staffing_se
         opening_households: 1,
         closing_households: 0,
         from_jail: 0,
+        workforce_left: 0,
+        workforce_joined: 0,
     };
     for p in 1..=2 {
         let context = StaffingEffectContext {

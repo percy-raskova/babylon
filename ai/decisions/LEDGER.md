@@ -190,6 +190,7 @@ see how much.
 | [ADR521](ADR521_three_counts_say_who_holds_the_county.yaml) | 2026-12-24 | accepted | Three counts say who holds the organization's county, shown on the World map and changing nothing |  |
 | [ADR520](ADR520_the_map_opens_a_state_and_goes_back.yaml) | 2026-12-24 | accepted | The World map shows the country by state, a press opens a state by county, and one step leads back |  |
 | [ADR500](ADR500_the_other_side_of_the_class_plate.yaml) | 2026-12-24 | accepted | The other side of the class plate shows where a county's people stand, who pulls them and who they work beside, and computes nothing of its own |  |
+| [ADR476](ADR476_the_workforce_follows_the_people.yaml) | 2026-12-30 | proposed | People who come of working age look for work, and those who retire or die leave it |  |
 | [ADR474](ADR474_no_raise_at_a_loss.yaml) | 2026-12-25 | accepted | A business that is losing money holds its pay, even when it cannot fill its hours |  |
 | [ADR473](ADR473_nobody_lives_where_nobody_was_counted.yaml) | 2026-12-24 | accepted | A place whose residents no source counts opens with nobody living there, so the Minor Outlying Islands have no households, workplaces or money |  |
 | [ADR472](ADR472_a_public_office_cuts_pay_when_its_public_body_left_it_short.yaml) | 2026-12-24 | accepted | A public office has no loss of its own to cut pay for; it cuts only where its public body paid less than its grants asked for |  |

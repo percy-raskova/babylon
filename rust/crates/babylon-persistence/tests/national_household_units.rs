@@ -1236,10 +1236,10 @@ fn the_three_checks_refuse_a_difference_of_one() {
             Err(BenchError::PersonsNotExplained { period: 7, expected: 101, closing: c }) if c == closing
         ));
     }
-    assert!(country_bench::check_labor_force(7, 50, 4, 46).is_ok());
+    assert!(country_bench::check_labor_force(7, 50, (5, 1), 46).is_ok());
     for closing in [47, 45] {
         assert!(matches!(
-            country_bench::check_labor_force(7, 50, 4, closing),
+            country_bench::check_labor_force(7, 50, (5, 1), closing),
             Err(BenchError::LaborForceNotExplained { period: 7, expected: 46, closing: c }) if c == closing
         ));
     }

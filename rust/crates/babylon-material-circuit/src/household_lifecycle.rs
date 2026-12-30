@@ -2,6 +2,7 @@
 mod advance;
 mod close;
 mod model;
+mod share;
 #[cfg(test)]
 mod tests;
 mod workforce;
@@ -11,4 +12,5 @@ pub use model::{
     HouseholdLifecycleBook, HouseholdLifecyclePosition, HouseholdLifecycleRates,
     HouseholdLifecycleReceipt, JailedHousehold, ResidentAges,
 };
+pub use share::{Workforce, WorkforceAccount, WorkforceShare};
 pub use workforce::{jail_rows, reconcile_resident_workforce, ResidentWorkforceAttrition};

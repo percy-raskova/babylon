@@ -10,8 +10,9 @@ use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_graph::stable_element::StableElementKey;
 use babylon_graph::substrate::{GraphSubstrate, HyperedgeId, NodeId};
+use babylon_kernel::economic_location::EconomicLocation;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
-use babylon_material_circuit::{AccountId, PublicTransferTreatment};
+use babylon_material_circuit::{AccountId, AdjustmentReceipt, PublicTransferTreatment};
 use babylon_persistence::economic_catalog::{self, CapturedEconomicCatalog, ModRules};
 use babylon_persistence::identity::CampaignId;
 use babylon_tick::material_replay::MaterialReplaySession;
@@ -249,6 +250,70 @@ fn say(live: &Session, period: u64) {
     }
 }
 
+/// ADR476: in every place of the game, in the country and abroad, the people at work or looking for work are the
+/// opening's part of those aged 18 to 64. In each household those who came of age join them and those who retired or
+/// died leave them, and jail moves its own one by one.
+fn the_workforce_follows_the_people(receipts: &MaterialTickReceipts) {
+    let signed = |people: u64| i64::try_from(people).expect("a count of people");
+    let mut homes = BTreeMap::new();
+    let mut after: BTreeMap<_, i64> = BTreeMap::new();
+    for row in &receipts.staffing_members {
+        let home = row.member.household_id();
+        homes.insert(row.member.member_id(), (home, row.member.residence()));
+        *after.entry(home).or_default() += signed(row.opening_employed + row.opening_reserve);
+    }
+    let places: BTreeMap<_, _> = homes.values().copied().collect();
+    let mut changed: BTreeMap<_, i64> = after.keys().map(|home| (*home, 0)).collect();
+    for row in &receipts.resident_workforce_attrition {
+        *changed.get_mut(&homes[&row.member_id].0).expect("its home") +=
+            signed(row.reserve_returned) - signed(row.employed_removed + row.reserve_removed);
+    }
+    let mut owed = BTreeMap::new();
+    // By place: at work or looking, and aged 18 to 64, before the close and after it, jail apart.
+    let mut counted: BTreeMap<_, [i128; 4]> = BTreeMap::new();
+    for row in &receipts.household_lifecycle {
+        let Some(place) = places.get(&row.principal_id) else {
+            continue;
+        };
+        let moved = signed(row.workforce_joined) - signed(row.workforce_left);
+        let before = after[&row.principal_id] - changed[&row.principal_id];
+        let adults = signed(row.opening.age_18_64);
+        let grown = signed(row.reached_18) - signed(row.reached_65 + row.deaths.age_18_64);
+        let row_counts = [before, before + moved, adults, adults + grown];
+        for (sum, count) in counted
+            .entry(*place)
+            .or_default()
+            .iter_mut()
+            .zip(row_counts)
+        {
+            *sum += i128::from(count);
+        }
+        owed.insert(row.principal_id, moved);
+    }
+    if receipts.household_lifecycle[0].period == 1 {
+        for (place, [before, now, adults, grown]) in &counted {
+            assert_eq!(*now, (before * grown + adults / 2) / adults, "{place}");
+        }
+        let abroad = |place: &EconomicLocation| !matches!(place, EconomicLocation::County(_));
+        assert!(
+            counted
+                .iter()
+                .any(|(at, row)| abroad(at) && row[0] != row[1])
+                && counted
+                    .iter()
+                    .any(|(at, row)| !abroad(at) && row[0] != row[1]),
+            "the workforce changes in the country and abroad"
+        );
+    }
+    for row in &receipts.adjustments {
+        if let AdjustmentReceipt::Jail(row) = row {
+            *owed.get_mut(&row.principal_id).expect("its home") +=
+                signed(row.home) - signed(row.taken - row.idle);
+        }
+    }
+    assert_eq!(changed, owed);
+}
+
 /// Close one period, and hand back its receipts.
 fn step(live: &mut Session) -> MaterialTickReceipts {
     let started = Instant::now();
@@ -274,24 +339,29 @@ fn step(live: &mut Session) -> MaterialTickReceipts {
         Ok::<_, &str>(ReplayCommitDisposition::Committed)
     })
     .expect("the period commits");
+    the_workforce_follows_the_people(&receipts);
     let moves = PlaceMoves::new(&receipts.adjustments).expect("the period's moves");
-    let at_work = |residence: &str| -> u64 {
+    // Who works and who looks for work.
+    let workforce = |residence: &str| -> [u64; 2] {
         receipts
             .staffing_members
             .iter()
             .filter(|row| row.member.residence().to_string().starts_with(residence))
-            .map(|row| moves.closing(row).expect("a member's close").0)
-            .sum()
+            .map(|row| moves.closing(row).expect("a member's close"))
+            .fold([0, 0], |sum, row| [sum[0] + row.0, sum[1] + row.1])
     };
-    // Everyone at work in the county is counted once, over the nations (ADR482).
+    // Everyone at work or looking in the county is counted once, over the nations (ADR482), those who came of age
+    // among them (ADR476).
     let graph = live.graph_session().graph();
-    let counted: i64 = graph
-        .nodes(NATION_BODY)
-        .into_iter()
-        .map(|body| count(graph, body, "nation-body/at-work"))
-        .sum();
-    assert_eq!(u64::try_from(counted), Ok(at_work("county:26163")));
-    let at_work = at_work("county:");
+    let counted = ["nation-body/at-work", "nation-body/looking"].map(|field| -> u64 {
+        graph
+            .nodes(NATION_BODY)
+            .into_iter()
+            .map(|body| u64::try_from(count(graph, body, field)).expect("people"))
+            .sum()
+    });
+    assert_eq!(counted, workforce("county:26163"));
+    let [at_work, _] = workforce("county:");
     println!(
         "JOBS p{} {at_work} at work in the counties, in {:?}",
         live.completed_tick(),

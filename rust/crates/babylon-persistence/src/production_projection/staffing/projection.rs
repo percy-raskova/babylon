@@ -203,7 +203,7 @@ pub(in crate::production_projection) fn current_labor(
 pub(in crate::production_projection) struct MemberChanges {
     /// Residents removed from the employed and the reserve stocks before staffing.
     pub(in crate::production_projection) removed: (u64, u64),
-    /// Residents who came home from jail into the reserve before staffing.
+    /// Residents who came of age or came home from jail, into the reserve before staffing.
     pub(in crate::production_projection) returned: u64,
     /// Persons who came to work from another pool, and persons who left the reserve for one.
     pub(in crate::production_projection) moved: (u64, u64),

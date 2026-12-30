@@ -37,7 +37,7 @@ mod household_time;
 pub use household_lifecycle::{
     jail_rows, reconcile_resident_workforce, HouseholdLifecycleBook, HouseholdLifecyclePosition,
     HouseholdLifecycleRates, HouseholdLifecycleReceipt, JailedHousehold, ResidentAges,
-    ResidentWorkforceAttrition,
+    ResidentWorkforceAttrition, Workforce, WorkforceAccount, WorkforceShare,
 };
 mod housing;
 pub use housing::{

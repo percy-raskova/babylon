@@ -369,13 +369,28 @@ fn lifecycle_section(outer: &mut Cursor<'_>) -> Result<(), StorageError> {
     let size = outer.number(4)?;
     let mut body = Cursor::new(outer.take(size)?);
     body.take(5 * 4)?; // Birth and four death rates
-    if body.tag(&[0, 1])? == 1 {
+
+    // One bit each: the purchase periods, and the places whose workforce follows their people.
+    let says = body.tag(&[0, 1, 2, 3])?;
+    if says & 1 != 0 {
         body.take(8)?;
     }
-    let count = body.number(4)?;
-    if count == 0 || count > babylon_material_circuit::MAX_MATERIAL_CIRCUIT_ROWS {
-        return Err(StorageError::Count);
+    let some = |body: &mut Cursor<'_>| {
+        let count = body.number(4)?;
+        if count == 0 || count > babylon_material_circuit::MAX_MATERIAL_CIRCUIT_ROWS {
+            return Err(StorageError::Count);
+        }
+        Ok(count)
+    };
+    if says & 2 != 0 {
+        // Place, its opening workforce and adults.
+        let places = some(&mut body)?;
+        body.take(places * (6 + 2 * 8))?;
+        // Principal, place, workforce and adults, and both before the last close.
+        let accounts = some(&mut body)?;
+        body.take(accounts * (32 + 6 + 4 * 8))?;
     }
+    let count = some(&mut body)?;
     for _ in 0..count {
         // Principal, current and prior ages, prior households, five rate carries,
         // and the three original age-band populations.
@@ -563,30 +578,63 @@ pub(super) fn sections(bytes: &[u8]) -> Result<Vec<Section>, StorageError> {
 mod lifecycle_tests {
     use super::{Cursor, StateParser, StorageError, STATE_DOMAIN};
 
-    #[test]
-    fn lifecycle_storage_requires_the_whole_dated_cohort_frame() {
+    /// A section with one household and one dated cohort, and the offset of its count of cohorts. `beside` is what the
+    /// book says beside its positions: its byte, then the rows that byte names.
+    fn section(beside: &[u8]) -> (Vec<u8>, usize) {
         let mut body = vec![0; 5 * 4];
-        body.push(1);
-        body.extend_from_slice(&2_u64.to_be_bytes());
+        body.extend_from_slice(beside);
         body.extend_from_slice(&1_u32.to_be_bytes());
         body.extend_from_slice(&[0; 32 + 2 * 32 + 8 + 5 * 4 + 3 * 8]);
         let group_offset = body.len();
         body.extend_from_slice(&1_u16.to_be_bytes());
         body.extend_from_slice(&846_u64.to_be_bytes());
         body.extend_from_slice(&67_u64.to_be_bytes());
-        let size = u32::try_from(body.len()).expect("one small household");
-        let frame =
-            |declared: u32, b: &[u8]| [declared.to_be_bytes().as_slice(), b, &[0xaa; 8]].concat();
-        let valid = frame(size, &body);
+        (body, group_offset)
+    }
+
+    /// The section with its declared length, and the first bytes of the next one.
+    fn frame(declared: usize, body: &[u8]) -> Vec<u8> {
+        let declared = u32::try_from(declared).expect("one small household");
+        [declared.to_be_bytes().as_slice(), body, &[0xaa; 8]].concat()
+    }
+
+    fn walks_whole(body: &[u8]) {
+        let valid = frame(body.len(), body);
         let mut cursor = Cursor::new(&valid);
         super::lifecycle_section(&mut cursor).expect("one full household, one dated cohort");
         assert_eq!(cursor.take(8).expect("next section"), &[0xaa; 8]);
-        for bad in [frame(size - 1, &body), frame(size + 1, &body)] {
-            assert!(super::lifecycle_section(&mut Cursor::new(&bad)).is_err());
+        for declared in [body.len() - 1, body.len() + 1] {
+            assert!(super::lifecycle_section(&mut Cursor::new(&frame(declared, body))).is_err());
         }
+    }
+
+    #[test]
+    fn lifecycle_storage_requires_the_whole_dated_cohort_frame() {
+        let (mut body, group_offset) = section(&[&[1_u8][..], &2_u64.to_be_bytes()].concat());
+        walks_whole(&body);
         body[group_offset..group_offset + 2].copy_from_slice(&846_u16.to_be_bytes());
         assert!(matches!(
-            super::lifecycle_section(&mut Cursor::new(&frame(size, &body))),
+            super::lifecycle_section(&mut Cursor::new(&frame(body.len(), &body))),
+            Err(StorageError::Count)
+        ));
+    }
+
+    /// ADR476: two places and three accounts whose workforce follows their people, with the purchase periods and
+    /// without them. A byte that names no row is refused.
+    #[test]
+    fn lifecycle_storage_walks_the_places_whose_workforce_follows_their_people() {
+        let periods = 2_u64.to_be_bytes();
+        let rows = |count: u32, width: usize| {
+            let count_bytes = count.to_be_bytes().to_vec();
+            let all = usize::try_from(count).expect("a few rows") * width;
+            [count_bytes, vec![7; all]].concat()
+        };
+        let workforce = [rows(2, 22), rows(3, 70)].concat();
+        walks_whole(&section(&[&[2_u8][..], &workforce].concat()).0);
+        walks_whole(&section(&[&[3_u8][..], &periods, &workforce].concat()).0);
+        let nobody = section(&[&[2_u8][..], &rows(2, 22), &rows(0, 70)].concat()).0;
+        assert!(matches!(
+            super::lifecycle_section(&mut Cursor::new(&frame(nobody.len(), &nobody))),
             Err(StorageError::Count)
         ));
     }

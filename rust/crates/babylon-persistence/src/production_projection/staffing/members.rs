@@ -263,7 +263,7 @@ impl<'a> StaffingWitnesses<'a> {
                 .is_some()
     }
 
-    /// The residents who left work, who left the reserve, and who came home from jail into it.
+    /// The residents who left work, who left the reserve, and who came of age or came home from jail into it.
     fn population_removals(
         &mut self,
         pool: &StaffingNodeBinding,

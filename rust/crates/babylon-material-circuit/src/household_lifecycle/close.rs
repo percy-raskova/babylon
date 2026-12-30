@@ -94,6 +94,7 @@ pub(crate) fn close(
     if waiting.next().is_some() {
         return Err(INVALID);
     }
+    life.workforce.follow(&mut results)?;
     if let Some(periods) = life.purchase_buffer_periods {
         rebase_purchases(catalog, recurring, life, periods)?;
     }

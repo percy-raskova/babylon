@@ -37,6 +37,7 @@ use babylon_tick::material_staffing::{
 use babylon_tick::material_state::MaterialState;
 use babylon_tick::material_world::{MaterialWorldRegister, PayFightRegister};
 use babylon_tick::replay_session::ReplayTickSession;
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 pub(crate) type Session = MaterialReplaySession<HypergraphStore>;
@@ -71,6 +72,9 @@ pub(crate) struct Additions<'a> {
     /// The region abroad that the second place lies in. Its farm then sells to the shop of the first as well, over
     /// the region's own lane.
     pub(crate) abroad: Option<ForeignCounterpart>,
+    /// Each household of workers has young people aged 16 and 17, and the workforce follows those who turn 18
+    /// (ADR476).
+    pub(crate) growing_up: bool,
 }
 
 /// A household's node.
@@ -126,13 +130,16 @@ pub(crate) fn open_with_pay_fight(
         .collect();
     if let Some(region) = added.abroad {
         trade_with(region, &mut goods, &mut state);
-        accounts.extend(
-            goods
-                .company_payouts
-                .iter()
-                .map(|row| AccountId::Company(row.company)),
-        );
     }
+    if added.growing_up {
+        grow_up(&world, added, &mut goods, &mut state);
+    }
+    accounts.extend(
+        goods
+            .company_payouts
+            .iter()
+            .map(|row| AccountId::Company(row.company)),
+    );
     let catalog = MaterialCatalog::try_new(goods).expect("the goods weigh a kilogram a unit");
     open_accounts(&mut state, &accounts);
     let rules = format!(
@@ -206,6 +213,79 @@ fn homes_of(host: Workplace) -> impl Iterator<Item = Workplace> {
     Workplace::ALL
         .into_iter()
         .filter(move |home| home.place == host.place)
+}
+
+/// The people aged 16 and 17 who live with each household of workers in a country that grows up.
+pub(crate) const TEENS: u64 = 10;
+
+/// Every household of workers has [`TEENS`] more people, aged 16 and 17, and the book knows how many of each
+/// household are at work or looking for it.
+fn grow_up(
+    world: &World,
+    added: &Additions<'_>,
+    goods: &mut MaterialCatalogDefinition,
+    state: &mut MaterialCircuitState,
+) {
+    let homes: BTreeMap<_, _> = state
+        .final_demand_principals
+        .iter()
+        .map(|home| (home.id, home.location))
+        .collect();
+    let CircuitAccounting::Monetary(economy) = &mut state.accounting else {
+        panic!("the country has money");
+    };
+    if !matches!(economy.household_time, HouseholdTimeAccounting::Modeled(_)) {
+        // Only a country with a company counts its people as they grow up.
+        company_farm(goods, economy);
+        count_people(goods, economy);
+    }
+    let mut forces: BTreeMap<_, u64> = BTreeMap::new();
+    for host in Workplace::ALL {
+        for home in homes_of(host) {
+            let (working, looking) = people(world, added, home, host);
+            *forces.entry(home.workers().principal()).or_default() += working + looking;
+        }
+    }
+    let mut ages = Vec::new();
+    for cohort in &mut economy
+        .recurring
+        .as_mut()
+        .expect("the country restocks")
+        .households
+    {
+        let teens = if forces.contains_key(&cohort.principal_id) {
+            TEENS
+        } else {
+            0
+        };
+        ages.push((
+            cohort.principal_id,
+            ResidentAges {
+                age_16_17: teens,
+                age_18_64: cohort.persons,
+                ..ResidentAges::default()
+            },
+        ));
+        cohort.persons += teens;
+    }
+    for policy in &mut goods.household_time_policy {
+        if forces.contains_key(&policy.principal_id) {
+            policy.eligible_persons += TEENS;
+        }
+    }
+    let HouseholdTimeAccounting::Modeled(time) = &mut economy.household_time else {
+        panic!("the country counts its people's time");
+    };
+    let life = time
+        .lifecycle
+        .as_mut()
+        .expect("the country counts its people");
+    *life = HouseholdLifecycleBook::new(life.rates, ages)
+        .and_then(|book| {
+            let people = forces.into_iter();
+            book.with_workforce(people.map(|(id, people)| (id, homes[&id], people)))
+        })
+        .expect("the people are counted");
 }
 
 fn composition(world: &World, added: &Additions<'_>) -> StaffingComposition {
@@ -382,6 +462,28 @@ fn count_people(goods: &mut MaterialCatalogDefinition, economy: &mut MonetaryCir
     });
 }
 
+/// The farm of the second place belongs to a company, whose profit goes to the owners in the first.
+fn company_farm(goods: &mut MaterialCatalogDefinition, economy: &mut MonetaryCircuit) {
+    let farm = Workplace {
+        place: Place::B,
+        kind: Kind::Farm,
+    };
+    let company = CompanyId::from_bytes([98; 32]);
+    for claim in &mut economy.financial.ownership {
+        if claim.issuer_site_id == farm.site_id() {
+            claim.beneficiary = AccountId::Company(company);
+        }
+    }
+    goods.company_payouts.push(CompanyPayoutPolicy {
+        company,
+        earnings_bps: 10_000,
+        claims: vec![(
+            AccountId::Household(Household::Owner(Place::A).principal()),
+            1,
+        )],
+    });
+}
+
 /// The second place lies in `region`, and its farm sells to the shop of the first over the region's lane, which
 /// takes a period and holds more than the farm ever sends.
 fn trade_with(
@@ -437,21 +539,7 @@ fn trade_with(
     let CircuitAccounting::Monetary(economy) = &mut state.accounting else {
         panic!("the country holds money");
     };
-    // The region's farm belongs to a company, whose profit goes to the owners in the country.
-    let company = CompanyId::from_bytes([98; 32]);
-    for claim in &mut economy.financial.ownership {
-        if claim.issuer_site_id == farm {
-            claim.beneficiary = AccountId::Company(company);
-        }
-    }
-    goods.company_payouts.push(CompanyPayoutPolicy {
-        company,
-        earnings_bps: 10_000,
-        claims: vec![(
-            AccountId::Household(Household::Owner(Place::A).principal()),
-            1,
-        )],
-    });
+    company_farm(goods, economy);
     count_people(goods, economy);
     let orders = &mut economy
         .recurring

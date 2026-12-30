@@ -9,7 +9,7 @@ use babylon_material_circuit::{
 
 use std::collections::BTreeMap;
 
-pub(super) const WIDTH: usize = 176;
+pub(super) const WIDTH: usize = 192;
 
 pub(super) fn validate_close(
     state: &MaterialCircuitState,
@@ -47,6 +47,10 @@ pub(super) fn validate_close(
                 .persons()
                 .map_err(|_| MaterialWorldError::Wire)?
                 != cohort.persons
+            || !book.workforce.account(row.principal_id).map_or(
+                (row.workforce_left, row.workforce_joined) == (0, 0),
+                |account| account.follows(row),
+            )
         {
             return Err(MaterialWorldError::Wire);
         }
@@ -112,6 +116,8 @@ pub(super) fn encode(
             row.reached_65,
             row.opening_households,
             row.closing_households,
+            row.workforce_left,
+            row.workforce_joined,
         ] {
             bytes.extend_from_slice(&n.to_be_bytes());
         }
@@ -171,6 +177,8 @@ pub(super) fn decode(
         opening_households: cursor.u64()?,
         closing_households: cursor.u64()?,
         from_jail: 0,
+        workforce_left: cursor.u64()?,
+        workforce_joined: cursor.u64()?,
     };
     row.from_jail = from_jail(&row).ok_or(MaterialWorldError::Wire)?;
     row.validate().map_err(|_| MaterialWorldError::Wire)?;

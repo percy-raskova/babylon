@@ -189,7 +189,7 @@ pub struct HouseholdWorkforceRemoval {
     pub opening_reserve: u64,
     pub employed_removed: u64,
     pub reserve_removed: u64,
-    /// People who came home from jail and look for work here (ADR493).
+    /// People who came of age (ADR476) or came home from jail (ADR493) and look for work here.
     pub reserve_returned: u64,
 }
 

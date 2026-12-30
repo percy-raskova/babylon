@@ -173,6 +173,35 @@ fn external(persons: u64, eligible: u64, shares: [u16; 3]) -> Result<ResidentAge
     })
 }
 
+/// The people of each household at work or looking for it as the game opens, with the place it lives in, where people
+/// look for work in their place: from then on that count follows the place's people (ADR476). In a world without
+/// places it only falls, because a workplace there holds no more people than it was captured with.
+fn workforce(
+    opening: &NationalOpening,
+) -> Result<Vec<(FinalDemandPrincipalId, EconomicLocation, u64)>> {
+    let mut result = BTreeMap::new();
+    if !opening.opening.seeks_in_place() {
+        return Ok(Vec::new());
+    }
+    let pools = opening.opening.staffing.iter();
+    for member in pools.flat_map(|pool| &pool.members) {
+        let people = result.entry(member.member.household_id()).or_insert(0_u64);
+        *people = people
+            .checked_add(member.member.labor_force())
+            .ok_or(Error::Arithmetic)?;
+    }
+    let homes: BTreeMap<_, _> = opening
+        .opening
+        .households
+        .iter()
+        .map(|home| (home.principal_id, home.location))
+        .collect();
+    result
+        .into_iter()
+        .map(|(id, people)| Ok((id, *homes.get(&id).ok_or(Error::Identity)?, people)))
+        .collect()
+}
+
 pub(super) fn wire(
     opening: &mut NationalOpening,
     reference: &NationalAgeReference,
@@ -206,13 +235,16 @@ pub(super) fn wire(
     if !domestic.is_empty() {
         return Err(Error::Identity);
     }
+    let workforce = workforce(opening)?;
     let HouseholdTimeAccounting::Modeled(book) = &mut opening.opening.policies.household_time
     else {
         return Err(Error::Policy);
     };
     let mut lifecycle = match terms.initial_age_distribution {
         InitialAgeDistribution::UniformRemainingBirthdays => {
-            HouseholdLifecycleBook::new(terms.rates, positions).map_err(Error::TimeAccount)?
+            HouseholdLifecycleBook::new(terms.rates, positions)
+                .and_then(|book| book.with_workforce(workforce))
+                .map_err(Error::TimeAccount)?
         }
     };
     lifecycle.purchase_buffer_periods = Some(retailer_buffer_periods);

@@ -1,5 +1,7 @@
 //! Whole residents advance between age bands after the present period's work and reproduction.
+use super::share::Workforce;
 use crate::{FinalDemandPrincipalId, MaterialCircuitError, MAX_MATERIAL_CIRCUIT_ROWS};
+use std::collections::BTreeMap;
 use std::result::Result as StdResult;
 pub(super) type Result<T> = StdResult<T, MaterialCircuitError>;
 pub(super) const INVALID: MaterialCircuitError = MaterialCircuitError::HouseholdLifecycleInvariant;
@@ -95,6 +97,9 @@ pub struct HouseholdLifecycleBook {
     /// None preserves a fixed authored purchase envelope. National capture binds current need to this many periods.
     pub purchase_buffer_periods: Option<u64>,
     pub positions: Vec<HouseholdLifecyclePosition>,
+    /// The accounts whose workforce follows their people (ADR476). Any other only loses the people it has no
+    /// longer.
+    pub workforce: Workforce,
 }
 impl HouseholdLifecycleBook {
     /// Capture positively identified age exposure; absent principals retain their frozen policy.
@@ -135,6 +140,7 @@ impl HouseholdLifecycleBook {
             rates,
             purchase_buffer_periods: None,
             positions,
+            workforce: Workforce::default(),
         })
     }
     #[must_use]
@@ -172,6 +178,10 @@ pub struct HouseholdLifecycleReceipt {
     /// The adults who came home from jail or prison less those who were taken (ADR493), at the end of the period. The
     /// period's `AdjustmentReceipt::Jail` rows hold both counts.
     pub from_jail: i64,
+    /// Of those who work or look for work, the people whom the period's deaths and retirements take, and those who came
+    /// of age and look for work from now on (ADR476). Jail is not in either.
+    pub workforce_left: u64,
+    pub workforce_joined: u64,
 }
 impl HouseholdLifecycleReceipt {
     /// The people who live there as the period ends, before anyone is taken to jail or comes home.

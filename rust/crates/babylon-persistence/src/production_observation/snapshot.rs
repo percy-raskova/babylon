@@ -340,7 +340,8 @@ pub struct CompletedProductionStaffingMember {
     /// Residents removed from the employed and reserve stocks before staffing.
     pub employed_removed: u64,
     pub reserve_removed: u64,
-    /// Residents who came home from jail and look for work here (ADR493). Left out of the record when nobody did.
+    /// Residents who came of age (ADR476) or came home from jail (ADR493) and look for work here. Left out of the
+    /// record when nobody did.
     #[serde(default, skip_serializing_if = "moved_nobody")]
     pub reserve_returned: u64,
     pub hires: u64,
@@ -364,7 +365,8 @@ pub struct CompletedProductionStaffing {
     /// Residents removed from the employed and reserve stocks before staffing.
     pub employed_removed: u64,
     pub reserve_removed: u64,
-    /// Residents who came home from jail and look for work here (ADR493). Left out of the record when nobody did.
+    /// Residents who came of age (ADR476) or came home from jail (ADR493) and look for work here. Left out of the
+    /// record when nobody did.
     #[serde(default, skip_serializing_if = "moved_nobody")]
     pub reserve_returned: u64,
     pub previous_unretained_hours: u64,

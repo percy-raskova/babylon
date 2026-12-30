@@ -211,6 +211,7 @@ fn national_service_purchase_envelope_uses_the_next_resident_count() {
     let mut definition = catalog.into_definition();
     definition.household_needs[0].basis = HouseholdNeedBasis::Persons;
     let catalog = MaterialCatalog::try_new(definition).expect("admitted material policy");
+    let home = state.final_demand_principals[0].location;
     let CircuitAccounting::Monetary(e) = &mut state.accounting else {
         panic!("monetary")
     };
@@ -234,7 +235,16 @@ fn national_service_purchase_envelope_uses_the_next_resident_count() {
     )
     .expect("valid captured age exposure");
     life.purchase_buffer_periods = Some(1);
-    time.lifecycle = Some(life);
+    time.lifecycle = Some(
+        life.with_workforce([(crate::household(), home, 3)])
+            .expect("three of its four people work"),
+    );
+    let saved = babylon_material_circuit::encode_material_circuit_state(&catalog, &state)
+        .expect("a book that names its workforce saves");
+    assert_eq!(
+        babylon_material_circuit::decode_material_circuit_state(&catalog, &saved),
+        Ok(state.clone())
+    );
     let first = babylon_material_circuit::advance_material_circuit(&catalog, &state)
         .expect("valid recurring economic close");
     let next = babylon_material_circuit::advance_material_circuit(&catalog, &first.state)

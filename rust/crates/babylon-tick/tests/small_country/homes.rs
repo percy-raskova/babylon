@@ -175,6 +175,7 @@ impl Country {
                 accounts,
                 looking: vec![(PLANT, place.looking)],
                 abroad: None,
+                growing_up: false,
             },
             organizer(),
         );

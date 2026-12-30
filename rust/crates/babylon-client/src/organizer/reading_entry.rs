@@ -16,9 +16,10 @@ pub(super) fn control_visible(
     session: &ObserverSession,
     open: OrganizerInspector,
 ) -> Option<bool> {
-    // The cards of what was decided lead to the boards, which offer their own controls only from the home screen.
+    // The cards of what was decided, and those of the government, lead to the boards, which offer their own controls
+    // only from the home screen.
     if let OrganizerAction::Inspect(reading) = action {
-        if ending::is_page(open) {
+        if ending::is_page(open) || open == OrganizerInspector::Government {
             // A reading that is not one of these, like the county's ledger, is always there to open.
             return Some(has_entry(reading, client, session).unwrap_or(true));
         }

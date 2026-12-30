@@ -117,7 +117,7 @@ struct Race<'a> {
 }
 
 /// A sentence from words that carry no capital and no full stop.
-fn sentence(words: &str) -> String {
+pub(super) fn sentence(words: &str) -> String {
     let mut letters = words.chars();
     letters.next().map_or_else(String::new, |first| {
         format!("{}{}.", first.to_uppercase(), letters.as_str())

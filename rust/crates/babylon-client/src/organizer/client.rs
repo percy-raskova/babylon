@@ -953,7 +953,7 @@ impl OrganizerClient {
             self.pause_for_city_pd_notice(session);
             if new_detention {
                 // A detention of a member is the notice the organizer must read first.
-                self.message = super::detention::pause_message(session.durable_tick);
+                self.message = self.detained(session.durable_tick);
             }
             if let Some(hearing_notice) = hearing_notice {
                 let _ = write!(self.message, " · {hearing_notice}");
@@ -992,6 +992,11 @@ impl OrganizerClient {
             .flatten()
     }
 
+    /// The message line of a new detention in `period`.
+    fn detained(&self, period: u64) -> String {
+        super::detention::pause_message(self.view.as_ref(), period)
+    }
+
     /// The end of a strike pauses play and leads the message line, with a detention of the same turn after it.
     fn lead_with_strike(
         &mut self,
@@ -999,14 +1004,19 @@ impl OrganizerClient {
         new_detention: bool,
         session: &mut ObserverSession,
     ) {
+        use std::fmt::Write as _;
+
         let Some(words) = strike_end else {
             return;
         };
         session.pause_playback();
         self.message = words;
         if new_detention {
-            self.message
-                .push_str(" City PD detained one of our members in the same period.");
+            let taken = super::detention::taken_in(self.view.as_ref(), session.durable_tick);
+            let _ = write!(
+                self.message,
+                " City PD detained {taken} in the same period."
+            );
         }
     }
 
@@ -1290,6 +1300,7 @@ impl Plugin for OrganizerPlugin {
         super::prisons::install_tips(app);
         super::tenant_cards::install_tips(app);
         super::land_cards::install_tips(app);
+        super::government_cards::install_tips(app);
     }
 }
 

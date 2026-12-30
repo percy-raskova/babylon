@@ -24,6 +24,7 @@ use babylon_practice_contract::{
     PartyLine, PositionKey, Road, RollCall, RowCount, SeatVote, MICHIGAN,
 };
 
+use super::campaign_cards;
 use super::workspace::BillVotes;
 use crate::human_numbers;
 
@@ -224,38 +225,38 @@ pub(super) fn status_words(page: &CountyGovernmentPage, line: &LawLine) -> Strin
     }
 }
 
-fn enacting_words(act: &EnactingAct) -> String {
-    match act {
-        EnactingAct::Event(_) => "enacted by the body's vote".into(),
-        EnactingAct::Observed(source) => format!("Observed: {source}"),
+/// The law a row is part of, and what it is on: "The county's law: the minimum wage".
+pub(super) fn law_name(line: &LawLine) -> String {
+    let of = match line.row.jurisdiction {
+        LawJurisdiction::Nation => "The nation's law".to_owned(),
+        LawJurisdiction::State(code) if code == MICHIGAN => "Michigan's law".to_owned(),
+        LawJurisdiction::Place(_) => "The county's law".to_owned(),
+        other @ LawJurisdiction::State(_) => format!("The law of {}", jurisdiction_words(other)),
+    };
+    format!("{of}: {}", lever_words(line.row.lever))
+}
+
+/// What a row of law sets, in a sentence.
+pub(super) fn law_sets(line: &LawLine) -> String {
+    match &line.row.value {
+        LawValue::Preempts(levers) => format!(
+            "The county can't make a law on {}.",
+            levers
+                .iter()
+                .map(|lever| lever_words(*lever))
+                .collect::<Vec<_>>()
+                .join(", nor on ")
+        ),
+        LawValue::Prohibition => "It is forbidden.".into(),
+        value => campaign_cards::sentence(&value_words(value)),
     }
 }
 
-/// One row of law: its government and lever, what it sets, its status, where it comes from and
-/// whether the economy reads it.
-pub(super) fn law_line(page: &CountyGovernmentPage, line: &LawLine) -> String {
-    let mut text = format!(
-        "{} · {} · {} · {}\n  {}",
-        jurisdiction_words(line.row.jurisdiction),
-        lever_words(line.row.lever),
-        value_words(&line.row.value),
-        status_words(page, line),
-        enacting_words(&line.row.enacting_act)
-    );
-    if !line.read_by_economy {
-        text.push_str("\n  This law is on the books, but nothing in the game follows it yet.");
-    }
-    text
-}
-
-/// The law over the county, from the nation down.
-pub(super) fn law(text: &mut String, page: &CountyGovernmentPage) {
-    let _ = write!(text, "\n\nTHE LAW OVER THE COUNTY · from the nation down");
-    if page.law.is_empty() {
-        text.push_str("\nNo row of law is held for this period.");
-    }
-    for line in &page.law {
-        let _ = write!(text, "\n{}", law_line(page, line));
+/// Where a row of law comes from.
+pub(super) fn law_source(line: &LawLine) -> String {
+    match &line.row.enacting_act {
+        EnactingAct::Event(_) => "The commission voted it in.".into(),
+        EnactingAct::Observed(source) => format!("Observed: {source}."),
     }
 }
 
@@ -292,13 +293,14 @@ pub(super) fn seats(text: &mut String, page: &CountyGovernmentPage, names: Names
     }
 }
 
-/// Seat numbers in order as their runs: "Seat 9", "Seats 1 to 8, 10 to 15".
+/// Seat numbers in order as their runs: "Seat 9", "Seats 1 to 8, 10 to 15", "Seats 14, 15".
 pub(super) fn seat_numbers(numbers: &[u16]) -> String {
     let runs: Vec<_> = numbers
         .chunk_by(|low, high| low.checked_add(1) == Some(*high))
         .filter_map(|run| match run {
             [] => None,
             [one] => Some(one.to_string()),
+            [first, last] => Some(format!("{first}, {last}")),
             [first, .., last] => Some(format!("{first} to {last}")),
         })
         .collect();
@@ -614,18 +616,9 @@ pub(super) fn motion_words(motion: &CountyMotion, names: Names<'_>) -> String {
 }
 
 /// How the incumbents vote, where the bill pays owners nothing (`Body::roll_call`).
-const INCUMBENTS_VOTE: &str = "The incumbents vote for a bill only when it pays owners";
+pub(super) const INCUMBENTS_VOTE: &str = "The incumbents vote for a bill only when it pays owners";
 
-/// What a bill moved now would get, and what it needs, where we hold `ours` seats.
-pub(super) fn our_bill(page: &CountyGovernmentPage, ours: usize) -> String {
-    let ayes = counted(ours as u64, "aye", "ayes");
-    format!(
-        "Our bill would get {ayes}. It needs {} to pass, and {} to beat the Executive's veto. {INCUMBENTS_VOTE}, and none of ours does.",
-        page.votes_to_pass, page.votes_to_override
-    )
-}
-
-/// The same count on the card of the act, before the hours are spent.
+/// What our bill would get and what it needs, on the card of the act before the hours are spent.
 pub(super) fn our_bill_on_the_card(votes: BillVotes) -> String {
     let (ours, to_pass) = (votes.ours, usize::from(votes.to_pass));
     let end = if ours < to_pass {
@@ -745,7 +738,7 @@ pub(super) fn lapsed_words(lapse: &CountyLapsedMotion, names: Names<'_>) -> Stri
 
 /// The body's business: the bill waiting, the last roll call and the lapses.
 pub(super) fn business(text: &mut String, page: &CountyGovernmentPage, names: Names<'_>) {
-    text.push_str("\n\nTHE BODY'S BUSINESS");
+    text.push_str("\n\nTHE COMMISSION'S VOTES");
     if page.motion.is_none() && page.roll_call.is_none() && page.lapsed.is_empty() {
         text.push_str("\nNo bill has been moved.");
     }
@@ -772,28 +765,47 @@ fn rule_words(rule: &str) -> String {
     }
 }
 
+/// Michigan's election law, a line for each rule with its source.
+pub(super) fn election_law_lines(page: &CountyGovernmentPage) -> Vec<String> {
+    page.election_law
+        .iter()
+        .map(|line| {
+            format!(
+                "{} · {} · {}",
+                jurisdiction_words(line.jurisdiction),
+                rule_words(&line.rule),
+                line.source
+            )
+        })
+        .collect()
+}
+
+/// The roads that are closed, a line for each with its reason.
+pub(super) fn closed_road_lines(page: &CountyGovernmentPage) -> Vec<String> {
+    page.closed_roads
+        .iter()
+        .map(|road| {
+            let name = match road.road {
+                ClosedRoadKind::Legislature(jurisdiction) => {
+                    format!("The legislature of {}", jurisdiction_words(jurisdiction))
+                }
+                ClosedRoadKind::NewParty => "A new party of our own".into(),
+                ClosedRoadKind::StatewideBallotInitiative => "Statewide ballot initiative".into(),
+            };
+            format!("{name} · CLOSED · {}", road.reason)
+        })
+        .collect()
+}
+
 /// Michigan's election law, each rule with its source, and the roads that are closed.
 pub(super) fn election_law(text: &mut String, page: &CountyGovernmentPage) {
     text.push_str("\n\nELECTION LAW · Observed; no body of the game can write it");
-    for line in &page.election_law {
-        let _ = write!(
-            text,
-            "\n{} · {} · {}",
-            jurisdiction_words(line.jurisdiction),
-            rule_words(&line.rule),
-            line.source
-        );
+    for line in election_law_lines(page) {
+        let _ = write!(text, "\n{line}");
     }
     text.push_str("\n\nCLOSED ROADS");
-    for road in &page.closed_roads {
-        let name = match road.road {
-            ClosedRoadKind::Legislature(jurisdiction) => {
-                format!("The legislature of {}", jurisdiction_words(jurisdiction))
-            }
-            ClosedRoadKind::NewParty => "A new party of our own".into(),
-            ClosedRoadKind::StatewideBallotInitiative => "Statewide ballot initiative".into(),
-        };
-        let _ = write!(text, "\n{name} · CLOSED · {}", road.reason);
+    for line in closed_road_lines(page) {
+        let _ = write!(text, "\n{line}");
     }
 }
 

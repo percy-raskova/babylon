@@ -4,7 +4,7 @@
 
 use super::rule_boxes::{self, Rules};
 use super::sheets::{self, Sheet, FOUR_IN_A_ROW};
-use super::strike_fund::{self, Lasts};
+use super::strike_fund::{self, Lasts, Payers};
 use super::ui::{self, DetailControls};
 use super::{membership, OrganizerClient, OrganizerInspector};
 use crate::human_numbers;
@@ -16,7 +16,9 @@ use crate::tooltip;
 use babylon_interface::kit::{TooltipBodyRequested, TooltipSystems};
 use babylon_interface::theme::{CardStock, Glyph, InterfaceFonts, SheetLight, Theme};
 use babylon_persistence::runtime_session::{OrganizerStrikeNotice, OrganizerView};
-use babylon_practice_contract::{OrganizerStrikeFundClosed, OrganizerStrikeFundFlows};
+use babylon_practice_contract::{
+    OrganizerStrikeFundClosed, OrganizerStrikeFundFlows, MICHIGAN_COUNTY_FILING_FEE_MICROS,
+};
 use bevy::prelude::*;
 
 const RULE: &str = "fund/rule/";
@@ -34,7 +36,7 @@ const RULES: &Rules = &[
     (
         "Dues",
         &[
-            "Each member household pays a share of its pay, every period.",
+            "Each member household pays a share of the pay it takes home, every period.",
             "We know how much once their wages are paid.",
         ],
     ),
@@ -43,6 +45,7 @@ const RULES: &Rules = &[
         &[
             "We count every one of our households out at once, with nothing coming in.",
             "That's the shortest it could last, because one that works draws no strike pay.",
+            "Those who joined at work are counted by their dues: we don't see their hours, and dues are a share of the pay they take home.",
         ],
     ),
 ];
@@ -64,8 +67,39 @@ impl Shown {
     }
 }
 
+/// The money we have as the period opens, where the view carries it.
+fn cash(notice: OrganizerStrikeNotice) -> Option<i128> {
+    Some(notice.fund?.flows?.cash_micros)
+}
+
+/// How long our money would last with everyone who pays dues out at once. Strike pay is the pay before tax and the
+/// count is of pay after it, so what would not last a period does not, and any other count is the most there could be.
+fn with_all_payers(payers: Payers, cash: i128) -> String {
+    let out = format!(
+        "If all {} who paid us dues stopped, our {}",
+        strike_fund::households_held(payers.households.into()),
+        human_numbers::money(cash)
+    );
+    match cash / payers.take_home_micros {
+        periods if periods < 1 => format!("{out} wouldn't last one period."),
+        1 => format!("{out} would last one period at most."),
+        periods => format!(
+            "{out} would last {} periods at most.",
+            human_numbers::grouped(periods.unsigned_abs())
+        ),
+    }
+}
+
 /// How long the fund could pay everyone, in one sentence.
 fn lead(view: &OrganizerView, notice: OrganizerStrikeNotice) -> String {
+    if let (Some(payers), Some(cash)) = (strike_fund::payers(view, notice), cash(notice)) {
+        return with_all_payers(payers, cash);
+    }
+    let who = if joined_at_work(view) > 0 {
+        format!("all our own households at {}", view.workplace_label)
+    } else {
+        "all our households".into()
+    };
     match strike_fund::lasts(notice) {
         Lasts::Unknown { missing } => {
             format!("We can't tell how long our fund lasts. We don't know {missing}.")
@@ -75,13 +109,13 @@ fn lead(view: &OrganizerView, notice: OrganizerStrikeNotice) -> String {
             view.workplace_label
         ),
         Lasts::PartOfOne { cash, lost } => format!(
-            "Our fund can't carry one period. If all our households stop, it covers {} of the {} they give up.",
+            "Our fund can't carry one period. If {who} stop, it covers {} of the {} they give up.",
             human_numbers::money(cash),
             human_numbers::money(lost)
         ),
-        Lasts::Periods(1) => "Our fund can pay all our households for one full period on strike.".into(),
+        Lasts::Periods(1) => format!("Our fund can pay {who} for one full period on strike."),
         Lasts::Periods(full) => format!(
-            "Our fund can pay all our households for {} full periods on strike.",
+            "Our fund can pay {who} for {} full periods on strike.",
             human_numbers::grouped(full)
         ),
     }
@@ -111,7 +145,7 @@ fn account(notice: OrganizerStrikeNotice, flows: Option<OrganizerStrikeFundFlows
             || "This campaign takes no dues from its members.".into(),
             |share| {
                 format!(
-                    "Dues are {} of each member household's pay, every period.",
+                    "Dues are {} of the pay each member household takes home, every period.",
                     strike_fund::percent(share)
                 )
             },
@@ -241,8 +275,86 @@ fn strike_pay(
     )
 }
 
+/// The households that joined at work, which our notice of the call doesn't count.
+fn joined_at_work(view: &OrganizerView) -> u128 {
+    view.meeting
+        .as_ref()
+        .map_or(0, membership::slice_households)
+}
+
+/// The pay of everyone who paid dues, how many of them our money reaches, and what our own households are of it.
+fn everyone_out(view: &OrganizerView, notice: OrganizerStrikeNotice, payers: Payers) -> Sheet {
+    let mut sheet = card(
+        format!(
+            "Everyone's pay: {} a period",
+            human_numbers::money(payers.take_home_micros)
+        ),
+        vec![(
+            Glyph::People,
+            format!(
+                "That's what the {} who paid dues took home in period {}. Strike pay is counted before tax, so it comes to more.",
+                strike_fund::households_held(payers.households.into()),
+                payers.period
+            ),
+        )],
+    );
+    if let Some(cash) = cash(notice) {
+        sheet.lines.push((
+            Glyph::Coin,
+            format!(
+                "Our money pays {} of them for one period, at most.",
+                human_numbers::grouped(payers.carried(cash).unsigned_abs())
+            ),
+        ));
+    }
+    if let (Some(pay), Some(lost)) = (notice.pay, strike_fund::lost_pay(notice)) {
+        sheet.lines.push((
+            Glyph::BrokenGear,
+            format!(
+                "Our own households at {} would give up {}: {} hours at {} an hour.",
+                view.workplace_label,
+                human_numbers::money(lost),
+                human_numbers::grouped(u128::from(pay.member_hours)),
+                human_numbers::money(i128::from(pay.rate_micros_per_hour))
+            ),
+        ));
+    }
+    sheet
+}
+
+/// What our account pays for besides a strike.
+fn other_uses() -> Sheet {
+    card(
+        "What else it pays for".into(),
+        vec![
+            (
+                Glyph::BallotBox,
+                format!(
+                    "Filing for a seat in a party's primary: {} each.",
+                    human_numbers::currency_to_dollar(MICHIGAN_COUNTY_FILING_FEE_MICROS)
+                ),
+            ),
+            (
+                Glyph::Cell,
+                "Freeing a member City PD holds, one period sooner.".into(),
+            ),
+            (
+                Glyph::People,
+                "A cadre who leaves the job to work for us full time.".into(),
+            ),
+            (
+                Glyph::Crate,
+                "Help for our partners, and a line that costs money to take up.".into(),
+            ),
+        ],
+    )
+}
+
 /// The pay our households would give up, and who it leaves out.
 fn lost_pay(view: &OrganizerView, notice: OrganizerStrikeNotice) -> Sheet {
+    if let Some(payers) = strike_fund::payers(view, notice) {
+        return everyone_out(view, notice, payers);
+    }
     let mut sheet = match (notice.pay, strike_fund::lost_pay(notice)) {
         (Some(pay), Some(lost)) => card(
             format!("All out costs us {}", human_numbers::money(lost)),
@@ -263,10 +375,7 @@ fn lost_pay(view: &OrganizerView, notice: OrganizerStrikeNotice) -> Sheet {
             ),
         ),
     };
-    let at_work = view
-        .meeting
-        .as_ref()
-        .map_or(0, membership::slice_households);
+    let at_work = joined_at_work(view);
     if at_work > 0 {
         sheet.lines.push((
             Glyph::People,
@@ -292,6 +401,7 @@ pub(super) fn shown(client: &OrganizerClient, session: &ObserverSession) -> Opti
             dues(closed, flows),
             strike_pay(closed, flows),
             lost_pay(view, notice),
+            other_uses(),
         ],
     })
 }

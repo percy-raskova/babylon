@@ -125,12 +125,17 @@ fn after(page: &CountyGovernmentPage, general: &GeneralPage, ours: u64) -> Vec<S
 /// How we did, in one sentence.
 fn result(races: &[Race]) -> String {
     let won = races.iter().filter(|race| race.won).count();
+    let every = if races.len() == 2 {
+        "both seats".to_owned()
+    } else {
+        format!("all {}", seats(races.len()))
+    };
     match (races, won) {
         ([], _) => "The county voted, and we weren't on the ballot.".into(),
         ([only], 0) => format!("We lost the race for seat {}.", only.seat),
         ([only], _) => format!("We won seat {} on the county commission.", only.seat),
-        (_, 0) => format!("We lost all {} we ran for.", seats(races.len())),
-        (_, won) if won == races.len() => format!("We won all {} we ran for.", seats(won)),
+        (_, 0) => format!("We lost {every} we ran for."),
+        (_, won) if won == races.len() => format!("We won {every} we ran for."),
         (_, won) => format!("We won {won} of the {} we ran for.", seats(races.len())),
     }
 }
@@ -147,7 +152,7 @@ fn reach_of(page: &CountyGovernmentPage, held: usize) -> String {
         format!("That's enough to pass a bill, which takes {pass}. Beating the Executive's veto takes {veto}.")
     } else {
         format!(
-            "A bill needs {pass} votes to pass, so {} more.",
+            "A bill needs {pass} votes to pass, so we need {} more.",
             pass - held
         )
     }
@@ -289,7 +294,8 @@ fn campaign_of(page: &CountyGovernmentPage, year: u16) -> Option<&OrganizerCampa
         .filter(|campaign| campaign.election_year == year)
 }
 
-/// What the race took: whom we reached, how often we filed and what we pledged.
+/// What the race took: whom we reached (at work a household that said no counts again when it is asked again, and a
+/// workplace of the county stands for every employer of its kind), how often we filed and what we pledged.
 pub(super) fn took(campaign: &OrganizerCampaign) -> Vec<(Glyph, String)> {
     let mut lines = Vec::new();
     let at_work = campaign
@@ -300,9 +306,13 @@ pub(super) fn took(campaign: &OrganizerCampaign) -> Vec<(Glyph, String)> {
         lines.push((
             Glyph::Factory,
             format!(
-                "Our members reached {} households at {}.",
-                votes(at_work),
-                words::counted(campaign.workplaces.len() as u64, "workplace", "workplaces")
+                "Our members took our programme to coworkers {}, at {} across the county.",
+                words::counted(at_work, "time", "times"),
+                words::counted(
+                    campaign.workplaces.len() as u64,
+                    "kind of workplace",
+                    "kinds of workplace"
+                )
             ),
         ));
     }

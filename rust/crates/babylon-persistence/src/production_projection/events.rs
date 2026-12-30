@@ -4,7 +4,7 @@ use super::metadata::Metadata;
 use super::ProductionProjectionError;
 
 use crate::production_observation::{
-    ProductionDeliveryEvidence, ProductionDeliveryStage, ProductionEvent,
+    self, ProductionDeliveryEvidence, ProductionDeliveryStage, ProductionEvent,
 };
 
 use crate::michigan_economy;
@@ -206,12 +206,12 @@ fn emit_production_events(
             "production",
             vec![michigan_economy::digest_hex(&site.site_id.as_bytes())],
             format!(
-                "{}: {} of {} planned batches; {quantity} {} {} produced.",
+                "{}: {} of {} planned batches made. {}: {}.",
                 site.label,
-                production.produced_batches,
-                production.planned_batches,
-                good.unit_label,
+                production_observation::grouped(production.produced_batches),
+                production_observation::grouped(production.planned_batches),
                 good.label,
+                production_observation::grouped(quantity),
             ),
             None,
         );

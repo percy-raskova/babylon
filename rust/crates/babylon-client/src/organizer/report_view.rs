@@ -31,6 +31,7 @@ fn spawn_boards(body: &mut ChildSpawnerCommands) {
     crate::organizer::land_cards::spawn(body);
     crate::organizer::meeting_cards::spawn(body);
     crate::organizer::campaign_cards::spawn(body);
+    crate::organizer::government_cards::spawn(body);
     crate::organizer::fund_cards::spawn(body);
     crate::organizer::ending::spawn(body);
 }
@@ -97,7 +98,6 @@ pub(super) fn spawn(commands: &mut Commands) {
                 ));
                 crate::organizer::hearing::spawn_choices(body);
                 crate::organizer::county::spawn_roster(body);
-                crate::organizer::government::spawn_rows(body);
                 body.spawn((ui::column(), DetailControls(OrganizerInspector::Evidence)))
                     .with_children(|controls| {
                         controls.spawn(ui::row()).with_children(|sides| {

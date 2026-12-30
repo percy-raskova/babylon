@@ -533,9 +533,11 @@ Stage 3 built `Workspace`, its three rails and `Perspective`. These points say h
 - **The strike fund** (PER-403) is the page `OrganizerInspector::StrikeFund`. The board's
   "Strike fund" button opens it at the live period of a campaign that offers a call of a
   stoppage. It answers "How long can we pay the members who stop?" from the committed organizer
-  view. One sentence says how long the fund lasts if every member household stops, and four
-  cards (`organizer/fund_cards.rs`) say what we have, the dues in, the strike pay out and the
-  pay a strike would cost us; the rules are in boxes. What came in and went out comes from the
+  view. One sentence says how long the fund lasts if every member household stops, and five
+  cards (`organizer/fund_cards.rs`) say what we have, the dues in, the strike pay out, the
+  pay a strike would cost us and what else the money pays for; the rules are in boxes. The view
+  has no hours for members who joined at work, so with such members everyone's pay is told from the
+  dues of the period that closed, which are a share of it. What came in and went out comes from the
   closed period's committed receipts, and the closing report repeats them for the final period.
   A figure the view does not carry is stated as not known, with what is missing (UI-07). Its
   word in the control protocol is `"StrikeFund"`. The news of a period says what the fund paid in
@@ -620,10 +622,12 @@ Stage 3 built `Workspace`, its three rails and `Perspective`. These points say h
   stand the county as a whole and each kind of landlord that is too many to meet, without orders.
 - **The government** (ADR364, design G.3) is the reading `OrganizerInspector::Government`. The
   board's "Government" button opens it. It answers "Who holds the county, what law is in force
-  over us, and what can our seats do this period?": each seat, each row of law by government
-  with its status and, for a preempted row, the row that voids it, Michigan's election law with
-  its sources, the closed roads with their reasons, the motion, the roll call seat by seat, the
-  lapses, and the county's ledger, which a seat opens. Its controls move a bill of our programme.
+  over us, and what can our seats do this period?". `organizer/government_cards.rs` lays what a player
+  can act on first: our seats, each bill of our programme with the control that moves it, what a bill
+  needs, the last vote and the county's money. The law the game follows, and any law the county made,
+  stands on cards below. Laws nothing in the game follows yet, Michigan's election law and the closed
+  roads are folded into boxes over their headings. The record under the cards holds the roll call seat
+  by seat, the lapses, and the county's ledger, which a seat opens.
   Its word in the control protocol is `"Government"`.
 - **How the commission voted** (ADR364, `organizer/county_vote.rs`) is the page
   `OrganizerInspector::CountyVote`, in the period in which the commission votes on a bill of ours, or

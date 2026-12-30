@@ -28,7 +28,15 @@ pub enum JournalError {
 }
 impl std::fmt::Display for JournalError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> FmtResult {
-        write!(formatter, "money journal refused: {self:?}")
+        match self {
+            Self::CoverageAbsent => {
+                formatter.write_str("The money of this period isn't written down yet.")
+            }
+            Self::DetailExpired => formatter.write_str(
+                "The single payments of this period are no longer kept, only their sums.",
+            ),
+            other => write!(formatter, "money journal refused: {other:?}"),
+        }
     }
 }
 impl std::error::Error for JournalError {}

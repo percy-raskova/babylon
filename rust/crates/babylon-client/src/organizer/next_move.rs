@@ -10,12 +10,13 @@
 //! part in the county's election (ADR364): by when to file, when the county votes, and what the seat is good for.
 use super::county_line::{self, Leads};
 use super::doctrine;
+use super::organizing_demand::RunsOut;
 use super::scene::OrganizerSubject;
 use super::ui::{self, OrganizerAction, Scope};
 use super::workspace::{self, AGITATE_AT_WORKPLACE};
 use super::{
-    ending, organize_sites, presentation, strike_sites, tenants, OrganizerClient,
-    OrganizerInspector,
+    ending, organize_sites, organizing_demand, presentation, strike_sites, tenants,
+    OrganizerClient, OrganizerInspector,
 };
 use crate::observer::{ObserverSession, SessionPhase};
 use crate::observer_io::ObserverSet;
@@ -230,6 +231,17 @@ fn without_news(client: &OrganizerClient, session: &ObserverSession) -> Option<N
             return Some(next);
         }
     }
+    // A crew that leaves unless we go back this period comes before anything but a strike we can call.
+    if let Some(leaving) =
+        organizing_demand::runs_out(view, client.choice()).filter(|leaving| leaving.last_chance)
+    {
+        if from_view(view).is_none_or(|next| next.step != Some(Step::Call)) {
+            return Some(NextMove {
+                words: leaving.words,
+                step: Some(Step::Organize),
+            });
+        }
+    }
     if matches!(
         client.choice(),
         OrganizerChoice::DeclareDoctrine { .. }
@@ -275,6 +287,23 @@ fn without_news(client: &OrganizerClient, session: &ObserverSession) -> Option<N
         });
     }
     from_view(view)
+}
+
+/// The crew about to leave us, beside the next move: none while a period plays out, once its plan is set, once we have
+/// picked to go back there, or where the next move says it already.
+pub(super) fn about_to_leave(
+    client: &OrganizerClient,
+    session: &ObserverSession,
+) -> Option<RunsOut> {
+    let view = doctrine::live_view(client, session)?;
+    if session.phase == SessionPhase::Advancing || client.commitment.is_some() {
+        return None;
+    }
+    let next = of(client, session);
+    organizing_demand::runs_out(view, client.choice()).filter(|leaving| {
+        next.as_ref()
+            .is_none_or(|next| !next.words.ends_with(&leaving.words))
+    })
 }
 
 /// Whether the home screen offers `choice` as the next move.
@@ -433,6 +462,8 @@ fn from_view(view: &OrganizerView) -> Option<NextMove> {
 enum Told {
     Stakes,
     Next,
+    /// The crew about to leave us, over the control that goes back to it.
+    Leaving,
     /// Whose tenants to meet, over the control that opens them.
     Beside,
     /// Our part in the county's election, over the control that opens it.
@@ -445,6 +476,9 @@ enum Told {
 pub(super) fn spawn(panel: &mut ChildSpawnerCommands) {
     panel.spawn((ui::text("", 15.0, theme::PAPER), Told::Next));
     for step in Step::ALL {
+        if step == Step::Organize {
+            panel.spawn((ui::text("", 15.0, theme::PAPER), Told::Leaving));
+        }
         if step == Step::Campaign {
             panel.spawn((ui::text("", 15.0, theme::PAPER), Told::County));
         }
@@ -486,12 +520,18 @@ fn paint(
     let county = ours
         .then(|| in_the_county(&scope.client, &scope.session))
         .flatten();
+    let leaving = ours
+        .then(|| about_to_leave(&scope.client, &scope.session))
+        .flatten();
     for (told, mut text, mut node) in &mut lines {
         let words = match told {
             Told::Stakes if ours => stakes(&scope.session),
             Told::Next => next
                 .as_ref()
                 .map_or_else(String::new, |next| next.words.clone()),
+            Told::Leaving => leaving
+                .as_ref()
+                .map_or_else(String::new, |leaving| leaving.words.clone()),
             Told::Beside => beside.clone().unwrap_or_default(),
             Told::County => county
                 .as_ref()
@@ -504,8 +544,12 @@ fn paint(
     let step = next.and_then(|next| next.step);
     for (own, mut node) in &mut steps {
         let tenants = *own == Step::Tenants && beside.is_some();
+        let going_back = *own == Step::Organize && leaving.is_some();
         let in_the_county = county.as_ref().is_some_and(|(_, leads)| leads == own);
-        show(&mut node, tenants || in_the_county || step == Some(*own));
+        show(
+            &mut node,
+            tenants || going_back || in_the_county || step == Some(*own),
+        );
     }
 }
 

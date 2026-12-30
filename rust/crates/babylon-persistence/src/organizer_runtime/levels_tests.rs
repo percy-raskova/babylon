@@ -210,18 +210,28 @@ fn a_region_is_decided_at_the_world_only_where_help_from_other_movements_changes
         hours_back: 5,
         needs_unmet_bps: 0,
         movement_hours: 60,
+        helped_hours: 0,
         aid_hours: 0,
         police_hours: 100,
     };
     let level = |stands, decided| Some(Standing { stands, decided });
     assert_eq!(region.level(), level(Level::Country, Level::Country));
+    let sent = RegionStanding {
+        aid_hours: 500,
+        ..region
+    };
+    assert_eq!(
+        sent.level(),
+        level(Level::World, Level::Country),
+        "hours sent this turn face no police"
+    );
     let helped = RegionStanding {
-        aid_hours: 5,
+        helped_hours: 5,
         ..region
     };
     assert_eq!(helped.level(), level(Level::World, Level::Country));
     let carried = RegionStanding {
-        aid_hours: 20,
+        helped_hours: 20,
         ..region
     };
     assert_eq!(carried.level(), level(Level::World, Level::World));

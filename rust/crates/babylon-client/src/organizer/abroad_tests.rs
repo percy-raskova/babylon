@@ -42,6 +42,7 @@ fn region(region: ForeignCounterpart, tonnes: u64, loss: Option<(u64, u64)>) -> 
             hours_back: 530_000,
             needs_unmet_bps: 2_340,
             movement_hours: 40_000,
+            helped_hours: 0,
             aid_hours: 10_000,
             police_hours: 200_000,
         },
@@ -266,8 +267,16 @@ fn the_full_view_tells_how_near_a_movement_is_to_winning() {
             "Of every 100 hours people there worked, 47 went to others.",
             "Of every $100 of goods they needed, they went without $23.",
             "For every 100 hours of police, its movement has 20. It wins past 53.",
-            "Of every 100 hours the movement has, 25 come from revolutions abroad.",
+            "For every 100 hours its own people give, revolutions abroad send 25 to win others over.",
         ]
+    );
+    let mut empty = row;
+    empty.standing.movement_hours = 0;
+    let told = abroad::card(&empty, 3, true).figures;
+    assert_eq!(
+        told.last().map(String::as_str),
+        Some("Revolutions abroad send hours to win people over there."),
+        "a region with no movement yet"
     );
     let free = abroad::card(
         &broken(

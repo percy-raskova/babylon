@@ -103,6 +103,17 @@ ADR490_people_who_go_short_turn_to_the_street:
     (Deshpande and Mueller-Smith 2022, NBER working paper 29800). So losing the
     benefit does it and not the disability, and two in three were never charged.
     It says nothing of older people or of how many hours anyone puts in.
+    WHAT THE AVERAGE HIDES. 49,429 of them live in homes that rent and have no
+    earner, 375,000 people whose pensions and benefits are read as one sum. In
+    most periods that sum covers what all of them need, so the rule reads nobody
+    there as going short. A person there needs $1,040 a period with the rent.
+    Supplemental Security Income pays someone of 18 to 64 $660 a month on average
+    (Social Security Administration, December 2022), $609 a period, so $430 is
+    missing; and one in five of the shut out gave no reason that a benefit covers,
+    so nothing may reach them. Taken together that is about $16 million a period
+    the rule does not see (Claude's rough estimate: 14,700 on that benefit alone,
+    the national share, and 9,700 with none). If no benefit reached any of them it
+    would be $51 million. The grouping stays as it is.
   consequences: |
     Played for 52 periods in `adjusted/national-homes` with nobody acting, and
     with the jails and prisons of ADR450 in: none was refused.

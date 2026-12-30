@@ -17,6 +17,7 @@ pub mod dossier;
 mod economy_status;
 pub(crate) mod errand;
 mod game_dice;
+pub mod glance;
 mod household_names;
 mod human_numbers;
 pub mod kit_surface;

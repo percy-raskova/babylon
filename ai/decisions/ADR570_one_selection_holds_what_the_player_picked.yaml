@@ -41,6 +41,16 @@ ADR570_one_selection_holds_what_the_player_picked:
     the workplace, and picking another workplace lets go of the household. A
     company is in many places at once, so it stays picked wherever the player
     goes, until another is picked.
+
+    S6. THE BAR SAYS IT. One bar at the foot of every workspace names what is
+    picked, with one number of it from each screen, out of what that screen
+    itself has read. A press on a number goes to its screen, at the same thing.
+    A press on the name lets go of it, one step at a time. The thing nearest to
+    the player leads: the plant, else the company, else the county, else the
+    whole country. Where a screen has no number, words say why. In the
+    organization's view the bar tells what is in the papers and the public
+    totals of Wayne, and never where a company's plants stand or who owns a
+    plant (UI-09).
   alternatives_rejected:
     - >-
       Messages from screen to screen when a pick changes: each new screen adds a
@@ -48,6 +58,9 @@ ADR570_one_selection_holds_what_the_player_picked:
     - >-
       `ArchivePageRef` as the selection: most things a player can pick, like a
       company or a household group, have no page in the Archive.
+    - >-
+      A bar only over the screen that shows: then the player learns what another
+      screen says of a thing by going there, which is what the bar is for.
   consequences: |
     A county can be picked before the atlas is read, and a picked county that
     the atlas does not draw has no row and is drawn nowhere. The county under
@@ -64,7 +77,18 @@ ADR570_one_selection_holds_what_the_player_picked:
     organization's county whenever it was turned, and the money map stayed on
     the county it had opened with. Each still opens on the organization's county
     when the player stands in none.
+
+    The bar takes the margin under every workspace, and 12 pixels of it. The
+    window asks for Wayne's classes wherever the player stands, and in the full
+    view for the payments of the turn, so both are read when their screens open,
+    and both are read again after every turn. A plant finds its company by one
+    small read, in the full view alone.
+
+    A county's money is told as what more came in or went out, over everybody
+    there. That is no gain of the pool on Money's page, which is the cash of the
+    businesses alone.
   verification: |
     The client's tests, whose map fixtures now stand in counties by code. Tests
     of the selection itself, and one that picks a workplace in Production and
-    finds it marked on the map. No look changes.
+    finds it marked on the map. Tests of what the bar says of a company, a plant,
+    a county and nothing, in both views, and of where each press goes.

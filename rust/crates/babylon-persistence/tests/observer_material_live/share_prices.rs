@@ -139,6 +139,12 @@ pub(super) fn sums_hold(
             assert_eq!((plants.len(), owners.len()), (0, 0), "{}", line.name);
             continue;
         };
+        // A plant finds the way back to the company it was found by.
+        for plant in [plants.first(), plants.last()].into_iter().flatten() {
+            let company =
+                observer.company_of_plant_for_frame(campaign, period, frame, &plant.site_id);
+            assert_eq!(company, Ok(Some(line.kind)), "{}", line.name);
+        }
         let sum = |of: fn(&CompanyPlant) -> i128| plants.iter().map(of).sum::<i128>();
         assert_eq!(sum(|plant| plant.profit), line.profit, "{}", line.name);
         assert_eq!(sum(|plant| plant.price), line.price, "{}", line.name);

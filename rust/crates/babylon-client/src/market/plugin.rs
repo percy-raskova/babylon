@@ -17,7 +17,7 @@ pub(crate) const OPEN_LABEL: &str = "The market [$]";
 
 /// What the player asks of the market.
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum MarketCommand {
+pub(crate) enum MarketCommand {
     /// Open the page, at this line where one is named.
     Open(Option<ShareLineKind>),
 }

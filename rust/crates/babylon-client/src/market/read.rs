@@ -65,6 +65,15 @@ impl Current {
         }
     }
 
+    /// A market whose read is still out.
+    #[cfg(test)]
+    pub(crate) fn being_read() -> Self {
+        Self {
+            key: Some(TurnOnScreen::at(3)),
+            ..Self::default()
+        }
+    }
+
     /// A market that has been read, for a part that asks only whether shares have prices.
     #[cfg(test)]
     pub(crate) fn already_read(reading: ShareMarketReading) -> Self {
@@ -80,7 +89,7 @@ impl Current {
     }
 
     /// The market that shows and the period it is of.
-    pub(super) fn reading(&self) -> Option<(u64, &ShareMarketReading)> {
+    pub(crate) fn reading(&self) -> Option<(u64, &ShareMarketReading)> {
         self.held()
             .map(|(key, reading)| (key.context.tick, reading))
     }
@@ -89,6 +98,11 @@ impl Current {
     pub(crate) fn has_prices(&self) -> bool {
         self.reading()
             .is_some_and(|(_, reading)| !reading.history.is_empty())
+    }
+
+    /// Whether the read of the turn on screen is still out.
+    pub(crate) const fn is_out(&self) -> bool {
+        self.key.is_some() && self.result.is_none()
     }
 
     /// Why no price shows, or why the prices are an earlier period's; `None` while the period's own show.

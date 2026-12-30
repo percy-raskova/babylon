@@ -2,6 +2,7 @@
 
 use bevy::prelude::*;
 
+use crate::glance;
 use crate::market::STRIP_HEIGHT;
 
 /// Where a workspace begins: under the top bar and the strip of the share market below it.
@@ -39,7 +40,9 @@ impl ObserverLayout {
         let size = window_size / scale;
         let sidebar_width = (size.x * 0.27).clamp(300.0, 380.0);
         let world_right = (size.x - sidebar_width - 32.0).max(200.0);
-        let world_bottom = size.y - 64.0;
+        // The bar that names what is picked stands under everything.
+        let foot = size.y - glance::RISE;
+        let world_bottom = foot - 64.0;
         let history_top = (world_bottom - 180.0).max(UNDER_THE_BARS + 56.0);
         Self {
             world: Rect::new(
@@ -56,10 +59,10 @@ impl ObserverLayout {
                 world_right + 16.0,
                 UNDER_THE_BARS,
                 size.x - 16.0,
-                size.y - 16.0,
+                foot - 16.0,
             ),
             history: Rect::new(16.0, history_top, world_right, world_bottom),
-            footer: Rect::new(16.0, size.y - 52.0, world_right, size.y - 12.0),
+            footer: Rect::new(16.0, foot - 52.0, world_right, foot - 12.0),
         }
     }
 
@@ -124,19 +127,20 @@ mod tests {
                     assert!(layout.world.height() > 200.0);
                     assert!(layout.world.max.x < subject.min.x);
                     assert!(layout.world.max.y < layout.footer.min.y);
-                    assert!(subject.height() > size.y / scale * 0.78);
+                    assert!(subject.height() + glance::RISE > size.y / scale * 0.78);
                     if history == HistoryDrawerState::Open {
                         assert!(layout.world.max.y < layout.history.min.y);
                         assert!(layout.history.max.y < layout.footer.min.y);
                         assert!(layout.history.max.x < subject.min.x);
                     } else {
-                        // The strip of the share market stands on the 24 px over it.
-                        assert!(layout.world.height() + STRIP_HEIGHT > size.y / scale * 0.74);
+                        // The strip of the share market stands over it, and the bar of what is picked under it.
+                        let bars = STRIP_HEIGHT + glance::RISE;
+                        assert!(layout.world.height() + bars > size.y / scale * 0.74);
                     }
                     for region in [layout.world, subject, layout.history, layout.footer] {
                         assert!(region.min.x >= 0.0 && region.min.y >= 0.0);
                         assert!(region.max.x <= size.x / scale);
-                        assert!(region.max.y <= size.y / scale);
+                        assert!(region.max.y <= size.y / scale - glance::RISE);
                     }
                 }
             }

@@ -12,10 +12,10 @@ mod page;
 mod plugin;
 mod read;
 mod strip;
-mod words;
+pub(crate) mod words;
 
 pub use plugin::MarketPlugin;
-pub(crate) use plugin::OPEN_LABEL;
+pub(crate) use plugin::{MarketCommand, OPEN_LABEL};
 pub(crate) use read::Current;
 pub(crate) use strip::HEIGHT as STRIP_HEIGHT;
 

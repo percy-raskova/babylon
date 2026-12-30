@@ -121,6 +121,11 @@ thing is in one place: `pick` stands the player in its county, and `stand_in` an
 go of it. A screen that still keeps a choice of its own moves it there, and the commit that moves it
 deletes the old copy.
 
+The bar at the foot of every workspace (`src/glance/`) names what is picked, with one number of it from
+each screen. A new screen gets a `Stop` in `glance/reading.rs`: its name, its workspace and what it says of
+a plant, a company, a county and nothing. Take the number out of the reading that the screen draws, and give
+words where there is none. Whatever stands at the foot of a workspace rises by `glance::RISE` to leave it its line.
+
 A subject kind is retained or live (ADR354), and `ArchiveSubjectKind::retained` says which. The
 Archive stores a page for a retained kind: county, place, workplace and organization. It stores
 nothing for a live kind: agency, stoppage and class. A live subject has the same identity type. Its

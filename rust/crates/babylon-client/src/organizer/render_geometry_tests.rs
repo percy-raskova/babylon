@@ -334,7 +334,10 @@ fn national_allocation_fields_and_choices_leave_the_subject_visible_at_all_four_
                 }
             }
             let region = tests::workspace_rect(&app, scene);
-            assert!(region.height() > 0.0 && region.max.y < deck_bounds.min.y);
+            assert!(
+                region.height() > 0.0 && region.max.y < deck_bounds.min.y,
+                "{viewport:?}, larger {larger}, {choice:?}: the scene stands at {region:?} over {deck_bounds:?}"
+            );
             assert_eq!(app.world().resource::<ObserverViewport>().0, Some(region));
         }
     }

@@ -69,7 +69,7 @@ mod holding;
 #[path = "map_trail.rs"]
 mod trail;
 
-pub(crate) const OBSERVER_PANEL_BOTTOM: f32 = 56.0;
+pub(crate) const OBSERVER_PANEL_BOTTOM: f32 = 56.0 + crate::glance::RISE;
 
 pub(crate) type ProductionEvidenceOutcome =
     Result<Option<ProductionEvidenceDigest>, ProductionEvidenceError>;
@@ -1172,7 +1172,7 @@ fn spawn_shell(mut commands: Commands, mut selected: ResMut<Selection>) {
         Node {
             position_type: PositionType::Absolute,
             left: px(32),
-            bottom: px(84),
+            bottom: px(84.0 + crate::glance::RISE),
             padding: UiRect::all(px(8)),
             ..default()
         },

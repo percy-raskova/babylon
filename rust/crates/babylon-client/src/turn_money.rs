@@ -261,10 +261,13 @@ pub(crate) fn wanted(
     })
 }
 
-/// Whether a screen on show takes its picture out of the turn's money.
+/// Whether something on show takes its numbers out of the turn's money. The bar at the foot does in the full view,
+/// wherever the player stands, so the money map and the ties are read when they open.
 fn shown(position: &Navigation) -> bool {
-    position.workspace() == Some(Workspace::Circulation)
-        || position.classes_plate() == Some(ClassesPlate::Ties)
+    position.workspace().is_some()
+        && (position.perspective() == Perspective::FullObserver
+            || position.workspace() == Some(Workspace::Circulation)
+            || position.classes_plate() == Some(ClassesPlate::Ties))
 }
 
 fn follow(

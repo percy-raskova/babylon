@@ -23,7 +23,7 @@ pub(super) const HOME_LABEL: &str = "Closer [Y]";
 
 /// What the player asks of the workspace.
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum CirculationCommand {
+pub(crate) enum CirculationCommand {
     Open,
     /// From the country to the place where the player stands, and back.
     Turn,

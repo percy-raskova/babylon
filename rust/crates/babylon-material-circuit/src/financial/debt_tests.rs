@@ -360,7 +360,7 @@ fn a_short_city_shares_each_cut_between_the_force_and_its_other_offices_after_de
 }
 
 #[test]
-fn without_a_force_row_a_short_account_keeps_its_grants_in_order() {
+fn an_account_without_a_force_cuts_its_offices_together_too() {
     let rows = [2, 3].map(|tag| {
         row(
             AccountId::Site(SiteId::from_bytes([tag; 32])),
@@ -371,7 +371,18 @@ fn without_a_force_row_a_short_account_keeps_its_grants_in_order() {
     let offers = [Currency::from_micro_units(10); 2];
     assert_eq!(
         debt::ordered_payments(&rows, &offers, 5, 17, DebtOrder::Creditors),
-        Ok((vec![10, 2], 5))
+        Ok((vec![6, 6], 5)),
+        "neither is closed for coming last"
+    );
+    assert_eq!(
+        debt::ordered_payments(&rows, &offers, 5, 17, DebtOrder::Force),
+        Ok((vec![9, 8], 0)),
+        "and so where the service waits"
+    );
+    assert_eq!(
+        debt::ordered_payments(&rows, &offers, 5, 25, DebtOrder::Creditors),
+        Ok((vec![10, 10], 5)),
+        "enough for both cuts neither"
     );
     assert_eq!(
         debt::ordered_payments(&rows, &offers[..1], 5, 17, DebtOrder::Creditors),

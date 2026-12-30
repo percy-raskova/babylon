@@ -377,6 +377,47 @@ pub(super) fn row_offers_after_returns(
     Ok(sized)
 }
 
+/// What an account without a debt book pays its rows from its free cash: each its offer, in the rows' order, as far as
+/// the cash goes. What reaches the offices of the first rank is then shared over what each was offered, so that a
+/// short account cuts them together and none is closed for coming last
+/// (D261230-a-short-budget-cuts-its-offices-together).
+///
+/// # Errors
+/// `Arithmetic` for a sum that does not fit.
+pub(super) fn paid_from_receipts(
+    rows: &[PublicAllocation],
+    offers: &[RowOffer],
+    free: Currency,
+) -> Result<Vec<Currency>> {
+    let mut remaining = free;
+    let mut paid = Vec::with_capacity(rows.len());
+    for offer in offers {
+        let amount = offer.offer.min(remaining);
+        remaining = super::sub(remaining, amount)?;
+        paid.push(amount);
+    }
+    let offices: Vec<usize> = (0..rows.len())
+        .filter(|&i| {
+            rows[i].priority == 0
+                && rows[i].treatment == PublicTransferTreatment::ProviderOperatingGrant
+        })
+        .collect();
+    let reached = offices
+        .iter()
+        .try_fold(super::zero(), |sum, &i| super::add(sum, paid[i]))?;
+    let weights: Vec<i128> = offices
+        .iter()
+        .map(|&i| offers[i].offer.micro_units())
+        .collect();
+    for (&i, share) in offices
+        .iter()
+        .zip(super::debt::split(reached.micro_units(), &weights)?)
+    {
+        paid[i] = Currency::from_micro_units(share);
+    }
+    Ok(paid)
+}
+
 /// What each public account received in the period the receipts close: the taxes collected for it, and what
 /// the workplaces and the companies it owns paid it. An account that received nothing has no entry.
 ///
@@ -427,8 +468,8 @@ pub(super) fn write_budgets(
 #[cfg(test)]
 mod tests {
     use super::{
-        idle_cash_budget, offers, received, row_offers, shortfall, standing, write_budgets,
-        KeptBack, RowOffer,
+        idle_cash_budget, offers, paid_from_receipts, received, row_offers, shortfall, standing,
+        write_budgets, KeptBack, RowOffer,
     };
     use crate::{
         AccountId, CompanyDistributionReceipt, CompanyId, DistributionReceipt,
@@ -457,6 +498,28 @@ mod tests {
 
     fn micros(offered: &[Currency]) -> Vec<i128> {
         offered.iter().map(|c| c.micro_units()).collect()
+    }
+
+    #[test]
+    fn a_short_account_cuts_its_offices_together_and_the_rest_in_order() {
+        let mut rows = vec![row(60), row(30), row(20), row(10)];
+        rows[2].treatment = PublicTransferTreatment::AgencyPayroll;
+        rows[3].treatment = PublicTransferTreatment::HouseholdIncomeSupport;
+        rows[3].priority = 1;
+        let offers: Vec<RowOffer> = rows
+            .iter()
+            .map(|r| RowOffer {
+                offer: r.amount_per_period,
+                requested: r.amount_per_period,
+            })
+            .collect();
+        let paid = |free| {
+            micros(&paid_from_receipts(&rows, &offers, money(free)).expect("the rows are paid"))
+        };
+        assert_eq!(paid(120), [60, 30, 20, 10], "enough for all");
+        assert_eq!(paid(95), [60, 30, 5, 0], "enough for the offices");
+        assert_eq!(paid(60), [40, 20, 0, 0], "each office a third less");
+        assert_eq!(paid(0), [0, 0, 0, 0]);
     }
 
     #[test]

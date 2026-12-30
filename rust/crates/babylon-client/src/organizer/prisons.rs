@@ -162,6 +162,9 @@ pub(super) fn order_ended(view: &OrganizerView, choice: OrganizerChoice) -> Stri
         let striking = view.strike_help.as_ref().and_then(|help| help.sent_to);
         if tending {
             (to != Some(OrganizerMemberHours::CommonLand)).then(|| "on common land".into())
+        } else if view.care.is_some_and(|care| care.ordered) {
+            (to != Some(OrganizerMemberHours::Care))
+                .then(|| "for people who go without care".into())
         } else {
             striking
                 .filter(|place| to != Some(OrganizerMemberHours::Strike(*place)))

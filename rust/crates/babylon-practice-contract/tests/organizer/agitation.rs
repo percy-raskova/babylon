@@ -180,6 +180,7 @@ fn campaigns_without_agitation() -> Vec<(OrganizerConfig, OrganizerState)> {
         unit_id: [22; 32],
     });
     rich.organization = Some(OrganizerOrganizationTerms {
+        care: None,
         member_hours_cap: 16,
         member_assignment_hours: 2,
         struggle_hours_per_item: 3,

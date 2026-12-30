@@ -75,10 +75,14 @@ pub(super) fn validate_state(
     config: &OrganizerConfig,
     state: &OrganizerState,
 ) -> Result<(), OrganizerError> {
+    if state.members_on_common_land && state.members_giving_care {
+        return Err(OrganizerError::InvalidState);
+    }
     match state.members_at_strike {
         Some(place)
             if !strike_workplace::strike_stands_at(config, state).contains(&place)
                 || state.members_on_common_land
+                || state.members_giving_care
                 || state.prison_work.is_some() =>
         {
             Err(OrganizerError::InvalidState)

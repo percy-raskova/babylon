@@ -1,6 +1,6 @@
 //! Common land on the real tick of the national game (ADR441): members who hold their jobs in the organization's
 //! county are sent to it by the player's order, and the hours they give there grow food for the county's tables and
-//! undo wear on the state's fields. The test brings the members in at once, which in play takes months of organizing.
+//! undo wear on the state's fields. Sent to a care program, they look after neighbors who go without care. The test brings the members in at once, which in play takes months of organizing.
 
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_graph::substrate::GraphSubstrate;
@@ -9,7 +9,7 @@ use babylon_practice_contract::{
     MemberSlice, OrganizationMember, OrganizerChoice, OrganizerMemberHours,
 };
 use babylon_tick::farmland;
-use babylon_tick::material_world::{self, MaterialTickReceipts};
+use babylon_tick::material_world::{self, GroupMemory, MaterialTickReceipts};
 use babylon_tick::replay_session::ReplayCommitDisposition;
 use std::collections::BTreeSet;
 
@@ -156,4 +156,39 @@ fn members_sent_to_common_land_feed_their_county_and_undo_wear_until_they_are_br
     let receipts = play(&mut session, OrganizerChoice::Hold);
     assert_eq!(receipts.common_harvests, []);
     assert_eq!(michigan(&session, farmland::ACRES_KEPT), 0);
+}
+
+/// The people whom the movement's programs have kept in the last year, over every group.
+fn kept(session: &Session) -> u64 {
+    let memory = session.material().class_hours().expect("the class layer");
+    let nations = memory.nations.values().flatten();
+    let groups = memory.groups.values().chain(nations);
+    groups.map(GroupMemory::kept_in_a_year).sum()
+}
+
+#[test]
+fn members_who_look_after_people_prove_the_movement_to_those_whose_whole_need_they_cover() {
+    let foundation = bail::game_foundation("national-care-program");
+    let mut session = foundation.into_session().expect("a typed session");
+    play(&mut session, OrganizerChoice::Hold);
+    bring_members(&mut session);
+    let neighbors = county(&session);
+    let to = |to| OrganizerChoice::SendMembers { to };
+    play(&mut session, to(OrganizerMemberHours::Care));
+    let journal = session.material().organizer_journal().expect("journal");
+    let hours = journal.care_hours();
+    assert_eq!(hours, 20 * MEMBERS, "the hours of each household");
+    assert_eq!(kept(&session), 0, "care comes one period after its hours");
+    let receipts = play(&mut session, to(OrganizerMemberHours::Workplaces));
+    let care = &receipts.common_harvests;
+    let given: u64 = care.iter().map(|row| row.quantity).sum();
+    let people = kept(&session);
+    println!("{hours} hours are {given} units of care, and carry {people} people");
+    assert!(given > 0 && people > 0);
+    assert!(care.iter().all(|row| neighbors.contains(&row.household)));
+    assert!(care.iter().map(|row| row.hours).sum::<u64>() <= hours);
+    // What it proved stays a while after the last hour.
+    let receipts = play(&mut session, OrganizerChoice::Hold);
+    assert_eq!(receipts.common_harvests, []);
+    assert_eq!(kept(&session), people);
 }

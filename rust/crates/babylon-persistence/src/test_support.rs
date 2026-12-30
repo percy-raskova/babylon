@@ -236,6 +236,7 @@ pub(crate) fn ledger_world() -> (
             paid: vec![1_250_000],
             looking_down: 3,
             turned: 2,
+            kept: vec![4],
         },
     );
     let close = opening

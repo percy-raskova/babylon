@@ -1118,6 +1118,9 @@ pub struct OrganizerState {
     /// Whether the members' contact hours go to common land, by the standing order that sent them (ADR441).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub members_on_common_land: bool,
+    /// Whether the members' contact hours go to a care program, by the standing order that sent them.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub members_giving_care: bool,
     /// The workplace whose strike the members' contact hours go to, by the standing order that sent them (ADR506).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub members_at_strike: Option<OrganizerStrikeTerms>,
@@ -1306,11 +1309,21 @@ impl OrganizerPeriodJournal {
     /// The hours the members gave to common land in the latest period (ADR441); none where they gave none there.
     #[must_use]
     pub fn common_land_hours(&self) -> u64 {
+        self.hours_in_the_latest(|made| made.on_common_land)
+    }
+
+    /// The hours the members gave to a care program in the latest period; none where they gave it none.
+    #[must_use]
+    pub fn care_hours(&self) -> u64 {
+        self.hours_in_the_latest(|made| made.giving_care)
+    }
+
+    fn hours_in_the_latest(&self, of: impl Fn(&OrganizerMemberContacts) -> bool) -> u64 {
         let meeting = self.latest().and_then(|last| last.meeting.as_ref());
         meeting
             .iter()
             .flat_map(|meeting| &meeting.member_contacts)
-            .filter(|made| made.on_common_land)
+            .filter(|made| of(made))
             .filter_map(OrganizerMemberContacts::hours_given)
             .sum()
     }
@@ -1501,6 +1514,9 @@ pub struct OrganizerView {
     /// The members' work on common land, present exactly where the campaign's members can tend some (ADR441).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub common_land: Option<OrganizerCommonLand>,
+    /// The members' care program, present exactly where the campaign's members can run one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub care: Option<OrganizerCare>,
     /// The county's faction: where it is, what it comes for next and what it last did (ADR481). Absent until it
     /// forms.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1511,6 +1527,18 @@ pub struct OrganizerView {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OrganizerCommonLand {
+    /// Whether the order that sends the members there stands.
+    pub ordered: bool,
+    /// The hours they gave it in the period that closed.
+    pub hours: u64,
+    /// Whether the roster holds a member who can go.
+    pub members: bool,
+}
+
+/// The organization's own knowledge of its members' care program.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrganizerCare {
     /// Whether the order that sends the members there stands.
     pub ordered: bool,
     /// The hours they gave it in the period that closed.

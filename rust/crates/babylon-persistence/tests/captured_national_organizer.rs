@@ -441,6 +441,7 @@ fn assert_opening_book(
     assert_eq!(
         config.organization,
         Some(babylon_practice_contract::OrganizerOrganizationTerms {
+            care: None,
             member_hours_cap: 8,
             member_assignment_hours: 2,
             struggle_hours_per_item: 2,

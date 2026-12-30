@@ -487,6 +487,7 @@ fn assert_mixed_batch(
 fn with_a_book(session: &Session) -> OrganizerConfig {
     OrganizerConfig {
         organization: Some(OrganizerOrganizationTerms {
+            care: None,
             member_hours_cap: 16,
             member_assignment_hours: 2,
             struggle_hours_per_item: 1,

@@ -11,6 +11,7 @@ use babylon_material_circuit::AidMandate;
 use babylon_material_circuit::{EmploymentTerms, PayFightWeighings, WorkplaceRow};
 use babylon_practice_contract::CountyReviewConfig;
 use babylon_practice_contract::OrganizerAgitationTerms;
+use babylon_practice_contract::OrganizerCareTerms;
 use babylon_practice_contract::OrganizerCountyWorkplace;
 use babylon_practice_contract::OrganizerDoctrineTerms;
 use babylon_practice_contract::OrganizerDuesTerms;
@@ -25,6 +26,7 @@ use babylon_practice_contract::OrganizerStrikeTerms;
 use super::city_pd;
 use babylon_graph::stable_element::StableElementKey;
 use babylon_kernel::content_digest;
+use babylon_kernel::economic_identity::EconomicFunction;
 use babylon_material_circuit::AidReceiving;
 use babylon_practice_contract::OrganizerCollectionMandate;
 use babylon_practice_contract::OrganizerGiftConsent;
@@ -145,8 +147,31 @@ fn county_workplaces(
         .collect()
 }
 
+/// The care program: the day's care and schooling that households buy, at the hours its paid providers take for it. None
+/// where the game says no hours for one.
+fn care_terms(
+    policy: &NationalGamePolicy,
+    opening: &EconomicOpening,
+) -> Option<OrganizerCareTerms> {
+    let recipe = policy.recipes.get(&EconomicFunction::HouseholdServices)?;
+    let care = opening
+        .commodity_labels
+        .iter()
+        .find(|row| row.key == recipe.output)?;
+    (policy.care_hours > 0).then(|| OrganizerCareTerms {
+        good_id: care.good_id.as_bytes(),
+        unit_id: care.unit_id.as_bytes(),
+        hours_per_household: policy.care_hours,
+        units: recipe.output_units_per_batch,
+        units_take_hours: recipe.labor_hours_per_batch,
+    })
+}
+
 /// The organization's own terms as its defines write them, or none in a world that writes none.
-fn organization_terms(policy: &NationalGamePolicy) -> Option<OrganizerOrganizationTerms> {
+fn organization_terms(
+    policy: &NationalGamePolicy,
+    opening: &EconomicOpening,
+) -> Option<OrganizerOrganizationTerms> {
     let d = &policy.organizer;
     d.organization
         .as_ref()
@@ -161,6 +186,7 @@ fn organization_terms(policy: &NationalGamePolicy) -> Option<OrganizerOrganizati
                 .land
                 .as_ref()
                 .map_or(0, |land| land.hand_hours_per_household.into()),
+            care: care_terms(policy, opening),
         })
 }
 
@@ -317,7 +343,7 @@ pub(crate) fn assemble(
         election: None,
         agitation: agitation_terms(&policy)?,
         dues: dues_terms(&policy),
-        organization: organization_terms(&policy),
+        organization: organization_terms(&policy, opening),
         strike,
         schema_version: ORGANIZER_SCHEMA_VERSION,
         campaign_id: campaign,

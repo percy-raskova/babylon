@@ -348,6 +348,7 @@ fn session_with_book() -> Session {
         .expect("the Michigan hex foundation builds");
     let mut config = organizer();
     config.organization = Some(OrganizerOrganizationTerms {
+        care: None,
         member_hours_cap: 16,
         member_assignment_hours: 16,
         struggle_hours_per_item: 2,

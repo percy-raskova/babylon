@@ -92,6 +92,13 @@ pub fn remember(memory: &mut Vec<u64>, length: usize, value: u64) {
     memory.drain(..extra);
 }
 
+/// Add a period to a year's counts, which start with one above zero.
+fn remember_counts(memory: &mut Vec<u64>, value: u64) {
+    remember(memory, YEAR_PERIODS, value);
+    let first = memory.iter().position(|count| *count > 0);
+    memory.drain(..first.unwrap_or(memory.len()));
+}
+
 /// What one household group shows this period.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Showing {
@@ -109,6 +116,11 @@ pub struct Showing {
     pub won: u64,
     /// Those whom the movement gives at least what they give up.
     pub provided_for: u64,
+    /// Those whom its programs gave all they were short of this period. A program proves the movement to them, and to
+    /// nobody else.
+    pub kept: u64,
+    /// What a program gave each of them and repression left, in micro-units.
+    pub kept_each: u64,
     /// Whether the movement has proven that it can keep people alive (`proven`).
     pub proven: bool,
     /// The part of them to whom the fascist program is made.
@@ -266,9 +278,22 @@ fn weigh(showing: &Showing, memory: &mut GroupMemory) -> GroupLeaning {
     memory.turned -= found;
     let steady = holding - threatened;
     let nothing = showing.people - holding;
+    remember_counts(&mut memory.kept, showing.kept);
+    let kept = memory.kept_in_a_year().min(showing.people);
+    let kept_with_nothing = Part {
+        part: u128::from(nothing),
+        whole: u128::from(showing.people.max(1)),
+    }
+    .nearest(kept);
     // Those with something to lose come over only for at least that much.
-    let provided_for = showing.provided_for.min(steady);
-    let won = showing.won.min(nothing);
+    let kept_holding = if showing.kept_each >= showing.paid_each {
+        kept - kept_with_nothing
+    } else {
+        0
+    };
+    let provided_for = showing.provided_for.max(kept_holding).min(steady);
+    // Whom members met at work and whom a program kept may be the same people: the fewest it can be.
+    let won = showing.won.max(kept_with_nothing).min(nothing);
     let mut leaning = GroupLeaning {
         holding: Leaning {
             liberal: steady - provided_for,
@@ -380,9 +405,7 @@ pub fn meet(
         whole: workers.max(1),
     }
     .nearest(meeting.reached.min(meeting.workers));
-    remember(&mut memory.met, YEAR_PERIODS, newly);
-    let first = memory.met.iter().position(|met| *met > 0);
-    memory.met.drain(..first.unwrap_or(memory.met.len()));
+    remember_counts(&mut memory.met, newly);
     if !meeting.proven || meeting.reached == 0 || workers == 0 {
         return;
     }

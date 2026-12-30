@@ -36,6 +36,7 @@ const YEAR_OF_DUES: i128 =
 
 pub(super) fn terms() -> OrganizerOrganizationTerms {
     OrganizerOrganizationTerms {
+        care: None,
         member_hours_cap: 16,
         member_assignment_hours: ASSIGNED_HOURS,
         struggle_hours_per_item: STRUGGLE_HOURS,
@@ -301,6 +302,7 @@ fn the_book_exists_exactly_where_the_config_has_terms() {
     );
     let mut zero = with_terms.clone();
     zero.organization = Some(OrganizerOrganizationTerms {
+        care: None,
         struggle_hours_per_item: 0,
         ..terms()
     });
@@ -311,6 +313,7 @@ fn the_book_exists_exactly_where_the_config_has_terms() {
     );
     let mut over = with_terms.clone();
     over.organization = Some(OrganizerOrganizationTerms {
+        care: None,
         member_hours_cap: 8,
         ..terms()
     });

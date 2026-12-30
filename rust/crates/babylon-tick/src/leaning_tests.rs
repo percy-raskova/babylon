@@ -1,5 +1,7 @@
 use super::{Leaning, Meeting, Part, Showing};
-use crate::material_world::{GroupMemory, WorkplaceMemory, PERSON, REMEMBERED_PERIODS};
+use crate::material_world::{
+    GroupMemory, WorkplaceMemory, PERSON, REMEMBERED_PERIODS, YEAR_PERIODS,
+};
 use babylon_material_circuit::FinalDemandPrincipalId;
 use std::collections::BTreeMap;
 
@@ -17,6 +19,8 @@ fn steady() -> Showing {
         without: 0,
         won: 0,
         provided_for: 0,
+        kept: 0,
+        kept_each: 0,
         proven: false,
         offered: Part::ALL,
         bid: false,
@@ -145,6 +149,7 @@ fn ground_won_back_brings_both_sides_back_alike() {
         paid: vec![100; 26],
         looking_down: 30,
         turned: 90,
+        kept: Vec::new(),
     };
     let leaning = all(&steady(), &mut memory);
     assert_eq!(leaning.liberal, 1_000);
@@ -303,4 +308,44 @@ fn a_year_later_nobody_remembers_a_meeting() {
     );
     super::meet(&mut memory, &meeting, &BTreeMap::new());
     assert!(memory.is_empty());
+}
+
+#[test]
+fn a_program_proves_the_movement_to_the_people_it_carried_and_for_a_year() {
+    let mut memory = GroupMemory::default();
+    let carried = |kept| Showing { kept, ..steady() };
+    // Of 1,000 people 400 have nothing to lose, so they are 40 of each 100 it carried.
+    for (kept, over) in [(100, 40), (50, 40), (200, 80)] {
+        let leaning = super::lean(&carried(kept), &mut memory);
+        assert_eq!(
+            leaning.nothing_to_lose.revolutionary, over,
+            "the most in one turn, never the sum"
+        );
+        assert_eq!(
+            leaning.holding.revolutionary, 0,
+            "it was worth less than going along"
+        );
+    }
+    for _ in 1..YEAR_PERIODS {
+        let leaning = super::lean(&steady(), &mut memory);
+        assert_eq!(leaning.nothing_to_lose.revolutionary, 80);
+    }
+    let leaning = super::lean(&steady(), &mut memory);
+    assert_eq!(
+        leaning.nothing_to_lose.revolutionary, 0,
+        "a year after the program closed"
+    );
+    assert_eq!(memory.kept, [] as [u64; 0]);
+}
+
+#[test]
+fn those_with_something_to_lose_come_over_only_for_care_worth_as_much() {
+    let showing = Showing {
+        kept: 100,
+        kept_each: 100,
+        ..steady()
+    };
+    let leaning = super::lean(&showing, &mut GroupMemory::default());
+    assert_eq!(leaning.holding.revolutionary, 60);
+    assert_eq!(leaning.nothing_to_lose.revolutionary, 40);
 }

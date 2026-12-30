@@ -57,6 +57,36 @@ pub struct OrganizerOrganizationTerms {
     /// (ADR441). Nothing, and not written, where the campaign's country keeps no land of its farms.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub common_land_hours: u64,
+    /// The care program the members can be sent to. Not written where the campaign offers none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub care: Option<OrganizerCareTerms>,
+}
+
+/// A program that looks after people who go without care: what it gives, and what an hour of the members' comes to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrganizerCareTerms {
+    /// The service it gives (`GoodId` bytes) and its unit (`UnitId` bytes).
+    pub good_id: [u8; 32],
+    pub unit_id: [u8; 32],
+    /// The hours a period each member household of a slice gives it.
+    pub hours_per_household: u64,
+    /// `units` of the service take `units_take_hours` hours, as at the paid providers.
+    pub units: u64,
+    pub units_take_hours: u64,
+}
+
+impl OrganizerCareTerms {
+    /// The units that `hours` come to; none on overflow.
+    #[must_use]
+    pub fn units_in(&self, hours: u64) -> Option<u64> {
+        let units = u128::from(hours) * u128::from(self.units);
+        u64::try_from(units.checked_div(u128::from(self.units_take_hours))?).ok()
+    }
+
+    const fn is_valid(&self) -> bool {
+        self.hours_per_household > 0 && self.units > 0 && self.units_take_hours > 0
+    }
 }
 
 #[allow(
@@ -106,6 +136,10 @@ pub struct OrganizerMemberContactHours {
 /// gave, in member order, and the households of their fellow workers those hours reached.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each says one place the hours went instead of a workplace, and only the one that holds is written"
+)]
 pub struct OrganizerMemberContacts {
     pub workplace: OrganizerStrikeTerms,
     /// The receipt of these contacts: an invitation they reach names it.
@@ -129,9 +163,23 @@ pub struct OrganizerMemberContacts {
     /// Not written otherwise.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub standing: bool,
+    /// Whether the hours went to a care program instead, where they look after people who go without care, and invite
+    /// nobody. Not written elsewhere.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub giving_care: bool,
 }
 
 impl OrganizerMemberContacts {
+    /// Whether the hours were given at the workplace, to talk with the people there.
+    #[must_use]
+    pub const fn at_work(&self) -> bool {
+        !self.at_doors
+            && !self.on_common_land
+            && !self.standing
+            && !self.giving_care
+            && self.at_prison.is_none()
+    }
+
     /// The hours the members gave in all; none on overflow.
     #[must_use]
     pub fn hours_given(&self) -> Option<u64> {
@@ -781,6 +829,9 @@ pub(super) fn validate_terms(config: &OrganizerConfig) -> Result<(), OrganizerEr
         || (terms.member_contact_hours == 0) != (terms.member_contact_cost_hours == 0)
         // Only members who can give hours to contacts have them to give to the land.
         || (terms.common_land_hours > 0 && terms.member_contact_hours == 0)
+        || terms
+            .care
+            .is_some_and(|care| !care.is_valid() || terms.member_contact_hours == 0)
     {
         return Err(OrganizerError::InvalidConfig);
     }
@@ -1054,12 +1105,18 @@ fn member_contacts_valid(
         });
         let valid = terms.member_contact_cost_hours > 0
             && row.receipt_id != [0; 32]
-            && [row.at_doors, row.at_prison.is_some(), row.on_common_land]
-                .into_iter()
-                .filter(|elsewhere| *elsewhere)
-                .count()
+            && [
+                row.at_doors,
+                row.at_prison.is_some(),
+                row.on_common_land,
+                row.giving_care,
+            ]
+            .into_iter()
+            .filter(|elsewhere| *elsewhere)
+            .count()
                 <= 1
             && (terms.common_land_hours > 0 || !row.on_common_land)
+            && (terms.care.is_some() || !row.giving_care)
             && ordered
             && !row.hours.is_empty()
             && if row.standing {

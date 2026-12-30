@@ -31,7 +31,7 @@ const PAY_FIGHT_FRAME_DOMAIN: &[u8] = b"babylon.material-world-register.pay-figh
 /// A version 11 register with class memory (PER-412, ADR425).
 const CLASS_HOURS_REGISTER_DOMAIN: &[u8] = b"babylon.material-world-register.ch\0";
 /// The v2 frame holds household group and workplace memory.
-const CLASS_HOURS_FRAME_DOMAIN: &[u8] = b"babylon.material-world-register.class-hours.v2\0";
+const CLASS_HOURS_FRAME_DOMAIN: &[u8] = b"babylon.material-world-register.class-hours.v3\0";
 /// The stored form names the class-hours frame by its length and SHA-256.
 const CLASS_HOURS_REFERENCE_DOMAIN: &[u8] =
     babylon_tick::material_world::CLASS_HOURS_REFERENCE_DOMAIN;

@@ -1192,6 +1192,7 @@ pub fn resolve_organizer_practice_with_time(
     } else if let OrganizerChoice::SendToPrison { work } = choice {
         next.prison_work = work;
         next.members_on_common_land = false;
+        next.members_giving_care = false;
         next.members_at_strike = None;
         receipt.outcome = OrganizerOutcome::MembersSent;
     } else if required > super::contract::committed_hours(config, config.controlled_actor_id)? {

@@ -12,11 +12,11 @@ use super::{MaterialWorldError, ReceiptCursor};
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
     AccountId, CashTransferPurpose, CommonHarvestReceipt, FinalDemandPrincipalId, FundPaymentOrder,
-    FundPaymentReceipt, GoodId, HouseholdConsumptionReceipt, MemberLaborUseReceipt, MoneyLocation,
-    MoneyTransferPurpose, MoneyTransferReceipt, OffTheJobOrder, OffTheJobReceipt, OrderReceipt,
-    OrganizationAccountId, OrganizationPaymentOrder, OrganizationPaymentReceipt, RateReceipt,
-    SiteId, StaffingMemberId, StaffingMemberReceipt, UnitId, WageShareOrder, WageShareReceipt,
-    WithheldReceipt,
+    FundPaymentReceipt, GoodId, HouseholdConsumptionReceipt, HouseholdServiceReceipt,
+    MemberLaborUseReceipt, MoneyLocation, MoneyTransferPurpose, MoneyTransferReceipt,
+    OffTheJobOrder, OffTheJobReceipt, OrderReceipt, OrganizationAccountId,
+    OrganizationPaymentOrder, OrganizationPaymentReceipt, RateReceipt, SiteId, StaffingMemberId,
+    StaffingMemberReceipt, UnitId, WageShareOrder, WageShareReceipt, WithheldReceipt,
 };
 use std::collections::BTreeMap;
 use std::result::Result as StdResult;
@@ -711,26 +711,30 @@ fn validate_common_harvest_rows(rows: &[CommonHarvestReceipt], tick: u64) -> Res
     Ok(())
 }
 
-/// The harvest family as a whole: its rows' own rule, and each household had at least what it took to use.
+/// The harvest family as a whole: its rows' own rule, and each household had at least what it took to use, or was short
+/// of at least as much of a service as it was given.
 ///
 /// # Errors
 /// `Wire` for a row against its rule or one that no consumption row bears out.
 pub(super) fn validate_common_harvests(
     rows: &[CommonHarvestReceipt],
     consumption: &[HouseholdConsumptionReceipt],
+    services: &[HouseholdServiceReceipt],
     tick: u64,
 ) -> Result<()> {
     validate_common_harvest_rows(rows, tick)?;
-    let had: BTreeMap<_, _> = consumption
-        .iter()
-        .map(|row| {
-            let key = (row.principal_id, row.good_id, row.unit_id);
-            (key, row.available_quantity)
-        })
-        .collect();
+    let had = consumption.iter().map(|row| {
+        let key = (row.principal_id, row.good_id, row.unit_id);
+        (key, row.available_quantity)
+    });
+    let lacked = services.iter().map(|row| {
+        let key = (row.principal_id, row.good_id, row.unit_id);
+        (key, row.unmet_quantity)
+    });
+    let most: BTreeMap<_, _> = had.chain(lacked).collect();
     let borne_out = rows.iter().all(|row| {
-        had.get(&(row.household, row.good_id, row.unit_id))
-            .is_some_and(|available| *available >= row.quantity)
+        most.get(&(row.household, row.good_id, row.unit_id))
+            .is_some_and(|most| *most >= row.quantity)
     });
     if borne_out {
         Ok(())

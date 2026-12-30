@@ -2850,6 +2850,7 @@ fn navigation_view() -> OrganizerView {
         county_forecast: Vec::new(),
         won_contracts: Vec::new(),
         common_land: None,
+        care: None,
         pay_cuts: None,
         prison_work: None,
     }

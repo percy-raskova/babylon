@@ -78,7 +78,7 @@ fn invited(receipt: &OrganizerMeetingReceipt) -> Option<Vec<InvitedThere>> {
                 .member_contacts
                 .iter()
                 .filter(|row| row.workplace == workplace)
-                .filter(|row| !row.at_doors && !row.on_common_land && row.at_prison.is_none())
+                .filter(|row| row.at_work())
                 .map(|row| row.households_reached)
                 .sum();
             Some(InvitedThere {
@@ -179,6 +179,7 @@ mod tests {
             at_prison: None,
             on_common_land: false,
             standing: false,
+            giving_care: false,
         }
     }
 

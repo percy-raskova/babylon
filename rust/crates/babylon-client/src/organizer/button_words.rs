@@ -9,10 +9,10 @@ use super::ui::closing_report_tests::tenant_cards_tests;
 use super::ui::{tests, ActionButton, OrganizerAction};
 use super::{campaign_cards, meeting, presentation, OrganizerClient, OrganizerInspector};
 use babylon_practice_contract::{
-    AgendaItemId, DetentionAnswer, MeetingChoice, OrganizationMemberId, OrganizerChoice,
-    OrganizerCountyLandlord, OrganizerElectionBook, OrganizerHearingOffer, OrganizerInquiry,
-    OrganizerLandlord, OrganizerMemberHours, OrganizerPrisonHours, OrganizerPrisonWork,
-    OrganizerStrikeTerms, PartyLine, Road,
+    AgendaItemId, DetentionAnswer, MeetingChoice, OrganizationMemberId, OrganizerCare,
+    OrganizerChoice, OrganizerCountyLandlord, OrganizerElectionBook, OrganizerHearingOffer,
+    OrganizerInquiry, OrganizerLandlord, OrganizerMemberHours, OrganizerPrisonHours,
+    OrganizerPrisonWork, OrganizerStrikeTerms, PartyLine, Road,
 };
 use bevy::prelude::*;
 
@@ -60,6 +60,7 @@ const fn order(choice: OrganizerChoice) -> &'static [&'static str] {
                 "Send the members' hours",
             ],
             OrganizerMemberHours::CommonLand => &["tend common land", "Send the members' hours"],
+            OrganizerMemberHours::Care => &["look after people", "Send the members' hours"],
             OrganizerMemberHours::Strike(_) => &["to this strike", "Send the members' hours"],
         },
         OrganizerChoice::SendToPrison { work: None } => {
@@ -172,6 +173,7 @@ fn acts() -> Vec<OrganizerChoice> {
             OrganizerMemberHours::Doors,
             OrganizerMemberHours::Workplaces,
             OrganizerMemberHours::CommonLand,
+            OrganizerMemberHours::Care,
             OrganizerMemberHours::Strike(OrganizerStrikeTerms {
                 site_id: [1; 32],
                 unit_id: [2; 32],
@@ -308,6 +310,49 @@ fn the_members_card_offers_the_place_they_do_not_go_to() {
             .collect();
         assert_eq!(sent, [OrganizerChoice::SendMembers { to: other }]);
     }
+}
+
+/// Where the campaign runs a care program the same card sends the members there, and brings them back.
+#[test]
+fn the_members_card_sends_them_to_look_after_people_and_back() {
+    let sent = |care| {
+        let book = OrganizerElectionBook {
+            campaign: Some(campaign_tests::our_campaign(&[], 0)),
+            seats: Vec::new(),
+        };
+        let page = campaign_tests::page(None, book, &campaign_tests::known());
+        let mut app = campaign_tests::as_player(campaign_tests::fixture(Some(page)));
+        let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+        client.view.as_mut().expect("a view").care = Some(care);
+        campaign_tests::act(
+            &mut app,
+            OrganizerAction::Inspect(OrganizerInspector::Campaign),
+        );
+        campaign_cards::shown_acts(app.world_mut())
+            .into_iter()
+            .filter_map(|act| match act {
+                OrganizerChoice::SendMembers { to } => Some(to),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let care = OrganizerCare {
+        ordered: false,
+        hours: 0,
+        members: true,
+    };
+    let away = sent(care);
+    assert!(away.contains(&OrganizerMemberHours::Care), "{away:?}");
+    let there = OrganizerCare {
+        ordered: true,
+        ..care
+    };
+    assert_eq!(sent(there), [OrganizerMemberHours::Workplaces]);
+    let nobody = OrganizerCare {
+        members: false,
+        ..care
+    };
+    assert!(!sent(nobody).contains(&OrganizerMemberHours::Care));
 }
 
 #[test]

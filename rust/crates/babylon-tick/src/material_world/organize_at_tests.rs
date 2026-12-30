@@ -1055,6 +1055,7 @@ fn local_hours_follow_the_job_during_the_meeting_and_preserve_public_reach() {
         at_prison: None,
         on_common_land: false,
         standing: false,
+        giving_care: false,
     }];
     meeting.full_time = vec![OrganizerFullTimeRow {
         member: paid,

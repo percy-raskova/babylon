@@ -124,6 +124,8 @@ pub struct NationalGamePolicy {
     pub abroad_politics: Option<GameAbroadPolitics>,
     /// Each place's farmland and what working it does (`[land]`, ADR440). `None` when absent: no soil wears.
     pub land: Option<GameLand>,
+    /// The hours a period a member household gives a care program once the members are sent there; 0 for none.
+    pub care_hours: u64,
     /// The jails and prisons (`[prisons]`, ADR450). `None` when absent: nobody is held.
     pub prisons: Option<GamePrisons>,
     /// The regions abroad whose businesses pay a rate of their own on operating income (`[[abroad.tax]]`,

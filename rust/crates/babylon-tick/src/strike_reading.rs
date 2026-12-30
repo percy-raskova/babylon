@@ -340,10 +340,7 @@ pub fn helped(opening: &MaterialWorldRegister, site: SiteId) -> HoursByHome {
         .into_iter()
         .flat_map(|meeting| &meeting.member_contacts)
     {
-        let there = !contacts.at_doors
-            && !contacts.on_common_land
-            && !contacts.standing
-            && contacts.at_prison.is_none();
+        let there = contacts.at_work();
         if there && contacts.workplace.site_id == site.as_bytes() {
             for row in &contacts.hours {
                 let hours = given

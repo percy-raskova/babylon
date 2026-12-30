@@ -3324,6 +3324,7 @@ pub fn encode_material_receipts(
     super::order_receipt::validate_common_harvests(
         &babylon_material_circuit::common_harvests_of(&transition.orders),
         &transition.household_consumption,
+        &transition.household_services,
         tick,
     )?;
     super::order_receipt::validate_off_the_job(
@@ -3975,6 +3976,7 @@ pub fn decode_material_receipts(bytes: &[u8]) -> Result<MaterialTickReceipts, Ma
     super::order_receipt::validate_common_harvests(
         &result.common_harvests,
         &result.household_consumption,
+        &result.household_services,
         resolve_tick,
     )?;
     super::order_receipt::validate_off_the_job(

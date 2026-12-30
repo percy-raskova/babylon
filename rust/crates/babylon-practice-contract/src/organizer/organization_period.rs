@@ -850,10 +850,12 @@ fn contact_offers(
     if terms.member_contact_hours == 0 || config.strike.is_none() || config.dues.is_none() {
         return Ok(offers);
     }
-    let household_gives = if members_go == OrganizerMemberHours::CommonLand {
-        terms.common_land_hours
-    } else {
-        terms.member_contact_hours
+    let household_gives = match members_go {
+        OrganizerMemberHours::CommonLand => terms.common_land_hours,
+        OrganizerMemberHours::Care => terms.care.map_or(0, |care| care.hours_per_household),
+        OrganizerMemberHours::Workplaces
+        | OrganizerMemberHours::Doors
+        | OrganizerMemberHours::Strike(_) => terms.member_contact_hours,
     };
     for member in roster.members() {
         let Some(slice) = member.slice else {
@@ -1013,12 +1015,14 @@ fn reach_the_workplaces(
         }
         let receipt = member_contacts_receipt(config, state.period, place.0, place.1)?;
         // At doors the members' hours reach households of the home district, not of their
-        // workplace, and common land and a prison have room for them all: no workplace's count limits them and
+        // workplace, and common land, a care program and a prison have room for them all: no workplace's count limits them and
         // they invite nobody there. Where members of other workplaces give their hours to the strike, they all talk
         // with everyone who works there, joined or not, and first with those who haven't (ADR506).
         let left_to_reach = match reach.members_go {
             _ if reach.at_prison.is_some() => u64::MAX,
-            OrganizerMemberHours::Doors | OrganizerMemberHours::CommonLand => u64::MAX,
+            OrganizerMemberHours::Doors
+            | OrganizerMemberHours::CommonLand
+            | OrganizerMemberHours::Care => u64::MAX,
             OrganizerMemberHours::Strike(to) if (to.site_id, to.unit_id) == place => {
                 workers_at(pools, place)? - spent
             }
@@ -1030,9 +1034,7 @@ fn reach_the_workplaces(
         let reached = spent
             + contacts
                 .as_ref()
-                .filter(|contacts| {
-                    !contacts.at_doors && !contacts.on_common_land && contacts.at_prison.is_none()
-                })
+                .filter(|contacts| contacts.at_work())
                 .map_or(0, |contacts| {
                     contacts.households_reached.min(free_total - spent)
                 });
@@ -1161,6 +1163,7 @@ fn members_contacts_at(
         on_common_land: reach.at_prison.is_none()
             && reach.members_go == OrganizerMemberHours::CommonLand,
         standing: false,
+        giving_care: reach.at_prison.is_none() && reach.members_go == OrganizerMemberHours::Care,
     }))
 }
 
@@ -1203,6 +1206,7 @@ fn stand_at_doors(
             at_prison: None,
             on_common_land: false,
             standing: true,
+            giving_care: false,
         });
     }
     Ok((ContactOffers::new(), rows))

@@ -3947,6 +3947,7 @@ mod tests {
             cadre_jobs: Vec::new(),
             won_contracts: Vec::new(),
             common_land: None,
+            care: None,
             pay_cuts: None,
             prison_work: None,
         }

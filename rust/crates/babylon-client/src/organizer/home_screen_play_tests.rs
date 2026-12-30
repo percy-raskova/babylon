@@ -4,7 +4,9 @@
 //!
 //! `cargo test -p babylon-client --lib a_newcomer_does -- --ignored --nocapture`, with `BABYLON_TICK_PERIODS` periods,
 //! `PLAY_SEED` for another game, `PLAY_LINE` for the last line named and not the first, and `PLAY_BESIDE` for a newcomer
-//! who takes the other way to begin wherever one stands beside the next move.
+//! who takes the other way to begin wherever one stands beside the next move. `PLAY_CARE` has the newcomer send its
+//! members to a care program once it has some, from that period to the one before `PLAY_CARE_UNTIL`, and `PLAY_HELP` to
+//! a strike of ours elsewhere from that period on. Each takes the turn the screen's own step would have had.
 use super::{
     doctrine, organize_sites, strike_sites, tenants, workspace, NextMove, Step, AGITATION, CALL,
 };
@@ -12,6 +14,7 @@ use crate::observer::ObserverSession;
 use crate::organizer::{next_move, tests, OrganizerClient};
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_graph::hypergraph_store::HypergraphStore;
+use babylon_graph::substrate::GraphSubstrate;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_persistence::economic_catalog::{self, CapturedEconomicCatalog};
 use babylon_persistence::identity::CampaignId;
@@ -20,10 +23,12 @@ use babylon_persistence::runtime_session::{
     OrganizerView,
 };
 use babylon_practice_contract::{
-    self as contract, OrganizerMeetingOrder, OrganizerRentStrikeEnd, OrganizerStrikeTerms, TreeKind,
+    self as contract, OrganizerMeetingOrder, OrganizerMemberHours, OrganizerRentStrikeEnd,
+    OrganizerStrikeTerms, TreeKind,
 };
+use babylon_tick::common_hours::{Common, Stood};
 use babylon_tick::material_replay::MaterialReplaySession;
-use babylon_tick::material_world::{self, StrikeForecastReceipts};
+use babylon_tick::material_world::{self, GroupMemory, StrikeForecastReceipts};
 use babylon_tick::replay_session::ReplayCommitDisposition;
 use std::collections::BTreeSet;
 use uuid::Uuid;
@@ -180,6 +185,105 @@ fn follow(view: &OrganizerView, next: &NextMove) -> OrganizerChoice {
     }
 }
 
+/// Where the newcomer sends its members before it does what the screen says, if this game has it send them anywhere.
+fn sends(view: &OrganizerView, period: u64) -> Option<OrganizerChoice> {
+    let from = |name| number(name).is_some_and(|from| period >= from);
+    let care = view.care.and_then(|care| {
+        let wanted = from("PLAY_CARE") && !from("PLAY_CARE_UNTIL");
+        match (wanted, care.ordered) {
+            (true, false) if care.members => Some(OrganizerMemberHours::Care),
+            (false, true) => Some(OrganizerMemberHours::Workplaces),
+            _ => None,
+        }
+    });
+    let strike = || {
+        let help = view.strike_help.as_ref().filter(|_| from("PLAY_HELP"))?;
+        (help.someone_to_send && help.sent_to.is_none()).then(|| {
+            help.stands_at
+                .first()
+                .copied()
+                .map(OrganizerMemberHours::Strike)
+        })?
+    };
+    care.or_else(strike)
+        .map(|to| OrganizerChoice::SendMembers { to })
+}
+
+/// The people each group and each of its nations had kept by a program, one row a period.
+#[derive(Default)]
+struct Kept(Vec<Vec<u64>>);
+
+impl Kept {
+    fn read(&mut self, live: &Live, view: &OrganizerView) {
+        let memory = live.material().class_hours().expect("the class layer");
+        let nations = memory.nations.values().flatten();
+        // The last count is this period's, except that zeros before the first are not kept.
+        let now = |row: &GroupMemory| row.kept.last().copied().unwrap_or(0);
+        self.0
+            .push(memory.groups.values().chain(nations).map(now).collect());
+        let hours = view.care.map_or(0, |care| care.hours);
+        let of = |periods: usize| -> u64 {
+            let rows = self.0.iter().rev().take(periods);
+            let most = rows.fold(Vec::new(), |mut most: Vec<u64>, row| {
+                most.resize(row.len().max(most.len()), 0);
+                most.iter_mut()
+                    .zip(row)
+                    .for_each(|(most, now)| *most = (*most).max(*now));
+                most
+            });
+            most.iter().sum()
+        };
+        println!(
+            "  CARE hours given {hours} | people carried this turn {} | proven for half a year {}, a year {}, for good {}",
+            of(1),
+            of(6),
+            of(13),
+            of(usize::MAX)
+        );
+    }
+}
+
+/// What each strike makes of the tie of every two groups in it.
+fn ties(live: &Live) {
+    let graph = live.graph_session().graph();
+    for strike in graph.hyperedges("STRIKE") {
+        let mut sides = Vec::new();
+        for member in graph.members_of(strike).expect("a strike's groups") {
+            let [struck, helped, through] = ["hours", "helped", "through"].map(|field| {
+                let hours = graph.membership_attribute(strike, member, &format!("strike/{field}"));
+                hours.map_or(0, |hours| format!("{hours:.0}").parse::<u64>().unwrap_or(0))
+            });
+            let given = struck + helped;
+            sides.push((member, struck, helped, Stood { given, through }));
+        }
+        let gave: Vec<_> = sides.iter().filter(|(.., stood)| stood.given > 0).collect();
+        for (at, one) in gave.iter().enumerate() {
+            for other in &gave[at + 1..] {
+                let common = Common::of(one.3, other.3).expect("small hours");
+                println!(
+                    "  TIE {:?} {}+{}/{} and {:?} {}+{}/{}: {} together, {} against",
+                    one.0,
+                    one.1,
+                    one.2,
+                    one.3.through,
+                    other.0,
+                    other.1,
+                    other.2,
+                    other.3.through,
+                    common.together,
+                    common.against
+                );
+            }
+        }
+        let through: u64 = sides.iter().map(|(.., stood)| stood.through).sum();
+        println!(
+            "  STRIKE of {} groups, {} gave, {through} hours worked through",
+            sides.len(),
+            gave.len()
+        );
+    }
+}
+
 fn close(live: &mut Live, accepted: Option<&OrganizerCommitment>) -> StrikeForecastReceipts {
     let actions = contract::organizer_action_batch(
         live.material().organizer_config().expect("the organizer"),
@@ -280,6 +384,7 @@ fn a_newcomer_does_what_the_home_screen_says() {
         .expect("a typed replay session");
     let mut last = None;
     let mut won = Vec::new();
+    let mut kept = Kept::default();
     // Turns in a row in which the next move named nothing that can be won and no fight of ours stood.
     let mut aimless = 0;
     for period in 1..=number("BABYLON_TICK_PERIODS").unwrap_or(12) {
@@ -302,10 +407,10 @@ fn a_newcomer_does_what_the_home_screen_says() {
             "ten turns with nothing to win: {}",
             next.words
         );
-        let choice = match &second {
+        let choice = sends(view, period).unwrap_or_else(|| match &second {
             Some(second) if beside_first => follow(view, second),
             _ => follow(view, &next),
-        };
+        });
         let accepted = match admitted(&live, choice) {
             Ok(accepted) => Some(accepted),
             Err(refusal) => {
@@ -317,6 +422,8 @@ fn a_newcomer_does_what_the_home_screen_says() {
         last = Some(close(&mut live, accepted.as_ref()));
         let after = seen(&live, last.as_ref());
         told(&live, &after);
+        kept.read(&live, &after);
+        ties(&live);
         won.extend(
             after
                 .landlords

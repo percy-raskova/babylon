@@ -1575,19 +1575,20 @@ struct RawMarkets {
 
 /// Read the text under its size bound (E4): the schema is known only once the text is parsed, so a
 /// text above the older bound is parsed and refused as `Bounds` unless it is schema 8 or later. Then the figures that
-/// stand alone are checked.
-fn read_raw(source: &str) -> Result<RawPolicy, Error> {
+/// stand alone are checked, and the rebuilt opening's raw keys come out of it beside the policy's trades.
+fn read_raw(source: &str) -> Result<(RawPolicy, RawKeys, TradeSet), Error> {
     if source.len() > MAX_POLICY_BYTES_SCHEMA_8 {
         return Err(Error::Bounds);
     }
     let large = source.len() > MAX_POLICY_BYTES;
-    let raw: RawPolicy =
+    let mut raw: RawPolicy =
         toml::from_str(source).map_err(|_| if large { Error::Bounds } else { Error::Syntax })?;
     if large && raw.schema_version < 8 {
         return Err(Error::Bounds);
     }
     validate_globals(&raw)?;
-    Ok(raw)
+    let (keys, trades) = (raw_keys(&mut raw), trade_set(raw.schema_version));
+    Ok((raw, keys, trades))
 }
 
 /// Twelve trades from policy schema 8, ten before.
@@ -1600,8 +1601,7 @@ const fn trade_set(schema_version: u16) -> TradeSet {
 }
 
 pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
-    let mut raw = read_raw(source)?;
-    let (raw_keys, trades) = (raw_keys(&mut raw), trade_set(raw.schema_version));
+    let (mut raw, raw_keys, trades) = read_raw(source)?;
     let (household_support_claimant, city_pd) = agencies(&mut raw)?;
     let (wages, freight) = (wages(&raw, trades)?, freight(&raw, trades)?);
     let (county_review, county_government) = county_and_aid(&mut raw)?;

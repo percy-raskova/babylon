@@ -51,6 +51,7 @@ pub mod tessellate;
 mod test_support;
 pub(crate) mod title_home;
 pub(crate) mod tooltip;
+pub mod trade_family;
 pub(crate) mod turn_money;
 mod turn_on_screen;
 pub mod ui;

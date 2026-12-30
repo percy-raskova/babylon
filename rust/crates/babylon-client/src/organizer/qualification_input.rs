@@ -40,6 +40,7 @@ use crate::observer_ui::{
 use crate::observer_warning::ContinueWarning;
 use crate::production::{ProductionCommand, ProductionNavigation, ProductionReadingSection};
 use crate::selection::Selection;
+use crate::trade_family::TradeFamily;
 use crate::ui::dossier_card::{
     ArchiveEvidenceApplied, ArchiveEvidenceReceipt, OpenArchiveEvidence,
 };
@@ -1429,7 +1430,9 @@ fn observer_command(action: Action) -> ObserverCommand {
         Action::Speed => ObserverCommand::Speed,
         Action::ObserverCampaigns => ObserverCommand::ObserverCampaigns,
         Action::EconomyNetwork => ObserverCommand::RoadLayer(RoadLayer::EconomyNetwork),
-        Action::ManufacturingSector => ObserverCommand::NetworkSector(NetworkSector::Manufacturing),
+        Action::ManufacturingSector => {
+            ObserverCommand::NetworkSector(NetworkSector::Family(TradeFamily::Factories))
+        }
         Action::AllSectors => ObserverCommand::NetworkSector(NetworkSector::All),
         Action::StandardInterface | Action::LargerInterface => ObserverCommand::UiScale,
         Action::Step => ObserverCommand::Step,
@@ -2186,7 +2189,9 @@ fn presentation_applied(pending: &Pending, s: &Situation) -> bool {
             }
             Action::ObserverCampaigns => s.position.title_page() == Some(TitleMenu::Campaigns),
             Action::EconomyNetwork => s.ui.road_layer == RoadLayer::EconomyNetwork,
-            Action::ManufacturingSector => s.ui.network_sector == NetworkSector::Manufacturing,
+            Action::ManufacturingSector => {
+                s.ui.network_sector == NetworkSector::Family(TradeFamily::Factories)
+            }
             Action::AllSectors => s.ui.network_sector == NetworkSector::All,
             Action::StandardInterface => !s.ui.larger_interface,
             Action::LargerInterface => s.ui.larger_interface,

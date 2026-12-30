@@ -3,8 +3,8 @@
 mod household_food;
 use super::CountyAnchors;
 use super::{
-    EconomyEntity, NetworkLegend, NetworkNode, NetworkProjection, NetworkSector,
-    ObservationContext, ObserverFontRole, RelationshipObservation,
+    EconomyEntity, NetworkLegend, NetworkNode, NetworkProjection, ObservationContext,
+    ObserverFontRole, RelationshipObservation,
 };
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
 use crate::navigation::Navigation;
@@ -16,6 +16,7 @@ use crate::observer_theme as theme;
 use crate::observer_ui::{ObserverFrame, ObserverUiState};
 use crate::production::ProductionCommand;
 use crate::selection::Selection;
+use crate::trade_family::TradeFamily;
 use crate::ui::Block;
 use crate::ui::Stand;
 use crate::visual_assets::{MapSymbol, VisualAssets};
@@ -344,16 +345,14 @@ pub(super) fn spawn(
                     open,
                 );
             }
-            for &sector in &NetworkSector::GROUPS {
+            for family in super::node_families() {
                 if projection
                     .nodes
                     .values()
-                    .any(|n| n.sector == sector && n.symbols.is_empty())
+                    .any(|n| n.family == family && n.symbols.is_empty())
                 {
-                    panel.spawn(caption(
-                        format!("■ {}", sector.label()),
-                        super::sector_color(sector),
-                    ));
+                    let name = family.map_or("End buyers", TradeFamily::label);
+                    panel.spawn(caption(format!("■ {name}"), super::node_color(family)));
                 }
             }
         });
@@ -643,7 +642,7 @@ mod tests {
                     symbols: Vec::new(),
                     site_id: "hovered".into(),
                     county: "26163".into(),
-                    sector: NetworkSector::default(),
+                    family: None,
                     position: Vec3::ZERO,
                     caption: "Hovered".into(),
                 },

@@ -12,6 +12,7 @@ use crate::observer::{ObserverSession, Perspective};
 use crate::observer_controls::{self, ControlAvailability};
 use crate::observer_ui::{NetworkSector, ObserverCommand, ObserverUiState, RoadLayer};
 use crate::selection::Selection;
+use crate::trade_family::TradeFamily;
 use babylon_persistence::runtime_session::{
     RuntimeSessionRequest, RuntimeSessionResponse, RuntimeSessionScope, RuntimeSessionTarget,
     RUNTIME_SESSION_PROTOCOL_VERSION,
@@ -167,7 +168,7 @@ fn presentation_commands_close_the_popover_over_the_live_world() {
         ObserverCommand::Lens(EconomyMetric::Employment),
         ObserverCommand::History,
         ObserverCommand::RoadLayer(RoadLayer::SelectedPaths),
-        ObserverCommand::NetworkSector(NetworkSector::Mining),
+        ObserverCommand::NetworkSector(NetworkSector::Family(TradeFamily::Materials)),
         ObserverCommand::Workforce(WorkforceMetric::Employed),
         ObserverCommand::MaterialLens(MaterialLensKind::OnHand),
         ObserverCommand::Perspective,

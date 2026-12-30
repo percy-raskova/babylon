@@ -75,3 +75,6 @@ mod engagement_books;
 
 #[path = "organizer/faction.rs"]
 mod faction;
+
+#[path = "organizer/going_to_them.rs"]
+mod going_to_them;

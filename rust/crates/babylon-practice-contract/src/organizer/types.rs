@@ -573,6 +573,9 @@ pub struct OrganizerEngagement {
     pub plays: [u8; crate::ENGAGEMENT_PLAY_MAX],
     /// Whether the fight is handed to the engine.
     pub auto: bool,
+    /// Whether the organization goes to the county's faction, and not to the State (ADR507).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub seeks_faction: bool,
 }
 
 /// Exact selected material request, authenticated with its practice kind.
@@ -676,6 +679,8 @@ pub enum OrganizerRefusal {
     EngagementUnavailable,
     /// The county's faction broke up this aid last period: the people who come for it stay away for one (ADR481).
     AidBrokenUp,
+    /// All of the county's faction sits the period out after a fight it lost, or it has nobody: we'd find nobody.
+    FactionOffTheStreet,
     /// The county's faction beat the organizer up last period, who is laid up for one (ADR481).
     OrganizerHurt,
     /// The workplace's hex will not hold a unit of readiness for each step the call asks (PER-56).

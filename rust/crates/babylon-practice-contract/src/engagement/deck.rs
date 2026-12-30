@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use super::card::{EngagementCard, EngagementCardKind, EngagementStrength};
 use crate::{
-    FactionTarget, ForceKind, MemberRole, OrganizationMemberId, OrganizationRoster,
+    FactionChance, FactionTarget, ForceKind, MemberRole, OrganizationMemberId, OrganizationRoster,
     OrganizerInvestigatedWorkplace, PUBLIC_ACT_MEMORY_PERIODS,
 };
 
@@ -417,6 +417,9 @@ pub struct EngagementFaction {
     pub target: FactionTarget,
     /// Whether the program it acts for is law and pays.
     pub program_pays: bool,
+    /// What beating it does to it.
+    #[serde(default, skip_serializing_if = "FactionChance::stands")]
+    pub chance: FactionChance,
     /// Its crews, in workplace order.
     pub crews: Vec<EngagementFactionCrew>,
 }
@@ -547,6 +550,9 @@ pub struct EngagementStateSide {
     /// The share of City PD's payroll the county paid, in basis points: how often its patrols come
     /// ([`Self::answering`]).
     pub paid_bps: u16,
+    /// City PD's patrols that the movement beat in the last fight and that are still off the street (ADR508).
+    #[serde(default, skip_serializing_if = "none")]
+    pub patrols_away: u64,
     /// Whether the ultra-left check opens the county's Word against the movement.
     pub ultra_left: bool,
     /// The pools City PD runs informants from, when the State holds the informant (ADR369): at
@@ -579,6 +585,14 @@ impl EngagementStateSide {
     }
 }
 
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde passes a reference"
+)]
+const fn none(patrols: &u64) -> bool {
+    *patrols == 0
+}
+
 /// A State card's source: the county, the period and an index.
 fn state_source(side: &EngagementStateSide, index: u64) -> Vec<u8> {
     let mut source = Vec::with_capacity(21);
@@ -588,11 +602,18 @@ fn state_source(side: &EngagementStateSide, index: u64) -> Vec<u8> {
     source
 }
 
-/// City PD's patrols numbered `numbers`, of [`ENGAGEMENT_PATROL_OFFICERS`] each. None where the county pays it nothing.
-fn patrols(side: &EngagementStateSide, numbers: Range<u64>) -> Vec<EngagementCard> {
+/// City PD's patrols that come when it means to send `sent`: none where the county pays it nothing, and never those that
+/// the movement beat last period (ADR508).
+const fn on_the_street(side: &EngagementStateSide, sent: u64) -> u64 {
     if side.paid_bps == 0 {
-        return Vec::new();
+        0
+    } else {
+        sent.saturating_sub(side.patrols_away)
     }
+}
+
+/// City PD's patrols numbered `numbers`, of [`ENGAGEMENT_PATROL_OFFICERS`] each.
+fn patrols(side: &EngagementStateSide, numbers: Range<u64>) -> Vec<EngagementCard> {
     numbers
         .map(|index| {
             let mut card = EngagementCard::derive(
@@ -622,7 +643,7 @@ pub fn state_deck(side: &EngagementStateSide) -> Vec<EngagementCard> {
     if let Some(faction) = &side.faction {
         return faction_deck(faction);
     }
-    let mut deck = patrols(side, 0..ENGAGEMENT_PATROLS);
+    let mut deck = patrols(side, 0..on_the_street(side, ENGAGEMENT_PATROLS));
     for sent in &side.outside {
         if sent.force == ForceKind::CityPd || sent.positions == 0 {
             continue;
@@ -660,14 +681,30 @@ pub fn state_deck(side: &EngagementStateSide) -> Vec<EngagementCard> {
 ///   [`ENGAGEMENT_INFORMANT_CARDS_MAX`]: Eyes, strength by the share who would inform
 ///   ([`informant_strength`]), its persons who would.
 ///
-/// Where the county's faction comes, the State isn't there and nothing lies on top.
+/// Where the county's faction comes, the State isn't there and nothing lies on top. Where the organization went to it
+/// (ADR507), the story that the movement picked the fight does: Word, solid, and heavy for an organization that keeps
+/// picking them.
 #[must_use]
 pub fn state_on_top(side: &EngagementStateSide, cadre: u64) -> Vec<EngagementCard> {
-    if side.faction.is_some() {
-        return Vec::new();
+    if let Some(faction) = &side.faction {
+        return if faction.target == FactionTarget::Sought {
+            vec![EngagementCard::derive(
+                EngagementCardKind::Narrative,
+                b"they came to us",
+                if side.ultra_left {
+                    EngagementStrength::Heavy
+                } else {
+                    EngagementStrength::Solid
+                },
+                0,
+            )]
+        } else {
+            Vec::new()
+        };
     }
     let answering = ENGAGEMENT_PATROLS + cadre.min(ENGAGEMENT_CADRE_PATROLS_MAX);
-    let mut cards = patrols(side, ENGAGEMENT_PATROLS..answering);
+    let extra = on_the_street(side, answering) - on_the_street(side, ENGAGEMENT_PATROLS);
+    let mut cards = patrols(side, ENGAGEMENT_PATROLS..ENGAGEMENT_PATROLS + extra);
     for index in 0..side.investigators.clamp(1, ENGAGEMENT_INVESTIGATORS_MAX) {
         let mut card = EngagementCard::derive(
             EngagementCardKind::Investigator,

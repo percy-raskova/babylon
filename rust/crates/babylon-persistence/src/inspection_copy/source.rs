@@ -349,7 +349,7 @@ const WITH_EVERY_TABLE: [&str; 6] = [
 
 /// The table the layout of the player's continuation past the verdict period added (ADR370).
 const CONTINUATION: &str = "babylon_state.material_campaign_continuation_v1";
-/// The tables the layout of named actors added (ADR420); only the last five admitted predecessors have them.
+/// The tables the layout of named actors added (ADR420); only the last six admitted predecessors have them.
 const NAMES: [&str; 2] = ["babylon_state.actor_v1", "babylon_state.workplace_v1"];
 
 /// Whether the layout an admitted marker names holds the table. Decided by the marker alone.

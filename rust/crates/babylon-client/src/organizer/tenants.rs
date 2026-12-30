@@ -269,7 +269,7 @@ impl HomesNews {
 }
 
 /// Whom the court's officers put out, in a sentence that is told in a period without any too.
-fn put_out(evicted: u64) -> String {
+pub(super) fn put_out(evicted: u64) -> String {
     if evicted == 0 {
         "nobody".into()
     } else {
@@ -450,33 +450,7 @@ pub(super) fn news(view: &OrganizerView) -> HomesNews {
     }
 }
 
-/// The landlords that are too many to meet one by one, a line for each kind.
-fn append_the_many(text: &mut String, view: &OrganizerView) {
-    let many = view.county_landlords.iter().filter(|row| row.many);
-    let mut rows = many
-        .filter_map(|landlord| Some((landlord, known(view, landlord.landlord)?)))
-        .peekable();
-    if rows.peek().is_none() {
-        return;
-    }
-    text.push_str(
-        "\n\nMost homes belong to thousands of others, too many to organize against one by one:",
-    );
-    for (landlord, row) in rows {
-        let _ = write!(
-            text,
-            "\n{} · {} let, rent {} · {} behind, {} filed on, {} put out this period",
-            landlord.label,
-            homes(row.let_homes),
-            human_numbers::currency_to_dollar(row.sitting_rent_micros),
-            human_numbers::grouped(u128::from(row.behind)),
-            human_numbers::grouped(u128::from(row.filed)),
-            human_numbers::grouped(u128::from(row.evicted)),
-        );
-    }
-}
-
-/// The body of the reading.
+/// The body of the reading: why the board lays no cards, and nothing where it does.
 pub(super) fn reading(client: &OrganizerClient, session: &ObserverSession) -> String {
     let Some(view) = super::strike_fund::live_view(client, session) else {
         return "Tenants and landlords are read at the live period. Return Live to read them."
@@ -485,21 +459,7 @@ pub(super) fn reading(client: &OrganizerClient, session: &ObserverSession) -> St
     if view.county_landlords.is_empty() {
         return "This campaign keeps no landlords of the county.".into();
     }
-    let sum =
-        |field: fn(&OrganizerLandlord) -> u64| -> u64 { view.landlords.iter().map(field).sum() };
-    if view.landlords.is_empty() {
-        return String::new();
-    }
-    let mut text = format!(
-        "Of the county's {} let, {} are behind on rent. In period {} landlords filed to evict from {}, and the court's officers put {} out.",
-        homes(sum(|row| row.let_homes)),
-        human_numbers::grouped(u128::from(sum(|row| row.behind))),
-        view.period,
-        homes(sum(|row| row.filed)),
-        put_out(sum(|row| row.evicted))
-    );
-    append_the_many(&mut text, view);
-    text
+    String::new()
 }
 
 /// What a landlord's act of the record did, by what it wrote; none for another event.

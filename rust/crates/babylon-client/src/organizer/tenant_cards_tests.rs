@@ -3,7 +3,7 @@ use super::super::{tests, OrganizerAction};
 use crate::observer::ObserverSession;
 use crate::organizer::sheets::{Ink, Sheet};
 use crate::organizer::tenant_cards::{self, Shown};
-use crate::organizer::OrganizerClient;
+use crate::organizer::{tenants, OrganizerClient};
 use babylon_practice_contract::{OrganizerChoice, OrganizerCountyLandlord, OrganizerLandlord};
 
 /// A landlord with 48 homes, this many of them in the committee, that gives way to this many.
@@ -29,30 +29,43 @@ pub(crate) fn figures(landlord: u64, organized: u64, needed: Option<u64>) -> Org
     }
 }
 
-/// The admitted fixture's live view with these landlords in it, and the many one more.
+/// The admitted fixture's live view with these landlords in it. The one numbered 99 stands for many.
 fn board(landlords: Vec<OrganizerLandlord>) -> Shown {
+    let named: Vec<_> = landlords.iter().map(|row| row.landlord).collect();
+    board_of(&named, landlords)
+}
+
+/// The board of the landlords with these numbers, where only `landlords` have figures.
+fn board_of(named: &[u64], landlords: Vec<OrganizerLandlord>) -> Shown {
     let (mut app, _) = tests::admitted_scene_fixture();
     let mut client = app.world_mut().resource_mut::<OrganizerClient>();
     let view = client.view.as_mut().expect("the live view");
-    view.county_landlords = landlords
+    let county = |landlord| OrganizerCountyLandlord {
+        landlord,
+        label: match landlord {
+            99 => "Other owners".into(),
+            one => format!("Landlord {one}"),
+        },
+        many: landlord == 99,
+    };
+    view.county_landlords = named
         .iter()
-        .map(|row| OrganizerCountyLandlord {
-            landlord: row.landlord,
-            label: format!("Landlord {}", row.landlord),
-            many: false,
-        })
-        .chain([OrganizerCountyLandlord {
-            landlord: 99,
-            label: "Other owners".into(),
-            many: true,
-        }])
+        .copied()
+        .filter(|landlord| *landlord != 99)
+        .chain([99])
+        .map(county)
         .collect();
     view.landlords = landlords;
-    tenant_cards::shown_of(
+    let (client, session) = (
         app.world().resource::<OrganizerClient>(),
         app.world().resource::<ObserverSession>(),
-    )
-    .expect("a board of landlords")
+    );
+    assert_eq!(
+        tenants::reading(client, session),
+        "",
+        "the cards hold all that the reading said"
+    );
+    tenant_cards::shown_of(client, session).expect("a board of landlords")
 }
 
 fn orders(card: &Sheet) -> Vec<OrganizerAction> {
@@ -146,5 +159,33 @@ fn a_card_says_what_bears_on_a_strike_and_makes_up_no_count() {
     assert_eq!(
         none.lead,
         "As things stand, no rent strike here would make a landlord give way."
+    );
+}
+
+/// The landlords nobody can organize against one by one stand below as cards too, after the county as a whole, and
+/// offer no order.
+#[test]
+fn the_rest_of_the_county_stands_on_cards_that_offer_nothing() {
+    let mut many = figures(99, 0, Some(9_000));
+    (many.homes, many.let_homes) = (53_000, 52_204);
+    (many.behind, many.filed, many.evicted) = (263, 20, 184);
+    let shown = board(vec![figures(3, 0, Some(22)), many]);
+    assert_eq!(
+        shown.cards.len(),
+        1,
+        "it gets no card among those we can meet"
+    );
+    let words: Vec<_> = shown.rest.iter().map(Sheet::words).collect();
+    assert_eq!(
+        words,
+        [
+            "The whole county: 52,249 homes are let. 266 homes are behind on rent. Landlords filed to evict from 22 homes in period 3. The court's officers put 185 households out.",
+            "Other owners: They are too many to organize against one by one. 52,204 of their 53,000 homes are let, at $780 a period. 263 homes are behind on rent. They filed to evict from 20 homes. The court's officers put 184 households out.",
+        ]
+    );
+    assert!(shown.rest.iter().all(|card| card.acts.is_empty()));
+    assert!(
+        board_of(&[3], vec![]).rest.is_empty(),
+        "nothing is known before the first close"
     );
 }

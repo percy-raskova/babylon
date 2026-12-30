@@ -610,13 +610,14 @@ Stage 3 built `Workspace`, its three rails and `Perspective`. These points say h
 - **The land** (ADR440, ADR441) is the reading `OrganizerInspector::Land`. The board's "The land"
   button opens it at the live period of a game whose farms stand on land. It answers "How much
   soil does farming leave us, and whose soil does this country eat from?" from the committed page
-  of the land. `organizer/land_cards.rs` lays a card for common land, one for Michigan and the states
-  most worn, and one for each region abroad that is worn. Common land's card drafts the members'
+  of the land. `organizer/land_cards.rs` lays a card for common land, one for the country as a whole, one
+  for Michigan and the states most worn, and one for each region abroad that is worn. Common land's card drafts the members'
   standing order: to tend it, or back to their workplaces. The hours they gave come from the
   organizer view, and the soil they put back and the food they grew from the page.
 - **Tenants and landlords** (ADR430, ADR434) is the reading `OrganizerInspector::Tenants`.
   `organizer/tenant_cards.rs` lays a card for each landlord, one with a rent strike first and then
-  the one that lacks the fewest homes to win, with the orders its tenants can take now.
+  the one that lacks the fewest homes to win, with the orders its tenants can take now. Under them
+  stand the county as a whole and each kind of landlord that is too many to meet, without orders.
 - **The government** (ADR364, design G.3) is the reading `OrganizerInspector::Government`. The
   board's "Government" button opens it. It answers "Who holds the county, what law is in force
   over us, and what can our seats do this period?": each seat, each row of law by government

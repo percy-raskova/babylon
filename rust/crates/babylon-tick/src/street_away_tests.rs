@@ -1,5 +1,6 @@
-use super::{records_of, share, Counted, Doors, Home, Residents};
-use babylon_material_circuit::FinalDemandPrincipalId;
+use super::{Counted, Doors, Home, Residents};
+use crate::street_away;
+use babylon_material_circuit::{FinalDemandPrincipalId, JailedHousehold};
 
 const DOORS: Doors = Doors {
     taken: 100,
@@ -36,10 +37,8 @@ fn county() -> [Home; 3] {
 
 #[test]
 fn everyone_taken_and_everyone_home_is_one_groups() {
-    let away = share(DOORS, &county());
-    let sum = |field: fn(&babylon_material_circuit::JailedHousehold) -> u64| {
-        away.moved.iter().map(field).sum::<u64>()
-    };
+    let away = street_away::share(DOORS, &county());
+    let sum = |field: fn(&JailedHousehold) -> u64| away.moved.iter().map(field).sum::<u64>();
     assert_eq!((sum(|row| row.taken), sum(|row| row.home)), (100, 90));
     assert_eq!(sum(|row| row.looking), 29);
     assert_eq!(away.counts.iter().sum::<u64>(), 1_000 + 100 - 90);
@@ -56,7 +55,7 @@ fn everyone_taken_and_everyone_home_is_one_groups() {
 
 #[test]
 fn arrests_for_the_street_follow_its_hours_and_the_others_the_workers() {
-    let away = share(DOORS, &county());
+    let away = street_away::share(DOORS, &county());
     // 30 of 40 for the street, and of the 60 others 970 in 3,960.
     assert_eq!(away.moved[1].taken, 30 + 15);
     assert_eq!(away.moved[0].taken, 10 + 45);
@@ -71,7 +70,7 @@ fn those_held_as_the_game_opens_are_shared_by_workers() {
         away: 0,
         ..row
     });
-    let away = share(DOORS, &opening);
+    let away = street_away::share(DOORS, &opening);
     // 250 and 750 away before. Nobody has been on the street yet, so its arrests go by the people without work.
     assert_eq!(away.moved[1].home, 23);
     assert_eq!(away.moved[0].home, 67);
@@ -87,13 +86,13 @@ fn whoever_is_new_to_a_record_is_one_groups_and_nobody_loses_one() {
         new_record: 10,
         ..DOORS
     };
-    assert_eq!(share(doors, &known).records, [76, 74, 70]);
-    assert_eq!(share(DOORS, &known).records, [70, 70, 70]);
+    assert_eq!(street_away::share(doors, &known).records, [76, 74, 70]);
+    assert_eq!(street_away::share(DOORS, &known).records, [70, 70, 70]);
 }
 
 #[test]
 fn the_dead_do_not_come_home() {
-    let away = share(
+    let away = street_away::share(
         Doors {
             killed: 10,
             ..DOORS
@@ -107,7 +106,7 @@ fn the_dead_do_not_come_home() {
 #[test]
 fn a_jail_takes_no_more_of_a_group_than_live_there() {
     let small = [home(1, 5, 10, 8_000, 0), home(2, 50, 500, 0, 1_000)];
-    let away = share(DOORS, &small);
+    let away = street_away::share(DOORS, &small);
     assert_eq!(away.moved[0].taken, 10);
     assert_eq!(away.moved[1].taken, 90);
 }
@@ -128,7 +127,7 @@ fn the_openings_people_leave_the_place_they_were_counted_in() {
         first_back: 80,
         ..DOORS
     };
-    let mut moved = share(doors, &county()).moved;
+    let mut moved = street_away::share(doors, &county()).moved;
     let before = moved[0];
     counted.leave(doors, &mut moved);
     assert_eq!((moved[0].taken, moved[0].idle), (before.taken + 150, 150));
@@ -141,14 +140,17 @@ fn the_openings_people_leave_the_place_they_were_counted_in() {
 #[test]
 fn a_group_opens_with_its_nations_shares_of_a_record() {
     assert_eq!(
-        records_of(8_000, &[(4_000, 2_342), (6_000, 590)]),
+        street_away::records_of(8_000, &[(4_000, 2_342), (6_000, 590)]),
         Some(1_032)
     );
-    assert_eq!(records_of(100, &[(1, 2_342), (99, 590)]), Some(6));
-    assert_eq!(records_of(100, &[]), Some(0));
+    assert_eq!(
+        street_away::records_of(100, &[(1, 2_342), (99, 590)]),
+        Some(6)
+    );
+    assert_eq!(street_away::records_of(100, &[]), Some(0));
     let everyone = u64::MAX;
     assert_eq!(
-        records_of(everyone, &[(everyone, 2_342)]).map(u128::from),
+        street_away::records_of(everyone, &[(everyone, 2_342)]).map(u128::from),
         Some(u128::from(everyone) * 2_342 / 10_000)
     );
 }

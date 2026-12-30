@@ -241,6 +241,7 @@ pub fn build_national_opening(
         (Some(terms), Some(reference)) => super::lifecycle::wire(
             &mut opening,
             reference,
+            policy,
             terms,
             policy.retailer_buffer_periods,
         )?,

@@ -2,7 +2,9 @@
 use super::{NationalOpening, NationalOpeningError as Error, Result};
 use crate::national_ages::NationalAgeReference;
 use crate::national_economy::grain::HouseholdIncidence;
-use crate::national_economy::{GameHouseholdLifecyclePolicy, InitialAgeDistribution};
+use crate::national_economy::{
+    GameHouseholdLifecyclePolicy, InitialAgeDistribution, NationalGamePolicy,
+};
 use crate::national_resident_allocation;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::{
@@ -205,6 +207,7 @@ fn workforce(
 pub(super) fn wire(
     opening: &mut NationalOpening,
     reference: &NationalAgeReference,
+    policy: &NationalGamePolicy,
     terms: &GameHouseholdLifecyclePolicy,
     retailer_buffer_periods: u64,
 ) -> Result<()> {
@@ -215,6 +218,7 @@ pub(super) fn wire(
         .map(|p| (p.principal_id, p.eligible_persons))
         .collect();
     let mut positions = Vec::with_capacity(opening.opening.households.len());
+    let mut own_rates = BTreeMap::new();
     for h in &opening.opening.households {
         let expected = *eligible.get(&h.principal_id).ok_or(Error::Identity)?;
         let ages = match h.location {
@@ -222,7 +226,15 @@ pub(super) fn wire(
                 domestic.remove(&h.principal_id).ok_or(Error::Identity)?
             }
             EconomicLocation::Foreign(_) | EconomicLocation::Dependency(_) => {
-                external(h.persons, expected, terms.external_eligible_age_bps)?
+                let shares = match policy.lives(h.location) {
+                    Some(lives) => {
+                        own_rates.insert(h.principal_id, lives.rates);
+                        let [_, teens, adults, seniors] = lives.ages_bps;
+                        [teens, adults, seniors]
+                    }
+                    None => terms.external_eligible_age_bps.ok_or(Error::Policy)?,
+                };
+                external(h.persons, expected, shares)?
             }
         };
         if ages.persons().map_err(Error::TimeAccount)? != h.persons
@@ -247,6 +259,7 @@ pub(super) fn wire(
                 .map_err(Error::TimeAccount)?
         }
     };
+    lifecycle.own_rates = own_rates;
     lifecycle.purchase_buffer_periods = Some(retailer_buffer_periods);
     book.lifecycle = Some(lifecycle);
     Ok(())

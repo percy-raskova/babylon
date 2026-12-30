@@ -93,7 +93,10 @@ impl HouseholdLifecyclePosition {
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HouseholdLifecycleBook {
+    /// The rates of every principal without its own.
     pub rates: HouseholdLifecycleRates,
+    /// The principals of a region with its own births and deaths (ADR475).
+    pub own_rates: BTreeMap<FinalDemandPrincipalId, HouseholdLifecycleRates>,
     /// None preserves a fixed authored purchase envelope. National capture binds current need to this many periods.
     pub purchase_buffer_periods: Option<u64>,
     pub positions: Vec<HouseholdLifecyclePosition>,
@@ -138,10 +141,28 @@ impl HouseholdLifecycleBook {
         }
         Ok(Self {
             rates,
+            own_rates: BTreeMap::new(),
             purchase_buffer_periods: None,
             positions,
             workforce: Workforce::default(),
         })
+    }
+    /// The births and deaths of one principal: its region's own, or the book's.
+    #[must_use]
+    pub fn rates_of(&self, id: FinalDemandPrincipalId) -> HouseholdLifecycleRates {
+        self.own_rates.get(&id).copied().unwrap_or(self.rates)
+    }
+    /// # Errors
+    /// Refuses a rate above one and a rate for a principal the book holds no people of.
+    pub(crate) fn validate_rates(&self) -> Result<()> {
+        self.rates.validate()?;
+        for (id, rates) in &self.own_rates {
+            rates.validate()?;
+            if self.position(*id).is_none() {
+                return Err(INVALID);
+            }
+        }
+        Ok(())
     }
     #[must_use]
     pub fn position(&self, id: FinalDemandPrincipalId) -> Option<&HouseholdLifecyclePosition> {

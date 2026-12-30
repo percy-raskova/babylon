@@ -6,7 +6,7 @@ use super::land::RawLand;
 use super::{
     GameAbroadPolitics, GameCargoWays, GameCommodity, GameCreditPolicy, GameEquipmentPolicy,
     GameFinancialPolicy, GameFreightPolicy, GameGoodsWay, GameHouseholdLifecyclePolicy,
-    GameHouseholdPolicy, GameHouseholdTimePolicy, GameJourneyTiming, GameMachines,
+    GameHouseholdPolicy, GameHouseholdTimePolicy, GameJourneyTiming, GameLives, GameMachines,
     GameMarketPolicy, GameMechanization, GameNeed, GameOwnershipClaim, GamePeripheryTechnique,
     GamePrice, GamePrison, GamePrisonKind, GamePrisonPrices, GamePrisons, GameProcurement,
     GameProfile, GameProfileWage, GamePublicDebt, GameRecipe, GameServiceReach, GameStocksByTrade,
@@ -453,17 +453,42 @@ struct RawHouseholdLifecycle {
     initial_age_distribution: InitialAgeDistribution,
     births_per_million_working_age_per_period: u32,
     deaths_per_million_per_period: [u32; 4],
-    external_eligible_age_bps: [u16; 3],
+    external_eligible_age_bps: Option<[u16; 3]>,
+}
+
+/// A region's `lives` as written: its people by age, and its births and deaths a period.
+#[derive(Clone, Copy, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawLives {
+    ages_bps: [u16; 4],
+    births_per_million_working_age: u32,
+    deaths_per_million: [u32; 4],
+}
+
+impl RawLives {
+    fn admit(self, key: &str) -> Result<GameLives, Error> {
+        if self.ages_bps.into_iter().map(u32::from).sum::<u32>() != 10_000
+            || self.ages_bps.contains(&0)
+            || self.births_per_million_working_age > 1_000_000
+            || self.deaths_per_million.iter().any(|rate| *rate > 1_000_000)
+        {
+            return Err(Error::Profile(key.to_owned()));
+        }
+        Ok(GameLives {
+            ages_bps: self.ages_bps,
+            rates: babylon_material_circuit::HouseholdLifecycleRates {
+                births_per_million_working_age_per_period: self.births_per_million_working_age,
+                deaths_per_million_per_period: self.deaths_per_million,
+            },
+        })
+    }
 }
 
 impl RawHouseholdLifecycle {
     fn admit(self) -> Result<GameHouseholdLifecyclePolicy, Error> {
         if self
             .external_eligible_age_bps
-            .into_iter()
-            .map(u32::from)
-            .sum::<u32>()
-            != 10_000
+            .is_some_and(|mix| mix.into_iter().map(u32::from).sum::<u32>() != 10_000)
             || self.births_per_million_working_age_per_period > 1_000_000
             || self
                 .deaths_per_million_per_period
@@ -536,6 +561,7 @@ struct RawProfile {
     wage_fraction_bps: Option<u16>,
     price_scale_bps: u16,
     export_bps: Option<BTreeMap<String, u16>>,
+    lives: Option<RawLives>,
     function_weights_bps: Vec<u16>,
 }
 
@@ -564,7 +590,7 @@ struct RawHouseholdTime {
     ordinary_provisioning_hours_per_household: u64,
     collective_protected_hours_per_person: u64,
     collective_provisioning_hours_per_person: u64,
-    external_eligible_persons_bps: u16,
+    external_eligible_persons_bps: Option<u16>,
     unmet_hours_per_unit: BTreeMap<String, u64>,
 }
 
@@ -1532,7 +1558,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
     )?;
     let hours = (raw.period_days, raw.work_hours_per_person);
     let (time, surveys) = (raw.household_time, raw.unpaid_work);
-    let household_time = household_time(time, hours, &household_needs, surveys)?;
+    let household_time = household_time(time, hours, &household_needs, surveys, &counterparts)?;
     let markets = markets(
         &raw.markets,
         trades,
@@ -2083,6 +2109,7 @@ fn household_time(
     (period_days, work_hours): (u64, u64),
     needs: &[GameNeed],
     surveys: Option<RawUnpaidWork>,
+    counterparts: &BTreeMap<ForeignCounterpart, GameProfile>,
 ) -> Result<GameHouseholdTimePolicy, Error> {
     let maximum = period_days.checked_mul(24).ok_or(Error::Arithmetic)?;
     if raw.hours_per_eligible_person < work_hours
@@ -2095,7 +2122,9 @@ fn household_time(
         ]
         .into_iter()
         .any(|hours| !(1..=maximum).contains(&hours))
-        || !(1..=10_000).contains(&raw.external_eligible_persons_bps)
+        || raw
+            .external_eligible_persons_bps
+            .is_some_and(|bps| !(1..=10_000).contains(&bps))
         || raw.unmet_hours_per_unit.is_empty()
         || raw
             .unmet_hours_per_unit
@@ -2105,8 +2134,13 @@ fn household_time(
         return Err(Error::Profile("household time policy".to_owned()));
     }
     let free = maximum - raw.hours_per_eligible_person;
+    // A region with its own ages counts its own adults (ADR475), and any other the common share of its people.
+    let counted = |region| match counterparts.get(&region)?.lives.as_ref() {
+        Some(lives) => 10_000_u16.checked_sub(lives.ages_bps[0]),
+        None => raw.external_eligible_persons_bps,
+    };
     let unpaid_work = surveys
-        .map(|table| unpaid_work(table, period_days, raw.external_eligible_persons_bps, free))
+        .map(|table| unpaid_work(table, period_days, counted, free))
         .transpose()?;
     Ok(GameHouseholdTimePolicy {
         hours_per_eligible_person: raw.hours_per_eligible_person,
@@ -2187,9 +2221,9 @@ const AT_HOME: &str = "united_states";
 
 /// The surveys of unpaid work, in whole hours a period for each person the game counts as an adult (ADR461).
 ///
-/// Abroad the game counts `external_eligible_persons_bps` of the people as adults everywhere. A survey's hours are
-/// spread over those, so that a region's people together give the hours its own adults give. At home the counties'
-/// people aged 16 and over are counted as they are, so no share is written.
+/// Abroad the game counts the share `counted` of a region's people as adults. A survey's hours are spread over those,
+/// so that a region's people together give the hours its own adults give. At home the counties' people aged 16 and
+/// over are counted as they are, so no share is written.
 ///
 /// # Errors
 /// `Evidence` for a table that is not `Derived`; `Profile("unpaid_work")` for a place missing, twice or unknown, a
@@ -2197,7 +2231,7 @@ const AT_HOME: &str = "united_states";
 fn unpaid_work(
     raw: RawUnpaidWork,
     period_days: u64,
-    counted_bps: u16,
+    counted: impl Fn(ForeignCounterpart) -> Option<u16>,
     free: u64,
 ) -> Result<GameUnpaidWork, Error> {
     let refused = || Error::Profile("unpaid_work".to_owned());
@@ -2227,7 +2261,9 @@ fn unpaid_work(
             (AT_HOME, Some(_)) => return Err(refused()),
             (place, Some(adults @ 1..=10_000)) => {
                 let region = ForeignCounterpart::from_key(place).ok_or_else(refused)?;
-                abroad.insert(region, hours(adults, counted_bps)?).is_some()
+                abroad
+                    .insert(region, hours(adults, counted(region).ok_or_else(refused)?)?)
+                    .is_some()
             }
             _ => return Err(refused()),
         };
@@ -2280,6 +2316,14 @@ fn validate_globals(raw: &RawPolicy) -> Result<(), Error> {
         .any(|n| !(1..=16).contains(&n))
         || raw.resource_reserve_output_periods == 0
         || raw.missing_peer_weight_per_establishment == 0
+    {
+        return Err(Error::Shape);
+    }
+    // The ages abroad: one mix for every region under schema 7 and earlier, each region's own under 8.
+    if raw.household_time.external_eligible_persons_bps.is_some() == (raw.schema_version >= 8)
+        || raw.household_lifecycle.as_ref().is_some_and(|life| {
+            life.external_eligible_age_bps.is_some() == (raw.schema_version >= 8)
+        })
     {
         return Err(Error::Shape);
     }
@@ -2596,6 +2640,9 @@ fn profile(
         (TradeSet::Twelve, Some(rows)) => shares("export_bps", rows, goods, crossing)?,
         _ => return Err(Error::Shape),
     }
+    if raw.lives.is_some() != (trades == TradeSet::Twelve) {
+        return Err(Error::Shape);
+    }
     if !(1..=10_000).contains(&raw.participation_bps)
         || raw.opening_employment_bps > 10_000
         || raw.persons_per_household == 0
@@ -2621,6 +2668,7 @@ fn profile(
         wage,
         price_scale_bps: raw.price_scale_bps,
         export_bps: raw.export_bps,
+        lives: raw.lives.map(|lives| lives.admit(key)).transpose()?,
         function_weights_bps: raw.function_weights_bps,
     })
 }

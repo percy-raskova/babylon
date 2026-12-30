@@ -265,3 +265,54 @@ fn national_service_purchase_envelope_uses_the_next_resident_count() {
     assert_eq!(delivered.required_quantity, 8);
     assert_eq!(delivered.satisfied_quantity + delivered.unmet_quantity, 8);
 }
+
+/// ADR475: a principal with births of its own has them, a save keeps them, and the book's common rate still
+/// holds for everyone else.
+#[test]
+fn a_region_has_its_own_births_and_a_save_keeps_them() {
+    use babylon_material_circuit::{HouseholdLifecycleBook, HouseholdLifecycleRates, ResidentAges};
+    let (catalog, mut state) = time_service_opening(1);
+    let rates = |births| HouseholdLifecycleRates {
+        births_per_million_working_age_per_period: births,
+        deaths_per_million_per_period: [0; 4],
+    };
+    let ages = ResidentAges {
+        age_18_64: 4,
+        ..ResidentAges::default()
+    };
+    let mut life = HouseholdLifecycleBook::new(rates(0), vec![(crate::household(), ages)])
+        .expect("valid captured age exposure");
+    assert_eq!(life.rates_of(crate::household()), rates(0));
+    life.purchase_buffer_periods = Some(1);
+    life.own_rates.insert(crate::household(), rates(500_000));
+    assert_eq!(life.rates_of(crate::household()), rates(500_000));
+    let CircuitAccounting::Monetary(e) = &mut state.accounting else {
+        panic!("monetary")
+    };
+    let HouseholdTimeAccounting::Modeled(time) = &mut e.household_time else {
+        panic!("time")
+    };
+    time.lifecycle = Some(life);
+    let bytes = babylon_material_circuit::encode_material_circuit_state(&catalog, &state)
+        .expect("a state with a region's own births");
+    let restored = babylon_material_circuit::decode_material_circuit_state(&catalog, &bytes)
+        .expect("the same state");
+    assert_eq!(restored, state);
+    let next = babylon_material_circuit::advance_material_circuit(&catalog, &restored)
+        .expect("valid recurring economic close");
+    assert_eq!(next.household_lifecycle[0].births, 2);
+
+    let CircuitAccounting::Monetary(e) = &mut state.accounting else {
+        panic!("monetary")
+    };
+    let HouseholdTimeAccounting::Modeled(time) = &mut e.household_time else {
+        panic!("time")
+    };
+    let nobody = babylon_material_circuit::FinalDemandPrincipalId::from_bytes([250; 32]);
+    let life = time.lifecycle.as_mut().expect("the book above");
+    life.own_rates.insert(nobody, rates(1));
+    assert!(
+        babylon_material_circuit::encode_material_circuit_state(&catalog, &state).is_err(),
+        "births of people the book does not hold"
+    );
+}

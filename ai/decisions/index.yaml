@@ -80,7 +80,8 @@ meta:
   # stamps, ADR405 = goods go the way that costs least,
   # ADR470 = fuel by pipeline and to every place, ADR471 = what governments abroad pay and borrow,
   # ADR472 = when a public office cuts pay, ADR473 = nobody lives where nobody was counted (PER-405),
-  # ADR474 = no raise at a loss (PER-385), ADR476 = the workforce follows the people (PER-385).
+  # ADR474 = no raise at a loss (PER-385),
+  # ADR475 = each region abroad has its own births and deaths (PER-385), ADR476 = the workforce follows the people (PER-385).
   # ADR465 = the whole game on a computer with 16 GB of memory (mainline).
   # ADR450-459 = jails and prisons, claimed 2026-12-23.
   # ADR467 = the stored world writes each name once (mainline).
@@ -91,6 +92,11 @@ decisions:
     status: proposed
     date: '2026-12-30'
     file: ADR476_the_workforce_follows_the_people.yaml
+  ADR475_each_region_abroad_has_its_own_births_and_deaths:
+    title: Each region abroad has its own ages, births and deaths, from published figures
+    status: proposed
+    date: '2026-12-29'
+    file: ADR475_each_region_abroad_has_its_own_births_and_deaths.yaml
   ADR474_no_raise_at_a_loss:
     title: A business that is losing money holds its pay, even when it cannot fill its hours
     status: accepted

@@ -158,12 +158,17 @@ fn eligibility(
                 if key != HouseholdBudgetKey::PooledExternal && !owners_abroad {
                     return Err(NationalOpeningError::Identity);
                 }
-                let designed = u64::try_from(
-                    u128::from(household.persons)
-                        * u128::from(builder.policy.household_time.external_eligible_persons_bps)
-                        / 10_000,
-                )
-                .map_err(|_| NationalOpeningError::Arithmetic)?;
+                let share = match builder.policy.lives(household.location) {
+                    Some(lives) => 10_000 - lives.ages_bps[0],
+                    None => builder
+                        .policy
+                        .household_time
+                        .external_eligible_persons_bps
+                        .ok_or(NationalOpeningError::Policy)?,
+                };
+                let designed =
+                    u64::try_from(u128::from(household.persons) * u128::from(share) / 10_000)
+                        .map_err(|_| NationalOpeningError::Arithmetic)?;
                 designed.max(workforce)
             }
         }

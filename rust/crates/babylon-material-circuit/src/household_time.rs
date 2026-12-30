@@ -253,7 +253,7 @@ pub(crate) fn validate(catalog: &MaterialCatalog, state: &MaterialCircuitState) 
         return Err(MaterialCircuitError::HouseholdTimeInvariant);
     }
     if let Some(life) = &book.lifecycle {
-        life.rates.validate()?;
+        life.validate_rates()?;
         life.validate_workforce(&state.final_demand_principals)?;
         if life.positions.is_empty()
             || life.positions.len() > MAX_MATERIAL_CIRCUIT_ROWS

@@ -22,6 +22,42 @@ fn ages(c: &mut Cursor<'_>) -> Result<ResidentAges> {
         c.u64()?,
     ]))
 }
+fn append_rates(out: &mut Vec<u8>, rates: HouseholdLifecycleRates) {
+    out.extend_from_slice(
+        &rates
+            .births_per_million_working_age_per_period
+            .to_be_bytes(),
+    );
+    for r in rates.deaths_per_million_per_period {
+        out.extend_from_slice(&r.to_be_bytes());
+    }
+}
+fn rates(c: &mut Cursor<'_>) -> Result<HouseholdLifecycleRates> {
+    let rates = HouseholdLifecycleRates {
+        births_per_million_working_age_per_period: c.u32()?,
+        deaths_per_million_per_period: [c.u32()?, c.u32()?, c.u32()?, c.u32()?],
+    };
+    rates.validate()?;
+    Ok(rates)
+}
+/// The accounts of a region with its own births and deaths (ADR475).
+fn append_own_rates(out: &mut Vec<u8>, book: &HouseholdLifecycleBook) -> Result<()> {
+    let rows: Vec<_> = book.own_rates.iter().collect();
+    super::append_rows(out, &rows, |buf, (id, rates)| {
+        buf.extend_from_slice(&id.as_bytes());
+        append_rates(buf, **rates);
+    })
+}
+fn own_rates(c: &mut Cursor<'_>) -> Result<Vec<(FinalDemandPrincipalId, HouseholdLifecycleRates)>> {
+    let rows = super::decode_rows(c, |c| {
+        Ok((FinalDemandPrincipalId::from_bytes(c.array()?), rates(c)?))
+    })?;
+    super::accounting::ordered_rows(&rows, |row| row.0)?;
+    if rows.is_empty() {
+        return Err(MaterialCircuitError::WireEnum);
+    }
+    Ok(rows)
+}
 /// The places whose workforce follows their people, and the accounts it is counted by (ADR476).
 fn append_workforce(out: &mut Vec<u8>, workforce: &Workforce) -> Result<()> {
     let places: Vec<_> = workforce.places.iter().collect();
@@ -71,32 +107,33 @@ fn workforce(c: &mut Cursor<'_>) -> Result<Workforce> {
     })
 }
 /// What the book says beside its positions, one bit each: the periods of current need that an envelope of purchases
-/// holds (without them it is fixed), and the places whose workforce follows their people.
+/// holds (without them it is fixed), the places whose workforce follows their people, and the accounts with births and
+/// deaths of their own.
 const PERIODS: u8 = 1;
 const WORKFORCE: u8 = 2;
+const OWN_RATES: u8 = 4;
 
 pub(super) fn append(out: &mut Vec<u8>, book: &HouseholdLifecycleBook) -> Result<()> {
-    book.rates.validate()?;
+    book.validate_rates()?;
     let length_offset = out.len();
     out.extend_from_slice(&[0; 4]);
     let payload = out.len();
-    out.extend_from_slice(
-        &book
-            .rates
-            .births_per_million_working_age_per_period
-            .to_be_bytes(),
-    );
-    for r in book.rates.deaths_per_million_per_period {
-        out.extend_from_slice(&r.to_be_bytes());
-    }
+    append_rates(out, book.rates);
     let periods = book.purchase_buffer_periods;
     let said = |bit, says| if says { bit } else { 0 };
-    out.push(said(PERIODS, periods.is_some()) | said(WORKFORCE, !book.workforce.is_empty()));
+    out.push(
+        said(PERIODS, periods.is_some())
+            | said(WORKFORCE, !book.workforce.is_empty())
+            | said(OWN_RATES, !book.own_rates.is_empty()),
+    );
     if let Some(periods) = periods {
         out.extend_from_slice(&periods.to_be_bytes());
     }
     if !book.workforce.is_empty() {
         append_workforce(out, &book.workforce)?;
+    }
+    if !book.own_rates.is_empty() {
+        append_own_rates(out, book)?;
     }
     super::append_rows(out, &book.positions, |buf, p| {
         buf.extend_from_slice(&p.principal_id.as_bytes());
@@ -126,13 +163,9 @@ pub(super) fn decode(source: &mut Cursor<'_>) -> Result<HouseholdLifecycleBook> 
     let size = usize::try_from(source.u32()?).map_err(|_| MaterialCircuitError::WireLimit)?;
     let mut payload = Cursor::new(source.take(size)?);
     let c = &mut payload;
-    let rates = HouseholdLifecycleRates {
-        births_per_million_working_age_per_period: c.u32()?,
-        deaths_per_million_per_period: [c.u32()?, c.u32()?, c.u32()?, c.u32()?],
-    };
-    rates.validate()?;
+    let common = rates(c)?;
     let says = c.u8()?;
-    if says & !(PERIODS | WORKFORCE) != 0 {
+    if says & !(PERIODS | WORKFORCE | OWN_RATES) != 0 {
         return Err(MaterialCircuitError::WireEnum);
     }
     let purchase_buffer_periods = (says & PERIODS != 0).then(|| c.u64()).transpose()?;
@@ -140,6 +173,11 @@ pub(super) fn decode(source: &mut Cursor<'_>) -> Result<HouseholdLifecycleBook> 
         Workforce::default()
     } else {
         workforce(c)?
+    };
+    let own = if says & OWN_RATES == 0 {
+        Vec::new()
+    } else {
+        own_rates(c)?
     };
     let positions = super::decode_rows(c, |c| {
         let principal_id = FinalDemandPrincipalId::from_bytes(c.array()?);
@@ -169,10 +207,13 @@ pub(super) fn decode(source: &mut Cursor<'_>) -> Result<HouseholdLifecycleBook> 
     })?;
     payload.finish()?;
     super::accounting::ordered_rows(&positions, |r| r.principal_id)?;
-    Ok(HouseholdLifecycleBook {
-        rates,
+    let book = HouseholdLifecycleBook {
+        rates: common,
+        own_rates: own.into_iter().collect(),
         purchase_buffer_periods,
         positions,
         workforce,
-    })
+    };
+    book.validate_rates()?;
+    Ok(book)
 }

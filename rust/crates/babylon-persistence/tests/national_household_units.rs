@@ -5302,10 +5302,16 @@ fn a_table_that_does_not_fit_the_opening_is_refused() {
 /// all 457 accounts together are the same to the micro, and so is every other part of the opening. Commit e940736b7,
 /// just before, still gives the digest that stood here.
 /// People who live in one region and work in another, and one set of books for each region (ADR550), then moved both.
+/// Each region's own published births, deaths and ages (ADR475) then moved both. Both openings were written out and
+/// compared line by line. The state differs in the country's rates, in the 17 rates of the regions abroad and US
+/// territories, and in the ages of those 17 populations. The catalog differs in the adults who share the unpaid work of
+/// those 17, and in the ids of the two aid mandates, which are made from the settings file's hash, so the two change
+/// places. Nothing else moved: staffing is the same to the byte. The commit before still gives the digests that
+/// stood here.
 const DEALT_OPENING_CATALOG_DIGEST: &str =
-    "ec80b0fa1c478222186146c2465fb7e1e6d22c5db3f78a86d82a5bfa00760bbe";
+    "eef6bebfaeb5ceac9a64bff15a036449f16df7232794cc6f2a535aaa7fcfbae5";
 const DEALT_OPENING_FOUNDATION_DIGEST: &str =
-    "71236ca4b35f16f274273dbe2f8407e629e71f6b79cff60720afa33f1cb95da9";
+    "8363fd5b57705133dc5d7ec7e9294619b1ac0eea0731cb725ed3485f8d575bca";
 
 /// Task 13, step 1: a side file with no demand row compiles every byte of Task 12's opening, catalog and state.
 #[test]

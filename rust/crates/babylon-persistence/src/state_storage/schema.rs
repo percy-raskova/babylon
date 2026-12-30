@@ -370,8 +370,9 @@ fn lifecycle_section(outer: &mut Cursor<'_>) -> Result<(), StorageError> {
     let mut body = Cursor::new(outer.take(size)?);
     body.take(5 * 4)?; // Birth and four death rates
 
-    // One bit each: the purchase periods, and the places whose workforce follows their people.
-    let says = body.tag(&[0, 1, 2, 3])?;
+    // One bit each: the purchase periods, the places whose workforce follows their people, and the accounts with
+    // births and deaths of their own.
+    let says = body.tag(&[0, 1, 2, 3, 4, 5, 6, 7])?;
     if says & 1 != 0 {
         body.take(8)?;
     }
@@ -389,6 +390,11 @@ fn lifecycle_section(outer: &mut Cursor<'_>) -> Result<(), StorageError> {
         // Principal, place, workforce and adults, and both before the last close.
         let accounts = some(&mut body)?;
         body.take(accounts * (32 + 6 + 4 * 8))?;
+    }
+    if says & 4 != 0 {
+        // Principal, birth and four death rates.
+        let accounts = some(&mut body)?;
+        body.take(accounts * (32 + 5 * 4))?;
     }
     let count = some(&mut body)?;
     for _ in 0..count {
@@ -619,10 +625,10 @@ mod lifecycle_tests {
         ));
     }
 
-    /// ADR476: two places and three accounts whose workforce follows their people, with the purchase periods and
-    /// without them. A byte that names no row is refused.
+    /// ADR476 and ADR475: two places and three accounts whose workforce follows their people, and two accounts with
+    /// births and deaths of their own, with the purchase periods and without them. A byte that names no row is refused.
     #[test]
-    fn lifecycle_storage_walks_the_places_whose_workforce_follows_their_people() {
+    fn lifecycle_storage_walks_the_places_and_the_rates_beside_the_positions() {
         let periods = 2_u64.to_be_bytes();
         let rows = |count: u32, width: usize| {
             let count_bytes = count.to_be_bytes().to_vec();
@@ -632,6 +638,9 @@ mod lifecycle_tests {
         let workforce = [rows(2, 22), rows(3, 70)].concat();
         walks_whole(&section(&[&[2_u8][..], &workforce].concat()).0);
         walks_whole(&section(&[&[3_u8][..], &periods, &workforce].concat()).0);
+        let own_rates = rows(2, 52);
+        walks_whole(&section(&[&[4_u8][..], &own_rates].concat()).0);
+        walks_whole(&section(&[&[7_u8][..], &periods, &workforce, &own_rates].concat()).0);
         let nobody = section(&[&[2_u8][..], &rows(2, 22), &rows(0, 70)].concat()).0;
         assert!(matches!(
             super::lifecycle_section(&mut Cursor::new(&frame(nobody.len(), &nobody))),

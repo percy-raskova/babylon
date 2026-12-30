@@ -1,12 +1,12 @@
 {
   "contract": "CountyIndustriesV1",
   "issue": "PER-405",
-  "note": "The industries a county page names, each within one of the game's trades, or with most of its jobs there (smelters and copper mills are the copper trade, the other works beside them manufacturing). Data centers and hosting offices are one code in the source: no public count tells the halls from the offices. 'lines' marks the ones that carry power, gas and water: a page lists them after the mines, mills and plants.",
+  "note": "The industries a county page names, each within one of the game's trades, or with most of its jobs there (smelters and copper mills are the copper trade, the other works beside them manufacturing; steel mills are the steel trade, the foundries beside them manufacturing). Data centers and hosting offices are one code in the source: no public count tells the halls from the offices. 'lines' marks the ones that carry power, gas and water: a page lists them after the mines, mills and plants.",
   "industries": [
     {
       "key": "iron_mines",
       "label": "Iron mines",
-      "trade": "extraction",
+      "trade": "iron_ore",
       "naics": [
         "212210"
       ]
@@ -108,7 +108,7 @@
     {
       "key": "steel_mills",
       "label": "Steel mills and foundries",
-      "trade": "manufacturing",
+      "trade": "steel",
       "naics": [
         "3311",
         "3312",
@@ -200,7 +200,7 @@
     {
       "key": "car_plants",
       "label": "Car and truck plants",
-      "trade": "consumer_goods",
+      "trade": "cars",
       "naics": [
         "3361"
       ]
@@ -208,7 +208,7 @@
     {
       "key": "car_parts",
       "label": "Car parts and bodies",
-      "trade": "consumer_goods",
+      "trade": "cars",
       "naics": [
         "3362",
         "3363"

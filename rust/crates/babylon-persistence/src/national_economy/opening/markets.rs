@@ -1977,13 +1977,13 @@ mod foreign_share_controls {
         let policy = NationalGamePolicy::parse(FIXTURE).expect("the text admits");
         assert_eq!(
             foreign_share_bps(&policy, wayne(), "business_services"),
-            Ok(358)
+            Ok(357)
         );
         assert_eq!(
             foreign_share_bps(&policy, canada, "business_services"),
-            Ok(1_486)
+            Ok(1_690)
         );
-        assert_eq!(foreign_share_bps(&policy, wayne(), "food"), Ok(1_187));
+        assert_eq!(foreign_share_bps(&policy, wayne(), "food"), Ok(1_194));
         let fixture = NationalGamePolicy::parse(&uncrossed_text()).expect("the text admits");
         assert_eq!(
             foreign_share_bps(&fixture, wayne(), "business_services"),

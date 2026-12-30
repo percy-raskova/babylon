@@ -1,17 +1,53 @@
 {
   "artifact": {
-    "bytes": 7507,
+    "bytes": 18331,
     "path": "src/babylon/data/reference/economy/national_carved_industries_2024.csv.gz",
-    "rows": 755,
-    "sha256": "a53bfc9022e0967194178303c492ac8f94b1fa587e0ed84760f799ec91a8886a"
+    "rows": 2030,
+    "sha256": "b2cb745a647b20be140ffe3a35b63ce40d6712997a785ca5a3facba4f016fdb7"
   },
   "contract": "NationalCarvedIndustries2024V1",
   "coverage": {
+    "212210": {
+      "counties": 30,
+      "jobs_in_counties_where_the_wider_code_is_published": 3652,
+      "workplaces": 40,
+      "workplaces_with_no_jobs_figure": 10
+    },
     "212230": {
       "counties": 52,
       "jobs_in_counties_where_the_wider_code_is_published": 5646,
       "workplaces": 94,
       "workplaces_with_no_jobs_figure": 31
+    },
+    "212390": {
+      "counties": 1,
+      "jobs_in_counties_where_the_wider_code_is_published": 33,
+      "workplaces": 2,
+      "workplaces_with_no_jobs_figure": 0
+    },
+    "331110": {
+      "counties": 436,
+      "jobs_in_counties_where_the_wider_code_is_published": 55638,
+      "workplaces": 903,
+      "workplaces_with_no_jobs_figure": 294
+    },
+    "331210": {
+      "counties": 324,
+      "jobs_in_counties_where_the_wider_code_is_published": 20710,
+      "workplaces": 539,
+      "workplaces_with_no_jobs_figure": 210
+    },
+    "331221": {
+      "counties": 281,
+      "jobs_in_counties_where_the_wider_code_is_published": 16255,
+      "workplaces": 452,
+      "workplaces_with_no_jobs_figure": 129
+    },
+    "331222": {
+      "counties": 159,
+      "jobs_in_counties_where_the_wider_code_is_published": 8134,
+      "workplaces": 229,
+      "workplaces_with_no_jobs_figure": 66
     },
     "331410": {
       "counties": 97,
@@ -21,9 +57,15 @@
     },
     "331420": {
       "counties": 188,
-      "jobs_in_counties_where_the_wider_code_is_published": 12927,
+      "jobs_in_counties_where_the_wider_code_is_published": 12933,
       "workplaces": 298,
       "workplaces_with_no_jobs_figure": 104
+    },
+    "331492": {
+      "counties": 1,
+      "jobs_in_counties_where_the_wider_code_is_published": 0,
+      "workplaces": 1,
+      "workplaces_with_no_jobs_figure": 1
     },
     "334413": {
       "counties": 394,
@@ -42,7 +84,7 @@
   "sources": {
     "function_mapping": {
       "path": "contracts/national_qcew_function_mapping_v3.json",
-      "sha256": "1edd4cc605fcbb1849b2f4dc91c1b34d57fa553a7a709e9155a8e633b9d002e1"
+      "sha256": "d1675e362dc041ebda61b3ac17e52bc46b52daadb83945d5a757d934eb1c4782"
     },
     "release": {
       "files": {

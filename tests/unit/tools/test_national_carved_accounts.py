@@ -34,7 +34,7 @@ ENTRY = json.loads(carved.CARVING.read_bytes())["carved"]["copper"]
 
 def test_no_trade_pays_more_or_less_for_what_it_uses() -> None:
     buyers = {c for b, _, c in BEFORE if b == "use"}
-    makers = {"extraction", "manufacturing", "capital_goods"}
+    makers = {"extraction", "manufacturing", "capital_goods", "consumer_goods"}
     for buyer in sorted(buyers - makers):
         old = sum(v for (b, _, c), v in BEFORE.items() if b == "use" and c == buyer)
         new = sum(v for (b, _, c), v in AFTER.items() if b == "use" and c == buyer)
@@ -42,7 +42,8 @@ def test_no_trade_pays_more_or_less_for_what_it_uses() -> None:
 
 
 def test_every_other_products_sales_stay() -> None:
-    for product in sorted({r for b, r, _ in BEFORE if b == "use"} - {"manufacturing", "capital_goods"}):
+    carved_from = {"extraction", "manufacturing", "capital_goods", "consumer_goods"}
+    for product in sorted({r for b, r, _ in BEFORE if b == "use"} - carved_from):
         old = sum(v for (b, r, _), v in BEFORE.items() if b == "use" and r == product)
         new = sum(v for (b, r, _), v in AFTER.items() if b == "use" and r == product)
         assert old == new, product
@@ -75,3 +76,69 @@ def test_the_committed_table_is_what_the_tool_writes(tmp_path: Path) -> None:
     out = tmp_path / "accounts.csv.gz"
     carved.build(artifact_out=out, metadata_out=tmp_path / "accounts.metadata.json")
     assert out.read_bytes() == carved.ARTIFACT_OUT.read_bytes()
+
+
+def test_iron_ore_is_the_surveys_own_tonnes_and_price() -> None:
+    ore = json.loads(carved.CARVING.read_bytes())["carved"]["iron_ore"]
+    sales, imports, exports = carved.quantities(ore)
+    assert (imports, exports) == (3_100 * 1001 // 10, 10_500 * 1001 // 10)
+    assert sales == 44_200 * 1001 // 10 + imports - exports
+    # Every ton used at home goes to steel.
+    used = {c: v for (b, r, c), v in AFTER.items() if b == "use" and r == "iron_ore" and v}
+    assert set(used) == {"steel", "exports"}
+
+
+def test_steel_grows_by_tonnes_and_price() -> None:
+    steel = json.loads(carved.CARVING.read_bytes())["carved"]["steel"]
+    _, imports, exports = carved.quantities(steel)
+    # 37,400 of mill products came in, 7,442 of them to the mills themselves.
+    grown = Fraction(29_958_000) * Fraction(262, 346) * Fraction(2910, 1874)
+    assert imports == carved.half_up(grown)
+    assert exports == carved.half_up(Fraction(12_251_000 * 80 * 2910, 95 * 1874))
+
+
+def test_only_households_and_buyers_abroad_take_cars() -> None:
+    used = {c for (b, r, c), v in AFTER.items() if b == "use" and r == "cars" and v}
+    assert used == {"households", "exports"}
+    needs = {r for (b, r, c), v in AFTER.items() if b == "use" and c == "cars" and v}
+    assert {"steel", "copper", "chips"} <= needs
+
+
+def test_the_mills_scrap_comes_from_metal_shops() -> None:
+    steel = json.loads(carved.CARVING.read_bytes())["carved"]["steel"]
+    made = Fraction(
+        AFTER[("supply", "steel", "commodity_output")], carved.outside_output(steel) * 1000
+    )
+    bought = sum(
+        carved.half_up(m["inputs"]["manufacturing"] * 1000 * made)
+        + carved.half_up(m["scrap"]["manufacturing"] * 1000 * made)
+        for m in steel["makers"].values()
+    )
+    assert AFTER[("use", "manufacturing", "steel")] == bought
+
+
+def test_lithium_goes_to_car_plants_and_cobalt_to_machine_makers() -> None:
+    entries = json.loads(carved.CARVING.read_bytes())["carved"]
+    # Tonnes of carbonate at 11.8 thousand dollars; 5.323 of them hold one of lithium.
+    net = Fraction(3_020 - 1_690) * Fraction(5_323, 1_000)
+    flows = entries["lithium"]["flows_2024_usd_thousands"]
+    assert flows == {
+        "output": 6_500 * 118 // 10,
+        "imports": carved.half_up(net * Fraction(118, 10)),
+        "exports": 0,
+    }
+    # The Survey withholds the works' output and says that more than half of what is used comes from abroad.
+    assert Fraction(1, 2) < Fraction(flows["imports"], flows["imports"] + flows["output"])
+    for metal, buyer in (("lithium", "cars"), ("cobalt", "capital_goods")):
+        used = {c for (b, r, c), v in AFTER.items() if b == "use" and r == metal and v}
+        assert used == {buyer}
+
+
+def test_a_metal_sold_among_another_trades_goods_leaves_that_trades_row() -> None:
+    # Lithium carbonate is counted with chemicals; the works' own purchases and people leave extraction.
+    sold = ("supply", "manufacturing", "imports")
+    rest = sum(
+        AFTER[("supply", trade, "imports")] for trade in ("lithium", "cobalt", "copper", "steel")
+    )
+    assert BEFORE[sold] - AFTER[sold] == rest
+    assert AFTER[("jobs", "lithium", "jobs")] == 33

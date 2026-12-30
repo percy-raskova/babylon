@@ -2572,22 +2572,22 @@ fn the_twelve_trades_sizes() {
     assert_eq!(sizes.places_with_households, 187);
     assert_eq!(
         sizes.workplaces_by_scope,
-        BTreeMap::from([("dependency", 70), ("domestic", 5302), ("foreign", 168)])
+        BTreeMap::from([("dependency", 95), ("domestic", 5619), ("foreign", 228)])
     );
     assert_eq!(
         sizes.household_accounts_by_scope,
         BTreeMap::from([("dependency", 5), ("domestic", 1126), ("foreign", 12)])
     );
-    assert_eq!(sizes.pools, 5540);
-    assert_eq!(sizes.members, 45943);
-    assert_eq!(sizes.employment_terms, 45943);
-    assert_eq!(sizes.member_labor_rows, 45943);
-    assert_eq!(sizes.offers_goods, 3188);
+    assert_eq!(sizes.pools, 5942);
+    assert_eq!(sizes.members, 48698);
+    assert_eq!(sizes.employment_terms, 48698);
+    assert_eq!(sizes.member_labor_rows, 48698);
+    assert_eq!(sizes.offers_goods, 4192);
     assert_eq!(sizes.offers_services, 3556);
-    assert_eq!(sizes.market_rows_at_most, 9932);
-    assert_eq!(sizes.members_outside_their_place, 30416);
-    assert_eq!(sizes.seeker_rows, 32048);
-    assert_eq!(sizes.members_with_seekers, 62464);
+    assert_eq!(sizes.market_rows_at_most, 11940);
+    assert_eq!(sizes.members_outside_their_place, 32168);
+    assert_eq!(sizes.seeker_rows, 34039);
+    assert_eq!(sizes.members_with_seekers, 66207);
 }
 
 /// The twelve trades open on the bench: the baseline closes one period under the scenario's own policy,
@@ -2682,7 +2682,7 @@ fn the_opening_names_every_band() {
     );
     // Wayne's average hourly pay by band, in millionths of a dollar: the wage bill over the band's waged
     // persons and hours a person, rounded down.
-    assert_eq!((owners, forty, half), (51_941_938, 43_985_489, 28_104_470));
+    assert_eq!((owners, forty, half), (51_962_116, 43_981_542, 28_104_521));
     assert!(
         owners >= forty,
         "owners {owners} under the better-paid forty {forty}"
@@ -3905,8 +3905,8 @@ fn a_buyer_at_home_has_ways_to_its_nearest_makers() {
     );
     assert_eq!(
         buyers.len(),
-        6,
-        "materials, resources, food, consumer goods, copper and chips"
+        11,
+        "materials, resources, food, consumer goods, cars and the six goods of one material"
     );
     assert!(of_shops > 1_700, "{of_shops} goods of shops");
     assert!(full * 100 > count(&buyers) * 95, "{full} have eight makers");
@@ -4360,7 +4360,7 @@ fn the_setting_writes_the_seekers_the_bench_makes() {
         .map(|pool| pool.members.len())
         .sum();
     println!("SEEKERS members without {without}, with {with}");
-    assert_eq!((without, with), (45_943, 62_464));
+    assert_eq!((without, with), (48_698, 66_207));
     assert_eq!(members_of(own.members()), with);
     assert_eq!(
         adjusted.employment.len(),
@@ -5098,8 +5098,8 @@ fn with_table(table: &str) -> Result<CapturedEconomicCatalog, String> {
         .map_err(|error| format!("{error:?}"))
 }
 
-/// The twelve trades' recipe ids run from 1 to this; a template above it is a paced site's own.
-const TRADES: u16 = 12;
+/// The trades' recipe ids run from 1 to this; a template above it is a paced site's own.
+const TRADES: u16 = 19;
 
 /// Task 13: the country compiled with a table made up from its own opening. The opening compiles and validates,
 /// every key's weights sum to 1,000,000,000,000, every reach row equals the engine's `seller_reach` (at the
@@ -5304,9 +5304,9 @@ fn a_table_that_does_not_fit_the_opening_is_refused() {
 /// Copper and then chips as trades of their own (D261229-copper-is-a-trade-of-its-own,
 /// D261229-chips-are-a-trade-of-their-own) then moved both.
 const DEALT_OPENING_CATALOG_DIGEST: &str =
-    "5b2fac6fae40e08be052bdd6c7f60f59c496d634262ef1e4ee1bc20848429a52";
+    "d87657cc17eeb1f1420967588b421d0871e615f5721157753353fe1a9b60991a";
 const DEALT_OPENING_FOUNDATION_DIGEST: &str =
-    "a6bf2c0724c79155a54ef1d993ef674817178331f73fc14a18b949a16851e22b";
+    "7523d0309e767f4949514ca301ecc5a69b9107958bcf38b79ff94dab2350d27e";
 
 /// Task 13, step 1: a side file with no demand row compiles every byte of Task 12's opening, catalog and state.
 #[test]
@@ -5490,11 +5490,11 @@ fn a_cash_table_that_does_not_fit_the_opening_is_refused_by_name() {
 
 /// The sha256 of the committed side file's text, as the census pins its text (`national_opening_census.rs`). The
 /// recorder writes the file; record it again, and this pin with it, whenever the numbers change.
-const DEMAND_TEXT_SHA256: &str = "0291776ae50befd117470d27b6efaacba0f897ac1575f79ab6ac487ad604bb34";
+const DEMAND_TEXT_SHA256: &str = "5f494447be120c65aa12d0e6d8e95039f94505d9005616eb2a24e208532ca413";
 
 /// The sha256 of the game's own side file's text, pinned as the rebuilt country's is.
 const GAME_DEMAND_TEXT_SHA256: &str =
-    "c166ed34053ddeddb2e1ce6e48a04d463942c0faa24ab3165a5c168815be9196";
+    "99122ae4ef595a242e4549739da8d0587340d5dc5976d73e73fb2e85274f6f86";
 
 /// The side file of the country a new national game plays (ADR373).
 const OPENING_GAME: &[u8] =
@@ -5822,7 +5822,7 @@ fn cash_rows_of(
 /// compiles the switch alone. Round `k` compiles the mean of the tables so far and the mean of the money each
 /// household opened with and was paid at the last close; a round is still when the counties' totals of each product
 /// and the counties' households' money, and those of the places abroad, move less than 5,000 parts in a million. It
-/// rests after two still rounds in a row, at most 40 rounds after the first, and writes the second still round's
+/// rests after two still rounds in a row, at most 80 rounds after the first, and writes the second still round's
 /// text. Run it once, by name, in the background.
 #[test]
 #[ignore = "writes content/scenarios/national-rebuilt/opening-custom.toml; run once, by name"]

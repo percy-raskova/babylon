@@ -228,8 +228,8 @@ def test_the_committed_pay_table() -> None:
     # Carving a trade out of another moves jobs and pay between them and adds none: the twelve trades' own totals.
     assert abs(sum(int(r[3]) for r in rows) - 148_902_211) < 20
     assert abs(sum(int(r[4]) for r in rows) - 11_046_012_000_000) < 1_000_000
-    (wayne,) = [r for r in rows if r[:3] == [COUNTY, "consumer_goods", "5"]]
-    assert int(wayne[3]) >= 53_000
+    (wayne,) = [r for r in rows if r[:3] == [COUNTY, "cars", "5"]]
+    assert int(wayne[3]) >= 50_000
     assert wayne[6] == "county"
 
     metadata = json.loads(meta_path.read_text())

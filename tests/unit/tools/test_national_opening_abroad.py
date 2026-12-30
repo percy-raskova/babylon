@@ -333,7 +333,9 @@ def test_the_weights_follow_the_policy_order() -> None:
     assert sorted(r.TRADES) == [
         "business_services",
         "capital_goods",
+        "cars",
         "chips",
+        "cobalt",
         "construction_housing",
         "consumer_goods",
         "copper",
@@ -342,9 +344,12 @@ def test_the_weights_follow_the_policy_order() -> None:
         "extraction",
         "food",
         "household_services",
+        "iron_ore",
         "leisure_hospitality",
+        "lithium",
         "manufacturing",
         "public_provisioning",
+        "steel",
     ]
 
 

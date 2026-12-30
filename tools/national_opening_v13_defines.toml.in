@@ -1,4 +1,4 @@
-# THE REBUILT NATIONAL OPENING. Schema 8: twelve trades and copper, observed wages, three earning accounts in
+# THE REBUILT NATIONAL OPENING. Schema 8: twelve trades and those of one material, observed wages, three earning accounts in
 # every place. It is written by tools/make_national_opening_numbers.py from the accounts table, the pay
 # table and the census of the twelve-trade opening, and is counted on the country bench. It is not yet
 # played by the game's own turn: the shipped scenario is content/scenarios/national/defines.toml.
@@ -46,6 +46,23 @@ copper = { canada = 1951, latin_america_caribbean = 7154, mexico = 539, sub_saha
 # 10.4), West Asia 6.3 (Israel), European Union 6.0, Mexico 3.4, China 3.2, Japan 3.0, India 2.0, Latin America 1.7. The 0.9
 # of every other region are spread over these.
 chips = { china = 325, european_union = 601, india = 204, japan = 305, latin_america_caribbean = 168, mexico = 343, remaining_asia_pacific = 7421, west_asia_north_africa = 633 }
+# Iron ore: import sources of 2021 to 2024 (U.S. Geological Survey, Mineral Commodity Summaries 2026): Brazil 58 and Chile 4,
+# Canada 21, Sweden 10. The 7 of all others are spread over these.
+iron_ore = { canada = 2258, european_union = 1075, latin_america_caribbean = 6667 }
+# Steel: the customs table of 2024 again, code 14100, mill products: Canada 24.2, European Union 21.0, rest of Asia and the
+# Pacific 17.4 (South Korea 7.1), Latin America 15.0 (Brazil 11.8), Mexico 10.7, Japan 4.4, West Asia 2.7, the rest of Europe
+# 1.8, China 1.3. The 1.5 of every other region are spread over these.
+steel = { canada = 2461, china = 127, european_union = 2134, japan = 448, latin_america_caribbean = 1524, mexico = 1083, remaining_asia_pacific = 1765, remaining_europe = 184, west_asia_north_africa = 274 }
+# Lithium: import sources of 2021 to 2024 (the same Survey): Chile 54, Argentina 43. The 3 of all others go with them.
+lithium = { latin_america_caribbean = 10000 }
+# Cobalt: metal, oxides and salts, imports of 2023 by country (Minerals Yearbook 2023, Cobalt): of 9,500 tonnes Norway 2,380,
+# Canada 1,680, Japan 1,680, Finland 1,470, Madagascar 925, Morocco 222. It is mined in Congo and comes here refined. The
+# 1,143 of all others are spread over these.
+cobalt = { canada = 2010, european_union = 1759, japan = 2010, remaining_europe = 2848, sub_saharan_africa = 1107, west_asia_north_africa = 266 }
+# Cars: codes 30000 and 30100, cars, trucks and buses: Mexico 35.7, European Union 16.6, Japan 14.7, rest of Asia and the
+# Pacific 13.7 (South Korea), Canada 13.5, the rest of Europe 3.5, China 1.4. The 0.9 of every other region are spread over
+# these. Parts are not read: the car plants' trade with one another is left out of the accounts.
+cars = { canada = 1363, china = 138, european_union = 1672, japan = 1486, mexico = 3598, remaining_asia_pacific = 1386, remaining_europe = 357 }
 
 [financial]
 #@builder financial
@@ -93,15 +110,24 @@ business_services = { asset_class = "57.0", class_life_years = 9 }
 capital_goods = { asset_class = "35.0", class_life_years = 10 }
 # 15.0 Construction. Real estate (NAICS 531) has no class of its own.
 construction_housing = { asset_class = "15.0", class_life_years = 6 }
-# 37.11 Manufacture of Motor Vehicles, the trade's largest part (NAICS 3361-3363). 39.0 Athletic, Jewelry
-# and Other Goods and 24.4 Wood Products and Furniture are also 12 and 10 years.
-consumer_goods = { asset_class = "37.11", class_life_years = 12 }
+# 39.0 Manufacture of Athletic, Jewelry, and Other Goods. 24.4 Wood Products and Furniture is 10 years.
+consumer_goods = { asset_class = "39.0", class_life_years = 12 }
+# 37.11 Manufacture of Motor Vehicles.
+cars = { asset_class = "37.11", class_life_years = 12 }
 # 33.2 Manufacture of Primary Nonferrous Metals: smelters and mills, four in five of the trade's jobs. Mining (10.0) is
 # 10 years.
 copper = { asset_class = "33.2", class_life_years = 14 }
 # 36.0 Manufacture of Electronic Components, Products, and Systems. The machines that make the chips themselves (36.1)
 # are 5 years.
 chips = { asset_class = "36.0", class_life_years = 6 }
+# 10.0 Mining.
+iron_ore = { asset_class = "10.0", class_life_years = 10 }
+# 33.4 Manufacture of Primary Steel Mill Products.
+steel = { asset_class = "33.4", class_life_years = 15 }
+# 10.0 Mining: brine wells, ponds and the plant beside them.
+lithium = { asset_class = "10.0", class_life_years = 10 }
+# 33.2 Manufacture of Primary Nonferrous Metals.
+cobalt = { asset_class = "33.2", class_life_years = 14 }
 # 49.12 Electric Utility Steam Production Plant. Transmission and distribution (49.14) is 30 years, gas
 # distribution (49.21) 35, combustion turbines (49.15) 20 and petroleum refining (13.3) 16.
 energy_utilities = { asset_class = "49.12", class_life_years = 28 }
@@ -147,6 +173,16 @@ public_provisioning = { asset_class = "00.11", class_life_years = 10 }
 #@cargo copper | general
 #@fact chips | Chips | chip bundle | 10 | 120000000
 #@cargo chips | general
+#@fact iron_ore | Iron ore | iron ore bundle | 1200000 | 120000000
+#@cargo iron_ore | dry_bulk
+#@fact steel | Steel | steel bundle | 62000 | 120000000
+#@cargo steel | general
+#@fact lithium | Lithium | lithium bundle | 10000 | 120000000
+#@cargo lithium | general
+#@fact cobalt | Cobalt | cobalt bundle | 3200 | 120000000
+#@cargo cobalt | general
+#@fact cars | Cars | car bundle | 9000 | 240000000
+#@cargo cars | general
 #@fact resource_deposit | Finite extractable reserve | feedstock bundle | 10000 | 0
 
 #@builder commodities
@@ -158,9 +194,9 @@ public_provisioning = { asset_class = "00.11", class_life_years = 10 }
 #@builder household_wants
 
 # Counterpart shares are game allocations, not measured class or sector shares.
-# Function order (Ord of the trades): business, capital, chips, housing, consumer
-# goods, copper, distribution, energy, extraction, food, household services, leisure,
-# manufacturing, public. Membership lives separately.
+# Function order (Ord of the trades): business, capital, cars, chips, cobalt, housing,
+# consumer goods, copper, distribution, energy, extraction, food, household services, iron
+# ore, leisure, lithium, manufacturing, public, steel. Membership lives separately.
 
 [counterpart."canada"]
 participation_bps = 4500

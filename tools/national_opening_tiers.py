@@ -46,7 +46,7 @@ TIER_ONE_DAYS: Final = 28  # tier 1 holds 28 of each need: a day's of it for a p
 MAX_STEPS: Final = 60
 MAX_HALVINGS: Final = 30
 TINY: Final = Fraction(1, 10**12)
-WANT_BOTH: Final = ("consumer_goods", "business_services")  # the same in tiers 2 and 3
+WANT_BOTH: Final = ("consumer_goods", "cars", "business_services")  # the same in tiers 2 and 3
 WANT_LATE: Final = "leisure"  # tier 3 only
 SHOP_HOURS: Final = "shop_hours"
 _ZERO: Final = Fraction(0)
@@ -229,7 +229,17 @@ class _Prices:
         if made.handling is not None and self.economy.shop_trade is not None:
             retailer = seller.wage_micros if seller is not None else self.shop_wage
             region = None
-            if seller is not None and seller.abroad is not None:
+            quantities = self.o.quantities
+            if seller is not None and trade in quantities.named_sellers:
+                # Its shop buys from every named region at its part. Rounding rule: their average price, up.
+                region = -(
+                    -sum(
+                        part * self.region(name)[product]
+                        for name, part in quantities.import_sources[trade].items()
+                    )
+                    // 1
+                )
+            elif seller is not None and seller.abroad is not None:
                 region = self.region(seller.abroad)[product]
             return shop_own_price(
                 made.price_micros,

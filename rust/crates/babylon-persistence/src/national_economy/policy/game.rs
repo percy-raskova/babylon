@@ -622,10 +622,11 @@ pub struct CashRow {
 }
 
 /// The products the table of day-one demand names: those households or workplaces buy, public provision left out.
-pub const DEMAND_PRODUCTS: [&str; 8] = [
+pub const DEMAND_PRODUCTS: [&str; 9] = [
     "food",
     "materials",
     "consumer_goods",
+    "cars",
     "utility",
     "housing",
     "household_services",

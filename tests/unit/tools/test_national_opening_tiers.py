@@ -115,7 +115,9 @@ NEEDS_ECONOMY = r.Economy(
     household_needs=("materials", "housing"),
     place_services=frozenset(),
 )
-SHAPE = t.shape_of(r.Settings(), NEEDS_ECONOMY)
+# The scenario's order of paying without cars, which this small world doesn't sell: nine unknowns.
+ORDER = tuple(p for p in r.Settings().paying_order if p != "cars")
+SHAPE = t.shape_of(replace(r.Settings(), paying_order=ORDER), NEEDS_ECONOMY)
 POSTED = {p: F((i + 1) * M) for i, p in enumerate(PRODUCTS)}
 # Contents on the grid chosen so that the first start (`z0`, half of tier 1) is dearer in tier 2 than the
 # nine unknowns' own size and the accounts reach leisure at it: the solve from `z0` is then regular.

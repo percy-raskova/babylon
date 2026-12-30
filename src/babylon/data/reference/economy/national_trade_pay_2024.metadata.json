@@ -1,6 +1,6 @@
 {
   "artifact": {
-    "bytes": 857835,
+    "bytes": 887009,
     "columns": [
       "county_geoid",
       "function_id",
@@ -12,7 +12,7 @@
       "wage_jobs",
       "wage_payroll_usd"
     ],
-    "decoded_bytes": 4329043,
+    "decoded_bytes": 4446761,
     "format": "csv.gz",
     "ordering": [
       "county_geoid",
@@ -20,8 +20,8 @@
       "ownership_code"
     ],
     "path": "src/babylon/data/reference/economy/national_trade_pay_2024.csv.gz",
-    "rows": 65743,
-    "sha256": "dcf2c836434859f228977b8f4cad30072790c0981de0aeb5bf56046d69884bc8",
+    "rows": 68101,
+    "sha256": "ae8980f46b1d1996813576da5b4fbb90c611f9e04e4292b2dbd7a3da1cca3eb1",
     "writer": {
       "encoding": "ascii",
       "gzip_level": 9,
@@ -32,20 +32,20 @@
   "contract": "NationalTradePay2024V1",
   "coverage": {
     "by_jobs_rule": {
-      "partial": 723,
-      "placed": 30567,
-      "published": 34453
+      "partial": 724,
+      "placed": 32820,
+      "published": 34557
     },
     "by_wage_rule": {
-      "county": 64724,
-      "nation": 110,
+      "county": 67079,
+      "nation": 111,
       "nation_all_ownerships": 6,
-      "state": 903
+      "state": 905
     },
-    "county_leaf_rows": 151780,
-    "groups": 65743,
+    "county_leaf_rows": 152712,
+    "groups": 68101,
     "jobs_in_all": 148902211,
-    "jobs_placed_in_all": 9323170,
+    "jobs_placed_in_all": 9323091,
     "payroll_usd_in_all": 11046012451705
   },
   "issue": "PER-371",
@@ -66,18 +66,18 @@
   },
   "sources": {
     "carved_industries": {
-      "metadata_sha256": "cd24dc358657d2f03470fae7d5ed5fa3b1b9f87a273907e48235f16f8ef0ddba",
+      "metadata_sha256": "5efd44826b2a3e302e76b8cc5d7fd5ca0ad6a80ece0f21138372772b4fc61c5b",
       "path": "src/babylon/data/reference/economy/national_carved_industries_2024.csv.gz",
-      "sha256": "a53bfc9022e0967194178303c492ac8f94b1fa587e0ed84760f799ec91a8886a"
+      "sha256": "b2cb745a647b20be140ffe3a35b63ce40d6712997a785ca5a3facba4f016fdb7"
     },
     "cohort_table": {
-      "metadata_sha256": "ac5d44d66de2820344e810224eed670836dd1a39117cc388ae60c152c4ace296",
+      "metadata_sha256": "8fe0d67a91f69cdf5f3c2c3cdfb7e159ecba47981d8ece3b9c84f958ba265a46",
       "path": "src/babylon/data/reference/economy/national_cohort_reference_v2_2024.csv.gz",
-      "sha256": "aa8fadade7eebc57129867e24e0291c10d9c83f36477d1f62c68a8b69de174b0"
+      "sha256": "19ce78ce308435b8e305f82fe30ce84e0641154e75a9124bcb6a0fde1a1cfa4c"
     },
     "function_mapping": {
       "path": "contracts/national_qcew_function_mapping_v3.json",
-      "sha256": "1edd4cc605fcbb1849b2f4dc91c1b34d57fa553a7a709e9155a8e633b9d002e1"
+      "sha256": "d1675e362dc041ebda61b3ac17e52bc46b52daadb83945d5a757d934eb1c4782"
     },
     "leaf_basis": {
       "metadata_sha256": "9ef0204f4093af6934539620cb34702fcfbb991e26326e8af02235c3fce22a69",

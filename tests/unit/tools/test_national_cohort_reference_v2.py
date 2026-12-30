@@ -100,9 +100,9 @@ def test_the_committed_v2_cohorts() -> None:
         members += len(parts)
         for member in parts:
             assert member.split("~")[0] in mapping.source_codes
-    assert members == 151_780
-    (wayne,) = [r for r in rows if r[:3] == ["26163", "consumer_goods", "5"]]
-    assert 53_000 <= int(wayne[7]) < 54_000
+    assert members == 152_712
+    (wayne,) = [r for r in rows if r[:3] == ["26163", "cars", "5"]]
+    assert 50_000 <= int(wayne[7]) < 51_000
 
     metadata = json.loads(meta_path.read_text())
     assert metadata["contract"] == "NationalCohortReference2024V2"

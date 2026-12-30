@@ -239,6 +239,18 @@ fn place_wage_without_jobs_is_the_plain_mean() {
     assert_eq!(super::place_wage(&[]), Err(NationalGrainError::Arithmetic));
 }
 #[test]
+fn place_wage_of_jobs_with_no_pay_shown_is_their_own_wage() {
+    // Six steel jobs in a county whose payroll the source withheld: the state's wage in the trade, never nothing.
+    let own = Currency::from_micro_units(41_230_000);
+    assert_eq!(super::place_wage(&[(6, 0, own)]), Ok(own));
+    // One row with pay is enough to go by what was paid.
+    let wage = super::place_wage(&[
+        (6, 0, own),
+        (10, 832_000, Currency::from_micro_units(40_000_000)),
+    ]);
+    assert_eq!(wage, Ok(Currency::from_micro_units(25_000_000)));
+}
+#[test]
 fn cash_after_folding_covers_the_place_payroll() {
     let policy = NationalGamePolicy::parse(include_str!(
         "../../../../../../content/scenarios/national-rebuilt/defines.toml"

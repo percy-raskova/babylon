@@ -1425,14 +1425,19 @@ fn stocks(
     }))
 }
 
-/// The trades whose product is stored: food, resources, materials, consumer goods, copper, chips and machines.
-const MAKERS_OF_STORED_GOODS: [EconomicFunction; 7] = [
+/// The trades whose product is stored: every maker of a good, machines among them.
+const MAKERS_OF_STORED_GOODS: [EconomicFunction; 12] = [
     EconomicFunction::Food,
     EconomicFunction::Extraction,
     EconomicFunction::Manufacturing,
     EconomicFunction::ConsumerGoods,
     EconomicFunction::Copper,
     EconomicFunction::Chips,
+    EconomicFunction::IronOre,
+    EconomicFunction::Steel,
+    EconomicFunction::Lithium,
+    EconomicFunction::Cobalt,
+    EconomicFunction::Cars,
     EconomicFunction::CapitalGoods,
 ];
 
@@ -2294,6 +2299,18 @@ fn validate_globals(raw: &RawPolicy) -> Result<(), Error> {
     Ok(())
 }
 
+/// The goods that schema 8 adds to the ten trades' own.
+const TWELVE_GOODS: [&str; 8] = [
+    "consumer_goods",
+    "copper",
+    "chips",
+    "iron_ore",
+    "steel",
+    "lithium",
+    "cobalt",
+    "cars",
+];
+
 fn commodities(
     raw: BTreeMap<String, RawCommodity>,
     trades: TradeSet,
@@ -2313,7 +2330,8 @@ fn commodities(
     .into_iter()
     .collect();
     if trades == TradeSet::Twelve {
-        expected.extend(["consumer_goods", "leisure", "copper", "chips"]);
+        expected.extend(TWELVE_GOODS);
+        expected.insert("leisure");
     }
     if raw.keys().map(String::as_str).collect::<BTreeSet<_>>() != expected {
         return Err(Error::Shape);
@@ -2326,10 +2344,10 @@ fn commodities(
         })
         .collect::<Result<_, Error>>()?;
     if trades == TradeSet::Twelve {
-        // Consumer goods, copper and chips are goods that keep; leisure is a service of the period, of either
+        // The goods that schema 8 adds all keep; leisure is a service of the period, of either
         // stage. No other product is tied to a stage: a scenario may place a service in either.
         let kind_of = |key: &str| admitted.get(key).map(|commodity| &commodity.kind);
-        for good in ["consumer_goods", "copper", "chips"] {
+        for good in TWELVE_GOODS {
             if !matches!(kind_of(good), Some(CommodityKind::Storable { .. })) {
                 return Err(Error::Profile(format!("{good} must be a storable good")));
             }

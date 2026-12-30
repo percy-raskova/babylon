@@ -1067,7 +1067,8 @@ fn domain(
 const HOURS_PER_YEAR: u128 = 2_080;
 /// A place's wage for one trade and ownership, over the place's pay rows for them, each
 /// `(jobs, payroll_usd, own wage)`: `floor(sum(payroll_usd) x 1_000_000 / (sum(jobs) x 2_080))`;
-/// when the rows hold no jobs, `floor(sum(own wage) / rows)`.
+/// when the rows hold no jobs, or jobs whose pay the source withheld and the filling left at nothing,
+/// `floor(sum(own wage) / rows)`.
 /// # Errors
 /// `Arithmetic` for no rows, an overflow, or a wage that rounds to zero.
 pub(crate) fn place_wage(rows: &[(u64, u64, Currency)]) -> Result<Currency> {
@@ -1085,7 +1086,7 @@ pub(crate) fn place_wage(rows: &[(u64, u64, Currency)]) -> Result<Currency> {
                     .ok_or(NationalGrainError::Arithmetic)?,
             ))
         })?;
-    let micro = if jobs > 0 {
+    let micro = if jobs > 0 && payroll > 0 {
         i128::try_from(
             payroll
                 .checked_mul(1_000_000)

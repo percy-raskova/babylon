@@ -22,8 +22,8 @@ import gzip
 import io
 import json
 from collections import defaultdict
-from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from collections.abc import Container, Iterable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Final
 
@@ -45,10 +45,15 @@ FUNCTION_IDS_V3: Final = (
     "extraction",
     "copper",
     "chips",
+    "iron_ore",
+    "steel",
+    "lithium",
+    "cobalt",
     "energy_utilities",
     "manufacturing",
     "consumer_goods",
     "capital_goods",
+    "cars",
     "construction_housing",
     "distribution_transport",
     "household_services",
@@ -100,6 +105,8 @@ class CarvedMapping(basis.FunctionMapping):
     """The mapping with its carved codes: each six-digit code and the wider code it comes out of."""
 
     carved: Mapping[str, str]
+    # The counties a carved code is read in, for a code too wide to take whole: elsewhere it stays in the wider one.
+    counties: Mapping[str, frozenset[str]] = field(default_factory=dict)
 
     def level(self, code: str) -> int:
         return SIX_DIGIT_LEVEL["county_leaf"] if code in self.carved else super().level(code)
@@ -136,6 +143,10 @@ def validate_mapping_v3(document: dict[str, Any]) -> CarvedMapping:
             raise ReferenceBuildError(f"carved_naics: {code}")
         if not code.startswith(wider) or codes[code] == codes[wider]:
             raise ReferenceBuildError(f"carved_naics: {code}/{wider}")
+    counties = document.get("carved_counties", {})
+    for code, places in counties.items():
+        if code not in carved or not places or len(set(places)) != len(places):
+            raise ReferenceBuildError(f"carved_counties: {code}")
     selected = frozenset((*codes, "99"))
     for code in selected:
         for other in selected - {code}:
@@ -145,7 +156,13 @@ def validate_mapping_v3(document: dict[str, Any]) -> CarvedMapping:
                 code in basis.SECTORS and basis.parent_sector(other) == code
             ):
                 raise ReferenceBuildError(f"overlapping_naics: {code}/{other}")
-    return CarvedMapping(document, codes, selected, dict(sorted(carved.items())))
+    return CarvedMapping(
+        document,
+        codes,
+        selected,
+        dict(sorted(carved.items())),
+        {code: frozenset(places) for code, places in sorted(counties.items())},
+    )
 
 
 def load_mapping_v3(path: Path = MAPPING_V3_PATH) -> CarvedMapping:
@@ -172,9 +189,15 @@ def _derived(row: SourceRow, establishments: int, jobs: int, payroll: int) -> So
     )
 
 
-def carve_leaf(wider: SourceRow, cells: Sequence[CarvedCell]) -> list[SourceRow]:
+def carve_leaf(
+    wider: SourceRow, cells: Sequence[CarvedCell], alone: Container[str] = ()
+) -> list[SourceRow]:
     """One county's wider code and what is carved out of it. Workplaces, jobs and payroll add up to the
-    wider row's own; a carved code that would leave the rest with jobs and no workplace takes all."""
+    wider row's own; a carved code that would leave the rest with jobs and no workplace takes all.
+
+    A withheld wider row leaves the carved jobs unknown, and the opening gives such a workplace the average of its
+    industry. A code in `alone` is read in one county, so nobody else is there to average: it takes the release's
+    fill."""
     left = [
         wider.annual_avg_establishments,
         wider.annual_avg_jobs or 0,
@@ -194,6 +217,8 @@ def carve_leaf(wider: SourceRow, cells: Sequence[CarvedCell]) -> list[SourceRow]
             left[1] -= jobs
             left[2] -= payroll
             row = _derived(row, establishments, jobs, payroll)
+        elif cell.naics in alone and cell.jobs > 0:
+            row = _derived(row, establishments, cell.jobs, cell.payroll_usd)
         else:
             row = replace(row, annual_avg_establishments=establishments)
         left[0] -= establishments
@@ -231,7 +256,7 @@ def carve(
             out.append(row)
         elif row.row_role == "county_leaf":
             found = by_county.pop((row.area_fips, row.ownership_code, row.naics_code), [])
-            for item in carve_leaf(row, found):
+            for item in carve_leaf(row, found, mapping.counties):
                 out.append(item)
                 if item.naics_code in mapping.carved and _known(item):
                     for area in (f"{item.area_fips[:2]}000", v2.NATION_AREA):
@@ -307,6 +332,7 @@ def read_release(folder: Path, mapping: CarvedMapping, counties: set[str]) -> li
         )
         for c, _, i, e, j, w, m in rows.itertuples(index=False, name=None)
         if str(fips[c]) in counties
+        and str(fips[c]) in mapping.counties.get(str(codes[i]), counties)
     ]
     return sorted(cells, key=lambda c: (c.county, c.ownership, c.naics))
 

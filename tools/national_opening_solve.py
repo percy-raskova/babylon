@@ -108,6 +108,9 @@ class Quantities:
     # capital trade does not cross.
     accounts_machine_exports: Fraction = _ZERO
     accounts_machine_imports: Fraction = _ZERO
+    # The trades whose sellers abroad are named (`import_origins`): a shop of theirs buys from every one of them at the
+    # parts `import_sources` holds, so no seller of theirs has one region.
+    named_sellers: frozenset[str] = frozenset()
 
 
 def _imports_of_goods(
@@ -156,8 +159,12 @@ def _imports_of_goods(
             if w > 0:
                 row[j] = w
         if shop_good and economy.shop_trade is not None:
-            served = census.retail_assignment.get((product, region), 0)
-            w = Fraction(served) * household_scale * recut.households.get(trade, _ZERO) / persons
+            origins = settings.import_origins.get(product)
+            if origins is None:
+                served = Fraction(census.retail_assignment.get((product, region), 0), persons)
+            else:
+                served = origins.get(region, _ZERO)
+            w = served * household_scale * recut.households.get(trade, _ZERO)
             if w > 0:
                 row[economy.shop_trade] = w
         if row:
@@ -396,6 +403,9 @@ def quantities(
         wages_abroad=wages_abroad,
         accounts_machine_exports=machine_exports,
         accounts_machine_imports=machine_imports,
+        named_sellers=frozenset(
+            t for t in crossing_trades if economy.product[t] in settings.import_origins
+        ),
     )
 
 
@@ -648,10 +658,19 @@ def _own_price(
             return p * (1 + rho)
         w = Fraction(seller.wage_micros, MICROS)
         charge = rho * p * w / q.wage[shop]
-        if seller.abroad is None:
+        if trade in q.named_sellers:
+            p_r = sum(
+                (
+                    part * _region_price(q, o_p, mu, trade, region)
+                    for region, part in q.import_sources[trade].items()
+                ),
+                _ZERO,
+            )
+        elif seller.abroad is None:
             return p + charge
+        else:
+            p_r = _region_price(q, o_p, mu, trade, seller.abroad)
         cover = home_share.get(trade, _ZERO)
-        p_r = _region_price(q, o_p, mu, trade, seller.abroad)
         return p * (1 - cover) + p_r * cover + charge
     if seller is None:
         return p

@@ -395,7 +395,7 @@ mod tests {
             .paying_order
             .as_ref()
             .expect("schema 8 has an order");
-        assert_eq!(clearing.paying_order.len(), 9);
+        assert_eq!(clearing.paying_order.len(), 16);
         for (key, (good, unit)) in keys.iter().zip(&clearing.paying_order) {
             let commodity = &policy.commodities[key];
             assert_eq!((commodity.good_id, commodity.unit_id), (*good, *unit));
@@ -414,9 +414,9 @@ mod tests {
         let id = |set, function| recipe_id(set, function).map(|id| id.0);
         assert_eq!(id(TradeSet::Ten, DistributionTransport), Ok(4));
         assert_eq!(id(TradeSet::Ten, PublicProvisioning), Ok(10));
-        assert_eq!(id(TradeSet::Twelve, ConsumerGoods), Ok(4));
-        assert_eq!(id(TradeSet::Twelve, DistributionTransport), Ok(5));
-        assert_eq!(id(TradeSet::Twelve, PublicProvisioning), Ok(12));
+        assert_eq!(id(TradeSet::Twelve, ConsumerGoods), Ok(7));
+        assert_eq!(id(TradeSet::Twelve, DistributionTransport), Ok(9));
+        assert_eq!(id(TradeSet::Twelve, PublicProvisioning), Ok(18));
         assert_eq!(
             id(TradeSet::Ten, ConsumerGoods),
             Err(NationalOpeningError::Policy)

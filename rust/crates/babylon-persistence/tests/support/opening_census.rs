@@ -214,7 +214,7 @@ pub fn gunzip_text(bytes: &[u8]) -> std::result::Result<Vec<u8>, String> {
 }
 
 /// The scenario's text with the three edits of the census scenario (E3): `country_services` as the Director
-/// ruled it; its `[[household_wants]]` rows replaced by one luxury row each of consumer goods, leisure and
+/// ruled it; its `[[household_wants]]` rows replaced by one luxury row each of consumer goods, cars, leisure and
 /// business services (a person a unit); and a handling row on consumer goods where the text has none. It leaves out
 /// what the text says region by region (the fund's shares, the grants and the luxury scale), which names the regions
 /// of the census before it. The dealing reads persons and force, never a want's amount, a handling figure or money, so
@@ -274,7 +274,7 @@ pub fn census_scenario(text: &str) -> String {
         out.push_str(SERVICES);
         out.push('\n');
     }
-    for good in ["consumer_goods", "leisure", "business_services"] {
+    for good in ["consumer_goods", "cars", "leisure", "business_services"] {
         let _ = write!(
             out,
             "\n[[household_wants]]\ngood = \"{good}\"\ntier = \"luxury\"\nbasis = \"persons\"\nunits_per_basis = 1\n"
@@ -908,7 +908,8 @@ fn purchases(frame: &Frame<'_>, doc: &mut Doc) -> Result<()> {
             &["places", &account.part, "sellers", key, product],
             Value::from(u64::try_from(wage).map_err(|_| CensusError::Overflow("a wage"))?),
         )?;
-        if *storable {
+        // A good whose real sellers are named comes from each of them, so its shops have no one region to record.
+        if *storable && frame.policy.import_origins(product).is_none() {
             let good = regions
                 .get(&(row.good_id, row.unit_id))
                 .ok_or(CensusError::Absent("storable good"))?;

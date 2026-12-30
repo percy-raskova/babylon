@@ -55,6 +55,7 @@ PRODUCTS: dict[str, tuple[str, int, int, tuple[int, int] | None]] = {
     "business_services": ("utility", 5_000_000, 0, None),
     "public_provision": ("service", 1_000_000, 0, None),
     "consumer_goods": ("storable", 7_000_000, 5_000, (1, 2)),
+    "cars": ("storable", 7_000_000, 5_000, (1, 2)),
     "leisure": ("service", 8_000_000, 0, None),
 }
 RECIPES: dict[str, tuple[int, int, dict[str, int], int | None]] = {
@@ -69,11 +70,14 @@ RECIPES: dict[str, tuple[int, int, dict[str, int], int | None]] = {
     "business_services": (16, 160, {"utility": 1}, 90),
     "public_provisioning": (160, 160, {"materials": 1}, None),
     "consumer_goods": (8, 16, {"materials": 2, "business_services": 1}, 400),
+    "cars": (8, 16, {"steel": 2}, 400),
     "leisure_hospitality": (16, 160, {"food": 2}, 500),
 }
 PRODUCT_OF = r.TWELVE.product
 # Each trade of one material (copper, ...) taken out of the twelve: one hand price and recipe serve all.
 MATERIALS = tuple(PRODUCT_OF[t] for t in r.TRADES if t in r.TWELVE.material_trades)
+# The trades taken out of the twelve: those, and the car plants, whose good homes buy.
+TAKEN_OUT = (*MATERIALS, "cars")
 for material in MATERIALS:
     PRODUCTS[material] = ("storable", 4_000_000, 5_000, None)
     RECIPES[material] = (8, 16, {"resources": 1}, 300)
@@ -114,6 +118,7 @@ def hand_written(*, rate: int = 1500, fund: int = 800, wage_rate: int | None = N
             "resources": 100,
             "materials": 300,
             "consumer_goods": 400,
+            "cars": 400,
             "equipment": 0,
             "business_services": 700,
             **dict.fromkeys(MATERIALS, 4500),
@@ -133,6 +138,7 @@ def hand_tiers(
             "food": 20,
             "materials": 8,
             "consumer_goods": 30,
+            "cars": 30,
             "utility": 20,
             "housing": 9,
             "business_services": 90,
@@ -143,6 +149,7 @@ def hand_tiers(
             "food": 14,
             "materials": 5,
             "consumer_goods": 30,
+            "cars": 30,
             "utility": 14,
             "housing": 7,
             "business_services": 90,
@@ -172,8 +179,8 @@ def hand_regions(scale: int | None = None) -> dict[str, ab.RegionOpening]:
             key=key,
             function_weights_bps=(
                 *(1000, 500, 800, 500, 1000, 700, 700, 1000, 1000, 500, 1800),
-                *(10 for _ in MATERIALS),
-                500 - 10 * len(MATERIALS),
+                *(10 for _ in TAKEN_OUT),
+                500 - 10 * len(TAKEN_OUT),
             ),
             export_bps=dict.fromkeys(goods, 100 + index),
             money_per_person_micros=1_000_000,
@@ -248,14 +255,14 @@ def test_the_template_facts_are_the_retired_fixtures() -> None:
     lines = sorted(
         line
         for line in TEMPLATE_TEXT.split("\n")
-        if line.startswith(("#@fact ", "#@cargo ")) and line.split()[1] not in MATERIALS
+        if line.startswith(("#@fact ", "#@cargo ")) and line.split()[1] not in TAKEN_OUT
     )
     assert len(lines) == 17
     assert hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest() == FACT_LINES_SHA256
     facts = mk.template_facts(TEMPLATE_TEXT)
     # Every product has its labels; the deposit has no price; a service has no grams.
     assert set(facts.labels) == set(facts.prices) | {"resource_deposit"}
-    storable = {"consumer_goods", "equipment", "food", "materials", "resources", *MATERIALS}
+    storable = {"consumer_goods", "equipment", "food", "materials", "resources", *TAKEN_OUT}
     assert set(facts.grams) == storable | {"resource_deposit"}
     assert set(mk.template_cargo(TEMPLATE_TEXT)) == storable
 
@@ -356,9 +363,9 @@ def test_render_writes_integers_only() -> None:
         "resource_deposit",
         "resources",
         "utility",
-        *MATERIALS,
+        *TAKEN_OUT,
     }
-    assert set(document["process"]) - r.TWELVE.material_trades == {
+    assert set(document["process"]) - set(TAKEN_OUT) == {
         "business_services",
         "capital_goods",
         "construction_housing",
@@ -429,7 +436,7 @@ def test_render_writes_the_keys_of_the_rulings() -> None:
     assert document["equipment"]["life_periods_per_year"] == 13
     assert lives.keys() == document["equipment"]["workers_per_machine"].keys()
     assert lives["food"] == {"asset_class": "20.4", "class_life_years": 12}
-    assert len(document["equipment"]["workers_per_machine"]) == 11 + len(MATERIALS)
+    assert len(document["equipment"]["workers_per_machine"]) == 11 + len(TAKEN_OUT)
     assert [n["good"] for n in document["household_needs"]] == [g for g, _ in mk.NEED_ROWS]
     assert [n["units_per_basis"] for n in document["household_needs"]] == [28] * 5 + [1]
 
@@ -437,11 +444,12 @@ def test_render_writes_the_keys_of_the_rulings() -> None:
 def test_render_writes_each_shop_good_with_its_handling_and_cargo() -> None:
     document = tomllib.loads(rendered())
     commodity = document["commodity"]
-    for key in ("food", "materials", "consumer_goods"):
+    for key in ("food", "materials", "consumer_goods", "cars"):
         assert (commodity[key]["handling_hours"], commodity[key]["handling_units"]) == {
             "food": (1, 5),
             "materials": (1, 4),
             "consumer_goods": (1, 2),
+            "cars": (1, 2),
         }[key]
     assert "handling_hours" not in commodity["resources"]
     assert commodity["resources"]["cargo_class"] == "dry_bulk"
@@ -468,7 +476,7 @@ def test_the_wants_cover_the_census_scenario_s_products() -> None:
     document = tomllib.loads(rendered())
     wants = document["household_wants"]
     goods = {(row["tier"], row["good"]) for row in wants}
-    for good in ("consumer_goods", "business_services"):
+    for good in ("consumer_goods", "cars", "business_services"):
         assert ("comfort", good) in goods
         assert ("luxury", good) in goods
     assert ("luxury", "leisure") in goods
@@ -476,11 +484,14 @@ def test_the_wants_cover_the_census_scenario_s_products() -> None:
     assert all(row["basis"] == "persons" for row in wants)
     assert document["markets"]["country_services"] == sorted(SETTINGS.country_services)
     # A product whose rows all round to 0 is refused.
-    no_leisure = hand_tiers(luxury={"food": 14, "consumer_goods": 30, "business_services": 90})
+    no_leisure = hand_tiers(
+        luxury={"food": 14, "consumer_goods": 30, "cars": 30, "business_services": 90}
+    )
     with pytest.raises(ReferenceBuildError, match=r"^wants_cover: leisure"):
         rendered(t=no_leisure)
     no_services = hand_tiers(
-        comfort={"food": 20, "consumer_goods": 30}, luxury={"leisure": 1000, "consumer_goods": 1}
+        comfort={"food": 20, "consumer_goods": 30, "cars": 30},
+        luxury={"leisure": 1000, "consumer_goods": 1, "cars": 1},
     )
     with pytest.raises(ReferenceBuildError, match=r"^wants_cover: business_services"):
         rendered(t=no_services)
@@ -593,7 +604,7 @@ def test_the_committed_metadata_has_the_keys_task_15_reads() -> None:
     for part, keys in shops.items():
         for label, goods in keys.items():
             assert label in r.BUDGET_LABEL.values(), (part, label)
-            assert set(goods) == {"consumer_goods", "food", "materials"}
+            assert set(goods) == {"cars", "consumer_goods", "food", "materials"}
             assert all(isinstance(v, int) for v in goods.values())
     for trade, row in meta["trades"].items():
         # decision 6: each recipe's three errors, the ones `batch` judges it by

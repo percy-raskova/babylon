@@ -1,15 +1,27 @@
 {
   "artifact": {
-    "bytes": 5841,
+    "bytes": 7606,
     "path": "src/babylon/data/reference/economy/national_carved_accounts_2024.csv.gz",
-    "rows": 724,
-    "sha256": "db7c40a67efa3b1961049b8e455d13e4f6220f7a2f7aaeeb40b7d25170a67215"
+    "rows": 1054,
+    "sha256": "4f72e6b14195c6201b48c881b86db9d08e6d7c0f2c370dc68b8ed01bdbf33615"
   },
   "carved_jobs": {
+    "cars": {
+      "consumer_goods": {
+        "jobs": 830113,
+        "payroll_usd": 66689385527
+      }
+    },
     "chips": {
       "capital_goods": {
         "jobs": 190244,
-        "payroll_usd": 49410106211
+        "payroll_usd": 49410106209
+      }
+    },
+    "cobalt": {
+      "manufacturing": {
+        "jobs": 79,
+        "payroll_usd": 6743800
       }
     },
     "copper": {
@@ -18,8 +30,26 @@
         "payroll_usd": 617755972
       },
       "manufacturing": {
-        "jobs": 25298,
-        "payroll_usd": 2238460846
+        "jobs": 25301,
+        "payroll_usd": 2238896653
+      }
+    },
+    "iron_ore": {
+      "extraction": {
+        "jobs": 3826,
+        "payroll_usd": 431632386
+      }
+    },
+    "lithium": {
+      "extraction": {
+        "jobs": 33,
+        "payroll_usd": 3013734
+      }
+    },
+    "steel": {
+      "manufacturing": {
+        "jobs": 134453,
+        "payroll_usd": 12660071686
       }
     }
   },
@@ -38,13 +68,13 @@
       "sha256": "398d48d346a5676413823559a6244c34faa34a5e050f34262872c4c8e0e503b3"
     },
     "carved_industries": {
-      "metadata_sha256": "cd24dc358657d2f03470fae7d5ed5fa3b1b9f87a273907e48235f16f8ef0ddba",
+      "metadata_sha256": "5efd44826b2a3e302e76b8cc5d7fd5ca0ad6a80ece0f21138372772b4fc61c5b",
       "path": "src/babylon/data/reference/economy/national_carved_industries_2024.csv.gz",
-      "sha256": "a53bfc9022e0967194178303c492ac8f94b1fa587e0ed84760f799ec91a8886a"
+      "sha256": "b2cb745a647b20be140ffe3a35b63ce40d6712997a785ca5a3facba4f016fdb7"
     },
     "carving": {
       "path": "contracts/national_carved_accounts_v1.json",
-      "sha256": "6d4e7ca8d7997e4cd713c3c0a978d2cf1dbc0d83c103c34982249c7fdbb269d0"
+      "sha256": "0abd3eff76e67acbd25a61ff8d9f03ad12013921cbec7516bf941f1225e6f740"
     }
   }
 }

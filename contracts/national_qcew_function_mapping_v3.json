@@ -35,7 +35,7 @@
         "1153",
         "21"
       ],
-      "qualification": "Forestry and mining proxy without copper, nickel, lead and zinc mines; no physical resource stocks or extraction yields observed."
+      "qualification": "Forestry and mining proxy without iron mines or copper, nickel, lead and zinc mines; no physical resource stocks or extraction yields observed."
     },
     {
       "id": "copper",
@@ -54,6 +54,41 @@
         "334413"
       ],
       "qualification": "Makers of semiconductors and related devices. The code also holds solar cells and light-emitting diodes, which the source does not tell apart."
+    },
+    {
+      "id": "iron_ore",
+      "label": "Iron ore",
+      "naics_codes": [
+        "212210"
+      ],
+      "qualification": "Iron ore mines with their pellet plants."
+    },
+    {
+      "id": "steel",
+      "label": "Steel",
+      "naics_codes": [
+        "331110",
+        "331210",
+        "331221",
+        "331222"
+      ],
+      "qualification": "Iron and steel mills, and makers of pipe, bars and wire out of bought steel. Foundries that cast iron and steel stay with manufacturing."
+    },
+    {
+      "id": "lithium",
+      "label": "Lithium",
+      "naics_codes": [
+        "212390"
+      ],
+      "qualification": "The brine works at Silver Peak, Nevada, the country's only lithium maker (Geological Survey). The code holds other quarries too, so it is read in Esmeralda County alone."
+    },
+    {
+      "id": "cobalt",
+      "label": "Cobalt",
+      "naics_codes": [
+        "331492"
+      ],
+      "qualification": "Cobalt recovered from scrap. The code holds every recycler of metals but aluminum and copper, so it is read in Bradford County, Pennsylvania, alone, where the recycler of tungsten and cobalt stands at Towanda. Designed: that one plant stands for all of the country's recovery."
     },
     {
       "id": "energy_utilities",
@@ -79,7 +114,7 @@
         "331",
         "332"
       ],
-      "qualification": "Mixed intermediate, consumer and capital uses, without copper smelters and mills; this is not an observed consumption-goods department."
+      "qualification": "Mixed intermediate, consumer and capital uses, without copper smelters and mills or steel mills; this is not an observed consumption-goods department."
     },
     {
       "id": "consumer_goods",
@@ -90,13 +125,10 @@
         "316",
         "337",
         "339",
-        "3361",
-        "3362",
-        "3363",
         "3343",
         "3352"
       ],
-      "qualification": "Apparel, footwear, textile products, furniture, miscellaneous goods, motor vehicles with bodies and parts, audio and video equipment and household appliances; QCEW does not observe product end-use."
+      "qualification": "Apparel, footwear, textile products, furniture, miscellaneous goods, audio and video equipment and household appliances; QCEW does not observe product end-use."
     },
     {
       "id": "capital_goods",
@@ -117,6 +149,16 @@
         "3369"
       ],
       "qualification": "Designed machinery, computer, electrical equipment, aerospace, rail and ship proxy, without chip plants. Other sectors also produce capital goods; QCEW does not observe product end-use."
+    },
+    {
+      "id": "cars",
+      "label": "Cars",
+      "naics_codes": [
+        "3361",
+        "3362",
+        "3363"
+      ],
+      "qualification": "Plants that assemble cars and trucks, build bodies and trailers, and make parts for them. The source does not say who buys them: households, businesses or governments."
     },
     {
       "id": "construction_housing",
@@ -183,10 +225,25 @@
     "99"
   ],
   "carved_naics_codes": {
+    "212210": "21",
     "212230": "21",
+    "212390": "21",
+    "331110": "331",
+    "331210": "331",
+    "331221": "331",
+    "331222": "331",
     "331410": "331",
     "331420": "331",
+    "331492": "331",
     "334413": "3344"
+  },
+  "carved_counties": {
+    "212390": [
+      "32009"
+    ],
+    "331492": [
+      "42015"
+    ]
   },
   "residual_disposition": "unclassified; no invented function assignment",
   "unsupported_needs": [

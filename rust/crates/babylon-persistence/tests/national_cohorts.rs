@@ -123,15 +123,15 @@ fn the_v2_table_decodes_with_its_own_pins() {
     let reference = national_cohorts::national_cohort_reference_v2()
         .expect("the twelve-trade cohort table decodes");
     assert_eq!(reference.trades(), TradeSet::Twelve);
-    assert_eq!(reference.groups().len(), 67_598);
-    assert_eq!(reference.admitted_cohorts().count(), 65_743);
+    assert_eq!(reference.groups().len(), 69_981);
+    assert_eq!(reference.admitted_cohorts().count(), 68_101);
     assert_eq!(
         reference
             .groups()
             .iter()
             .map(|row| row.members().len())
             .sum::<usize>(),
-        151_780
+        152_712
     );
     assert!(reference
         .admitted_cohorts()
@@ -139,12 +139,12 @@ fn the_v2_table_decodes_with_its_own_pins() {
     let wayne = reference
         .group(CohortKey {
             county: CountyGeoid::try_from("26163").expect("Wayne is a county"),
-            function: Some(EconomicFunction::ConsumerGoods),
+            function: Some(EconomicFunction::Cars),
             ownership: QcewOwnership::Private,
         })
-        .expect("Wayne has a private consumer goods group");
+        .expect("Wayne has private car plants");
     let jobs = wayne.jobs().known_subtotal();
-    assert!((53_000..54_000).contains(&jobs), "jobs {jobs}");
+    assert!((50_000..51_000).contains(&jobs), "jobs {jobs}");
     // The decoded table's pins are the hex of the committed metadata, all 32 bytes.
     let hex = |bytes: [u8; 32]| {
         bytes.iter().fold(String::new(), |mut text, byte| {
@@ -155,11 +155,11 @@ fn the_v2_table_decodes_with_its_own_pins() {
     };
     assert_eq!(
         hex(reference.artifact_sha256()),
-        "aa8fadade7eebc57129867e24e0291c10d9c83f36477d1f62c68a8b69de174b0"
+        "19ce78ce308435b8e305f82fe30ce84e0641154e75a9124bcb6a0fde1a1cfa4c"
     );
     assert_eq!(
         hex(reference.function_mapping_sha256()),
-        "1edd4cc605fcbb1849b2f4dc91c1b34d57fa553a7a709e9155a8e633b9d002e1"
+        "d1675e362dc041ebda61b3ac17e52bc46b52daadb83945d5a757d934eb1c4782"
     );
     // Version 1 keeps its meaning.
     let ten = national_cohorts::national_cohort_reference().expect("the ten-trade table decodes");

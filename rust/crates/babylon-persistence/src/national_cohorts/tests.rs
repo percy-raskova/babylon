@@ -191,7 +191,7 @@ fn twelve_trade_labels_match_the_v2_mapping() {
         .expect("mapping matches the pinned artifact digest");
     let mapping: CapturedMapping = serde_json::from_slice(super::mapping::DOCUMENT_V3)
         .expect("captured mapping is valid JSON");
-    assert_eq!(mapping.functions.len(), 12);
+    assert_eq!(mapping.functions.len(), 19);
     for captured in mapping.functions {
         let function = TradeSet::Twelve
             .from_source_key(&captured.id)

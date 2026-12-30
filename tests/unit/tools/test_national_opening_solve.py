@@ -933,6 +933,15 @@ def test_a_shop_good_s_import_weights_share_one_scale() -> None:
     assert abs(q.import_sources[FOOD]["r2"] - F(12, 25)) <= tol
     assert abs(q.import_buyers[FOOD][HS] - F(4, 5)) <= tol
     assert abs(q.import_buyers[FOOD][SHOP] - F(1, 5)) <= tol
+    assert q.named_sellers == frozenset()
+
+    # With its sellers named, every buyer takes from each at its part, the households' shop too: r1 a quarter of all.
+    named = replace(settings, import_origins={FOOD: {"r1": F(1, 4), "r2": F(3, 4)}})
+    q = s.quantities(cut, census, named, GOODS_ECONOMY)
+    assert q.named_sellers == {FOOD}
+    assert abs(q.import_cover[FOOD] - F(1, 2)) <= tol
+    assert abs(q.import_sources[FOOD]["r1"] - F(1, 4)) <= tol
+    assert abs(q.import_buyers[FOOD][SHOP] - F(1, 2)) <= tol
 
 
 # ---- the committed tables (slow) ---------------------------------------------------

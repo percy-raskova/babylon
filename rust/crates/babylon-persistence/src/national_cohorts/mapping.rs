@@ -19,8 +19,8 @@ pub(super) const DOCUMENT_V3: &[u8] = include_bytes!(concat!(
     "/../../../contracts/national_qcew_function_mapping_v3.json"
 ));
 pub(super) const MAPPING_V3_SHA256: [u8; 32] = [
-    30, 221, 76, 198, 5, 252, 187, 24, 73, 178, 244, 220, 145, 193, 179, 77, 87, 250, 85, 58, 122,
-    112, 158, 145, 85, 168, 230, 51, 185, 208, 2, 225,
+    209, 103, 94, 54, 45, 192, 65, 235, 218, 97, 179, 172, 23, 229, 43, 196, 107, 82, 218, 173,
+    184, 57, 69, 213, 167, 87, 217, 52, 235, 28, 71, 130,
 ];
 
 /// What one trade set pins: its contract, its functions, its member codes (with 99) and its mapping digest.
@@ -40,8 +40,8 @@ const fn mapping_pins(set: TradeSet) -> MappingPins {
         },
         TradeSet::Twelve => MappingPins {
             contract: "NationalQcewFunctionMappingV3",
-            functions: 14,
-            codes: 68,
+            functions: 19,
+            codes: 75,
             sha256: MAPPING_V3_SHA256,
         },
     }

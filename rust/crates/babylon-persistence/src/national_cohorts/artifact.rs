@@ -49,8 +49,8 @@ pub(crate) const ARTIFACT_SHA256: [u8; 32] = [
 ];
 
 const ARTIFACT_V2_SHA256: [u8; 32] = [
-    170, 143, 173, 173, 231, 238, 188, 87, 18, 152, 103, 226, 78, 2, 145, 193, 13, 156, 131, 243,
-    100, 119, 209, 246, 44, 104, 168, 182, 157, 225, 116, 176,
+    25, 206, 120, 206, 48, 132, 53, 184, 227, 5, 248, 47, 227, 12, 232, 78, 6, 65, 21, 78, 117,
+    169, 18, 75, 203, 106, 15, 222, 26, 28, 250, 76,
 ];
 
 /// Version 2's source Parquet basis digest: leaves, parents, states and nation, before grouping.
@@ -80,9 +80,9 @@ pub(super) const fn table_pins(set: TradeSet) -> TablePins {
         TradeSet::Twelve => TablePins {
             trades: TradeSet::Twelve,
             sha256: ARTIFACT_V2_SHA256,
-            groups: 67_598,
-            members: 151_780,
-            admitted: 65_743,
+            groups: 69_981,
+            members: 152_712,
+            admitted: 68_101,
         },
     }
 }

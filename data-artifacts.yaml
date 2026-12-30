@@ -1662,14 +1662,14 @@ artifacts:
     source_table: null
     generator: tools/make_national_cohort_reference_v2.py
     mode: register
-    rows: 67598
-    sha256: aa8fadade7eebc57129867e24e0291c10d9c83f36477d1f62c68a8b69de174b0
+    rows: 69981
+    sha256: 19ce78ce308435b8e305f82fe30ce84e0641154e75a9124bcb6a0fde1a1cfa4c
     home: src/babylon/data/reference/economy/national_cohort_reference_v2_2024.csv.gz
     material_relation: >-
       Part of PER-371: the county cohort groups that stage 2's native reader
       parses, in version 1's twelve columns. Members are the county leaf cells
       of the version 2 jobs basis with the carved industries taken out of their
-      wider codes (151780 cells), grouped by county,
+      wider codes (152711 cells), grouped by county,
       trade and ownership; consumer goods and leisure and hospitality are
       groups of their own. Suppressed measures stay unknown, never zero.
       Admission allocates no workers, sites, recipes or money, and nothing
@@ -1679,8 +1679,8 @@ artifacts:
     source_table: null
     generator: tools/make_national_trade_pay.py
     mode: register
-    rows: 65743
-    sha256: dcf2c836434859f228977b8f4cad30072790c0981de0aeb5bf56046d69884bc8
+    rows: 68101
+    sha256: ae8980f46b1d1996813576da5b4fbb90c611f9e04e4292b2dbd7a3da1cca3eb1
     home: src/babylon/data/reference/economy/national_trade_pay_2024.csv.gz
     material_relation: >-
       Part of PER-371: rule O2 of the national opening. One row for each
@@ -1695,8 +1695,8 @@ artifacts:
     source_table: null
     generator: tools/national_carved_industries.py
     mode: register
-    rows: 755
-    sha256: a53bfc9022e0967194178303c492ac8f94b1fa587e0ed84760f799ec91a8886a
+    rows: 2030
+    sha256: b2cb745a647b20be140ffe3a35b63ce40d6712997a785ca5a3facba4f016fdb7
     home: src/babylon/data/reference/economy/national_carved_industries_2024.csv.gz
     material_relation: >-
       Part of PER-405 (the land and raw materials design): the six-digit 2024
@@ -1711,8 +1711,8 @@ artifacts:
     source_table: null
     generator: tools/national_carved_accounts.py
     mode: register
-    rows: 724
-    sha256: db7c40a67efa3b1961049b8e455d13e4f6220f7a2f7aaeeb40b7d25170a67215
+    rows: 1054
+    sha256: 4f72e6b14195c6201b48c881b86db9d08e6d7c0f2c370dc68b8ed01bdbf33615
     home: src/babylon/data/reference/economy/national_carved_accounts_2024.csv.gz
     material_relation: >-
       Part of PER-405: the use, supply, industry and jobs blocks of the
@@ -1791,7 +1791,7 @@ artifacts:
     generator: rust/crates/babylon-persistence/tests/national_opening_census.rs
     mode: register
     rows: 187
-    sha256: 988b28949304536573a04835600e2840277f517bb1b34f3daf6f0ef52708166f
+    sha256: 9f3d44b010b00dcfd040c8df866571f05c4690e13a396f151448ecb1e5048391
     home: src/babylon/data/reference/economy/national_opening_census_v13.json.gz
     material_relation: >-
       Part of PER-371: the persons, jobs and wages of the twelve-trade opening,

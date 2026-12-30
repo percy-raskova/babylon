@@ -22,6 +22,7 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Any, Final
 
+import make_national_qcew_function_basis_v2 as v2
 import make_national_trade_accounts as accounts
 import make_national_trade_pay as pay
 import national_carved_industries as v3
@@ -41,6 +42,14 @@ ARTIFACT_OUT: Final = (
 METADATA_OUT: Final = ARTIFACT_OUT.with_name("national_carved_accounts_2024.metadata.json")
 BLOCKS: Final = ("use", "supply", "industry", "jobs")
 BASIS: Final = 10_000
+# What stands between the makers' price and total supply in the accounts' supply block.
+GAPS: Final = (
+    "trade_margins",
+    "transport_margins",
+    "import_duties",
+    "product_taxes",
+    "product_subsidies",
+)
 
 Table = dict[tuple[str, str, str], int]
 
@@ -65,7 +74,11 @@ def quantities(entry: Mapping[str, Any]) -> tuple[int, int, int]:
     """Sales at home, imports and exports of the material in 2024, USD thousands, beyond its makers' own trade
     with one another. A material whose tonnage is surveyed is read net of exports by its import reliance. One
     whose trade is only known in dollars has each flow of 2017 carried forward by that flow's own growth, and
-    its exports stand apart. Rounding rule: imports and exports half up, home output the rest."""
+    its exports stand apart. One whose flows of the year itself are surveyed is read as they stand. Rounding rule:
+    imports and exports half up, home output the rest."""
+    if "flows_2024_usd_thousands" in entry:
+        now = entry["flows_2024_usd_thousands"]
+        return now["output"] + now["imports"] - now["exports"], now["imports"], now["exports"]
     if "net_import_reliance_bps" in entry:
         total = sum(entry["sales_2017_usd_millions"].values()) * 1000
         sales = half_up(total * scale_to_2024(entry))
@@ -78,10 +91,9 @@ def quantities(entry: Mapping[str, Any]) -> tuple[int, int, int]:
         "imports": flows["imports"] - abroad,
         "exports": flows["exports"],
     }
+    growth = entry["growth_usd_millions" if "growth_usd_millions" in entry else "growth_index"]
     grown = {
-        name: half_up(
-            Fraction(value * 1000 * entry["growth_usd_millions"][name]["2024"], entry["growth_usd_millions"][name]["2017"])
-        )
+        name: half_up(Fraction(value * 1000 * growth[name]["2024"], growth[name]["2017"]))
         for name, value in outside.items()
     }
     return (
@@ -94,9 +106,7 @@ def quantities(entry: Mapping[str, Any]) -> tuple[int, int, int]:
 def outside_output(entry: Mapping[str, Any]) -> int:
     """What the material's makers sold beyond one another in 2017, USD millions."""
     makers = entry["makers"].values()
-    return sum(
-        m["output"] - m["bought_inside"] + m["bought_inside_from_abroad"] for m in makers
-    )
+    return sum(m["output"] - m["bought_inside"] + m["bought_inside_from_abroad"] for m in makers)
 
 
 def _move(table: Table, key: tuple[str, str, str], to: tuple[str, str, str], value: int) -> None:
@@ -106,17 +116,33 @@ def _move(table: Table, key: tuple[str, str, str], to: tuple[str, str, str], val
     table[to] = table.get(to, 0) + value
 
 
-def carve(table: Table, trade: str, entry: Mapping[str, Any], jobs: Mapping[str, tuple[int, int]]) -> None:
+def carve(
+    table: Table, trade: str, entry: Mapping[str, Any], jobs: Mapping[str, tuple[int, int]]
+) -> None:
     """Takes `trade` out of the accounts in place. `jobs` is each wider trade's part of its jobs and payroll."""
     sales, imports, exports = quantities(entry)
     output = sales + exports - imports
-    wider = {m["from"] for code, m in entry["makers"].items() if code == entry["sold_code"]}.pop()
+    # The wide trade whose sales hold the material: its maker's own, but where the accounts count what comes in
+    # under another one, as they count lithium carbonate with chemicals.
+    wider = (
+        entry.get("sold_among")
+        or {m["from"] for code, m in entry["makers"].items() if code == entry["sold_code"]}.pop()
+    )
     supply = {
         name: table[("supply", wider, name)]
         for name in ("commodity_output", "imports", "total_supply")
     }
-    # The wider trade's sales carry its trade and transport margins: they leave with the goods.
-    margin = Fraction(supply["total_supply"], supply["commodity_output"] + supply["imports"])
+    # What a sale carries beyond the makers' price, by name: its own of 2017 where the table tells them, else the
+    # wider trade's, which leave with the goods.
+    sold = Fraction(sales + exports)
+    if "supply_2017_usd_millions" in entry:
+        own = entry["supply_2017_usd_millions"]
+        carried = {name: sold * Fraction(own[name], own["output_and_imports"]) for name in GAPS}
+        margin = 1 + sum(carried.values()) / sold
+    else:
+        share = sold / (supply["commodity_output"] + supply["imports"])
+        carried = {name: table[("supply", wider, name)] * share for name in GAPS}
+        margin = Fraction(supply["total_supply"], supply["commodity_output"] + supply["imports"])
     for column in {key[2] for key in table if key[0] == "use"}:
         table.setdefault(("use", trade, column), 0)
     for name in {key[2] for key in table if key[0] == "supply"}:
@@ -137,10 +163,9 @@ def carve(table: Table, trade: str, entry: Mapping[str, Any], jobs: Mapping[str,
         left -= part
     for name, value in (("commodity_output", output), ("imports", imports)):
         _move(table, ("supply", wider, name), ("supply", trade, name), value)
-    for name in ("trade_margins", "transport_margins", "import_duties", "product_taxes", "product_subsidies"):
-        # The rest of the gap between sales and total supply, in the wider trade's own proportions, half up.
-        share = Fraction(sales + exports, supply["commodity_output"] + supply["imports"])
-        value = half_up(table[("supply", wider, name)] * share)
+    for name in GAPS:
+        # Rounding rule: half up, the wider trade keeps the rest.
+        value = half_up(carried[name])
         table[("supply", wider, name)] -= value
         table[("supply", trade, name)] = value
     made = Fraction(output, outside_output(entry) * 1000)
@@ -153,6 +178,14 @@ def carve(table: Table, trade: str, entry: Mapping[str, Any], jobs: Mapping[str,
             _move(
                 table,
                 ("use", product, maker["from"]),
+                ("use", product, trade),
+                half_up(value * 1000 * made),
+            )
+        for product, value in maker.get("scrap", {}).items():
+            # Scrap has no seller in the accounts: it comes out of what the selling trade buys of itself.
+            _move(
+                table,
+                ("use", product, product),
                 ("use", product, trade),
                 half_up(value * 1000 * made),
             )
@@ -176,8 +209,10 @@ def carve(table: Table, trade: str, entry: Mapping[str, Any], jobs: Mapping[str,
 
 def carved_jobs() -> dict[str, dict[str, tuple[int, int]]]:
     """Each carved trade's jobs and payroll by the wider trade they were counted in: the published and
-    placed jobs of its codes over every county, as the pay table counts them."""
+    placed jobs of its codes over every county, as the pay table counts them. A code that version 2 already
+    kept apart, like a car plant's, is counted in the trade it stood in there."""
     rows, mapping = v3.read_basis_v3()
+    before = v2.load_mapping_v2()
     leaves: dict[tuple[str, str], list[Any]] = defaultdict(list)
     parents: dict[tuple[str, str], dict[str, Any]] = defaultdict(dict)
     for row in rows:
@@ -190,10 +225,10 @@ def carved_jobs() -> dict[str, dict[str, tuple[int, int]]]:
         members.sort(key=lambda row: row.naics_code)
         placed = pay.place_withheld(members, parents.get(key, {}))
         for row in members:
-            if row.naics_code not in mapping.carved:
-                continue
             trade = mapping.function_for(row.naics_code) or ""
-            source = mapping.function_for(mapping.carved[row.naics_code]) or ""
+            source = before.function_for(mapping.carved.get(row.naics_code, row.naics_code)) or ""
+            if trade == source:
+                continue
             jobs, payroll = placed.get(
                 row.naics_code, (row.annual_avg_jobs or 0, row.annual_payroll_usd or 0)
             )
@@ -258,7 +293,9 @@ def build(
             "carving": {"path": provenance_path(CARVING), "sha256": sha256(CARVING)},
         },
         "carved_jobs": {
-            trade: {source: {"jobs": pair[0], "payroll_usd": pair[1]} for source, pair in by.items()}
+            trade: {
+                source: {"jobs": pair[0], "payroll_usd": pair[1]} for source, pair in by.items()
+            }
             for trade, by in jobs.items()
         },
         "semantics": {

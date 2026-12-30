@@ -8,7 +8,7 @@ use postgres::{Client, Config, GenericClient, IsolationLevel, NoTls, Transaction
 use crate::postgres_catalog;
 use crate::postgres_catalog::{
     CatalogCensusEntry, CatalogCensusParseError, CatalogError, CATALOG_CONNECT_TIMEOUT,
-    CATALOG_STARTUP_OPTIONS, CATALOG_TCP_USER_TIMEOUT,
+    CATALOG_SESSION_LIMITS, CATALOG_STARTUP_OPTIONS, CATALOG_TCP_USER_TIMEOUT,
 };
 use crate::PostgresDiagnostic;
 use babylon_kernel::content_digest;
@@ -391,14 +391,15 @@ fn begin_install(client: &mut Client) -> Result<Transaction<'_>, CurrentSchemaEr
     let row = tx
         .query_one(WRITE_SETTINGS_SQL, &[])
         .map_err(|error| database(CurrentSchemaOperation::VerifySettings, &error))?;
+    let [statement, lock, idle] = CATALOG_SESSION_LIMITS;
     for (index, expected) in [
         "serializable",
         "off",
         "pg_catalog",
         "on",
-        "30s",
-        "5s",
-        "30s",
+        statement,
+        lock,
+        idle,
     ]
     .iter()
     .enumerate()

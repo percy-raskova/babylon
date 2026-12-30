@@ -329,13 +329,7 @@ fn spawn_note(
         .spawn((
             OverlayPart,
             SceneNote,
-            card_table::cornered(
-                Node {
-                    padding: UiRect::axes(px(SLIP_PADDING), Val::ZERO),
-                    ..card_table::file(SPACE_4)
-                },
-                PLATE_MARGIN,
-            ),
+            card_table::cornered(card_table::file(SPACE_4), PLATE_MARGIN),
             // The camera draws above the note, so the plate's paper isn't behind it. It brings a slip of its own.
             BackgroundColor(theme.color(ColorToken::Paper)),
             ThemedBackground(ColorToken::Paper),

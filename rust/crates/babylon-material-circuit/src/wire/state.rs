@@ -22,7 +22,8 @@ use crate::{
     LaborCoefficient, MachineSize, MaterialCircuitError, MaterialCircuitState, OrderAccessMode,
     OrderId, OrderRow, ProcessGround, ProcessId, ProcessOutput, ProcessTechnique,
     ProductionCommitment, RouteId, RouteStage, RouteStageCapacity, RoutedFreightLot, SiteId,
-    SiteLogisticsNode, SupplierRoute, UnitId, MAX_MATERIAL_CIRCUIT_ROWS,
+    SiteLogisticsNode, SupplierRoute, UnitId, YearOfPlans, MAX_MATERIAL_CIRCUIT_ROWS,
+    TURNS_OF_A_YEAR,
 };
 use babylon_kernel::content_digest;
 
@@ -31,8 +32,8 @@ pub const MATERIAL_CIRCUIT_STATE_DOMAIN_BYTES: &[u8] = b"babylon.material-circui
 
 /// SHA-256 of the current language-neutral material circuit contract source.
 pub const MATERIAL_CIRCUIT_SOURCE_SHA256: [u8; 32] = [
-    128, 48, 128, 149, 211, 27, 98, 244, 114, 94, 157, 15, 214, 52, 153, 123, 208, 36, 145, 93,
-    125, 50, 177, 232, 141, 191, 27, 92, 255, 61, 19, 28,
+    67, 235, 183, 29, 215, 187, 204, 132, 155, 255, 94, 217, 61, 116, 158, 82, 109, 203, 237, 29,
+    165, 161, 46, 39, 157, 80, 82, 248, 236, 144, 20, 130,
 ];
 
 /// Published schema version of one canonical material-circuit state frame.
@@ -69,6 +70,10 @@ pub const MATERIAL_CIRCUIT_SIZES_STATE_SCHEMA_VERSIONS: u16 = 25;
 /// Each version from 22 to 46 with those sizes, none where there are none, and after them the rooms of the processes
 /// that have begun a site (D261230-a-new-site-takes-time): 50 more, so 22 becomes 72 and 46 becomes 96.
 pub const MATERIAL_CIRCUIT_ROOMS_STATE_SCHEMA_VERSIONS: u16 = 50;
+/// Each version from 22 to 46 with those sizes and rooms, none where there are none, and after them the last year's
+/// plans of the processes a machine is reckoned over a year for (D261230-a-machine-is-reckoned-over-a-year): 75 more,
+/// so 22 becomes 97 and 46 becomes 121.
+pub const MATERIAL_CIRCUIT_YEARS_STATE_SCHEMA_VERSIONS: u16 = 75;
 /// The versions without debt books, in the order their versions with the books follow 34.
 const VERSIONS_WITHOUT_DEBT: [u16; 12] = [22, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34];
 fn state_version(state: &MaterialCircuitState) -> u16 {
@@ -87,7 +92,9 @@ fn state_version(state: &MaterialCircuitState) -> u16 {
     });
     let version = if debt { with_debt(version) } else { version };
     let position = &state.capacity_reservations.equipment;
-    if !position.rooms.is_empty() {
+    if !position.years.is_empty() {
+        version + MATERIAL_CIRCUIT_YEARS_STATE_SCHEMA_VERSIONS
+    } else if !position.rooms.is_empty() {
         version + MATERIAL_CIRCUIT_ROOMS_STATE_SCHEMA_VERSIONS
     } else if !position.sizes.is_empty() {
         version + MATERIAL_CIRCUIT_SIZES_STATE_SCHEMA_VERSIONS
@@ -96,23 +103,34 @@ fn state_version(state: &MaterialCircuitState) -> u16 {
     }
 }
 
-/// The version without the sizes and the rooms of a version, whether it has the sizes, and whether it has the rooms.
-fn split_sizes(version: u16) -> (u16, bool, bool) {
-    let last = MATERIAL_CIRCUIT_FIRST_DEBT_STATE_SCHEMA_VERSION + 11;
-    if version > last + MATERIAL_CIRCUIT_SIZES_STATE_SCHEMA_VERSIONS {
+/// The tails a version has after the debt books: each has those before it, with no rows where there are none.
+#[derive(Clone, Copy)]
+struct Tails {
+    sizes: bool,
+    rooms: bool,
+    years: bool,
+}
+
+impl Tails {
+    /// The version without the tails of a version, and its tails.
+    fn of(version: u16) -> (u16, Self) {
+        let last = MATERIAL_CIRCUIT_FIRST_DEBT_STATE_SCHEMA_VERSION + 11;
+        let added = [
+            MATERIAL_CIRCUIT_YEARS_STATE_SCHEMA_VERSIONS,
+            MATERIAL_CIRCUIT_ROOMS_STATE_SCHEMA_VERSIONS,
+            MATERIAL_CIRCUIT_SIZES_STATE_SCHEMA_VERSIONS,
+        ]
+        .into_iter()
+        .find(|added| version > last + added - MATERIAL_CIRCUIT_SIZES_STATE_SCHEMA_VERSIONS)
+        .unwrap_or(0);
         (
-            version - MATERIAL_CIRCUIT_ROOMS_STATE_SCHEMA_VERSIONS,
-            true,
-            true,
+            version - added,
+            Self {
+                sizes: added >= MATERIAL_CIRCUIT_SIZES_STATE_SCHEMA_VERSIONS,
+                rooms: added >= MATERIAL_CIRCUIT_ROOMS_STATE_SCHEMA_VERSIONS,
+                years: added >= MATERIAL_CIRCUIT_YEARS_STATE_SCHEMA_VERSIONS,
+            },
         )
-    } else if version > last {
-        (
-            version - MATERIAL_CIRCUIT_SIZES_STATE_SCHEMA_VERSIONS,
-            true,
-            false,
-        )
-    } else {
-        (version, false, false)
     }
 }
 
@@ -761,11 +779,20 @@ fn encode_canonical_state(
         }
     }
     let position = &canonical.capacity_reservations.equipment;
-    if !position.sizes.is_empty() || !position.rooms.is_empty() {
+    let tails = Tails::of(state_version(canonical)).1;
+    if tails.sizes {
         append_machine_sizes(&mut output, &position.sizes)?;
     }
-    if !position.rooms.is_empty() {
+    if tails.rooms {
         append_machine_sizes(&mut output, &position.rooms)?;
+    }
+    if tails.years {
+        append_rows(&mut output, &position.years, |b, row| {
+            b.extend_from_slice(&row.process_id.as_bytes());
+            for batches in row.batches {
+                b.extend_from_slice(&batches.to_be_bytes());
+            }
+        })?;
     }
     Ok(output)
 }
@@ -911,7 +938,7 @@ pub fn decode_material_circuit_state_for_encoding(
         return Err(MaterialCircuitError::WireDomain);
     }
     let version = cursor.u16()?;
-    let (without_sizes, sizes, rooms) = split_sizes(version);
+    let (without_sizes, tails) = Tails::of(version);
     let (without_debt, debt) = split_debt(without_sizes);
     let Extensions {
         programs,
@@ -954,11 +981,24 @@ pub fn decode_material_circuit_state_for_encoding(
             }
         }
     }
-    if sizes {
+    if tails.sizes {
         state.capacity_reservations.equipment.sizes = decode_machine_sizes(&mut cursor)?;
     }
-    if rooms {
+    if tails.rooms {
         state.capacity_reservations.equipment.rooms = decode_machine_sizes(&mut cursor)?;
+    }
+    if tails.years {
+        state.capacity_reservations.equipment.years = decode_rows(&mut cursor, |bytes| {
+            let process_id = ProcessId::from_bytes(bytes.array()?);
+            let mut batches = [0; TURNS_OF_A_YEAR];
+            for turn in &mut batches {
+                *turn = bytes.u64()?;
+            }
+            Ok(YearOfPlans {
+                process_id,
+                batches,
+            })
+        })?;
     }
     cursor.finish()?;
     if state_version(&state) != version {

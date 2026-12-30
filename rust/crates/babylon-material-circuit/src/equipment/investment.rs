@@ -1,5 +1,5 @@
 //! Cash-limited ordinary purchases; replacement and expansion are decision evidence.
-use super::growth::{Aim, MoneyUse, MoneyUseReceipt, Prospects, Standing, Weighed};
+use super::growth::{Aim, MoneyUse, MoneyUseReceipt, Next, Prospects, Standing, Weighed};
 use super::makers::Makers;
 use super::mechanize::{Candidate, Step};
 use super::InvestmentPolicy;
@@ -10,6 +10,7 @@ use super::ProcessId;
 use super::ProductiveEquipment;
 use super::Result;
 use super::Room;
+use super::YearOfPlans;
 use crate::financial::credit::Owing;
 use crate::inventory::InventoryLedger;
 use crate::portfolio::CompanyInvestment;
@@ -91,12 +92,6 @@ fn room(
     };
     Room::of(content, position, p.process_id, p.replacement_target_units)
 }
-/// The turns a site of the process takes; 0 where it builds none.
-fn turns_of_a_site(catalog: &MaterialCatalog, process: ProcessId) -> u64 {
-    catalog
-        .equipment_content()
-        .map_or(0, |content| content.turns_of_a_site(process))
-}
 /// The whole machines a surplus pays for at a price; none at no price or no surplus.
 fn machines_paid_for(surplus: i128, price: Currency) -> Result<u64> {
     if surplus <= 0 || price.micro_units() <= 0 {
@@ -112,6 +107,8 @@ struct Reach {
     output: (SiteId, GoodId, UnitId),
     buffer: u64,
     price: Option<Currency>,
+    /// The plans of its last year, where one more of its machines is reckoned over them.
+    year: Option<YearOfPlans>,
 }
 struct Evidence {
     period: u64,
@@ -180,13 +177,19 @@ impl Evidence {
             .outputs
             .get(&p.process_id)
             .ok_or(MaterialCircuitError::EquipmentInvariant)?;
+        let planned = plan.map_or(0, |r| r.planned_batches);
         Ok(Reach {
             site,
-            planned: plan.map_or(0, |r| r.planned_batches),
+            planned,
             capacity: super::surplus::runs(&position.cohorts, p.process_id, rate)?,
             output: (site, output.good_id, output.unit_id),
             buffer: plan.map_or(0, |r| r.output_buffer),
             price: self.reckoning_price(p, (site, d.equipment_good_id, d.equipment_unit_id)),
+            year: self
+                .prospects
+                .as_ref()
+                .filter(|prospects| prospects.over_a_year(p.process_id))
+                .map(|_| YearOfPlans::after(&position.years, p.process_id, planned)),
         })
     }
     /// The machines a process aims at beyond its plan's: as many as its site's net income of the period pays
@@ -340,25 +343,21 @@ impl Evidence {
             ),
             _ => None,
         };
-        let Some(yearly) = prospects.yearly_return_bps(
-            (p.process_id, reach.site),
-            &rate,
-            definition.service_batches_per_unit,
-            (sales, reach.price.map(Currency::micro_units)),
-            (reach.planned, reach.capacity),
-        )?
-        else {
+        let next = Next {
+            process: p.process_id,
+            site: reach.site,
+            rate: &rate,
+            service: definition.service_batches_per_unit,
+            sales,
+            price: reach.price.map(Currency::micro_units),
+        };
+        let run = (reach.planned, reach.capacity);
+        let Some(yearly) = prospects.yearly_return_bps(&next, run)? else {
             return Ok(usual);
         };
         let room = room(catalog, position, p)?;
-        let without_a_site = match room {
-            Some(room) => {
-                let turns = turns_of_a_site(catalog, p.process_id);
-                let machine = (&rate, definition.service_batches_per_unit);
-                (super::growth::on_a_new_site(yearly, machine, turns)?
-                    < i128::from(prospects.terms.least_yearly_return_bps))
-                .then_some(room.whole())
-            }
+        let pays_for = match &reach.year {
+            Some(year) => prospects.pays_for(&next, year, room, |plan| aim.units_for(plan))?,
             None => None,
         };
         let standing = Standing {
@@ -376,7 +375,7 @@ impl Evidence {
                 .ok_or(MaterialCircuitError::Arithmetic)?,
             needed: aim.units_for(reach.planned)?,
             sold: self.unsold(reach) <= reach.buffer,
-            without_a_site,
+            pays_for,
         };
         let steered = super::growth::steer(prospects.terms, yearly, &standing)?;
         let process = (p.process_id, definition);
@@ -765,6 +764,9 @@ fn decision(
     if evidence.prospects.is_some() {
         super::growth::record(position, p.process_id, size);
     }
+    if let Some(year) = reach.year {
+        year.keep(&mut position.years);
+    }
     let target = target
         .checked_add(evidence.rise(costs, &reach)?)
         .ok_or(MaterialCircuitError::Arithmetic)?;
@@ -944,6 +946,7 @@ pub(crate) fn invest(
     // The sizes the businesses mean to have from now on (ADR463).
     if evidence.prospects.is_some() {
         super::position_mut(state).sizes = position.sizes;
+        super::position_mut(state).years = position.years;
     }
     Ok(Invested {
         receipts,

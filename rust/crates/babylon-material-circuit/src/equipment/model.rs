@@ -2,7 +2,7 @@
 use crate::InstalledProcessCapacity;
 use crate::{
     GoodId, IndustryFrontier, MachineSize, ProcessGround, ProcessId, ProcessTechnique, SiteId,
-    SiteTurns, UnitId,
+    SiteTurns, UnitId, YearOfPlans,
 };
 use babylon_kernel::currency::Currency;
 use std::fmt::{Debug, Formatter, Result as FmtResult};
@@ -97,8 +97,9 @@ pub struct ProductiveEquipment {
     pub installation_inputs: Vec<InstallationInput>,
     pub installation_policies: Vec<InstallationPolicy>,
     pub investment_policies: Vec<InvestmentPolicy>,
-    /// The turns a site for more machines than a process ever had room for takes (D261230-a-new-site-takes-time), in process order. A process
-    /// not named builds none.
+    /// The processes whose machines are big things, in process order, each with the turns a site takes for more of them
+    /// than it ever had room for (D261230-a-new-site-takes-time), 0 for none. One more machine is reckoned over a year
+    /// for each of them (D261230-a-machine-is-reckoned-over-a-year). A process not named builds no site.
     pub site_turns: Vec<SiteTurns>,
 }
 
@@ -122,6 +123,9 @@ pub struct EquipmentPosition {
     /// The room of each process that has begun a site (D261230-a-new-site-takes-time), in process order: the machines it has room for once its
     /// sites are finished. A process without a row has room for the machines it opened with.
     pub rooms: Vec<MachineSize>,
+    /// The last year's plans of each process a machine is reckoned over a year for, in process order
+    /// (D261230-a-machine-is-reckoned-over-a-year). Empty without growth out of surplus, and before its first close.
+    pub years: Vec<YearOfPlans>,
 }
 
 /// The techniques and frontiers are shown only where there are any, so a position without mechanization reads as
@@ -145,6 +149,9 @@ impl Debug for EquipmentPosition {
         }
         if !self.rooms.is_empty() {
             out.field("rooms", &self.rooms);
+        }
+        if !self.years.is_empty() {
+            out.field("years", &self.years);
         }
         out.finish()
     }

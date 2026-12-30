@@ -21,9 +21,10 @@ record = "D261229-numbers-that-set-the-pace-stand-in-one-table"
 
 # How long a new site takes (D261230-a-new-site-takes-time). A workplace has room for the machines it opened with and for
 # each it has built a site for since: a worn machine is replaced as fast as before. Machines past the room are bought
-# at once and stand idle until the site's turns are up. A trade that no row names builds no site: services, shops and
-# offices. A trade split off from one of these is moved to its own row: copper with the mines, chips to a row
-# `[pace.site_chips]` at 13.
+# and stand idle until the site's turns are up. The trades named here also buy one more machine only where it would have
+# had work in enough of the last 13 turns (D261230-a-machine-is-reckoned-over-a-year), at 0 turns too. A trade that no row
+# names does neither: services, shops and offices. A trade split off from one of these is moved to its own row: copper and
+# steel with the mines, chips to a row `[pace.site_chips]` at 13.
 [pace.site_mines]
 trades = ["extraction"]
 value = 16

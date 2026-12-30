@@ -32,6 +32,8 @@ mod surplus;
 
 mod validation;
 
+pub(crate) mod year;
+
 pub use growth::{GrowthTerms, MachineSize, MoneyUse, MoneyUseReceipt};
 pub use installation::equipment_installation_id;
 
@@ -49,6 +51,8 @@ pub(crate) use investment::invest;
 pub use model::*;
 
 pub use receipts::*;
+
+pub use year::{YearOfPlans, TURNS_OF_A_YEAR};
 
 pub use site::{equipment_site_installation_id, Room, SiteTurns, MAX_SITE_TURNS};
 

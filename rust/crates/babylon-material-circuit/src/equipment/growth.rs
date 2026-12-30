@@ -21,7 +21,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use super::year::{YearOfPlans, TURNS_OF_A_YEAR};
 use super::Result;
+use super::Room;
 use crate::technique::MachineRate;
 use crate::{
     CircuitAccounting, EquipmentPosition, GoodId, InstallationDecisionReceipt, MaterialCatalog,
@@ -128,6 +130,33 @@ impl Machine {
         };
         worked().ok_or(MaterialCircuitError::Arithmetic)
     }
+
+    /// The fewest turns of a year in which it must have work to earn at least `least` a year, where it waits `site`
+    /// turns for a new site first; `None` where a whole year of work is not enough. It wears in every turn of the year.
+    ///
+    /// # Errors
+    /// `Arithmetic` on overflow.
+    fn turns_to_earn(&self, least: u32, site: u64) -> Result<Option<usize>> {
+        for turns in 1..=TURNS_OF_A_YEAR {
+            let year = i128::try_from(turns)
+                .ok()
+                .and_then(|turns| self.batches.checked_mul(turns))
+                .zip(self.price.checked_mul(PERIODS_PER_YEAR))
+                .map(|(batches, price)| Self {
+                    batches,
+                    price,
+                    ..*self
+                })
+                .ok_or(MaterialCircuitError::Arithmetic)?;
+            let Some(yearly) = year.yearly_return_bps()? else {
+                return Ok(None);
+            };
+            if after_a_site(yearly, self.life, site)? >= i128::from(least) {
+                return Ok(Some(turns));
+            }
+        }
+        Ok(None)
+    }
 }
 
 /// The machines a business means to have of one process (ADR463): what it opened with, and what it has added or let go
@@ -165,9 +194,9 @@ pub(super) struct Standing {
     pub(super) needed: u64,
     /// Whether it sold what it made: no more is left than it keeps on hand.
     pub(super) sold: bool,
-    /// The most machines it may have without a new site, where one more on a new site would earn less than the least
-    /// return: its money would be out for the site's turns as well.
-    pub(super) without_a_site: Option<u64>,
+    /// The most machines the work of its last year pays for, where one more of them is a big thing
+    /// (D261230-a-machine-is-reckoned-over-a-year). It holds back what is added, and takes nothing away.
+    pub(super) pays_for: Option<u64>,
 }
 
 /// What a business does with the money one of its processes could take, and why (ADR463).
@@ -309,10 +338,10 @@ pub(super) fn steer(terms: GrowthTerms, yearly: i128, standing: &Standing) -> Re
         installed,
         needed,
         sold,
-        without_a_site,
+        pays_for,
     } = standing;
-    // A site that would not pay is not built, whatever the plan runs.
-    let most = without_a_site.map_or(u64::MAX, |room| room.max(size));
+    // A machine without work enough in a year is not bought, whatever the plan of this turn runs.
+    let most = pays_for.map_or(u64::MAX, |units| units.max(size));
     let pays = yearly >= i128::from(terms.least_yearly_return_bps);
     let spared = terms.with_spare(needed)?;
     let weighed = |chosen| {
@@ -462,6 +491,21 @@ pub(super) struct Prospects {
     turnover: BTreeMap<SiteId, i128>,
     /// The workplaces a public grant carries.
     granted: BTreeSet<SiteId>,
+    /// The turns a new site takes for each process one more machine of which is a big thing.
+    big: BTreeMap<ProcessId, u64>,
+}
+
+/// What one more machine of a process is reckoned from.
+#[derive(Clone, Copy)]
+pub(super) struct Next<'a> {
+    pub(super) process: ProcessId,
+    pub(super) site: SiteId,
+    /// The machines it has, at the step they stand at, and the service of one.
+    pub(super) rate: &'a MachineRate,
+    pub(super) service: u64,
+    /// What a batch sells for and what the machine costs, where each has a price.
+    pub(super) sales: Option<i128>,
+    pub(super) price: Option<i128>,
 }
 
 impl Prospects {
@@ -520,6 +564,12 @@ impl Prospects {
             costs: super::need::batch_costs(catalog, state)?,
             turnover,
             granted: crate::financial::follow::granted(catalog, state),
+            big: catalog
+                .equipment_content()
+                .iter()
+                .flat_map(|content| content.site_turns.iter())
+                .map(|row| (row.process_id, u64::from(row.turns)))
+                .collect(),
         }))
     }
 
@@ -528,79 +578,104 @@ impl Prospects {
         self.turnover.get(&site).copied().unwrap_or(WHOLE)
     }
 
-    /// What one more machine of a process would earn a year, in basis points: `None` where the workplace is not
-    /// judged by profit, posts no price for its product or has no price for the machine.
+    /// Whether one more machine of a process is reckoned over the plans of its last year.
+    pub(super) fn over_a_year(&self, process: ProcessId) -> bool {
+        self.big.contains_key(&process)
+    }
+
+    /// One more machine of a process, with work for all it can do: `None` where the workplace is not judged by profit,
+    /// posts no price for its product or has no price for the machine, or where the machine runs nothing.
+    ///
+    /// # Errors
+    /// `Arithmetic` on overflow.
+    fn machine(&self, next: &Next<'_>) -> Result<Option<Machine>> {
+        let (Some(sales), Some(price)) = (next.sales, next.price) else {
+            return Ok(None);
+        };
+        if self.granted.contains(&next.site) || price <= 0 {
+            return Ok(None);
+        }
+        let nameplate = i128::from(next.rate.capacity(&[(MANY, u64::MAX)])?);
+        if nameplate == 0 {
+            return Ok(None);
+        }
+        Ok(Some(Machine {
+            price: price
+                .checked_mul(i128::from(MANY))
+                .ok_or(MaterialCircuitError::Arithmetic)?,
+            life: i128::from(next.service)
+                .checked_mul(i128::from(MANY))
+                .ok_or(MaterialCircuitError::Arithmetic)?
+                / nameplate,
+            batches: nameplate,
+            sales,
+            cost: self.costs.get(&next.process).copied().unwrap_or(0),
+            turnover: self.turnover(next.site),
+        }))
+    }
+
+    /// What one more machine of a process would earn a year, in basis points, where the plan runs `planned` batches of
+    /// the `capacity` its machines have: `None` as for `machine`.
     ///
     /// # Errors
     /// `Arithmetic` on overflow.
     pub(super) fn yearly_return_bps(
         &self,
-        (process, site): (ProcessId, SiteId),
-        rate: &MachineRate,
-        service: u64,
-        (batch_sales, machine): (Option<i128>, Option<i128>),
+        next: &Next<'_>,
         (planned, capacity): (u64, u64),
     ) -> Result<Option<i128>> {
-        let (Some(sales), Some(price)) = (batch_sales, machine) else {
+        let Some(machine) = self.machine(next)? else {
             return Ok(None);
         };
-        if self.granted.contains(&site) || price <= 0 {
-            return Ok(None);
-        }
-        let nameplate = rate.capacity(&[(MANY, u64::MAX)])?;
-        let run = if capacity == 0 {
-            u128::from(nameplate)
+        let batches = if capacity == 0 {
+            machine.batches
         } else {
-            u128::from(nameplate)
-                .checked_mul(u128::from(planned.min(capacity)))
+            machine
+                .batches
+                .checked_mul(i128::from(planned.min(capacity)))
                 .ok_or(MaterialCircuitError::Arithmetic)?
-                / u128::from(capacity)
+                / i128::from(capacity)
         };
-        if nameplate == 0 {
+        Machine { batches, ..machine }.yearly_return_bps()
+    }
+
+    /// The most machines the work of a process's last year pays for, `units_for` telling the machines a plan runs: each
+    /// had work in enough of the turns to earn the least return, and one past the room in enough to earn it over the
+    /// turns of its site as well. `None` for a process whose machines are not reckoned so.
+    ///
+    /// # Errors
+    /// `Arithmetic` on overflow.
+    pub(super) fn pays_for(
+        &self,
+        next: &Next<'_>,
+        year: &YearOfPlans,
+        room: Option<Room>,
+        units_for: impl Fn(u64) -> Result<u64>,
+    ) -> Result<Option<u64>> {
+        let (Some(&site), Some(machine)) = (self.big.get(&next.process), self.machine(next)?)
+        else {
             return Ok(None);
-        }
-        Machine {
-            price: price
-                .checked_mul(i128::from(MANY))
-                .ok_or(MaterialCircuitError::Arithmetic)?,
-            life: i128::from(service)
-                .checked_mul(i128::from(MANY))
-                .ok_or(MaterialCircuitError::Arithmetic)?
-                / i128::from(nameplate),
-            batches: i128::try_from(run).map_err(|_| MaterialCircuitError::Arithmetic)?,
-            sales,
-            cost: self.costs.get(&process).copied().unwrap_or(0),
-            turnover: self.turnover(site),
-        }
-        .yearly_return_bps()
+        };
+        let worked = |site: u64| -> Result<u64> {
+            machine
+                .turns_to_earn(self.terms.least_yearly_return_bps, site)?
+                .map_or(Ok(0), |turns| units_for(year.planned_in(turns)))
+        };
+        let here = worked(0)?;
+        Ok(Some(match room {
+            Some(room) => here.min(room.whole()).max(worked(site)?),
+            None => here,
+        }))
     }
 }
 
-/// The turns a machine lasts at its nameplate: `None` where it runs nothing.
+/// What a machine of `life` turns that would earn `yearly` earns a year where it waits `turns` for a new site first:
+/// what it earns over its life, over the turns of its life and of its site together, because its money is out for all of
+/// them.
 ///
 /// # Errors
 /// `Arithmetic` on overflow.
-fn life_in_turns(rate: &MachineRate, service: u64) -> Result<Option<i128>> {
-    let nameplate = i128::from(rate.capacity(&[(MANY, u64::MAX)])?);
-    let service = i128::from(service)
-        .checked_mul(i128::from(MANY))
-        .ok_or(MaterialCircuitError::Arithmetic)?;
-    Ok(service.checked_div(nameplate))
-}
-
-/// What a machine that would earn `yearly` earns a year where it waits `turns` for a new site first: what it earns
-/// over its life, over the turns of its life and of its site together, because its money is out for all of them.
-///
-/// # Errors
-/// `Arithmetic` on overflow.
-pub(super) fn on_a_new_site(
-    yearly: i128,
-    (rate, service): (&MachineRate, u64),
-    turns: u64,
-) -> Result<i128> {
-    let Some(life) = life_in_turns(rate, service)? else {
-        return Ok(yearly);
-    };
+fn after_a_site(yearly: i128, life: i128, turns: u64) -> Result<i128> {
     let whole = life
         .checked_add(i128::from(turns))
         .ok_or(MaterialCircuitError::Arithmetic)?;
@@ -658,7 +733,7 @@ mod tests {
             installed,
             needed,
             sold,
-            without_a_site: None,
+            pays_for: None,
         }
     }
 

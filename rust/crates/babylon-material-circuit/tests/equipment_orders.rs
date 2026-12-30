@@ -14,6 +14,8 @@ mod paid_at_delivery;
 
 #[path = "equipment_orders/without_ceiling.rs"]
 mod without_ceiling;
+#[path = "equipment_orders/years.rs"]
+mod years;
 
 #[path = "equipment_orders/from_surplus.rs"]
 mod from_surplus;

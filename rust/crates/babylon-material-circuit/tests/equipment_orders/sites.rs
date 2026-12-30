@@ -20,7 +20,7 @@ fn one_more_than_it_had(site_turns: u16) -> World {
         replacement_units: 2,
     };
     world.installation_hours = 1;
-    world.site_turns = site_turns;
+    world.site_turns = (site_turns > 0).then_some(site_turns);
     world.periods = 16;
     world
 }
@@ -135,7 +135,8 @@ fn a_site_that_would_not_earn_the_least_return_is_not_built() {
     let growing = |site_turns: u16, least: u32| {
         let mut world = one_more_than_it_had(site_turns);
         world.machines_on_hand = 0;
-        world.plan = 4;
+        // Its plans run three machines, one past its room.
+        world.plan = 6;
         world.output_price = Some(3);
         world.grant = 100;
         world.payout = Some(support::Payout {

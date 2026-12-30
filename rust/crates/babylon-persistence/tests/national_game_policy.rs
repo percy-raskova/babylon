@@ -1870,8 +1870,8 @@ fn site_row(name: &str, trades: &str, value: u32) -> String {
     )
 }
 
-/// D261230-a-new-site-takes-time: a row named `site_...` gives its trades the turns of a new site, and 0 is none. A
-/// scenario without such a row builds no site.
+/// D261230-a-new-site-takes-time: a row named `site_...` gives its trades the turns of a new site, and 0 is none:
+/// such a trade is still reckoned over a year (D261230-a-machine-is-reckoned-over-a-year). A scenario without such a row builds no site.
 #[test]
 fn the_turns_of_a_new_site_are_read_by_trade_from_the_pace_table() {
     let text = |rows: &str| format!("{TWELVE}\n{ABROAD}\n{PACE}\n{rows}");
@@ -1894,7 +1894,10 @@ fn the_turns_of_a_new_site_are_read_by_trade_from_the_pace_table() {
             (EconomicFunction::Food, 6),
         ])
     );
-    assert!(turns(&site_row("site_mines", "\"extraction\"", 0)).is_empty());
+    assert_eq!(
+        turns(&site_row("site_mines", "\"extraction\"", 0)),
+        BTreeMap::from([(EconomicFunction::Extraction, 0)])
+    );
     for (row, rows) in [
         ("mines", site_row("mines", "\"extraction\"", 16)),
         ("site_mines", site_row("site_mines", "", 16)),

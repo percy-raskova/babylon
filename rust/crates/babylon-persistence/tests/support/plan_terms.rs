@@ -652,6 +652,7 @@ struct Shelves {
 /// its own, with its place, its trade and the supply that leaves the most undone.
 fn shelf_lines(circuit: &CircuitFacts, plan: &PlanFacts, open: &PlanOpen) -> Vec<String> {
     let asked = asked_of_resources(plan, open);
+    let mut wants: BTreeMap<GoodId, Want> = BTreeMap::new();
     let mut by: BTreeMap<&'static str, Shelves> = BTreeMap::new();
     let mut places = Vec::new();
     for process in &plan.processes {
@@ -664,6 +665,22 @@ fn shelf_lines(circuit: &CircuitFacts, plan: &PlanFacts, open: &PlanOpen) -> Vec
         let shelves = by.entry(circuit.place_kind(process.site)).or_default();
         shelves.working += 1;
         shelves.hours += hours;
+        if circuit.is_domestic(process.site) {
+            for (good, unit, _) in &process.inputs {
+                let key = (process.site, *good, *unit);
+                let need = asked.goods.get(&key).copied().unwrap_or(0);
+                let there = open.supply.get(&key).copied().unwrap_or(0);
+                let want = wants.entry(*good).or_default();
+                want.plants += 1;
+                want.need += need;
+                want.there += there.min(need);
+                want.short += u64::from(there < need);
+                want.stopped += u64::from(there * 10 < need);
+                want.cut += (hours * (need - there.min(need)))
+                    .checked_div(need)
+                    .unwrap_or(0);
+            }
+        }
         let worst = process
             .inputs
             .iter()
@@ -700,7 +717,31 @@ fn shelf_lines(circuit: &CircuitFacts, plan: &PlanFacts, open: &PlanOpen) -> Vec
             text
         })
         .chain(places)
+        .chain(wants.iter().map(|(good, want)| {
+            format!(
+                "PLAN-TERMS {} WANT {} at home: {} plants plan with it, {} short of it, {} with less than a tenth; they need {} and have {} of it; hours left without it {}",
+                open.period,
+                circuit.good(*good),
+                want.plants,
+                want.short,
+                want.stopped,
+                want.need,
+                want.there,
+                want.cut,
+            )
+        }))
         .collect()
+}
+
+/// What the counties' plants need of one good for the plans they open a period with, and how many go short of it.
+#[derive(Default)]
+struct Want {
+    plants: u64,
+    short: u64,
+    stopped: u64,
+    need: u128,
+    there: u128,
+    cut: u128,
 }
 
 /// The restocking decisions of one kind of buyer at one kind of seller, in micros at the decision's price.

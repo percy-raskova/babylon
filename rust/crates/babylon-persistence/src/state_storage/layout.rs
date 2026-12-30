@@ -372,6 +372,12 @@ const LAYOUTS: &[(u16, Layout)] = &[
         MAX_MATERIAL_CIRCUIT_ROWS,
         [(0, Identity(K::Process))]
     ), // equipment.rooms: process, machines u64
+    fixed!(
+        YEARS,
+        32 + 8 * babylon_material_circuit::TURNS_OF_A_YEAR,
+        MAX_MATERIAL_CIRCUIT_ROWS,
+        [(0, Identity(K::Process))]
+    ), // equipment.years: process, batches planned in each of its last thirteen turns u64
 ];
 /// The bills between businesses (PER-393), after the public programs' tail in a state of version 27, 28, 33 or 34.
 pub(super) const BILLS_SECTION: u16 = 76;
@@ -392,8 +398,11 @@ pub(super) const CLASS_HOURS_SECTION: u16 = 80;
 pub(super) const SIZES: u16 = 82;
 /// The rooms of the processes that have begun a site (D261230-a-new-site-takes-time), after the sizes.
 pub(super) const ROOMS: u16 = 83;
-/// The highest section a stored state names: the rooms.
-pub(super) const LAST_SECTION: u16 = ROOMS;
+/// The last year's plans of the processes a machine is reckoned over a year for
+/// (D261230-a-machine-is-reckoned-over-a-year), after the rooms.
+pub(super) const YEARS: u16 = 84;
+/// The highest section a stored state names: those plans.
+pub(super) const LAST_SECTION: u16 = YEARS;
 pub(super) fn layout(id: u16) -> Option<Layout> {
     LAYOUTS
         .iter()

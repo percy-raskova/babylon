@@ -3520,8 +3520,8 @@ fn captured_game_with_orders_given() -> CapturedEconomicCatalog {
 
 /// The game's defines with what a run asks to change: `BABYLON_TICK_BILLS` is `on` or `off`; `BABYLON_TICK_GROWTH` is
 /// `off`, or the least return, the most let go and the most added of growth out of surplus (ADR463), in basis points,
-/// as `1000,25,100`; `BABYLON_TICK_SITE_TURNS` is the turns of a new mine and of a new factory
-/// (D261230-a-new-site-takes-time), as `16,6`, or `0,0` for none.
+/// as `1000,25,100`; `BABYLON_TICK_SITE_TURNS` is the turns of a new mine and of a new
+/// factory (D261230-a-new-site-takes-time), as `16,6`, or `off` for none and no reckoning over a year.
 fn game_defines() -> Vec<u8> {
     let defines = with_bills_asked(RecordedWorld::Game.defines(OPENING_GAME));
     let defines = with_sites_asked(with_growth_asked(defines));
@@ -3634,20 +3634,28 @@ fn removing_trade_stocks_keeps_the_other_tables_and_their_notes_byte_for_byte() 
     );
 }
 
-/// The defines with the turns of new sites that `BABYLON_TICK_SITE_TURNS` asks for.
+/// The defines with the turns of new sites that `BABYLON_TICK_SITE_TURNS` asks for, or without the rows for `off`.
 fn with_sites_asked(defines: Vec<u8>) -> Vec<u8> {
     let Ok(asked) = std::env::var("BABYLON_TICK_SITE_TURNS") else {
         return defines;
     };
     let mut defines = String::from_utf8(defines).expect("the game's defines are text");
-    let (mines, factories) = asked.split_once(',').expect("the turns of both");
-    for (row, turns) in [("site_mines", mines), ("site_factories", factories)] {
-        let at = defines
-            .find(&format!("[pace.{row}]\n"))
+    let rows = ["site_mines", "site_factories"];
+    let turns: Vec<&str> = asked.split(',').collect();
+    for (at, row) in rows.into_iter().enumerate() {
+        let header = format!("[pace.{row}]\n");
+        let start = defines
+            .find(&header)
             .expect("the game gives the turns of its sites");
-        let start = at + defines[at..].find("\nvalue = ").expect("its value") + "\nvalue = ".len();
-        let end = start + defines[start..].find('\n').expect("the line's end");
-        defines.replace_range(start..end, turns);
+        let end = start + defines[start..].find("\nrecord = ").expect("the last line") + 1;
+        let end = end + defines[end..].find('\n').expect("its end") + 1;
+        if asked == "off" {
+            defines.replace_range(start..end, "");
+            continue;
+        }
+        let value = start + defines[start..end].find("\nvalue = ").expect("its value") + 9;
+        let stop = value + defines[value..].find('\n').expect("the line's end");
+        defines.replace_range(value..stop, turns[at]);
     }
     defines.into_bytes()
 }

@@ -175,8 +175,9 @@ pub struct World {
     /// The machines of the buyer's industry at the opening, where it mechanizes: it opens a step each time it has
     /// built a tenth of them, rounded up.
     pub opening_units: u64,
-    /// The turns the buyer's process builds a site for before it has more machines than it opened with; 0 for none.
-    pub site_turns: u16,
+    /// The turns the buyer's process builds a site for before it has more machines than it opened with; `None` where
+    /// its machines are no big things.
+    pub site_turns: Option<u16>,
     /// The periods the buyer's member has hours in.
     pub periods: u64,
 }
@@ -211,7 +212,7 @@ impl World {
             installation: InstallationTarget::FixedUnits(0),
             installation_hours: 3,
             opening_units: 10,
-            site_turns: 0,
+            site_turns: None,
             periods: 4,
         }
     }
@@ -249,10 +250,11 @@ impl World {
                 cash_floor: money(self.equipment_floor),
                 others_only_while_shut: self.rules.others_only_while_shut,
             }],
-            site_turns: (self.site_turns > 0)
-                .then_some(SiteTurns {
+            site_turns: self
+                .site_turns
+                .map(|turns| SiteTurns {
                     process_id: process(),
-                    turns: self.site_turns,
+                    turns,
                 })
                 .into_iter()
                 .collect(),

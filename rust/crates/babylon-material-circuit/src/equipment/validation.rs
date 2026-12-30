@@ -87,8 +87,7 @@ pub(crate) fn validate_content(e: &ProductiveEquipment) -> Result<()> {
     unique(&e.site_turns, |r| r.process_id)?;
     for r in &e.site_turns {
         // A site is for machines the process may put in.
-        if r.turns == 0
-            || r.turns > super::site::MAX_SITE_TURNS
+        if r.turns > super::site::MAX_SITE_TURNS
             || e.installation_policies
                 .binary_search_by_key(&r.process_id, |p| p.process_id)
                 .is_err()
@@ -385,6 +384,7 @@ mod tests {
             grounds: Vec::new(),
             sizes: Vec::new(),
             rooms: Vec::new(),
+            years: Vec::new(),
         };
         assert_eq!(row_limits(&content(), &position), Ok(()));
         assert_eq!(room_for_a_cohort(&position), Ok(()));
@@ -413,6 +413,7 @@ mod tests {
             grounds: Vec::new(),
             sizes: Vec::new(),
             rooms: Vec::new(),
+            years: Vec::new(),
         };
         assert_eq!(row_limits(&content(), &position), Ok(()));
         position.pending = pending(MAX_MATERIAL_CIRCUIT_ROWS + 1);

@@ -691,7 +691,8 @@ struct RawPace {
 }
 
 /// One row on how long the sites of the trades it names take: its value in turns, 0 for none, with what every tuned
-/// number says of itself.
+/// number says of itself. It names the trades whose machines are big things: one more of them is reckoned over a year
+/// before it is bought (D261230-a-machine-is-reckoned-over-a-year), whatever the turns.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawSite {
@@ -732,9 +733,7 @@ fn site_turns(
             if !named.insert(trade) {
                 return Err(refused());
             }
-            if value > 0 {
-                turns.insert(trade, value);
-            }
+            turns.insert(trade, value);
         }
     }
     Ok(turns)

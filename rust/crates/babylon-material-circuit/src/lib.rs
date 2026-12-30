@@ -93,8 +93,8 @@ pub use equipment::{
     GrowthTerms, InstallationDecisionReceipt, InstallationId, InstallationInput,
     InstallationPolicy, InstallationReceipt, InstallationTarget, InstalledEquipmentCohort,
     InvestmentPolicy, InvestmentReceipt, MachineSize, MoneyUse, MoneyUseReceipt,
-    PendingInstallation, ProductiveEquipment, RollingProcessSupply, Room, SiteTurns,
-    EQUIPMENT_ADVANCE_PARTS, MAX_SITE_TURNS,
+    PendingInstallation, ProductiveEquipment, RollingProcessSupply, Room, SiteTurns, YearOfPlans,
+    EQUIPMENT_ADVANCE_PARTS, MAX_SITE_TURNS, TURNS_OF_A_YEAR,
 };
 mod portfolio;
 pub use financial::{
@@ -191,4 +191,5 @@ pub use wire::{
     MATERIAL_CIRCUIT_ROOMS_STATE_SCHEMA_VERSIONS, MATERIAL_CIRCUIT_SIZES_STATE_SCHEMA_VERSIONS,
     MATERIAL_CIRCUIT_SOURCE_SHA256, MATERIAL_CIRCUIT_STATE_DOMAIN_BYTES,
     MATERIAL_CIRCUIT_STATE_SCHEMA_VERSION, MATERIAL_CIRCUIT_TECHNIQUES_STATE_SCHEMA_VERSION,
+    MATERIAL_CIRCUIT_YEARS_STATE_SCHEMA_VERSIONS,
 };

@@ -43,7 +43,8 @@ R4. The turns come from the trade, in the rows of `[pace]` whose names start wit
 trade that no row names, or a value of 0, builds without a site.
 
 R5. The yearly return of ADR463 counts the machines on a site as installed. A business whose machine would earn less
-than the least return once the site's turns are added to its life grows no further than its room.
+than the least return once the site's turns are added to its life grows no further than its room. How much work it needs
+for that is D261230-a-machine-is-reckoned-over-a-year.
 
 ## The numbers
 
@@ -53,8 +54,8 @@ than the least return once the site's turns are added to its life grows no furth
 | Factories and power plants | 6 | ours, with no source |
 
 Smelters and steel mills take as long as a mine by the same sources (43 and 31 turns for a new one), and a chip plant 24
-to 33, so 13 for one that grows. Here they are one trade with every other factory, so they take 6 until a scenario has
-them as trades of their own. Then smelters and steel join the row of the mines, and chips get a row of 13.
+to 33. Here they are one trade with every other factory, so they take 6 until a scenario has them as trades of their
+own. Then smelters and steel join the row of the mines, and chips get a row of 13, about half of what a new plant takes.
 
 Where jobs don't hold within 15% before the first region leaves, the 6 is shortened first, never the mines or the chips.
 

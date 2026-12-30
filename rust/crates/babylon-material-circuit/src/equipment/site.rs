@@ -18,6 +18,7 @@ use babylon_kernel::content_digest;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SiteTurns {
     pub process_id: ProcessId,
+    /// 0 for a process that puts more machines in as fast as others.
     pub turns: u16,
 }
 
@@ -48,6 +49,15 @@ impl ProductiveEquipment {
         self.site_turns
             .binary_search_by_key(&process, |row| row.process_id)
             .map_or(0, |index| u64::from(self.site_turns[index].turns))
+    }
+
+    /// Whether one more machine of the process is a big thing: reckoned over a year before it is bought, and put in
+    /// past the room only once its site's turns are up.
+    #[must_use]
+    pub fn builds_big_things(&self, process: ProcessId) -> bool {
+        self.site_turns
+            .binary_search_by_key(&process, |row| row.process_id)
+            .is_ok()
     }
 
     /// Whether an installation still waits for its site in `period`. In the last of the site's turns its machines are

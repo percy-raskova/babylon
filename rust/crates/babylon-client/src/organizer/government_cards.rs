@@ -14,7 +14,8 @@ use super::sheets::{self, Ink, Sheet, FOUR_IN_A_ROW};
 use super::ui::ActionButton;
 use super::ui::{self, DetailControls, OrganizerAction};
 use super::{
-    campaign, county_vote, presentation, strike_fund, OrganizerClient, OrganizerInspector,
+    campaign, campaign_cards, county_vote, presentation, strike_fund, OrganizerClient,
+    OrganizerInspector,
 };
 use crate::human_numbers;
 use crate::navigation::{GodMode, Navigation, Perspective};

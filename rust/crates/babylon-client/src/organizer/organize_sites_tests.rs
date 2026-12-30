@@ -313,9 +313,9 @@ fn each_card_says_whom_the_transfer_misses_there_and_whom_we_met() {
     for line in [
         "Largest group left out of the benefits of imperialism · 20,000 at Wayne County Food.",
         "20,000 of the 72,000 people there are left out of the benefits of imperialism.",
-        "70 of the people left out are with us now.",
+        "70 of the people left out have come over.",
         "19,500 of the 69,600 people there are left out of the benefits of imperialism.",
-        "We met 3,200 people there in the last year. 1,008 of the people left out are with us now.",
+        "We met 3,200 people there in the last year. 1,008 of the people left out have come over.",
         "2,340 people work here, and nobody on a wage is left out of the benefits of imperialism.",
         "We met 1 person there in the last year.",
     ] {
@@ -326,7 +326,7 @@ fn each_card_says_whom_the_transfer_misses_there_and_whom_we_met() {
         &known,
         &[
             "19,500 of the 69,600 people there are left out of the benefits of imperialism.",
-            "We met 3,200 people there in the last year. 1,008 of the people left out are with us now.",
+            "We met 3,200 people there in the last year. 1,008 of the people left out have come over.",
         ],
     );
 }

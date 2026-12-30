@@ -28,9 +28,9 @@ pub(super) fn of(page: &CountyGovernmentPage, ours: u64) -> Option<(String, Lead
     let seat = seats_named(seats)?;
     Some((
         format!(
-            "We hold {seat} on the county commission, and the county's books are open to us. A bill of ours has {} of the {} votes it needs.",
-            seats.len(),
-            page.votes_to_pass
+            "We hold {seat} on the county commission, and the county's books are open to us. A bill needs {} votes, and ours has {}.",
+            page.votes_to_pass,
+            seats.len()
         ),
         Leads::Government,
     ))

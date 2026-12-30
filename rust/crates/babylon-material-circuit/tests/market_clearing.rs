@@ -66,6 +66,9 @@ mod public_staff;
 #[path = "market_clearing/follow_labour.rs"]
 mod follow_labour;
 
+#[path = "market_clearing/every_service.rs"]
+mod every_service;
+
 #[path = "market_clearing/market_inputs.rs"]
 mod market_inputs;
 

@@ -862,6 +862,7 @@ mod opening_tests {
             tier,
             most: None,
             one_household: None,
+            beside: None,
         }
     }
 

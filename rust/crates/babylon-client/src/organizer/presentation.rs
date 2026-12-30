@@ -2371,6 +2371,72 @@ fn hearing_text(client: &OrganizerClient, session: &ObserverSession) -> String {
     })
 }
 
+/// The reading of what we do and whom we organize, for an inspector that has one of its own.
+fn own_work_reading(
+    client: &OrganizerClient,
+    open: OrganizerInspector,
+    session: &ObserverSession,
+    (view_shown, god_mode): (Perspective, GodMode),
+    classes: Option<&ClassGraphReading>,
+) -> Option<String> {
+    Some(match open {
+        OrganizerInspector::Meeting => super::meeting::reading(client, session, god_mode),
+        OrganizerInspector::Events => super::events::reading(client, session, god_mode),
+        OrganizerInspector::ClosingReport => {
+            super::closing_report::reading(client, session, classes)
+        }
+        OrganizerInspector::StrikeFund => super::strike_fund::reading(client, session),
+        OrganizerInspector::StrikeOver => super::strike_over::reading(client, session),
+        OrganizerInspector::StrikeSites => {
+            super::strike_sites::reading(client, session, view_shown, god_mode)
+        }
+        OrganizerInspector::Tenants => super::tenants::reading(client, session),
+        OrganizerInspector::OrganizeSites => {
+            super::organize_sites::reading(client, session, view_shown, god_mode)
+        }
+        _ => return None,
+    })
+}
+
+/// The reading of the State, the county and the wider world, for an inspector that has one of its own.
+fn wider_reading(
+    client: &OrganizerClient,
+    open: OrganizerInspector,
+    session: &ObserverSession,
+    (view_shown, god_mode): (Perspective, GodMode),
+    classes: Option<&ClassGraphReading>,
+) -> Option<String> {
+    Some(match open {
+        OrganizerInspector::CountyVote => super::county_vote::reading(client, session),
+        OrganizerInspector::Land => super::land::reading(client, session),
+        OrganizerInspector::Abroad => super::abroad::reading(client, session, classes),
+        OrganizerInspector::Prisons => super::prisons::reading(client, session),
+        OrganizerInspector::PrisonRoll => {
+            super::prisons::roll(client, session, view_shown, god_mode)
+        }
+        OrganizerInspector::Contradictions => {
+            super::contradictions::reading(client, session, view_shown, god_mode)
+        }
+        OrganizerInspector::Nations => super::nations::reading(client, session),
+        OrganizerInspector::Detention => super::detention::reading(client, session),
+        OrganizerInspector::Doctrine => {
+            super::doctrine::reading(client, session, view_shown, god_mode)
+        }
+        OrganizerInspector::Campaign => {
+            super::campaign::reading(client, session, view_shown, god_mode)
+        }
+        OrganizerInspector::Government => {
+            super::government::reading(client, session, view_shown, god_mode)
+        }
+        OrganizerInspector::Election => {
+            super::election_notice::reading(client, session, view_shown, god_mode)
+        }
+        OrganizerInspector::Contact => super::contact::reading(client, session),
+        OrganizerInspector::Hearing => hearing_text(client, session),
+        _ => return None,
+    })
+}
+
 /// The open inspector's title and body for the viewed period.
 pub(super) fn inspector_text(
     client: &OrganizerClient,
@@ -2380,71 +2446,10 @@ pub(super) fn inspector_text(
     classes: Option<&ClassGraphReading>,
 ) -> (String, String) {
     let (inspector_title, mut inspector_body) = inspector(client, open, session.viewed_tick);
-    if open == OrganizerInspector::Meeting {
-        inspector_body = super::meeting::reading(client, session, god_mode);
-    }
-    if open == OrganizerInspector::Events {
-        inspector_body = super::events::reading(client, session, god_mode);
-    }
-    if open == OrganizerInspector::ClosingReport {
-        inspector_body = super::closing_report::reading(client, session, classes);
-    }
-    if open == OrganizerInspector::StrikeFund {
-        inspector_body = super::strike_fund::reading(client, session);
-    }
-    if open == OrganizerInspector::StrikeOver {
-        inspector_body = super::strike_over::reading(client, session);
-    }
-    if open == OrganizerInspector::CountyVote {
-        inspector_body = super::county_vote::reading(client, session);
-    }
-    if open == OrganizerInspector::Land {
-        inspector_body = super::land::reading(client, session);
-    }
-    if open == OrganizerInspector::Abroad {
-        inspector_body = super::abroad::reading(client, session, classes);
-    }
-    if open == OrganizerInspector::Prisons {
-        inspector_body = super::prisons::reading(client, session);
-    }
-    if open == OrganizerInspector::PrisonRoll {
-        inspector_body = super::prisons::roll(client, session, view_shown, god_mode);
-    }
-    if open == OrganizerInspector::Contradictions {
-        inspector_body = super::contradictions::reading(client, session, view_shown, god_mode);
-    }
-    if open == OrganizerInspector::Nations {
-        inspector_body = super::nations::reading(client, session);
-    }
-    if open == OrganizerInspector::StrikeSites {
-        inspector_body = super::strike_sites::reading(client, session, view_shown, god_mode);
-    }
-    if open == OrganizerInspector::Tenants {
-        inspector_body = super::tenants::reading(client, session);
-    }
-    if open == OrganizerInspector::OrganizeSites {
-        inspector_body = super::organize_sites::reading(client, session, view_shown, god_mode);
-    }
-    if open == OrganizerInspector::Detention {
-        inspector_body = super::detention::reading(client, session);
-    }
-    if open == OrganizerInspector::Doctrine {
-        inspector_body = super::doctrine::reading(client, session, view_shown, god_mode);
-    }
-    if open == OrganizerInspector::Campaign {
-        inspector_body = super::campaign::reading(client, session, view_shown, god_mode);
-    }
-    if open == OrganizerInspector::Government {
-        inspector_body = super::government::reading(client, session, view_shown, god_mode);
-    }
-    if open == OrganizerInspector::Election {
-        inspector_body = super::election_notice::reading(client, session, view_shown, god_mode);
-    }
-    if open == OrganizerInspector::Contact {
-        inspector_body = super::contact::reading(client, session);
-    }
-    if open == OrganizerInspector::Hearing {
-        inspector_body = hearing_text(client, session);
+    let reading = own_work_reading(client, open, session, (view_shown, god_mode), classes)
+        .or_else(|| wider_reading(client, open, session, (view_shown, god_mode), classes));
+    if let Some(reading) = reading {
+        inspector_body = reading;
     }
     if open == OrganizerInspector::Relationships {
         if let Some((OrganizerBodyDisclosure::Partial(_), body_scope)) = client.body_for(session) {

@@ -23,7 +23,9 @@ const FIELDS: &str = "
     (deffield strike/turns int extensive)
     (deffield strike/end enum StrikeEnd)
     (deffield strike/hours int extensive :member NodeType/HOUSEHOLD)
-    (deffield strike/turns-out int extensive :member NodeType/HOUSEHOLD)";
+    (deffield strike/turns-out int extensive :member NodeType/HOUSEHOLD)
+    (deffield strike/helped int extensive :member NodeType/HOUSEHOLD)
+    (deffield strike/through int extensive :member NodeType/HOUSEHOLD)";
 
 /// These hours are on the opening order. The material close must turn them
 /// into withholding receipts before the strike reader can see them.
@@ -53,7 +55,7 @@ fn open(earlier: Option<Workplace>, places: &[Workplace], added: Additions<'_>) 
     let previous = if let Some(home) = earlier {
         format!(
             "(hyperedge walkout HyperedgeType/STRIKE (members {}
-          (member NodeType/HOUSEHOLD {} (strike/hours 4) (strike/turns-out 1))))
+          (member NodeType/HOUSEHOLD {} (strike/hours 4) (strike/turns-out 1) (strike/helped 0) (strike/through 0))))
           (hyperedge-attr walkout strike/began 0)
           (hyperedge-attr walkout strike/called 0)
           (hyperedge-attr walkout strike/turns 1)

@@ -3,8 +3,8 @@
 //! the plainest way.
 
 use super::{
-    EndNames, StrikeBooks, StrikeEnd, StrikeReading, StrikeReadingError, StrikeRoom, BEGAN, END,
-    HOURS, STRIKE_END, STRIKE_TYPE, TURNS, TURNS_OUT,
+    EndNames, HoursByHome, StrikeBooks, StrikeEnd, StrikeReading, StrikeReadingError, StrikeRoom,
+    BEGAN, END, HELPED, HOURS, STRIKE_END, STRIKE_TYPE, THROUGH, TURNS, TURNS_OUT,
 };
 use crate::material_staffing::{
     HouseholdNodeBinding, StaffingComposition, StaffingEffectContext, StaffingMemberNodeBinding,
@@ -16,7 +16,7 @@ use babylon_bsl::typecheck::TypeEnv;
 use babylon_bsl::types::EnumRegistry;
 use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_graph::stable_element::{StableElementKey, StableElementResolver};
-use babylon_graph::substrate::{GraphSubstrate, NodeId};
+use babylon_graph::substrate::{GraphSubstrate, HyperedgeId, NodeId};
 use babylon_material_circuit::{
     FinalDemandPrincipalId, ProcessId, SiteId, StaffingMemberBinding, StaffingMemberId,
     StaffingPolicy, StaffingPoolBinding, StaffingPoolId, StaffingWorkSource, UnitId,
@@ -37,7 +37,9 @@ const DECLARATIONS: &str = "(defvocabulary NodeType (BUSINESS HOUSEHOLD))
      (deffield strike/turns int extensive)
      (deffield strike/end enum StrikeEnd)
      (deffield strike/hours int extensive :member NodeType/HOUSEHOLD)
-     (deffield strike/turns-out int extensive :member NodeType/HOUSEHOLD)";
+     (deffield strike/turns-out int extensive :member NodeType/HOUSEHOLD)
+     (deffield strike/helped int extensive :member NodeType/HOUSEHOLD)
+     (deffield strike/through int extensive :member NodeType/HOUSEHOLD)";
 
 fn site(place: usize) -> SiteId {
     SiteId::from_bytes([u8::try_from(place + 1).expect("a small fixture"); 32])
@@ -109,6 +111,9 @@ struct World {
     composition: StaffingComposition,
     /// When the strike that stands at each place was first called.
     called: [Option<u64>; PLACES.len()],
+    /// The hours each group worked at each place in the turn, and gave to contacts there in the turn before.
+    worked: [HoursByHome; PLACES.len()],
+    helped: [HoursByHome; PLACES.len()],
 }
 
 /// What a strike's tie says, by names: the workplace, the first turn, the turns, the end, and each group's hours
@@ -147,6 +152,8 @@ impl World {
             ceilings: loaded.room,
             composition: composition(),
             called: [None; PLACES.len()],
+            worked: Default::default(),
+            helped: Default::default(),
         }
     }
 
@@ -205,6 +212,8 @@ impl World {
                 withheld,
                 ended: &|id| ended(place_of(id)),
                 called: &|id| self.called[place_of(id)],
+                worked: &|id| self.worked[place_of(id)].clone(),
+                helped: &|id| self.helped[place_of(id)].clone(),
             },
         )
     }
@@ -213,6 +222,33 @@ impl World {
         self.resolver
             .node_handle_by_local_name(name)
             .expect("the fixture names its nodes")
+    }
+
+    /// Each group's hours at the strike of `place`: withheld, given in help, and worked through it.
+    fn stood_at(&self, place: usize) -> BTreeMap<usize, (u64, u64, u64)> {
+        let at = |id: &HyperedgeId| {
+            let members = self.graph.members_of(*id).expect("a standing tie");
+            members.contains(&self.node(PLACES[place]))
+        };
+        let strike = self.graph.hyperedges("STRIKE").into_iter().find(at);
+        let strike = strike.expect("a strike stands there");
+        let read = |home: &str, field| {
+            let value = self
+                .graph
+                .membership_attribute(strike, self.node(home), field);
+            value.map(|value| super::whole(value, "hours").expect("whole hours"))
+        };
+        (0..HOMES.len())
+            .filter_map(|home| {
+                let name = HOMES[home];
+                let part = (
+                    read(name, HOURS).ok()?,
+                    read(name, HELPED).ok()?,
+                    read(name, THROUGH).ok()?,
+                );
+                Some((home, part))
+            })
+            .collect()
     }
 
     fn strikes(&self) -> Vec<Told> {
@@ -353,6 +389,50 @@ fn the_ties_of_a_strike_that_spread_say_when_it_was_first_called() {
         .into_iter()
         .collect();
     assert_eq!(called, [(5, 4), (6, 4), (6, 6)]);
+}
+
+/// The tie of a strike holds everybody who was there, on either side: who withheld hours, who came to help from
+/// elsewhere, and who worked through it. Help is read a turn late, and none of it is lost when the strike ends.
+#[test]
+fn a_strike_keeps_who_worked_through_it_and_who_came_to_help() {
+    let mut world = World::new();
+    let hours = |rows: &[(usize, u64)]| -> HoursByHome {
+        rows.iter()
+            .map(|(home, hours)| (principal(*home), *hours))
+            .collect()
+    };
+    world.worked = [hours(&[(0, 40), (1, 300)]), hours(&[(2, 900)]), hours(&[])];
+    world.turn(1, &[(0, 0, 100)], &went_back).expect("reads");
+    assert_eq!(
+        world.stood_at(0),
+        [(0, (100, 0, 40)), (1, (0, 0, 300))].into(),
+        "nobody of the mill, where no strike stands"
+    );
+    world.helped[0] = hours(&[(3, 6), (0, 2)]);
+    world.turn(2, &[(0, 0, 60)], &went_back).expect("reads");
+    assert_eq!(
+        world.stood_at(0),
+        [(0, (160, 2, 80)), (1, (0, 0, 600)), (3, (0, 6, 0)),].into()
+    );
+    world.helped[0] = hours(&[(2, 5), (3, 1)]);
+    world
+        .turn(3, &[], &|_| StrikeEnd::CalledOff)
+        .expect("reads");
+    assert_eq!(
+        world.stood_at(0),
+        [
+            (0, (160, 2, 80)),
+            (1, (0, 0, 600)),
+            (2, (0, 5, 0)),
+            (3, (0, 7, 0)),
+        ]
+        .into(),
+        "nobody works through a strike that is over"
+    );
+    let told = world.strikes();
+    assert_eq!((told[0].2, told[0].3), (2, "CALLED_OFF"));
+    world.turn(4, &[], &went_back).expect("reads");
+    assert_eq!(world.stood_at(0)[&3], (0, 7, 0), "and gets no help");
 }
 
 #[test]

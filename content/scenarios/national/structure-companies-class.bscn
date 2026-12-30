@@ -6,7 +6,7 @@
   ; at every workplace of the county where people can organize. No rule makes a workplace or a contact; their
   ; rows bound what a rule reads, so that a mod can be checked before a campaign opens.
   (manifest founding
-    (ceiling HyperedgeType/STRIKE :ceiling 260 :max-members 64)
+    (ceiling HyperedgeType/STRIKE :ceiling 260 :max-members 80)
     (ceiling NodeType/ORGANIZATION :ceiling 512)
     (ceiling NodeType/BUSINESS :ceiling 16384)
     (ceiling EdgeType/CONTACT :ceiling 8)
@@ -311,4 +311,6 @@
   (deffield strike/turns int extensive)
   (deffield strike/end enum StrikeEnd)
   (deffield strike/hours int extensive :member NodeType/HOUSEHOLD)
-  (deffield strike/turns-out int extensive :member NodeType/HOUSEHOLD))
+  (deffield strike/turns-out int extensive :member NodeType/HOUSEHOLD)
+  (deffield strike/helped int extensive :member NodeType/HOUSEHOLD)
+  (deffield strike/through int extensive :member NodeType/HOUSEHOLD))

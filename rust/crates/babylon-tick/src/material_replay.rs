@@ -31,7 +31,7 @@ use crate::replay_session::{
     ReplayTickError, ReplayTickSession,
 };
 use crate::roster_graph::{self, RosterGraphError};
-use crate::strike_reading::{self, StrikeBooks, StrikeReadingError, StrikeRoom};
+use crate::strike_reading::{self, HoursByHome, StrikeBooks, StrikeReadingError, StrikeRoom};
 use crate::transfer::{self, TransferReading, TransferReceipts};
 use crate::workplace_events::WorkplaceChanges;
 use babylon_bsl::causal_contract::AuditReceipt;
@@ -914,6 +914,8 @@ impl MaterialBaseInputs<'_> {
             withheld: &withheld_of(transition),
             ended: &|site| strike_reading::how_it_ended(self.opening, site, period),
             called: &|site| strike_reading::first_called(self.opening, site),
+            worked: &|site| worked_at(transition, site),
+            helped: &|site| strike_reading::helped(self.opening, site),
         };
         let (receipts, shape) =
             strike_reading::apply_strike_reading(graph, context, self.labor, Some(room), books)
@@ -1016,6 +1018,18 @@ fn publish_regions(
 }
 
 /// The hours withheld by order in one closed period (ADR323), in member order.
+/// The hours each group attended at `site`.
+fn worked_at(transition: &MaterialCircuitTransition, site: SiteId) -> HoursByHome {
+    let mut worked = HoursByHome::new();
+    for row in &transition.member_labor_use {
+        if row.site_id == site && row.attended_hours > 0 {
+            let hours = worked.entry(row.payee).or_default();
+            *hours = hours.saturating_add(row.attended_hours);
+        }
+    }
+    worked
+}
+
 fn withheld_of(transition: &MaterialCircuitTransition) -> Vec<WithheldReceipt> {
     transition
         .orders

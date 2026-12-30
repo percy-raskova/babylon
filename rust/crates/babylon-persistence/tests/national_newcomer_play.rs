@@ -10,10 +10,13 @@
 //! militia comes (ADR481) it does what the warning offers: it meets them where its guess of the odds is good enough, and
 //! keeps to its routine where it is not. Once one more win breaks the militia up, it goes and finishes it (ADR507).
 //! `PLAY_TRAIN` has it bring up cadre from that period on, one at a time.
+//! `PLAY_SPREAD` has it organize at two workplaces, call a strike at one of them in that period or as soon as it can, sure
+//! or not, and take the same strike to the other (ADR506).
 //! `PLAY_BRAWL` has it fight every period from that one on, the militia where there is somebody of it to find and the State
 //! where there isn't. `PLAY_VIEWS` is a folder for the organizer's view of each period. `PLAY_SEED` starts another game, and `PLAY_HIRE` plays it without part of what
 //! employers go by (ADR482): `alike`, `nation` or `record`.
 use std::cmp::{Ordering, Reverse};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::io::Write as _;
 use std::time::Instant;
@@ -22,20 +25,26 @@ use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_graph::stable_element::StableElementKey;
 use babylon_graph::substrate::GraphSubstrate;
+use babylon_kernel::economic_location::EconomicLocation;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
+use babylon_material_circuit::{FinalDemandPrincipalId, GoodId};
 use babylon_persistence::economic_catalog::{
-    self, CapturedEconomicCatalog, EconomicCatalogInput, SourceArtifact, SourceArtifactKind,
+    self, CapturedEconomicCatalog, EconomicCatalogInput, EconomicOpening, SourceArtifact,
+    SourceArtifactKind,
 };
 use babylon_persistence::identity::CampaignId;
 use babylon_practice_contract::{
     EngagementBook, EngagementLane, EngagementOutcome, EngagementResult, EngagementStateSide,
     FactionChance, FactionTarget, OrganizationMemberId, OrganizerAllocation, OrganizerChoice,
     OrganizerCommand, OrganizerCommitment, OrganizerEngagement, OrganizerHearingOffer,
-    OrganizerInquiry, OrganizerMeetingOrder, OrganizerStrikeForecast, OrganizerStrikeTerms,
-    OrganizerView, TreeNodeId, ENGAGEMENT_HAND_MAX, ENGAGEMENT_PLAY_MAX, ENGAGEMENT_UNUSED,
+    OrganizerInquiry, OrganizerMeetingOrder, OrganizerMemberHours, OrganizerStrikeForecast,
+    OrganizerStrikeTerms, OrganizerView, TreeNodeId, ENGAGEMENT_HAND_MAX, ENGAGEMENT_PLAY_MAX,
+    ENGAGEMENT_UNUSED,
 };
 use babylon_tick::material_replay::MaterialReplaySession;
-use babylon_tick::material_world::{self, EngagementOffer, PlaceMoves, StrikeForecastReceipts};
+use babylon_tick::material_world::{
+    self, EngagementOffer, MaterialTickReceipts, PlaceMoves, StrikeForecastReceipts,
+};
 use babylon_tick::nations;
 use babylon_tick::replay_session::ReplayCommitDisposition;
 use uuid::Uuid;
@@ -45,10 +54,12 @@ mod region_politics;
 
 type Live = MaterialReplaySession<HypergraphStore>;
 
-const LINE: [&str; 3] = [
+const LINE: [&str; 4] = [
     "social-investigation",
     "from-the-masses-to-the-masses",
     "serve-the-people",
+    // Without a line on strikes nobody can call one.
+    "labour-aristocracy-thesis",
 ];
 /// The workplaces the player looks at before it settles for the best it knows.
 const LOOKS: usize = 5;
@@ -346,6 +357,102 @@ fn growth(view: &OrganizerView) -> Vec<Wish> {
     wishes
 }
 
+/// Two workplaces and one strike: organize where nobody of ours works yet once somebody does elsewhere, then from `from` on
+/// call people out wherever members work and the strike doesn't stand, for the ask the forecast gives the best chance.
+fn spread(view: &OrganizerView, from: u64) -> Vec<Wish> {
+    let slices = view.meeting.iter().flat_map(|meeting| &meeting.slices);
+    let crews: BTreeSet<_> = slices.map(|row| (row.site_id, row.unit_id)).collect();
+    let has_crew = |at: OrganizerStrikeTerms| crews.contains(&(at.site_id, at.unit_id));
+    let calls = view.strike.and_then(|strike| strike.call);
+    let calls: Vec<_> = calls.iter().chain(&view.strike_spread).collect();
+    if calls.is_empty() && (crews.len() < 2 || view.period + 1 < from) {
+        let ready = view
+            .agitation
+            .is_some_and(|notice| notice.workplace_readiness_after_fade >= READY);
+        let known = |row: &&OrganizerStrikeForecast| {
+            let mut investigated = view.investigated_workplaces.iter();
+            investigated.any(|other| other.workplace == row.workplace)
+        };
+        let beside = view
+            .county_forecast
+            .iter()
+            .filter(known)
+            .filter(|row| !has_crew(row.workplace))
+            .max_by(|a, b| by_what_the_owner_takes(a, b));
+        return match beside {
+            Some(row) if ready && crews.len() == 1 => {
+                let workplace = row.workplace;
+                vec![(OrganizerChoice::OrganizeAt { workplace }, "organize beside")]
+            }
+            _ => Vec::new(),
+        };
+    }
+    let help = view
+        .strike_help
+        .as_ref()
+        .filter(|help| help.sent_to.is_none());
+    let send = help
+        .filter(|help| help.someone_to_send)
+        .and_then(|help| help.stands_at.first())
+        .map(|at| {
+            let to = OrganizerMemberHours::Strike(*at);
+            (
+                OrganizerChoice::SendMembers { to },
+                "send members to the strike",
+            )
+        });
+    let calls = view
+        .strike_forecast
+        .iter()
+        .filter(|row| has_crew(row.workplace))
+        .flat_map(|row| {
+            let other = view.other_strike_workplaces.contains(&row.workplace);
+            let workplace = other.then_some(row.workplace);
+            let mut asks: Vec<_> = row.asks.iter().collect();
+            asks.sort_by_key(|ask| (ask.wins_after.is_none(), Reverse(ask.asked_steps)));
+            asks.into_iter().map(move |ask| {
+                let asked_steps = ask.asked_steps;
+                let call = OrganizerChoice::CallStrike {
+                    asked_steps,
+                    workplace,
+                };
+                (call, "take the strike there")
+            })
+        });
+    send.into_iter().chain(calls).collect()
+}
+
+/// What each strike's tie on the graph holds: when it was called and began, and each group's hours struck, helped and
+/// worked through it.
+fn strike_lines(live: &Live) -> Vec<String> {
+    let session = live.graph_session();
+    let graph = session.graph();
+    let tie = |id, field| graph.hyperedge_attribute(id, field).unwrap_or(-1.0);
+    graph
+        .hyperedges("STRIKE")
+        .into_iter()
+        .map(|id| {
+            let mut text = format!(
+                "STRIKE called {} began {} out {} end {}:",
+                tie(id, "strike/called"),
+                tie(id, "strike/began"),
+                tie(id, "strike/turns"),
+                tie(id, "strike/end"),
+            );
+            for member in graph.members_of(id).expect("a strike's groups") {
+                let hours = ["hours", "helped", "through"].map(|field| {
+                    graph.membership_attribute(id, member, &format!("strike/{field}"))
+                });
+                if let [Ok(struck), Ok(helped), Ok(through)] = hours {
+                    write!(text, " {member:?} {struck}/{helped}/{through};")
+                        .expect("a string takes text");
+                }
+            }
+            text
+        })
+        .collect()
+}
+
 /// A choice and why the player would make it.
 type Wish = (OrganizerChoice, &'static str);
 
@@ -423,7 +530,9 @@ impl Player {
                 "withdraw a call that has not won",
             ));
         }
-        if call.is_none() {
+        if let Some(from) = env::<u64>("PLAY_SPREAD") {
+            wishes.extend(spread(view, from));
+        } else if call.is_none() {
             wishes.extend(sure_calls(view));
         }
         wishes.extend(self.fight(live, view));
@@ -773,6 +882,104 @@ fn hiring_lines(live: &Live) -> Vec<String> {
         .collect()
 }
 
+/// What the opening says of goods and homes.
+struct Labels {
+    goods: BTreeMap<GoodId, String>,
+    /// Each household group of the counties: its name, its people and whether it lives in the game's county.
+    homes: BTreeMap<FinalDemandPrincipalId, (String, u64, bool)>,
+}
+
+impl Labels {
+    fn read(opening: &EconomicOpening) -> Self {
+        let goods = opening.commodity_labels.iter();
+        let homes = opening.households.iter();
+        Self {
+            goods: goods.map(|row| (row.good_id, row.key.clone())).collect(),
+            homes: homes
+                .filter(|row| matches!(row.location, EconomicLocation::County(_)))
+                .map(|row| {
+                    let here = row.location.to_string() == "county:26163";
+                    (
+                        row.principal_id,
+                        (format!("{:?}", row.subject), row.persons, here),
+                    )
+                })
+                .collect(),
+        }
+    }
+}
+
+/// What homes needed and didn't get. For the county: each good or service of which any group went short, how much of all
+/// they needed that was, and the groups with the part of their need. For the country: the people who went without, the
+/// fewest it can be, by the need of which their group was shortest.
+fn without_lines(labels: &Labels, receipts: &MaterialTickReceipts) -> Vec<String> {
+    let bought = receipts.household_consumption.iter().map(|row| {
+        (
+            row.good_id,
+            row.principal_id,
+            row.unmet_quantity,
+            row.required_quantity,
+        )
+    });
+    let served = receipts.household_services.iter().map(|row| {
+        (
+            row.good_id,
+            row.principal_id,
+            row.unmet_quantity,
+            row.required_quantity,
+        )
+    });
+    let mut needs: BTreeMap<GoodId, (u64, u64, String)> = BTreeMap::new();
+    let mut shortest: BTreeMap<FinalDemandPrincipalId, (u64, GoodId)> = BTreeMap::new();
+    for (good, home, unmet, required) in bought.chain(served).filter(|row| row.2 > 0) {
+        let Some((name, people, here)) = labels.homes.get(&home) else {
+            continue;
+        };
+        let lacking = people * unmet / required.max(1);
+        let most = shortest.entry(home).or_insert((0, good));
+        *most = (*most).max((lacking, good));
+        if *here {
+            let need = needs.entry(good).or_default();
+            need.0 += unmet;
+            need.1 += required;
+            write!(need.2, " {name} {unmet}/{required};").expect("a string takes text");
+        }
+    }
+    let mut country: BTreeMap<GoodId, u64> = BTreeMap::new();
+    for (people, good) in shortest.values() {
+        *country.entry(*good).or_default() += people;
+    }
+    let name = |good| labels.goods.get(good).map_or("?", String::as_str);
+    let here = needs.iter().map(|(good, (unmet, required, who))| {
+        format!("WITHOUT {}: {unmet} of {required}:{who}", name(good))
+    });
+    let all = country
+        .iter()
+        .map(|(good, people)| format!("WITHOUT-US {}: {people} people", name(good)));
+    here.chain(all).collect()
+}
+
+/// What the player ordered, and why.
+fn order_line((accepted, why): &(OrganizerCommitment, &'static str)) -> String {
+    format!(
+        "{why}: {}",
+        match accepted.command.choice {
+            OrganizerChoice::OrganizeAt { workplace }
+            | OrganizerChoice::Inquiry(OrganizerInquiry::Workplace(workplace)) =>
+                hex(&workplace.site_id[..4]),
+            OrganizerChoice::CallStrike {
+                asked_steps,
+                workplace,
+            } => format!(
+                "{asked_steps} steps at {}",
+                workplace.map_or("own".to_owned(), |w| hex(&w.site_id[..4]))
+            ),
+            OrganizerChoice::Engage(fight) => format!("hand {:?}", fight.hand),
+            _ => String::new(),
+        }
+    )
+}
+
 #[test]
 #[ignore = "a national game played by a newcomer: about a minute a period"]
 fn a_newcomer_plays_the_first_year() {
@@ -783,6 +990,7 @@ fn a_newcomer_plays_the_first_year() {
     .expect("the national campaign");
     let name: String =
         env("BABYLON_ELECTION_SESSION").unwrap_or_else(|| "adjusted/national-tick".to_owned());
+    let labels = Labels::read(captured.opening());
     let foundation = captured
         .create_foundation(
             ReplaySessionId::try_from(name.as_str()).expect("the session"),
@@ -800,28 +1008,7 @@ fn a_newcomer_plays_the_first_year() {
         let at = Instant::now();
         let before = view(&live, last.as_ref());
         let accepted = player.choose(&live, &before);
-        let order = accepted.as_ref().map_or_else(
-            || "none".to_owned(),
-            |(accepted, why)| {
-                format!(
-                    "{why}: {}",
-                    match accepted.command.choice {
-                        OrganizerChoice::OrganizeAt { workplace }
-                        | OrganizerChoice::Inquiry(OrganizerInquiry::Workplace(workplace)) =>
-                            hex(&workplace.site_id[..4]),
-                        OrganizerChoice::CallStrike {
-                            asked_steps,
-                            workplace,
-                        } => format!(
-                            "{asked_steps} steps at {}",
-                            workplace.map_or("own".to_owned(), |w| hex(&w.site_id[..4]))
-                        ),
-                        OrganizerChoice::Engage(fight) => format!("hand {:?}", fight.hand),
-                        _ => String::new(),
-                    }
-                )
-            },
-        );
+        let order = accepted.as_ref().map_or("none".to_owned(), order_line);
         let actions = babylon_practice_contract::organizer_action_batch(
             live.material().organizer_config().expect("the organizer"),
             live.material().organizer_state().expect("the organizer"),
@@ -838,6 +1025,7 @@ fn a_newcomer_plays_the_first_year() {
         let receipts = material_world::decode_material_receipts(tick.material().receipt_bytes())
             .expect("the receipts");
         last = Some(StrikeForecastReceipts::of(&receipts));
+        let lacked = without_lines(&labels, &receipts);
         let moves = PlaceMoves::new(&receipts.adjustments).expect("the period's moves");
         let at_work: u64 = receipts
             .staffing_members
@@ -858,13 +1046,16 @@ fn a_newcomer_plays_the_first_year() {
             at.elapsed().as_secs_f64()
         ));
         say(&militia_line(&live));
+        for line in strike_lines(&live) {
+            say(&line);
+        }
         for line in fight_lines(&live, &after) {
             say(&line);
         }
         keep_view(&after, period);
         say(&format!("JOBS {period}: {at_work} at work in the counties"));
-        for line in hiring_lines(&live) {
-            say(&line);
+        for line in hiring_lines(&live).iter().chain(&lacked) {
+            say(line);
         }
         if env::<u64>("PLAY_FORECASTS").is_some() {
             say(&forecasts(&after));

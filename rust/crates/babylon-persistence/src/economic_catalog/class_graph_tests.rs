@@ -141,7 +141,7 @@ fn the_class_declarations_are_the_company_declarations_and_the_class_block() {
         )
         .replace(
             "(manifest founding",
-            "(manifest founding\n    (ceiling HyperedgeType/STRIKE :ceiling 260 :max-members 64)",
+            "(manifest founding\n    (ceiling HyperedgeType/STRIKE :ceiling 260 :max-members 80)",
         );
     let head = widened
         .strip_suffix("))\n")
@@ -667,7 +667,7 @@ fn stores_its_ledger_by_reference(
 fn reads_its_social_graph(period: u64, graph: &StableGraphState, names: &SocialNames) {
     let wayne = CountyGeoid::try_from("26163").expect("a county of Michigan");
     let started = Instant::now();
-    let read = social_graph::of_period(graph, wayne, names).expect("Wayne's social graph");
+    let read = social_graph::of_period(graph, period, wayne, names).expect("Wayne's social graph");
     let count = |kind| read.ties.iter().filter(|tie| tie.kind == kind).count();
     println!(
         "class game period {period}: Wayne has {} groups, {} ties side by side, {} bought off, {} of extraction, {} \

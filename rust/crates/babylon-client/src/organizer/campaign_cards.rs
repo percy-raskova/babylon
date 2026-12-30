@@ -104,6 +104,14 @@ struct Race<'a> {
     campaign: Option<&'a OrganizerCampaign>,
 }
 
+/// A sentence from words that carry no capital and no full stop.
+pub(super) fn sentence(words: &str) -> String {
+    let mut letters = words.chars();
+    letters.next().map_or_else(String::new, |first| {
+        format!("{}{}.", first.to_uppercase(), letters.as_str())
+    })
+}
+
 impl Race<'_> {
     fn refusal(&self, choice: OrganizerChoice) -> Option<OrganizerRefusal> {
         campaign::refusal(self.client, self.view, choice)
@@ -171,7 +179,7 @@ impl Race<'_> {
                 .programme
                 .bills()
                 .into_iter()
-                .map(|bill| (Glyph::Scroll, words::sentence(&words::bill_words(bill))))
+                .map(|bill| (Glyph::Scroll, sentence(&words::bill_words(bill))))
                 .collect();
             lines.push((
                 Glyph::Flag,
@@ -196,7 +204,7 @@ impl Race<'_> {
                 );
                 sheet.lines = bills
                     .into_iter()
-                    .map(|bill| (Glyph::Scroll, words::sentence(&words::bill_words(bill))))
+                    .map(|bill| (Glyph::Scroll, sentence(&words::bill_words(bill))))
                     .collect();
                 self.offer(
                     &mut sheet,

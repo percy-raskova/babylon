@@ -150,7 +150,7 @@ impl County<'_> {
         for (who, numbers) in others {
             card.lines.push((
                 Glyph::People,
-                words::sentence(&format!(
+                campaign_cards::sentence(&format!(
                     "{} hold {}",
                     self.names.organization(who),
                     seats(&numbers)
@@ -196,8 +196,10 @@ impl County<'_> {
     /// A bill of our programme, with the control that moves it or why it can't be moved.
     fn bill(&self, bill: OrganizerBill) -> Sheet {
         let mut card = Sheet::named(CardStock::Bill, "A bill we can move");
-        card.lines
-            .push((Glyph::Scroll, words::sentence(&words::bill_words(bill))));
+        card.lines.push((
+            Glyph::Scroll,
+            campaign_cards::sentence(&words::bill_words(bill)),
+        ));
         if let Some(from) = self.law_from(bill) {
             card.name = "A bill we made law".into();
             card.ink = Ink::Red;
@@ -262,7 +264,7 @@ impl County<'_> {
         card.lines = vec![
             (
                 Glyph::Scroll,
-                words::sentence(&format!(
+                campaign_cards::sentence(&format!(
                     "{}: {}",
                     words::lever_words(motion.bill.lever),
                     words::value_words(&motion.bill.value)
@@ -341,7 +343,7 @@ impl County<'_> {
         card.lines = vec![
             (
                 Glyph::Scroll,
-                words::sentence(&format!(
+                campaign_cards::sentence(&format!(
                     "{}: {}",
                     words::lever_words(call.bill.lever),
                     words::value_words(&call.bill.value)
@@ -407,7 +409,7 @@ impl County<'_> {
             (Glyph::Scroll, words::law_sets(line)),
             (
                 Glyph::Clock,
-                words::sentence(&words::status_words(self.page, line)),
+                campaign_cards::sentence(&words::status_words(self.page, line)),
             ),
             (Glyph::Book, words::law_source(line)),
         ];
@@ -433,7 +435,7 @@ impl County<'_> {
                     "{}. {} {} {}",
                     words::law_name(line),
                     words::law_sets(line),
-                    words::sentence(&words::status_words(self.page, line)),
+                    campaign_cards::sentence(&words::status_words(self.page, line)),
                     words::law_source(line)
                 )
             }));

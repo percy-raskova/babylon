@@ -24,6 +24,7 @@ use babylon_practice_contract::{
     PartyLine, PositionKey, Road, RollCall, RowCount, SeatVote, MICHIGAN,
 };
 
+use super::campaign_cards;
 use super::workspace::BillVotes;
 use crate::human_numbers;
 
@@ -247,7 +248,7 @@ pub(super) fn law_sets(line: &LawLine) -> String {
                 .join(", nor on ")
         ),
         LawValue::Prohibition => "It is forbidden.".into(),
-        value => sentence(&value_words(value)),
+        value => campaign_cards::sentence(&value_words(value)),
     }
 }
 
@@ -257,14 +258,6 @@ pub(super) fn law_source(line: &LawLine) -> String {
         EnactingAct::Event(_) => "The commission voted it in.".into(),
         EnactingAct::Observed(source) => format!("Observed: {source}."),
     }
-}
-
-/// A sentence from words that carry no capital and no full stop.
-pub(super) fn sentence(words: &str) -> String {
-    let mut letters = words.chars();
-    letters.next().map_or_else(String::new, |first| {
-        format!("{}{}.", first.to_uppercase(), letters.as_str())
-    })
 }
 
 /// The Commission, seat by seat: its holder, its line and its term.

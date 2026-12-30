@@ -91,6 +91,12 @@ One status type holds idle, in flight and failed, as `WikiFetchState` does. Bind
 card: add one file under `wiki/cards/`, its module line and one registry line. Binds at stage 5
 for the other loaders, which then take this form. Until then, do not add a status enum.
 
+What a whole turn holds is read once and shared. `TurnMoney` in `src/turn_money.rs` brings the
+payments of the turn on screen as one graph of places and kinds, and the money map and the ties are
+two pictures of it (ADR574). A screen that shows payments takes its picture from there, with the
+kinds of `PaidFor`, and adds no query of its own. The laws that such pictures keep are in
+`babylon-persistence/src/turn_graph.rs` (ADR571).
+
 **UI-08. One subject identity.** The identity of a game subject is `ArchivePageRef` from
 `babylon-persistence`: a subject kind and an id. The wiki and the Archive dossier use it now.
 Each drawn thing that stands for a game subject carries it, and one resource holds the current
@@ -225,6 +231,10 @@ what each part of that plate reads, with no system in it. A figure that the page
 doesn't hold is not drawn, and no screen says that the two jaws hold the same.
 Φ alone may glow, have depth and move by itself. Give nothing else that look.
 
+**The camera.** A scene that turns takes its pose from `orbit::Hand`, which reads the mouse and the keys,
+and draws to its part of the window with `orbit::draw_to` (ADR576). It keeps its own pose and bounds, and
+reads no mouse of its own. The map alone stands behind a gate of its own, for the organizer's desk.
+
 **Tables.** A board whose cards lie on the table takes the whole window: `organizer/table_room.rs`
 lays the wood and makes the room for Contact and for Doctrine. Add an inspector to `place` and `make_room` there and
 call `table_room::boards` for the next one.
@@ -248,8 +258,8 @@ parts, so an entity or an index does not last. Φ carries no figure there
 where a part of the county's hours is missing. `Navigate::TurnPlate` turns to the next side.
 
 **Its third side.** `ClassesPlate::Ties` shows what ties a place to every other (ADR522). `classes/ties.rs`
-holds the numbers, with no system in it, `classes/ties_read.rs` reads them (the payments first, the people
-after), and `classes/web.rs` draws the gates. `WebCounty` says whose web it is. To open the web of a county from another screen, send
+holds the numbers, with no system in it, `classes/ties_read.rs` takes them (the payments from `TurnMoney`, the people
+read after), and `classes/web.rs` draws the gates. The county is the one the player stands in (`Selection`). To open the web of a county from another screen, send
 `ClassesCommand::Web`, or `ObserverCommand::CountyWeb` for the selected one. A county that shares its books
 opens as the place that holds them, so name it with `place_name` and never by the county alone.
 
@@ -393,21 +403,26 @@ Screen                          replaces OpeningStage and splash_visible
    └─ Workspace                 built at stage 3; replaced PrimaryView
       ├─ Map
       │  ├─ MapRail             Inspector · Dossier · History; built at stage 3
-      │  └─ MapLayer            Relationships · Money · Readings; stage 4
-      │     └─ MoneyMode        Unscoped · Flow · Freight · CountyAccounts · Company; stage 4
+      │  └─ MapLayer            Relationships · Money · Readings; not built yet
+      │     └─ MoneyMode        Unscoped · Flow · Freight · CountyAccounts · Company; not built yet
       ├─ Production
       │  └─ ProductionRail      Closed · Readings · History; built at stage 3
       ├─ Organizer
       │  └─ OrganizerInspector  Closed · the twenty-three readings · History; built at stage 3
       ├─ Classes                the class hypergraph of one county (ADR342)
       │  ├─ ClassesRail         Closed · History
-      │  └─ ClassesPlate        Economy · Standing; the side of the plate (ADR500)
-      ├─ Circulation            the money and the work of the country (ADR524)
+      │  └─ ClassesPlate        Economy · Standing · Ties; the side of the plate (ADR500, ADR522)
+      ├─ Circulation            the money and the work of the whole country (ADR524)
       │  └─ CirculationRail     Closed · History
       └─ Market                 what every company's shares cost
          └─ MarketRail          Closed · History
 Perspective                     FullObserver · PlayerKnowledge; a root state, built at stage 3
 ```
+
+Four keys and their buttons open a workspace, from any other: M the map, P the workplaces, G the
+classes and Y the money (ADR575). They work with a button in focus too, and a text field keeps its
+letters. P opens the production view in the full view. In the organization's own view, which has no
+books, it opens "Where to organize".
 
 `MapLevel` stands beside `Workspace` and not under `Map`, because the open state outlives a visit to
 another workspace. `Navigation::open_state()` gives it. A control sends

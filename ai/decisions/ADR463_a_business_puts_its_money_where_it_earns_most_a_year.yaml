@@ -110,6 +110,21 @@ ADR463_a_business_puts_its_money_where_it_earns_most_a_year:
     none left to replace machines with, and power fell to 78 in 100 of its
     plans by the 77th period.
   consequences: |
+    ON THE VERSION WITH NATION AND COMMUTES (ADR550), without ADR464 and
+    ADR466: one pair from one start (national-tick), nobody acting for 52
+    periods. The first region leaves in the 52nd period with the rule and in
+    the 50th without, so jobs are read before that. Periods 47 to 49, in
+    millions at work: the counties 160.8 with the rule and 156.3 without, 53.6
+    and 51.3 of them in care. Care costs 17 in 100 more than in the first
+    period, against 25, and leisure 34 against 51. The counties' worst period
+    loses 0.7 in 100 against 0.9, the worst thirteen 1.8 against 3.0, and the
+    fall of 1.4 in 100 to the 14th period regains 80 in 100 of itself by the
+    17th. Abroad 0.6 in 100 fewer are at work over the periods 40 to 49, 18.5
+    of 3113 million, nearly all of it makers of machines (17.0), as in the
+    games below. The counties' own makers of machines gain nothing by it.
+
+    THE GAMES BELOW are of the version before, with ADR464 and ADR466 in.
+
     Every figure here is NOBODY ACTING for 78 periods, with police abroad at
     the settled 230 (ADR392), ADR466 and ADR464 in, and every game alike but
     for this rule. At work at the end, in millions, and the worst thirteen

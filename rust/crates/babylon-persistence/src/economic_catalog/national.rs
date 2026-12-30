@@ -35,6 +35,9 @@ use std::result::Result as StdResult;
 
 type Result<T> = StdResult<T, EconomicCatalogError>;
 
+/// What a campaign's readers ask of its national sources. The tables that only the opening is worked out from (who lives
+/// where, their households, their ages, the world and the transport network) are given back once it is, because each
+/// reader of a campaign would hold them for as long as it plays.
 pub(super) struct NationalSources {
     pub(super) companies: Option<CompanyCapture>,
     pub(super) finances: Option<CompanyFinances>,
@@ -68,11 +71,6 @@ pub(super) struct NationalSources {
     cohorts: NationalCohortReference,
     /// The pay table: `Some` exactly under `TradeSet::Twelve`.
     pay: Option<NationalTradePayReference>,
-    residents: NationalResidentWorkforceReference,
-    households: NationalHouseholdReference,
-    ages: Option<NationalAgeReference>,
-    world: WorldReference,
-    transport: NationalTransportReference,
 }
 
 /// The ages of the counties' people, where the policy has them born and die.
@@ -218,11 +216,6 @@ impl NationalSources {
                 counties,
                 cohorts,
                 pay,
-                residents,
-                households,
-                ages,
-                world,
-                transport,
             },
             opening.opening,
         ))
@@ -253,12 +246,6 @@ impl NationalSources {
         EconomicSourceView::National {
             counties: &self.counties,
             cohorts: &self.cohorts,
-            pay: self.pay.as_ref(),
-            residents: &self.residents,
-            households: &self.households,
-            ages: self.ages.as_ref(),
-            world: &self.world,
-            transport: &self.transport,
             value: self.value.as_ref(),
         }
     }

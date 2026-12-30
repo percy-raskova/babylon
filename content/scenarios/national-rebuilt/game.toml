@@ -34,6 +34,13 @@ target = "beating the militia sets it back, and brawling every turn is never the
 reason = "Designed, approved by the Director on 25 December 2026 (Build it that way). The turn after a win there is nobody of it to find, so a brawl can't be repeated at once. No source."
 record = "D261230-street-brawling-joins-the-wayne-version"
 
+[pace.militia_comes_from_people]
+value = 12
+unit = "people of the militia's on the street before it comes for anybody"
+target = "the first time a militia comes it is a danger to an organizer alone, and one trained cadre holds the street"
+reason = "Picked by the Director on 30 December 2026 (Wait until it has 12). Twelve is one card of the militia's in a fight. An organizer alone holds the street every time against six of them and one time in ten against twelve; one cadre holds it every time up to thirteen. Before it, a militia came with two people and lost all of the seven games played. No source."
+record = "D261230-a-militia-waits-until-it-has-twelve"
+
 [pace.militia_breaks_up_at_losses]
 value = 2
 unit = "lost fights that break a militia up, 0 for never"

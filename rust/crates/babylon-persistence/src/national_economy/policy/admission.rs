@@ -689,6 +689,8 @@ pub(super) struct RawPace {
     pub(super) militia_leaves_one_in: Option<RawTuned>,
     /// The periods the rest of them sit out after it.
     pub(super) militia_out_periods: Option<RawTuned>,
+    /// It comes for nobody before it has this many of its people on the street.
+    pub(super) militia_comes_from_people: Option<RawTuned>,
     /// The lost fights that break a militia up (ADR507); 0 is never.
     pub(super) militia_breaks_up_at_losses: Option<RawTuned>,
     /// The periods from the first of those fights to the last, at most.

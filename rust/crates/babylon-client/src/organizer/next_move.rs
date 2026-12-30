@@ -452,14 +452,28 @@ fn work_move(view: &OrganizerView) -> Option<NextMove> {
             step: Some(Step::Organize),
         });
     }
-    // Readiness fades each period, so members come to work where a strike would win before anyone is made ready.
-    let elsewhere = calls && strike_sites::none_wins(view);
+    // Each unit of readiness lets us reach one household we don't know (ADR348 R3), so with none nobody new is reached
+    // wherever we organize. A few are made ready first, and are used up where a strike would win.
+    let elsewhere = calls && agitates && strike_sites::none_wins(view);
     if let Some(place) = elsewhere.then(|| organize_sites::known_win(view)).flatten() {
-        return Some(NextMove {
-            words: format!(
-                "A strike would win at {place}, but none of our members work there yet. Organize there, and we can call it."
-            ),
-            step: Some(Step::Organize),
+        let ready = agitation.workplace_readiness_after_fade;
+        let nobody =
+            format!("A strike would win at {place}, but none of our members work there yet.");
+        return Some(if ready == 0 {
+            NextMove {
+                words: format!("{nobody} We reach new people only once agitation has made them ready. Agitate, then organize there."),
+                step: Some(Step::Agitate),
+            }
+        } else {
+            let households = if ready == 1 {
+                "household"
+            } else {
+                "households"
+            };
+            NextMove {
+                words: format!("{nobody} Organize there now: people are ready enough for us to invite up to {ready} {households}."),
+                step: Some(Step::Organize),
+            }
         });
     }
     Some(if !agitates {

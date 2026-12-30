@@ -899,11 +899,14 @@ fn a_call_that_cannot_win_at_our_workplace_sends_us_to_the_countys_others() {
         "with nobody ready, we still look for a strike that wins before we agitate"
     );
     assert_eq!(told(Some(3), false, 0).step, Some(Step::Agitate));
+    let unready = told(None, true, 0);
     assert_eq!(
-        told(None, true, 0),
-        told(None, true, 2),
-        "readiness fades, so members go where a strike would win before anyone is made ready"
+        unready.step,
+        Some(Step::Agitate),
+        "with nobody ready we would invite nobody there: {}",
+        unready.words
     );
+    assert!(unready.words.contains("A strike would win at The mill"));
     assert_eq!(unknown.step, Some(Step::Organize));
     assert!(
         unknown

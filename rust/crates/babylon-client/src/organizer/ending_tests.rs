@@ -246,7 +246,7 @@ fn told(text: &str, lines: &[&str]) {
 }
 
 /// Whether a control for `reading` shows on the open page and works.
-fn leads_to(app: &mut App, reading: OrganizerInspector) -> bool {
+pub(crate) fn leads_to(app: &mut App, reading: OrganizerInspector) -> bool {
     let action = OrganizerAction::Inspect(reading);
     let world = app.world_mut();
     world
@@ -293,7 +293,7 @@ fn a_count_that_we_won_opens_its_page_with_the_seats_the_votes_and_what_they_let
             "11 seats for us: Our people sit from period 4. A seat opens the county's books to us",
             "34,166 households voted for us, and 26,400 against.",
             "Seat 1 was the closest: 3,101 to 2,400.",
-            "Our members reached 460,000 households at 2 workplaces.",
+            "Our members took our programme to coworkers 460,000 times, at 2 kinds of workplace across the county.",
             "We reached 1,250 households at their doors.",
             "We filed for 11 races, in period 2, and each cost $100.",
             "We pledged county relief of $97.09 a period for each person on it.",
@@ -306,19 +306,24 @@ fn a_count_that_we_won_opens_its_page_with_the_seats_the_votes_and_what_they_let
 
 #[test]
 fn a_count_that_we_lost_says_so_and_who_keeps_the_county() {
-    let mut app = app(counted(&[(1, 2_063, 4_764), (2, 2_062, 4_359)]));
+    let mut lost = app(counted(&[(1, 2_063, 4_764), (2, 2_062, 4_359)]));
     told(
-        &words(&app, OrganizerInspector::Election),
+        &words(&lost, OrganizerInspector::Election),
         &[
-            "We lost all 2 seats we ran for.",
+            "We lost both seats we ran for.",
             "The incumbents hold all 15 seats from period 4.",
             "No seat for us",
             "4,125 households voted for us, and 9,123 against.",
             "Seat 2 was the closest: 2,062 to 4,359.",
         ],
     );
-    assert_eq!(picture(&mut app), [220.0], "the picture of a loss");
-    assert!(leads_to(&mut app, OrganizerInspector::Campaign));
+    assert_eq!(picture(&mut lost), [220.0], "the picture of a loss");
+    assert!(leads_to(&mut lost, OrganizerInspector::Campaign));
+    let won = app(counted(&[(1, 3_161, 2_445), (3, 3_154, 2_378)]));
+    told(
+        &words(&won, OrganizerInspector::Election),
+        &["We won both seats we ran for."],
+    );
 }
 
 #[test]
@@ -333,7 +338,7 @@ fn a_count_that_we_won_in_part_says_how_many_votes_a_bill_still_lacks() {
         &words(&app(page), OrganizerInspector::Election),
         &[
             "We won 2 of the 3 seats we ran for.",
-            "From period 4 we hold 2 of the 15 seats. A bill needs 8 votes to pass, so 6 more.",
+            "From period 4 we hold 2 of the 15 seats. A bill needs 8 votes to pass, so we need 6 more.",
             "5 Ours no race",
             "Nobody ran against us for 1 seat.",
         ],
@@ -361,7 +366,7 @@ fn a_bill_that_is_law_says_for_how_many_people_and_who_voted_which_way() {
             "12 Theirs Nay",
             "$97.09 a period each: It goes to everyone on county relief: 71,765 people now. Each of them gets $48.55 a period today. It's law from period 4. The county pays the new amount from period 5.",
             "11 seats of ours voted aye. 4 seats of the incumbents voted nay. The Executive vetoed it, and our 11 votes beat the veto.",
-            "Our members reached 460,000 households at 2 workplaces.",
+            "Our members took our programme to coworkers 460,000 times, at 2 kinds of workplace across the county.",
             "We moved the bill in period 2.",
         ],
     );

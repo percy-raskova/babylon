@@ -30,7 +30,7 @@ impl Pool {
     fn of(step: Move) -> Self {
         match step {
             Move::LeftAtWork | Move::Separation => Pool::AtWork,
-            Move::LeftSeeking | Move::Hire => Pool::Seeking,
+            Move::CameHome | Move::LeftSeeking | Move::Hire => Pool::Seeking,
         }
     }
 
@@ -234,6 +234,7 @@ impl Roll<'_> {
             }
             self.change_away(home, crew, |(at_work, seeking)| {
                 Ok(match step {
+                    Move::CameHome => (at_work, roster::checked_add(seeking, share)?),
                     Move::LeftAtWork => (roster::checked_sub(at_work, share)?, seeking),
                     Move::LeftSeeking => (at_work, roster::checked_sub(seeking, share)?),
                     Move::Hire => (
@@ -245,6 +246,31 @@ impl Roll<'_> {
                         roster::checked_add(seeking, share)?,
                     ),
                 })
+            })?;
+        }
+        Ok(())
+    }
+
+    /// People who come home from jail or prison look for work at their crew, as its own people; where every household it
+    /// has is another crew's, they are of the first of those.
+    fn come_home(&mut self, crew: u32, people: u64) -> Result<(), CountyReviewError> {
+        if people == 0 {
+            return Ok(());
+        }
+        let home = if self.table(crew)?.is_empty() {
+            self.away
+                .keys()
+                .find(|(_, host)| *host == crew)
+                .map(|(home, _)| *home)
+                .ok_or(CountyReviewError::RosterEngineMismatch)?
+        } else {
+            crew
+        };
+        let placement = self.placement;
+        roster::apply_step(self.table(home)?, people, Move::CameHome, placement)?;
+        if home != crew {
+            self.change_away(home, crew, |(at_work, seeking)| {
+                Ok((at_work, roster::checked_add(seeking, people)?))
             })?;
         }
         Ok(())
@@ -307,6 +333,7 @@ pub(super) fn roll_with_moves(
         roll.follows(crew.crew, crew.opening_at_work, crew.opening_seeking)?;
     }
     for crew in crews {
+        roll.come_home(crew.crew, crew.came_home)?;
         roll.step(crew.crew, crew.left_at_work, Move::LeftAtWork)?;
         roll.step(crew.crew, crew.left_seeking, Move::LeftSeeking)?;
     }

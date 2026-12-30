@@ -88,6 +88,7 @@ pub(super) fn programme() -> OrganizerProgramme {
         }),
         order_when_short: None,
         private_pay_floor: None,
+        street_policing: None,
         county_relief: None,
     }
 }
@@ -380,6 +381,7 @@ fn a_declaration_keeps_its_programme_for_the_next_election() {
         county_pay_floor: None,
         order_when_short: None,
         private_pay_floor: None,
+        street_policing: None,
         county_relief: None,
     };
     assert_eq!(

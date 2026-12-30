@@ -17,6 +17,7 @@ pub mod nations;
 mod opening;
 pub(crate) mod organizer;
 mod policy;
+pub mod street;
 pub mod tiers;
 mod value_terms;
 

@@ -6,10 +6,11 @@ use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
     AccountId, AdjustmentReceipt, AdvanceReturnReceipt, BillEvent, BillReceipt,
     DeliveryPaymentReceipt, FinalDemandPrincipalId, GoodId, GoodsOfferReceipt, HiringBoundReceipt,
-    HiringLimit, MoneyUse, MoneyUseReceipt, OrderId, OwnerSpareReceipt, PlaceMoveReceipt,
-    ProcessId, PublicAccountId, PublicDebtEvent, PublicDebtReceipt, RestartReceipt, RestartTest,
-    RestingPriceReceipt, RestingPriceToCostReceipt, RestockSizingReceipt, SiteId, StaffingMemberId,
-    StaffingMemberReceipt, StaffingPoolId, StopHold, StopReceipt, UnitId,
+    HiringLimit, JailReceipt, MoneyUse, MoneyUseReceipt, OrderId, OwnerSpareReceipt,
+    PlaceMoveReceipt, ProcessId, PublicAccountId, PublicDebtEvent, PublicDebtReceipt,
+    RestartReceipt, RestartTest, RestingPriceReceipt, RestingPriceToCostReceipt,
+    RestockSizingReceipt, SiteId, StaffingMemberId, StaffingMemberReceipt, StaffingPoolId,
+    StopHold, StopReceipt, UnitId,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::result::Result as StdResult;
@@ -41,6 +42,7 @@ fn period_of(row: &AdjustmentReceipt) -> u64 {
         AdjustmentReceipt::Bill(r) => r.period,
         AdjustmentReceipt::PublicDebt(r) => r.period,
         AdjustmentReceipt::MoneyUse(r) => r.period,
+        AdjustmentReceipt::Jail(r) => r.period,
     }
 }
 
@@ -82,6 +84,9 @@ fn rule(row: &AdjustmentReceipt, tick: u64) -> Result<()> {
         AdjustmentReceipt::Bill(r) => r.amount.micro_units() > 0 && r.creditor != r.debtor,
         AdjustmentReceipt::PublicDebt(r) => r.amount.micro_units() > 0,
         AdjustmentReceipt::MoneyUse(r) => r.valid(),
+        AdjustmentReceipt::Jail(r) => {
+            r.taken.max(r.home) > 0 && r.looking.saturating_add(r.idle) <= r.taken
+        }
     };
     if lawful && Some(period_of(row)) == period {
         Ok(())
@@ -143,6 +148,13 @@ fn put_money_use(out: &mut Vec<u8>, r: &MoneyUseReceipt) {
     out.extend_from_slice(&r.least_yearly_bps.to_be_bytes());
     out.extend_from_slice(&r.size_before.to_be_bytes());
     out.extend_from_slice(&r.size_after.to_be_bytes());
+}
+
+fn put_jail(out: &mut Vec<u8>, row: &JailReceipt) {
+    out.extend_from_slice(&row.principal_id.as_bytes());
+    for persons in [row.taken, row.looking, row.idle, row.home] {
+        out.extend_from_slice(&persons.to_be_bytes());
+    }
 }
 
 fn put_fields(row: &AdjustmentReceipt, out: &mut Vec<u8>) {
@@ -245,6 +257,7 @@ fn put_fields(row: &AdjustmentReceipt, out: &mut Vec<u8>) {
         AdjustmentReceipt::MoneyUse(r) => put_money_use(out, r),
         // Written by `claim_fields` before the match.
         AdjustmentReceipt::Bill(_) | AdjustmentReceipt::PublicDebt(_) => {}
+        AdjustmentReceipt::Jail(r) => put_jail(out, r),
     }
 }
 
@@ -264,6 +277,7 @@ const fn kind(row: &AdjustmentReceipt) -> u8 {
         AdjustmentReceipt::Bill(_) => 12,
         AdjustmentReceipt::PublicDebt(_) => 13,
         AdjustmentReceipt::MoneyUse(_) => 14,
+        AdjustmentReceipt::Jail(_) => 15,
     }
 }
 
@@ -525,6 +539,14 @@ pub(super) fn decode(cursor: &mut ReceiptCursor<'_>, tick: u64) -> Result<Adjust
             least_yearly_bps: u32::from_be_bytes(cursor.take()?),
             size_before: cursor.u64()?,
             size_after: cursor.u64()?,
+        }),
+        15 => AdjustmentReceipt::Jail(JailReceipt {
+            period,
+            principal_id: FinalDemandPrincipalId::from_bytes(cursor.take()?),
+            taken: cursor.u64()?,
+            looking: cursor.u64()?,
+            idle: cursor.u64()?,
+            home: cursor.u64()?,
         }),
         _ => return Err(MaterialWorldError::Wire),
     };
@@ -789,6 +811,7 @@ mod tests {
             advance_return_row(site_id),
             public_debt_row(),
             money_use_row(),
+            jail_row(),
         ]
     }
 
@@ -800,6 +823,17 @@ mod tests {
             buyer_site_id: SiteId::from_bytes([11; 32]),
             units: 3,
             advance_per_unit: Currency::from_micro_units(50),
+        })
+    }
+
+    fn jail_row() -> AdjustmentReceipt {
+        AdjustmentReceipt::Jail(JailReceipt {
+            period: 5,
+            principal_id: FinalDemandPrincipalId::from_bytes([15; 32]),
+            taken: 7,
+            looking: 2,
+            idle: 1,
+            home: 3,
         })
     }
 

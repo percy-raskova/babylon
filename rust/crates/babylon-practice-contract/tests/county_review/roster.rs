@@ -302,6 +302,32 @@ fn left_seeking(n: u64) -> Changes {
     }
 }
 
+/// Somebody who comes home from jail looks for work, in a household of the crew with the fewest in the labor force; the
+/// household keeps its unit, and nobody else moves.
+#[test]
+fn whoever_comes_home_from_jail_looks_for_work() {
+    let home = |n| Changes {
+        came_home: n,
+        ..Changes::default()
+    };
+    // Four households: two of the bottom half and one of the next 40 have two in the labor force.
+    let came = after(home(3));
+    let looking = |rows: &[support::RowTuple]| {
+        rows.iter()
+            .map(|row| u64::from(row.0 .4) * row.1)
+            .sum::<u64>()
+    };
+    let working = |rows: &[support::RowTuple]| {
+        rows.iter()
+            .map(|row| u64::from(row.0 .3) * row.1)
+            .sum::<u64>()
+    };
+    let before = after(Changes::default());
+    assert_eq!(looking(&came), looking(&before) + 3);
+    assert_eq!(working(&came), working(&before));
+    assert!(came.iter().all(|row| row.0 .3 + row.0 .4 == 3), "{came:?}");
+}
+
 #[test]
 fn a_hire_takes_a_seeker_from_the_households_with_the_fewest_at_work() {
     assert_eq!(
@@ -672,9 +698,11 @@ fn random_changes(
     for i in 0..c.crews.len() {
         let crew = u32::try_from(i).expect("small");
         let (e, s) = (r.crew_at_work(crew), r.crew_seeking(crew));
+        // Nobody comes home to a crew without a household of its own.
+        let came_home = if e + s == 0 { 0 } else { rng.up_to(3) };
         let left_at_work = rng.up_to(e.min(3));
         let left_seeking = rng.up_to(s.min(3));
-        let (e, s) = (e - left_at_work, s - left_seeking);
+        let (e, s) = (e - left_at_work, s - left_seeking + came_home);
         let (hires, separations) = if rng.up_to(1) == 0 {
             (rng.up_to(s.min(4)), 0)
         } else {
@@ -685,6 +713,7 @@ fn random_changes(
             Changes {
                 left_at_work,
                 left_seeking,
+                came_home,
                 hires,
                 separations,
             },

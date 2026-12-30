@@ -31,6 +31,7 @@ use babylon_tick::labour_access;
 use babylon_tick::material_staffing::STAFFING_COMPOSITION_ID;
 use babylon_tick::nations;
 use babylon_tick::prisons;
+use babylon_tick::street;
 use babylon_tick::ContentRuleSource;
 use babylon_tick::TickReport;
 use std::collections::{BTreeMap, BTreeSet};
@@ -490,12 +491,13 @@ fn production_rule_pack_selection_filters_before_applying_the_bsl_bound() {
 }
 
 /// The national scenario's rule files.
-const NATIONAL_RULES: [&str; 10] = [
+const NATIONAL_RULES: [&str; 11] = [
     "state-opponent-cycle.bsl",
     "county-review-cycle.bsl",
     "company-portfolio.bsl",
     "class-theory.bsl",
     "homes.bsl",
+    "street.bsl",
     "nations.bsl",
     "labour-access.bsl",
     "soil.bsl",
@@ -590,6 +592,7 @@ fn every_production_rule_identity_is_governed_independently_of_its_content() {
         class_orientation::CLASS_ORIENTATION_ID,
         homes::HOMES_ID,
         nations::NATIONS_ID,
+        street::STREET_ID,
     ] {
         assert!(
             production_ids.insert(native.to_owned()),

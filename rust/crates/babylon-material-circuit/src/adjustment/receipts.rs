@@ -46,6 +46,24 @@ pub enum AdjustmentReceipt {
     /// What a business did with the money one of its processes could take, and the yearly profit rates it weighed
     /// (ADR463).
     MoneyUse(MoneyUseReceipt),
+    /// The adults of one household account who were taken to jail, and those who came home (ADR493).
+    Jail(JailReceipt),
+}
+
+/// The adults of one household account who were taken to jail at one close, and those who came home from jail or
+/// prison. They are the difference `from_jail` of the account's `HouseholdLifecycleReceipt` of the period.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct JailReceipt {
+    /// The period that closed.
+    pub period: u64,
+    /// The household account.
+    pub principal_id: FinalDemandPrincipalId,
+    pub taken: u64,
+    /// Those of the taken who were looking for work, and those in no work at all, who were held already and counted
+    /// where they were held (ADR493 J8). The others were at work.
+    pub looking: u64,
+    pub idle: u64,
+    pub home: u64,
 }
 
 /// What one restocking row's decision used in place of its stored policy at one close. Written only where the

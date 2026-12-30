@@ -1,5 +1,5 @@
-use super::{Book, Error, Group, Kind, Payments, Terms};
-use crate::{AccountId, FinalDemandPrincipalId, SiteId};
+use super::{Book, Group, Kind, Payments, Terms};
+use crate::{AccountId, FinalDemandPrincipalId, MaterialCircuitError, SiteId};
 use std::collections::BTreeMap;
 
 const DOLLAR: i128 = 1_000_000;
@@ -37,6 +37,7 @@ fn street(short: i128) -> Book {
         runners: RUNNERS,
         supplier: SUPPLIER,
         shops: vec![(SHOP, 1)],
+        jailed: Vec::new(),
         to_runners: 0,
         to_supplier: 0,
         from_shops: 0,
@@ -167,7 +168,7 @@ fn a_book_out_of_range_is_refused() {
         change(&mut book);
         book.close(|account| money().get(&account).copied()).err()
     };
-    let broken = Some(Error::Invalid);
+    let broken = Some(MaterialCircuitError::StreetInvariant);
     assert_eq!(refused(|book| book.terms.sellers_bps = 0), broken);
     assert_eq!(refused(|book| book.terms.runners_bps = 5_001), broken);
     assert_eq!(refused(|book| book.terms.selling_bps = 10_001), broken);
@@ -212,33 +213,40 @@ fn what_people_in_jail_would_have_brought_home_is_lost() {
 }
 
 #[test]
-fn planning_is_repeatable_and_leaves_the_input_open() {
-    let opening = street(700);
+fn a_street_closes_the_same_way_twice_and_never_on_top_of_itself() {
     let cash = money();
     let balance = |id| cash.get(&id).copied();
-    let (settled, movements) = opening.plan(balance).expect("valid accounts");
-    assert_eq!(opening, street(700));
-    assert_eq!(opening.plan(balance), Ok((settled.clone(), movements)));
-    assert_eq!(settled.plan(balance), Err(Error::Invalid));
+    let (mut once, mut again) = (street(700), street(700));
+    let payments = once.close(balance).expect("valid accounts");
+    assert_eq!(again.close(balance), Ok(payments));
+    assert_eq!(once, again);
+    assert_eq!(
+        once.close(balance),
+        Err(MaterialCircuitError::StreetInvariant)
+    );
 }
 
 #[test]
 fn neither_the_same_purse_twice_nor_an_unknown_payee_can_settle() {
-    let mut book = street(700);
+    let broken = Err(MaterialCircuitError::StreetInvariant);
     let mut cash = money();
+    let mut book = street(700);
     book.groups.push(book.groups[0]);
-    assert_eq!(book.plan(|id| cash.get(&id).copied()), Err(Error::Invalid));
-    let mut book = street(700);
+    assert_eq!(book.close(|id| cash.get(&id).copied()), broken);
+    book = street(700);
     book.shops.push(book.shops[0]);
-    assert_eq!(book.plan(|id| cash.get(&id).copied()), Err(Error::Invalid));
-    let book = street(700);
+    assert_eq!(book.close(|id| cash.get(&id).copied()), broken);
+    book = street(700);
     cash.remove(&AccountId::Household(SUPPLIER));
-    assert_eq!(book.plan(|id| cash.get(&id).copied()), Err(Error::Invalid));
+    assert_eq!(book.close(|id| cash.get(&id).copied()), broken);
     cash.insert(AccountId::Household(SUPPLIER), -1);
-    assert_eq!(book.plan(|id| cash.get(&id).copied()), Err(Error::Invalid));
-    let mut book = street(700);
+    assert_eq!(book.close(|id| cash.get(&id).copied()), broken);
+    book = street(700);
     book.groups[0].short = i128::MAX;
-    assert_eq!(book.plan(|_| Some(0)), Err(Error::Arithmetic));
+    assert_eq!(
+        book.close(|_| Some(0)),
+        Err(MaterialCircuitError::Arithmetic)
+    );
 }
 
 #[test]
@@ -247,9 +255,9 @@ fn two_one_micro_payments_preserve_the_sellers_cap_and_supplier_share() {
     book.groups[0].short = 1;
     book.groups[0].spends = 1;
     book.groups[1].spends = 1;
-    let (closed, _) = book.plan(|_| Some(1)).expect("each buyer pays one");
-    assert_eq!(closed.groups[0].earned, 1);
-    assert_eq!(closed.to_supplier, 1);
+    book.close(|_| Some(1)).expect("each buyer pays one");
+    assert_eq!(book.groups[0].earned, 1);
+    assert_eq!(book.to_supplier, 1);
 }
 
 #[test]
@@ -262,9 +270,9 @@ fn two_one_micro_losses_do_not_cover_the_first_need_twice() {
         group.short = 1;
         group.spends = 0;
     }
-    let (closed, _) = book.plan(|_| Some(1)).expect("one from each home");
-    assert_eq!(closed.groups[0].took, 1);
-    assert_eq!(closed.groups[1].took, 1);
+    book.close(|_| Some(1)).expect("one from each home");
+    assert_eq!(book.groups[0].took, 1);
+    assert_eq!(book.groups[1].took, 1);
 }
 
 #[test]
@@ -278,7 +286,8 @@ fn rounding_across_small_purses_conserves_every_claim() {
                 book.groups[1].short = 3;
                 book.groups[1].spends = second;
                 book.terms.taken_bps = 10_000;
-                let (closed, payments) = book.plan(|_| Some(20)).expect("covered payments");
+                let payments = book.close(|_| Some(20)).expect("covered payments");
+                let closed = &book;
                 let sale: i128 = closed.groups.iter().map(|g| g.spent).sum();
                 let earned: i128 = closed.groups.iter().map(|g| g.earned).sum();
                 let taken: i128 = closed.groups.iter().map(|g| g.took).sum();

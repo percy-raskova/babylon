@@ -203,6 +203,8 @@ pub(in crate::production_projection) fn current_labor(
 pub(in crate::production_projection) struct MemberChanges {
     /// Residents removed from the employed and the reserve stocks before staffing.
     pub(in crate::production_projection) removed: (u64, u64),
+    /// Residents who came home from jail into the reserve before staffing.
+    pub(in crate::production_projection) returned: u64,
     /// Persons who came to work from another pool, and persons who left the reserve for one.
     pub(in crate::production_projection) moved: (u64, u64),
 }
@@ -222,6 +224,7 @@ fn member_changes(members: &[ProductionStaffingMemberAccount]) -> Result<MemberC
             .ok_or(ProductionProjectionError::History)?;
         add(&mut changes.removed.0, row.employed_removed)?;
         add(&mut changes.removed.1, row.reserve_removed)?;
+        add(&mut changes.returned, row.reserve_returned)?;
         add(&mut changes.moved.0, row.arrived)?;
         add(&mut changes.moved.1, row.left)?;
     }
@@ -309,7 +312,11 @@ pub(in crate::production_projection) fn completed_account(
         values;
     if period != tick
         || opening.employed.checked_sub(employed_removed) != Some(opening_employed)
-        || opening.reserve.checked_sub(reserve_removed) != Some(opening_reserve)
+        || opening
+            .reserve
+            .checked_sub(reserve_removed)
+            .and_then(|n| n.checked_add(changes.returned))
+            != Some(opening_reserve)
         || previous_unretained_hours != opening.previous
         || current_unretained_hours != closing.previous
         || closing_employed != decided_employed
@@ -336,6 +343,7 @@ pub(in crate::production_projection) fn completed_account(
         opening_reserve: opening.reserve,
         employed_removed,
         reserve_removed,
+        reserve_returned: changes.returned,
         previous_unretained_hours,
         current_unretained_hours,
         retained_hours,

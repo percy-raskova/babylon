@@ -213,3 +213,37 @@ fn the_opening_keeps_the_groups_counts_and_the_nations_shares() {
     let record = &book[&group(1)][1][1];
     assert_eq!(record.at_work + record.all_looking(), 16_393);
 }
+
+/// Whoever comes home from prison with a first record (ADR495) looks for work with one from then on, and employers go by
+/// it: the group's people stay as many, and its average falls.
+#[test]
+fn a_first_record_moves_someone_who_looks_and_nobody_else() {
+    let mut work = book(vec![
+        [workers(300, &[60, 40]), workers(10, &[5])],
+        [workers(100, &[100]), workers(20, &[])],
+    ]);
+    let before = work.chances()[&group(1)].taken_on;
+    work.come_home(BTreeMap::from([(group(1), 20), (group(7), 3)]));
+    let standing = pool(&[(1, 430, 205)]);
+    work.meet(&standing).expect("the book follows");
+    let expected: Vec<NationWorkers> = vec![
+        [workers(300, &[50, 40]), workers(10, &[15])],
+        [workers(100, &[90]), workers(20, &[10])],
+    ];
+    assert_eq!(work.book()[&group(1)], expected);
+    assert!(work.chances()[&group(1)].taken_on < before);
+    // The next period brings nobody new, and nobody is given a record twice.
+    work.come_home(BTreeMap::new());
+    work.meet(&standing).expect("the book follows");
+    assert_eq!(work.book()[&group(1)], expected);
+    // More come home than look without a record: everyone who looks has one, and those at work keep theirs.
+    work.come_home(BTreeMap::from([(group(1), 1_000)]));
+    work.meet(&standing).expect("the book follows");
+    let looking = |at: usize| {
+        work.book()[&group(1)]
+            .iter()
+            .map(|row| row[at].all_looking())
+            .sum::<u64>()
+    };
+    assert_eq!((looking(0), looking(1)), (0, 205));
+}

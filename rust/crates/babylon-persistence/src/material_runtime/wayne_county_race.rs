@@ -77,6 +77,7 @@ fn programmes(snapshot: &OrganizerSnapshot) -> Vec<OrganizerProgramme> {
         order_when_short: None,
         private_pay_floor: None,
         county_relief: None,
+        street_policing: None,
     };
     let orders =
         [CountyDebtOrder::Creditors, CountyDebtOrder::Force].map(|order| OrganizerProgramme {

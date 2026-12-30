@@ -363,6 +363,22 @@ pub const GOVERNED_RULE_ATTRIBUTIONS: &[GovernedRuleAttribution] = &[
         date: "2026-12-23",
         adr: "ADR451",
     },
+    GovernedRuleAttribution {
+        rule_id: "control-ratio/prison-p6-gone",
+        role: RuleRole::Mechanic,
+        evidence: EvidenceClass::Derived,
+        owner: "Director",
+        date: "2026-12-24",
+        adr: "ADR493",
+    },
+    GovernedRuleAttribution {
+        rule_id: "control-ratio/prison-p7-home",
+        role: RuleRole::Mechanic,
+        evidence: EvidenceClass::Derived,
+        owner: "Director",
+        date: "2026-12-24",
+        adr: "ADR493",
+    },
     governed_attribution("decomposition/p01-la-census", RuleRole::Mechanic),
     governed_attribution("decomposition/p02-superwage-warning", RuleRole::Mechanic),
     governed_attribution("decomposition/p03-trigger", RuleRole::Mechanic),
@@ -537,6 +553,30 @@ pub const GOVERNED_RULE_ATTRIBUTIONS: &[GovernedRuleAttribution] = &[
         owner: "Director",
         date: "2026-10-29",
         adr: "ADR291",
+    },
+    GovernedRuleAttribution {
+        rule_id: "street/goes-short",
+        role: RuleRole::Mechanic,
+        evidence: EvidenceClass::Derived,
+        owner: "Director",
+        date: "2026-12-24",
+        adr: "ADR490",
+    },
+    GovernedRuleAttribution {
+        rule_id: "street/period",
+        role: RuleRole::Mechanic,
+        evidence: EvidenceClass::Derived,
+        owner: "Director",
+        date: "2026-12-24",
+        adr: "ADR490",
+    },
+    GovernedRuleAttribution {
+        rule_id: "street/spending",
+        role: RuleRole::Mechanic,
+        evidence: EvidenceClass::Designed,
+        owner: "Director",
+        date: "2026-12-24",
+        adr: "ADR490",
     },
     // The engine's own choice fixture, not a game rule: see its row in
     // `GOVERNED_EFFECT_ALLOWANCES`.
@@ -1979,13 +2019,13 @@ mod tests {
 
     #[test]
     fn governed_attribution_rows_carry_the_required_provenance() {
-        assert_eq!(GOVERNED_RULE_ATTRIBUTIONS.len(), 48);
+        assert_eq!(GOVERNED_RULE_ATTRIBUTIONS.len(), 53);
         assert_eq!(
             GOVERNED_RULE_ATTRIBUTIONS
                 .iter()
                 .filter(|row| row.role == RuleRole::Mechanic)
                 .count(),
-            42
+            47
         );
         assert_eq!(
             GOVERNED_RULE_ATTRIBUTIONS
@@ -2026,6 +2066,9 @@ mod tests {
                 | "control-ratio/prison-p5-ending" => {
                     (EvidenceClass::Designed, "2026-12-23", "ADR451")
                 }
+                "control-ratio/prison-p6-gone" | "control-ratio/prison-p7-home" => {
+                    (EvidenceClass::Derived, "2026-12-24", "ADR493")
+                }
                 "g4-workforce-staffing" => (EvidenceClass::Designed, "2026-09-05", "ADR255"),
                 "homes/period" => (EvidenceClass::Derived, "2026-12-23", "ADR430"),
                 "nation/insofar-as" | "nation/settler-program" => {
@@ -2033,6 +2076,10 @@ mod tests {
                 }
                 "nation/set-aside" => (EvidenceClass::Designed, "2026-12-24", "ADR484"),
                 "nation/period" => (EvidenceClass::Derived, "2026-12-24", "ADR480"),
+                "street/goes-short" | "street/period" => {
+                    (EvidenceClass::Derived, "2026-12-24", "ADR490")
+                }
+                "street/spending" => (EvidenceClass::Designed, "2026-12-24", "ADR490"),
                 "landlord/asking-rent"
                 | "landlord/files"
                 | "landlord/gives-way"

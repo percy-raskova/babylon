@@ -17,6 +17,7 @@ use crate::CompanyBasisMovement;
 use crate::CompanyPortfolioRegister;
 use crate::CompanyPortfolioSelection;
 use crate::HouseholdLifecycleReceipt;
+use crate::JailReceipt;
 
 use crate::agency_attendance::PendingAgency;
 use crate::valuation::CostClose;
@@ -62,7 +63,6 @@ use crate::CollectionReceipt;
 use crate::CollectionResolveInput;
 use crate::EquipmentWearReceipt;
 use crate::GrantOpening;
-use crate::HomesBook;
 use crate::HouseholdConsumptionReceipt;
 use crate::HouseholdContributionUse;
 use crate::HouseholdDemandReceipt;
@@ -100,6 +100,7 @@ use crate::SupplierTransport;
 use crate::WageAccrualReceipt;
 use crate::WorkplaceStanding;
 use crate::{ChancesByHousehold, PoolMembers};
+use crate::{HomesBook, StreetBook};
 use babylon_kernel::content_digest;
 use babylon_kernel::currency::Currency;
 use outbound::HandOver;
@@ -662,6 +663,8 @@ pub struct ClosedMaterialPeriod {
     orders: Option<PeriodOrders>,
     /// The homes after their rent was paid (ADR430).
     homes: Option<HomesBook>,
+    /// What the street economy moved (ADR490).
+    street: Option<StreetBook>,
 }
 
 impl ClosedMaterialPeriod {
@@ -669,6 +672,12 @@ impl ClosedMaterialPeriod {
     #[must_use]
     pub const fn homes(&self) -> Option<&HomesBook> {
         self.homes.as_ref()
+    }
+
+    /// What the street economy moved, for the figures its places keep (ADR490).
+    #[must_use]
+    pub const fn street(&self) -> Option<&StreetBook> {
+        self.street.as_ref()
     }
 
     /// The orders this period closed under, when it was given orders that are not empty.
@@ -681,6 +690,11 @@ impl ClosedMaterialPeriod {
     #[must_use]
     pub fn household_lifecycle(&self) -> &[HouseholdLifecycleReceipt] {
         &self.transition.household_lifecycle
+    }
+    /// The adults who went to jail or came home as the period ended (ADR493), by household account.
+    #[must_use]
+    pub fn jail(&self) -> Vec<JailReceipt> {
+        crate::household_lifecycle::jail_rows(&self.transition.adjustments)
     }
 
     /// The interval whose arrivals, production and dispatch have completed.
@@ -1799,8 +1813,22 @@ pub(crate) struct FundedProductionReceipts {
     orders: Vec<OrderReceipt>,
     /// What the open did to bills between businesses (PER-393).
     bills: Vec<BillReceipt>,
-    /// The homes after their rent was paid (ADR430).
-    homes: Option<HomesBook>,
+    /// The homes after their rent was paid (ADR430), and what the street economy moved (ADR490).
+    places: (Option<HomesBook>, Option<StreetBook>),
+}
+
+/// What a period pays at home before anyone buys: rent, and then the street.
+fn settle_places(
+    (homes, street): (Option<&HomesBook>, Option<&StreetBook>),
+    state: &mut MaterialCircuitState,
+    costs: &mut CostClose,
+    money_transfers: &mut Vec<MoneyTransferReceipt>,
+) -> Result<(Option<HomesBook>, Option<StreetBook>), MaterialCircuitError> {
+    // Rent is paid out of the period's wages and support, before a tenant buys anything (ADR430).
+    let homes = crate::housing::settle(homes, state, costs, money_transfers)?;
+    // Whoever still goes short after wages, support and rent turns to the street, before anyone buys (ADR490).
+    let street = crate::street::settle(street, state, costs, money_transfers)?;
+    Ok((homes, street))
 }
 
 /// Settle deliveries and bills before public funding and the first wage of the period.
@@ -1883,8 +1911,7 @@ pub(crate) fn close_funded_production(
         )?);
     }
     let agency = crate::agency_attendance::reserve(opening, state, inputs.agency, money_transfers)?;
-    // Rent is paid out of the period's wages and support, before a tenant buys anything (ADR430).
-    let homes = crate::housing::settle(inputs.homes, state, costs, money_transfers)?;
+    let places = settle_places((inputs.homes, inputs.street), state, costs, money_transfers)?;
     let mut markets = MarketTable::default();
     let mut lists = HouseholdLists::open(catalog, state, wage_accruals, &custom)?;
     let (household_demand, household_sale) = if catalog.market_clearing.is_some() {
@@ -1938,7 +1965,7 @@ pub(crate) fn close_funded_production(
         markets,
         orders: ordered,
         bills,
-        homes,
+        places,
     })
 }
 
@@ -2270,6 +2297,8 @@ pub struct PeriodCloseInputs<'a> {
     pub selections: &'a [CompanyPortfolioSelection],
     /// The homes of a place and their landlords as the period opens (ADR430); the close collects the rent.
     pub homes: Option<&'a HomesBook>,
+    /// The street economy of a place, with what its people lack and spend (ADR490) and who goes to jail (ADR493).
+    pub street: Option<&'a StreetBook>,
     /// What the stop rule remembered before this close: `Some` exactly when the catalog asks for the rule.
     pub standing: Option<&'a WorkplaceStanding>,
     /// The food aid the rule decided for the period (ADR404).
@@ -2300,6 +2329,7 @@ impl PeriodCloseInputs<'_> {
             previous: None,
             selections: &[],
             homes: None,
+            street: None,
             standing: None,
             food_aid: &[],
             grant_opening: None,
@@ -2375,6 +2405,7 @@ fn close_with_rules(
     inputs: &PeriodCloseInputs<'_>,
     orders: Option<&PeriodOrders>,
 ) -> Result<ClosedMaterialPeriod, MaterialCircuitError> {
+    let jailed = inputs.street.map_or(&[][..], |street| &street.jailed);
     let mut portfolios =
         CompanyInvestment::prepare(catalog, opening, inputs.previous, inputs.selections)?;
     let mut close = close_support_parts(catalog, opening, inputs, &mut portfolios, orders)?;
@@ -2424,7 +2455,8 @@ fn close_with_rules(
         &mut close.outbound,
         &mut close.dispatches,
     )?;
-    let household_lifecycle = crate::household_lifecycle::close(catalog, &mut close.state)?;
+    let (household_lifecycle, jail) =
+        crate::household_lifecycle::close(catalog, &mut close.state, jailed)?;
     let tiers = close.funded.services.tier_receipts(close.state.period)?;
     let opened_custom = close.funded.services.custom().clone();
     let mut bound = plans.bound;
@@ -2500,6 +2532,8 @@ fn close_with_rules(
     );
     // What each business did with its money, in the order of the equipment policies (ADR463).
     adjustments.extend(invested.uses.into_iter().map(AdjustmentReceipt::MoneyUse));
+    // Who went to jail and who came home, in the order of the household accounts (ADR493).
+    adjustments.extend(jail.into_iter().map(AdjustmentReceipt::Jail));
     let mut transition = MaterialCircuitTransition {
         household_lifecycle,
         resident_workforce_attrition: Vec::new(),
@@ -2571,7 +2605,8 @@ fn close_with_rules(
         hiring_bound: bound,
         standing: kept,
         orders: None,
-        homes: close.funded.homes,
+        homes: close.funded.places.0,
+        street: close.funded.places.1,
         transition,
     })
 }

@@ -1,0 +1,77 @@
+ADR495_who_has_a_felony_record:
+  status: accepted
+  date: '2026-12-25'
+  title: "The game counts who has a felony record, by kind of household: it opens from the national shares, and whoever comes home from state prison keeps one"
+  issue: PER-427
+  evidence_class: Observed (the national share of Black adults, and who had a record before); Derived (Wayne's opening count)
+  authority:
+    - >-
+      Director, 2026-12-25, asked "Should hiring count a worker's nation and
+      prison record?": "Count both".
+    - >-
+      Director, 2026-12-24: people "have trouble finding a job", "whether it's
+      criminalization or homelessness or general life instability".
+  context: |
+    Under ADR493 the jail takes people out of their household and brings them
+    home. Once they were home, nothing said that they had been away, and nobody
+    opened the game with a record. The Director's ruling needs the count. This
+    record only makes it. The rule that reads it belongs with hiring (ADR494)
+    and has a record of its own.
+  decision: |
+    P1. THE COUNT. Each household group of the county has a count of its people
+    with a felony record, at home or away (`street-trade/record`).
+
+    P2. THE OPENING. Nobody publishes the count for Wayne. In the country 8.11%
+    of adults had one in 2010: 23.42% of Black adults, and so 5.9% of everyone
+    else (Shannon and others 2017). The game holds those two shares once, on each
+    nation's own node (ADR482 W8), and each household group opens with its
+    nations' shares of its adults, whoever is counted in two nations once. Where
+    no nation is counted nobody opens with one. The first version of this record
+    kept a table of its own with the part of each group who are Black, because
+    no household carried a nation then. It is gone.
+
+    P3. WHO JOINS. Whoever comes home from state prison has a record from then
+    on. Of those sent there in play 43% had one before, as of the people facing
+    a felony charge in large counties in 2009 (Bureau of Justice Statistics).
+    The others are new. They are shared over the groups as everyone who comes
+    home is (ADR493 J3). The people who were in state prison as the game opened
+    are in the national shares already, so they add nobody.
+
+    P4. HIRING READS IT. Whoever comes home from state prison with a first record
+    looks for work with one from the same close on, so employers call them back
+    54 times where they called 100 before (ADR482 W2). They are dealt over the
+    group's nations by who looks for work without a record. No count says whose
+    they are. The two counts are not one number: this one is of all adults of
+    the county's groups, at home or away, and ADR482's is of those who work or
+    look for work.
+
+    P5. WHO DOES NOT. A stay in the county's jail alone adds nobody. Most people
+    in jail have not been convicted, and the game does not follow their cases.
+    Convictions that end in jail or on probation are missing from the inflow for
+    that reason, though the opening share has them. Nobody loses a record yet
+    either: not by dying, by moving, or by the clearing that Michigan does by
+    itself since April 2023.
+
+    P6. SHOWN. The board's page Living off the books gives the count to the
+    nearest thousand and says that it is an estimate.
+  consequences: |
+    162,922 of Wayne's adults open with a record: 68,896 in the lower-paid half,
+    44,221 in the better-paid forty, 35,545 in homes that rent and have no
+    earner, 10,296 among owners, 2,165 in owned homes with no earner and 1,799
+    in collective residences. Counted from two shares and the county's sums it
+    is 163,106, and the difference is each group's own mix of nations.
+  left_for_later: |
+    A clinic where members' hours clear records.
+  alternatives_rejected:
+    - >-
+      The national 8.11% for everyone, about 108,000 people. It leaves out that
+      Wayne has nearly three times the country's share of Black people, whose
+      share with a record is four times everyone else's.
+    - >-
+      Count everyone who comes home from jail. Most were never convicted, and a
+      record is a conviction.
+  related:
+    - ADR450_people_held_are_counted_once
+    - ADR493_jail_costs_the_household
+    - ADR482_hiring_counts_nation_and_a_prison_record
+    - ADR494_people_looking_for_work_are_one_list

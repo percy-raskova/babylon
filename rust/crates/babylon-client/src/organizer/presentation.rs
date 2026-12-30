@@ -2146,6 +2146,7 @@ const fn plain_title(open: OrganizerInspector) -> &'static str {
         OrganizerInspector::StrikeSites => super::strike_sites::TITLE,
         OrganizerInspector::OrganizeSites => super::organize_sites::TITLE,
         OrganizerInspector::Tenants => super::tenants::TITLE,
+        OrganizerInspector::OffTheBooks => super::off_the_books::TITLE,
         OrganizerInspector::Detention => super::detention::TITLE,
         OrganizerInspector::Doctrine => super::doctrine::TITLE,
         OrganizerInspector::Campaign => super::campaign::TITLE,
@@ -2410,6 +2411,7 @@ fn wider_reading(
     Some(match open {
         OrganizerInspector::CountyVote => super::county_vote::reading(client, session),
         OrganizerInspector::Land => super::land::reading(client, session),
+        OrganizerInspector::OffTheBooks => super::off_the_books::reading(client, session),
         OrganizerInspector::Abroad => super::abroad::reading(client, session, classes),
         OrganizerInspector::Empire => super::empire::reading(client, session),
         OrganizerInspector::Prisons => super::prisons::reading(client, session),
@@ -2439,6 +2441,18 @@ fn wider_reading(
     })
 }
 
+/// Under the map of our ties: that there may be more members, where the period names only some.
+fn more_of_us(client: &OrganizerClient, session: &ObserverSession) -> &'static str {
+    match client.body_for(session) {
+        Some((OrganizerBodyDisclosure::Partial(_), scope))
+            if scope.period == session.viewed_tick =>
+        {
+            "\nWHO WE ARE\nThe map of our ties shows the members we know of. There may be more."
+        }
+        _ => "",
+    }
+}
+
 /// The open inspector's title and body for the viewed period.
 pub(super) fn inspector_text(
     client: &OrganizerClient,
@@ -2454,11 +2468,7 @@ pub(super) fn inspector_text(
         inspector_body = reading;
     }
     if open == OrganizerInspector::Relationships {
-        if let Some((OrganizerBodyDisclosure::Partial(_), body_scope)) = client.body_for(session) {
-            if body_scope.period == session.viewed_tick {
-                inspector_body.push_str("\nWHO WE ARE\nThe map of our ties shows the members we know of. There may be more.");
-            }
-        }
+        inspector_body.push_str(more_of_us(client, session));
     }
     (inspector_title, inspector_body)
 }
@@ -3872,6 +3882,7 @@ mod tests {
             county_landlords: Vec::new(),
             faction: None,
             landlords: Vec::new(),
+            street: None,
             investigated_workplaces: Vec::new(),
             organizing_demands: Vec::new(),
             county_forecast: Vec::new(),

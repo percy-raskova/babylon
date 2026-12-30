@@ -4,9 +4,11 @@
 //! through it (`crate::strike_reading`). Nothing keeps the answer, so nothing can be set to it.
 //!
 //! An hour given to an act stands with the part of the other side that was in the act too, and against the part that worked
-//! through it. So for sides that gave `a` and `b` hours and worked `x` and `y` through it, the hours together are
-//! `a * b / (b + y) + b * a / (a + x)`, each part in whole hours, and those against are the rest of `a + b`. The two always
-//! add up to what was given, neither side's name matters, and a side that gave nothing has no hours together with anybody.
+//! through it. But it can stand beside no more than one hour of theirs: a few hours of help don't make a helper stand with
+//! a whole crew. So for sides that gave `a` and `b` hours and worked `x` and `y` through it, `a` has
+//! `min(a * b / (b + y), b)` hours together with `b` and `a - a * b / (b + y)` against `y`, in whole hours, and `b` has the
+//! same the other way round. What is left of `a` stood beside nobody of theirs and counts for neither. No side's name
+//! matters, and a side that gave nothing has no hours together with anybody.
 
 /// What one side gave to an act and what it worked while the act stood, in hours.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -39,17 +41,20 @@ impl Common {
     /// What two sides gave to one act; none on overflow.
     #[must_use]
     pub fn of(one: Stood, other: Stood) -> Option<Self> {
-        let all = one.given.checked_add(other.given)?;
-        let met = |mine: Stood, theirs: Stood| {
+        let of = |mine: Stood, theirs: Stood| {
             let there = u128::from(theirs.given) + u128::from(theirs.through);
-            (u128::from(mine.given) * u128::from(theirs.given))
-                .checked_div(there)
-                .unwrap_or(0)
+            // With nobody of theirs there, an hour of ours stands with nobody and against nobody.
+            let met = (u128::from(mine.given) * u128::from(theirs.given)).checked_div(there)?;
+            let met = u64::try_from(met).ok()?;
+            Some((met.min(theirs.given), mine.given - met))
         };
-        let together = u64::try_from(met(one, other) + met(other, one)).ok()?;
+        let (mine, theirs) = (
+            of(one, other).unwrap_or_default(),
+            of(other, one).unwrap_or_default(),
+        );
         Some(Self {
-            together,
-            against: all.checked_sub(together)?,
+            together: mine.0.checked_add(theirs.0)?,
+            against: mine.1.checked_add(theirs.1)?,
         })
     }
 
@@ -93,13 +98,21 @@ mod tests {
             Some(common),
             "either way round"
         );
-        assert_eq!(common.together + common.against, one.0 + other.0);
+        assert!(common.together + common.against <= one.0 + other.0);
         common
     }
 
     #[test]
     fn everybody_out_is_together_and_one_side_alone_is_against() {
-        assert_eq!(of((100, 0), (60, 0)).together, 160);
+        let both = Common {
+            together: 120,
+            against: 0,
+        };
+        assert_eq!(
+            of((100, 0), (60, 0)),
+            both,
+            "forty hours had nobody beside them"
+        );
         assert_eq!(of((100, 0), (0, 60)).against, 100);
         assert_eq!(of((0, 100), (0, 60)), Common::default());
         assert_eq!(of((0, 0), (0, 0)), Common::default());
@@ -113,6 +126,21 @@ mod tests {
             Turned::Together
         );
         assert_eq!(of((8_000, 8_100), (5_000, 5_000)).turned(), Turned::Against);
+    }
+
+    /// A crew where one in two worked on, and members from elsewhere who gave it twenty hours.
+    #[test]
+    fn a_few_hours_of_help_are_worth_what_they_are() {
+        let helped = Common {
+            together: 30,
+            against: 10,
+        };
+        assert_eq!(of((3_000, 3_000), (20, 0)), helped);
+        assert_eq!(
+            of((30, 58_970), (20, 0)).turned(),
+            Turned::Neither,
+            "nearly everybody worked on"
+        );
     }
 
     /// Every case of two sides with up to seven hours of each kind.

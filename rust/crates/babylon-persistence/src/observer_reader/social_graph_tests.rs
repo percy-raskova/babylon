@@ -217,7 +217,7 @@ fn a_tie_turns_by_the_hours_two_groups_gave_together_and_against_each_other() {
     );
     assert_eq!(
         turned([300.0, 2.0, 0.0, 0.0], [100.0, 2.0, 0.0, 0.0]),
-        Some((TieKind::Solidarity, Some((400, 0))))
+        Some((TieKind::Solidarity, Some((200, 0))))
     );
     assert_eq!(
         turned([300.0, 2.0, 0.0, 100.0], [100.0, 2.0, 0.0, 300.0]),
@@ -238,7 +238,7 @@ fn a_tie_goes_back_a_year_after_the_last_period_of_the_act() {
         ("h2", [100.0, 2.0, 0.0, 0.0]),
     ])];
     let kind = |period| pair(&read_in(period, &rows::stored(), &act), 1, 2);
-    assert_eq!(kind(20), Some((TieKind::Solidarity, Some((400, 0)))));
+    assert_eq!(kind(20), Some((TieKind::Solidarity, Some((200, 0)))));
     assert_eq!(kind(21), Some((TieKind::SideBySide, None)));
 }
 
@@ -255,7 +255,7 @@ fn help_ties_a_group_from_elsewhere_and_never_an_owner_in_solidarity() {
     let read = read_with(&stored, &act);
     assert_eq!(
         pair(&read, 1, 3),
-        Some((TieKind::SideBySide, Some((306, 0))))
+        Some((TieKind::SideBySide, Some((12, 0))))
     );
     let draws = |tie: &SocialTie| tie.ends.contains(&TieEnd::Home(home(3)));
     assert!(of_kind(&read, TieKind::Extraction).iter().any(draws));
@@ -263,7 +263,7 @@ fn help_ties_a_group_from_elsewhere_and_never_an_owner_in_solidarity() {
     let read = read_with(&stored, &act);
     assert_eq!(
         pair(&read, 1, 3),
-        Some((TieKind::Solidarity, Some((306, 0))))
+        Some((TieKind::Solidarity, Some((12, 0))))
     );
     let tie = &of_kind(&read, TieKind::Solidarity)[0];
     assert_eq!(tie.people, [Some(workers(8)), Some(workers(0))]);

@@ -170,7 +170,8 @@ pub struct SocialTie {
     pub common: Option<CommonHours>,
 }
 
-/// The hours two groups gave to the same acts in the past year. The two add up to all the hours they gave to those acts.
+/// The hours two groups gave to the same acts in the past year. Hours that had nobody
+/// of the other group beside them or against them are in neither.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CommonHours {
     pub together: Figure,

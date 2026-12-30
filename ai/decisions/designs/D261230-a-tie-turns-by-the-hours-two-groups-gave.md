@@ -22,8 +22,9 @@ while people were out (`strike/through`). Help is read one period late, because 
 read.
 
 R2. Who stood with whom is said in one place, `babylon_tick::common_hours`, and never stored. An hour given to an act stands
-with the part of the other side that was in the act, and against the part that worked through it. The hours together and
-against add up to all the hours the two gave.
+with the part of the other side that was in the act, and against the part that worked through it. It can stand beside no
+more than one hour of theirs, so a helper's few hours tie them by those hours and not by a whole crew's. What had nobody of
+the other side beside it counts for neither.
 
 R3. An act is counted over all its workplaces at once, so two crews that never worked in one place are tied by the strike
 they share. It counts for thirteen periods after its last.

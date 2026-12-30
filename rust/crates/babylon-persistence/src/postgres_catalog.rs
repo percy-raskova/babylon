@@ -40,10 +40,11 @@ pub const MAX_CATALOG_SEQUENCE_OWNERSHIP: usize = 1;
 pub const CATALOG_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 /// Bounded TCP acknowledgement timeout for local game-managed `PostgreSQL`.
 pub const CATALOG_TCP_USER_TIMEOUT: Duration = Duration::from_secs(5);
-/// Hardened startup settings which replace any caller-supplied options.
+/// Hardened startup settings which replace any caller-supplied options. The check of every table takes a few seconds on a
+/// busy computer. Its limit was five, and a save that was whole then read as one from an older version.
 pub const CATALOG_STARTUP_OPTIONS: &str =
-    "-c default_transaction_read_only=on -c statement_timeout=5000ms \
-     -c lock_timeout=5000ms -c idle_in_transaction_session_timeout=5000ms \
+    "-c default_transaction_read_only=on -c statement_timeout=30000ms \
+     -c lock_timeout=5000ms -c idle_in_transaction_session_timeout=30000ms \
      -c quote_all_identifiers=off -c search_path=pg_catalog -c jit=off \
      -c event_triggers=off";
 

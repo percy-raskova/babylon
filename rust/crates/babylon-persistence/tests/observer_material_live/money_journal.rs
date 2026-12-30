@@ -406,6 +406,90 @@ fn a_national_game_makes_the_view_of_each_period_it_closes() {
     super::journal_queue::make_own_views(&mut runtime, &observer, campaign);
 }
 
+/// The game a player starts has goods and services that a trade can work without (`[[missing_goods]]`), and from its
+/// first turn on some workplaces do. Its own records and views say so, and read back from the save as they were.
+#[test]
+#[ignore = "requires the task-owned disposable PostgreSQL runtime and national sources; about ten minutes"]
+fn the_shipped_game_keeps_the_records_and_the_view_of_work_done_without_a_good() {
+    use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
+    use babylon_material_circuit::AdjustmentReceipt;
+    use babylon_persistence::economic_catalog::{self, CapturedEconomicCatalog};
+    use babylon_persistence::money_journal::PeriodWindow;
+    let mut target = DisposableTarget::create();
+    let campaign = CampaignId::from_uuid(Uuid::from_u128(0x7394));
+    let foundation = CapturedEconomicCatalog::capture_national_campaign(
+        economic_catalog::national_game_catalog_input(),
+        campaign,
+    )
+    .expect("the shipped game captures")
+    .create_foundation(
+        ReplaySessionId::try_from("shipped/missing-goods").expect("session"),
+        ReplaySeed::new(319),
+    )
+    .expect("the shipped game founds");
+    let mut runtime = DurableMaterialRuntime::create(&target.writer, campaign, foundation)
+        .expect("the shipped game's opening commits");
+    super::install_reader_role(&target.writer).expect("reader grants");
+    super::provision_observer_role(&target.writer).expect("observer grants");
+    let observer_config = target.login("babylon_observer", "shippedrecords");
+    runtime.store_own_records(&target.writer);
+    // Plays two periods and reads the second one's view from the save.
+    super::journal_queue::make_own_views(&mut runtime, &observer_config, campaign);
+    let observer =
+        ObserverEconomyReader::connect(&observer_config, ObserverVisibility::FullObserver)
+            .expect("observer target");
+    let mut watch = observer
+        .watch_journal_periods(campaign, PeriodWindow { first: 1, last: 2 })
+        .expect("watch the coverage");
+    let started = std::time::Instant::now();
+    while !watch
+        .wait(std::time::Duration::from_secs(1))
+        .expect("read the coverage")
+    {
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(120),
+            "the game stores the records of its own periods"
+        );
+    }
+    let writer = MoneyJournalWriter::connect(&target.writer).expect("owner target");
+    for period in 1..=2 {
+        let source = observer
+            .committed_material_receipts(campaign, period)
+            .expect("source authenticates");
+        let lacked = source
+            .receipts
+            .adjustments
+            .iter()
+            .filter(|row| matches!(row, AdjustmentReceipt::WentWithout(_)))
+            .count();
+        println!("SHIPPED RECORDS {period}: {lacked} goods and services were gone without");
+        assert!(
+            lacked > 0,
+            "period {period}: some workplace works without a good"
+        );
+        let verified = writer
+            .publish(&observer, campaign, period)
+            .expect("the save gives the same rows");
+        assert!(!verified.changed, "period {period}");
+    }
+    let hours: Vec<_> = observer
+        .recorded_labor_window(campaign, 1, 2)
+        .expect("full observer")
+        .map(|report| report.expect("an authenticated period").labor)
+        .collect();
+    assert_eq!(hours.len(), 2);
+    for period in &hours {
+        assert_eq!(
+            period.opening_recorded_micro_hours + period.direct_micro_hours,
+            period.closing_recorded_micro_hours + period.released_micro_hours
+        );
+    }
+    assert_eq!(
+        hours[0].closing_recorded_micro_hours,
+        hours[1].opening_recorded_micro_hours
+    );
+}
+
 /// The national country that the observer's tests play.
 fn national_foundation(session: &str) -> MaterialRuntimeFoundation {
     use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};

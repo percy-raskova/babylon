@@ -143,24 +143,28 @@ pub(crate) fn opening() -> (MaterialCatalog, MaterialCircuitState) {
                 good_id: good(4),
                 unit_id: unit(4),
                 quantity_per_batch: 1,
+                stops: babylon_material_circuit::InputStop::All,
             },
             InputOutputCoefficient {
                 process_id: process(2),
                 good_id: good(1),
                 unit_id: unit(1),
                 quantity_per_batch: 1,
+                stops: babylon_material_circuit::InputStop::All,
             },
             InputOutputCoefficient {
                 process_id: process(3),
                 good_id: good(1),
                 unit_id: unit(1),
                 quantity_per_batch: 1,
+                stops: babylon_material_circuit::InputStop::All,
             },
             InputOutputCoefficient {
                 process_id: process(3),
                 good_id: good(2),
                 unit_id: unit(2),
                 quantity_per_batch: 1,
+                stops: babylon_material_circuit::InputStop::All,
             },
         ],
         trades: vec![],
@@ -405,6 +409,7 @@ pub(crate) fn a_service_dependency_cycle_and_durable_service_stock_are_refused_a
             good_id: good(2),
             unit_id: unit(2),
             quantity_per_batch: 1,
+            stops: babylon_material_circuit::InputStop::All,
         });
     });
     assert_eq!(

@@ -542,6 +542,7 @@ fn final_arrival_can_form_and_execute_following_period_production() {
         good_id: good(GOODS),
         unit_id: unit(GOODS_UNIT),
         quantity_per_batch: 2,
+        stops: babylon_material_circuit::InputStop::All,
     });
     catalog.labor_coefficients.push(LaborCoefficient {
         process_id: process(18),

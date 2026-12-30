@@ -28,6 +28,7 @@ pub(crate) fn receipt_view<'a>(
         equipment_wear: &receipts.equipment_wear,
         maintenance: receipts.maintenance.as_ref(),
         production: &receipts.production,
+        adjustments: &receipts.adjustments,
         dispatches: &receipts.dispatches,
         losses: &receipts.losses,
         arrivals: &receipts.arrivals,

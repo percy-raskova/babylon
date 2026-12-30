@@ -129,7 +129,8 @@ fn restart_rows(result: &PeriodResult, w: Workplace, rows: &mut Rows) {
             | AdjustmentReceipt::Bill(_)
             | AdjustmentReceipt::PublicDebt(_)
             | AdjustmentReceipt::MoneyUse(_)
-            | AdjustmentReceipt::Jail(_) => {}
+            | AdjustmentReceipt::Jail(_)
+            | AdjustmentReceipt::WentWithout(_) => {}
         }
     }
     rows.push((
@@ -264,7 +265,8 @@ pub fn moves(result: &PeriodResult) -> impl Iterator<Item = &PlaceMoveReceipt> {
             | AdjustmentReceipt::Bill(_)
             | AdjustmentReceipt::PublicDebt(_)
             | AdjustmentReceipt::MoneyUse(_)
-            | AdjustmentReceipt::Jail(_) => None,
+            | AdjustmentReceipt::Jail(_)
+            | AdjustmentReceipt::WentWithout(_) => None,
         })
 }
 
@@ -290,7 +292,8 @@ fn stop_of(result: &PeriodResult, w: Workplace) -> Option<&StopReceipt> {
             | AdjustmentReceipt::Bill(_)
             | AdjustmentReceipt::PublicDebt(_)
             | AdjustmentReceipt::MoneyUse(_)
-            | AdjustmentReceipt::Jail(_) => None,
+            | AdjustmentReceipt::Jail(_)
+            | AdjustmentReceipt::WentWithout(_) => None,
         })
 }
 
@@ -369,7 +372,8 @@ fn bounds_of(result: &PeriodResult, w: Workplace) -> impl Iterator<Item = &Hirin
             | AdjustmentReceipt::Bill(_)
             | AdjustmentReceipt::PublicDebt(_)
             | AdjustmentReceipt::MoneyUse(_)
-            | AdjustmentReceipt::Jail(_) => None,
+            | AdjustmentReceipt::Jail(_)
+            | AdjustmentReceipt::WentWithout(_) => None,
         })
 }
 
@@ -921,7 +925,8 @@ mod tests {
                     | AdjustmentReceipt::Bill(_)
                     | AdjustmentReceipt::PublicDebt(_)
                     | AdjustmentReceipt::MoneyUse(_)
-                    | AdjustmentReceipt::Jail(_) => None,
+                    | AdjustmentReceipt::Jail(_)
+                    | AdjustmentReceipt::WentWithout(_) => None,
                 })
                 .collect();
             assert_eq!(stops.len(), 8, "period {}", result.period);

@@ -5,7 +5,7 @@
 use super::{ProductionSite, ProductionSnapshot, ProductionStaffingAccount};
 use crate::{
     ProductionHiringLimit, ProductionHouseholdAccount, ProductionRestartCause,
-    ProductionRestartOutcome, ProductionWorkplaceCause,
+    ProductionRestartOutcome, ProductionWentWithout, ProductionWorkplaceCause,
 };
 use babylon_kernel::economic_identity::EconomicFunction;
 use babylon_kernel::economic_location::EconomicLocation;
@@ -216,6 +216,22 @@ fn outcome_name(restart: &ProductionRestartCause) -> &'static str {
     }
 }
 
+/// What one missing good did to the work: how much of it was there, and the part of the work that stopped.
+fn without_words(row: &ProductionWentWithout) -> String {
+    let had = format!(
+        "{}: it had {} of the {} its work needed",
+        row.good,
+        grouped(row.had),
+        grouped(row.needed)
+    );
+    let whole = u128::from(row.made) + u128::from(row.left_out);
+    if row.left_out == 0 || whole == 0 {
+        return format!("{had}, and went on without the rest");
+    }
+    let lost = u128::from(row.left_out) * 100 / whole;
+    format!("{had}, and left {lost}% of its work undone for want of the rest")
+}
+
 /// What acted on one workplace, in words; empty when nothing did.
 fn cause_words(cause: &ProductionWorkplaceCause) -> Vec<String> {
     let mut words = Vec::new();
@@ -241,6 +257,7 @@ fn cause_words(cause: &ProductionWorkplaceCause) -> Vec<String> {
             grouped(cut.asked_hours)
         ));
     }
+    words.extend(cause.went_without.iter().map(without_words));
     for plan in &cause.plans_fell {
         words.push(format!(
             "Plans {} batches after making {}. Sold {}, holds {} against a buffer of {}",
@@ -309,6 +326,8 @@ struct Rules {
     plans_fell: u64,
     services: u64,
     short: u64,
+    /// Workplaces that made their batches without some good.
+    without: u64,
 }
 
 impl Rules {
@@ -333,6 +352,7 @@ impl Rules {
         self.plans_fell += u64::from(!cause.plans_fell.is_empty());
         self.services += u64::from(!cause.services_fell.is_empty());
         self.short += u64::from(!cause.inputs_short.is_empty());
+        self.without += u64::from(!cause.went_without.is_empty());
     }
 
     /// What the rules did, a line for each kind.
@@ -392,6 +412,7 @@ impl Rules {
                 "gave services with fewer people, or planned none with people on hand",
             ),
             (self.short, "had at least one order for supplies cut"),
+            (self.without, "worked without some of the goods it needs"),
         ] {
             if count > 0 {
                 details.push(format!("{} {reason}.", workplaces(count)));

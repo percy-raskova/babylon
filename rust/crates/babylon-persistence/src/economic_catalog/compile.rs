@@ -5,6 +5,7 @@ use babylon_kernel::currency::Currency;
 use babylon_material_circuit::CapacityReservations;
 use babylon_material_circuit::CapacitySupply;
 use babylon_material_circuit::HouseholdTimeAccounting;
+use babylon_material_circuit::InputStop;
 use babylon_material_circuit::MaterialCatalogDefinition;
 use babylon_material_circuit::{
     AccountId, AidBook, AttendancePlan, CapacityRow, CashAccount, CircuitAccounting,
@@ -164,11 +165,18 @@ fn append_sites(
             });
             catalog
                 .input_coefficients
-                .extend(recipe.inputs.iter().map(|input| InputOutputCoefficient {
-                    process_id: process.process_id,
-                    good_id: input.good_id,
-                    unit_id: input.unit_id,
-                    quantity_per_batch: input.quantity,
+                .extend(recipe.inputs.iter().map(|input| {
+                    InputOutputCoefficient {
+                        process_id: process.process_id,
+                        good_id: input.good_id,
+                        unit_id: input.unit_id,
+                        quantity_per_batch: input.quantity,
+                        stops: recipe
+                            .stops
+                            .get(&(input.good_id, input.unit_id))
+                            .copied()
+                            .unwrap_or(InputStop::All),
+                    }
                 }));
             if let Some(labor) = &recipe.labor {
                 catalog.labor_coefficients.push(LaborCoefficient {

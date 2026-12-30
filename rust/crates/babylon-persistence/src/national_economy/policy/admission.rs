@@ -22,6 +22,7 @@ use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_identity::{EconomicFunction, TradeSet};
 use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
 use babylon_material_circuit::CompanyPortfolioPolicy;
+use babylon_material_circuit::InputStop;
 
 use super::GameOrganizerPolicy;
 use super::{
@@ -113,6 +114,9 @@ struct RawPolicy {
     #[serde(default)]
     mod_figures: Vec<RawModFigures>,
     growth_out_of_surplus: Option<RawGrowth>,
+    /// What stops where a good is missing, a row for each group of pairs.
+    #[serde(default)]
+    missing_goods: Vec<RawMissingGoods>,
     counterpart: BTreeMap<String, RawProfile>,
     dependency: RawProfile,
 }
@@ -786,6 +790,85 @@ fn site_turns(
         }
     }
     Ok(turns)
+}
+
+/// One row on what stops where a good is missing: the goods, the trades that buy them (every trade that does, where
+/// the row names none), the part of the work that stops, whether that is ours and not yet a source's, and the reason
+/// or the source.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawMissingGoods {
+    goods: Vec<String>,
+    #[serde(default)]
+    trades: Vec<String>,
+    stops: RawStop,
+    ours: bool,
+    source: String,
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum RawStop {
+    All,
+    Half,
+    None,
+}
+
+/// What each trade's work loses without each good it buys, for the pairs that don't lose all of it. A row may say
+/// "all" so that its source stands in the table too.
+///
+/// # Errors
+/// `Profile("missing_goods")` for a row that names no good or gives no source, a trade the opening doesn't have, a
+/// good a named trade doesn't buy, a good no trade buys, or a pair that two rows name.
+fn missing_goods(
+    rows: Vec<RawMissingGoods>,
+    trades: TradeSet,
+    recipes: &BTreeMap<EconomicFunction, GameRecipe>,
+) -> Result<BTreeMap<(EconomicFunction, String), InputStop>, Error> {
+    let refused = || Error::Profile("missing_goods".to_owned());
+    let mut named = BTreeSet::new();
+    let mut stops = BTreeMap::new();
+    for row in rows {
+        // A row that is ours says so in the settings, where the next reader looks; the game plays it all the same.
+        let _ = row.ours;
+        if row.goods.is_empty() || row.source.trim().is_empty() {
+            return Err(refused());
+        }
+        for good in row.goods {
+            let buys = |trade: &EconomicFunction| {
+                recipes
+                    .get(trade)
+                    .is_some_and(|recipe| recipe.inputs.contains_key(&good))
+            };
+            let buyers: Vec<_> = if row.trades.is_empty() {
+                recipes.keys().copied().filter(buys).collect()
+            } else {
+                row.trades
+                    .iter()
+                    .map(|key| trades.from_source_key(key).filter(buys).ok_or_else(refused))
+                    .collect::<Result<_, _>>()?
+            };
+            if buyers.is_empty() {
+                return Err(refused());
+            }
+            for trade in buyers {
+                let pair = (trade, good.clone());
+                if !named.insert(pair.clone()) {
+                    return Err(refused());
+                }
+                match row.stops {
+                    RawStop::All => {}
+                    RawStop::Half => {
+                        stops.insert(pair, InputStop::Half);
+                    }
+                    RawStop::None => {
+                        stops.insert(pair, InputStop::None);
+                    }
+                }
+            }
+        }
+    }
+    Ok(stops)
 }
 
 /// One tuned number: its value, what it counts, what it is tuned to, why it stands where it does and the decision
@@ -1676,6 +1759,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
     let (county_review, county_government) = county_and_aid(&mut raw)?;
     let (homes, nations, street) = people_layers(&mut raw)?;
     let (households, growth) = (households(&raw.households, trades)?, growth(&mut raw)?);
+    let (hours, time, surveys) = (work_time(&raw), raw.household_time, raw.unpaid_work);
     let mut commodities = commodities(raw.commodity, trades)?;
     let crossing_services = crossing_services(&mut raw.markets, trades, &commodities)?;
     let recipes = recipes(raw.process, &commodities, trades)?;
@@ -1691,8 +1775,6 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         &household_needs,
         raw.markets.paying_order.as_deref(),
     )?;
-    let hours = (raw.period_days, raw.work_hours_per_person);
-    let (time, surveys) = (raw.household_time, raw.unpaid_work);
     let markets = markets(
         &raw.markets,
         trades,
@@ -1736,6 +1818,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         stocks_by_trade: stocks((raw.stocks_by_trade, raw.mod_figures), trades, &commodities)?,
         equipment: equipment(raw.equipment, &commodities, trades)?,
         commodities,
+        missing_goods: missing_goods(raw.missing_goods, trades, &recipes)?,
         recipes,
         household_needs,
         household_wants: keys.wants,
@@ -1770,6 +1853,11 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         counterparts,
         dependency,
     })
+}
+
+/// The days of a period and the hours a person works in it.
+const fn work_time(raw: &RawPolicy) -> (u64, u64) {
+    (raw.period_days, raw.work_hours_per_person)
 }
 
 /// Who asks for a household's relief, and the city's police.

@@ -252,6 +252,10 @@ catalog_row_field_order:
   # (after u16 10 where both are written), then every byte the same catalog writes without it, then a tail (after
   # the handling tail where both are written): the count of want rows as u32 and each row's scale_bps as u32
   # big-endian, in the rows' order. A catalog whose every want is at 10000 writes today's bytes.
+  # A catalog with an input that stops half or none of its process's work writes u16 64 before the handling blocks'
+  # version, then every byte the same catalog writes without it, then a tail before the trades': the count of input
+  # rows as u32 and for each, in their order, what it stops as u8: 1 all, 2 half, 3 none (catalog version 64). A
+  # catalog whose every input stops all writes today's bytes.
   # Equipment content is nested in capacity_policy.
   equipment_content: [definitions, bindings, installation_inputs, installation_policies, investment_policies]
 

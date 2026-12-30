@@ -277,6 +277,7 @@ fn production_catalog(
             good_id: input_good,
             unit_id: goods_unit,
             quantity_per_batch: 2,
+            stops: babylon_material_circuit::InputStop::All,
         }],
         trades: vec![],
         labor_coefficients: vec![LaborCoefficient {
@@ -333,6 +334,7 @@ fn shared_inputs_and_labor_allocate_without_process_order_priority() {
         good_id: GoodId::from_bytes(id::<2>()),
         unit_id: UnitId::from_bytes(id::<4>()),
         quantity_per_batch: 2,
+        stops: babylon_material_circuit::InputStop::All,
     });
     catalog.labor_coefficients.push(LaborCoefficient {
         process_id: second_process,

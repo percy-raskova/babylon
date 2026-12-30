@@ -110,6 +110,7 @@ fn input_coefficients() -> Vec<InputOutputCoefficient> {
                     good_id: Good::Power.good_id(),
                     unit_id: ids::goods_unit(),
                     quantity_per_batch,
+                    stops: babylon_material_circuit::InputStop::All,
                 });
             }
         }

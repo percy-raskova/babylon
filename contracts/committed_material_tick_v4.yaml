@@ -791,6 +791,7 @@ opening_records_receipts:
       13: public_debt
       14: money_use
       15: jail
+      16: went_without
     money_use: Process 32, site 32, use u8 (0 keep, 1 grow, 2 save labor, 3 let go, 4 let idle go), machine's
       yearly return i64, step flag u8, step's yearly return i64, least yearly return u32, size before u64, size
       after u64; returns in basis points (ADR463). Written only where the market policy names growth out of
@@ -803,6 +804,10 @@ opening_records_receipts:
       adults once births, deaths and birthdays are counted, and an account without such a row leaves nothing. The
       fourth count of a resident_workforce_attrition row is signed: the people who left those looking for work, or,
       below zero, the people come home who joined them.
+    went_without: Process 32, site 32, good 32, good's unit 32, units u64. The units of a stocked good that the
+      process's batches of the period needed and did not have (D261230-what-a-missing-good-stops). Written only for an
+      input the catalog says stops half or none of the work, one row a process and good at most, never for zero units.
+      The process used its units a batch times its produced batches, less these.
     advance_return: Order 32, maker 32, buyer 32, units u64, advance per unit i128. The money under the
       identity of the order's return in the period, reserved from the maker's cash and settled to the buyer,
       is each exactly the units at the advance of one.

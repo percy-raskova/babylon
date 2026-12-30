@@ -77,6 +77,7 @@ pub fn import_michigan_opening(catalog: &MichiganMaterialCatalog) -> Result<Econ
                 .iter()
                 .map(|r| good(catalog, &r.good_key, r.quantity_per_batch))
                 .collect::<Result<_>>()?,
+            stops: BTreeMap::new(),
             labor: Some(LaborRequirement {
                 unit_id: labor_unit(),
                 hours_per_batch: p.labor_hours_per_batch,

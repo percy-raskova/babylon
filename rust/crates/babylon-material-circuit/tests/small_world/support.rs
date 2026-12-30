@@ -686,6 +686,7 @@ impl World {
                     good_id: good(POWER),
                     unit_id: units(),
                     quantity_per_batch,
+                    stops: babylon_material_circuit::InputStop::All,
                 })
                 .collect(),
             trades: vec![],

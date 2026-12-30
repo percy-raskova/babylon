@@ -15,7 +15,7 @@ use babylon_kernel::H3CellId;
 
 use crate::national_household_allocation::HouseholdBudgetKey;
 use babylon_material_circuit::{
-    CommodityKind, GoodId, GrowthTerms, HouseholdLifecycleRates, HouseholdNeedBasis,
+    CommodityKind, GoodId, GrowthTerms, HouseholdLifecycleRates, HouseholdNeedBasis, InputStop,
     PayFightWeighings, UnitId, WantTier,
 };
 
@@ -147,6 +147,9 @@ pub struct NationalGamePolicy {
     /// The turns a new site takes in each trade that builds one before it has more machines than ever before
     /// (D261230-a-new-site-takes-time), from the `site_...` rows of `[pace]`.
     pub site_turns: BTreeMap<EconomicFunction, u16>,
+    /// What a trade's work loses without a good it buys (`[[missing_goods]]`), for each pair that loses half of it
+    /// or none; a pair with no row loses all of it.
+    pub missing_goods: BTreeMap<(EconomicFunction, String), InputStop>,
     /// The pay fight's weighings (ADR323, PF5 and PF7; PER-371), an experiment switch: `On` exactly where
     /// `[economy_adjustment] pay_fight_weighings = true` is written, as the shipped game writes it (the Director's
     /// ruling of 2026-12-08); `Off` in the shipped ten-trade world. The weighings run

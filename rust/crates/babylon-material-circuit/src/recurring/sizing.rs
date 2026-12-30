@@ -278,6 +278,7 @@ mod tests {
                 good_id: good(2),
                 unit_id: unit(),
                 quantity_per_batch: 3,
+                stops: crate::InputStop::All,
             }],
             |_| batches,
         )
@@ -317,6 +318,7 @@ mod tests {
                 good_id: good(2),
                 unit_id: unit(),
                 quantity_per_batch: 3,
+                stops: crate::InputStop::All,
             }],
             |_| 10,
         )

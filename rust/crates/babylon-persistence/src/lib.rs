@@ -229,7 +229,7 @@ pub use production_projection::households::{
 pub use production_projection::causes::{
     ProductionHiringCut, ProductionHiringLimit, ProductionInputShort, ProductionPlanFall,
     ProductionRestartCause, ProductionRestartOutcome, ProductionServiceFall, ProductionStopCause,
-    ProductionWorkplaceCause,
+    ProductionWentWithout, ProductionWorkplaceCause,
 };
 
 pub use production_projection::value_against_price::{

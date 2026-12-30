@@ -160,6 +160,7 @@ fn opening(parts: u64, provider_hours: u64) -> (MaterialCatalog, MaterialCircuit
                     good_id: good(1),
                     unit_id: unit(1),
                     quantity_per_batch: 80,
+                    stops: babylon_material_circuit::InputStop::All,
                 }],
                 trades: vec![],
                 labor_coefficients: vec![LaborCoefficient {

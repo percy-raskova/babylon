@@ -249,6 +249,11 @@ fn site_turns(catalog: &MaterialCatalogDefinition) -> &[SiteTurns] {
 /// catalog's own bytes, where it holds the terms companies choose by.
 const COMPANY_RANKING_CATALOG_SCHEMA_VERSION: u16 = 62;
 
+/// A catalog with an input that stops half or none of the work writes this version right after the domain bytes
+/// (after the sites' version, before the handling blocks'), then every byte the same catalog writes without it, then
+/// a tail before the trades' one with what each input row stops: 1 all, 2 half, 3 none.
+const INPUT_STOPS_CATALOG_SCHEMA_VERSION: u16 = 64;
+
 /// The bytes of a market policy's public debt terms, where it carries them: the base rate, the step,
 /// the highest rate and the bound's periods as u32; the opening debt as i128; then the count of borrowers as u32 and each
 /// borrower's account, its lenders, counted as u32, in order, and whether it passes on what it holds, as one byte.
@@ -742,6 +747,9 @@ fn append_tail_versions(
     if !site_turns(catalog).is_empty() {
         out.extend_from_slice(&SITES_CATALOG_SCHEMA_VERSION.to_be_bytes());
     }
+    if has_soft_inputs(catalog) {
+        out.extend_from_slice(&INPUT_STOPS_CATALOG_SCHEMA_VERSION.to_be_bytes());
+    }
     let blocks = catalog
         .handling_coefficients
         .iter()
@@ -893,10 +901,26 @@ fn append_tails(
             b.extend_from_slice(&row.turns.to_be_bytes());
         })?;
     }
+    if has_soft_inputs(catalog) {
+        super::state::append_bounded_rows(
+            out,
+            &catalog.input_coefficients,
+            crate::MAX_INPUT_COEFFICIENTS,
+            |b, row| b.push(row.stops as u8),
+        )?;
+    }
     if !catalog.trades.is_empty() {
         append_trades(out, catalog)?;
     }
     append_hours_without_a_home(out, catalog)
+}
+
+/// Whether some input stops less than all the work of its process.
+fn has_soft_inputs(catalog: &MaterialCatalogDefinition) -> bool {
+    catalog
+        .input_coefficients
+        .iter()
+        .any(|row| row.stops != crate::InputStop::All)
 }
 
 /// The count of trades and, for each trade, whether it makes value in the accounts, its share (zero

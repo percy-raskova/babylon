@@ -182,6 +182,7 @@ pub(crate) fn opening() -> (MaterialCatalog, MaterialCircuitState) {
                 good_id: good(owner - 1),
                 unit_id: units(),
                 quantity_per_batch: 1,
+                stops: babylon_material_circuit::InputStop::All,
             })
             .collect(),
         trades: vec![],

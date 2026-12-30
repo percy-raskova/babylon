@@ -304,6 +304,7 @@ impl Fixture {
                     good_id: good(self.shelves[0].good),
                     unit_id: units(),
                     quantity_per_batch: 1,
+                    stops: babylon_material_circuit::InputStop::All,
                 });
                 50
             };

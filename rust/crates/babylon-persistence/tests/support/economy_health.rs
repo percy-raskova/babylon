@@ -1603,7 +1603,8 @@ pub fn rules_record(bench: &BenchReceipts<'_>) -> Value {
             | AdjustmentReceipt::Bill(_)
             | AdjustmentReceipt::PublicDebt(_)
             | AdjustmentReceipt::MoneyUse(_)
-            | AdjustmentReceipt::Jail(_) => {}
+            | AdjustmentReceipt::Jail(_)
+            | AdjustmentReceipt::WentWithout(_) => {}
         }
     }
     let rows = u64::try_from(bench.public_programs.len()).expect("few rows");

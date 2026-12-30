@@ -12,7 +12,7 @@ use crate::{
     CompletedHouseholdBalance, ProductionHiringCut, ProductionHiringLimit,
     ProductionHouseholdAccount, ProductionHouseholdKind, ProductionInputShort, ProductionPlanFall,
     ProductionRestartCause, ProductionRestartOutcome, ProductionServiceFall, ProductionStopCause,
-    ProductionWorkplaceCause,
+    ProductionWentWithout, ProductionWorkplaceCause,
 };
 
 fn opening() -> ProductionSnapshot {
@@ -197,6 +197,42 @@ fn the_country_reading_names_who_let_people_go_and_why() {
             "What households went short of. bread: had 1,550 of 1,800 wanted (1 household group short).",
             "Orders for supplies that were cut. steel: approved 10 of 40 wanted (1 order short).",
         ]
+    );
+}
+
+/// A clinic short of supplies says how much of its work went undone; an office that works on says that.
+#[test]
+fn a_workplace_reading_says_what_it_worked_without() {
+    let without = |good: &str, had, left_out| ProductionWentWithout {
+        process_id: "care".to_owned(),
+        good_id: good.to_owned(),
+        unit_id: "bundles".to_owned(),
+        good: good.to_owned(),
+        unit: "bundles".to_owned(),
+        needed: 140_000,
+        had,
+        made: 70_000,
+        left_out,
+    };
+    let mut snapshot = country();
+    let clinic = snapshot
+        .workplace_causes
+        .iter_mut()
+        .find(|cause| cause.site_id == "cc")
+        .expect("the clinic's causes");
+    clinic.went_without = vec![
+        without("Meals out", 0, 0),
+        without("Consumer goods", 80_000, 30_000),
+    ];
+    let lines = super::work_change_lines(&snapshot, WorkChangeScope::Workplace("cc"));
+    assert!(
+        lines[1].contains("Meals out: it had 0 of the 140,000 its work needed, and went on without the rest. Consumer goods: it had 80,000 of the 140,000 its work needed, and left 30% of its work undone for want of the rest."),
+        "{lines:#?}"
+    );
+    let country = super::work_change_lines(&snapshot, WorkChangeScope::Country);
+    assert!(
+        country.contains(&"1 workplace worked without some of the goods it needs.".to_owned()),
+        "{country:#?}"
     );
 }
 

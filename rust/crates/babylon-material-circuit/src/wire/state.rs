@@ -32,8 +32,8 @@ pub const MATERIAL_CIRCUIT_STATE_DOMAIN_BYTES: &[u8] = b"babylon.material-circui
 
 /// SHA-256 of the current language-neutral material circuit contract source.
 pub const MATERIAL_CIRCUIT_SOURCE_SHA256: [u8; 32] = [
-    67, 235, 183, 29, 215, 187, 204, 132, 155, 255, 94, 217, 61, 116, 158, 82, 109, 203, 237, 29,
-    165, 161, 46, 39, 157, 80, 82, 248, 236, 144, 20, 130,
+    98, 84, 166, 48, 178, 41, 197, 211, 58, 119, 111, 180, 50, 154, 250, 241, 64, 136, 189, 245,
+    101, 206, 119, 235, 123, 235, 84, 253, 19, 65, 146, 101,
 ];
 
 /// Published schema version of one canonical material-circuit state frame.
@@ -1047,6 +1047,7 @@ pub(crate) fn decode_input_coefficients(
             good_id: GoodId::from_bytes(bytes.array()?),
             unit_id: UnitId::from_bytes(bytes.array()?),
             quantity_per_batch: bytes.u64()?,
+            stops: crate::InputStop::All,
         })
     })
 }

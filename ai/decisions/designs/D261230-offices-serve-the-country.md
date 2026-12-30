@@ -37,7 +37,8 @@ from turn to turn, as they do for every shared service.
 R3. Public provision still has no market. It is paid first, at its token price (ADR375). What one office doesn't do is
 not carried to the next one.
 
-R4. The class rules don't change. Whether offices count when we ask who goes without is the Director's to decide.
+R4. The class rules don't change: whoever is short of public provision goes without, as the Director ruled on December
+30 (R261230-offices-count-among-the-needs).
 
 ## Played
 

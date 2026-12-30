@@ -9,6 +9,7 @@ use crate::observer_ui::ObserverUiState;
 use crate::production::{
     navigation, ProductionNavigation, ProductionObservation, ProductionReadingSection,
 };
+use crate::selection::Selection;
 use babylon_material_circuit::{ProcessId, SiteId};
 use babylon_persistence::money_journal::JournalError;
 use bevy::prelude::*;
@@ -20,7 +21,7 @@ pub(in crate::production) fn authorized(state: &ObserverSession) -> bool {
 }
 
 #[derive(Default, PartialEq, Eq)]
-pub(super) enum Selection {
+pub(super) enum Wanted {
     #[default]
     Inactive,
     Opening,
@@ -28,10 +29,11 @@ pub(super) enum Selection {
     FrameUnavailable,
     Period(Scope),
 }
-impl Selection {
+impl Wanted {
     fn current(
         observation: &ProductionObservation,
         navigation: &ProductionNavigation,
+        selected: &Selection,
         position: NavigationSnapshot,
     ) -> Self {
         if !matches!(
@@ -43,15 +45,14 @@ impl Selection {
         }
         let frame = observation.frame.for_session(&observation.state);
         let snapshot = frame.and_then(|frame| frame.production.as_ref());
-        if !navigation::readings_panel_visible(navigation, position, snapshot) {
+        if !navigation::readings_panel_visible(position, snapshot) {
             return Self::Inactive;
         }
         let Some((frame, snapshot)) = frame.zip(snapshot) else {
             return Self::FrameUnavailable;
         };
-        let Some(site) = navigation
-            .selected_site
-            .as_deref()
+        let Some(site) = selected
+            .site()
             .and_then(|id| snapshot.sites.iter().find(|site| site.id == id))
         else {
             return Self::SiteUnavailable;
@@ -105,18 +106,18 @@ enum Status {
 
 #[derive(Resource, Default)]
 pub(crate) struct AccountsView {
-    selection: Selection,
+    wanted: Wanted,
     status: Status,
 }
 
 impl AccountsView {
     pub(in crate::production) fn text(&self) -> &str {
-        match &self.selection {
-            Selection::Inactive => "Choose an operating site in the full observer to read its accounts.",
-            Selection::Opening => "Opening foundation. Financial statements and investment decisions start with the first completed period.",
-            Selection::SiteUnavailable => "Invalid operating-site identity in the selected frame.",
-            Selection::FrameUnavailable => "Missing committed period identity. Financial readings are unavailable.",
-            Selection::Period(scope) => match &self.status {
+        match &self.wanted {
+            Wanted::Inactive => "Choose an operating site in the full observer to read its accounts.",
+            Wanted::Opening => "Opening foundation. Financial statements and investment decisions start with the first completed period.",
+            Wanted::SiteUnavailable => "Invalid operating-site identity in the selected frame.",
+            Wanted::FrameUnavailable => "Missing committed period identity. Financial readings are unavailable.",
+            Wanted::Period(scope) => match &self.status {
                 Status::Waiting if matches!(scope.reading, Reading::Investment(_)) => "Reading the company’s investment decision…",
                 Status::Waiting => "Reading the selected site’s accounts…",
                 Status::Publishing => "This period has closed, and its accounts are being written…",
@@ -125,13 +126,13 @@ impl AccountsView {
         }
     }
 
-    pub(super) fn select(&mut self, selection: Selection) {
-        self.selection = selection;
+    pub(super) fn select(&mut self, wanted: Wanted) {
+        self.wanted = wanted;
         self.status = Status::Waiting;
     }
 
     pub(super) fn receive(&mut self, scope: &Scope, result: Result<String, JournalError>) {
-        if !matches!(&self.selection, Selection::Period(current) if current == scope) {
+        if !matches!(&self.wanted, Wanted::Period(current) if current == scope) {
             return;
         }
         self.status = match result {
@@ -164,7 +165,7 @@ pub(in crate::production) struct Loader {
 )]
 pub(in crate::production) fn update(
     observation: ProductionObservation,
-    navigation: Res<ProductionNavigation>,
+    (navigation, picked): (Res<ProductionNavigation>, Res<Selection>),
     ui: Res<ObserverUiState>,
     position: Navigation,
     (time, cache): (Res<Time<Real>>, Option<Res<ObservationCache>>),
@@ -172,20 +173,21 @@ pub(in crate::production) fn update(
     mut loader: Local<Loader>,
 ) {
     if navigation.is_changed()
+        || picked.is_changed()
         || observation.frame.is_changed()
         || observation.state.is_changed()
         || position.is_changed()
         || ui.is_changed()
         || position.is_changed()
     {
-        let selected = Selection::current(&observation, &navigation, position.snapshot());
-        if view.selection != selected {
+        let selected = Wanted::current(&observation, &navigation, &picked, position.snapshot());
+        if view.wanted != selected {
             view.select(selected);
             loader.retry_at = 0.0;
             loader.delay = 1.0;
         }
     }
-    if let Selection::Period(scope) = &view.selection {
+    if let Wanted::Period(scope) = &view.wanted {
         if let Reading::Investment(labels) = &scope.reading {
             if !matches!(view.status, Status::Finished(_)) {
                 // Previously requested cash accounts may still be waiting on PostgreSQL.
@@ -216,7 +218,7 @@ pub(in crate::production) fn update(
             }
         }
     }
-    let Selection::Period(scope) = &view.selection else {
+    let Wanted::Period(scope) = &view.wanted else {
         return;
     };
     if matches!(view.status, Status::Finished(_)) || time.elapsed_secs_f64() < loader.retry_at {

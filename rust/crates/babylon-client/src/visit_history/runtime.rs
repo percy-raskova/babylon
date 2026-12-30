@@ -53,12 +53,14 @@ impl Capture<'_, '_> {
                 production: self
                     .production
                     .as_ref()
-                    .filter(|navigation| {
+                    .filter(|_| {
                         self.at.workspace() == Some(Workspace::Production)
                             || (self.at.workspace() == Some(Workspace::Map)
-                                && navigation.selected_site.is_some())
+                                && self.selected.site().is_some())
                     })
-                    .map(|navigation| navigation.navigation_route(self.at.shows_readings())),
+                    .map(|navigation| {
+                        navigation.navigation_route(&self.selected, self.at.shows_readings())
+                    }),
                 archive: if self.at.shows_dossier() {
                     ArchiveVisit::Open(self.archive.capture())
                 } else {
@@ -298,6 +300,22 @@ impl Owners<'_> {
         } else if visit.route.primary == Some(Workspace::Organizer) {
             self.client.organizing_home(reach);
         }
+        if !self.restore_production(visit, reach) {
+            return false;
+        }
+        if let (Some(orbit), Some(saved)) = (self.orbit.as_deref_mut(), &visit.orbit) {
+            orbit.clone_from(saved);
+        }
+        if let (Some(archive), ArchiveVisit::Open(Some(route))) =
+            (self.archive.as_deref_mut(), &visit.route.archive)
+        {
+            archive.begin(route.clone());
+        }
+        true
+    }
+
+    /// Restores what a visit had open in Production. Says no while its observation still loads.
+    fn restore_production(&mut self, visit: &Visit, reach: &mut Reach) -> bool {
         if let (Some(navigation), Some(route)) =
             (self.production.as_deref_mut(), &visit.route.production)
         {
@@ -309,19 +327,15 @@ impl Owners<'_> {
             if snapshot.is_none() && self.session.phase == SessionPhase::Loading {
                 return false;
             }
-            if let Some(message) =
-                navigation.restore_navigation(route, snapshot, &self.session, reach)
-            {
+            if let Some(message) = navigation.restore_navigation(
+                route,
+                &mut self.selected,
+                snapshot,
+                &self.session,
+                reach,
+            ) {
                 self.status(visit.route.primary, message);
             }
-        }
-        if let (Some(orbit), Some(saved)) = (self.orbit.as_deref_mut(), &visit.orbit) {
-            orbit.clone_from(saved);
-        }
-        if let (Some(archive), ArchiveVisit::Open(Some(route))) =
-            (self.archive.as_deref_mut(), &visit.route.archive)
-        {
-            archive.begin(route.clone());
         }
         true
     }

@@ -1202,10 +1202,8 @@ impl Situation<'_, '_> {
             .as_ref()
             .and_then(|selected| selected.drawn(self.atlas.as_ref()?))
             .map(|county| county.fips));
-        result["selected_site"] = json!(self
-            .navigation
-            .as_ref()
-            .and_then(|nav| nav.selected_site.as_ref()));
+        result["selected_site"] =
+            json!(self.selected.as_ref().and_then(|selected| selected.site()));
         result["production_details_open"] = json!(qualification_wire::production_details_open(
             self.position.snapshot()
         ));
@@ -1229,7 +1227,7 @@ impl Situation<'_, '_> {
         if self.session.organizer_enabled && matches!(command, ProductionCommand::Open) {
             return true; // The ordinary handler routes this to earned Evidence.
         }
-        let Some(navigation) = self.navigation.as_ref() else {
+        let (Some(navigation), Some(selected)) = (&self.navigation, &self.selected) else {
             return false;
         };
         let snapshot = self
@@ -1241,6 +1239,7 @@ impl Situation<'_, '_> {
             &command,
             snapshot,
             navigation,
+            selected,
             &self.session,
             self.position.shows_readings(),
         )
@@ -2182,9 +2181,9 @@ fn presentation_applied(pending: &Pending, s: &Situation) -> bool {
                 s.production_command(action)
                     .is_some_and(|command| match command {
                         ProductionCommand::Select { site_id, .. } => s
-                            .navigation
+                            .selected
                             .as_ref()
-                            .is_some_and(|nav| nav.selected_site.as_ref() == Some(&site_id)),
+                            .is_some_and(|selected| selected.is_site(&site_id)),
                         _ => false,
                     })
             }

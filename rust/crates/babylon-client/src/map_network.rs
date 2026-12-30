@@ -332,7 +332,7 @@ fn rebuild_network(
         &art.assets,
         &mut art.meshes,
         &projection,
-        observation.navigation.selected_site.as_deref(),
+        observation.selected.site(),
     );
     peers::spawn_peers(&mut commands, &projection, &context);
     spawn_network_nodes(
@@ -340,7 +340,7 @@ fn rebuild_network(
         &art.assets,
         projection,
         &context,
-        observation.navigation.selected_site.as_deref(),
+        observation.selected.site(),
     );
 }
 
@@ -562,9 +562,7 @@ fn place_network_labels(mut placement: NetworkLabelPlacement) {
     );
     for (label, computed, mut node, mut visibility) in &mut placement.labels {
         let focused = match &label.key {
-            NodeKey::Site(id) => {
-                placement.observation.navigation.selected_site.as_ref() == Some(id)
-            }
+            NodeKey::Site(id) => placement.observation.selected.is_site(id),
             NodeKey::EndBuyers(_) => false,
         };
         let show = active
@@ -703,12 +701,14 @@ mod tests {
     use super::*;
     use crate::class_graph::read::wayne;
     use crate::map_economy_lens::MaterialGoodKey;
-    use crate::navigation::{support, NavigationSnapshot};
+    use crate::navigation::{support, NavigationSet, NavigationSnapshot};
     use crate::observer::Perspective;
     use crate::observer::SessionPhase;
     use crate::observer_map3d::scene::projection_fixture;
-    use crate::observer_ui::ObserverFrame;
+    use crate::observer_ui::{ObserverFeedback, ObserverFrame};
+    use crate::production::{self, ProductionNavigation};
     use crate::selection::support::macomb;
+    use crate::selection::Selection;
     use babylon_persistence::observer_reader::ObserverVisibility;
 
     /// Runs the economy network at `position`: its legend, whether the camera framed it, and how
@@ -798,6 +798,95 @@ mod tests {
             app.world().resource::<HoveredNode>().0,
             None,
             "a move of the position clears the hover"
+        );
+    }
+
+    /// The map, with Production's commands running beside it.
+    fn map_beside_production() -> App {
+        let mut app = super::super::tests::road_layer_app();
+        *app.world_mut().resource_mut::<ObserverUiState>() = ObserverUiState::default();
+        app.world_mut().resource_mut::<Selection>().let_go();
+        app.init_resource::<Time>()
+            .init_resource::<ProductionNavigation>()
+            .init_resource::<ObserverFeedback>()
+            .add_message::<ProductionCommand>()
+            .add_systems(
+                Update,
+                production::navigation::navigate.before(NavigationSet::AfterInstall),
+            );
+        app
+    }
+
+    fn command(app: &mut App, command: ProductionCommand) {
+        app.world_mut().write_message(command);
+        for _ in 0..3 {
+            app.update();
+        }
+    }
+
+    /// The meshes the network draws: those marked as picked, and the others.
+    fn marked(app: &mut App) -> (usize, usize) {
+        let picked = app.world().resource::<NetworkAssets>().selected.id();
+        let world = app.world_mut();
+        let (marked, plain): (Vec<_>, Vec<_>) = world
+            .query_filtered::<&MeshMaterial3d<StandardMaterial>, With<EconomyEntity>>()
+            .iter(world)
+            .partition(|material| material.0.id() == picked);
+        (marked.len(), plain.len())
+    }
+
+    #[test]
+    fn a_workplace_picked_in_production_is_the_one_marked_on_the_map() {
+        let mut app = map_beside_production();
+        let context = app.world().resource::<ObserverSession>().context();
+        command(&mut app, ProductionCommand::Map);
+        assert_eq!(marked(&mut app).0, 0, "nothing is picked yet");
+        command(
+            &mut app,
+            ProductionCommand::Select {
+                site_id: "b".into(),
+                context,
+            },
+        );
+        assert_eq!(
+            support::position(&app).workspace(),
+            Some(Workspace::Production)
+        );
+        command(&mut app, ProductionCommand::Map);
+        assert_eq!(
+            app.world().resource::<Selection>().county(),
+            Some(macomb()),
+            "the player stands where the workplace is"
+        );
+        assert!(marked(&mut app).0 > 0, "the workplace's links are marked");
+    }
+
+    #[test]
+    fn standing_in_another_county_lets_go_of_the_workplace_on_every_screen() {
+        let mut app = map_beside_production();
+        let context = app.world().resource::<ObserverSession>().context();
+        command(
+            &mut app,
+            ProductionCommand::Focus {
+                site_id: "b".into(),
+                context,
+            },
+        );
+        assert!(marked(&mut app).0 > 0);
+        app.world_mut()
+            .resource_mut::<Selection>()
+            .stand_in(Some(wayne()));
+        for _ in 0..3 {
+            app.update();
+        }
+        let (picked, others) = marked(&mut app);
+        assert_eq!(picked, 0, "the map marks nothing");
+        assert!(others > 0, "the network is still drawn");
+        command(&mut app, ProductionCommand::Open);
+        assert_eq!(app.world().resource::<Selection>().site(), None);
+        assert!(
+            app.world().resource::<ProductionNavigation>().county_open,
+            "Production opens the county, not the workplace left behind"
         );
     }
 

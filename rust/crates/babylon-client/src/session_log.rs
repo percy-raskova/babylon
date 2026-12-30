@@ -365,11 +365,11 @@ fn log_presentation(
         snapshot
             .and_then(|snapshot| snapshot.production.as_ref())
             .and_then(|production| {
-                let selected = navigation.as_ref()?.selected_site.as_ref()?;
+                let selected = selected.as_ref()?;
                 production
                     .sites
                     .iter()
-                    .find(|site| &site.id == selected)
+                    .find(|site| selected.is_site(&site.id))
                     .map(|site| site.id.clone())
             })
     } else {
@@ -964,8 +964,8 @@ mod tests {
     fn preview_clears_logged_subjects_and_never_serializes_stale_requests_or_errors() {
         let log = captured(|app| {
             app.world_mut()
-                .resource_mut::<ProductionNavigation>()
-                .selected_site = Some(HIDDEN_SITE.into());
+                .resource_mut::<Selection>()
+                .pick_here(HIDDEN_SITE);
             app.update(); // Valid FullObserver selection can be identified.
             app.world_mut()
                 .resource_mut::<ObserverSession>()
@@ -1043,6 +1043,7 @@ mod tests {
                 app.world_mut()
                     .resource_mut::<ProductionNavigation>()
                     .set_changed();
+                app.world_mut().resource_mut::<Selection>().set_changed();
                 app.world_mut()
                     .resource_mut::<ObserverAudioSettings>()
                     .set_changed();

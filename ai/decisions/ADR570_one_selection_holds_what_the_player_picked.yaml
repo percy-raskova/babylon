@@ -31,7 +31,12 @@ ADR570_one_selection_holds_what_the_player_picked:
     screen maps it for itself.
 
     S4. ONE AT A TIME. A screen moves its choice here in a commit of its own,
-    and that commit deletes the old one. The county is first.
+    and that commit deletes the old one. The county is first. The workplace and
+    the household whose receipt is open are second.
+
+    S5. A THING IS SOMEWHERE. Picking a workplace stands the player in its
+    county, or in none when it is abroad. Standing in another county lets go of
+    the workplace, and picking another workplace lets go of the household.
   alternatives_rejected:
     - >-
       Messages from screen to screen when a pick changes: each new screen adds a
@@ -43,6 +48,13 @@ ADR570_one_selection_holds_what_the_player_picked:
     A county can be picked before the atlas is read, and a picked county that
     the atlas does not draw has no row and is drawn nowhere. The county under
     the pointer is kept by its code too. Six systems no longer read the atlas.
+
+    A workplace could stay picked while the player stood in another county, and
+    Production went back to a county that it had kept for itself. Both are gone.
+    Opening a state on the map lets go of a workplace outside it. Back in
+    Production goes from a workplace to that workplace's own county, and a
+    workplace abroad has no county to go back to.
   verification: |
-    The client's tests, whose map fixtures now stand in counties by code. No
-    look changes.
+    The client's tests, whose map fixtures now stand in counties by code. Tests
+    of the selection itself, and one that picks a workplace in Production and
+    finds it marked on the map. No look changes.

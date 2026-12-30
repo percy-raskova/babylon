@@ -239,7 +239,6 @@ mod tests {
     use crate::observer_map3d::relationships::network::{ExternalPeer, NodeKey};
     use crate::observer_map3d::relationships::tests as relationships_fixture;
     use crate::observer_map3d::scene::projection_fixture;
-    use crate::production::ProductionNavigation;
     use crate::selection::Selection;
     use bevy::picking::backend::HitData;
     use bevy::picking::pointer::{Location, PointerId};
@@ -273,7 +272,6 @@ mod tests {
         app.insert_resource(session)
             .insert_resource(frame)
             .insert_resource(anchors)
-            .init_resource::<ProductionNavigation>()
             .insert_resource(Selection::of_county(Some(wayne())))
             .init_resource::<ObserverUiState>()
             .insert_resource(ObserverViewport(Some(Rect::new(0.0, 0.0, 1000.0, 800.0))))

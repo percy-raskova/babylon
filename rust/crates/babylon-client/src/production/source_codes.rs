@@ -4,6 +4,7 @@ use super::{
 };
 use crate::navigation::{Navigation, NavigationSnapshot};
 use crate::observer_io::ObservationCache;
+use crate::selection::Selection;
 use babylon_material_circuit::SiteId;
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::observer_reader::{ObserverEconomyError, ObserverEconomyReader};
@@ -11,16 +12,17 @@ use bevy::prelude::*;
 use bevy::tasks::{self, IoTaskPool, Task};
 
 #[derive(Clone, PartialEq, Eq)]
-struct Selection {
+struct Wanted {
     campaign: CampaignId,
     foundation: String,
     site: SiteId,
 }
 
-impl Selection {
+impl Wanted {
     fn current(
         observed: &ProductionObservation,
         navigation: &ProductionNavigation,
+        selected: &Selection,
         position: NavigationSnapshot,
     ) -> Option<Self> {
         if navigation.reading_section != ProductionReadingSection::Sources
@@ -30,8 +32,8 @@ impl Selection {
         }
         let frame = observed.frame.for_session(&observed.state)?;
         let snapshot = frame.production.as_ref()?;
-        let site = navigation.selected_site.as_deref()?;
-        if !navigation::readings_panel_visible(navigation, position, Some(snapshot))
+        let site = selected.site()?;
+        if !navigation::readings_panel_visible(position, Some(snapshot))
             || !snapshot
                 .national_observed_contexts
                 .iter()
@@ -51,14 +53,14 @@ type Reading = Result<Vec<String>, ObserverEconomyError>;
 
 #[derive(Resource, Default)]
 pub(crate) struct Codes {
-    selected: Option<Selection>,
+    wanted: Option<Wanted>,
     text: Option<String>,
-    pending: Option<(Selection, Task<Reading>)>,
+    pending: Option<(Wanted, Task<Reading>)>,
 }
 
 impl Codes {
     pub(super) fn text(&self) -> Option<&str> {
-        self.selected.as_ref().map(|_| {
+        self.wanted.as_ref().map(|_| {
             self.text
                 .as_deref()
                 .unwrap_or("Reading cohort NAICS codes…")
@@ -69,13 +71,14 @@ impl Codes {
 pub(super) fn update(
     observed: ProductionObservation,
     navigation: Res<ProductionNavigation>,
+    selected: Res<Selection>,
     position: Navigation,
     cache: Option<Res<ObservationCache>>,
     mut codes: ResMut<Codes>,
 ) {
-    let selection = Selection::current(&observed, &navigation, position.snapshot());
-    if codes.selected != selection {
-        codes.selected = selection;
+    let wanted = Wanted::current(&observed, &navigation, &selected, position.snapshot());
+    if codes.wanted != wanted {
+        codes.wanted = wanted;
         codes.text = None;
     }
     if let Some(pending) = codes.bypass_change_detection().pending.as_mut() {
@@ -83,7 +86,7 @@ pub(super) fn update(
         else {
             return;
         };
-        if codes.selected.as_ref() == codes.pending.as_ref().map(|p| &p.0) {
+        if codes.wanted.as_ref() == codes.pending.as_ref().map(|p| &p.0) {
             codes.text = Some(match result {
                 Ok(codes) => format!("Source members · NAICS {}", codes.join(", ")),
                 Err(reason) => format!("Cohort NAICS codes unavailable ({reason})."),
@@ -92,7 +95,7 @@ pub(super) fn update(
         codes.pending = None;
     }
     let Some(key) = codes
-        .selected
+        .wanted
         .as_ref()
         .filter(|_| codes.text.is_none())
         .cloned()

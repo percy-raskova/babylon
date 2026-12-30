@@ -23,7 +23,6 @@ use crate::observer_io::ObserverSet;
 use crate::observer_theme as theme;
 use crate::observer_ui::ObserverFontRole;
 use crate::observer_ui::{ObserverFrame, ObserverUiState, ObserverViewport, RoadLayer};
-use crate::production::ProductionNavigation;
 use crate::production_layout;
 use crate::selection::Selection;
 use crate::ui;
@@ -693,7 +692,6 @@ struct RelationshipObservation<'w> {
     session: Res<'w, ObserverSession>,
     selected: Res<'w, Selection>,
     anchors: Res<'w, CountyAnchors>,
-    navigation: Res<'w, ProductionNavigation>,
     ui: Res<'w, ObserverUiState>,
     position: Navigation<'w>,
 }
@@ -714,7 +712,6 @@ impl RelationshipObservation<'_> {
     fn changed(&self) -> bool {
         self.anchors.is_changed()
             || self.frame.is_changed()
-            || self.navigation.is_changed()
             || self.ui.is_changed()
             || self.position.is_changed()
             || self.session.is_changed()
@@ -753,25 +750,21 @@ fn rebuild(
         &observation.session,
         observation.selected.county(),
         &observation.anchors,
-        observation
-            .navigation
-            .selected_site
-            .as_deref()
-            .filter(|id| {
-                observation
-                    .frame
-                    .for_session(&observation.session)
-                    .and_then(|frame| frame.production.as_ref())
-                    .is_some_and(|snapshot| {
-                        snapshot.sites.iter().any(|site| {
-                            site.id == *id
-                                && observation.selected.county().is_some_and(|county| {
-                                    observation.anchors.drawn(county).is_some()
-                                        && site.is_in_county(county.as_str())
-                                })
-                        })
+        observation.selected.site().filter(|id| {
+            observation
+                .frame
+                .for_session(&observation.session)
+                .and_then(|frame| frame.production.as_ref())
+                .is_some_and(|snapshot| {
+                    snapshot.sites.iter().any(|site| {
+                        site.id == *id
+                            && observation.selected.county().is_some_and(|county| {
+                                observation.anchors.drawn(county).is_some()
+                                    && site.is_in_county(county.as_str())
+                            })
                     })
-            }),
+                })
+        }),
         match &observation.ui.lens {
             crate::map_economy_lens::MapLens::Material { good, .. } => good.as_ref(),
             _ => None,
@@ -816,7 +809,7 @@ fn rebuild(
     let heading = relationship_heading(
         &projection,
         observation.selected.county(),
-        observation.navigation.selected_site.is_some(),
+        observation.selected.site().is_some(),
         observation.ui.road_layer,
         network.as_ref(),
     );
@@ -1091,7 +1084,6 @@ mod tests {
     use crate::observer::SessionPhase;
     use crate::observer_map3d::scene::projection_fixture;
     use crate::observer_map3d::MapOrbit;
-    use crate::production::ProductionNavigation;
     use crate::selection::support::{macomb, washtenaw};
     use babylon_persistence::identity::CampaignId;
     use babylon_persistence::observer_reader::{ObserverEconomySnapshot, ObserverVisibility};
@@ -1527,15 +1519,12 @@ mod tests {
                 },
                 ..default()
             })
-            .init_resource::<ProductionNavigation>()
             .init_resource::<RelationshipScope>()
             .init_resource::<Assets<Mesh>>()
             .init_resource::<Assets<StandardMaterial>>()
             .add_systems(Startup, setup)
             .add_systems(Update, rebuild);
-        app.world_mut()
-            .resource_mut::<ProductionNavigation>()
-            .selected_site = Some("a".into());
+        app.world_mut().resource_mut::<Selection>().pick_here("a");
         support::put_at(&mut app, NavigationSnapshot::in_game());
         network::install(&mut app);
         app.init_resource::<MapOrbit>()
@@ -1573,9 +1562,7 @@ mod tests {
         let mut app = road_layer_app();
         *app.world_mut().resource_mut::<ObserverUiState>() = ObserverUiState::default();
         app.world_mut().resource_mut::<Selection>().stand_in(None);
-        app.world_mut()
-            .resource_mut::<ProductionNavigation>()
-            .selected_site = None;
+        app.world_mut().resource_mut::<Selection>().let_go();
         app.update();
         assert!(
             app.world_mut()
@@ -1598,28 +1585,20 @@ mod tests {
                 text.0.contains("Wayne County, MI + direct counterparts")
                     && text.0.contains("3 / 3 disclosed cohorts")
             }));
-        assert!(app
-            .world()
-            .resource::<ProductionNavigation>()
-            .selected_site
-            .is_none());
+        assert!(app.world().resource::<Selection>().site().is_none());
     }
 
     #[test]
     fn road_layer_batches_deduplicated_network_and_keeps_selected_paths_highlighted() {
         let mut app = road_layer_app();
-        app.world_mut()
-            .resource_mut::<ProductionNavigation>()
-            .selected_site = None;
+        app.world_mut().resource_mut::<Selection>().let_go();
         app.update();
         assert_eq!(road_batch_vertices(&mut app).len(), 0);
         app.world_mut().resource_mut::<ObserverUiState>().road_layer = RoadLayer::CapturedRoads;
         app.update();
         assert_eq!(road_batch_vertices(&mut app), [(RoadBatch::Captured, 24)]);
         app.world_mut().resource_mut::<ObserverUiState>().road_layer = RoadLayer::SelectedPaths;
-        app.world_mut()
-            .resource_mut::<ProductionNavigation>()
-            .selected_site = Some("a".into());
+        app.world_mut().resource_mut::<Selection>().pick_here("a");
         app.update();
         assert_eq!(road_batch_vertices(&mut app), [(RoadBatch::Selected, 18)]);
         app.world_mut().resource_mut::<ObserverUiState>().road_layer = RoadLayer::CapturedRoads;

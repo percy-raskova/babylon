@@ -370,7 +370,6 @@ mod tests {
     use crate::observer_map3d::relationships::tests as relationships_fixture;
     use crate::observer_map3d::scene::projection_fixture;
     use crate::observer_ui::ObserverUiState;
-    use crate::production::ProductionNavigation;
     use crate::selection::support::macomb;
     use std::collections::BTreeSet;
 
@@ -407,7 +406,6 @@ mod tests {
             .init_resource::<NetworkScope>()
             .init_resource::<HoveredNode>()
             .init_resource::<Active>()
-            .init_resource::<ProductionNavigation>()
             .insert_resource(Selection::of_county(Some(wayne())))
             .insert_resource(session)
             .insert_resource(frame)

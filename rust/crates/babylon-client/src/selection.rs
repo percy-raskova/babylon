@@ -7,14 +7,29 @@
 //! A thing is named by its game identity, never by its row in a file or its place in a list.
 
 use babylon_kernel::geography::CountyGeoid;
+use babylon_material_circuit::FinalDemandPrincipalId;
 use bevy::prelude::*;
 
 use crate::atlas::{County, CountyAtlas};
 
-/// What the player picked.
+/// A thing in the game that isn't a place.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Thing {
+    /// A workplace, by the identity the reader gives it.
+    Site(String),
+}
+
+/// What the player picked: where they stand, a thing there, and who that thing is seen with.
+///
+/// A thing is in one place, so standing in another county lets go of it. A thing abroad is in no
+/// county, and the player who picks it stands in none.
 #[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
 pub struct Selection {
     county: Option<CountyGeoid>,
+    thing: Option<Thing>,
+    /// The other end of one of the thing's ties: the household a workplace sold to. It is never
+    /// picked without the thing.
+    household: Option<FinalDemandPrincipalId>,
 }
 
 impl Selection {
@@ -24,9 +39,56 @@ impl Selection {
         self.county
     }
 
-    /// Stands in `county`, or in none.
-    pub const fn stand_in(&mut self, county: Option<CountyGeoid>) {
+    /// Stands in `county`, or in none. What was picked in another county is let go.
+    pub fn stand_in(&mut self, county: Option<CountyGeoid>) {
+        if self.county != county {
+            self.let_go();
+        }
         self.county = county;
+    }
+
+    /// Picks `thing`, which is in the county `at`, or in none when it is abroad.
+    pub fn pick(&mut self, thing: Thing, at: Option<CountyGeoid>) {
+        let thing = Some(thing);
+        if self.thing != thing {
+            self.household = None;
+        }
+        self.thing = thing;
+        self.county = at;
+    }
+
+    /// Lets go of the thing and of its other end, and stays in the county.
+    pub fn let_go(&mut self) {
+        self.thing = None;
+        self.household = None;
+    }
+
+    /// The picked workplace.
+    #[must_use]
+    pub fn site(&self) -> Option<&str> {
+        self.thing.as_ref().map(|Thing::Site(id)| id.as_str())
+    }
+
+    /// Whether the workplace `id` is the picked one.
+    #[must_use]
+    pub fn is_site(&self, id: &str) -> bool {
+        self.site() == Some(id)
+    }
+
+    /// The household whose purchases at the picked workplace are open.
+    #[must_use]
+    pub const fn household(&self) -> Option<FinalDemandPrincipalId> {
+        self.household
+    }
+
+    /// Follows the picked workplace's sales to `household`. Without a workplace there are none.
+    pub fn follow(&mut self, household: FinalDemandPrincipalId) {
+        self.household = self.site().is_some().then_some(household);
+    }
+
+    /// Comes back from the household to the workplace. Says whether there was one to leave.
+    pub const fn unfollow(&mut self) -> bool {
+        self.household.take().is_some()
     }
 
     /// Whether the player stands in `county`.
@@ -59,11 +121,26 @@ pub(crate) fn county_at(atlas: &CountyAtlas, row: usize) -> Option<CountyGeoid> 
 /// Test support: a player who stands somewhere, and the counties the fixtures stand them in.
 #[cfg(test)]
 pub(crate) mod support {
-    use super::{CountyGeoid, Selection};
+    use super::{CountyGeoid, Selection, Thing};
 
     impl Selection {
-        pub(crate) const fn of_county(county: Option<CountyGeoid>) -> Self {
-            Self { county }
+        pub(crate) fn of_county(county: Option<CountyGeoid>) -> Self {
+            Self {
+                county,
+                ..Self::default()
+            }
+        }
+
+        /// A player at the workplace `id`, where they stand.
+        pub(crate) fn of_site(id: &str) -> Self {
+            let mut selection = Self::default();
+            selection.pick_here(id);
+            selection
+        }
+
+        /// Picks the workplace `id` in the county the player already stands in.
+        pub(crate) fn pick_here(&mut self, id: &str) {
+            self.pick(Thing::Site(id.to_owned()), self.county);
         }
     }
 
@@ -77,5 +154,78 @@ pub(crate) mod support {
 
     pub(crate) fn washtenaw() -> CountyGeoid {
         county("26161")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::support::{county, macomb, washtenaw};
+    use super::{FinalDemandPrincipalId, Selection, Thing};
+
+    fn household() -> FinalDemandPrincipalId {
+        FinalDemandPrincipalId::from_bytes([7; 32])
+    }
+
+    /// At the mill in Macomb, with the receipt of a household it sold to open.
+    fn at_the_mill() -> Selection {
+        let mut selection = Selection::default();
+        selection.pick(Thing::Site("mill".to_owned()), Some(macomb()));
+        selection.follow(household());
+        selection
+    }
+
+    #[test]
+    fn picking_a_workplace_stands_the_player_in_its_county() {
+        let selection = at_the_mill();
+        assert_eq!(selection.county(), Some(macomb()));
+        assert!(selection.is_site("mill") && !selection.is_site("bakery"));
+        assert_eq!(selection.household(), Some(household()));
+    }
+
+    #[test]
+    fn standing_in_another_county_lets_go_of_the_workplace_and_its_household() {
+        for elsewhere in [Some(washtenaw()), None] {
+            let mut selection = at_the_mill();
+            selection.stand_in(elsewhere);
+            assert_eq!(selection, Selection::of_county(elsewhere));
+        }
+    }
+
+    #[test]
+    fn standing_in_the_same_county_keeps_them() {
+        let mut selection = at_the_mill();
+        selection.stand_in(Some(county("26099")));
+        assert_eq!(selection, at_the_mill());
+    }
+
+    #[test]
+    fn a_household_belongs_to_the_workplace_that_sold_to_it() {
+        let mut selection = at_the_mill();
+        selection.pick(Thing::Site("mill".to_owned()), Some(macomb()));
+        assert_eq!(selection.household(), Some(household()), "the same mill");
+        selection.pick(Thing::Site("bakery".to_owned()), Some(macomb()));
+        assert_eq!(selection.household(), None, "another workplace");
+        selection.let_go();
+        selection.follow(household());
+        assert_eq!(selection.household(), None, "no workplace to follow from");
+    }
+
+    #[test]
+    fn coming_back_goes_one_step_at_a_time() {
+        let mut selection = at_the_mill();
+        assert!(selection.unfollow());
+        assert!(!selection.unfollow());
+        assert!(selection.is_site("mill"));
+        selection.let_go();
+        assert_eq!(selection, Selection::of_county(Some(macomb())));
+    }
+
+    #[test]
+    fn a_workplace_abroad_is_in_no_county() {
+        let mut selection = at_the_mill();
+        selection.pick(Thing::Site("abroad".to_owned()), None);
+        assert_eq!(selection.county(), None);
+        selection.stand_in(None);
+        assert!(selection.is_site("abroad"), "the player didn't move");
     }
 }

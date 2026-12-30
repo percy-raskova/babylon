@@ -99,8 +99,10 @@ dossier. Binds at stage 5 for the other screens.
 
 That resource is `Selection` in `src/selection.rs` (ADR570). A screen reads what is picked there and
 writes it there, by the thing's game identity and never by a row of a file. The county stands there
-now, for every screen. A screen that still keeps a choice of its own moves it there, and the commit
-that moves it deletes the old copy.
+now, for every screen, and so do the picked workplace and the household whose receipt is open. A
+thing is in one place: `pick` stands the player in its county, and `stand_in` another county lets
+go of it. A screen that still keeps a choice of its own moves it there, and the commit that moves it
+deletes the old copy.
 
 A subject kind is retained or live (ADR354), and `ArchiveSubjectKind::retained` says which. The
 Archive stores a page for a retained kind: county, place, workplace and organization. It stores

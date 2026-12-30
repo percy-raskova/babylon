@@ -438,6 +438,7 @@ fn hours_sent_away_from_the_workplace_do_not_count_as_meeting_its_workers() {
         at_doors: true,
         at_prison: None,
         on_common_land: false,
+        standing: false,
     };
     let site = SiteId::from_bytes([1; 32]);
     movement.record_contacts(&contacts, &[]);

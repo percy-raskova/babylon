@@ -113,13 +113,16 @@ impl Places {
     }
 
     /// Put what the organization can see of both in the closed world, and hand on the homes as the period closed.
+    ///
+    /// # Errors
+    /// As [`Homes::disclose`].
     pub(crate) fn disclose(
         self,
         world: &mut PreparedMaterialWorld,
         opening: &MaterialWorldRegister,
-    ) -> Option<Homes> {
-        world.read_landlords(Homes::disclosed(self.homes.as_ref(), opening));
+    ) -> Result<Option<Homes>> {
+        Homes::disclose(self.homes.as_ref(), opening, world)?;
         world.read_street(self.seen);
-        self.homes
+        Ok(self.homes)
     }
 }

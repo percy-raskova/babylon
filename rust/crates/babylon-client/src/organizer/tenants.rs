@@ -13,8 +13,8 @@ use babylon_persistence::runtime_session::OrganizerView;
 use babylon_practice_contract::{
     self as contract, CausalEvent, EventDecision, LandlordPeriodBody, OrganizerChoice,
     OrganizerCountyLandlord, OrganizerLandlord, OrganizerRefusal, OrganizerRentStrikeEnd,
-    OrganizerTenantActKind, HOMES_EVICTED, HOMES_FILED, HOMES_RECEIVER, HOMES_STRIKE_ENDED,
-    HOMES_STRIKE_LOST, HOMES_STRIKE_WON,
+    OrganizerTenantActKind, HOMES_DOORS_HELD, HOMES_EVICTED, HOMES_FILED, HOMES_FORECLOSED,
+    HOMES_NOTICED, HOMES_RECEIVER, HOMES_STRIKE_ENDED, HOMES_STRIKE_LOST, HOMES_STRIKE_WON,
 };
 use std::fmt::Write as _;
 
@@ -26,10 +26,12 @@ pub(super) const QUESTION: &str =
     "Whose tenants do we organize, and can a rent strike beat that landlord?";
 
 /// What we can do at a landlord's homes.
-pub(super) const ACTS: [OrganizerTenantActKind; 3] = [
+pub(super) const ACTS: [OrganizerTenantActKind; 5] = [
     OrganizerTenantActKind::Met,
     OrganizerTenantActKind::Called,
     OrganizerTenantActKind::Ended,
+    OrganizerTenantActKind::Doors,
+    OrganizerTenantActKind::TakenIn,
 ];
 
 /// The word that spells an order inside a tooltip key.
@@ -38,6 +40,8 @@ pub(super) const fn act_word(act: OrganizerTenantActKind) -> &'static str {
         OrganizerTenantActKind::Met => "meet",
         OrganizerTenantActKind::Called => "strike",
         OrganizerTenantActKind::Ended => "end",
+        OrganizerTenantActKind::Doors => "doors",
+        OrganizerTenantActKind::TakenIn => "take-in",
     }
 }
 
@@ -47,21 +51,37 @@ pub(super) const fn act_rule(
 ) -> (&'static str, &'static [&'static str]) {
     match act {
         OrganizerTenantActKind::Met => (
-            "Meet the tenants",
-            &["Homes there join the tenants' committee."],
+            "Hold a meeting",
+            &["Homes there join their committee, whether they rent or owe on a loan."],
         ),
         OrganizerTenantActKind::Called => (
             "Call a rent strike",
             &[
                 "The committee puts its rent aside from the next collection on.",
                 "Every landlord keeps some money in hand, so the more homes withhold, the sooner it runs out.",
-                "One that can no longer pay its lender gives way and cuts the rent.",
+                "One that can no longer pay its lender gives way: it cuts the rent, and from then on it rents to people with an eviction on record.",
                 "After a few periods the court orders the rent paid over, so one that owes nobody, or has enough in hand, can wait for that.",
             ],
         ),
         OrganizerTenantActKind::Ended => (
             "End the rent strike",
             &["The rent put aside goes to the landlord. It does not come back."],
+        ),
+        OrganizerTenantActKind::Doors => (
+            "Stand at the doors",
+            &[
+                "The court's officers have a few hours for each home. Where the people at the door give more, they leave.",
+                "Our organizer comes, the members with the hours they have for contacts, and the homes of the committee there.",
+                "The home is kept for now: the landlord files again, or the lender asks for its order again.",
+            ],
+        ),
+        OrganizerTenantActKind::TakenIn => (
+            "Take people in",
+            &[
+                "Members make room for households that sleep outside or in a shelter, those outside first.",
+                "Our organizer's hours and the hours the members have for contacts say how many.",
+                "They stay until they have the money for a home and a landlord who takes them.",
+            ],
         ),
     }
 }
@@ -81,14 +101,22 @@ pub(super) fn known(view: &OrganizerView, landlord: u64) -> Option<&OrganizerLan
 /// other practice.
 pub(super) fn refusal(view: &OrganizerView, choice: OrganizerChoice) -> Option<OrganizerRefusal> {
     let act = contract::tenant_act(choice)?;
+    if act.kind == OrganizerTenantActKind::TakenIn {
+        return contract::host_refusal(view.county_doors, view.without_homes);
+    }
+    if view
+        .county_lender
+        .as_ref()
+        .is_some_and(|row| row.lender == act.landlord)
+    {
+        return contract::lender_refusal(view.lender.as_ref(), act.kind);
+    }
     if view.county_landlords.is_empty() {
         return Some(OrganizerRefusal::TenantsUnavailable);
     }
-    if !view
-        .county_landlords
-        .iter()
-        .any(|row| row.landlord == act.landlord && !row.many)
-    {
+    if !view.county_landlords.iter().any(|row| {
+        row.landlord == act.landlord && (!row.many || act.kind == OrganizerTenantActKind::Doors)
+    }) {
         return Some(OrganizerRefusal::NotACountyLandlord);
     }
     contract::tenant_refusal(known(view, act.landlord), act.kind)
@@ -204,6 +232,20 @@ fn append_landlord(
         human_numbers::grouped(u128::from(row.ordered)),
         human_numbers::grouped(u128::from(row.evicted)),
     );
+    if row.closed_to_a_record > 0 {
+        let _ = write!(
+            text,
+            "\nLet to nobody with an eviction on record · {}",
+            homes(row.closed_to_a_record)
+        );
+    }
+    if row.stopped > 0 {
+        let _ = write!(
+            text,
+            "\nPEOPLE AT THE DOORS · the officers left {} alone",
+            homes(row.stopped)
+        );
+    }
     if row.receiver {
         text.push_str("\nIts lender has taken the rents");
     } else if let Some(needs) = homes_its_lender_needs(row) {
@@ -239,7 +281,7 @@ fn append_landlord(
     if let Some(end) = row.strike_end {
         text.push_str(match end {
             OrganizerRentStrikeEnd::Won => {
-                "\nTHE TENANTS WON · the landlord gave way and cut the rent"
+                "\nTHE TENANTS WON · the landlord gave way, cut the rent and rents to anyone"
             }
             OrganizerRentStrikeEnd::Lost => {
                 "\nTHE COURT RULED FOR THE LANDLORD · the rent put aside was paid over"
@@ -254,17 +296,19 @@ fn append_landlord(
 /// The period's news of homes: our rent strikes, and whom the county's landlords put out.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(super) struct HomesNews {
-    /// How each rent strike stands or ended and how large the committee we met has grown, a line each, for the
-    /// head of the period's news.
+    /// How each rent strike stands or ended, how large the committee we met has grown and the doors we held, a line
+    /// each, for the head of the period's news.
     pub(super) strikes: Vec<String>,
     /// The county's evictions, or none in a period without any step of one.
     pub(super) evictions: Option<String>,
+    /// The county's foreclosures, or none in a period without any step of one (ADR431).
+    pub(super) foreclosures: Option<String>,
 }
 
 impl HomesNews {
     /// Whether the period had any news of homes.
     pub(super) const fn any(&self) -> bool {
-        !self.strikes.is_empty() || self.evictions.is_some()
+        !self.strikes.is_empty() || self.evictions.is_some() || self.foreclosures.is_some()
     }
 }
 
@@ -294,7 +338,7 @@ pub(super) fn strike_news(name: &str, row: &OrganizerLandlord) -> Option<String>
     if let Some(end) = row.strike_end {
         return Some(match end {
             OrganizerRentStrikeEnd::Won => format!(
-                "THE TENANTS WON at {name}: the landlord gave way, and the rent is now {} a period.",
+                "THE TENANTS WON at {name}: the landlord gave way. The rent is now {} a period, and people with an eviction on record can rent there.",
                 human_numbers::currency_to_dollar(row.sitting_rent_micros)
             ),
             OrganizerRentStrikeEnd::Lost => format!(
@@ -439,7 +483,10 @@ pub(super) fn news(view: &OrganizerView) -> HomesNews {
             .iter()
             .filter_map(|row| strike_news(&landlord_name(view, row.landlord), row))
             .chain(committee_news(view))
+            .chain(super::owners::doors_news(view))
+            .chain(super::without_homes::news(view))
             .collect(),
+        foreclosures: super::owners::news(view),
         evictions: (evicted > 0 || filed > 0).then(|| {
             format!(
                 "EVICTIONS in the county: the court's officers put {} out, and landlords filed to evict from {}.",
@@ -499,6 +546,8 @@ pub(super) fn reading(client: &OrganizerClient, session: &ObserverSession) -> St
         put_out(sum(|row| row.evicted))
     );
     append_the_many(&mut text, view);
+    super::owners::append_reading(&mut text, view);
+    super::without_homes::append_reading(&mut text, view);
     text
 }
 
@@ -514,6 +563,15 @@ pub(super) fn landlord_words(event: &CausalEvent) -> Option<String> {
             if let Some(homes) = write.strip_prefix(HOMES_EVICTED) {
                 return Some(format!("has the court's officers empty {homes}"));
             }
+            if let Some(homes) = write.strip_prefix(HOMES_NOTICED) {
+                return Some(format!("gives notice that {homes} will be sold"));
+            }
+            if let Some(homes) = write.strip_prefix(HOMES_FORECLOSED) {
+                return Some(format!("forecloses on {homes}"));
+            }
+            if let Some(homes) = write.strip_prefix(HOMES_DOORS_HELD) {
+                return Some(format!("is kept from {homes} by people at the doors"));
+            }
             match write.as_str() {
                 HOMES_STRIKE_WON => Some("gives way to the rent strike".into()),
                 HOMES_STRIKE_LOST => Some("wins the withheld rent in court".into()),
@@ -528,7 +586,9 @@ pub(super) fn landlord_words(event: &CausalEvent) -> Option<String> {
 
 /// The panel of a landlord's act: who it is and its figures as the period closed.
 pub(super) fn landlord_panel(decision: &EventDecision) -> Option<String> {
-    let body: LandlordPeriodBody = serde_json::from_slice(&decision.body_json).ok()?;
+    let Ok(body) = serde_json::from_slice::<LandlordPeriodBody>(&decision.body_json) else {
+        return super::owners::lender_panel(decision);
+    };
     let row = OrganizerCountyLandlord {
         landlord: body.landlord.landlord,
         label: body.label,
@@ -536,11 +596,14 @@ pub(super) fn landlord_panel(decision: &EventDecision) -> Option<String> {
     };
     let mut text = String::new();
     append_landlord(&mut text, Some(&body.landlord), &row);
-    Some(
-        text.trim_start()
-            .lines()
-            .fold(String::new(), |all, line| all + "\n    " + line),
-    )
+    Some(indented(&text))
+}
+
+/// A reading set in under the act it belongs to.
+pub(super) fn indented(text: &str) -> String {
+    text.trim_start()
+        .lines()
+        .fold(String::new(), |all, line| all + "\n    " + line)
 }
 
 /// Why an act at a landlord's homes cannot be ordered.
@@ -556,6 +619,9 @@ pub(super) const fn refusal_words(value: OrganizerRefusal) -> &'static str {
             "No home there is in the tenants' committee yet. Meet the tenants first."
         }
         OrganizerRefusal::RentStrikeStands => "A rent strike already stands there.",
+        OrganizerRefusal::NobodyBehind => "No owner is behind on a home loan.",
+        OrganizerRefusal::NoDoorsToHold => "Nobody there is about to be put out.",
+        OrganizerRefusal::NobodyToTakeIn => "Nobody of the county sleeps outside or in a shelter.",
         OrganizerRefusal::NoRentStrike => "No rent strike stands there to end.",
         _ => "This ruling is unavailable under the current action contract.",
     }

@@ -96,6 +96,16 @@ decisions:
     status: accepted
     date: '2026-12-23'
     file: ADR430_wayne_has_landlords_tenants_and_evictions.yaml
+  ADR431_wayne_owners_have_loans_and_can_lose_their_homes:
+    title: A home in Wayne County has a price, most owners owe a loan on it, a missed payment can end in foreclosure by the law's steps, and people at the door can stop a removal
+    status: accepted
+    date: '2026-12-24'
+    file: ADR431_wayne_owners_have_loans_and_can_lose_their_homes.yaml
+  ADR432_losing_a_home_lasts:
+    title: A household put out of its home finds money and saves before it rents again, stays with others, in a shelter or outside until then, and carries a record that half the county's homes are closed to
+    status: accepted
+    date: '2026-12-24'
+    file: ADR432_losing_a_home_lasts.yaml
   ADR433_rent_is_on_its_way_when_the_game_opens:
     title: The game opens with the rent of the period before in the owners' hands, and a landlord's reserve is its own money
     status: accepted

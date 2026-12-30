@@ -78,6 +78,9 @@ fn cash_purpose_tag(purpose: CashTransferPurpose) -> u8 {
         CashTransferPurpose::RentTake => 19,
         CashTransferPurpose::StreetSale => 20,
         CashTransferPurpose::Theft => 21,
+        CashTransferPurpose::HomeLoanInterest => 22,
+        CashTransferPurpose::HomeLoanPrincipal => 23,
+        CashTransferPurpose::HomePurchase => 24,
     }
 }
 
@@ -104,6 +107,9 @@ fn cash_purpose(tag: u8) -> Result<CashTransferPurpose, MaterialWorldError> {
         19 => Ok(CashTransferPurpose::RentTake),
         20 => Ok(CashTransferPurpose::StreetSale),
         21 => Ok(CashTransferPurpose::Theft),
+        22 => Ok(CashTransferPurpose::HomeLoanInterest),
+        23 => Ok(CashTransferPurpose::HomeLoanPrincipal),
+        24 => Ok(CashTransferPurpose::HomePurchase),
         _ => Err(MaterialWorldError::Wire),
     }
 }

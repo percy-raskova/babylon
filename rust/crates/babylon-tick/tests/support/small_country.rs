@@ -360,6 +360,7 @@ fn count_people(goods: &mut MaterialCatalogDefinition, economy: &mut MonetaryCir
             protected: nothing(),
             routine_provisioning: nothing(),
             unmet_burdens: vec![],
+            hours_without_a_home: 0,
         });
         people.push((
             cohort.principal_id,

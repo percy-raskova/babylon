@@ -26,6 +26,8 @@ pub(crate) fn figures(landlord: u64, organized: u64, needed: Option<u64>) -> Org
         homes_to_win: needed,
         withheld_micros: 0,
         receiver: false,
+        stopped: 0,
+        closed_to_a_record: 0,
     }
 }
 

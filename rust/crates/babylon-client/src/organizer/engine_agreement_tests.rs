@@ -94,7 +94,14 @@ fn acts(config: &OrganizerConfig) -> Vec<OrganizerChoice> {
         acts.push(OrganizerChoice::MeetTenants { landlord });
         acts.push(OrganizerChoice::CallRentStrike { landlord });
         acts.push(OrganizerChoice::EndRentStrike { landlord });
+        acts.push(OrganizerChoice::StandAtDoors { at: landlord });
     }
+    let lender = config.county_lender.as_ref().map(|row| row.lender);
+    for lender in lender.into_iter().chain([u64::MAX]) {
+        acts.push(OrganizerChoice::MeetOwners { lender });
+        acts.push(OrganizerChoice::StandAtDoors { at: lender });
+    }
+    acts.push(OrganizerChoice::TakeIn);
     acts.push(OrganizerChoice::SendToPrison { work: None });
     for to in [OrganizerPrisonHours::Study, OrganizerPrisonHours::Families] {
         acts.push(OrganizerChoice::SendToPrison {
@@ -121,6 +128,9 @@ const fn compared(choice: OrganizerChoice) -> bool {
         | OrganizerChoice::MeetTenants { .. }
         | OrganizerChoice::CallRentStrike { .. }
         | OrganizerChoice::EndRentStrike { .. }
+        | OrganizerChoice::MeetOwners { .. }
+        | OrganizerChoice::StandAtDoors { .. }
+        | OrganizerChoice::TakeIn
         | OrganizerChoice::SendToPrison { .. } => true,
         // The material world prices the first three. The hearing's date and the county's sessions rule the next
         // two; the county government's page the campaign's acts; and the hand that was dealt, the last.
@@ -250,6 +260,8 @@ fn landlord(landlord: u64, organized: u64, striking: u64) -> OrganizerLandlord {
         withheld_micros: 0,
         receiver: false,
         homes_to_win: None,
+        stopped: 0,
+        closed_to_a_record: 0,
     }
 }
 

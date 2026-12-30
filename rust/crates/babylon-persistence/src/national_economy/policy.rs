@@ -11,7 +11,10 @@ mod homes;
 mod nations;
 mod street;
 
-pub use homes::{GameHomesPolicy, GameLandlord, GameLandlordPool};
+pub use homes::{
+    GameHomeLoans, GameHomesPolicy, GameLandlord, GameLandlordPool, GameOwnedHomes,
+    GameWithoutHomes,
+};
 pub use land::{GameLand, GameLandPlace, GameLandWells};
 pub(crate) use nations::UNNAMED;
 pub use nations::{GameNation, GameNationsPolicy, GameOwnersCouncil};

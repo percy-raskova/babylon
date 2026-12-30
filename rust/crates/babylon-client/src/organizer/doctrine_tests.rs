@@ -929,6 +929,8 @@ fn at_linwood(app: &mut App, organized: u64, striking: u64, acts: &[OrganizerCho
         filed: 0,
         ordered: 0,
         evicted: 0,
+        stopped: 0,
+        closed_to_a_record: 23,
         organized,
         striking,
         strike_periods: u64::from(striking > 0),

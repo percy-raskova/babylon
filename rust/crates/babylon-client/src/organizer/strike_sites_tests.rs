@@ -999,25 +999,28 @@ fn a_lost_strike_says_why_the_landlord_could_wait(view: &mut OrganizerView) {
 #[test]
 fn the_dispatch_tells_how_a_rent_strike_went_and_whom_landlords_put_out() {
     let mut app = both();
-    let landlord = |landlord, striking, strike_end| OrganizerLandlord {
-        landlord,
-        homes: 48,
-        let_homes: 45,
-        behind: 3,
-        filed: 700,
-        ordered: 1,
-        evicted: 600,
-        organized: 40,
-        striking,
-        strike_periods: u64::from(striking > 0),
-        strike_end,
-        sitting_rent_micros: 702_000_000,
-        asking_rent_micros: 702_000_000,
-        mortgage_due_micros: 0,
-        homes_to_win: None,
-        withheld_micros: i128::from(striking) * 702_000_000,
-        receiver: false,
-    };
+    let landlord =
+        |landlord, striking, strike_end: Option<OrganizerRentStrikeEnd>| OrganizerLandlord {
+            landlord,
+            homes: 48,
+            let_homes: 45,
+            behind: 3,
+            filed: 700,
+            ordered: 1,
+            evicted: 600,
+            stopped: 0,
+            closed_to_a_record: if strike_end.is_some() { 0 } else { 23 },
+            organized: 40,
+            striking,
+            strike_periods: u64::from(striking > 0),
+            strike_end,
+            sitting_rent_micros: 702_000_000,
+            asking_rent_micros: 702_000_000,
+            mortgage_due_micros: 0,
+            homes_to_win: None,
+            withheld_micros: i128::from(striking) * 702_000_000,
+            receiver: false,
+        };
     {
         let mut client = app.world_mut().resource_mut::<OrganizerClient>();
         let view = client.view.as_mut().expect("fixture status");
@@ -1039,7 +1042,7 @@ fn the_dispatch_tells_how_a_rent_strike_went_and_whom_landlords_put_out() {
     assert_lines(
         &text,
         &[
-            "THE TENANTS WON at Linwood: the landlord gave way, and the rent is now $702 a period.",
+            "THE TENANTS WON at Linwood: the landlord gave way. The rent is now $702 a period, and people with an eviction on record can rent there.",
             "RENT STRIKE at Dexter: 40 homes are withholding their rent, $28,080 so far.",
             "EVICTIONS in the county: the court's officers put 1,200 households out, and landlords filed to evict from 1,400 homes.",
         ],

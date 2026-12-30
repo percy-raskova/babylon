@@ -629,6 +629,7 @@ pub(crate) fn aid_opening(routed: bool) -> Materials {
                 unit_id: units(),
                 hours_per_unmet_unit: 5,
             }],
+            hours_without_a_home: 0,
         })
         .collect();
     economy.household_time = HouseholdTimeAccounting::Modeled(HouseholdTimeBook::default());
@@ -760,6 +761,8 @@ pub(crate) fn config() -> OrganizerConfig {
         county_workplaces: Vec::new(),
         county_landlords: Vec::new(),
         faction: None,
+        county_lender: None,
+        county_doors: None,
         inquiry_hours: 12,
         contact_hours: 8,
         partner_response_hours: 2,

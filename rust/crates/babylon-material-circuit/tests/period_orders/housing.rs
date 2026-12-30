@@ -4,10 +4,10 @@
 use super::support::{self, Period, ORGANIZATION};
 use babylon_circuit_worlds::{doubled, Household, Kind, Place, Workplace};
 use babylon_material_circuit::{
-    self as engine, AccountId, CashTransferPurpose, FinalDemandPrincipalId, HomesBook, HomesGroup,
-    HomesLandlord, HomesTenancy, HomesTerms, MaterialCircuitError, MaterialCircuitTransition,
-    MoneyLocation, MoneyTransferPurpose, OrganizationAccountId, PeriodCloseInputs, PeriodOrders,
-    StrikeEnd,
+    self as engine, AccountId, CashTransferPurpose, FinalDemandPrincipalId, HomeOwners,
+    HomesAfterTerms, HomesBook, HomesGroup, HomesLandlord, HomesTenancy, HomesTerms, HomesWaiting,
+    LandlordDecided, MaterialCircuitError, MaterialCircuitTransition, MoneyLocation,
+    MoneyTransferPurpose, OrganizationAccountId, PeriodCloseInputs, PeriodOrders, StrikeEnd,
 };
 use std::collections::BTreeSet;
 
@@ -48,12 +48,16 @@ fn homes(striking: u64) -> HomesBook {
             court_periods: 3,
             lender_periods: 3,
             meeting_homes: 12,
+            officer_hours: 4,
+            neighbor_hours: 2,
+            after: HomesAfterTerms::default(),
         },
         groups: vec![HomesGroup {
             principal: tenants(),
             households: 4,
             owned: 2,
             unhoused: 0,
+            waiting: HomesWaiting::default(),
             out_of_work: (0, 1),
             wages: 0,
             money: 0,
@@ -72,8 +76,7 @@ fn homes(striking: u64) -> HomesBook {
             missed: 0,
             receiver: false,
             strike_periods: 0,
-            files: false,
-            gives_way: false,
+            decided: LandlordDecided::default(),
             tenants: vec![HomesTenancy {
                 group: 0,
                 homes: 2,
@@ -89,8 +92,14 @@ fn homes(striking: u64) -> HomesBook {
             evicted: 0,
             turned_away: 0,
             stood_empty: 0,
+            bought: 0,
+            closed_bps: 0,
+            open_empty: 0,
             strike_end: StrikeEnd::None,
         }],
+        owners: HomeOwners::default(),
+        door: None,
+        taking_in: 0,
     }
 }
 

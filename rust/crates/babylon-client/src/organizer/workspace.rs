@@ -206,6 +206,11 @@ pub(super) enum PossibleBenefit {
     CountyContact,
     /// Homes join the tenants' committee at a landlord (ADR430).
     TenantCommittee,
+    /// Owners who stand to lose their homes join a committee (ADR431).
+    OwnersCommittee,
+    /// The court's officers are outnumbered at some doors (ADR431).
+    DoorsHeld,
+    TakenIn,
     RentStrike,
     RentStrikeEnd,
     Agitation,
@@ -365,6 +370,9 @@ fn captured_parties<'a>(
         OrganizerChoice::Inquiry(OrganizerInquiry::Workplace(_))
         | OrganizerChoice::OrganizeAt { .. }
         | OrganizerChoice::MeetTenants { .. }
+        | OrganizerChoice::MeetOwners { .. }
+        | OrganizerChoice::StandAtDoors { .. }
+        | OrganizerChoice::TakeIn
         | OrganizerChoice::CallRentStrike { .. }
         | OrganizerChoice::EndRentStrike { .. }
         | OrganizerChoice::ReviewContact(_)
@@ -429,6 +437,9 @@ fn possible_benefit(view: &OrganizerView, choice: OrganizerChoice) -> PossibleBe
         }
         OrganizerChoice::OrganizeAt { .. } => PossibleBenefit::CountyContact,
         OrganizerChoice::MeetTenants { .. } => PossibleBenefit::TenantCommittee,
+        OrganizerChoice::MeetOwners { .. } => PossibleBenefit::OwnersCommittee,
+        OrganizerChoice::StandAtDoors { .. } => PossibleBenefit::DoorsHeld,
+        OrganizerChoice::TakeIn => PossibleBenefit::TakenIn,
         OrganizerChoice::CallRentStrike { .. } => PossibleBenefit::RentStrike,
         OrganizerChoice::EndRentStrike { .. } => PossibleBenefit::RentStrikeEnd,
         OrganizerChoice::Inquiry(_) => PossibleBenefit::Report {
@@ -480,6 +491,9 @@ fn practice<'a>(
         OrganizerChoice::Reinforce
         | OrganizerChoice::OrganizeAt { .. }
         | OrganizerChoice::MeetTenants { .. }
+        | OrganizerChoice::MeetOwners { .. }
+        | OrganizerChoice::StandAtDoors { .. }
+        | OrganizerChoice::TakeIn
         | OrganizerChoice::CallRentStrike { .. }
         | OrganizerChoice::ResumeStanding
         | OrganizerChoice::ReviewContact(_)

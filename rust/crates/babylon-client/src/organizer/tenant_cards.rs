@@ -9,7 +9,9 @@ use super::rule_boxes::{self, Rules};
 use super::sheets::{self, Ink, Sheet, FOUR_IN_A_ROW};
 use super::tenants;
 use super::ui::{self, DetailControls, OrganizerAction};
-use super::{presentation, strike_fund, OrganizerClient, OrganizerInspector};
+use super::{
+    owners, presentation, strike_fund, without_homes, OrganizerClient, OrganizerInspector,
+};
 use crate::human_numbers;
 use crate::observer::ObserverSession;
 use crate::observer_io::ObserverSet;
@@ -32,7 +34,7 @@ const RULES: &Rules = &[
         "How a rent strike wins",
         &[
             "The homes in the tenants' committee put their rent aside instead of paying it.",
-            "A landlord keeps some money in hand and pays its lender out of the rent. Once it can't, it gives way and cuts the rent.",
+            "A landlord keeps some money in hand and pays its lender out of the rent. Once it can't, it gives way: it cuts the rent, and from then on it rents to people with an eviction on record.",
             "One that owes nobody can wait for the court, which in the end orders the rent paid over.",
         ],
     ),
@@ -92,7 +94,7 @@ fn strike(row: &OrganizerLandlord) -> Option<(Glyph, String)> {
         return Some(match end {
             OrganizerRentStrikeEnd::Won => (
                 Glyph::Flag,
-                "The tenants won. The landlord gave way and cut the rent.".into(),
+                "The tenants won. The landlord gave way, cut the rent and rents to anyone.".into(),
             ),
             OrganizerRentStrikeEnd::Lost => (
                 Glyph::Scroll,
@@ -160,6 +162,15 @@ fn lines(row: &OrganizerLandlord) -> Vec<(Glyph, String)> {
         },
     ));
     lines.push((Glyph::Door, behind(row)));
+    if row.closed_to_a_record > 0 {
+        lines.push((
+            Glyph::Lock,
+            format!(
+                "It lets {} to nobody with an eviction on record.",
+                tenants::homes(row.closed_to_a_record)
+            ),
+        ));
+    }
     lines
 }
 
@@ -184,7 +195,38 @@ fn behind(row: &OrganizerLandlord) -> String {
             tenants::households(row.evicted)
         );
     }
+    if row.stopped > 0 {
+        let _ = write!(
+            words,
+            " People stood at the doors, and they left {} alone.",
+            tenants::homes(row.stopped)
+        );
+    }
     words
+}
+
+/// The act that stands at the doors the court's officers come to.
+fn doors(view: &OrganizerView, landlord: u64) -> (String, OrganizerChoice) {
+    (
+        format!("Stand at the doors · {} hours", view.contact_hours),
+        OrganizerChoice::StandAtDoors { at: landlord },
+    )
+}
+
+/// The landlords who are too many to meet one by one: their figures stand in the reading, and people can still stand at
+/// their tenants' doors.
+fn many_card(view: &OrganizerView, landlord: &OrganizerCountyLandlord) -> Option<Sheet> {
+    let (label, choice) = doors(view, landlord.landlord);
+    if tenants::refusal(view, choice).is_some() {
+        return None;
+    }
+    let mut card = Sheet::named(CardStock::Bill, &landlord.label);
+    card.lines = tenants::known(view, landlord.landlord)
+        .map(|row| (Glyph::Door, behind(row)))
+        .into_iter()
+        .collect();
+    card.acts.push((label, OrganizerAction::Choose(choice)));
+    Some(card)
 }
 
 /// One landlord: what is known of it, and what we can do at its homes now.
@@ -221,6 +263,7 @@ fn card(
             "End the rent strike".to_owned(),
             OrganizerChoice::EndRentStrike { landlord: id },
         ),
+        doors(view, id),
     ] {
         match tenants::refusal(view, choice) {
             None => card.acts.push((label, OrganizerAction::Choose(choice))),
@@ -251,6 +294,14 @@ pub(super) fn shown_of(client: &OrganizerClient, session: &ObserverSession) -> O
         cards: landlords
             .into_iter()
             .map(|(landlord, row)| card(view, landlord, row))
+            .chain(owners::card(view))
+            .chain(without_homes::card(view))
+            .chain(
+                view.county_landlords
+                    .iter()
+                    .filter(|landlord| landlord.many)
+                    .filter_map(|landlord| many_card(view, landlord)),
+            )
             .collect(),
     })
 }

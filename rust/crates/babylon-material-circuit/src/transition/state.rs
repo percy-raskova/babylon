@@ -1352,7 +1352,8 @@ pub fn advance_material_circuit_with_aid(
 
 pub(crate) struct AidResolve<'a> {
     inputs: &'a [AidResolveInput],
-    services: &'a [HouseholdServiceReceipt],
+    /// What households were served, and the homes after their rent was paid (ADR430).
+    services: (&'a [HouseholdServiceReceipt], Option<&'a HomesBook>),
     receipts: &'a mut Vec<AidReceipt>,
     agency: Option<&'a PendingAgency>,
 }
@@ -1647,7 +1648,7 @@ pub(crate) fn close_household_reproduction(
     wage_accruals: &mut Vec<WageAccrualReceipt>,
     money_transfers: &mut Vec<MoneyTransferReceipt>,
     pending: Option<PendingAgency>,
-    aid: &[AidReceipt],
+    (aid, homes): (&[AidReceipt], Option<&HomesBook>),
 ) -> Result<HouseholdCloseReceipts, MaterialCircuitError> {
     let MaterialContext { catalog, state } = context;
     let consumption = crate::recurring::consume_household_needs(catalog, state)?;
@@ -1662,6 +1663,7 @@ pub(crate) fn close_household_reproduction(
             &member_labor_use,
             &consumption,
             &services.household,
+            homes,
         )?;
         let row = preview
             .iter()
@@ -1707,6 +1709,7 @@ pub(crate) fn close_household_reproduction(
         &paid,
         &consumption,
         &services.household,
+        homes,
     )?;
     costs.payroll(
         state,
@@ -1976,6 +1979,8 @@ pub(crate) struct HouseholdSupportInputs<'a> {
     kept_at: &'a [EconomicLocation],
     /// The places that vote their budgets, where the campaign has them.
     grant_opening: Option<&'a GrantOpening>,
+    /// The homes after their rent was paid (ADR430).
+    homes: Option<&'a HomesBook>,
 }
 
 pub(crate) fn close_household_finance(
@@ -1995,7 +2000,7 @@ pub(crate) fn close_household_finance(
         wage_accruals,
         money_transfers,
         support.agency,
-        support.aid,
+        (support.aid, support.homes),
     )?;
     finance.collect_taxes(state, costs, money_transfers)?;
     let want_orders = services.want_orders();
@@ -2127,7 +2132,7 @@ fn close_support_parts(
         (&mut costs, &mut funded.markets, &funded.bills),
         AidResolve {
             inputs: inputs.aid,
-            services: &funded.services.household,
+            services: (&funded.services.household, funded.places.0.as_ref()),
             receipts: &mut aid_receipts,
             agency: funded.agency.as_ref(),
         },
@@ -2170,6 +2175,7 @@ fn close_support_parts(
             handling: &handling,
             kept_at: inputs.kept_at,
             grant_opening: inputs.grant_opening,
+            homes: funded.places.0.as_ref(),
         },
     )?;
     Ok(SupportClose {

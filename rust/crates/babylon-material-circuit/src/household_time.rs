@@ -6,6 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::CityPdAttendance;
+use crate::HomesBook;
 use crate::HouseholdLifecycleBook;
 use crate::MaterialCatalog;
 use crate::MonetaryCircuit;
@@ -66,6 +67,8 @@ pub struct HouseholdTimePolicy {
     pub protected: HouseholdTimeCommitment,
     pub routine_provisioning: HouseholdTimeCommitment,
     pub unmet_burdens: Vec<HouseholdUnmetTimeBurden>,
+    /// The hours each household without a home loses in a period (ADR432); none where a world has no homes.
+    pub hours_without_a_home: u64,
 }
 
 /// Last completed period; unpaid claims partition allocated and unresolved hours.
@@ -397,7 +400,11 @@ fn validate_receipts(
         let after_protected = after_attendance
             .checked_sub(row.protected_hours)
             .ok_or(MaterialCircuitError::HouseholdTimeInvariant)?;
-        let mut maximum_unpaid = requirement(&policy.routine_provisioning, cohort, eligible)?;
+        // The book does not hold the homes: at most, no household of the group had one (ADR432).
+        let mut maximum_unpaid = sum(&[
+            requirement(&policy.routine_provisioning, cohort, eligible)?,
+            multiply(cohort.households, policy.hours_without_a_home)?,
+        ])?;
         for burden in &policy.unmet_burdens {
             let need = needs
                 .get(&(policy.principal_id, burden.good_id, burden.unit_id))
@@ -430,8 +437,17 @@ pub(crate) fn close(
     paid: &[CityPdAttendance],
     consumption: &[HouseholdConsumptionReceipt],
     services: &[HouseholdServiceReceipt],
+    homes: Option<&HomesBook>,
 ) -> Result<Vec<HouseholdTimeReceipt>> {
-    let result = preview_with_paid(catalog, state, attendance, paid, consumption, services)?;
+    let result = preview_with_paid(
+        catalog,
+        state,
+        attendance,
+        paid,
+        consumption,
+        services,
+        homes,
+    )?;
     if let CircuitAccounting::Monetary(economy) = &mut state.accounting {
         if let HouseholdTimeAccounting::Modeled(book) = &mut economy.household_time {
             book.receipts.clone_from(&result);
@@ -447,8 +463,17 @@ pub(crate) fn preview(
     attendance: &[MemberLaborUseReceipt],
     consumption: &[HouseholdConsumptionReceipt],
     services: &[HouseholdServiceReceipt],
+    homes: Option<&HomesBook>,
 ) -> Result<Vec<HouseholdTimeReceipt>> {
-    preview_with_paid(catalog, state, attendance, &[], consumption, services)
+    preview_with_paid(
+        catalog,
+        state,
+        attendance,
+        &[],
+        consumption,
+        services,
+        homes,
+    )
 }
 
 fn preview_with_paid(
@@ -458,6 +483,7 @@ fn preview_with_paid(
     paid: &[CityPdAttendance],
     consumption: &[HouseholdConsumptionReceipt],
     services: &[HouseholdServiceReceipt],
+    homes: Option<&HomesBook>,
 ) -> Result<Vec<HouseholdTimeReceipt>> {
     let CircuitAccounting::Monetary(economy) = &state.accounting else {
         return Ok(Vec::new());
@@ -530,6 +556,7 @@ fn preview_with_paid(
             return Err(MaterialCircuitError::HouseholdTimeInvariant);
         }
     }
+    let without_a_home = crate::housing::without_a_home(homes);
     let mut result = Vec::with_capacity(catalog.household_time_policy.len());
     for policy in &catalog.household_time_policy {
         let cohort = cohorts
@@ -543,7 +570,10 @@ fn preview_with_paid(
             cohort,
             state.period,
             attendance,
-            &unmet,
+            &Claims {
+                unmet: &unmet,
+                without_a_home: &without_a_home,
+            },
             live_eligible(state, policy)?,
         )?;
         result.push(receipt);
@@ -560,12 +590,20 @@ fn live_eligible(state: &MaterialCircuitState, policy: &HouseholdTimePolicy) -> 
         .and_then(|b| b.position(policy.principal_id))
         .map_or(Ok(policy.eligible_persons), |p| p.ages.eligible())
 }
+/// What a period left households to make up for in time of their own.
+struct Claims<'a> {
+    /// Each need or service that went unmet.
+    unmet: &'a BTreeMap<(FinalDemandPrincipalId, GoodId, UnitId), u64>,
+    /// The households without a home (ADR432).
+    without_a_home: &'a BTreeMap<FinalDemandPrincipalId, u64>,
+}
+
 fn close_household(
     policy: &HouseholdTimePolicy,
     cohort: &HouseholdCohort,
     period: u64,
     (unit, attendance): (UnitId, u64),
-    unmet: &BTreeMap<(FinalDemandPrincipalId, GoodId, UnitId), u64>,
+    claims: &Claims<'_>,
     eligible: u64,
 ) -> Result<HouseholdTimeReceipt> {
     let endowment = multiply(eligible, policy.hours_per_eligible_person)?;
@@ -580,10 +618,15 @@ fn close_household(
     available -= protected_allocated;
     let mut unpaid = requirement(&policy.routine_provisioning, cohort, eligible)?;
     for burden in &policy.unmet_burdens {
-        let missing = unmet
+        let missing = claims
+            .unmet
             .get(&(policy.principal_id, burden.good_id, burden.unit_id))
             .ok_or(MaterialCircuitError::HouseholdTimeInvariant)?;
         unpaid = sum(&[unpaid, multiply(*missing, burden.hours_per_unmet_unit)?])?;
+    }
+    // A household without a home loses hours to it, asked like those of a need that went unmet (ADR432).
+    if let Some(households) = claims.without_a_home.get(&policy.principal_id) {
+        unpaid = sum(&[unpaid, multiply(*households, policy.hours_without_a_home)?])?;
     }
     let unpaid_allocated = unpaid.min(available);
     available -= unpaid_allocated;

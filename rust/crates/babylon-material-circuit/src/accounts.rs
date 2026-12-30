@@ -254,6 +254,12 @@ pub enum CashTransferPurpose {
     StreetSale,
     /// Money or goods taken from a home or a shop, by what they are worth (ADR490).
     Theft,
+    /// An owner pays the lender of its home loan the interest on it (ADR431).
+    HomeLoanInterest,
+    /// An owner pays its home loan down (ADR431).
+    HomeLoanPrincipal,
+    /// A landlord buys a home a lender took: the lender gets what was owed, the last owner the rest (ADR431).
+    HomePurchase,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

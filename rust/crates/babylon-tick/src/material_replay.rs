@@ -893,7 +893,7 @@ impl MaterialBaseInputs<'_> {
         let land_writes = self.record_harvests(graph, context, &farmland, &transition)?;
         let workplaces = WorkplaceChanges::read(self.catalog, self.opening.state(), &transition)?;
         let mut world = self.prepare_world(transition, orders.as_deref(), class_hours)?;
-        let homes = places.disclose(&mut world, self.opening);
+        let homes = places.disclose(&mut world, self.opening)?;
         let company_writes = publish_companies(graph, context, self.catalog, world.register())?;
         let region_writes =
             publish_regions(graph, context, &access, (&shipped, &lives, home), &world)?;

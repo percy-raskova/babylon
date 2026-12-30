@@ -191,6 +191,9 @@ receipts:
       rent_take: 19
       street_sale: 20
       theft: 21
+      home_loan_interest: 22
+      home_loan_principal: 23
+      home_purchase: 24
     unused_identity: Cash purposes require exactly 32 zero bytes.
   rows:
     - {tag: 1, fields: [process_id, site_id, planned_batches, produced_batches], width: 80}

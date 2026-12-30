@@ -543,6 +543,7 @@ const SHELVES: [Shelf; 4] = [
             ("Wayne hearing", OrganizerInspector::Hearing),
             (super::campaign::TITLE, OrganizerInspector::Campaign),
             (super::election_notice::TITLE, OrganizerInspector::Election),
+            (super::county_vote::TITLE, OrganizerInspector::CountyVote),
             (super::government::TITLE, OrganizerInspector::Government),
         ],
     ),
@@ -1077,7 +1078,7 @@ pub(super) fn install(app: &mut App) {
     super::meeting_cards::install(app);
     super::campaign_cards::install(app);
     super::fund_cards::install(app);
-    super::strike_over::install(app);
+    super::ending::install(app);
     super::aid_cards::install(app);
     super::government::install(app);
     super::prisons::install(app);

@@ -393,7 +393,7 @@ fn each_ask_states_the_readiness_it_needs_against_the_site_after_the_fade() {
 mod doctrine_tests;
 
 #[path = "strike_sites_tests.rs"]
-mod strike_sites_tests;
+pub(crate) mod strike_sites_tests;
 
 #[path = "contact_tests.rs"]
 mod contact_tests;
@@ -428,3 +428,6 @@ fn the_news_says_what_our_fund_paid_the_members_who_stopped() {
         .contains("Our strike fund paid $4,745 to 2 member households on strike."));
     assert!(!told(closed(244_500_000, 1, 0, 0)).contains("strike fund paid"));
 }
+
+#[path = "ending_tests.rs"]
+pub(crate) mod ending_tests;

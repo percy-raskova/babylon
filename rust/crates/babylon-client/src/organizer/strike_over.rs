@@ -1,35 +1,25 @@
 //! How a strike of ours ended, on a page of its own (ADR349 R1, ADR410 L11).
 //!
-//! It opens by itself in the period in which we learn of the end, and before any notice of the police: a player who
-//! won, or lost, reads that first. It says what was won and for whom, how the walkout went, what it cost us and what
-//! comes next. Every figure is one the committed view or the books of that same close hold: the contract, the last
-//! walkout, the forecast's count of what stoppages cost the employer, and what our fund paid. One the view does not
-//! carry is left out (UI-07).
+//! It opens by itself in the period in which we learn of the end (`ending`). It says what was won and for whom, how the
+//! walkout went, what it cost us and what comes next. Every figure is one the committed view or the books of that same
+//! close hold: the contract, the last walkout, the forecast's count of what stoppages cost the employer, and what our
+//! fund paid. One the view does not carry is left out (UI-07).
 
-use super::rule_boxes::{self, Rules};
-use super::sheets::{self, Ink, Sheet, FOUR_IN_A_ROW};
-use super::ui::{self, DetailControls, OrganizerAction};
+use super::ending::{Picture, Shown};
+use super::rule_boxes::Rules;
+use super::sheets::{Ink, Sheet};
+use super::ui::OrganizerAction;
 use super::{
     organize_sites, pay_cuts, strike_fund, strike_sites, OrganizerClient, OrganizerInspector,
 };
 use crate::human_numbers;
-use crate::navigation::{Navigation, Workspace};
 use crate::observer::ObserverSession;
-use crate::observer_io::ObserverSet;
-use crate::observer_theme as theme;
-use crate::observer_ui::ObserverFontRole;
-use crate::tooltip;
-use babylon_interface::kit::{TooltipBodyRequested, TooltipSystems};
-use babylon_interface::theme::{CardStock, Glyph, InterfaceFonts, Theme};
+use babylon_interface::theme::{CardStock, Glyph};
 use babylon_persistence::runtime_session::{
     OrganizerView, PaidStriker, PeopleThere, StrikeEnd, Walkout, WorkplaceWalkout,
 };
 use babylon_practice_contract::{OrganizationContract, OrganizerStrikeTerms};
-use bevy::asset::io::embedded::EmbeddedAssetRegistry;
-use bevy::prelude::*;
 use std::collections::BTreeMap;
-use std::path::Path;
-use uuid::Uuid;
 
 /// The title of the page, and the label of the board's control that reopens it.
 pub(super) const TITLE: &str = "How the strike ended";
@@ -38,9 +28,7 @@ pub(super) const TITLE: &str = "How the strike ended";
 pub(super) const QUESTION: &str =
     "What did the strike bring us, what did it cost, and what comes next?";
 
-const RULE: &str = "strike-over/rule/";
-
-const RULES: &Rules = &[
+pub(super) const RULES: &Rules = &[
     (
         "Why an employer gives in",
         &["The employer gives in once strikes there have cost them more within a year than the raise would cost them in a year."],
@@ -147,12 +135,6 @@ fn result(view: &OrganizerView, over: Over<'_>) -> String {
         End::WentBack => format!("The strike at {place} ended without a raise."),
         End::CalledOff => format!("We called off the strike at {place}, without a raise."),
     }
-}
-
-/// The result, for the advice of the period in which it is news.
-pub(super) fn news(client: &OrganizerClient, session: &ObserverSession) -> Option<String> {
-    let view = strike_fund::live_view(client, session)?;
-    Some(result(view, over(view, &client.walkouts)?))
 }
 
 /// What the message line says when the end of a strike pauses play.
@@ -401,35 +383,20 @@ fn who_walked(over: Over<'_>, paid: &[PaidStriker]) -> Option<String> {
     Some(format!("Among those who walked out: {names}."))
 }
 
-/// What the page shows.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct Shown {
-    lead: String,
-    won: bool,
-    /// Who walked out, under the picture.
-    names: Option<String>,
-    cards: Vec<Sheet>,
-}
-
-#[cfg(test)]
-impl Shown {
-    /// Every word of the page, a card to a line.
-    pub(super) fn words(&self) -> String {
-        let mut words = vec![self.lead.clone()];
-        words.extend(self.names.clone());
-        words.extend(self.cards.iter().map(Sheet::words));
-        words.join("\n")
-    }
-}
-
 /// What the page shows of the live period, or `None` where no strike ended.
 pub(super) fn shown(client: &OrganizerClient, session: &ObserverSession) -> Option<Shown> {
     let view = strike_fund::live_view(client, session)?;
     let over = over(view, &client.walkouts)?;
     Some(Shown {
+        question: QUESTION,
         lead: result(view, over),
-        won: matches!(over.end, End::Won(_)),
-        names: who_walked(over, &client.paid_strikers),
+        picture: if matches!(over.end, End::Won(_)) {
+            Picture::StrikeWon
+        } else {
+            Picture::StrikeLost
+        },
+        under: who_walked(over, &client.paid_strikers),
+        seats: Vec::new(),
         cards: vec![
             brought(view, over, &client.people_there),
             went(view, over),
@@ -475,162 +442,3 @@ pub(super) fn reading(client: &OrganizerClient, session: &ObserverSession) -> St
 
 /// What the page says where no strike ended in the live period.
 const NONE: &str = "No strike of ours ended this period.";
-
-/// The period whose page has opened, so a page the player closes stays closed and the police's notice waits for it.
-#[derive(Default, Resource)]
-pub(super) struct Opened(Option<(Uuid, u64)>);
-
-impl Opened {
-    /// Whether the page of the live period is still to be read: every other notice waits behind it.
-    pub(super) fn is_due(&self, client: &OrganizerClient, session: &ObserverSession) -> bool {
-        self.0 != Some(key(session)) && has_entry(client, session)
-    }
-}
-
-fn key(session: &ObserverSession) -> (Uuid, u64) {
-    (*session.campaign.as_uuid(), session.durable_tick)
-}
-
-/// Opens the page once for a live period in which a strike ended, through the board's own action.
-pub(super) fn open_when_over(
-    client: Res<OrganizerClient>,
-    session: Res<ObserverSession>,
-    position: Navigation,
-    mut opened: ResMut<Opened>,
-    mut actions: MessageWriter<OrganizerAction>,
-) {
-    if !opened.is_due(&client, &session) {
-        return;
-    }
-    if position.inspector() == OrganizerInspector::StrikeOver {
-        opened.0 = Some(key(&session));
-    } else if position.world_live()
-        && !position.touring()
-        && position.workspace() == Some(Workspace::Organizer)
-        && position.inspector() == OrganizerInspector::Closed
-    {
-        actions.write(OrganizerAction::Inspect(OrganizerInspector::StrikeOver));
-    }
-}
-
-/// The page, laid again when what it shows changes.
-#[derive(Component, Default)]
-pub(super) struct Head {
-    laid: Option<Shown>,
-}
-
-/// The two pictures, one over the other: a crowd in the street for a win, and people going back through the gate for a
-/// loss. `design/bevy-assets/cards/make_cards.py` cuts them.
-#[derive(Default, Resource)]
-struct Pictures(Handle<Image>);
-
-const PICTURES: &[u8] = include_bytes!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../../assets/cards/strikes.png"
-));
-const PICTURE: Vec2 = Vec2::new(1410.0, 300.0);
-
-fn load_pictures(app: &mut App) {
-    let registry = app
-        .world()
-        .get_resource::<EmbeddedAssetRegistry>()
-        .filter(|_| app.world().contains_resource::<Assets<Image>>());
-    if let Some(registry) = registry {
-        let name = Path::new("cards/strikes.png");
-        registry.insert_asset(name.to_path_buf(), name, PICTURES);
-        let pictures = app
-            .world()
-            .resource::<AssetServer>()
-            .load("embedded://cards/strikes.png");
-        app.insert_resource(Pictures(pictures));
-    } else {
-        app.init_resource::<Pictures>();
-    }
-}
-
-/// The part of the sheet that shows this end.
-const fn cut(won: bool) -> Rect {
-    let top = if won { 0.0 } else { PICTURE.y };
-    Rect {
-        min: Vec2::new(0.0, top),
-        max: Vec2::new(PICTURE.x, top + PICTURE.y),
-    }
-}
-
-/// Spawns the empty page above the reading, once.
-pub(super) fn spawn(body: &mut ChildSpawnerCommands) {
-    body.spawn((
-        ui::column(),
-        DetailControls(OrganizerInspector::StrikeOver),
-        Head::default(),
-    ));
-}
-
-fn lay(
-    client: Res<OrganizerClient>,
-    session: Res<ObserverSession>,
-    pictures: Res<Pictures>,
-    mut heads: Query<(Entity, &mut Head)>,
-    mut commands: Commands,
-) {
-    if heads.is_empty() || !(client.is_changed() || session.is_changed()) {
-        return;
-    }
-    let shown = shown(&client, &session);
-    for (entity, mut head) in &mut heads {
-        if head.laid == shown {
-            continue;
-        }
-        head.laid.clone_from(&shown);
-        commands
-            .entity(entity)
-            .despawn_related::<Children>()
-            .with_children(|head| {
-                if let Some(shown) = &shown {
-                    lay_head(head, shown, &pictures);
-                }
-            });
-    }
-}
-
-fn lay_head(head: &mut ChildSpawnerCommands, shown: &Shown, pictures: &Pictures) {
-    head.spawn(ui::text(QUESTION, 14.0, theme::GRAY));
-    head.spawn(ui::text(&shown.lead, 25.0, theme::PAPER))
-        .insert(ObserverFontRole::Display);
-    let mut across = ui::row();
-    across.width = percent(100);
-    across.aspect_ratio = Some(PICTURE.x / PICTURE.y);
-    let mut picture = ImageNode::new(pictures.0.clone());
-    picture.rect = Some(cut(shown.won));
-    head.spawn((across, picture));
-    if let Some(names) = &shown.names {
-        head.spawn(ui::text(names, 17.0, theme::PAPER));
-    }
-    sheets::lay(head, FOUR_IN_A_ROW, &shown.cards);
-    rule_boxes::headings(head, RULE, RULES);
-}
-
-fn fill_bodies(
-    mut commands: Commands,
-    mut requests: MessageReader<TooltipBodyRequested>,
-    theme: Res<Theme>,
-    fonts: Res<InterfaceFonts>,
-) {
-    for request in requests.read() {
-        if let Some(composed) = rule_boxes::told(&request.key, RULE, RULES) {
-            tooltip::spawn_body(&mut commands, *theme, &fonts, request.body, &composed);
-        }
-    }
-}
-
-pub(super) fn install(app: &mut App) {
-    load_pictures(app);
-    app.init_resource::<Opened>()
-        .add_systems(Update, lay.in_set(ObserverSet::Paint));
-}
-
-/// Fills the boxes, where the client shows any.
-pub(super) fn install_tips(app: &mut App) {
-    tooltip::install(app);
-    app.add_systems(Update, fill_bodies.after(TooltipSystems::Step));
-}

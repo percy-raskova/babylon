@@ -86,6 +86,15 @@ def strikes() -> Image.Image:
     return sheet.quantize(palette=inks(), dither=Image.Dither.NONE)
 
 
+def votes() -> Image.Image:
+    """The ends of a count and of a bill, one under the other."""
+    width, height = card_prints.VOTE
+    sheet = Image.new("RGB", (width, height * len(card_prints.VOTES)))
+    for at, name in enumerate(card_prints.VOTES):
+        sheet.paste(card_prints.vote_print(name), (0, at * height))
+    return sheet.quantize(palette=inks(), dither=Image.Dither.NONE)
+
+
 def glyphs() -> Image.Image:
     png = subprocess.run(  # noqa: S603
         ["rsvg-convert", "--width", "576", "--height", "480"],  # noqa: S607
@@ -100,6 +109,7 @@ MADE_FROM = {
     "glyphs.png": "design/bevy-assets/cards/card_glyphs.py",
     "prints.png": "design/bevy-assets/cards/card_prints.py",
     "strikes.png": "design/bevy-assets/cards/card_prints.py",
+    "votes.png": "design/bevy-assets/cards/card_prints.py",
 }
 
 
@@ -142,6 +152,14 @@ def record() -> str:
             f"place = {at}",
             f'cut_from = "assets/visual/{card_prints.STRIKES[name][0]}"',
         ]
+    for at, name in enumerate(card_prints.VOTES):
+        lines += [
+            "",
+            "[[vote]]",
+            f'ended = "{name}"',
+            f"place = {at}",
+            f'cut_from = "assets/visual/{card_prints.VOTES[name][0]}"',
+        ]
     return "\n".join(lines) + "\n"
 
 
@@ -151,6 +169,7 @@ def main() -> None:
     write(atlas, "glyphs.png", 16)
     prints().save(RUNTIME / "prints.png", optimize=True)
     strikes().save(RUNTIME / "strikes.png", optimize=True)
+    votes().save(RUNTIME / "votes.png", optimize=True)
     bodies = {
         "handbill": card_sheets.handbill(),
         "form": card_sheets.form(),

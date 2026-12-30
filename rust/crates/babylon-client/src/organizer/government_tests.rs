@@ -278,7 +278,7 @@ fn the_card_of_a_bill_says_before_the_hours_are_spent_whether_it_can_pass() {
             to_override: 10,
         })
     };
-    assert!(card(1).contains("We hold 1 of the 8 votes it needs, so it fails"));
+    assert!(card(1).contains("It needs 8 and we hold 1, so it fails"));
     assert!(card(7).contains("so it fails"));
     assert!(card(8).contains("so it passes, but beating the Executive's veto takes 10"));
     assert!(card(9).contains("so it passes, but"));
@@ -361,7 +361,7 @@ fn the_home_panel_says_what_our_campaign_needs_and_what_our_seat_is_good_for() {
     assert_eq!(leads, Leads::Government);
     assert_eq!(
         words,
-        "We hold seat 1 on the county commission, and the county's books are open to us. A bill of ours has 1 of the 8 votes it needs."
+        "We hold seat 1 on the county commission, and the county's books are open to us. A bill needs 8 votes, and ours has 1."
     );
     let (words, _) = said(&governed(true), None, vec![1, 4, 9], live).expect("seated");
     assert!(words.starts_with("We hold seats 1, 4 and 9 on"), "{words}");

@@ -208,7 +208,7 @@ fn named_row(page: &CountyGovernmentPage, id: LawRowId) -> String {
     )
 }
 
-fn status_words(page: &CountyGovernmentPage, line: &LawLine) -> String {
+pub(super) fn status_words(page: &CountyGovernmentPage, line: &LawLine) -> String {
     match line.status {
         None => "its term has ended".into(),
         Some(LawStatus::Pending) => format!(
@@ -639,7 +639,7 @@ pub(super) fn our_bill_on_the_card(votes: BillVotes) -> String {
     } else {
         "enough to beat the Executive's veto too".into()
     };
-    format!("The commission votes on it the period after. We hold {ours} of the {to_pass} votes it needs, {end}.")
+    format!("The commission votes on it the period after. It needs {to_pass} and we hold {ours}, {end}.")
 }
 
 /// Why a bill did not become law: the ayes it lacked, and why the incumbents voted against it.

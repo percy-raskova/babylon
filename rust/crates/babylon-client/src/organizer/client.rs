@@ -967,7 +967,7 @@ impl OrganizerClient {
         } else if count_news {
             // A count that is news is the notice the organizer reads next (design G.3).
             session.pause_playback();
-            self.message = super::election_notice::pause_message(session.durable_tick);
+            self.message = super::election_notice::pause_message(self.government.as_ref());
         } else if let Some(hearing_notice) = hearing_notice {
             session.pause_playback();
             self.message = hearing_notice;
@@ -981,11 +981,14 @@ impl OrganizerClient {
         Ok(StatusDisposition::Installed)
     }
 
-    /// How a strike ended, where the snapshot is the first of the live period in which we learn it.
+    /// How a strike ended or the commission voted on our bill, where the snapshot is the first of the live period in which we learn it.
     fn strike_end(&self, snapshot: &OrganizerSnapshot, context: &StatusContext) -> Option<String> {
         let last = self.view.as_ref().map(|view| view.period);
         (context.observation.tick == context.durable_tick && last != Some(snapshot.view.period))
-            .then(|| super::strike_over::pause_message(&snapshot.view, &snapshot.walkouts))
+            .then(|| {
+                super::strike_over::pause_message(&snapshot.view, &snapshot.walkouts)
+                    .or_else(|| super::county_vote::pause_message(snapshot.government.as_ref()))
+            })
             .flatten()
     }
 
@@ -1280,7 +1283,7 @@ impl Plugin for OrganizerPlugin {
         super::meeting_cards::install_tips(app);
         super::campaign_cards::install_tips(app);
         super::fund_cards::install_tips(app);
-        super::strike_over::install_tips(app);
+        super::ending::install_tips(app);
         super::abroad_cards::install_tips(app);
         super::contact_tips::install(app);
         super::doctrine_tips::install(app);

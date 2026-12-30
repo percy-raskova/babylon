@@ -272,7 +272,8 @@ pub(super) fn left_out(there: &PeopleThere) -> String {
     }
 }
 
-/// Meetings cover the last year. The people won are those who still qualify at the close.
+/// Meetings cover the last year. The people won are those who still qualify at the close. They "come over", as the
+/// board's rules say, because the households that joined us are counted apart.
 pub(super) fn met(there: &PeopleThere) -> Option<String> {
     let count = human_numbers::grouped;
     let mut lines = Vec::new();
@@ -284,11 +285,14 @@ pub(super) fn met(there: &PeopleThere) -> Option<String> {
         ));
     }
     if there.came_over > 0 || (there.met > 0 && there.left_out > 0) {
-        let verb = if there.came_over == 1 { "is" } else { "are" };
-        lines.push(format!(
-            "{} of the people left out {verb} with us now.",
-            count(there.came_over.into())
-        ));
+        lines.push(match there.came_over {
+            0 => "None of the people left out has come over yet.".into(),
+            1 => "1 of the people left out has come over.".into(),
+            many => format!(
+                "{} of the people left out have come over.",
+                count(many.into())
+            ),
+        });
     }
     (!lines.is_empty()).then(|| lines.join(" "))
 }

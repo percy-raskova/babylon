@@ -258,6 +258,9 @@ pub enum OrganizerInspector {
     /// The county's government: who holds the county, what law is in force over us, and what our
     /// seats can do; the controls that move a bill (ADR364, design G.3).
     Government,
+    /// How the commission voted on our bill, in the period of the vote: whether it is law, for whom, and who voted
+    /// which way (ADR364).
+    CountyVote,
     /// The notice of a count that is news: what it said, and why, row by row (ADR364, design G.3).
     Election,
     /// The regions abroad: what each sends the country, which are cut off, and what the loss does at home

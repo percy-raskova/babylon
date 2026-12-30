@@ -5,8 +5,8 @@
 //! who was taken, for how long, and whose contacts went cold and until when. It reads only the
 //! committed organizer view of the live period, and it gives no sign of whom City PD watches:
 //! the view carries none.
+use super::ending::Opened;
 use super::meeting;
-use super::strike_over::Opened as StrikeOverOpened;
 use super::ui::OrganizerAction;
 use super::{OrganizerClient, OrganizerInspector};
 use crate::human_numbers;
@@ -242,12 +242,12 @@ pub(super) fn open_when_detained(
     client: Res<OrganizerClient>,
     session: Res<ObserverSession>,
     position: Navigation,
-    strike: Res<StrikeOverOpened>,
+    decided: Res<Opened>,
     mut opened_for: Local<Option<(Uuid, u64)>>,
     mut actions: MessageWriter<OrganizerAction>,
 ) {
-    // The end of a strike is read before what the police did in the same turn.
-    if strike.is_due(&client, &session) {
+    // What was won or lost is read before what the police did in the same turn.
+    if decided.is_due(&client, &session) {
         return;
     }
     let Some(notice) = meeting::notice(&client, &session) else {

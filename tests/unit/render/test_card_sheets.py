@@ -50,3 +50,11 @@ def test_the_picture_of_each_end_of_a_strike_is_cut_from_art_whose_origin_is_rec
     assert [end["ended"] for end in _RECORD["strike"]] == ["won", "lost"]
     for end in _RECORD["strike"]:
         assert recorded[end["cut_from"]] == _RECORD["license"], end["ended"]
+
+
+def test_the_picture_of_each_end_of_a_vote_is_cut_from_art_whose_origin_is_recorded() -> None:
+    recorded = {asset["runtime"]: asset["license"] for asset in _ART["asset"]}
+    ends = ["seats-won", "seats-lost", "bill-won", "bill-lost"]
+    assert [end["ended"] for end in _RECORD["vote"]] == ends
+    for end in _RECORD["vote"]:
+        assert recorded[end["cut_from"]] == _RECORD["license"], end["ended"]

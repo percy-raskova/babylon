@@ -178,6 +178,7 @@ mod tests {
             at_doors,
             at_prison: None,
             on_common_land: false,
+            standing: false,
         }
     }
 

@@ -75,6 +75,7 @@ pub(crate) fn close(
     let mut results = Vec::with_capacity(life.positions.len());
     let mut jail = Vec::with_capacity(jailed.len());
     let mut waiting = jailed.iter().peekable();
+    let (common, own) = (life.rates, &life.own_rates);
     for p in &mut life.positions {
         let index = cohorts
             .binary_search_by_key(&p.principal_id, |r| r.principal_id)
@@ -83,7 +84,8 @@ pub(crate) fn close(
         if c.persons != p.ages.persons()? {
             return Err(INVALID);
         }
-        let mut row = p.next(life.rates, state.period, c.households)?;
+        let rates = own.get(&p.principal_id).copied().unwrap_or(common);
+        let mut row = p.next(rates, state.period, c.households)?;
         if let Some(moved) = waiting.next_if(|moved| moved.principal_id == p.principal_id) {
             jail.push(move_jailed(p, &mut row, moved)?);
         }
@@ -94,6 +96,7 @@ pub(crate) fn close(
     if waiting.next().is_some() {
         return Err(INVALID);
     }
+    life.workforce.follow(&mut results)?;
     if let Some(periods) = life.purchase_buffer_periods {
         rebase_purchases(catalog, recurring, life, periods)?;
     }

@@ -37,12 +37,14 @@ mod household_time;
 pub use household_lifecycle::{
     jail_rows, reconcile_resident_workforce, HouseholdLifecycleBook, HouseholdLifecyclePosition,
     HouseholdLifecycleRates, HouseholdLifecycleReceipt, JailedHousehold, ResidentAges,
-    ResidentWorkforceAttrition,
+    ResidentWorkforceAttrition, Workforce, WorkforceAccount, WorkforceShare,
 };
 mod housing;
 pub use housing::{
-    apportion_homes, HomesBook, HomesGroup, HomesLandlord, HomesTenancy, HomesTerms,
-    HousingPayment, HousingPaymentKind, StrikeEnd,
+    apportion_homes, HomeLoanTerms, HomeLoans, HomeOwners, HomeStake, HomesAfterTerms, HomesBook,
+    HomesDoor, HomesDoorAt, HomesGroup, HomesLandlord, HomesTenancy, HomesTerms, HomesWaiting,
+    HousingPayment, HousingPaymentKind, LandlordDecided, StrikeEnd, LATE_STEPS, REDEEM_STEPS,
+    SAVE_STEPS, SPREAD_AT, WAIT_STEPS,
 };
 mod inventory;
 mod maintenance;

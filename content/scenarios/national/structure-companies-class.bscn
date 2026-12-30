@@ -1,6 +1,6 @@
 (scenario economy/national-world
-  (defvocabulary NodeType (TERRITORY BUSINESS HOUSEHOLD SOCIAL_CLASS ORGANIZATION PARTICIPANT_BODY CLASS_BODY REGION COUNTRY LANDLORD HOUSING_COURT LAND PRISON NATION_BODY SETTLER_PROGRAM OWNERS_COUNCIL STREET))
-  (defvocabulary HyperedgeType (ORGANIZATION_BODY COALITION WORKFORCE OWNERS CLASS TENANCY HOLDERS MORTGAGE HOLDING STRIKE NATION STREET_TRADE))
+  (defvocabulary NodeType (TERRITORY BUSINESS HOUSEHOLD SOCIAL_CLASS ORGANIZATION PARTICIPANT_BODY CLASS_BODY REGION COUNTRY LANDLORD HOUSING_COURT LAND PRISON NATION_BODY SETTLER_PROGRAM OWNERS_COUNCIL STREET HOME_MARKET))
+  (defvocabulary HyperedgeType (ORGANIZATION_BODY COALITION WORKFORCE OWNERS CLASS TENANCY HOLDERS MORTGAGE HOLDING STRIKE NATION STREET_TRADE HOME_LOAN))
   (defvocabulary EdgeType (CONTACT HOLDS ORGANIZES))
   ; The most organizations, and ties of each kind, that a campaign may hold as its rules found locals: room for one
   ; at every workplace of the county where people can organize. No rule makes a workplace or a contact; their
@@ -83,8 +83,8 @@
   (deffield class-body/imperial-rent real extensive)
   ; What the households whose persons stand in the class weighed this period, as the class
   ; orientation compares them (ADR366): each household's figures whole, summed over the class's
-  ; households, in micro-units. Going along keeps the rent share, the social wage and the part of a
-  ; won raise beyond the rent share; the movement offers its strike pay after repression, and the
+  ; households, in micro-units. Going along keeps the rent share, the social wage, what owning a home pays (home-share, ADR435) and the
+  ; part of a won raise beyond the rent share; the movement offers its strike pay after repression, and the
   ; comforts a household keeps. won-raise is the raise a won strike brought, whole; its part
   ; already in the rent share (won-raise-in-rent) is paid out of imperial rent. Written by
   ; class/orientation from the first period on; the opening seeds none.
@@ -94,6 +94,7 @@
   (deffield class-body/won-raise-in-rent currency extensive)
   (deffield class-body/comforts currency extensive)
   (deffield class-body/strike-pay currency extensive)
+  (deffield class-body/home-share currency extensive)
   ; The movement as the period opened, the same on every body: 0 no organization, 1 its provision
   ; not yet proven, 2 proven; O, the hours its members gave, and R, the paid hours spent against
   ; it, both last period.
@@ -106,6 +107,7 @@
   (deffield class-body/won-raise-before currency extensive)
   (deffield class-body/comforts-before currency extensive)
   (deffield class-body/strike-pay-before currency extensive)
+  (deffield class-body/home-share-before currency extensive)
   (deffield class-body/movement-hours-before real extensive)
   (deffield class-body/repression-hours-before real extensive)
   ; A region abroad and the goods its labour sends the country (ADR392). Its code is its place in the order

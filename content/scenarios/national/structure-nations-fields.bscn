@@ -45,6 +45,18 @@
   ; reading, dealt over the nations of each group, so that the nations' add up to the class's.
   (deffield nation-body/lumpen int extensive)
   (deffield nation/lumpen int extensive :member NodeType/HOUSEHOLD)
+  ; Its households by the home they have (ADR436): how many of ten thousand own as the game opens, which the opening
+  ; alone reads, then those that own, that rent and that have none of their own as the period closed, and those the
+  ; court's officers put out in it. The nations' counts add up to the county's own book of homes.
+  (deffield nation-body/owns-at-first-bps int intensive)
+  (deffield nation-body/owns int extensive)
+  (deffield nation-body/rents int extensive)
+  (deffield nation-body/without-a-home int extensive)
+  (deffield nation-body/put-out int extensive)
+  (deffield nation/owns int extensive :member NodeType/HOUSEHOLD)
+  (deffield nation/rents int extensive :member NodeType/HOUSEHOLD)
+  (deffield nation/without-a-home int extensive :member NodeType/HOUSEHOLD)
+  (deffield nation/put-out int extensive :member NodeType/HOUSEHOLD)
   ; The settler program (R2 of ADR367), a public program with a public record: the part of the relief owed to
   ; oppressed nations that it takes, how far that part moves in a period, the classes' imperial rent now, the most
   ; they drew in the last open period of a region that has broken away (0 while none has), since when the program has

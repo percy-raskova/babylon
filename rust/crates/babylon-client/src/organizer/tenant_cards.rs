@@ -10,7 +10,9 @@ use super::rule_boxes::{self, Rules};
 use super::sheets::{self, Ink, Sheet, FOUR_IN_A_ROW};
 use super::tenants;
 use super::ui::{self, DetailControls, OrganizerAction};
-use super::{presentation, strike_fund, OrganizerClient, OrganizerInspector};
+use super::{
+    owners, presentation, strike_fund, without_homes, OrganizerClient, OrganizerInspector,
+};
 use crate::human_numbers;
 use crate::observer::ObserverSession;
 use crate::observer_io::ObserverSet;
@@ -33,7 +35,7 @@ const RULES: &Rules = &[
         "How a rent strike wins",
         &[
             "The homes in the tenants' committee put their rent aside instead of paying it.",
-            "A landlord keeps some money in hand and pays its lender out of the rent. Once it can't, it gives way and cuts the rent.",
+            "A landlord keeps some money in hand and pays its lender out of the rent. Once it can't, it gives way: it cuts the rent, and from then on it rents to people with an eviction on record.",
             "One that owes nobody can wait for the court, which in the end orders the rent paid over.",
         ],
     ),
@@ -42,6 +44,21 @@ const RULES: &Rules = &[
         &[
             "Each period the game plays a strike out for every landlord, by the rules that decide a real one and with the money the landlord has then.",
             "The count is the fewest homes that win. It says how things stand now, and it moves as homes fill and empty.",
+        ],
+    ),
+    (
+        "How an owner loses a home",
+        &[
+            "An owner with a loan has four or five periods after a missed payment, a notice, and then the sale.",
+            "After it they have six months or a year to buy the home back before the officers come.",
+        ],
+    ),
+    (
+        "How people find a home again",
+        &[
+            "Whoever is put out finds money again, saves two periods' rent and then looks for a home. Until then each household loses hours it has for nothing else.",
+            "Landlords read an eviction off the record for seven years, and many rent to nobody who has one.",
+            "The count opens with everyone found without a home. Only evictions and foreclosures add to it here, so it falls at first.",
         ],
     ),
 ];
@@ -104,7 +121,7 @@ fn strike(row: &OrganizerLandlord) -> Option<(Glyph, String)> {
         return Some(match end {
             OrganizerRentStrikeEnd::Won => (
                 Glyph::Flag,
-                "The tenants won. The landlord gave way and cut the rent.".into(),
+                "The tenants won. The landlord gave way, cut the rent and rents to anyone.".into(),
             ),
             OrganizerRentStrikeEnd::Lost => (
                 Glyph::Scroll,
@@ -164,6 +181,15 @@ fn lines(row: &OrganizerLandlord) -> Vec<(Glyph, String)> {
         },
     ));
     lines.push((Glyph::Door, behind(row, "It")));
+    if row.closed_to_a_record > 0 {
+        lines.push((
+            Glyph::Lock,
+            format!(
+                "It lets {} to nobody with an eviction on record.",
+                tenants::homes(row.closed_to_a_record)
+            ),
+        ));
+    }
     lines
 }
 
@@ -206,7 +232,22 @@ fn behind(row: &OrganizerLandlord, who: &str) -> String {
             tenants::households(row.evicted)
         );
     }
+    if row.stopped > 0 {
+        let _ = write!(
+            words,
+            " People stood at the doors, and they left {} alone.",
+            tenants::homes(row.stopped)
+        );
+    }
     words
+}
+
+/// The act that stands at the doors the court's officers come to.
+fn doors(view: &OrganizerView, landlord: u64) -> (String, OrganizerChoice) {
+    (
+        format!("Stand at the doors · {} hours", view.contact_hours),
+        OrganizerChoice::StandAtDoors { at: landlord },
+    )
 }
 
 /// One landlord: what is known of it, and what we can do at its homes now.
@@ -247,6 +288,7 @@ fn card(
             "End the rent strike".to_owned(),
             OrganizerChoice::EndRentStrike { landlord: id },
         ),
+        doors(view, id),
     ] {
         if called && matches!(choice, OrganizerChoice::CallRentStrike { .. }) {
             continue;
@@ -298,6 +340,10 @@ fn rest(view: &OrganizerView) -> Vec<Sheet> {
             let row = tenants::known(view, landlord.landlord)?;
             let mut card = Sheet::named(CardStock::Bill, &landlord.label);
             card.lines = vec![let_at(row, "their"), (Glyph::Door, behind(row, "They"))];
+            let (label, choice) = doors(view, landlord.landlord);
+            if tenants::refusal(view, choice).is_none() {
+                card.acts.push((label, OrganizerAction::Choose(choice)));
+            }
             Some(card)
         }))
         .collect()
@@ -320,6 +366,8 @@ pub(super) fn shown_of(client: &OrganizerClient, session: &ObserverSession) -> O
         cards: landlords
             .into_iter()
             .map(|(landlord, row)| card(view, landlord, row))
+            .chain(owners::card(view))
+            .chain(without_homes::card(view))
             .collect(),
         rest: rest(view),
     })

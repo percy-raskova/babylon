@@ -20,3 +20,5 @@ mod landlords;
 mod region;
 #[path = "small_country/strikes.rs"]
 mod strikes;
+#[path = "small_country/workforce.rs"]
+mod workforce;

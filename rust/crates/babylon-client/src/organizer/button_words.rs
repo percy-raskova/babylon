@@ -72,6 +72,9 @@ const fn order(choice: OrganizerChoice) -> &'static [&'static str] {
         OrganizerChoice::MeetTenants { .. } => &["Meet"],
         OrganizerChoice::CallRentStrike { .. } => &["Call a rent strike"],
         OrganizerChoice::EndRentStrike { .. } => &["End the rent strike"],
+        OrganizerChoice::MeetOwners { .. } => &["Meet owners", "Meet the owners"],
+        OrganizerChoice::StandAtDoors { .. } => &["Stand at the doors"],
+        OrganizerChoice::TakeIn => &["Take in", "Take people in"],
         OrganizerChoice::Engage(_) => &["Meet the State", "Engage"],
     }
 }
@@ -143,6 +146,9 @@ fn acts() -> Vec<OrganizerChoice> {
         OrganizerChoice::MeetTenants { landlord: 1 },
         OrganizerChoice::CallRentStrike { landlord: 1 },
         OrganizerChoice::EndRentStrike { landlord: 1 },
+        OrganizerChoice::MeetOwners { lender: 1 },
+        OrganizerChoice::StandAtDoors { at: 1 },
+        OrganizerChoice::TakeIn,
     ];
     acts.extend([1, 4, 8].map(|asked_steps| OrganizerChoice::CallStrike {
         asked_steps,

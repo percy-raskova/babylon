@@ -34,6 +34,19 @@ pub struct NationRow {
     pub taken_micros: i64,
     pub paid_micros: i64,
     pub work: NationWorkRow,
+    pub homes: NationHomesRow,
+}
+
+/// A nation's households by the home they have (ADR436).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NationHomesRow {
+    pub owns: u64,
+    pub rents: u64,
+    /// Those with no home of their own.
+    pub without: u64,
+    /// Those whom the court's officers put out in the closed period.
+    pub put_out: u64,
 }
 
 /// A nation's people in the county's labor force, and how often employers call them back and let them go (ADR482).
@@ -130,8 +143,16 @@ fn nation(
         called_with_record_bps: read(called_with_record)?,
         let_go_bps: read(let_go)?,
     };
+    let [owns, rents, without, put_out] = nations::BODY_HOMES;
+    let homes = NationHomesRow {
+        owns: read(owns)?,
+        rents: read(rents)?,
+        without: read(without)?,
+        put_out: read(put_out)?,
+    };
     Ok(NationRow {
         work,
+        homes,
         key: key.to_owned(),
         oppressed: read(nations::OPPRESSED)? > 0,
         settler: read(nations::SETTLER)? > 0,

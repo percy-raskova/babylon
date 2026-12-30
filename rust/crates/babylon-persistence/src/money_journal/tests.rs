@@ -52,7 +52,10 @@ fn next_cash_purpose(purpose: CashTransferPurpose) -> Option<CashTransferPurpose
         C::MortgagePayment => C::RentTake,
         C::RentTake => C::StreetSale,
         C::StreetSale => C::Theft,
-        C::Theft => return None,
+        C::Theft => C::HomeLoanInterest,
+        C::HomeLoanInterest => C::HomeLoanPrincipal,
+        C::HomeLoanPrincipal => C::HomePurchase,
+        C::HomePurchase => return None,
     })
 }
 fn every_cash_purpose() -> Vec<CashTransferPurpose> {
@@ -130,7 +133,7 @@ fn purpose_and_namespace_transfers() -> Vec<MoneyTransferReceipt> {
 fn every_purpose_and_location_namespace_preserves_source_identity_and_amount() {
     let source = purpose_and_namespace_transfers();
     let rows = model::movements(&source).expect("balanced exact transfers derive facts");
-    assert_eq!(rows.len(), 33, "every source movement has one journal row");
+    assert_eq!(rows.len(), 36, "every source movement has one journal row");
     assert_eq!(
         rows[0].purpose,
         MoneyPurpose::PurchaseReservation,
@@ -246,7 +249,7 @@ fn the_stored_journal_admits_every_purpose_the_journal_writes() {
         .filter_map(|row| row.reference.as_ref())
         .map(|reference| reference.kind.as_str())
         .collect();
-    assert_eq!((purposes.len(), cash.len(), references.len()), (27, 21, 4));
+    assert_eq!((purposes.len(), cash.len(), references.len()), (30, 24, 4));
 
     let values = between(
         CURRENT_SCHEMA_SQL,

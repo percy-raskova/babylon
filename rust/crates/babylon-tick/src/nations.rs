@@ -13,12 +13,13 @@
 //! those hours are, and how much the program takes, is decided by rules in BSL
 //! (`content/scenarios/national/nations.bsl`). A graph with no `NATION` hyperedge reads and writes nothing.
 
-use crate::class_orientation::OfferMade;
+use crate::class_orientation::{HomeStanding, OfferMade};
 use crate::class_reading;
 use crate::leaning::Part;
 use crate::material_staffing::{
     self, MaterialStaffingError, StaffingComposition, StaffingEffectContext,
 };
+use crate::nation_homes::{self, NationHomes, NationShare};
 use crate::nation_work::{NationChances, Work, WorkBook, Workers};
 use crate::owners_council::{Council, ForcePay};
 use babylon_bsl::causal_contract::{
@@ -111,6 +112,22 @@ pub const MEMBER_WORK: [&str; 5] = [
 /// class reading counts them by household group, and the step deals them over each group's nations.
 pub const BODY_LUMPEN: &str = "nation-body/lumpen";
 pub const MEMBER_LUMPEN: &str = "nation/lumpen";
+/// How many of a nation's households own their home in the county as the game opens, in ten-thousandths (ADR436).
+pub const OWNS_AT_FIRST: &str = "nation-body/owns-at-first-bps";
+/// Its households that own, that rent, that have no home of their own, and that were put out in the period: of the
+/// nation, and of each of its groups.
+pub const BODY_HOMES: [&str; 4] = [
+    "nation-body/owns",
+    "nation-body/rents",
+    "nation-body/without-a-home",
+    "nation-body/put-out",
+];
+pub const MEMBER_HOMES: [&str; 4] = [
+    "nation/owns",
+    "nation/rents",
+    "nation/without-a-home",
+    "nation/put-out",
+];
 pub const MEMBER_MONEY: [&str; 2] = ["nation/taken", "nation/paid"];
 
 /// The part of the relief owed to oppressed nations that the program takes, in basis points: the rule
@@ -195,6 +212,8 @@ struct Member {
     work: [u64; 5],
     /// Those outside work and the search for it whom the labour market shuts out.
     lumpen: u64,
+    /// Its households by the home they have (ADR436).
+    homes: NationHomes,
 }
 
 impl Member {
@@ -338,14 +357,15 @@ pub(crate) fn declared(
 
 fn validate_fields(context: StaffingEffectContext<'_>) -> Result<()> {
     let body = BODY_COUNTS.into_iter().chain(BODY_CHANCES).chain(BODY_WORK);
-    for field in body.chain(PROGRAM_COUNTS).chain([BODY_LUMPEN]) {
+    let homes = BODY_HOMES.into_iter().chain([OWNS_AT_FIRST]);
+    for field in body.chain(PROGRAM_COUNTS).chain([BODY_LUMPEN]).chain(homes) {
         declared(context, field, &BslType::Int, false)?;
     }
     for field in BODY_MONEY.into_iter().chain(PROGRAM_MONEY) {
         declared(context, field, &BslType::Currency, false)?;
     }
     let member = MEMBER_COUNTS.into_iter().chain(MEMBER_WORK);
-    for field in member.chain([MEMBER_LUMPEN]) {
+    for field in member.chain([MEMBER_LUMPEN]).chain(MEMBER_HOMES) {
         declared(context, field, &BslType::Int, true)?;
     }
     for field in MEMBER_MONEY {
@@ -601,6 +621,60 @@ impl Nations {
                     member: member.household,
                 };
                 writes.push(count(at, MEMBER_LUMPEN, member.lumpen)?);
+            }
+        }
+        apply(&writes, graph, context)
+    }
+
+    /// Move each nation's homes through the closed period to what the county's own book of homes closed with, and write
+    /// them (ADR436). Call it after `close`, which counts who is out of work.
+    ///
+    /// # Errors
+    /// `Stored` where the nations hold more households than a group has, or a refused write.
+    pub(crate) fn follow_homes(
+        &mut self,
+        graph: &mut impl GraphSubstrate,
+        context: StaffingEffectContext<'_>,
+        homes: &BTreeMap<FinalDemandPrincipalId, HomeStanding>,
+    ) -> Result<Vec<AuditReceipt>> {
+        for (principal, home) in homes {
+            let mut rows: Vec<&mut Member> = self
+                .bodies
+                .iter_mut()
+                .flat_map(|body| &mut body.members)
+                .filter(|member| member.principal == *principal)
+                .collect();
+            let shares: Vec<_> = rows
+                .iter()
+                .map(|member| {
+                    let [at_work, looking, ..] = member.work;
+                    NationShare {
+                        persons: member.own(),
+                        at_work,
+                        looking,
+                    }
+                })
+                .collect();
+            let mut held: Vec<_> = rows.iter().map(|member| member.homes).collect();
+            nation_homes::close(home, &shares, &mut held);
+            for (member, homes) in rows.iter_mut().zip(held) {
+                member.homes = homes;
+            }
+        }
+        let mut writes = Vec::new();
+        for body in &self.bodies {
+            for (figure, field) in BODY_HOMES.into_iter().enumerate() {
+                let counts = body.members.iter().map(|row| row.homes.counts()[figure]);
+                writes.push(count(WriteTarget::Node(body.node), field, counts.sum())?);
+            }
+            for member in &body.members {
+                let at = WriteTarget::Membership {
+                    hyperedge: body.hyperedge,
+                    member: member.household,
+                };
+                for (field, value) in MEMBER_HOMES.into_iter().zip(member.homes.counts()) {
+                    writes.push(count(at.clone(), field, value)?);
+                }
             }
         }
         apply(&writes, graph, context)
@@ -956,6 +1030,12 @@ fn read_body(
                 paid: 0,
                 work: [0; 5],
                 lumpen: 0,
+                homes: NationHomes {
+                    owns: read(MEMBER_HOMES[0])?,
+                    rents: read(MEMBER_HOMES[1])?,
+                    without: read(MEMBER_HOMES[2])?,
+                    put_out: 0,
+                },
             });
         } else {
             return Err(NationsError::Shape(hyperedge));

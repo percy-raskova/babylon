@@ -200,6 +200,12 @@ lender_periods = 3
 # (2) Realism: a month of one organizer's evenings in a building of 48. (3) Effort: homes that join by what they
 # owe and what they fear come with the tenants' own decision.
 meeting_homes = 12
+# Designed (Amendment AO): a removal has four of the officers' hours, and stops where the people at the door give more;
+# each home of the committee gives two. (1) Gameplay: an organizer alone holds no door, one meeting's committee holds
+# five, and the officers' month of removals is never stopped whole. (2) Realism: a crew of two for two
+# hours, and neighbors for an evening. (3) Effort: officers who come back with police wait for Contact.
+officer_hours = 4
+neighbor_hours = 2
 # Landlords with a name of their own (Designed): each stands for one holding in the streets it is named for.
 landlord = [
     { key = "linwood-avenue", label = "Linwood Avenue Apartments", company = true, mortgaged = true, homes = 48, rent_usd = 780 },
@@ -430,6 +436,66 @@ stolen_pay_source = "Derived: $429 million a year in Michigan (Economic Policy I
 hours_known = 3900000
 hours_known_source = "Derived: the sellers' half of the $41 million a period that people spend on drugs in a county of Wayne's size (RAND, RR3140) and the $6.6 million taken (FBI, 2019), at $7 an hour"
 
+# The homes people own (ADR431).
+[homes.owned]
+# The lenders are many; the organization meets their borrowers and stands at their doors as one.
+lender_label = "Wayne County's home lenders"
+price_usd = 178500
+price_source = "Observed: median value of owner-occupied homes in Wayne County, American Community Survey 2020-2024 (census.gov QuickFacts)"
+payment_usd = 871
+payment_source = "Derived: Wayne's owners pay a median of $1,556 a month with a mortgage and $612 without (American Community Survey 2020-2024, census.gov QuickFacts); the gap of $944, for a four-week period. Tax and insurance are in both and are not billed yet"
+# The better-off half's loans end one after another, from this period to the 312th (24 years), so half of what they borrowed is
+# paid. The lower-paid half's are all young: each owes what its home is worth, as the Director ruled on 2026-11-20
+# ("Yes: owners with no equity"), which 320 payments left at this interest comes to. A household with no one at work opens
+# without a loan: its income in the game is what its needs cost, and could carry none.
+loans = { earning-lower-paid-half = { share_bps = 10000, soonest = 320, latest = 320 }, earning-better-paid-forty = { share_bps = 6806, soonest = 1, latest = 312 }, earning-owner = { share_bps = 6806, soonest = 1, latest = 312 } }
+loans_source = "Observed: 59.5 per cent of Wayne's owners have a mortgage (American Community Survey 2020-2024, as DataUSA reports it; the 2020 census counted 257,235 of 437,227, 58.8 per cent). Designed: which groups carry them"
+# Designed (Amendment AO): 4 per cent a year. (1) Gameplay: interest is most of a new loan's payment and little of an
+# old one's, so what a payment buys changes with the loan's age. (2) Realism: near what the country's outstanding
+# mortgages pay, most of them made before 2022. (3) Effort: a rate that moves comes with banks.
+interest_billionths = 3021534
+term_periods = 390
+late_periods = 5
+redeem_periods = 7
+long_redeem_periods = 13
+mostly_owed_bps = 6667
+law_source = "Observed: more than 120 days late before a lender may start (12 CFR 1024.41), notice for four weeks (MCL 600.3208), six months to buy the home back or a year where two thirds or less of the loan is still owed (MCL 600.3240), taken up to whole periods of 28 days"
+
+# What losing a home does afterwards (ADR432, carrying out the Director's picks of 24 December 2026).
+[homes.without]
+# Designed (Amendment AO): half of every landlord's homes are closed to a household that officers put out of one, for as
+# long as its record lasts. (1) Gameplay: people put out wait, and a won rent strike opens that landlord's homes.
+# (2) Realism: 49 per cent of 54 landlords in one online study refuse anyone with a record; no measured share for large
+# companies was found. (3) Effort: a share by kind of landlord needs that study.
+closed_bps = 4900
+record_periods = 91
+record_source = "Observed: screening companies may report an eviction for seven years (National Consumer Law Center, Salt in the Wound, 2022, on the Fair Credit Reporting Act), 91 periods of 28 days; no Michigan law that seals one was found"
+moves_bps = 2340
+moves_source = "Observed: 23.4 per cent of renters in the Detroit area had moved in within the year (Redfin on the American Community Survey, 2023)"
+shelter_bps = 340
+shelter_source = "Observed: an eviction raised the use of shelters by 3.4 points over the year after it (Collinson and others, on New York and Chicago). Designed: read by the period, of those still without a home, because the wait here is a few periods"
+# Designed, as the Director approved on 2026-11-20 (homes design, "A household without a home"): the hours the engine
+# takes for a person's food that went unmet. They come out of the time its people have left after work.
+hours_lost = 20
+# Designed (Amendment AO): two hours take in one household. (1) Gameplay: the organizer alone takes in one a period, and every
+# two members who give their hour take in one more. (2) Realism: an evening to find a household and move it in;
+# living together costs nothing yet. (3) Effort: a room each member can spare needs each member's own home.
+host_hours = 2
+# Where two periods of rent come to 30, 40, 50, 60, 80, 100 and 150 hundredths of a group's mean money.
+spread_bps = [5, 73, 355, 995, 3218, 5695, 9088]
+spread_source = "Derived: a lognormal spread of 0.35 around the group's mean money, between the narrower spread of pay inside one trade and the wider one of the whole Detroit area (Occupational Employment and Wage Statistics, May 2023). Designed: one spread for every group until each trade has its own"
+# People, whole. They stay with others, in shelters or outside, and are not among the households of the home counts above.
+staying = 16600
+sheltered = 1904
+outside = 224
+# Half of them lost their home to something the game doesn't cause yet, such as jail, illness or a family that breaks up.
+# They find one and nobody takes their place, so the county opens with that many more homes standing empty than the
+# share above: without them its rents rose by a hundredth every period from the first.
+other_causes_bps = 5000
+other_causes_source = "Derived: evictions alone keep between 3,400 and 4,400 of Wayne's households without a home (the paper sketch of the design of 24 December 2026 and the first periods played), of the 7,865 counted"
+groups_bps = { earning-lower-paid-half = 5300, no-earner-nonowner = 4700 }
+count_source = "Observed: 1,904 people in shelters and 224 outside on one night (Detroit, Hamtramck and Highland Park in 2026, the rest of Wayne in 2024; point-in-time counts). Derived: 16,600 people doubled up, the lower of two national rates applied to Wayne; no count of Wayne was found. Observed: 53 per cent of adults in shelters had wages on the books in the year (Meyer and others, Becker Friedman Institute), which sets the split by group"
+
 # The other ways fuel and ore may go (ADR470). The game counts coal, ore, oil and gas as one good, the output of a
 # minute of extraction, which goes as dry bulk. Without this it had only the railways, barges and ore docks: northern
 # Alaska's oil could not leave its county though the reference holds the pipeline to Valdez and the tankers beyond,
@@ -461,6 +527,11 @@ groups_source = "Derived: each nation's persons laid over the household groups b
 called_with_record_bps = 5400
 record_bps = 590
 work_source = "Observed: with a record 15 of 100 applications got a call or an offer and without one 28 of 100, men, both nations together, New York City 2004 (Pager, Western and Sugie 2009): 100 people with a record count as 54. Observed: 8.11 per cent of adults had a felony record in 2010 and 23.42 per cent of Black adults, who were 12.5 per cent of adults (Shannon and others 2017). Derived: 5.9 per cent of everyone else. No count was found for Wayne by nation"
+# Who owns a home as the game opens (ADR436): each nation's own share of the county's households, dealt inside each
+# household group, so a group whose people own more still does. Who is put out afterwards has no figure here: it is who
+# is out of work.
+owns_bps = 6400
+homes_source = "Observed: 64 per cent of 693,446 households in Wayne County own their home (American Community Survey 2023, five-year, B25003). It stands for migrants and for people no nation is named for, whom the Census prints no such count of"
 
 # The council of the oppressed nations' owners, a faction, and the contracts the county buys it off with (ADR484).
 [nations.council]
@@ -482,7 +553,8 @@ oppressed = false
 settler = true
 persons_bps = { no-earner-nonowner = 2453, earning-lower-paid-half = 3854, earning-better-paid-forty = 5156, earning-owner = 6115, no-earner-owner = 6115, collective-residence = 4109 }
 looking_bps = 560
-source = "Observed: 848,912 non-Hispanic white residents (American Community Survey 2024, five-year, B03002). Derived: less the 120,640 of Arab ancestry, whom the Census counts as white (R5 of ADR367). Observed: 5.6 per cent of white people in the labor force were out of work (American Community Survey 2024, five-year, Wayne County)"
+owns_bps = 7700
+source = "Observed: 848,912 non-Hispanic white residents (American Community Survey 2024, five-year, B03002). Derived: less the 120,640 of Arab ancestry, whom the Census counts as white (R5 of ADR367). Observed: 5.6 per cent of white people in the labor force were out of work (American Community Survey 2024, five-year, Wayne County). Observed: 77 per cent of 353,282 white households that are not Hispanic own their home (American Community Survey 2023, five-year, B25003H), Arab households among them"
 
 # New Afrikans, the Black nation.
 [[nations.nation]]
@@ -494,7 +566,8 @@ called_bps = 7400
 let_go_bps = 18000
 looking_bps = 1370
 record_bps = 2342
-source = "Observed: 36.8 per cent of 1,772,259 residents, Black alone (American Community Survey 2024, five-year, S0501). Observed: white applicants got 36 per cent more calls than Black ones with the same papers, 28 pooled field experiments in this country (Quillian and others 2017), so 100 Black applicants count as 74; Black men went from work to looking for work 1.9 times as often as white men in a month and Black women 1.7 times as often as white women, 1994 to 2016 (Cajner, Radler, Ratner and Vidangos, Federal Reserve, 2017), quits included, so 1.8 for both together; 13.7 per cent were out of work (American Community Survey 2024, five-year, Wayne County)"
+owns_bps = 4700
+source = "Observed: 36.8 per cent of 1,772,259 residents, Black alone (American Community Survey 2024, five-year, S0501). Observed: white applicants got 36 per cent more calls than Black ones with the same papers, 28 pooled field experiments in this country (Quillian and others 2017), so 100 Black applicants count as 74; Black men went from work to looking for work 1.9 times as often as white men in a month and Black women 1.7 times as often as white women, 1994 to 2016 (Cajner, Radler, Ratner and Vidangos, Federal Reserve, 2017), quits included, so 1.8 for both together; 13.7 per cent were out of work (American Community Survey 2024, five-year, Wayne County). Observed: 47 per cent of 262,653 Black households own their home (American Community Survey 2023, five-year, B25003B)"
 
 # Chicanos: people of Mexican origin, born here or not.
 [[nations.nation]]
@@ -504,7 +577,8 @@ settler = false
 persons_bps = { no-earner-nonowner = 421, earning-lower-paid-half = 527, earning-better-paid-forty = 491, earning-owner = 335, no-earner-owner = 335, collective-residence = 471 }
 called_bps = 8100
 looking_bps = 770
-source = "Observed: 83,450 residents of Mexican origin (American Community Survey 2024, five-year, B03001). Observed: white applicants got 24 per cent more calls than Latino ones (28 pooled field experiments, Quillian and others 2017), so 100 count as 81; 7.7 per cent of Hispanic people were out of work (American Community Survey 2024, five-year, Wayne County). They also lose their work more often, but schooling explains much of that, so their layoffs are left alone"
+owns_bps = 6300
+source = "Observed: 83,450 residents of Mexican origin (American Community Survey 2024, five-year, B03001). Observed: white applicants got 24 per cent more calls than Latino ones (28 pooled field experiments, Quillian and others 2017), so 100 count as 81; 7.7 per cent of Hispanic people were out of work (American Community Survey 2024, five-year, Wayne County). They also lose their work more often, but schooling explains much of that, so their layoffs are left alone. Observed: 63 per cent of 35,092 Hispanic households own their home (American Community Survey 2023, five-year, B25003I)"
 
 # First Nations.
 [[nations.nation]]
@@ -512,7 +586,8 @@ key = "indigenous"
 oppressed = true
 settler = false
 persons_bps = { no-earner-nonowner = 31, earning-lower-paid-half = 41, earning-better-paid-forty = 21, earning-owner = 15, no-earner-owner = 15, collective-residence = 30 }
-source = "Observed: 0.3 per cent of residents, American Indian and Alaska Native alone (American Community Survey 2024, five-year). The Census count of those out of work here is too rough to use. Observed: 13,516 matched applications found no difference in calls for Indigenous applicants (Button and Walker 2020)"
+owns_bps = 6800
+source = "Observed: 0.3 per cent of residents, American Indian and Alaska Native alone (American Community Survey 2024, five-year). The Census count of those out of work here is too rough to use. Observed: 13,516 matched applications found no difference in calls for Indigenous applicants (Button and Walker 2020). Observed: 68 per cent of 2,258 American Indian and Alaska Native households own their home (American Community Survey 2023, five-year, B25003C)"
 
 # The Arab community, a national minority of its own (R5 of ADR367).
 [[nations.nation]]
@@ -521,7 +596,8 @@ oppressed = true
 settler = false
 persons_bps = { no-earner-nonowner = 762, earning-lower-paid-half = 698, earning-better-paid-forty = 627, earning-owner = 574, no-earner-owner = 574, collective-residence = 681 }
 looking_bps = 590
-source = "Observed: 120,640 residents of Arab ancestry, give or take 4,954 (American Community Survey 2024, five-year, B04006). The 2020 Census counts 139,751 of Middle Eastern or North African origin, a wider group. Yemen and Lebanon are the two largest birthplaces. Observed: 5.9 per cent were out of work, give or take 2 (S0201, 2025, one-year). The one experiment on hiring in this country is small and imprecise, so they count in full"
+owns_bps = 6000
+source = "Observed: 120,640 residents of Arab ancestry, give or take 4,954 (American Community Survey 2024, five-year, B04006). The 2020 Census counts 139,751 of Middle Eastern or North African origin, a wider group. Yemen and Lebanon are the two largest birthplaces. Observed: 5.9 per cent were out of work, give or take 2 (S0201, 2025, one-year). The one experiment on hiring in this country is small and imprecise, so they count in full. Observed: 60 per cent of 35,689 Arab households own their home (S0201, 2025, one-year)"
 
 # Third World migrants (R6 of ADR367): people whose nations are elsewhere and who are held down here.
 [[nations.nation]]

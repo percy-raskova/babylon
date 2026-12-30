@@ -78,6 +78,7 @@ mod off_the_books;
 mod organize_cards;
 mod organize_sites;
 mod organizing_demand;
+mod owners;
 mod pay_cuts;
 pub(crate) mod processing_feedback;
 mod reading_entry;
@@ -93,6 +94,7 @@ mod tenant_cards;
 mod tenants;
 pub(crate) mod wiki_facts;
 mod withdraw;
+mod without_homes;
 mod workspace;
 pub(crate) use board::Overlay as OrganizerOverlay;
 pub(crate) use ui::SceneRoot as OrganizerSceneRegion;
@@ -228,8 +230,12 @@ pub(crate) mod tests {
             county_workplaces: Vec::new(),
             county_landlords: Vec::new(),
             faction: None,
+            county_lender: None,
+            county_doors: None,
             landlords: Vec::new(),
             street: None,
+            lender: None,
+            without_homes: None,
             investigated_workplaces: Vec::new(),
             organizing_demands: Vec::new(),
             county_forecast: Vec::new(),

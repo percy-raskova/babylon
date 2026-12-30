@@ -212,7 +212,7 @@ impl WayneNationPolicy {
 /// settlers' militia (ADR481) and the county's contracts with a council of owners (ADR484) say nothing of who belongs to
 /// it, so those keys are left out.
 pub(super) fn game_table() -> WayneNationPolicy {
-    const BESIDE: [&str; 8] = [
+    const BESIDE: [&str; 10] = [
         "council",
         "militia",
         "called_bps",
@@ -221,6 +221,8 @@ pub(super) fn game_table() -> WayneNationPolicy {
         "looking_bps",
         "record_bps",
         "work_source",
+        "owns_bps",
+        "homes_source",
     ];
     let mut game: Table = toml::from_str(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),

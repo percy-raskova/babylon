@@ -80,13 +80,24 @@ meta:
   # stamps, ADR405 = goods go the way that costs least,
   # ADR470 = fuel by pipeline and to every place, ADR471 = what governments abroad pay and borrow,
   # ADR472 = when a public office cuts pay, ADR473 = nobody lives where nobody was counted (PER-405),
-  # ADR474 = no raise at a loss (PER-385).
+  # ADR474 = no raise at a loss (PER-385),
+  # ADR475 = each region abroad has its own births and deaths (PER-385), ADR476 = the workforce follows the people (PER-385).
   # ADR465 = the whole game on a computer with 16 GB of memory (mainline).
   # ADR450-459 = jails and prisons, claimed 2026-12-23.
   # ADR467 = the stored world writes each name once (mainline).
   # ADR468 = whose number a rule reads, and whole people (mainline).
   # ADR460 to ADR464 are Volume 2's rules; ADR464 = a company holds profit back for a stopped plant (PER-370, not in).
 decisions:
+  ADR476_the_workforce_follows_the_people:
+    title: People who come of working age look for work, and those who retire or die leave it
+    status: proposed
+    date: '2026-12-30'
+    file: ADR476_the_workforce_follows_the_people.yaml
+  ADR475_each_region_abroad_has_its_own_births_and_deaths:
+    title: Each region abroad has its own ages, births and deaths, from published figures
+    status: proposed
+    date: '2026-12-29'
+    file: ADR475_each_region_abroad_has_its_own_births_and_deaths.yaml
   ADR474_no_raise_at_a_loss:
     title: A business that is losing money holds its pay, even when it cannot fill its hours
     status: accepted
@@ -97,6 +108,16 @@ decisions:
     status: accepted
     date: '2026-12-23'
     file: ADR430_wayne_has_landlords_tenants_and_evictions.yaml
+  ADR431_wayne_owners_have_loans_and_can_lose_their_homes:
+    title: A home in Wayne County has a price, most owners owe a loan on it, a missed payment can end in foreclosure by the law's steps, and people at the door can stop a removal
+    status: accepted
+    date: '2026-12-24'
+    file: ADR431_wayne_owners_have_loans_and_can_lose_their_homes.yaml
+  ADR432_losing_a_home_lasts:
+    title: A household put out of its home finds money and saves before it rents again, stays with others, in a shelter or outside until then, and carries a record that half the county's homes are closed to
+    status: accepted
+    date: '2026-12-24'
+    file: ADR432_losing_a_home_lasts.yaml
   ADR433_rent_is_on_its_way_when_the_game_opens:
     title: The game opens with the rent of the period before in the owners' hands, and a landlord's reserve is its own money
     status: accepted
@@ -107,6 +128,16 @@ decisions:
     status: accepted
     date: '2026-12-24'
     file: ADR434_the_engine_counts_what_a_rent_strike_takes.yaml
+  ADR435_what_an_owner_has_to_lose_is_read_by_the_class_rules:
+    title: The class rules read what a group owns in its homes, from one place, as part of what going along pays it
+    status: accepted
+    date: '2026-12-30'
+    file: ADR435_what_an_owner_has_to_lose_is_read_by_the_class_rules.yaml
+  ADR436_who_owns_who_rents_and_who_is_put_out_by_nation:
+    title: Who owns opens from the Census by nation, and who is put out afterwards follows who is out of work, so nothing about a home carries a nation of its own
+    status: accepted
+    date: '2026-12-30'
+    file: ADR436_who_owns_who_rents_and_who_is_put_out_by_nation.yaml
   ADR437_the_next_move_leads_to_the_nearest_win:
     title: The home screen's next move is on the way to the nearest win the committed view shows, at home or at work, and the other way stands beside it
     status: accepted

@@ -423,6 +423,8 @@ fn the_next_moves_button_stands_in_view_before_the_panel_is_scrolled() {
                 filed: 0,
                 ordered: 0,
                 evicted: 0,
+                stopped: 0,
+                closed_to_a_record: 23,
                 organized: 12,
                 striking: 0,
                 strike_periods: 0,

@@ -435,6 +435,8 @@ fn lifecycle(
         opening_households: households,
         closing_households: households,
         from_jail: 0,
+        workforce_left: 0,
+        workforce_joined: 0,
     }
 }
 

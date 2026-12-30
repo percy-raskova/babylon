@@ -14,8 +14,8 @@
 
 use crate::material_world::YEAR_PERIODS;
 use babylon_material_circuit::{
-    self as circuit, ChancesByHousehold, FinalDemandPrincipalId, HouseholdChances, PlaceStaffing,
-    PoolMembers, StaffingError, ORDINARY_CHANCE,
+    self as circuit, ChancesByHousehold, FinalDemandPrincipalId, HouseholdChances,
+    HouseholdLifecycleReceipt, PlaceStaffing, PoolMembers, StaffingError, ORDINARY_CHANCE,
 };
 use std::collections::BTreeMap;
 use std::result::Result as StdResult;
@@ -117,6 +117,10 @@ pub struct Work {
     book: WorkBook,
     /// Each account's people who come home from prison with their first record at this close.
     new_records: BTreeMap<FinalDemandPrincipalId, u64>,
+    /// Each account's people who came of age and look for work for the first time at this close.
+    young: BTreeMap<FinalDemandPrincipalId, u64>,
+    /// The same, dealt over the account's nations.
+    dealt: BTreeMap<FinalDemandPrincipalId, Vec<u64>>,
 }
 
 /// What a group's people did at a close: at work and looking as it began, let go and taken on.
@@ -139,6 +143,8 @@ impl Work {
             persons,
             book,
             new_records: BTreeMap::new(),
+            young: BTreeMap::new(),
+            dealt: BTreeMap::new(),
         }
     }
 
@@ -151,6 +157,16 @@ impl Work {
     /// (ADR495). They look for work among everyone else who does, and employers call them back less often.
     pub(crate) fn come_home(&mut self, new_records: BTreeMap<FinalDemandPrincipalId, u64>) {
         self.new_records = new_records;
+    }
+
+    /// Take in how many people of each account come of age at the close and look for work from now on (ADR476). They have
+    /// no record and have not looked before, and they are of each nation as the account's people are.
+    pub(crate) fn grow_up(&mut self, lifecycle: &[HouseholdLifecycleReceipt]) {
+        self.young = lifecycle
+            .iter()
+            .map(|row| (row.principal_id, row.workforce_joined))
+            .filter(|(_, people)| *people > 0)
+            .collect();
     }
 
     /// Bring the book to the people who stand in the pools before the close is staffed: it opens with them, and later
@@ -168,10 +184,15 @@ impl Work {
                 row[1] += member.reserve();
             }
         }
-        if self.book.is_empty() {
+        let opens = self.book.is_empty();
+        if opens {
             self.book = opened(&self.nations, &self.persons, &now)?;
         }
+        self.dealt.clear();
         for (household, [at_work, looking]) in now {
+            let young = self.young.get(&household).copied().unwrap_or(0);
+            let young = if opens { 0 } else { young.min(looking) };
+            let looking = looking - young;
             let rows = self
                 .book
                 .get_mut(&household)
@@ -192,6 +213,16 @@ impl Work {
             }
             let new = self.new_records.get(&household).copied().unwrap_or(0);
             give_records(rows, new)?;
+            if young > 0 {
+                let dealt = deal(young, &self.persons[&household])?;
+                for ([clean, _], young) in rows.iter_mut().zip(&dealt) {
+                    match clean.looking.first_mut() {
+                        Some(people) => *people += young,
+                        None => clean.looking = vec![*young],
+                    }
+                }
+                self.dealt.insert(household, dealt);
+            }
             cells(rows).for_each(trim);
         }
         Ok(())
@@ -252,7 +283,8 @@ impl Work {
         }
         for (household, rows) in &mut self.book {
             let flow = flows.get(household).copied().unwrap_or_default();
-            follow_group(&self.nations, rows, flow)?;
+            let young = self.dealt.get(household).map_or(&[][..], Vec::as_slice);
+            follow_group(&self.nations, rows, flow, young)?;
         }
         Ok(())
     }
@@ -318,7 +350,13 @@ fn rescale(held: &mut [&mut u64], total: u64) -> Result<()> {
     Ok(())
 }
 
-fn follow_group(nations: &[NationChances], rows: &mut [NationWorkers], flow: Flow) -> Result<()> {
+/// `young` are the people of each nation, without a record, who look for the first time.
+fn follow_group(
+    nations: &[NationChances],
+    rows: &mut [NationWorkers],
+    flow: Flow,
+    young: &[u64],
+) -> Result<()> {
     let sum = |of: fn(&Workers) -> u64| rows.iter().flatten().map(of).sum::<u64>();
     if (sum(|cell| cell.at_work), sum(Workers::all_looking)) != (flow.at_work, flow.looking) {
         return Err(WorkError::People);
@@ -335,6 +373,14 @@ fn follow_group(nations: &[NationChances], rows: &mut [NationWorkers], flow: Flo
         cell.at_work -= gone;
         // Whoever was let go at this close stands before all who looked already.
         cell.looking.insert(0, *gone);
+    }
+    // Those who came of age stand with them: this is their first close too.
+    for ([clean, _], young) in rows.iter_mut().zip(young) {
+        if let [first, second, ..] = &mut clean.looking[..] {
+            let young = (*young).min(*second);
+            *second -= young;
+            *first += young;
+        }
     }
     // Of the people of one nation, with a record or without, everyone who looks has the same chance.
     let (mut weights, mut most) = (Vec::new(), Vec::new());

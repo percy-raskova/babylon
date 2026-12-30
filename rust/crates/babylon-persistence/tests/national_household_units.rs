@@ -1240,10 +1240,10 @@ fn the_three_checks_refuse_a_difference_of_one() {
             Err(BenchError::PersonsNotExplained { period: 7, expected: 101, closing: c }) if c == closing
         ));
     }
-    assert!(country_bench::check_labor_force(7, 50, 4, 46).is_ok());
+    assert!(country_bench::check_labor_force(7, 50, (5, 1), 46).is_ok());
     for closing in [47, 45] {
         assert!(matches!(
-            country_bench::check_labor_force(7, 50, 4, closing),
+            country_bench::check_labor_force(7, 50, (5, 1), closing),
             Err(BenchError::LaborForceNotExplained { period: 7, expected: 46, closing: c }) if c == closing
         ));
     }
@@ -5374,10 +5374,16 @@ fn a_table_that_does_not_fit_the_opening_is_refused() {
 /// The offices' counts just above are of the world before it, with 316 places. On the joined line the same tree without
 /// the two rulings about the offices still gives the commutes' own values, ec80b0fa... and 71236ca4..., so the first
 /// crew's hours and what the offices hand back account for all that these two moved by.
+/// Each region's own published births, deaths and ages (ADR475) then moved both. Both openings were written out and
+/// compared line by line. The state differs in the country's rates, in the 17 rates of the regions abroad and US
+/// territories, and in the ages of those 17 populations. The catalog differs in the adults who share the unpaid work of
+/// those 17, and in the ids of the two aid mandates, which are made from the settings file's hash, so the two change
+/// places. Nothing else moved: staffing is the same to the byte. The commit before still gives the digests that
+/// stood here in its own branch.
 const DEALT_OPENING_CATALOG_DIGEST: &str =
-    "6f66cb6c0645909c916e068e228c9d367cc5c013043bf1ca5a53d7760e6f551b";
+    "eef6bebfaeb5ceac9a64bff15a036449f16df7232794cc6f2a535aaa7fcfbae5";
 const DEALT_OPENING_FOUNDATION_DIGEST: &str =
-    "43efab54d58ebd3b745196b566f096d2c839f0c1680088d6cd935ea243344dd4";
+    "8363fd5b57705133dc5d7ec7e9294619b1ac0eea0731cb725ed3485f8d575bca";
 
 /// Task 13, step 1: a side file with no demand row compiles every byte of Task 12's opening, catalog and state.
 #[test]

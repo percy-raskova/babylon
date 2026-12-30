@@ -15,8 +15,8 @@ pub fn jail_rows(adjustments: &[AdjustmentReceipt]) -> Vec<JailReceipt> {
         })
         .collect()
 }
-/// Removes labor-force persons only when a living household no longer backs their membership, or when they were taken
-/// to jail; those who come home look for work.
+/// One member's people who left the workforce or joined it at a close: who died, retired or were taken to jail, and who
+/// came of age or came home. Whoever joins looks for work.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResidentWorkforceAttrition {
     pub principal_id: FinalDemandPrincipalId,
@@ -26,8 +26,8 @@ pub struct ResidentWorkforceAttrition {
     pub opening_reserve: u64,
     pub employed_removed: u64,
     pub reserve_removed: u64,
-    /// More people who came home from jail or prison (ADR493) than left the people looking for work: where fewer came,
-    /// `reserve_removed` holds the rest.
+    /// More people who came of age (ADR476) or came home from jail or prison (ADR493) than left the people looking for
+    /// work: where fewer came, `reserve_removed` holds the rest.
     pub reserve_returned: u64,
 }
 impl ResidentWorkforceAttrition {
@@ -46,9 +46,10 @@ impl ResidentWorkforceAttrition {
         Ok(())
     }
 }
-/// Compare existing graph memberships with next opening's entire 16+ population.
-/// Existing job and reserve stocks share unavoidable attrition proportionally;
-/// positive age transitions do not add membership or employment. Of the people taken to jail, those who looked for work
+/// Bring the graph's memberships to the people of the next opening.
+/// Those who retire or die leave the job and reserve stocks in proportion, and whoever an account has no longer among
+/// its people of 16 and over leaves them in any case. Those who come of age join the reserve, shared over the account's
+/// members by the people each has; nobody starts hired. Of the people taken to jail, those who looked for work
 /// leave the reserve and the others leave their jobs; where one of the two runs short the other gives the rest, and
 /// whoever is left was in neither.
 /// # Errors
@@ -104,19 +105,23 @@ pub fn reconcile_resident_workforce(
             .before_jail()
             .and_then(ResidentAges::eligible)
             .map_err(|_| StaffingError::Arithmetic)?;
-        let excess = force.saturating_sub(before_jail);
+        let gone = r.workforce_left.min(force);
+        let excess = force.saturating_sub(before_jail).max(gone);
         let mut removed = crate::staffing::proportional_shares(excess, &weights)?;
-        let mut returned = vec![0; group.len()];
+        let mut home = 0;
         if let Some(row) = jail.iter().find(|row| row.principal_id == r.principal_id) {
             take_to_jail(row, &weights, &mut removed)?;
-            let sizes: Vec<_> = group
-                .iter()
-                .map(|(_, member)| member.employed() + member.reserve())
-                .collect();
-            if sizes.iter().any(|size| *size > 0) {
-                returned = crate::staffing::proportional_shares(row.home, &sizes)?;
-            }
+            home = row.home;
         }
+        let closing = r
+            .closing
+            .eligible()
+            .map_err(|_| StaffingError::Arithmetic)?;
+        let staying = force - removed.iter().sum::<u64>();
+        let young = r
+            .workforce_joined
+            .min(closing.saturating_sub(staying).saturating_sub(home));
+        let returned = join(home + young, group)?;
         for (at, (pool, m)) in group.iter().enumerate() {
             let row = ResidentWorkforceAttrition {
                 principal_id: r.principal_id,
@@ -135,6 +140,22 @@ pub fn reconcile_resident_workforce(
     }
     loss.sort_unstable_by_key(|r| (r.principal_id, r.pool_id, r.member_id));
     Ok(loss)
+}
+
+/// Share `people` who begin to look for work over an account's members, by the people each has. An account with nobody
+/// left at any workplace has none to look from.
+fn join(
+    people: u64,
+    group: &[(StaffingPoolId, &StaffingMemberState)],
+) -> Result<Vec<u64>, StaffingError> {
+    let sizes: Vec<_> = group
+        .iter()
+        .map(|(_, member)| member.employed() + member.reserve())
+        .collect();
+    if people == 0 || sizes.iter().all(|size| *size == 0) {
+        return Ok(vec![0; group.len()]);
+    }
+    crate::staffing::capped_shares(people, &sizes, &vec![people; sizes.len()])
 }
 
 /// Add the people that `row` took to jail to the `removed` of a household account. Both lists hold, for each member in

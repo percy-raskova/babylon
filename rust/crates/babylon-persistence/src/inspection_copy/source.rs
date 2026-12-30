@@ -10,7 +10,7 @@ struct SourceSchema {
     marker: &'static str,
     footprints: [&'static str; 4],
 }
-const SOURCES: [SourceSchema; 20] = [
+const SOURCES: [SourceSchema; 21] = [
     // 2824cf38eb5c26fd721f1bf28c50989091448491, 155 catalog objects.
     SourceSchema {
         marker: "f984e7ee59fa650fc470f884b4663a6fc773c44ed4494254727273e50093d071",
@@ -226,6 +226,17 @@ const SOURCES: [SourceSchema; 20] = [
             "11ca1cabb69dded39af6d9688932168ec749c4d3024112594c3f0cc4b29368ff",
         ],
     },
+    // d87c473f6 (the street economy, ADR490): the last layout whose money journal refused what an owner pays on a home
+    // loan and what a home is sold for.
+    SourceSchema {
+        marker: BEFORE_HOME_LOANS,
+        footprints: [
+            "6a8e5fe0b39e5679240ea7953fd53a6f044fce0f6da702a4e218b0eeb52c675f",
+            "3a43b94fc75972296965dda1460f2d7ee73830649d1557ff14f42bfae3adf7fa",
+            "ec6d3efbe2720a5d7f1c49a1ce147d184be886f90536961210f96d54318babb6",
+            "c737116daefdcb469b8a480f59362443b7dff4ed97f5e0018b5ccb25f690d8d4",
+        ],
+    },
 ];
 /// The marker and the four ACL footprints of the layout this build installs (owner, reader,
 /// observer, reader and observer: the order of the fixtures `current_schema` embeds).
@@ -238,13 +249,13 @@ const SOURCES: [SourceSchema; 20] = [
 /// constants to the new layout's values. No live test restores a predecessor any longer: only a
 /// campaign at its founding crosses. Run the live focus `money_journal` for any such change.
 #[cfg(test)]
-const CURRENT_MARKER: &str = "d83a2c6c5722f3c7f844b2ba2d8d258a828439c469bfee198a9412f8a19ffe6b";
+const CURRENT_MARKER: &str = "01d4965f7d8a1dba4625bc3b2d7334ffa218833ddc8c53d9b7666cb7abb49255";
 #[cfg(test)]
 const CURRENT_FOOTPRINTS: [&str; 4] = [
-    "6a8e5fe0b39e5679240ea7953fd53a6f044fce0f6da702a4e218b0eeb52c675f",
-    "3a43b94fc75972296965dda1460f2d7ee73830649d1557ff14f42bfae3adf7fa",
-    "ec6d3efbe2720a5d7f1c49a1ce147d184be886f90536961210f96d54318babb6",
-    "c737116daefdcb469b8a480f59362443b7dff4ed97f5e0018b5ccb25f690d8d4",
+    "a2bbc1eac8dd66947e45a4440b8d828b596cf4096ede2f3f54cb712eefc84ee1",
+    "9b3f24deda92a01febe0141152df4d326c0056b209b009fea8e5e23ee3b83325",
+    "b49be1164da9fcc85d144b15827dd2b57f9605ca388e0453005d8d16a4812c28",
+    "03bf097831e815d23c5a961efacd74e2b07c564102075102100eb4eb4dde5047",
 ];
 const INTEL: &str = "c3eac28a2cc8dcc019a4d1158d1e22c79737113927816086ca7d268f7ad77184";
 
@@ -324,18 +335,22 @@ const BEFORE_STORES_NOTHING: &str =
 /// The last layout before the money journal admitted what is sold and taken on the street (ADR490). It holds every
 /// table the current layout holds: the two differ in the purposes the journal's checks name.
 const BEFORE_STREET: &str = "48c91f9f2d012b6b2b3d49972472b4bf772448c2a6663ef6e5b9b645b4ac0f0d";
+/// The last layout before the money journal admitted what an owner pays on a home loan and what a home is sold for
+/// (ADR431). It holds every table the current layout holds.
+const BEFORE_HOME_LOANS: &str = "d83a2c6c5722f3c7f844b2ba2d8d258a828439c469bfee198a9412f8a19ffe6b";
 /// The predecessors that hold every table the current layout holds.
-const WITH_EVERY_TABLE: [&str; 5] = [
+const WITH_EVERY_TABLE: [&str; 6] = [
     BEFORE_RENT,
     BEFORE_BLOCK_NODES,
     BEFORE_NAMES_ONCE,
     BEFORE_STORES_NOTHING,
     BEFORE_STREET,
+    BEFORE_HOME_LOANS,
 ];
 
 /// The table the layout of the player's continuation past the verdict period added (ADR370).
 const CONTINUATION: &str = "babylon_state.material_campaign_continuation_v1";
-/// The tables the layout of named actors added (ADR420); only the last four admitted predecessors have them.
+/// The tables the layout of named actors added (ADR420); only the last six admitted predecessors have them.
 const NAMES: [&str; 2] = ["babylon_state.actor_v1", "babylon_state.workplace_v1"];
 
 /// Whether the layout an admitted marker names holds the table. Decided by the marker alone.
@@ -470,7 +485,7 @@ mod tests {
                 "babylon_state.graph_hyperedge_member_v1"
             ));
         }
-        assert_eq!(WITHOUT_MEMBER_VALUES.len(), SOURCES.len() - 15);
+        assert_eq!(WITHOUT_MEMBER_VALUES.len(), SOURCES.len() - 16);
         for marker in WITHOUT_MEMBER_VALUES {
             assert!(SOURCES.iter().any(|s| s.marker == marker));
         }
@@ -490,7 +505,7 @@ mod tests {
                     || source.marker == BEFORE_CONTINUATION
                     || source.marker == BEFORE_NAMES
                     || WITH_EVERY_TABLE.contains(&source.marker),
-                "only the last nine admitted predecessors stored history checkpoints"
+                "only the last eleven admitted predecessors stored history checkpoints"
             );
         }
         assert!(!carries(BEFORE_HISTORY_CHECKPOINT, HISTORY_CHECKPOINT));
@@ -506,6 +521,7 @@ mod tests {
             BEFORE_NAMES_ONCE,
             BEFORE_STORES_NOTHING,
             BEFORE_STREET,
+            BEFORE_HOME_LOANS,
         ] {
             assert!(
                 !carries(marker, MEMBER_MONEY),
@@ -542,7 +558,7 @@ mod tests {
     }
 
     #[test]
-    fn no_predecessor_but_the_last_twelve_carries_the_causal_event_tables() {
+    fn no_predecessor_but_the_last_fourteen_carries_the_causal_event_tables() {
         for table in CAUSAL_EVENT_TABLES {
             for source in &SOURCES {
                 assert_eq!(
@@ -556,7 +572,7 @@ mod tests {
                         || source.marker == BEFORE_CONTINUATION
                         || source.marker == BEFORE_NAMES
                         || WITH_EVERY_TABLE.contains(&source.marker),
-                    "{table} came with the causal event layout, the last twelve predecessors"
+                    "{table} came with the causal event layout, the last fourteen predecessors"
                 );
             }
             assert!(
@@ -567,7 +583,7 @@ mod tests {
     }
 
     #[test]
-    fn only_the_last_four_predecessors_carry_the_names_and_the_last_five_the_continuation() {
+    fn only_the_last_six_predecessors_carry_the_names_and_the_last_seven_the_continuation() {
         for source in &SOURCES {
             for table in NAMES {
                 assert_eq!(

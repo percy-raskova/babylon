@@ -2,7 +2,9 @@
 //! trade-union strikes): a trade-union win raises the winners' survival odds of going along, so
 //! it counts on the side of the order, at every workplace it covers, member or not (PF11).
 
-use super::{ClassOrientationEffects, Concession, Credit, Movement, OrientationReceipts};
+use super::{
+    ClassOrientationEffects, Concession, Credit, HomeStanding, Movement, OrientationReceipts,
+};
 use crate::class_orientation;
 use crate::class_reading::{Crew, HouseholdStake};
 use crate::leaning::GroupLeaning;
@@ -126,7 +128,7 @@ fn movement(provision: u128, concessions: Vec<Concession>) -> Movement {
 }
 
 /// A world whose graph holds no homes.
-static NO_HOMES: BTreeMap<FinalDemandPrincipalId, (u64, u64)> = BTreeMap::new();
+static NO_HOMES: BTreeMap<FinalDemandPrincipalId, HomeStanding> = BTreeMap::new();
 
 fn receipts<'a>(
     stakes: &'a BTreeMap<NodeId, HouseholdStake>,
@@ -146,7 +148,7 @@ fn receipts<'a>(
         labor_use: labor,
         movement,
         residents: &[],
-        unhoused: &NO_HOMES,
+        homes: &NO_HOMES,
         offer: None,
     }
 }
@@ -317,6 +319,7 @@ fn declarations() -> &'static str {
      (deffield class-body/won-raise-in-rent currency extensive)
      (deffield class-body/comforts currency extensive)
      (deffield class-body/strike-pay currency extensive)
+     (deffield class-body/home-share currency extensive)
      (deffield class-body/movement int intensive)
      (deffield class-body/movement-hours real extensive)
      (deffield class-body/repression-hours real extensive)
@@ -325,6 +328,7 @@ fn declarations() -> &'static str {
      (deffield class-body/won-raise-before currency extensive)
      (deffield class-body/comforts-before currency extensive)
      (deffield class-body/strike-pay-before currency extensive)
+     (deffield class-body/home-share-before currency extensive)
      (deffield class-body/movement-hours-before real extensive)
      (deffield class-body/repression-hours-before real extensive)"
 }

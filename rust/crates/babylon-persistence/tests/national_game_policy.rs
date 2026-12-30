@@ -82,7 +82,7 @@ fn household_time_policy_is_captured_separately_from_wages_and_population() {
     assert_eq!(time.ordinary_provisioning_hours_per_household, 64);
     assert_eq!(time.collective_protected_hours_per_person, 32);
     assert_eq!(time.collective_provisioning_hours_per_person, 64);
-    assert_eq!(time.external_eligible_persons_bps, 8_000);
+    assert_eq!(time.external_eligible_persons_bps, Some(8_000));
     assert_eq!(time.unmet_hours_per_unit["food"], 20);
     assert_eq!(time.unmet_hours_per_unit.len(), 1);
     let captured = NationalGamePolicy::from_captured_bytes(SOURCE.as_bytes())
@@ -1030,6 +1030,60 @@ fn the_rebuilt_scenario_takes_the_places_and_the_markets() {
         .export_bps
         .as_ref()
         .is_some_and(|rows| rows.len() == 6 && rows.values().all(|bps| *bps == 0)));
+}
+
+/// ADR475: each region's people by age, births and deaths are its own, from the World Bank's figures;
+/// `tools/make_world_lives.py` holds the numbers to them.
+#[test]
+fn every_region_abroad_has_its_own_ages_births_and_deaths() {
+    let policy = NationalGamePolicy::parse(TWELVE).expect("the schema 8 fixture");
+    let lives = |region: ForeignCounterpart| {
+        policy
+            .lives(EconomicLocation::Foreign(region))
+            .expect("a region's own lives")
+    };
+    let africa = lives(ForeignCounterpart::SubSaharanAfrica);
+    let japan = lives(ForeignCounterpart::Japan);
+    assert_eq!(africa.ages_bps, [4_314, 539, 4_827, 320]);
+    assert_eq!(
+        africa.rates.births_per_million_working_age_per_period,
+        5_229
+    );
+    assert_eq!(japan.ages_bps, [1_173, 147, 5_680, 3_000]);
+    assert_eq!(japan.rates.births_per_million_working_age_per_period, 772);
+    for profile in policy.counterparts.values().chain([&policy.dependency]) {
+        let lives = profile.lives.expect("every region has a row");
+        assert_eq!(
+            lives.ages_bps.into_iter().map(u32::from).sum::<u32>(),
+            10_000
+        );
+    }
+    assert_eq!(policy.household_time.external_eligible_persons_bps, None);
+
+    let row = TWELVE
+        .lines()
+        .find(|line| line.starts_with("lives = "))
+        .expect("a region's lives");
+    let without = TWELVE.replacen(&format!("{row}\n"), "", 1);
+    assert_eq!(
+        NationalGamePolicy::parse(&without).expect_err("a region without its lives"),
+        NationalGamePolicyError::Shape
+    );
+    let short = TWELVE.replacen("ages_bps = [1600, ", "ages_bps = [1599, ", 1);
+    assert_ne!(short, TWELVE);
+    assert!(matches!(
+        NationalGamePolicy::parse(&short).expect_err("ages that miss a person"),
+        NationalGamePolicyError::Profile(_)
+    ));
+    let one_mix = TWELVE.replacen(
+        "[household_time]\n",
+        "[household_time]\nexternal_eligible_persons_bps = 8000\n",
+        1,
+    );
+    assert_eq!(
+        NationalGamePolicy::parse(&one_mix).expect_err("one mix for every region"),
+        NationalGamePolicyError::Shape
+    );
 }
 
 #[test]
@@ -2841,12 +2895,13 @@ fn unpaid_work_at_home_is_what_the_surveys_find_in_each_place() {
     let hours = |region| work.hours_at(EconomicLocation::Foreign(region));
     // 191 minutes a day over 28 days, whole hours.
     assert_eq!(work.at_home, 89);
-    // 168 minutes, given by the 59 in 100 who are adults and counted over the 80 in 100 the game holds adult.
-    assert_eq!(hours(ForeignCounterpart::SubSaharanAfrica), Some(57));
-    assert_eq!(hours(ForeignCounterpart::India), Some(84));
-    assert_eq!(hours(ForeignCounterpart::Mexico), Some(104));
+    // 168 minutes, given by the 59 in 100 who are 15 or older and counted over the 57 in 100 whom the region's own
+    // ages have at 16 or older (ADR475).
+    assert_eq!(hours(ForeignCounterpart::SubSaharanAfrica), Some(81));
+    assert_eq!(hours(ForeignCounterpart::India), Some(91));
+    assert_eq!(hours(ForeignCounterpart::Mexico), Some(112));
     for region in ForeignCounterpart::ALL {
-        assert!(hours(region).is_some_and(|hours| (50..=110).contains(&hours)));
+        assert!(hours(region).is_some_and(|hours| (60..=112).contains(&hours)));
     }
 
     let start = defines.find("[unpaid_work]\n").expect("the table");

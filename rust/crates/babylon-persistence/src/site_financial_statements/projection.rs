@@ -318,7 +318,8 @@ pub(crate) fn category(
                 | CashTransferPurpose::RentReleased
                 | CashTransferPurpose::RentReturned
                 | CashTransferPurpose::StreetSale
-                | CashTransferPurpose::Theft => CashFlowCategory::Operating,
+                | CashTransferPurpose::Theft
+                | CashTransferPurpose::HomeLoanInterest => CashFlowCategory::Operating,
                 // Trade credit and its payment are the financing of a sale on terms (PER-393); a bond bought,
                 // repaid or serviced is lending to a public account (ADR362).
                 // Owners' capital put in is financing too.
@@ -329,6 +330,8 @@ pub(crate) fn category(
                 | CashTransferPurpose::PublicDebtRepayment
                 | CashTransferPurpose::PublicDebtInterest
                 | CashTransferPurpose::MortgagePayment
+                | CashTransferPurpose::HomeLoanPrincipal
+                | CashTransferPurpose::HomePurchase
                 | CashTransferPurpose::RentTake => CashFlowCategory::Financing,
             }
         }

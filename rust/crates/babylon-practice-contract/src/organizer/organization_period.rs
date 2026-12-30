@@ -1113,7 +1113,52 @@ fn members_contacts_at(
         at_prison: reach.at_prison,
         on_common_land: reach.at_prison.is_none()
             && reach.members_go == OrganizerMemberHours::CommonLand,
+        standing: false,
     }))
+}
+
+/// Where the organization stands at doors this period (ADR431) or its members take people in (ADR432), the hours
+/// the member slices offer go there and none to their workplaces: each workplace's givers in one row, and the hours of them all on the act.
+fn stand_at_doors(
+    config: &OrganizerConfig,
+    state: &mut OrganizerState,
+    offers: ContactOffers,
+) -> Result<(ContactOffers, Vec<OrganizerMemberContacts>), OrganizerError> {
+    let period = state.period;
+    let Some(act) = state
+        .tenant_act
+        .as_mut()
+        .filter(|act| act.kind.takes_members())
+    else {
+        return Ok((offers, Vec::new()));
+    };
+    let mut rows = Vec::with_capacity(offers.len());
+    for ((site_id, unit_id), offers) in offers {
+        for offer in &offers {
+            act.hours = act
+                .hours
+                .checked_add(offer.hours)
+                .ok_or(OrganizerError::Arithmetic)?;
+        }
+        rows.push(OrganizerMemberContacts {
+            workplace: OrganizerStrikeTerms { site_id, unit_id },
+            receipt_id: member_contacts_receipt(config, period, site_id, unit_id)?,
+            hours: offers
+                .into_iter()
+                .map(|offer| OrganizerMemberContactHours {
+                    member: offer.member,
+                    household: offer.household,
+                    hours: offer.hours,
+                })
+                .collect(),
+            households_reached: 0,
+            at_doors: false,
+            at_prison: None,
+            on_common_land: false,
+            standing: true,
+        });
+    }
+    Ok((ContactOffers::new(), rows))
 }
 
 /// The sum of the benefits dated within the last year before `period`.
@@ -1926,7 +1971,8 @@ pub fn resolve_organization_period(
         super::campaign::members_go(config, &state),
         period,
     )?;
-    let (at_the_workplace, member_contacts) = reach_the_workplaces(
+    let (offers, standing) = stand_at_doors(config, &mut state, offers)?;
+    let (at_the_workplace, mut member_contacts) = reach_the_workplaces(
         &WorkplaceReach {
             config,
             contact,
@@ -1941,6 +1987,7 @@ pub fn resolve_organization_period(
         },
         &mut state,
     )?;
+    member_contacts.extend(standing);
     super::campaign::record_member_contacts(config, &mut state, &member_contacts)?;
     let mut invitations: Vec<_> = reached
         .into_iter()

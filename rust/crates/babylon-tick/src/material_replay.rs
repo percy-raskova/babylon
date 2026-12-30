@@ -7,7 +7,7 @@
 pub(crate) mod portfolios;
 use crate::causal_events::ClosedPay;
 use crate::class_orientation::{
-    self, ClassOrientationError, Movement, OfferMade, OrientationReceipts,
+    self, ClassOrientationError, HomeStanding, Movement, OfferMade, OrientationReceipts,
 };
 use crate::class_reading::{self, ClassReadingError, ClassReceipts};
 use crate::farmland::{self, Farmland, FarmlandError, Harvest};
@@ -769,8 +769,8 @@ impl MaterialBaseInputs<'_> {
         transition: &MaterialCircuitTransition,
         access: &LabourAccess,
         movement: Option<&Movement>,
-        (unhoused, offer): (
-            &BTreeMap<FinalDemandPrincipalId, (u64, u64)>,
+        (homes, offer): (
+            &BTreeMap<FinalDemandPrincipalId, HomeStanding>,
             Option<&OfferMade>,
         ),
     ) -> Result<ClassReadingClose, MaterialBaseError> {
@@ -783,7 +783,7 @@ impl MaterialBaseInputs<'_> {
             transition,
             Around {
                 movement,
-                unhoused,
+                homes,
                 access,
                 offer,
             },
@@ -867,7 +867,7 @@ impl MaterialBaseInputs<'_> {
         // After payments and staffing close, the period's relations are read into the
         // class hypergraph (ADR342). Regions also use the transfer without a class layer.
         let home = Home::read(&access, self.opening.state(), &transition)?;
-        let unhoused = places.unhoused();
+        let homes = places.standings()?;
         let movement = self.movement(&transition);
         let offer = self.offer(nations.as_ref(), &transition)?;
         let (mut class_writes, mut class_hours, sanctuary, informants, transfer, landings) = self
@@ -877,7 +877,7 @@ impl MaterialBaseInputs<'_> {
             &transition,
             &access,
             movement.as_ref(),
-            (&unhoused, offer.as_ref()),
+            (&homes, offer.as_ref()),
         )?;
         class_writes.extend(layer_writes);
         class_writes.extend(follow_classes(
@@ -885,6 +885,7 @@ impl MaterialBaseInputs<'_> {
             context,
             class_hours.as_mut(),
             nations.as_mut(),
+            &homes,
         )?);
         class_writes.extend(places.count_shut_out(graph, context)?);
         let strikes =
@@ -894,7 +895,7 @@ impl MaterialBaseInputs<'_> {
         let land_writes = self.record_harvests(graph, context, &farmland, &transition)?;
         let workplaces = WorkplaceChanges::read(self.catalog, self.opening.state(), &transition)?;
         let mut world = self.prepare_world(transition, orders.as_deref(), class_hours)?;
-        let homes = places.disclose(&mut world, self.opening);
+        let homes = places.disclose(&mut world, self.opening)?;
         let company_writes = publish_companies(graph, context, self.catalog, world.register())?;
         let region_writes =
             publish_regions(graph, context, &access, (&shipped, &lives, home), &world)?;
@@ -1052,8 +1053,8 @@ type ClassReadingClose = (
 #[derive(Clone, Copy)]
 struct Around<'a> {
     movement: Option<&'a Movement>,
-    /// Each household group's households without a home, of all its households.
-    unhoused: &'a BTreeMap<FinalDemandPrincipalId, (u64, u64)>,
+    /// How each household group stands with its homes.
+    homes: &'a BTreeMap<FinalDemandPrincipalId, HomeStanding>,
     /// The regions that need a reading and the lanes they have closed.
     access: &'a LabourAccess,
     /// The settler program's offer, where nations are counted.
@@ -1140,7 +1141,7 @@ fn read_classes(
             labor_use: &transition.member_labor_use,
             movement: around.movement,
             residents: &opening.state().final_demand_principals,
-            unhoused: around.unhoused,
+            homes: around.homes,
             offer: around.offer,
         },
         &mut memory,
@@ -1905,16 +1906,22 @@ fn validate_venue_sources(
 }
 
 /// Keep who works and who looks for work, by nation and record, for the next period (ADR482), and deal the lumpen that
-/// the classes hold over the nations (ADR485). A world without classes does neither.
+/// the classes hold over the nations (ADR485). A world without classes does neither. Their homes follow the county's
+/// (ADR436).
 fn follow_classes(
     graph: &mut impl GraphSubstrate,
     context: StaffingEffectContext<'_>,
     memory: Option<&mut ClassHoursRegister>,
     nations: Option<&mut Nations>,
+    homes: &BTreeMap<FinalDemandPrincipalId, HomeStanding>,
 ) -> Result<Vec<AuditReceipt>, NationsError> {
-    let Some((memory, nations)) = memory.zip(nations) else {
+    let Some(nations) = nations else {
         return Ok(Vec::new());
     };
-    memory.work = nations.remembered();
-    nations.follow_classes(graph, context)
+    let mut writes = nations.follow_homes(graph, context, homes)?;
+    if let Some(memory) = memory {
+        memory.work = nations.remembered();
+        writes.extend(nations.follow_classes(graph, context)?);
+    }
+    Ok(writes)
 }

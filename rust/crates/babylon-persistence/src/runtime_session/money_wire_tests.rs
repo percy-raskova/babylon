@@ -85,6 +85,16 @@ fn holding_page() -> HoldingPage {
     }
 }
 
+fn body_scope() -> OrganizerBodyScope {
+    OrganizerBodyScope {
+        campaign_id: *Uuid::from_u128(1).as_bytes(),
+        actor_id: 1,
+        period: 0,
+        content_digest: [2; 32],
+        source: None,
+    }
+}
+
 fn reply(payer: i128, gift: i128, price: i128) -> RuntimeSessionResponse {
     RuntimeSessionResponse::OrganizerStatus {
         request_id: 2,
@@ -111,13 +121,7 @@ fn reply(payer: i128, gift: i128, price: i128) -> RuntimeSessionResponse {
             nations: None,
             engagement: None,
             body: OrganizerBodyDisclosure::Unavailable,
-            body_scope: OrganizerBodyScope {
-                campaign_id: *Uuid::from_u128(1).as_bytes(),
-                actor_id: 1,
-                period: 0,
-                content_digest: [2; 32],
-                source: None,
-            },
+            body_scope: body_scope(),
             city_pd_encounters: Vec::new(),
             view: OrganizerView {
                 doctrine: None,
@@ -164,8 +168,12 @@ fn reply(payer: i128, gift: i128, price: i128) -> RuntimeSessionResponse {
                 county_workplaces: Vec::new(),
                 county_landlords: Vec::new(),
                 faction: None,
+                county_lender: None,
+                county_doors: None,
                 landlords: Vec::new(),
                 street: None,
+                lender: None,
+                without_homes: None,
                 investigated_workplaces: Vec::new(),
                 organizing_demands: Vec::new(),
                 won_contracts: Vec::new(),
@@ -232,6 +240,8 @@ fn a_landlords_money_survives_the_tagged_reply() {
         filed: 2,
         ordered: 1,
         evicted: 1,
+        stopped: 0,
+        closed_to_a_record: 23,
         organized: 36,
         striking: 34,
         strike_periods: 2,

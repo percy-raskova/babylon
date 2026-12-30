@@ -45,7 +45,9 @@ pub use land::{LandPage, LandPlace};
 pub use levels::{AskLevel, Buyers, Standing, StrikeLevels};
 pub use locals::{LocalAgainstPolice, OrganizationLocal};
 pub use meeting_done::{HeldMemberAnswer, InvitedThere, MeetingDone};
-pub use nations::{NationRow, NationWorkRow, NationsPage, OwnersCouncilRow, SettlerProgramRow};
+pub use nations::{
+    NationHomesRow, NationRow, NationWorkRow, NationsPage, OwnersCouncilRow, SettlerProgramRow,
+};
 pub use paid_strikers::PaidStriker;
 pub use people_there::PeopleThere;
 pub use prisons::{PrisonOrganizing, PrisonRow, PrisonStanding, PrisonsPage};

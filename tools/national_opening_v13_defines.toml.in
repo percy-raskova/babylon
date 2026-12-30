@@ -50,14 +50,13 @@ evidence_class = "Designed"
 #@builder place_grants
 
 # Designed time accounting. Domestic eligibility uses ACS age 16+ controls;
-# external eligibility is a fixed approximation, never a new workforce source.
+# a region abroad's uses its own published ages (`lives`), never a new workforce source.
 [household_time]
 hours_per_eligible_person = 224
 ordinary_protected_hours_per_household = 32
 ordinary_provisioning_hours_per_household = 64
 collective_protected_hours_per_person = 32
 collective_provisioning_hours_per_person = 64
-external_eligible_persons_bps = 8000
 #@builder unmet_hours
 
 [equipment]
@@ -144,6 +143,7 @@ public_provisioning = { asset_class = "00.11", class_life_years = 10 }
 participation_bps = 4500
 opening_employment_bps = 9000
 persons_per_household = 3
+lives = { ages_bps = [1600, 200, 6200, 2000], births_per_million_working_age = 1104, deaths_per_million = [21, 137, 137, 2583] }
 wage_fraction_bps = 8333
 #@builder region:canada
 
@@ -151,6 +151,7 @@ wage_fraction_bps = 8333
 participation_bps = 4500
 opening_employment_bps = 9000
 persons_per_household = 3
+lives = { ages_bps = [2560, 320, 6220, 900], births_per_million_working_age = 1912, deaths_per_million = [60, 299, 299, 2970] }
 wage_fraction_bps = 2916
 #@builder region:mexico
 
@@ -158,6 +159,7 @@ wage_fraction_bps = 2916
 participation_bps = 4500
 opening_employment_bps = 9000
 persons_per_household = 3
+lives = { ages_bps = [1600, 200, 6700, 1500], births_per_million_working_age = 777, deaths_per_million = [20, 145, 145, 3290] }
 wage_fraction_bps = 4166
 #@builder region:china
 
@@ -165,6 +167,7 @@ wage_fraction_bps = 4166
 participation_bps = 4500
 opening_employment_bps = 9000
 persons_per_household = 3
+lives = { ages_bps = [1813, 227, 6160, 1800], births_per_million_working_age = 1049, deaths_per_million = [18, 372, 372, 3962] }
 wage_fraction_bps = 4583
 #@builder region:russia
 
@@ -172,6 +175,7 @@ wage_fraction_bps = 4583
 participation_bps = 4500
 opening_employment_bps = 9000
 persons_per_household = 3
+lives = { ages_bps = [2560, 320, 6420, 700], births_per_million_working_age = 1915, deaths_per_million = [134, 285, 285, 4004] }
 wage_fraction_bps = 2083
 #@builder region:india
 
@@ -179,6 +183,7 @@ wage_fraction_bps = 2083
 participation_bps = 4500
 opening_employment_bps = 9000
 persons_per_household = 3
+lives = { ages_bps = [1173, 147, 5680, 3000], births_per_million_working_age = 772, deaths_per_million = [7, 89, 89, 3234] }
 wage_fraction_bps = 9166
 #@builder region:japan
 
@@ -186,6 +191,7 @@ wage_fraction_bps = 9166
 participation_bps = 4500
 opening_employment_bps = 9000
 persons_per_household = 3
+lives = { ages_bps = [1522, 190, 6029, 2259], births_per_million_working_age = 1008, deaths_per_million = [15, 132, 132, 3275] }
 wage_fraction_bps = 9166
 #@builder region:european_union
 
@@ -193,6 +199,7 @@ wage_fraction_bps = 9166
 participation_bps = 4500
 opening_employment_bps = 9000
 persons_per_household = 3
+lives = { ages_bps = [1691, 211, 6131, 1967], births_per_million_working_age = 1058, deaths_per_million = [21, 212, 212, 3652] }
 wage_fraction_bps = 5833
 #@builder region:remaining_europe
 
@@ -200,6 +207,7 @@ wage_fraction_bps = 5833
 participation_bps = 4500
 opening_employment_bps = 9000
 persons_per_household = 3
+lives = { ages_bps = [2301, 288, 6378, 1033], births_per_million_working_age = 1654, deaths_per_million = [74, 249, 249, 3225] }
 wage_fraction_bps = 2916
 #@builder region:latin_america_caribbean
 
@@ -207,6 +215,7 @@ wage_fraction_bps = 2916
 participation_bps = 4500
 opening_employment_bps = 9000
 persons_per_household = 3
+lives = { ages_bps = [3028, 379, 5950, 643], births_per_million_working_age = 2473, deaths_per_million = [128, 206, 206, 3351] }
 wage_fraction_bps = 3333
 #@builder region:west_asia_north_africa
 
@@ -214,6 +223,7 @@ wage_fraction_bps = 3333
 participation_bps = 4500
 opening_employment_bps = 9000
 persons_per_household = 3
+lives = { ages_bps = [4314, 539, 4827, 320], births_per_million_working_age = 5229, deaths_per_million = [432, 559, 559, 4174] }
 wage_fraction_bps = 1666
 #@builder region:sub_saharan_africa
 
@@ -221,6 +231,7 @@ wage_fraction_bps = 1666
 participation_bps = 4500
 opening_employment_bps = 9000
 persons_per_household = 3
+lives = { ages_bps = [2832, 354, 6010, 804], births_per_million_working_age = 2329, deaths_per_million = [165, 286, 286, 3656] }
 wage_fraction_bps = 3750
 #@builder region:remaining_asia_pacific
 
@@ -230,6 +241,7 @@ wage_fraction_bps = 3750
 participation_bps = 4500
 opening_employment_bps = 9000
 persons_per_household = 3
+lives = { ages_bps = [1295, 162, 6142, 2401], births_per_million_working_age = 823, deaths_per_million = [27, 213, 213, 2633] }
 wage_fraction_bps = 10000
 #@builder region:dependency
 
@@ -325,14 +337,13 @@ inherited_grain_policy_sha256 = [0xa4, 0x33, 0x05, 0xed, 0x1d, 0x0e, 0x95, 0xf9,
 # Designed initial birthdays fill the remaining four-week periods of each age band.
 # Survivors finish the band within its full width. Subsequent entrants keep their due period.
 initial_age_distribution = "uniform_remaining_birthdays"
-# Designed common four-week gameplay rates, per million residents in the specified
+# The country's own births and deaths a four-week period, per million residents in the specified
 # opening band. Birth exposure is residents age 18–64. Death exposures follow
-# under 16, 16–17, 18–64 and 65+. These terms are shared across all markets.
-births_per_million_working_age_per_period = 1350
-deaths_per_million_per_period = [15, 20, 340, 3250]
-# Designed foreign/dependency mix within the pre-existing 16+ control, in the
-# order 16–17, 18–64 and 65+. Domestic county ages use the captured ACS margins.
-external_eligible_age_bps = [400, 8000, 1600]
+# under 16, 16–17, 18–64 and 65+. They are the World Bank's figures for 2024 (ADR475), written by
+# tools/make_world_lives.py; each region abroad and the dependencies have their own `lives` row.
+births_per_million_working_age_per_period = 1324
+deaths_per_million_per_period = [31, 228, 228, 3005]
+# Domestic county ages use the captured ACS margins.
 
 # Separate no-earner nonowner households drawn from Wayne's reserve residents.
 [household_support_claimant]

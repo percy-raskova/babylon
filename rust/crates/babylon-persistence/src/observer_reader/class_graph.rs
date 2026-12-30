@@ -140,6 +140,8 @@ pub struct SurvivalWeighing {
     pub comforts_micros: u64,
     /// What the movement's fund paid their members.
     pub strike_pay_micros: u64,
+    /// What owning their homes keeps for them while the order stands (ADR435).
+    pub home_share_micros: u64,
     /// O: the hours the organization's members gave, the same for every class.
     pub organization_hours: u64,
     /// R: the paid hours the forces spent against the organization, the same for every class.
@@ -490,12 +492,13 @@ const GIVEN: &str = "class-body/hours-given";
 const BODY_MOVEMENT: &str = "class-body/movement";
 /// The orientation's figures of a body: each field of [`SurvivalWeighing`] with its field of
 /// the period before, money first.
-const WEIGHED_MONEY: [(&str, &str); 5] = [
+const WEIGHED_MONEY: [(&str, &str); 6] = [
     ("class-body/rent-share", "class-body/rent-share-before"),
     ("class-body/social-wage", "class-body/social-wage-before"),
     ("class-body/won-raise", "class-body/won-raise-before"),
     ("class-body/comforts", "class-body/comforts-before"),
     ("class-body/strike-pay", "class-body/strike-pay-before"),
+    ("class-body/home-share", "class-body/home-share-before"),
 ];
 const WEIGHED_HOURS: [(&str, &str); 2] = [
     (
@@ -690,7 +693,7 @@ fn weighing(
     body: &StoredBody,
     pick: fn((&'static str, &'static str)) -> &'static str,
 ) -> Reading<SurvivalWeighing> {
-    let [rent, social, won, comforts, strike] = WEIGHED_MONEY.map(pick);
+    let [rent, social, won, comforts, strike, home] = WEIGHED_MONEY.map(pick);
     let [organization, repression] = WEIGHED_HOURS.map(pick);
     Ok(SurvivalWeighing {
         rent_share_micros: body_money(body, rent)?,
@@ -698,6 +701,7 @@ fn weighing(
         won_raise_micros: body_money(body, won)?,
         comforts_micros: body_money(body, comforts)?,
         strike_pay_micros: body_money(body, strike)?,
+        home_share_micros: body_money(body, home)?,
         organization_hours: amount(&body.values, organization)?,
         repression_hours: amount(&body.values, repression)?,
     })

@@ -8,7 +8,9 @@ use super::ui::OrganizerAction;
 use super::{strike_fund, OrganizerClient, OrganizerInspector};
 use crate::human_numbers;
 use crate::observer::ObserverSession;
-use babylon_persistence::runtime_session::{NationRow, NationsPage, OwnersCouncilRow};
+use babylon_persistence::runtime_session::{
+    NationHomesRow, NationRow, NationsPage, OwnersCouncilRow,
+};
 use std::fmt::Write as _;
 
 /// The title of the reading, and the label of the board's control that opens it.
@@ -237,6 +239,31 @@ fn append_work(text: &mut String, page: &NationsPage) {
     }
 }
 
+/// Who owns, who rents, who has no home and who was put out this period, by nation (ADR436). Nothing where the county's
+/// homes are not counted.
+fn append_homes(text: &mut String, page: &NationsPage) {
+    let all = |homes: NationHomesRow| homes.owns + homes.rents + homes.without;
+    if page.nations.iter().all(|row| all(row.homes) == 0) {
+        return;
+    }
+    text.push_str("\nWHO OWNS, WHO RENTS AND WHO IS PUT OUT\n");
+    for row in page.nations.iter().filter(|row| all(row.homes) > 0) {
+        let homes = row.homes;
+        let owning = (homes.owns * 100 + all(homes) / 2) / all(homes);
+        let _ = write!(
+            text,
+            "{} · {owning} of 100 households own · {} rent · {} without a home",
+            name(row),
+            people(homes.rents),
+            people(homes.without)
+        );
+        if homes.put_out > 0 {
+            let _ = write!(text, " · {} put out this period", people(homes.put_out));
+        }
+        text.push('\n');
+    }
+}
+
 /// How many of a hundred others an employer treats as it does a hundred of these.
 fn of_a_hundred(bps: u64) -> u64 {
     (bps + 50) / 100
@@ -319,6 +346,7 @@ fn body(page: &NationsPage) -> String {
     }
     append_work(&mut text, page);
     append_employers(&mut text, page);
+    append_homes(&mut text, page);
     append_hours(&mut text, page);
     if let Some(council) = &page.council {
         append_council(&mut text, council);

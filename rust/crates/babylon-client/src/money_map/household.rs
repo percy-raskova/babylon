@@ -352,7 +352,7 @@ fn support_and_time(report: &HouseholdPeriodReport) -> String {
                 )
             },
         );
-        write!(text, "\nGone from the workforce by death or jail: {} who had work · {} who looked for it. More came home to look for work than left it: {}.",
+        write!(text, "\nGone from the workforce by death, age or jail: {} who had work · {} who looked for it. Came of age or came home to look for work, beyond those who left it: {}.",
             human_numbers::grouped(employed), human_numbers::grouped(reserve), human_numbers::grouped(home)).expect("String write");
     }
     text

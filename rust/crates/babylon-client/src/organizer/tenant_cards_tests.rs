@@ -27,6 +27,8 @@ pub(crate) fn figures(landlord: u64, organized: u64, needed: Option<u64>) -> Org
         homes_to_win: needed,
         withheld_micros: 0,
         receiver: false,
+        stopped: 0,
+        closed_to_a_record: 0,
     }
 }
 
@@ -158,11 +160,14 @@ fn a_strike_just_called_is_said_and_not_offered_again() {
 fn a_card_offers_only_what_the_tenants_there_can_do_now() {
     let mut striking = figures(1, 12, None);
     striking.striking = 12;
-    let shown = board(vec![
-        figures(3, 0, Some(22)),
-        figures(2, 22, Some(22)),
-        striking,
-    ]);
+    // Nobody is behind on rent there, so no officers can come and there is no door to stand at.
+    let quiet = OrganizerLandlord {
+        behind: 0,
+        filed: 0,
+        ordered: 0,
+        ..figures(3, 0, Some(22))
+    };
+    let shown = board(vec![quiet, figures(2, 22, Some(22)), striking]);
     let [strike, ready, new] = &shown.cards[..] else {
         panic!("three landlords, and none of the many")
     };
@@ -175,6 +180,7 @@ fn a_card_offers_only_what_the_tenants_there_can_do_now() {
         [
             choose(OrganizerChoice::MeetTenants { landlord: 2 }),
             choose(OrganizerChoice::CallRentStrike { landlord: 2 }),
+            choose(OrganizerChoice::StandAtDoors { at: 2 }),
         ]
     );
     assert_eq!(
@@ -201,10 +207,10 @@ fn a_card_says_what_bears_on_a_strike_and_makes_up_no_count() {
     );
 }
 
-/// The landlords nobody can organize against one by one stand below as cards too, after the county as a whole, and
-/// offer no order.
+/// The landlords nobody can organize against one by one stand below as cards too, after the county as a whole. All we
+/// can do at their homes is stand at the doors.
 #[test]
-fn the_rest_of_the_county_stands_on_cards_that_offer_nothing() {
+fn the_rest_of_the_county_stands_on_cards_that_offer_their_doors_alone() {
     let mut many = figures(99, 0, Some(9_000));
     (many.homes, many.let_homes) = (53_000, 52_204);
     (many.behind, many.filed, many.evicted) = (263, 20, 184);
@@ -222,7 +228,14 @@ fn the_rest_of_the_county_stands_on_cards_that_offer_nothing() {
             "Other owners: 52,204 of their 53,000 homes are let, at $780 a period. 263 homes are behind on rent. They filed to evict from 20 homes. The court's officers put 184 households out.",
         ]
     );
-    assert!(shown.rest.iter().all(|card| card.acts.is_empty()));
+    let acts: Vec<_> = shown.rest.iter().map(orders).collect();
+    assert_eq!(
+        acts,
+        [
+            vec![],
+            vec![choose(OrganizerChoice::StandAtDoors { at: 99 })]
+        ]
+    );
     assert!(
         board_of(&[3], vec![]).rest.is_empty(),
         "nothing is known before the first close"

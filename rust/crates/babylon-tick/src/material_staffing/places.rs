@@ -202,6 +202,7 @@ pub fn apply_place_staffing(
     let chances = match &mut work {
         None => BTreeMap::new(),
         Some(work) => {
+            work.grow_up(lifecycle);
             work.meet(&members).map_err(MaterialStaffingError::Work)?;
             work.chances()
         }

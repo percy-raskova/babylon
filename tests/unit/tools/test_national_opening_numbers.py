@@ -34,10 +34,12 @@ F = Fraction
 # organizer section took its doctrine terms (PER-403); and a member's dues are the pay fight's
 # share of its pay, not a flat figure of the organizer section (ADR348 R5); and the organizer's
 # neighbourhood names the county commission district it votes in (ADR364 R4); and the grain keeps
-# its regions whole, with the commutes between them (D261225-people-live-region-work-another).
+# its regions whole, with the commutes between them (D261225-people-live-region-work-another); and the
+# household_lifecycle section holds the country's published births and deaths, with each region abroad's own
+# beside its own trade (ADR475). No other of these sections moved with it.
 FACT_LINES_SHA256 = "0ce653990e2c874956df07ac48c0dd3e2248fe427e03ca21f7ff78c1adc1bcf1"
 # ADR421 replaces the four portfolio settings in [companies] with money_cost_ppm.
-HAND_MADE_SHA256 = "efa989d0f2aa76288e0f6538b482b3db13a3e9883c6dbdfb3c6e72edb9340c85"
+HAND_MADE_SHA256 = "168019242fee39038dbda0269a59cc98f893ea184dcc09831890c3cdb8725264"
 TEMPLATE_TEXT = mk.TEMPLATE.read_text(encoding="utf-8")
 SETTINGS = r.Settings()
 

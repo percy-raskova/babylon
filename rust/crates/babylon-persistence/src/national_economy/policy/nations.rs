@@ -22,6 +22,8 @@ pub struct GameNationsPolicy {
     pub nations: Vec<GameNation>,
     /// How everyone no nation is named for fares with employers (ADR482).
     pub unnamed: NationChances,
+    /// How many of their households own their home, and of a nation that no count says it of, in basis points (ADR436).
+    pub owns_bps: u64,
     /// The council of the oppressed nations' owners, where the county has one (ADR484).
     pub council: Option<GameOwnersCouncil>,
 }
@@ -51,6 +53,8 @@ pub struct GameNation {
     pub also_counted_bps: u64,
     /// How its people fare with employers (ADR482).
     pub work: NationChances,
+    /// How many of its households own their home in the county, in basis points (ADR436).
+    pub owns_bps: u64,
 }
 
 impl GameNation {
@@ -74,6 +78,9 @@ pub(super) struct RawNations {
     /// Of the people of the table's nations whom `record_bps` leaves out, and of everyone unnamed, who has a record.
     record_bps: u64,
     work_source: String,
+    /// Of the county's households, those that own their home.
+    owns_bps: u64,
+    homes_source: String,
     council: Option<GameOwnersCouncil>,
     nation: Vec<RawNation>,
 }
@@ -97,6 +104,8 @@ struct RawNation {
     #[serde(default)]
     looking_bps: u64,
     record_bps: Option<u64>,
+    /// Of its households, those that own their home; the county's own share where no count says.
+    owns_bps: Option<u64>,
     source: String,
 }
 
@@ -124,7 +133,7 @@ impl RawNations {
             looking_at_first: looking,
             record_at_first: record.unwrap_or(self.record_bps),
         };
-        let sourced = [&self.groups_source, &self.work_source]
+        let sourced = [&self.groups_source, &self.work_source, &self.homes_source]
             .into_iter()
             .chain(self.nation.iter().map(|row| &row.source))
             .all(|text| !text.trim().is_empty());
@@ -143,6 +152,7 @@ impl RawNations {
                     row.looking_bps,
                     row.record_bps,
                 ),
+                owns_bps: row.owns_bps.unwrap_or(self.owns_bps),
             })
             .collect();
         let keys: BTreeSet<&str> = nations.iter().map(|row| row.key.as_str()).collect();
@@ -170,6 +180,8 @@ impl RawNations {
         let sound = sourced
             && chances
             && (1..=10_000).contains(&self.step_bps)
+            && (1..=10_000).contains(&self.owns_bps)
+            && nations.iter().all(|row| row.owns_bps <= 10_000)
             && self.council.is_none_or(|council| {
                 (1..=council.most_bps).contains(&council.step_bps) && council.most_bps <= 10_000
             })
@@ -198,6 +210,7 @@ impl RawNations {
             militia: self.militia,
             nations,
             unnamed,
+            owns_bps: self.owns_bps,
             council: self.council,
         })
     }
@@ -215,9 +228,11 @@ groups_source = "a source"
 called_with_record_bps = 5400
 record_bps = 590
 work_source = "a source"
+owns_bps = 6400
+homes_source = "a source"
 nation = [
     { key = "settler", oppressed = false, settler = true, persons_bps = { earning-owner = 6000 }, source = "a source" },
-    { key = "black", oppressed = true, settler = false, persons_bps = { earning-owner = 3500 }, called_bps = 7400, let_go_bps = 18000, looking_bps = 1370, record_bps = 2342, source = "a source" },
+    { key = "black", oppressed = true, settler = false, persons_bps = { earning-owner = 3500 }, called_bps = 7400, let_go_bps = 18000, looking_bps = 1370, record_bps = 2342, owns_bps = 4700, source = "a source" },
     { key = "migrants", oppressed = true, settler = false, persons_bps = { earning-owner = 1000 }, also_counted_bps = 5000, source = "a source" },
 ]
 "#;
@@ -268,6 +283,12 @@ nation = [
         let anyone = of(10_000, 10_000, 0, 590);
         assert_eq!(works, [anyone, of(7_400, 18_000, 1_370, 2_342), anyone]);
         assert_eq!(policy.unnamed, anyone);
+        let owns: Vec<_> = policy.nations.iter().map(|row| row.owns_bps).collect();
+        assert_eq!(
+            (owns, policy.owns_bps),
+            (vec![6_400, 4_700, 6_400], 6_400),
+            "a nation no count says it of owns as the county does"
+        );
     }
 
     #[test]
@@ -286,6 +307,9 @@ nation = [
             ("called_bps = 7400", "called_bps = 10001"),
             ("let_go_bps = 18000", "let_go_bps = 0"),
             ("record_bps = 590", "record_bps = 10001"),
+            ("owns_bps = 6400", "owns_bps = 0"),
+            ("owns_bps = 4700", "owns_bps = 10001"),
+            ("homes_source = \"a source\"", "homes_source = \" \""),
             ("{ earning-owner = 3500 }", "{ no-earner-owner = 3500 }"),
         ] {
             assert_eq!(admit(&TABLE.replace(from, to)), refused, "{to}");

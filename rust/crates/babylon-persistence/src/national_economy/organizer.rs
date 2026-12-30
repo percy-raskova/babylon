@@ -339,6 +339,8 @@ pub(crate) fn assemble(
         county_workplaces: county_workplaces(opening, site, strike),
         county_landlords: super::homes::county_landlords(policy.homes.as_ref()),
         faction: faction_terms(&policy),
+        county_lender: super::homes::county_lender(policy.homes.as_ref()),
+        county_doors: super::homes::county_doors(policy.homes.as_ref()),
         inquiry_hours: d.inquiry_hours,
         contact_hours: d.contact_hours,
         partner_response_hours: d.partner_response_hours,

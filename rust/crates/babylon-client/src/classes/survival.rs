@@ -249,14 +249,20 @@ fn after_repression(now: &SurvivalWeighing) -> u64 {
 fn sides(survival: &ClassSurvival) -> Vec<String> {
     let now = &survival.now;
     let won = won_past_rent(survival);
-    let order =
-        u128::from(now.rent_share_micros) + u128::from(now.social_wage_micros) + u128::from(won);
+    let order = u128::from(now.rent_share_micros)
+        + u128::from(now.social_wage_micros)
+        + u128::from(now.home_share_micros)
+        + u128::from(won);
     let mut going_along = format!(
         "Going along keeps {}: rent share {} + social wage {}",
         human_numbers::currency_to_dollar(i128::try_from(order).unwrap_or(i128::MAX)),
         dollars(now.rent_share_micros),
         dollars(now.social_wage_micros)
     );
+    if now.home_share_micros > 0 {
+        going_along.push_str(" + homes they own ");
+        going_along.push_str(&dollars(now.home_share_micros));
+    }
     if won > 0 {
         going_along.push_str(" + won raise past the rent share ");
         going_along.push_str(&dollars(won));
@@ -358,6 +364,11 @@ fn moved(survival: &ClassSurvival) -> String {
             before.social_wage_micros,
             now.social_wage_micros,
         ),
+        (
+            "homes they own",
+            before.home_share_micros,
+            now.home_share_micros,
+        ),
         ("won raise", before.won_raise_micros, now.won_raise_micros),
         ("comforts", before.comforts_micros, now.comforts_micros),
         (
@@ -417,6 +428,7 @@ mod tests {
             won_raise_micros: 500 * DOLLAR,
             comforts_micros: 3_000 * DOLLAR,
             strike_pay_micros: 400 * DOLLAR,
+            home_share_micros: 0,
             organization_hours: 30,
             repression_hours: 40,
         }
@@ -499,13 +511,14 @@ mod tests {
             won_raise_micros: 500 * DOLLAR,
             comforts_micros: 3_000 * DOLLAR,
             strike_pay_micros: 0,
+            home_share_micros: 250 * DOLLAR,
             organization_hours: 10,
             repression_hours: 40,
         };
         let text = panel_text(&weighed(MovementStanding::Proven, Some(before)), false);
         assert!(
             text.contains(
-                "Since the period before: rent share +$100 · social wage -$100 · strike pay and shared food \
+                "Since the period before: rent share +$100 · social wage -$100 · homes they own -$250 · strike pay and shared food \
                  +$400 · hours its members gave +20 h"
             ),
             "{text}"

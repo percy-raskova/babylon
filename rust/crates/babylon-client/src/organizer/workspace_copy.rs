@@ -388,6 +388,15 @@ fn benefit_text(view: &OrganizerView, choice: &PracticeChoice) -> String {
         PossibleBenefit::TenantCommittee => {
             "More homes in the tenants' committee; a strike there withholds more rent.".into()
         }
+        PossibleBenefit::OwnersCommittee => {
+            "More homes in the owners' committee; their people come when we stand at the doors.".into()
+        }
+        PossibleBenefit::DoorsHeld => {
+            "Where we outnumber the officers, a household keeps its home for now.".into()
+        }
+        PossibleBenefit::TakenIn => {
+            "Fewer households sleep outside or in shelters, and they know who took them in.".into()
+        }
         PossibleBenefit::RentStrike => {
             "A landlord that cannot pay its lender without this rent gives way and cuts it.".into()
         }
@@ -827,7 +836,7 @@ fn tell_militia(scope: &Scope, live: Option<&OrganizerView>, period: u64, bullet
 
 /// What the homes' notice adds to the period's news, with the way to the tenants.
 fn tell_homes(scope: &Scope, homes: &HomesNews, period: u64, bulletin: &mut Bulletin) {
-    if let Some(news) = &homes.evictions {
+    for news in homes.evictions.iter().chain(&homes.foreclosures) {
         bulletin.tell(news);
     }
     if homes.any() {

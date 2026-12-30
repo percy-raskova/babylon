@@ -114,12 +114,27 @@ pub(super) fn wire(
             protected: terms.protected,
             routine_provisioning: terms.routine,
             unmet_burdens: burdens,
+            hours_without_a_home: hours_without_a_home(builder, household),
         });
     }
     builder.opening.policies.household_time_policy = policies;
     builder.opening.policies.household_time =
         HouseholdTimeAccounting::Modeled(HouseholdTimeBook::default());
     Ok(())
+}
+
+/// The hours a household of the group loses in a period without a home: none away from the county with homes.
+fn hours_without_a_home(builder: &Builder<'_>, household: &EconomicHouseholdSeed) -> u64 {
+    let Some(homes) = &builder.policy.homes else {
+        return 0;
+    };
+    let here = EconomicLocation::domestic_county(homes.county)
+        .is_ok_and(|county| county == household.location);
+    if here && household.kind == HouseholdKind::Ordinary {
+        homes.without.hours_lost
+    } else {
+        0
+    }
 }
 
 fn eligibility(
@@ -158,12 +173,17 @@ fn eligibility(
                 if key != HouseholdBudgetKey::PooledExternal && !owners_abroad {
                     return Err(NationalOpeningError::Identity);
                 }
-                let designed = u64::try_from(
-                    u128::from(household.persons)
-                        * u128::from(builder.policy.household_time.external_eligible_persons_bps)
-                        / 10_000,
-                )
-                .map_err(|_| NationalOpeningError::Arithmetic)?;
+                let share = match builder.policy.lives(household.location) {
+                    Some(lives) => 10_000 - lives.ages_bps[0],
+                    None => builder
+                        .policy
+                        .household_time
+                        .external_eligible_persons_bps
+                        .ok_or(NationalOpeningError::Policy)?,
+                };
+                let designed =
+                    u64::try_from(u128::from(household.persons) * u128::from(share) / 10_000)
+                        .map_err(|_| NationalOpeningError::Arithmetic)?;
                 designed.max(workforce)
             }
         }

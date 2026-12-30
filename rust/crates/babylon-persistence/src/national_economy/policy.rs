@@ -11,7 +11,10 @@ mod homes;
 mod nations;
 mod street;
 
-pub use homes::{GameHomesPolicy, GameLandlord, GameLandlordPool};
+pub use homes::{
+    GameHomeLoans, GameHomesPolicy, GameLandlord, GameLandlordPool, GameOwnedHomes,
+    GameWithoutHomes,
+};
 pub use land::{GameLand, GameLandPlace, GameLandWells};
 pub(crate) use nations::UNNAMED;
 pub use nations::{GameNation, GameNationsPolicy, GameOwnersCouncil};
@@ -25,12 +28,12 @@ pub use game::{
     GameDetentionPolicy, GameEquipmentPolicy, GameFinancialPolicy, GameForcePolicy, GameForces,
     GameFreightPolicy, GameFundPolicy, GameGoodsWay, GameHandling, GameHouseholdLifecyclePolicy,
     GameHouseholdPolicy, GameHouseholdSupportClaimant, GameHouseholdTimePolicy, GameJourneyTiming,
-    GameLuxuryScale, GameMachines, GameMapBasis, GameMarketPolicy, GameMechanization, GameNeed,
-    GameOrganizerPolicy, GameOwnershipClaim, GamePeripheryTechnique, GamePlaceGrant, GamePrice,
-    GamePrison, GamePrisonKind, GamePrisonPrices, GamePrisons, GameProcurement, GameProfile,
-    GameProfileWage, GameProgram, GameProgramRecipients, GameProgramTerms, GamePublicDebt,
-    GameRecipe, GameServiceReach, GameStocksByTrade, GameUnpaidWork, GameValueAccounts, GameWages,
-    GameWant, InitialAgeDistribution, NationalGamePolicy, NationalGamePolicyError, OpeningCustom,
-    OwnershipIssuer, ResidentOpeningCounts, VenueLogReader, DEMAND_PRODUCTS,
-    MAX_GAME_PROGRAM_SHARE_BPS, MAX_POLICY_BYTES, MAX_POLICY_BYTES_SCHEMA_8,
+    GameLives, GameLuxuryScale, GameMachines, GameMapBasis, GameMarketPolicy, GameMechanization,
+    GameNeed, GameOrganizerPolicy, GameOwnershipClaim, GamePeripheryTechnique, GamePlaceGrant,
+    GamePrice, GamePrison, GamePrisonKind, GamePrisonPrices, GamePrisons, GameProcurement,
+    GameProfile, GameProfileWage, GameProgram, GameProgramRecipients, GameProgramTerms,
+    GamePublicDebt, GameRecipe, GameServiceReach, GameStocksByTrade, GameUnpaidWork,
+    GameValueAccounts, GameWages, GameWant, InitialAgeDistribution, NationalGamePolicy,
+    NationalGamePolicyError, OpeningCustom, OwnershipIssuer, ResidentOpeningCounts, VenueLogReader,
+    DEMAND_PRODUCTS, MAX_GAME_PROGRAM_SHARE_BPS, MAX_POLICY_BYTES, MAX_POLICY_BYTES_SCHEMA_8,
 };

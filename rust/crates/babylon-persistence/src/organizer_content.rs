@@ -141,6 +141,8 @@ pub(crate) fn config(
         county_workplaces: Vec::new(),
         county_landlords: Vec::new(),
         faction: None,
+        county_lender: None,
+        county_doors: None,
         inquiry_hours: d.inquiry_hours,
         contact_hours: d.contact_hours,
         partner_response_hours: d.partner_response_hours,

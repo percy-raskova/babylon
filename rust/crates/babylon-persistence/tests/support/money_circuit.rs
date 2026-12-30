@@ -637,6 +637,9 @@ const fn cash_flow(purpose: CashTransferPurpose) -> Flow {
         | CashTransferPurpose::RentReleased
         | CashTransferPurpose::RentReturned
         | CashTransferPurpose::MortgagePayment
+        | CashTransferPurpose::HomeLoanInterest
+        | CashTransferPurpose::HomeLoanPrincipal
+        | CashTransferPurpose::HomePurchase
         | CashTransferPurpose::RentTake => Flow::Rent,
         CashTransferPurpose::StreetSale | CashTransferPurpose::Theft => Flow::Street,
     }

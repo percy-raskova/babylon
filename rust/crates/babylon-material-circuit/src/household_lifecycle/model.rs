@@ -1,5 +1,7 @@
 //! Whole residents advance between age bands after the present period's work and reproduction.
+use super::share::Workforce;
 use crate::{FinalDemandPrincipalId, MaterialCircuitError, MAX_MATERIAL_CIRCUIT_ROWS};
+use std::collections::BTreeMap;
 use std::result::Result as StdResult;
 pub(super) type Result<T> = StdResult<T, MaterialCircuitError>;
 pub(super) const INVALID: MaterialCircuitError = MaterialCircuitError::HouseholdLifecycleInvariant;
@@ -91,10 +93,16 @@ impl HouseholdLifecyclePosition {
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HouseholdLifecycleBook {
+    /// The rates of every principal without its own.
     pub rates: HouseholdLifecycleRates,
+    /// The principals of a region with its own births and deaths (ADR475).
+    pub own_rates: BTreeMap<FinalDemandPrincipalId, HouseholdLifecycleRates>,
     /// None preserves a fixed authored purchase envelope. National capture binds current need to this many periods.
     pub purchase_buffer_periods: Option<u64>,
     pub positions: Vec<HouseholdLifecyclePosition>,
+    /// The accounts whose workforce follows their people (ADR476). Any other only loses the people it has no
+    /// longer.
+    pub workforce: Workforce,
 }
 impl HouseholdLifecycleBook {
     /// Capture positively identified age exposure; absent principals retain their frozen policy.
@@ -133,9 +141,28 @@ impl HouseholdLifecycleBook {
         }
         Ok(Self {
             rates,
+            own_rates: BTreeMap::new(),
             purchase_buffer_periods: None,
             positions,
+            workforce: Workforce::default(),
         })
+    }
+    /// The births and deaths of one principal: its region's own, or the book's.
+    #[must_use]
+    pub fn rates_of(&self, id: FinalDemandPrincipalId) -> HouseholdLifecycleRates {
+        self.own_rates.get(&id).copied().unwrap_or(self.rates)
+    }
+    /// # Errors
+    /// Refuses a rate above one and a rate for a principal the book holds no people of.
+    pub(crate) fn validate_rates(&self) -> Result<()> {
+        self.rates.validate()?;
+        for (id, rates) in &self.own_rates {
+            rates.validate()?;
+            if self.position(*id).is_none() {
+                return Err(INVALID);
+            }
+        }
+        Ok(())
     }
     #[must_use]
     pub fn position(&self, id: FinalDemandPrincipalId) -> Option<&HouseholdLifecyclePosition> {
@@ -172,6 +199,10 @@ pub struct HouseholdLifecycleReceipt {
     /// The adults who came home from jail or prison less those who were taken (ADR493), at the end of the period. The
     /// period's `AdjustmentReceipt::Jail` rows hold both counts.
     pub from_jail: i64,
+    /// Of those who work or look for work, the people whom the period's deaths and retirements take, and those who came
+    /// of age and look for work from now on (ADR476). Jail is not in either.
+    pub workforce_left: u64,
+    pub workforce_joined: u64,
 }
 impl HouseholdLifecycleReceipt {
     /// The people who live there as the period ends, before anyone is taken to jail or comes home.

@@ -1,6 +1,6 @@
 use super::{self as nations};
 use babylon_persistence::runtime_session::{
-    NationRow, NationWorkRow, NationsPage, OwnersCouncilRow, SettlerProgramRow,
+    NationHomesRow, NationRow, NationWorkRow, NationsPage, OwnersCouncilRow, SettlerProgramRow,
 };
 
 fn row(key: &str, (oppressed, settler): (bool, bool), persons: u64) -> NationRow {
@@ -20,6 +20,7 @@ fn row(key: &str, (oppressed, settler): (bool, bool), persons: u64) -> NationRow
             let_go_bps: 10_000,
             ..NationWorkRow::default()
         },
+        homes: NationHomesRow::default(),
     }
 }
 
@@ -106,6 +107,32 @@ fn the_page_says_who_is_shut_out_and_whom_employers_turn_away() {
     // A mod that changes the figure has its own sources to give.
     page.nations[1].work.called_bps = 6_000;
     assert!(!nations::body(&page).contains("hiring experiments"));
+}
+
+/// ADR436: who owns, who rents and who was put out, by nation, and nothing where no home is counted.
+#[test]
+fn the_page_says_who_owns_and_who_is_put_out_by_nation() {
+    let mut page = page(0, 0);
+    assert!(!nations::body(&page).contains("WHO OWNS"));
+    page.nations[0].homes = NationHomesRow {
+        owns: 770,
+        rents: 226,
+        without: 4,
+        put_out: 0,
+    };
+    page.nations[1].homes = NationHomesRow {
+        owns: 4_700,
+        rents: 5_200,
+        without: 100,
+        put_out: 90,
+    };
+    let text = nations::body(&page);
+    for words in [
+        "The Settler nation · 77 of 100 households own · 226 rent · 4 without a home\n",
+        "The Black nation · 47 of 100 households own · 5,200 rent · 100 without a home · 90 put out this period\n",
+    ] {
+        assert!(text.contains(words), "{words}: {text}");
+    }
 }
 
 #[test]

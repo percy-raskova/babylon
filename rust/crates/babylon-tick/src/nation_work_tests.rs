@@ -69,7 +69,7 @@ fn who_is_taken_on_goes_by_nation_and_record() {
         taken_on: 134,
         ..Flow::default()
     };
-    nation_work::follow_group(&[SETTLER, BLACK], &mut rows, flow).expect("the group follows");
+    nation_work::follow_group(&[SETTLER, BLACK], &mut rows, flow, &[]).expect("the group follows");
     let hired: Vec<u64> = rows.iter().flatten().map(|cell| cell.at_work).collect();
     assert_eq!(hired, [50, 27, 37, 20]);
     // Whoever was not taken on has looked at one more close.
@@ -87,7 +87,7 @@ fn who_is_let_go_goes_by_nation_and_not_by_record() {
         let_go: 56,
         ..Flow::default()
     };
-    nation_work::follow_group(&[SETTLER, BLACK], &mut rows, flow).expect("the group follows");
+    nation_work::follow_group(&[SETTLER, BLACK], &mut rows, flow, &[]).expect("the group follows");
     let gone: Vec<&[u64]> = rows.iter().flatten().map(|cell| &*cell.looking).collect();
     assert_eq!(gone, [[10], [10], [18], [18]]);
 }
@@ -104,7 +104,7 @@ fn a_year_of_looking_is_counted_close_by_close() {
             let_go,
             taken_on,
         };
-        nation_work::follow_group(&[SETTLER], rows, flow).expect("the group follows");
+        nation_work::follow_group(&[SETTLER], rows, flow, &[]).expect("the group follows");
     };
     close(&mut rows, 4, 4);
     assert_eq!(rows[0][0], workers(10, &[]));
@@ -127,7 +127,7 @@ fn a_year_of_looking_is_counted_close_by_close() {
         ..Flow::default()
     };
     assert_eq!(
-        nation_work::follow_group(&[SETTLER], &mut rows, wrong),
+        nation_work::follow_group(&[SETTLER], &mut rows, wrong, &[]),
         Err(WorkError::People)
     );
 }
@@ -246,4 +246,33 @@ fn a_first_record_moves_someone_who_looks_and_nobody_else() {
             .sum::<u64>()
     };
     assert_eq!((looking(0), looking(1)), (0, 205));
+}
+
+/// ADR476: who comes of age has no record, is of each nation as the group's people are, and has looked at no close
+/// before this one.
+#[test]
+fn those_who_come_of_age_look_for_the_first_time() {
+    let mut work = book(vec![
+        [workers(50, &[0, 0, 10]), workers(5, &[])],
+        [workers(50, &[0, 0, 10]), workers(5, &[])],
+    ]);
+    work.persons.insert(group(1), vec![3, 1]);
+    work.young = BTreeMap::from([(group(1), 8)]);
+    work.meet(&pool(&[(1, 110, 28)])).expect("the book follows");
+    assert_eq!(work.book()[&group(1)][0][0], workers(50, &[6, 0, 10]));
+    assert_eq!(work.book()[&group(1)][1][0], workers(50, &[2, 0, 10]));
+    let flow = Flow {
+        at_work: 110,
+        looking: 28,
+        ..Flow::default()
+    };
+    let young = work.dealt[&group(1)].clone();
+    let rows = work.book.get_mut(&group(1)).expect("the group");
+    nation_work::follow_group(&[SETTLER, BLACK], rows, flow, &young).expect("the group follows");
+    assert_eq!(rows[0][0], workers(50, &[6, 0, 0, 10]));
+    assert_eq!(rows[1][0], workers(50, &[2, 0, 0, 10]));
+    assert_eq!(
+        (&rows[0][1], &rows[1][1]),
+        (&workers(5, &[]), &workers(5, &[]))
+    );
 }

@@ -133,7 +133,10 @@ fn next_cash_purpose(purpose: MoneyPurpose) -> Option<MoneyPurpose> {
         P::MortgagePayment => P::RentTake,
         P::RentTake => P::StreetSale,
         P::StreetSale => P::Theft,
-        P::Theft => return None,
+        P::Theft => P::HomeLoanInterest,
+        P::HomeLoanInterest => P::HomeLoanPrincipal,
+        P::HomeLoanPrincipal => P::HomePurchase,
+        P::HomePurchase => return None,
     })
 }
 

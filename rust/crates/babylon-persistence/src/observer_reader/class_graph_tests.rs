@@ -935,6 +935,7 @@ fn weighed_body(base: i128, movement: f64, before: bool) -> StoredBody {
         ("class-body/won-raise-in-rent", base + 3),
         ("class-body/comforts", base + 4),
         ("class-body/strike-pay", base + 5),
+        ("class-body/home-share", base + 6),
     ]
     .into_iter()
     .map(|(field, amount)| (field.to_owned(), amount))
@@ -951,6 +952,7 @@ fn weighed_body(base: i128, movement: f64, before: bool) -> StoredBody {
             ("class-body/won-raise-before", base - 8),
             ("class-body/comforts-before", base - 6),
             ("class-body/strike-pay-before", base - 5),
+            ("class-body/home-share-before", base - 4),
         ] {
             money.insert(field.to_owned(), amount);
         }
@@ -991,6 +993,7 @@ fn a_class_node_reads_what_its_households_weighed_from_its_body() {
         won_raise_micros: base + 2,
         comforts_micros: base + 4,
         strike_pay_micros: base + 5,
+        home_share_micros: base + 6,
         organization_hours: organization,
         repression_hours: repression,
     };

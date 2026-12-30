@@ -1,6 +1,7 @@
 //! What the households of a place keep over a period: their homes (ADR430) and the street economy of those who go
 //! short (ADR490). The material base opens both, hands their books to the close and writes back what moved.
 
+use crate::class_orientation::HomeStanding;
 use crate::homes::Homes;
 use crate::material_replay::MaterialBaseError;
 use crate::material_staffing::{StaffingComposition, StaffingEffectContext};
@@ -122,19 +123,28 @@ impl Places {
         })
     }
 
-    /// Each group's households with no home, out of all its households.
-    pub(crate) fn unhoused(&self) -> BTreeMap<FinalDemandPrincipalId, (u64, u64)> {
-        self.homes.as_ref().map(Homes::unhoused).unwrap_or_default()
+    /// How each group stands with its homes, for the class rules.
+    ///
+    /// # Errors
+    /// As [`Homes::standings`].
+    pub(crate) fn standings(&self) -> Result<BTreeMap<FinalDemandPrincipalId, HomeStanding>> {
+        self.homes
+            .as_ref()
+            .map_or_else(|| Ok(BTreeMap::new()), Homes::standings)
+            .map_err(Into::into)
     }
 
     /// Put what the organization can see of both in the closed world, and hand on the homes as the period closed.
+    ///
+    /// # Errors
+    /// As [`Homes::disclose`].
     pub(crate) fn disclose(
         self,
         world: &mut PreparedMaterialWorld,
         opening: &MaterialWorldRegister,
-    ) -> Option<Homes> {
-        world.read_landlords(Homes::disclosed(self.homes.as_ref(), opening));
+    ) -> Result<Option<Homes>> {
+        Homes::disclose(self.homes.as_ref(), opening, world)?;
         world.read_street(self.seen);
-        self.homes
+        Ok(self.homes)
     }
 }

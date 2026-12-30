@@ -353,7 +353,8 @@ pub struct CrewPeriodFacts {
     pub left_at_work: u64,
     /// People looking for work who left the labor force.
     pub left_seeking: u64,
-    /// People who came home from jail or prison and look for work (ADR493). Not written when nobody did.
+    /// People who came of age (ADR476) or came home from jail or prison (ADR493) and look for work. Not written
+    /// when nobody did.
     #[serde(default, skip_serializing_if = "nobody")]
     pub came_home: u64,
     /// People hired.

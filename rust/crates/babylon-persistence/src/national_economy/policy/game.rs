@@ -311,8 +311,17 @@ pub enum InitialAgeDistribution {
 pub struct GameHouseholdLifecyclePolicy {
     pub rates: HouseholdLifecycleRates,
     pub initial_age_distribution: InitialAgeDistribution,
-    /// Designed within the preexisting 16+ count in foreign and dependency markets.
-    pub external_eligible_age_bps: [u16; 3],
+    /// Designed within the preexisting 16+ count in foreign and dependency markets: `Some` exactly
+    /// under schema 7 and earlier. Under schema 8 each region has its own (`GameLives`).
+    pub external_eligible_age_bps: Option<[u16; 3]>,
+}
+
+/// A region's own ages at the opening, births and deaths, from published figures (ADR475).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GameLives {
+    /// Of every ten thousand residents: under 16, 16 and 17, 18 to 64, 65 and over.
+    pub ages_bps: [u16; 4],
+    pub rates: HouseholdLifecycleRates,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -771,6 +780,8 @@ pub struct GameProfile {
     /// A buyer of this region's share bought from the United States, by product key: `Some` exactly
     /// under schema 8.
     pub export_bps: Option<BTreeMap<String, u16>>,
+    /// The region's own ages, births and deaths: `Some` exactly under schema 8.
+    pub lives: Option<GameLives>,
     /// `Ord` order of the scenario's trades (ten or twelve rows), independent of ownership or class.
     pub function_weights_bps: Vec<u16>,
 }
@@ -801,7 +812,8 @@ pub struct GameHouseholdTimePolicy {
     pub ordinary_provisioning_hours_per_household: u64,
     pub collective_protected_hours_per_person: u64,
     pub collective_provisioning_hours_per_person: u64,
-    pub external_eligible_persons_bps: u16,
+    /// `Some` exactly under schema 7 and earlier: under schema 8 a region's own ages say it.
+    pub external_eligible_persons_bps: Option<u16>,
     pub unmet_hours_per_unit: BTreeMap<String, u64>,
     /// The hours a period that surveys find an adult works unpaid at home; none where the scenario writes no
     /// surveys, and then every household gives `ordinary_provisioning_hours_per_household`.
@@ -889,6 +901,19 @@ impl std::fmt::Display for NationalGamePolicyError {
 impl std::error::Error for NationalGamePolicyError {}
 
 impl NationalGamePolicy {
+    /// The published ages, births and deaths of a region abroad or a dependency; `None` for a county, whose
+    /// ages are captured, and under schema 7 and earlier.
+    #[must_use]
+    pub fn lives(&self, location: EconomicLocation) -> Option<&GameLives> {
+        match location {
+            EconomicLocation::County(_) => None,
+            EconomicLocation::Foreign(counterpart) => {
+                self.counterparts.get(&counterpart)?.lives.as_ref()
+            }
+            EconomicLocation::Dependency(_) => self.dependency.lives.as_ref(),
+        }
+    }
+
     /// Decode the singular captured policy; never reads a current filesystem path.
     /// # Errors
     /// Refuses unsupported versions, missing declarations, ambiguous units and overflow.

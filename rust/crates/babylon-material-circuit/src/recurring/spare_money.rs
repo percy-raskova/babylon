@@ -820,6 +820,7 @@ mod tests {
             good_id: good,
             unit_id: unit,
             quantity_per_batch: 2,
+            stops: crate::InputStop::All,
         };
         let tables = Tables {
             inputs_of: BTreeMap::from([(process, vec![&input])]),

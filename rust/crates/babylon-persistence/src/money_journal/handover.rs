@@ -27,7 +27,7 @@ pub(crate) struct RecordsCarry {
 }
 
 impl RecordsCarry {
-    pub(super) fn at_founding(
+    pub(crate) fn at_founding(
         foundation: &MaterialRuntimeFoundation,
     ) -> Result<Self, JournalError> {
         let capture = foundation

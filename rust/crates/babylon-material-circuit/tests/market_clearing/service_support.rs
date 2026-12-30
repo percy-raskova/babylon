@@ -390,6 +390,7 @@ impl ServiceFixture {
                     good_id: support::good(UTILITY),
                     unit_id: support::units(),
                     quantity_per_batch: 1,
+                    stops: babylon_material_circuit::InputStop::All,
                 });
                 service_inputs.push(ServiceInputPolicy {
                     buyer_site_id: support::site(BUSINESS),
@@ -427,6 +428,7 @@ impl ServiceFixture {
                 good_id: support::good(UTILITY),
                 unit_id: support::units(),
                 quantity_per_batch: self.public_utility_a_batch,
+                stops: babylon_material_circuit::InputStop::All,
             });
             service_inputs.push(ServiceInputPolicy {
                 buyer_site_id: support::site(PUBLIC_PROVIDER),

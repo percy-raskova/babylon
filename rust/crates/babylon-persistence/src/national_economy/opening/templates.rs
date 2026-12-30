@@ -72,6 +72,15 @@ pub(super) fn compile(
                     .iter()
                     .map(|(key, n)| commodity(policy, key, *n))
                     .collect::<Result<Vec<_>>>()?,
+                stops: recipe
+                    .inputs
+                    .keys()
+                    .filter_map(|key| {
+                        let stop = policy.missing_goods.get(&(*function, key.clone()))?;
+                        let good = policy.commodities.get(key)?;
+                        Some(((good.good_id, good.unit_id), *stop))
+                    })
+                    .collect(),
                 labor: Some(LaborRequirement {
                     unit_id: unit,
                     hours_per_batch: recipe.labor_hours_per_batch,

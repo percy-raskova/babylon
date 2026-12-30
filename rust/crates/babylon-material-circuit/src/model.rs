@@ -149,13 +149,43 @@ pub struct ProcessOutput {
     pub quantity_per_batch: u64,
 }
 
-/// One Leontief material-input coefficient in exact units per batch.
+/// How much of a workplace's work stops for the part of an input it doesn't have.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[repr(u8)]
+pub enum InputStop {
+    /// Every batch without the input is a batch not made.
+    All = 1,
+    /// One in two of the batches without the input is still made.
+    Half = 2,
+    /// The work goes on without the input.
+    None = 3,
+}
+
+impl InputStop {
+    /// The batches made of the `wanted`, where the input covers `covered` of them. Half of an odd number of batches
+    /// is rounded down.
+    #[must_use]
+    pub const fn batches(self, wanted: u64, covered: u64) -> u64 {
+        if covered >= wanted {
+            return wanted;
+        }
+        match self {
+            Self::All => covered,
+            Self::Half => covered + (wanted - covered) / 2,
+            Self::None => wanted,
+        }
+    }
+}
+
+/// One material-input coefficient in exact units per batch, and what stops where the input is short.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct InputOutputCoefficient {
     pub process_id: ProcessId,
     pub good_id: GoodId,
     pub unit_id: UnitId,
     pub quantity_per_batch: u64,
+    /// `All` is the rule of fixed proportions.
+    pub stops: InputStop,
 }
 
 /// Exact labor-time required for one process batch.

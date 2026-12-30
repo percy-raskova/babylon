@@ -51,6 +51,7 @@ pub(super) fn view_of<'a>(
             equipment_wear: &transition.equipment_wear,
             maintenance: transition.maintenance.as_ref(),
             production: &transition.production,
+            adjustments: &transition.adjustments,
             dispatches: &transition.dispatches,
             losses: &transition.losses,
             arrivals: &transition.arrivals,

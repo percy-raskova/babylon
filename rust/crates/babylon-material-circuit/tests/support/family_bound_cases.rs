@@ -75,6 +75,7 @@ fn append_process(
             good_id: *input,
             unit_id: crate::unit(2),
             quantity_per_batch: 1,
+            stops: babylon_material_circuit::InputStop::All,
         });
     }
     catalog.labor_coefficients.push(LaborCoefficient {

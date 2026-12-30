@@ -289,6 +289,18 @@ impl SavedViews {
         Ok(staged)
     }
 
+    /// The view that stands for the period, whatever its file says it is of.
+    #[cfg(test)]
+    pub(crate) fn standing(&self, campaign: CampaignId, period: u64) -> IoResult<SavedView> {
+        let mut file = BufReader::new(File::open(self.path(campaign, period))?);
+        let mut start = Vec::new();
+        file.read_until(b'\n', &mut start)?;
+        start.clear();
+        file.read_until(b'\n', &mut start)?;
+        let header: Header = serde_json::from_slice(&start)?;
+        self.load(campaign, &header.identity)?.ok_or_else(malformed)
+    }
+
     /// Put a written view in place of the campaign's earlier ones.
     pub(super) fn stand(&self, staged: &Staged) -> IoResult<()> {
         fs::rename(&staged.temporary, &staged.path)?;

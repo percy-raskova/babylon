@@ -480,11 +480,16 @@ impl Reading<'_> {
                     Some(&plans) => within_caps(plans, rows)?,
                     None => crate::services::shared_availability(rows, &available)?,
                 };
-                by_inputs = by_inputs.min(for_me / input.quantity_per_batch);
+                let mut covered = for_me / input.quantity_per_batch;
                 let product = (request.site_id, input.good_id, input.unit_id);
                 if let Some(&units) = self.refused.get(&product) {
                     // It keeps one batch at least: a workplace that works no batch bids for nothing.
-                    by_inputs = by_inputs.min((units / input.quantity_per_batch).max(1));
+                    covered = covered.min((units / input.quantity_per_batch).max(1));
+                }
+                // What it lacks of a service cuts its hours by the part of the work that stops without it.
+                let wanted = asked.min(capacity);
+                if covered < wanted {
+                    by_inputs = by_inputs.min(input.stops.batches(wanted, covered));
                 }
             }
             let price = crate::services::shared_price(rows, &prices)?;

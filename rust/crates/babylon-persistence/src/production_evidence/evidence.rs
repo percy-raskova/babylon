@@ -1156,6 +1156,7 @@ pub(crate) fn canonicalize_production(rows: &mut ProductionSnapshot) {
     for cause in &mut rows.workplace_causes {
         cause.hiring_cuts.sort_unstable();
         cause.inputs_short.sort_unstable();
+        cause.went_without.sort_unstable();
         cause.plans_fell.sort_unstable();
         cause.services_fell.sort_unstable();
     }

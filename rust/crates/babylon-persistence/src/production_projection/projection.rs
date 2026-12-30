@@ -180,6 +180,14 @@ fn holdings(
                 receipt,
                 |g, u| metadata.labels(g, u),
                 |process| batches.get(&process).copied(),
+                |process, good, unit| {
+                    let rows = &catalog.input_coefficients;
+                    rows.binary_search_by_key(&(process, good, unit), |row| {
+                        (row.process_id, row.good_id, row.unit_id)
+                    })
+                    .ok()
+                    .map(|at| (rows[at].quantity_per_batch, rows[at].stops))
+                },
             )
         }
         None => Vec::new(),

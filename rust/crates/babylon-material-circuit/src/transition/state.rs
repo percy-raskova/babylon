@@ -1561,6 +1561,8 @@ pub(crate) fn next_plans(
 
 pub(crate) struct ProductionStageReceipts {
     production: Vec<ProductionReceipt>,
+    /// What the batches were made without, by workplace, process and good.
+    missing: Vec<crate::WentWithoutReceipt>,
     maintenance: Option<MaintenanceReceipt>,
     installation: Vec<InstallationReceipt>,
     installation_decisions: Vec<InstallationDecisionReceipt>,
@@ -1576,6 +1578,7 @@ pub(crate) fn execute_production_stages(
     markets: &mut MarketTable,
 ) -> Result<ProductionStageReceipts, MaterialCircuitError> {
     let mut production = Vec::new();
+    let mut missing = Vec::new();
     for stage in [
         ServiceStage::UtilityProvision,
         ServiceStage::LocalServiceProvision,
@@ -1589,6 +1592,7 @@ pub(crate) fn execute_production_stages(
                 services: &mut *services,
                 movements: &mut *movements,
                 markets: &mut *markets,
+                missing: &mut missing,
             },
         )?);
         services.handoff(catalog, state, stage, costs, movements)?;
@@ -1602,6 +1606,7 @@ pub(crate) fn execute_production_stages(
             services: &mut *services,
             movements: &mut *movements,
             markets: &mut *markets,
+            missing: &mut missing,
         },
     )?);
     production.sort_by_key(|r| (r.site_id, r.process_id));
@@ -1613,8 +1618,10 @@ pub(crate) fn execute_production_stages(
     // Machines that did not run age too (ADR371), before installation retires the cohorts that aged out.
     costs.age_idle(catalog, state)?;
     let installation = crate::equipment::install(catalog, state, costs)?;
+    missing.sort_by_key(|r| (r.site_id, r.process_id, r.good_id, r.unit_id));
     Ok(ProductionStageReceipts {
         production,
+        missing,
         maintenance,
         installation: installation.work,
         installation_decisions: installation.decisions,
@@ -2500,6 +2507,15 @@ fn close_with_rules(
     );
     // What each business did with its money, in the order of the equipment policies (ADR463).
     adjustments.extend(invested.uses.into_iter().map(AdjustmentReceipt::MoneyUse));
+    // What workplaces made without, by workplace.
+    adjustments.extend(
+        close
+            .funded
+            .production
+            .missing
+            .into_iter()
+            .map(AdjustmentReceipt::WentWithout),
+    );
     let mut transition = MaterialCircuitTransition {
         household_lifecycle,
         resident_workforce_attrition: Vec::new(),

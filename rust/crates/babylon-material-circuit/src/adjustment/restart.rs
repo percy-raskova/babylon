@@ -322,6 +322,8 @@ pub(super) struct PlantTables {
     labor: BTreeMap<ProcessId, Vec<u64>>,
     /// The input coefficients of each process: good, unit and units a batch.
     pub(super) inputs: BTreeMap<ProcessId, Vec<(GoodId, UnitId, u64)>>,
+    /// The inputs a process can work without, wholly or in part: a stopped workplace need not have them to start.
+    spared: BTreeSet<(ProcessId, GoodId, UnitId)>,
     /// The handling coefficients of each site: good, unit and hours a unit.
     handling: BTreeMap<SiteId, Vec<(GoodId, UnitId, u64, u64)>>,
     /// The rows of the service inputs of each (buyer, good, unit), one a provider, in provider order.
@@ -391,6 +393,12 @@ impl PlantTables {
                 |row| row.process_id,
                 |row| (row.good_id, row.unit_id, row.quantity_per_batch),
             ),
+            spared: catalog
+                .input_coefficients
+                .iter()
+                .filter(|row| row.stops != crate::InputStop::All)
+                .map(|row| (row.process_id, row.good_id, row.unit_id))
+                .collect(),
             handling: all_by(
                 &catalog.handling_coefficients,
                 |row| row.site_id,
@@ -1042,13 +1050,14 @@ fn owner_spares(
     Ok(spares)
 }
 
-/// What one batch of a line needs: a maker's inputs, or one unit of a merchant's own good.
+/// What one batch of a line can't be made without: a maker's inputs that stop all its work, or one unit of a
+/// merchant's own good.
 fn needs_of(tables: &CloseTables, site: SiteId, line: &Line) -> Vec<(GoodId, UnitId, u64)> {
     let plant = &tables.plant;
     match plant.process_at.get(&site) {
         Some(process) if line.maker => rows_at(&plant.inputs, process)
             .iter()
-            .filter(|row| row.2 > 0)
+            .filter(|row| row.2 > 0 && !plant.spared.contains(&(*process, row.0, row.1)))
             .copied()
             .collect(),
         _ => vec![(line.good, line.unit, 1)],
@@ -2331,6 +2340,7 @@ mod tests {
                     good_id: service(),
                     unit_id: unit(),
                     quantity_per_batch: 1,
+                    stops: crate::InputStop::All,
                 });
             definition.service_inputs = [(second, 30), (first, 70)]
                 .into_iter()
@@ -3063,6 +3073,7 @@ mod tests {
                     good_id: second_good(),
                     unit_id: unit(),
                     quantity_per_batch: 1,
+                    stops: crate::InputStop::All,
                 });
             if let Some(policy) = definition.market_clearing.as_mut() {
                 policy.owners_put_in_wages = asking;

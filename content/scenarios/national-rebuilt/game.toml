@@ -260,6 +260,84 @@ finished_bps = { capital_goods = 5764, cars = 4737, chips = 5764, cobalt = 6338,
 # public figure gives the stocks of lithium, so a car plant holds of it what it holds of the rest.
 supplies_of_bps = { chips = 14286, cobalt = 15872, copper = 10000, iron_ore = 20736, steel = 10000 }
 
+# What a missing good stops (D261230-what-a-missing-good-stops). A trade buys several goods, and each row says how much
+# of its work stops for the part of a good it doesn't have: "all", "half" or "none". A workplace with 40 percent of what
+# it needs of a "half" good loses half of the missing 60, so 30 percent of its work. It uses what it has. A pair that no
+# row names stops all, as every pair did before. A row with no `trades` holds for every trade that buys the good.
+# `ours = true`: the word is ours until the survey's own ratings are read. In 2020 IHS Markit had 30 analysts rate every
+# input of 55 industries: can production go on for two months without it? 477 were critical (15 percent), 365 important
+# (11), 2,388 not (74). Pichler, Pangallo, del Rio-Chanona, Lafond and Farmer, "Forecasting the propagation of pandemic
+# shocks with a dynamic input-output model" (Journal of Economic Dynamics and Control 144, 2022). The single ratings are
+# in Zenodo record 7113762 (CC BY 4.0). Once they are here, only the words below change.
+# Nothing here decides who gets a good that is short: public bodies still never bid above the posted price (ADR330).
+[[missing_goods]]
+goods = ["lithium"]
+trades = ["cars"]
+stops = "all"
+ours = false
+source = "Percy's pick of 30 December 2026: car plants stop without lithium."
+
+[[missing_goods]]
+goods = ["copper", "chips"]
+trades = ["capital_goods", "cars"]
+stops = "all"
+ours = false
+source = "After the 2011 earthquake in Japan, US plants of Japanese firms lost output about one for one with the parts they lost (Boehm, Flaaen and Pandalai-Nayar, Census working paper 15-28)."
+
+[[missing_goods]]
+goods = ["steel"]
+trades = ["capital_goods", "cars"]
+stops = "all"
+ours = false
+source = "The same paper on parts from Japan."
+
+[[missing_goods]]
+goods = ["cobalt"]
+trades = ["capital_goods"]
+stops = "all"
+ours = false
+source = "The same paper on parts from Japan."
+
+[[missing_goods]]
+goods = ["iron_ore"]
+trades = ["steel"]
+stops = "all"
+ours = false
+source = "The survey's own example: a steel mill can't work without iron and energy."
+
+[[missing_goods]]
+goods = ["utility"]
+stops = "all"
+ours = false
+source = "The survey: power and gas were critical for 60 percent of the industries, the most of all."
+
+[[missing_goods]]
+goods = ["resources"]
+trades = ["energy_utilities"]
+stops = "all"
+ours = true
+source = "A power station burns it. The survey's example names energy for the mill, not fuel for the station."
+
+[[missing_goods]]
+goods = ["consumer_goods"]
+trades = ["household_services", "public_provisioning"]
+stops = "half"
+ours = true
+source = "Clothes, furniture, medical and office supplies: care needs the medical supplies, and an office doesn't need the furniture this month."
+
+[[missing_goods]]
+goods = ["consumer_goods"]
+trades = ["business_services", "leisure_hospitality", "construction_housing"]
+stops = "none"
+ours = true
+source = "The same goods in offices, cafes and building: the work goes on for two months without a new desk or uniform."
+
+[[missing_goods]]
+goods = ["leisure", "housing", "business_services"]
+stops = "none"
+ours = true
+source = "Restaurants, rented rooms and consultants: the survey's own example of what a steel mill can work without. We hold it for every trade."
+
 # Unpaid work at home (ADR461): what time-use surveys find an adult does, in minutes a day over women and men alike,
 # those who did none included. It counts housework, cooking, shopping and the care of people in the household. Help
 # given to other households is left out where the survey allows. Derived: the surveys are not of one year, and four

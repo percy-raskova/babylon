@@ -3185,3 +3185,63 @@ fn growth_out_of_surplus_is_designed_bounded_and_absent_from_an_earlier_text() {
         "without the adjusted economy"
     );
 }
+
+/// What a missing good stops: the game's table, and what each pair it doesn't name keeps.
+#[test]
+fn a_missing_good_stops_all_half_or_none_of_a_trades_work_as_the_table_says() {
+    use babylon_material_circuit::InputStop;
+    let policy = NationalGamePolicy::parse(&game_defines()).expect("the game's defines");
+    let stops = |trade: EconomicFunction, good: &str| {
+        assert!(
+            policy.recipes[&trade].inputs.contains_key(good),
+            "{trade:?} buys no {good}"
+        );
+        policy
+            .missing_goods
+            .get(&(trade, good.to_owned()))
+            .copied()
+            .unwrap_or(InputStop::All)
+    };
+    assert_eq!(stops(EconomicFunction::Cars, "lithium"), InputStop::All);
+    assert_eq!(stops(EconomicFunction::Steel, "iron_ore"), InputStop::All);
+    for trade in [
+        EconomicFunction::PublicProvisioning,
+        EconomicFunction::HouseholdServices,
+    ] {
+        assert_eq!(stops(trade, "consumer_goods"), InputStop::Half);
+        assert_eq!(stops(trade, "utility"), InputStop::All);
+        assert_eq!(stops(trade, "business_services"), InputStop::None);
+    }
+    assert_eq!(
+        stops(EconomicFunction::BusinessServices, "consumer_goods"),
+        InputStop::None
+    );
+    // A pair no row names stops all of the work, as before.
+    assert_eq!(
+        stops(EconomicFunction::BusinessServices, "food"),
+        InputStop::All
+    );
+}
+
+#[test]
+fn a_row_on_missing_goods_names_what_its_trades_buy_once_and_gives_its_source() {
+    let defines = game_defines();
+    let refused = NationalGamePolicyError::Profile("missing_goods".to_owned());
+    let row = |goods: &str, trades: &str, source: &str| {
+        format!("{defines}\n[[missing_goods]]\ngoods = [{goods}]\ntrades = [{trades}]\nstops = \"none\"\nours = true\nsource = \"{source}\"\n")
+    };
+    for (goods, trades, source) in [
+        // A pair another row names, a trade nobody has, a good the trade doesn't buy, no good and no source.
+        ("\"lithium\"", "\"cars\"", "x"),
+        ("\"lithium\"", "", "x"),
+        ("\"food\"", "\"smuggling\"", "x"),
+        ("\"lithium\"", "\"food\"", "x"),
+        ("\"gold\"", "", "x"),
+        ("", "\"food\"", "x"),
+        ("\"food\"", "\"leisure_hospitality\"", " "),
+    ] {
+        expect_error_on(&row(goods, trades, source), refused.clone());
+    }
+    let admitted = row("\"food\"", "\"leisure_hospitality\"", "a test's");
+    assert!(NationalGamePolicy::parse(&admitted).is_ok());
+}

@@ -9,9 +9,11 @@ use crate::national_cohorts::CohortKey;
 use babylon_material_circuit::CompanyPayoutPolicy;
 use babylon_material_circuit::CompanyPortfolioPolicy;
 use babylon_material_circuit::HouseholdTimePolicy;
+use babylon_material_circuit::InputStop;
 use babylon_material_circuit::TradeTerms;
 use babylon_practice_contract::CityPdConfig;
 use babylon_practice_contract::CountyReviewConfig;
+use std::collections::BTreeMap;
 
 use babylon_graph::stable_element::StableElementKey;
 use babylon_kernel::currency::Currency;
@@ -77,6 +79,8 @@ pub struct RecipeTemplate {
     pub id: RecipeTemplateId,
     pub output: CommodityAmount,
     pub inputs: Vec<CommodityAmount>,
+    /// The inputs whose lack stops half or none of the work; an input with no row here stops all of it.
+    pub stops: BTreeMap<(GoodId, UnitId), InputStop>,
     pub labor: Option<LaborRequirement>,
 }
 

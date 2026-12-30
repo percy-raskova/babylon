@@ -3104,6 +3104,10 @@ pub(crate) fn validate_component_identity(
 }
 
 #[cfg(test)]
+#[path = "closing_turn_tests.rs"]
+mod closing_turn_tests;
+
+#[cfg(test)]
 mod writer_bounds_tests {
     use super::*;
     use crate::CurrentSchemaError;

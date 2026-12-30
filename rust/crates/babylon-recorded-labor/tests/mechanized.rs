@@ -97,6 +97,7 @@ fn view<'a>(
             equipment_wear: &closed.equipment_wear,
             maintenance: closed.maintenance.as_ref(),
             production: &closed.production,
+            adjustments: &closed.adjustments,
             dispatches: &closed.dispatches,
             losses: &closed.losses,
             arrivals: &closed.arrivals,

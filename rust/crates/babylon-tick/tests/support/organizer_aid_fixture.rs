@@ -366,6 +366,7 @@ fn input_coefficients() -> Vec<InputOutputCoefficient> {
             good_id: good(owner - 1),
             unit_id: units(),
             quantity_per_batch: 1,
+            stops: babylon_material_circuit::InputStop::All,
         })
         .collect()
 }

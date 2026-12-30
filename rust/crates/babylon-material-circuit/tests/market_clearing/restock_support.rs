@@ -230,6 +230,7 @@ impl Restock {
                         good_id: support::good(INPUT),
                         unit_id: support::units(),
                         quantity_per_batch: 1,
+                        stops: babylon_material_circuit::InputStop::All,
                     });
                     labor_coefficients.push(LaborCoefficient {
                         process_id: process(index),

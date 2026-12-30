@@ -9,7 +9,7 @@ use babylon_material_circuit::{
     HiringLimit, MoneyUse, MoneyUseReceipt, OrderId, OwnerSpareReceipt, PlaceMoveReceipt,
     ProcessId, PublicAccountId, PublicDebtEvent, PublicDebtReceipt, RestartReceipt, RestartTest,
     RestingPriceReceipt, RestingPriceToCostReceipt, RestockSizingReceipt, SiteId, StaffingMemberId,
-    StaffingMemberReceipt, StaffingPoolId, StopHold, StopReceipt, UnitId,
+    StaffingMemberReceipt, StaffingPoolId, StopHold, StopReceipt, UnitId, WentWithoutReceipt,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::result::Result as StdResult;
@@ -41,6 +41,7 @@ fn period_of(row: &AdjustmentReceipt) -> u64 {
         AdjustmentReceipt::Bill(r) => r.period,
         AdjustmentReceipt::PublicDebt(r) => r.period,
         AdjustmentReceipt::MoneyUse(r) => r.period,
+        AdjustmentReceipt::WentWithout(r) => r.period,
     }
 }
 
@@ -82,6 +83,7 @@ fn rule(row: &AdjustmentReceipt, tick: u64) -> Result<()> {
         AdjustmentReceipt::Bill(r) => r.amount.micro_units() > 0 && r.creditor != r.debtor,
         AdjustmentReceipt::PublicDebt(r) => r.amount.micro_units() > 0,
         AdjustmentReceipt::MoneyUse(r) => r.valid(),
+        AdjustmentReceipt::WentWithout(r) => r.units > 0,
     };
     if lawful && Some(period_of(row)) == period {
         Ok(())
@@ -143,6 +145,12 @@ fn put_money_use(out: &mut Vec<u8>, r: &MoneyUseReceipt) {
     out.extend_from_slice(&r.least_yearly_bps.to_be_bytes());
     out.extend_from_slice(&r.size_before.to_be_bytes());
     out.extend_from_slice(&r.size_after.to_be_bytes());
+}
+
+fn put_went_without(out: &mut Vec<u8>, r: &WentWithoutReceipt) {
+    out.extend_from_slice(&r.process_id.as_bytes());
+    put_product(out, r.site_id, r.good_id, r.unit_id);
+    out.extend_from_slice(&r.units.to_be_bytes());
 }
 
 fn put_fields(row: &AdjustmentReceipt, out: &mut Vec<u8>) {
@@ -243,6 +251,7 @@ fn put_fields(row: &AdjustmentReceipt, out: &mut Vec<u8>) {
             }
         }
         AdjustmentReceipt::MoneyUse(r) => put_money_use(out, r),
+        AdjustmentReceipt::WentWithout(r) => put_went_without(out, r),
         // Written by `claim_fields` before the match.
         AdjustmentReceipt::Bill(_) | AdjustmentReceipt::PublicDebt(_) => {}
     }
@@ -264,6 +273,7 @@ const fn kind(row: &AdjustmentReceipt) -> u8 {
         AdjustmentReceipt::Bill(_) => 12,
         AdjustmentReceipt::PublicDebt(_) => 13,
         AdjustmentReceipt::MoneyUse(_) => 14,
+        AdjustmentReceipt::WentWithout(_) => 15,
     }
 }
 
@@ -508,6 +518,14 @@ pub(super) fn decode(cursor: &mut ReceiptCursor<'_>, tick: u64) -> Result<Adjust
                 PublicDebtEvent::of_tag(tag).ok_or(MaterialWorldError::Wire)?
             },
             amount: money(cursor)?,
+        }),
+        15 => AdjustmentReceipt::WentWithout(WentWithoutReceipt {
+            period,
+            process_id: ProcessId::from_bytes(cursor.take()?),
+            site_id: SiteId::from_bytes(cursor.take()?),
+            good_id: GoodId::from_bytes(cursor.take()?),
+            unit_id: UnitId::from_bytes(cursor.take()?),
+            units: cursor.u64()?,
         }),
         14 => AdjustmentReceipt::MoneyUse(MoneyUseReceipt {
             period,
@@ -789,6 +807,7 @@ mod tests {
             advance_return_row(site_id),
             public_debt_row(),
             money_use_row(),
+            went_without_row(3),
         ]
     }
 
@@ -811,6 +830,30 @@ mod tests {
             event: PublicDebtEvent::Overdue,
             amount: Currency::from_micro_units(77),
         })
+    }
+
+    fn went_without_row(units: u64) -> AdjustmentReceipt {
+        AdjustmentReceipt::WentWithout(WentWithoutReceipt {
+            period: 5,
+            process_id: ProcessId::from_bytes([12; 32]),
+            site_id: SiteId::from_bytes([1; 32]),
+            good_id: GoodId::from_bytes([14; 32]),
+            unit_id: UnitId::from_bytes([15; 32]),
+            units,
+        })
+    }
+
+    #[test]
+    fn a_workplace_that_went_without_nothing_has_no_row() {
+        assert_eq!(
+            encode(&[went_without_row(0)], 5, &mut Vec::new()),
+            Err(MaterialWorldError::Wire)
+        );
+        assert_eq!(encode(&[went_without_row(1)], 5, &mut Vec::new()), Ok(()));
+        assert_eq!(
+            encode(&[went_without_row(1)], 6, &mut Vec::new()),
+            Err(MaterialWorldError::Wire)
+        );
     }
 
     fn money_use_row() -> AdjustmentReceipt {

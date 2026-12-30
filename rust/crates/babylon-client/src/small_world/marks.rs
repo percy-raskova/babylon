@@ -128,7 +128,8 @@ fn restart_rows(result: &PeriodResult, w: Workplace, rows: &mut Rows) {
             | AdjustmentReceipt::RestockSizing(_)
             | AdjustmentReceipt::Bill(_)
             | AdjustmentReceipt::PublicDebt(_)
-            | AdjustmentReceipt::MoneyUse(_) => {}
+            | AdjustmentReceipt::MoneyUse(_)
+            | AdjustmentReceipt::WentWithout(_) => {}
         }
     }
     rows.push((
@@ -262,7 +263,8 @@ pub fn moves(result: &PeriodResult) -> impl Iterator<Item = &PlaceMoveReceipt> {
             | AdjustmentReceipt::RestockSizing(_)
             | AdjustmentReceipt::Bill(_)
             | AdjustmentReceipt::PublicDebt(_)
-            | AdjustmentReceipt::MoneyUse(_) => None,
+            | AdjustmentReceipt::MoneyUse(_)
+            | AdjustmentReceipt::WentWithout(_) => None,
         })
 }
 
@@ -287,7 +289,8 @@ fn stop_of(result: &PeriodResult, w: Workplace) -> Option<&StopReceipt> {
             | AdjustmentReceipt::RestockSizing(_)
             | AdjustmentReceipt::Bill(_)
             | AdjustmentReceipt::PublicDebt(_)
-            | AdjustmentReceipt::MoneyUse(_) => None,
+            | AdjustmentReceipt::MoneyUse(_)
+            | AdjustmentReceipt::WentWithout(_) => None,
         })
 }
 
@@ -365,7 +368,8 @@ fn bounds_of(result: &PeriodResult, w: Workplace) -> impl Iterator<Item = &Hirin
             | AdjustmentReceipt::RestockSizing(_)
             | AdjustmentReceipt::Bill(_)
             | AdjustmentReceipt::PublicDebt(_)
-            | AdjustmentReceipt::MoneyUse(_) => None,
+            | AdjustmentReceipt::MoneyUse(_)
+            | AdjustmentReceipt::WentWithout(_) => None,
         })
 }
 
@@ -916,7 +920,8 @@ mod tests {
                     | AdjustmentReceipt::RestockSizing(_)
                     | AdjustmentReceipt::Bill(_)
                     | AdjustmentReceipt::PublicDebt(_)
-                    | AdjustmentReceipt::MoneyUse(_) => None,
+                    | AdjustmentReceipt::MoneyUse(_)
+                    | AdjustmentReceipt::WentWithout(_) => None,
                 })
                 .collect();
             assert_eq!(stops.len(), 8, "period {}", result.period);

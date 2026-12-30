@@ -5309,10 +5309,13 @@ fn a_table_that_does_not_fit_the_opening_is_refused() {
 /// one is the District of Columbia's, which has one place. Each office is still held whole and for the same sum, and
 /// every other part of the opening is the same to the byte.
 /// People who live in one region and work in another, and one set of books for each region (ADR550), then moved both.
+/// The offices' counts just above are of the world before it, with 316 places. On the joined line the same tree without
+/// the two rulings about the offices still gives the commutes' own values, ec80b0fa... and 71236ca4..., so the first
+/// crew's hours and what the offices hand back account for all that these two moved by.
 const DEALT_OPENING_CATALOG_DIGEST: &str =
-    "ec80b0fa1c478222186146c2465fb7e1e6d22c5db3f78a86d82a5bfa00760bbe";
+    "6f66cb6c0645909c916e068e228c9d367cc5c013043bf1ca5a53d7760e6f551b";
 const DEALT_OPENING_FOUNDATION_DIGEST: &str =
-    "71236ca4b35f16f274273dbe2f8407e629e71f6b79cff60720afa33f1cb95da9";
+    "43efab54d58ebd3b745196b566f096d2c839f0c1680088d6cd935ea243344dd4";
 
 /// Task 13, step 1: a side file with no demand row compiles every byte of Task 12's opening, catalog and state.
 #[test]

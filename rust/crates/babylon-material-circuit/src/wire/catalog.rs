@@ -223,7 +223,6 @@ const REFUSED_SERVICES_CATALOG_SCHEMA_VERSION: u16 = 55;
 /// it, then its terms as a tail after the public debt terms. 56 to 60 are other rules'.
 const SHARE_MARKET_CATALOG_SCHEMA_VERSION: u16 = 61;
 
-/// The bytes of a market policy's public debt terms, written last where it carries them: the base rate, the step,
 /// A catalog naming its trades (ADR322 H2, ADR425) writes this version after the other tail versions.
 /// Trades follow every other tail, including any processes kept to their own maker. Version 60 remains
 /// reserved for the earlier storing-share rows, which held just a site and its share.

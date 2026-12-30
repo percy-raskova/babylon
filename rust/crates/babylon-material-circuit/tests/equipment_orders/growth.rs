@@ -6,6 +6,7 @@ use super::support::{self, Payout, Rules, World};
 use babylon_material_circuit::{
     AccountId, AdjustmentReceipt, CompanyId, CompanyPayoutPolicy, CompanyPortfolioPolicy,
     GrowthTerms, MaterialCatalog, MaterialCircuitTransition, MoneyUse, MoneyUseReceipt,
+    ShareMarketTerms,
 };
 
 /// A business that lets all its worn machines go or doubles itself in a turn, so one machine shows either.
@@ -276,6 +277,37 @@ fn a_catalog_without_the_terms_is_the_one_of_before_and_refuses_a_state_with_siz
     );
     let state = closed(&selling_at(3, Some(TERMS))).state;
     assert!(babylon_material_circuit::encode_material_circuit_state(&without, &state).is_err());
+}
+
+/// The sizes the businesses mean to have and the share market are both tails of a saved state, and each is read back
+/// from its own place.
+#[test]
+fn a_state_with_sizes_and_a_share_market_reads_back_from_its_bytes() {
+    let world = selling_at(3, Some(TERMS));
+    let mut definition = world.catalog().into_definition();
+    let policy = definition.market_clearing.as_mut();
+    policy.expect("the market policy").share_market = Some(ShareMarketTerms {
+        loan_rate_ppm: 40_000,
+        opening_years: 20,
+        trust_in_rise_ppm: 0,
+        most_over_profit_ppm: 2_000_000,
+        least_of_books_ppm: 100_000,
+        opens_at: 1,
+        index_members: 100,
+        plants_abroad: Vec::new(),
+    });
+    let catalog = MaterialCatalog::try_new(definition).expect("a catalog with both");
+    let state = babylon_material_circuit::advance_material_circuit(&catalog, &world.state())
+        .expect("the close")
+        .state;
+    assert!(state.share_market().is_some());
+    assert!(!state.capacity_reservations.equipment.sizes.is_empty());
+    let bytes = babylon_material_circuit::encode_material_circuit_state(&catalog, &state)
+        .expect("the state's bytes");
+    assert_eq!(
+        babylon_material_circuit::decode_material_circuit_state(&catalog, &bytes),
+        Ok(state)
+    );
 }
 
 /// One rule decides who buys machines. If a company's ranking of its workplaces (ADR421) ever comes back beside growth

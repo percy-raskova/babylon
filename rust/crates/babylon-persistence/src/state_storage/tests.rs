@@ -2841,13 +2841,8 @@ fn a_state_with_debt_books_is_stored_with_the_books_last_and_whole() {
     // frame (PER-412), the grounds of ADR440, the sizes of ADR463, the rooms and the years take higher numbers.
     assert!(layout::layout(debt::SECTION).is_none());
     assert_eq!(
-        (
-            debt::SECTION,
-            layout::CLASS_HOURS_SECTION,
-            layout::YEARS,
-            layout::LAST_SECTION
-        ),
-        (79, 80, 84, 90)
+        (debt::SECTION, layout::CLASS_HOURS_SECTION, layout::YEARS),
+        (79, 80, 84)
     );
     let mut lookup = TypedLookup::default();
     let framed = |selected: &Block| {
@@ -3081,8 +3076,8 @@ fn a_state_with_rooms_and_years_is_stored_with_their_rows_after_the_sizes_and_re
     }
 }
 
-/// The share market is the state's last section, kept whole, after the debt books where the version names those
-/// too; and the version says whether it is there.
+/// The share market is the state's last section, kept whole, after the debt books and after the last year's
+/// plans where the version names those too; and the version says whether it is there.
 #[test]
 fn a_state_with_a_share_market_is_stored_with_the_market_last_and_whole() {
     let base = opening(MichiganContentPreset::FourWeekStandard)
@@ -3091,9 +3086,15 @@ fn a_state_with_a_share_market_is_stored_with_the_market_last_and_whole() {
         .to_vec();
     let lines = market::tests::market(&[1, 1, 2]);
     let (indebted, _, _) = with_books(&base, &debt::tests::books());
-    for (state, before) in [(&base, None), (&indebted, Some(debt::SECTION))] {
+    let none = 0_u32.to_be_bytes();
+    let (planned, _) = with_last_rows(&base, &[&none[..], &none, &year_rows()].concat(), 75);
+    for (state, before) in [
+        (&base, None),
+        (&indebted, Some(debt::SECTION)),
+        (&planned, Some(layout::YEARS)),
+    ] {
         let (bytes, version, at) = with_market(state, &lines);
-        assert!(matches!(version, 322..=346));
+        assert!(matches!(version, 322..=421));
         let parsed = schema::sections(&bytes).expect("a state with a market is walked");
         let whole = parsed
             .iter()

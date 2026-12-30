@@ -988,6 +988,7 @@ impl OrganizerClient {
             .then(|| {
                 super::strike_over::pause_message(&snapshot.view, &snapshot.walkouts)
                     .or_else(|| super::county_vote::pause_message(snapshot.government.as_ref()))
+                    .or_else(|| super::tenants::pause_message(&snapshot.view))
             })
             .flatten()
     }

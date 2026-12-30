@@ -80,7 +80,7 @@ fn lead(view: &OrganizerView) -> String {
     }
     if let Some(strike) = view.landlords.iter().find_map(|row| {
         (row.striking > 0)
-            .then(|| tenants::strike_news(&tenants::landlord_name(view, row.landlord), row))
+            .then(|| tenants::strike_news(&tenants::homes_name(view, row.landlord), row))
             .flatten()
     }) {
         return strike;

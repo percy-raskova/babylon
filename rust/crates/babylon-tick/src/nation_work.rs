@@ -18,6 +18,7 @@ use babylon_material_circuit::{
     PoolMembers, StaffingError, ORDINARY_CHANCE,
 };
 use std::collections::BTreeMap;
+use std::result::Result as StdResult;
 
 /// How one nation's people fare with employers, in ten-thousandths.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -105,7 +106,7 @@ impl From<StaffingError> for WorkError {
     }
 }
 
-type Result<T> = std::result::Result<T, WorkError>;
+type Result<T> = StdResult<T, WorkError>;
 
 /// The book of a period, with what decides it.
 #[derive(Clone, Debug, PartialEq, Eq)]

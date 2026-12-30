@@ -911,15 +911,9 @@ impl OrganizerClient {
         let hearing_notice = (context.observation.tick == context.durable_tick)
             .then(|| self.period_notice(&snapshot))
             .flatten();
-        let development = if context.observation.tick == context.durable_tick {
-            self.developments.install(
-                &snapshot.view,
-                &snapshot.collection_resolutions,
-                &snapshot.aid_resolutions,
-            )
-        } else {
-            None
-        };
+        let development = (context.observation.tick == context.durable_tick)
+            .then(|| self.install_developments(&snapshot))
+            .flatten();
         self.install_county(snapshot.county_review);
         self.government = snapshot.government;
         self.abroad = snapshot.abroad;
@@ -1018,6 +1012,14 @@ impl OrganizerClient {
         hearing_update(self.view.as_ref(), &snapshot.view)
             .map(str::to_owned)
             .or_else(|| county_update(self.county_review.as_ref(), snapshot.county_review.as_ref()))
+    }
+
+    fn install_developments(&mut self, snapshot: &OrganizerSnapshot) -> Option<String> {
+        self.developments.install(
+            &snapshot.view,
+            &snapshot.collection_resolutions,
+            &snapshot.aid_resolutions,
+        )
     }
 
     fn install_county(&mut self, county: Option<CountyReviewProjection>) {

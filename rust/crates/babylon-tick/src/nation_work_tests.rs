@@ -1,4 +1,4 @@
-use super::{follow_group, opened, Flow, NationChances, NationWorkers, Work, WorkError, Workers};
+use super::{self as nation_work, Flow, NationChances, NationWorkers, Work, WorkError, Workers};
 use crate::material_world::YEAR_PERIODS;
 use babylon_material_circuit::{
     FinalDemandPrincipalId, HouseholdChances, PoolMembers, StaffingMemberBinding, StaffingMemberId,
@@ -69,7 +69,7 @@ fn who_is_taken_on_goes_by_nation_and_record() {
         taken_on: 134,
         ..Flow::default()
     };
-    follow_group(&[SETTLER, BLACK], &mut rows, flow).expect("the group follows");
+    nation_work::follow_group(&[SETTLER, BLACK], &mut rows, flow).expect("the group follows");
     let hired: Vec<u64> = rows.iter().flatten().map(|cell| cell.at_work).collect();
     assert_eq!(hired, [50, 27, 37, 20]);
     // Whoever was not taken on has looked at one more close.
@@ -87,7 +87,7 @@ fn who_is_let_go_goes_by_nation_and_not_by_record() {
         let_go: 56,
         ..Flow::default()
     };
-    follow_group(&[SETTLER, BLACK], &mut rows, flow).expect("the group follows");
+    nation_work::follow_group(&[SETTLER, BLACK], &mut rows, flow).expect("the group follows");
     let gone: Vec<&[u64]> = rows.iter().flatten().map(|cell| &*cell.looking).collect();
     assert_eq!(gone, [[10], [10], [18], [18]]);
 }
@@ -104,7 +104,7 @@ fn a_year_of_looking_is_counted_close_by_close() {
             let_go,
             taken_on,
         };
-        follow_group(&[SETTLER], rows, flow).expect("the group follows");
+        nation_work::follow_group(&[SETTLER], rows, flow).expect("the group follows");
     };
     close(&mut rows, 4, 4);
     assert_eq!(rows[0][0], workers(10, &[]));
@@ -127,7 +127,7 @@ fn a_year_of_looking_is_counted_close_by_close() {
         ..Flow::default()
     };
     assert_eq!(
-        follow_group(&[SETTLER], &mut rows, wrong),
+        nation_work::follow_group(&[SETTLER], &mut rows, wrong),
         Err(WorkError::People)
     );
 }
@@ -192,7 +192,7 @@ fn the_opening_keeps_the_groups_counts_and_the_nations_shares() {
     ];
     let persons = BTreeMap::from([(group(1), vec![30, 70]), (group(2), vec![70, 30])]);
     let now = BTreeMap::from([(group(1), [80_000, 20_000]), (group(2), [100_000, 0])]);
-    let book = opened(&nations, &persons, &now).expect("the book opens");
+    let book = nation_work::opened(&nations, &persons, &now).expect("the book opens");
     let sum = |household: u8, nation: usize| {
         let [clean, record] = &book[&group(household)][nation];
         (

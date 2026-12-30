@@ -9,7 +9,7 @@ use babylon_material_circuit::{
     MoneyLocation, MoneyTransferPurpose, OrganizationAccountId, PeriodCloseInputs, PeriodOrders,
     StrikeEnd,
 };
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 const STRIKE: OrganizationAccountId = OrganizationAccountId::from_bytes([41; 32]);
 
@@ -113,7 +113,7 @@ fn close(
             &period.members,
             &doubled::places(),
             &BTreeSet::new(),
-            &std::collections::BTreeMap::new(),
+            &BTreeMap::new(),
         )
         .expect("the staffing");
     Ok((

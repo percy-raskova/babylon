@@ -1,5 +1,5 @@
 use super::{self as militia};
-use crate::organizer::tests::ready;
+use crate::organizer::tests;
 use babylon_persistence::runtime_session::{OrganizerAidKind, OrganizerChoice, OrganizerView};
 use babylon_practice_contract::{
     EngagementFaction, EngagementFactionCrew, FactionAttackEnd, FactionAttackRecord, FactionKind,
@@ -21,7 +21,7 @@ fn view(notice: impl FnOnce(&mut OrganizerFactionNotice)) -> OrganizerView {
         last: None,
     };
     notice(&mut faction);
-    let mut view = ready().0.view.expect("the fixture has a view");
+    let mut view = tests::ready().0.view.expect("the fixture has a view");
     view.period = 20;
     view.faction = Some(faction);
     view

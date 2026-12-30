@@ -1,7 +1,7 @@
 //! The table comes from #1471 b414cd60, [street.record] only. Its original
 //! group percentages are an independent comparison with the ADR480 ledger.
 
-use super::super::{game_table, NationPolicyError, WayneNationCounts, GROUPS};
+use super::super::{policy, NationPolicyError, WayneNationCounts, GROUPS};
 use super::WayneRecordPolicy;
 use crate::economic_catalog::{self, CapturedEconomicCatalog};
 use crate::identity::CampaignId;
@@ -163,7 +163,7 @@ fn national_street_record_opening() {
         .street
         .record
         .black_share_bps;
-    let policy = game_table();
+    let policy = policy::game_table();
     let game = CapturedEconomicCatalog::capture_national_campaign(
         economic_catalog::national_game_catalog_input(),
         CampaignId::from_uuid(Uuid::from_u128(0x0026_1631_7036)),

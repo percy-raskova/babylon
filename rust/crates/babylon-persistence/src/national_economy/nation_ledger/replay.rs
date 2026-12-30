@@ -2,7 +2,7 @@
 //! reads the closed receipts. The two agree at the opening, at every close and after a reload.
 
 use super::records::WayneRecordPolicy;
-use super::{game_table, WayneNationCounts, WayneNationLedger};
+use super::{policy, WayneNationCounts, WayneNationLedger};
 use crate::economic_catalog::{self, CapturedEconomicCatalog};
 use crate::identity::CampaignId;
 use crate::organizer_runtime::nations;
@@ -177,7 +177,7 @@ fn national_wayne_memberships_follow_living_people() {
     let periods = std::env::var("BABYLON_TICK_PERIODS")
         .map_or(3, |s| s.parse::<u64>().expect("period count"));
     assert!((1..=52).contains(&periods));
-    let table = game_table();
+    let table = policy::game_table();
     let captured = CapturedEconomicCatalog::capture_national_campaign(
         economic_catalog::national_game_catalog_input(),
         CampaignId::from_uuid(Uuid::from_u128(0x0026_1631_3930)),
@@ -242,7 +242,7 @@ struct StreetTerms {
 #[test]
 #[ignore = "capture the national campaign and restore one complete register"]
 fn national_street_groups_survive_one_saved_close() {
-    let table = game_table();
+    let table = policy::game_table();
     let policy = toml::from_str::<StreetFixture>(include_str!("records.toml"))
         .expect("ADR495 table")
         .street

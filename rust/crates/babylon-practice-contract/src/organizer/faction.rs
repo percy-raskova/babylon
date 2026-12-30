@@ -21,7 +21,7 @@ use super::{
     OrganizerPeriodJournalEntries, OrganizerRefusal, OrganizerState,
 };
 use crate::{
-    faction_loads, EngagementBook, EngagementCard, EngagementCardKind, EngagementFaction,
+    engagement, EngagementBook, EngagementCard, EngagementCardKind, EngagementFaction,
     EngagementFactionCrew, EngagementOutcome, EngagementProgress, EngagementResult,
     EngagementRound, EngagementSide, FactionPeople, MemberRole, OrganizationMemberId,
     COLD_CONTACT_PERIODS, ENGAGEMENT_HAND_MAX, ENGAGEMENT_PLAY_MAX, ENGAGEMENT_UNUSED,
@@ -564,7 +564,7 @@ fn beat(book: &mut FactionBook, progress: &EngagementProgress) -> u64 {
         .map(|crew| (crew.site, crew.people))
         .collect();
     let mut beaten: BTreeMap<[u8; 32], u64> = BTreeMap::new();
-    for (card, load) in faction_loads(&crews) {
+    for (card, load) in engagement::faction_loads(&crews) {
         if on_the_table.contains(&card.id) {
             for (site, people) in load {
                 *beaten.entry(site).or_default() += people;

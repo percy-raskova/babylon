@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use babylon_practice_contract::{
-    organizer_movement_deck, state_deck, EngagementCard, EngagementCardKind, EngagementStrength,
+    self as practice, EngagementCard, EngagementCardKind, EngagementResult, EngagementStrength,
     FactionAct, FactionAttackEnd, FactionBook, FactionCrew, FactionGround, FactionKind,
     FactionPlace, FactionPlan, FactionTarget, OrganizerAidKind, OrganizerChoice, OrganizerConfig,
     OrganizerEngagementRecord, OrganizerFactionTerms, OrganizerPeriodJournalEntries,
@@ -78,7 +78,7 @@ fn coming(rows: &[(u8, u64)], period: u64, target: FactionTarget) -> FactionBook
 /// The organizer's own fight with it in the period after `state`'s, by the dice of `key`.
 fn alone(state: &OrganizerState, key: u8) -> OrganizerEngagementRecord {
     let period = state.period + 1;
-    let deck = organizer_movement_deck(&config(), state, site(), None, &BTreeSet::new());
+    let deck = practice::organizer_movement_deck(&config(), state, site(), None, &BTreeSet::new());
     let side = babylon_practice_contract::engagement_state_side(
         None,
         ENGAGEMENT_PAID_WHOLE_BPS,
@@ -235,7 +235,7 @@ fn its_table_seats_a_card_for_every_twelve_and_nobody_of_the_states() {
         )
     };
     let loads = |rows: &[(u8, u64)]| {
-        let mut people: Vec<u64> = state_deck(&table(rows))
+        let mut people: Vec<u64> = practice::state_deck(&table(rows))
             .iter()
             .filter(|card| card.kind == EngagementCardKind::Militia)
             .map(|card| card.people)
@@ -252,7 +252,7 @@ fn its_table_seats_a_card_for_every_twelve_and_nobody_of_the_states() {
     assert_eq!(loads(&[(1, 20), (2, 9)]), [5, 12, 12]);
     assert_eq!(loads(&[(1, 900)]), [12; ENGAGEMENT_FACTION_CARDS_MAX]);
     let side = table(&[(1, 20), (2, 9)]);
-    let deck = state_deck(&side);
+    let deck = practice::state_deck(&side);
     assert!(deck.iter().all(|card| matches!(
         card.kind,
         EngagementCardKind::Militia
@@ -270,7 +270,7 @@ fn its_table_seats_a_card_for_every_twelve_and_nobody_of_the_states() {
         faction.program_pays = false;
     }
     assert_eq!(
-        story(&state_deck(&promised)),
+        story(&practice::state_deck(&promised)),
         Some(EngagementStrength::Thin)
     );
 }
@@ -346,7 +346,7 @@ fn beating_it_proves_the_movement_only_where_it_came_for_a_program() {
             .map(|key| settle(&state, key))
             .find(|(_, entries)| {
                 let record = entries.engagement.as_ref().and_then(|row| row.result());
-                record.is_some_and(babylon_practice_contract::EngagementResult::came_through)
+                record.is_some_and(EngagementResult::came_through)
             })
             .expect("some dice bring us through");
         let attack = journal

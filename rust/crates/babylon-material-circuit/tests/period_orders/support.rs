@@ -10,7 +10,7 @@ use babylon_material_circuit::{
     PeriodOrders, PlaceStaffing, PlaceStaffingError, PoolMembers, SiteId, StaffingState,
     StockCover, UnitId, WorkplaceStanding,
 };
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The account of the one organization the tests open: slot 0 of Task 2's `organization_account`.
 pub(crate) const ORGANIZATION: OrganizationAccountId = OrganizationAccountId::from_bytes([40; 32]);
@@ -167,7 +167,7 @@ pub(crate) fn close_under_contracts(
             &period.members,
             &doubled::places(),
             contracted,
-            &std::collections::BTreeMap::new(),
+            &BTreeMap::new(),
         )
         .map_err(Refused::Place)?;
     let transition = closed

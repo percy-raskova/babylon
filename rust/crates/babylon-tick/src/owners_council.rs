@@ -8,7 +8,7 @@
 //! what going along pays them, and it never counts for national liberation.
 
 use crate::material_staffing::StaffingEffectContext;
-use crate::nations::{count, declared, money, node_count, NationsError};
+use crate::nations::{self, NationsError};
 use babylon_bsl::structural_verbs::{PendingWrite, WriteTarget};
 use babylon_bsl::types::BslType;
 use babylon_graph::substrate::{GraphSubstrate, NodeId};
@@ -18,8 +18,9 @@ use babylon_material_circuit::{
     MaterialCircuitTransition, PublicProgramTerms, SetAsideClaim, SiteId,
 };
 use std::collections::{BTreeMap, BTreeSet};
+use std::result::Result as StdResult;
 
-type Result<T> = std::result::Result<T, NationsError>;
+type Result<T> = StdResult<T, NationsError>;
 
 /// The council's node type: one where a county's policy names a council, else none.
 pub const OWNERS_COUNCIL: &str = "OWNERS_COUNCIL";
@@ -95,15 +96,15 @@ impl Council {
             _ => return Err(NationsError::Missing("one owners' council")),
         };
         for field in COUNCIL_COUNTS {
-            declared(context, field, &BslType::Int, false)?;
+            nations::declared(context, field, &BslType::Int, false)?;
         }
-        declared(context, COUNCIL_PAID, &BslType::Currency, false)?;
+        nations::declared(context, COUNCIL_PAID, &BslType::Currency, false)?;
         Ok(Some(Self {
             node,
-            set_aside_bps: node_count(graph, node, SET_ASIDE)?.min(10_000),
-            step_bps: node_count(graph, node, "owners-council/step-bps")?,
-            most_bps: node_count(graph, node, "owners-council/most-bps")?,
-            since: node_count(graph, node, "owners-council/since")?,
+            set_aside_bps: nations::node_count(graph, node, SET_ASIDE)?.min(10_000),
+            step_bps: nations::node_count(graph, node, "owners-council/step-bps")?,
+            most_bps: nations::node_count(graph, node, "owners-council/most-bps")?,
+            since: nations::node_count(graph, node, "owners-council/since")?,
             owners,
         }))
     }
@@ -172,9 +173,9 @@ impl Council {
         let mut writes = COUNCIL_COUNTS
             .into_iter()
             .zip(counts)
-            .map(|(field, value)| count(at.clone(), field, value))
+            .map(|(field, value)| nations::count(at.clone(), field, value))
             .collect::<Result<Vec<_>>>()?;
-        writes.push(money(at, COUNCIL_PAID, paid(transition)));
+        writes.push(nations::money(at, COUNCIL_PAID, paid(transition)));
         Ok(writes)
     }
 }

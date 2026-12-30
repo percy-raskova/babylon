@@ -5,6 +5,7 @@ use std::fmt::Write as _;
 
 use super::presentation;
 use super::scene::OrganizerSubject;
+use super::tenants::HomesNews;
 use super::ui::{OrganizerAction, Scope};
 use super::workspace;
 use super::{OrganizerClient, OrganizerInspector, RequestKind};
@@ -825,12 +826,7 @@ fn tell_militia(scope: &Scope, live: Option<&OrganizerView>, period: u64, bullet
 }
 
 /// What the homes' notice adds to the period's news, with the way to the tenants.
-fn tell_homes(
-    scope: &Scope,
-    homes: &super::tenants::HomesNews,
-    period: u64,
-    bulletin: &mut Bulletin,
-) {
+fn tell_homes(scope: &Scope, homes: &HomesNews, period: u64, bulletin: &mut Bulletin) {
     if let Some(news) = &homes.evictions {
         bulletin.tell(news);
     }

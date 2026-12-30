@@ -15,6 +15,7 @@ use crate::material_world::organization_meeting::PeriodDetentions;
 use crate::rent_strike_count;
 use crate::strike_reading::StrikeRoom;
 use babylon_practice_contract::CountyGovernmentTerms;
+use babylon_practice_contract::FactionGround;
 use babylon_practice_contract::OrganizerChoice;
 use babylon_practice_contract::OrganizerCommitment;
 use babylon_practice_contract::OrganizerConfig;
@@ -2269,7 +2270,7 @@ fn close_faction(
     config: &babylon_practice_contract::OrganizerConfig,
     opening: &OrganizerState,
     detentions: &PeriodDetentions,
-    ground: &babylon_practice_contract::FactionGround,
+    ground: &FactionGround,
     next: &mut OrganizerState,
     journal: &mut OrganizerPeriodJournal,
 ) -> Result<(), String> {
@@ -2613,7 +2614,7 @@ where
     let mut sanctuary = Vec::new();
     let mut informants = Vec::new();
     // The county as its faction finds it when the period closes (ADR481).
-    let mut ground = babylon_practice_contract::FactionGround::default();
+    let mut ground = FactionGround::default();
     let organizer_catalog = material_base.as_ref().map(|inputs| inputs.catalog);
     let strike_room = material_base
         .as_ref()

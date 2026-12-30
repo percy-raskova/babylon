@@ -2,13 +2,13 @@
 //! account's four standing rows: City PD's visit, City PD's force, a grant and relief.
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
-    close_material_period_with_inputs, AccountClaim, AccountClaimKind, AccountId,
-    AdjustmentReceipt, CommodityDefinition, CommodityKind, DebtBook, DebtClaim, DebtOrder,
-    DistributionPolicy, EquityCarryingValue, GoodId, HistoricalCostBook, MarketClearingPolicy,
-    MaterialCatalog, MaterialCircuitError, MaterialCircuitState, MaterialCircuitTransition,
-    OwnershipClaim, PeriodCloseInputs, PublicAllocation, PublicBudget, PublicDebtBorrower,
-    PublicDebtEvent, PublicDebtTerms, PublicProgram, PublicProgramKey, PublicProgramTerms,
-    PublicSpendingRule, PublicTransferTreatment, SetAsideClaim, UnitId,
+    self as engine, AccountClaim, AccountClaimKind, AccountId, AdjustmentReceipt,
+    CommodityDefinition, CommodityKind, DebtBook, DebtClaim, DebtOrder, DistributionPolicy,
+    EquityCarryingValue, GoodId, HistoricalCostBook, MarketClearingPolicy, MaterialCatalog,
+    MaterialCircuitError, MaterialCircuitState, MaterialCircuitTransition, OwnershipClaim,
+    PeriodCloseInputs, PublicAllocation, PublicBudget, PublicDebtBorrower, PublicDebtEvent,
+    PublicDebtTerms, PublicProgram, PublicProgramKey, PublicProgramTerms, PublicSpendingRule,
+    PublicTransferTreatment, SetAsideClaim, UnitId,
 };
 
 /// Dollars as micro-units.
@@ -340,7 +340,7 @@ fn a_set_aside_pays_a_household_what_the_force_goes_without() {
         asked: money(dollars(2)),
         to: vec![(super::household(), 7)],
     };
-    let bought = close_material_period_with_inputs(
+    let bought = engine::close_material_period_with_inputs(
         &catalog,
         &state,
         &PeriodCloseInputs {
@@ -376,7 +376,8 @@ fn a_set_aside_pays_a_household_what_the_force_goes_without() {
         .public_allocations
         .retain(|row| row.treatment != PublicTransferTreatment::AgencyPayroll);
     assert_eq!(
-        close_material_period_with_inputs(&catalog, &state, &PeriodCloseInputs::none()).err(),
+        engine::close_material_period_with_inputs(&catalog, &state, &PeriodCloseInputs::none())
+            .err(),
         Some(MaterialCircuitError::PublicProgramInvariant)
     );
 }

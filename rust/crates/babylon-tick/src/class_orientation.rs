@@ -37,7 +37,7 @@ use crate::leaning::{self, GroupLeaning, Leaning, Meeting, Part, Showing};
 use crate::material_staffing::{
     self, MaterialStaffingError, StaffingComposition, StaffingEffectContext,
 };
-use crate::material_world::{CityPdRegister, ClassHoursRegister, PERSON};
+use crate::material_world::{CityPdRegister, ClassHoursRegister, WorkplaceMemory, PERSON};
 use babylon_bsl::causal_contract::{
     self, AuditReceipt, ContractError, EvidenceClass, RuleContract, RuleRole,
 };
@@ -910,7 +910,7 @@ fn find_people(
         let met = memory
             .workplaces
             .get(site)
-            .map_or(0, crate::material_world::WorkplaceMemory::met_in_a_year);
+            .map_or(0, WorkplaceMemory::met_in_a_year);
         let met = Part {
             part: u128::from(met),
             whole: u128::from(all.max(1)),

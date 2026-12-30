@@ -121,6 +121,8 @@ pub(crate) struct ServiceFixture {
     pub business_caps: (u64, u64),
     /// The adjustments the catalog's policy asks for.
     pub adjustments: Vec<AdjustmentRule>,
+    /// The business takes one unit of the local service a batch too.
+    pub business_takes_local: bool,
     /// The hours one batch of the business takes.
     pub business_hours: u64,
     /// The terms of the business's members, each offering an equal share of its hours; none for one member on a
@@ -178,6 +180,7 @@ impl ServiceFixture {
             second_utility: None,
             business_caps: (70, 30),
             adjustments: vec![],
+            business_takes_local: false,
             business_hours: 1,
             business_crew: vec![],
             business_without_input: false,
@@ -408,6 +411,23 @@ impl ServiceFixture {
                     },
                     cash_floor: self.business_floor,
                 });
+                if self.business_takes_local {
+                    input_coefficients.push(InputOutputCoefficient {
+                        process_id: Self::business_process(),
+                        good_id: support::good(LOCAL),
+                        unit_id: support::units(),
+                        quantity_per_batch: 1,
+                    });
+                    service_inputs.push(ServiceInputPolicy {
+                        buyer_site_id: support::site(BUSINESS),
+                        provider_site_id: support::site(LOCAL),
+                        good_id: support::good(LOCAL),
+                        unit_id: support::units(),
+                        quantity_per_period: 100,
+                        maximum_purchase: 100,
+                        cash_floor: self.business_floor,
+                    });
+                }
                 if self.two_rows() {
                     service_inputs.push(ServiceInputPolicy {
                         buyer_site_id: support::site(BUSINESS),
@@ -709,6 +729,14 @@ impl ServiceFixture {
                 good_id: support::good(UTILITY),
                 unit_id: support::units(),
             });
+            if self.business_takes_local {
+                rows.push(ServiceConnection {
+                    provider_site_id: support::site(LOCAL),
+                    buyer: AccountId::Site(support::site(BUSINESS)),
+                    good_id: support::good(LOCAL),
+                    unit_id: support::units(),
+                });
+            }
             if self.two_rows() {
                 rows.push(ServiceConnection {
                     provider_site_id: support::site(SECOND),

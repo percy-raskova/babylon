@@ -134,9 +134,7 @@ fn business_seat(request: &Request, cash: i128, limit: Option<Currency>) -> Seat
                 wanted: request.capped(request.requested),
                 reserve: Currency::from_micro_units(0),
             }],
-            purse: Currency::from_micro_units(
-                cash.saturating_sub(request.floor.micro_units()).max(0),
-            ),
+            purse: Currency::from_micro_units(request.purse(cash)),
             limit,
             need_budget: None,
             wants_posted: None,
@@ -397,7 +395,7 @@ pub(super) fn market_asks(
             (wanted, purse, Some((principal, key)))
         } else {
             let request = buyer.need.ok_or(MaterialCircuitError::ServiceInvariant)?;
-            let money = cash.saturating_sub(request.floor.micro_units()).max(0);
+            let money = request.purse(cash);
             (
                 request.capped(request.requested),
                 Currency::from_micro_units(money),
@@ -523,6 +521,7 @@ mod tests {
             tier: None,
             most: None,
             one_household: None,
+            beside: None,
         }
     }
 

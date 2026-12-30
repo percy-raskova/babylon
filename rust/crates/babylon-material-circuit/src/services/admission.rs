@@ -75,8 +75,27 @@ pub(crate) struct Request {
     /// For a household's need, what one of its households has for the service, where the policy limits what a unit
     /// costs it (ADR407). A want's limit is on its item of the household's list.
     pub(crate) one_household: Option<OneHousehold>,
+    /// For a business that uses several services, what this one costs it at the posted price and what those cost that
+    /// it buys after it: it keeps the money of the later ones back. The third is what those of a later stage cost,
+    /// for a unit bought once this stage's markets are over. `None` spends all it has.
+    pub(crate) beside: Option<(i128, i128, i128)>,
 }
 impl Request {
+    /// What a business's request may spend of the `cash` its buyer holds: all above its floor but the posted cost of
+    /// the services it buys later. Where it can't pay for all of them, this one gets its part, so that the business
+    /// has a part of each rather than all of the first and none of the last.
+    pub(crate) fn purse(&self, cash: i128) -> i128 {
+        let usable = cash.saturating_sub(self.floor.micro_units()).max(0);
+        let Some((own, later, _)) = self.beside else {
+            return usable;
+        };
+        let all = own.saturating_add(later);
+        if usable >= all {
+            return usable - later;
+        }
+        // Money in micro-dollars: neither factor nears 2^63, so the product fits.
+        usable.saturating_mul(own) / all.max(1)
+    }
     /// What the request bids for of `units`: all of them, or no more than its `most`.
     pub(crate) fn capped(&self, units: u64) -> u64 {
         self.most.map_or(units, |most| units.min(most))
@@ -142,6 +161,7 @@ pub(crate) fn requests(
             tier: None,
             most: None,
             one_household: None,
+            beside: None,
         });
     }
     let mut dealing = Dealing::default();
@@ -194,6 +214,7 @@ pub(crate) fn requests(
             tier: None,
             most: None,
             one_household: OneHousehold::of(catalog, required, cohort),
+            beside: None,
         });
     }
     want_requests(catalog, state, (r, custom), &mut result)?;
@@ -266,6 +287,7 @@ fn want_requests(
                 tier: Some(want.tier),
                 most: None,
                 one_household: None,
+                beside: None,
             });
         }
     }
@@ -591,7 +613,7 @@ pub(super) fn funded_at_quotes(
                 Some(&cash) => cash,
                 None => e.book.cash(request.buyer)?.micro_units(),
             };
-            let usable = cash.saturating_sub(request.floor.micro_units()).max(0);
+            let usable = request.purse(cash);
             let usable = household_share(&mut scratch_custom, request, usable)?;
             let quantity =
                 u64::try_from((usable / price).min(i128::from(request.capped(request.requested))))
@@ -668,6 +690,60 @@ pub(crate) fn follow_hours_kept(
     Ok(())
 }
 
+/// Where service inputs come from the market (PER-370), each business's request learns what it costs at the posted
+/// price and what those cost that the business buys after it, in the order the markets clear
+/// (D261230-money-for-every-service).
+///
+/// # Errors
+/// `PurchaseInvariant` for a provider that posts no price; `Arithmetic` on overflow.
+pub(crate) fn keep_for_later(
+    catalog: &MaterialCatalog,
+    state: &MaterialCircuitState,
+    requests: &mut [Request],
+) -> Result<()> {
+    if !super::rematch::asked_for(catalog) {
+        return Ok(());
+    }
+    let policy = market_policy(catalog)?;
+    let mut order = Vec::new();
+    for (index, request) in requests.iter().enumerate() {
+        if matches!(request.buyer, AccountId::Site(_)) && request.requested > 0 {
+            order.push((
+                (
+                    request.buyer,
+                    phase_of(catalog, request.good, request.unit)?,
+                    policy.place(request.good, request.unit),
+                    request.provider,
+                    request.good,
+                    request.unit,
+                ),
+                index,
+            ));
+        }
+    }
+    order.sort_unstable();
+    let (mut later, mut next) = (0_i128, 0_i128);
+    let mut at = None;
+    for &(key, index) in order.iter().rev() {
+        match at {
+            Some((buyer, phase)) if buyer == key.0 && phase == key.1 => {}
+            Some((buyer, _)) if buyer == key.0 => next = later,
+            _ => (later, next) = (0, 0),
+        }
+        at = Some((key.0, key.1));
+        let request = &mut requests[index];
+        let price = quote(state, request.provider, request.good, request.unit)?;
+        let own = i128::from(request.capped(request.requested))
+            .checked_mul(price.micro_units())
+            .ok_or(MaterialCircuitError::Arithmetic)?;
+        request.beside = Some((own, later, next));
+        later = later
+            .checked_add(own)
+            .ok_or(MaterialCircuitError::Arithmetic)?;
+    }
+    Ok(())
+}
+
 /// The posted cost of what each provider of a shared product is asked by a household, its need and wants
 /// in the period's requests, for the purse's split (C5).
 pub(crate) fn register_asks(
@@ -718,12 +794,7 @@ fn price_stage_market(
         .ok_or(MaterialCircuitError::MarketClearingInvariant)?;
     let posted = quote(state, first.provider, first.good, first.unit)?;
     let purse = |request: &Request, custom: &mut SharedCustom| -> Result<Currency> {
-        let usable = e
-            .book
-            .cash(request.buyer)?
-            .micro_units()
-            .saturating_sub(request.floor.micro_units())
-            .max(0);
+        let usable = request.purse(e.book.cash(request.buyer)?.micro_units());
         Ok(Currency::from_micro_units(household_share(
             custom, request, usable,
         )?))
@@ -1340,6 +1411,46 @@ mod tests {
         performance
     }
 
+    /// A workplace that needs three services has money for all of them, for a part, or for more than all.
+    #[test]
+    fn a_business_keeps_the_money_of_the_services_it_buys_later() {
+        let request = |own, later| Request {
+            order_id: OrderId::from_bytes([1; 32]),
+            buyer: AccountId::Site(fixture::s()),
+            provider: fixture::second_seller(),
+            good: fixture::g(),
+            unit: fixture::u(),
+            requested: 10,
+            floor: Currency::from_micro_units(100),
+            tier: None,
+            most: None,
+            one_household: None,
+            beside: Some((own, later, 0)),
+        };
+        assert_eq!(request(30, 70).purse(200), 30, "just enough for all");
+        assert_eq!(
+            request(30, 70).purse(250),
+            80,
+            "what is over may meet a dearer price"
+        );
+        assert_eq!(
+            request(30, 70).purse(150),
+            15,
+            "half the money buys half of each"
+        );
+        assert_eq!(
+            request(20, 0).purse(150),
+            50,
+            "the last may spend what is left"
+        );
+        assert_eq!(request(30, 70).purse(90), 0, "nothing under the floor");
+        let alone = Request {
+            beside: None,
+            ..request(30, 70)
+        };
+        assert_eq!(alone.purse(250), 150);
+    }
+
     /// (requested, admitted) of the household's need and of its comfort at one clinic.
     fn at(performance: &[ServicePerformanceReceipt], clinic: SiteId) -> ((u64, u64), (u64, u64)) {
         let need = recurring_service_order_id(
@@ -1387,6 +1498,7 @@ mod tests {
             tier: None,
             most: None,
             one_household: None,
+            beside: None,
         };
         let mut asked = vec![
             request(AccountId::Site(struck)),

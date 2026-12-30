@@ -66,6 +66,7 @@ impl ServiceClose {
             // The orders are admitted in their stages, when the output is known.
             let mut requests = super::admission::requests(catalog, state, &custom)?;
             super::admission::follow_hours_kept(catalog, &mut requests, kept)?;
+            super::admission::keep_for_later(catalog, state, &mut requests)?;
             super::admission::register_asks(state, &requests, &mut custom)?;
             return Ok(Self {
                 collection_admissions,

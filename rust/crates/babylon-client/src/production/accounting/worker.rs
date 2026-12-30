@@ -2,6 +2,7 @@
 use super::reading::{Reading, Scope};
 use crate::cli;
 use crate::company_investment::{self, ProcessLabel, Subject};
+use crate::errand::Errand;
 use crate::navigation::{Navigation, NavigationSnapshot};
 use crate::observer::{ObserverSession, Perspective};
 use crate::observer_io::ObservationCache;
@@ -13,7 +14,6 @@ use crate::selection::Selection;
 use babylon_material_circuit::{ProcessId, SiteId};
 use babylon_persistence::money_journal::JournalError;
 use bevy::prelude::*;
-use bevy::tasks::{self, IoTaskPool, Task};
 
 /// Whether the session reads the full view. An organizer campaign reaches it only in god mode.
 pub(in crate::production) fn authorized(state: &ObserverSession) -> bool {
@@ -154,8 +154,7 @@ impl AccountsView {
 
 #[derive(Default)]
 pub(in crate::production) struct Loader {
-    pending: Option<(Scope, Task<Result<String, JournalError>>)>,
-    retry_at: f64,
+    errand: Errand<Scope, Result<String, JournalError>>,
     delay: f64,
 }
 
@@ -183,7 +182,7 @@ pub(in crate::production) fn update(
         let selected = Wanted::current(&observation, &navigation, &picked, position.snapshot());
         if view.wanted != selected {
             view.select(selected);
-            loader.retry_at = 0.0;
+            loader.errand.rouse();
             loader.delay = 1.0;
         }
     }
@@ -206,27 +205,20 @@ pub(in crate::production) fn update(
             return;
         }
     }
-    if let Some((_, task)) = &mut loader.pending {
-        let Some(result) = tasks::block_on(tasks::futures_lite::future::poll_once(task)) else {
-            return;
-        };
-        if let Some((scope, _)) = loader.pending.take() {
-            view.receive(&scope, result);
-            if matches!(view.status, Status::Publishing) {
-                loader.retry_at = time.elapsed_secs_f64() + loader.delay;
-                loader.delay = (loader.delay * 2.0).clamp(1.0, 8.0);
-            }
+    let now = time.elapsed_secs_f64();
+    if let Some((scope, result)) = loader.errand.back() {
+        view.receive(&scope, result);
+        if matches!(view.status, Status::Publishing) {
+            let delay = loader.delay;
+            loader.errand.rest_until(now + delay);
+            loader.delay = (delay * 2.0).clamp(1.0, 8.0);
         }
     }
     let Wanted::Period(scope) = &view.wanted else {
         return;
     };
-    if matches!(view.status, Status::Finished(_)) || time.elapsed_secs_f64() < loader.retry_at {
+    if matches!(view.status, Status::Finished(_)) || !loader.errand.is_free(now) {
         return;
     }
-    let requested = scope.clone();
-    loader.pending = Some((
-        scope.clone(),
-        IoTaskPool::get().spawn(async move { requested.read_accounts() }),
-    ));
+    loader.errand.send(scope, Scope::read_accounts);
 }

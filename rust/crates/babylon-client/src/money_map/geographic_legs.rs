@@ -4,13 +4,13 @@ use super::state::{
     self, Action, Connection, ConnectionKey, Direction, MoneyView, Observation, Page, Quantity,
     Scope,
 };
+use crate::errand::Errand;
 use crate::observer_theme as theme;
 use crate::observer_ui::ObserverFontRole;
 use babylon_persistence::money_journal::{
     FlowDirection, FlowGroup, FlowPeer, FlowQuery, FlowRow, JournalError, LaborFlowRow,
 };
 use bevy::prelude::*;
-use bevy::tasks::{self, IoTaskPool, Task};
 
 pub(super) fn request(scope: &Scope, selected: &ConnectionKey, offset: u64) -> FlowQuery {
     let direction = match selected.direction {
@@ -195,27 +195,22 @@ fn location_controls(
     }
 }
 
-struct Pending {
-    scope: Scope,
-    selected: Connection,
-    offset: u64,
-    read: Task<Result<Geography, JournalError>>,
-}
+type Asked = (Scope, Connection, u64);
+
 #[derive(Resource, Default)]
-pub(super) struct Worker(Option<Pending>);
+pub(super) struct Worker(Errand<Asked, Result<Geography, JournalError>>);
+
 pub(super) fn update(mut view: ResMut<MoneyView>, mut worker: ResMut<Worker>) {
-    if let Some(job) = &mut worker.0 {
-        let Some(result) = tasks::block_on(tasks::futures_lite::future::poll_once(&mut job.read))
-        else {
-            return;
-        };
-        if view.scope.as_ref() == Some(&job.scope)
-            && view.selected_row() == Some(&job.selected)
-            && view.geography.offset == job.offset
+    if let Some(((scope, selected, offset), result)) = worker.0.back() {
+        if view.scope.as_ref() == Some(&scope)
+            && view.selected_row() == Some(&selected)
+            && view.geography.offset == offset
         {
             view.geography.result = Some(result);
         }
-        worker.0 = None;
+    }
+    if worker.0.is_out() {
+        return;
     }
     let Some(scope) = view.scope.as_ref() else {
         return;
@@ -226,18 +221,10 @@ pub(super) fn update(mut view: ResMut<MoneyView>, mut worker: ResMut<Worker>) {
     let Some(selected) = view.selected_row() else {
         return;
     };
-    let offset = view.geography.offset;
-    let requested = scope.clone();
-    let chosen = selected.clone();
-    worker.0 = Some(Pending {
-        scope: scope.clone(),
-        selected: selected.clone(),
-        offset,
-        read: IoTaskPool::get().spawn(async move {
-            let query = request(&requested, &chosen.key, offset);
-            let page = state::read_page(&requested, &query)?;
-            Geography::from_page(&page, &chosen)
-        }),
+    let asked = (scope.clone(), selected.clone(), view.geography.offset);
+    worker.0.send(&asked, |(scope, chosen, offset)| {
+        let page = state::read_page(scope, &request(scope, &chosen.key, *offset))?;
+        Geography::from_page(&page, chosen)
     });
 }
 pub(super) fn rows(view: &MoneyView) -> &[Connection] {

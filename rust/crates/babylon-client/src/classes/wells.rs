@@ -251,7 +251,11 @@ fn model(reading: Res<ClassGraphReading>, mut model: ResMut<StandingModel>) {
         return;
     };
     if graph.county == read::wayne() {
-        model.take(key.turn.context.campaign, key.turn.context.tick, Standing::of(graph));
+        model.take(
+            key.turn.context.campaign,
+            key.turn.context.tick,
+            Standing::of(graph),
+        );
     }
 }
 

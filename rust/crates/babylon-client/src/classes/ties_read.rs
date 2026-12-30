@@ -12,10 +12,10 @@ use babylon_kernel::geography::CountyGeoid;
 use babylon_persistence::observer_reader::{ObserverEconomyError, ObserverEconomyReader};
 use babylon_persistence::production_observation::ProductionSnapshot;
 use bevy::prelude::*;
-use bevy::tasks::{self, IoTaskPool, Task, TaskPool};
 
 use super::ties::{self, People, Ties};
 use crate::class_graph::read::ClassGraphKey;
+use crate::errand::Errand;
 use crate::navigation::{ClassesPlate, Navigation, Perspective, WorldLive};
 use crate::observer::ObserverSession;
 use crate::observer_io::{ObservationCache, ObserverSet};
@@ -148,35 +148,15 @@ fn web(
         books: money.books.clone(),
         people: People::Awaited,
         inside,
-        gates: ties::gates(crossed, &ties::goods(production, key.turn.context.tick, home)),
+        gates: ties::gates(
+            crossed,
+            &ties::goods(production, key.turn.context.tick, home),
+        ),
     })
 }
 
-struct Pending<T> {
-    key: ClassGraphKey,
-    read: Task<T>,
-}
-
-impl<T: Send + 'static> Pending<T> {
-    fn start(key: &ClassGraphKey, read: impl FnOnce(&ClassGraphKey) -> T + Send + 'static) -> Self {
-        let asked = key.clone();
-        Self {
-            key: key.clone(),
-            read: IoTaskPool::get_or_init(TaskPool::default).spawn(async move { read(&asked) }),
-        }
-    }
-}
-
-/// The key and the answer of a finished read, which leaves `pending`.
-fn finished<T>(pending: &mut Option<Pending<T>>) -> Option<(ClassGraphKey, T)> {
-    let job = pending.as_mut()?;
-    let answer = tasks::block_on(tasks::futures_lite::future::poll_once(&mut job.read))?;
-    pending.take().map(|job| (job.key, answer))
-}
-
-/// The read in flight of the people in the middle of the web.
-#[derive(Resource, Default)]
-struct Worker(Option<Pending<People>>);
+/// The read of the people in the middle of the web.
+type Worker = Errand<ClassGraphKey, People>;
 
 /// The people of one county in the turn whose money shows.
 pub(super) fn at(turn: &TurnOnScreen, county: CountyGeoid) -> ClassGraphKey {
@@ -227,20 +207,19 @@ fn follow(
         }
         _ => {}
     }
-    if let Some((_, people)) =
-        finished(&mut worker.0).filter(|(asked, _)| reading.key.as_ref() == Some(asked))
+    if let Some((_, people)) = worker
+        .back()
+        .filter(|(asked, _)| reading.key.as_ref() == Some(asked))
     {
         reading.people_came(people);
     }
-    let (Some(key), Some(ties), None) = (&reading.key, reading.ties(), &worker.0) else {
+    let (Some(key), Some(ties), false) = (&reading.key, reading.ties(), worker.is_out()) else {
         return;
     };
     if ties.people == People::Awaited {
         let reader = cache.as_deref().and_then(ObservationCache::full_reader);
         let place = ties.place;
-        worker.0 = Some(Pending::start(key, move |key| {
-            read_people(reader, key, place)
-        }));
+        worker.send(key, move |key| read_people(reader, key, place));
     }
 }
 

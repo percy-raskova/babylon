@@ -2,6 +2,7 @@
 use super::{
     accounting, navigation, ProductionNavigation, ProductionObservation, ProductionReadingSection,
 };
+use crate::errand::Errand;
 use crate::navigation::{Navigation, NavigationSnapshot};
 use crate::observer_io::ObservationCache;
 use crate::selection::Selection;
@@ -9,7 +10,6 @@ use babylon_material_circuit::SiteId;
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::observer_reader::{ObserverEconomyError, ObserverEconomyReader};
 use bevy::prelude::*;
-use bevy::tasks::{self, IoTaskPool, Task};
 
 #[derive(Clone, PartialEq, Eq)]
 struct Wanted {
@@ -55,7 +55,7 @@ type Reading = Result<Vec<String>, ObserverEconomyError>;
 pub(crate) struct Codes {
     wanted: Option<Wanted>,
     text: Option<String>,
-    pending: Option<(Wanted, Task<Reading>)>,
+    errand: Errand<Wanted, Reading>,
 }
 
 impl Codes {
@@ -81,18 +81,16 @@ pub(super) fn update(
         codes.wanted = wanted;
         codes.text = None;
     }
-    if let Some(pending) = codes.bypass_change_detection().pending.as_mut() {
-        let Some(result) = tasks::block_on(tasks::futures_lite::future::poll_once(&mut pending.1))
-        else {
-            return;
-        };
-        if codes.wanted.as_ref() == codes.pending.as_ref().map(|p| &p.0) {
+    if let Some((asked, result)) = codes.bypass_change_detection().errand.back() {
+        if codes.wanted.as_ref() == Some(&asked) {
             codes.text = Some(match result {
                 Ok(codes) => format!("Source members · NAICS {}", codes.join(", ")),
                 Err(reason) => format!("Cohort NAICS codes unavailable ({reason})."),
             });
         }
-        codes.pending = None;
+    }
+    if codes.errand.is_out() {
+        return;
     }
     let Some(key) = codes
         .wanted
@@ -103,16 +101,8 @@ pub(super) fn update(
         return;
     };
     let reader = cache.as_deref().and_then(ObservationCache::full_reader);
-    let requested = key.clone();
-    codes.pending = Some((
-        key,
-        IoTaskPool::get().spawn(async move {
-            let reader = reader.map_or_else(ObserverEconomyReader::from_observer_env, Ok)?;
-            reader.site_source_member_codes(
-                requested.campaign,
-                &requested.foundation,
-                requested.site,
-            )
-        }),
-    ));
+    codes.errand.send(&key, |key| {
+        let reader = reader.map_or_else(ObserverEconomyReader::from_observer_env, Ok)?;
+        reader.site_source_member_codes(key.campaign, &key.foundation, key.site)
+    });
 }

@@ -7,9 +7,9 @@
 use babylon_persistence::money_journal::{JournalError, ShareLineKind, ShareMarketReading};
 use babylon_persistence::observer_reader::{ObserverEconomyError, ObserverEconomyReader};
 use bevy::prelude::*;
-use bevy::tasks::{self, IoTaskPool, Task, TaskPool};
 
 use super::page::close_line;
+use crate::errand::Errand;
 use crate::navigation::{Navigation, Perspective, Workspace, WorldLive};
 use crate::observer::{ObservationContext, ObserverSession};
 use crate::observer_io::{ObservationCache, ObserverSet};
@@ -142,6 +142,8 @@ impl Current {
 pub(super) struct Past {
     of: Option<(TurnOnScreen, ShareLineKind)>,
     prices: Option<Read<Vec<(u64, i128)>>>,
+    /// Whether nobody has been sent for the closes of this line yet.
+    unread: bool,
 }
 
 impl Past {
@@ -150,6 +152,7 @@ impl Past {
         Self {
             of: Some((TurnOnScreen::at(period), line)),
             prices: Some(Ok(prices)),
+            unread: false,
         }
     }
 
@@ -187,6 +190,7 @@ pub(crate) fn hold(world: &mut World, reading: ShareMarketReading) {
     let past = Past {
         of: Some((key.clone(), line.kind)),
         prices: Some(Ok(closes)),
+        unread: false,
     };
     world.insert_resource(past);
     world.insert_resource(Current {
@@ -196,57 +200,26 @@ pub(crate) fn hold(world: &mut World, reading: ShareMarketReading) {
     });
 }
 
-/// One read at a time, and when one that was refused as not written down yet asks again.
-#[derive(Resource)]
-struct Errand<K: Send + Sync + 'static, T: Send + Sync + 'static> {
-    pending: Option<(K, Task<Read<T>>)>,
-    again: Option<f64>,
-}
-
-impl<K: Send + Sync, T: Send + Sync> Default for Errand<K, T> {
-    fn default() -> Self {
-        Self {
-            pending: None,
-            again: None,
+/// Sends for `key` with a reader that may read in its view.
+fn ask<K: Clone + Send + Sync, T: Send + Sync>(
+    errand: &mut Errand<K, Read<T>>,
+    key: &K,
+    perspective: Perspective,
+    cache: Option<&ObservationCache>,
+    read: impl FnOnce(&ObserverEconomyReader, &K) -> Read<T> + Send + 'static,
+) {
+    let shared = cache
+        .filter(|_| perspective == Perspective::FullObserver)
+        .and_then(ObservationCache::full_reader);
+    errand.send(key, move |key| {
+        let reader = match (shared, perspective) {
+            (Some(reader), _) => Ok(reader),
+            (None, Perspective::FullObserver) => ObserverEconomyReader::from_observer_env(),
+            (None, Perspective::PlayerKnowledge) => ObserverEconomyReader::from_known_env(),
         }
-    }
-}
-
-impl<K: Send + Sync + Clone, T: Send + Sync> Errand<K, T> {
-    fn finished(&mut self) -> Option<(K, Read<T>)> {
-        let (_, task) = self.pending.as_mut()?;
-        let answer = tasks::block_on(tasks::futures_lite::future::poll_once(task))?;
-        self.pending.take().map(|(key, _)| (key, answer))
-    }
-
-    /// Asks unless a read is under way or the wait is not over.
-    fn ask(
-        &mut self,
-        now: f64,
-        key: &K,
-        perspective: Perspective,
-        cache: Option<&ObservationCache>,
-        read: impl FnOnce(&ObserverEconomyReader, &K) -> Result<T, Refusal> + Send + 'static,
-    ) {
-        if self.pending.is_some() || self.again.is_some_and(|again| now < again) {
-            return;
-        }
-        let shared = cache
-            .filter(|_| perspective == Perspective::FullObserver)
-            .and_then(ObservationCache::full_reader);
-        let asked = key.clone();
-        let task = IoTaskPool::get_or_init(TaskPool::default).spawn(async move {
-            let reader = match (shared, perspective) {
-                (Some(reader), _) => Ok(reader),
-                (None, Perspective::FullObserver) => ObserverEconomyReader::from_observer_env(),
-                (None, Perspective::PlayerKnowledge) => ObserverEconomyReader::from_known_env(),
-            }
-            .map_err(Refusal::Reader)?;
-            read(&reader, &asked)
-        });
-        self.pending = Some((key.clone(), task));
-        self.again = None;
-    }
+        .map_err(Refusal::Reader)?;
+        read(&reader, key)
+    });
 }
 
 /// What the store calls the turn a price is of.
@@ -255,8 +228,8 @@ fn close_of(turn: &TurnOnScreen) -> Result<(&str, &str), Refusal> {
         .ok_or(Refusal::Prices(JournalError::SourceChanged))
 }
 
-type MarketErrand = Errand<TurnOnScreen, ShareMarketReading>;
-type PastErrand = Errand<(TurnOnScreen, ShareLineKind), Vec<(u64, i128)>>;
+type MarketErrand = Errand<TurnOnScreen, Read<ShareMarketReading>>;
+type PastErrand = Errand<(TurnOnScreen, ShareLineKind), Read<Vec<(u64, i128)>>>;
 
 /// The observation whose market is asked for, or the refusal that needs no read.
 fn wanted(
@@ -289,15 +262,15 @@ fn follow(
     };
     if current.key != key || (key.is_none() && current.result != refused) {
         current.turn_to(&session.context(), key, refused);
-        errand.again = None;
+        errand.rouse();
     }
     let now = time.elapsed_secs_f64();
     match errand
-        .finished()
+        .back()
         .filter(|(asked, _)| current.key.as_ref() == Some(asked))
     {
         Some((_, Err(Refusal::Prices(JournalError::CoverageAbsent)))) => {
-            errand.again = Some(now + RETRY);
+            errand.rest_until(now + RETRY);
             if !current.unwritten {
                 current.unwritten = true;
             }
@@ -305,9 +278,9 @@ fn follow(
         Some((_, answer)) => current.result = Some(answer),
         None => {}
     }
-    if let (Some(key), None) = (&current.key, &current.result) {
+    if let (Some(key), None, true) = (&current.key, &current.result, errand.is_free(now)) {
         let view = key.context.perspective;
-        errand.ask(now, key, view, cache.as_deref(), |reader, key| {
+        ask(&mut errand, key, view, cache.as_deref(), |reader, key| {
             let (campaign, period) = (key.context.campaign, key.context.tick);
             reader
                 .share_market_for_frame(campaign, period, close_of(key)?)
@@ -319,7 +292,6 @@ fn follow(
 
 /// Reads the closes of the line that the page shows.
 fn follow_past(
-    time: Res<Time<Real>>,
     (current, selection): (Res<Current>, Res<Selection>),
     cache: Option<Res<ObservationCache>>,
     position: Navigation,
@@ -339,24 +311,32 @@ fn follow_past(
         // The closes that show stay until the ones of a later period are read.
         let same = past.of.as_ref().map(|(_, line)| *line) == of.as_ref().map(|(_, line)| *line);
         let prices = past.prices.take().filter(|prices| same && prices.is_ok());
-        *past = Past { of, prices };
-        errand.again = Some(0.0);
+        let unread = of.is_some();
+        *past = Past { of, prices, unread };
     }
-    let asked = errand.again.is_some();
-    if let Some((of, answer)) = errand.finished() {
+    if let Some((of, answer)) = errand.back() {
         if past.of.as_ref() == Some(&of) {
             past.prices = Some(answer);
         }
     }
-    if let (Some(of), true) = (&past.of, asked) {
+    if past.unread && !errand.is_out() {
+        past.unread = false;
+        let Some(of) = &past.of else {
+            return;
+        };
         let view = of.0.context.perspective;
-        let now = time.elapsed_secs_f64();
-        errand.ask(now, of, view, cache.as_deref(), |reader, (key, line)| {
-            let (campaign, period) = (key.context.campaign, key.context.tick);
-            reader
-                .share_prices_for_frame(campaign, period, close_of(key)?, *line)
-                .map_err(Refusal::Prices)
-        });
+        ask(
+            &mut errand,
+            of,
+            view,
+            cache.as_deref(),
+            |reader, (key, line)| {
+                let (campaign, period) = (key.context.campaign, key.context.tick);
+                reader
+                    .share_prices_for_frame(campaign, period, close_of(key)?, *line)
+                    .map_err(Refusal::Prices)
+            },
+        );
     }
 }
 

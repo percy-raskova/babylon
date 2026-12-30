@@ -34,9 +34,9 @@ use babylon_persistence::observer_reader::{
     ClassNode, CountyClassGraph, ObserverEconomyError, ObserverEconomyReader, PublicClassGraph,
 };
 use bevy::prelude::*;
-use bevy::tasks::{self, IoTaskPool, Task, TaskPool};
 
 use crate::cli;
+use crate::errand::Errand;
 use crate::navigation::{Navigation, OrganizerInspector, Perspective, Workspace, WorldLive};
 use crate::observer::{ObserverSession, SessionPhase};
 use crate::observer_io::{ObservationCache, ObserverSet};
@@ -315,27 +315,11 @@ pub(crate) type Answer = Result<ClassGraph, ObserverEconomyError>;
 /// The read itself, as a value, so that a test answers without a database.
 pub(crate) type Source = fn(Option<ObserverEconomyReader>, &ClassGraphKey) -> Answer;
 
-struct Pending {
-    key: ClassGraphKey,
-    read: Task<Answer>,
-}
-
-impl Pending {
-    fn start(source: Source, reader: Option<ObserverEconomyReader>, key: &ClassGraphKey) -> Self {
-        let asked = key.clone();
-        Self {
-            key: key.clone(),
-            read: IoTaskPool::get_or_init(TaskPool::default)
-                .spawn(async move { source(reader, &asked) }),
-        }
-    }
-}
-
 /// The one read in flight and the function that answers it.
 #[derive(Resource)]
 struct Worker {
     source: Source,
-    pending: Option<Pending>,
+    errand: Errand<ClassGraphKey, Answer>,
     /// The reader of a session whose cache holds none: an organizer campaign's. Its clones
     /// share one admission of the campaign's founding, which takes the longest part of the
     /// first read, so the reads of later periods find it done.
@@ -346,7 +330,7 @@ impl Default for Worker {
     fn default() -> Self {
         Self {
             source: read,
-            pending: None,
+            errand: Errand::default(),
             own_reader: None,
         }
     }
@@ -479,19 +463,18 @@ fn follow(
     if reading.holds_another_view(view) {
         reading.forget_held();
     }
-    if let Some(job) = &mut worker.pending {
-        let Some(answer) = tasks::block_on(tasks::futures_lite::future::poll_once(&mut job.read))
-        else {
-            return;
-        };
-        reading.take(&job.key, answer);
-        worker.pending = None;
+    if let Some((asked, answer)) = worker.errand.back() {
+        reading.take(&asked, answer);
+    }
+    if worker.errand.is_out() {
+        return;
     }
     if let (Some(key), None) = (&reading.key, &reading.result) {
         let shared = cache.as_deref().and_then(ObservationCache::full_reader);
         // Without a reader, `read` answers with the refusal of the connection it tries.
         let reader = worker.reader(shared, || ObserverEconomyReader::from_observer_env().ok());
-        worker.pending = Some(Pending::start(worker.source, reader, key));
+        let source = worker.source;
+        worker.errand.send(key, move |key| source(reader, key));
     }
 }
 
@@ -719,7 +702,7 @@ mod tests {
     }
 
     fn in_flight(app: &App) -> bool {
-        app.world().resource::<Worker>().pending.is_some()
+        app.world().resource::<Worker>().errand.is_out()
     }
 
     #[test]

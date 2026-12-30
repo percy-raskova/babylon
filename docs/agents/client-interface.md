@@ -93,7 +93,9 @@ for the other loaders, which then take this form. Until then, do not add a statu
 
 The closed turn on screen has one key, `TurnOnScreen` in `src/turn_on_screen.rs` (ADR578): the game,
 the view, the period and what the store calls them. Build it with `TurnOnScreen::of` and nowhere
-else. A loader's own key is that and what it asks for beside it, like a county or a household.
+else. A loader's own key is that and what it asks for beside it, like a county or a household. It
+sends for what it wants with `Errand` in `src/errand.rs` (ADR579), which keeps the read that is under
+way and hands the answer back with its key. Don't spawn a task for a read of the store yourself.
 
 What a whole turn holds is read once and shared. `TurnMoney` in `src/turn_money.rs` brings the
 payments of the turn on screen as one graph of places and kinds, and the money map and the ties are

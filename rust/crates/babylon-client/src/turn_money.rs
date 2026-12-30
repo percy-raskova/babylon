@@ -13,8 +13,8 @@ use babylon_persistence::observer_reader::{
 };
 use babylon_persistence::turn_graph::Flows;
 use bevy::prelude::*;
-use bevy::tasks::{self, IoTaskPool, Task, TaskPool};
 
+use crate::errand::Errand;
 use crate::navigation::{ClassesPlate, Navigation, Perspective, Workspace, WorldLive};
 use crate::observer::ObserverSession;
 use crate::observer_controls::FULL_VIEW_KEY;
@@ -242,20 +242,8 @@ fn bring(
     Money::of(money, books)
 }
 
-/// The read in flight, and when one refused for payments not written down yet asks again.
-#[derive(Resource, Default)]
-struct Worker {
-    pending: Option<(TurnOnScreen, Task<Answer>)>,
-    again: Option<f64>,
-}
-
-impl Worker {
-    fn finished(&mut self) -> Option<(TurnOnScreen, Answer)> {
-        let (_, task) = self.pending.as_mut()?;
-        let answer = tasks::block_on(tasks::futures_lite::future::poll_once(task))?;
-        self.pending.take().map(|(key, _)| (key, answer))
-    }
-}
+/// The read of the turn's money.
+type Worker = Errand<TurnOnScreen, Answer>;
 
 /// The observation the screens ask for, or the refusal that needs no read.
 pub(crate) fn wanted(
@@ -312,31 +300,26 @@ fn follow(
             result: refused,
             unwritten: false,
         };
-        worker.again = None;
+        worker.rouse();
     }
     let now = time.elapsed_secs_f64();
     match worker
-        .finished()
+        .back()
         .filter(|(asked, _)| turn.key.as_ref() == Some(asked))
     {
         Some((_, Err(Refusal::Money(JournalError::CoverageAbsent)))) => {
-            worker.again = Some(now + RETRY);
+            worker.rest_until(now + RETRY);
             turn.unwritten = true;
         }
         Some((_, answer)) => turn.result = Some(answer),
         None => {}
     }
-    let waits = worker.again.is_some_and(|again| now < again);
-    if let (Some(key), None, None, false) = (&turn.key, &turn.result, &worker.pending, waits) {
+    if let (Some(key), None, true) = (&turn.key, &turn.result, worker.is_free(now)) {
         let reader = cache.as_deref().and_then(ObservationCache::full_reader);
         let saved = cache
             .as_deref()
             .and_then(|cache| cache.saved_readings(key.context.campaign));
-        let asked = key.clone();
-        let task = IoTaskPool::get_or_init(TaskPool::default)
-            .spawn(async move { bring(reader, saved, &asked) });
-        worker.pending = Some((key.clone(), task));
-        worker.again = None;
+        worker.send(key, |key| bring(reader, saved, key));
     }
 }
 

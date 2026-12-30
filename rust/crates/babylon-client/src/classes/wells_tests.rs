@@ -32,8 +32,8 @@ use crate::tooltip::{Composed, Span};
     reason = "the function stands in for the read, which can refuse"
 )]
 fn wayne(_: Option<ObserverEconomyReader>, key: &ClassGraphKey) -> Answer {
-    Ok(match key.context.perspective {
-        Perspective::FullObserver => ClassGraph::Full(Box::new(if key.context.tick < 2 {
+    Ok(match key.turn.context.perspective {
+        Perspective::FullObserver => ClassGraph::Full(Box::new(if key.turn.context.tick < 2 {
             plates::county()
         } else {
             later()

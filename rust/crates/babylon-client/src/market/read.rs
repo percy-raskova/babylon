@@ -4,14 +4,10 @@
 //! a named refusal. While the market of a new period is still being written down, the last one stays, and what shows
 //! says which period it is of.
 
-#[cfg(test)]
-use babylon_persistence::identity::CampaignId;
 use babylon_persistence::money_journal::{JournalError, ShareLineKind, ShareMarketReading};
 use babylon_persistence::observer_reader::{ObserverEconomyError, ObserverEconomyReader};
 use bevy::prelude::*;
 use bevy::tasks::{self, IoTaskPool, Task, TaskPool};
-#[cfg(test)]
-use uuid::Uuid;
 
 use super::page::close_line;
 use crate::navigation::{Navigation, Perspective, Workspace, WorldLive};
@@ -19,17 +15,10 @@ use crate::observer::{ObservationContext, ObserverSession};
 use crate::observer_io::{ObservationCache, ObserverSet};
 use crate::observer_ui::ObserverFrame;
 use crate::selection::Selection;
+use crate::turn_on_screen::TurnOnScreen;
 
 /// The wait before a read asks again for a market that is still being written down, in seconds.
 const RETRY: f64 = 3.0;
-
-/// The committed observation a reading is of.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct Key {
-    context: ObservationContext,
-    foundation: String,
-    tick_hash: String,
-}
 
 /// Why no price shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,19 +47,19 @@ type Read<T> = Result<T, Refusal>;
 /// The share market that shows, as the last read left it.
 #[derive(Resource, Debug, Default)]
 pub(crate) struct Current {
-    key: Option<Key>,
+    key: Option<TurnOnScreen>,
     result: Option<Read<ShareMarketReading>>,
     /// Whether the period's market is still being written down.
     unwritten: bool,
     /// The market of an earlier period of the same game, until the period's own is read.
-    last: Option<(Key, ShareMarketReading)>,
+    last: Option<(TurnOnScreen, ShareMarketReading)>,
 }
 
 impl Current {
     #[cfg(test)]
     pub(super) fn of(period: u64, result: Read<ShareMarketReading>) -> Self {
         Self {
-            key: Some(Key::of(period)),
+            key: Some(TurnOnScreen::at(period)),
             result: Some(result),
             ..Self::default()
         }
@@ -82,7 +71,7 @@ impl Current {
         Self::of(3, Ok(reading))
     }
 
-    fn held(&self) -> Option<(&Key, &ShareMarketReading)> {
+    fn held(&self) -> Option<(&TurnOnScreen, &ShareMarketReading)> {
         match (&self.key, &self.result) {
             (Some(key), Some(Ok(reading))) => Some((key, reading)),
             (_, Some(Err(_))) => None,
@@ -130,7 +119,7 @@ impl Current {
     fn turn_to(
         &mut self,
         now: &ObservationContext,
-        key: Option<Key>,
+        key: Option<TurnOnScreen>,
         refused: Option<Read<ShareMarketReading>>,
     ) {
         let held = match (self.key.take(), self.result.take()) {
@@ -148,30 +137,10 @@ impl Current {
     }
 }
 
-impl Key {
-    #[cfg(test)]
-    fn of(tick: u64) -> Self {
-        Self {
-            context: ObservationContext {
-                campaign: CampaignId::from_uuid(Uuid::nil()),
-                perspective: Perspective::FullObserver,
-                tick,
-                generation: 0,
-            },
-            foundation: String::new(),
-            tick_hash: tick.to_string(),
-        }
-    }
-
-    fn frame(&self) -> (&str, &str) {
-        (&self.foundation, &self.tick_hash)
-    }
-}
-
 /// What the shares of one line cost at every close up to a period.
 #[derive(Resource, Debug, Default)]
 pub(super) struct Past {
-    of: Option<(Key, ShareLineKind)>,
+    of: Option<(TurnOnScreen, ShareLineKind)>,
     prices: Option<Read<Vec<(u64, i128)>>>,
 }
 
@@ -179,7 +148,7 @@ impl Past {
     #[cfg(test)]
     pub(super) fn of(period: u64, line: ShareLineKind, prices: Vec<(u64, i128)>) -> Self {
         Self {
-            of: Some((Key::of(period), line)),
+            of: Some((TurnOnScreen::at(period), line)),
             prices: Some(Ok(prices)),
         }
     }
@@ -280,21 +249,26 @@ impl<K: Send + Sync + Clone, T: Send + Sync> Errand<K, T> {
     }
 }
 
-type MarketErrand = Errand<Key, ShareMarketReading>;
-type PastErrand = Errand<(Key, ShareLineKind), Vec<(u64, i128)>>;
+/// What the store calls the turn a price is of.
+fn close_of(turn: &TurnOnScreen) -> Result<(&str, &str), Refusal> {
+    turn.closed()
+        .ok_or(Refusal::Prices(JournalError::SourceChanged))
+}
+
+type MarketErrand = Errand<TurnOnScreen, ShareMarketReading>;
+type PastErrand = Errand<(TurnOnScreen, ShareLineKind), Vec<(u64, i128)>>;
 
 /// The observation whose market is asked for, or the refusal that needs no read.
-fn wanted(session: &ObserverSession, frame: &ObserverFrame) -> Option<Result<Key, Refusal>> {
-    let context = session.context();
-    let installed = frame.for_session(session)?;
-    if context.tick == 0 {
+fn wanted(
+    session: &ObserverSession,
+    frame: &ObserverFrame,
+) -> Option<Result<TurnOnScreen, Refusal>> {
+    let turn = TurnOnScreen::of(session, frame)?;
+    if turn.context.tick == 0 {
         return Some(Err(Refusal::NoPeriodClosed));
     }
-    Some(Ok(Key {
-        context,
-        foundation: installed.foundation_digest.clone(),
-        tick_hash: installed.tick_content_hash.clone()?,
-    }))
+    turn.closed()?;
+    Some(Ok(turn))
 }
 
 fn follow(
@@ -336,7 +310,7 @@ fn follow(
         errand.ask(now, key, view, cache.as_deref(), |reader, key| {
             let (campaign, period) = (key.context.campaign, key.context.tick);
             reader
-                .share_market_for_frame(campaign, period, key.frame())
+                .share_market_for_frame(campaign, period, close_of(key)?)
                 .map_err(Refusal::Prices)?
                 .ok_or(Refusal::NoMarket)
         });
@@ -380,7 +354,7 @@ fn follow_past(
         errand.ask(now, of, view, cache.as_deref(), |reader, (key, line)| {
             let (campaign, period) = (key.context.campaign, key.context.tick);
             reader
-                .share_prices_for_frame(campaign, period, key.frame(), *line)
+                .share_prices_for_frame(campaign, period, close_of(key)?, *line)
                 .map_err(Refusal::Prices)
         });
     }
@@ -426,7 +400,7 @@ mod tests {
 
     #[test]
     fn the_last_prices_stay_with_their_period_until_the_next_are_written_down() {
-        let next = Key::of(5);
+        let next = TurnOnScreen::at(5);
         let mut current = Current::of(4, Ok(support::market()));
         current.turn_to(&next.context, None, None);
         assert_eq!(current.reading().map(|(period, _)| period), Some(4));
@@ -440,11 +414,11 @@ mod tests {
         current.result = Some(Ok(support::market()));
         assert_eq!(current.reading().map(|(period, _)| period), Some(5));
         // Going back to an earlier period, or to another game, keeps nothing.
-        let earlier = Key::of(3);
+        let earlier = TurnOnScreen::at(3);
         current.turn_to(&earlier.context, Some(earlier.clone()), None);
         assert_eq!(current.reading(), None);
         let mut current = Current::of(4, Ok(support::market()));
-        let mut other = Key::of(5);
+        let mut other = TurnOnScreen::at(5);
         other.context.campaign =
             babylon_persistence::identity::CampaignId::from_uuid(uuid::Uuid::max());
         current.turn_to(&other.context, Some(other.clone()), None);
@@ -453,7 +427,7 @@ mod tests {
 
     #[test]
     fn a_refusal_never_shows_the_last_prices() {
-        let next = Key::of(5);
+        let next = TurnOnScreen::at(5);
         let mut current = Current::of(4, Ok(support::market()));
         current.turn_to(&next.context, Some(next.clone()), None);
         current.result = Some(Err(Refusal::Prices(JournalError::SourceChanged)));

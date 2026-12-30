@@ -16,10 +16,11 @@ use bevy::prelude::*;
 use bevy::tasks::{self, IoTaskPool, Task, TaskPool};
 
 use crate::navigation::{ClassesPlate, Navigation, Perspective, Workspace, WorldLive};
-use crate::observer::{ObservationContext, ObserverSession};
+use crate::observer::ObserverSession;
 use crate::observer_controls::FULL_VIEW_KEY;
 use crate::observer_io::{ObservationCache, ObserverSet};
 use crate::observer_ui::ObserverFrame;
+use crate::turn_on_screen::TurnOnScreen;
 
 /// The wait before a read asks again for payments that are still being written down, in seconds.
 const RETRY: f64 = 3.0;
@@ -123,14 +124,6 @@ impl Money {
     }
 }
 
-/// The committed observation a turn's money is of.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Key {
-    pub(crate) context: ObservationContext,
-    pub(crate) foundation: String,
-    pub(crate) tick_hash: Option<String>,
-}
-
 /// Why no money shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Refusal {
@@ -163,7 +156,7 @@ impl Refusal {
 /// The money of the observation on screen, as the last read left it.
 #[derive(Resource, Debug, Default)]
 pub(crate) struct TurnMoney {
-    key: Option<Key>,
+    key: Option<TurnOnScreen>,
     result: Option<Result<Money, Refusal>>,
     /// Whether the turn's payments are still being written down.
     unwritten: bool,
@@ -172,7 +165,7 @@ pub(crate) struct TurnMoney {
 impl TurnMoney {
     /// A turn's money as its read left it, for a test that needs no database.
     #[cfg(test)]
-    pub(crate) fn read(key: Option<Key>, result: Result<Money, Refusal>) -> Self {
+    pub(crate) fn read(key: Option<TurnOnScreen>, result: Result<Money, Refusal>) -> Self {
         Self {
             key,
             result: Some(result),
@@ -180,7 +173,7 @@ impl TurnMoney {
         }
     }
 
-    pub(crate) const fn key(&self) -> Option<&Key> {
+    pub(crate) const fn key(&self) -> Option<&TurnOnScreen> {
         self.key.as_ref()
     }
 
@@ -220,10 +213,13 @@ type Answer = Result<Money, Refusal>;
 /// The money of the turn, and which counties keep one set of books. The books come from what was
 /// saved beside the full view, where it holds them: the save itself answers only once the whole
 /// opening is checked again.
-fn bring(reader: Option<ObserverEconomyReader>, saved: Option<SavedReadings>, key: &Key) -> Answer {
-    let hash = key
-        .tick_hash
-        .as_deref()
+fn bring(
+    reader: Option<ObserverEconomyReader>,
+    saved: Option<SavedReadings>,
+    key: &TurnOnScreen,
+) -> Answer {
+    let (foundation, hash) = key
+        .closed()
         .ok_or(Refusal::Books(ObserverEconomyError::SourceChanged))?;
     let reader = match reader {
         Some(reader) => reader,
@@ -231,7 +227,7 @@ fn bring(reader: Option<ObserverEconomyReader>, saved: Option<SavedReadings>, ke
     };
     let (campaign, tick) = (key.context.campaign, key.context.tick);
     let money = reader
-        .country_money_for_frame(campaign, tick, &key.foundation, hash)
+        .country_money_for_frame(campaign, tick, foundation, hash)
         .map_err(Refusal::Money)?;
     let kept = saved
         .map(|saved| saved.county_books())
@@ -240,7 +236,7 @@ fn bring(reader: Option<ObserverEconomyReader>, saved: Option<SavedReadings>, ke
     let books = match kept.flatten() {
         Some(books) => books,
         None => reader
-            .county_books_for_frame(campaign, tick, &key.foundation, hash)
+            .county_books_for_frame(campaign, tick, foundation, hash)
             .map_err(Refusal::Books)?,
     };
     Money::of(money, books)
@@ -249,12 +245,12 @@ fn bring(reader: Option<ObserverEconomyReader>, saved: Option<SavedReadings>, ke
 /// The read in flight, and when one refused for payments not written down yet asks again.
 #[derive(Resource, Default)]
 struct Worker {
-    pending: Option<(Key, Task<Answer>)>,
+    pending: Option<(TurnOnScreen, Task<Answer>)>,
     again: Option<f64>,
 }
 
 impl Worker {
-    fn finished(&mut self) -> Option<(Key, Answer)> {
+    fn finished(&mut self) -> Option<(TurnOnScreen, Answer)> {
         let (_, task) = self.pending.as_mut()?;
         let answer = tasks::block_on(tasks::futures_lite::future::poll_once(task))?;
         self.pending.take().map(|(key, _)| (key, answer))
@@ -265,20 +261,16 @@ impl Worker {
 pub(crate) fn wanted(
     session: &ObserverSession,
     frame: &ObserverFrame,
-) -> Option<Result<Key, Refusal>> {
-    let context = session.context();
-    if context.perspective != Perspective::FullObserver {
+) -> Option<Result<TurnOnScreen, Refusal>> {
+    if session.context().perspective != Perspective::FullObserver {
         return Some(Err(Refusal::Withheld));
     }
-    let installed = frame.for_session(session)?;
-    if context.tick == 0 {
-        return Some(Err(Refusal::NoPeriodClosed));
-    }
-    Some(Ok(Key {
-        context,
-        foundation: installed.foundation_digest.clone(),
-        tick_hash: installed.tick_content_hash.clone(),
-    }))
+    let turn = TurnOnScreen::of(session, frame)?;
+    Some(if turn.context.tick == 0 {
+        Err(Refusal::NoPeriodClosed)
+    } else {
+        Ok(turn)
+    })
 }
 
 /// Whether a screen on show takes its picture out of the turn's money.

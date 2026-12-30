@@ -21,7 +21,8 @@ use crate::observer::ObserverSession;
 use crate::observer_io::{ObservationCache, ObserverSet};
 use crate::observer_ui::ObserverFrame;
 use crate::selection::Selection;
-use crate::turn_money::{self, Key, Money, Refusal, TurnMoney, TurnMoneyRead};
+use crate::turn_money::{self, Money, Refusal, TurnMoney, TurnMoneyRead};
+use crate::turn_on_screen::TurnOnScreen;
 
 /// Why no web shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -79,7 +80,7 @@ impl TiesReading {
             (_, Some(Err(refusal))) => Some(refusal.words()),
             (Some(key), None) => Some(format!(
                 "Reading what went in and out at period {}…",
-                key.context.tick
+                key.turn.context.tick
             )),
             (None, None) => Some("What goes in and out hasn't been read yet.".into()),
         }
@@ -106,15 +107,15 @@ fn read_people(
     key: &ClassGraphKey,
     place: CountyGeoid,
 ) -> People {
-    let read = source(reader, key).and_then(|(reader, hash)| {
-        reader.county_class_graph_for_frame(
-            key.context.campaign,
-            key.context.tick,
-            place,
-            &key.foundation,
-            hash,
-        )
-    });
+    let read = key
+        .turn
+        .closed()
+        .ok_or(ObserverEconomyError::SourceChanged)
+        .and_then(|(foundation, hash)| {
+            let reader = reader.map_or_else(ObserverEconomyReader::from_observer_env, Ok)?;
+            let (campaign, tick) = (key.turn.context.campaign, key.turn.context.tick);
+            reader.county_class_graph_for_frame(campaign, tick, place, foundation, hash)
+        });
     match read {
         Ok(graph) => People::Here(
             graph
@@ -128,22 +129,6 @@ fn read_people(
         ),
         Err(error) => People::Unread(format!("Who lives here was not read ({error}).")),
     }
-}
-
-/// The reader of the save, and the tick identity the read is bound to.
-fn source(
-    reader: Option<ObserverEconomyReader>,
-    key: &ClassGraphKey,
-) -> Result<(ObserverEconomyReader, &str), ObserverEconomyError> {
-    let hash = key
-        .tick_hash
-        .as_deref()
-        .ok_or(ObserverEconomyError::SourceChanged)?;
-    let reader = match reader {
-        Some(reader) => reader,
-        None => ObserverEconomyReader::from_observer_env()?,
-    };
-    Ok((reader, hash))
 }
 
 /// The web of the place whose books hold the county, out of the turn's money and the goods of the installed frame.
@@ -163,7 +148,7 @@ fn web(
         books: money.books.clone(),
         people: People::Awaited,
         inside,
-        gates: ties::gates(crossed, &ties::goods(production, key.context.tick, home)),
+        gates: ties::gates(crossed, &ties::goods(production, key.turn.context.tick, home)),
     })
 }
 
@@ -193,13 +178,11 @@ fn finished<T>(pending: &mut Option<Pending<T>>) -> Option<(ClassGraphKey, T)> {
 #[derive(Resource, Default)]
 struct Worker(Option<Pending<People>>);
 
-/// The observation of one county, out of the observation the turn's money is of.
-pub(super) fn at(key: &Key, county: CountyGeoid) -> ClassGraphKey {
+/// The people of one county in the turn whose money shows.
+pub(super) fn at(turn: &TurnOnScreen, county: CountyGeoid) -> ClassGraphKey {
     ClassGraphKey {
-        context: key.context.clone(),
+        turn: turn.clone(),
         county,
-        foundation: key.foundation.clone(),
-        tick_hash: key.tick_hash.clone(),
     }
 }
 

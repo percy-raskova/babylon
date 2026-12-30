@@ -13,12 +13,13 @@ use crate::map::{CountyMapScope, MapScopeSet};
 use crate::map_economy_lens::MapLens;
 use crate::navigation::Navigation;
 use crate::navigation::Workspace;
-use crate::observer::{ObservationContext, ObserverSession, Perspective};
+use crate::observer::{ObserverSession, Perspective};
 use crate::observer_focus::ObserverKeyboardActivate;
 use crate::observer_io::ObserverSet;
 use crate::observer_performance::RenderMode;
 use crate::observer_ui::{ObserverFrame, ObserverUiState};
 use crate::selection::Selection;
+use crate::turn_on_screen::TurnOnScreen;
 use crate::ui::Interaction;
 use babylon_kernel::geography::CountyGeoid;
 use babylon_material_circuit::{CompanyId, SiteId};
@@ -87,8 +88,8 @@ pub(super) struct ChosenLink {
 impl ChosenLink {
     fn for_scope(scope: &Scope, key: &ConnectionKey) -> Self {
         Self {
-            campaign: scope.context.campaign,
-            foundation: scope.foundation.clone(),
+            campaign: scope.turn.context.campaign,
+            foundation: scope.turn.foundation.clone(),
             home: scope.county.clone(),
             group: scope.group,
             measure: scope.measure,
@@ -214,10 +215,8 @@ pub(super) struct Scope {
     pub(super) periods: Periods,
     pub(super) group: FlowGroup,
     pub(super) measure: Measure,
-    pub(super) context: ObservationContext,
+    pub(super) turn: TurnOnScreen,
     pub(super) county: String,
-    pub(super) foundation: String,
-    pub(super) tick_hash: Option<String>,
 }
 
 #[derive(SystemParam)]
@@ -262,16 +261,14 @@ impl Observation<'_> {
         if !self.active() {
             return None;
         }
-        let frame = self.frame.for_session(&self.session)?;
+        let turn = TurnOnScreen::of(&self.session, &self.frame)?;
         let selected = self.selected.drawn(&self.atlas)?;
         Some(Scope {
             group,
             periods: periods.available(self.session.viewed_tick),
             measure,
-            context: self.session.context(),
+            turn,
             county: selected.fips.to_owned(),
-            foundation: frame.foundation_digest.clone(),
-            tick_hash: frame.tick_content_hash.clone(),
         })
     }
 }
@@ -356,8 +353,8 @@ impl MoneyView {
         if scope.group != selected.group
             || scope.measure != selected.measure
             || scope.county != selected.home
-            || scope.foundation != selected.foundation
-            || scope.context.campaign != selected.campaign
+            || scope.turn.foundation != selected.foundation
+            || scope.turn.context.campaign != selected.campaign
         {
             return None;
         }
@@ -376,7 +373,7 @@ fn read_report(scope: &Scope, offset: u64) -> Result<Report, JournalError> {
         Ok(page) => Ok(Report::Written(page)),
         Err(JournalError::CoverageAbsent) => ObserverEconomyReader::from_observer_env()
             .map_err(JournalError::Observer)?
-            .newest_recorded_period(scope.context.campaign, scope.context.tick)
+            .newest_recorded_period(scope.turn.context.campaign, scope.turn.context.tick)
             .map(Report::Behind),
         Err(error) => Err(error),
     }
@@ -396,8 +393,8 @@ impl PendingPage {
             let started = Instant::now();
             let result = read_report(&requested, offset);
             bevy::log::info!(target: "babylon_client::timing",
-                stage = "authenticated_flow_report", campaign = %requested.context.campaign.as_uuid(),
-                tick = requested.context.tick, generation = requested.context.generation,
+                stage = "authenticated_flow_report", campaign = %requested.turn.context.campaign.as_uuid(),
+                tick = requested.turn.context.tick, generation = requested.turn.context.generation,
                 measure = ?requested.measure, offset, queue_us = (started - queued).as_micros(),
                 elapsed_us = started.elapsed().as_micros(), success = matches!(result, Ok(Report::Written(_))),
                 "Frame-bound flow report read completed");
@@ -426,36 +423,23 @@ pub(super) fn flow_query(scope: &Scope, offset: u64) -> FlowQuery {
         focus_group: Some(FlowGroup::Location),
         focus: Some(format!("county:{}", scope.county)),
         window: PeriodWindow {
-            first: scope.context.tick,
-            last: scope.context.tick,
+            first: scope.turn.context.tick,
+            last: scope.turn.context.tick,
         },
-        comparison: scope.periods.window(scope.context.tick),
+        comparison: scope.periods.window(scope.turn.context.tick),
         offset,
         viewport_4269: None,
     }
 }
 pub(super) fn read_page(scope: &Scope, query: &FlowQuery) -> Result<Page, JournalError> {
-    let tick_hash = scope
-        .tick_hash
-        .as_deref()
-        .ok_or(JournalError::SourceChanged)?;
+    let (foundation, hash) = scope.turn.closed().ok_or(JournalError::SourceChanged)?;
     let reader = ObserverEconomyReader::from_observer_env().map_err(JournalError::Observer)?;
     match scope.measure {
         Measure::Money => reader
-            .economic_payment_flows_for_frame(
-                scope.context.campaign,
-                query,
-                &scope.foundation,
-                tick_hash,
-            )
+            .economic_payment_flows_for_frame(scope.turn.context.campaign, query, foundation, hash)
             .map(|page| Page::Money(Box::new(page))),
         Measure::Labor => reader
-            .recorded_labor_flows_for_frame(
-                scope.context.campaign,
-                query,
-                &scope.foundation,
-                tick_hash,
-            )
+            .recorded_labor_flows_for_frame(scope.turn.context.campaign, query, foundation, hash)
             .map(|page| Page::Labor(Box::new(page))),
     }
 }
@@ -483,7 +467,8 @@ fn refresh_scope(observation: &Observation, view: &mut MoneyView, loader: &mut L
                 .as_ref()
                 .zip(view.scope.as_ref())
                 .is_some_and(|(a, b)| {
-                    a.foundation == b.foundation && a.context.campaign == b.context.campaign
+                    a.turn.foundation == b.turn.foundation
+                        && a.turn.context.campaign == b.turn.context.campaign
                 }) {
             view.freight.next_frame()
         } else {
@@ -538,8 +523,8 @@ fn update(
                         view.page = Some(page);
                         view.status = Status::Ready;
                         bevy::log::info!(target: "babylon_client::timing",
-                            stage = "flow_report_installed", campaign = %scope.context.campaign.as_uuid(),
-                            tick = scope.context.tick, generation = scope.context.generation,
+                            stage = "flow_report_installed", campaign = %scope.turn.context.campaign.as_uuid(),
+                            tick = scope.turn.context.tick, generation = scope.turn.context.generation,
                             measure = ?scope.measure, offset, "Frame-bound flow report applied");
                     }
                     Ok(Report::Behind(written)) => {
@@ -558,7 +543,7 @@ fn update(
     if view.freight.enabled {
         return;
     }
-    if scope.context.tick == 0 {
+    if scope.turn.context.tick == 0 {
         if view.status != Status::Opening {
             view.status = Status::Opening;
         }
@@ -710,7 +695,7 @@ pub(super) fn activate(
                 .open_site(*site, *offset, observed, &target.scope, commands)
         }
         Action::Compare(periods)
-            if target.scope.context.tick > 1 && *periods != target.scope.periods =>
+            if target.scope.turn.context.tick > 1 && *periods != target.scope.periods =>
         {
             let selected = view.selected.take();
             view.start_over(&target.scope, |scope| scope.periods = *periods);
@@ -806,7 +791,7 @@ pub(super) fn keyboard(
     mut commands: Commands,
 ) {
     if let Ok(target) = targets.get(event.entity) {
-        if event.context.as_ref() == Some(&target.scope.context) {
+        if event.context.as_ref() == Some(&target.scope.turn.context) {
             activate(target, &obs, &mut view, &mut commands);
         }
     }

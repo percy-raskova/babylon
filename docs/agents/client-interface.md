@@ -91,6 +91,10 @@ One status type holds idle, in flight and failed, as `WikiFetchState` does. Bind
 card: add one file under `wiki/cards/`, its module line and one registry line. Binds at stage 5
 for the other loaders, which then take this form. Until then, do not add a status enum.
 
+The closed turn on screen has one key, `TurnOnScreen` in `src/turn_on_screen.rs` (ADR578): the game,
+the view, the period and what the store calls them. Build it with `TurnOnScreen::of` and nowhere
+else. A loader's own key is that and what it asks for beside it, like a county or a household.
+
 What a whole turn holds is read once and shared. `TurnMoney` in `src/turn_money.rs` brings the
 payments of the turn on screen as one graph of places and kinds, and the money map and the ties are
 two pictures of it (ADR574). A screen that shows payments takes its picture from there, with the

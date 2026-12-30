@@ -90,7 +90,8 @@ pub(super) fn update(
         };
         if function == Some(pending.function)
             && view.scope.as_ref().is_some_and(|scope| {
-                scope.context.campaign == pending.campaign && scope.foundation == pending.foundation
+                scope.turn.context.campaign == pending.campaign
+                    && scope.turn.foundation == pending.foundation
             })
         {
             view.industry.result = Some(result);
@@ -103,8 +104,8 @@ pub(super) fn update(
     if !view.industry.expanded || view.industry.result.is_some() || view.freight.enabled {
         return;
     }
-    let campaign = scope.context.campaign;
-    let foundation = scope.foundation.clone();
+    let campaign = scope.turn.context.campaign;
+    let foundation = scope.turn.foundation.clone();
     let requested = foundation.clone();
     let reader = cache.as_deref().and_then(ObservationCache::full_reader);
     worker.0 = Some(Pending {

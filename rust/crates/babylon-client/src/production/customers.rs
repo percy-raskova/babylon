@@ -14,6 +14,7 @@ use crate::observer_map3d::money_map::household::{self, HouseholdRead};
 use crate::observer_theme as theme;
 use crate::observer_ui::ObserverUiState;
 use crate::selection::Selection;
+use crate::turn_on_screen::TurnOnScreen;
 use crate::ui::Interaction;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::FinalDemandPrincipalId;
@@ -291,11 +292,10 @@ fn request(
         return None;
     }
     Some(HouseholdRead {
-        context: observation.state.context(),
+        turn: TurnOnScreen::of(&observation.state, &observation.frame)
+            .filter(|turn| turn.closed().is_some())?,
         principal,
         retailer: Some(site.to_owned()),
-        foundation: frame.foundation_digest.clone(),
-        tick_hash: frame.tick_content_hash.clone()?,
     })
 }
 

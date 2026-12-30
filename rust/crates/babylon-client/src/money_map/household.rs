@@ -4,10 +4,11 @@ use super::state::{Action, Measure, MoneyRail, MoneyView, Observation, Scope};
 use crate::atlas::CountyAtlas;
 use crate::cli;
 use crate::human_numbers;
-use crate::observer::{ObservationContext, ObserverSession, Perspective};
+use crate::observer::{ObserverSession, Perspective};
 use crate::observer_io::ObservationCache;
 use crate::observer_theme as theme;
 use crate::observer_ui::{self, ObserverFontRole, ObserverFrame};
+use crate::turn_on_screen::TurnOnScreen;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::FinalDemandPrincipalId;
 use babylon_persistence::money_journal::{FlowGroup, JournalError};
@@ -20,9 +21,7 @@ pub(crate) type Reading = Result<HouseholdPeriodReport, JournalError>;
 
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct HouseholdRead {
-    pub context: ObservationContext,
-    pub foundation: String,
-    pub tick_hash: String,
+    pub turn: TurnOnScreen,
     pub principal: FinalDemandPrincipalId,
     pub retailer: Option<String>,
 }
@@ -34,17 +33,21 @@ impl HouseholdRead {
         session: &ObserverSession,
         frame: &ObserverFrame,
     ) -> Reading {
-        let foundation =
-            cli::identity_bytes(&self.foundation).ok_or(JournalError::SourceChanged)?;
-        let tick_hash = cli::identity_bytes(&self.tick_hash).ok_or(JournalError::SourceChanged)?;
+        let (foundation, tick_hash) = self
+            .turn
+            .closed()
+            .and_then(|(foundation, close)| {
+                cli::identity_bytes(foundation).zip(cli::identity_bytes(close))
+            })
+            .ok_or(JournalError::SourceChanged)?;
         let cursor = cache
             .ok_or(JournalError::SourceChanged)?
-            .full_evidence_for_frame(session, frame, &self.context, foundation, tick_hash)
+            .full_evidence_for_frame(session, frame, &self.turn.context, foundation, tick_hash)
             .map_err(JournalError::Observer)?;
         let report = cursor
             .household_period_for_frame(
-                self.context.campaign,
-                self.context.tick,
+                self.turn.context.campaign,
+                self.turn.context.tick,
                 self.principal,
                 foundation,
                 tick_hash,
@@ -55,11 +58,11 @@ impl HouseholdRead {
 
     fn validate(&self, report: HouseholdPeriodReport) -> Reading {
         if report.version != HouseholdPeriodReport::VERSION
-            || report.period != self.context.tick
-            || report.campaign != self.context.campaign.as_uuid().to_string()
+            || report.period != self.turn.context.tick
+            || report.campaign != self.turn.context.campaign.as_uuid().to_string()
             || cli::identity_bytes(&report.household) != Some(self.principal.as_bytes())
-            || report.foundation_sha256 != self.foundation
-            || report.tick_content_sha256 != self.tick_hash
+            || report.foundation_sha256 != self.turn.foundation
+            || Some(&report.tick_content_sha256) != self.turn.tick_hash.as_ref()
             || self.retailer.as_ref().is_some_and(|site| {
                 !report
                     .goods
@@ -86,9 +89,9 @@ impl Receipt {
 
 pub(super) fn selected(view: &MoneyView) -> Option<FinalDemandPrincipalId> {
     let scope = view.scope.as_ref()?;
-    if scope.context.perspective != Perspective::FullObserver
-        || scope.context.tick == 0
-        || scope.tick_hash.is_none()
+    if scope.turn.context.perspective != Perspective::FullObserver
+        || scope.turn.context.tick == 0
+        || scope.turn.tick_hash.is_none()
         || scope.measure != Measure::Money
         || !matches!(scope.group, FlowGroup::Account | FlowGroup::Counterparty)
     {
@@ -157,13 +160,8 @@ pub(super) fn update(
     let Some(principal) = selected_for_frame(&view, &scope) else {
         return;
     };
-    let Some(tick_hash) = scope.tick_hash else {
-        return;
-    };
     let request = HouseholdRead {
-        context: scope.context,
-        foundation: scope.foundation,
-        tick_hash,
+        turn: scope.turn,
         principal,
         retailer: None,
     };
@@ -463,17 +461,13 @@ mod tests {
 
     #[test]
     fn a_retailer_receipt_matches_the_order_even_if_nothing_was_bought() {
-        use babylon_persistence::identity::CampaignId;
         let report = closed_household();
         let request = HouseholdRead {
-            context: ObservationContext {
-                campaign: CampaignId::from_uuid(Uuid::nil()),
-                perspective: Perspective::FullObserver,
-                tick: 4,
-                generation: 1,
+            turn: TurnOnScreen {
+                foundation: report.foundation_sha256.clone(),
+                tick_hash: Some(report.tick_content_sha256.clone()),
+                ..TurnOnScreen::at(4)
             },
-            foundation: report.foundation_sha256.clone(),
-            tick_hash: report.tick_content_sha256.clone(),
             principal: FinalDemandPrincipalId::from_bytes([0x19; 32]),
             retailer: Some("17".repeat(32)),
         };

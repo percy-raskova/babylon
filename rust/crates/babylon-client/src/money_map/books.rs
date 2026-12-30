@@ -69,7 +69,7 @@ impl Books {
         }
         commands.write_message(ProductionCommand::Select {
             site_id,
-            context: scope.context.clone(),
+            context: scope.turn.context.clone(),
         });
         commands.write_message(ProductionCommand::Reading(
             ProductionReadingSection::Accounts,
@@ -94,15 +94,12 @@ fn read(scope: &Scope, offset: u64) -> Result<CountySiteAccounts, JournalError> 
         .as_str()
         .try_into()
         .map_err(|_| JournalError::Projection)?;
-    let hash = scope
-        .tick_hash
-        .as_deref()
-        .ok_or(JournalError::SourceChanged)?;
+    let (foundation, hash) = scope.turn.closed().ok_or(JournalError::SourceChanged)?;
     reader.county_site_accounts_for_frame(
-        scope.context.campaign,
-        scope.context.tick,
+        scope.turn.context.campaign,
+        scope.turn.context.tick,
         county,
-        &scope.foundation,
+        foundation,
         hash,
         offset,
     )
@@ -124,7 +121,10 @@ pub(super) fn update(mut view: ResMut<MoneyView>, mut worker: ResMut<Worker>) {
     let (Some(scope), Some(offset)) = (&view.scope, view.books.offset) else {
         return;
     };
-    if view.books.result.is_some() || scope.measure != Measure::Money || scope.context.tick == 0 {
+    if view.books.result.is_some()
+        || scope.measure != Measure::Money
+        || scope.turn.context.tick == 0
+    {
         return;
     }
     let requested = scope.clone();
@@ -141,7 +141,7 @@ pub(super) fn panel(
     obs: &Observation,
     scope: &Scope,
 ) -> bool {
-    if scope.measure != Measure::Money || scope.context.tick == 0 {
+    if scope.measure != Measure::Money || scope.turn.context.tick == 0 {
         return false;
     }
     let from = view.books.offset;
@@ -163,7 +163,7 @@ pub(super) fn panel(
         "Back to payments".into(),
     );
     rail.spawn(rail::label(
-        format!("Operating sites · period {}", scope.context.tick),
+        format!("Operating sites · period {}", scope.turn.context.tick),
         18.0,
         theme::PAPER,
         ObserverFontRole::Display,

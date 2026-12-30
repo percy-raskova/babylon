@@ -51,6 +51,7 @@ mod test_support;
 pub(crate) mod title_home;
 pub(crate) mod tooltip;
 pub(crate) mod turn_money;
+mod turn_on_screen;
 pub mod ui;
 pub(crate) mod visit_history;
 pub mod visual_assets;

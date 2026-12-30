@@ -711,7 +711,7 @@ fn pulse(
     let (Some(key), Some(graph)) = (reading.key(), reading.graph()) else {
         return;
     };
-    let next = ClassPulses(periods.take(&key.context, graph.classes()));
+    let next = ClassPulses(periods.take(&key.turn.context, graph.classes()));
     if *pulses != next {
         *pulses = next;
     }

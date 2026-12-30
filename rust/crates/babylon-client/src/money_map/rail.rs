@@ -177,7 +177,7 @@ pub(super) fn control(
     action: Action,
     text: String,
 ) {
-    let mut focus = ObserverFocusTarget::action(Some(scope.context.clone()));
+    let mut focus = ObserverFocusTarget::action(Some(scope.turn.context.clone()));
     focus.available = true;
     let paired_control = matches!(
         action,
@@ -357,7 +357,7 @@ fn populate(rail: &mut ChildSpawnerCommands, view: &MoneyView, obs: &Observation
             .to_owned(),
         ),
         Status::Waiting | Status::Loading => {
-            Some(format!("Reading period {}…", scope.context.tick))
+            Some(format!("Reading period {}…", scope.turn.context.tick))
         }
         Status::Publishing(written) => Some(being_written(scope, written)),
         Status::Failed(error) => Some(format!("The flow report could not be read ({error}).")),
@@ -383,7 +383,7 @@ pub(super) fn being_written(scope: &Scope, written: Option<u64>) -> String {
     };
     let missing = format!(
         "Period {} has closed, and its {records} are being written.",
-        scope.context.tick
+        scope.turn.context.tick
     );
     match written {
         Some(period) => format!("{missing} They are written up to period {period}."),
@@ -392,7 +392,7 @@ pub(super) fn being_written(scope: &Scope, written: Option<u64>) -> String {
 }
 
 fn comparison_control(rail: &mut ChildSpawnerCommands, view: &MoneyView, scope: &Scope) {
-    let tick = scope.context.tick;
+    let tick = scope.turn.context.tick;
     if tick == 1 {
         rail.spawn(label(
             "Period 1 is the first completed period.",
@@ -444,7 +444,7 @@ fn ranked_page(
                 } else {
                     "settled payments"
                 },
-                scope.context.tick
+                scope.turn.context.tick
             ),
             15.0,
             theme::PAPER,
@@ -455,19 +455,19 @@ fn ranked_page(
     let (visible, total, remaining_groups, remainder) = match page {
         Page::Money(p) => (
             p.groups.len(),
-            money_figures(&p.total, scope.context.tick),
+            money_figures(&p.total, scope.turn.context.tick),
             p.remainder.groups,
-            money_figures(&p.remainder, scope.context.tick),
+            money_figures(&p.remainder, scope.turn.context.tick),
         ),
         Page::Labor(p) => (
             p.groups.len(),
-            recorded_figures(&p.total, scope.context.tick),
+            recorded_figures(&p.total, scope.turn.context.tick),
             p.remainder.groups,
-            recorded_figures(&p.remainder, scope.context.tick),
+            recorded_figures(&p.remainder, scope.turn.context.tick),
         ),
     };
     rail.spawn(label(
-        format!("Period {}\n{total}", scope.context.tick),
+        format!("Period {}\n{total}", scope.turn.context.tick),
         17.0,
         theme::PAPER,
         ObserverFontRole::Exact,
@@ -711,7 +711,7 @@ fn selection_label(view: &MoneyView, atlas: &CountyAtlas) -> String {
                 write!(text, "\n{code_label} {key}").expect("String write");
             }
             if let Some(page) = &view.page {
-                if let Some(net) = compare::group_net(page, &row.key, scope.context.tick) {
+                if let Some(net) = compare::group_net(page, &row.key, scope.turn.context.tick) {
                     let (singular, _) = grouping::group_names(group);
                     write!(text, "\nCounty net with this {singular}\n{net}").expect("String write");
                 }

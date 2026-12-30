@@ -109,15 +109,12 @@ impl Pending {
         let read = IoTaskPool::get().spawn(async move {
             let reader =
                 ObserverEconomyReader::from_observer_env().map_err(JournalError::Observer)?;
-            let hash = requested
-                .tick_hash
-                .as_deref()
-                .ok_or(JournalError::SourceChanged)?;
+            let (foundation, hash) = requested.turn.closed().ok_or(JournalError::SourceChanged)?;
             reader.company_accounts_for_frame(
-                requested.context.campaign,
-                requested.context.tick,
+                requested.turn.context.campaign,
+                requested.turn.context.tick,
                 company,
-                &requested.foundation,
+                foundation,
                 hash,
             )
         });
@@ -142,8 +139,13 @@ pub(super) fn update(
         if let Some((scope, company)) = view.scope.as_ref().zip(view.company.id) {
             if selected(&view) == Some(company) && observation.active() {
                 // This first-open projection uses the installed cursor even while statements load.
-                let source = cli::identity_bytes(&scope.foundation)
-                    .zip(scope.tick_hash.as_deref().and_then(cli::identity_bytes));
+                let source = cli::identity_bytes(&scope.turn.foundation).zip(
+                    scope
+                        .turn
+                        .tick_hash
+                        .as_deref()
+                        .and_then(cli::identity_bytes),
+                );
                 let result =
                     source
                         .ok_or(JournalError::SourceChanged)
@@ -152,7 +154,7 @@ pub(super) fn update(
                                 cache.as_deref(),
                                 &observation.session,
                                 &observation.frame,
-                                &scope.context,
+                                &scope.turn.context,
                                 foundation,
                                 hash,
                                 Subject::Company(company),
@@ -311,7 +313,7 @@ fn investment_panel(
         theme::PAPER,
         ObserverFontRole::Display,
     ));
-    let mut focus = ObserverFocusTarget::reading(Some(scope.context.clone()));
+    let mut focus = ObserverFocusTarget::reading(Some(scope.turn.context.clone()));
     focus.available = true;
     rail.spawn((
         rail::label("", 15.0, theme::PAPER, ObserverFontRole::Body),
@@ -352,7 +354,7 @@ pub(super) fn panel(rail: &mut ChildSpawnerCommands, view: &MoneyView, scope: &S
         ObserverFontRole::Display,
     ));
     rail.spawn(rail::label(
-        format!("Period {}", scope.context.tick),
+        format!("Period {}", scope.turn.context.tick),
         15.0,
         theme::GRAY,
         ObserverFontRole::Body,

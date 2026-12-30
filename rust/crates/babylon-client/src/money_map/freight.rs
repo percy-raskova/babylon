@@ -337,7 +337,7 @@ mod tests {
             .expect("active freight control");
         world.trigger(ObserverKeyboardActivate {
             entity,
-            context: Some(target.scope.context.clone()),
+            context: Some(target.scope.turn.context.clone()),
         });
         app.update();
     }

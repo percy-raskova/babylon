@@ -376,7 +376,7 @@ mod tests {
         });
         world.trigger(ObserverKeyboardActivate {
             entity,
-            context: Some(scope.context.clone()),
+            context: Some(scope.turn.context.clone()),
         });
         world.resource_mut::<MoneyView>().geography.result = Some(Ok(Geography {
             rows,
@@ -533,7 +533,7 @@ mod tests {
             } else {
                 world.trigger(ObserverKeyboardActivate {
                     entity: endpoint,
-                    context: Some(scope.context.clone()),
+                    context: Some(scope.turn.context.clone()),
                 });
             }
             let world = app.world_mut();
@@ -547,7 +547,7 @@ mod tests {
             world.resource_mut::<MoneyView>().geography = Locations::default();
             world.trigger(ObserverKeyboardActivate {
                 entity: endpoint,
-                context: Some(scope.context),
+                context: Some(scope.turn.context),
             });
             world.flush();
             assert_eq!(

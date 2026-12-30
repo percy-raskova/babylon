@@ -459,7 +459,9 @@ fn by_nation(live: &Session) -> BTreeMap<String, OfNation> {
         };
         let money = |field| {
             let held = graph.membership_attribute_currency(trade, group, field);
-            held.map_or(0.0, |held| held.micro_units() as f64 / 1e6)
+            held.map_or(0.0, |held| {
+                f64::from(i32::try_from(held.micro_units() / 1_000_000).expect("a group's dollars"))
+            })
         };
         let (hours, short) = (
             of(street::GROUP_HOURS),
@@ -478,9 +480,7 @@ fn by_nation(live: &Session) -> BTreeMap<String, OfNation> {
                 .members_of(nation)
                 .expect("members")
                 .into_iter()
-                .find(|node| {
-                    graph.node_type_of(*node).ok().as_deref() == Some(nations::NATION_BODY)
-                })
+                .find(|node| graph.node_type_of(*node).ok() == Some(nations::NATION_BODY))
                 .expect("the nation's node");
             let of = |field| {
                 graph

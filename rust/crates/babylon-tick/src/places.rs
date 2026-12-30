@@ -107,6 +107,21 @@ impl Places {
         Ok(writes)
     }
 
+    /// Whom the labour market shuts out of the groups on the street, once the period's classes are read.
+    ///
+    /// # Errors
+    /// As [`Street::count_shut_out`].
+    pub(crate) fn count_shut_out(
+        &self,
+        graph: &mut impl GraphSubstrate,
+        context: StaffingEffectContext<'_>,
+    ) -> Result<Vec<AuditReceipt>> {
+        Ok(match &self.street {
+            Some(street) => street.count_shut_out(graph, context)?,
+            None => Vec::new(),
+        })
+    }
+
     /// Each group's households with no home, out of all its households.
     pub(crate) fn unhoused(&self) -> BTreeMap<FinalDemandPrincipalId, (u64, u64)> {
         self.homes.as_ref().map(Homes::unhoused).unwrap_or_default()

@@ -873,6 +873,7 @@ impl MaterialBaseInputs<'_> {
             class_hours.as_mut(),
             nations.as_mut(),
         )?);
+        class_writes.extend(places.count_shut_out(graph, context)?);
         let strikes =
             self.read_strikes(graph, context, strike_room, &transition, &mut class_writes)?;
         let lives = RegionLife::read(&access, self.opening.state(), &transition, &transfer)?;

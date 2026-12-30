@@ -19,6 +19,7 @@ const FIELDS: &str = "(defvocabulary NodeType (HOUSEHOLD))
   (deffield household/unearned int extensive)
   (deffield household/looking int extensive)
   (deffield household/workforce int extensive)
+  (deffield household/shut-out int extensive)
   (deffield household/goes-short real extensive)
   (deffield household/street-spending real extensive)";
 
@@ -76,6 +77,25 @@ fn people_without_work_lack_what_relief_does_not_cover() {
         "every dollar of relief is a dollar less"
     );
     assert_eq!(short(&[jobless, ("household/unearned", 400)]), None);
+}
+
+/// People shut out of the labour market stand outside the workforce, and no wage reaches them either.
+#[test]
+fn people_shut_out_of_work_lack_as_those_who_look_for_it_do() {
+    // Ten beside fifty workers, five of them looking: a quarter of $1,000 is theirs to find, and $100 is no wage.
+    let shut_out = ("household/shut-out", 10);
+    assert_eq!(short(&[shut_out]), Some(150.0));
+    assert_eq!(
+        short(&[shut_out, ("household/looking", 0)]),
+        Some(1_000.0 / 6.0 - 100.0),
+        "also where nobody looks for work"
+    );
+    assert_eq!(short(&[shut_out, ("household/unearned", 250)]), None);
+    let nobody_works = [("household/workforce", 0), ("household/looking", 0)];
+    assert_eq!(
+        short(&[shut_out, nobody_works[0], nobody_works[1]]),
+        Some(900.0)
+    );
 }
 
 #[test]

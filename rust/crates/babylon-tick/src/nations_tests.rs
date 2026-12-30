@@ -1,4 +1,5 @@
 use super::{self as nations, Body, Member};
+use crate::nation_homes::NationHomes;
 use crate::nation_work::{NationChances, WorkBook, Workers};
 use babylon_graph::substrate::{HyperedgeId, NodeId};
 use babylon_material_circuit::FinalDemandPrincipalId;
@@ -14,7 +15,7 @@ fn member(group: u8, persons: u64, also: u64) -> Member {
         paid: 0,
         work: [0; 5],
         lumpen: 0,
-        homes: Default::default(),
+        homes: NationHomes::default(),
     }
 }
 

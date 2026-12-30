@@ -85,6 +85,16 @@ fn holding_page() -> HoldingPage {
     }
 }
 
+fn body_scope() -> OrganizerBodyScope {
+    OrganizerBodyScope {
+        campaign_id: *Uuid::from_u128(1).as_bytes(),
+        actor_id: 1,
+        period: 0,
+        content_digest: [2; 32],
+        source: None,
+    }
+}
+
 fn reply(payer: i128, gift: i128, price: i128) -> RuntimeSessionResponse {
     RuntimeSessionResponse::OrganizerStatus {
         request_id: 2,
@@ -110,13 +120,7 @@ fn reply(payer: i128, gift: i128, price: i128) -> RuntimeSessionResponse {
             nations: None,
             engagement: None,
             body: OrganizerBodyDisclosure::Unavailable,
-            body_scope: OrganizerBodyScope {
-                campaign_id: *Uuid::from_u128(1).as_bytes(),
-                actor_id: 1,
-                period: 0,
-                content_digest: [2; 32],
-                source: None,
-            },
+            body_scope: body_scope(),
             city_pd_encounters: Vec::new(),
             view: OrganizerView {
                 doctrine: None,

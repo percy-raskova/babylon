@@ -300,9 +300,30 @@ pub(super) fn refusal(value: OrganizerRefusal) -> &'static str {
         OrganizerRefusal::ReadinessShort => {
             "People there aren't ready. Agitate more before you call this strike."
         }
-        OrganizerRefusal::DoctrineUnavailable => {
-            "This game has no doctrine to take up."
-        }
+        OrganizerRefusal::DoctrineUnavailable
+        | OrganizerRefusal::DoctrineAlreadyHeld
+        | OrganizerRefusal::DoctrineNotOpen
+        | OrganizerRefusal::DoctrineRequirementMissing
+        | OrganizerRefusal::DoctrineExcluded
+        | OrganizerRefusal::DoctrineFundsShort
+        | OrganizerRefusal::DoctrineLineMissing => doctrine_refusal(value),
+        OrganizerRefusal::CampaignUnavailable
+        | OrganizerRefusal::NoCampaign
+        | OrganizerRefusal::CampaignStanding
+        | OrganizerRefusal::PastFilingPeriod
+        | OrganizerRefusal::PetitionShort
+        | OrganizerRefusal::FilingFeeUncovered
+        | OrganizerRefusal::NoMemberToName
+        | OrganizerRefusal::CandidacyStands
+        | OrganizerRefusal::NoSeat
+        | OrganizerRefusal::PrisonWorkUnavailable => election_refusal(value),
+    }
+}
+
+/// Why a line of doctrine cannot be taken up.
+const fn doctrine_refusal(value: OrganizerRefusal) -> &'static str {
+    match value {
+        OrganizerRefusal::DoctrineUnavailable => "This game has no doctrine to take up.",
         OrganizerRefusal::DoctrineAlreadyHeld => "We already hold this line.",
         OrganizerRefusal::DoctrineNotOpen => {
             "This line is not open yet: it changes nothing in the game so far."
@@ -317,16 +338,7 @@ pub(super) fn refusal(value: OrganizerRefusal) -> &'static str {
         OrganizerRefusal::DoctrineLineMissing => {
             "Shut until we take up a line that opens it. Doctrine and the State shows which."
         }
-        OrganizerRefusal::CampaignUnavailable
-        | OrganizerRefusal::NoCampaign
-        | OrganizerRefusal::CampaignStanding
-        | OrganizerRefusal::PastFilingPeriod
-        | OrganizerRefusal::PetitionShort
-        | OrganizerRefusal::FilingFeeUncovered
-        | OrganizerRefusal::NoMemberToName
-        | OrganizerRefusal::CandidacyStands
-        | OrganizerRefusal::NoSeat
-        | OrganizerRefusal::PrisonWorkUnavailable => election_refusal(value),
+        _ => "This line can't be taken up now.",
     }
 }
 

@@ -308,17 +308,31 @@ fn evidence(live: &Session, member: NodeId) -> String {
         let name = field.trim_start_matches("household/");
         write!(text, " {name} {value:.0}").expect("a string takes text");
     }
+    let shut_out = graph
+        .node_attribute(member, street::SHUT_OUT)
+        .unwrap_or(-1.0);
     let nations = graph
         .hyperedges_of(member, nations::NATION)
         .unwrap_or_default();
-    let shut_out: f64 = nations
-        .into_iter()
-        .filter_map(|nation| {
-            let held = graph.membership_attribute(nation, member, nations::MEMBER_LUMPEN);
-            held.ok()
-        })
-        .sum();
-    write!(text, " shut-out {shut_out:.0}").expect("a string takes text");
+    let [people, twice] = [0, 1].map(|at| -> f64 {
+        let field = nations::MEMBER_COUNTS[at];
+        nations
+            .iter()
+            .filter_map(|nation| graph.membership_attribute(*nation, member, field).ok())
+            .sum()
+    });
+    if !nations.is_empty() {
+        let dealt: f64 = nations
+            .iter()
+            .filter_map(|nation| {
+                let field = nations::MEMBER_LUMPEN;
+                graph.membership_attribute(*nation, member, field).ok()
+            })
+            .sum();
+        assert_eq!(shut_out, dealt, "the street and the nations count the same");
+    }
+    write!(text, " shut-out {shut_out:.0} people {:.0}", people - twice)
+        .expect("a string takes text");
     text
 }
 

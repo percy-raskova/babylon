@@ -772,6 +772,29 @@ pub(crate) fn relation(
     }
 }
 
+/// A household group's lumpen, as the classes of the closed period hold them on the graph.
+pub(crate) fn lumpen_of(
+    graph: &impl GraphSubstrate,
+    context: StaffingEffectContext<'_>,
+    household: NodeId,
+) -> Result<u64, ClassReadingError> {
+    let mut persons = 0;
+    let classes = graph
+        .hyperedges_of(household, CLASS)
+        .map_err(ClassReadingError::Graph)?;
+    for class in classes {
+        if relation(graph, context, class)? != Relation::Lumpen {
+            continue;
+        }
+        let held = graph
+            .membership_attribute(class, household, PERSONS)
+            .map_err(ClassReadingError::Graph)?;
+        let held = company_graph::whole_number(held).ok_or(ClassReadingError::Arithmetic)?;
+        add(&mut persons, held)?;
+    }
+    Ok(persons)
+}
+
 /// One place's reading: its households in each band, top first, and each group's lumpen persons.
 #[derive(Debug)]
 struct PlaceReading {

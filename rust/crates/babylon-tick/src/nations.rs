@@ -14,7 +14,7 @@
 //! (`content/scenarios/national/nations.bsl`). A graph with no `NATION` hyperedge reads and writes nothing.
 
 use crate::class_orientation::{HomeStanding, OfferMade};
-use crate::class_reading::{self, Relation};
+use crate::class_reading;
 use crate::leaning::Part;
 use crate::material_staffing::{
     self, MaterialStaffingError, StaffingComposition, StaffingEffectContext,
@@ -588,19 +588,8 @@ impl Nations {
     ) -> Result<Vec<AuditReceipt>> {
         let mut lumpen: BTreeMap<_, u64> = BTreeMap::new();
         for member in self.bodies.iter().flat_map(|body| &body.members) {
-            let mut persons = 0;
-            for class in graph.hyperedges_of(member.household, class_reading::CLASS)? {
-                let relation = class_reading::relation(graph, context, class)
-                    .map_err(|error| NationsError::Effect(error.to_string()))?;
-                if relation == Relation::Lumpen {
-                    let held = graph.membership_attribute(
-                        class,
-                        member.household,
-                        class_reading::PERSONS,
-                    )?;
-                    persons += whole(held, class_reading::PERSONS)?;
-                }
-            }
+            let persons = class_reading::lumpen_of(graph, context, member.household)
+                .map_err(|error| NationsError::Effect(error.to_string()))?;
             lumpen.insert(member.principal, persons);
         }
         for member in self.bodies.iter_mut().flat_map(|body| &mut body.members) {

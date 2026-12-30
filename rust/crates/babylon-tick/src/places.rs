@@ -108,6 +108,21 @@ impl Places {
         Ok(writes)
     }
 
+    /// Whom the labour market shuts out of the groups on the street, once the period's classes are read.
+    ///
+    /// # Errors
+    /// As [`Street::count_shut_out`].
+    pub(crate) fn count_shut_out(
+        &self,
+        graph: &mut impl GraphSubstrate,
+        context: StaffingEffectContext<'_>,
+    ) -> Result<Vec<AuditReceipt>> {
+        Ok(match &self.street {
+            Some(street) => street.count_shut_out(graph, context)?,
+            None => Vec::new(),
+        })
+    }
+
     /// How each group stands with its homes, for the class rules.
     ///
     /// # Errors

@@ -16,7 +16,7 @@ use crate::street::{self, StreetError};
 use babylon_bsl::types::BslType;
 use babylon_graph::substrate::{GraphSubstrate, HyperedgeId, NodeId};
 use babylon_material_circuit::{
-    apportion_homes, FinalDemandPrincipalId, JailedHousehold, MaterialCircuitState, StreetGroup,
+    self as circuit, FinalDemandPrincipalId, JailedHousehold, MaterialCircuitState, StreetGroup,
 };
 use std::collections::BTreeMap;
 use std::result::Result as StdResult;
@@ -113,7 +113,7 @@ pub(crate) struct Away {
 
 /// `total` people over `weights`, no more of any group than it has `room` for.
 fn people(total: u64, weights: &[u64], room: &[u64]) -> Vec<u64> {
-    let mut rows = apportion_homes(total, weights);
+    let mut rows = circuit::apportion_homes(total, weights);
     for (row, room) in rows.iter_mut().zip(room) {
         *row = (*row).min(*room);
     }
@@ -142,13 +142,13 @@ pub(crate) fn share(doors: Doors, homes: &[Home]) -> Away {
     let street = people(doors.taken_street.min(doors.taken), &on_street, &workforce);
     let room = less(&workforce, &street);
     let rest = people(doors.taken - street.iter().sum::<u64>(), &room, &room);
-    let home = apportion_homes(doors.home, &before);
-    let new_records = apportion_homes(doors.new_record, &before);
+    let home = circuit::apportion_homes(doors.home, &before);
+    let new_records = circuit::apportion_homes(doors.new_record, &before);
     let left = less(&before, &home);
-    let left = less(&left, &apportion_homes(doors.killed, &left));
+    let left = less(&left, &circuit::apportion_homes(doors.killed, &left));
 
     let mut away = Away {
-        hours: apportion_homes(doors.street_hours, &hours),
+        hours: circuit::apportion_homes(doors.street_hours, &hours),
         records: homes
             .iter()
             .zip(&new_records)
@@ -240,7 +240,7 @@ impl Counted {
         for (row, left) in self
             .state
             .iter()
-            .zip(apportion_homes(doors.first_back, &adults))
+            .zip(circuit::apportion_homes(doors.first_back, &adults))
         {
             gone.entry(row.principal).or_insert((0, row.adults)).0 += left;
         }

@@ -135,6 +135,7 @@ fn observer_command_name(command: ObserverCommand) -> &'static str {
         ObserverCommand::Soil => "soil_lens",
         ObserverCommand::Classes => "classes_open",
         ObserverCommand::Circulation => "circulation_open",
+        ObserverCommand::Market => "market_open",
         ObserverCommand::CountyWeb => "county_web_open",
         ObserverCommand::OpenState(_) => "state_open",
         ObserverCommand::OpenSelectedState => "selected_state_open",

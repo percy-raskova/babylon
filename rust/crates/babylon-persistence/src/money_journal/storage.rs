@@ -26,7 +26,7 @@ pub struct MoneyJournalWriter {
     config: Config,
 }
 
-pub(crate) const VIEWS: [&str; 25] = [
+pub(crate) const VIEWS: [&str; 28] = [
     "public.v_observer_money_journal_period_v1",
     "public.v_observer_money_movement_v1",
     "public.v_observer_money_movement_total_v1",
@@ -52,6 +52,9 @@ pub(crate) const VIEWS: [&str; 25] = [
     "public.v_observer_labor_node_v1",
     "public.v_observer_labor_movement_v1",
     "public.v_observer_labor_position_v1",
+    "public.v_share_market_period_v1",
+    "public.v_share_line_v1",
+    "public.v_observer_share_place_v1",
 ];
 const COLUMNS: &str = "ordinal, purpose, reference_kind, reference_id, debit_kind, debit_id, credit_kind, credit_id, amount_micros::text";
 const KEEP_PERIODS: i64 = 13;
@@ -638,6 +641,7 @@ fn store_statements_and_labor(
         let _timing = Timing::start(Stage::JournalCompanyStatements, period);
         super::company_books::publish(tx, source, records.company.as_ref(), mode, detail)?;
     }
+    super::share_prices::publish(tx, source, records.shares.as_ref(), mode)?;
     {
         let _timing = Timing::start(Stage::JournalLabor, period);
         labor_storage::publish(tx, source, &records.labor, mode, detail)?;
@@ -733,10 +737,15 @@ pub(super) fn open_observer(observer: &ObserverEconomyReader) -> Result<Client, 
     if observer.visibility != ObserverVisibility::FullObserver {
         return Err(JournalError::Authority);
     }
-    let mut client = crate::current_schema::bounded_config(&observer.config)
+    open_reader(observer)
+}
+
+/// Open what either reader may see, under the reader's own authority.
+pub(super) fn open_reader(reader: &ObserverEconomyReader) -> Result<Client, JournalError> {
+    let mut client = crate::current_schema::bounded_config(&reader.config)
         .connect(NoTls)
         .map_err(|_| JournalError::Database)?;
-    crate::observer_reader::confine_authority(&mut client, ObserverVisibility::FullObserver)
+    crate::observer_reader::confine_authority(&mut client, reader.visibility)
         .map_err(JournalError::Observer)?;
     Ok(client)
 }

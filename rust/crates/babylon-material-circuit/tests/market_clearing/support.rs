@@ -381,6 +381,7 @@ impl Fixture {
                     equipment_soonest_maker_first: false,
                     growth_out_of_surplus: None,
                     public_debt: None,
+                    share_market: None,
                     household_shares: Vec::new(),
                     seller_reaches: Vec::new(),
                     adjustments: Vec::new(),

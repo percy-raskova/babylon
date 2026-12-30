@@ -3,6 +3,7 @@
 use super::super::aid_cards;
 use super::super::draft::OrganizerDraft;
 use super::super::editor::NoteEditor;
+use crate::market::Current;
 use crate::navigation::support;
 use crate::observer_ui::ObserverUiState;
 use crate::visit_history::{NavigationAction, NavigationButton};
@@ -2079,6 +2080,45 @@ fn native_workspace_opening_dispatch_uses_its_content_height() {
         overlay.is_some(),
         "compact dispatch keeps its actual overlay input boundary"
     );
+}
+
+/// The way to the share market stands on the shelf of the wider world from the first period that has share prices. The
+/// opening panel has none, so it stays as low as its copy; a later one scrolls to it and ends inside the window.
+#[test]
+fn the_way_to_the_share_market_opens_with_the_first_share_price() {
+    let viewport = UVec2::new(1366, 768);
+    let mut app = measured_board(viewport, 1.0, false, false);
+    let shown = |app: &mut App| {
+        let world = app.world_mut();
+        world
+            .query::<(Entity, &Text, &ComputedNode)>()
+            .iter(world)
+            .filter(|(_, text, node)| text.0 == crate::market::OPEN_LABEL && node.size().x > 0.0)
+            .map(|(entity, _, _)| entity)
+            .collect::<Vec<_>>()
+    };
+    assert!(shown(&mut app).is_empty(), "no price yet");
+    app.insert_resource(Current::already_read(crate::market::support::market()));
+    app.update();
+    app.update();
+    let [words] = shown(&mut app)[..] else {
+        panic!("one way in shows on the home");
+    };
+    let world = app.world_mut();
+    let mut ancestors = world.query::<&ChildOf>();
+    let over: Vec<Entity> = ancestors.query(world).iter_ancestors(words).collect();
+    let reading = over
+        .iter()
+        .copied()
+        .find(|entity| {
+            world.get::<ReadingRegion>(*entity) == Some(&ReadingRegion::OrganizerDispatch)
+        })
+        .expect("the button scrolls with the boards");
+    let panel = world.get::<ChildOf>(reading).expect("the panel").parent();
+    #[expect(clippy::cast_precision_loss, reason = "a window's height is small")]
+    let foot = viewport.y as f32;
+    assert!(workspace_rect(&app, panel).max.y <= foot);
+    assert!(workspace_rect(&app, reading).height() >= 60.0);
 }
 
 enum ReceiptOrder {

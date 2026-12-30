@@ -4,7 +4,7 @@
 //! schema version, and `tests.rs` holds the walker to every version the circuit
 //! decodes, so a wire bump cannot leave this walker behind.
 use super::{StorageError, MAX_BYTES};
-use crate::state_storage::{debt, layout, tail};
+use crate::state_storage::{debt, layout, market, tail};
 use babylon_material_circuit::{
     MATERIAL_CIRCUIT_BILLS_STATE_SCHEMA_VERSION as BILLS,
     MATERIAL_CIRCUIT_BILLS_TECHNIQUES_STATE_SCHEMA_VERSION as BILLS_TECHNIQUES,
@@ -40,6 +40,9 @@ const STATE_VERSION: u16 = babylon_material_circuit::MATERIAL_CIRCUIT_STATE_SCHE
 /// The first version of a state with public debt books (ADR362).
 const FIRST_WITH_BOOKS: u16 =
     babylon_material_circuit::MATERIAL_CIRCUIT_FIRST_DEBT_STATE_SCHEMA_VERSION;
+/// What a share market adds to the version of a state.
+const MARKET_ADDS: u16 =
+    babylon_material_circuit::MATERIAL_CIRCUIT_SHARE_MARKET_STATE_SCHEMA_VERSIONS;
 #[derive(Clone, Debug)]
 pub(super) struct Section {
     pub id: u16,
@@ -240,6 +243,7 @@ impl StateParser<'_> {
             sizes,
             rooms,
             years,
+            market,
         } = versions(version)?;
         // The admitting catalog digest authenticates the definitions this frame
         // was encoded against; the definitions themselves live in the catalog.
@@ -288,6 +292,11 @@ impl StateParser<'_> {
         if years {
             self.rows(layout::YEARS)?;
         }
+        if market {
+            let start = self.cursor.pos;
+            market::walk(&mut self.cursor)?;
+            self.record(market::SECTION, start, None);
+        }
         self.cursor.done()
     }
 }
@@ -315,6 +324,8 @@ pub(super) struct Carried {
     /// The last year's plans of the processes a machine is reckoned over a year for
     /// (D261230-a-machine-is-reckoned-over-a-year), the state's last rows.
     pub years: bool,
+    /// The share market (D261225-every-company-has-a-share-price), the state's last tail.
+    pub market: bool,
 }
 
 /// The last version of a state with public debt books and without the sizes the businesses mean to have (ADR463).
@@ -356,10 +367,13 @@ const _: () = {
 
 /// What a state of this version carries: the lifecycle section, the public programs' tail, the bills, the rows of
 /// the processes' techniques, the public debt books, the sizes the businesses mean to have, the rooms
-/// of their sites and their last year's plans. A version the circuit
+/// of their sites, their last year's plans and the share market. A version the circuit
 /// does not write is refused.
 pub(super) fn versions(version: usize) -> Result<Carried, StorageError> {
     let version = u16::try_from(version).map_err(|_| StorageError::Version)?;
+    let (version, market) = version
+        .checked_sub(MARKET_ADDS)
+        .map_or((version, false), |without| (without, true));
     // A version past the last with books is one of the versions before it, with the sizes (ADR463).
     // One past the last of those has the rooms as well, and one past the last with the rooms the plans.
     let (version, sizes, rooms, years) = if version > LAST_WITH_BOOKS + WITH_ROOMS {
@@ -405,6 +419,7 @@ pub(super) fn versions(version: usize) -> Result<Carried, StorageError> {
         sizes,
         rooms,
         years,
+        market,
     })
 }
 /// The complete v24 lifecycle extension owns its declared byte length. A truncated row

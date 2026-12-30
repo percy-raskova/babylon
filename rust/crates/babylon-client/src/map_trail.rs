@@ -12,6 +12,7 @@ use crate::decision_surface::{DeclaredSurface, SurfaceId};
 use crate::map::{CountyMapScope, HoveredCounty, SelectedCounty, UsState};
 use crate::map_economy_lens::MapLens;
 use crate::navigation::{Navigation, Workspace};
+use crate::observer_layout::UNDER_THE_BARS;
 use crate::observer_map3d::money_map::MoneyView;
 use crate::observer_theme as theme;
 use crate::ui;
@@ -34,7 +35,7 @@ pub(super) fn spawn(commands: &mut Commands) {
     let mut strip = super::row();
     strip.position_type = PositionType::Absolute;
     strip.left = px(24);
-    strip.top = px(114);
+    strip.top = px(UNDER_THE_BARS + 6.0);
     strip.padding = UiRect::axes(px(8), px(4));
     commands
         .spawn((

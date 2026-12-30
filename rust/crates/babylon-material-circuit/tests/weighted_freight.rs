@@ -522,9 +522,17 @@ fn successor_refusal_registry_includes_accounting_and_rejects_unknown_codes() {
         MaterialCircuitError::try_from(40),
         Ok(MaterialCircuitError::HousingInvariant)
     );
+}
+
+#[test]
+fn the_street_and_the_share_market_have_the_last_two_refusals() {
     assert_eq!(
         MaterialCircuitError::try_from(41),
         Ok(MaterialCircuitError::StreetInvariant)
     );
-    assert!(MaterialCircuitError::try_from(42).is_err());
+    assert_eq!(
+        MaterialCircuitError::try_from(42),
+        Ok(MaterialCircuitError::ShareMarketInvariant)
+    );
+    assert!(MaterialCircuitError::try_from(43).is_err());
 }

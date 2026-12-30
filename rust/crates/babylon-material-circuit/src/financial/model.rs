@@ -2,8 +2,8 @@
 use super::Bill;
 use super::DebtBook;
 use crate::{
-    AccountId, CompanyId, FinalDemandPrincipalId, MaterialCircuitError, PublicAccountId, SiteId,
-    StaffingMemberId,
+    AccountId, CompanyId, FinalDemandPrincipalId, MaterialCircuitError, PublicAccountId,
+    ShareMarket, SiteId, StaffingMemberId,
 };
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_location::EconomicLocation;
@@ -167,6 +167,9 @@ pub struct FinancialInstitutions {
     /// Public debt books (ADR362), one for each borrower the market policy names, in account order. Empty unless
     /// the market policy carries `public_debt`.
     pub debt_books: Vec<DebtBook>,
+    /// The share market as the last close left it. `None` until the first close, and unless the market policy
+    /// carries `share_market`.
+    pub share_market: Option<ShareMarket>,
 }
 /// The most half periods an after-layoff program may pay for.
 pub const MAX_LAYOFF_HALF_PERIODS: u16 = 26;
@@ -220,6 +223,7 @@ impl FinancialInstitutions {
             layoffs: vec![],
             bills: vec![],
             debt_books: vec![],
+            share_market: None,
         }
     }
     /// Whether the state carries bills (state version 27 or 28).

@@ -269,6 +269,28 @@ pub struct GameCreditPolicy {
     /// Public debt (`public_debt`, ADR362): Wayne's account keeps a debt book, borrows its businesses' idle cash
     /// when short and chooses whether its creditors or City PD's force are paid first.
     pub public_debt: Option<GamePublicDebt>,
+    /// The share market (`share_market`): every company has a price, worked out from the profit it makes.
+    pub share_market: Option<GameShareMarket>,
+}
+
+/// The terms of the share market (`[credit.share_market]`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GameShareMarket {
+    /// Observed: what a loan costs a year, in basis points.
+    pub loan_rate_bps: u32,
+    /// Designed (Amendment AO): the years of its profit that a share opens at.
+    pub opening_years: u32,
+    /// Designed (Amendment AO): the part of the last year's rise that buyers count on, in basis points.
+    pub trust_in_rise_bps: u32,
+    /// Designed (Amendment AO): the most that counting on a rise makes of what profit bears, in basis points; one over
+    /// it is the least that counting on a fall leaves.
+    pub most_over_profit_bps: u32,
+    /// Designed (Amendment AO): the least a company costs, as a part of its books in basis points.
+    pub least_of_books_bps: u32,
+    /// Designed: the period at whose close the market opens.
+    pub opens_at: u64,
+    /// The companies in the index.
+    pub index_members: u32,
 }
 
 /// The terms of public debt (`[credit.public_debt]`, ADR362).

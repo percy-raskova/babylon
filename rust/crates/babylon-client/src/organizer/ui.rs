@@ -378,7 +378,7 @@ fn spawn_scene(commands: &mut Commands) {
                 position_type: PositionType::Absolute,
                 left: px(16),
                 right: percent(28),
-                top: px(107),
+                top: px(crate::observer_layout::UNDER_THE_BARS),
                 bottom: px(266),
                 display: Display::None,
                 ..column()

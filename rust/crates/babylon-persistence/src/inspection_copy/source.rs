@@ -10,7 +10,7 @@ struct SourceSchema {
     marker: &'static str,
     footprints: [&'static str; 4],
 }
-const SOURCES: [SourceSchema; 20] = [
+const SOURCES: [SourceSchema; 21] = [
     // 2824cf38eb5c26fd721f1bf28c50989091448491, 155 catalog objects.
     SourceSchema {
         marker: "f984e7ee59fa650fc470f884b4663a6fc773c44ed4494254727273e50093d071",
@@ -226,6 +226,16 @@ const SOURCES: [SourceSchema; 20] = [
             "11ca1cabb69dded39af6d9688932168ec749c4d3024112594c3f0cc4b29368ff",
         ],
     },
+    // The street economy on the national line (ADR490, PR #1495): the last layout without a share market.
+    SourceSchema {
+        marker: BEFORE_SHARES,
+        footprints: [
+            "6a8e5fe0b39e5679240ea7953fd53a6f044fce0f6da702a4e218b0eeb52c675f",
+            "3a43b94fc75972296965dda1460f2d7ee73830649d1557ff14f42bfae3adf7fa",
+            "ec6d3efbe2720a5d7f1c49a1ce147d184be886f90536961210f96d54318babb6",
+            "c737116daefdcb469b8a480f59362443b7dff4ed97f5e0018b5ccb25f690d8d4",
+        ],
+    },
 ];
 /// The marker and the four ACL footprints of the layout this build installs (owner, reader,
 /// observer, reader and observer: the order of the fixtures `current_schema` embeds).
@@ -238,13 +248,13 @@ const SOURCES: [SourceSchema; 20] = [
 /// constants to the new layout's values. No live test restores a predecessor any longer: only a
 /// campaign at its founding crosses. Run the live focus `money_journal` for any such change.
 #[cfg(test)]
-const CURRENT_MARKER: &str = "d83a2c6c5722f3c7f844b2ba2d8d258a828439c469bfee198a9412f8a19ffe6b";
+const CURRENT_MARKER: &str = "032148887b25384cada132d04d19a4a6e223a33320cc81a21957f4319caeb03b";
 #[cfg(test)]
 const CURRENT_FOOTPRINTS: [&str; 4] = [
-    "6a8e5fe0b39e5679240ea7953fd53a6f044fce0f6da702a4e218b0eeb52c675f",
-    "3a43b94fc75972296965dda1460f2d7ee73830649d1557ff14f42bfae3adf7fa",
-    "ec6d3efbe2720a5d7f1c49a1ce147d184be886f90536961210f96d54318babb6",
-    "c737116daefdcb469b8a480f59362443b7dff4ed97f5e0018b5ccb25f690d8d4",
+    "a8aa15e83364acd72d16bc35761fd0beb37345d3bc2865249336bec04f6d7687",
+    "a42e6e8ce79a291afdb4fe95f73ec25f93cbd0d6033a1294c583e629fa1260ad",
+    "4063a4b02936ccbe6a59d8ab10bf30c515b5075e4509ee6da6ab9f7eb2a4e4cc",
+    "64d830b8bc29ed972654afbe766d181c535fec67071fa3959278e9be60d61492",
 ];
 const INTEL: &str = "c3eac28a2cc8dcc019a4d1158d1e22c79737113927816086ca7d268f7ad77184";
 
@@ -322,20 +332,24 @@ const BEFORE_NAMES_ONCE: &str = "2d067cabe89ed15d04112844d00c5406b7ccf9591102c96
 const BEFORE_STORES_NOTHING: &str =
     "859fecb219d6e3c74747797b7f650fd7cb9c204b6a8f695bb584a9c9ca11b31d";
 /// The last layout before the money journal admitted what is sold and taken on the street (ADR490). It holds every
-/// table the current layout holds: the two differ in the purposes the journal's checks name.
+/// table an inspection copy can carry: it differs in the purposes the journal's checks name.
 const BEFORE_STREET: &str = "48c91f9f2d012b6b2b3d49972472b4bf772448c2a6663ef6e5b9b645b4ac0f0d";
-/// The predecessors that hold every table the current layout holds.
-const WITH_EVERY_TABLE: [&str; 5] = [
+/// The layout with the street in the money journal, the last before the records of the share market. It holds every
+/// table the current layout holds but theirs, which no inspection copy carries.
+const BEFORE_SHARES: &str = "d83a2c6c5722f3c7f844b2ba2d8d258a828439c469bfee198a9412f8a19ffe6b";
+/// The predecessors that hold every table an inspection copy can carry.
+const WITH_EVERY_TABLE: [&str; 6] = [
     BEFORE_RENT,
     BEFORE_BLOCK_NODES,
     BEFORE_NAMES_ONCE,
     BEFORE_STORES_NOTHING,
     BEFORE_STREET,
+    BEFORE_SHARES,
 ];
 
 /// The table the layout of the player's continuation past the verdict period added (ADR370).
 const CONTINUATION: &str = "babylon_state.material_campaign_continuation_v1";
-/// The tables the layout of named actors added (ADR420); only the last four admitted predecessors have them.
+/// The tables the layout of named actors added (ADR420); only the last five admitted predecessors have them.
 const NAMES: [&str; 2] = ["babylon_state.actor_v1", "babylon_state.workplace_v1"];
 
 /// Whether the layout an admitted marker names holds the table. Decided by the marker alone.
@@ -506,6 +520,7 @@ mod tests {
             BEFORE_NAMES_ONCE,
             BEFORE_STORES_NOTHING,
             BEFORE_STREET,
+            BEFORE_SHARES,
         ] {
             assert!(
                 !carries(marker, MEMBER_MONEY),

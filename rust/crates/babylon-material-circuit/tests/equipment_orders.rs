@@ -43,3 +43,6 @@ mod mechanize;
 
 #[path = "equipment_orders/sites.rs"]
 mod sites;
+
+#[path = "equipment_orders/planned_once.rs"]
+mod planned_once;

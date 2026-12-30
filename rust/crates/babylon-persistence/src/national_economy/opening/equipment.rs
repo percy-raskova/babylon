@@ -28,9 +28,11 @@ const ROW_BOUND: u64 = 65_536;
 const LEAST_AGES: u64 = 8;
 /// The most ages a process opens with: a cohort's age is a whole percent of its life, so 50 are two percent apart.
 const MOST_AGES: u64 = 50;
-/// Above `LEAST_AGES`, allow one age per 5,000 machines (D261225-machine-ages).
-/// A trade abroad has one workplace per region. An eighth of its machines can reach 1.4 million.
-const MACHINES_OF_ONE_AGE: u64 = 5_000;
+/// Above `LEAST_AGES`, one age for every 100 machines (D261230-machine-orders-come-evenly). An eighth of a
+/// workplace's machines is more than its cash pays for at one close, and its orders would come in one lump.
+/// `ages` keeps a table's rows under `ROW_BOUND`; the ages above it count against
+/// `MAX_INSTALLED_EQUIPMENT_COHORTS`, as the machines bought in play do.
+const MACHINES_OF_ONE_AGE: u64 = 100;
 /// The life, as a multiple of its trade's, of the machines of a place's only maker of machines (schema 8): a
 /// life no game reaches, because nothing in the place could replace them and the engine lets no workplace
 /// be its own supplier.
@@ -1199,9 +1201,9 @@ mod tests {
 
     #[test]
     fn ages_spread_over_the_life() {
-        let cohorts = opening_cohorts(process(13), 1_000, 4_000, 8).expect("cohorts");
+        let cohorts = opening_cohorts(process(13), 800, 4_000, 8).expect("cohorts");
         assert_eq!(cohorts.len(), 8);
-        assert!(cohorts.iter().all(|c| c.units == 125));
+        assert!(cohorts.iter().all(|c| c.units == 100));
         let ages: BTreeSet<u64> = cohorts
             .iter()
             .map(|c| c.remaining_service_batches * 100 / (4_000 * c.units))
@@ -1239,9 +1241,10 @@ mod tests {
                 cohorts.iter().map(|c| c.units).max().expect("a lot"),
             )
         };
-        assert_eq!(lots(40_000), (8, 5_000));
-        assert_eq!(lots(40_001), (9, 4_445), "one machine more, one age more");
-        assert_eq!(lots(250_000), (50, 5_000));
+        assert_eq!(lots(800), (8, 100));
+        assert_eq!(lots(801), (9, 89), "one machine more, one age more");
+        assert_eq!(lots(2_400), (24, 100), "a middling maker of machines");
+        assert_eq!(lots(5_000), (50, 100));
         assert_eq!(
             lots(10_955_361),
             (50, 219_108),

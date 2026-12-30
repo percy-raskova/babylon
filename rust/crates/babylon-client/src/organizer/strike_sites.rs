@@ -609,6 +609,9 @@ pub(super) fn bargaining_contact(
     }
 }
 
+/// A new demand in the bargaining window, or a call for the period after the contract, prevents renewal (PF11).
+pub(super) const RENEWS: &str = "Unless we ask again, the raise we have renews.";
+
 /// The current contract can still bar a call after bargaining has opened.
 pub(super) fn bargaining_line(
     view: &OrganizerView,
@@ -619,10 +622,11 @@ pub(super) fn bargaining_line(
         return None;
     }
     let action = if demanded(view, contract) {
-        "Our demand is on record. The contract won't renew automatically."
+        "Our demand is on record. The contract won't renew automatically.".to_owned()
+    } else if let Some(contact) = bargaining_contact(view, contract) {
+        format!("{contact} {RENEWS}")
     } else {
-        bargaining_contact(view, contract)
-            .unwrap_or("A new strike call must wait until the contract ends.")
+        format!("A new strike call must wait until the contract ends. {RENEWS}")
     };
     Some(format!(
         "Bargaining through period {}. {action}",

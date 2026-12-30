@@ -99,6 +99,18 @@ fn short<'a>(places: &[Place], name: &'a str) -> &'a str {
     }
 }
 
+/// What we know of a strike there: the forecast, or why there is none.
+fn verdict(view: &OrganizerView, place: &Place) -> (Glyph, String) {
+    match (&place.known, place.disclosed) {
+        (Some((_, verdict)), _) => (Glyph::Barricade, format!("{verdict}.")),
+        (None, true) => (Glyph::Lens, super::strike_sites::no_forecast(view).into()),
+        (None, false) => (
+            Glyph::Lens,
+            "We haven't looked into it, so we'd ask for no raise there.".into(),
+        ),
+    }
+}
+
 fn card(view: &OrganizerView, places: &[Place], place: &Place) -> Sheet {
     let mut lines = Vec::new();
     if let Some(members) = place.members {
@@ -108,22 +120,29 @@ fn card(view: &OrganizerView, places: &[Place], place: &Place) -> Sheet {
         lines.push((Glyph::Factory, organize_sites::left_out(there)));
         lines.extend(organize_sites::met(there).map(|met| (Glyph::Speech, met)));
     }
-    lines.push(match (&place.known, place.disclosed) {
-        (Some((_, verdict)), _) => (Glyph::Barricade, format!("{verdict}.")),
-        (None, true) => (Glyph::Lens, super::strike_sites::no_forecast(view).into()),
-        (None, false) => (
-            Glyph::Lens,
-            "We haven't looked into it, so we'd ask for no raise there.".into(),
-        ),
-    });
+    let contract = super::strike_sites::contract_at(view, place.workplace);
+    if let Some(contract) = contract {
+        lines.push((
+            Glyph::Barricade,
+            format!(
+                "We won {} more an hour there, through period {}.",
+                crate::human_numbers::money(contract.rise_micros_per_hour),
+                contract.last_period
+            ),
+        ));
+    }
+    // The forecast at a place under contract says only that we have won there, which the line above says better.
+    if contract.is_none() || place.known.is_none() {
+        lines.push(verdict(view, place));
+    }
     if let Some(why) = &place.why_not {
         lines.push((Glyph::Coin, why.clone()));
     }
     if let Some(cut) = super::pay_cuts::card_line(view, place.workplace) {
         lines.push((Glyph::Coin, cut));
     }
-    if let Some(line) = super::strike_sites::contract_at(view, place.workplace)
-        .and_then(|contract| super::strike_sites::bargaining_line(view, contract))
+    if let Some(line) =
+        contract.and_then(|contract| super::strike_sites::bargaining_line(view, contract))
     {
         lines.push((Glyph::Megaphone, line));
     } else if let Some(demand) = super::organizing_demand::card_line(view, place.workplace) {
@@ -180,8 +199,9 @@ fn places(view: &OrganizerView, people: &[PeopleThere]) -> (Vec<Place>, Option<S
     if let Some((last, index, action)) = deadline {
         places[..=index].rotate_right(1);
         let headline = format!(
-            "Bargaining at {} runs through period {last}. {action}",
-            places[0].name
+            "Bargaining at {} runs through period {last}. {action} {}",
+            places[0].name,
+            super::strike_sites::RENEWS
         );
         return (places, Some(headline));
     }

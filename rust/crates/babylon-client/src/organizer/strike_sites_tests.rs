@@ -530,6 +530,14 @@ fn bargaining_opens_in_time_to_investigate_then_make_contact() {
     assert!(board.words().starts_with(
         "Bargaining at Wayne County Mills runs through period 121. Choose Investigate now"
     ));
+    let words = board.words();
+    for told in [
+        "Unless we ask again, the raise we have renews.",
+        "We won $1.25 more an hour there, through period 121.",
+    ] {
+        assert!(words.contains(told), "{words}");
+    }
+    assert!(!words.contains("Already won"), "{words}");
     let acts = organize_cards::shown_acts(app.world_mut());
     assert!(acts.contains(&OrganizerChoice::OrganizeAt {
         workplace: ELSEWHERE
@@ -669,7 +677,9 @@ fn bargaining_at_home_never_offers_a_county_contact_or_an_early_call() {
         OrganizerInspector::StrikeSites
     );
     assert_eq!(strike_cards::shown_calls(app.world_mut()), Vec::new());
-    assert!(cards(&app).1[0].contains("Bargaining"));
+    assert!(cards(&app).1[0].contains(
+        "A new strike call must wait until the contract ends. Unless we ask again, the raise we have renews."
+    ));
 }
 
 #[test]

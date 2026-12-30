@@ -1127,7 +1127,7 @@ fn fixture_based_native_bargaining() {
             )));
         }
         steps.extend([
-            Step::Organizer(OrganizerAction::CloseInspector, Activation::Pointer),
+            Step::Named("Organizing Home", Activation::Keyboard),
             Step::Inspector(OrganizerInspector::Closed),
         ]);
     }

@@ -54,17 +54,18 @@ fn the_shipped_game_s_turn_leaves_its_records_and_its_view() {
         session.graph_session().session_identity().clone(),
     )
     .expect("an ordinary organizer period");
-    let closing = session
+    let mut closing = session
         .prepare_advance_with_organizer(&actions, None)
         .expect("the period closes");
+    let from = PlayedFrom {
+        campaign,
+        session: &session,
+        lookup: &lookup,
+        lookup_chain: [0; 32],
+        history: Some(&history),
+    };
     let start = PeriodStart {
-        from: PlayedFrom {
-            campaign,
-            session: &session,
-            lookup: &lookup,
-            lookup_chain: [0; 32],
-            history: Some(&history),
-        },
+        from,
         closing: &closing,
         read: ReadPeriod::default(),
     };
@@ -87,6 +88,18 @@ fn the_shipped_game_s_turn_leaves_its_records_and_its_view() {
         start.work_out_records(&founding, carry).is_some(),
         "the turn keeps its money and labor records"
     );
+    // As in the game, what only the records and the storage read goes before the view is worked out.
+    let mut read = start.read;
+    read.let_go_of_company_books();
+    closing.let_go_of_receipt_bytes();
+    closing
+        .let_go_of_register_bytes()
+        .expect("the world's bytes can be made again");
+    let start = PeriodStart {
+        from,
+        closing: &closing,
+        read,
+    };
     let (founding, making) = views.closing(campaign).expect("the game makes its views");
     let view = start
         .work_out_view(founding)

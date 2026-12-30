@@ -1101,7 +1101,8 @@ impl DurableMaterialRuntime {
         if view_work.is_some() {
             start.receipts();
         }
-        let read = start.read;
+        let mut read = start.read;
+        read.let_go_of_company_books();
         candidate.let_go_of_receipt_bytes();
         candidate.let_go_of_register_bytes()?;
         let start = PeriodStart {
@@ -1356,6 +1357,16 @@ struct ReadPeriod {
     completed: OnceLock<Option<CompletedPeriod>>,
     /// The orders after the period. `None` where they can't be worked out.
     orders: OnceLock<Option<OrderHistory>>,
+}
+
+impl ReadPeriod {
+    /// Give back what only the records' company books are made from: each site's movements of cost and capital, the most
+    /// numerous of the large receipts. The full view reads none of them.
+    fn let_go_of_company_books(&mut self) {
+        if let Some(Some(receipts)) = self.receipts.get_mut() {
+            receipts.company_basis = Vec::new();
+        }
+    }
 }
 
 /// A period that is being prepared: where it goes on from, and the world it closes with.

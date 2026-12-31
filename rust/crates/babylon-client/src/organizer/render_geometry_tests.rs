@@ -467,3 +467,88 @@ fn the_next_moves_button_stands_in_view_before_the_panel_is_scrolled() {
         }
     }
 }
+
+/// Our file holds every act of the past year. However long it is, the places of the hand and the buttons that seal it
+/// stay inside the board, at each fit.
+#[test]
+fn a_long_file_leaves_the_hand_and_the_seal_in_view() {
+    use super::super::contact::{self, ContactControl};
+    use super::super::{contact_table, table_room, OrganizerInspector};
+    use babylon_interface::theme::InterfaceThemePlugin;
+    use babylon_practice_contract::EngagementFileCase;
+    for (viewport, larger, _) in FITS {
+        let mut app = tests::measured_board(viewport, 1.0, larger, false);
+        // The board has been laid out once, so the theme is built onto it by hand.
+        app.init_asset::<Image>();
+        InterfaceThemePlugin::headless().build(&mut app);
+        table_room::install(&mut app);
+        contact_table::install(&mut app);
+        {
+            let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+            let view = client.view.as_mut().expect("admitted organizer");
+            view.agitation = Some(OrganizerAgitationNotice {
+                workplace_cell: 11,
+                neighbourhood_cell: 12,
+                agitation_hours: 1,
+                workplace_readiness: 8,
+                workplace_readiness_after_fade: 6,
+                neighbourhood_readiness: 0,
+            });
+            let mut offer = contact::dealt(view.period + 1, 11);
+            offer.state.cases = (1..=13)
+                .map(|id| EngagementFileCase {
+                    case_id: [id; 32],
+                    observed_receipt: true,
+                    brings_officers: id % 3 == 0,
+                    open: false,
+                    observed_period: u64::from(id),
+                })
+                .collect();
+            client.contact.follow(Some(&mut offer));
+            client.engagement = Some(offer);
+        }
+        support::show(&mut app, Place::Organizer(OrganizerInspector::Contact));
+        for _ in 0..6 {
+            app.update();
+        }
+        let world = app.world_mut();
+        let seal = world
+            .query::<(Entity, &super::ActionButton)>()
+            .iter(world)
+            .find_map(|(entity, button)| {
+                (button.0 == super::OrganizerAction::Contact(ContactControl::Seal))
+                    .then_some(entity)
+            })
+            .expect("the button that seals the hand");
+        let board = {
+            let mut at = seal;
+            while world.get::<super::DetailControls>(at).is_none() {
+                at = world
+                    .get::<ChildOf>(at)
+                    .expect("the table has its board")
+                    .parent();
+            }
+            world.get::<ChildOf>(at).expect("the board").parent()
+        };
+        let hand = world
+            .query::<(Entity, &Node)>()
+            .iter(world)
+            .filter(|(_, node)| {
+                node.height == px(babylon_interface::kit::card_face::CARD_HEIGHT)
+                    && node.column_gap == px(12.0)
+            })
+            .map(|(entity, _)| entity)
+            .next()
+            .expect("the places of the hand");
+        let board = tests::workspace_rect(&app, board);
+        for (name, entity) in [("the seal", seal), ("the hand", hand)] {
+            let stands = tests::workspace_rect(&app, entity);
+            assert!(
+                stands.height() > 20.0
+                    && stands.min.y >= board.min.y
+                    && stands.max.y <= board.max.y,
+                "{viewport:?}, larger {larger}: {name} stands at {stands:?} on a board at {board:?}"
+            );
+        }
+    }
+}

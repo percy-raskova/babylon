@@ -184,12 +184,15 @@ pub(super) fn spawn(panel: &mut ChildSpawnerCommands) {
 }
 
 fn rail(rail: &mut ChildSpawnerCommands) {
-    rail.spawn((ui::text("", 15.0, theme::PAPER), RailLine));
+    // Our file grows with every turn. Its words scroll, so the buttons under them and the hand beside them stay in view.
+    rail.spawn(lay_out::scrolling(lay_out::filling(lay_out::file(0.0))))
+        .with_children(|words| {
+            words.spawn((ui::text("", 15.0, theme::PAPER), RailLine));
+        });
     rail.spawn((
         ui::text("How a fight goes", 15.0, theme::YELLOW),
         Rule::Fight.anchor(),
     ));
-    rail.spawn(lay_out::filling(lay_out::file(0.0)));
     for (label, control) in [
         (
             "Go to the militia instead",

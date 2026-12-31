@@ -57,7 +57,7 @@ use babylon_tick::material_replay::{
     MaterialReplaySession, PreparedMaterialTick,
 };
 use babylon_tick::material_world::{
-    self, MaterialTickReceipts, MaterialWorldError, MaterialWorldRegister,
+    self, MaterialReceiptHandle, MaterialTickReceipts, MaterialWorldError, MaterialWorldRegister,
 };
 use babylon_tick::replay_session::{ReplayCommitDisposition, ReplayTickSession};
 use babylon_tick::shared::Shared;
@@ -680,7 +680,9 @@ impl DurableMaterialRuntime {
     /// that only plays periods leaves them to their publisher.
     pub fn store_own_records(&mut self, storage: &Config) {
         self.records.play(storage);
-        self.ready_records();
+        if !self.records.catch_up(&self.session.shared_catalog()) {
+            self.ready_records();
+        }
     }
 
     /// Make the full view of every period played from here on in `views`, as the game does for the campaign it plays.
@@ -791,7 +793,7 @@ impl DurableMaterialRuntime {
         crate::organizer_archive::insert_projection(&mut tx, campaign, &foundation.register)?;
         crate::campaign_names::insert(&mut tx, campaign, &foundation)?;
         let body_attribution = crate::organizer_runtime::opening_body_attribution(&foundation);
-        let records = GameRecords::of(&foundation, true);
+        let records = GameRecords::at_opening(&foundation);
         let (session, views) = foundation.into_played()?;
         tx.commit()?;
         let history = OrderHistory::from_opening(session.catalog(), session.material().state())
@@ -1052,6 +1054,9 @@ impl DurableMaterialRuntime {
             .ok_or(MaterialRuntimeError::Bounds)?;
         progress(MaterialAdvanceStage::ResolvingEconomy);
         self.views.finish_last();
+        // Before City PD is asked: what a game still owed after a stop is made with the worlds of several periods in
+        // memory, and the model never stands beside those.
+        self.ready_records();
         let pending = if self.has_organizer() {
             let mut client = self.organizer_connection()?;
             crate::organizer_runtime::pending(&mut client, self.campaign, next_period)?
@@ -1069,7 +1074,6 @@ impl DurableMaterialRuntime {
                 .as_mut()
                 .and_then(|host| host.city_pd_odds(self.session.material()))
         };
-        self.ready_records();
         let mut candidate = self.session.prepare_advance_with_recorded_odds(
             actions,
             pending.as_ref(),
@@ -2858,16 +2862,28 @@ impl CapturedMaterialTick {
             })?,
         })
     }
-    #[allow(
-        clippy::too_many_lines,
-        reason = "admission proves each stored package in order and releases each owner as soon as it is proved"
-    )]
     pub(crate) fn admit<'w>(
         self,
         campaign: CampaignId,
         tick: u64,
         authority: MaterialReadAuthority<'_, 'w>,
         decoded: DecodedPeriodLookup,
+    ) -> Result<StoredMaterialTick<'w>, MaterialRuntimeError> {
+        self.admit_giving(campaign, tick, authority, decoded, drop)
+    }
+
+    /// The same, and hands on the receipts that the stored tick doesn't keep, as soon as they are proved.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "admission proves each stored package in order and releases each owner as soon as it is proved"
+    )]
+    pub(super) fn admit_giving<'w>(
+        self,
+        campaign: CampaignId,
+        tick: u64,
+        authority: MaterialReadAuthority<'_, 'w>,
+        decoded: DecodedPeriodLookup,
+        receipts: impl FnOnce(MaterialReceiptHandle),
     ) -> Result<StoredMaterialTick<'w>, MaterialRuntimeError> {
         use crate::production_projection::diagnostics::{Stage, Timing};
         let MaterialReadAuthority {
@@ -2913,7 +2929,7 @@ impl CapturedMaterialTick {
         let closed_fund = ClosedFundReceipts::kept_by(&decoded_register)
             .then(|| ClosedFundReceipts::of_register(&decoded_register, &admitted.receipts))
             .transpose()?;
-        drop(admitted.receipts);
+        receipts(admitted.receipts);
         drop(admitted.receipt_witness);
         if identity.resolve_tick() != tick || decoded_register.completed_tick() != tick {
             return Err(MaterialRuntimeError::InvalidCheckpoint);

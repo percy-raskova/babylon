@@ -1,5 +1,6 @@
 //! Capture one consistent Open snapshot; reconstruct only after its transaction ends.
 
+use super::owed_records::StoredPeriods;
 use super::{
     capture_identity, material_storage, runtime_checkpoint, CampaignId, CapturedMaterialFoundation,
     Config, DurableMaterialRuntime, FoundationReadSource, HypergraphStore, IdentifiedMaterialTick,
@@ -9,7 +10,7 @@ use super::{
 use crate::campaign_names::CampaignNames;
 use crate::history_checkpoint;
 use crate::history_checkpoint::HistoryCheckpoint;
-use crate::money_journal::GameRecords;
+use crate::money_journal::{self, GameRecords};
 use crate::production_projection::history::OrderHistory;
 use babylon_tick::public_venue::AdmittedPublicVenueSource;
 use babylon_tick::shared::Shared;
@@ -146,7 +147,10 @@ pub(super) fn restore<C>(
     // The restored tail's own receipts: the fund's figures of the period that closed survive a reopening.
     let closed_fund = stored.as_ref().and_then(|tick| tick.closed_fund.clone());
     let body_attribution = crate::organizer_runtime::opening_body_attribution(&foundation);
-    let records = GameRecords::of(&foundation, captured.tick == 0);
+    let recorded = money_journal::newest_recorded(&mut client, campaign)?;
+    let records = GameRecords::opened_again(&foundation, (recorded, captured.tick), || {
+        StoredPeriods::of(&bounded, campaign, &foundation, &lookup)
+    });
     let (mut session, views) = foundation.into_played()?;
     if captured.continued {
         session.continue_past_final_period()?;

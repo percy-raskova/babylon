@@ -34,7 +34,7 @@ fn runtime() -> DurableMaterialRuntime {
     .expect("the fixture seeds the authored rows");
     let lookup_chain = material_storage::initial_lookup_chain(&lookup)
         .expect("the opening register builds its first lookup chain");
-    let records = GameRecords::of(&foundation, true);
+    let records = GameRecords::at_opening(&foundation);
     let views = GameViews::of(None, foundation.initial_register());
     DurableMaterialRuntime {
         config: Config::new(),

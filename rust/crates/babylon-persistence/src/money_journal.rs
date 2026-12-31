@@ -70,5 +70,5 @@ pub use share_prices::{
     ShareMarketReading, ShareMoved, ShareQuote, ShareReason, Walkout,
 };
 pub use statement_read::PublishedSitePeriod;
-pub(crate) use storage::VIEWS;
+pub(crate) use storage::{newest_recorded, VIEWS};
 pub use storage::{prune_money_journal_detail, MoneyJournalWriter};

@@ -982,6 +982,8 @@ fn a_period_of_full_time_work_is_paid_recorded_and_shown_to_the_meeting() {
 
 fn meeting_record(period: u64) -> OrganizerMeetingReceipt {
     OrganizerMeetingReceipt {
+        members_give: Vec::new(),
+        hours_left_over: 0,
         receipt_id: [1; 32],
         period,
         decision_digest: [2; 32],
@@ -1096,6 +1098,9 @@ fn losing_a_learner_after_delivery_keeps_the_work_with_the_original_crew() {
     assert_ne!(learner, crew.id);
     let mut began = meeting_record(5);
     began.membership.push(OrganizerMembershipRow {
+        would_bring_micros: 0,
+        hour_micros: 0,
+        hours_given: 0,
         household: crew.household,
         slice: crew.slice,
         decision: MembershipDecision::Stay,

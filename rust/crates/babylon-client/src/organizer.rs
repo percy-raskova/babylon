@@ -236,6 +236,7 @@ pub(crate) mod tests {
             other_strike_workplaces: Vec::new(),
             strike_spread: Vec::new(),
             strike_help: None,
+            members_hours: None,
             strike_forecast: Vec::new(),
             county_workplaces: Vec::new(),
             county_landlords: Vec::new(),

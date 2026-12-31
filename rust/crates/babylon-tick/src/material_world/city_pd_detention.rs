@@ -1219,6 +1219,8 @@ mod tests {
         detentions: Vec<OrganizerDetentionAnswerRow>,
     ) -> OrganizerMeetingReceipt {
         OrganizerMeetingReceipt {
+            members_give: Vec::new(),
+            hours_left_over: 0,
             receipt_id: [1; 32],
             period,
             decision_digest: [2; 32],

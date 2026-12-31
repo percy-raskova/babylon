@@ -28,6 +28,16 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Formatter;
 use std::fmt::Result as FmtResult;
 
+/// What the programs that members can be sent to take of their hours, and the most the organization can ask of one
+/// household; 0 where the game has none of it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct GameMemberHours {
+    /// The hours a period a member household gives a care program.
+    pub care: u64,
+    /// The most hours a period the organization can ask of a member household, which weighs those it gives with its dues.
+    pub most: u64,
+}
+
 /// One current policy decoded from captured bytes, independent of source paths.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NationalGamePolicy {
@@ -124,8 +134,8 @@ pub struct NationalGamePolicy {
     pub abroad_politics: Option<GameAbroadPolitics>,
     /// Each place's farmland and what working it does (`[land]`, ADR440). `None` when absent: no soil wears.
     pub land: Option<GameLand>,
-    /// The hours a period a member household gives a care program once the members are sent there; 0 for none.
-    pub care_hours: u64,
+    /// What the programs that members can be sent to take of their hours, and the most a household is asked for.
+    pub member_hours: GameMemberHours,
     /// The jails and prisons (`[prisons]`, ADR450). `None` when absent: nobody is held.
     pub prisons: Option<GamePrisons>,
     /// The regions abroad whose businesses pay a rate of their own on operating income (`[[abroad.tax]]`,

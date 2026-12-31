@@ -22,7 +22,7 @@ pub(super) const JOB_HOURS: u64 = 160;
 
 /// A campaign played turn by turn from the close in which a crew of five and a crew of one joined.
 pub(super) struct Game {
-    config: OrganizerConfig,
+    pub(super) config: OrganizerConfig,
     pub(super) state: OrganizerState,
     pub(super) journal: OrganizerPeriodJournal,
     /// The hours each household of a crew has free a period, but for those in `busy`.

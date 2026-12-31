@@ -123,11 +123,25 @@ const NOT_YET: &str = "We learn this when a period closes.";
 
 fn counted(page: &HoldingPage) -> Words {
     let hours = (
-        format!(
-            "The county pays for {} hours of police. Our members gave {} hours: talks at work, tasks from our meetings \
-             and anti-imperialist strikes.",
-            whole(page.hours.order),
-            whole(page.hours.movement)
+        page.all_hours.map_or_else(
+            || {
+                format!(
+                    "The county pays for {} hours of police. Our members gave {} hours: talks at work, tasks from our \
+                     meetings and anti-imperialist strikes.",
+                    whole(page.hours.order),
+                    whole(page.hours.movement)
+                )
+            },
+            |all| {
+                format!(
+                    "The county pays for {} hours of police. Our members gave {} hours: talks at work, tasks from our \
+                     meetings and anti-imperialist strikes. {} of those count here, from members who are with the \
+                     movement. A raise we won doesn't bring anyone over by itself.",
+                    whole(page.hours.order),
+                    human_numbers::grouped(all.into()),
+                    whole(page.hours.movement)
+                )
+            },
         ),
         order_part(page.hours),
     );
@@ -275,6 +289,7 @@ mod tests {
             period: 3,
             county: String::new(),
             hours: count(hours),
+            all_hours: None,
             food: match food {
                 Some(food) => Some(count(food)),
                 None => None,
@@ -302,6 +317,21 @@ mod tests {
                 "{hours:?} {food:?}"
             );
         }
+    }
+
+    #[test]
+    fn the_first_count_tells_the_hours_everyone_gave_from_those_that_count() {
+        let mut page = page((900, 100), None);
+        page.all_hours = Some(16_000);
+        let words = counted(&page);
+        assert_eq!(words.verdict, "The order holds this county");
+        let [hours, ..] = words.counts.expect("three counts");
+        assert_eq!(
+            hours.0,
+            "The county pays for 900 hours of police. Our members gave 16,000 hours: talks at work, tasks from our \
+             meetings and anti-imperialist strikes. 100 of those count here, from members who are with the movement. A \
+             raise we won doesn't bring anyone over by itself."
+        );
     }
 
     #[test]

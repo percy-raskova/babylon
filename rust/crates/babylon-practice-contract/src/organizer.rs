@@ -41,6 +41,8 @@ pub use organization::*;
 mod organization_period;
 pub use organization_period::*;
 
+mod members_hours;
+pub use members_hours::{OrganizerCrewWeighs, OrganizerMembersGive, OrganizerMembersHours};
 mod strike_help;
 pub use strike_help::OrganizerStrikeHelp;
 mod strike_workplace;

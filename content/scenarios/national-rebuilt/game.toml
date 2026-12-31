@@ -106,6 +106,13 @@ target = "going to a care program every turn proves the movement to a small grou
 reason = "Designed. Five hours a week. At the hours the paid providers take, one household covers the whole care of 1.4 people for a turn. No source."
 record = "D261230-a-care-program-proves-itself-to-those-it-carries"
 
+[pace.member_hours_most]
+value = 3
+unit = "hours a turn, the most the organization can ask of a member household"
+target = "a crew that has won a raise can give more than one that hasn't, the extra hours weigh on members the way dues do, and a county can be held once the regions abroad leave"
+reason = "Designed, approved by the Director on 31 December 2026 (Up to 3 hours). At one hour 81% of Wayne's homes would have to join before the movement had more hours there than the police; at three, 27%. No source."
+record = "D261231-a-member-household-gives-up-to-three-hours"
+
 # Food stamps (ADR404), the federal aid that goes on when a jobless person's weekly benefit ends. The rule
 # `vitality/food-stamps` (food-stamps.bsl) decides who is owed and how much, and the country's fund pays.
 # `jobless_periods` is the law's limit for an adult able to work and without a child: three months in three years.

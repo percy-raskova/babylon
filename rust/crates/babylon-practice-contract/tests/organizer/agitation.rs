@@ -186,6 +186,7 @@ fn campaigns_without_agitation() -> Vec<(OrganizerConfig, OrganizerState)> {
         struggle_hours_per_item: 3,
         split_threshold: 2,
         member_contact_hours: 0,
+        member_hours_most: 0,
         member_contact_cost_hours: 0,
         common_land_hours: 0,
     });

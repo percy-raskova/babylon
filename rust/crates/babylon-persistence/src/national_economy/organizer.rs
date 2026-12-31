@@ -158,10 +158,10 @@ fn care_terms(
         .commodity_labels
         .iter()
         .find(|row| row.key == recipe.output)?;
-    (policy.care_hours > 0).then(|| OrganizerCareTerms {
+    (policy.member_hours.care > 0).then(|| OrganizerCareTerms {
         good_id: care.good_id.as_bytes(),
         unit_id: care.unit_id.as_bytes(),
-        hours_per_household: policy.care_hours,
+        hours_per_household: policy.member_hours.care,
         units: recipe.output_units_per_batch,
         units_take_hours: recipe.labor_hours_per_batch,
     })
@@ -182,6 +182,7 @@ fn organization_terms(
             split_threshold: terms.split_threshold,
             member_contact_hours: terms.member_contact_hours,
             member_contact_cost_hours: terms.member_contact_cost_hours,
+            member_hours_most: policy.member_hours.most,
             common_land_hours: policy
                 .land
                 .as_ref()

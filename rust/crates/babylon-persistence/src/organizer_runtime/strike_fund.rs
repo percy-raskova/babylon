@@ -1012,6 +1012,9 @@ mod tests {
             organizing_demands: vec![],
         });
         let row = |households, invited_period, decision| OrganizerMembershipRow {
+            would_bring_micros: 0,
+            hour_micros: 0,
+            hours_given: 0,
             household: group,
             slice: Some(slice(households, invited_period)),
             decision,
@@ -1022,6 +1025,8 @@ mod tests {
         };
         let mut entries = OrganizerPeriodJournalEntries::new(4);
         entries.meeting = Some(OrganizerMeetingReceipt {
+            members_give: Vec::new(),
+            hours_left_over: 0,
             receipt_id: [5; 32],
             period: 4,
             decision_digest: [6; 32],

@@ -8,7 +8,7 @@ use babylon_practice_contract::PracticeId;
 use babylon_practice_contract::{
     Detention, DetentionAgendaItem, DetentionAnswer, OrganizationMemberId,
     OrganizerDetentionAnswerBasis, OrganizerDetentionAnswerRow, OrganizerMeetingReceipt,
-    OrganizerOrganizationTerms,
+    OrganizerMembersGive, OrganizerOrganizationTerms,
 };
 use babylon_practice_contract::{
     InputAuthorityId, OrganizerAidKind, OrganizerChoice, OrganizerInquiry, ProposalNonce,
@@ -492,8 +492,9 @@ fn with_a_book(session: &Session) -> OrganizerConfig {
             member_assignment_hours: 2,
             struggle_hours_per_item: 1,
             split_threshold: 3,
-            member_contact_hours: 0,
-            member_contact_cost_hours: 0,
+            member_contact_hours: 1,
+            member_hours_most: 3,
+            member_contact_cost_hours: 2,
             common_land_hours: 0,
         }),
         ..session
@@ -523,6 +524,8 @@ fn held(config: &OrganizerConfig, period: u64) -> DetentionAgendaItem {
 /// The receipt of a meeting that answered one detention and did nothing else.
 fn met(period: u64, answered: OrganizerDetentionAnswerRow) -> OrganizerMeetingReceipt {
     OrganizerMeetingReceipt {
+        members_give: Vec::new(),
+        hours_left_over: 0,
         receipt_id: [1; 32],
         period,
         decision_digest: [2; 32],
@@ -571,6 +574,12 @@ fn an_order_for_the_meeting_is_read_back_with_the_command() {
         .insert(OrganizationMemberId::from_bytes(
             item.detention.participant_id,
         ));
+    let asks = vec![OrganizerMembersGive {
+        to: None,
+        hours: 2,
+        left_over_to_doors: true,
+    }];
+    command.meeting.members_give.clone_from(&asks);
     let accepted = babylon_practice_contract::admit_organizer(&config, &prior, &command)
         .expect("the order pays the support");
     let identity = session.graph_session().session_identity().clone();
@@ -601,14 +610,14 @@ fn an_order_for_the_meeting_is_read_back_with_the_command() {
     }
     let answered = |basis| {
         let mut entries = entries.clone();
-        entries.meeting = Some(met(
-            2,
-            OrganizerDetentionAnswerRow {
-                item,
-                answer: DetentionAnswer::Absorb,
-                basis,
-            },
-        ));
+        let row = OrganizerDetentionAnswerRow {
+            item,
+            answer: DetentionAnswer::Absorb,
+            basis,
+        };
+        let mut meeting = met(2, row);
+        meeting.members_give.clone_from(&asks);
+        entries.meeting = Some(meeting);
         window(entries)
     };
     let mut current = prior.clone();

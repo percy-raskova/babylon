@@ -149,6 +149,8 @@ mod tests {
 
     fn receipt() -> OrganizerMeetingReceipt {
         OrganizerMeetingReceipt {
+            members_give: Vec::new(),
+            hours_left_over: 0,
             receipt_id: [1; 32],
             period: 7,
             decision_digest: [2; 32],
@@ -221,6 +223,9 @@ mod tests {
             (Some(slice(2)), MembershipDecision::Join),
         ]
         .map(|(slice, decision)| OrganizerMembershipRow {
+            would_bring_micros: 0,
+            hour_micros: 0,
+            hours_given: 0,
             household: [3; 32],
             slice,
             decision,

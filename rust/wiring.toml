@@ -1513,3 +1513,11 @@ status = "live"
 producer = "rust/crates/babylon-tick/src/material_replay.rs::orders_with_programs"
 consumer = "rust/crates/babylon-tick/src/class_orientation.rs::kept"
 effect = "Members sent to a care program look after people of the county who go without care, one period later, and the movement is proven for a year to those whose whole shortfall it covered (D261230-a-care-program-proves-itself-to-those-it-carries)."
+
+[[subsystem]]
+id = "feature/members-hours"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-practice-contract/src/organizer/members_hours.rs::weighed"
+consumer = "rust/crates/babylon-client/src/holding.rs::counted"
+effect = "A member household gives the hours the organization's meetings set, up to the game's most, and weighs them with its dues; the county's page tells the hours everyone gave from those of members who are with the movement, which alone count for holding it (D261231-a-member-household-gives-up-to-three-hours)."

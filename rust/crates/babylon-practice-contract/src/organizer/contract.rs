@@ -657,6 +657,7 @@ pub fn validate_organizer_pair(
     super::campaign::validate_book_pair(config, state)?;
     super::prison_work::validate_state(config, state)?;
     super::strike_help::validate_state(config, state)?;
+    super::members_hours::validate_state(config, state)?;
     super::tenants::validate_pair(config, state)?;
     super::street::validate(state)?;
     if state.period == 0
@@ -1034,6 +1035,7 @@ pub fn initial_organizer_state(config: &OrganizerConfig) -> Result<OrganizerStat
         members_on_common_land: false,
         members_giving_care: false,
         members_at_strike: None,
+        members_give: Vec::new(),
         tenant_act: None,
         landlords: vec![],
         faction: None,
@@ -1363,6 +1365,7 @@ pub fn organizer_view(
         agitation: super::agitation::notice(config, state)?,
         prison_work: super::prison_work::notice(config, state),
         strike_help: super::strike_help::notice(config, state),
+        members_hours: super::members_hours::notice(config, state, journal)?,
         agitation_readiness: state
             .agitation
             .as_ref()
@@ -1499,7 +1502,7 @@ fn choice_refusal(
     command: &OrganizerCommand,
     resolves_period: u64,
 ) -> Option<OrganizerRefusal> {
-    super::organization::order_refusal(state, &command.meeting)
+    super::organization::order_refusal(config, state, &command.meeting)
         .or_else(|| super::faction::refusal(state, command.choice, resolves_period))
         .or_else(|| scheduled_choice_refusal(config, command.choice, resolves_period))
         .or_else(|| super::doctrine::refusal(config, state, command.choice))

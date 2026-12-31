@@ -51,6 +51,8 @@ const fn answer(member: u8, answer: DetentionAnswer) -> OrganizerDetentionAnswer
 
 fn meeting(detentions: Vec<OrganizerDetentionAnswerRow>) -> OrganizerMeetingReceipt {
     OrganizerMeetingReceipt {
+        members_give: Vec::new(),
+        hours_left_over: 0,
         receipt_id: [1; 32],
         period: MEETING,
         decision_digest: [2; 32],

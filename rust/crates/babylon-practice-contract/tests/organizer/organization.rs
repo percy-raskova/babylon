@@ -42,6 +42,7 @@ pub(super) fn terms() -> OrganizerOrganizationTerms {
         struggle_hours_per_item: STRUGGLE_HOURS,
         split_threshold: 2,
         member_contact_hours: 0,
+        member_hours_most: 0,
         member_contact_cost_hours: 0,
         common_land_hours: 0,
     }

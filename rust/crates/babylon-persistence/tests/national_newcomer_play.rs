@@ -9,7 +9,8 @@
 //! from `PLAY_AID_FROM`, and `PLAY_LEAVE` has it leave the militia alone when it comes. When the
 //! militia comes (ADR481) it does what the warning offers: it meets them where its guess of the odds is good enough, and
 //! keeps to its routine where it is not. Once one more win breaks the militia up, it goes and finishes it (ADR507).
-//! `PLAY_TRAIN` has it bring up cadre from that period on, one at a time.
+//! `PLAY_TRAIN` has it bring up cadre from that period on, one at a time. `PLAY_LOOK` has it look over that many
+//! workplaces first, since what it learned there is a card in a fight.
 //! `PLAY_SPREAD` has it organize at two workplaces, call a strike at one of them in that period or as soon as it can, sure
 //! or not, and take the same strike to the other (ADR506).
 //! `PLAY_BRAWL` has it fight every period from that one on, the militia where there is somebody of it to find and the
@@ -19,6 +20,10 @@
 //! `PLAY_HIRE` plays it without part of what employers go by (ADR482): `alike`, `nation` or `record`, or `level` with
 //! everyone in the county turned away equally. `PLAY_CALLED` changes how often employers call Black people back, in
 //! ten-thousandths, and nothing else: by one, it shows how far two games drift apart by luck.
+//!
+//! `PLAY_GIVE` has it ask its member households for more hours, up to that many, as far as every crew stays: two while it
+//! grows, and all of them from period `PLAY_GIVE_ALL` on. `PLAY_CARE` has it send them to the care program from that
+//! period to the one before `PLAY_CARE_UNTIL`.
 //!
 //! `PLAY_ARREST=alike` has the police arrest people of every nation alike (ADR486).
 //!
@@ -66,6 +71,8 @@ mod by_nation;
 use by_nation::Reading;
 #[path = "support/county_page.rs"]
 mod county_page;
+#[path = "support/hours.rs"]
+mod hours;
 #[path = "support/race.rs"]
 mod race;
 #[path = "support/region_politics.rs"]
@@ -118,6 +125,7 @@ fn admit(
         &OrganizerCommand {
             meeting: OrganizerMeetingOrder {
                 train,
+                members_give: hours::asked(&view(live, None)),
                 ..OrganizerMeetingOrder::default()
             },
             allocation: if choice == OrganizerChoice::LocalAid {
@@ -346,7 +354,8 @@ fn growth(view: &OrganizerView) -> Vec<Wish> {
         .clone()
         .filter(known)
         .any(|row| still_to_win(view, row));
-    if !sure && view.investigated_workplaces.len() < LOOKS {
+    let looked = view.investigated_workplaces.len();
+    if (!sure && looked < LOOKS) || looked < env("PLAY_LOOK").unwrap_or(0) {
         let first = county
             .clone()
             .filter(|row| !known(row) && row.strikers_pay_micros > 0)
@@ -494,7 +503,7 @@ struct Player {
 impl Player {
     /// What the player would do next, best first, with why.
     fn wishes(&mut self, live: &Live, view: &OrganizerView) -> Vec<Wish> {
-        let mut wishes = Vec::new();
+        let mut wishes: Vec<Wish> = hours::to_care(view).into_iter().collect();
         let brawls = env::<u64>("PLAY_BRAWL").is_some_and(|from| view.period + 1 >= from);
         let comes = view
             .faction
@@ -1243,6 +1252,7 @@ fn a_newcomer_plays_the_first_year() {
             organization_line(&live, &after, player.odds),
             at.elapsed().as_secs_f64()
         ));
+        say(&hours::line(&live, &after));
         say(&militia_line(&live));
         for line in strike_lines(&live) {
             say(&line);

@@ -1,0 +1,188 @@
+//! How many hours the player asks of each member household (R261231), and the hours that hold the county.
+
+use babylon_graph::stable_element::StableElementKey;
+use babylon_practice_contract::{
+    OrganizationMemberId, OrganizerChoice, OrganizerMemberHours, OrganizerMembersGive,
+    OrganizerView, StateForces,
+};
+use babylon_tick::class_orientation::{self, Movement};
+use babylon_tick::material_world::{self, state_tree_turn};
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BTreeSet};
+
+use super::Live;
+
+/// The hours that keep a crew whose raise is still only asked for, and bring in the people it talks with.
+const WHILE_WE_GROW: u64 = 2;
+
+/// The hours the player asks for from the next meeting on, up to `PLAY_GIVE`: the number that brings in the most, and no
+/// more than new people join at before `PLAY_GIVE_ALL`, the period it stops growing for. None where they stand already
+/// or it leaves them alone. `PLAY_DOORS` sends members to doors, from that period on, with the hours they have left at work.
+pub(crate) fn asked(view: &OrganizerView) -> Vec<OrganizerMembersGive> {
+    let Some(now) = &view.members_hours else {
+        return Vec::new();
+    };
+    let up_to = super::env::<u64>("PLAY_GIVE").unwrap_or(now.gives);
+    let left_over_to_doors =
+        super::env::<u64>("PLAY_DOORS").is_some_and(|from| view.period + 1 >= from);
+    let grows = view.period < super::env("PLAY_GIVE_ALL").unwrap_or(u64::MAX);
+    let most = up_to.min(if grows { WHILE_WE_GROW } else { now.most });
+    let homes: BTreeMap<_, _> = view
+        .meeting
+        .iter()
+        .flat_map(|meeting| &meeting.slices)
+        .map(|row| (row.member, row.households))
+        .collect();
+    // The number that brings in the most hours from the crews that stay at it; the lower one of two that bring in as many.
+    let brings = |hours: u64| -> u64 {
+        let stay = now.crews.iter();
+        stay.filter(|crew| crew.stays_at(most).is_some_and(|up_to| up_to >= hours))
+            .map(|crew| hours * homes.get(&crew.member).copied().unwrap_or(0))
+            .sum()
+    };
+    let hours = (1..=most)
+        .max_by_key(|hours| (brings(*hours), Reverse(*hours)))
+        .filter(|hours| brings(*hours) > 0)
+        .unwrap_or(now.gives);
+    if (hours, left_over_to_doors) == (now.gives, now.left_over_to_doors) {
+        Vec::new()
+    } else {
+        vec![OrganizerMembersGive {
+            to: None,
+            hours,
+            left_over_to_doors,
+        }]
+    }
+}
+
+/// The order that sends the members to the care program from `PLAY_CARE` on and brings them back in `PLAY_CARE_UNTIL`.
+pub(crate) fn to_care(view: &OrganizerView) -> Option<(OrganizerChoice, &'static str)> {
+    let next = view.period + 1;
+    let wanted = super::env::<u64>("PLAY_CARE").is_some_and(|from| next >= from)
+        && super::env::<u64>("PLAY_CARE_UNTIL").is_none_or(|until| next < until);
+    let to = match (wanted, view.care?.ordered) {
+        (true, false) => OrganizerMemberHours::Care,
+        (false, true) => OrganizerMemberHours::Workplaces,
+        _ => return None,
+    };
+    Some((OrganizerChoice::SendMembers { to }, "send the members"))
+}
+
+/// The people a care program kept, this period and the most in a year, and those who came over at work.
+fn with_us(live: &Live) -> [u64; 3] {
+    let Some(memory) = live.material().class_hours() else {
+        return [0; 3];
+    };
+    let nations = memory.nations.values().flatten();
+    let kept = memory.groups.values().chain(nations);
+    let [now, year] = kept.fold([0, 0], |sum, row| {
+        let now = row.kept.last().copied().unwrap_or(0);
+        [sum[0] + now, sum[1] + row.kept_in_a_year()]
+    });
+    let won = memory
+        .workplaces
+        .values()
+        .flat_map(|place| place.won.values());
+    [now, year, won.sum::<u64>() / material_world::PERSON]
+}
+
+/// The hours a household gives, what everyone gave, what counts for holding the county, and the hours of police it pays
+/// for.
+pub(crate) fn line(live: &Live, view: &OrganizerView) -> String {
+    let register = live.material();
+    let (state, pd) = (
+        register.organizer_state().expect("the organizer"),
+        register.city_pd().expect("the police"),
+    );
+    let forces = StateForces::default();
+    let movement =
+        Movement::read(state, register.organizer_journal(), None, &forces, &[]).expect("a book");
+    let graph = live.graph_session().graph();
+    let with: BTreeMap<_, _> = live
+        .labor()
+        .households()
+        .iter()
+        .filter(|row| movement.gave.crews.contains_key(&row.principal()))
+        .map(|row| {
+            let StableElementKey::Node { local_name, .. } = row.subject() else {
+                panic!("a household is a node");
+            };
+            let resolver = live.graph_session().stable_resolver();
+            let node = resolver
+                .node_handle_by_local_name(local_name)
+                .expect("a node");
+            let with_us = class_orientation::with_the_movement(graph, node).expect("a count");
+            (row.principal(), with_us)
+        })
+        .collect();
+    let now = view.members_hours.as_ref();
+    let most = now.map_or(0, |now| now.most);
+    let counted = movement
+        .gave
+        .hold(most, |group| with.get(&group).copied().unwrap_or(0));
+    let share = state_tree_turn::force_share(&pd.config, register.state());
+    let police = state_tree_turn::force_budget_paid(&pd.config, share).expect("a payment");
+    let mut stays: BTreeMap<Option<u64>, u64> = BTreeMap::new();
+    for crew in now.into_iter().flat_map(|now| &now.crews) {
+        *stays.entry(crew.stays_at(most)).or_default() += 1;
+    }
+    let [kept, year, came_over] = with_us(live);
+    let care = view.care.map_or(0, |care| care.hours);
+    let homes: u64 = movement
+        .gave
+        .crews
+        .values()
+        .map(|crew| crew.households)
+        .sum();
+    format!(
+        "HOURS each {} | left over {} to doors {} | all {} counted {counted} police {} | crews {homes} households, {} of their groups with the movement | crews by the most hours they'd stay at {stays:?} | care {care} hours kept {kept}, {year} in a year | {came_over} came over at work | {}",
+        now.map_or(0, |now| now.gives),
+        now.map_or(0, |now| now.left_over),
+        now.is_some_and(|now| now.left_over_to_doors),
+        movement.organization_hours,
+        police.hours,
+        with.values().sum::<u64>(),
+        watched(live),
+    )
+}
+
+/// How many member crews City PD's file names and how many of its records do, and how often a member was held so far.
+fn watched(live: &Live) -> String {
+    let register = live.material();
+    let journal = register.organizer_journal().expect("the journal");
+    let (state, pd) = (
+        register.organizer_state().expect("the organizer"),
+        register.city_pd().expect("the police"),
+    );
+    let book = state.organization.as_ref().expect("the book");
+    let crews: BTreeSet<_> = book
+        .roster
+        .members()
+        .filter(|member| member.slice.is_some())
+        .map(|member| member.id)
+        .collect();
+    let records = pd.detention.iter().flat_map(|file| &file.records);
+    let named: Vec<_> = records.filter(|row| crews.contains(&row.member)).collect();
+    let on_file: BTreeSet<_> = named.iter().map(|row| row.member).collect();
+    let held: BTreeSet<_> = journal
+        .periods
+        .iter()
+        .filter_map(|row| row.meeting.as_ref())
+        .flat_map(|meeting| &meeting.detentions)
+        .map(|row| {
+            let held = &row.item.detention;
+            (held.participant_id, held.from_period)
+        })
+        .collect();
+    let crews_held = held
+        .iter()
+        .filter(|(member, _)| crews.contains(&OrganizationMemberId::from_bytes(*member)))
+        .count();
+    format!(
+        "City PD: {} of {} crews on file in {} records, members held {} times so far, crews of ours {crews_held}",
+        on_file.len(),
+        crews.len(),
+        named.len(),
+        held.len(),
+    )
+}

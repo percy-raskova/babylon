@@ -146,6 +146,7 @@ fn ordered_meeting(
             }),
         full_time: off_the_job(OffTheJob::FullTime { since: next }),
         back_to_work: off_the_job(OffTheJob::Looking { since: next }),
+        members_give: receipt.members_give.clone(),
     }
 }
 

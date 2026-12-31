@@ -14,6 +14,7 @@ use babylon_kernel::clock::TICKS_PER_YEAR;
 use serde::{Deserialize, Serialize};
 
 use super::nonnegative_decimal_i128;
+use super::OrganizerMembersGive;
 use super::StrikeLine;
 use super::{
     OrganizerCadreNotice, OrganizerConfig, OrganizerError, OrganizerFullTimeNotice,
@@ -53,6 +54,10 @@ pub struct OrganizerOrganizationTerms {
     /// at their workplace. Nothing exactly where `member_contact_hours` is nothing.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub member_contact_cost_hours: u64,
+    /// The most hours a period the organization can ask of each member household, which then weighs those it gives with
+    /// its dues (R261231). Nothing, and not written, where its members give `member_contact_hours` and nobody weighs them.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub member_hours_most: u64,
     /// The hours a period each member household of a slice gives to common land once the members are sent there
     /// (ADR441). Nothing, and not written, where the campaign's country keeps no land of its farms.
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -95,6 +100,14 @@ impl OrganizerCareTerms {
 )]
 const fn is_zero(hours: &u64) -> bool {
     *hours == 0
+}
+
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's skip_serializing_if passes the field by reference"
+)]
+const fn is_no_money(micros: &i128) -> bool {
+    *micros == 0
 }
 
 /// Designed by the Director's ruling of 2026-12-15 (ADR363 R1): the steps of pay an organizing
@@ -452,6 +465,10 @@ pub struct OrganizerMeetingOrder {
     /// The cadre it feeds no longer, who look for work in the next period (ADR505).
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub back_to_work: BTreeSet<OrganizationMemberId>,
+    /// The hours a period each member household gives from this meeting on (R261231): one row, or none to leave them as
+    /// they stand.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub members_give: Vec<OrganizerMembersGive>,
 }
 
 impl OrganizerMeetingOrder {
@@ -463,6 +480,7 @@ impl OrganizerMeetingOrder {
             && self.train.is_none()
             && self.full_time.is_empty()
             && self.back_to_work.is_empty()
+            && self.members_give.is_empty()
     }
 }
 
@@ -707,6 +725,32 @@ pub struct OrganizerMembershipRow {
     /// What the organization brought the household within the last year, as PF8 counts it.
     #[serde(with = "nonnegative_decimal_i128")]
     pub brought_micros: i128,
+    /// What membership would bring it within the coming year. Like the next two, written only where a household weighs
+    /// the hours it gives (R261231).
+    #[serde(
+        default,
+        with = "nonnegative_decimal_i128",
+        skip_serializing_if = "is_no_money"
+    )]
+    pub would_bring_micros: i128,
+    /// What one hour a period from each of its households comes to at its own pay after tax.
+    #[serde(
+        default,
+        with = "nonnegative_decimal_i128",
+        skip_serializing_if = "is_no_money"
+    )]
+    pub hour_micros: i128,
+    /// The hours a period each of its households gives, as it weighed them.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub hours_given: u64,
+}
+
+impl OrganizerMembershipRow {
+    /// What the hours it gives come to in a period; none on overflow.
+    #[must_use]
+    pub fn hours_given_micros(&self) -> Option<i128> {
+        self.hour_micros.checked_mul(self.hours_given.into())
+    }
 }
 
 /// Why the meeting answered a detention as it did.
@@ -789,6 +833,13 @@ pub struct OrganizerMeetingReceipt {
     /// What the period was for each cadre off the job, in member order (ADR505). An empty list is not written.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub full_time: Vec<OrganizerFullTimeRow>,
+    /// The hours the order set for each member household from this meeting on (R261231). An empty list is not written.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub members_give: Vec<OrganizerMembersGive>,
+    /// The hours the members had left once everybody where they work was talked with, whether they went to doors with
+    /// them or kept them (R261231). None is not written.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub hours_left_over: u64,
 }
 
 /// The opening book of a config with organization terms: the organizer alone, nothing open.
@@ -829,6 +880,10 @@ pub(super) fn validate_terms(config: &OrganizerConfig) -> Result<(), OrganizerEr
         || (terms.member_contact_hours == 0) != (terms.member_contact_cost_hours == 0)
         // Only members who can give hours to contacts have them to give to the land.
         || (terms.common_land_hours > 0 && terms.member_contact_hours == 0)
+        // The hours they give as the campaign opens are ones they can be asked for.
+        || (terms.member_hours_most > 0
+            && !(1..=terms.member_hours_most).contains(&terms.member_contact_hours))
+        || terms.member_hours_most > terms.member_hours_cap
         || terms
             .care
             .is_some_and(|care| !care.is_valid() || terms.member_contact_hours == 0)
@@ -1094,7 +1149,8 @@ fn member_contacts_valid(
 ) -> bool {
     let mut last = None;
     contacts.iter().all(|row| {
-        let key = (row.workplace.site_id, row.workplace.unit_id);
+        // Hours left over from talking at a workplace are a row of their own at doors, after it (R261231).
+        let key = (row.workplace.site_id, row.workplace.unit_id, row.at_doors);
         let mut last_member = None;
         let ordered = row.hours.iter().all(|given| {
             let valid = given.hours > 0
@@ -1161,6 +1217,7 @@ pub(super) fn validate_book_pair(
 /// The refusal of an order's meeting part: too many items, a campaign with no book, or an item
 /// that is not on the next meeting's agenda.
 pub(super) fn order_refusal(
+    config: &OrganizerConfig,
     state: &OrganizerState,
     order: &OrganizerMeetingOrder,
 ) -> Option<OrganizerRefusal> {
@@ -1191,6 +1248,7 @@ pub(super) fn order_refusal(
         .then_some(OrganizerRefusal::InvalidCommand)
         .or_else(|| super::cadre::order_refusal(state, order))
         .or_else(|| super::full_time::order_refusal(state, order))
+        .or_else(|| super::members_hours::order_refusal(config, order))
 }
 
 /// What the organizer sees of the next meeting, where the campaign keeps a book.
@@ -1323,6 +1381,9 @@ fn leaver_notices(
                     .year_owed_by(&HouseholdStanding {
                         household: row.household,
                         pay_per_period_micros: row.pay_per_period_micros,
+                        hours_given_micros: row
+                            .hours_given_micros()
+                            .ok_or(OrganizerError::Arithmetic)?,
                         struck_work_taken: None,
                     })
                     .map_err(|_| OrganizerError::Arithmetic)?,
@@ -1517,7 +1578,8 @@ pub(super) fn validate_meeting_receipt(
     {
         return Err(OrganizerError::SizeLimit);
     }
-    if !member_contacts_valid(terms, &receipt.member_contacts)
+    if !super::members_hours::receipt_is_valid(terms, receipt)
+        || !member_contacts_valid(terms, &receipt.member_contacts)
         || !super::cadre::rows_valid(entries.period, &receipt.learners)
         || !super::full_time::rows_valid(&receipt.full_time)
     {

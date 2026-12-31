@@ -43,6 +43,7 @@ use crate::material_staffing::{
 use crate::material_world::{
     CityPdRegister, ClassHoursRegister, GroupMemory, WorkplaceMemory, PERSON, YEAR_PERIODS,
 };
+use crate::members_gave::MembersGave;
 use crate::nation_sides::{self, NationPart, OrderPaid, Stand};
 use babylon_bsl::causal_contract::{
     self, AuditReceipt, ContractError, EvidenceClass, RuleContract, RuleRole,
@@ -63,7 +64,7 @@ use babylon_material_circuit::{
 };
 use babylon_practice_contract::{
     CityPdOutcome, EngagementInformant, EngagementSanctuary, FactionGround, FactionPlace,
-    ForceKind, OrganizationBook, OrganizationMemberId, OrganizerFullTimeRow,
+    ForceKind, MemberRole, OrganizationBook, OrganizationMemberId, OrganizerFullTimeRow,
     OrganizerMemberContacts, OrganizerPeriodJournal, OrganizerPeriodJournalEntries, OrganizerState,
     OrganizerStrikeCall, StateForces, StrikeLine,
 };
@@ -229,6 +230,8 @@ pub struct Movement {
     pub provision: BTreeMap<FinalDemandPrincipalId, u128>,
     /// The raises its strikes won, from its book's contracts.
     pub concessions: Vec<Concession>,
+    /// O again, by who gave it: what counts for holding the county reads this (R261231).
+    pub gave: MembersGave,
     /// The people it had met at a workplace whom the county's faction turned back last period (ADR481).
     pub turned_back: Option<(SiteId, u64)>,
 }
@@ -261,6 +264,32 @@ impl Movement {
                 self.repression_hours,
             )
         }
+    }
+
+    /// Put `hours` down for the one who gave them: the organizer and the cadre together, and a supporter with the rest
+    /// of their household group. Someone no longer on the roster gave them to nobody's credit.
+    fn credit(
+        &mut self,
+        book: &OrganizationBook,
+        member: OrganizationMemberId,
+        hours: u64,
+        at_program: bool,
+    ) {
+        let Some(row) = book.roster.member(member) else {
+            return;
+        };
+        if row.role != MemberRole::Supporter {
+            self.gave.cadre = self.gave.cadre.saturating_add(hours);
+            return;
+        }
+        let group = FinalDemandPrincipalId::from_bytes(row.household);
+        let crew = self.gave.crews.entry(group).or_default();
+        let sum = if at_program {
+            &mut crew.at_programs
+        } else {
+            &mut crew.hours
+        };
+        *sum = sum.saturating_add(hours);
     }
 
     /// The crew's workplace gets its hours even if the meeting sends it elsewhere.
@@ -304,12 +333,17 @@ impl Movement {
             for row in &meeting.assigned_work {
                 self.organization_hours =
                     self.organization_hours.saturating_add(row.delivered_hours);
+                self.credit(book, row.member, row.delivered_hours, false);
                 if let Some(site) = member_site(book, row.member, away, &journal.periods) {
                     let there = self.workplaces.entry(site).or_default();
                     there.given = there.given.saturating_add(row.delivered_hours);
                 }
             }
             for contacts in &meeting.member_contacts {
+                let at_program = contacts.on_common_land || contacts.giving_care;
+                for row in &contacts.hours {
+                    self.credit(book, row.member, row.hours, at_program);
+                }
                 self.record_contacts(contacts, away);
             }
         }
@@ -364,7 +398,13 @@ impl Movement {
                 .members
                 .entry(FinalDemandPrincipalId::from_bytes(member.household))
                 .or_default();
-            *households = households.saturating_add(member.slice_households().unwrap_or(1));
+            let count = member.slice_households().unwrap_or(1);
+            *households = households.saturating_add(count);
+            if member.role == MemberRole::Supporter {
+                let group = FinalDemandPrincipalId::from_bytes(member.household);
+                let crew = movement.gave.crews.entry(group).or_default();
+                crew.households = crew.households.saturating_add(count);
+            }
         }
         // Struck hours count by the line of the call at the workplace they were struck at: a strike may stand at
         // several, each called on the line held then (ADR506). A call that names none is at the organization's own.
@@ -384,6 +424,8 @@ impl Movement {
                 movement.organization_hours = movement
                     .organization_hours
                     .saturating_add(row.withheld_hours);
+                let crew = movement.gave.crews.entry(row.payee).or_default();
+                crew.hours = crew.hours.saturating_add(row.withheld_hours);
                 let there = movement.workplaces.entry(row.site_id).or_default();
                 there.given = there.given.saturating_add(row.withheld_hours);
             }
@@ -1470,6 +1512,26 @@ fn body_writes(
         WriteOperand::Real(f64::from(movement_code(movement))),
     );
     Ok(())
+}
+
+/// How many people of the group at `household` the class rules count with the movement, as the period closed.
+///
+/// # Errors
+/// Refuses a class whose people the graph doesn't hold as whole numbers.
+pub fn with_the_movement(
+    graph: &impl GraphSubstrate,
+    household: NodeId,
+) -> Result<u64, ClassOrientationError> {
+    let classes = graph
+        .hyperedges_of(household, CLASS)
+        .map_err(ClassOrientationError::Graph)?;
+    classes.into_iter().try_fold(0_u64, |sum, class| {
+        let there = graph
+            .membership_attribute(class, household, LEANINGS[1])
+            .map_err(ClassOrientationError::Graph)?;
+        sum.checked_add(whole_persons(there)?)
+            .ok_or(ClassOrientationError::Arithmetic)
+    })
 }
 
 /// A count of hours or people as an exact real: below 2^53.

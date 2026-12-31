@@ -34,6 +34,7 @@ use super::{
     OrganizerCountyLandlord, OrganizerCountyLender, OrganizerDoorTerms, OrganizerLandlord,
     OrganizerLender, OrganizerStreet, OrganizerTenantAct, OrganizerWithoutHomes,
 };
+use super::{OrganizerMembersGive, OrganizerMembersHours};
 use super::{OrganizerPrisonNotice, OrganizerPrisonTerms, OrganizerPrisonWork};
 use crate::county_review::{ContactPreview, PositionKey};
 use crate::{EngagementBook, EngagementOutcome, OrganizerEngagementRecord};
@@ -1124,6 +1125,10 @@ pub struct OrganizerState {
     /// The workplace whose strike the members' contact hours go to, by the standing order that sent them (ADR506).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub members_at_strike: Option<OrganizerStrikeTerms>,
+    /// The hours a period each member household gives, as the last order set them (R261231): at most one row while the
+    /// members' hours all go one way. Not written until an order sets them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub members_give: Vec<OrganizerMembersGive>,
     /// What the organization did at a landlord's homes in the period that closed, which the next collection of
     /// rent reads (ADR430).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1429,6 +1434,10 @@ pub struct OrganizerView {
     /// What members who work elsewhere can do for the standing strike, present exactly while one stands (ADR506).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub strike_help: Option<OrganizerStrikeHelp>,
+    /// The hours its members give and what they weigh, present exactly where the organization can ask for others
+    /// (R261231).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub members_hours: Option<OrganizerMembersHours>,
     /// Agitation's terms and readiness, present exactly where the campaign has agitation terms (PER-56).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agitation: Option<OrganizerAgitationNotice>,

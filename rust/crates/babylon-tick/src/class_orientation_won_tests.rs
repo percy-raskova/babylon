@@ -13,6 +13,7 @@ use crate::material_staffing::{
     StaffingNodeBinding,
 };
 use crate::material_world::{ClassHoursRegister, GroupMemory, WorkplaceMemory};
+use crate::members_gave::MembersGave;
 use babylon_bsl::scenario;
 use babylon_bsl::typecheck::TypeEnv;
 use babylon_bsl::types::EnumRegistry;
@@ -116,6 +117,7 @@ fn movement(provision: u128, concessions: Vec<Concession>) -> Movement {
         came_through: true,
         talked_with: BTreeMap::new(),
         organization_hours: 0,
+        gave: MembersGave::default(),
         repression_hours: 0,
         workplaces: BTreeMap::new(),
         provision: HOMES

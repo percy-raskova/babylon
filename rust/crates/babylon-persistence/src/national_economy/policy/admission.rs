@@ -7,12 +7,12 @@ use super::{
     GameAbroadPolitics, GameCargoWays, GameCommodity, GameCreditPolicy, GameEquipmentPolicy,
     GameFinancialPolicy, GameFreightPolicy, GameGoodsWay, GameHouseholdLifecyclePolicy,
     GameHouseholdPolicy, GameHouseholdTimePolicy, GameJourneyTiming, GameLives, GameMachines,
-    GameMarketPolicy, GameMechanization, GameNeed, GameOwnershipClaim, GamePeripheryTechnique,
-    GamePrice, GamePrison, GamePrisonKind, GamePrisonPrices, GamePrisons, GameProcurement,
-    GameProfile, GameProfileWage, GamePublicDebt, GameRecipe, GameServiceReach, GameShareMarket,
-    GameStocksByTrade, GameUnpaidWork, GameValueAccounts, GameWages, InitialAgeDistribution,
-    NationalGamePolicy, NationalGamePolicyError, OwnershipIssuer, MAX_POLICY_BYTES,
-    MAX_POLICY_BYTES_SCHEMA_8,
+    GameMarketPolicy, GameMechanization, GameMemberHours, GameNeed, GameOwnershipClaim,
+    GamePeripheryTechnique, GamePrice, GamePrison, GamePrisonKind, GamePrisonPrices, GamePrisons,
+    GameProcurement, GameProfile, GameProfileWage, GamePublicDebt, GameRecipe, GameServiceReach,
+    GameShareMarket, GameStocksByTrade, GameUnpaidWork, GameValueAccounts, GameWages,
+    InitialAgeDistribution, NationalGamePolicy, NationalGamePolicyError, OwnershipIssuer,
+    MAX_POLICY_BYTES, MAX_POLICY_BYTES_SCHEMA_8,
 };
 use crate::national_economy::grain::NationalCommutePolicy;
 use crate::national_economy::grain::NationalGrainError;
@@ -734,6 +734,7 @@ pub(super) struct RawPace {
     pub(super) militia_gone_periods: Option<RawTuned>,
     /// The hours a period a member household gives a care program once the members are sent there.
     care_hours_per_household: Option<RawTuned>,
+    member_hours_most: Option<RawTuned>,
     /// The rows named `site_...`: how long a new site takes (D261230-a-new-site-takes-time). Any other name is refused.
     #[serde(flatten)]
     sites: BTreeMap<String, RawSite>,
@@ -1883,7 +1884,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         abroad_owning_class: raw.abroad.as_ref().is_some_and(|table| table.owning_class),
         abroad_ownership: abroad_ownership(raw.abroad.as_mut(), trades)?,
         abroad_politics: abroad_politics(raw.abroad.as_mut(), raw.pace.as_ref())?,
-        care_hours: care_hours(raw.pace.as_ref())?,
+        member_hours: member_hours(raw.pace.as_ref())?,
         site_turns: site_turns(raw.pace, trades)?,
         land: admit_optional(raw.land, RawLand::admit)?,
         prisons: raw.prisons.take().map(prisons).transpose()?,
@@ -1903,15 +1904,31 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
     })
 }
 
-/// The hours of a care program, no more than a period has; none where the tuned numbers say nothing of one.
-fn care_hours(pace: Option<&RawPace>) -> Result<u64, Error> {
-    const KEY: &str = "care_hours_per_household";
-    let Some(row) = pace.and_then(|pace| pace.care_hours_per_household.as_ref()) else {
+/// The hours of members that the programs they can be sent to take, and the most one household is asked for.
+fn member_hours(pace: Option<&RawPace>) -> Result<GameMemberHours, Error> {
+    let hours = hours_of_a_household;
+    Ok(GameMemberHours {
+        care: hours("care_hours_per_household", pace, |pace| {
+            pace.care_hours_per_household.as_ref()
+        })?,
+        most: hours("member_hours_most", pace, |pace| {
+            pace.member_hours_most.as_ref()
+        })?,
+    })
+}
+
+/// The hours of one household that a tuned number names, no more than a period has; none where nothing is said of it.
+fn hours_of_a_household(
+    key: &str,
+    pace: Option<&RawPace>,
+    row: fn(&RawPace) -> Option<&RawTuned>,
+) -> Result<u64, Error> {
+    let Some(row) = pace.and_then(row) else {
         return Ok(0);
     };
-    let hours = row.read(KEY)?;
+    let hours = row.read(key)?;
     if !(1..=672).contains(&hours) {
-        return Err(Error::Profile(format!("pace.{KEY}")));
+        return Err(Error::Profile(format!("pace.{key}")));
     }
     Ok(hours.into())
 }

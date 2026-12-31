@@ -7,6 +7,8 @@
 //! counts take effect the county is the order's, and a tie leaves it there.
 
 use crate::runtime_session::RuntimeSessionErrorCode;
+use babylon_graph::hypergraph_store::HypergraphStore;
+use babylon_graph::stable_element::StableElementKey;
 use babylon_graph::substrate::GraphSubstrate;
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_location::EconomicLocation;
@@ -14,12 +16,13 @@ use babylon_material_circuit::{
     AccountId, AidOutcome, FinalDemandPrincipalId, HouseholdConsumptionReceipt, WithheldReceipt,
 };
 use babylon_practice_contract::{OrganizerConfig, StateForces};
-use babylon_tick::class_orientation::Movement;
+use babylon_tick::class_orientation::{self, Movement};
 use babylon_tick::homes;
+use babylon_tick::material_replay::MaterialReplaySession;
 use babylon_tick::material_world::state_tree_turn;
 use babylon_tick::material_world::{MaterialTickReceipts, MaterialWorldRegister};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::result::Result as StdResult;
 
 type Result<T> = StdResult<T, RuntimeSessionErrorCode>;
@@ -72,8 +75,11 @@ pub struct HoldingPage {
     /// The county, by its five-digit code.
     pub county: String,
     /// Who can walk in: the hours of police the county paid for, against the hours the organization's members
-    /// gave.
+    /// who are with the movement gave.
     pub hours: HoldingCount,
+    /// The hours all its members gave, with the movement or not. Absent where all of them count.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub all_hours: Option<u64>,
     /// Who keeps people alive: the person-days of food people of the county ate that the order's shops and
     /// programs brought, against those the organization brought or grew on common land. Absent before a period has
     /// closed.
@@ -222,6 +228,33 @@ fn rents(graph: &impl GraphSubstrate, county: &str) -> Result<(i128, i128)> {
     Ok((paid, kept))
 }
 
+/// How many people of each household group with a member the class rules count with the movement. None are before a
+/// period has closed.
+fn with_the_movement(
+    session: &MaterialReplaySession<HypergraphStore>,
+    movement: &Movement,
+) -> Result<BTreeMap<FinalDemandPrincipalId, u64>> {
+    let refused = RuntimeSessionErrorCode::StorageRefused;
+    let graph = session.graph_session().graph();
+    let resolver = session.graph_session().stable_resolver();
+    session
+        .labor()
+        .households()
+        .iter()
+        .filter(|row| movement.gave.crews.contains_key(&row.principal()))
+        .map(|row| {
+            let StableElementKey::Node { local_name, .. } = row.subject() else {
+                return Err(refused);
+            };
+            let node = resolver
+                .node_handle_by_local_name(local_name)
+                .map_err(|_| refused)?;
+            let with = class_orientation::with_the_movement(graph, node).map_err(|_| refused)?;
+            Ok((row.principal(), with))
+        })
+        .collect()
+}
+
 /// The page of the organization's county as `register` closed `period`. `closed` holds the figures of that
 /// period's receipts and `dues` what its members paid in it. None where the campaign has no county, no City PD or
 /// no organization book.
@@ -229,13 +262,13 @@ fn rents(graph: &impl GraphSubstrate, county: &str) -> Result<(i128, i128)> {
 /// # Errors
 /// `StorageRefused` for a payment or a landlord that does not read as the engine writes it.
 pub(super) fn read(
-    register: &MaterialWorldRegister,
-    graph: &impl GraphSubstrate,
+    session: &MaterialReplaySession<HypergraphStore>,
     period: u64,
     closed: Option<&HoldingReceipts>,
     dues: i128,
 ) -> Result<Option<HoldingPage>> {
     let refused = RuntimeSessionErrorCode::StorageRefused;
+    let (register, graph) = (session.material(), session.graph_session().graph());
     let (Some(config), Some(state), Some(pd)) = (
         register.organizer_config(),
         register.organizer_state(),
@@ -275,13 +308,25 @@ pub(super) fn read(
             )
         }
     };
+    let most = config
+        .organization
+        .map_or(0, |terms| terms.member_hours_most);
+    let counted = if most > 0 {
+        let with = with_the_movement(session, &movement)?;
+        movement
+            .gave
+            .hold(most, |group| with.get(&group).copied().unwrap_or(0))
+    } else {
+        movement.organization_hours
+    };
     Ok(Some(HoldingPage {
         period,
         county,
         hours: HoldingCount {
             order: i128::from(police.hours),
-            movement: i128::from(movement.organization_hours),
+            movement: i128::from(counted),
         },
+        all_hours: (most > 0).then_some(movement.organization_hours),
         food,
         money,
     }))
@@ -301,6 +346,7 @@ mod tests {
             period: 1,
             county: "26163".into(),
             hours,
+            all_hours: None,
             food,
             // The third count never settles the place.
             money: Some(count(0, 1)),

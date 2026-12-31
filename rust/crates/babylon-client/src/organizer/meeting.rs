@@ -133,6 +133,7 @@ pub(super) fn order(client: &OrganizerClient, view: &OrganizerView) -> Organizer
             .copied()
             .filter(|member| super::cadre::works_full_time(notice, *member))
             .collect(),
+        members_give: Vec::new(),
     }
 }
 

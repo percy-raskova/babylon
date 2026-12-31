@@ -944,8 +944,7 @@ impl DurableMaterialRuntime {
     ) -> Result<(), RuntimeSessionErrorCode> {
         let period = snapshot.view.period;
         snapshot.holding = super::holding::read(
-            self.session().material(),
-            self.session().graph_session().graph(),
+            self.session(),
             period,
             self.closed_fund
                 .as_ref()

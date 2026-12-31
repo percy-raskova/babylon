@@ -2539,6 +2539,29 @@ fn members_contact_hours_are_designed_written_together_and_within_the_household_
     }
 }
 
+/// R261231: a member household can be asked for up to so many hours a turn, and only where the game says so.
+#[test]
+fn the_most_hours_of_a_member_household_are_read_from_the_pace_table() {
+    let row = |value| {
+        format!(
+            "[pace.member_hours_most]\nvalue = {value}\nunit = \"hours\"\ntarget = \"a target\"\n\
+             reason = \"a reason\"\nrecord = \"a record\"\n"
+        )
+    };
+    let text = |rows: &str| format!("{TWELVE}\n{ABROAD}\n{PACE}\n{rows}");
+    let most = |rows: &str| {
+        NationalGamePolicy::parse(&text(rows))
+            .expect("the row admits")
+            .member_hours
+            .most
+    };
+    assert_eq!(most(""), 0, "nobody is asked for others");
+    assert_eq!(most(&row(3)), 3);
+    for wrong in [0, 673] {
+        expect_error_on(&text(&row(wrong)), profile("pace.member_hours_most"));
+    }
+}
+
 #[test]
 fn agitation_terms_are_designed_two_hexes_of_detroit_and_absent_from_an_earlier_text() {
     let policy = NationalGamePolicy::parse(SOURCE).expect("the shipped policy parses");

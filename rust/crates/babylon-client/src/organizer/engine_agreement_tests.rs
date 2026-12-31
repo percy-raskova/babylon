@@ -278,6 +278,8 @@ fn quiet(period: u64) -> OrganizerPeriodJournalEntries {
         meeting: Some(OrganizerMeetingReceipt {
             full_time: vec![],
             learners: vec![],
+            members_give: vec![],
+            hours_left_over: 0,
             receipt_id: [1; 32],
             period,
             decision_digest: [2; 32],

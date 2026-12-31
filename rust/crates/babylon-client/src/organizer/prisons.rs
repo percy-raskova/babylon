@@ -197,14 +197,6 @@ fn count(value: u64) -> String {
     human_numbers::grouped(value.into())
 }
 
-fn people(value: u64) -> String {
-    format!(
-        "{} {}",
-        count(value),
-        if value == 1 { "person" } else { "people" }
-    )
-}
-
 /// The people held for each officer at work, to one decimal.
 fn for_each_officer(row: &PrisonRow) -> String {
     (u128::from(row.held) * 10)
@@ -257,11 +249,11 @@ fn uprising(period: u64, row: &PrisonRow, place: &str) -> Option<String> {
         )),
         PrisonStanding::Settled if began => Some(format!(
             "The State has settled with the people held at {place}, and {} went home.",
-            people(row.freed)
+            human_numbers::people(row.freed)
         )),
         PrisonStanding::Retaken if began => Some(format!(
             "The State has taken {place} back by force and killed {}.",
-            people(row.dead)
+            human_numbers::people(row.dead)
         )),
         _ => None,
     }
@@ -307,7 +299,10 @@ pub(super) fn news(page: &PrisonsPage, notice: Option<&OrganizerPrisonNotice>) -
             (places(PrisonStanding::Settled), "settled".to_owned()),
             (
                 places(PrisonStanding::Retaken),
-                format!("taken back by force with {} killed", people(dead)),
+                format!(
+                    "taken back by force with {} killed",
+                    human_numbers::people(dead)
+                ),
             ),
         ]
         .into_iter()

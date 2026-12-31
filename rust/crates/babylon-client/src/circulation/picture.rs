@@ -135,18 +135,6 @@ pub(super) const fn drawn(count: usize) -> f32 {
     count as f32
 }
 
-pub(super) fn dollars(micros: u128) -> String {
-    const TENTH_OF_A_TRILLION: u128 = 100_000_000_000_000_000;
-    let tenths = micros.saturating_add(TENTH_OF_A_TRILLION / 2) / TENTH_OF_A_TRILLION;
-    if tenths >= 10 {
-        return format!("${}.{} trillion", tenths / 10, tenths % 10);
-    }
-    i128::try_from(micros).map_or_else(
-        |_| "more than can be told".into(),
-        human_numbers::currency_at_a_glance,
-    )
-}
-
 /// A number of people to three figures.
 pub(super) fn people(persons: u64) -> String {
     let whole = u128::from(persons);
@@ -386,16 +374,26 @@ fn legends(picture: &mut Picture, reading: &Reading) {
     for stream in Stream::ALL {
         let amount = crossed.get(stream);
         if amount > 0 {
-            let words = format!("{} {}", dollars(amount), stream.name());
+            let words = format!(
+                "{} {}",
+                human_numbers::payments_at_a_glance(amount),
+                stream.name()
+            );
             money.push((words, Size::Plain, colour(stream)));
         }
     }
     let (into, _) = reading.companies;
     if into > 0 {
-        let words = format!("{} to national firms", dollars(into));
+        let words = format!(
+            "{} to national firms",
+            human_numbers::payments_at_a_glance(into)
+        );
         money.push((words, Size::Plain, theme::GRAY));
     }
-    let words = format!("{} in hand", dollars(country.cash.closing));
+    let words = format!(
+        "{} in hand",
+        human_numbers::payments_at_a_glance(country.cash.closing)
+    );
     money.push((words, Size::Plain, still()));
     picture.legend(on(Vec2::new(LEGEND, 0.0), APART), Lean::Left, money);
     let (red, teal) = (theme::RED, theme::FLOW_COMMODITIES.mix(&theme::PAPER, 0.35));
@@ -443,8 +441,14 @@ mod tests {
 
     #[test]
     fn a_sum_and_a_stock_are_told_in_plain_words() {
-        assert_eq!(dollars(2_569_400 * BILLION / 1_000), "$2.6 trillion");
-        assert_eq!(dollars(949 * BILLION), "$949 billion");
+        assert_eq!(
+            human_numbers::payments_at_a_glance(2_569_400 * BILLION / 1_000),
+            "$2.6 trillion"
+        );
+        assert_eq!(
+            human_numbers::payments_at_a_glance(949 * BILLION),
+            "$949 billion"
+        );
         assert_eq!(lasting(&standing()), "goods for 0.5 of a period");
         let mut slow = standing();
         slow.sold = BILLION / 2;

@@ -223,11 +223,7 @@ impl Sources<'_> {
     }
 
     fn county_name(&self, county: CountyGeoid) -> String {
-        let drawn = self.atlas.and_then(|atlas| selection::drawn(atlas, county));
-        drawn.map_or_else(
-            || format!("County {county}"),
-            |county| county.name.to_owned(),
-        )
+        selection::name(self.atlas, county)
     }
 
     fn row(&self, whose: Whose, name: impl Into<String>, day: Day) -> Row {

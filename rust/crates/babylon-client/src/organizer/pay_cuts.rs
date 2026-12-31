@@ -53,14 +53,6 @@ fn short_name(view: &OrganizerView, workplace: OrganizerStrikeTerms) -> String {
         .map_or(name.clone(), |(_, trade)| trade.to_owned())
 }
 
-fn people(count: u64) -> String {
-    format!(
-        "{} {}",
-        human_numbers::grouped(u128::from(count)),
-        if count == 1 { "person" } else { "people" }
-    )
-}
-
 fn workplaces(count: u128) -> String {
     format!(
         "{} {}",
@@ -123,7 +115,7 @@ fn our_line(view: &OrganizerView, cut: &OrganizerPayCut) -> String {
     let mut line = format!(
         "PAY CUT WHERE OUR MEMBERS WORK. {} cut the pay of {} {}.",
         strike_sites::workplace_name(view, place),
-        people(cut.workers),
+        human_numbers::people(cut.workers),
         rates(cut),
     );
     if let Some(fall) = since_opening(cut).filter(|_| !first(cut)) {
@@ -172,7 +164,10 @@ fn county_line(
     words: impl Fn(&OrganizerPayCut) -> String,
 ) -> Option<String> {
     let told = *rows.first()?;
-    let (place, hit) = (short_name(view, told.workplace), people(told.workers));
+    let (place, hit) = (
+        short_name(view, told.workplace),
+        human_numbers::people(told.workers),
+    );
     let words = words(told);
     Some(if rows.len() == 1 {
         format!("{place} {what}: {hit} there {words}.")
@@ -241,7 +236,7 @@ pub(super) fn news(view: &OrganizerView) -> PayCutNews {
         news.others.push(format!(
             "In the rest of the country, {} cut the pay of {}.",
             workplaces(u128::from(cuts.elsewhere_workplaces)),
-            people(cuts.elsewhere_workers)
+            human_numbers::people(cuts.elsewhere_workers)
         ));
     }
     if !members.is_empty() && view.strike.is_some() {
@@ -292,7 +287,7 @@ pub(super) fn card_line(view: &OrganizerView, workplace: OrganizerStrikeTerms) -
     Some(format!(
         "It cut pay to {} an hour, for {}.",
         human_numbers::money(cut.new_rate_micros_per_hour),
-        people(cut.workers)
+        human_numbers::people(cut.workers)
     ))
 }
 
@@ -310,7 +305,7 @@ pub(super) fn board_line(
     let mut line = format!(
         "Pay there · cut at the close {}, for {}",
         rates(cut),
-        people(cut.workers)
+        human_numbers::people(cut.workers)
     );
     if let Some(fall) = since_opening(cut).filter(|_| !first(cut)) {
         let _ = write!(

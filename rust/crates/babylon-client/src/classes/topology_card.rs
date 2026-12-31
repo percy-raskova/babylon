@@ -158,10 +158,6 @@ fn hours(count: u64) -> String {
     tooltip::counted(count.into(), "hour", "hours")
 }
 
-pub(super) fn people(count: u64) -> String {
-    tooltip::counted(count.into(), "person", "people")
-}
-
 /// The ink of a kind of tie, on the plate and on the card.
 pub(crate) const fn tie_ink(kind: TieKind) -> Color {
     match kind {
@@ -310,7 +306,7 @@ impl Sources<'_> {
                 row(
                     Some(scene::class_colour(*class)),
                     mapping::people_name(*class),
-                    people(*count),
+                    human_numbers::people(*count),
                 )
             })
             .collect();
@@ -656,8 +652,8 @@ impl Sources<'_> {
             .map(|figure| figure.map_or(0, |figure| figure.amount));
         Some(Part::Says(format!(
             "Bought off: an hour's pay buys {} there more than an hour of other people's work, and {} no more than they give.",
-            people(gain),
-            people(missed)
+            human_numbers::people(gain),
+            human_numbers::people(missed)
         )))
     }
 

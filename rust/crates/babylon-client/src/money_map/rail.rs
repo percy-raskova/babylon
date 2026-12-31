@@ -14,10 +14,12 @@ use crate::observer_focus::ObserverFocusTarget;
 use crate::observer_performance::RenderMode;
 use crate::observer_theme as theme;
 use crate::observer_ui::ObserverFontRole;
+use crate::selection;
 use crate::ui::{self, Block, Stand};
 use crate::wiki::background;
 use babylon_interface::theme::ColorToken;
 use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart, UsDependency};
+use babylon_kernel::geography::CountyGeoid;
 use babylon_material_circuit::CompanyId;
 use babylon_persistence::money_journal::{
     FlowAmounts, FlowGroup, FlowRow, LaborAmount, LaborDirections, LaborFlowRow,
@@ -57,9 +59,10 @@ pub(crate) const fn region_name(region: ForeignCounterpart) -> &'static str {
 fn county_name(geoid: &str, atlas: Option<&CountyAtlas>) -> String {
     background::county(geoid).map_or_else(
         || {
-            atlas
-                .and_then(|map| map.index_of_fips(geoid).and_then(|index| map.county(index)))
-                .map_or_else(|| format!("County {geoid}"), |row| row.name.to_owned())
+            CountyGeoid::try_from(geoid).map_or_else(
+                |_| format!("County {geoid}"),
+                |county| selection::name(atlas, county),
+            )
         },
         |article| article.title.clone(),
     )

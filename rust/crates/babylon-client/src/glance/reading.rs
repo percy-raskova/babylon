@@ -25,7 +25,7 @@ use crate::market::Current;
 use crate::navigation::{Perspective, Workspace};
 use crate::organizer::{KnownWorkplace, OurCounty};
 use crate::production;
-use crate::selection::{Selection, Thing};
+use crate::selection::{self, Selection, Thing};
 use crate::turn_money::TurnMoney;
 
 /// A screen that the bar goes to.
@@ -160,9 +160,7 @@ impl<'a> Sources<'a> {
     }
 
     fn county_name(self, county: CountyGeoid) -> String {
-        self.atlas
-            .and_then(|atlas| atlas.county(atlas.index_of_fips(county.as_str())?))
-            .map_or_else(|| county.to_string(), |county| county.name.to_owned())
+        selection::name(self.atlas, county)
     }
 
     /// The company the bar tells of.
@@ -923,7 +921,7 @@ mod tests {
         );
         turn.selection.pick_here(&"07".repeat(32));
         let says = turn.says();
-        assert_eq!(says[0], "A workplace in 26163");
+        assert_eq!(says[0], "A workplace in County 26163");
         assert_eq!(
             says[1..4],
             [
@@ -997,10 +995,10 @@ mod tests {
         assert_eq!(turn.says()[1], "owner not known to us");
         // Another workplace stays unnamed, and the full view tells the plant's own books.
         turn.selection.pick_here(&"08".repeat(32));
-        assert_eq!(turn.says()[0], "A workplace in 26163");
+        assert_eq!(turn.says()[0], "A workplace in County 26163");
         turn.view = Perspective::FullObserver;
         turn.selection.pick_here(&"07".repeat(32));
-        assert_eq!(turn.says()[0], "A workplace in 26163");
+        assert_eq!(turn.says()[0], "A workplace in County 26163");
     }
 
     /// The bar names what is picked on the topology, and its last cell reads the hours of it.

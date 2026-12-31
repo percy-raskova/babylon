@@ -81,7 +81,7 @@ fn who_came_over(read: &CountyTopology, group: &Group) -> Vec<Part> {
     parts.extend(
         reasons
             .into_iter()
-            .map(|(why, count)| topology_card::row(None, why, topology_card::people(count))),
+            .map(|(why, count)| topology_card::row(None, why, human_numbers::people(count))),
     );
     if sum > with_us {
         parts.push(Part::Says("Some were brought by more than one.".to_owned()));

@@ -7,6 +7,7 @@ use super::{
 use crate::economic_catalog::{self, CapturedEconomicCatalog};
 use crate::identity::CampaignId;
 use crate::money_journal::{JournalFounding, RecordsCarry};
+use crate::observer_reader::SavedReadings;
 use crate::production_observation::ProductionSnapshot;
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_graph::hypergraph_store::HypergraphStore;
@@ -67,6 +68,20 @@ fn told_to_lack(production: &ProductionSnapshot) -> BTreeSet<[String; 2]> {
         .flat_map(|cause| &cause.went_without)
         .map(|row| [row.process_id.clone(), row.good_id.clone()])
         .collect()
+}
+
+/// Every county's page of hours is in the file, and their people together are the ones that everybody's day counts.
+fn every_county_s_hours_are_saved(readings: &SavedReadings) {
+    let wayne = CountyGeoid::try_from("26163").expect("a county");
+    let day = readings.county_day(wayne).expect("a sound page");
+    let everybody = day.expect("the hours are saved").everybody;
+    for (county, sum) in &everybody.counties {
+        let day = readings.county_day(*county).expect("a sound page");
+        let day = day.expect("the hours are saved");
+        assert_eq!((day.here, day.groups.is_empty()), (*sum, false), "{county}");
+    }
+    assert!(everybody.counties[&wayne].at_work > 0);
+    assert!(!everybody.abroad.is_empty());
 }
 
 /// From its first turn on, some workplaces of the shipped game work without a good or a service they can spare
@@ -158,17 +173,7 @@ fn the_shipped_game_s_turn_leaves_its_records_and_its_view() {
     drop(views);
 
     let mut read = files.standing(campaign, 1).expect("a sound file");
-    // Every county's page of hours is in it, and their people together are the ones that everybody's day counts.
-    let wayne = CountyGeoid::try_from("26163").expect("a county");
-    let day = read.readings.county_day(wayne).expect("a sound page");
-    let everybody = day.expect("the hours are saved").everybody;
-    for (county, sum) in &everybody.counties {
-        let day = read.readings.county_day(*county).expect("a sound page");
-        let day = day.expect("the hours are saved");
-        assert_eq!((day.here, day.groups.is_empty()), (*sum, false), "{county}");
-    }
-    assert!(everybody.counties[&wayne].at_work > 0);
-    assert!(!everybody.abroad.is_empty());
+    every_county_s_hours_are_saved(&read.readings);
     assert_eq!(
         read.evidence,
         read.snapshot

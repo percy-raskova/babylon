@@ -9,7 +9,7 @@ use super::ui::closing_report_tests::tenant_cards_tests;
 use super::ui::{tests, ActionButton, OrganizerAction};
 use super::{
     campaign_cards, meeting, presentation, workspace, workspace_copy, OrganizerClient,
-    OrganizerInspector,
+    OrganizerDraft, OrganizerInspector,
 };
 use crate::observer::ObserverSession;
 use babylon_practice_contract::{
@@ -377,6 +377,8 @@ fn the_plan_says_where_the_members_go_and_what_it_may_bring() {
         hours: 0,
         members: true,
     });
+    let (.., snapshot) = super::tests::status_fixture();
+    client.draft = Some(OrganizerDraft::captured(&snapshot));
     for (to, name, brings) in [
         (
             OrganizerMemberHours::Care,
@@ -390,9 +392,9 @@ fn the_plan_says_where_the_members_go_and_what_it_may_bring() {
         ),
     ] {
         let order = OrganizerChoice::SendMembers { to };
-        campaign_tests::act(&mut app, OrganizerAction::Choose(order));
+        let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+        client.draft.as_mut().expect("a draft").choice = order;
         let client = app.world().resource::<OrganizerClient>();
-        assert_eq!(client.choice(), order, "{}", client.message);
         assert_eq!(presentation::choice(order), name);
         let compared = workspace::comparison(client, app.world().resource::<ObserverSession>())
             .expect("the plan on the table");

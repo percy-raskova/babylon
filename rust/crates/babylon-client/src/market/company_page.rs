@@ -345,7 +345,11 @@ fn signed_plain(profit: i128) -> (String, ColorToken) {
 /// The parts of this page.
 impl Hand<'_, '_, '_> {
     fn company_head(&mut self, page: Entity) {
-        let head = self.place(page, lay_out::high(lay_out::rank(SPACE_24), HEAD));
+        // A name that takes two lines makes the head higher, so its price still shows under it.
+        let mut place = lay_out::high(lay_out::rank(SPACE_24), HEAD);
+        place.min_height = place.height;
+        place.height = Val::Auto;
+        let head = self.place(page, place);
         let name = self.place(head, lay_out::filling(lay_out::file(SPACE_4)));
         self.says(name, TypeStyle::CardHeading, Says::Name);
         let line = self.place(name, lay_out::rank(SPACE_12));

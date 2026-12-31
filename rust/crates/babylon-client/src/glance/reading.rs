@@ -284,7 +284,7 @@ impl<'a> Sources<'a> {
             (name, Moved::of(quote), price)
         } else if self.selection.site().is_some() {
             return Said::why(match self.owner.known() {
-                Known::Not => "owner not known to us",
+                Known::Not => "owner unknown",
                 _ => self.no_plants(),
             });
         } else if self.selection.region().is_some() {
@@ -324,7 +324,7 @@ impl<'a> Sources<'a> {
         }
         if let Some(at_work) = self.known().and_then(|known| known.at_work) {
             let people = human_numbers::grouped(u128::from(at_work));
-            return Said::number(format!("{people} at work there"));
+            return Said::number(format!("{people} at work"));
         }
         match self.selection.county() {
             Some(county) => self.at_work(county),
@@ -458,7 +458,7 @@ impl<'a> Sources<'a> {
     /// What an hour's work is paid at a workplace that has no books of a company. Where its people
     /// don't all have one rate it's the mean over the hours that they are on its rolls for.
     fn pay_at(self, site: &str) -> Said {
-        let say = |rate| Said::number(format!("pays {} an hour", human_numbers::money(rate)));
+        let say = |rate| Said::number(format!("{} an hour", human_numbers::money(rate)));
         if !self.full() {
             let pays = self.known().and_then(|known| known.pays);
             return pays.map_or_else(|| Said::why(NOT_KNOWN), say);
@@ -557,7 +557,7 @@ impl<'a> Sources<'a> {
                 Some(Said::number(if there.held_back > 0 {
                     format!("{} on strike", at_a_glance(there.held_back))
                 } else {
-                    format!("{} there", at_a_glance(there.hours?))
+                    at_a_glance(there.hours?)
                 }))
             }
             // Of a region the bar says who holds it.
@@ -653,7 +653,7 @@ impl<'a> Sources<'a> {
             .checked_mul(1_000_000)?
             .checked_div(i128::from(work.micro_hours))?;
         Some(Said::number(format!(
-            "gets {} an hour, world {}",
+            "{} an hour, world {}",
             human_numbers::money(gets),
             human_numbers::money(everybody.an_hour_stands_for()?)
         )))
@@ -1018,12 +1018,7 @@ pub(super) mod tests {
         assert_eq!(says[0], "A workplace in County 26163");
         assert_eq!(
             says[1..4],
-            [
-                "owner not known to us",
-                "1,200,000 residents at work",
-                NOT_KNOWN
-            ]
-            .map(str::to_owned)
+            ["owner unknown", "1,200,000 residents at work", NOT_KNOWN].map(str::to_owned)
         );
         // Of another county, and of the whole country, the organization has no totals.
         for elsewhere in [Some(counties::macomb()), None] {
@@ -1060,8 +1055,8 @@ pub(super) mod tests {
             turn.says()[..5],
             [
                 "Wayne County: Steel (private)",
-                "owner not known to us",
-                "4,100 at work there",
+                "owner unknown",
+                "4,100 at work",
                 "not looked into yet",
                 NOT_KNOWN,
             ]
@@ -1078,7 +1073,7 @@ pub(super) mod tests {
             }],
             ..OrganizerPayCuts::default()
         });
-        assert_eq!(turn.says()[4], "pays $28.50 an hour");
+        assert_eq!(turn.says()[4], "$28.50 an hour");
         // Once a member works there or we've looked into it, we know whose it is.
         turn.companies = vec![CompanyThere {
             workplace,
@@ -1086,7 +1081,7 @@ pub(super) mod tests {
         }];
         assert_eq!(turn.says()[1], "Bread · National 1 ▼ 25.0%");
         turn.selection.pick_here(&"08".repeat(32));
-        assert_eq!(turn.says()[1], "owner not known to us");
+        assert_eq!(turn.says()[1], "owner unknown");
         // Another workplace stays unnamed, and the full view tells the plant's own books.
         turn.selection.pick_here(&"08".repeat(32));
         assert_eq!(turn.says()[0], "A workplace in County 26163");
@@ -1133,7 +1128,7 @@ pub(super) mod tests {
         let power = Thing::Site(format!("{:02x}", hours::POWER).repeat(32));
         assert_eq!(
             says(&|selection| selection.pick(power.clone(), Some(read::wayne())))[1],
-            "400 hours there"
+            "400 hours"
         );
     }
 
@@ -1175,13 +1170,13 @@ pub(super) mod tests {
         let site = |id: u8| Thing::Site(format!("{id:02x}").repeat(32));
         let day = |turn: &Turn| turn.sources().at(Stop::Day).words;
         turn.selection.pick(site(hours::FOOD), Some(read::wayne()));
-        assert_eq!(day(&turn), "gets $1.25 an hour, world $3.00");
+        assert_eq!(day(&turn), "$1.25 an hour, world $3.00");
         turn.selection.pick(site(hours::POWER), Some(read::wayne()));
         assert!(day(&turn).starts_with("give "), "{}", day(&turn));
         turn.selection.let_go();
         turn.selection.pick_company(Some(BREAD));
         turn.owner = Owner::read(Asked::Company(BREAD), Ok(Some(bread())));
-        assert_eq!(day(&turn), "gets $38.00 an hour, world $3.00");
+        assert_eq!(day(&turn), "$38.00 an hour, world $3.00");
         // A group that is picked over the company leads, and its day is told.
         let group = Thing::Group(hours::home(hours::LOWER));
         turn.selection.pick(group, Some(read::wayne()));

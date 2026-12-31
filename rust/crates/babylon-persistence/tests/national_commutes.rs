@@ -1,6 +1,7 @@
 //! Commutes between regions (ADR550): the game opens with the survey's largest commutes, nobody is made or lost, and
 //! whoever only comes in to work holds a job there and no more.
 use babylon_kernel::economic_location::EconomicLocation;
+use babylon_material_circuit::MAX_STAFFING_MEMBERS;
 use babylon_persistence::economic_catalog::{
     self, CapturedEconomicCatalog, EconomicCatalogError, SourceArtifactKind,
 };
@@ -48,6 +49,33 @@ fn on_the_road() -> BTreeMap<(EconomicLocation, EconomicLocation), (u64, usize)>
     found
 }
 
+/// The rows that these commutes would have if each household of the home had one at each workplace there.
+fn every_household_at_every_workplace<'a>(
+    commutes: impl Iterator<Item = &'a (EconomicLocation, EconomicLocation)>,
+) -> usize {
+    let opening = game().opening();
+    let mut households = BTreeMap::<_, BTreeSet<_>>::new();
+    let mut workplaces = BTreeMap::<_, usize>::new();
+    let sites: BTreeMap<_, _> = opening
+        .sites
+        .iter()
+        .map(|site| (site.site_id, site.location))
+        .collect();
+    for pool in &opening.staffing {
+        *workplaces.entry(sites[&pool.pool.site_id()]).or_default() += 1;
+        for row in &pool.members {
+            let member = &row.member;
+            households
+                .entry(member.residence())
+                .or_default()
+                .insert(member.household_id());
+        }
+    }
+    commutes
+        .map(|(home, work)| households[home].len() * workplaces[work])
+        .sum()
+}
+
 fn county(geoid: &str) -> EconomicLocation {
     format!("county:{geoid}").parse().expect("a county")
 }
@@ -77,7 +105,9 @@ fn the_opening_s_rows_are_the_kept_commutes() {
     assert!(kept * 100 > (kept + left_out) * 94);
     // A commute is a few rows, not every household at every workplace.
     let members: usize = rows.values().map(|row| row.1).sum();
-    assert!(members < 32_000, "{members} rows");
+    let every = every_household_at_every_workplace(rows.keys());
+    println!("commuters' rows {members}, every household at every workplace {every}");
+    assert!(members * 4 < every, "{members} rows of {every}");
 }
 
 /// Oakland's region sends more of its people into Wayne than Wayne sends there, and more of them are well paid.
@@ -190,8 +220,10 @@ fn an_opening_that_keeps_commutes_needs_the_survey() {
     );
 }
 
-/// Anyone may be at work on any row they hold, and each row at work is paid by a shift of its own. So the book of
-/// shifts has room for every row of the opening, or a turn that hires widely would be refused.
+/// Anyone may be at work on any row they hold, and each row at work leaves a receipt for its wage. A turn that hires
+/// widely is refused only past the limit on those receipts, which is the limit on the rows themselves. The book of shifts
+/// doesn't fill up: a shift is paid and leaves it before the next one is written
+/// (`more_rows_than_an_ordinary_family_holds_are_all_paid_in_one_period` in the circuit's `paid_circuit.rs`).
 #[test]
 fn every_row_may_be_paid_in_one_period() {
     let pools = &game().opening().staffing;
@@ -202,5 +234,5 @@ fn every_row_may_be_paid_in_one_period() {
         .filter(|row| row.employed > 0)
         .count();
     println!("staffing rows {rows}, at work {at_work}");
-    assert!(rows <= babylon_material_circuit::MAX_MATERIAL_CIRCUIT_ROWS);
+    assert!(rows <= MAX_STAFFING_MEMBERS);
 }

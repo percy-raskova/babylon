@@ -435,7 +435,7 @@ fn assert_bribe(live: &MaterialReplaySession<HypergraphStore>, receipts: &Materi
 
 /// The class-hours frame's length in the register: the frame ends the register, after its length.
 fn class_hours_frame_bytes(live: &MaterialReplaySession<HypergraphStore>) -> usize {
-    const DOMAIN: &[u8] = b"babylon.material-world-register.class-hours.v2\0";
+    const DOMAIN: &[u8] = b"babylon.material-world-register.class-hours.v3\0";
     let bytes = live.material().canonical_bytes();
     let at = bytes
         .windows(DOMAIN.len())

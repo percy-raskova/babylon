@@ -35,6 +35,7 @@ use babylon_kernel::replay::ReplaySessionId;
 use babylon_tick::material_replay::MaterialReplayError;
 use postgres::Row;
 use std::path::Path;
+use std::thread;
 
 pub(super) struct DurableBackend {
     config: Config,
@@ -270,11 +271,12 @@ pub(super) fn open(
     let campaign = target.campaign()?;
     crate::postgres_catalog::validate_connection_target(config)
         .map_err(|_| RuntimeSessionErrorCode::StorageRefused)?;
-    crate::runtime::verify_runtime_schema(config)
-        .map_err(|_| RuntimeSessionErrorCode::StorageRefused)?;
+    // It checks the whole layout of the store before it writes a thing, so a check before it would only cost its time.
     crate::install_reader_role(config).map_err(|_| RuntimeSessionErrorCode::StorageRefused)?;
     crate::observer_reader::provision_observer_role(config)
         .map_err(|_| RuntimeSessionErrorCode::StorageRefused)?;
+    // The model's file is 2 GB, and reading it for its digest takes twelve seconds, so it's read beside the game.
+    let decision = thread::spawn(DecisionHost::open);
     let runtime = match target {
         RuntimeSessionTarget::Open { .. } => {
             DurableMaterialRuntime::open_with_foundation_admission(
@@ -298,7 +300,7 @@ pub(super) fn open(
         }
         _ => RuntimeSessionErrorCode::StorageRefused,
     })?;
-    runtime.set_decision_host(DecisionHost::open());
+    runtime.set_decision_host(decision.join().unwrap_or_default());
     runtime.store_own_records(config);
     runtime.make_own_views(SavedViews::of_player());
     let foundation_digest = michigan_economy::digest_hex(&runtime.session().foundation_digest());

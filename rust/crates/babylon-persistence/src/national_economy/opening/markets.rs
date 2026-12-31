@@ -138,6 +138,8 @@ pub(super) fn wire(builder: &mut Builder<'_>) -> Result<()> {
     // reads them, and the offers are posted at the pace.
     let mut counted = custom::count(builder, &sellers, &mut network, &mut preferences)?;
     pace::wire(builder, counted.as_mut())?;
+    // Asked again now that each crew has its pace: a trade priced at the country's recipe earns only what it serves.
+    refuse_under_cost(builder)?;
     post_offers(builder)?;
     let shared = custom::deal(builder, &sellers, &mut network, counted)?;
     let retail = households(
@@ -1387,9 +1389,33 @@ fn batch_cost(
         .ok_or(NationalOpeningError::Arithmetic)
 }
 
+/// The units a trade's crews at home are sure to sell of every batch its price is worked over: the recipe's own `n`,
+/// or where the opening paces a crew and its price does not follow (utility, business services and leisure), the
+/// fewest any of them serves.
+///
+/// # Errors
+/// `Policy` for a trade with no recipe.
+fn units_served(
+    builder: &Builder<'_>,
+    function: EconomicFunction,
+    recipe: &GameRecipe,
+) -> Result<u64> {
+    let mut fewest = recipe.output_units_per_batch;
+    for actor in builder.actors.values().filter(|actor| {
+        actor.function == function && matches!(actor.location, EconomicLocation::County(_))
+    }) {
+        let served = pace::site_units(builder, actor)?;
+        if served < pace::price_units(builder, actor)? {
+            fewest = fewest.min(served);
+        }
+    }
+    Ok(fewest)
+}
+
 /// O5's refusal: every private trade with a recipe prices a batch at or above its cost at the nation's wage,
-/// `national price x n >= L x national wage + sum(inputs x national prices) + wear per batch`. Public
-/// provision is left out (its fee is not its cost) and distribution has no recipe.
+/// `national price x n >= L x national wage + sum(inputs x national prices) + wear per batch`, `n` the units its
+/// crews serve at the opening (`units_served`). Public provision is left out (its fee is not its cost) and
+/// distribution has no recipe. It is asked twice: at the recipes before any price is read, and at the paces.
 ///
 /// # Errors
 /// `UnderCost(trade)` for the first trade under its cost.
@@ -1404,7 +1430,8 @@ pub(super) fn refuse_under_cost(builder: &Builder<'_>) -> Result<()> {
             .as_ref()
             .ok_or(NationalOpeningError::Policy)?
             .opening;
-        let revenue = super::amount(recipe.output_units_per_batch, price)?.micro_units();
+        let units = units_served(builder, *function, recipe)?;
+        let revenue = super::amount(units, price)?.micro_units();
         if revenue < batch_cost(builder, *function, recipe)? {
             return Err(NationalOpeningError::UnderCost(*function));
         }
@@ -1981,7 +2008,7 @@ mod foreign_share_controls {
         );
         assert_eq!(
             foreign_share_bps(&policy, canada, "business_services"),
-            Ok(1_493)
+            Ok(1_492)
         );
         assert_eq!(foreign_share_bps(&policy, wayne(), "food"), Ok(1_193));
         let fixture = NationalGamePolicy::parse(&uncrossed_text()).expect("the text admits");

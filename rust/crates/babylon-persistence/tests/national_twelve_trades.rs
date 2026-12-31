@@ -3964,8 +3964,8 @@ fn no_household_crosses() {
     println!("{checked} household rows of {CROSSING_KEY}");
 }
 
-const CROSSING_SERVICE_INPUTS: usize = 18_763;
-const CROSSING_CONNECTIONS: usize = 24_291;
+const CROSSING_SERVICE_INPUTS: usize = 18_764;
+const CROSSING_CONNECTIONS: usize = 24_292;
 
 #[test]
 fn crossing_rows_fit_their_bounds() {
@@ -4380,7 +4380,7 @@ fn the_dealing_of_goods_fits_its_bounds() {
     println!("restocking rows, supplier routes, route stages, memberships: {counts:?}; {pools} hundredths of a pool a stage on mean");
     assert!(counts.0 <= 262_144 && counts.1 <= 262_144);
     assert!(counts.2 <= 65_536 && counts.3 <= 262_144);
-    assert_eq!(counts, (83_924, 89_230, 10_334, 58_731));
+    assert_eq!(counts, (83_921, 89_227, 10_362, 58_887));
 }
 
 // ---- Task 14b: own prices, the shop's paid price and the refusal under cost ----

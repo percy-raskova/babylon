@@ -270,6 +270,7 @@ fn public_accounts(
     budgets: BTreeMap<FinancialDomainId, Currency>,
     advances: &BTreeMap<FinancialDomainId, Currency>,
 ) -> Result<()> {
+    let paid_ahead = super::cash::support_paid(builder)?;
     for (domain, period_cap) in budgets {
         let account = domain.public_account();
         // The opening precedes any close. Put the first period's grant here
@@ -296,9 +297,19 @@ fn public_accounts(
             .map_err(|_| NationalOpeningError::Arithmetic)?;
         let reserve = super::amount(builder.policy.working_capital_periods, own)?;
         let location = domain.location;
+        let held = super::sum_amount(reserve, advance)?;
+        let ahead = paid_ahead
+            .get(&account)
+            .copied()
+            .unwrap_or_else(|| Currency::from_micro_units(0));
+        let cash = held
+            .checked_sub(ahead)
+            .ok()
+            .filter(|left| left.micro_units() >= 0)
+            .ok_or_else(|| NationalOpeningError::SupportOverBudget(location.to_string()))?;
         builder.opening.institutional_cash.push(CashAccount {
             id: AccountId::Public(account),
-            cash: super::sum_amount(reserve, advance)?,
+            cash,
         });
         builder
             .opening

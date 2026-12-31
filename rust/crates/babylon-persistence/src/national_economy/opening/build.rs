@@ -85,6 +85,8 @@ pub enum NationalOpeningError {
     MissingCash(String),
     /// A row of the side file's cash table that names no household (its name).
     UnknownCashHousehold(String),
+    /// A place's budget holds less than the support its side file says it paid before the game opens.
+    SupportOverBudget(String),
     /// A household named twice in the side file's cash table (its name).
     CashTwice(String),
     Households(HouseholdAllocationError),

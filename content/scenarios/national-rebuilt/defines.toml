@@ -838,7 +838,7 @@ units_per_basis = 1
 basis = "persons"
 good = "business_services"
 tier = "comfort"
-units_per_basis = 121
+units_per_basis = 117
 
 [[household_wants]]
 basis = "persons"
@@ -856,7 +856,7 @@ units_per_basis = 41
 basis = "persons"
 good = "food"
 tier = "comfort"
-units_per_basis = 21
+units_per_basis = 22
 
 [[household_wants]]
 basis = "persons"
@@ -880,13 +880,13 @@ units_per_basis = 9
 basis = "persons"
 good = "utility"
 tier = "comfort"
-units_per_basis = 22
+units_per_basis = 23
 
 [[household_wants]]
 basis = "persons"
 good = "business_services"
 tier = "luxury"
-units_per_basis = 122
+units_per_basis = 117
 
 [[household_wants]]
 basis = "persons"
@@ -898,31 +898,31 @@ units_per_basis = 38
 basis = "persons"
 good = "consumer_goods"
 tier = "luxury"
-units_per_basis = 41
+units_per_basis = 40
 
 [[household_wants]]
 basis = "persons"
 good = "food"
 tier = "luxury"
-units_per_basis = 13
+units_per_basis = 11
 
 [[household_wants]]
 basis = "persons"
 good = "household_services"
 tier = "luxury"
-units_per_basis = 24
+units_per_basis = 19
 
 [[household_wants]]
 basis = "persons"
 good = "housing"
 tier = "luxury"
-units_per_basis = 7
+units_per_basis = 4
 
 [[household_wants]]
 basis = "persons"
 good = "leisure"
 tier = "luxury"
-units_per_basis = 1435
+units_per_basis = 1526
 
 [[household_wants]]
 basis = "persons"
@@ -934,7 +934,7 @@ units_per_basis = 5
 basis = "persons"
 good = "utility"
 tier = "luxury"
-units_per_basis = 14
+units_per_basis = 12
 
 # Counterpart shares are game allocations, not measured class or sector shares.
 # Function order (Ord of the trades): business, capital, cars, chips, cobalt, housing,
@@ -947,8 +947,8 @@ opening_employment_bps = 9000
 persons_per_household = 3
 lives = { ages_bps = [1600, 200, 6200, 2000], births_per_million_working_age = 1104, deaths_per_million = [21, 137, 137, 2583] }
 wage_fraction_bps = 8333
-export_bps = { business_services = 1493, cars = 1281, chips = 1949, cobalt = 0, consumer_goods = 339, copper = 0, equipment = 0, food = 708, iron_ore = 1475, lithium = 0, materials = 1125, resources = 1522, steel = 561 }
-function_weights_bps = [1560, 299, 120, 19, 1, 657, 135, 12, 1922, 70, 53, 233, 3788, 1, 10, 1, 409, 685, 25]
+export_bps = { business_services = 1492, cars = 1281, chips = 1948, cobalt = 0, consumer_goods = 339, copper = 0, equipment = 0, food = 697, iron_ore = 1475, lithium = 0, materials = 1125, resources = 1507, steel = 561 }
+function_weights_bps = [1546, 299, 120, 19, 1, 657, 135, 12, 1937, 71, 53, 237, 3782, 1, 10, 1, 409, 685, 25]
 price_scale_bps = 10000
 
 [counterpart."mexico"]
@@ -957,8 +957,8 @@ opening_employment_bps = 9000
 persons_per_household = 3
 lives = { ages_bps = [2560, 320, 6220, 900], births_per_million_working_age = 1912, deaths_per_million = [60, 299, 299, 2970] }
 wage_fraction_bps = 2916
-export_bps = { business_services = 572, cars = 490, chips = 746, cobalt = 0, consumer_goods = 130, copper = 0, equipment = 0, food = 271, iron_ore = 565, lithium = 0, materials = 431, resources = 582, steel = 215 }
-function_weights_bps = [1633, 266, 117, 21, 1, 654, 162, 8, 1922, 69, 50, 228, 3764, 1, 9, 1, 390, 685, 19]
+export_bps = { business_services = 571, cars = 490, chips = 745, cobalt = 0, consumer_goods = 130, copper = 0, equipment = 0, food = 267, iron_ore = 564, lithium = 0, materials = 431, resources = 577, steel = 215 }
+function_weights_bps = [1619, 266, 117, 21, 1, 654, 162, 8, 1937, 70, 50, 232, 3757, 1, 9, 1, 391, 685, 19]
 price_scale_bps = 10000
 
 [counterpart."china"]
@@ -967,8 +967,8 @@ opening_employment_bps = 9000
 persons_per_household = 3
 lives = { ages_bps = [1600, 200, 6700, 1500], births_per_million_working_age = 777, deaths_per_million = [20, 145, 145, 3290] }
 wage_fraction_bps = 4166
-export_bps = { business_services = 41, cars = 35, chips = 53, cobalt = 0, consumer_goods = 9, copper = 0, equipment = 0, food = 19, iron_ore = 40, lithium = 0, materials = 31, resources = 42, steel = 15 }
-function_weights_bps = [1664, 242, 83, 19, 1, 652, 143, 6, 1922, 68, 49, 226, 3841, 1, 9, 1, 373, 685, 15]
+export_bps = { business_services = 41, cars = 35, chips = 53, cobalt = 0, consumer_goods = 9, copper = 0, equipment = 0, food = 19, iron_ore = 40, lithium = 0, materials = 31, resources = 41, steel = 15 }
+function_weights_bps = [1650, 242, 83, 19, 1, 652, 143, 6, 1937, 69, 49, 230, 3835, 1, 9, 1, 373, 685, 15]
 price_scale_bps = 10000
 
 [counterpart."russia"]
@@ -977,8 +977,8 @@ opening_employment_bps = 9000
 persons_per_household = 3
 lives = { ages_bps = [1813, 227, 6160, 1800], births_per_million_working_age = 1049, deaths_per_million = [18, 372, 372, 3962] }
 wage_fraction_bps = 4583
-export_bps = { business_services = 267, cars = 229, chips = 349, cobalt = 0, consumer_goods = 61, copper = 0, equipment = 0, food = 127, iron_ore = 264, lithium = 0, materials = 201, resources = 272, steel = 100 }
-function_weights_bps = [1654, 260, 81, 19, 1, 653, 137, 6, 1922, 69, 50, 230, 3818, 1, 9, 1, 388, 685, 16]
+export_bps = { business_services = 267, cars = 229, chips = 348, cobalt = 0, consumer_goods = 61, copper = 0, equipment = 0, food = 125, iron_ore = 264, lithium = 0, materials = 201, resources = 270, steel = 100 }
+function_weights_bps = [1639, 260, 81, 19, 1, 653, 137, 6, 1937, 70, 51, 234, 3812, 1, 9, 1, 388, 685, 16]
 price_scale_bps = 10000
 
 [counterpart."india"]
@@ -988,7 +988,7 @@ persons_per_household = 3
 lives = { ages_bps = [2560, 320, 6420, 700], births_per_million_working_age = 1915, deaths_per_million = [134, 285, 285, 4004] }
 wage_fraction_bps = 2083
 export_bps = { business_services = 19, cars = 16, chips = 25, cobalt = 0, consumer_goods = 4, copper = 0, equipment = 0, food = 9, iron_ore = 19, lithium = 0, materials = 14, resources = 19, steel = 7 }
-function_weights_bps = [1666, 242, 83, 19, 1, 652, 138, 6, 1922, 68, 49, 226, 3844, 1, 9, 1, 373, 685, 15]
+function_weights_bps = [1652, 242, 83, 19, 1, 652, 138, 6, 1937, 69, 49, 230, 3838, 1, 9, 1, 373, 685, 15]
 price_scale_bps = 10000
 
 [counterpart."japan"]
@@ -997,8 +997,8 @@ opening_employment_bps = 9000
 persons_per_household = 3
 lives = { ages_bps = [1173, 147, 5680, 3000], births_per_million_working_age = 772, deaths_per_million = [7, 89, 89, 3234] }
 wage_fraction_bps = 9166
-export_bps = { business_services = 555, cars = 476, chips = 724, cobalt = 0, consumer_goods = 126, copper = 0, equipment = 0, food = 263, iron_ore = 548, lithium = 0, materials = 418, resources = 565, steel = 209 }
-function_weights_bps = [1626, 267, 96, 20, 1, 654, 136, 7, 1922, 69, 50, 224, 3836, 1, 9, 1, 379, 685, 17]
+export_bps = { business_services = 554, cars = 476, chips = 724, cobalt = 0, consumer_goods = 126, copper = 0, equipment = 0, food = 259, iron_ore = 548, lithium = 0, materials = 418, resources = 560, steel = 209 }
+function_weights_bps = [1611, 268, 96, 20, 1, 654, 136, 7, 1937, 70, 51, 227, 3829, 1, 9, 1, 380, 685, 17]
 price_scale_bps = 10000
 
 [counterpart."european_union"]
@@ -1007,8 +1007,8 @@ opening_employment_bps = 9000
 persons_per_household = 3
 lives = { ages_bps = [1522, 190, 6029, 2259], births_per_million_working_age = 1008, deaths_per_million = [15, 132, 132, 3275] }
 wage_fraction_bps = 9166
-export_bps = { business_services = 188, cars = 161, chips = 246, cobalt = 0, consumer_goods = 43, copper = 0, equipment = 0, food = 89, iron_ore = 186, lithium = 0, materials = 142, resources = 192, steel = 71 }
-function_weights_bps = [1653, 247, 87, 19, 1, 652, 143, 6, 1922, 69, 49, 225, 3842, 1, 9, 1, 373, 685, 16]
+export_bps = { business_services = 188, cars = 161, chips = 245, cobalt = 0, consumer_goods = 43, copper = 0, equipment = 0, food = 88, iron_ore = 186, lithium = 0, materials = 142, resources = 190, steel = 71 }
+function_weights_bps = [1638, 247, 87, 19, 1, 652, 142, 6, 1937, 70, 50, 229, 3836, 1, 9, 1, 374, 685, 16]
 price_scale_bps = 10000
 
 [counterpart."remaining_europe"]
@@ -1017,8 +1017,8 @@ opening_employment_bps = 9000
 persons_per_household = 3
 lives = { ages_bps = [1691, 211, 6131, 1967], births_per_million_working_age = 1058, deaths_per_million = [21, 212, 212, 3652] }
 wage_fraction_bps = 5833
-export_bps = { business_services = 335, cars = 287, chips = 437, cobalt = 0, consumer_goods = 76, copper = 0, equipment = 0, food = 159, iron_ore = 331, lithium = 0, materials = 252, resources = 341, steel = 126 }
-function_weights_bps = [1648, 259, 84, 19, 1, 653, 142, 6, 1922, 69, 51, 229, 3820, 1, 9, 1, 385, 685, 16]
+export_bps = { business_services = 334, cars = 287, chips = 437, cobalt = 0, consumer_goods = 76, copper = 0, equipment = 0, food = 156, iron_ore = 330, lithium = 0, materials = 252, resources = 338, steel = 126 }
+function_weights_bps = [1634, 259, 84, 19, 1, 653, 142, 6, 1937, 70, 51, 233, 3814, 1, 9, 1, 385, 685, 16]
 price_scale_bps = 10000
 
 [counterpart."latin_america_caribbean"]
@@ -1028,7 +1028,7 @@ persons_per_household = 3
 lives = { ages_bps = [2301, 288, 6378, 1033], births_per_million_working_age = 1654, deaths_per_million = [74, 249, 249, 3225] }
 wage_fraction_bps = 2916
 export_bps = { business_services = 70, cars = 60, chips = 91, cobalt = 0, consumer_goods = 16, copper = 0, equipment = 0, food = 33, iron_ore = 69, lithium = 0, materials = 53, resources = 71, steel = 26 }
-function_weights_bps = [1664, 245, 82, 19, 1, 652, 140, 7, 1922, 69, 49, 226, 3837, 1, 9, 1, 375, 685, 16]
+function_weights_bps = [1650, 246, 82, 19, 1, 652, 139, 7, 1937, 69, 50, 230, 3830, 1, 9, 1, 376, 685, 16]
 price_scale_bps = 10000
 
 [counterpart."west_asia_north_africa"]
@@ -1037,8 +1037,8 @@ opening_employment_bps = 9000
 persons_per_household = 3
 lives = { ages_bps = [3028, 379, 5950, 643], births_per_million_working_age = 2473, deaths_per_million = [128, 206, 206, 3351] }
 wage_fraction_bps = 3333
-export_bps = { business_services = 50, cars = 43, chips = 65, cobalt = 0, consumer_goods = 11, copper = 0, equipment = 0, food = 24, iron_ore = 49, lithium = 0, materials = 38, resources = 51, steel = 19 }
-function_weights_bps = [1665, 244, 83, 19, 1, 652, 137, 6, 1922, 69, 49, 226, 3840, 1, 9, 1, 375, 685, 16]
+export_bps = { business_services = 50, cars = 43, chips = 65, cobalt = 0, consumer_goods = 11, copper = 0, equipment = 0, food = 23, iron_ore = 49, lithium = 0, materials = 38, resources = 51, steel = 19 }
+function_weights_bps = [1650, 244, 83, 19, 1, 652, 137, 6, 1937, 70, 50, 230, 3834, 1, 9, 1, 375, 685, 16]
 price_scale_bps = 10000
 
 [counterpart."sub_saharan_africa"]
@@ -1047,8 +1047,8 @@ opening_employment_bps = 9000
 persons_per_household = 3
 lives = { ages_bps = [4314, 539, 4827, 320], births_per_million_working_age = 5229, deaths_per_million = [432, 559, 559, 4174] }
 wage_fraction_bps = 1666
-export_bps = { business_services = 20, cars = 17, chips = 27, cobalt = 0, consumer_goods = 5, copper = 0, equipment = 0, food = 10, iron_ore = 20, lithium = 0, materials = 15, resources = 21, steel = 8 }
-function_weights_bps = [1667, 242, 83, 19, 1, 652, 137, 6, 1922, 69, 49, 226, 3843, 1, 9, 1, 373, 685, 15]
+export_bps = { business_services = 20, cars = 17, chips = 27, cobalt = 0, consumer_goods = 5, copper = 0, equipment = 0, food = 9, iron_ore = 20, lithium = 0, materials = 15, resources = 21, steel = 8 }
+function_weights_bps = [1652, 242, 83, 19, 1, 652, 137, 6, 1937, 69, 50, 230, 3837, 1, 9, 1, 374, 685, 15]
 price_scale_bps = 10000
 
 [counterpart."remaining_asia_pacific"]
@@ -1057,8 +1057,8 @@ opening_employment_bps = 9000
 persons_per_household = 3
 lives = { ages_bps = [2832, 354, 6010, 804], births_per_million_working_age = 2329, deaths_per_million = [165, 286, 286, 3656] }
 wage_fraction_bps = 3750
-export_bps = { business_services = 58, cars = 50, chips = 76, cobalt = 0, consumer_goods = 13, copper = 0, equipment = 0, food = 28, iron_ore = 57, lithium = 0, materials = 44, resources = 59, steel = 22 }
-function_weights_bps = [1663, 242, 84, 20, 1, 652, 142, 6, 1922, 69, 49, 226, 3839, 1, 9, 1, 373, 685, 16]
+export_bps = { business_services = 58, cars = 50, chips = 76, cobalt = 0, consumer_goods = 13, copper = 0, equipment = 0, food = 27, iron_ore = 57, lithium = 0, materials = 44, resources = 59, steel = 22 }
+function_weights_bps = [1649, 243, 84, 20, 1, 652, 142, 6, 1937, 69, 49, 230, 3833, 1, 9, 1, 373, 685, 16]
 price_scale_bps = 10000
 
 # A dependency opens with the persons its source counts. Nobody has counted residents in the
@@ -1070,7 +1070,7 @@ persons_per_household = 3
 lives = { ages_bps = [1295, 162, 6142, 2401], births_per_million_working_age = 823, deaths_per_million = [27, 213, 213, 2633] }
 wage_fraction_bps = 10000
 export_bps = { business_services = 0, cars = 0, chips = 0, cobalt = 0, consumer_goods = 0, copper = 0, equipment = 0, food = 0, iron_ore = 0, lithium = 0, materials = 0, resources = 0, steel = 0 }
-function_weights_bps = [1667, 240, 83, 18, 1, 652, 137, 6, 1922, 69, 49, 226, 3847, 1, 9, 1, 372, 685, 15]
+function_weights_bps = [1653, 240, 83, 19, 1, 652, 137, 6, 1937, 70, 49, 229, 3841, 1, 9, 1, 372, 685, 15]
 price_scale_bps = 10000
 
 # Designed terms captured in existing NationalGamePolicy artifact.
@@ -1304,68 +1304,73 @@ evidence_class = "Designed"
 
 # Luxury scales: an account whose money passes its three tiers buys its luxuries again (call 20).
 [luxury_scale.by_account]
-"02013:no-earner-owner" = 14312
-"02016:earning-owner" = 10741
-"02016:no-earner-owner" = 28317
-"02068:no-earner-owner" = 24425
-"02185:earning-owner" = 20299
-"02185:no-earner-owner" = 18749
-"02230:no-earner-owner" = 12082
-"02282:no-earner-owner" = 17219
-"06037:no-earner-owner" = 10307
-"06059:no-earner-owner" = 14199
-"06073:no-earner-owner" = 12814
-"06075:earning-better-paid-forty" = 11816
-"06075:earning-owner" = 37510
-"06075:no-earner-owner" = 45532
-"06085:earning-owner" = 20972
-"06085:no-earner-owner" = 25311
-"08031:earning-owner" = 11507
-"08031:no-earner-owner" = 16277
-"09110:no-earner-owner" = 12156
-"09190:earning-owner" = 11956
-"09190:no-earner-owner" = 12272
-"10003:no-earner-owner" = 11394
-"11001:earning-owner" = 22401
-"11001:no-earner-owner" = 23764
-"12011:no-earner-owner" = 12334
-"12086:no-earner-owner" = 14206
-"13121:earning-owner" = 23305
-"13121:no-earner-owner" = 29040
-"17031:earning-owner" = 13512
-"17031:no-earner-owner" = 13814
-"20091:no-earner-owner" = 11337
-"23005:no-earner-owner" = 10313
-"24031:earning-owner" = 10388
-"25007:no-earner-owner" = 17239
-"25017:earning-owner" = 11529
-"25017:no-earner-owner" = 11066
-"25019:no-earner-owner" = 17626
-"25025:earning-owner" = 25276
-"25025:no-earner-owner" = 29638
-"27053:earning-owner" = 10573
-"29189:no-earner-owner" = 10447
-"30111:no-earner-owner" = 11149
-"33011:no-earner-owner" = 12293
-"36061:earning-better-paid-forty" = 13172
-"36061:earning-owner" = 47867
-"36061:no-earner-owner" = 83961
-"37119:earning-owner" = 10974
-"37119:no-earner-owner" = 14062
-"37183:no-earner-owner" = 11691
-"39061:earning-owner" = 10178
-"39061:no-earner-owner" = 10421
-"42101:earning-owner" = 10964
-"48085:no-earner-owner" = 14608
-"48113:earning-owner" = 14520
-"48113:no-earner-owner" = 20004
-"48201:earning-owner" = 15663
-"48201:no-earner-owner" = 13429
-"48453:earning-owner" = 14934
-"48453:no-earner-owner" = 14733
-"49035:no-earner-owner" = 10511
-"51013:earning-owner" = 17613
-"51013:no-earner-owner" = 13024
-"51059:earning-owner" = 12942
-"53033:earning-owner" = 25032
-"53033:no-earner-owner" = 26405
+"02013:earning-owner" = 10444
+"02013:no-earner-owner" = 22033
+"02016:earning-owner" = 12740
+"02016:no-earner-owner" = 45837
+"02068:earning-owner" = 12648
+"02068:no-earner-owner" = 19266
+"02100:no-earner-owner" = 10525
+"02185:earning-owner" = 25020
+"02185:no-earner-owner" = 28036
+"02282:no-earner-owner" = 12570
+"06037:no-earner-owner" = 12161
+"06059:no-earner-owner" = 14033
+"06073:no-earner-owner" = 11849
+"06075:earning-better-paid-forty" = 14431
+"06075:earning-owner" = 38367
+"06075:no-earner-owner" = 60537
+"06085:earning-owner" = 22432
+"06085:no-earner-owner" = 24433
+"08031:earning-owner" = 11987
+"08031:no-earner-owner" = 16175
+"09110:earning-owner" = 10858
+"09110:no-earner-owner" = 12024
+"09190:earning-owner" = 11796
+"09190:no-earner-owner" = 15318
+"10003:no-earner-owner" = 10584
+"11001:earning-owner" = 27878
+"11001:no-earner-owner" = 28946
+"12011:no-earner-owner" = 12197
+"12086:no-earner-owner" = 14066
+"13121:earning-owner" = 21364
+"13121:no-earner-owner" = 30980
+"17031:earning-owner" = 11635
+"17031:no-earner-owner" = 13676
+"24031:earning-owner" = 10245
+"24031:no-earner-owner" = 10166
+"25007:no-earner-owner" = 23912
+"25017:earning-owner" = 12061
+"25017:no-earner-owner" = 13970
+"25019:no-earner-owner" = 26614
+"25025:earning-owner" = 31697
+"25025:no-earner-owner" = 38974
+"27053:no-earner-owner" = 10942
+"33011:no-earner-owner" = 11062
+"34003:earning-owner" = 10440
+"34003:no-earner-owner" = 10085
+"36061:earning-better-paid-forty" = 13700
+"36061:earning-owner" = 61354
+"36061:no-earner-owner" = 90317
+"37119:no-earner-owner" = 12694
+"37183:no-earner-owner" = 11299
+"41051:no-earner-owner" = 10227
+"42101:no-earner-owner" = 10583
+"47037:no-earner-owner" = 10123
+"48085:no-earner-owner" = 14457
+"48113:earning-owner" = 14305
+"48113:no-earner-owner" = 17746
+"48201:earning-owner" = 13217
+"48201:no-earner-owner" = 13635
+"48453:earning-owner" = 13465
+"48453:no-earner-owner" = 16471
+"49035:no-earner-owner" = 11059
+"50007:no-earner-owner" = 11230
+"51013:earning-owner" = 16803
+"51013:no-earner-owner" = 16942
+"51059:earning-owner" = 12688
+"51059:no-earner-owner" = 14711
+"53033:earning-owner" = 26627
+"53033:no-earner-owner" = 33599
+"53055:no-earner-owner" = 13049
+"53073:no-earner-owner" = 10525

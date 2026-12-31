@@ -18,6 +18,7 @@ fn steady() -> Showing {
         met: Part::NONE,
         without: 0,
         won: 0,
+        joined_at_home: 0,
         provided_for: 0,
         kept: 0,
         kept_each: 0,
@@ -203,6 +204,28 @@ fn going_without_strands_those_with_nothing_first_and_whoever_the_movement_keeps
     showing.without = 5_000;
     let leaning = all(&showing, &mut GroupMemory::default());
     assert_eq!((leaning.stranded, leaning.revolutionary), (960, 40));
+}
+
+/// Homes where nobody is paid join where they live, and those of them with nothing to lose come over like people met at
+/// work (ADR190).
+#[test]
+fn those_who_joined_where_they_live_come_over_beside_those_met_at_work() {
+    let showing = |won, joined_at_home, kept| Showing {
+        won,
+        joined_at_home,
+        kept,
+        proven: true,
+        ..steady()
+    };
+    let over = |showing: &Showing| {
+        let leaning = super::lean(showing, &mut GroupMemory::default());
+        leaning.nothing_to_lose.revolutionary
+    };
+    assert_eq!(over(&showing(40, 60, 0)), 100);
+    // The program carried 100 of the group's people, 40 of them with nothing to lose: they may be among those who joined.
+    assert_eq!(over(&showing(0, 60, 100)), 60);
+    // No more than the 400 who have nothing to lose.
+    assert_eq!(over(&showing(300, 600, 0)), 400);
 }
 
 #[test]

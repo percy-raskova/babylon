@@ -108,6 +108,7 @@ impl Joined {
                 slices: &facts,
                 strike_pay: &[],
                 walked_out: &[],
+                care: &[],
             },
         );
         practice_contract::validate_organizer_pair(&self.config, &closed.state)

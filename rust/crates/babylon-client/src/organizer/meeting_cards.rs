@@ -226,11 +226,19 @@ fn people(view: &OrganizerView, notice: &OrganizerMeetingNotice) -> Vec<Sheet> {
             if let Some(more) = membership::brought(row) {
                 lines.push((Glyph::People, more));
             }
-            let place = super::organize_sites::workplace_name(view, membership::workplace(row));
-            let trade = place
-                .split_once(": ")
-                .map_or(place.as_str(), |(_, rest)| rest);
-            lines.push((Glyph::Factory, format!("Works at {trade}.")));
+            let workplace = membership::workplace(row);
+            if membership::lives_there(workplace) {
+                lines.push((
+                    Glyph::House,
+                    "Nobody here is paid. Joined through our care.".into(),
+                ));
+            } else {
+                let place = super::organize_sites::workplace_name(view, workplace);
+                let trade = place
+                    .split_once(": ")
+                    .map_or(place.as_str(), |(_, rest)| rest);
+                lines.push((Glyph::Factory, format!("Works at {trade}.")));
+            }
             lines.push((
                 Glyph::Flag,
                 format!("With us since period {}.", row.joined_period),

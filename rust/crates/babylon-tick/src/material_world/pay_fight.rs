@@ -6,12 +6,13 @@
 
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
-    AccountId, CircuitAccounting, FinalDemandPrincipalId, FundPaymentOrder, FundPaymentReceipt,
-    GaveWay, HouseholdDecision, IncomeReceipt, LaborCompensation, MaterialCatalog,
-    MaterialCircuitState, MaterialCircuitTransition, MemberDues, MemberLaborUseReceipt,
-    MemberShare, MonetaryCircuit, OffTheJobOrder, OffTheJobReceipt, OrderReceipt,
-    OrganizationAccountId, OrganizationPaymentOrder, PayFightAsked, PayFightBook, PayFightReading,
-    PayFightWeighings, PeriodOrders, RateOrder, Refused, ShareDuesOrder, SiteId, StaffingMemberId,
+    AccountId, CircuitAccounting, CommonHarvestReceipt, FinalDemandPrincipalId, FundPaymentOrder,
+    FundPaymentReceipt, GaveWay, GoodId, HouseholdDecision, HouseholdServiceReceipt, IncomeReceipt,
+    LaborCompensation, MarketMoment, MaterialCatalog, MaterialCircuitState,
+    MaterialCircuitTransition, MemberDues, MemberLaborUseReceipt, MemberShare, MonetaryCircuit,
+    OffTheJobOrder, OffTheJobReceipt, OrderReceipt, OrganizationAccountId,
+    OrganizationPaymentOrder, PayFightAsked, PayFightBook, PayFightReading, PayFightWeighings,
+    PeriodOrders, RateOrder, Refused, ShareDuesOrder, SiteId, StaffingMemberId,
     StaffingMemberReceipt, StockCover, StrikeCall, StrikeFund, UnitId, WageShareOrder,
     WageShareReceipt, WithheldHoursOrder, WithheldOrder, WithheldReceipt,
 };
@@ -141,10 +142,23 @@ pub(super) struct PayFightReceipts {
     pub(super) share_pay: Vec<SharePay>,
     /// Each household group's workers at each workplace as the next period opens.
     pub(super) workers: Vec<GroupWorkers>,
+    /// What each household group needed of each service and went without, what the programs of the members gave them, and
+    /// the price of each service at each provider.
+    pub(super) services: Vec<HouseholdServiceReceipt>,
+    pub(super) harvests: Vec<CommonHarvestReceipt>,
+    pub(super) service_prices: Vec<ServicePrice>,
     /// The wear of each workplace's machines in the period.
     wear: Vec<(SiteId, Currency)>,
     /// What each maker sold from goods made before the period, against what it meant to make in it.
     sold_from_stock: Vec<(SiteId, StockCover)>,
+}
+
+/// What one paid provider asked for a unit of a service in the period.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct ServicePrice {
+    pub(super) good_id: GoodId,
+    pub(super) unit_id: UnitId,
+    pub(super) price: Currency,
 }
 
 /// The pay of one member share's own hours in a closed period, net of the wage tax to come, as the close took its
@@ -247,6 +261,18 @@ impl PayFightReceipts {
                 .staffing_members
                 .iter()
                 .map(GroupWorkers::of)
+                .collect(),
+            services: transition.household_services.clone(),
+            harvests: babylon_material_circuit::common_harvests_of(&transition.orders),
+            service_prices: transition
+                .market_clearings
+                .iter()
+                .filter(|row| row.moment == MarketMoment::LocalService)
+                .map(|row| ServicePrice {
+                    good_id: row.good_id,
+                    unit_id: row.unit_id,
+                    price: row.quote_price,
+                })
                 .collect(),
             income: transition
                 .income
@@ -467,6 +493,10 @@ pub(super) fn member_shares(
     let shares = book.roster.shares().ok_or(MaterialWorldError::Arithmetic)?;
     let mut out = Vec::with_capacity(shares.len());
     for ((household, site, unit), households) in shares {
+        // Homes where nobody is paid have no hours to withhold and owe no dues (ADR190).
+        if site == [0; 32] {
+            continue;
+        }
         let off = book
             .roster
             .slices_of(household, site, unit)

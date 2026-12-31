@@ -113,6 +113,7 @@ fn comforts(home: &str, period: u64, bought: i128) -> HouseholdTierReceipt {
 /// A proven movement with one household of each home on its roster, no repression, paying `provision` to each.
 fn movement(provision: u128, concessions: Vec<Concession>) -> Movement {
     Movement {
+        at_home: BTreeMap::new(),
         members: HOMES.iter().map(|home| (principal(home), 1)).collect(),
         came_through: true,
         talked_with: BTreeMap::new(),
@@ -566,6 +567,36 @@ fn a_proven_movement_wins_those_it_meets_whom_the_transfer_misses() {
     movement.came_through = false;
     let [won, _] = led(&movement, &mut ClassHoursRegister::default());
     assert_eq!(won.nothing_to_lose.revolutionary, 0);
+}
+
+/// A quarter of a group's homes joined where they live: a quarter of its people came over, once the movement has proven
+/// itself, and they are counted where no member met anybody at work (ADR190).
+#[test]
+fn a_proven_movement_wins_the_people_of_the_homes_that_joined_where_they_live() {
+    let homes = BTreeMap::from([(
+        principal("home-won"),
+        HomeStanding {
+            households: 8,
+            ..HomeStanding::default()
+        },
+    )]);
+    let over = |came_through| {
+        let mut movement = movement(0, vec![]);
+        movement.came_through = came_through;
+        movement.at_home = BTreeMap::from([(principal("home-won"), 2)]);
+        let mut fixture = Fixture::new();
+        let stakes = stakes(&fixture);
+        let labor = [paid_at("home-won", won_site(), 6, 40)];
+        let effects = fixture.orient(OrientationReceipts {
+            homes: &homes,
+            ..receipts(&stakes, &labor, &[], Some(&movement))
+        });
+        effects.leanings()[&fixture.node("home-won")]
+            .nothing_to_lose
+            .revolutionary
+    };
+    // Two and a half of its ten people, to the nearest one.
+    assert_eq!((over(true), over(false)), (3, 0));
 }
 
 #[test]

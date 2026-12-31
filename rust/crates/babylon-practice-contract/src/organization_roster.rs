@@ -203,6 +203,9 @@ impl OffTheJob {
 /// and that joined as a member of their own (ADR348 R1).
 ///
 /// Designed (ADR348, Amendment AO): each household of a slice is one worker at the workplace.
+///
+/// Homes where nobody is paid join where they live, through a program of the members (ADR190): such a slice names no
+/// workplace and no unit, both are zero.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MemberSlice {
@@ -220,12 +223,29 @@ pub struct MemberSlice {
 }
 
 impl MemberSlice {
-    /// Whether the slice names a workplace and a unit and holds a household, and one alone where it came out of another
+    /// `households` homes where nobody is paid, invited in `invited_period` where they live.
+    #[must_use]
+    pub const fn at_home(households: u64, invited_period: u64) -> Self {
+        Self {
+            site_id: [0; 32],
+            unit_id: [0; 32],
+            households,
+            invited_period,
+            apart: None,
+        }
+    }
+
+    /// Whether these homes joined where they live and stand at no workplace.
+    #[must_use]
+    pub fn is_at_home(&self) -> bool {
+        self.site_id == [0; 32] && self.unit_id == [0; 32]
+    }
+
+    /// Whether the slice names a workplace and a unit, or neither, and holds a household, and one alone where it came out of another
     /// slice.
     #[must_use]
     pub fn is_well_formed(&self) -> bool {
-        self.site_id != [0; 32]
-            && self.unit_id != [0; 32]
+        (self.site_id == [0; 32]) == (self.unit_id == [0; 32])
             && self.households > 0
             && self
                 .apart
@@ -330,7 +350,8 @@ impl OrganizationMember {
     /// membership and the return to work, even while organizing full time or looking for work.
     #[must_use]
     pub fn working_slice(&self) -> Option<MemberSlice> {
-        self.slice.filter(|_| self.off_the_job.is_none())
+        self.slice
+            .filter(|slice| self.off_the_job.is_none() && !slice.is_at_home())
     }
 
     /// The households this member counts: a slice's own; `None` for a whole group, whose count
@@ -686,6 +707,31 @@ impl OrganizationRoster {
                 .filter(|member| member.role == MemberRole::Cadre && teaches(member.id))
                 .count(),
         )
+    }
+
+    /// A roster on which each slice of `leaving` counts that many households fewer. A slice keeps at least one: one
+    /// that goes whole leaves by its own decision.
+    ///
+    /// # Errors
+    ///
+    /// `UnknownMember` when no slice has the id, or it would keep no household; then the constructor's refusals.
+    pub fn with_fewer(
+        &self,
+        leaving: &BTreeMap<OrganizationMemberId, u64>,
+    ) -> Result<Self, OrganizationRosterError> {
+        if leaving.is_empty() {
+            return Ok(self.clone());
+        }
+        let mut members = self.members.clone();
+        for (id, households) in leaving {
+            let slice = members
+                .get_mut(id)
+                .and_then(|member| member.slice.as_mut())
+                .filter(|slice| slice.households > *households)
+                .ok_or(OrganizationRosterError::UnknownMember)?;
+            slice.households -= households;
+        }
+        Self::new(self.organization, self.hours_cap, members)
     }
 
     /// A roster on which the supporter `id` begins its year of work toward cadre in `period`, and who learns: the member

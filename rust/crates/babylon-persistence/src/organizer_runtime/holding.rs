@@ -13,7 +13,8 @@ use babylon_graph::substrate::GraphSubstrate;
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::{
-    AccountId, AidOutcome, FinalDemandPrincipalId, HouseholdConsumptionReceipt, WithheldReceipt,
+    AccountId, AidOutcome, FinalDemandPrincipalId, GoodId, HouseholdConsumptionReceipt, UnitId,
+    WithheldReceipt,
 };
 use babylon_practice_contract::{OrganizerConfig, StateForces};
 use babylon_tick::class_orientation::{self, Movement};
@@ -84,6 +85,11 @@ pub struct HoldingPage {
     /// closed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub food: Option<HoldingCount>,
+    /// The person-days of care people of the county got from the order's providers, against those the members' program
+    /// gave. It belongs to who keeps people alive, and is shown beside the food without settling anything yet. Absent
+    /// where the members have no program.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub care: Option<HoldingCount>,
     /// Who gets paid, in micros: the taxes taken from people of the county and the rent they paid, against the
     /// dues members paid and the rent strikers kept back. Absent before a period has closed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -110,6 +116,8 @@ pub(super) struct HoldingReceipts {
     /// person-days.
     eaten: u64,
     brought: u64,
+    /// The care they got from paid providers and from the members' program, in person-days. None where there is none.
+    care: Option<(u64, u64)>,
     /// The taxes collected from people of the county, in micros.
     taxes: i128,
     withheld: Vec<WithheldReceipt>,
@@ -189,10 +197,35 @@ impl HoldingReceipts {
         Some(Self {
             eaten,
             brought,
+            care: care(config, receipts, &people),
             taxes,
             withheld: receipts.withheld.clone(),
         })
     }
+}
+
+/// The care that `people` got in the period from the paid providers and from the members' program. None where the campaign
+/// has no care program, or a sum does not fit.
+fn care(
+    config: &OrganizerConfig,
+    receipts: &MaterialTickReceipts,
+    people: &BTreeSet<FinalDemandPrincipalId>,
+) -> Option<(u64, u64)> {
+    let care = config.organization?.care?;
+    let is_care = |good: GoodId, unit: UnitId| {
+        (good.as_bytes(), unit.as_bytes()) == (care.good_id, care.unit_id)
+    };
+    let paid = receipts
+        .household_services
+        .iter()
+        .filter(|row| people.contains(&row.principal_id) && is_care(row.good_id, row.unit_id))
+        .try_fold(0_u64, |sum, row| sum.checked_add(row.satisfied_quantity))?;
+    let given = receipts
+        .common_harvests
+        .iter()
+        .filter(|row| people.contains(&row.household) && is_care(row.good_id, row.unit_id))
+        .try_fold(0_u64, |sum, row| sum.checked_add(row.quantity))?;
+    Some((paid, given))
 }
 
 /// The rent landlords of `county` collected in the period and the rent strikers kept back, in micros.
@@ -326,6 +359,13 @@ pub(super) fn read(
         },
         all_hours: (most > 0).then_some(movement.organization_hours),
         food,
+        care: closed
+            .filter(|_| period > 0)
+            .and_then(|closed| closed.care)
+            .map(|(order, movement)| HoldingCount {
+                order: order.into(),
+                movement: movement.into(),
+            }),
         money,
     }))
 }
@@ -346,6 +386,7 @@ mod tests {
             hours,
             all_hours: None,
             food,
+            care: None,
             // The third count never settles the place.
             money: Some(count(0, 1)),
         };

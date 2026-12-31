@@ -114,6 +114,8 @@ pub struct Showing {
     pub without: u64,
     /// Those who came over to the movement because it met them and they had nothing to lose.
     pub won: u64,
+    /// Those of homes where nobody is paid which joined the movement where they live, once it has proven itself.
+    pub joined_at_home: u64,
     /// Those whom the movement gives at least what they give up.
     pub provided_for: u64,
     /// Those whom its programs gave all they were short of this period. A program proves the movement to them, and to
@@ -293,7 +295,8 @@ fn weigh(showing: &Showing, memory: &mut GroupMemory) -> GroupLeaning {
     };
     let provided_for = showing.provided_for.max(kept_holding).min(steady);
     // Whom members met at work and whom a program kept may be the same people: the fewest it can be.
-    let won = showing.won.max(kept_with_nothing).min(nothing);
+    let came_over = showing.won.saturating_add(showing.joined_at_home);
+    let won = came_over.max(kept_with_nothing).min(nothing);
     let mut leaning = GroupLeaning {
         holding: Leaning {
             liberal: steady - provided_for,

@@ -211,6 +211,7 @@ impl Game {
                 slices: &facts,
                 strike_pay: &[],
                 walked_out: &self.walked_out,
+                care: &[],
             },
             &OrganizationDetentions {
                 in_force: &held,

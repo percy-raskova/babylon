@@ -4,7 +4,7 @@ topics = ["graph", "solidarity", "organizing"]
 status = "accepted"
 decided_by = "claude: the second kind of proof in the plan for the social side; the Director rules on how long it lasts"
 issue = "PER-210"
-open = ["how long a program's proof lasts", "whether what members give a turn changes"]
+open = []
 readings = []
 changes = []
 sets = ["national-rebuilt pace.care_hours_per_household = 20"]
@@ -39,8 +39,8 @@ R6. The hours of this program are one number of the game's tuned numbers. No rul
 
 ## Open
 
-How long the proof lasts is a year here, like the memory of whom members met. It is played at other lengths and brought to
-the Director.
+Nothing. The proof lasts a year (R261231-a-care-programs-proof-lasts-a-year). What members give a turn is ruled in
+R261231-a-member-household-gives-up-to-three-hours.
 
 ## Not chosen
 

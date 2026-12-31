@@ -43,6 +43,12 @@ pub struct MeetingDone {
     /// The invitations it sent out at workplaces, in workplace order: each household answers in the next period.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub invited: Vec<InvitedThere>,
+    /// The homes it asked through the members' care program (ADR190): those where nobody is paid, and those it carried
+    /// whose worker it asked at their workplace.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub asked_at_home: u64,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub asked_for_care: u64,
     /// The households invited a period earlier that said no.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub declined: u64,
@@ -67,7 +73,8 @@ fn households(slice: Option<MemberSlice>) -> u64 {
 /// members both reached people there, so the members' own contacts are taken from the sum.
 fn invited(receipt: &OrganizerMeetingReceipt) -> Option<Vec<InvitedThere>> {
     let mut all: BTreeMap<_, u64> = BTreeMap::new();
-    for slice in receipt.invitations.iter().filter_map(|row| row.slice) {
+    let met = receipt.invitations.iter().filter(|row| row.care.is_none());
+    for slice in met.filter_map(|row| row.slice) {
         let sum = all.entry((slice.site_id, slice.unit_id)).or_default();
         *sum = sum.checked_add(slice.households)?;
     }
@@ -96,6 +103,13 @@ fn of(receipt: &OrganizerMeetingReceipt) -> Option<MeetingDone> {
         .iter()
         .filter(|row| row.decision == MembershipDecision::Decline)
         .try_fold(0_u64, |sum, row| sum.checked_add(households(row.slice)))?;
+    let asked = |at_home: bool| {
+        let through_care = receipt.invitations.iter().filter(|row| row.care.is_some());
+        through_care
+            .filter_map(|row| row.slice)
+            .filter(|slice| slice.is_at_home() == at_home)
+            .try_fold(0_u64, |sum, slice| sum.checked_add(slice.households))
+    };
     let held = receipt
         .detentions
         .iter()
@@ -112,6 +126,8 @@ fn of(receipt: &OrganizerMeetingReceipt) -> Option<MeetingDone> {
     Some(MeetingDone {
         period: receipt.period,
         invited: invited(receipt)?,
+        asked_at_home: asked(true)?,
+        asked_for_care: asked(false)?,
         declined,
         held,
     })
@@ -196,6 +212,7 @@ mod tests {
                 reached_by: [9; 32],
                 invitation_event: EventId([8; 32]),
                 slice: Some(slice(households)),
+                care: None,
             })
             .to_vec();
         meeting.member_contacts = vec![contacts(3, false)];
@@ -226,6 +243,7 @@ mod tests {
             would_bring_micros: 0,
             hour_micros: 0,
             hours_given: 0,
+            let_down: 0,
             household: [3; 32],
             slice,
             decision,

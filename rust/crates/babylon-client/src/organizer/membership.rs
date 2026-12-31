@@ -8,7 +8,8 @@ use super::strike_sites;
 use crate::human_numbers;
 use babylon_persistence::runtime_session::{OrganizationLocal, OrganizerView};
 use babylon_practice_contract::{
-    OrganizationMemberId, OrganizerMeetingNotice, OrganizerSliceNotice, OrganizerStrikeTerms,
+    OrganizationMemberId, OrganizerLeaverNotice, OrganizerMeetingNotice, OrganizerSliceNotice,
+    OrganizerStrikeTerms,
 };
 use std::fmt::Write as _;
 
@@ -22,11 +23,38 @@ fn plural(count: u128, one: &str, many: &str) -> String {
 
 /// The households the notice's slices hold, summed.
 pub(super) fn slice_households(notice: &OrganizerMeetingNotice) -> u128 {
-    notice
-        .slices
-        .iter()
+    households_of(notice, false)
+}
+
+/// The homes where nobody is paid that joined through our care program.
+fn homes(notice: &OrganizerMeetingNotice) -> u128 {
+    households_of(notice, true)
+}
+
+fn households_of(notice: &OrganizerMeetingNotice, at_home: bool) -> u128 {
+    let rows = notice.slices.iter();
+    rows.filter(|row| lives_there(workplace(row)) == at_home)
         .map(|row| u128::from(row.households))
         .sum()
+}
+
+/// Where a member lives who has no workplace, as a place reads in the news.
+pub(super) const AT_HOME: &str = "home, through our care";
+
+/// Whether a member stands at no workplace and joined where they live (ADR190).
+pub(super) fn lives_there(workplace: OrganizerStrikeTerms) -> bool {
+    workplace.site_id == [0; 32]
+}
+
+/// ", and 12 homes who joined through our care", where there are any.
+fn and_homes(notice: &OrganizerMeetingNotice) -> String {
+    match homes(notice) {
+        0 => String::new(),
+        homes => format!(
+            ", and {} that joined through our care",
+            plural(homes, "home", "homes")
+        ),
+    }
 }
 
 /// What the line "Members ·" says: the roster's count and, where it holds slices, the groups it
@@ -38,12 +66,19 @@ pub(super) fn members(notice: &OrganizerMeetingNotice) -> String {
     }
     let slices = u128::try_from(notice.slices.len()).unwrap_or(u128::MAX);
     let whole = count.saturating_sub(slices);
+    let at_work = notice.slices.iter();
+    let at_work = at_work.filter(|row| !lives_there(workplace(row))).count();
     format!(
-        "{} on the roster: {}, and {} who joined at work with {}, one worker each",
+        "{} on the roster: {}, and {} who joined at work with {}, one worker each{}",
         human_numbers::grouped(count),
         plural(whole, "whole household group", "whole household groups"),
-        plural(slices, "member", "members"),
+        plural(
+            u128::try_from(at_work).unwrap_or(u128::MAX),
+            "member",
+            "members"
+        ),
         plural(slice_households(notice), "household", "households"),
+        and_homes(notice),
     )
 }
 
@@ -59,8 +94,9 @@ pub(super) fn strength(notice: &OrganizerMeetingNotice) -> String {
         return format!("With us: {whole}.");
     }
     format!(
-        "With us: {whole}, and {} who joined at work.",
-        plural(slice_households(notice), "household", "households")
+        "With us: {whole}, and {} who joined at work{}.",
+        plural(slice_households(notice), "household", "households"),
+        and_homes(notice)
     )
 }
 
@@ -228,11 +264,12 @@ pub(super) fn left_news(
     if told.is_empty() {
         return None;
     }
-    if notice
-        .left
-        .iter()
-        .all(|row| row.brought_micros < row.year_of_dues_micros)
-    {
+    let at_home = |row: &&OrganizerLeaverNotice| row.slice.is_some_and(|slice| slice.is_at_home());
+    if notice.left.iter().any(|row| at_home(&row)) {
+        told.push("They went short of care and we didn't come.".into());
+    }
+    let mut at_work = notice.left.iter().filter(|row| !at_home(row)).peekable();
+    if at_work.peek().is_some() && at_work.all(|row| row.brought_micros < row.year_of_dues_micros) {
         let run_out = notice.left.iter().any(|row| {
             row.slice.is_some_and(|slice| {
                 ended(OrganizerStrikeTerms {

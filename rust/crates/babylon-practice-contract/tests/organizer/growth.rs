@@ -114,6 +114,7 @@ fn period(
             slices: facts,
             strike_pay: &[],
             walked_out: &[],
+            care: &[],
         },
     )
 }
@@ -588,6 +589,7 @@ fn a_held_slice_gives_no_contact_hours() {
             slices: &both(40),
             strike_pay: &[],
             walked_out: &[],
+            care: &[],
         },
         &OrganizationDetentions {
             in_force: &held,
@@ -648,6 +650,7 @@ fn with_the_large_slice_held(
             slices: &both(40),
             strike_pay: &[],
             walked_out: &[],
+            care: &[],
         },
         &OrganizationDetentions {
             in_force: &held,

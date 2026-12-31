@@ -12,7 +12,7 @@ use super::{
     OrganizerMeetingReceipt, OrganizerMemberHours, OrganizerMembershipRow,
     OrganizerOrganizationTerms, OrganizerPeriodJournal, OrganizerRefusal, OrganizerState,
 };
-use crate::{MemberRole, MembershipDecision, OrganizationDues, OrganizationMemberId};
+use crate::{MemberRole, MemberSlice, MembershipDecision, OrganizationDues, OrganizationMemberId};
 use babylon_kernel::clock::TICKS_PER_YEAR;
 
 /// The hours a period each member household gives.
@@ -220,7 +220,13 @@ pub(super) fn notice(
             .filter_map(|entries| entries.meeting.as_ref())
             .flat_map(|meeting| &meeting.membership)
             .find(|row| {
-                (row.household, row.slice) == (member.household, Some(slice))
+                // A crew keeps its identity when homes of it leave.
+                row.slice.is_some_and(|row| {
+                    MemberSlice {
+                        households: slice.households,
+                        ..row
+                    } == slice
+                }) && row.household == member.household
                     && row.decision != MembershipDecision::Leave
             });
         if let Some(row) = last {

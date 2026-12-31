@@ -23,7 +23,9 @@
 //!
 //! `PLAY_GIVE` has it ask its member households for more hours, up to that many, as far as every crew stays: two while it
 //! grows, and all of them from period `PLAY_GIVE_ALL` on. `PLAY_CARE` has it send them to the care program from that
-//! period to the one before `PLAY_CARE_UNTIL`.
+//! period to the one before `PLAY_CARE_UNTIL`, and with `PLAY_CARE_EVERY` and `PLAY_CARE_FOR` only for so many periods of
+//! every so many. `PLAY_LEFT_OUT` has it go, from that period on, to one workplace after another where the most people work
+//! whom the transfer from abroad misses.
 //!
 //! `PLAY_ARREST=alike` has the police arrest people of every nation alike (ADR486).
 //!
@@ -73,6 +75,8 @@ use by_nation::Reading;
 mod county_page;
 #[path = "support/hours.rs"]
 mod hours;
+#[path = "support/left_out.rs"]
+mod left_out;
 #[path = "support/race.rs"]
 mod race;
 #[path = "support/region_politics.rs"]
@@ -582,6 +586,12 @@ impl Player {
             .any(|row| still_to_win(view, row))
         {
             wishes.push((agitate, "ready people for the ask that is sure to win"));
+        }
+        if env::<u64>("PLAY_LEFT_OUT").is_some_and(|from| view.period + 1 >= from) {
+            let ready = view
+                .agitation
+                .is_some_and(|notice| notice.workplace_readiness_after_fade >= READY);
+            wishes.extend(left_out::go(live, view, ready));
         }
         wishes.extend(growth(view));
         wishes.push((agitate, "agitate"));
@@ -1254,6 +1264,8 @@ fn a_newcomer_plays_the_first_year() {
         ));
         say(&hours::line(&live, &after));
         say(&hours::leaning_line(&live, &after));
+        say(&hours::alive_line(&live, &receipts));
+        say(&left_out::line(&live));
         say(&militia_line(&live));
         for line in strike_lines(&live) {
             say(&line);

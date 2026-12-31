@@ -56,7 +56,7 @@ fn share_households(
         Some(())
     };
     for member in book.roster.members() {
-        let Some(slice) = member.slice.as_ref() else {
+        let Some(slice) = member.slice.as_ref().filter(|slice| !slice.is_at_home()) else {
             continue;
         };
         if closed.is_none_or(|period| member.joined_period < period) {
@@ -73,7 +73,7 @@ fn share_households(
         .filter_map(|entries| entries.meeting.as_ref())
         .filter(|meeting| meeting.period == period);
     for row in meeting.flat_map(|meeting| &meeting.membership) {
-        if let Some(slice) = row.slice.as_ref() {
+        if let Some(slice) = row.slice.as_ref().filter(|slice| !slice.is_at_home()) {
             if row.decision == MembershipDecision::Leave {
                 add(row.household, slice)?;
             }
@@ -1015,6 +1015,7 @@ mod tests {
             would_bring_micros: 0,
             hour_micros: 0,
             hours_given: 0,
+            let_down: 0,
             household: group,
             slice: Some(slice(households, invited_period)),
             decision,

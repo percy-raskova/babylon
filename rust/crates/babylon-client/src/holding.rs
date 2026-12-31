@@ -121,6 +121,25 @@ fn whole(value: i128) -> String {
 
 const NOT_YET: &str = "We learn this when a period closes.";
 
+/// Who kept people alive: the food, and the care beside it where our members have a program.
+fn fed(food: HoldingCount, care: Option<HoldingCount>) -> String {
+    let fed = format!(
+        "Shops and programs fed {} people. We fed {}.",
+        whole(food.order / DAYS),
+        whole(food.movement / DAYS)
+    );
+    care.map_or_else(
+        || fed.clone(),
+        |care| {
+            format!(
+                "{fed} Paid providers looked after {} people. We looked after {}. Only the food is in the bar.",
+                whole(care.order / DAYS),
+                whole(care.movement / DAYS)
+            )
+        },
+    )
+}
+
 fn counted(page: &HoldingPage) -> Words {
     let hours = (
         page.all_hours.map_or_else(
@@ -147,16 +166,7 @@ fn counted(page: &HoldingPage) -> Words {
     );
     let food = page.food.map_or_else(
         || (NOT_YET.to_owned(), None),
-        |food| {
-            (
-                format!(
-                    "Shops and programs fed {} people. We fed {}.",
-                    whole(food.order / DAYS),
-                    whole(food.movement / DAYS)
-                ),
-                order_part(food),
-            )
-        },
+        |food| (fed(food, page.care), order_part(food)),
     );
     let money = page.money.map_or_else(
         || (NOT_YET.to_owned(), None),
@@ -181,10 +191,16 @@ fn counted(page: &HoldingPage) -> Words {
             Some(Hold::Split) => "This county is split".into(),
         },
         counts: Some([hours, food, money]),
-        missing: "The first two counts settle who holds a county. For now they only show: nothing follows from them. \
-                  The game doesn't say how many hours State Police and federal agents spend here, what companies here \
-                  pay in taxes, or who houses and cares for people."
-            .into(),
+        missing: format!(
+            "The first two counts settle who holds a county. For now they only show: nothing follows from them. \
+             The game doesn't say how many hours State Police and federal agents spend here, what companies here pay \
+             in taxes, or who {} people.",
+            if page.care.is_some() {
+                "houses"
+            } else {
+                "houses and cares for"
+            }
+        ),
     }
 }
 
@@ -294,6 +310,7 @@ mod tests {
                 Some(food) => Some(count(food)),
                 None => None,
             },
+            care: None,
             money: match food {
                 Some(_) => Some(count((3_000_000, 1_000_000))),
                 None => None,
@@ -346,6 +363,19 @@ mod tests {
         assert_eq!(hours.1, Some(900));
         assert_eq!(food.0, "Shops and programs fed 100 people. We fed 2.");
         assert_eq!(money.1, Some(750));
+        let mut with_care = page((900, 100), Some((2_800, 56)));
+        with_care.care = Some(HoldingCount {
+            order: 1_400,
+            movement: 84,
+        });
+        let words = counted(&with_care);
+        let [_, food, _] = words.counts.expect("three counts");
+        assert_eq!(
+            food.0,
+            "Shops and programs fed 100 people. We fed 2. Paid providers looked after 50 people. We looked after 3. Only \
+             the food is in the bar."
+        );
+        assert!(words.missing.ends_with("or who houses people."));
         let [_, food, money] = counted(&page((900, 0), None)).counts.expect("three counts");
         assert_eq!((food.0.as_str(), food.1), (NOT_YET, None));
         assert_eq!((money.0.as_str(), money.1), (NOT_YET, None));

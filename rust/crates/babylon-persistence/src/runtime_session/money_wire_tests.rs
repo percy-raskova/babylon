@@ -80,6 +80,7 @@ fn holding_page() -> HoldingPage {
             movement: 8,
         },
         food: None,
+        care: None,
         money: Some(HoldingCount {
             order: i128::from(i64::MAX) * 4,
             movement: 7,

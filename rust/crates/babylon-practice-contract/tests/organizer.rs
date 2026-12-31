@@ -61,6 +61,8 @@ mod growth;
 mod members_hours;
 #[path = "organizer/strike_help.rs"]
 mod strike_help;
+#[path = "organizer/through_a_program.rs"]
+mod through_a_program;
 
 #[path = "organizer/campaign.rs"]
 mod campaign;

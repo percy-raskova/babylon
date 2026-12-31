@@ -33,6 +33,11 @@ fn households(count: u64) -> String {
     format!("{} {unit}", human_numbers::grouped(count.into()))
 }
 
+fn homes(count: u64) -> String {
+    let unit = if count == 1 { "home" } else { "homes" };
+    format!("{} {unit}", human_numbers::grouped(count.into()))
+}
+
 /// What organizing at a workplace brought: how many we invited, or that nobody was ready and what changes that.
 pub(super) fn organized(invited: u64) -> String {
     if invited == 0 {
@@ -53,6 +58,19 @@ pub(super) fn news(done: &MeetingDone, view: &OrganizerView) -> Vec<String> {
             "Our members invited {} at {}. They answer next period.",
             households(row.by_members),
             organize_sites::workplace_name(view, row.workplace)
+        ));
+    }
+    if done.asked_at_home > 0 {
+        news.push(format!(
+            "Our care program asked {} where nobody is paid to join us. They answer next period.",
+            homes(done.asked_at_home)
+        ));
+    }
+    if done.asked_for_care > 0 {
+        news.push(format!(
+            "Our care program looked after {} with a paid worker, and asked each worker to join us where they work. They \
+             answer next period.",
+            homes(done.asked_for_care)
         ));
     }
     if done.declined > 0 {

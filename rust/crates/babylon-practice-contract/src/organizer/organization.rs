@@ -183,6 +183,12 @@ pub struct OrganizerMemberContacts {
 }
 
 impl OrganizerMemberContacts {
+    /// Whether these hours are of members who joined where they live and have no workplace (ADR190).
+    #[must_use]
+    pub fn from_home(&self) -> bool {
+        self.workplace.site_id == [0; 32]
+    }
+
     /// Whether the hours were given at the workplace, to talk with the people there.
     #[must_use]
     pub const fn at_work(&self) -> bool {
@@ -226,6 +232,10 @@ pub struct OrganizationInvitation {
     /// none and is written as it was before slices existed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slice: Option<MemberSlice>,
+    /// The care that asks it, where it is invited through the members' program (ADR190): what a carried home got, or
+    /// what a home where nobody is paid can count on. Not written for any other invitation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub care: Option<MembershipBenefit>,
 }
 
 impl OrganizationInvitation {
@@ -743,6 +753,10 @@ pub struct OrganizerMembershipRow {
     /// The hours a period each of its households gives, as it weighed them.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub hours_given: u64,
+    /// The homes of a slice that joined where it lives which leave because they went short and the program did not
+    /// come (ADR190): all of them where it leaves.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub let_down: u64,
 }
 
 impl OrganizerMembershipRow {
@@ -977,6 +991,7 @@ fn book_stage(
             || invitation.household == [0; 32]
             || invitation.reached_by == [0; 32]
             || !slice_fits
+            || !super::through_a_program::care_is_valid(invitation)
             || book.roster.member(whole).is_some()
             || book
                 .roster
@@ -1047,7 +1062,10 @@ pub(super) fn validate_brought(
         let within_year = benefit.period <= book_period
             && book_period - benefit.period < babylon_kernel::clock::TICKS_PER_YEAR;
         if book.roster.member(row.member).is_none()
-            || benefit.kind != BenefitKind::StrikePay
+            || !matches!(
+                benefit.kind,
+                BenefitKind::StrikePay | BenefitKind::CareGiven
+            )
             || benefit.money_micros <= 0
             || benefit.source_receipt == [0; 32]
             || !within_year
@@ -1368,15 +1386,24 @@ fn leaver_notices(
         .and_then(|entries| entries.meeting.as_ref())
         .into_iter()
         .flat_map(|receipt| &receipt.membership)
-        .filter(|row| row.decision == MembershipDecision::Leave)
+        .filter(|row| row.decision == MembershipDecision::Leave || row.let_down > 0)
         .map(|row| {
+            // Of homes that were let down only those that go are named (ADR190).
+            let gone = row.slice.map(|slice| MemberSlice {
+                households: if row.let_down > 0 {
+                    row.let_down
+                } else {
+                    slice.households
+                },
+                ..slice
+            });
             Ok(OrganizerLeaverNotice {
                 member: OrganizationMemberId::of(
                     book.roster.organization(),
                     row.household,
                     row.slice.as_ref(),
                 ),
-                slice: row.slice,
+                slice: gone,
                 year_of_dues_micros: dues
                     .year_owed_by(&HouseholdStanding {
                         household: row.household,

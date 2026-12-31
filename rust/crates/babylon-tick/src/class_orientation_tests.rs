@@ -592,6 +592,7 @@ fn leaning_of(
         met: if proven { Part::ALL } else { Part::NONE },
         without: 0,
         won: 0,
+        joined_at_home: 0,
         provided_for: 0,
         kept: 0,
         kept_each: 0,

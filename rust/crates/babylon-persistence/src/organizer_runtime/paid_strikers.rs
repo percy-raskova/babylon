@@ -3,7 +3,9 @@
 //! Strike pay goes only to a member whose hours a strike stopped, so these are people who walked out in the open. The
 //! organization's book keeps the payments for a year, so a reopened save names the same people.
 
-use babylon_practice_contract::{OrganizationBook, OrganizationMemberId, OrganizerState};
+use babylon_practice_contract::{
+    BenefitKind, OrganizationBook, OrganizationBrought, OrganizationMemberId, OrganizerState,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -26,7 +28,8 @@ pub(super) fn read(state: &OrganizerState) -> Vec<PaidStriker> {
 
 fn of(book: &OrganizationBook) -> Vec<PaidStriker> {
     let mut paid: BTreeMap<(OrganizationMemberId, u64), i128> = BTreeMap::new();
-    for row in &book.brought {
+    let strike_pay = |row: &&OrganizationBrought| row.benefit.kind == BenefitKind::StrikePay;
+    for row in book.brought.iter().filter(strike_pay) {
         let sum = paid.entry((row.member, row.benefit.period)).or_default();
         *sum = sum.saturating_add(row.benefit.money_micros);
     }

@@ -306,10 +306,14 @@ fn member_reach(
             ),
             Some(slice) => {
                 let crews = crews_at(config, slice.site_id, slice.unit_id);
+                // Homes where nobody is paid are among the group's people with no crew (ADR190).
+                let at_home = slice.is_at_home();
                 reach.extend(spread(
                     slice.households,
                     &roster.rows,
-                    |row| of_group(row) && row.key.crew.is_some_and(|crew| crews.contains(&crew)),
+                    |row| {
+                        of_group(row) && row.key.crew.map_or(at_home, |crew| crews.contains(&crew))
+                    },
                     |row| Ok(row.households),
                 )?);
             }

@@ -99,6 +99,7 @@ impl Two {
             Some(&slices::choose(&self.config, &self.state, choice)),
             &OrganizationWorkplace {
                 walked_out: &[],
+                care: &[],
                 pools: &pools,
                 slices: &facts,
                 strike_pay: &[],

@@ -107,6 +107,7 @@ impl Period {
             met: self.met,
             without: self.without,
             won: 0,
+            joined_at_home: 0,
             provided_for: 0,
             kept: 0,
             kept_each: 0,

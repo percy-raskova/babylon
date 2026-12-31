@@ -330,6 +330,7 @@ fn the_slices_decide(
         slices: facts,
         strike_pay: &[],
         walked_out: &[],
+        care: &[],
     };
     period_at(
         config,
@@ -611,6 +612,7 @@ fn member_period_asked(
         slices: &facts,
         strike_pay: &paid,
         walked_out: &[],
+        care: &[],
     };
     period_at(
         config,
@@ -836,6 +838,7 @@ fn a_strike_names_who_walks_out_and_not_who_only_works_there() {
     );
     let struck = OrganizationWorkplace {
         walked_out: &[out],
+        care: &[],
         ..quiet
     };
     let next = period_at(&config, &called.state, &mut journal, None, &struck);
@@ -843,6 +846,7 @@ fn a_strike_names_who_walks_out_and_not_who_only_works_there() {
     // A call taken back in the period of the walkout still stood when they went out.
     let everyone = OrganizationWorkplace {
         walked_out: &[out, stays],
+        care: &[],
         ..quiet
     };
     let back = choose(&config, &next.state, OrganizerChoice::WithdrawStrike);
@@ -878,6 +882,7 @@ fn a_strike_that_spread_names_who_walks_out_by_the_call_at_their_own_workplace()
     assert_eq!(named(&state), [[false; 2]; 2], "nobody has walked out yet");
     let struck = OrganizationWorkplace {
         walked_out: &crew,
+        care: &[],
         ..quiet
     };
     let next = period_at(&config, &state, &mut journal, None, &struck);
@@ -1499,6 +1504,7 @@ fn only_the_cadre_working_there_is_named_by_a_walkout() {
             .expect("a strike call");
         let struck = OrganizationWorkplace {
             walked_out: &[slice_id(SMALL, &crew), id],
+            care: &[],
             ..OrganizationWorkplace::none()
         };
         let third = period_at(&config, &second.state, &mut journal, None, &struck);

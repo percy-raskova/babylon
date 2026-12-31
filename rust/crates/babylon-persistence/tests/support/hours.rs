@@ -2,12 +2,14 @@
 
 use babylon_graph::stable_element::StableElementKey;
 use babylon_graph::substrate::GraphSubstrate;
+use babylon_kernel::economic_location::EconomicLocation;
+use babylon_material_circuit::AidOutcome;
 use babylon_practice_contract::{
-    OrganizationMemberId, OrganizerChoice, OrganizerMemberHours, OrganizerMembersGive,
-    OrganizerView, StateForces,
+    BenefitKind, OrganizationMemberId, OrganizerChoice, OrganizerElectionTerms,
+    OrganizerMemberHours, OrganizerMembersGive, OrganizerView, StateForces,
 };
 use babylon_tick::class_orientation::{self, Movement};
-use babylon_tick::material_world;
+use babylon_tick::material_world::{self, MaterialTickReceipts};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -56,17 +58,143 @@ pub(crate) fn asked(view: &OrganizerView) -> Vec<OrganizerMembersGive> {
     }
 }
 
-/// The order that sends the members to the care program from `PLAY_CARE` on and brings them back in `PLAY_CARE_UNTIL`.
+/// Whether the player wants its members at the care program in `next`: from `PLAY_CARE` on and until `PLAY_CARE_UNTIL`,
+/// and of every `PLAY_CARE_EVERY` periods the first `PLAY_CARE_FOR`, since the members all go to one place at a time.
+fn wants_care(next: u64) -> bool {
+    let Some(from) = super::env::<u64>("PLAY_CARE").filter(|from| next >= *from) else {
+        return false;
+    };
+    let every = super::env::<u64>("PLAY_CARE_EVERY").unwrap_or(1).max(1);
+    super::env::<u64>("PLAY_CARE_UNTIL").is_none_or(|until| next < until)
+        && (next - from) % every < super::env("PLAY_CARE_FOR").unwrap_or(every)
+}
+
+/// The order that sends the members to the care program or brings them back.
 pub(crate) fn to_care(view: &OrganizerView) -> Option<(OrganizerChoice, &'static str)> {
-    let next = view.period + 1;
-    let wanted = super::env::<u64>("PLAY_CARE").is_some_and(|from| next >= from)
-        && super::env::<u64>("PLAY_CARE_UNTIL").is_none_or(|until| next < until);
-    let to = match (wanted, view.care?.ordered) {
+    let to = match (wants_care(view.period + 1), view.care?.ordered) {
         (true, false) => OrganizerMemberHours::Care,
         (false, true) => OrganizerMemberHours::Workplaces,
         _ => return None,
     };
     Some((OrganizerChoice::SendMembers { to }, "send the members"))
+}
+
+/// A good in its unit.
+type Good = ([u8; 32], [u8; 32]);
+
+/// Where the member households are, how many a care program brought this year, and how many it asked.
+fn members_by_where(live: &Live) -> String {
+    let register = live.material();
+    let book = register
+        .organizer_state()
+        .and_then(|state| state.organization.as_ref())
+        .expect("the book");
+    let slices = book.roster.members().filter_map(|member| member.slice);
+    let (mut at_home, mut at_work, mut places) = (0, 0, BTreeSet::new());
+    for slice in slices {
+        if slice.is_at_home() {
+            at_home += slice.households;
+        } else {
+            at_work += slice.households;
+            places.insert(slice.site_id);
+        }
+    }
+    let through = |home: bool| -> u64 {
+        let asked = book
+            .pending_invitations
+            .iter()
+            .filter(|row| row.care.is_some());
+        asked
+            .filter_map(|row| row.slice)
+            .filter(|slice| slice.is_at_home() == home)
+            .map(|slice| slice.households)
+            .sum()
+    };
+    let won_by_care = book
+        .brought
+        .iter()
+        .filter(|row| row.benefit.kind == BenefitKind::CareGiven)
+        .filter_map(|row| book.roster.member(row.member)?.slice)
+        .map(|slice| slice.households)
+        .sum::<u64>();
+    format!(
+        "members: {at_home} homes where nobody is paid, {at_work} at work in {} places, {won_by_care} of them for care this year | asked {} at home, {} at work",
+        places.len(),
+        through(true),
+        through(false),
+    )
+}
+
+/// Both counts of who holds the county (ADR521), ours against the order's: the hours against the police are in [`line`],
+/// and here are the food and the care, in person-days. Then who joined through the program (ADR190).
+pub(crate) fn alive_line(live: &Live, receipts: &MaterialTickReceipts) -> String {
+    let register = live.material();
+    let config = register.organizer_config().expect("the organizer's terms");
+    let county = config
+        .election
+        .as_ref()
+        .and_then(OrganizerElectionTerms::county)
+        .and_then(|county| String::from_utf8(county.to_vec()).ok())
+        .and_then(|county| format!("county:{county}").parse::<EconomicLocation>().ok())
+        .expect("the organization's county");
+    let people: BTreeSet<_> = register
+        .state()
+        .final_demand_principals
+        .iter()
+        .filter(|row| row.location == county)
+        .map(|row| row.id)
+        .collect();
+    let food: BTreeSet<_> = config
+        .aid_bindings
+        .iter()
+        .flat_map(|binding| &binding.report_sharing.food)
+        .map(|row| (row.good_id, row.unit_id))
+        .collect();
+    let care = config.organization.and_then(|terms| terms.care);
+    let care = care.map(|care| (care.good_id, care.unit_id));
+    let given = |is: &dyn Fn(&Good) -> bool| -> u64 {
+        let rows = receipts.common_harvests.iter();
+        rows.filter(|row| {
+            people.contains(&row.household) && is(&(row.good_id.as_bytes(), row.unit_id.as_bytes()))
+        })
+        .map(|row| row.quantity)
+        .sum()
+    };
+    let grown = given(&|good| food.contains(good));
+    let aid: u64 = receipts
+        .aid
+        .iter()
+        .filter(|row| {
+            row.outcome == AidOutcome::Granted
+                && people.contains(&row.recipient)
+                && food.contains(&(row.good_id.as_bytes(), row.unit_id.as_bytes()))
+        })
+        .map(|row| row.quantity)
+        .sum();
+    let eaten: u64 = receipts
+        .household_consumption
+        .iter()
+        .filter(|row| {
+            people.contains(&row.principal_id)
+                && food.contains(&(row.good_id.as_bytes(), row.unit_id.as_bytes()))
+        })
+        .map(|row| row.consumed_quantity)
+        .sum();
+    let services = receipts.household_services.iter().filter(|row| {
+        people.contains(&row.principal_id)
+            && care == Some((row.good_id.as_bytes(), row.unit_id.as_bytes()))
+    });
+    let [looked_after, short] = services.fold([0, 0], |sum, row| {
+        [sum[0] + row.satisfied_quantity, sum[1] + row.unmet_quantity]
+    });
+    let cared = given(&|good| care == Some(*good));
+    format!(
+        "ALIVE food theirs {} ours {} | care theirs {looked_after} ours {cared} short {} | {}",
+        eaten.saturating_sub(grown + aid),
+        grown + aid,
+        short.saturating_sub(cared),
+        members_by_where(live),
+    )
 }
 
 /// The people a care program kept, this period and the most in a year, and those who came over at work.

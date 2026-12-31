@@ -37,6 +37,7 @@ use super::cadre::Began;
 use super::contract;
 use super::members_hours::HoursWeighed;
 use super::naming;
+use super::OrganizationCareFacts;
 use super::OrganizerMemberHours;
 use super::{
     ColdContacts, OrganizationBook, OrganizationInvitation, OrganizerAidCashStatus,
@@ -138,6 +139,9 @@ pub struct OrganizationWorkplace<'a> {
     pub strike_pay: &'a [OrganizationBrought],
     /// The members whose hours the period's receipts show withheld where the call stood as it opened.
     pub walked_out: &'a [OrganizationMemberId],
+    /// The care of each household group of the organization's county, in principal order. None where its members have
+    /// no care program.
+    pub care: &'a [OrganizationCareFacts],
 }
 
 impl OrganizationWorkplace<'_> {
@@ -149,6 +153,7 @@ impl OrganizationWorkplace<'_> {
             slices: &[],
             strike_pay: &[],
             walked_out: &[],
+            care: &[],
         }
     }
 }
@@ -817,7 +822,7 @@ type Place = ([u8; 32], [u8; 32]);
 /// Each group paid a wage at a workplace, with its workers there who are not members.
 type FreeGroups<'a> = Vec<(&'a OrganizationPoolFacts, u64)>;
 
-/// The hours of members that a rule of their own sets.
+/// The hours or homes of members that a rule of their own sets.
 type HoursByMember = BTreeMap<OrganizationMemberId, u64>;
 
 /// The hours each household of a crew took on as it weighed them at the meeting whose rows are `membership`.
@@ -1061,11 +1066,12 @@ fn reach_the_workplaces(
             }
         }
         let receipt = member_contacts_receipt(config, state.period, place.0, place.1)?;
+        let members_go = reach.members_go;
         // At doors the members' hours reach households of the home district, not of their
         // workplace, and common land, a care program and a prison have room for them all: no workplace's count limits them and
         // they invite nobody there. Where members of other workplaces give their hours to the strike, they all talk
         // with everyone who works there, joined or not, and first with those who haven't (ADR506).
-        let left_to_reach = match reach.members_go {
+        let left_to_reach = match members_go {
             _ if reach.at_prison.is_some() => u64::MAX,
             OrganizerMemberHours::Doors
             | OrganizerMemberHours::CommonLand
@@ -1109,6 +1115,7 @@ fn reach_the_workplaces(
                 // The organizer's contact where it reached anyone there, else the members'.
                 reached_by: by_contact.filter(|_| spent > 0).unwrap_or(receipt),
                 invitation_event: reach.sitting,
+                care: None,
                 slice: Some(MemberSlice {
                     site_id: pool.site_id,
                     unit_id: pool.unit_id,
@@ -1184,7 +1191,8 @@ fn members_contacts_at(
         receipt_id,
         left_to_reach,
     )?;
-    let to = |place| reach.at_prison.is_none() && reach.members_go == place;
+    let goes = reach.members_go;
+    let to = |there| reach.at_prison.is_none() && goes == there;
     Ok(made.map(|made| OrganizerMemberContacts {
         at_doors: to(OrganizerMemberHours::Doors),
         at_prison: reach.at_prison,
@@ -1391,6 +1399,8 @@ struct Weighing<'a> {
     dues: OrganizationDues,
     /// The hours a period each household of a crew weighs with its dues.
     hours: HoursWeighed,
+    /// The homes of each slice that joined where it lives which went short with no program coming (ADR190).
+    let_down: &'a HoursByMember,
     period: u64,
 }
 
@@ -1682,7 +1692,7 @@ impl Weighing<'_> {
         &self,
         household: [u8; 32],
         slice: Option<MemberSlice>,
-        invited_by: Option<EventId>,
+        invitation: Option<&OrganizationInvitation>,
         sitting: EventId,
     ) -> Result<Option<OrganizerMembershipRow>, OrganizerError> {
         let organization = self.config.controlled_actor_id;
@@ -1725,11 +1735,15 @@ impl Weighing<'_> {
         let last_year = self.period.saturating_sub(TICKS_PER_YEAR)..self.period;
         benefits.extend(self.contract_rises(member, household, slice.as_ref(), last_year)?);
         let mut offered: Vec<MembershipBenefit> = offered.into_iter().collect();
+        // Care that came is of the last year, and care it can count on of the coming one: each counts in its own.
+        let care = invitation.and_then(|invitation| invitation.care);
+        benefits.extend(care.filter(|care| care.period < self.period));
+        offered.extend(care.filter(|care| care.period >= self.period));
         if let Some(slice) = slice.as_ref() {
             let asks = (asked_rise, demand_step);
             offered.extend(self.coming_rises(member, household, slice, asks)?);
             // An invited slice is paid a won raise whether it joins or not.
-            if invited_by.is_none() {
+            if invitation.is_none() {
                 offered.extend(self.signed_rises(member, household, slice)?);
             }
         }
@@ -1756,7 +1770,10 @@ impl Weighing<'_> {
         standing.hours_given_micros = hour_micros
             .checked_mul(hours_given.into())
             .ok_or(OrganizerError::Arithmetic)?;
-        let decision = match invited_by {
+        let let_down = self.let_down.get(&member).copied().unwrap_or(0);
+        let gone = invitation.is_none() && slice.is_some_and(|slice| slice.households == let_down);
+        let decision = match invitation {
+            _ if gone => Ok(MembershipDecision::Leave),
             Some(_) => {
                 crate::weigh_invitation(self.dues, &standing, &offered, &benefits, self.period)
             }
@@ -1769,7 +1786,7 @@ impl Weighing<'_> {
             slice,
             decision,
             decision_receipt,
-            prompted_by: invited_by.unwrap_or(sitting),
+            prompted_by: invitation.map_or(sitting, |invitation| invitation.invitation_event),
             pay_per_period_micros: pay,
             brought_micros: brought,
             would_bring_micros: if self.hours == HoursWeighed::None {
@@ -1779,6 +1796,7 @@ impl Weighing<'_> {
             },
             hour_micros,
             hours_given,
+            let_down,
         }))
     }
 }
@@ -1863,8 +1881,10 @@ fn brought_after(
         BTreeMap::new();
     for row in opening.iter().chain(paid) {
         let benefit = &row.benefit;
-        if benefit.kind != BenefitKind::StrikePay
-            || benefit.money_micros <= 0
+        if !matches!(
+            benefit.kind,
+            BenefitKind::StrikePay | BenefitKind::CareGiven
+        ) || benefit.money_micros <= 0
             || benefit.source_receipt == [0; 32]
             || benefit.period > period
         {
@@ -1877,6 +1897,40 @@ fn brought_after(
         }
     }
     Ok(rows.into_values().collect())
+}
+
+/// `roster` without the homes that `membership` says were let down, but for a slice that left whole.
+fn without_the_let_down(
+    roster: &OrganizationRoster,
+    membership: &[OrganizerMembershipRow],
+) -> Result<OrganizationRoster, OrganizerError> {
+    let leaving = membership
+        .iter()
+        .filter(|row| row.let_down > 0 && row.decision == MembershipDecision::Stay)
+        .map(|row| {
+            let id =
+                OrganizationMemberId::of(roster.organization(), row.household, row.slice.as_ref());
+            (id, row.let_down)
+        })
+        .collect();
+    roster
+        .with_fewer(&leaving)
+        .map_err(|_| OrganizerError::InvalidState)
+}
+
+/// The care that each crew invited for it got, as what the organization brought it: [`brought_after`] keeps it for
+/// those that joined. Homes where nobody is paid weigh nothing against it, so nothing is kept for them.
+fn care_that_won(
+    organization: u64,
+    invitations: &[OrganizationInvitation],
+) -> impl Iterator<Item = OrganizationBrought> + '_ {
+    invitations.iter().filter_map(move |invitation| {
+        let at_work = invitation.slice.is_some_and(|slice| !slice.is_at_home());
+        Some(OrganizationBrought {
+            member: invitation.member_id(organization),
+            benefit: invitation.care.filter(|_| at_work)?,
+        })
+    })
 }
 
 /// The hours one household out of a crew had free this period: its own share of its group's, or in the period it came out
@@ -2163,6 +2217,7 @@ pub fn resolve_organization_period(
         .map(|row| row.workplace)
         .filter(|workplace| !called.contains(workplace))
         .collect();
+    let let_down = super::through_a_program::let_down(&book.roster, workplace.care)?;
     let weighing = Weighing {
         config,
         journal: opening_journal,
@@ -2172,6 +2227,7 @@ pub fn resolve_organization_period(
         demands: &standing_demands,
         dues,
         hours: super::members_hours::weighed(config, &state),
+        let_down: &let_down,
         period,
     };
     let mut membership = Vec::new();
@@ -2186,7 +2242,7 @@ pub fn resolve_organization_period(
         membership.extend(weighing.row(
             invitation.household,
             invitation.slice,
-            Some(invitation.invitation_event),
+            Some(invitation),
             sitting,
         )?);
     }
@@ -2210,7 +2266,14 @@ pub fn resolve_organization_period(
     let roster = name_public_contacts(config, &book.roster, roster, &journal, public_contacts)?;
     let named = accepted.and_then(|commitment| commitment.command.meeting.train);
     let (roster, began) = super::cadre::begin(roster, named, period)?;
-    let brought = brought_after(&book.brought, workplace.strike_pay, &roster, period)?;
+    let roster = without_the_let_down(&roster, &membership)?;
+    let paid: Vec<_> = workplace
+        .strike_pay
+        .iter()
+        .copied()
+        .chain(care_that_won(organization, &book.pending_invitations))
+        .collect();
+    let brought = brought_after(&book.brought, &paid, &roster, period)?;
 
     // 3. The organization invites the households it reached, and those readiness let it reach:
     // after a workplace contact the bound households first, then slices of the groups at its
@@ -2276,9 +2339,21 @@ pub fn resolve_organization_period(
             reached_by,
             invitation_event: sitting,
             slice: None,
+            care: None,
         })
         .chain(at_the_workplace)
         .collect();
+    let through_a_program = super::through_a_program::Asking {
+        config,
+        roster: &roster,
+        workplace,
+        contacts: &member_contacts,
+        invited: &invitations,
+        sitting,
+        period,
+    }
+    .invitations()?;
+    invitations.extend(through_a_program);
     invitations.sort_by_key(OrganizationInvitation::key);
 
     // 4. Assigned work and the liberal acts of the period.

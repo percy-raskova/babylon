@@ -467,6 +467,8 @@ fn the_news_says_what_became_of_the_support_we_ordered() {
         meeting_news::news(
             &MeetingDone {
                 period: 3,
+                asked_at_home: 0,
+                asked_for_care: 0,
                 invited: Vec::new(),
                 declined: 0,
                 held: vec![HeldMemberAnswer {

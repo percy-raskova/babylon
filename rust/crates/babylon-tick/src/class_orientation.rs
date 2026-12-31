@@ -63,10 +63,10 @@ use babylon_material_circuit::{
     MemberLaborUseReceipt, PublicProgramReceipt, SiteId, UnitId, WithheldReceipt,
 };
 use babylon_practice_contract::{
-    CityPdOutcome, EngagementInformant, EngagementSanctuary, FactionGround, FactionPlace,
-    ForceKind, MemberRole, OrganizationBook, OrganizationMemberId, OrganizerFullTimeRow,
-    OrganizerMemberContacts, OrganizerPeriodJournal, OrganizerPeriodJournalEntries, OrganizerState,
-    OrganizerStrikeCall, StateForces, StrikeLine,
+    BenefitKind, CityPdOutcome, EngagementInformant, EngagementSanctuary, FactionGround,
+    FactionPlace, ForceKind, MemberRole, OrganizationBook, OrganizationBrought,
+    OrganizationMemberId, OrganizerFullTimeRow, OrganizerMemberContacts, OrganizerPeriodJournal,
+    OrganizerPeriodJournalEntries, OrganizerState, OrganizerStrikeCall, StateForces, StrikeLine,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Formatter;
@@ -213,6 +213,8 @@ pub struct WorkplaceHours {
 pub struct Movement {
     /// The households with a member on the roster, by household group: a slice counts all of its households.
     pub members: BTreeMap<FinalDemandPrincipalId, u64>,
+    /// Those of them that joined where they live, because nobody there is paid (ADR190).
+    pub at_home: BTreeMap<FinalDemandPrincipalId, u64>,
     /// Whether the organization has come through a City PD action.
     pub came_through: bool,
     /// The people its members talked with at each workplace last period.
@@ -302,7 +304,7 @@ impl Movement {
         let site = SiteId::from_bytes(contacts.workplace.site_id);
         for row in &contacts.hours {
             self.organization_hours = self.organization_hours.saturating_add(row.hours);
-            if on_the_job(away, row.member) {
+            if on_the_job(away, row.member) && !contacts.from_home() {
                 let there = self.workplaces.entry(site).or_default();
                 there.given = there.given.saturating_add(row.hours);
             }
@@ -400,6 +402,13 @@ impl Movement {
                 .or_default();
             let count = member.slice_households().unwrap_or(1);
             *households = households.saturating_add(count);
+            if member.slice.is_some_and(|slice| slice.is_at_home()) {
+                let at_home = movement
+                    .at_home
+                    .entry(FinalDemandPrincipalId::from_bytes(member.household));
+                let at_home = at_home.or_default();
+                *at_home = at_home.saturating_add(count);
+            }
             if member.role == MemberRole::Supporter {
                 let group = FinalDemandPrincipalId::from_bytes(member.household);
                 let crew = movement.gave.crews.entry(group).or_default();
@@ -433,7 +442,8 @@ impl Movement {
         if let Some(journal) = journal {
             movement.record_period(book, journal, city_pd, forces);
         }
-        for row in &book.brought {
+        let strike_pay = |row: &&OrganizationBrought| row.benefit.kind == BenefitKind::StrikePay;
+        for row in book.brought.iter().filter(strike_pay) {
             if row.benefit.period != state.period || row.benefit.money_micros <= 0 {
                 continue;
             }
@@ -464,7 +474,8 @@ fn member_site(
         return None;
     }
     if let Some(current) = book.roster.member(member) {
-        return current.slice.map(|slice| SiteId::from_bytes(slice.site_id));
+        let at_work = current.slice.filter(|slice| !slice.is_at_home());
+        return at_work.map(|slice| SiteId::from_bytes(slice.site_id));
     }
     for meeting in periods
         .iter()
@@ -484,7 +495,7 @@ fn member_site(
             if OrganizationMemberId::derive_slice(book.roster.organization(), row.household, &slice)
                 == member
             {
-                return Some(SiteId::from_bytes(slice.site_id));
+                return (!slice.is_at_home()).then(|| SiteId::from_bytes(slice.site_id));
             }
         }
     }
@@ -1139,7 +1150,7 @@ fn by_nation(
     ),
 ) -> Result<Vec<Showing>, ClassOrientationError> {
     let bad = |_| ClassOrientationError::Arithmetic;
-    let mut counts = vec![[0_u64; 3]; parts.len()];
+    let mut counts = vec![[0_u64; 4]; parts.len()];
     for row in &group.memberships {
         let stand = match row.relation {
             Relation::LabourReserve => Stand::Looking,
@@ -1154,11 +1165,14 @@ fn by_nation(
             // Whoever works with nothing to lose by it is whom the movement wins at work.
             if stand == Stand::AtWork {
                 all[2] += persons - holding;
+            } else {
+                all[3] += persons - holding;
             }
         }
     }
     let column = |at: usize| counts.iter().map(|row| row[at]).collect::<Vec<u64>>();
     let won = nation_sides::part_of(whole.won, &column(2)).map_err(bad)?;
+    let joined_at_home = nation_sides::part_of(whole.joined_at_home, &column(3)).map_err(bad)?;
     let provided_for = nation_sides::part_of(whole.provided_for, &column(1)).map_err(bad)?;
     let kept = nation_sides::part_of(whole.kept, &column(0)).map_err(bad)?;
     // The transfers of public budgets stand in the social wage beside what the programs paid.
@@ -1179,7 +1193,7 @@ fn by_nation(
     let police = police.map_or(0, |crew| crew.people);
     let mut showings = Vec::with_capacity(parts.len());
     for (at, part) in parts.iter().enumerate() {
-        let [people, holding, _] = counts[at];
+        let [people, holding, ..] = counts[at];
         let bid = part.settler && part.paid > 0;
         let outbid = if bid {
             let each = part.paid / u128::from(part.own.max(1));
@@ -1194,6 +1208,7 @@ fn by_nation(
             paid_each: u64::try_from(paid[at] / u128::from(people.max(1)))
                 .map_err(|_| ClassOrientationError::Arithmetic)?,
             won: won[at],
+            joined_at_home: joined_at_home[at],
             provided_for: provided_for[at],
             kept: kept[at],
             offered: nation_sides::offered(part, people, police, at_work),
@@ -1249,6 +1264,26 @@ fn meet_at_work(
         !place.is_empty()
     });
     workers
+}
+
+/// The people of the homes of a group that joined where they live. Joining is being met, so they come over for having
+/// nothing to lose by the rule that holds at work: once the movement has proven itself (ADR190).
+fn joined_at_home(
+    movement: Option<&Movement>,
+    principal: FinalDemandPrincipalId,
+    group: &GroupPeople,
+    home: &HomeStanding,
+) -> u64 {
+    let homes = movement
+        .filter(|movement| movement.has_proven_itself())
+        .and_then(|movement| movement.at_home.get(&principal))
+        .copied()
+        .unwrap_or(0);
+    Part {
+        part: u128::from(homes.min(home.households)),
+        whole: u128::from(home.households.max(1)),
+    }
+    .nearest(group.people)
 }
 
 /// The people of each household group who came over at every workplace.
@@ -1679,6 +1714,7 @@ pub fn apply_class_orientation(
             met: met_part(stake, memory, &workers),
             without: standing.without.of(group.people),
             won: won.get(&principal).copied().unwrap_or(0),
+            joined_at_home: joined_at_home(receipts.movement, principal, &group, home),
             provided_for: provided_for(receipts.movement, principal, &standing, &group)?,
             kept,
             kept_each: u64::try_from(

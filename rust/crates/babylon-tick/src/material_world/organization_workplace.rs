@@ -12,17 +12,18 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use babylon_kernel::content_digest;
 use babylon_kernel::currency::Currency;
+use babylon_kernel::economic_location::EconomicLocation;
 use babylon_kernel::shares;
 use babylon_material_circuit::{
-    AccountId, CircuitAccounting, FinalDemandPrincipalId, GoesWithout, HouseholdTimeAccounting,
-    HouseholdWeighing, LaborCompensation, MaterialCircuitState, MonetaryCircuit,
-    OrganizationAccountId, PayFightBook, SiteId, Stoppage, UnitId,
+    AccountId, CircuitAccounting, FinalDemandPrincipalId, GoesWithout, GoodId,
+    HouseholdTimeAccounting, HouseholdWeighing, LaborCompensation, MaterialCircuitState,
+    MonetaryCircuit, OrganizationAccountId, PayFightBook, SiteId, Stoppage, UnitId,
 };
 use babylon_practice_contract::{
     BenefitKind, MemberSlice, MembershipBenefit, OrganizationBook, OrganizationBrought,
-    OrganizationMember, OrganizationMemberId, OrganizationOffTheJobFacts, OrganizationPoolFacts,
-    OrganizationSliceFacts, OrganizationWorkplace, OrganizerConfig, OrganizerState,
-    OrganizerStrikeCall, OrganizerStrikeTerms,
+    OrganizationCareFacts, OrganizationMember, OrganizationMemberId, OrganizationOffTheJobFacts,
+    OrganizationPoolFacts, OrganizationSliceFacts, OrganizationWorkplace, OrganizerConfig,
+    OrganizerState, OrganizerStrikeCall, OrganizerStrikeTerms,
 };
 
 use super::pay_fight::{self, GroupWorkers, PayFightReceipts};
@@ -38,6 +39,7 @@ pub(super) struct WorkplaceFacts {
     slices: Vec<OrganizationSliceFacts>,
     strike_pay: Vec<OrganizationBrought>,
     walked_out: Vec<OrganizationMemberId>,
+    care: Vec<OrganizationCareFacts>,
 }
 
 impl WorkplaceFacts {
@@ -48,6 +50,7 @@ impl WorkplaceFacts {
             slices: &self.slices,
             strike_pay: &self.strike_pay,
             walked_out: &self.walked_out,
+            care: &self.care,
         }
     }
 }
@@ -131,20 +134,97 @@ pub(super) fn facts(reading: &Reading<'_>) -> Result<WorkplaceFacts, MaterialWor
             .collect(),
     };
     let reached = reading.organized_at.map_or(own, Place::of);
-    let pools = pools(
-        economy,
-        &places(reading, reached),
-        &reading.receipts.workers,
-    )?;
+    let care = care(reading, economy)?;
+    let mut places = places(reading, reached);
+    // The worker of a home the program carried is asked wherever in the county they work.
+    if care.iter().any(|row| row.given > 0) {
+        let county = &reading.config.county_workplaces;
+        places.extend(county.iter().map(|row| Place::of(row.workplace)));
+    }
+    let pools = pools(economy, &places, &reading.receipts.workers)?;
     let mut slices = member_slices(reading, economy, &terms)?;
     slices.extend(invited_slices(reading, economy, &terms)?);
     slices.sort_by_key(|row| row.member);
     Ok(WorkplaceFacts {
         strike_pay: strike_pay(reading, &terms)?,
         walked_out: walked_out(reading),
+        care,
         pools,
         slices,
     })
+}
+
+/// The care of each household group of the organization's county in the period (ADR190): what its people needed, what they
+/// went without once the paid providers and the members' program had come, and what the program gave. None where the
+/// members have no program, or where no provider asks a price.
+///
+/// A group's homes where nobody is paid are those it has beyond its workers on the rolls anywhere.
+fn care(
+    reading: &Reading<'_>,
+    economy: &MonetaryCircuit,
+) -> Result<Vec<OrganizationCareFacts>, MaterialWorldError> {
+    let bad = MaterialWorldError::Arithmetic;
+    let care = reading.config.organization.and_then(|terms| terms.care);
+    let (Some(care), Some(election), Some(recurring)) =
+        (care, &reading.config.election, &economy.recurring)
+    else {
+        return Ok(Vec::new());
+    };
+    let is_care = |good: GoodId, unit: UnitId| {
+        (good.as_bytes(), unit.as_bytes()) == (care.good_id, care.unit_id)
+    };
+    let prices = reading.receipts.service_prices.iter();
+    let price = prices
+        .filter(|row| is_care(row.good_id, row.unit_id))
+        .map(|row| row.price.micro_units())
+        .min();
+    let county = election.county().and_then(|county| {
+        let county = std::str::from_utf8(&county).ok()?;
+        format!("county:{county}").parse::<EconomicLocation>().ok()
+    });
+    let (Some(price), Some(county)) = (price, county) else {
+        return Ok(Vec::new());
+    };
+    let mut workers: BTreeMap<FinalDemandPrincipalId, u64> = BTreeMap::new();
+    for row in &reading.receipts.workers {
+        let all = workers.entry(row.household).or_default();
+        *all = all.checked_add(row.workers).ok_or(bad)?;
+    }
+    let mut facts = Vec::new();
+    let here = reading.state.final_demand_principals.iter();
+    for principal in here.filter(|row| row.location == county) {
+        let homes = recurring.households.iter();
+        let homes = homes
+            .filter(|row| row.principal_id == principal.id)
+            .map(|row| row.households)
+            .sum();
+        let service = reading
+            .receipts
+            .services
+            .iter()
+            .find(|row| row.principal_id == principal.id && is_care(row.good_id, row.unit_id));
+        let Some(service) = service.filter(|row| row.required_quantity > 0 && homes > 0) else {
+            continue;
+        };
+        let given = reading.receipts.harvests.iter();
+        let given: u64 = given
+            .filter(|row| row.household == principal.id && is_care(row.good_id, row.unit_id))
+            .map(|row| row.quantity)
+            .sum();
+        let paid = workers.get(&principal.id).copied().unwrap_or(0);
+        facts.push(OrganizationCareFacts {
+            household: principal.id.as_bytes(),
+            homes,
+            unpaid_homes: homes.saturating_sub(paid),
+            needed: service.required_quantity,
+            // The members come after the paid providers, so what they gave is in what those left unmet.
+            short: service.unmet_quantity.saturating_sub(given),
+            given,
+            price_micros: price,
+        });
+    }
+    facts.sort_by_key(|row| row.household);
+    Ok(facts)
 }
 
 /// Whether a group's row of workers is one of the groups paid a wage at `place` with workers there

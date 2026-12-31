@@ -296,6 +296,8 @@ fn the_news_of_organizing_says_how_many_were_invited() {
             let mut client = app.world_mut().resource_mut::<OrganizerClient>();
             client.meeting_done = Some(MeetingDone {
                 period: 3,
+                asked_at_home: 0,
+                asked_for_care: 0,
                 invited,
                 declined: 2,
                 held: Vec::new(),

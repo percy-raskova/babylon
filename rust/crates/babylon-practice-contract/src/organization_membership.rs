@@ -161,6 +161,8 @@ pub enum BenefitKind {
     /// any call, at a workplace the organization has investigated and is organizing at (the
     /// Director's ruling of 2026-12-15, ADR363 R1).
     DemandedRise,
+    /// The care the organization's program gave it, or stands to give it, at a paid provider's price (ADR190).
+    CareGiven,
 }
 
 /// One receipt's amount of what the organization brought, or offers to bring, a household.

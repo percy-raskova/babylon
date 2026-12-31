@@ -83,6 +83,9 @@ pub(super) fn control_visible(
 /// The words for a workplace of the county: its label as the economy's source writes it, or its
 /// site where the view lists no label for it.
 pub(super) fn workplace_name(view: &OrganizerView, workplace: OrganizerStrikeTerms) -> String {
+    if super::membership::lives_there(workplace) {
+        return super::membership::AT_HOME.into();
+    }
     view.county_workplaces
         .iter()
         .find(|row| row.workplace == workplace)

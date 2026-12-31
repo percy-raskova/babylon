@@ -101,6 +101,7 @@ pub(super) fn organized(slice: DonorsSlice) -> (OrganizerConfig, OrganizerState)
             reached_by: [0x71; 32],
             invitation_event: EventId([0x72; 32]),
             slice: Some(donors_slice(2)),
+            care: None,
         });
     }
     state.organization = Some(OrganizationBook {
@@ -1101,6 +1102,7 @@ fn losing_a_learner_after_delivery_keeps_the_work_with_the_original_crew() {
         would_bring_micros: 0,
         hour_micros: 0,
         hours_given: 0,
+        let_down: 0,
         household: crew.household,
         slice: crew.slice,
         decision: MembershipDecision::Stay,

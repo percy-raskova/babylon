@@ -1521,3 +1521,11 @@ status = "live"
 producer = "rust/crates/babylon-practice-contract/src/organizer/members_hours.rs::weighed"
 consumer = "rust/crates/babylon-client/src/holding.rs::counted"
 effect = "A member household gives the hours the organization's meetings set, up to the game's most, and weighs them with its dues; the county's page tells the hours everyone gave from those of members who are with the movement, which alone count for holding it (D261231-a-member-household-gives-up-to-three-hours)."
+
+[[subsystem]]
+id = "feature/joining-through-a-program"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-tick/src/material_world/organization_workplace.rs::care"
+consumer = "rust/crates/babylon-practice-contract/src/organizer/through_a_program.rs::at_home"
+effect = "A care program asks homes where nobody is paid to join where they live, as many as its hours could carry, and workers of the homes it carried at their own workplaces; a home leaves only when it went short and nobody came (D261231-homes-a-care-program-looks-after-can-join)."

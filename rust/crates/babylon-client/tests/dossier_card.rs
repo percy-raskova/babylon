@@ -1222,14 +1222,14 @@ fn assert_observer_archive_geometry(app: &mut App, root: Entity) {
         .expect("the real shell must calculate a world viewport");
     let world = Rect::from_corners(world.min / scale, world.max / scale);
     let context_entity = root_containing_text(app, "Read the cited Archive [I]");
-    // The unique Trends [H] control paints its current History caption.
+    // The one control of the trends says whether they stand open.
     let rail = map_rail(app);
-    let history_caption = if rail == Some(MapRail::History) {
-        "History - [H]"
+    let trends_caption = if rail == Some(MapRail::History) {
+        "Close trends [H]"
     } else {
-        "History + [H]"
+        "Trends [H]"
     };
-    let footer = root_containing_text(app, history_caption);
+    let footer = root_containing_text(app, trends_caption);
     assert!(find_entity_with_text(app, footer, "Return Live").is_some());
     let archive = laid_out_rect(app, root);
     let context = laid_out_rect(app, context_entity);

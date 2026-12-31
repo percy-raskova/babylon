@@ -382,10 +382,11 @@ fn legends(picture: &mut Picture, reading: &Reading) {
             money.push((words, Size::Plain, colour(stream)));
         }
     }
-    let (into, _) = reading.companies;
+    let paid_in = reading.companies.values().map(|(took_in, _)| *took_in);
+    let into = paid_in.fold(0_u128, u128::saturating_add);
     if into > 0 {
         let words = format!(
-            "{} to national firms",
+            "{} to companies in many places",
             human_numbers::payments_at_a_glance(into)
         );
         money.push((words, Size::Plain, theme::GRAY));
@@ -503,7 +504,7 @@ mod tests {
         legends(&mut picture, &support::reading());
         let words: Vec<_> = picture.names.iter().map(|n| n.words.as_str()).collect();
         assert!(words.contains(&"$8 billion in trade"));
-        assert!(words.contains(&"$7 billion to national firms"));
+        assert!(words.contains(&"$7 billion to companies in many places"));
         assert!(words.contains(&"$11 billion in hand"));
         assert!(words.contains(&"1.8 million at work"));
         assert!(!words.iter().any(|words| words.contains("wages")));

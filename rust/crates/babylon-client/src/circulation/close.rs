@@ -85,6 +85,18 @@ pub(super) fn place(
         human_numbers::payments_at_a_glance(standing.cash.opening)
     );
     say(under, words, Size::Small, theme::PAPER, Lean::Under, 1.0);
+    // They stand in no one place, so no river goes there. Their money is in the sum that the bar at the foot tells.
+    let firms = reading.companies.iter();
+    let firms = firms
+        .filter(|(end, _)| matches!(end, EconomicLocation::County(at) if at.geoid() == county));
+    for (_, (took_in, paid_out)) in firms {
+        let words = format!(
+            "With companies in many places: {} in, {} out",
+            human_numbers::payments_at_a_glance(*paid_out),
+            human_numbers::payments_at_a_glance(*took_in)
+        );
+        say(under, words, Size::Small, theme::PAPER, Lean::Under, 2.0);
+    }
     let left = Vec3::new(-2.6, 0.2, 0.5);
     let teal = theme::FLOW_COMMODITIES.mix(&theme::PAPER, 0.35);
     say(
@@ -274,6 +286,19 @@ mod tests {
         assert!(words.contains(&"$5 billion in trade"));
         assert!(words.contains(&"most from foreign:canada"));
         assert!(words.contains(&"most to county:17031"));
+    }
+
+    #[test]
+    fn what_companies_in_many_places_took_and_paid_is_told_under_the_pool() {
+        let told = |county: &str| {
+            let reading = support::reading();
+            let picture = place(support::county(county), &reading, |end| end.to_string());
+            let mut names = picture.names.into_iter().map(|name| name.words);
+            names.find(|words| words.starts_with("With companies in many places"))
+        };
+        let words = "With companies in many places: $0 in, $7 billion out";
+        assert_eq!(told("17031").as_deref(), Some(words));
+        assert_eq!(told("26163"), None);
     }
 
     #[test]

@@ -116,8 +116,8 @@ pub(crate) struct Reading {
     pub(crate) territories: BTreeMap<EconomicLocation, Standing>,
     /// Which counties keep one set of books.
     pub(crate) books: CountyBooks,
-    /// What companies that stand in no one place took in, and paid out.
-    pub(crate) companies: (u128, u128),
+    /// What companies that stand in no one place took in from each place, and paid out there.
+    pub(crate) companies: BTreeMap<EconomicLocation, (u128, u128)>,
 }
 
 /// One end of a flow as the far side of a place sees it.
@@ -180,8 +180,14 @@ impl Reading {
                         .or_default()
                         .add(*stream, amount);
                 }
-                (None, Some(_)) => self.companies.1 = self.companies.1.saturating_add(amount),
-                (Some(_), None) => self.companies.0 = self.companies.0.saturating_add(amount),
+                (None, Some(to)) => {
+                    let (_, paid_out) = self.companies.entry(to).or_default();
+                    *paid_out = paid_out.saturating_add(amount);
+                }
+                (Some(from), None) => {
+                    let (took_in, _) = self.companies.entry(from).or_default();
+                    *took_in = took_in.saturating_add(amount);
+                }
                 _ => {}
             }
         }
@@ -386,7 +392,11 @@ mod tests {
     #[test]
     fn companies_in_no_one_place_are_told_apart_and_flow_nowhere() {
         let reading = support::reading();
-        assert_eq!(reading.companies, (7 * BILLION, 6 * BILLION));
+        let ends = [
+            (support::place("county:17031"), (7 * BILLION, 0)),
+            (support::place("county:06037"), (0, 6 * BILLION)),
+        ];
+        assert_eq!(reading.companies, BTreeMap::from(ends));
         assert_eq!(reading.crossed().all(), 15 * BILLION);
     }
 

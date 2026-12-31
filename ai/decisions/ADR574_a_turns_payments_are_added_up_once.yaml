@@ -27,6 +27,11 @@ ADR574_a_turns_payments_are_added_up_once:
     for them. On the money map rent and mortgages are one stream and aid is
     another. A bill between businesses is trade. What governments borrow is
     public money.
+
+    P4. NOTHING IS LEFT OUT WITHOUT A WORD. A company with workplaces in many
+    places holds accounts that stand in none, so no stream can be drawn to them.
+    A place's picture says in words what they paid and took there, and then it
+    comes to the sum that the bar at the foot tells.
   alternatives_rejected:
     - >-
       Keeping a query for one county, which reads fewer rows: it would be a

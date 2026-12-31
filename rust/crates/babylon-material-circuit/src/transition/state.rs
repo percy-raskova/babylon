@@ -2245,6 +2245,8 @@ fn close_support_parts(
         },
         inputs.limits,
     )?;
+    // The period's markets are over: what a unit really sold for is what a business reckons its next machine at.
+    costs.sold_for = funded.markets.sold_for()?;
     if let Some(sale) = funded.household_sale.take() {
         let mut fulfillments = sale.fulfillments;
         fulfillments.append(&mut outbound.local_fulfillments);

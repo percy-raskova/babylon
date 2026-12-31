@@ -2,6 +2,7 @@
 use super::growth::{Aim, MoneyUse, MoneyUseReceipt, Next, Prospects, Standing, Weighed};
 use super::makers::Makers;
 use super::mechanize::{Candidate, Step};
+use super::need::SoldFor;
 use super::InvestmentPolicy;
 use super::InvestmentReceipt;
 use super::MaterialCircuitError;
@@ -120,6 +121,8 @@ struct Evidence {
     outputs: BTreeMap<ProcessId, ProcessOutput>,
     plans: BTreeMap<ProcessId, ProductionDemandPolicy>,
     offers: BTreeMap<(SiteId, GoodId, UnitId), Currency>,
+    /// What a unit of each product really sold for in the period.
+    sold_for: SoldFor,
     earnings: BTreeMap<SiteId, i128>,
     /// Each site's need of a period, where the policy buys equipment from free cash (PER-379); else empty.
     need: BTreeMap<SiteId, i128>,
@@ -336,8 +339,7 @@ impl Evidence {
             self.outputs.get(&p.process_id),
         ) {
             (Some(price), Some(output)) => Some(
-                price
-                    .micro_units()
+                super::need::real_price(&self.sold_for, &reach.output, price.micro_units())
                     .checked_mul(i128::from(output.quantity_per_batch))
                     .ok_or(MaterialCircuitError::Arithmetic)?,
             ),
@@ -421,7 +423,7 @@ impl Evidence {
         content: &ProductiveEquipment,
         position: &EquipmentPosition,
         withdrawn: &BTreeSet<OrderId>,
-        shut: &BTreeSet<SupplierKey>,
+        (shut, sold_for): (&BTreeSet<SupplierKey>, &SoldFor),
     ) -> Result<Self> {
         let stock: InventoryLedger = state
             .inventory
@@ -455,6 +457,7 @@ impl Evidence {
                 .flat_map(|r| r.offers.iter())
                 .map(|r| ((r.site_id, r.good_id, r.unit_id), r.unit_price))
                 .collect(),
+            sold_for: sold_for.clone(),
             earnings: BTreeMap::new(),
             need: if super::need::asked_for(catalog) {
                 super::need::kept_back(catalog, state)?
@@ -480,7 +483,7 @@ impl Evidence {
             prospects: None,
             uses: Vec::new(),
         };
-        result.prospects = Prospects::read(catalog, state, &result.offers)?;
+        result.prospects = Prospects::read(catalog, state, &result.offers, sold_for)?;
         if super::makers::asked_for(catalog) {
             result.makers = Some(Makers::read(catalog, state, content, &result.offers, shut)?);
         }
@@ -634,6 +637,7 @@ fn lacked_by_plan((runs, bound): (u64, bool), held: u64, replacement: u64, expan
 pub(crate) fn plan_needs(
     catalog: &MaterialCatalog,
     state: &MaterialCircuitState,
+    sold_for: &SoldFor,
 ) -> Result<BTreeMap<SiteId, PlanNeed>> {
     let mut needs = BTreeMap::new();
     let (Some(content), CircuitAccounting::Monetary(economy)) =
@@ -656,7 +660,7 @@ pub(crate) fn plan_needs(
         content,
         position,
         &withdrawn,
-        &BTreeSet::new(),
+        (&BTreeSet::new(), sold_for),
     )?;
     for p in &content.investment_policies {
         let (b, d) = content.definition(p.process_id)?;
@@ -872,7 +876,8 @@ pub(crate) fn invest(
         BTreeSet::new()
     };
     let mut position = super::position(state).clone();
-    let mut evidence = Evidence::new(catalog, state, content, &position, &BTreeSet::new(), shut)?;
+    let ways = (shut, &costs.sold_for);
+    let mut evidence = Evidence::new(catalog, state, content, &position, &BTreeSet::new(), ways)?;
     evidence.unsent = unsent;
     let CircuitAccounting::Monetary(m) = &mut state.accounting else {
         return Err(MaterialCircuitError::EquipmentInvariant);

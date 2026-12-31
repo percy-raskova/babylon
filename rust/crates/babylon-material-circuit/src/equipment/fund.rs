@@ -95,7 +95,7 @@ pub(crate) fn set_aside(
     };
     // What a workplace owes on bills is its makers' (ADR398): it saves none of it.
     let owing = Owing::of(&economy.financial.bills)?;
-    for (site, plan) in super::investment::plan_needs(catalog, state)? {
+    for (site, plan) in super::investment::plan_needs(catalog, state, &costs.sold_for)? {
         let income = costs.period_surplus(site)?.micro_units();
         let cash = economy.book.cash(AccountId::Site(site))?.micro_units();
         let cash = owing.after_bills(site, cash);

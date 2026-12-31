@@ -1,10 +1,12 @@
 //! Growth out of surplus (PER-370, ADR463): a business puts its money where it earns most a year.
 //!
 //! A market policy that names `growth_out_of_surplus` has each business reckon, at the close and before it pays its
-//! owners, what one more of its machines would earn a year: what the machine's batches sell for at the posted price,
-//! less their wages and inputs at today's prices and the machine's wear, run as much as those it has, over the money it ties up, which is the
-//! machine's price and the wages and inputs of the turns until the goods are paid for. It sets that against the least
-//! return its owners ask, which is what the money earns with them:
+//! owners, what one more of its machines would earn a year: what the machine's batches bring at what a unit really sold
+//! for in the period, less their wages and inputs and the machine's wear, run as much as those it has, over the money it
+//! ties up, which is the machine's price and the wages and inputs of the turns until the goods are paid for. A unit sold
+//! for the posted price, or for more where its buyers could pay for more than there was (ADR312), and the inputs are
+//! reckoned at what their makers sold them for in the same way. It sets that against the least return its owners ask,
+//! which is what the money earns with them:
 //!
 //! - where a machine earns that and the business is full and sold what it made, it aims at more machines than it holds,
 //!   no more a turn than the policy's share; it is full once its plan runs the part of its machines it runs in usual
@@ -21,6 +23,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use super::need::SoldFor;
 use super::year::{YearOfPlans, TURNS_OF_A_YEAR};
 use super::Result;
 use super::Room;
@@ -517,6 +520,7 @@ impl Prospects {
         catalog: &MaterialCatalog,
         state: &MaterialCircuitState,
         offers: &BTreeMap<(SiteId, GoodId, UnitId), Currency>,
+        sold_for: &SoldFor,
     ) -> Result<Option<Self>> {
         let Some(terms) = terms(catalog) else {
             return Ok(None);
@@ -561,7 +565,7 @@ impl Prospects {
             .collect::<Result<_>>()?;
         Ok(Some(Self {
             terms,
-            costs: super::need::batch_costs(catalog, state)?,
+            costs: super::need::batch_costs(catalog, state, sold_for)?,
             turnover,
             granted: crate::financial::follow::granted(catalog, state),
             big: catalog

@@ -37,8 +37,11 @@ ADR463_a_business_puts_its_money_where_it_earns_most_a_year:
     R1. (`growth_out_of_surplus`, catalog version 56) At the close and before
     it pays its owners, a business reckons what one more of its machines
     would earn a year on the money it ties up. What it earns a turn is what
-    the machine's batches sell for at the posted price, less their wages and
-    inputs at today's prices, less the machine's wear at today's price. What
+    the machine's batches sell for, at what a unit really sold for in the
+    period (corrected 2026-12-31,
+    D261231-the-next-machine-is-reckoned-at-what-a-unit-sold-for; it said the
+    posted price), less their wages and inputs at today's prices, less the
+    machine's wear at today's price. What
     it ties up is the machine's price, and the wages and inputs of the turns
     until they come back: one, and as many more as the business's stocks and
     what its buyers owe it hold of a turn's costs.

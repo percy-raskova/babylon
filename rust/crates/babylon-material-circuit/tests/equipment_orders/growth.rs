@@ -327,3 +327,35 @@ fn a_catalog_where_companies_rank_their_workplaces_beside_the_rule_is_refused() 
     assert!(with_ranking(None).is_ok());
     assert!(with_ranking(Some(TERMS)).is_err());
 }
+
+/// A machine makes two units a turn at a wage of 2 each, posted at 2, so at its posted price it would lose its wear.
+/// Four units are on hand, and two shops beside it, in `place`, want four each and have `cash` each.
+fn sold_out_in(place: &'static str, cash: i128) -> World {
+    let mut world = selling_at(2, Some(TERMS));
+    world.output_on_hand = 4;
+    world.shops = vec![(cash, 4), (cash, 4)];
+    world.place = place;
+    world
+}
+
+#[test]
+fn a_sold_out_workplace_reckons_its_next_machine_at_what_its_buyers_paid_at_home_and_abroad() {
+    for place in ["county:26163", "foreign:canada"] {
+        // Each shop can pay for two units at the posted price: the market is not short, and a machine loses.
+        let plenty = closed(&sold_out_in(place, 4));
+        assert!(plenty.market_clearings.is_empty(), "{place}");
+        let left = used(&plenty).expect("it is judged");
+        assert_eq!(left.chosen, MoneyUse::LetGo, "{place}");
+        assert!(left.machine_yearly_bps < 0, "{place}");
+        // With 40 each they outbid each other until four units go for 14: a machine earns far over its price.
+        let short = closed(&sold_out_in(place, 40));
+        assert_eq!(
+            short.market_clearings[0].clearing_price,
+            support::money(14),
+            "{place}"
+        );
+        let grown = used(&short).expect("it is judged");
+        assert_eq!(grown.chosen, MoneyUse::Grow, "{place}");
+        assert!(grown.size_after > grown.size_before, "{place}");
+    }
+}

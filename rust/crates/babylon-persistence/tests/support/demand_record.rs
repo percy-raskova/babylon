@@ -6,8 +6,8 @@ use super::country_bench::BenchPeriod;
 use super::economy_health;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::{
-    AccountId, FinalDemandPrincipalId, GoodId, MarketMoment, PublicTransferTreatment, SiteId,
-    UnitId,
+    AccountId, FinalDemandPrincipalId, GoodId, HouseholdKind, HouseholdNeedBasis, MarketMoment,
+    PublicTransferTreatment, SiteId, UnitId,
 };
 use babylon_persistence::economic_catalog::EconomicOpening;
 use babylon_persistence::national_economy::DEMAND_PRODUCTS;
@@ -27,6 +27,13 @@ pub const MAX_ROUNDS: usize = 120;
 pub const STILL_PPM: u128 = 5_000;
 /// The room the table asks for, in parts of a million.
 pub const ROOM_PPM: u32 = 3_000;
+
+/// The products whose row is never under what the people of the place need of them. A service's crews turn out as
+/// much in an hour as the row says, for the whole game: a row recorded where few could pay made few units an hour,
+/// so each one dear, so fewer could pay, and the record settled there. Food is bought and never under its need on
+/// day one; what a hungry place opens with is a question of its own, so the record leaves it as it reads it.
+pub const NEVER_UNDER_THE_NEED: [&str; 4] =
+    ["materials", "utility", "housing", "household_services"];
 
 /// The table: (the place as the side file names it, the product) to units.
 pub type Table = BTreeMap<(String, &'static str), u64>;
@@ -226,16 +233,7 @@ fn ceil_share(total: u64, part: u64, whole: u64) -> u64 {
 
 /// Reads one played period of the opening.
 pub fn read(opening: &EconomicOpening, stepped: &BenchPeriod) -> Reading {
-    let keys: BTreeMap<Product, &'static str> = opening
-        .commodity_labels
-        .iter()
-        .filter_map(|l| {
-            DEMAND_PRODUCTS
-                .iter()
-                .find(|p| **p == l.key)
-                .map(|p| ((l.good_id, l.unit_id), *p))
-        })
-        .collect();
+    let keys = product_keys(opening);
     let home: BTreeMap<_, _> = opening
         .households
         .iter()
@@ -367,8 +365,8 @@ pub fn mark_workplaces(reading: &mut Reading, opening: &EconomicOpening, stepped
     }
 }
 
-/// The table a reading gives: every place the opening holds households in, each of the eight products (0 is a
-/// row).
+/// The table a reading gives: every place the opening holds households in, each of the products (0 is a row), and
+/// no row of [`NEVER_UNDER_THE_NEED`] under what the people of the place need.
 pub fn table(opening: &EconomicOpening, reading: &Reading) -> Table {
     let places: BTreeSet<EconomicLocation> =
         opening.households.iter().map(|h| h.location).collect();
@@ -378,7 +376,70 @@ pub fn table(opening: &EconomicOpening, reading: &Reading) -> Table {
             found.insert((label(place), product), reading.figure((place, product)));
         }
     }
+    raise_to_need(&mut found, &needs(opening));
     found
+}
+
+/// What the people of each place need of each product of the table in a period: their count, or their homes', times
+/// the need of their place's own basket. A residence's homes need nothing, as in the purchases of the opening.
+pub fn needs(opening: &EconomicOpening) -> Table {
+    let keys = product_keys(opening);
+    let baskets: BTreeMap<_, _> = opening
+        .household_templates
+        .iter()
+        .map(|t| (t.id, t.needs.as_slice()))
+        .collect();
+    let mut found = Table::new();
+    for household in &opening.households {
+        let residence = household.kind == HouseholdKind::CollectiveResidence;
+        for need in baskets[&household.template] {
+            let count = match need.basis {
+                HouseholdNeedBasis::Persons => household.persons,
+                HouseholdNeedBasis::Households if residence => 0,
+                HouseholdNeedBasis::Households => household.households,
+            };
+            if let Some(&product) = keys.get(&(need.good_id, need.unit_id)) {
+                *found
+                    .entry((label(household.location), product))
+                    .or_default() += count * need.units_per_basis;
+            }
+        }
+    }
+    found
+}
+
+/// Raises each row of [`NEVER_UNDER_THE_NEED`] that stands under its need to the need.
+pub fn raise_to_need(table: &mut Table, needs: &Table) {
+    for (pair, row) in table.iter_mut() {
+        if NEVER_UNDER_THE_NEED.contains(&pair.1) {
+            *row = (*row).max(needs.get(pair).copied().unwrap_or(0));
+        }
+    }
+}
+
+/// The rows of a table that stand under their need: the pair, the row, the need. Food's are among them.
+pub fn under_the_need(table: &Table, needs: &Table) -> Vec<((String, &'static str), u64, u64)> {
+    needs
+        .iter()
+        .filter_map(|(pair, &need)| {
+            let row = table.get(pair).copied().unwrap_or(0);
+            (row < need).then(|| (pair.clone(), row, need))
+        })
+        .collect()
+}
+
+/// The key of each product of the table, by its good and unit.
+fn product_keys(opening: &EconomicOpening) -> BTreeMap<Product, &'static str> {
+    opening
+        .commodity_labels
+        .iter()
+        .filter_map(|l| {
+            DEMAND_PRODUCTS
+                .iter()
+                .find(|p| **p == l.key)
+                .map(|p| ((l.good_id, l.unit_id), *p))
+        })
+        .collect()
 }
 
 /// The side file's text for a table and the households' money: `note` (its comment lines), the switch, the room, the country's pace, the cash rows

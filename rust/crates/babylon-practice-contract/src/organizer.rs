@@ -46,7 +46,7 @@ pub use members_hours::{OrganizerCrewWeighs, OrganizerMembersGive, OrganizerMemb
 mod strike_help;
 mod through_a_program;
 pub use strike_help::OrganizerStrikeHelp;
-pub use through_a_program::OrganizationCareFacts;
+pub use through_a_program::{homes_let_down, OrganizationCareFacts};
 mod strike_workplace;
 pub use strike_workplace::*;
 mod street;

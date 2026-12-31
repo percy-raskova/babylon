@@ -11,7 +11,7 @@ use super::{
     doctrine, organize_sites, strike_sites, tenants, workspace, NextMove, Step, AGITATION, CALL,
 };
 use crate::observer::ObserverSession;
-use crate::organizer::{next_move, tests, OrganizerClient};
+use crate::organizer::{care_hint, next_move, tests, OrganizerClient};
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_graph::substrate::GraphSubstrate;
@@ -181,6 +181,7 @@ fn follow(view: &OrganizerView, next: &NextMove) -> OrganizerChoice {
                 OrganizerChoice::MeetTenants { landlord }
             }
         }
+        Some(Step::Care) => care_hint::GO,
         Some(Step::Meet | Step::Campaign | Step::Government) | None => OrganizerChoice::Hold,
     }
 }
@@ -441,5 +442,6 @@ fn a_newcomer_does_what_the_home_screen_says() {
 
 /// Whether a next move says what can be won: whose tenants can beat their landlord, or where a strike would win.
 fn names_a_win(next: &NextMove) -> bool {
-    matches!(next.step, Some(Step::Tenants | Step::Call)) || next.words.contains("would win at")
+    matches!(next.step, Some(Step::Tenants | Step::Call | Step::Care))
+        || next.words.contains("would win at")
 }

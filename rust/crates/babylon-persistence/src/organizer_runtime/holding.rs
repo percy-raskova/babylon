@@ -16,7 +16,9 @@ use babylon_material_circuit::{
     AccountId, AidOutcome, FinalDemandPrincipalId, GoodId, HouseholdConsumptionReceipt, UnitId,
     WithheldReceipt,
 };
-use babylon_practice_contract::{OrganizerConfig, StateForces};
+use babylon_practice_contract::{
+    OrganizationCareFacts, OrganizerConfig, OrganizerState, StateForces,
+};
 use babylon_tick::class_orientation::{self, Movement};
 use babylon_tick::homes;
 use babylon_tick::material_replay::MaterialReplaySession;
@@ -44,6 +46,19 @@ pub struct HoldingCount {
     pub order: i128,
     #[serde(with = "super::decimal_i128")]
     pub movement: i128,
+}
+
+/// Who went without care in the period, and what follows where our members don't come.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ShortOfCare {
+    /// The person-days of care that the paid providers left unmet, and those of them that the members' program gave.
+    pub unmet: u64,
+    pub given: u64,
+    /// The homes that joined where they live, and how many of them leave where as much is short in a period and nobody of
+    /// ours comes.
+    pub homes: u64,
+    pub homes_let_down: u64,
 }
 
 impl HoldingCount {
@@ -90,6 +105,9 @@ pub struct HoldingPage {
     /// where the members have no program.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub care: Option<HoldingCount>,
+    /// Who went without care. Absent where the members have no program, or before a period has closed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub short_of_care: Option<ShortOfCare>,
     /// Who gets paid, in micros: the taxes taken from people of the county and the rent they paid, against the
     /// dues members paid and the rent strikers kept back. Absent before a period has closed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -117,10 +135,19 @@ pub(super) struct HoldingReceipts {
     eaten: u64,
     brought: u64,
     /// The care they got from paid providers and from the members' program, in person-days. None where there is none.
-    care: Option<(u64, u64)>,
+    care: Option<Care>,
     /// The taxes collected from people of the county, in micros.
     taxes: i128,
     withheld: Vec<WithheldReceipt>,
+}
+
+/// The care of the people of the county in a period, in person-days.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Care {
+    paid: u64,
+    given: u64,
+    /// What each household group needed, and what the paid providers left unmet of it.
+    groups: Vec<OrganizationCareFacts>,
 }
 
 /// The five-digit code of the county the organization works in.
@@ -210,22 +237,63 @@ fn care(
     config: &OrganizerConfig,
     receipts: &MaterialTickReceipts,
     people: &BTreeSet<FinalDemandPrincipalId>,
-) -> Option<(u64, u64)> {
+) -> Option<Care> {
     let care = config.organization?.care?;
     let is_care = |good: GoodId, unit: UnitId| {
         (good.as_bytes(), unit.as_bytes()) == (care.good_id, care.unit_id)
     };
-    let paid = receipts
+    let served: Vec<_> = receipts
         .household_services
         .iter()
         .filter(|row| people.contains(&row.principal_id) && is_care(row.good_id, row.unit_id))
+        .collect();
+    let paid = served
+        .iter()
         .try_fold(0_u64, |sum, row| sum.checked_add(row.satisfied_quantity))?;
     let given = receipts
         .common_harvests
         .iter()
         .filter(|row| people.contains(&row.household) && is_care(row.good_id, row.unit_id))
         .try_fold(0_u64, |sum, row| sum.checked_add(row.quantity))?;
-    Some((paid, given))
+    let groups = served
+        .iter()
+        .map(|row| OrganizationCareFacts {
+            household: row.principal_id.as_bytes(),
+            homes: 0,
+            unpaid_homes: 0,
+            needed: row.required_quantity,
+            // What the members gave is still in it: this is what is short where they don't come.
+            short: row.unmet_quantity,
+            given: 0,
+            price_micros: 0,
+        })
+        .collect();
+    Some(Care {
+        paid,
+        given,
+        groups,
+    })
+}
+
+/// Who went without care in the period, for the organization whose `state` it closed on.
+fn short_of_care(state: &OrganizerState, care: &Care) -> Result<ShortOfCare> {
+    let refused = RuntimeSessionErrorCode::StorageRefused;
+    let short = care
+        .groups
+        .iter()
+        .try_fold(0_u64, |sum, row| sum.checked_add(row.short))
+        .ok_or(refused)?;
+    let (homes, homes_let_down) = match &state.organization {
+        Some(book) => babylon_practice_contract::homes_let_down(&book.roster, &care.groups)
+            .map_err(|_| refused)?,
+        None => (0, 0),
+    };
+    Ok(ShortOfCare {
+        unmet: short,
+        given: care.given.min(short),
+        homes,
+        homes_let_down,
+    })
 }
 
 /// The rent landlords of `county` collected in the period and the rent strikers kept back, in micros.
@@ -350,6 +418,9 @@ pub(super) fn read(
     } else {
         movement.organization_hours
     };
+    let care = closed
+        .filter(|_| period > 0)
+        .and_then(|closed| closed.care.as_ref());
     Ok(Some(HoldingPage {
         period,
         county,
@@ -359,13 +430,11 @@ pub(super) fn read(
         },
         all_hours: (most > 0).then_some(movement.organization_hours),
         food,
-        care: closed
-            .filter(|_| period > 0)
-            .and_then(|closed| closed.care)
-            .map(|(order, movement)| HoldingCount {
-                order: order.into(),
-                movement: movement.into(),
-            }),
+        care: care.map(|care| HoldingCount {
+            order: care.paid.into(),
+            movement: care.given.into(),
+        }),
+        short_of_care: care.map(|care| short_of_care(state, care)).transpose()?,
         money,
     }))
 }
@@ -387,6 +456,7 @@ mod tests {
             all_hours: None,
             food,
             care: None,
+            short_of_care: None,
             // The third count never settles the place.
             money: Some(count(0, 1)),
         };

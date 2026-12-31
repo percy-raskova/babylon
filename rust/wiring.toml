@@ -1529,3 +1529,11 @@ status = "live"
 producer = "rust/crates/babylon-tick/src/material_world/organization_workplace.rs::care"
 consumer = "rust/crates/babylon-practice-contract/src/organizer/through_a_program.rs::at_home"
 effect = "A care program asks homes where nobody is paid to join where they live, as many as its hours could carry, and workers of the homes it carried at their own workplaces; a home leaves only when it went short and nobody came (D261231-homes-a-care-program-looks-after-can-join)."
+
+[[subsystem]]
+id = "feature/care-on-the-home-screen"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-persistence/src/organizer_runtime/holding.rs::short_of_care"
+consumer = "rust/crates/babylon-client/src/organizer/care_hint.rs::of"
+effect = "The next move says to send the members to care where people went without it and members have hours left or homes that joined would leave, with how many, and a plan that takes the members away from care is told the same (D261231-the-home-screen-says-when-people-go-short-of-care)."

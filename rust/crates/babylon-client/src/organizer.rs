@@ -13,6 +13,7 @@ mod aid_cards;
 mod amount_editor;
 mod archive_nav;
 mod cadre;
+mod care_hint;
 mod draft;
 mod prisons;
 

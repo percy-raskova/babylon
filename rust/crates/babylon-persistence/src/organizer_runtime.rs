@@ -42,7 +42,7 @@ pub use abroad::{
 pub use collection_preview::OrganizerCollectionPreview;
 pub use companies_there::CompanyThere;
 pub use contradictions::{ContradictionsPage, PoliceAgainstOrganization, StruckWorkplace};
-pub use holding::{Hold, HoldingCount, HoldingPage, HoldingSide};
+pub use holding::{Hold, HoldingCount, HoldingPage, HoldingSide, ShortOfCare};
 pub use land::{LandPage, LandPlace};
 pub use levels::{AskLevel, Buyers, Standing, StrikeLevels};
 pub use locals::{LocalAgainstPolice, OrganizationLocal};

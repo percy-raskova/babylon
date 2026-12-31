@@ -310,6 +310,27 @@ pub(super) fn let_down(
     Ok(leaving)
 }
 
+/// The member homes that joined where they live, and how many of them leave where people go as short of care as `care`
+/// says and nobody of ours comes.
+///
+/// # Errors
+/// `Arithmetic` where a sum does not fit.
+pub fn homes_let_down(
+    roster: &OrganizationRoster,
+    care: &[OrganizationCareFacts],
+) -> Result<(u64, u64), OrganizerError> {
+    let joined = roster
+        .members()
+        .filter_map(|member| member.slice.filter(MemberSlice::is_at_home))
+        .try_fold(0_u64, |sum, slice| sum.checked_add(slice.households))
+        .ok_or(OrganizerError::Arithmetic)?;
+    let leaving = let_down(roster, care)?
+        .into_values()
+        .try_fold(0_u64, u64::checked_add)
+        .ok_or(OrganizerError::Arithmetic)?;
+    Ok((joined, leaving))
+}
+
 /// Whether the care an invitation names is the program's own, for the slice it asks: of the period that asked for a
 /// crew at work, and of the next one for homes where nobody is paid, who are asked for nothing else.
 pub(super) fn care_is_valid(invitation: &OrganizationInvitation) -> bool {

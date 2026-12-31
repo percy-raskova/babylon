@@ -9,6 +9,7 @@
 //! The next move is on the way to the nearest win the committed view shows (ADR437), and the other way stands beside
 //! it. Before that one, while a campaign of ours stands or we hold a seat, stands our part in the county's election
 //! (ADR364): by when to file, when the county votes, and what the seat is good for.
+use super::care_hint;
 use super::county_line::{self, Leads};
 use super::doctrine;
 use super::scene::OrganizerSubject;
@@ -44,6 +45,8 @@ pub(super) enum Step {
     Organize,
     /// Meet a landlord's tenants, or call a rent strike where their committee is large enough.
     Tenants,
+    /// Send the members to look after people who go without care.
+    Care,
     /// Meet the militia that comes for us.
     Meet,
     /// File for a seat, or reach households before the count.
@@ -53,7 +56,7 @@ pub(super) enum Step {
 }
 
 impl Step {
-    const ALL: [Self; 8] = [
+    const ALL: [Self; 9] = [
         Self::Line,
         Self::Agitate,
         Self::Call,
@@ -62,6 +65,7 @@ impl Step {
         Self::Campaign,
         Self::Government,
         Self::Tenants,
+        Self::Care,
     ];
 
     const fn caption(self) -> &'static str {
@@ -71,6 +75,7 @@ impl Step {
             Self::Call => "See where a strike would win",
             Self::Organize => "See where to organize",
             Self::Tenants => "See the tenants and landlords",
+            Self::Care => "Look after people",
             Self::Meet => "Meet them in the street",
             Self::Campaign => "See our campaign",
             Self::Government => "See the county's government",
@@ -84,6 +89,7 @@ impl Step {
             Self::Call => OrganizerAction::Inspect(OrganizerInspector::StrikeSites),
             Self::Organize => OrganizerAction::Inspect(OrganizerInspector::OrganizeSites),
             Self::Tenants => OrganizerAction::Inspect(OrganizerInspector::Tenants),
+            Self::Care => OrganizerAction::Choose(care_hint::GO),
             Self::Meet => OrganizerAction::Inspect(OrganizerInspector::Contact),
             Self::Campaign => OrganizerAction::Inspect(OrganizerInspector::Campaign),
             Self::Government => OrganizerAction::Inspect(OrganizerInspector::Government),
@@ -242,6 +248,16 @@ fn without_news(client: &OrganizerClient, session: &ObserverSession) -> Option<N
             return Some(NextMove {
                 words: leaving.words,
                 step: Some(Step::Organize),
+            });
+        }
+    }
+    // A strike that can be called comes before care: it is over in a turn or two, and people go short again.
+    if let Some(words) = care_hint::of(view, client.holding.as_ref(), client.choice()) {
+        if from_view(view).is_none_or(|next| next.step != Some(Step::Call)) {
+            let step = !matches!(client.choice(), OrganizerChoice::SendMembers { .. });
+            return Some(NextMove {
+                words,
+                step: step.then_some(Step::Care),
             });
         }
     }

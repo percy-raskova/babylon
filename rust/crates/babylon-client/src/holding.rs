@@ -311,6 +311,7 @@ mod tests {
                 None => None,
             },
             care: None,
+            short_of_care: None,
             money: match food {
                 Some(_) => Some(count((3_000_000, 1_000_000))),
                 None => None,

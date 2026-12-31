@@ -259,7 +259,10 @@ fn of_the_members_the_part_that_leaves_is_the_part_of_the_group_that_was_let_dow
     let mild = campaign.hold(&[unpaid(6_000)]);
     assert_eq!(decided(&mild, NOBODY_PAID), [MembershipDecision::Stay]);
     assert_eq!(campaign.at_home(), [4]);
-    // Half the group went short.
+    // Half the group went short. The home screen says beforehand how many of the four would leave.
+    let book = campaign.state.organization.as_ref().expect("the book");
+    let foretold = practice_contract::homes_let_down(&book.roster, &[unpaid(30_000)]);
+    assert_eq!(foretold, Ok((4, 2)));
     let half = campaign.turn(
         OrganizerChoice::SendMembers {
             to: OrganizerMemberHours::Workplaces,

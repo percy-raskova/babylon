@@ -194,6 +194,7 @@ fn the_hours_that_hold_the_county_stand_beside_all_that_were_given() {
         all_hours: Some(47_578),
         food: None,
         care: None,
+        short_of_care: None,
         money: None,
     });
     assert_eq!(

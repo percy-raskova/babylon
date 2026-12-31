@@ -130,7 +130,10 @@ impl SharePrices {
     ) {
         let plants = babylon_material_circuit::line_plants(terms, ownership).expect("the plants");
         let year = i128::from(MARKET_YEAR_PERIODS);
-        let counted = i128::from(period.clamp(1, MARKET_YEAR_PERIODS));
+        // The record begins with the third close before prices open: those before it stand for themselves alone.
+        let begins = (terms.opens_at + 1).saturating_sub(3).max(1);
+        let closes = (period + 1).saturating_sub(begins);
+        let counted = i128::from(closes.clamp(1, MARKET_YEAR_PERIODS));
         let mut widest = 0;
         for line in &market.lines {
             let held = self.before.get(&line.id).map_or([0; 3], |line| {

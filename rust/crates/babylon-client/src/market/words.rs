@@ -7,6 +7,7 @@ use babylon_persistence::money_journal::{
     ShareLineKind, ShareMarketReading, ShareQuote, ShareReason, Walkout,
 };
 
+use super::hour::HourGets;
 use crate::atlas::CountyAtlas;
 use crate::human_numbers;
 use crate::observer_map3d::money_map::rail;
@@ -211,11 +212,17 @@ pub(super) enum Order {
     MovedMost,
     /// By the profit in an hour of the crews' work: where a strike costs the owners most for each hour of it.
     MostAnHour,
+    /// By the dollars that an hour of its work gets: where prices bring the most of other people's work.
+    GetsMost,
 }
 
 impl Order {
     /// Every line in this order.
-    pub(super) fn sort(self, reading: &ShareMarketReading) -> Vec<&ShareQuote> {
+    pub(super) fn sort<'a>(
+        self,
+        reading: &'a ShareMarketReading,
+        gets: &HourGets,
+    ) -> Vec<&'a ShareQuote> {
         let mut lines: Vec<&ShareQuote> = reading.lines.iter().collect();
         match self {
             Self::Dearest => {}
@@ -226,6 +233,7 @@ impl Order {
                 Reverse(by.map(i128::unsigned_abs))
             }),
             Self::MostAnHour => lines.sort_by_key(|line| Reverse(profit_an_hour(line))),
+            Self::GetsMost => lines.sort_by_key(|line| Reverse(gets.at(line.kind))),
         }
         lines
     }
@@ -521,15 +529,18 @@ mod tests {
     #[test]
     fn the_table_sorts_by_price_or_by_the_size_of_the_move() {
         let market = support::market();
-        assert_eq!(Order::Dearest.sort(&market)[1].name, "Coal · National 1");
+        assert_eq!(
+            Order::Dearest.sort(&market, &HourGets::NONE)[1].name,
+            "Coal · National 1"
+        );
         // Coal has the fewest hours for the same profit.
-        let an_hour = Order::MostAnHour.sort(&market);
+        let an_hour = Order::MostAnHour.sort(&market, &HourGets::NONE);
         assert_eq!(an_hour[0].name, "Coal · National 1");
         assert_eq!(profit_an_hour(an_hour[1]), Some(5_000_000));
         let mut nobody = an_hour[1].clone();
         nobody.crew_hours = 0;
         assert_eq!(profit_an_hour(&nobody), None);
-        let moved = Order::MovedMost.sort(&market);
+        let moved = Order::MovedMost.sort(&market, &HourGets::NONE);
         assert_eq!(moved[0].name, "Bread · National 1");
         assert_eq!(
             moved.last().map(|line| line.name.as_str()),

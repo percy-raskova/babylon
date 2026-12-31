@@ -7,7 +7,7 @@
 use babylon_interface::theme::ColorToken;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_kernel::geography::CountyGeoid;
-use babylon_material_circuit::SiteId;
+use babylon_material_circuit::{CompanyId, SiteId};
 use babylon_persistence::money_journal::{CompanyPlant, ShareLineKind, ShareQuote};
 use babylon_persistence::observer_reader::{ClassNode, Everybody, ObserverEconomySnapshot};
 use babylon_persistence::production_observation::{ProductionLaborCompensation, ProductionSite};
@@ -552,7 +552,7 @@ impl<'a> Sources<'a> {
     }
 
     /// What people give the world's work in a turn, and what their pay buys back of it: the picked group, else the
-    /// county, else the whole country.
+    /// county, else the whole country. Of a picked workplace or company, what an hour of its work gets in dollars.
     fn day_says(self) -> Said {
         let Some(topology) = self.classes.topology() else {
             return Said::why(match self.classes.refusal() {
@@ -561,6 +561,9 @@ impl<'a> Sources<'a> {
             });
         };
         let everybody = topology.everybody();
+        if let Some(gets) = self.an_hour_gets(everybody) {
+            return gets;
+        }
         let day = match (self.selection.group(), topology) {
             (Some(home), Topology::Full(read)) => {
                 let mut groups = read.day.groups.iter();
@@ -586,6 +589,31 @@ impl<'a> Sources<'a> {
         ))
     }
 
+    /// The dollars that an hour's work gets at the picked workplace or company, against the whole world's (ADR461). Nothing
+    /// where no price pays for the work, or where the view doesn't know the workplace.
+    fn an_hour_gets(self, everybody: &Everybody) -> Option<Said> {
+        let prices = everybody.prices.as_ref()?;
+        let work = match (self.selection.site(), self.line()) {
+            (Some(site), _) => {
+                let site = SiteId::from_bytes(cli::identity_bytes(site)?);
+                prices.sites.get(&site)
+            }
+            (None, Some(ShareLineKind::Company(company))) => {
+                prices.companies.get(&CompanyId::from_bytes(company))
+            }
+            _ => None,
+        }?;
+        let gets = work
+            .money_micros
+            .checked_mul(1_000_000)?
+            .checked_div(i128::from(work.micro_hours))?;
+        Some(Said::number(format!(
+            "an hour gets {}, the world over {}",
+            human_numbers::money(gets),
+            human_numbers::money(everybody.an_hour_stands_for()?)
+        )))
+    }
+
     /// The hours of what is picked. Where they aren't known, imperial rent to the county whose classes are drawn: one
     /// county's are today.
     fn classes_say(self) -> Said {
@@ -608,15 +636,16 @@ impl<'a> Sources<'a> {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
+    use std::collections::{BTreeMap, BTreeSet};
 
     use babylon_persistence::observer_reader::{
-        ClassOrientation, ClassRelation, ObserverVisibility, PublicClassGraph,
+        ClassOrientation, ClassRelation, ObserverVisibility, Prices, PublicClassGraph,
     };
     use babylon_persistence::runtime_session::{CompanyThere, OrganizerView, PeopleThere};
     use babylon_practice_contract::{
         OrganizerCountyWorkplace, OrganizerPayCut, OrganizerPayCuts, OrganizerStrikeTerms,
     };
+    use babylon_tick::value_price::LabourAndMoney;
 
     use super::super::owner::{Asked, Company};
     use super::*;
@@ -1041,6 +1070,53 @@ mod tests {
             says(&|selection| selection.pick(power.clone(), Some(read::wayne())))[1],
             "400 hours there"
         );
+    }
+
+    /// Value against price in one line: what an hour gets there, against the whole world's. Where no price pays for the
+    /// work, the cell tells the county's day.
+    #[test]
+    fn a_picked_workplace_or_company_says_what_an_hour_of_its_work_gets() {
+        let mut whole = hours::whole();
+        let work = |hours: u64, dollars: i128| LabourAndMoney {
+            micro_hours: hours * 1_000_000,
+            money_micros: dollars * 1_000_000,
+        };
+        let everybody = std::mem::take(&mut whole.day.everybody);
+        let at_home: u64 = everybody
+            .counties
+            .values()
+            .chain(everybody.abroad.values())
+            .map(|day| day.at_home)
+            .sum();
+        // An hour of the world's work stands for three dollars.
+        let everything = work(1_000, 3 * (1_000 + i128::from(at_home)));
+        whole.day.everybody = everybody.with_prices(Some(Prices {
+            places: BTreeMap::from([(
+                EconomicLocation::domestic_county(read::wayne()).expect("Wayne"),
+                everything,
+            )]),
+            companies: BTreeMap::from([(CompanyId::from_bytes([1; 32]), work(10, 380))]),
+            sites: BTreeMap::from([(SiteId::from_bytes([hours::FOOD; 32]), work(20, 25))]),
+            ..Prices::default()
+        }));
+        let mut turn = Turn::full();
+        turn.classes = ClassGraphReading::of(
+            key(),
+            Ok(CountyRead {
+                graph: wayne(),
+                topology: Some(Topology::Full(Box::new(whole))),
+            }),
+        );
+        let site = |id: u8| Thing::Site(format!("{id:02x}").repeat(32));
+        let day = |turn: &Turn| turn.sources().at(Stop::Day).words;
+        turn.selection.pick(site(hours::FOOD), Some(read::wayne()));
+        assert_eq!(day(&turn), "an hour gets $1.25, the world over $3.00");
+        turn.selection.pick(site(hours::POWER), Some(read::wayne()));
+        assert!(day(&turn).starts_with("give "), "{}", day(&turn));
+        turn.selection.let_go();
+        turn.selection.pick_company(Some(BREAD));
+        turn.owner = Owner::read(Asked::Company(BREAD), Ok(Some(bread())));
+        assert_eq!(day(&turn), "an hour gets $38.00, the world over $3.00");
     }
 
     #[test]

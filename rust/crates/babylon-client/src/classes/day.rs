@@ -4,13 +4,16 @@
 //! it was made of. Nothing here divides one: a place that the reading has no parts of says so. This module holds no
 //! system, and `super::day_sheet` draws what it says.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_kernel::geography::CountyGeoid;
 use babylon_material_circuit::FinalDemandPrincipalId;
+use babylon_persistence::national_economy::World;
 use babylon_persistence::national_household_allocation::HouseholdBudgetKey;
-use babylon_persistence::observer_reader::{Day, Everybody, GroupDay, ObserverEconomyError};
+use babylon_persistence::observer_reader::{
+    Day, Everybody, GroupDay, ObserverEconomyError, Priced,
+};
 use bevy::prelude::{Color, Resource};
 
 use super::homes::Homes;
@@ -70,6 +73,8 @@ pub(crate) enum Whose {
     Abroad(EconomicLocation),
     /// The sum of the parts that don't show by themselves.
     Others,
+    /// The countries that stand on one side of what the first world draws from the third.
+    World(World),
 }
 
 /// One row of the sheet.
@@ -82,15 +87,53 @@ pub(crate) struct Row {
     pub(crate) began_unpaid: bool,
     /// The hours of the world's work that their pay buys back. `None` for a region that broke away.
     pub(crate) buys_back: Option<u64>,
+    /// The hours that make value there, at work and at home, against those that the dollars got for them stand for.
+    /// `None` for a household group, whose work is counted where it's done, and where the game keeps no accounts of it.
+    pub(crate) priced: Option<Priced>,
 }
 
 /// What the sheet shows: the places the player's place is in, the outermost first, and the parts of the last of them.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Sheet {
     pub(crate) above: Vec<Row>,
+    /// On the sheet of the Earth, the first world and the third, and whoever is in neither.
+    pub(crate) worlds: Vec<Row>,
     pub(crate) parts: Vec<Row>,
+    /// What an hour of the world's work stands for, in millionths of a dollar.
+    pub(crate) an_hour: Option<i128>,
     /// Why there are no parts.
     pub(crate) no_parts: Option<&'static str>,
+}
+
+/// The sides of what the first world draws from the third, in the order they are told.
+const WORLDS: [(World, &str); 4] = [
+    (World::First, "The first world"),
+    (World::Third, "The third world"),
+    (World::Rival, "On neither side"),
+    (World::BrokenAway, "Broken away"),
+];
+
+impl Sheet {
+    /// What an hour's pay buys of the world's work in the first world, against the third. Imperial rent is this
+    /// difference, so it leads.
+    pub(crate) fn an_hour_s_pay(&self) -> Option<String> {
+        let buys = |world| {
+            let mut rows = self.worlds.iter();
+            let row = rows.find(|row| row.whose == Whose::World(world))?;
+            let (back, given) = (row.buys_back?, row.day.worked());
+            let minutes = (u128::from(back) * 60).checked_div(u128::from(given))?;
+            Some(if minutes < 60 {
+                format!("{minutes} minutes")
+            } else {
+                format!("{} h {} min", minutes / 60, minutes % 60)
+            })
+        };
+        Some(format!(
+            "An hour of work in the first world is paid what buys {} of the world's work. In the third world it buys {}.",
+            buys(World::First)?,
+            buys(World::Third)?
+        ))
+    }
 }
 
 const GROUPS_NOT_KNOWN: &str =
@@ -194,6 +237,36 @@ impl Row {
         )
     }
 
+    /// The hours that make value there against those that its dollars stand for. What prices bring or take has no owner
+    /// at the other end: everybody who gets fewer dollars for an hour gives some of it.
+    pub(crate) fn told_in_dollars(&self) -> Option<String> {
+        let priced = self.priced?;
+        let each = |micro_hours: u128| {
+            each(
+                u64::try_from(micro_hours / 1_000_000).unwrap_or(u64::MAX),
+                self.day.adults,
+            )
+        };
+        let (given, gain) = (each(priced.given.into()), priced.gain());
+        let got = match each(priced.got.unsigned_abs()) {
+            got if priced.got < 0 => format!("{got} less than nothing"),
+            got => got.to_string(),
+        };
+        let moved = each(gain.unsigned_abs());
+        let ends = if self.whose == Whose::Level(Level::Earth) {
+            ". Over the whole Earth it comes to zero".to_owned()
+        } else if moved == 0 {
+            String::new()
+        } else if gain > 0 {
+            format!(". Prices bring {moved} from everybody who gets fewer dollars for an hour")
+        } else {
+            format!(". Prices take {moved} and spread them over everybody who gets more dollars for an hour")
+        };
+        Some(format!(
+            "Hours against dollars: {given} given, {got} got{ends}"
+        ))
+    }
+
     /// How many people the row is of.
     pub(crate) fn people(&self) -> String {
         let adults = human_numbers::grouped(self.day.adults.into());
@@ -237,7 +310,30 @@ impl Sources<'_> {
             name: name.into(),
             day,
             began_unpaid: false,
+            priced: None,
         }
+    }
+
+    /// The same row, with what the work done at these places got in dollars.
+    fn with_dollars(&self, row: Row, places: impl IntoIterator<Item = EconomicLocation>) -> Row {
+        let everybody = self.everybody();
+        let work = everybody
+            .prices
+            .as_ref()
+            .and_then(|prices| prices.over(places).ok());
+        Row {
+            priced: work.and_then(|work| everybody.priced(&work, row.day.at_home)),
+            ..row
+        }
+    }
+
+    /// Every county that `holds` holds for, as a place.
+    fn at(&self, holds: impl Fn(CountyGeoid) -> bool) -> Vec<EconomicLocation> {
+        let counties = self.everybody().counties.keys().copied();
+        counties
+            .filter(|county| holds(*county))
+            .filter_map(|county| EconomicLocation::domestic_county(county).ok())
+            .collect()
     }
 
     /// The household groups of the player's county, each with a name of its own. The largest takes the name of its kind.
@@ -289,7 +385,51 @@ impl Sources<'_> {
                 (self.county_name(self.county), day.unwrap_or_default())
             }
         };
-        Ok(self.row(Whose::Level(level), name, day))
+        let places = match level {
+            Level::Earth => {
+                let mut all = self.at(|_| true);
+                all.extend(everybody.abroad.keys());
+                all
+            }
+            Level::Country => self.at(|_| true),
+            Level::State(state) => self.at(|county| state.holds(county.as_str())),
+            Level::County => self.at(|county| county == self.county),
+        };
+        Ok(self.with_dollars(self.row(Whose::Level(level), name, day), places))
+    }
+
+    /// The countries of the Earth's sheet by where they stand: those whose owners draw from others, those that rulers on
+    /// a cut hold, those that are neither, and those that broke away. The books say which is which, and no list does.
+    fn worlds(&self, parts: &[Row]) -> Result<Vec<Row>, ObserverEconomyError> {
+        let everybody = self.everybody();
+        let Some(prices) = &everybody.prices else {
+            return Ok(Vec::new());
+        };
+        let stands: BTreeMap<_, _> = prices.worlds(&everybody.apart).into_iter().collect();
+        let mut rows = Vec::new();
+        for (world, name) in WORLDS {
+            let here = parts.iter().filter(|row| {
+                let place = match row.whose {
+                    Whose::Abroad(place) => Some(place),
+                    _ => None,
+                };
+                stands.get(&place) == Some(&world)
+            });
+            let here: Vec<&Row> = here.collect();
+            if here.is_empty() {
+                continue;
+            }
+            let day = Everybody::sum(here.iter().map(|row| &row.day))?;
+            let mut row = self.row(Whose::World(world), name, day);
+            row.buys_back = here.iter().map(|row| row.buys_back).sum();
+            row.priced = here
+                .iter()
+                .map(|row| row.priced)
+                .reduce(|sum, more| sum?.plus(&more?))
+                .flatten();
+            rows.push(row);
+        }
+        Ok(rows)
     }
 
     /// The parts of a level, or why it has none.
@@ -304,7 +444,7 @@ impl Sources<'_> {
                         (_, Some(atlas)) => rail::location(Some(&key), atlas),
                         (_, None) => key,
                     };
-                    self.row(Whose::Abroad(*place), name, *day)
+                    self.with_dollars(self.row(Whose::Abroad(*place), name, *day), [*place])
                 });
                 let mut parts = vec![self.level(Level::Country)?];
                 parts.extend(abroad);
@@ -321,8 +461,11 @@ impl Sources<'_> {
             Level::State(state) => {
                 let counties = everybody.counties.iter();
                 let here = counties.filter(|(at, _)| state.holds(at.as_str()));
-                here.map(|(at, day)| self.row(Whose::County(*at), self.county_name(*at), *day))
-                    .collect()
+                here.map(|(at, day)| {
+                    let row = self.row(Whose::County(*at), self.county_name(*at), *day);
+                    self.with_dollars(row, EconomicLocation::domestic_county(*at).ok())
+                })
+                .collect()
             }
             Level::County => {
                 let Topology::Full(read) = self.topology else {
@@ -352,6 +495,7 @@ impl Sources<'_> {
         };
         let mut sheet = Sheet {
             above: vec![self.level(Level::Earth)?],
+            an_hour: self.everybody().an_hour_stands_for(),
             ..Sheet::default()
         };
         for level in down.into_iter().flatten() {
@@ -364,6 +508,9 @@ impl Sources<'_> {
                 return Ok(sheet);
             }
         };
+        if level == Level::Earth {
+            sheet.worlds = self.worlds(&parts)?;
+        }
         parts.sort_by(|a, b| b.day.adults.cmp(&a.day.adults).then(a.name.cmp(&b.name)));
         let people: u64 = parts.iter().map(|row| row.day.adults).sum();
         let picked = |row: &Row| match (&row.whose, self.picked) {
@@ -389,6 +536,11 @@ impl Sources<'_> {
             let mut row = self.row(Whose::Others, format!("The other {count} {what}"), day);
             // One of them may have broken away, so what they buy back is the sum of what each does.
             row.buys_back = Some(others.iter().filter_map(|row| row.buys_back).sum());
+            row.priced = others
+                .iter()
+                .map(|row| row.priced)
+                .reduce(|sum, more| sum?.plus(&more?))
+                .flatten();
             parts.push(row);
         }
         parts.sort_by_key(|row| row.began_unpaid);

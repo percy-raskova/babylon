@@ -20,6 +20,7 @@ use crate::atlas::CountyAtlas;
 use crate::class_graph::read::{self, ClassGraphReading};
 use crate::decision_surface::SurfaceId;
 use crate::glance::named::{self, Names};
+use crate::human_numbers;
 use crate::navigation::{ClassesPlate, Navigation};
 use crate::observer_io::ObserverSet;
 use crate::observer_theme as theme;
@@ -188,10 +189,14 @@ impl Print<'_, '_, '_> {
             lay_out::wrapping(lay_out::rank(SPACE_8 * 2.0), SPACE_2),
         );
         let gold = ("what their pay buys back", theme::CLASS_OWNER);
+        let dollars = (
+            "what the dollars got there stand for",
+            theme::FLOW_COMMODITIES,
+        );
         for (name, ink) in SHARES
             .iter()
             .map(|share| (share.name, share.ink))
-            .chain([gold])
+            .chain([gold, dollars])
         {
             let key = self.place(keys, lay_out::rank(SPACE_4));
             let swatch = lay_out::high(
@@ -217,7 +222,7 @@ impl Print<'_, '_, '_> {
             Whose::Level(level) => Some(Goes::Level(*level)),
             Whose::County(county) => Some(Goes::To(*county)),
             Whose::Others => Some(Goes::All),
-            Whose::Abroad(_) | Whose::Home => None,
+            Whose::Abroad(_) | Whose::Home | Whose::World(_) => None,
             Whose::Group(home) => {
                 let names = Names::of(Thing::Group(*home), read::wayne());
                 self.commands.entity(name).insert(named::on_paper(names));
@@ -260,20 +265,26 @@ impl Print<'_, '_, '_> {
             let thin = self.place(bars, lay_out::high(lay_out::rank(0.0), THIN));
             self.stretch(thin, (back, adults), (THIN, theme::CLASS_OWNER));
         }
+        let got = row.priced.and_then(|priced| {
+            let hours = u64::try_from(priced.got / 1_000_000).ok()?;
+            (hours > 0).then_some(hours)
+        });
+        if let Some(got) = got {
+            let thin = self.place(bars, lay_out::high(lay_out::rank(0.0), THIN));
+            self.stretch(thin, (got, adults), (THIN, theme::FLOW_COMMODITIES));
+        }
         let words = format!("{}. {}", row.words(), row.exchange());
         self.words(bars, TypeStyle::Caption, ColorToken::PrintMuted, &words);
+        if let Some(words) = row.told_in_dollars() {
+            self.words(bars, TypeStyle::Caption, ColorToken::PrintMuted, &words);
+        }
     }
 
-    /// The words over the homes that began with nobody paid.
-    fn over_the_unpaid(&mut self, sheet: Entity) {
+    /// The words that stand over some of the parts.
+    fn over_the_parts(&mut self, sheet: Entity, words: &str) {
         let line = self.place(sheet, lay_out::rank(SPACE_8));
         self.place(line, lay_out::wide(Node::default(), PART_IN));
-        self.words(
-            line,
-            TypeStyle::BodySmStrong,
-            ColorToken::PrintRed,
-            BEGAN_UNPAID,
-        );
+        self.words(line, TypeStyle::BodySmStrong, ColorToken::PrintRed, words);
     }
 
     /// A stretch of a bar, as long as the hours of each of these people.
@@ -349,17 +360,35 @@ fn lay(
     for (index, row) in sheet.above.iter().enumerate() {
         print.row(page, (index, row), (0.0, index == last));
     }
+    let mut next = last + 1;
+    if let Some(words) = sheet.an_hour_s_pay() {
+        print.over_the_parts(page, &words);
+    }
+    for row in &sheet.worlds {
+        print.row(page, (next, row), (PART_IN, false));
+        next += 1;
+    }
     let unpaid = sheet.parts.iter().position(|row| row.began_unpaid);
     for (index, row) in sheet.parts.iter().enumerate() {
         if unpaid == Some(index) {
-            print.over_the_unpaid(page);
+            print.over_the_parts(page, BEGAN_UNPAID);
         }
-        print.row(page, (last + 1 + index, row), (PART_IN, false));
+        print.row(page, (next + index, row), (PART_IN, false));
     }
     if let Some(why) = sheet.no_parts {
         print.words(page, TypeStyle::BodySm, ColorToken::Print, why);
     }
     print.words(page, TypeStyle::Caption, ColorToken::PrintMuted, NOTE);
+    if let Some(an_hour) = sheet.an_hour {
+        let words = format!(
+            "An hour of the world's work stands for {} this turn: all the new money, over all the hours that make value, \
+             with those at home among them. The blue bar is what the dollars got in a place stand for. A home gets no \
+             dollars for its hours, so prices spread them over everybody who gets more for an hour, and nobody can say \
+             who got whose.",
+            human_numbers::money(an_hour)
+        );
+        print.words(page, TypeStyle::Caption, ColorToken::PrintMuted, &words);
+    }
 }
 
 /// Goes where a press on a name goes.

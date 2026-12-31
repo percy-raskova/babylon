@@ -1,4 +1,5 @@
 //! Designed opening instruments with finite use, real sourcing and installation.
+use super::dealing::Last;
 use super::ways::Ways;
 use super::{
     dealing, markets, routes, technique, ActorContext, Builder, NationalOpeningError, Result,
@@ -251,14 +252,7 @@ fn deal_machines(
     }
     let custom = dealing::customs(builder, weights.into_iter())?;
     let makers = dealing::domestic_makers(builder, locations)?;
-    let dealt = dealing::deal_makers(
-        builder,
-        network,
-        cargo,
-        &custom,
-        &makers,
-        (1, dealing::Last::Next),
-    )?;
+    let dealt = dealing::deal_makers(builder, network, cargo, &custom, &makers, (1, Last::Next))?;
     Ok(Some(
         dealt
             .into_iter()

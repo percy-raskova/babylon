@@ -5419,9 +5419,9 @@ fn a_table_that_does_not_fit_the_opening_is_refused() {
 /// D261229-chips-are-a-trade-of-their-own), and iron, steel, cars, lithium and cobalt beside them
 /// (D261230-iron-steel-and-car-plants-stand-apart, D261230-lithium-and-cobalt-stand-apart), then moved both.
 const DEALT_OPENING_CATALOG_DIGEST: &str =
-    "2657fea026efbe56e756c0b89a13434d3b95490b02c6f3cc470e0c5d8ff66211";
+    "ca81ec8dd69991727d683eb71178b0286761b37a583296be1179d45590ee7d15";
 const DEALT_OPENING_FOUNDATION_DIGEST: &str =
-    "6b7c5b5abb0b1ff9b371f18acec65663a884c1888675d6e6758ac34fb5ea68bc";
+    "c87aa83e9a8f9d77ba27ad71a69478497b8c8e6b0ce37308809483d8e356a400";
 
 /// Task 13, step 1: a side file with no demand row compiles every byte of Task 12's opening, catalog and state.
 #[test]
@@ -5558,6 +5558,53 @@ fn a_cash_row_sets_what_a_household_opens_with_and_moves_nothing_else() {
     );
 }
 
+/// What an ordinary period's budget pays its households in support moves from the place's budget to them, and nothing
+/// is added: the country opens with the same money. A budget that holds less than that is refused.
+#[test]
+fn support_a_household_opens_with_is_its_budget_s() {
+    let (base, _compiled) = dealt_country();
+    let base = base.opening();
+    let (parent, _child, _claimant) = three_of_wayne(base);
+    let whole = cash_table(base, &BTreeMap::new());
+    let with_support = |micros: u64| {
+        let row = whole
+            .lines()
+            .find(|line| line.contains(&format!("\"{parent}\"")))
+            .expect("the parent's row");
+        let given = row.replace("},", &format!(",support={micros}}},"));
+        with_table(&whole.replacen(row, &given, 1))
+    };
+    let set = with_support(1_000).expect("the support admits");
+    let held = |opening: &EconomicOpening| {
+        let homes: BTreeMap<_, _> = opening
+            .households
+            .iter()
+            .map(|h| (household_name(&h.subject), h.opening_cash.micro_units()))
+            .collect();
+        let budgets: BTreeMap<_, _> = opening
+            .institutional_cash
+            .iter()
+            .map(|row| (row.id, row.cash.micro_units()))
+            .collect();
+        (homes, budgets)
+    };
+    let ((homes, budgets), (homes_set, budgets_set)) = (held(base), held(set.opening()));
+    assert_eq!(homes_set[&parent], homes[&parent] + 1_000);
+    let less: Vec<i128> = budgets
+        .iter()
+        .map(|(account, cash)| cash - budgets_set[account])
+        .filter(|moved| *moved != 0)
+        .collect();
+    assert_eq!(less, [1_000], "one budget holds what the household does");
+    let moved = homes
+        .iter()
+        .filter(|(name, cash)| homes_set[*name] != **cash);
+    assert_eq!(moved.count(), 1, "one household holds more");
+    let error =
+        with_support(i64::MAX.unsigned_abs()).expect_err("more than the budget holds is refused");
+    assert!(error.contains("SupportOverBudget"), "{error}");
+}
+
 /// Task 20: a household with no row, a row for no household and a name twice are each refused by name.
 #[test]
 fn a_cash_table_that_does_not_fit_the_opening_is_refused_by_name() {
@@ -5605,11 +5652,11 @@ fn a_cash_table_that_does_not_fit_the_opening_is_refused_by_name() {
 
 /// The sha256 of the committed side file's text, as the census pins its text (`national_opening_census.rs`). The
 /// recorder writes the file; record it again, and this pin with it, whenever the numbers change.
-const DEMAND_TEXT_SHA256: &str = "0ee9de77ed3668643e7b0c68a0947e881be7349e7b6cd69a628e51d3b2c0fd01";
+const DEMAND_TEXT_SHA256: &str = "7ae098ccbbf4442f95cabfb897ed896faa2a2c90deed4b1e0364967d791309e0";
 
 /// The sha256 of the game's own side file's text, pinned as the rebuilt country's is.
 const GAME_DEMAND_TEXT_SHA256: &str =
-    "a4fecfb9ee09964f9c138408d2de1bc43669fc4fbfa14a3c71742cca099c17c9";
+    "c199ad56887f75af13d4ea61de5c0c405658b9a2dc060b28ff077861221a6aff";
 
 /// The side file of the country a new national game plays (ADR373).
 const OPENING_GAME: &[u8] =
@@ -5713,6 +5760,26 @@ fn the_country_s_offices_can_serve_everybody_at_the_opening() {
     );
 }
 
+/// O5 counts the units a crew serves at the opening: slow the country's crews to day one's demand, with the price left
+/// at their recipe's units, and the opening is refused. The game opened that way, 18% under what leisure costs.
+#[test]
+fn a_crew_slowed_under_its_cost_is_refused() {
+    let side = std::str::from_utf8(OPENING_GAME).expect("the side file is text");
+    let slowed = side.replacen("country_pace = false", "country_pace = true", 1);
+    assert_ne!(slowed, side);
+    let input = economic_catalog::national_catalog_input_for(
+        &RecordedWorld::Game.defines(slowed.as_bytes()),
+    )
+    .expect("the defines and the side file parse");
+    let error = CapturedEconomicCatalog::capture_national_campaign(input, campaign())
+        .err()
+        .map(|error| format!("{error:?}"));
+    assert_eq!(
+        error.as_deref(),
+        Some("NationalOpening(UnderCost(LeisureHospitality))")
+    );
+}
+
 /// The world a recorder fits its table to.
 #[derive(Clone, Copy)]
 enum RecordedWorld {
@@ -5739,11 +5806,13 @@ impl RecordedWorld {
         }
     }
 
-    /// The side file the first round compiles with. The game's opens from its last record: with no table, so many
-    /// of its markets are short that a period's receipts pass their byte limit.
+    /// The side file the first round compiles with: the world's last record. With no table, so many markets of the
+    /// game are short that a period's receipts pass their byte limit; and the rebuilt country's places abroad then
+    /// open with six times the money they rest with, ask for services that nobody there can pay for once it is
+    /// gone, and those asks fade too slowly, round by round, for the record to rest.
     fn first_side(self) -> &'static [u8] {
         match self {
-            Self::Rebuilt => SHARED_ONLY_SIDE,
+            Self::Rebuilt => OPENING_CUSTOM,
             Self::Game => OPENING_GAME,
         }
     }
@@ -5784,6 +5853,37 @@ impl RecordedWorld {
             }
         }
     }
+}
+
+/// The first period whose public budgets pay what an ordinary one does. The first is paid the opening's own grants,
+/// and the second pays out at once the reserves the budgets opened with.
+const ORDINARY_PERIOD: u64 = 3;
+
+/// What each household of the counties is paid in support in an ordinary period of the world that `side` opens.
+fn ordinary_support(world: RecordedWorld, side: &[u8]) -> BTreeMap<String, u64> {
+    let input = economic_catalog::national_catalog_input_for(&world.defines(side))
+        .expect("the defines and the side text parse");
+    let catalog = CapturedEconomicCatalog::capture_national_campaign(input, campaign())
+        .unwrap_or_else(|error| panic!("the country is refused: {error:?}"));
+    let opening = catalog.opening().clone();
+    let stepped = match world {
+        RecordedWorld::Rebuilt => {
+            let mut bench =
+                CountryBench::open_with(&opening, RuleSet::Country, Scenario::TwelveTrades.wages())
+                    .expect("the bench opens");
+            let mut last = None;
+            for _ in 0..ORDINARY_PERIOD {
+                last = Some(bench.step().expect("a period of the bench"));
+            }
+            last.expect("a period was played")
+        }
+        RecordedWorld::Game => tick_reading::later_period(
+            opened_session(catalog, "adjusted/national-tick"),
+            ORDINARY_PERIOD,
+        )
+        .unwrap_or_else(|error| panic!("an ordinary period is refused: {error}")),
+    };
+    demand_record::support_paid(&opening, &stepped)
 }
 
 /// One round of the recorder: the country compiled with `side`, one period played, read.
@@ -5895,6 +5995,17 @@ fn print_round(
             was[product], next[product]
         );
     }
+    // The places abroad must rest too: what of theirs still moves is named.
+    let abroad = Counties::abroad(opening);
+    let paid = cash_rows_of(opening, &played.paid);
+    if let (Some(compiled), Some(cash)) = (rest.compiled, rest.cash) {
+        println!(
+            "RECORD round {round} abroad, parts of a million from the table: {:?}; money compiled {}, paid {}",
+            abroad.drift((compiled, rest.next), (cash, rest.next_cash)),
+            abroad.money(cash),
+            abroad.money(&paid)
+        );
+    }
     let at_open: u128 = opening
         .households
         .iter()
@@ -5904,7 +6015,7 @@ fn print_round(
     println!(
         "RECORD round {round} counties households' money: at the open {at_open} micros (compiled rows {:?}), paid at the close {} micros, next rows {} micros",
         rest.cash.map(|c| rest.counties.money(c)),
-        rest.counties.money(&cash_rows_of(opening, &played.paid)),
+        rest.counties.money(&paid),
         rest.counties.money(rest.next_cash)
     );
     let mut worst: Vec<&Moving> = moving.iter().collect();
@@ -5995,7 +6106,7 @@ fn cash_rows_of(
 }
 
 /// Task 21, P4, R23 and R27: plays the opening's first period under the country's rule set, again and again. Round 0
-/// compiles the switch alone. Round `k` compiles the mean of the tables so far and the mean of the money each
+/// compiles the last record. Round `k` compiles the mean of the tables so far and the mean of the money each
 /// household opened with and was paid at the last close; a round is still when the counties' totals of each product
 /// and the counties' households' money, and those of the places abroad, move less than 5,000 parts in a million. It
 /// rests after two still rounds in a row, at most 120 rounds after the first, and writes the second still round's
@@ -6030,6 +6141,22 @@ fn record_game_opening_demand() {
 
 fn record_opening_demand(world: RecordedWorld) {
     let mut played = play_round(world, world.first_side());
+    // The support is a figure of the world and not of the table, so every round opens with the same: what an
+    // ordinary period pays above what the first pays by itself.
+    let first = demand_record::support_paid(&played.opening, &played.stepped);
+    let support: BTreeMap<String, u64> = ordinary_support(world, world.first_side())
+        .into_iter()
+        .map(|(name, paid)| {
+            let by_itself = first.get(&name).copied().unwrap_or(0);
+            (name, paid.saturating_sub(by_itself))
+        })
+        .filter(|(_, more)| *more > 0)
+        .collect();
+    println!(
+        "RECORD support of an ordinary period above the first's: {} micros to {} households",
+        support.values().map(|paid| u128::from(*paid)).sum::<u128>(),
+        support.len()
+    );
     let base = played.opening.clone();
     let counties = Counties::domestic(&base);
     let abroad = Counties::abroad(&base);
@@ -6040,7 +6167,7 @@ fn record_opening_demand(world: RecordedWorld) {
     let mut written: Option<String> = None;
     for round in 0..=demand_record::MAX_ROUNDS {
         let text = match (&table, &cash) {
-            (Some(t), Some(c)) => demand_record::side_text(world.note(), t, c),
+            (Some(t), Some(c)) => demand_record::side_text(world.note(), t, c, &support),
             _ => String::new(),
         };
         if round > 0 {
@@ -6112,7 +6239,8 @@ fn the_side_text_carries_the_cash_rows() {
     ]
     .into();
     let cash: BTreeMap<String, u64> = [("alpha".to_owned(), 5_u64), ("beta".to_owned(), 0)].into();
-    let text = demand_record::side_text(demand_record::REBUILT_NOTE, &table, &cash);
+    let support: BTreeMap<String, u64> = [("beta".to_owned(), 3)].into();
+    let text = demand_record::side_text(demand_record::REBUILT_NOTE, &table, &cash, &support);
     let joined = format!(
         "{}\n{text}",
         std::str::from_utf8(TWELVE_TRADES_DEFINES).expect("text")
@@ -6131,10 +6259,13 @@ fn the_side_text_carries_the_cash_rows() {
             ("26163".to_owned(), "housing".to_owned(), 9)
         ]
     );
-    let rows: Vec<(String, u64)> = custom
+    let rows: Vec<(String, u64, u64)> = custom
         .cash
         .iter()
-        .map(|r| (r.household.clone(), r.micros))
+        .map(|r| (r.household.clone(), r.micros, r.support))
         .collect();
-    assert_eq!(rows, vec![("alpha".to_owned(), 5), ("beta".to_owned(), 0)]);
+    assert_eq!(
+        rows,
+        vec![("alpha".to_owned(), 5, 0), ("beta".to_owned(), 0, 3)]
+    );
 }

@@ -6,7 +6,8 @@ use super::country_bench::BenchPeriod;
 use super::economy_health;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::{
-    AccountId, FinalDemandPrincipalId, GoodId, MarketMoment, SiteId, UnitId,
+    AccountId, FinalDemandPrincipalId, GoodId, MarketMoment, PublicTransferTreatment, SiteId,
+    UnitId,
 };
 use babylon_persistence::economic_catalog::EconomicOpening;
 use babylon_persistence::national_economy::DEMAND_PRODUCTS;
@@ -383,16 +384,25 @@ pub fn table(opening: &EconomicOpening, reading: &Reading) -> Table {
 /// The side file's text for a table and the households' money: `note` (its comment lines), the switch, the room, the country's pace, the cash rows
 /// by household as one inline array with a row a line (a block a household is
 /// a quarter larger).
-pub fn side_text(note: &str, table: &Table, cash: &BTreeMap<String, u64>) -> String {
+pub fn side_text(
+    note: &str,
+    table: &Table,
+    cash: &BTreeMap<String, u64>,
+    support: &BTreeMap<String, u64>,
+) -> String {
     let mut text = format!("{note}\n[opening_custom]\nshared = true\n");
-    let _ = writeln!(text, "room_ppm = {ROOM_PPM}\ncountry_pace = true");
+    let _ = writeln!(text, "room_ppm = {ROOM_PPM}\ncountry_pace = false");
     // The cash array sits among the settings: after a demand table a key would belong to that table.
     if !cash.is_empty() {
         text.push_str("cash = [\n");
         for (household, micros) in cash {
+            let paid_ahead = match support.get(household) {
+                Some(support) if *support > 0 => format!(", support = {support}"),
+                _ => String::new(),
+            };
             let _ = writeln!(
                 text,
-                "{{ household = \"{household}\", micros = {micros} }},"
+                "{{ household = \"{household}\", micros = {micros}{paid_ahead} }},"
             );
         }
         text.push_str("]\n");
@@ -435,13 +445,17 @@ pub fn read_side(text: &str) -> (Table, BTreeMap<String, u64>) {
 }
 
 /// The comment lines of the rebuilt country's side file.
+///
+/// `country_pace` is off: the numbers close (ADR330 T1), so the country's utility, leisure and business services
+/// open with the units their recipe makes, which their price is worked at.
 pub const REBUILT_NOTE: &str =
     "# Shared custom and own pace on the rebuilt country (Tasks 12, 13 and 21 of the shared custom plan).
 #
 # Read joined to the rebuilt scenario's defines (`defines + \"\\n\" + this file`). `shared = true` deals every
 # account the sellers of its place; the demand rows are what each place's households were asked for, and could
-# pay for, of each product in a played first period, and the cash rows what each household opens with (what
-# the last close paid it): written by the ignored test `record_national_opening_demand` of
+# pay for, of each product in a played first period, and the cash rows what each household opens with: what
+# the last close paid it as an owner and, where its place's budget pays support every period, that `support`,
+# which the budget opens without. Written by the ignored test `record_national_opening_demand` of
 # `national_household_units` and never by hand. The defines are not edited.
 ";
 
@@ -531,6 +545,31 @@ pub fn paid_as_owner(stepped: &BenchPeriod) -> BTreeMap<FinalDemandPrincipalId, 
     for (beneficiary, amount) in rows {
         if let AccountId::Household(principal) = beneficiary {
             *paid.entry(principal).or_default() += amount.micro_units();
+        }
+    }
+    paid
+}
+
+/// What each household of the counties was paid in income support by the public budgets at the open of a period, by
+/// the name its subject gives it. The programs of the national fund are not in it: the first period pays them too.
+pub fn support_paid(opening: &EconomicOpening, stepped: &BenchPeriod) -> BTreeMap<String, u64> {
+    let names: BTreeMap<FinalDemandPrincipalId, String> = opening
+        .households
+        .iter()
+        .filter(|h| economy_health::scope(&h.location.to_string()) == "domestic")
+        .map(|h| (h.principal_id, crate::household_name(&h.subject)))
+        .collect();
+    let mut paid = BTreeMap::new();
+    for row in &stepped.receipts.public_budgets {
+        let AccountId::Household(principal) = row.recipient else {
+            continue;
+        };
+        if row.treatment != PublicTransferTreatment::HouseholdIncomeSupport {
+            continue;
+        }
+        if let Some(name) = names.get(&principal) {
+            *paid.entry(name.clone()).or_default() +=
+                u64::try_from(row.paid.micro_units()).expect("support is no debt");
         }
     }
     paid

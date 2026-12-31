@@ -671,7 +671,11 @@ pub struct OpeningCustom {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CashRow {
     pub household: String,
+    /// What the last close paid it as an owner.
     pub micros: u64,
+    /// What its place's public budget pays it in support in an ordinary period above what the first pays, on top of
+    /// `micros`: the budget opens with that much less.
+    pub support: u64,
 }
 
 /// The products the table of day-one demand names: those households or workplaces buy, public provision left out.

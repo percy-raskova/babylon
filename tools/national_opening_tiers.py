@@ -201,10 +201,15 @@ def _beyond_households(economy: Economy) -> frozenset[str | None]:
 
 
 class _Prices:
-    """An account's own price of each product, by its sellers (decision 2)."""
+    """An account's own price of each product, by its sellers (decision 2). A service sold across the
+    whole country (ADR326 S5) has every place's sellers, each at its part of what the country can
+    make, so what an account pays for it is the national price, whatever its own place's price."""
 
-    def __init__(self, o: Opening, census: Census, w: Written, economy: Economy) -> None:
+    def __init__(
+        self, o: Opening, census: Census, w: Written, settings: Settings, economy: Economy
+    ) -> None:
         self.o, self.census, self.w, self.economy = o, census, w, economy
+        self.country = frozenset(settings.country_services)
         self.trade_of = _trade_of(economy)
         self.regions: dict[str, Mapping[str, int]] = {}
         shop = economy.shop_trade
@@ -256,7 +261,10 @@ class _Prices:
 
     def of(self, place: Place, key: HouseholdKey) -> dict[str, int]:
         sellers = place.sellers[key]
-        return {product: self.one(product, sellers.get(product)) for product in self.products}
+        return {
+            product: self.one(product, None if product in self.country else sellers.get(product))
+            for product in self.products
+        }
 
 
 # --------------------------------------------------------------------------------------
@@ -421,8 +429,10 @@ class _Drafts:
     residence: Mapping[str, int]
 
 
-def _drafts(o: Opening, census: Census, w: Written, economy: Economy) -> _Drafts:
-    prices = _Prices(o, census, w, economy)
+def _drafts(
+    o: Opening, census: Census, w: Written, settings: Settings, economy: Economy
+) -> _Drafts:
+    prices = _Prices(o, census, w, settings, economy)
     support = support_micros(w)
     incomes = place_incomes(o, census)
     tax = o.tax_rate
@@ -477,14 +487,14 @@ def _drafts(o: Opening, census: Census, w: Written, economy: Economy) -> _Drafts
 
 
 def accounts(
-    o: Opening, census: Census, w: Written, economy: Economy = TWELVE
+    o: Opening, census: Census, w: Written, settings: Settings, economy: Economy = TWELVE
 ) -> tuple[Account, ...]:
     """One account per part and key with persons (decision 1), money a period at the exact solve,
     rounded down to whole micros: an earning key's and the residence's `wage income (1 - t) +
     reserve x support`; the two owner keys share the part's payout by households over its owner
     households; a no-earner key its estimated amount x persons plus its support; the residence its
     estimated amount x persons beside its wages."""
-    return _drafts(o, census, w, economy).accounts
+    return _drafts(o, census, w, settings, economy).accounts
 
 
 # --------------------------------------------------------------------------------------
@@ -641,7 +651,7 @@ def _gauss(matrix: list[list[Fraction]], rhs: list[Fraction]) -> list[Fraction]:
 @dataclass(frozen=True)
 class TierProblem:
     accounts: Sequence[Account]
-    prices: Mapping[str, Fraction]  # national posted price of a unit, micros (every product bought)
+    prices: Mapping[str, Fraction]  # national posted price of a unit, micros: sizes a tier
     demand: Mapping[str, Fraction]  # D[i], units a period, for every tier-2 product
     cbar_micros: Fraction  # spending a person a period, micros
     sizes: tuple[Fraction, Fraction]  # tier 2's and tier 3's sizes, in cbar
@@ -654,17 +664,6 @@ class _Evaluator:
         self.p = problem
         shape = problem.shape
         self.ones = {key: tier_one_rows(key, shape, problem.economy) for key in HOUSEHOLD_KEYS}
-        s2, s3 = problem.sizes
-        self.scale: list[Fraction | None] = []
-        for account in problem.accounts:
-            t1 = _cost(account, self.ones[account.key], problem.prices)
-            cbar_persons = problem.cbar_micros * account.persons
-            if account.money_micros >= t1 + (s2 + s3) * cbar_persons:
-                self.scale.append(
-                    (account.money_micros - t1 - s2 * cbar_persons) / (s3 * cbar_persons)
-                )
-            else:
-                self.scale.append(None)
         n = len(shape.tier2)
         self.expr2: list[Poly] = [{(j,): _ONE} for j in range(n)]
         self.expr3: list[Poly] = []
@@ -677,6 +676,8 @@ class _Evaluator:
                 self.expr3.append({(shape.tier2.index(p),): _ONE})
 
     def numeric(self, z: Sequence[Fraction]) -> tuple[list[Fraction], list[Pattern]]:
+        """The residuals at `z`, each account buying at its own sellers' prices, and where each
+        account's money ends."""
         p = self.p
         comfort, luxury = contents_of(p.shape, z)
         rows = want_rows(p.shape, comfort, luxury, drop_zero=False)
@@ -684,8 +685,10 @@ class _Evaluator:
         t3 = [r for r in rows if r.tier == 3]
         bought: dict[str, Fraction] = {}
         patterns: list[Pattern] = []
-        for account, scale in zip(p.accounts, self.scale, strict=True):
-            result = _buy_tiers(account, (list(self.ones[account.key]), t2, t3), p.prices, scale)
+        for account in p.accounts:
+            result = exact_spend(
+                account, (list(self.ones[account.key]), t2, t3), account.own_prices
+            )
             patterns.append(result.pattern)
             for good, count in result.units.items():
                 bought[good] = bought.get(good, _ZERO) + count
@@ -701,12 +704,18 @@ class _Evaluator:
         s2, s3 = p.sizes
         return [c2 / p.cbar_micros - s2, c3 / p.cbar_micros - s3]
 
-    def held(self, patterns: Sequence[Pattern]) -> list[Poly]:
-        """The residuals as polynomials, every account's pattern held."""
+    def held(self, patterns: Sequence[Pattern], z: Sequence[Fraction]) -> list[Poly]:
+        """The residuals as polynomials, every account's pattern held. An account that buys tier 3
+        times a scale has a quotient of its money and what the tiers cost it; its polynomial is that
+        quotient's tangent at `z`, so its value and its derivatives at `z` are exact."""
         p = self.p
         shape = p.shape
         agg: dict[str, Poly] = {g: {} for g in shape.tier2}
-        for account, scale, pattern in zip(p.accounts, self.scale, patterns, strict=True):
+        for account, pattern in zip(p.accounts, patterns, strict=True):
+            prices = account.own_prices
+            if pattern[2]:
+                self._scaled(account, z, agg)
+                continue
             end = (pattern[0], pattern[1])
             cost: Poly = {}
             stop: tuple[str, Fraction] | None = None
@@ -720,16 +729,14 @@ class _Evaluator:
                     if here > end:
                         break
                     count = account.persons if row.basis == "persons" else account.households
-                    times = scale if tier == 3 and scale is not None else _ONE
-                    price = p.prices[row.good]
+                    price = Fraction(prices[row.good])
                     expr: Poly = {(): row.units} if exprs is None else exprs[index]
                     if here == end:
                         stop = (row.good, price)
                         break
-                    weight = count * times
                     if row.good in agg:
-                        _padd(agg[row.good], expr, weight)
-                    _padd(cost, expr, weight * price)
+                        _padd(agg[row.good], expr, Fraction(count))
+                    _padd(cost, expr, count * price)
                 if stop is not None:
                     break
             if stop is not None:
@@ -739,6 +746,36 @@ class _Evaluator:
                         agg[good].get((), _ZERO) + Fraction(account.money_micros) / price
                     )
                     _padd(agg[good], cost, -_ONE / price)
+        return self._residuals(agg)
+
+    def _scaled(self, account: Account, z: Sequence[Fraction], agg: Mapping[str, Poly]) -> None:
+        """Adds to `agg` what an account buys that has all three tiers and spends what is left on
+        tier 3 again: tiers 1 and 2, and tier 3 times `s = (money - tier 1 - tier 2) / tier 3`,
+        its tangent at `z`."""
+        shape, prices = self.p.shape, account.own_prices
+        ones = self.ones[account.key]
+        left: Poly = {(): account.money_micros - _cost(account, ones, prices)}
+        for row in ones:
+            if row.good in agg:
+                count = account.persons if row.basis == "persons" else account.households
+                _padd(agg[row.good], {(): row.units}, Fraction(count))
+        for good, expr in zip(shape.tier2, self.expr2, strict=True):
+            _padd(agg[good], expr, Fraction(account.persons))
+            _padd(left, expr, -Fraction(account.persons * prices[good]))
+        third: Poly = {}
+        for good, expr in zip(shape.tier3, self.expr3, strict=True):
+            _padd(third, expr, Fraction(account.persons * prices[good]))
+        cost3 = _value(third, z)
+        scale = _value(left, z) / cost3
+        # `left - scale x tier 3's cost` is 0 at `z`: over the cost, it is how the scale moves.
+        _padd(left, third, -scale)
+        for good, expr in zip(shape.tier3, self.expr3, strict=True):
+            if good in agg:
+                _padd(agg[good], expr, scale * account.persons)
+                _padd(agg[good], left, _value(expr, z) * account.persons / cost3)
+
+    def _residuals(self, agg: Mapping[str, Poly]) -> list[Poly]:
+        p, shape = self.p, self.p.shape
         residual: list[Poly] = []
         for g in shape.tier2:
             poly: Poly = {}
@@ -783,7 +820,7 @@ def solve_contents(problem: TierProblem, start: Sequence[Fraction]) -> tuple[lis
     z = [to_grid(v, TIER_GRID) for v in start]
     residual, patterns = evaluator.numeric(z)
     for step in range(1, MAX_STEPS + 1):
-        polys = evaluator.held(patterns)
+        polys = evaluator.held(patterns, z)
         n = len(z)
         jacobian = [[_derivative(polys[i], k, z) for k in range(n)] for i in range(n)]
         dz = _gauss(jacobian, [-r for r in residual])
@@ -976,7 +1013,7 @@ def _units_at(
     ones = {key: list(tier_one_rows(key, problem.shape, problem.economy)) for key in HOUSEHOLD_KEYS}
     total: dict[str, Fraction] = {}
     for account in problem.accounts:
-        got = exact_spend(account, (ones[account.key], t2, t3), problem.prices)
+        got = exact_spend(account, (ones[account.key], t2, t3), account.own_prices)
         for good, count in got.units.items():
             total[good] = total.get(good, _ZERO) + count
     return total
@@ -989,7 +1026,7 @@ def whole_contents(
 ) -> tuple[dict[str, int], dict[str, int]]:
     """Whole units (decision 9): each want half up, then for each product in the order of paying
     the floor or ceiling of each of its rows, whichever combination makes the product's bought
-    units (at national prices, every other row held) nearest `D`; a tie goes to the combination
+    units (every other row held) nearest `D`; a tie goes to the combination
     with more units (a half up)."""
     shape = problem.shape
     comfort_x, luxury_x = contents_of(shape, z)
@@ -1417,7 +1454,7 @@ def tiers(
 ) -> Tiers:
     """The tiers of wants and everything the builder estimates around them (decisions 1 to 12)."""
     shape = shape_of(settings, economy)
-    drafts = _drafts(o, census, w, economy)
+    drafts = _drafts(o, census, w, settings, economy)
     accts = drafts.accounts
     prices = national_prices(o, w, economy)
     demand_all = households_buy(o, w, economy)
@@ -1454,7 +1491,10 @@ def tiers(
     for name, value in zip(shape.names, z, strict=True):
         if value < 0:
             raise _fail("tiers_negative", name)
-    comfort, luxury = whole_contents(problem, z, demand_all)
+    # Leisure is the last thing bought: it takes what the rest leaves, which at the accounts' own
+    # prices is not all the accounts say it sells. Whole units are held to what the exact ones buy.
+    exact_leisure = _units_at(problem, *contents_of(shape, z)).get(WANT_LATE, _ZERO)
+    comfort, luxury = whole_contents(problem, z, {**demand_all, WANT_LATE: exact_leisure})
     c2, c3 = _check_tier_money(problem, comfort, luxury)
     zero_rows = tuple(
         sorted(
@@ -1471,7 +1511,7 @@ def tiers(
     t2 = [r for r in written_rows if r.tier == 2]
     t3 = [r for r in written_rows if r.tier == 3]
     ones = {key: list(tier_one_rows(key, shape, economy)) for key in HOUSEHOLD_KEYS}
-    national_totals = _units_at(
+    bought_totals = _units_at(
         problem,
         {g: Fraction(v) for g, v in comfort.items()},
         {g: Fraction(v) for g, v in luxury.items()},
@@ -1508,7 +1548,7 @@ def tiers(
         no_earner_estimate=drafts.no_earner,
         residence_estimate=drafts.residence,
         reach={k: v.reach for k, v in final.items()},
-        demand_gap=_gaps(national_totals, demand_all),
+        demand_gap=_gaps(bought_totals, demand_all),
         own_price_gap=_gaps(own_totals, demand_all),
         state_services=counts.state_services,
         country_services=counts.country_services,

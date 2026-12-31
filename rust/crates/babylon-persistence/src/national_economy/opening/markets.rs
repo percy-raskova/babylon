@@ -1,6 +1,7 @@
 //! Finite supplier preferences, recurring household purchases and funded offers.
 use super::custom::{self, SharedDealt};
 use super::dealing::{self, Dealt, Exports, Need};
+use super::pace::Demand;
 use super::routes::Network;
 use super::{
     actors, pace, technique, templates, ActorContext, Builder, NationalOpeningError, Result,
@@ -725,7 +726,7 @@ fn shops_on_day_one(
     builder: &Builder<'_>,
     requirements: &BTreeMap<(SiteId, String), u64>,
 ) -> Result<BTreeMap<(SiteId, String), u64>> {
-    let Some(demand) = pace::Demand::read(builder)? else {
+    let Some(demand) = Demand::read(builder)? else {
         return Ok(requirements.clone());
     };
     let place = |shop: &SiteId| {

@@ -4,7 +4,8 @@
 //!
 //! `cargo test -p babylon-client --lib a_newcomer_does -- --ignored --nocapture`, with `BABYLON_TICK_PERIODS` periods,
 //! `PLAY_SEED` for another game, `PLAY_LINE` for the last line named and not the first, and `PLAY_BESIDE` for a newcomer
-//! who takes the other way to begin wherever one stands beside the next move. `PLAY_CARE` has the newcomer send its
+//! who takes the other way to begin wherever one stands beside the next move, or `PLAY_AT_WORK` for one who takes it only
+//! where it leads to a strike at work. `PLAY_CARE` has the newcomer send its
 //! members to a care program once it has some, from that period to the one before `PLAY_CARE_UNTIL`, and `PLAY_HELP` to
 //! a strike of ours elsewhere from that period on. Each takes the turn the screen's own step would have had.
 use super::{
@@ -14,21 +15,26 @@ use crate::observer::ObserverSession;
 use crate::organizer::{care_hint, next_move, tests, OrganizerClient};
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_graph::hypergraph_store::HypergraphStore;
+use babylon_graph::stable_element::StableElementKey;
 use babylon_graph::substrate::GraphSubstrate;
+use babylon_kernel::economic_location::EconomicLocation;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_persistence::economic_catalog::{self, CapturedEconomicCatalog};
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::runtime_session::{
-    OrganizerAllocation, OrganizerChoice, OrganizerCommand, OrganizerCommitment, OrganizerInquiry,
-    OrganizerView,
+    HoldingCount, HoldingPage, OrganizerAllocation, OrganizerChoice, OrganizerCommand,
+    OrganizerCommitment, OrganizerInquiry, OrganizerView, ShortOfCare,
 };
 use babylon_practice_contract::{
-    self as contract, OrganizerMeetingOrder, OrganizerMemberHours, OrganizerRentStrikeEnd,
-    OrganizerStrikeTerms, TreeKind,
+    self as contract, OrganizationCareFacts, OrganizerMeetingOrder, OrganizerMemberHours,
+    OrganizerRentStrikeEnd, OrganizerStrikeTerms, TreeKind,
 };
+use babylon_tick::class_orientation;
 use babylon_tick::common_hours::{Common, Stood};
 use babylon_tick::material_replay::MaterialReplaySession;
-use babylon_tick::material_world::{self, GroupMemory, StrikeForecastReceipts};
+use babylon_tick::material_world::{
+    self, GroupMemory, MaterialTickReceipts, StrikeForecastReceipts,
+};
 use babylon_tick::replay_session::ReplayCommitDisposition;
 use std::collections::BTreeSet;
 use uuid::Uuid;
@@ -58,13 +64,74 @@ fn seen(live: &Live, last: Option<&StrikeForecastReceipts>) -> OrganizerView {
     view
 }
 
+/// Who went without care in the county in the period that `receipts` closed, as the county page reads it.
+fn short_of_care(live: &Live, receipts: &MaterialTickReceipts) -> Option<ShortOfCare> {
+    let register = live.material();
+    let config = register.organizer_config()?;
+    let county = String::from_utf8(config.election.as_ref()?.county()?.to_vec()).ok()?;
+    let home: EconomicLocation = format!("county:{county}").parse().ok()?;
+    let care = config.organization?.care?;
+    let state = register.state();
+    let people: BTreeSet<_> = state
+        .final_demand_principals
+        .iter()
+        .filter(|row| row.location == home)
+        .map(|row| row.id)
+        .collect();
+    let groups: Vec<_> = receipts
+        .household_services
+        .iter()
+        .filter(|row| {
+            people.contains(&row.principal_id)
+                && (row.good_id.as_bytes(), row.unit_id.as_bytes()) == (care.good_id, care.unit_id)
+        })
+        .map(|row| OrganizationCareFacts {
+            household: row.principal_id.as_bytes(),
+            homes: 0,
+            unpaid_homes: 0,
+            needed: row.required_quantity,
+            short: row.unmet_quantity,
+            given: 0,
+            price_micros: 0,
+        })
+        .collect();
+    let book = register.organizer_state()?.organization.as_ref()?;
+    let (homes, homes_let_down) =
+        contract::homes_let_down(&book.roster, &groups).expect("the homes let down");
+    Some(ShortOfCare {
+        unmet: groups.iter().map(|row| row.short).sum(),
+        given: 0,
+        homes,
+        homes_let_down,
+    })
+}
+
+/// The county page of `period`, with only what the next move reads of it.
+fn county_page(period: u64, short: ShortOfCare) -> HoldingPage {
+    let none = HoldingCount {
+        order: 0,
+        movement: 0,
+    };
+    HoldingPage {
+        period,
+        county: String::new(),
+        hours: none,
+        all_hours: None,
+        food: None,
+        care: None,
+        short_of_care: Some(short),
+        money: None,
+    }
+}
+
 /// The home screen at `view`: its client and its session, both at the live period and with nothing planned.
-fn screen(view: OrganizerView) -> (OrganizerClient, ObserverSession) {
+fn screen(view: OrganizerView, short: Option<ShortOfCare>) -> (OrganizerClient, ObserverSession) {
     let (mut client, mut session) = tests::ready();
     session.viewed_tick = view.period;
     session.durable_tick = view.period;
     client.draft = None;
     client.commitment = None;
+    client.holding = short.map(|short| county_page(view.period, short));
     client.view = Some(view);
     (client, session)
 }
@@ -193,7 +260,9 @@ fn sends(view: &OrganizerView, period: u64) -> Option<OrganizerChoice> {
         let wanted = from("PLAY_CARE") && !from("PLAY_CARE_UNTIL");
         match (wanted, care.ordered) {
             (true, false) if care.members => Some(OrganizerMemberHours::Care),
-            (false, true) => Some(OrganizerMemberHours::Workplaces),
+            (false, true) if number("PLAY_CARE").is_some() => {
+                Some(OrganizerMemberHours::Workplaces)
+            }
             _ => None,
         }
     });
@@ -285,7 +354,7 @@ fn ties(live: &Live) {
     }
 }
 
-fn close(live: &mut Live, accepted: Option<&OrganizerCommitment>) -> StrikeForecastReceipts {
+fn close(live: &mut Live, accepted: Option<&OrganizerCommitment>) -> MaterialTickReceipts {
     let actions = contract::organizer_action_batch(
         live.material().organizer_config().expect("the organizer"),
         live.material().organizer_state().expect("the organizer"),
@@ -298,12 +367,11 @@ fn close(live: &mut Live, accepted: Option<&OrganizerCommitment>) -> StrikeForec
         .expect("the period closes");
     let receipts = material_world::decode_material_receipts(tick.material().receipt_bytes())
         .expect("the receipts");
-    let last = StrikeForecastReceipts::of(&receipts);
     live.commit_prepared_and_publish(&mut CollectingSink::default(), tick, |_, _| {
         Ok::<_, &str>(ReplayCommitDisposition::Committed)
     })
     .expect("the period commits");
-    last
+    receipts
 }
 
 /// What the forecast the engine makes says of the county's workplaces, whether or not the player has looked there: the
@@ -335,7 +403,35 @@ fn forecast(view: &OrganizerView) {
 }
 
 /// What the period left behind: the organization, and each landlord whose tenants we have reached.
+/// The member households, the hours nobody at work needed of them, and how many people the class rules count with the
+/// movement in the groups they come from.
+fn told_of_members(live: &Live, view: &OrganizerView) {
+    let slices = view.meeting.iter().flat_map(|meeting| &meeting.slices);
+    let homes: u64 = slices.clone().map(|slice| slice.households).sum();
+    let groups: BTreeSet<_> = slices.map(|slice| slice.household).collect();
+    let session = live.graph_session();
+    let with: u64 = live
+        .labor()
+        .households()
+        .iter()
+        .filter(|row| groups.contains(&row.principal().as_bytes()))
+        .map(|row| {
+            let StableElementKey::Node { local_name, .. } = row.subject() else {
+                panic!("a household is a node");
+            };
+            let resolver = session.stable_resolver();
+            let node = resolver
+                .node_handle_by_local_name(local_name)
+                .expect("a node");
+            class_orientation::with_the_movement(session.graph(), node).expect("whole people")
+        })
+        .sum();
+    let spare = view.members_hours.as_ref().map(|hours| hours.left_over);
+    println!("  MEMBERS {homes} households, {spare:?} hours nobody at work needs, {with} people with the movement");
+}
+
 fn told(live: &Live, view: &OrganizerView) {
+    told_of_members(live, view);
     let state = live.material().organizer_state().expect("the organizer");
     let held = state
         .organization
@@ -367,6 +463,7 @@ fn told(live: &Live, view: &OrganizerView) {
 #[ignore = "a national game played by the home screen: about half a minute a period"]
 fn a_newcomer_does_what_the_home_screen_says() {
     let beside_first = number("PLAY_BESIDE").is_some();
+    let at_work_first = number("PLAY_AT_WORK").is_some();
     let captured = CapturedEconomicCatalog::capture_national_campaign(
         economic_catalog::national_game_catalog_input(),
         CampaignId::from_uuid(Uuid::from_u128(0x0026_1631_7036)),
@@ -384,12 +481,13 @@ fn a_newcomer_does_what_the_home_screen_says() {
         .into_session()
         .expect("a typed replay session");
     let mut last = None;
+    let mut short = None;
     let mut won = Vec::new();
     let mut kept = Kept::default();
     // Turns in a row in which the next move named nothing that can be won and no fight of ours stood.
     let mut aimless = 0;
     for period in 1..=number("BABYLON_TICK_PERIODS").unwrap_or(12) {
-        let (client, session) = screen(seen(&live, last.as_ref()));
+        let (client, session) = screen(seen(&live, last.as_ref()), short);
         let view = client.view.as_ref().expect("the view");
         let next = next_move::of(&client, &session).expect("the screen names a next move");
         let second = next_move::beside(&client, &session);
@@ -409,7 +507,9 @@ fn a_newcomer_does_what_the_home_screen_says() {
             next.words
         );
         let choice = sends(view, period).unwrap_or_else(|| match &second {
-            Some(second) if beside_first => follow(view, second),
+            Some(second) if beside_first || (at_work_first && is_at_work(second)) => {
+                follow(view, second)
+            }
             _ => follow(view, &next),
         });
         let accepted = match admitted(&live, choice) {
@@ -420,7 +520,17 @@ fn a_newcomer_does_what_the_home_screen_says() {
             }
         };
         println!("  does {choice:?}");
-        last = Some(close(&mut live, accepted.as_ref()));
+        if let Some(short) = short {
+            println!(
+                "  SHORT {} people without care, {} homes joined through it, {} would leave",
+                short.unmet / 28,
+                short.homes,
+                short.homes_let_down
+            );
+        }
+        let receipts = close(&mut live, accepted.as_ref());
+        short = short_of_care(&live, &receipts);
+        last = Some(StrikeForecastReceipts::of(&receipts));
         let after = seen(&live, last.as_ref());
         told(&live, &after);
         kept.read(&live, &after);
@@ -438,6 +548,14 @@ fn a_newcomer_does_what_the_home_screen_says() {
     }
     println!("STRIKES WON {won:?}");
     assert!(!won.is_empty(), "the screen led to no strike won");
+}
+
+/// Whether a next move is a step toward a strike at work.
+fn is_at_work(next: &NextMove) -> bool {
+    matches!(
+        next.step,
+        Some(Step::Line | Step::Agitate | Step::Call | Step::Organize)
+    )
 }
 
 /// Whether a next move says what can be won: whose tenants can beat their landlord, or where a strike would win.

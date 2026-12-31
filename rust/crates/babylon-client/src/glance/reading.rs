@@ -234,7 +234,7 @@ impl<'a> Sources<'a> {
         match (company, place) {
             (Some(company), Some(place)) => Said::number(format!("{company}, seen from {place}")),
             (Some(name), None) | (None, Some(name)) => Said::number(name),
-            (None, None) => Said::why("Nothing yet: press a place, a plant or a company"),
+            (None, None) => Said::why("Nothing: press a name"),
         }
     }
 
@@ -260,7 +260,12 @@ impl<'a> Sources<'a> {
         };
         let (name, moved, price) = if let Some(quote) = self.quote() {
             let price = words::dollars(quote.price);
-            (words::short_name(quote), Moved::of(quote), price)
+            // A picked company is named at the left. A workplace says here whose it is.
+            let name = match self.selection.site() {
+                Some(_) => words::short_name(quote),
+                None => "shares".to_owned(),
+            };
+            (name, Moved::of(quote), price)
         } else if self.selection.site().is_some() {
             return Said::why(match self.owner.known() {
                 Known::Not => "owner not known to us",
@@ -391,10 +396,7 @@ impl<'a> Sources<'a> {
         if !self.full() {
             return self.public_total(
                 |class| class.hours,
-                |hours| {
-                    let hours = human_numbers::hours_at_a_glance(hours.saturating_mul(1_000_000));
-                    format!("{hours} worked")
-                },
+                |hours| human_numbers::hours_at_a_glance(hours.saturating_mul(1_000_000)),
             );
         }
         let Some(sites) = self.sites() else {
@@ -633,7 +635,12 @@ impl<'a> Sources<'a> {
             || Said::why(NOT_KNOWN),
             |wages| {
                 let rent = human_numbers::hours_at_a_glance(u128::from(wages.rent));
-                Said::number(format!("Φ {rent}"))
+                // The other cells tell of the whole country then, and this one is of the county that is drawn.
+                let whose = match self.selection.county() {
+                    Some(_) => "",
+                    None => " in Wayne",
+                };
+                Said::number(format!("Φ {rent}{whose}"))
             },
         )
     }
@@ -829,12 +836,12 @@ mod tests {
         assert_eq!(
             Turn::full().says(),
             [
-                "Nothing yet: press a place, a plant or a company",
+                "Nothing: press a name",
                 "Babylon 100 ▼ 3.4%",
                 "the whole country",
                 "4 workplaces",
                 "$37bn paid",
-                "Φ 220 million hours",
+                "Φ 220 million hours in Wayne",
             ]
         );
     }
@@ -848,7 +855,7 @@ mod tests {
             turn.says()[..5],
             [
                 "Bread · National 1",
-                "Bread · National 1 ▼ 25.0%",
+                "shares ▼ 25.0%",
                 "2 places",
                 "sold $7bn",
                 "paid its owners $200m",
@@ -869,7 +876,7 @@ mod tests {
         turn.market = Current::already_read(market);
         assert_eq!(turn.says()[1], "Babylon 100 at 10,000");
         turn.selection.pick_company(Some(BREAD));
-        assert_eq!(turn.says()[1], "Bread · National 1 at $300bn");
+        assert_eq!(turn.says()[1], "shares at $300bn");
     }
 
     #[test]
@@ -929,7 +936,7 @@ mod tests {
         assert_eq!(
             turn.says()[1..5],
             [
-                "Bread · National 1 ▼ 25.0%",
+                "shares ▼ 25.0%",
                 NOT_KNOWN,
                 "sold $7bn",
                 "paid its owners $200m"
@@ -947,7 +954,7 @@ mod tests {
             turn.says()[2..],
             [
                 "1,200,000 residents at work",
-                "190 million hours worked",
+                "190 million hours",
                 "$8.1bn income",
                 "Φ 220 million hours"
             ],

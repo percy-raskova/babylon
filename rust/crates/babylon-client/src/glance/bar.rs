@@ -34,6 +34,8 @@ const LINE: f32 = 22.0;
 const OVER: f32 = 2.0;
 /// The margin that the lowest panels of a workspace keep under them.
 const MARGIN: f32 = 12.0;
+/// What is left of a picked name in the smallest window.
+const NAME: f32 = 150.0;
 /// How far they rise to make room for the bar.
 pub(crate) const RISE: f32 = HIGH - MARGIN;
 /// The room that the bar takes at the foot of the window.
@@ -125,8 +127,14 @@ fn part(
     let slots = table_row::table_row(commands, theme, fonts, ground, &cells);
     commands.entity(slots.cells[1]).insert(Words(stop));
     let mut place = lay_out::file(0.0);
-    place.flex_grow = if stop.is_none() { 1.0 } else { 0.0 };
-    place.flex_shrink = 1.0;
+    // In a small window the name is cut first. A figure that is cut reads as another figure.
+    if stop.is_none() {
+        place.flex_grow = 1.0;
+        place.flex_shrink = 1_000.0;
+        place.min_width = px(NAME);
+    } else {
+        place.flex_shrink = 1.0;
+    }
     let place = commands.spawn((place, ChildOf(bar))).id();
     let mut row = commands.entity(slots.root);
     row.insert(ChildOf(place));
@@ -478,7 +486,7 @@ mod tests {
             press(&mut app, None);
             told.push(says(&mut app, None));
         }
-        let nothing = "Nothing yet: press a place, a plant or a company";
+        let nothing = "Nothing: press a name";
         assert_eq!(
             told,
             [

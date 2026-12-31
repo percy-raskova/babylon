@@ -483,7 +483,7 @@ mod tests {
         }
     }
 
-    fn read<T>(full: bool, call: Option<CallThere>, then: impl FnOnce(Sources) -> T) -> T {
+    fn told<T>(full: bool, call: Option<CallThere>, then: impl FnOnce(Sources) -> T) -> T {
         let market = support::market();
         let (owner, ours) = (bread(), ours());
         let calls: Vec<CallThere> = call.into_iter().collect();
@@ -518,7 +518,7 @@ mod tests {
 
     #[test]
     fn the_full_view_lists_every_workplace_with_ours_first_and_says_who_owns_the_company() {
-        read(true, Some(call()), |sources| {
+        told(true, Some(call()), |sources| {
             let places = sources.workplaces();
             assert_eq!(places.len(), 3);
             assert_eq!(places[0].site, HOME, "where we can put a call");
@@ -535,7 +535,7 @@ mod tests {
 
     #[test]
     fn our_own_view_lists_what_we_know_from_the_inside_and_says_that_it_is_not_all() {
-        read(false, None, |sources| {
+        told(false, None, |sources| {
             let places = sources.workplaces();
             assert_eq!(places.len(), 1);
             assert_eq!(
@@ -556,7 +556,7 @@ mod tests {
 
     #[test]
     fn a_call_says_how_much_of_the_company_it_is() {
-        read(true, Some(call()), |sources| {
+        told(true, Some(call()), |sources| {
             let places = sources.workplaces();
             let call = sources.call(&places).expect("our own workplace");
             // Half a million hours of a hundred million.

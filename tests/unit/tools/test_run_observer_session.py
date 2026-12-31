@@ -1689,7 +1689,7 @@ def test_installation_check_refuses_unsupported_or_untyped_version(
 ):
     _smoke_transcript_children(monkeypatch, tmp_path, protocol_version=version)
     assert launcher.main(["--smoke", "--no-build", "--preset", "standard"]) == 1
-    assert "requires runtime session protocol 29" in capsys.readouterr().err
+    assert "requires runtime session protocol 30" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(

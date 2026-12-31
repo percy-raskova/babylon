@@ -5,7 +5,9 @@
 use super::super::super::{tests, ActionButton, OrganizerAction, TextPart};
 use crate::class_graph::read;
 use crate::glance::named::Names;
-use crate::navigation::{support, GodMode, NavigationSnapshot as At, Perspective, Workspace};
+use crate::navigation::{
+    support, GodMode, NavigationSnapshot as At, Perspective, Place as Screen, Workspace,
+};
 use crate::observer::ObserverSession;
 use crate::organizer::call_there::{self, CallThere};
 use crate::organizer::strike_cards::Prospect;
@@ -240,7 +242,7 @@ fn another_screen_reads_a_call_as_the_cards_do_and_drafts_the_same_one() {
     // From the market, a press lands on the desk with the call in the plan.
     support::put_at(
         &mut app,
-        At::in_game_at(crate::navigation::Place::entering(Workspace::Market)),
+        At::in_game_at(Screen::entering(Workspace::Market)),
     );
     let call = calls[1].clone();
     let draft = move |mut actions: MessageWriter<OrganizerAction>| call.draft(4, &mut actions);
@@ -251,7 +253,7 @@ fn another_screen_reads_a_call_as_the_cards_do_and_drafts_the_same_one() {
     app.update();
     assert_eq!(
         support::position(&app),
-        At::in_game_at(crate::navigation::Place::entering(Workspace::Organizer))
+        At::in_game_at(Screen::entering(Workspace::Organizer))
     );
     assert_eq!(
         app.world().resource::<OrganizerClient>().choice(),

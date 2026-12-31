@@ -2,7 +2,9 @@
 //! real tick of the game.
 
 use babylon_bsl::structural_verbs::CollectingSink;
-use babylon_practice_contract::{organizer_view, OrganizerChoice, OrganizerInvestigatedWorkplace};
+use babylon_practice_contract::{
+    self as practice, OrganizerChoice, OrganizerInvestigatedWorkplace,
+};
 use babylon_tick::replay_session::ReplayCommitDisposition;
 
 use super::city_pd_bail_tests as campaign;
@@ -92,7 +94,7 @@ fn a_company_is_named_only_at_a_workplace_known_from_the_inside() {
     let state = world.organizer_state().expect("state");
     let journal = world.organizer_journal().expect("journal");
     let ours = config.controlled_actor_id;
-    let mut view = organizer_view(config, state, journal, ours).expect("the view");
+    let mut view = practice::organizer_view(config, state, journal, ours).expect("the view");
     let home = config.strike.expect("our workplace");
     assert!(view.other_strike_workplaces.is_empty() && view.investigated_workplaces.is_empty());
     let told = companies_there::read(world, &view);

@@ -7,7 +7,7 @@
 use super::ui::OrganizerAction;
 use super::{
     organize_sites, presentation, strike_cards, strike_fund, strike_sites, workspace,
-    OrganizerClient, OrganizerInspector,
+    OrganizerClient, OrganizerInspector, OurCounty,
 };
 use crate::observer::ObserverSession;
 use babylon_persistence::runtime_session::OrganizerView;
@@ -114,7 +114,7 @@ pub(crate) fn calls(client: &OrganizerClient, session: &ObserverSession) -> Vec<
             // A call at our own names no site. Its forecast and the people there do.
             let terms = workplace
                 .or_else(|| row.map(|row| row.workplace))
-                .or_else(|| super::OurCounty::of(client, session)?.own())?;
+                .or_else(|| OurCounty::of(client, session)?.own())?;
             let held = strike_sites::contract_at(view, terms).is_some();
             let offers = strike_sites::offered_asks(row).into_iter().map(|steps| {
                 let choice = OrganizerChoice::CallStrike {

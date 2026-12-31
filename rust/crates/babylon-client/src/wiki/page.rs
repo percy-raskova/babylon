@@ -2869,7 +2869,7 @@ mod tests {
         }
         let shown = fixtures::text(&wiki_card_rows(
             Some(&class),
-            "Labour aristocracy of Wayne County",
+            "Labor aristocracy of Wayne County",
         ));
         assert!(
             shown.contains("bribe out of imperial super-profits"),
@@ -3381,7 +3381,7 @@ mod tests {
             .expect("a known-only live page reads no database");
         let lines = fixtures::lines(&wiki_card_rows(
             Some(&class),
-            "Labour aristocracy of Wayne County",
+            "Labor aristocracy of Wayne County",
         ));
         let shown = lines.join("\n");
         let questions = card::cards_for(ArchiveSubjectKind::Class).map(|spec| spec.question);

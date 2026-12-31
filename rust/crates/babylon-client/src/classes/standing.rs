@@ -618,7 +618,7 @@ impl Standing {
         let classes: Vec<String> = particle
             .classes
             .iter()
-            .map(|(class, count)| format!("{} {}", people(*count), mapping::class_name(*class)))
+            .map(|(class, count)| format!("{} {}", people(*count), mapping::people_name(*class)))
             .collect();
         lines.push(format!("Class: {}", classes.join(", ")));
         if particle.hours != 0 {

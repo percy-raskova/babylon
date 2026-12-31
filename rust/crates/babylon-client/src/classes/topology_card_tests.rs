@@ -1,14 +1,21 @@
 //! What the card says is on the picture beside it, and it says what the view may not tell.
 
+use babylon_interface::theme::{InterfaceFonts, Theme};
 use babylon_kernel::geography::CountyGeoid;
 use babylon_material_circuit::FinalDemandPrincipalId;
+use bevy::ecs::world::CommandQueue;
+use bevy::prelude::*;
+use bevy::ui::UiGlobalTransform;
 
 use super::{Card, Names, Part, Question, Sources, Way};
 use crate::class_graph::read;
+use crate::classes::scene;
+use crate::classes::standing::{tests as plates, Particle, Standing};
 use crate::classes::topology::tests::{self as hours, BETTER, FOOD, LOWER, MILL, POWER, UNREAD};
 use crate::classes::topology::{Board, Topology};
 use crate::organizer::OnTheRoll;
 use crate::selection::{Selection, Thing};
+use crate::test_support;
 
 /// What a card is read out of, for either view.
 struct Plate {
@@ -122,6 +129,9 @@ fn a_group_says_what_it_gave_its_hours_to_and_who_it_is_tied_to() {
         lines(&card),
         [
             "The lower-paid half",
+            "Proletariat: 90 people",
+            "Labor reserve: 10 people",
+            "[What they gave their hours to]",
             "At work: 950 hours",
             "At home, unpaid: 600 hours",
             "To your organization: 5 hours",
@@ -140,6 +150,21 @@ fn a_group_says_what_it_gave_its_hours_to_and_who_it_is_tied_to() {
         leads_to(&card).contains(&tie),
         "the tie opens the hours behind it"
     );
+}
+
+/// The class that most of a group is in colors its ball, and it is the first line of its card.
+#[test]
+fn the_first_class_on_a_groups_card_has_the_color_of_its_ball() {
+    let standing = Standing::of(&plates::county());
+    for (group, id) in [(LOWER, "lower"), (BETTER, "better"), (UNREAD, "unread")] {
+        let card = full().of(Thing::Group(home(group)));
+        let of = |particle: &&Particle| particle.id == id;
+        let ball = standing.particles.iter().find(of).expect("it has a ball");
+        let Some(Part::Row { ink, .. }) = card.parts.first() else {
+            panic!("a class comes first on the card of {id}");
+        };
+        assert_eq!(*ink, Some(scene::class_colour(ball.class)), "{id}");
+    }
 }
 
 /// The own view tells no hours at home of one group, and no workplace that it doesn't know.
@@ -161,7 +186,7 @@ fn a_group_of_the_own_view_is_told_only_where_we_know_it() {
 }
 
 #[test]
-fn a_tie_reads_out_the_hours_behind_it_and_says_that_no_rule_reads_it() {
+fn a_tie_reads_out_the_hours_behind_it() {
     let mut selection = picked(Thing::Group(home(LOWER)));
     selection.follow(home(BETTER));
     let card = full().card(&selection, None);
@@ -174,7 +199,6 @@ fn a_tie_reads_out_the_hours_behind_it_and_says_that_no_rule_reads_it() {
         "Strike at Food (private), periods 4 to 5",
         "The lower-paid half: 120 held back",
         "better: 20 held back, 60 worked through it",
-        "This shows what they did. No rule of the game reads it yet.",
     ] {
         assert!(read.contains(&line.to_owned()), "{line} in {read:#?}");
     }
@@ -273,4 +297,67 @@ fn everybody_is_somebody_and_each_answer_can_be_pressed() {
         past[1].starts_with("Only our own books tell that"),
         "{past:?}"
     );
+}
+
+/// How `card` is laid out in a room of 700 pixels: the heights of the card and its heading, and where its first line
+/// starts under the top of the card.
+fn laid(card: &Card) -> [f32; 3] {
+    let (mut app, font) = test_support::ui_text_app();
+    let fonts = InterfaceFonts {
+        body: font.clone(),
+        display: font.clone(),
+        ..InterfaceFonts::default()
+    };
+    let root = app
+        .world_mut()
+        .spawn(Node {
+            width: px(900),
+            height: px(700),
+            ..Node::default()
+        })
+        .id();
+    let mut queue = CommandQueue::default();
+    let mut commands = Commands::new(&mut queue, app.world());
+    let [_, sheet] = super::lay(&mut commands, root, card, Theme::play(), &fonts);
+    queue.apply(app.world_mut());
+    for _ in 0..3 {
+        app.update();
+    }
+    let height = |entity| {
+        app.world()
+            .get::<ComputedNode>(entity)
+            .expect("laid out")
+            .size()
+            .y
+    };
+    let at = |entity| {
+        let place = app
+            .world()
+            .get::<UiGlobalTransform>(entity)
+            .expect("placed");
+        place.translation.y - height(entity) / 2.0
+    };
+    let parts: Vec<_> = app
+        .world()
+        .get::<Children>(sheet)
+        .expect("parts")
+        .iter()
+        .collect();
+    [height(sheet), height(parts[0]), at(parts[1]) - at(sheet)]
+}
+
+/// The heading of a card with more lines than its room holds keeps its height, and the card ends where its room does.
+#[test]
+fn a_long_card_scrolls_under_a_whole_heading() {
+    let of_lines = |lines| Card {
+        heading: "The better-paid 40%".to_owned(),
+        parts: vec![Part::Says("And 25 more places.".to_owned()); lines],
+        of_a_pick: true,
+    };
+    let [short, heading, first] = laid(&of_lines(3));
+    assert!(heading > 20.0 && first > heading, "{heading} {first}");
+    let [long, same, below] = laid(&of_lines(80));
+    assert_eq!([same, below], [heading, first]);
+    assert!(short < 200.0, "{short}");
+    assert_eq!(long, 700.0 - super::CARD_CORNER - super::CARD_CLEARS);
 }

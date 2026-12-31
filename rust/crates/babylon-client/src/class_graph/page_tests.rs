@@ -290,7 +290,7 @@ fn a_known_only_class_page_gets_nothing_of_the_graph_the_client_holds() {
         .resource_mut::<WikiNavigation>()
         .open(class_page(
             ClassRelation::LabourAristocracy,
-            "Labour aristocracy of Wayne County",
+            "Labor aristocracy of Wayne County",
         ));
     let read = installed(&mut app);
     assert_eq!(read.request.visibility, ObserverVisibility::KnownPreview);

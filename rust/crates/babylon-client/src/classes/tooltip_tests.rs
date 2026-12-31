@@ -115,7 +115,7 @@ fn the_box_of_the_arrows_tells_every_line_the_scene_has_on_them() {
 fn a_class_lists_whom_it_shares_households_with_and_links_its_wiki_page() {
     let scene = scene();
     let composed = super::compose(&class_tip(ARISTOCRACY), Some(&scene));
-    assert_eq!(composed.heading, "Labour aristocracy");
+    assert_eq!(composed.heading, "Labor aristocracy");
     assert_eq!(
         shown(&composed),
         vec![
@@ -144,7 +144,7 @@ fn a_workforce_group_lists_its_classes_and_links_each_class() {
     let lines = shown(&composed);
     assert_eq!(lines[0], "90,000 employed");
     assert!(
-        lines.contains(&"25,000 household groups shared with Labour aristocracy".to_owned()),
+        lines.contains(&"25,000 household groups shared with Labor aristocracy".to_owned()),
         "{lines:?}"
     );
     assert!(
@@ -282,8 +282,8 @@ fn a_group_many_classes_share_shows_the_four_strongest_and_how_many_more() {
         vec![
             "90,000 employed",
             "60,000 household groups shared with Proletariat",
-            "25,000 household groups shared with Labour aristocracy",
-            "5,000 household groups shared with Labour reserve",
+            "25,000 household groups shared with Labor aristocracy",
+            "5,000 household groups shared with Labor reserve",
             // Two classes share forty: the first in class order stands for them.
             "40 household groups shared with Lumpen",
             "And 2 more classes. Each class's wiki page lists its own ties.",
@@ -523,7 +523,7 @@ fn the_mouse_goes_from_a_class_label_to_the_wiki_page_of_the_class() {
     }
     assert_eq!(boxes(&mut app), 1, "the label's box is open");
     let text = box_text(&mut app);
-    assert!(text.contains("Labour aristocracy"), "{text}");
+    assert!(text.contains("Labor aristocracy"), "{text}");
     assert!(text.contains("25,000 household groups"), "{text}");
 
     let link = anchor_of(&mut app, &Tip::Page(ARISTOCRACY).key())
@@ -553,7 +553,7 @@ fn the_mouse_goes_from_a_class_label_to_the_wiki_page_of_the_class() {
         target.subject(),
         &ArchivePageRef::class("26163", ARISTOCRACY).expect("a class identity")
     );
-    assert_eq!(target.label(), Some("Labour aristocracy of Wayne County"));
+    assert_eq!(target.label(), Some("Labor aristocracy of Wayne County"));
     assert_eq!(
         navigation::position(&app),
         At::in_game_at(Place::Map(MapRail::Dossier)),

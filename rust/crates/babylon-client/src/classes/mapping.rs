@@ -830,11 +830,20 @@ fn workforce_name(key: WorkforceGroupKey) -> String {
 pub(crate) const fn class_name(relation: ClassRelation) -> &'static str {
     match relation {
         ClassRelation::Proletariat => "Proletariat",
-        ClassRelation::LabourAristocracy => "Labour aristocracy",
-        ClassRelation::LabourReserve => "Labour reserve",
+        ClassRelation::LabourAristocracy => "Labor aristocracy",
+        ClassRelation::LabourReserve => "Labor reserve",
         ClassRelation::Lumpen => "Lumpen",
         ClassRelation::Ownership => "Ownership",
         ClassRelation::PublicRevenue => "Public revenue",
+    }
+}
+
+/// What the people whom the class rules count in a class are called. Whoever owns shares has a part in the ownership of
+/// the class screen, but the persons it counts are those who work for themselves (ADR425 C2.1): the petty bourgeois.
+pub(crate) const fn people_name(relation: ClassRelation) -> &'static str {
+    match relation {
+        ClassRelation::Ownership => "Petty bourgeois",
+        _ => class_name(relation),
     }
 }
 
@@ -1126,8 +1135,8 @@ mod tests {
             names,
             [
                 "Proletariat",
-                "Labour aristocracy",
-                "Labour reserve",
+                "Labor aristocracy",
+                "Labor reserve",
                 "Lumpen",
                 "Ownership",
                 "Public revenue"
@@ -1223,7 +1232,7 @@ mod tests {
             .retain(|link| link.class != ClassRelation::LabourAristocracy);
         assert_eq!(
             ClassScene::of(&graph).empty_note().as_deref(),
-            Some("No one reads Labour aristocracy or Public revenue in Wayne this period")
+            Some("No one reads Labor aristocracy or Public revenue in Wayne this period")
         );
         graph.classes[4].households = 0;
         graph
@@ -1232,7 +1241,7 @@ mod tests {
         assert_eq!(
             ClassScene::of(&graph).empty_note().as_deref(),
             Some(
-                "No one reads Labour aristocracy, Ownership or Public revenue in Wayne this \
+                "No one reads Labor aristocracy, Ownership or Public revenue in Wayne this \
                  period"
             )
         );

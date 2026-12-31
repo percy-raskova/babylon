@@ -666,7 +666,7 @@ impl StandingTip {
 }
 
 /// How the plate reads, one line for each thing drawn on it.
-const READING: [&str; 9] = [
+const READING: [&str; 10] = [
     "A line is hours that a group gave: brown to a workplace, red to a strike or to your organization. It's as wide as they \
      are many.",
     "A gold ball is a workplace, as large as the hours given to it. A gray one is the government's. A small ring is one \
@@ -674,11 +674,15 @@ const READING: [&str; 9] = [
     "A strike is a red ball. The hours stand there while people are out, and the workplace keeps a red ring.",
     "The other balls are the people of one group who stand on one side, as large as they are many. Their color is the \
      class that most of the group is in. The ring around them is their unpaid hours at home.",
+    "Class is counted person by person. An hour's pay buys the labor aristocracy more hours of the world's work than they \
+     give for it, and it doesn't buy the proletariat that many. The petty bourgeois work for themselves. The labor reserve \
+     looks for work, and the lumpen are shut out of it.",
     "A black line shows where people came from since last turn.",
     "A well is a side people can stand on. It's as deep, and as dark, as the hours of work of the people in it. Your own \
      view doesn't tell who stands where, so the plate is level there.",
     "People outside every well are stranded: they go without, and nobody has shown them a way out.",
-    "Press a group to see who it's tied to and what reaches it. Press a tie on its card to read the hours behind it.",
+    "Press a group to see who it's tied to and what reaches it. Press a tie on its card to read the hours behind it. \
+     A tie tells what they did. Nothing in the game follows from it yet.",
     "Nothing here is a force. Each ball is placed where the turn's count put its people.",
 ];
 
@@ -1136,8 +1140,9 @@ fn fill(
             }
             let card = plate.picture.card(&plate.reading, &plate.selection, *asked);
             if let Some(card) = card {
-                let laid = topology_card::lay(&mut commands, root, &card, *theme, &fonts);
-                commands.entity(laid).insert((OverlayPart, CardSheet));
+                let [frame, sheet] = topology_card::lay(&mut commands, root, &card, *theme, &fonts);
+                commands.entity(frame).insert(OverlayPart);
+                commands.entity(sheet).insert(CardSheet);
             }
             if plate.picture.has_a_roll() {
                 spawn_questions(&mut commands, root, *asked, *theme, &fonts);

@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 use babylon_interface::kit::key::{self, KeyKind};
 use babylon_interface::kit::{card_table as lay_out, link};
 use babylon_interface::theme::{
-    text, themed, ColorToken, InterfaceFonts, Theme, TypeStyle, SPACE_2, SPACE_4, SPACE_8,
+    text, themed, ColorToken, InterfaceFonts, Theme, TypeStyle, SPACE_2, SPACE_24, SPACE_4, SPACE_8,
 };
 use babylon_kernel::geography::CountyGeoid;
 use babylon_material_circuit::{FinalDemandPrincipalId, SiteId};
@@ -19,9 +19,9 @@ use babylon_persistence::observer_reader::{
 use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
 
-use super::labels;
 use super::things::Asked;
 use super::topology::{self, Board, Hub, Spot, TieSeen, Topology};
+use super::{labels, mapping, scene};
 use crate::cli;
 use crate::dossier;
 use crate::glance::named::{self, Names};
@@ -32,17 +32,17 @@ use crate::organizer::{self, OnTheRoll, OrganizerAction};
 use crate::selection::{Selection, Thing};
 use crate::tooltip;
 
-/// The width of the card, and how high it may grow, in hundredths of the height of the window.
+/// The width of the card, and what it leaves free under it for the way to the reading.
 const CARD_WIDTH: f32 = 372.0;
-const CARD_HIGHEST: f32 = 62.0;
+const CARD_CLEARS: f32 = labels::PLATE_MARGIN + SPACE_24;
 /// How much paper the card has around its words, and where that leaves its corner: the words stand on the plate's margin.
 const CARD_PADDING: f32 = SPACE_8;
 pub(super) const CARD_CORNER: f32 = labels::PLATE_MARGIN - CARD_PADDING;
 
 /// How many workplaces, groups, ties and acts a card lists before it says how many more there are.
-const PLACES: usize = 4;
+const PLACES: usize = 3;
 const GROUPS: usize = 6;
-const TIES: usize = 5;
+const TIES: usize = 4;
 const ACTS: usize = 3;
 
 /// A question to the whole plate, which one press asks.
@@ -292,7 +292,21 @@ impl Sources<'_> {
         };
         let at_work = to(|spot| matches!(spot, Spot::Workplace(_) | Spot::Elsewhere));
         let whole = matches!(self.topology, Topology::Full(_));
-        let mut parts = vec![row(
+        let mut parts: Vec<Part> = group
+            .classes
+            .iter()
+            .map(|(class, count)| {
+                row(
+                    Some(scene::class_colour(*class)),
+                    mapping::people_name(*class),
+                    people(*count),
+                )
+            })
+            .collect();
+        if !parts.is_empty() {
+            parts.push(Part::Head("What they gave their hours to"));
+        }
+        parts.push(row(
             Some(theme::HOURS_AT_WORK),
             if whole {
                 "At work"
@@ -300,7 +314,7 @@ impl Sources<'_> {
                 "At work, where we know it"
             },
             hours(at_work),
-        )];
+        ));
         if let Some(at_home) = group.at_home {
             parts.push(row(
                 Some(theme::HOURS_AT_HOME),
@@ -461,9 +475,6 @@ impl Sources<'_> {
             }
             parts.extend(more(acts.len(), ACTS, "more strike", "more strikes"));
         }
-        parts.push(Part::Says(
-            "This shows what they did. No rule of the game reads it yet.".to_owned(),
-        ));
         Some(Card {
             heading: Self::kind_seen(*first).to_owned(),
             parts,
@@ -765,27 +776,32 @@ pub(crate) fn site_id(site: SiteId) -> String {
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct LetGo;
 
-/// Lays `card` at the upper left of the plate.
+/// Lays `card` at the upper left of the plate. Answers the room that it may grow into, and the card.
 pub(super) fn lay(
     commands: &mut Commands,
     root: Entity,
     card: &Card,
     theme: Theme,
     fonts: &InterfaceFonts,
-) -> Entity {
-    let mut place = lay_out::headed(
-        lay_out::wide(lay_out::file(SPACE_2), CARD_WIDTH + 2.0 * CARD_PADDING),
+) -> [Entity; 2] {
+    let mut frame = lay_out::headed(
+        lay_out::wide(lay_out::file(0.0), CARD_WIDTH + 2.0 * CARD_PADDING),
         CARD_CORNER,
     );
+    frame.bottom = px(CARD_CLEARS);
+    let frame = commands
+        .spawn((frame, Pickable::IGNORE, ChildOf(root)))
+        .id();
+    let mut place = lay_out::file(SPACE_2);
     place.padding = UiRect::all(px(CARD_PADDING));
-    place.max_height = vh(CARD_HIGHEST);
+    place.max_height = percent(100);
     place.overflow = Overflow::scroll_y();
     let sheet = commands
         .spawn((
             place,
             ScrollPosition::default(),
             themed::background(&theme, ColorToken::Paper),
-            ChildOf(root),
+            ChildOf(frame),
         ))
         .id();
     let mut print = Print {
@@ -793,7 +809,10 @@ pub(super) fn lay(
         theme,
         fonts,
     };
-    let head = print.place(sheet, lay_out::spread(SPACE_8));
+    // A card with more than it has room for scrolls. Its heading keeps its height.
+    let mut heading = lay_out::spread(SPACE_8);
+    heading.flex_shrink = 0.0;
+    let head = print.place(sheet, heading);
     print.words(
         head,
         TypeStyle::CardHeading,
@@ -811,7 +830,7 @@ pub(super) fn lay(
     for part in &card.parts {
         print.part(sheet, part);
     }
-    sheet
+    [frame, sheet]
 }
 
 /// Prints the parts of a card.

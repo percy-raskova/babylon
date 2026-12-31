@@ -19,8 +19,8 @@ use babylon_kernel::economic_location::EconomicLocation;
 use babylon_kernel::geography::CountyGeoid;
 use babylon_material_circuit::{FinalDemandPrincipalId, SiteId};
 use babylon_persistence::observer_reader::{
-    CountyTopology, Everybody, KnownTopology, MovementStanding, Shift, SocialAct, SocialTie,
-    TieEnd, TieKind,
+    ClassRelation, CountyTopology, Everybody, KnownTopology, MovementStanding, Shift, SocialAct,
+    SocialTie, TieEnd, TieKind,
 };
 use bevy::prelude::{Vec2, Vec3};
 
@@ -156,6 +156,9 @@ pub(crate) struct Group {
     pub(crate) ball: Option<(Vec3, f32)>,
     /// The unpaid hours at home. The own view knows them of no single group.
     pub(crate) at_home: Option<u64>,
+    /// How many of its people the class rules count in each class (ADR425), the largest first, so the first one colors
+    /// its ball. The own view tells no class of anybody.
+    pub(crate) classes: Vec<(ClassRelation, u64)>,
 }
 
 /// What hours are given to.
@@ -263,6 +266,9 @@ impl Board {
                     .iter()
                     .position(|particle| particle.id == group.name);
                 let name = at.map_or(&group.name, |index| &standing.particles[index].name);
+                let mut classes =
+                    at.map_or_else(Vec::new, |index| standing.particles[index].classes.clone());
+                classes.sort_by_key(|(_, people)| std::cmp::Reverse(*people));
                 Group {
                     home: group.principal,
                     id: group.name.clone(),
@@ -271,6 +277,7 @@ impl Board {
                         .and_then(|index| standing.main_ball(index))
                         .map(|ball| (ball.at, ball.radius)),
                     at_home: Some(group.day.at_home),
+                    classes,
                 }
             })
             .collect();
@@ -360,6 +367,7 @@ impl Board {
                     name: kinds.next(&kind),
                     ball: Some((Vec3::new(at.x, radius, at.y), radius)),
                     at_home: None,
+                    classes: Vec::new(),
                 }
             })
             .collect();

@@ -619,7 +619,7 @@ fn a_graph_shows_one_label_for_each_node_and_no_words() {
         .collect();
     for expected in [
         "PROLETARIAT",
-        "LABOUR ARISTOCRACY",
+        "LABOR ARISTOCRACY",
         "Manufacturing",
         "412 other owners",
     ] {
@@ -627,8 +627,8 @@ fn a_graph_shows_one_label_for_each_node_and_no_words() {
     }
     for expected in [
         "PROLETARIAT\n1,200,000 persons\n2,000,000 h worked · 1,500,000 h commanded through wages",
-        "LABOUR ARISTOCRACY\n300,000 persons\n400,000 h worked · 600,000 h commanded through wages",
-        "LABOUR RESERVE\n150,000 persons\n0 h worked · 0 h commanded through wages",
+        "LABOR ARISTOCRACY\n300,000 persons\n400,000 h worked · 600,000 h commanded through wages",
+        "LABOR RESERVE\n150,000 persons\n0 h worked · 0 h commanded through wages",
         "LUMPEN\n20,000 persons\n0 h worked · 0 h commanded through wages",
         "OWNERSHIP\n75,000 persons\n0 h worked · 0 h commanded through wages",
         "Manufacturing · in county\n90,000 employed",

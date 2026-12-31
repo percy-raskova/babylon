@@ -9,7 +9,7 @@ use babylon_persistence::runtime_session::{
     AgendaItemId, MeetingChoice, OrganizationMemberId, OrganizerAllocation, OrganizerChoice,
     OrganizerSnapshot,
 };
-use babylon_practice_contract::DetentionAnswer;
+use babylon_practice_contract::{DetentionAnswer, OrganizerMembersGive};
 use serde_json::json;
 
 use super::editor::NoteEditor;
@@ -43,6 +43,8 @@ pub(super) struct OrganizerDraft {
     /// The cadre to take off the job at the next meeting, and those to send back to work. They stay in this window too.
     pub meeting_full_time: BTreeSet<OrganizationMemberId>,
     pub meeting_back_to_work: BTreeSet<OrganizationMemberId>,
+    /// The hours to ask of each member household from the next meeting on. It stays in this window too.
+    pub meeting_members_give: Option<OrganizerMembersGive>,
 }
 
 impl OrganizerDraft {
@@ -84,6 +86,7 @@ impl OrganizerDraft {
             meeting_train: None,
             meeting_full_time: BTreeSet::new(),
             meeting_back_to_work: BTreeSet::new(),
+            meeting_members_give: None,
         }
     }
 
@@ -232,6 +235,7 @@ fn read_at(
         meeting_train: None,
         meeting_full_time: BTreeSet::new(),
         meeting_back_to_work: BTreeSet::new(),
+        meeting_members_give: None,
     })
 }
 

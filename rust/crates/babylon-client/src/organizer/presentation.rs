@@ -1647,8 +1647,10 @@ pub(super) fn review(
     if resolving {
         return resolving_review(client);
     }
+    let at_the_meeting = super::members_hours::plan_line(client)
+        .map_or_else(String::new, |line| format!("\n{line}"));
     if let Some(commitment) = &client.commitment {
-        return accepted_review(client, commitment);
+        return accepted_review(client, commitment) + &at_the_meeting;
     }
     let Some(preview) = &client.preview else {
         let advance = client.view.as_ref().map_or_else(
@@ -1660,11 +1662,11 @@ pub(super) fn review(
             },
         );
         return format!(
-            "{}\nLook over the plan, then confirm it. {advance}",
+            "{}\nLook over the plan, then confirm it. {advance}{at_the_meeting}",
             choice_at(client.view.as_ref(), client.choice())
         );
     };
-    preview_review(client, preview)
+    preview_review(client, preview) + &at_the_meeting
 }
 
 /// The closing report of a campaign that has run its final period (ADR341 D3): the period it

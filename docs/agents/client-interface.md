@@ -295,6 +295,12 @@ apart. The hours are read from the view that the game saves of each closed turn 
 county opens without the books of the whole world. `ClassesCommand::Show` opens the workspace on any side of the plate, and the bar has a cell for the topology and
 one for the day.
 
+**What we ask of our members.** The foot of that sheet sets the hours a turn that each member household gives, and where
+the hours left over go (ADR573 H14, R261231). `organizer/members_hours.rs` reads the view and writes the one row of the
+meeting's order, and `classes/members_band.rs` draws the keys. The most that can be asked is
+`OrganizerMembersHours::most`: never write a number of hours into the window. `OrganizerAction::MembersGive` is the one
+organizer action that a screen of Classes may write, and it changes the draft.
+
 **Its last side.** `ClassesPlate::Ties` shows what ties a place to every other (ADR522). `classes/ties.rs`
 holds the numbers, with no system in it, `classes/ties_read.rs` takes them (the payments from `TurnMoney`, the people
 read after), and `classes/web.rs` draws the gates. The county is the one the player stands in (`Selection`). To open the web of a county from another screen, send

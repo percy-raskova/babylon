@@ -26,7 +26,7 @@ use crate::navigation::{ClassesPlate, Navigation};
 use crate::observer::ObserverSession;
 use crate::observer_theme as theme;
 use crate::observer_ui::ObserverViewport;
-use crate::organizer::{OnTheRoll, OrganizerClient, OurCounty};
+use crate::organizer::{members_hours, OnTheRoll, OrganizerClient, OurCounty};
 use crate::selection::{Selection, Thing};
 
 /// The radius of the thinnest and of the widest line of hours.
@@ -62,6 +62,8 @@ pub(crate) struct Picture {
     pub(crate) focus: Focus,
     roll: Vec<OnTheRoll>,
     spent: Vec<(&'static str, u64)>,
+    /// The hours a turn that each member household gives, in a game where the organization sets them.
+    members_give: Option<u64>,
     /// Counts the changes of all of it, so a drawer knows when to draw again.
     pub(crate) revision: u64,
 }
@@ -101,6 +103,7 @@ impl Picture {
             topology: reading.topology()?,
             roll: &self.roll,
             spent: &self.spent,
+            members_give: self.members_give,
             county: reading.key()?.county,
         };
         Some(sources.card(selection, asked.0))
@@ -220,11 +223,11 @@ pub(super) fn compose(sources: Composed, mut picture: ResMut<Picture>) {
     if !sources.changed() {
         return;
     }
-    let ours = sources
-        .organizer
-        .as_deref()
-        .zip(sources.session.as_deref())
-        .and_then(|(client, session)| OurCounty::of(client, session));
+    let books = sources.organizer.as_deref().zip(sources.session.as_deref());
+    let ours = books.and_then(|(client, session)| OurCounty::of(client, session));
+    let members_give = books
+        .and_then(|(client, session)| members_hours::members_hours(client, session))
+        .map(|hours| hours.asked.hours);
     let roll = ours.map_or_else(Vec::new, OurCounty::roll);
     let spent = ours.map_or_else(Vec::new, OurCounty::spent);
     let board = sources.board(&roll);
@@ -233,6 +236,7 @@ pub(super) fn compose(sources: Composed, mut picture: ResMut<Picture>) {
         && picture.focus == focus
         && picture.roll == roll
         && picture.spent == spent
+        && picture.members_give == members_give
         // The card tells a tie, which the focus of its group doesn't show.
         && !sources.selection.is_changed()
         && !sources.asked.is_changed();
@@ -245,6 +249,7 @@ pub(super) fn compose(sources: Composed, mut picture: ResMut<Picture>) {
         focus,
         roll,
         spent,
+        members_give,
         revision,
     };
 }

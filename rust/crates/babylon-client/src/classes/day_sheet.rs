@@ -14,6 +14,7 @@ use bevy::ui_widgets::Activate;
 use super::day::{self, AllParts, Level, Row, Sheet, Sources, Whose, SHARES};
 use super::homes::{self, Homes};
 use super::labels;
+use super::members_band;
 use super::wells::StandingModel;
 use crate::atlas::CountyAtlas;
 use crate::class_graph::read::{self, ClassGraphReading};
@@ -67,12 +68,25 @@ pub(super) enum Goes {
     All,
 }
 
+/// The column that holds the sheet, and under it what the player asks of its members.
+#[derive(Component)]
+pub(super) struct Column;
+
 fn open(mut commands: Commands) {
-    commands.spawn((
-        DayOverlay,
-        Shown::default(),
-        labels::overlay(SurfaceId::ClassHypergraph, ClassesPlate::Day),
+    let mut column = lay_out::stretched(lay_out::headed(
+        lay_out::file(SPACE_4),
+        labels::PLATE_MARGIN,
     ));
+    column.left = px(labels::PLATE_MARGIN + CLEAR_OF_THE_FRAME);
+    column.right = px(labels::PLATE_MARGIN);
+    column.bottom = px(labels::PLATE_MARGIN);
+    commands
+        .spawn((
+            DayOverlay,
+            Shown::default(),
+            labels::overlay(SurfaceId::ClassHypergraph, ClassesPlate::Day),
+        ))
+        .with_child((Column, column, Pickable::IGNORE));
 }
 
 /// What the sheet is made of.
@@ -137,20 +151,26 @@ fn follow(
 }
 
 /// Prints the parts of the sheet.
-struct Print<'a, 'w, 's> {
-    commands: &'a mut Commands<'w, 's>,
-    theme: Theme,
-    fonts: &'a InterfaceFonts,
+pub(super) struct Print<'a, 'w, 's> {
+    pub(super) commands: &'a mut Commands<'w, 's>,
+    pub(super) theme: Theme,
+    pub(super) fonts: &'a InterfaceFonts,
 }
 
 impl Print<'_, '_, '_> {
-    fn place(&mut self, under: Entity, node: Node) -> Entity {
+    pub(super) fn place(&mut self, under: Entity, node: Node) -> Entity {
         self.commands
             .spawn((node, Pickable::IGNORE, ChildOf(under)))
             .id()
     }
 
-    fn words(&mut self, under: Entity, style: TypeStyle, ink: ColorToken, words: &str) -> Entity {
+    pub(super) fn words(
+        &mut self,
+        under: Entity,
+        style: TypeStyle,
+        ink: ColorToken,
+        words: &str,
+    ) -> Entity {
         self.commands
             .spawn((
                 text::text(&self.theme, self.fonts, style, ink, words),
@@ -278,9 +298,10 @@ fn fill(
     made: Made,
     (theme, fonts): (Res<Theme>, Res<InterfaceFonts>),
     mut overlays: Query<(Entity, &mut Shown), With<DayOverlay>>,
+    columns: Query<Entity, With<Column>>,
     parts: Query<Entity, With<OverlayPart>>,
 ) {
-    let Ok((root, mut shown)) = overlays.single_mut() else {
+    let (Ok((root, mut shown)), Ok(column)) = (overlays.single_mut(), columns.single()) else {
         return;
     };
     if !made.changed() && shown.0.is_some() {
@@ -300,28 +321,23 @@ fn fill(
             let frame = labels::stand_in(&mut commands, root, *theme, &fonts, (TITLE, words));
             commands.entity(frame).insert(OverlayPart);
         }
-        Ok((sheet, _)) => lay(&mut commands, root, sheet, (*theme, &fonts)),
+        Ok((sheet, _)) => lay(&mut commands, column, sheet, (*theme, &fonts)),
     }
     shown.0 = Some(next);
 }
 
 fn lay(
     commands: &mut Commands,
-    root: Entity,
+    column: Entity,
     sheet: &Sheet,
     (theme, fonts): (Theme, &InterfaceFonts),
 ) {
-    let mut place = lay_out::stretched(lay_out::headed(
-        lay_out::file(SPACE_4),
-        labels::PLATE_MARGIN,
-    ));
-    place.left = px(labels::PLATE_MARGIN + CLEAR_OF_THE_FRAME);
-    place.right = px(labels::PLATE_MARGIN);
-    place.bottom = px(labels::PLATE_MARGIN);
+    let mut place = lay_out::stretched(lay_out::filling(lay_out::file(SPACE_4)));
     place.overflow = Overflow::scroll_y();
     let page = commands
-        .spawn((OverlayPart, place, ScrollPosition::default(), ChildOf(root)))
+        .spawn((OverlayPart, place, ScrollPosition::default()))
         .id();
+    commands.entity(column).insert_children(0, &[page]);
     let mut print = Print {
         commands,
         theme,
@@ -399,7 +415,9 @@ pub(super) fn install(app: &mut App) {
         .add_systems(OnEnter(ClassesPlate::Day), open)
         .add_systems(
             Update,
-            (follow, fill, fit).chain().in_set(ObserverSet::Paint),
+            (follow, fill, members_band::fill, fit)
+                .chain()
+                .in_set(ObserverSet::Paint),
         );
 }
 

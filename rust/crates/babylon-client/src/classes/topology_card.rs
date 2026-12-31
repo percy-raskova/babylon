@@ -19,6 +19,7 @@ use babylon_persistence::observer_reader::{
 use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
 
+use super::plugin::ClassesCommand;
 use super::things::Asked;
 use super::topology::{self, Board, Hub, Spot, TieSeen, Topology};
 use super::{labels, mapping, scene};
@@ -26,7 +27,7 @@ use crate::cli;
 use crate::dossier;
 use crate::glance::named::{self, Names};
 use crate::human_numbers;
-use crate::navigation::{Navigation, OrganizerInspector};
+use crate::navigation::{ClassesPlate, Navigation, OrganizerInspector};
 use crate::observer_theme as theme;
 use crate::organizer::{self, OnTheRoll, OrganizerAction};
 use crate::selection::{Selection, Thing};
@@ -73,16 +74,19 @@ impl Question {
     }
 }
 
-/// A page of the organization where one of its orders is given.
+/// Where one of the organization's orders is given: a page of its own, or the sheet of everybody's day.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Component)]
 pub(crate) enum Way {
     Meet,
     Collect,
     Feed,
     Strike,
+    /// The hours that its members give.
+    Hours,
 }
 
 impl Way {
+    /// What the organization can do about a crew.
     pub(crate) const ALL: [Self; 4] = [Self::Meet, Self::Collect, Self::Feed, Self::Strike];
 
     pub(crate) const fn words(self) -> &'static str {
@@ -91,15 +95,18 @@ impl Way {
             Self::Collect => "Collect",
             Self::Feed => "Feed",
             Self::Strike => "Strike",
+            Self::Hours => "Set their hours",
         }
     }
 
-    pub(crate) const fn page(self) -> OrganizerInspector {
+    /// `None` for the sheet of everybody's day.
+    pub(crate) const fn page(self) -> Option<OrganizerInspector> {
         match self {
-            Self::Meet => OrganizerInspector::OrganizeSites,
-            Self::Collect => OrganizerInspector::StrikeFund,
-            Self::Feed => OrganizerInspector::FoodRun,
-            Self::Strike => OrganizerInspector::StrikeSites,
+            Self::Meet => Some(OrganizerInspector::OrganizeSites),
+            Self::Collect => Some(OrganizerInspector::StrikeFund),
+            Self::Feed => Some(OrganizerInspector::FoodRun),
+            Self::Strike => Some(OrganizerInspector::StrikeSites),
+            Self::Hours => None,
         }
     }
 }
@@ -140,6 +147,8 @@ pub(crate) struct Sources<'a> {
     pub(crate) roll: &'a [OnTheRoll],
     /// What the organization's hours went to.
     pub(crate) spent: &'a [(&'static str, u64)],
+    /// The hours a turn that each member household gives, in a game where the organization sets them.
+    pub(crate) members_give: Option<u64>,
     pub(crate) county: CountyGeoid,
 }
 
@@ -681,6 +690,11 @@ impl Sources<'_> {
             parts.extend(spent.map(|(act, count)| row(None, *act, hours(*count))));
         }
         parts.extend(self.ways());
+        if let Some(give) = self.members_give {
+            parts.push(Part::Head("What you ask of your members"));
+            parts.push(row(None, "Each member household, a turn", hours(give)));
+            parts.push(Part::Ways(vec![Way::Hours]));
+        }
         Card {
             heading: "Your organization".to_owned(),
             parts,
@@ -906,17 +920,24 @@ impl Print<'_, '_, '_> {
     }
 }
 
-/// Goes to the page where the order is given.
+/// Goes to where the order is given.
 fn go(
     event: On<Activate>,
     ways: Query<&Way>,
     position: Navigation,
     mut actions: MessageWriter<OrganizerAction>,
+    mut plate: MessageWriter<ClassesCommand>,
 ) {
-    if let Ok(way) = ways.get(event.entity) {
-        if position.world_takes_input() {
-            actions.write_batch([OrganizerAction::Open, OrganizerAction::Inspect(way.page())]);
-        }
+    let Ok(way) = ways.get(event.entity) else {
+        return;
+    };
+    if !position.world_takes_input() {
+        return;
+    }
+    if let Some(page) = way.page() {
+        actions.write_batch([OrganizerAction::Open, OrganizerAction::Inspect(page)]);
+    } else {
+        plate.write(ClassesCommand::Show(ClassesPlate::Day));
     }
 }
 

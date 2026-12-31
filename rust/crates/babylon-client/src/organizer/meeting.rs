@@ -133,7 +133,9 @@ pub(super) fn order(client: &OrganizerClient, view: &OrganizerView) -> Organizer
             .copied()
             .filter(|member| super::cadre::works_full_time(notice, *member))
             .collect(),
-        members_give: Vec::new(),
+        members_give: super::members_hours::order(client, view)
+            .into_iter()
+            .collect(),
     }
 }
 
@@ -498,6 +500,9 @@ pub(super) fn reading(
     append_detentions(&mut text, client, view, notice);
     append_cold(&mut text, notice);
     append_learning(&mut text, client, notice);
+    if let Some(line) = super::members_hours::plan_line(client) {
+        let _ = write!(text, "\n\n{line}");
+    }
     if god_mode == GodMode::On {
         append_rules(&mut text);
     }

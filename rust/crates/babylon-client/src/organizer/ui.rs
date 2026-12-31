@@ -30,7 +30,7 @@ use babylon_persistence::runtime_session::{
 };
 #[cfg(test)]
 use babylon_persistence::ArchiveEvidenceClass;
-use babylon_practice_contract::DetentionAnswer;
+use babylon_practice_contract::{DetentionAnswer, OrganizerMembersGive};
 use bevy::ecs::system::SystemParam;
 use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::input::ButtonState;
@@ -112,6 +112,8 @@ pub(crate) enum OrganizerAction {
     Train(OrganizationMemberId),
     /// Take a cadre off the job to work for us full time, or send one back to work (ADR505); again takes it back.
     Job(OrganizationMemberId),
+    /// Ask this many hours of each member household from the next meeting on (R261231).
+    MembersGive(OrganizerMembersGive),
     /// One control of the Contact card table.
     Contact(ContactControl),
 }
@@ -1164,8 +1166,11 @@ pub(super) fn visible(
         return false;
     }
     let open = position.inspector();
-    if matches!(action, OrganizerAction::Open) {
-        return !open.is_reading();
+    match action {
+        OrganizerAction::Open => return !open.is_reading(),
+        // The hours of our members are set on the sheet of everybody's day.
+        OrganizerAction::MembersGive(_) => return view == Some(Workspace::Classes),
+        _ => {}
     }
     let by_its_board = super::county::control_visible(action, client, open)
         .or_else(|| super::meeting::control_visible(action, client, session, open))
@@ -1216,17 +1221,22 @@ pub(super) fn visible(
             && session.viewed_tick == session.durable_tick
             && client.selected_aid_partner(session).is_some();
     }
-    if matches!(action, OrganizerAction::Confirm) {
-        return view == Some(Workspace::Organizer) && open == OrganizerInspector::Review;
-    }
     if let OrganizerAction::Choose(choice) = action {
         return view == Some(Workspace::Organizer) && choice_visible(choice, client, open, session);
     }
-    if matches!(action, OrganizerAction::OpenReferences) {
-        return view == Some(Workspace::Organizer) && open == OrganizerInspector::Notes;
-    }
-    if matches!(action, OrganizerAction::Refresh) {
-        return view == Some(Workspace::Organizer) && open == OrganizerInspector::Direction;
+    // Each of these stands on one page alone.
+    let its_page = match action {
+        OrganizerAction::Confirm => Some(OrganizerInspector::Review),
+        OrganizerAction::OpenReferences => Some(OrganizerInspector::Notes),
+        OrganizerAction::Refresh => Some(OrganizerInspector::Direction),
+        OrganizerAction::PreviousEvidence
+        | OrganizerAction::NextEvidence
+        | OrganizerAction::KeepEvidence
+        | OrganizerAction::RemoveReference => Some(OrganizerInspector::Evidence),
+        _ => None,
+    };
+    if let Some(page) = its_page {
+        return view == Some(Workspace::Organizer) && open == page;
     }
     if matches!(action, OrganizerAction::ArchiveReport) {
         return open == OrganizerInspector::Evidence;
@@ -1236,15 +1246,6 @@ pub(super) fn visible(
         OrganizerAction::ArchiveWorkplace | OrganizerAction::ArchiveSelection
     ) {
         return (view == Some(Workspace::Organizer) || open.is_reading()) && !is_a_board(open);
-    }
-    if matches!(
-        action,
-        OrganizerAction::PreviousEvidence
-            | OrganizerAction::NextEvidence
-            | OrganizerAction::KeepEvidence
-            | OrganizerAction::RemoveReference
-    ) {
-        return view == Some(Workspace::Organizer) && open == OrganizerInspector::Evidence;
     }
     if matches!(action, OrganizerAction::CloseInspector) {
         return open.is_reading();
@@ -1368,6 +1369,9 @@ pub(super) fn enabled(
         | OrganizerAction::DetentionAnswer(..)
         | OrganizerAction::Train(_)
         | OrganizerAction::Job(_) => super::meeting::control_enabled(action, client, session),
+        OrganizerAction::MembersGive(asked) => {
+            super::members_hours::enabled(client, session, asked)
+        }
         OrganizerAction::Inspect(reading) => {
             super::reading_entry::has_entry(reading, client, session)
                 .unwrap_or(client.view.is_some())
@@ -1552,6 +1556,7 @@ fn feedback(action: OrganizerAction) -> Option<OrganizerFeedback> {
         | OrganizerAction::DetentionAnswer(..)
         | OrganizerAction::Train(_)
         | OrganizerAction::Job(_)
+        | OrganizerAction::MembersGive(_)
         | OrganizerAction::Choose(_) => Some(OrganizerFeedback::Select),
         OrganizerAction::Inspect(_)
         | OrganizerAction::InspectSubjectEvidence
@@ -1740,6 +1745,9 @@ fn perform_action(
         | OrganizerAction::Train(_)
         | OrganizerAction::Job(_) => {
             return super::meeting::perform(action, client, session);
+        }
+        OrganizerAction::MembersGive(asked) => {
+            return super::members_hours::perform(client, session, asked);
         }
         OrganizerAction::Contact(control) => {
             let now = time.elapsed_secs_f64();

@@ -30,6 +30,7 @@ pub(crate) mod land;
 mod land_cards;
 mod meeting;
 mod meeting_cards;
+pub(crate) mod members_hours;
 mod membership;
 mod nations;
 pub(crate) mod navigation;

@@ -22,6 +22,7 @@ struct Plate {
     board: Board,
     topology: Topology,
     roll: Vec<OnTheRoll>,
+    members_give: Option<u64>,
 }
 
 fn full() -> Plate {
@@ -29,6 +30,7 @@ fn full() -> Plate {
         board: hours::full_board(),
         topology: Topology::Full(Box::new(hours::whole())),
         roll: hours::roll(),
+        members_give: None,
     }
 }
 
@@ -37,6 +39,7 @@ fn known() -> Plate {
         board: hours::known_board(),
         topology: Topology::Known(Box::new(hours::known())),
         roll: hours::roll(),
+        members_give: None,
     }
 }
 
@@ -47,6 +50,7 @@ impl Plate {
             topology: &self.topology,
             roll: &self.roll,
             spent: &[("Agitate", 4), ("Investigate", 1)],
+            members_give: self.members_give,
             county: read::wayne(),
         };
         sources.card(selection, question)
@@ -270,6 +274,17 @@ fn the_organization_says_who_gives_it_hours_and_what_they_went_to() {
             "Meet Collect Feed Strike",
         ]
     );
+}
+
+#[test]
+fn the_organization_says_what_it_asks_of_its_members_where_the_game_lets_it_ask() {
+    let mut plate = known();
+    let asks = "Each member household, a turn: 2 hours".to_owned();
+    assert!(!lines(&plate.of(Thing::Organization)).contains(&asks));
+    plate.members_give = Some(2);
+    let card = plate.of(Thing::Organization);
+    assert!(lines(&card).contains(&asks));
+    assert_eq!(card.parts.last(), Some(&Part::Ways(vec![Way::Hours])));
 }
 
 /// Having somebody is needed for everybody: whatever answers the second question answers the first.

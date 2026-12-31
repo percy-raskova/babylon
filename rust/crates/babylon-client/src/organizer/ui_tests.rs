@@ -2778,6 +2778,7 @@ fn navigation_draft() -> OrganizerDraft {
     OrganizerDraft {
         meeting_full_time: BTreeSet::new(),
         meeting_back_to_work: BTreeSet::new(),
+        meeting_members_give: None,
         aid_allocation: OrganizerAllocation::None,
         collection_allocation: OrganizerAllocation::None,
         workplace_id: 91,

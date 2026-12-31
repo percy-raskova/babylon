@@ -16,6 +16,7 @@ mod homes;
 mod labels;
 mod living;
 pub(crate) mod mapping;
+mod members_band;
 mod plugin;
 mod ropes;
 pub(crate) mod scene;

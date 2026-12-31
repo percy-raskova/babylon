@@ -16,6 +16,9 @@ ADR573_who_gave_hours_to_what:
     - >-
       Director, 2026-12-30, on the design with the topology's pictures: "Build
       it this way".
+    - >-
+      Director, 2026-12-31, on the hours a turn that a member household may
+      give: "Up to 3 hours".
     - ADR571, whose one graph of a closed turn this reads for one county.
     - ADR506, whose books of what two groups did together and against each other are the ties.
   amends:
@@ -47,8 +50,8 @@ ADR573_who_gave_hours_to_what:
     to a county. Ties do not, so no sum of ties is ever shown.
 
     H4. BEHIND A TIE. A press on a tie opens the hours behind it, act by act.
-    The card says that no rule of the game reads a tie yet, for as long as none
-    does.
+    "How to read this" says that nothing in the game follows from a tie yet, for
+    as long as nothing does.
 
     H5. TWO QUESTIONS. "Where do we have someone?" is answered by every
     workplace where at least one person of the organization works. "Where would
@@ -103,6 +106,22 @@ ADR573_who_gave_hours_to_what:
     view the reader opens it and cuts it down before anything reaches the
     window. Without a saved view the reader takes the books of the whole world,
     which is slow and gives the same page. The save itself keeps nothing new.
+
+    H13. A GROUP HAS ITS CLASSES. The first lines of a picked group's card count
+    its people by class, as the class rules do (ADR425), the largest first and in
+    the color of its ball. The persons whom those rules put with the owners work
+    for themselves, so the card calls them petty bourgeois. The own view tells no
+    class of a group.
+
+    H14. WHERE THE PLAYER SETS HOURS. The foot of everybody's day has the hours a
+    turn that the organization asks of each member household (R261231), from none
+    to the most that the game's data allows, and what members do with the hours
+    they have left. Each number says how many hours come in and how many crews
+    and households would leave over it, by what each crew weighed at the last
+    meeting. No crew is named there. Beside the hours given stand those that
+    count for holding the county, so that nobody takes the one for the other,
+    and beside doors stands what City PD makes of whoever it sees there. A press
+    changes the draft of the plan and nothing else.
   alternatives_rejected:
     - >-
       A ball for each shift: a county has thousands, and the same crew would

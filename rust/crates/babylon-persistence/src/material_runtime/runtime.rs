@@ -1846,9 +1846,9 @@ pub(crate) fn record_advance_timing(
     detail: &AdvanceTiming,
 ) {
     if std::env::var("BABYLON_TIMINGS").as_deref() == Ok("1") {
-        let campaign_uuid = campaign.as_uuid();
+        let id = campaign.as_uuid();
         eprintln!(
-            "babylon-timing period={period} campaign={campaign_uuid} simulation_us={} preparation_us={} writer_lock_us={} write_publish_us={} durable_write_publish_us={} total_us={}",
+            "babylon-timing period={period} campaign={id} simulation_us={} preparation_us={} writer_lock_us={} write_publish_us={} durable_write_publish_us={} total_us={}",
             adjudicated.duration_since(started).as_micros(),
             prepared.duration_since(adjudicated).as_micros(),
             locked.duration_since(prepared).as_micros(),

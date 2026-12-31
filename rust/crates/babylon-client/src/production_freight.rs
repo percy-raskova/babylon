@@ -1077,7 +1077,7 @@ pub(crate) mod tests {
         let mut account = fixture().freight_capacity_accounts[0].clone();
         account.corridor_label = format!("Shared freight capacity {}", "0a".repeat(32)).into();
         let brief = account_brief(&account);
-        assert!(brief.starts_with("Shared freight capacity\n"), "{brief}");
+        assert!(brief.starts_with("Shared freight capacity\n"));
         assert_eq!(pool_name("Road pool 3"), "Road pool 3");
     }
 

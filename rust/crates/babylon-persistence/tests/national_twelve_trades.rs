@@ -3620,11 +3620,11 @@ fn country_services_are_bought_across_the_country() {
     // Units of each service dealt out of state, units dealt to a provider at home, and units whose provider is
     // abroad (set aside from both sums; `crossing_rows_fit_their_bounds` holds those rows). They follow the numbers.
     for (key, pinned_out, pinned_dealt, pinned_abroad) in [
-        ("utility", 1_456_404_884_u64, 21_297_551_000_u64, 0u64),
-        ("leisure", 31_461_961, 998_397_961, 0),
+        ("utility", 2_037_592_855_u64, 21_297_551_000_u64, 0u64),
+        ("leisure", 49_993_861, 998_397_961, 0),
         (
             "business_services",
-            11_351_425_579,
+            7_361_089_373,
             118_962_400_788,
             4_404_185_324,
         ),

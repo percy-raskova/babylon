@@ -205,6 +205,21 @@ pub(super) fn deal_at_home_first(
     Ok(map)
 }
 
+/// Deals a service of the country: the households by their persons, and the workplaces of every trade together by
+/// the units each asks for, the biggest first. Each of the two is dealt by `deal_at_home_first` from nothing, so that
+/// each is in proportion to the providers' persons at work. Dealt trade by trade, each trade's custom counted as much
+/// as any other's, and a provider given all of a small trade's stood without orders
+/// (D261231-orders-follow-what-a-workplace-asks).
+fn deal_country(
+    households: &[Custom],
+    workplaces: Vec<Custom>,
+    stalls: &[Stall],
+) -> Result<BTreeMap<AccountId, SiteId>> {
+    let mut map = deal_at_home_first(&[households.to_vec()], stalls)?;
+    map.extend(deal_at_home_first(&[workplaces], stalls)?);
+    Ok(map)
+}
+
 /// A buyer's share at one maker: `part` of `whole`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Share {
@@ -659,7 +674,8 @@ struct Buyers {
 }
 
 /// Who buys which period service: a household account that is not carved from another buys each service its
-/// needs or wants name, a site buys each service its trade's recipe names.
+/// needs or wants name, a site buys each service its trade's recipe names. A site counts as its persons at work,
+/// and for a service of the country as the units it asks for in period 1, whatever its trade.
 fn buyers(
     builder: &Builder<'_>,
     services: &BTreeSet<String>,
@@ -690,6 +706,11 @@ fn buyers(
             .get(&actor.function)
             .ok_or(NationalOpeningError::Policy)?;
         for key in recipe.inputs.keys().filter(|key| services.contains(*key)) {
+            let weight = if builder.policy.country_services.contains(key) {
+                super::quantity(actor.planned_batches, recipe.inputs[key])?
+            } else {
+                actor.force
+            };
             found
                 .sites
                 .entry(key.clone())
@@ -699,7 +720,7 @@ fn buyers(
                 .push(Custom {
                     buyer: AccountId::Site(actor.site_id),
                     location: actor.location,
-                    weight: actor.force,
+                    weight,
                 });
         }
     }
@@ -864,21 +885,25 @@ pub(super) fn deal_services(
     let mut found = buyers(builder, &names, &carved)?;
     for (key, (good, unit)) in &services {
         let locations = &providers[&(*good, *unit)];
-        let mut kinds = vec![found.households.remove(key).unwrap_or_default()];
-        kinds.extend(found.sites.remove(key).unwrap_or_default().into_values());
+        let households = found.households.remove(key).unwrap_or_default();
+        let sites = found.sites.remove(key).unwrap_or_default().into_values();
+        if builder.policy.country_services.contains(key) {
+            let stalls = stalls(builder, &members(locations, Group::Country))?;
+            for (buyer, site) in deal_country(&households, sites.flatten().collect(), &stalls)? {
+                dealt.insert((*good, *unit, buyer), site);
+            }
+            continue;
+        }
+        let mut kinds = vec![households];
+        kinds.extend(sites);
         kinds.retain(|kind| !kind.is_empty());
-        for (kind, (representative, group_kinds)) in
-            grouped(builder, locations, network, key, kinds)?
+        for (_, (representative, group_kinds)) in grouped(builder, locations, network, key, kinds)?
         {
             let sites = reach(builder.policy, locations, network, key, representative)?;
             let stalls = stalls(builder, &sites)?;
-            let map = if kind == Group::Country {
-                deal_at_home_first(&group_kinds, &stalls)?
-            } else {
-                deal(&group_kinds, &stalls)?
-            };
             dealt.extend(
-                map.into_iter()
+                deal(&group_kinds, &stalls)?
+                    .into_iter()
                     .map(|(buyer, site)| ((*good, *unit, buyer), site)),
             );
         }
@@ -1641,6 +1666,45 @@ mod tests {
     }
 
     #[test]
+    fn a_country_service_counts_the_units_and_not_the_trades() {
+        // One trade asks for 90 units and three for 2 to 4 each. Counted trade by trade, each of the four is as much
+        // as any other, and the provider dealt the small trades stands without orders.
+        let stalls = [stall(1, "26163", 50), stall(2, "26163", 50)];
+        let big: Vec<Custom> = (10..19).map(|byte| custom(byte, "26163", 10)).collect();
+        let small = [
+            vec![custom(30, "26163", 4)],
+            vec![custom(31, "26163", 4)],
+            vec![custom(32, "26163", 2)],
+        ];
+        let units = |map: &BTreeMap<AccountId, SiteId>, at: u8| -> u64 {
+            big.iter()
+                .chain(small.iter().flatten())
+                .filter(|c| map[&c.buyer] == site(at))
+                .map(|c| c.weight)
+                .sum()
+        };
+        let together: Vec<Custom> = big.iter().chain(small.iter().flatten()).copied().collect();
+        let map = deal_country(&[], together, &stalls).expect("deals");
+        assert_eq!((units(&map, 1), units(&map, 2)), (50, 50));
+        let mut kinds = vec![big.clone()];
+        kinds.extend(small.iter().cloned());
+        let map = deal_at_home_first(&kinds, &stalls).expect("deals");
+        assert_ne!((units(&map, 1), units(&map, 2)), (50, 50));
+    }
+
+    #[test]
+    fn households_and_workplaces_are_each_dealt_in_proportion() {
+        let stalls = [stall(1, "26163", 60), stall(2, "26163", 30)];
+        let households = [custom(10, "26163", 20), custom(11, "26163", 10)];
+        let workplaces = vec![custom(20, "26163", 4_000), custom(21, "26163", 2_000)];
+        let map = deal_country(&households, workplaces, &stalls).expect("deals");
+        assert_eq!(map[&account(10)], site(1));
+        assert_eq!(map[&account(11)], site(2));
+        assert_eq!(map[&account(20)], site(1));
+        assert_eq!(map[&account(21)], site(2));
+    }
+
+    #[test]
     fn the_dealing_is_the_same_in_any_order() {
         let stalls = [
             stall(1, "26163", 60),
@@ -1664,6 +1728,15 @@ mod tests {
             let stalls = rotated(&stalls, turn);
             assert_eq!(deal_at_home_first(&kinds, &stalls).expect("deals"), home);
             assert_eq!(deal(&kinds, &stalls).expect("deals"), plain);
+        }
+        let country = deal_country(&second, first.clone(), &stalls).expect("deals");
+        for turn in 1..5 {
+            let (first, second) = (rotated(&first, turn), rotated(&second, turn));
+            let stalls = rotated(&stalls, turn);
+            assert_eq!(
+                deal_country(&second, first.clone(), &stalls).expect("deals"),
+                country
+            );
         }
     }
 

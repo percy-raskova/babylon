@@ -640,6 +640,9 @@ pub struct ReplayTickSession<G> {
     register_manifest: WorldRegisterManifest,
     prepared_environment: PreparedEnvironment,
     material_state: MaterialState,
+    /// How the last published tick identified the graph and the registers it left, which are the next tick's opening.
+    /// `None` before the first tick and after a restore.
+    left: Option<ReplayPriorIdentity>,
 }
 
 /// One fully adjudicated replay tick held outside every live session owner.
@@ -829,6 +832,7 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> ReplayT
             register_manifest,
             prepared_environment,
             material_state,
+            left: None,
         })
     }
 
@@ -1141,6 +1145,7 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> ReplayT
             register_manifest: &self.register_manifest,
             prepared_environment: &self.prepared_environment,
             actions,
+            opening: self.left.as_ref(),
             organizer_actions_admitted,
             composer: &ProductionReplayIdentityComposer,
             material_state: &candidate_material,
@@ -1275,6 +1280,11 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> ReplayT
         }
         self.material_state = prepared.material_state;
         self.completed_tick = prepared.resolve_tick;
+        self.left = Some(ReplayPriorIdentity {
+            registers: prepared.report.result_registers.clone(),
+            world: prepared.report.result_world.clone(),
+            stable_graph_digest: prepared.report.result_stable_graph_digest,
+        });
         sink.events.extend(prepared.events);
         prepared.report
     }
@@ -1329,6 +1339,7 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> ReplayT
             register_manifest: &self.register_manifest,
             prepared_environment: &self.prepared_environment,
             actions,
+            opening: None,
             organizer_actions_admitted: false,
             composer,
             material_state: &candidate_material,
@@ -1346,6 +1357,7 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> ReplayT
             self.resolver = resolver;
         }
         self.material_state = candidate_material;
+        self.left = None;
         self.completed_tick = next_tick;
         Ok(ticked.report)
     }
@@ -1532,11 +1544,13 @@ impl ReplayTickSession<HypergraphStore> {
             self.resolver = resolver;
         }
         self.material_state = material_state;
+        self.left = None;
         self.completed_tick = completed_tick;
         Ok(())
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ReplayPriorIdentity {
     registers: WorldRegisterSet,
     world: StableWorld,
@@ -1552,6 +1566,8 @@ pub(crate) struct ReplayExecutionInputs<'a, C> {
     pub(crate) register_manifest: &'a WorldRegisterManifest,
     pub(crate) prepared_environment: &'a PreparedEnvironment,
     pub(crate) actions: &'a OrderedPracticeActionBatch,
+    /// The opening's identity, where the tick before it was published here.
+    pub(crate) opening: Option<&'a ReplayPriorIdentity>,
     pub(crate) organizer_actions_admitted: bool,
     pub(crate) composer: &'a C,
     pub(crate) material_state: &'a MaterialState,
@@ -1711,6 +1727,24 @@ fn validate_replay_action_batch(
 }
 
 pub(crate) fn compose_replay_prior<G: CanonicalState, C>(
+    graph: &G,
+    execution: &ReplayExecutionInputs<'_, C>,
+    completed_tick: i64,
+) -> Result<ReplayPriorIdentity, ReplayTickError> {
+    if let Some(opening) = execution.opening {
+        debug_assert_eq!(
+            identify_opening(graph, execution, completed_tick)
+                .ok()
+                .as_ref(),
+            Some(opening),
+            "a tick opens on the graph and the registers that the last one left"
+        );
+        return Ok(opening.clone());
+    }
+    identify_opening(graph, execution, completed_tick)
+}
+
+fn identify_opening<G: CanonicalState, C>(
     graph: &G,
     execution: &ReplayExecutionInputs<'_, C>,
     completed_tick: i64,
@@ -2530,6 +2564,7 @@ mod tests {
             register_manifest: &session.register_manifest,
             prepared_environment: &session.prepared_environment,
             actions: &actions,
+            opening: None,
             organizer_actions_admitted: false,
             composer: &RefusingComposer,
             material_state: &session.material_state,
@@ -3057,6 +3092,7 @@ mod tests {
             register_manifest: &session.register_manifest,
             prepared_environment: &session.prepared_environment,
             actions: &actions,
+            opening: None,
             organizer_actions_admitted: false,
             composer: &composer,
             material_state: &session.material_state,

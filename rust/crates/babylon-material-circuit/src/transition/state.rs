@@ -26,6 +26,7 @@ use crate::AgencyObservationFundingReceipt;
 
 use babylon_kernel::economic_location::EconomicLocation;
 use std::collections::{BTreeMap, BTreeSet};
+use std::thread::ScopedJoinHandle;
 
 use crate::{
     ArrivalReceipt, CorridorId, DeliveryReceipt, FreightLossReceipt, FreightLotId, GoodId,
@@ -80,6 +81,7 @@ use crate::MemberLaborCapacityRow;
 use crate::MemberLaborUseReceipt;
 use crate::MoneyTransferReceipt;
 use crate::OrderReceipt;
+use crate::OrderRow;
 use crate::OrderedCloseError;
 use crate::PeriodOrders;
 use crate::PlaceStaffing;
@@ -239,13 +241,7 @@ pub(crate) fn validate_unique_rows(
 }
 
 pub(crate) fn route_stages(catalog: &crate::MaterialCatalog, route: RouteId) -> &[RouteStage] {
-    let start = catalog
-        .route_stages
-        .partition_point(|row| row.route_id < route);
-    let end = catalog
-        .route_stages
-        .partition_point(|row| row.route_id <= route);
-    &catalog.route_stages[start..end]
+    catalog.stages_of(route)
 }
 
 pub(crate) fn site_node(catalog: &crate::MaterialCatalog, site: SiteId) -> Option<LogisticsNodeId> {
@@ -360,6 +356,31 @@ pub(crate) fn supplier_routes(catalog: &MaterialCatalog) -> BTreeMap<SupplierKey
         .collect()
 }
 
+/// The way from a supplier to its buyer, from the catalog's own sorted rows.
+fn supply_path(catalog: &MaterialCatalog, order: &OrderRow) -> Option<SupplyPath> {
+    let key = (
+        order.buyer_site_id,
+        order.supplier_site_id,
+        order.good_id,
+        order.unit_id,
+    );
+    catalog
+        .supplier_routes
+        .binary_search_by_key(&key, |row| {
+            (
+                row.buyer_site_id,
+                row.supplier_site_id,
+                row.good_id,
+                row.unit_id,
+            )
+        })
+        .ok()
+        .map(|index| {
+            let row = &catalog.supplier_routes[index];
+            (row.route_id, row.transport_kind)
+        })
+}
+
 pub(crate) fn expected_stage_arrival(
     lot: &RoutedFreightLot,
     legs: &[RouteStage],
@@ -373,31 +394,31 @@ pub(crate) fn expected_stage_arrival(
         })
 }
 
+/// The orders and the freight under way agree with the catalog's ways and with each other. Each order's way is looked
+/// up once, and its freight under way is added up beside it.
 pub(crate) fn validate_orders_and_freight(
     catalog: &MaterialCatalog,
     state: &MaterialCircuitState,
 ) -> Result<(), MaterialCircuitError> {
-    let routes = supplier_routes(catalog);
+    let paths: Vec<Option<SupplyPath>> = state
+        .orders
+        .iter()
+        .map(|order| supply_path(catalog, order))
+        .collect();
     let backlog = state.derived_backlog()?;
-    let mut in_transit = BTreeMap::<OrderId, u128>::new();
+    let mut in_transit = vec![0_u128; state.orders.len()];
     for lot in state.freight.iter().take(crate::MAX_FREIGHT_LOTS + 1) {
         let Some(index) = order_index(state, lot.order_id) else {
             return Err(MaterialCircuitError::FreightInvariant);
         };
         let order = &state.orders[index];
-        let supplier_key = (
-            order.buyer_site_id,
-            order.supplier_site_id,
-            order.good_id,
-            order.unit_id,
-        );
         let legs = route_stages(catalog, lot.route_id);
         if lot.quantity == 0
             || lot.lot_id != freight_lot_id(lot.order_id, lot.dispatch_period)
             || lot.dispatch_period >= state.period
             || lot.stage_arrival_period < state.period
             || usize::from(lot.current_stage_index) >= legs.len()
-            || routes.get(&supplier_key) != Some(&(lot.route_id, SupplierTransport::Staged))
+            || paths[index] != Some((lot.route_id, SupplierTransport::Staged))
             || lot.source_site_id != order.supplier_site_id
             || lot.destination_site_id != order.buyer_site_id
             || lot.good_id != order.good_id
@@ -408,12 +429,17 @@ pub(crate) fn validate_orders_and_freight(
         if expected_stage_arrival(lot, legs)? != lot.stage_arrival_period {
             return Err(MaterialCircuitError::FreightInvariant);
         }
-        let total = in_transit.entry(lot.order_id).or_default();
-        *total = total
+        in_transit[index] = in_transit[index]
             .checked_add(u128::from(lot.quantity))
             .ok_or(MaterialCircuitError::Arithmetic)?;
     }
-    for (order, backlog) in state.orders.iter().zip(&backlog) {
+    for (((order, backlog), path), in_transit) in state
+        .orders
+        .iter()
+        .zip(&backlog)
+        .zip(&paths)
+        .zip(&in_transit)
+    {
         if order.ordered == 0 {
             return Err(MaterialCircuitError::ZeroQuantity);
         }
@@ -421,14 +447,7 @@ pub(crate) fn validate_orders_and_freight(
             .delivered
             .checked_add(order.lost)
             .ok_or(MaterialCircuitError::Arithmetic)?;
-        let local = routes
-            .get(&(
-                order.buyer_site_id,
-                order.supplier_site_id,
-                order.good_id,
-                order.unit_id,
-            ))
-            .is_some_and(|(_, mode)| *mode == SupplierTransport::Local);
+        let local = path.is_some_and(|(_, mode)| mode == SupplierTransport::Local);
         if (local
             && (order.lost != 0
                 || order.shipped != order.delivered
@@ -442,9 +461,7 @@ pub(crate) fn validate_orders_and_freight(
         if backlog.order_id != order.order_id || backlog.quantity != order.ordered - order.shipped {
             return Err(MaterialCircuitError::BacklogInvariant);
         }
-        if in_transit.get(&order.order_id).copied().unwrap_or(0)
-            != u128::from(order.shipped - accounted)
-        {
+        if *in_transit != u128::from(order.shipped - accounted) {
             return Err(MaterialCircuitError::FreightInvariant);
         }
     }
@@ -455,9 +472,18 @@ pub(crate) fn canonical_state(
     catalog: &MaterialCatalog,
     state: &MaterialCircuitState,
 ) -> Result<MaterialCircuitState, MaterialCircuitError> {
-    catalog.validate()?;
     check_row_limits(catalog, state)?;
     canonical_rows(catalog, state.clone())
+}
+
+/// Put the rows of `state` in their canonical order and check them, where they are.
+pub(crate) fn admit_rows(
+    catalog: &MaterialCatalog,
+    state: &mut MaterialCircuitState,
+) -> Result<(), MaterialCircuitError> {
+    check_row_limits(catalog, state)?;
+    canonicalize_rows(state);
+    validate_rows(catalog, state)
 }
 
 /// As [`canonical_state`], for a state no one else holds.
@@ -465,18 +491,57 @@ pub(crate) fn canonical_owned(
     catalog: &MaterialCatalog,
     state: MaterialCircuitState,
 ) -> Result<MaterialCircuitState, MaterialCircuitError> {
-    catalog.validate()?;
     check_row_limits(catalog, &state)?;
     canonical_rows(catalog, state)
 }
 
+/// Sort the rows, then check them. The catalog was checked when it was made and never changes.
 fn canonical_rows(
     catalog: &MaterialCatalog,
     mut canonical: MaterialCircuitState,
 ) -> Result<MaterialCircuitState, MaterialCircuitError> {
     canonicalize_rows(&mut canonical);
-    validate_unique_rows(&canonical)?;
-    crate::household_time::validate(catalog, &canonical)?;
+    validate_rows(catalog, &canonical)?;
+    Ok(canonical)
+}
+
+/// Every check of sorted rows. The checks only read, so three parts of them run side by side, and the refusal is that
+/// of the first part that refuses, as if they ran one after the other.
+fn validate_rows(
+    catalog: &MaterialCatalog,
+    canonical: &MaterialCircuitState,
+) -> Result<(), MaterialCircuitError> {
+    if canonical.orders.len() < SIDE_BY_SIDE_ORDERS {
+        return validate_relations(catalog, canonical)
+            .and_then(|()| validate_books(catalog, canonical))
+            .and_then(|()| validate_means(catalog, canonical));
+    }
+    std::thread::scope(|scope| {
+        let books = scope.spawn(|| validate_books(catalog, canonical));
+        let means = scope.spawn(|| validate_means(catalog, canonical));
+        validate_relations(catalog, canonical)
+            .and_then(|()| finished(books))
+            .and_then(|()| finished(means))
+    })
+}
+
+/// A world with fewer orders is checked before a thread has started.
+const SIDE_BY_SIDE_ORDERS: usize = 4_096;
+
+fn finished(
+    check: ScopedJoinHandle<'_, Result<(), MaterialCircuitError>>,
+) -> Result<(), MaterialCircuitError> {
+    check
+        .join()
+        .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+}
+
+fn validate_relations(
+    catalog: &MaterialCatalog,
+    canonical: &MaterialCircuitState,
+) -> Result<(), MaterialCircuitError> {
+    validate_unique_rows(canonical)?;
+    crate::household_time::validate(catalog, canonical)?;
     let recurring_active = matches!(&canonical.accounting,
         CircuitAccounting::Monetary(economy) if economy.recurring.is_some());
     if !recurring_active && !catalog.aid_mandates.is_empty() {
@@ -490,15 +555,21 @@ fn canonical_rows(
             return Err(MaterialCircuitError::ServiceInvariant);
         }
     }
-    crate::services::validate(catalog, &canonical)?;
-    merchant_admission::validate_merchants(catalog, &canonical)?;
-    validate_routes(catalog, &canonical)?;
-    validate_orders_and_freight(catalog, &canonical)?;
-    crate::production::validate_unique_rows(&canonical)?;
-    crate::production::validate_processes(catalog, &canonical)?;
-    crate::production::validate_periods(&canonical)?;
-    crate::maintenance::validate(catalog, &canonical)?;
-    crate::payments::validate(catalog, &canonical)?;
+    crate::services::validate(catalog, canonical)?;
+    merchant_admission::validate_merchants(catalog, canonical)?;
+    validate_routes(catalog, canonical)?;
+    validate_orders_and_freight(catalog, canonical)
+}
+
+fn validate_books(
+    catalog: &MaterialCatalog,
+    canonical: &MaterialCircuitState,
+) -> Result<(), MaterialCircuitError> {
+    crate::production::validate_unique_rows(canonical)?;
+    crate::production::validate_processes(catalog, canonical)?;
+    crate::production::validate_periods(canonical)?;
+    crate::maintenance::validate(catalog, canonical)?;
+    crate::payments::validate(catalog, canonical)?;
     crate::share_market::validate(
         catalog
             .market_clearing
@@ -506,14 +577,20 @@ fn canonical_rows(
             .and_then(|policy| policy.share_market.as_ref()),
         canonical.share_market(),
         canonical.period,
-    )?;
-    crate::capacity::validate(catalog, &canonical)?;
-    crate::technique::validate_techniques(catalog, &canonical)?;
-    crate::equipment::growth::validate_sizes(catalog, &canonical)?;
-    crate::equipment::site::validate_rooms(catalog, &canonical)?;
-    crate::equipment::year::validate_years(catalog, &canonical)?;
-    crate::aid::validate(catalog, &canonical)?;
-    crate::valuation::validate(catalog, &canonical)?;
+    )
+}
+
+fn validate_means(
+    catalog: &MaterialCatalog,
+    canonical: &MaterialCircuitState,
+) -> Result<(), MaterialCircuitError> {
+    crate::capacity::validate(catalog, canonical)?;
+    crate::technique::validate_techniques(catalog, canonical)?;
+    crate::equipment::growth::validate_sizes(catalog, canonical)?;
+    crate::equipment::site::validate_rooms(catalog, canonical)?;
+    crate::equipment::year::validate_years(catalog, canonical)?;
+    crate::aid::validate(catalog, canonical)?;
+    crate::valuation::validate(catalog, canonical)?;
     if canonical.period == 0
         || canonical
             .corridor_capacities
@@ -523,7 +600,7 @@ fn canonical_rows(
     {
         return Err(MaterialCircuitError::PeriodInvariant);
     }
-    Ok(canonical)
+    Ok(())
 }
 
 pub(crate) fn loss_quantity(quantity: u64, loss_ppm: u32) -> Result<u64, MaterialCircuitError> {
@@ -665,6 +742,8 @@ pub(crate) fn freight_lot_id(order: OrderId, period: u64) -> FreightLotId {
 pub struct ClosedMaterialPeriod {
     transition: MaterialCircuitTransition,
     next_period: u64,
+    /// Whether the closer admits the finished state itself.
+    admitted_after: bool,
     hiring_bound: Option<HiringBound>,
     /// What the stop rule remembered before this close; `Some` only through `close_material_period_with_standing`.
     standing: Option<WorkplaceStanding>,
@@ -1167,7 +1246,16 @@ impl ClosedMaterialPeriod {
                 .member_labor
                 .retain(|row| row.period >= self.next_period);
         }
-        *state = canonical_state(catalog, state)?;
+        if self.admitted_after {
+            canonicalize_rows(state);
+            debug_assert_eq!(
+                admit_rows(catalog, state),
+                Ok(()),
+                "a close leaves a state that is admitted as it stands"
+            );
+        } else {
+            admit_rows(catalog, state)?;
+        }
         let mut uses = std::mem::take(&mut self.transition.aid_contributions);
         uses.extend(
             self.transition
@@ -2121,7 +2209,7 @@ fn close_support_parts(
     orders: Option<&PeriodOrders>,
 ) -> Result<SupportClose, MaterialCircuitError> {
     crate::agency_attendance::validate_input(catalog, opening, inputs.agency)?;
-    let close = begin_close(catalog, opening)?;
+    let close = begin_close(catalog, opening, inputs.opening_admitted)?;
     let (mut state, mut costs) = (close.state, close.costs);
     crate::capacity::limit(&mut state, inputs.limits)?;
     portfolios.apply_funding(&mut state)?;
@@ -2339,6 +2427,13 @@ pub struct PeriodCloseInputs<'a> {
     /// The places whose workplaces pay no owner elsewhere this period: the part of such an owner goes to the
     /// households that work there.
     pub kept_at: &'a [EconomicLocation],
+    /// Whether the opening is a state that [`crate::admit_material_circuit_state`] or
+    /// [`crate::decode_material_circuit_state`] answered under this catalog. The close takes such an opening as it
+    /// stands, and admits any other first.
+    pub opening_admitted: bool,
+    /// Whether the closer goes on writing the state that this close leaves, and then has
+    /// [`crate::admit_in_place`] check it. The close then puts its rows in order and leaves the check to that.
+    pub admitted_after: bool,
 }
 
 impl PeriodCloseInputs<'_> {
@@ -2361,6 +2456,8 @@ impl PeriodCloseInputs<'_> {
             limits: &[],
             grounds: None,
             kept_at: &[],
+            opening_admitted: false,
+            admitted_after: false,
         }
     }
 }
@@ -2635,6 +2732,7 @@ fn close_with_rules(
     }
     Ok(ClosedMaterialPeriod {
         next_period,
+        admitted_after: inputs.admitted_after,
         hiring_bound: bound,
         standing: kept,
         orders: None,
@@ -2788,8 +2886,18 @@ pub(crate) struct CloseOpening {
 pub(crate) fn begin_close(
     catalog: &MaterialCatalog,
     opening: &MaterialCircuitState,
+    admitted: bool,
 ) -> Result<CloseOpening, MaterialCircuitError> {
-    let mut state = canonical_state(catalog, opening)?;
+    let mut state = if admitted {
+        debug_assert_eq!(
+            canonical_state(catalog, opening).as_ref(),
+            Ok(opening),
+            "an opening given as admitted is what its admission answers"
+        );
+        opening.clone()
+    } else {
+        canonical_state(catalog, opening)?
+    };
     let mut costs = CostClose::new(&state, catalog);
     let mut aid_receipts = Vec::new();
     let money_transfers = Vec::new();

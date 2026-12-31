@@ -82,6 +82,7 @@ mod rent_strike_count;
 pub mod replay_identity;
 
 pub mod replay_session;
+pub mod shared;
 pub mod state_opponent;
 pub mod street;
 pub mod street_away;

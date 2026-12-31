@@ -15,11 +15,12 @@ mod site_procurement;
 mod tiers;
 mod view_parts;
 pub use bills::{AllBillsReading, BillStanding, SiteBillsReading};
-pub(crate) use closing_view::{ClosedView, ClosingPeriod, GameViews, ViewFounding};
+pub(crate) use closing_view::{ClosedPeriod, GameViews, SeenPeriod};
 pub use county_books::CountyBooks;
 pub use household::HouseholdPeriodReport;
 pub use money_use::MoneyUseReading;
 pub use saved_readings::{FrameEvidence, SavedReadings, SiteReadings};
+pub(crate) use saved_view::Making;
 pub use saved_view::{Keeper, SavedView, SavedViews, Wanted};
 pub use site_procurement::{
     CommodityOutcome, EarlierOrderDelivery, ProcurementQuantities, SiteProcurementOrder,

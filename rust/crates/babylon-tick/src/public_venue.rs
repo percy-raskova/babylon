@@ -4,7 +4,7 @@ use babylon_kernel::content_digest;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::{
     AgencyObservationFundingReceipt, CircuitAccounting, HouseholdTimeAccounting,
-    MaterialCircuitState,
+    MaterialCircuitState, MoneyTransferReceipt, WageAccrualReceipt,
 };
 use babylon_practice_contract::{
     CityPdCase, CityPdConfig, CityPdIntent, OrganizerChoice, OrganizerCommitment, OrganizerConfig,
@@ -14,6 +14,8 @@ use babylon_practice_contract::{
 };
 use std::collections::BTreeSet;
 use std::fmt::{Display, Formatter, Result as FmtResult};
+
+use crate::material_world::AgencyPaidReceipt;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PublicVenueEvidenceError {
@@ -822,6 +824,43 @@ fn validate_debits(
     Ok(())
 }
 
+/// The rows of one period's receipts that speak of its agency visits: what [`publish_paid_visit`] reads of them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct AgencyVisitRows {
+    period: u64,
+    paid: Vec<AgencyPaidReceipt>,
+    wages: Vec<WageAccrualReceipt>,
+    payments: Vec<MoneyTransferReceipt>,
+}
+
+impl AgencyVisitRows {
+    pub(crate) fn of(
+        period: u64,
+        paid: Vec<AgencyPaidReceipt>,
+        wages: &[WageAccrualReceipt],
+        transfers: &[MoneyTransferReceipt],
+    ) -> Self {
+        use babylon_material_circuit::MoneyTransferPurpose::WagePayment;
+        let of_a_visit = |shift| paid.iter().any(|visit| visit.shift_id == shift);
+        Self {
+            period,
+            wages: wages
+                .iter()
+                .filter(|wage| of_a_visit(wage.shift))
+                .cloned()
+                .collect(),
+            payments: transfers
+                .iter()
+                .filter(
+                    |transfer| matches!(transfer.purpose, WagePayment(shift) if of_a_visit(shift)),
+                )
+                .cloned()
+                .collect(),
+            paid,
+        }
+    }
+}
+
 /// A public check-in and acyclic identities of its matched material evidence.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PaidVisitPublication {
@@ -876,17 +915,36 @@ pub fn publish_paid_visit(
     funding: &AgencyObservationFundingReceipt,
     receipt_bytes: &[u8],
 ) -> Result<PaidVisitPublication, PublicVenueEvidenceError> {
+    validate_paid_selection(policy, config, intent, case, funding)?;
+    let decoded = crate::material_world::decode_material_receipts(receipt_bytes)
+        .map_err(|_| PublicVenueEvidenceError::InvalidPaidEvidence)?;
+    let rows = AgencyVisitRows::of(
+        decoded.resolve_tick,
+        decoded.agency_paid,
+        &decoded.wage_accruals,
+        &decoded.money_transfers,
+    );
+    publish_visit_of_rows(policy, config, intent, case, funding, &rows)
+}
+
+/// [`publish_paid_visit`] in the period that wrote the receipts: it has the rows at hand and has checked their joins.
+pub(crate) fn publish_visit_of_rows(
+    policy: &PublicVenuePolicy,
+    config: &CityPdConfig,
+    intent: &CityPdIntent,
+    case: &CityPdCase,
+    funding: &AgencyObservationFundingReceipt,
+    rows: &AgencyVisitRows,
+) -> Result<PaidVisitPublication, PublicVenueEvidenceError> {
     use babylon_material_circuit::{AccountId, MoneyLocation, MoneyTransferPurpose};
     use PublicVenueEvidenceError::{InvalidPaidEvidence as Invalid, InvalidPolicy};
     validate_paid_selection(policy, config, intent, case, funding)?;
     let input = &funding.input;
-    let decoded =
-        crate::material_world::decode_material_receipts(receipt_bytes).map_err(|_| Invalid)?;
-    if decoded.resolve_tick != intent.resolve_period {
+    if rows.period != intent.resolve_period {
         return Err(Invalid);
     }
-    let paid: Vec<_> = decoded
-        .agency_paid
+    let paid: Vec<_> = rows
+        .paid
         .iter()
         .filter(|r| r.intent_id == intent.intent_id)
         .collect();
@@ -903,13 +961,13 @@ pub fn publish_paid_visit(
     {
         return Err(Invalid);
     }
-    let wages: Vec<_> = decoded
-        .wage_accruals
+    let wages: Vec<_> = rows
+        .wages
         .iter()
         .filter(|w| w.shift == input.shift_id)
         .collect();
-    let payments: Vec<_> = decoded
-        .money_transfers
+    let payments: Vec<_> = rows
+        .payments
         .iter()
         .filter(|t| t.purpose == MoneyTransferPurpose::WagePayment(input.shift_id))
         .collect();

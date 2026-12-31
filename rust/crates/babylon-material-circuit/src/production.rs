@@ -760,13 +760,11 @@ pub(crate) fn planning_inventory(
     for lot in &state.freight {
         let mut arrival = lot.stage_arrival_period;
         let mut quantity = lot.quantity;
-        let start = catalog.route_stages.partition_point(|row| {
-            (row.route_id, row.stage_index) < (lot.route_id, lot.current_stage_index)
-        });
-        let end = catalog
-            .route_stages
-            .partition_point(|row| row.route_id <= lot.route_id);
-        for stage in &catalog.route_stages[start..end] {
+        let ahead = catalog
+            .stages_of(lot.route_id)
+            .iter()
+            .skip_while(|row| row.stage_index < lot.current_stage_index);
+        for stage in ahead {
             if stage.stage_index > lot.current_stage_index {
                 arrival = arrival
                     .checked_add(u64::from(stage.travel_periods))

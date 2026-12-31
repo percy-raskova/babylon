@@ -33,6 +33,7 @@ use crate::replay_session::{
     ReplayTickError, ReplayTickSession,
 };
 use crate::roster_graph::{self, RosterGraphError};
+use crate::shared::Shared;
 use crate::street::StreetError;
 use crate::strike_reading::{self, HoursByHome, StrikeBooks, StrikeReadingError, StrikeRoom};
 use crate::transfer::{self, TransferReading, TransferReceipts};
@@ -445,6 +446,8 @@ impl MaterialBaseInputs<'_> {
         inputs: PeriodCloseInputs<'_>,
         orders: Option<&PeriodOrders>,
     ) -> Result<ClosedMaterialPeriod, MaterialBaseError> {
+        // The opening register admitted its state when it was built or read, and the period seals its own once the
+        // city, the county and the organizer have written theirs. So the close itself checks neither.
         if self.catalog.seeks_in_place() != self.labor.seeks_in_place() {
             return Err(MaterialStaffingError::NodeBinding.into());
         }
@@ -463,6 +466,8 @@ impl MaterialBaseInputs<'_> {
                 previous: inputs.previous,
                 selections: inputs.selections,
                 grant_opening: inputs.grant_opening,
+                opening_admitted: true,
+                admitted_after: true,
                 ..PeriodCloseInputs::none()
             };
             return Ok(babylon_material_circuit::close_material_period_with_inputs(
@@ -474,6 +479,8 @@ impl MaterialBaseInputs<'_> {
         let standing = material_staffing::read_standing(graph, context, self.labor)?;
         let inputs = PeriodCloseInputs {
             standing: Some(&standing),
+            opening_admitted: true,
+            admitted_after: true,
             ..inputs
         };
         match orders {
@@ -873,6 +880,7 @@ impl MaterialBaseInputs<'_> {
                 grant_opening: self.grant_opening,
                 preference: nations.as_ref().map_or(&[], Nations::claims),
                 set_aside: contracts.as_ref(),
+                ..PeriodCloseInputs::none()
             },
             orders.as_deref(),
         )?;
@@ -1395,14 +1403,14 @@ impl IdentifiedMaterialTick {
 /// Sole active owner; no mutable access to either graph or circuit component.
 pub struct MaterialReplaySession<G> {
     graph: ReplayTickSession<G>,
-    material: MaterialWorldRegister,
-    catalog: MaterialCatalog,
+    material: Shared<MaterialWorldRegister>,
+    catalog: Shared<MaterialCatalog>,
     foundation_digest: [u8; 32],
     duration: CampaignDuration,
     /// The player chose to keep playing past the finite campaign's final period, which stays
     /// its verdict period. Never part of the foundation, so the foundation digest is unchanged.
     continued: bool,
-    labor: StaffingComposition,
+    labor: Shared<StaffingComposition>,
     venue_sources: Vec<AdmittedPublicVenueSource>,
     /// The state and federal forces, recomputed from the captured content at admission and
     /// never stored; a restore keeps them (ADR347 E.2). Boxed, so the session stays the size it
@@ -1416,6 +1424,18 @@ pub struct MaterialReplaySession<G> {
     food: Option<GoodId>,
     /// Derived from the campaign's captured content. A checkpoint restore keeps the same roster.
     grant_opening: Option<Box<GrantOpening>>,
+}
+/// A period that is committed, for whoever still reads it while play goes on from it: the worlds on both sides of it,
+/// and what it reported.
+pub struct CommittedPeriod {
+    pub identity: IdentifiedMaterialTick,
+    pub opening: Shared<MaterialWorldRegister>,
+    pub closing: Shared<MaterialWorldRegister>,
+    pub report: IdentifiedTickReport,
+    pub catalog: Shared<MaterialCatalog>,
+    pub labor: Shared<StaffingComposition>,
+    /// Whether the player had chosen to keep playing past the final period.
+    pub continued: bool,
 }
 /// Fully prepared candidate; dropping it publishes nothing.
 pub struct PreparedMaterialTick<G> {
@@ -1438,6 +1458,20 @@ impl<G> PreparedMaterialTick<G> {
     #[must_use]
     pub const fn material(&self) -> &PreparedMaterialWorld {
         &self.material
+    }
+    /// Give back the encoded receipts, once the period's storage and its digest are made from them. Taking the period
+    /// into the session reads none of them.
+    pub fn let_go_of_receipt_bytes(&mut self) {
+        self.material.let_go_of_receipt_bytes();
+    }
+    /// Give back the closing register's bytes, once the period is stored from them. Whoever asks for them later gets
+    /// them written again.
+    ///
+    /// # Errors
+    /// Refuses canonical bytes that do not walk.
+    pub fn let_go_of_register_bytes(&mut self) -> Result<(), MaterialReplayError> {
+        self.material.let_go_of_register_bytes()?;
+        Ok(())
     }
     #[must_use]
     pub const fn identity(&self) -> &IdentifiedMaterialTick {
@@ -1490,12 +1524,12 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
         validate_venue_sources(material.public_venue(), &venue_sources)?;
         Ok(Self {
             graph,
-            material,
-            catalog,
+            material: Shared::of(material),
+            catalog: Shared::of(catalog),
             foundation_digest,
             duration,
             continued: false,
-            labor,
+            labor: Shared::of(labor),
             venue_sources,
             forces: Box::default(),
             county_government: None,
@@ -1569,11 +1603,11 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
     }
     /// The staffing composition the session was bound with: the nodes that hold its people.
     #[must_use]
-    pub const fn labor(&self) -> &StaffingComposition {
+    pub fn labor(&self) -> &StaffingComposition {
         &self.labor
     }
     #[must_use]
-    pub const fn material(&self) -> &MaterialWorldRegister {
+    pub fn material(&self) -> &MaterialWorldRegister {
         &self.material
     }
     /// What an engagement at `site` would be dealt in the next period (Contact), under this
@@ -1600,8 +1634,13 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
     pub fn catalog(&self) -> &MaterialCatalog {
         &self.catalog
     }
+    /// The same definitions, for a reader beside play.
     #[must_use]
-    pub const fn completed_tick(&self) -> u64 {
+    pub fn shared_catalog(&self) -> Shared<MaterialCatalog> {
+        self.catalog.clone()
+    }
+    #[must_use]
+    pub fn completed_tick(&self) -> u64 {
         self.material.completed_tick()
     }
     #[must_use]
@@ -1784,6 +1823,7 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
         } else {
             None
         };
+        material.seal(&self.catalog, self.graph.stable_resolver())?;
         let identity = IdentifiedMaterialTick::compose(
             self.foundation_digest,
             graph.report(),
@@ -1830,6 +1870,22 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
     where
         F: FnOnce(&IdentifiedMaterialTick, &MaterialCatalog) -> Result<ReplayCommitDisposition, E>,
     {
+        self.commit_prepared_and_keep(sink, prepared, commit)
+            .map(|(period, disposition)| (period.identity, disposition))
+    }
+
+    /// As [`Self::commit_prepared_and_publish`], and the period for whoever reads it beside play.
+    /// # Errors
+    /// The same refusals.
+    pub fn commit_prepared_and_keep<E, F>(
+        &mut self,
+        sink: &mut CollectingSink,
+        prepared: PreparedMaterialTick<G>,
+        commit: F,
+    ) -> Result<(CommittedPeriod, ReplayCommitDisposition), MaterialCommitError<E>>
+    where
+        F: FnOnce(&IdentifiedMaterialTick, &MaterialCatalog) -> Result<ReplayCommitDisposition, E>,
+    {
         if prepared.material.prior_digest() != self.material.digest()
             || prepared.identity.foundation_digest != self.foundation_digest
             || prepared.identity.resolve_tick != self.completed_tick().saturating_add(1)
@@ -1838,7 +1894,7 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
                 MaterialReplayError::StaleCandidate,
             ));
         }
-        let (_, disposition) = self
+        let (report, disposition) = self
             .graph
             .commit_prepared_and_publish(sink, prepared.graph, |_| {
                 commit(&prepared.identity, &self.catalog)
@@ -1850,9 +1906,20 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
                 PreparedReplayCommitError::Commit(error) => MaterialCommitError::Commit(error),
             })?;
         let (material, venue_sources) = prepared.material.into_parts();
-        self.material = material;
+        let opening = std::mem::replace(&mut self.material, Shared::of(material));
         self.venue_sources = venue_sources;
-        Ok((prepared.identity, disposition))
+        Ok((
+            CommittedPeriod {
+                identity: prepared.identity,
+                opening,
+                closing: self.material.clone(),
+                report,
+                catalog: self.catalog.clone(),
+                labor: self.labor.clone(),
+                continued: self.continued,
+            },
+            disposition,
+        ))
     }
 }
 
@@ -1917,7 +1984,7 @@ impl MaterialReplaySession<HypergraphStore> {
         let tick = i64::try_from(tick).map_err(|_| MaterialReplayError::Identity)?;
         self.graph
             .restore_full_checkpoint(tick, graph_state, graph_material, graph_registers)?;
-        self.material = material;
+        self.material = Shared::of(material);
         self.venue_sources = venue_sources;
         Ok(())
     }

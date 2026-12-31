@@ -6,6 +6,7 @@ use std::fmt::Write as _;
 use babylon_persistence::production_observation::FreightOrderIndex;
 use babylon_persistence::production_observation::PhysicalRouteIndex;
 use babylon_persistence::production_observation::ProductionCapacityKind;
+use babylon_persistence::production_observation::SharedText;
 use babylon_persistence::production_observation::{
     PhysicalRouteError, ProductionAidCapacityOrder, ProductionFreightCapacityAccount,
     ProductionFreightReservation, ProductionRoute, ProductionSite, ProductionSnapshot,
@@ -30,7 +31,7 @@ fn participating_routes<'a>(
     definitions: &PhysicalRouteIndex<'a>,
 ) -> Vec<&'a ProductionRoute> {
     let disclosed: BTreeSet<_> = snapshot.sites.iter().map(|site| site.id.as_str()).collect();
-    let physical: BTreeSet<_> = account.route_ids.iter().map(String::as_str).collect();
+    let physical: BTreeSet<_> = account.route_ids.iter().map(SharedText::as_str).collect();
     let mut routes: Vec<_> = snapshot
         .routes
         .iter()
@@ -68,7 +69,7 @@ fn capacity_routes<'a>(
         let capacities: BTreeSet<_> = physical
             .stages
             .iter()
-            .flat_map(|stage| stage.capacity_ids.iter().map(String::as_str))
+            .flat_map(|stage| stage.capacity_ids.iter().map(SharedText::as_str))
             .collect();
         for capacity in capacities {
             result.entry(capacity).or_default().push(route);
@@ -107,7 +108,7 @@ pub(crate) fn shared_accounts_with_index<'a>(
             let participants = routes
                 .get(account.corridor_id.as_str())
                 .map_or(&[][..], Vec::as_slice);
-            let physical: BTreeSet<_> = account.route_ids.iter().map(String::as_str).collect();
+            let physical: BTreeSet<_> = account.route_ids.iter().map(SharedText::as_str).collect();
             let mut count = 0;
             let mut selected = selected_site.is_none();
             for route in participants
@@ -149,7 +150,11 @@ fn support_participants<'a>(
     &'a ProductionHouseholdAccount,
     &'a ProductionHouseholdAccount,
 )> {
-    if !account.route_ids.contains(&order.route_id) {
+    if !account
+        .route_ids
+        .iter()
+        .any(|route| *route == order.route_id)
+    {
         return None;
     }
     let find = |id: &str| {
@@ -757,7 +762,8 @@ pub(crate) mod tests {
             definition.id = babylon_persistence::production_observation::freight_order_identity(
                 &definition.order,
             )
-            .expect("the fixture freight order has an identity");
+            .expect("the fixture freight order has an identity")
+            .into();
             for account in &mut snapshot.freight_capacity_accounts {
                 if let Some(completed) = &mut account.completed {
                     for reservation in &mut completed.reservations {
@@ -908,7 +914,7 @@ pub(crate) mod tests {
                         .map(
                             |(id, requested, dispatched)| { let order = ProductionFreightCapacityOrder {
                                 supplier_relation_id: Some(id.into()),
-                                order_id: format!("order-{id}"),
+                                order_id: format!("order-{id}").into(),
                                 route_id: Some(id.into()),
                                 kind: babylon_persistence::production_observation::ProductionOutboundKind::Delivery,
                                 supplier_site_id: if id == "sheets" {
@@ -926,7 +932,7 @@ pub(crate) mod tests {
                                 withdrawn: 0,
                                 remaining_unshipped: requested - dispatched,
                             };
-                            let id = babylon_persistence::production_observation::freight_order_identity(&order).expect("the fixture freight order has an identity");
+                            let id: SharedText = babylon_persistence::production_observation::freight_order_identity(&order).expect("the fixture freight order has an identity").into();
                             definitions.push(ProductionFreightOrderDefinition { id: id.clone(), order }); id },
                         )
                         .collect(),
@@ -1115,8 +1121,10 @@ pub(crate) mod tests {
         unavailable.remaining_unshipped = unavailable.requested - unavailable.dispatched;
         unavailable.requested_grams =
             u128::from(unavailable.requested) * u128::from(unavailable.grams_per_unit);
-        let id = babylon_persistence::production_observation::freight_order_identity(&unavailable)
-            .expect("the fixture freight order has an identity");
+        let id = SharedText::from(
+            babylon_persistence::production_observation::freight_order_identity(&unavailable)
+                .expect("the fixture freight order has an identity"),
+        );
         snapshot
             .freight_order_definitions
             .push(ProductionFreightOrderDefinition {
@@ -1271,8 +1279,8 @@ pub(crate) mod tests {
             current.freight_capacity_accounts = (0..8)
                 .map(|index| {
                     let mut account = capacity_fixture(&mut Vec::new());
-                    account.corridor_id = format!("pool-{index}");
-                    account.corridor_label = format!("Road pool {index}");
+                    account.corridor_id = format!("pool-{index}").into();
+                    account.corridor_label = format!("Road pool {index}").into();
                     if period == 0 {
                         account.completed = None;
                         account.next_opening_period = 1;
@@ -1321,7 +1329,7 @@ pub(crate) mod tests {
         let left = fixture();
         let mut right = left.clone();
         for definition in &mut right.freight_order_definitions {
-            definition.order.order_id = format!("renewed-{}", definition.order.order_id);
+            definition.order.order_id = format!("renewed-{}", definition.order.order_id).into();
         }
         rekey(&mut right);
         let text = comparison_reading(1, &left, &right, None);

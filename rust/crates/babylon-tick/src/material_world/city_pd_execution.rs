@@ -1,6 +1,7 @@
 //! Resolve the saved agency intent against the detached material close.
 
 use crate::public_venue::AdmittedPublicVenueSource;
+use crate::public_venue::PaidVisitPublication;
 use crate::public_venue::PublicVenueAcquisition;
 use crate::state_opponent::CityPdRollInput;
 use babylon_graph::stable_element::StableElementResolver;
@@ -10,12 +11,45 @@ use babylon_material_circuit::{
 };
 use babylon_practice_contract::{
     CityPdCase, CityPdCaseSource, CityPdCaseStatus, CityPdConfig, CityPdDecision, CityPdIntent,
-    CityPdOutcome, CityPdReceipt, CityPdRecordedOdds, OrganizerEngagementRecord,
+    CityPdOutcome, CityPdReceipt, CityPdRecordedOdds, OrganizerEngagementRecord, PublicVenuePolicy,
 };
 
 use super::city_pd_detention::{self, DetentionSubject, OrganizationPeriodFile};
 use super::city_pd_stoppage::{self, StoppageWatch};
 use super::{CityPdAttempt, CityPdRegister, MaterialWorldError, PreparedMaterialWorld};
+
+/// What the public learns of a visit that was paid for, from the period's own rows.
+fn published_visit(
+    candidate: &PreparedMaterialWorld,
+    policy: &PublicVenuePolicy,
+    config: &CityPdConfig,
+    (intent, case): (&CityPdIntent, &CityPdCase),
+    funding: &AgencyObservationFundingReceipt,
+) -> Result<PaidVisitPublication, MaterialWorldError> {
+    let published = crate::public_venue::publish_visit_of_rows(
+        policy,
+        config,
+        intent,
+        case,
+        funding,
+        candidate.agency_visits(),
+    )
+    .map_err(|_| MaterialWorldError::Wire)?;
+    debug_assert_eq!(
+        crate::public_venue::publish_paid_visit(
+            policy,
+            config,
+            intent,
+            case,
+            funding,
+            candidate.receipt_bytes(),
+        )
+        .as_ref(),
+        Ok(&published),
+        "the period's own rows say what its receipts say"
+    );
+    Ok(published)
+}
 
 pub(crate) fn resolve(
     candidate: &mut PreparedMaterialWorld,
@@ -66,15 +100,13 @@ pub(crate) fn resolve(
             }
             let mut receipt = new_receipt(&pd.config, intent, funding);
             if funding.outcome == AgencyAttendanceOutcome::Paid {
-                let published = crate::public_venue::publish_paid_visit(
+                let published = published_visit(
+                    candidate,
                     &venue.policy,
                     &pd.config,
-                    intent,
-                    &original_case,
+                    (intent, &original_case),
                     funding,
-                    candidate.receipt_bytes(),
-                )
-                .map_err(|_| MaterialWorldError::Wire)?;
+                )?;
                 venue.records.push(published.record().clone());
                 venue.records.sort_by_key(|row| (row.period, row.source_id));
                 venue.validate().map_err(|_| MaterialWorldError::Wire)?;

@@ -14,7 +14,7 @@ use crate::identity::CampaignId;
 use crate::michigan_economy;
 use crate::production_evidence::{ProductionEvidenceDigest, DOMAIN};
 use crate::production_projection::diagnostics::{Stage, Timing};
-use babylon_kernel::content_digest;
+use babylon_kernel::content_digest::{self, Sha256Stream};
 use serde::{Deserialize, Serialize};
 use std::fs::TryLockError;
 use std::fs::{self, File, OpenOptions};
@@ -25,7 +25,7 @@ use std::io::{
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
-const MAGIC: &[u8] = b"babylon.full-view.v2\n";
+const MAGIC: &[u8] = b"babylon.full-view.v3\n";
 /// The most bytes that stand before the packed view.
 const HEADER_LIMIT: u64 = 4096;
 const SUFFIX: &str = "view";
@@ -42,6 +42,8 @@ const LEVEL: i32 = 3;
 const CAMPAIGNS_KEPT: usize = 4;
 /// Designed: how many of its newest periods the campaign played last keeps, a year of them. The others keep one.
 const PERIODS_KEPT: usize = 13;
+/// How much of a written file is read at once for its digest.
+const HASHED_AT_ONCE: usize = 1024 * 1024;
 
 /// Where the saved views stand.
 #[derive(Clone, Debug)]
@@ -455,9 +457,19 @@ fn write(path: &Path, header: &[u8], view: Reading) -> IoResult<()> {
 
 /// Close the file with the digest of all that stands before it.
 fn seal(path: &Path) -> IoResult<()> {
-    let digest = content_digest::sha256_of(&fs::read(path)?);
+    let mut digest = Sha256Stream::new();
+    let mut written = BufReader::with_capacity(HASHED_AT_ONCE, File::open(path)?);
+    loop {
+        let bytes = written.fill_buf()?;
+        if bytes.is_empty() {
+            break;
+        }
+        digest.update(bytes);
+        let length = bytes.len();
+        written.consume(length);
+    }
     let mut file: File = OpenOptions::new().append(true).open(path)?;
-    file.write_all(&digest)?;
+    file.write_all(&digest.finish())?;
     file.sync_all()
 }
 

@@ -15,7 +15,7 @@ use super::outbound::CompletedPeriod;
 use super::prices::ProductionGoodsPriceAccount;
 use crate::economic_catalog::{EconomicProjectionView, EconomicSourceView};
 use crate::production_observation::{
-    PhysicalRouteDefinition, ProductionFinalDemandAccount, ProductionFreight,
+    Names, PhysicalRouteDefinition, ProductionFinalDemandAccount, ProductionFreight,
     ProductionFreightCapacityAccount, ProductionFreightOrderDefinition, ProductionLaborAccount,
     ProductionMaintenanceAccount, ProductionMerchantHandlingAccount, ProductionPhysicalEdge,
     ProductionRoadSource, ProductionRoute, ProductionSite, ProductionSnapshot,
@@ -377,6 +377,7 @@ pub(crate) fn project_freight(
     catalog: &MaterialCatalog,
     state: &MaterialCircuitState,
 ) -> Result<Vec<ProductionFreight>> {
+    let mut names = Names::default();
     state
         .freight
         .iter()
@@ -397,15 +398,13 @@ pub(crate) fn project_freight(
             let mass = outbound::mass(catalog, lot.good_id, lot.unit_id)?;
             Ok(ProductionFreight {
                 id: michigan_economy::digest_hex(&lot.lot_id.as_bytes()),
-                route_id: michigan_economy::digest_hex(&lot.route_id.as_bytes()),
-                source_site_id: michigan_economy::digest_hex(&lot.source_site_id.as_bytes()),
-                destination_site_id: michigan_economy::digest_hex(
-                    &lot.destination_site_id.as_bytes(),
-                ),
-                good_id: michigan_economy::digest_hex(&lot.good_id.as_bytes()),
-                unit_id: michigan_economy::digest_hex(&lot.unit_id.as_bytes()),
-                good: good.label.clone(),
-                unit: good.unit_label.clone(),
+                route_id: names.id(lot.route_id.as_bytes()),
+                source_site_id: names.id(lot.source_site_id.as_bytes()),
+                destination_site_id: names.id(lot.destination_site_id.as_bytes()),
+                good_id: names.id(lot.good_id.as_bytes()),
+                unit_id: names.id(lot.unit_id.as_bytes()),
+                good: names.text(&good.label),
+                unit: names.text(&good.unit_label),
                 quantity: lot.quantity,
                 dispatch_period: lot.dispatch_period,
                 arrival_period: lot.stage_arrival_period,

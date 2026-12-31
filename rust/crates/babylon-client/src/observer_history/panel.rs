@@ -494,7 +494,7 @@ pub(crate) fn update(
                 if let Some(site) = event.subject_site_ids.first() {
                     if !selected.is_site(site) {
                         links.write(ProductionCommand::Select {
-                            site_id: site.clone(),
+                            site_id: site.to_string(),
                             context: session.context(),
                         });
                     }
@@ -1017,7 +1017,7 @@ mod tests {
             subject_site_ids: vec!["producer".into()],
             kind: "delivery".into(),
             description: "Committed input delivery".into(),
-            receipt_digest: "a".repeat(64),
+            receipt_digest: "a".repeat(64).into(),
             delivery_evidence: None,
         }
     }
@@ -1502,9 +1502,9 @@ mod tests {
                     id: format!("part-{part}-stage-{index}"),
                     period,
                     subject_site_ids: vec!["supplier".into(), "buyer".into()],
-                    kind: format!("Original stage {index}"),
+                    kind: format!("Original stage {index}").into(),
                     description: format!("Original part {part} stage {index}"),
-                    receipt_digest: "a".repeat(64),
+                    receipt_digest: "a".repeat(64).into(),
                     delivery_evidence: Some(ProductionDeliveryEvidence {
                         supplier_relation_id: "route".into(),
                         stage,
@@ -2065,7 +2065,7 @@ mod tests {
             .as_mut()
             .expect("the fixture set the optional field before this borrow")
             .events[0]
-            .receipt_digest = "b".repeat(64);
+            .receipt_digest = "b".repeat(64).into();
         app.update();
         assert_eq!(stand(&app, entity), Stand::Shut);
         app.world_mut()
@@ -2298,7 +2298,7 @@ mod tests {
         let mut event = event(2);
         let (mut app, _) = history_app(event.clone());
         let context = app.world().resource::<ObserverSession>().context();
-        event.receipt_digest = "b".repeat(64);
+        event.receipt_digest = "b".repeat(64).into();
         let button = HistoryButton::Event { context, event };
         assert_eq!(
             button_availability(

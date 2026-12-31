@@ -19,11 +19,12 @@ use babylon_practice_contract::{
     OrganizerChoice, CITY_PD_WAIT_ACT,
 };
 use babylon_tick::replay_session::ReplayCommitDisposition;
+use babylon_tick::shared::Shared;
 
 use super::city_pd_bail_tests as bail;
 use super::city_pd_witness_tests as fixture;
 use super::city_pd_witness_tests::Session;
-use super::decision_host::{self, DecisionHost};
+use super::decision_host::{self, AskedAhead, DecisionHost, MayAsk};
 
 /// Commit one period of public contact, City PD deciding on `odds` when given.
 fn period(session: &mut Session, odds: Option<&CityPdRecordedOdds>) -> CityPdDecisionReceipt {
@@ -169,7 +170,8 @@ fn the_same_odds_roll_the_same_way_in_two_sessions() {
 struct StandIn {
     folder: PathBuf,
     config: LaneConfig,
-    asked: Receiver<()>,
+    /// Each question as it was put.
+    asked: Receiver<String>,
 }
 
 impl StandIn {
@@ -197,7 +199,7 @@ impl StandIn {
                     let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
                     continue;
                 }
-                let _ = question.send(());
+                let _ = question.send(request);
                 match &reply {
                     Some(body) => {
                         let head =
@@ -313,6 +315,97 @@ fn the_models_answer_is_recorded_and_the_same_period_never_asks_again() {
         "the save keeps the masses it rolled on"
     );
     assert_eq!(answer.asked.try_iter().count(), 1, "one question in all");
+}
+
+/// The player reads the full view of a closed period before the next one starts. City PD's question is put in that time,
+/// and only once there is room for the model.
+#[test]
+fn a_question_put_ahead_gets_the_answer_that_the_next_start_would_get() {
+    let mut session = session("national-city-pd-asked-ahead");
+    period(&mut session, None);
+    let visit = first_visit(&session);
+    let reply = format!(
+        r#"{{"answers":{{"act":{{"type":"choice","choice":"{visit}","probabilities":{{"{visit}":0.75,"{CITY_PD_WAIT_ACT}":0.25}}}}}}}}"#
+    );
+    let answer = StandIn::answering("asked-ahead-model", Some(reply));
+    let host = || DecisionHost::over(answer.config.clone(), Duration::from_secs(10));
+    let expected = host()
+        .city_pd_odds(session.material())
+        .expect("the server answers");
+    assert_eq!(answer.asked.try_iter().count(), 1);
+
+    let closed = Shared::of(session.material().clone());
+    let ahead = AskedAhead::after(host(), closed.clone());
+    assert!(
+        answer
+            .asked
+            .recv_timeout(Duration::from_millis(100))
+            .is_err(),
+        "nothing is asked before the view stands"
+    );
+    ahead
+        .may_ask()
+        .send(MayAsk::Now)
+        .expect("the thread listens");
+    let (host_after, odds) = ahead.answer(session.material());
+    assert_eq!(odds, Some(expected));
+    assert_eq!(answer.asked.try_iter().count(), 1, "one question, put once");
+
+    let host_after = host_after.expect("the host comes back for the next period");
+    drop(AskedAhead::after(host_after, closed));
+    assert_eq!(
+        answer.asked.try_iter().count(),
+        0,
+        "a game that ends asks nothing more"
+    );
+}
+
+/// The player may have placed the next order by the time City PD's question is put. City PD knows what its own file
+/// said when the period closed, so the question and its answer are the ones that it would have had without the order.
+#[test]
+fn city_pds_question_says_nothing_of_an_order_that_the_player_has_placed() {
+    let mut session = session("national-city-pd-order-placed");
+    period(&mut session, None);
+    let visit = first_visit(&session);
+    let reply = format!(
+        r#"{{"answers":{{"act":{{"type":"choice","choice":"{visit}","probabilities":{{"{visit}":0.75,"{CITY_PD_WAIT_ACT}":0.25}}}}}}}}"#
+    );
+    let answer = StandIn::answering("order-placed-model", Some(reply));
+    let asked_after = |order: Option<OrganizerChoice>| {
+        let host = DecisionHost::over(answer.config.clone(), Duration::from_secs(10));
+        let ahead = AskedAhead::after(host, Shared::of(session.material().clone()));
+        let placed = order.map(|choice| {
+            let config = session.material().organizer_config().expect("organizer");
+            let state = session.material().organizer_state().expect("state");
+            let mut command = fixture::opening_command(config, choice);
+            command.expected_period = state.period;
+            babylon_practice_contract::admit_organizer(config, state, &command)
+                .expect("the order is admitted")
+        });
+        ahead
+            .may_ask()
+            .send(MayAsk::Now)
+            .expect("the thread listens");
+        let (_, odds) = ahead.answer(session.material());
+        let question: Vec<String> = answer.asked.try_iter().collect();
+        assert_eq!(question.len(), 1, "one question, put once");
+        (
+            question,
+            odds.expect("the server answers"),
+            placed.is_some(),
+        )
+    };
+    let (question, odds, _) = asked_after(None);
+    for choice in [
+        OrganizerChoice::Reinforce,
+        OrganizerChoice::Hold,
+        OrganizerChoice::PauseStanding,
+    ] {
+        let (with_an_order, odds_with_it, placed) = asked_after(Some(choice));
+        assert!(placed);
+        assert_eq!(with_an_order, question, "City PD asks what it asked before");
+        assert_eq!(odds_with_it, odds, "and gets the same odds");
+    }
 }
 
 /// The whole host path on the real model: City PD's sheet from the national campaign, asked of

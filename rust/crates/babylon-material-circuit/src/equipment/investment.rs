@@ -880,6 +880,7 @@ pub(crate) fn invest(
     let at_delivery = super::delivery::asked_for(catalog);
     let advanced = super::advance::asked_for(catalog);
     let mut receipts = Vec::with_capacity(content.investment_policies.len());
+    let mut named: BTreeSet<_> = state.orders.iter().map(|order| order.order_id).collect();
     for p in &content.investment_policies {
         let row = decision(
             (catalog, content),
@@ -926,14 +927,9 @@ pub(crate) fn invest(
             };
             // Where the policy asks, the buyer advances a part of the price to the maker now (PER-379).
             if advanced {
-                super::advance::pay(
-                    &state.orders,
-                    &mut m.book,
-                    &order,
-                    row.unit_price,
-                    transfers,
-                )?;
+                super::advance::pay(&named, &mut m.book, &order, row.unit_price, transfers)?;
             }
+            named.insert(order.order_id);
             state.orders.push(order);
         }
         receipts.push(row);

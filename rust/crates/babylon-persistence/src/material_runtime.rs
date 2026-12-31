@@ -6,6 +6,10 @@ mod component_identity;
 
 mod open;
 
+mod owed_records;
+
+pub(crate) use owed_records::StoredPeriods;
+
 mod runtime_checkpoint;
 
 mod venue_restore;
@@ -97,8 +101,9 @@ mod runtime;
 pub(crate) use runtime::CommitFault;
 use runtime::{
     admit_archive_lookup, capture_marker, capture_material_lookup,
-    read_authenticated_material_tick, read_tail_tick, reconstruct_material_foundation,
-    CapturedMaterialTick, MaterialReadAuthority, StoredMaterialFoundation, FOUNDATION_DOMAIN,
+    read_authenticated_material_tick, read_material_lookup, read_tail_tick,
+    reconstruct_material_foundation, CapturedMaterialTick, MaterialReadAuthority,
+    StoredMaterialFoundation, FOUNDATION_DOMAIN,
 };
 pub(crate) use runtime::{
     bounded_material_writer_config, capture_archive_organizer_register,

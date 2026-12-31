@@ -770,6 +770,41 @@ pub fn admit_material_circuit_state(
     Ok((canonical, bytes))
 }
 
+/// As [`admit_material_circuit_state`], for a state that stays where it is.
+///
+/// # Errors
+/// As [`encode_material_circuit_state`].
+pub fn admit_in_place(
+    catalog: &MaterialCatalog,
+    state: &mut MaterialCircuitState,
+) -> Result<Vec<u8>, MaterialCircuitError> {
+    transition::admit_rows(catalog, state)?;
+    let bytes = encode_canonical_state(catalog.catalog_digest(), state)?;
+    debug_assert_eq!(
+        decode_material_circuit_state(catalog, &bytes).as_ref(),
+        Ok(&*state),
+        "an admitted state reads back from its bytes"
+    );
+    Ok(bytes)
+}
+
+/// Put the rows of `state` in their canonical order, for whoever looks them up before the state is admitted again.
+pub fn sort_circuit_state(state: &mut MaterialCircuitState) {
+    transition::canonicalize_rows(state);
+}
+
+/// Write again the bytes of a state that [`admit_material_circuit_state`] answered under the catalog of
+/// `catalog_digest`. The admission isn't repeated.
+///
+/// # Errors
+/// Returns the first wire-bound refusal.
+pub fn encode_admitted_circuit_state(
+    catalog_digest: [u8; 32],
+    admitted: &MaterialCircuitState,
+) -> Result<Vec<u8>, MaterialCircuitError> {
+    encode_canonical_state(catalog_digest, admitted)
+}
+
 fn encode_canonical_state(
     catalog_digest: [u8; 32],
     canonical: &MaterialCircuitState,

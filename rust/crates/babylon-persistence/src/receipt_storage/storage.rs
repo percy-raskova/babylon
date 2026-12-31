@@ -328,21 +328,27 @@ impl<'a> AdmittedReceipts<'a> {
         canonical: &'a [u8],
         register: Option<&MaterialWorldRegister>,
     ) -> Result<Self> {
+        // Keep only the immutable original bytes and admitted tick, not decoded rows.
         let decoded =
             material_world::decode_material_receipts(canonical).map_err(|_| Error::Canonical)?;
+        Self::of_decoded(canonical, &decoded, register)
+    }
+    /// As [`Self::new`], for bytes that the caller has decoded already.
+    pub(crate) fn of_decoded(
+        canonical: &'a [u8],
+        decoded: &MaterialTickReceipts,
+        register: Option<&MaterialWorldRegister>,
+    ) -> Result<Self> {
         if let Some(register) = register {
             if decoded.resolve_tick != register.completed_tick() {
                 return Err(Error::Tick);
             }
-            babylon_tick::material_world::validate_retained_collection(register, &decoded)
+            babylon_tick::material_world::validate_retained_collection(register, decoded)
                 .map_err(|_| Error::CollectionJoin)?;
         }
-        let resolve_tick = decoded.resolve_tick;
-        // Keep only the immutable original bytes and admitted tick, not decoded rows.
-        drop(decoded);
         Ok(Self {
             canonical,
-            resolve_tick,
+            resolve_tick: decoded.resolve_tick,
         })
     }
     pub(crate) const fn resolve_tick(&self) -> u64 {
@@ -378,24 +384,44 @@ pub(crate) fn encode(admitted: &AdmittedReceipts<'_>, lookup: &mut TypedLookup) 
     out.extend_from_slice(&tick.to_be_bytes());
     let prefix_offset = out.len();
     out.extend_from_slice(&[0; 40]);
-    for (index, &canonical_width) in format.widths().iter().enumerate() {
-        let tag = u8::try_from(index + 1).map_err(|_| Error::Family)?;
-        if cursor.byte()? != tag {
-            return Err(Error::Family);
+    // The identities go into the lookup in the receipts' own order. A family whose identities stand is packed beside the
+    // next one's, because packing reads nothing else.
+    let families = std::thread::scope(|scope| {
+        let mut packing = Vec::with_capacity(format.widths().len());
+        for (index, &width) in format.widths().iter().enumerate() {
+            let tag = u8::try_from(index + 1).map_err(|_| Error::Family)?;
+            if cursor.byte()? != tag {
+                return Err(Error::Family);
+            }
+            let count = usize::try_from(cursor.u64()?).map_err(|_| Error::Count)?;
+            if count > format.row_limit(index) {
+                return Err(Error::Count);
+            }
+            let body = cursor.take(count.checked_mul(width).ok_or(Error::Arithmetic)?)?;
+            let packed_width = width
+                .checked_sub(28 * layout::fields(tag)?.len())
+                .ok_or(Error::Width)?;
+            let mut rows = buffer(count.checked_mul(packed_width).ok_or(Error::Arithmetic)?)?;
+            for row in body.chunks_exact(width) {
+                rows.extend(pack_row(tag, row, &mut staged)?);
+            }
+            packing.push((
+                tag,
+                count,
+                scope.spawn(move || encode_columns(tag, rows, count, packed_width, tick)),
+            ));
         }
-        let count = usize::try_from(cursor.u64()?).map_err(|_| Error::Count)?;
-        if count > format.row_limit(index) {
-            return Err(Error::Count);
-        }
-        let width = canonical_width;
-        let body = cursor.take(count.checked_mul(width).ok_or(Error::Arithmetic)?)?;
-        let packed_width = width
-            .checked_sub(28 * layout::fields(tag)?.len())
-            .ok_or(Error::Width)?;
-        let mut rows = buffer(count.checked_mul(packed_width).ok_or(Error::Arithmetic)?)?;
-        for row in body.chunks_exact(width) {
-            rows.extend(pack_row(tag, row, &mut staged)?);
-        }
+        packing
+            .into_iter()
+            .map(|(tag, count, family)| {
+                let family = family
+                    .join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic))?;
+                Ok((tag, count, family))
+            })
+            .collect::<Result<Vec<_>>>()
+    })?;
+    for (tag, count, family) in families {
         let FamilyPayload {
             mode,
             width: retained_width,
@@ -403,7 +429,7 @@ pub(crate) fn encode(admitted: &AdmittedReceipts<'_>, lookup: &mut TypedLookup) 
             compression,
             digest,
             payload,
-        } = encode_columns(tag, rows, count, packed_width, tick)?;
+        } = family;
         out.push(tag);
         out.extend_from_slice(&(count as u64).to_be_bytes());
         out.push(mode);

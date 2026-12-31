@@ -249,16 +249,25 @@ fn vector_inputs(packed: &Packed) -> BTreeSet<&Vec<i64>> {
         .chain(packed.values.iter().map(|(_, _, ids, _)| ids))
         .collect()
 }
+
+/// The same lock used by dictionaries and the marker serializes exact lookup insertion. It is let go with the transaction.
+pub(crate) fn lock_lookups(
+    client: &mut impl GenericClient,
+    campaign: CampaignId,
+) -> Result<(), RustPersistenceRuntimeError> {
+    client.query_one("SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('babylon.graph-lookup.v1:'||$1::uuid::text,0))", &[campaign.as_uuid()])
+        .map(drop)
+        .map_err(|e| db("lock graph vectors", &e))
+}
+
 fn intern_vectors(
     client: &mut impl GenericClient,
     campaign: CampaignId,
     tick: i64,
     packed: &Packed,
 ) -> Result<BTreeMap<Vec<i64>, i64>, RustPersistenceRuntimeError> {
-    // The same lock used by dictionaries and the marker serializes exact lookup
-    // insertion. The hash index narrows candidates; full ordered arrays decide.
-    client.query_one("SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('babylon.graph-lookup.v1:'||$1::uuid::text,0))", &[campaign.as_uuid()])
-        .map_err(|e| db("lock graph vectors", &e))?;
+    // The hash index narrows candidates; full ordered arrays decide.
+    lock_lookups(client, campaign)?;
     let row = client.query_one("SELECT count(*),coalesce(max(vector_id),-1) FROM babylon_state.graph_node_vector_v1 WHERE campaign_id=$1", &[campaign.as_uuid()])
         .map_err(|e| db("count graph vectors", &e))?;
     let mut next: i64 = row.try_get(0).map_err(|e| db("decode vector count", &e))?;

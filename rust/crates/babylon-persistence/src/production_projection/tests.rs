@@ -86,7 +86,11 @@ fn projection_uses_exact_committed_state_and_refuses_future_history() {
     assert!(!snapshot
         .events
         .iter()
-        .any(|event| event.kind == "production" && event.subject_site_ids.contains(&starved.id)));
+        .any(|event| event.kind == "production"
+            && event
+                .subject_site_ids
+                .iter()
+                .any(|site| *site == starved.id)));
     assert_eq!(
         snapshot
             .freight
@@ -393,12 +397,12 @@ fn shared_physical_definitions_equal_actual_closed_material_route_rows() {
             .iter()
             .find(|row| {
                 row.id
-                    == super::routes::relation_id((
+                    == crate::michigan_economy::digest_hex(&super::routes::relation_digest((
                         supplier.buyer_site_id,
                         supplier.supplier_site_id,
                         supplier.good_id,
                         supplier.unit_id,
-                    ))
+                    )))
             })
             .expect("the fixture holds the searched element");
         let definition = index

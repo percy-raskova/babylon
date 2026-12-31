@@ -2477,7 +2477,7 @@ CREATE TABLE babylon_state.labor_node_identity_v1 (
     campaign_id uuid NOT NULL REFERENCES babylon_state.material_campaign_foundation_v3(campaign_id),
     descriptor_key bigint NOT NULL CHECK(descriptor_key>0),
     descriptor_sha256 bytea NOT NULL CHECK(octet_length(descriptor_sha256)=32),
-    kind text NOT NULL CHECK(kind IN ('site_stock','household_stock','work','household_work','maintenance','process','sink','commercial_freight','aid_freight','equipment','installation')),
+    kind text NOT NULL CHECK(kind IN ('site_stock','household_stock','work','household_work','common_land','maintenance','process','sink','commercial_freight','aid_freight','equipment','installation')),
     entity_id bytea CHECK(octet_length(entity_id)=32),
     product_key integer,
     purpose text CHECK(purpose IN ('agency_observation','aid_freight_loss','final_demand_outlay','freight_loss','household_consumption','household_service_use','maintenance_expiry','unallocated_service_expiry','unused_service_expiry','organizer_cash_collection','stores_nothing')),
@@ -2499,7 +2499,7 @@ CREATE TABLE babylon_state.labor_node_identity_v1 (
          AND ((physical_scope).industry_key IS NULL)=((physical_scope).industry_label IS NULL)
          AND ((physical_scope).longitude IS NULL)=((physical_scope).latitude IS NULL)
          AND ((physical_scope).longitude IS NULL OR ((physical_scope).longitude BETWEEN -180 AND 180 AND (physical_scope).latitude BETWEEN -90 AND 90)))),
-    CHECK((kind IN ('site_stock','household_stock','commercial_freight','aid_freight','equipment','installation','work','household_work'))=(product_key IS NOT NULL)),
+    CHECK((kind IN ('site_stock','household_stock','commercial_freight','aid_freight','equipment','installation','work','household_work','common_land'))=(product_key IS NOT NULL)),
     CHECK((kind IN ('maintenance','process','equipment','installation'))=(process_id IS NOT NULL)),
     PRIMARY KEY(campaign_id,descriptor_key),
     -- The hash index rechecks equality of the complete fixed-width campaign and SHA bytes.
@@ -2548,7 +2548,7 @@ BEGIN
         WHERE s.descriptor_sha256<>babylon_state.labor_node_fingerprint_v1(d)
            OR s.location_key IS DISTINCT FROM coalesce(a.location_key,(s.physical_scope).location_key)
            OR (d.scope_kind IS NOT NULL AND d.scope_kind NOT IN ('site_cash','household_cash'))
-           OR ((d.kind IN ('site_stock','household_stock','commercial_freight','aid_freight','equipment','installation'))<>(d.good_id IS NOT NULL))
+           OR ((d.kind IN ('site_stock','household_stock','commercial_freight','aid_freight','equipment','installation','common_land'))<>(d.good_id IS NOT NULL))
     ) THEN
         RAISE EXCEPTION 'labor descriptor differs from its complete typed content' USING ERRCODE='23514';
     END IF;
@@ -2639,7 +2639,7 @@ RETURNS boolean LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE SET search_path = pg
             AND r.receipt_family IN ('production','maintenance','installation','equipment_wear','handling',
                 'aid','dispatches','arrivals','losses','local_fulfillments','local_transfers','service_outputs',
                 'service_performance','household_consumption','household_services','household_time',
-                'member_labor_use','agency_paid','collections')
+                'member_labor_use','agency_paid','collections','common_harvests')
             AND scale(r.quantity)=0 AND r.quantity BETWEEN 1 AND 18446744073709551615
             AND scale(r.recorded_micro_hours)=0
             AND r.recorded_micro_hours BETWEEN 0 AND 340282366920938463463374607431768211455

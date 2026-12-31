@@ -10,7 +10,7 @@ struct SourceSchema {
     marker: &'static str,
     footprints: [&'static str; 4],
 }
-const SOURCES: [SourceSchema; 22] = [
+const SOURCES: [SourceSchema; 23] = [
     // 2824cf38eb5c26fd721f1bf28c50989091448491, 155 catalog objects.
     SourceSchema {
         marker: "f984e7ee59fa650fc470f884b4663a6fc773c44ed4494254727273e50093d071",
@@ -247,6 +247,17 @@ const SOURCES: [SourceSchema; 22] = [
             "64d830b8bc29ed972654afbe766d181c535fec67071fa3959278e9be60d61492",
         ],
     },
+    // The rare metals and more (PR #1497): the last layout whose labor record refused the members' work at care and on
+    // common land.
+    SourceSchema {
+        marker: BEFORE_COMMON_WORK,
+        footprints: [
+            "32b8e47b77d00b8876331d08887ed384190f4627420f19cae14157abbd88ffb5",
+            "61464bd68f5c323711b8b6fab4f61f3e7a5b6cfc0fd2e3caa0b105e26660bb94",
+            "b17efd973084ac7d617f77b6aff2592d25a62898a76e8558b213b97878e57d86",
+            "fe0b5564deb88fbd50b6e7b7a9936468b64c230db6ab404b621845dbe8d5834f",
+        ],
+    },
 ];
 /// The marker and the four ACL footprints of the layout this build installs (owner, reader,
 /// observer, reader and observer: the order of the fixtures `current_schema` embeds).
@@ -259,13 +270,13 @@ const SOURCES: [SourceSchema; 22] = [
 /// constants to the new layout's values. No live test restores a predecessor any longer: only a
 /// campaign at its founding crosses. Run the live focus `money_journal` for any such change.
 #[cfg(test)]
-const CURRENT_MARKER: &str = "69e63e549e2a495e843a2a54ab0c6f0cac9e1afa14bb13151eac759ff882d4a2";
+const CURRENT_MARKER: &str = "9bf3de16e935b4c9ac49b0533df99e46fa3d89ab7f8870143d4d1381aa52770d";
 #[cfg(test)]
 const CURRENT_FOOTPRINTS: [&str; 4] = [
-    "32b8e47b77d00b8876331d08887ed384190f4627420f19cae14157abbd88ffb5",
-    "61464bd68f5c323711b8b6fab4f61f3e7a5b6cfc0fd2e3caa0b105e26660bb94",
-    "b17efd973084ac7d617f77b6aff2592d25a62898a76e8558b213b97878e57d86",
-    "fe0b5564deb88fbd50b6e7b7a9936468b64c230db6ab404b621845dbe8d5834f",
+    "624725a8362726d9662226cfa28d5130a054df0f3e8aaa8b4d12d720ef5cdb32",
+    "7c24e7443a85c565c59d97b14bacb484e202e997d2ff3cec422c53b1a1449440",
+    "9753466f48935017902570e89680bb4bf6c64439aeac6d900c9e482b38701808",
+    "05c4095caaf825970aed5a937463bd807582c359e9d624c1af055ead42c4eb37",
 ];
 const INTEL: &str = "c3eac28a2cc8dcc019a4d1158d1e22c79737113927816086ca7d268f7ad77184";
 
@@ -351,8 +362,11 @@ const BEFORE_SHARES: &str = "d83a2c6c5722f3c7f844b2ba2d8d258a828439c469bfee198a9
 /// The last layout before the money journal admitted what an owner pays on a home loan and what a home is sold for
 /// (ADR431). It holds every table the current layout holds.
 const BEFORE_HOME_LOANS: &str = "032148887b25384cada132d04d19a4a6e223a33320cc81a21957f4319caeb03b";
+/// The last layout before the labor record admitted the members' work at care and on common land (ADR441). It holds
+/// every table the current layout holds.
+const BEFORE_COMMON_WORK: &str = "69e63e549e2a495e843a2a54ab0c6f0cac9e1afa14bb13151eac759ff882d4a2";
 /// The predecessors that hold every table an inspection copy can carry.
-const WITH_EVERY_TABLE: [&str; 7] = [
+const WITH_EVERY_TABLE: [&str; 8] = [
     BEFORE_RENT,
     BEFORE_BLOCK_NODES,
     BEFORE_NAMES_ONCE,
@@ -360,11 +374,12 @@ const WITH_EVERY_TABLE: [&str; 7] = [
     BEFORE_STREET,
     BEFORE_SHARES,
     BEFORE_HOME_LOANS,
+    BEFORE_COMMON_WORK,
 ];
 
 /// The table the layout of the player's continuation past the verdict period added (ADR370).
 const CONTINUATION: &str = "babylon_state.material_campaign_continuation_v1";
-/// The tables the layout of named actors added (ADR420); only the last seven admitted predecessors have them.
+/// The tables the layout of named actors added (ADR420); only the last eight admitted predecessors have them.
 const NAMES: [&str; 2] = ["babylon_state.actor_v1", "babylon_state.workplace_v1"];
 
 /// Whether the layout an admitted marker names holds the table. Decided by the marker alone.
@@ -537,6 +552,7 @@ mod tests {
             BEFORE_STREET,
             BEFORE_SHARES,
             BEFORE_HOME_LOANS,
+            BEFORE_COMMON_WORK,
         ] {
             assert!(
                 !carries(marker, MEMBER_MONEY),

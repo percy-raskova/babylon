@@ -178,6 +178,22 @@ pub enum LaborDisposition {
     UnusedServiceExpiry,
 }
 
+impl LaborDisposition {
+    pub const ALL: [Self; 11] = [
+        Self::AgencyObservation,
+        Self::AidFreightLoss,
+        Self::FinalDemandOutlay,
+        Self::FreightLoss,
+        Self::HouseholdConsumption,
+        Self::HouseholdServiceUse,
+        Self::MaintenanceExpiry,
+        Self::OrganizerCashCollection,
+        Self::StoresNothing,
+        Self::UnallocatedServiceExpiry,
+        Self::UnusedServiceExpiry,
+    ];
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum LaborNode {

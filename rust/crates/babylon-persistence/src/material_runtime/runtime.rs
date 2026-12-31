@@ -1220,7 +1220,7 @@ impl DurableMaterialRuntime {
             self.records.let_go();
             self.work_ahead(period, seen, envelope.digest());
             detail.publication.reconciliation = Some(serialized.elapsed());
-            record_advance_timing(self.campaign, ack.resolve_tick(), timing, &detail);
+            record_advance_timing(ack.resolve_tick(), timing, &detail);
             return Ok(ack);
         }
         if durable != self.session.completed_tick() {
@@ -1336,7 +1336,7 @@ impl DurableMaterialRuntime {
         self.records
             .committed(ClosedPeriodWorld::of(self.campaign, &period, recorded));
         self.work_ahead(period, seen, envelope.digest());
-        record_advance_timing(self.campaign, ack.resolve_tick(), timing, &detail);
+        record_advance_timing(ack.resolve_tick(), timing, &detail);
         Ok(ack)
     }
 
@@ -1838,17 +1838,16 @@ thread_local! {
 }
 
 // Operator diagnostics only: clocks never enter state, hashes, receipts or the
-// protocol. Emit two campaign/period-correlated bounded records after successful publication.
+// protocol. Emit two bounded records of the same period after successful publication. They leave
+// out the campaign: one process plays one campaign, and a log needs no game's own number.
 pub(crate) fn record_advance_timing(
-    campaign: CampaignId,
     period: u64,
     [started, adjudicated, prepared, locked]: [Instant; 4],
     detail: &AdvanceTiming,
 ) {
     if std::env::var("BABYLON_TIMINGS").as_deref() == Ok("1") {
-        let id = campaign.as_uuid();
         eprintln!(
-            "babylon-timing period={period} campaign={id} simulation_us={} preparation_us={} writer_lock_us={} write_publish_us={} durable_write_publish_us={} total_us={}",
+            "babylon-timing period={period} simulation_us={} preparation_us={} writer_lock_us={} write_publish_us={} durable_write_publish_us={} total_us={}",
             adjudicated.duration_since(started).as_micros(),
             prepared.duration_since(adjudicated).as_micros(),
             locked.duration_since(prepared).as_micros(),
@@ -1856,17 +1855,16 @@ pub(crate) fn record_advance_timing(
             prepared.elapsed().as_micros(),
             started.elapsed().as_micros(),
         );
-        record_advance_detail(campaign, period, detail);
+        record_advance_detail(period, detail);
     }
 }
 
-fn record_advance_detail(campaign: CampaignId, period: u64, detail: &AdvanceTiming) {
-    let campaign = campaign.as_uuid();
+fn record_advance_detail(period: u64, detail: &AdvanceTiming) {
     let preparation = &detail.preparation;
     let schema = &detail.schema;
     let publication = &detail.publication;
     eprintln!(
-        "babylon-timing-detail campaign={campaign} period={period} preparation_diagnostic_choices_us={} preparation_full_checkpoint_us={} preparation_report_families_us={} report_graph_event_choice_us={} report_material_state_us={} report_second_checkpoint_us={} second_checkpoint_source_us={} second_checkpoint_rows_us={} report_archive_receipt_us={} preparation_envelope_families_us={} preparation_envelope_us={} preparation_material_encode_us={} preparation_graph_keyframe_us={} preparation_history_checkpoint_us={} preparation_history_checkpoint_bytes={:?} schema_settings_owner_sentinels_us={} schema_census_query_fetch_us={} schema_census_decode_us={} schema_fixture_match_us={} schema_source_identity_us={} publication_tail_admission_us={} publication_typed_families_us={} typed_full_checkpoint_us={} publication_material_register_receipt_us={} publication_organizer_us={} publication_catalog_us={} publication_marker_us={:?} publication_commit_ack_us={:?} publication_reconciliation_us={:?}",
+        "babylon-timing-detail period={period} preparation_diagnostic_choices_us={} preparation_full_checkpoint_us={} preparation_report_families_us={} report_graph_event_choice_us={} report_material_state_us={} report_second_checkpoint_us={} second_checkpoint_source_us={} second_checkpoint_rows_us={} report_archive_receipt_us={} preparation_envelope_families_us={} preparation_envelope_us={} preparation_material_encode_us={} preparation_graph_keyframe_us={} preparation_history_checkpoint_us={} preparation_history_checkpoint_bytes={:?} schema_settings_owner_sentinels_us={} schema_census_query_fetch_us={} schema_census_decode_us={} schema_fixture_match_us={} schema_source_identity_us={} publication_tail_admission_us={} publication_typed_families_us={} typed_full_checkpoint_us={} publication_material_register_receipt_us={} publication_organizer_us={} publication_catalog_us={} publication_marker_us={:?} publication_commit_ack_us={:?} publication_reconciliation_us={:?}",
         preparation.diagnostic_choices.as_micros(),
         preparation.full_checkpoint.as_micros(),
         preparation.report_families.as_micros(),

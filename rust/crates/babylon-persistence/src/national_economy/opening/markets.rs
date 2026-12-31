@@ -19,6 +19,7 @@ use babylon_kernel::economic_location::EconomicLocation;
 
 use crate::national_economy::{
     GameCommodity, GameHandling, GamePrice, GameProcurement, GameRecipe, NationalGamePolicy,
+    DEMAND_PRODUCTS,
 };
 use babylon_kernel::content_digest;
 use babylon_material_circuit::HouseholdKind;
@@ -718,6 +719,42 @@ fn households(
     )
 }
 
+/// What each shop is asked for of each good in period 1: its place's row of the table of day-one demand, by its part of
+/// what the place's shops may sell. Without a table, or for a good the table lacks, all it may sell.
+fn shops_on_day_one(
+    builder: &Builder<'_>,
+    requirements: &BTreeMap<(SiteId, String), u64>,
+) -> Result<BTreeMap<(SiteId, String), u64>> {
+    let Some(demand) = pace::Demand::read(builder)? else {
+        return Ok(requirements.clone());
+    };
+    let place = |shop: &SiteId| {
+        builder
+            .actors
+            .get(shop)
+            .map(|actor| actor.location)
+            .ok_or(NationalOpeningError::Identity)
+    };
+    let mut totals = BTreeMap::<(EconomicLocation, &str), u128>::new();
+    for ((shop, key), required) in requirements {
+        *totals.entry((place(shop)?, key.as_str())).or_default() += u128::from(*required);
+    }
+    let mut asked = BTreeMap::new();
+    for ((shop, key), required) in requirements {
+        let units = if DEMAND_PRODUCTS.contains(&key.as_str()) {
+            let at = place(shop)?;
+            let part = u128::from(demand.at(at, key)) * u128::from(*required);
+            let total = totals[&(at, key.as_str())];
+            u64::try_from(part.checked_div(total).unwrap_or(0))
+                .map_err(|_| NationalOpeningError::Arithmetic)?
+        } else {
+            *required
+        };
+        asked.insert((*shop, key.clone()), units);
+    }
+    Ok(asked)
+}
+
 /// The shops' restocking, from the location totals: each (shop, good) is sourced once. Before schema 8 the
 /// shop's offer is set here; under schema 8 it waits for its rows and is handed back (`shop_offers`).
 fn restock(
@@ -728,7 +765,11 @@ fn restock(
     requirements: BTreeMap<(SiteId, String), u64>,
 ) -> Result<BTreeMap<(SiteId, String), u64>> {
     let schema_8 = builder.policy.trades == TradeSet::Twelve;
+    let day_one = shops_on_day_one(builder, &requirements)?;
     for ((retailer, key), required) in &requirements {
+        let on_day_one = *day_one
+            .get(&(*retailer, key.clone()))
+            .ok_or(NationalOpeningError::Identity)?;
         let (retailer, key, required) = (*retailer, key.as_str(), *required);
         if !schema_8 {
             retail_stock(builder, retailer, key, required, None)?;
@@ -742,6 +783,7 @@ fn restock(
                 buyer: retailer,
                 key,
                 required,
+                on_day_one,
                 target_bps: builder.policy.shop_target_bps(),
             },
         )?;
@@ -879,6 +921,7 @@ fn producers(
                         buyer: actor.site_id,
                         key,
                         required,
+                        on_day_one: super::quantity(actor.planned_batches, recipe.inputs[key])?,
                         target_bps: builder.policy.supplies_target_bps(actor.function, key),
                     },
                 )?,
@@ -1047,6 +1090,8 @@ pub(super) struct ProcurementNeed<'a> {
     pub(super) buyer: SiteId,
     pub(super) key: &'a str,
     pub(super) required: u64,
+    /// What it asks for in period 1, of `required`.
+    pub(super) on_day_one: u64,
     /// What the buyer holds and has on its way, in basis points of a period's use.
     pub(super) target_bps: u64,
 }
@@ -1209,6 +1254,7 @@ pub(super) fn procure(
         buyer,
         key,
         required,
+        on_day_one,
         target_bps,
     } = need;
     let actor = builder
@@ -1221,6 +1267,7 @@ pub(super) fn procure(
             buyer,
             key: key.to_owned(),
             required,
+            on_day_one,
             target_bps,
         });
         return Ok(());

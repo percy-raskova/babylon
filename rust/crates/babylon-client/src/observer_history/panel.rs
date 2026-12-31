@@ -240,7 +240,7 @@ pub(crate) fn history_control_visibility(
             Disabled("Open Trends to inspect a committed period")
         }
     } else if !position.shows_history() {
-        Disabled("Open History to inspect committed developments")
+        Disabled("Open Trends to inspect committed developments")
     } else if position.shows_dossier() || navigation::readings_panel_visible(position, snapshot) {
         Disabled("Close the current readings to inspect the delivery log")
     } else {
@@ -1790,7 +1790,7 @@ mod tests {
             .is_none());
         assert_eq!(
             app.world().resource::<ObserverFeedback>().message,
-            Some("Open History to inspect committed developments")
+            Some("Open Trends to inspect committed developments")
         );
         {
             let world = app.world();
@@ -2219,7 +2219,7 @@ mod tests {
             .is_none());
         assert_eq!(
             app.world().resource::<ObserverFeedback>().message,
-            Some("Open History to inspect committed developments")
+            Some("Open Trends to inspect committed developments")
         );
         app.world_mut().entity_mut(button).insert(Interaction::None);
         app.update();

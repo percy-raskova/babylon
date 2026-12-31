@@ -221,7 +221,7 @@ fn admitted() -> (OrganizerClient, ObserverSession) {
 }
 
 fn replay_steps(steps: &mut VecDeque<Step>) {
-    steps.push_back(Step::Named("World", Activation::Keyboard));
+    steps.push_back(Step::Named("World [M]", Activation::Keyboard));
     steps.push_back(Step::Primary(Some(Workspace::Map)));
     steps.push_back(Step::Named("Menu [Esc]", Activation::Keyboard));
     steps.push_back(Step::OpenSettings);
@@ -326,7 +326,7 @@ fn plan() -> VecDeque<Step> {
         steps.push_back(Step::Capture(format!("{label}-expanded-details")));
         steps.push_back(Step::Named("Back", Activation::Keyboard));
         steps.push_back(Step::Inspector(OrganizerInspector::Closed));
-        steps.push_back(Step::Named("World", Activation::Keyboard));
+        steps.push_back(Step::Named("World [M]", Activation::Keyboard));
         steps.push_back(Step::Primary(Some(Workspace::Map)));
         steps.push_back(Step::Capture(format!("{label}-world-neutral")));
         steps.push_back(Step::Named("Map lens +", Activation::Keyboard));
@@ -343,7 +343,7 @@ fn plan() -> VecDeque<Step> {
         steps.push_back(Step::Primary(Some(Workspace::Map)));
         steps.push_back(Step::Named("Organizing Home", Activation::Keyboard));
         steps.push_back(Step::Pending(true));
-        steps.push_back(Step::Named("World", Activation::Keyboard));
+        steps.push_back(Step::Named("World [M]", Activation::Keyboard));
         steps.push_back(Step::Primary(Some(Workspace::Map)));
         steps.push_back(Step::Named("Organizing Home", Activation::Keyboard));
         steps.push_back(Step::Primary(Some(Workspace::Organizer)));
@@ -887,7 +887,7 @@ fn fixture_based_native_regional_palette() {
         Step::Tour(true),
         Step::Named("Skip [Esc]", Activation::Keyboard),
         Step::Tour(false),
-        Step::Named("World", Activation::Keyboard),
+        Step::Named("World [M]", Activation::Keyboard),
         Step::Primary(Some(Workspace::Map)),
         Step::Capture("1920x1080-standard-regional-neutral".into()),
         Step::Unchanged,
@@ -1091,7 +1091,7 @@ fn fixture_based_native_share_market() {
         Step::Capture(format!("{label}-home")),
         Step::News(400.0),
         Step::Capture(format!("{label}-home-news")),
-        Step::Named("World", Activation::Keyboard),
+        Step::Named("World [M]", Activation::Keyboard),
         Step::Primary(Some(Workspace::Map)),
         Step::ShareMarket,
         Step::Capture(format!("{label}-map")),

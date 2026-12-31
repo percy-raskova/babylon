@@ -10,14 +10,12 @@ use super::workspace_copy::{self as copy, Bulletin, DatedLink, Destination};
 use super::{presentation, OrganizerClient, OrganizerInspector};
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
 use crate::market::Current;
-use crate::navigation::PopoverKind;
 use crate::navigation::Workspace;
 use crate::observer::{ObserverSession, SessionPhase};
 use crate::observer_focus::ObserverFocusTarget;
 use crate::observer_io::ObserverSet;
 use crate::observer_theme as theme;
-use crate::observer_ui::{ObserverCommand, ObserverFontRole};
-use crate::production::ProductionCommand;
+use crate::observer_ui::{self, ObserverCommand, ObserverFontRole};
 use crate::ui::{self as widgets, Interaction};
 use crate::visit_history::position::ReadingRegion;
 use crate::visual_assets::{VisualAssetId, VisualAssets};
@@ -182,22 +180,10 @@ fn masthead(root: &mut ChildSpawnerCommands) {
                     },
                 ));
             super::processing_feedback::spawn(row);
-            crate::production::button(row, "World", ProductionCommand::Map);
-            crate::production::button(row, crate::production::OPEN_LABEL, ProductionCommand::Open);
-            crate::observer_ui::button(row, crate::classes::OPEN_LABEL, ObserverCommand::Classes);
-            crate::observer_ui::button(
-                row,
-                crate::circulation::OPEN_LABEL,
-                ObserverCommand::Circulation,
-            );
+            observer_ui::spawn_screens(row);
             ui::button(row, "Archive", OrganizerAction::ArchiveSelection);
-            crate::observer_ui::button(
-                row,
-                "Time",
-                ObserverCommand::Disclosure(PopoverKind::TimeControls),
-            );
-            crate::observer_ui::button(row, "Menu", ObserverCommand::Menu);
-            let advance = ui::button(row, "Advance one period", OrganizerAction::Advance);
+            observer_ui::spawn_time_and_menu(row);
+            let advance = ui::button(row, observer_ui::ADVANCE_LABEL, OrganizerAction::Advance);
             row.commands()
                 .entity(advance)
                 .insert(Name::new("wayne.advance"));
@@ -274,7 +260,7 @@ fn dossier(root: &mut ChildSpawnerCommands) {
                 ] {
                     ui::button(links, label, OrganizerAction::Inspect(dest));
                 }
-                crate::observer_ui::button(links, "Trends", ObserverCommand::History);
+                observer_ui::button(links, "Trends", ObserverCommand::History);
             });
         });
     });
@@ -325,7 +311,7 @@ pub(super) fn subject_reading(scope: &Scope) -> String {
             |position| {
                 format!(
                     "Our members promise {} hours of their own time a period. What their households need comes first.",
-                    crate::observer_ui::grouped(position.promised_hours)
+                    observer_ui::grouped(position.promised_hours)
                 )
             },
         ),
@@ -599,7 +585,7 @@ fn boards(parent: &mut ChildSpawnerCommands) {
                         shelf
                             .spawn((lay_out::rank(0.0), MarketDoor))
                             .with_children(|door| {
-                                crate::observer_ui::button(
+                                observer_ui::button(
                                     door,
                                     crate::market::OPEN_LABEL,
                                     ObserverCommand::Market,

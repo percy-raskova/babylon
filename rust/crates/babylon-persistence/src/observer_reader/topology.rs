@@ -85,6 +85,15 @@ fn at(shifts: &[Shift], inside: &BTreeSet<SiteId>) -> Vec<Shift> {
     known.copied().collect()
 }
 
+/// Everybody's day as the papers have it: what whole places and companies gave and got, and what a single workplace did
+/// only at those of `inside`.
+fn known_prices(mut everybody: Everybody, inside: &BTreeSet<SiteId>) -> Everybody {
+    if let Some(prices) = &mut everybody.prices {
+        prices.sites.retain(|site, _| inside.contains(site));
+    }
+    everybody
+}
+
 /// The regions that no goods came from in the period that the kept graph closed: a rule holds what each may send at
 /// nothing. The rule runs before the period does, so the graph of its close says it of that period.
 fn broken_away(
@@ -156,10 +165,8 @@ impl ObserverEconomyReader {
         let mut day = self.day_of(frame, county, evidence)?;
         let came_over = came_over(frame, &day, evidence)?;
         self.county_graph_for_frame(frame, |graph, expected| {
-            let Everybody {
-                counties, abroad, ..
-            } = std::mem::take(&mut day.everybody);
-            day.everybody = Everybody::of(counties, abroad, broken_away(graph)?);
+            let everybody = std::mem::take(&mut day.everybody);
+            day.everybody = everybody.where_these_left(broken_away(graph)?);
             let (stored, strikes) = social_graph::rows(graph, county)?;
             let classes = super::full_reading(county, &stored, expected)?;
             let names = names_of(expected);
@@ -188,10 +195,8 @@ impl ObserverEconomyReader {
         let frame = (campaign, tick, foundation, tick_hash);
         let mut day = self.day_of(frame, county, evidence)?;
         self.county_graph_for_frame(frame, |graph, expected| {
-            let Everybody {
-                counties, abroad, ..
-            } = std::mem::take(&mut day.everybody);
-            day.everybody = Everybody::of(counties, abroad, broken_away(graph)?);
+            let everybody = std::mem::take(&mut day.everybody);
+            day.everybody = everybody.where_these_left(broken_away(graph)?);
             let (stored, strikes) = social_graph::rows(graph, county)?;
             let classes = super::public_reading(county, &stored, expected)?;
             let names = names_of(expected);
@@ -202,7 +207,7 @@ impl ObserverEconomyReader {
                 shifts: at(&day.shifts, inside),
                 struck: at(&day.struck, inside),
                 here: day.here,
-                everybody: day.everybody,
+                everybody: known_prices(day.everybody, inside),
             };
             Ok((classes, known))
         })

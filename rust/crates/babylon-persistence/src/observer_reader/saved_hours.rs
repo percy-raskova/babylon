@@ -2,11 +2,14 @@
 //! each county. The topology of a county opens those two, and not the books of the whole world.
 
 use super::hours::{Day, Everybody, GroupDay, PlaceDay, Shift, Workplace};
+use super::prices::Prices;
 use super::saved_readings::wire;
 use crate::michigan_economy;
 use crate::national_household_allocation::HouseholdBudgetKey;
+use crate::production_projection::value_against_price::ProductionValueAgainstPrice;
 use babylon_kernel::economic_location::EconomicLocation;
-use babylon_material_circuit::{FinalDemandPrincipalId, SiteId};
+use babylon_material_circuit::{CompanyId, FinalDemandPrincipalId, SiteId};
+use babylon_tick::value_price::LabourAndMoney;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -42,6 +45,68 @@ impl Places {
             }
         }
         Everybody::of(counties, abroad, BTreeSet::new())
+    }
+}
+
+/// What the workplaces gave and got, by place, by company and one by one: the hours that make value and the new money.
+#[derive(Serialize, Deserialize)]
+pub(super) struct Work {
+    places: Vec<(EconomicLocation, u64, i128)>,
+    companies: Vec<(String, u64, i128)>,
+    sites: Vec<(String, u64, i128)>,
+    countries: ProductionValueAgainstPrice,
+}
+
+impl From<&Prices> for Work {
+    fn from(prices: &Prices) -> Self {
+        fn rows<'a, K: 'a, N>(
+            sums: &'a BTreeMap<K, LabourAndMoney>,
+            name: impl Fn(&K) -> N + 'a,
+        ) -> impl Iterator<Item = (N, u64, i128)> + 'a {
+            sums.iter()
+                .map(move |(key, work)| (name(key), work.micro_hours, work.money_micros))
+        }
+        Self {
+            places: rows(&prices.places, |place| *place).collect(),
+            companies: rows(&prices.companies, |company| {
+                michigan_economy::digest_hex(&company.as_bytes())
+            })
+            .collect(),
+            sites: rows(&prices.sites, |site| {
+                michigan_economy::digest_hex(&site.as_bytes())
+            })
+            .collect(),
+            countries: prices.countries.clone(),
+        }
+    }
+}
+
+impl Work {
+    /// The sums again. `None` for a name that is no identity.
+    pub(super) fn prices(self) -> Option<Prices> {
+        fn sums<K: Ord, N>(
+            rows: Vec<(N, u64, i128)>,
+            key: impl Fn(N) -> Option<K>,
+        ) -> Option<BTreeMap<K, LabourAndMoney>> {
+            let rows = rows.into_iter().map(|(name, micro_hours, money_micros)| {
+                let work = LabourAndMoney {
+                    micro_hours,
+                    money_micros,
+                };
+                Some((key(name)?, work))
+            });
+            rows.collect()
+        }
+        Some(Prices {
+            places: sums(self.places, Some)?,
+            companies: sums(self.companies, |id| {
+                Some(CompanyId::from_bytes(wire::digest(&id)?))
+            })?,
+            sites: sums(self.sites, |id| {
+                Some(SiteId::from_bytes(wire::digest(&id)?))
+            })?,
+            countries: self.countries,
+        })
     }
 }
 

@@ -18,7 +18,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// The accounts of one period, one row a country. The rate between money and hours is the whole world's, so a reader
 /// takes it from all the rows together.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProductionValueAgainstPrice {
     /// The United States first, then the countries and regions abroad, then its dependencies.
@@ -95,7 +95,7 @@ impl ProductionValueAgainstPrice {
     }
 
     /// The page's workplaces and homes and the period's payouts to owners, added up by country.
-    fn by_place(
+    pub(crate) fn by_place(
         page: &ValueAgainstPricePage,
         transfers: &[MoneyTransferReceipt],
         opening: &ValueOpening,

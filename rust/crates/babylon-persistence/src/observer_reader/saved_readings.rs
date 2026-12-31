@@ -10,7 +10,7 @@ use super::county_books::{self, CountyBooks};
 use super::hours::{self, Hours, PlaceDay};
 use super::household;
 use super::money_use;
-use super::saved_hours::{Page, Places};
+use super::saved_hours::{Page, Places, Work};
 use super::site_procurement;
 use super::{
     AllBillsReading, HouseholdPeriodReport, MoneyUseReading, SiteBillsReading,
@@ -138,6 +138,8 @@ enum Subject {
     CountyDay,
     /// What brought people to the movement.
     CameOver,
+    /// What the hours of every place, company and workplace got in money.
+    Prices,
 }
 
 /// The key of a county's page of hours.
@@ -433,6 +435,9 @@ impl FrameReadings {
         if let Some(hours) = &self.hours {
             let places = Places::of(&hours.everybody).ok_or_else(malformed)?;
             records.add((Subject::Everybody, [0; 32]), &places)?;
+            if let Some(prices) = &hours.everybody.prices {
+                records.add((Subject::Prices, [0; 32]), &Work::from(prices))?;
+            }
             for (county, day) in &hours.counties {
                 records.add(page_of(*county), &Page::of(day).ok_or_else(malformed)?)?;
             }
@@ -706,8 +711,12 @@ impl SavedReadings {
         };
         let page = self.read::<Page>(page_of(county))?;
         let day = page.map(|page| page.day().ok_or(ObserverEconomyError::SavedView));
+        let prices = self
+            .read::<Work>((Subject::Prices, [0; 32]))?
+            .map(|work| work.prices().ok_or(ObserverEconomyError::SavedView))
+            .transpose()?;
         let mut hours = Hours {
-            everybody: places.everybody(),
+            everybody: places.everybody().with_prices(prices),
             counties: BTreeMap::new(),
         };
         if let Some(day) = day {

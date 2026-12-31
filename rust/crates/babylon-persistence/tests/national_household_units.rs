@@ -5408,10 +5408,16 @@ fn a_table_that_does_not_fit_the_opening_is_refused() {
 /// those 17, and in the ids of the two aid mandates, which are made from the settings file's hash, so the two change
 /// places. Nothing else moved: staffing is the same to the byte. The commit before still gives the digests that
 /// stood here in its own branch.
+/// On the joined line these ages and rates came in together with the homes that can be lost (ADR431, ADR432). Both
+/// openings were written out again and compared part by part. The money, the places, the people at work, the machines,
+/// the goods and who owns what are the same to the byte. What moved is what the paragraph above names, and two parts
+/// that hold nothing yet: the hours a household without a home loses, 0 for each of the 1,143 household groups, and an
+/// empty record of who came to look for work and who left it. The line without the two still gives 6f66cb6c... and
+/// 43efab54....
 const DEALT_OPENING_CATALOG_DIGEST: &str =
-    "eef6bebfaeb5ceac9a64bff15a036449f16df7232794cc6f2a535aaa7fcfbae5";
+    "5a84ea3d631771009d56ce670a5386d7acb34a3053ff16460d2c2becde58d23a";
 const DEALT_OPENING_FOUNDATION_DIGEST: &str =
-    "8363fd5b57705133dc5d7ec7e9294619b1ac0eea0731cb725ed3485f8d575bca";
+    "46aa64ce6d17de92e2a14026037bac26126bc8d4becd72da5666439555a35bae";
 
 /// Task 13, step 1: a side file with no demand row compiles every byte of Task 12's opening, catalog and state.
 #[test]

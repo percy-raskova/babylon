@@ -698,13 +698,15 @@ fn pin_after_pruning(
     let mut cutoff = retention_cutoff(tx, campaign)?;
     loop {
         prune_money_journal_detail(tx, campaign, cutoff)?;
-        // The runtime locks the foundation to publish a tick. Pin its row only after
-        // bulk writes and pruning. A savepoint releases these locks if the tail moved.
+        // The period's own rows stay as they are until the commit. The campaign's row is left to the runtime, which
+        // locks it to save a turn or an order: the checks at this commit read every period that keeps its detail and
+        // can take longer than a save waits. A turn saved meanwhile only means that the oldest detail goes with the
+        // next publication. A savepoint releases these locks if the tail moved before them.
         let mut pin = tx.transaction().map_err(|_| JournalError::Database)?;
         let binding = pin.query_opt("SELECT f.foundation_sha256,f.content_sha256,m.identity_bytes,t.tick_content_hash,t.envelope_digest \
             FROM babylon_state.material_campaign_foundation_v3 f JOIN babylon_state.material_tick_v3 m USING(campaign_id) \
             JOIN babylon_state.tick_commit t USING(campaign_id,resolve_tick) WHERE f.campaign_id=$1 AND m.resolve_tick=$2 \
-            FOR SHARE OF f,m,t", &[source.campaign_id.as_uuid(), &tick]).map_err(|_| JournalError::Database)?.ok_or(JournalError::SourceChanged)?;
+            FOR SHARE OF m,t FOR KEY SHARE OF f", &[source.campaign_id.as_uuid(), &tick]).map_err(|_| JournalError::Database)?.ok_or(JournalError::SourceChanged)?;
         if bytes(&binding, "foundation_sha256")? != source.identity.foundation_digest()
             || binding
                 .try_get::<_, Vec<u8>>("identity_bytes")

@@ -564,6 +564,79 @@ pub struct MaterialProvenance<'a> {
     pub resolver: Option<&'a StableElementResolver>,
 }
 
+/// One period's register, decoded whole or proved against the register that is already held.
+fn admitted_register<'w>(
+    provenance: MaterialProvenance<'_>,
+    packages: PeriodPackages<'_>,
+    lookup: &TypedLookup,
+    lookup_chain: [u8; 32],
+    witness: Option<&'w MaterialWorldRegister>,
+) -> Result<Cow<'w, MaterialWorldRegister>> {
+    let MaterialProvenance {
+        catalog,
+        opening,
+        resolver,
+    } = provenance;
+    let PeriodPackages {
+        state: state_package,
+        class_hours,
+        ..
+    } = packages;
+    let Some(witness) = witness else {
+        return Ok(Cow::Owned(state_storage::decode_admitted_with_resolver(
+            catalog,
+            opening,
+            state_package,
+            lookup,
+            lookup_chain,
+            resolver,
+            class_hours,
+        )?));
+    };
+    if !opening.accepts_authority(witness) {
+        return Err(Error::State(state_storage::StorageError::ParentMismatch));
+    }
+    // A kept ledger frame is the witness's own, which the package is compared with.
+    if class_hours.is_some() && class_hours != state_storage::class_hours_frame(witness)? {
+        return Err(Error::State(state_storage::StorageError::DigestMismatch));
+    }
+    state_storage::decode_against_admitted(opening, state_package, lookup, lookup_chain, witness)?;
+    Ok(if witness.city_pd().is_some() {
+        let resolver = resolver.ok_or(Error::State(state_storage::StorageError::Canonical))?;
+        let bytes = witness.canonical_bytes().to_vec();
+        Cow::Owned(
+            if witness.class_hours_kept() {
+                MaterialWorldRegister::decode_external_with_resolver(catalog, bytes, resolver)
+            } else {
+                MaterialWorldRegister::decode_stored_form(
+                    catalog,
+                    bytes,
+                    witness.digest(),
+                    Some(resolver),
+                )
+            }
+            .map_err(|_| Error::State(state_storage::StorageError::Canonical))?,
+        )
+    } else {
+        Cow::Borrowed(witness)
+    })
+}
+
+/// One period's receipts and their bytes, decoded or restored from the receipts already held.
+fn admitted_receipts(
+    tick: u64,
+    package: &[u8],
+    lookup: &TypedLookup,
+    lookup_chain: [u8; 32],
+    witness: Option<&AdmittedReceiptWitness>,
+) -> Result<(Vec<u8>, MaterialReceiptHandle)> {
+    if let Some(witness) = witness {
+        return witness.restore(tick, package, lookup, lookup_chain);
+    }
+    let (bytes, receipts) = receipt_storage::decode_admitted(package, lookup)?;
+    Ok((bytes, MaterialReceiptHandle::new(receipts)))
+}
+
 // Each borrowed owner is usable only after exact storage/component equality.
 pub(crate) fn decode_typed_with_witness<'w>(
     provenance: MaterialProvenance<'_>,
@@ -573,70 +646,35 @@ pub(crate) fn decode_typed_with_witness<'w>(
     lookup_chain: [u8; 32],
     witnesses: MaterialStorageWitnesses<'w>,
 ) -> Result<DecodedMaterial<Cow<'w, MaterialWorldRegister>>> {
-    let MaterialProvenance {
-        catalog,
-        opening,
-        resolver,
-    } = provenance;
-    let PeriodPackages {
-        state: state_package,
-        receipts: receipt_package,
-        class_hours,
-    } = packages;
     if tick == 0 {
         return Err(Error::Tick);
     }
-    let register = if let Some(witness) = witnesses.register {
-        if !opening.accepts_authority(witness) {
-            return Err(Error::State(state_storage::StorageError::ParentMismatch));
-        }
-        // A kept ledger frame is the witness's own, which the package is compared with.
-        if class_hours.is_some() && class_hours != state_storage::class_hours_frame(witness)? {
-            return Err(Error::State(state_storage::StorageError::DigestMismatch));
-        }
-        state_storage::decode_against_admitted(
-            opening,
-            state_package,
-            lookup,
-            lookup_chain,
-            witness,
-        )?;
-        if witness.city_pd().is_some() {
-            let resolver = resolver.ok_or(Error::State(state_storage::StorageError::Canonical))?;
-            let bytes = witness.canonical_bytes().to_vec();
-            Cow::Owned(
-                if witness.class_hours_kept() {
-                    MaterialWorldRegister::decode_external_with_resolver(catalog, bytes, resolver)
-                } else {
-                    MaterialWorldRegister::decode_stored_form(
-                        catalog,
-                        bytes,
-                        witness.digest(),
-                        Some(resolver),
-                    )
-                }
-                .map_err(|_| Error::State(state_storage::StorageError::Canonical))?,
+    let receipt_package = packages.receipts;
+    // The register and the receipts are two packages of the same period. Neither is read for the
+    // other before both are whole, so they are proved at once.
+    let (register, receipts) = std::thread::scope(|scope| {
+        let receipts = scope.spawn(|| {
+            admitted_receipts(
+                tick,
+                receipt_package,
+                lookup,
+                lookup_chain,
+                witnesses.receipt,
             )
-        } else {
-            Cow::Borrowed(witness)
-        }
-    } else {
-        Cow::Owned(state_storage::decode_admitted_with_resolver(
-            catalog,
-            opening,
-            state_package,
+        });
+        let register = admitted_register(
+            provenance,
+            packages,
             lookup,
             lookup_chain,
-            resolver,
-            class_hours,
-        )?)
-    };
-    let (receipt_bytes, receipts) = if let Some(witness) = witnesses.receipt {
-        witness.restore(tick, receipt_package, lookup, lookup_chain)?
-    } else {
-        let (bytes, receipts) = receipt_storage::decode_admitted(receipt_package, lookup)?;
-        (bytes, MaterialReceiptHandle::new(receipts))
-    };
+            witnesses.register,
+        );
+        let receipts = receipts
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+        (register, receipts)
+    });
+    let (register, (receipt_bytes, receipts)) = (register?, receipts?);
     if register.completed_tick() != tick || receipts.resolve_tick != tick {
         return Err(Error::Tick);
     }

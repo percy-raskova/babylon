@@ -5409,6 +5409,12 @@ fn a_table_that_does_not_fit_the_opening_is_refused() {
 /// those 17, and in the ids of the two aid mandates, which are made from the settings file's hash, so the two change
 /// places. Nothing else moved: staffing is the same to the byte. The commit before still gives the digests that
 /// stood here in its own branch.
+/// On the joined line these ages and rates came in together with the homes that can be lost (ADR431, ADR432). Both
+/// openings were written out again and compared part by part. The money, the places, the people at work, the machines,
+/// the goods and who owns what are the same to the byte. What moved is what the paragraph above names, and two parts
+/// that hold nothing yet: the hours a household without a home loses, 0 for each of the 1,143 household groups, and an
+/// empty record of who came to look for work and who left it. The line without the two still gives 6f66cb6c... and
+/// 43efab54....
 /// Copper and then chips as trades of their own (D261229-copper-is-a-trade-of-its-own,
 /// D261229-chips-are-a-trade-of-their-own), and iron, steel, cars, lithium and cobalt beside them
 /// (D261230-iron-steel-and-car-plants-stand-apart, D261230-lithium-and-cobalt-stand-apart), then moved both.

@@ -1854,6 +1854,15 @@ mod tests {
         assert!(adjustment::judge_struck(StopHold::Free, &test(4, 0, 0, 0), 5).is_err());
     }
 
+    #[test]
+    fn a_whole_crew_strikes_and_one_of_it_retires_within_the_period() {
+        // Five people withheld ten hours each, and at the close four of them still work there.
+        assert_eq!(adjustment::people_out(50, 10, 4), Ok(4));
+        assert_eq!(adjustment::people_out(50, 10, 6), Ok(5));
+        assert_eq!(adjustment::people_out(19, 10, 6), Ok(1));
+        assert!(adjustment::people_out(50, 0, 4).is_err());
+    }
+
     /// The size test of the staffing in places. Its pools and members are numbered from a `u32`.
     mod size {
         use super::*;

@@ -6,9 +6,9 @@ use super::{
 use crate::national_economy::NationalGamePolicy;
 
 use super::{
-    collection_preview, material_preview, AbroadPage, ContradictionsPage, HoldingPage, LandPage,
-    MeetingDone, NationsPage, OrganizationLocal, OrganizerCollectionPreview, PaidStriker,
-    PeopleThere, PrisonsPage, StruckWorkplace, WorkplaceWalkout,
+    collection_preview, material_preview, AbroadPage, CompanyThere, ContradictionsPage,
+    HoldingPage, LandPage, MeetingDone, NationsPage, OrganizationLocal, OrganizerCollectionPreview,
+    PaidStriker, PeopleThere, PrisonsPage, StruckWorkplace, WorkplaceWalkout,
 };
 
 use babylon_practice_contract::{
@@ -170,6 +170,10 @@ pub struct OrganizerSnapshot {
     /// without the class layer, and on a disclosure made from a register alone, which has no graph.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub people_there: Vec<PeopleThere>,
+    /// Whose the workplaces are that the organization knows from the inside (ADR570 S8). Empty in a world without
+    /// companies, and on a disclosure made from a register alone.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub companies_there: Vec<CompanyThere>,
     /// The most recent walkout for each workplace we can call at, from the same close.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub walkouts: Vec<WorkplaceWalkout>,
@@ -530,6 +534,7 @@ pub(crate) fn captured_organizer_snapshot(
         locals: Vec::new(),
         allies: Vec::new(),
         people_there: Vec::new(),
+        companies_there: Vec::new(),
         walkouts: Vec::new(),
         standing_asks: super::contradictions::standing_asks(register, standing_calls(&view))?,
         meeting_done: super::meeting_done::read(journal, view.period),
@@ -977,6 +982,8 @@ impl DurableMaterialRuntime {
         snapshot.walkouts = super::walkouts::read(self.session(), &snapshot.view)?;
         snapshot.allies = super::locals::allies(self.session())?;
         snapshot.people_there = super::people_there::read(self.session())?;
+        snapshot.companies_there =
+            super::companies_there::read(self.session().material(), &snapshot.view);
         Ok(())
     }
 

@@ -138,7 +138,7 @@ pub(super) struct Shown {
 }
 
 /// The most that strikes at the workplace come to cost the employer, over the year of the forecast.
-fn cost(ask: &OrganizerStrikeAskForecast) -> i128 {
+pub(super) fn cost(ask: &OrganizerStrikeAskForecast) -> i128 {
     ask.periods
         .iter()
         .map(|period| period.count_micros)
@@ -275,7 +275,7 @@ fn employer(ask: &OrganizerStrikeAskForecast) -> String {
 }
 
 /// How long the employer could go on selling from stock (ADR406 R3).
-fn stock_words(bps: u64) -> String {
+pub(super) fn stock_words(bps: u64) -> String {
     // Under a hundredth of a period reads as nothing, as in the reading.
     if bps < 100 {
         return "It has no finished stock to sell from.".into();
@@ -298,6 +298,15 @@ fn names(view: &OrganizerView, workplace: Option<OrganizerStrikeTerms>) -> Optio
     Some(Names::workplace(terms.site_id, read::wayne()))
 }
 
+/// What we won at a place, and until when no call goes there.
+pub(super) fn won_words(contract: &OrganizationContract) -> String {
+    format!(
+        "We won {} more an hour there. The contract holds through period {}, and we can't call again before it ends.",
+        human_numbers::money(contract.rise_micros_per_hour),
+        contract.last_period
+    )
+}
+
 /// A place where we won a raise: what it is, and until when no call goes there.
 fn won(
     view: &OrganizerView,
@@ -305,14 +314,7 @@ fn won(
     name: String,
     contract: &OrganizationContract,
 ) -> Prospect {
-    let mut lines = vec![(
-        Glyph::Barricade,
-        format!(
-            "We won {} more an hour there. The contract holds through period {}, and we can't call again before it ends.",
-            human_numbers::money(contract.rise_micros_per_hour),
-            contract.last_period
-        ),
-    )];
+    let mut lines = vec![(Glyph::Barricade, won_words(contract))];
     if let Some(line) = strike_sites::bargaining_line(view, contract) {
         lines.push((Glyph::Megaphone, line));
     }

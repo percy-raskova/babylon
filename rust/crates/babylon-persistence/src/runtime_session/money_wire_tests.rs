@@ -1,6 +1,7 @@
 use super::organizer_status::PackedStatus;
 use super::{
-    PeopleThere, RuntimeSessionResponse, RuntimeSessionScope, StrikeEnd, Walkout, WorkplaceWalkout,
+    CompanyThere, PeopleThere, RuntimeSessionResponse, RuntimeSessionScope, StrikeEnd, Walkout,
+    WorkplaceWalkout,
 };
 use crate::organizer_runtime::{HoldingCount, HoldingPage};
 use crate::organizer_runtime::{
@@ -114,6 +115,7 @@ fn reply(payer: i128, gift: i128, price: i128) -> RuntimeSessionResponse {
             locals: Vec::new(),
             allies: Vec::new(),
             people_there: Vec::new(),
+            companies_there: Vec::new(),
             walkouts: Vec::new(),
             standing_asks: Vec::new(),
             meeting_done: None,
@@ -303,6 +305,10 @@ fn workplace_counts_travel_with_coalition_partners_and_stay_absent_before_the_fi
         left_out: 220,
         met: 50,
         came_over: 8,
+    });
+    snapshot.companies_there.push(CompanyThere {
+        workplace: snapshot.people_there[0].workplace,
+        company: [4; 32],
     });
     let bytes = serde_json::to_vec(&expected).expect("the reply serializes");
     let read: RuntimeSessionResponse = serde_json::from_slice(&bytes).expect("the reply is read");

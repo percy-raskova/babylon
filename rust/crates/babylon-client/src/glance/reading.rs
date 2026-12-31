@@ -11,7 +11,7 @@ use babylon_persistence::money_journal::{CompanyPlant, ShareLineKind, ShareQuote
 use babylon_persistence::observer_reader::{ClassNode, ObserverEconomySnapshot};
 use babylon_persistence::production_observation::{ProductionLaborCompensation, ProductionSite};
 
-use super::owner::{Known, Owner};
+use super::owner::{self, Known, Owner};
 use crate::atlas::CountyAtlas;
 use crate::class_graph::read::{self, ClassGraph, ClassGraphReading, ClassGraphRefusal};
 use crate::cli;
@@ -157,14 +157,9 @@ impl<'a> Sources<'a> {
             .map_or_else(|| county.to_string(), |county| county.name.to_owned())
     }
 
-    /// The company the bar tells of: the owner of the picked plant, or the one the player follows where no plant is
-    /// picked. The followed one is never told as the owner of a plant.
+    /// The company the bar tells of.
     pub(super) fn line(self) -> Option<ShareLineKind> {
-        let owner = self.owner.company().map(|company| company.line);
-        match self.selection.site() {
-            Some(_) => owner,
-            None => owner.or_else(|| self.selection.company()),
-        }
+        owner::line(self.owner, self.ours, self.selection)
     }
 
     /// What the market has of that company in the turn on screen.
@@ -322,8 +317,8 @@ impl<'a> Sources<'a> {
         self.classes.graph_at(self.period).ok_or_else(|| {
             Said::why(match self.classes.refusal() {
                 None => READING,
-                Some(ClassGraphRefusal::NoPeriodClosed) => "no turn has closed",
-                Some(ClassGraphRefusal::NotKept) => "kept for two turns",
+                Some(ClassGraphRefusal::NoPeriodClosed) => "no period has closed",
+                Some(ClassGraphRefusal::NotKept) => "kept for two periods",
                 Some(_) => NOT_READ,
             })
         })
@@ -511,7 +506,7 @@ mod tests {
     use babylon_persistence::observer_reader::{
         ClassOrientation, ClassRelation, ObserverVisibility, PublicClassGraph,
     };
-    use babylon_persistence::runtime_session::{OrganizerView, PeopleThere};
+    use babylon_persistence::runtime_session::{CompanyThere, OrganizerView, PeopleThere};
     use babylon_practice_contract::{
         OrganizerCountyWorkplace, OrganizerPayCut, OrganizerPayCuts, OrganizerStrikeTerms,
     };
@@ -541,6 +536,8 @@ mod tests {
         classes: ClassGraphReading,
         /// The organization, and the people at each workplace of its county.
         ours: Option<(OrganizerView, Vec<PeopleThere>)>,
+        /// Whose the workplaces are that the organization knows from the inside.
+        companies: Vec<CompanyThere>,
     }
 
     fn class(relation: ClassRelation, given: u64, worth: u64, rent: u64) -> ClassNode {
@@ -605,6 +602,7 @@ mod tests {
                 plant(PLANT, "county:26163", -9),
                 plant([8; 32], "county:17031", 4),
             ],
+            owners: Vec::new(),
         }
     }
 
@@ -633,6 +631,7 @@ mod tests {
                 money: TurnMoney::read(None, Ok(payments::money())),
                 classes: ClassGraphReading::of(key(), Ok(wayne())),
                 ours: None,
+                companies: Vec::new(),
             }
         }
 
@@ -660,7 +659,7 @@ mod tests {
                 ours: self
                     .ours
                     .as_ref()
-                    .map(|(view, people)| OurCounty::over(view, people)),
+                    .map(|(view, people)| OurCounty::over(view, people, &self.companies)),
             }
         }
 
@@ -874,6 +873,14 @@ mod tests {
             ..OrganizerPayCuts::default()
         });
         assert_eq!(turn.says()[4], "pays $28.50 an hour");
+        // Once a member works there or we've looked into it, we know whose it is.
+        turn.companies = vec![CompanyThere {
+            workplace,
+            company: [1; 32],
+        }];
+        assert_eq!(turn.says()[1], "Bread · National 1 ▼ 25.0%");
+        turn.selection.pick_here(&"08".repeat(32));
+        assert_eq!(turn.says()[1], "owner not known to us");
         // Another workplace stays unnamed, and the full view tells the plant's own books.
         turn.selection.pick_here(&"08".repeat(32));
         assert_eq!(turn.says()[0], "A workplace in 26163");
@@ -904,8 +911,8 @@ mod tests {
             ["no prices yet", READING, READING, READING, READING].map(str::to_owned)
         );
         for (refusal, words) in [
-            (ClassGraphRefusal::NotKept, "kept for two turns"),
-            (ClassGraphRefusal::NoPeriodClosed, "no turn has closed"),
+            (ClassGraphRefusal::NotKept, "kept for two periods"),
+            (ClassGraphRefusal::NoPeriodClosed, "no period has closed"),
             (ClassGraphRefusal::SourceChanged, NOT_READ),
         ] {
             turn.classes = ClassGraphReading::of(key(), Err(refusal));

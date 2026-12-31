@@ -6,7 +6,7 @@ use super::RuntimeSessionErrorCode;
 use crate::identity::CampaignId;
 use crate::michigan_material::MichiganDeliveryPreset;
 pub use crate::organizer_runtime::{
-    AbroadPage, AgentSheet, AskLevel, Barred, BreakCause, Buyers, CityPdEncounter,
+    AbroadPage, AgentSheet, AskLevel, Barred, BreakCause, Buyers, CityPdEncounter, CompanyThere,
     ContradictionsPage, HeldMemberAnswer, Hold, HoldingCount, HoldingPage, HoldingSide,
     HomeMeasures, InvitedThere, LandPage, LandPlace, LocalAgainstPolice, MeetingDone,
     NationHomesRow, NationJailRow, NationRow, NationSidesRow, NationWorkRow, NationsPage,
@@ -68,7 +68,7 @@ use uuid::Uuid;
 #[path = "organizer_status.rs"]
 mod organizer_status;
 
-pub const RUNTIME_SESSION_PROTOCOL_VERSION: u16 = 29;
+pub const RUNTIME_SESSION_PROTOCOL_VERSION: u16 = 30;
 pub const RUNTIME_SESSION_MAX_LINE_BYTES: usize = 1_048_576;
 
 /// A lifecycle incarnation, distinct even when the same campaign is reopened.
@@ -455,7 +455,7 @@ mod selection_tests {
 
 #[test]
 fn advance_progress_current_wire_is_closed_and_versioned() {
-    assert_eq!(RUNTIME_SESSION_PROTOCOL_VERSION, 29);
+    assert_eq!(RUNTIME_SESSION_PROTOCOL_VERSION, 30);
     assert!(
         serde_json::from_value::<RuntimeSessionTail>(serde_json::json!({
             "resolve_tick": 0, "tick_content_hash": null
@@ -483,7 +483,7 @@ fn advance_progress_current_wire_is_closed_and_versioned() {
 
 #[test]
 fn the_withdrawal_wire_names_the_ruling_and_is_closed() {
-    let request = r#"{"type":"withdraw_organizer","protocol_version":29,"request_id":4,"scope":{"epoch":1,"campaign_id":"00000000-0000-0000-0000-000000000001"},"commitment_id":[7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7]}"#;
+    let request = r#"{"type":"withdraw_organizer","protocol_version":30,"request_id":4,"scope":{"epoch":1,"campaign_id":"00000000-0000-0000-0000-000000000001"},"commitment_id":[7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7]}"#;
     let parsed: RuntimeSessionRequest =
         serde_json::from_str(request).expect("the current withdrawal wire");
     assert!(matches!(
@@ -519,7 +519,7 @@ fn the_withdrawal_wire_names_the_ruling_and_is_closed() {
 
 #[test]
 fn the_continuation_wire_names_the_final_tail_and_is_closed() {
-    let request = r#"{"type":"continue_campaign","protocol_version":29,"request_id":5,"scope":{"epoch":1,"campaign_id":"00000000-0000-0000-0000-000000000001"},"expected_tail":{"resolve_tick":260,"tick_content_hash":null,"world_hash":null}}"#;
+    let request = r#"{"type":"continue_campaign","protocol_version":30,"request_id":5,"scope":{"epoch":1,"campaign_id":"00000000-0000-0000-0000-000000000001"},"expected_tail":{"resolve_tick":260,"tick_content_hash":null,"world_hash":null}}"#;
     let parsed: RuntimeSessionRequest =
         serde_json::from_str(request).expect("the current continuation wire");
     assert!(matches!(

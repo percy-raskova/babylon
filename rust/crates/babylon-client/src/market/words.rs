@@ -11,6 +11,10 @@ use crate::atlas::CountyAtlas;
 use crate::human_numbers;
 use crate::observer_map3d::money_map::rail;
 
+/// Why nothing has a price before the market opens.
+pub(super) const NO_PRICE_YET: &str =
+    "No shares have a price yet. Prices start in period 5, once buyers have seen a few periods of sales and costs.";
+
 /// Money at a glance, in as few letters as a table has room for: "$24.8tn", "$643bn", "$3.2m".
 pub(crate) fn dollars(micros: i128) -> String {
     const MILLION: u128 = 1_000_000 * 1_000_000;
@@ -147,6 +151,13 @@ pub(super) const fn yearly_profit(line: &ShareQuote) -> i128 {
     line.yearly_sales - line.yearly_costs + line.yearly_other
 }
 
+/// The profit in an hour of the line's crews, worked or withheld, in millionths of a dollar; `None` where nobody works.
+/// It is what an hour that they keep for themselves takes from its owners.
+pub(super) fn profit_an_hour(line: &ShareQuote) -> Option<i128> {
+    let hours = i128::from(line.crew_hours);
+    (hours > 0).then(|| line.profit / hours)
+}
+
 /// What a year's profit is of the price, in tenths of a percent; `None` where there is no price or no profit.
 pub(super) fn yields(profit: i128, price: i128) -> Option<String> {
     let permille = (profit > 0 && price > 0).then(|| (1_000 * profit + price / 2) / price)?;
@@ -179,26 +190,30 @@ pub(super) enum Order {
     #[default]
     Dearest,
     MovedMost,
+    /// By the profit in an hour of the crews' work: where a strike costs the owners most for each hour of it.
+    MostAnHour,
 }
 
 impl Order {
     /// Every line in this order.
     pub(super) fn sort(self, reading: &ShareMarketReading) -> Vec<&ShareQuote> {
         let mut lines: Vec<&ShareQuote> = reading.lines.iter().collect();
-        if self == Self::MovedMost {
-            lines.sort_by_key(|line| {
+        match self {
+            Self::Dearest => {}
+            Self::MovedMost => lines.sort_by_key(|line| {
                 let by = line
                     .price_before
                     .and_then(|before| move_permille(before, line.price));
                 Reverse(by.map(i128::unsigned_abs))
-            });
+            }),
+            Self::MostAnHour => lines.sort_by_key(|line| Reverse(profit_an_hour(line))),
         }
         lines
     }
 }
 
 fn walked_out(walkout: &Walkout, atlas: Option<&CountyAtlas>) -> String {
-    let hours = |micros: u64| human_numbers::grouped((u128::from(micros) + 500_000) / 1_000_000);
+    let hours = |hours: u64| human_numbers::grouped(hours.into());
     let place = atlas.map(|atlas| rail::location(Some(&walkout.place.to_string()), atlas));
     let crews = match (place, walkout.workplaces) {
         (Some(place), 0 | 1) => format!("Crews in {place}"),
@@ -302,7 +317,7 @@ pub(super) fn turn(line: &ShareQuote) -> String {
     };
     match &line.turn {
         Some(turn) => format!(
-            "This turn it sold {}, made a profit of {} and paid its owners {}. {year}",
+            "This period it sold {}, made a profit of {} and paid its owners {}. {year}",
             dollars(turn.sales),
             dollars(turn.profit),
             dollars(turn.paid_out)
@@ -332,6 +347,7 @@ pub(crate) mod support {
             price: price * BILLION,
             price_before: Some(before * BILLION),
             profit: BILLION / 2,
+            crew_hours: 100_000_000,
             moved: ShareMoved {
                 sales: (price - before) * BILLION,
                 ..ShareMoved::default()
@@ -358,11 +374,12 @@ pub(crate) mod support {
         let mut coal = quote(2, "Coal · National 1", 200, 190);
         coal.reason = Some(ShareReason::Strike);
         coal.walkout = Some(Walkout {
-            hours: 61_000 * 1_000_000,
-            of: 410_000 * 1_000_000,
+            hours: 61_000,
+            of: 410_000,
             workplaces: 3,
             place: "county:26163".parse().expect("a place"),
         });
+        coal.crew_hours = 410_000;
         let mut abroad = quote(99, "canada", 90, 91);
         abroad.kind = ShareLineKind::PlantsAbroad(ForeignCounterpart::Canada);
         abroad.turn = None;
@@ -402,6 +419,16 @@ pub(crate) mod support {
 mod tests {
     use super::support::{self, BILLION};
     use super::*;
+
+    #[test]
+    fn the_first_prices_come_in_the_turn_that_the_words_name() {
+        let game = include_str!("../../../../../content/scenarios/national-rebuilt/game.toml");
+        let opens = game
+            .lines()
+            .find_map(|line| line.strip_prefix("opens_at = "))
+            .expect("the turn the market opens");
+        assert!(NO_PRICE_YET.contains(&format!("start in period {opens},")));
+    }
 
     #[test]
     fn money_is_short_and_keeps_three_figures() {
@@ -476,6 +503,13 @@ mod tests {
     fn the_table_sorts_by_price_or_by_the_size_of_the_move() {
         let market = support::market();
         assert_eq!(Order::Dearest.sort(&market)[1].name, "Coal · National 1");
+        // Coal has the fewest hours for the same profit.
+        let an_hour = Order::MostAnHour.sort(&market);
+        assert_eq!(an_hour[0].name, "Coal · National 1");
+        assert_eq!(profit_an_hour(an_hour[1]), Some(5_000_000));
+        let mut nobody = an_hour[1].clone();
+        nobody.crew_hours = 0;
+        assert_eq!(profit_an_hour(&nobody), None);
         let moved = Order::MovedMost.sort(&market);
         assert_eq!(moved[0].name, "Bread · National 1");
         assert_eq!(
@@ -526,7 +560,7 @@ mod tests {
         );
         assert_eq!(
             turn(&line),
-            "This turn it sold $7bn, made a profit of $500m and paid its owners $200m. At the pace of the past year \
+            "This period it sold $7bn, made a profit of $500m and paid its owners $200m. At the pace of the past year \
              it makes $6bn a year, 5.0% of what its shares cost."
         );
         let mut poor = support::quote(1, "Bread", 100, 120);

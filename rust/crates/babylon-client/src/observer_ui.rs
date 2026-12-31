@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
-use babylon_interface::theme::ColorToken;
+use babylon_interface::theme::{ColorToken, ThemedBackground};
 use babylon_persistence::observer_reader::ObserverEconomySnapshot;
 use bevy::ecs::system::SystemParam;
 use bevy::input_focus::tab_navigation::TabGroup;
@@ -720,6 +720,7 @@ fn spawn_footer(commands: &mut Commands) {
                 ..default()
             },
             BackgroundColor(theme::INK),
+            ThemedBackground(ColorToken::Field),
             ObserverChrome { organizer: false },
             ObserverRegion::Footer,
             TabGroup::new(40),
@@ -1177,6 +1178,7 @@ fn spawn_shell(mut commands: Commands, mut selected: ResMut<Selection>) {
             ..default()
         },
         BackgroundColor(theme::INK),
+        ThemedBackground(ColorToken::Field),
         ZIndex(30),
         ControlHint,
     ));

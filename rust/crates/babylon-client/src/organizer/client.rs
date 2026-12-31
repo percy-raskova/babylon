@@ -13,10 +13,10 @@ use babylon_persistence::runtime_session::OrganizerAllocation;
 use babylon_persistence::ArchiveEvidenceClass;
 
 use babylon_persistence::runtime_session::{
-    AbroadPage, CityPdEncounter, ContradictionsPage, CountyReviewProjection, HoldingPage, LandPage,
-    MeetingDone, NationsPage, OrganizationLocal, OrganizerAidPending, OrganizerAidResolution,
-    OrganizerBodyDisclosure, OrganizerBodyScope, OrganizerBodySource, OrganizerChoice,
-    OrganizerCollectionPreview, OrganizerCollectionResolution, OrganizerCommand,
+    AbroadPage, CityPdEncounter, CompanyThere, ContradictionsPage, CountyReviewProjection,
+    HoldingPage, LandPage, MeetingDone, NationsPage, OrganizationLocal, OrganizerAidPending,
+    OrganizerAidResolution, OrganizerBodyDisclosure, OrganizerBodyScope, OrganizerBodySource,
+    OrganizerChoice, OrganizerCollectionPreview, OrganizerCollectionResolution, OrganizerCommand,
     OrganizerCommitment, OrganizerEngagementOffer, OrganizerFight, OrganizerKnownAidPartner,
     OrganizerMaterialAidPreview, OrganizerPreview, OrganizerRefusal, OrganizerSnapshot,
     OrganizerView, PaidStriker, PeopleThere, PrisonsPage, RuntimeSessionRequest,
@@ -327,6 +327,8 @@ pub(crate) struct OrganizerClient {
     pub(super) allies: Vec<u64>,
     /// The people at each workplace of the county at the viewed period, and whom the transfer misses there (ADR425).
     pub(super) people_there: Vec<PeopleThere>,
+    /// Whose the workplaces are that we know from the inside (ADR570 S8).
+    pub(super) companies_there: Vec<CompanyThere>,
     /// The last walkout at each workplace where we can call a stoppage.
     pub(super) walkouts: Vec<WorkplaceWalkout>,
     /// What our standing strike asks for in a year against what stoppages have cost, at each workplace it stands at, as the
@@ -926,6 +928,7 @@ impl OrganizerClient {
         self.locals = snapshot.locals;
         self.allies = snapshot.allies;
         self.people_there = snapshot.people_there;
+        self.companies_there = snapshot.companies_there;
         self.walkouts = snapshot.walkouts;
         self.standing_asks = snapshot.standing_asks;
         self.meeting_done = snapshot.meeting_done;

@@ -125,6 +125,10 @@ pub enum Navigate {
     /// Be in the class workspace on the side of its plate that shows what ties a county to other
     /// places. Only a live world allows it.
     ShowTies,
+    /// Be at the share market, on the page of one company. Only a live world allows it.
+    ShowCompany,
+    /// Go from the page of one company back to every company.
+    ShowEveryCompany,
     /// The player switches to the other view. The reducer re-keys the session, which pauses
     /// playback and invalidates its reads, and the `Perspective` state follows in that step.
     SwitchPerspective,

@@ -133,7 +133,7 @@ fn anchor_controls(
     for (entity, button) in &controls {
         if let OrganizerAction::Contact(control) = button.0 {
             if let Some(rule) = Rule::of_control(control) {
-                commands.entity(entity).insert(rule.anchor());
+                commands.entity(entity).try_insert(rule.anchor());
             }
         }
     }

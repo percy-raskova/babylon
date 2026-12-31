@@ -586,10 +586,10 @@ fn anchor_subject_controls(
     for (entity, button) in &controls {
         match Tip::of_control(button.0) {
             Some(tip) => {
-                commands.entity(entity).insert(TooltipAnchor(tip.key()));
+                commands.entity(entity).try_insert(TooltipAnchor(tip.key()));
             }
             None => {
-                commands.entity(entity).remove::<TooltipAnchor>();
+                commands.entity(entity).try_remove::<TooltipAnchor>();
             }
         }
     }

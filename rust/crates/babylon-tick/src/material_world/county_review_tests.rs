@@ -461,7 +461,7 @@ fn a_county_register_carries_the_company_frame_only_when_a_register_today_would(
     prepared
         .set_county_review(&catalog, held.next, held.session.as_ref(), &[], &resolver())
         .expect("the county's next section fits the closed world");
-    let register = prepared.register();
+    let register = prepared.sealed(&catalog, &resolver());
     assert_eq!(register.completed_tick(), 1);
     assert!(register.company_portfolios().is_some());
     assert!(register.county_review().is_some());
@@ -883,7 +883,10 @@ fn resolving_the_same_candidate_twice_writes_the_same_register() {
     let resolver = resolver();
     county_review_execution::resolve(&mut prepared, &catalog, &resolver, None)
         .expect("the county's period resolves");
-    let bytes = prepared.register().canonical_bytes().to_vec();
+    let bytes = prepared
+        .sealed(&catalog, &resolver)
+        .canonical_bytes()
+        .to_vec();
     let county = prepared
         .register()
         .county_review()
@@ -896,7 +899,7 @@ fn resolving_the_same_candidate_twice_writes_the_same_register() {
     county_review_execution::resolve(&mut prepared, &catalog, &resolver, None)
         .expect("the same candidate resolves again");
     assert_eq!(
-        prepared.register().canonical_bytes(),
+        prepared.sealed(&catalog, &resolver).canonical_bytes(),
         bytes.as_slice(),
         "the second run reads the period's opening and not its own result"
     );
@@ -960,13 +963,13 @@ fn resolving_a_period_twice_changes_nothing() {
         held
     };
     let first = write(&mut prepared);
-    let digest = prepared.register().digest();
+    let digest = prepared.sealed(&catalog, &resolver).digest();
     let second = write(&mut prepared);
     assert_eq!(
         first, second,
         "the free hours it reads leave out its own charge"
     );
-    assert_eq!(prepared.register().digest(), digest);
+    assert_eq!(prepared.sealed(&catalog, &resolver).digest(), digest);
     let session = first.session.as_ref().expect("a session period");
     assert!(
         !session.hour_charges.is_empty(),

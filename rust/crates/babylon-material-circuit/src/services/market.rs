@@ -9,6 +9,7 @@ use super::UnitId;
 use crate::adjustment::{self, AdjustmentRule, RestingPriceReceipt};
 use crate::clearing::{MarketMoment, MarketTable};
 use crate::MaterialCatalog;
+use crate::ProcessId;
 use crate::ProductionDemandPolicy;
 use crate::SiteId;
 use crate::{CircuitAccounting, CommodityKind, PricePolicy, ServiceOrder, ServiceStage};
@@ -241,12 +242,38 @@ fn staffed_plans(
             .checked_add(given)
             .ok_or(MaterialCircuitError::Arithmetic)?;
     }
+    let labour = labour_of_batches(catalog, state, &public)?;
     for market in public {
-        if let Some(units) = people_can_make(catalog, state, market, &hours, next_period)? {
+        let labour = labour.get(&market.process_id);
+        if let Some(units) = people_can_make(catalog, state, (market, labour), &hours, next_period)?
+        {
             plans.insert((market.site_id, market.good_id, market.unit_id), units);
         }
     }
     Ok(plans)
+}
+
+/// The labor a batch asks at each labor unit, for the process of each of `markets`. The rows of every process are
+/// read once, not once a market.
+fn labour_of_batches(
+    catalog: &MaterialCatalog,
+    state: &MaterialCircuitState,
+    markets: &[&ServiceMarketReceipt],
+) -> Result<BTreeMap<ProcessId, BTreeMap<UnitId, u64>>> {
+    let mut labour: BTreeMap<_, BTreeMap<UnitId, u64>> = markets
+        .iter()
+        .map(|market| (market.process_id, BTreeMap::new()))
+        .collect();
+    for row in crate::technique::labour_rows(catalog, state)?.iter() {
+        let Some(per_batch) = labour.get_mut(&row.process_id) else {
+            continue;
+        };
+        let sum = per_batch.entry(row.unit_id).or_insert(0);
+        *sum = sum
+            .checked_add(row.quantity_per_batch)
+            .ok_or(MaterialCircuitError::Arithmetic)?;
+    }
+    Ok(labour)
 }
 
 /// The units one public provider's people can make: the batches its hours cover at each labor unit its process
@@ -255,22 +282,13 @@ fn staffed_plans(
 fn people_can_make(
     catalog: &MaterialCatalog,
     state: &MaterialCircuitState,
-    market: &ServiceMarketReceipt,
+    (market, labour): (&ServiceMarketReceipt, Option<&BTreeMap<UnitId, u64>>),
     hours: &BTreeMap<(SiteId, UnitId), u64>,
     next_period: u64,
 ) -> Result<Option<u64>> {
-    let mut per_batch: BTreeMap<UnitId, u64> = BTreeMap::new();
-    for row in crate::technique::labour_rows(catalog, state)?
-        .iter()
-        .filter(|row| row.process_id == market.process_id)
-    {
-        let sum = per_batch.entry(row.unit_id).or_insert(0);
-        *sum = sum
-            .checked_add(row.quantity_per_batch)
-            .ok_or(MaterialCircuitError::Arithmetic)?;
-    }
     let mut batches: Option<u64> = None;
-    for (unit, labor) in per_batch.into_iter().filter(|&(_, labor)| labor > 0) {
+    let per_batch = labour.into_iter().flatten();
+    for (&unit, &labor) in per_batch.filter(|&(_, &labor)| labor > 0) {
         let given = hours.get(&(market.site_id, unit)).copied().unwrap_or(0);
         let covered = given / labor;
         batches = Some(batches.map_or(covered, |most| most.min(covered)));

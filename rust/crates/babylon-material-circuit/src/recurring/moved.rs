@@ -122,7 +122,7 @@ impl Ways {
                 0
             } else {
                 catalog
-                    .route_stages(way.route_id)
+                    .stages_of(way.route_id)
                     .iter()
                     .map(|stage| u32::from(stage.travel_periods))
                     .sum()

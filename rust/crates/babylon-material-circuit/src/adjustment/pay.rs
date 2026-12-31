@@ -466,18 +466,20 @@ pub(crate) fn apply_steps(
     steps: &[PayStepReceipt],
 ) -> Result<(), MaterialCircuitError> {
     let rates = workplace_rates(economy);
+    let mut stepped = BTreeMap::new();
     for step in steps {
-        if rates.get(&(step.site_id, step.unit_id)) != Some(&step.old_rate)
-            || step.new_rate.micro_units() <= 0
-        {
+        let workplace = (step.site_id, step.unit_id);
+        if rates.get(&workplace) != Some(&step.old_rate) || step.new_rate.micro_units() <= 0 {
             return Err(MaterialCircuitError::MarketClearingInvariant);
         }
-        for term in &mut economy.employment {
-            if (term.site_id, term.unit_id) == (step.site_id, step.unit_id)
-                && matches!(term.compensation, LaborCompensation::Wage(_))
-            {
-                term.compensation = LaborCompensation::Wage(step.new_rate);
-            }
+        stepped.insert(workplace, step.new_rate);
+    }
+    for term in &mut economy.employment {
+        if let (Some(&rate), LaborCompensation::Wage(_)) = (
+            stepped.get(&(term.site_id, term.unit_id)),
+            &term.compensation,
+        ) {
+            term.compensation = LaborCompensation::Wage(rate);
         }
     }
     Ok(())

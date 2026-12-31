@@ -21,9 +21,9 @@ type Funded<'a> = &'a dyn Fn(SiteId, UnitId) -> Result<(Currency, u64), Material
 
 /// What a market pass reads of the catalog and the recurring rows to price a limit, kept by key:
 /// the sellers of each `(buyer, good, unit)`, the input rows of each process, the outputs of each
-/// site and the merchant of each site. It holds positions and ids, never a borrow, and no price:
-/// posted prices are read at each call, so a price that moves inside a pass is still seen. Each pass
-/// builds one and passes it down.
+/// site and the merchant of each site. It holds positions and ids, never a borrow. Posted prices are
+/// read at each call, so a price that moves inside a pass is still seen, unless the pass moves none
+/// and says so (`with_standing_prices`). Each pass builds one and passes it down.
 #[derive(Debug, Default)]
 pub(crate) struct LimitIndex {
     sellers: BTreeMap<(SiteId, GoodId, UnitId), Vec<SiteId>>,
@@ -33,6 +33,8 @@ pub(crate) struct LimitIndex {
     /// The labour of a batch of each process, unit and hours, row by row: the catalog's, or at the step the
     /// process stands at where the index is of a state (PER-388).
     labour: BTreeMap<ProcessId, Vec<(UnitId, u64)>>,
+    /// The lowest price posted by the sellers of each key of `sellers`, for a pass that moves no posted price.
+    cheapest: BTreeMap<(SiteId, GoodId, UnitId), i128>,
 }
 
 impl LimitIndex {
@@ -100,6 +102,34 @@ impl LimitIndex {
         let mut index = Self::new(catalog, recurring);
         index.labour = Self::labour_of(&crate::technique::labour_rows(catalog, state)?);
         Ok(index)
+    }
+
+    /// As [`Self::of_state`], for a pass that moves no posted price: what each buyer's cheapest supplier asks is worked
+    /// out once, and not again for every other input that the buyer bids for.
+    ///
+    /// # Errors
+    /// Refuses what `technique::labour_rows` refuses.
+    pub(crate) fn with_standing_prices(
+        catalog: &MaterialCatalog,
+        state: &MaterialCircuitState,
+    ) -> Result<Self, MaterialCircuitError> {
+        let index = Self::of_state(catalog, state)?;
+        Ok(match &state.accounting {
+            CircuitAccounting::Monetary(economy) => match economy.recurring.as_deref() {
+                Some(recurring) => index.while_prices_stand(recurring),
+                None => index,
+            },
+            CircuitAccounting::PhysicalControl => index,
+        })
+    }
+
+    fn while_prices_stand(mut self, recurring: &RecurringEconomy) -> Self {
+        self.cheapest = self
+            .sellers
+            .iter()
+            .map(|(&key, sellers)| (key, lowest_posted(recurring, sellers, key.1, key.2)))
+            .collect();
+        self
     }
 
     fn coefficients<'a>(
@@ -204,11 +234,28 @@ fn cheapest_supplier(
     good: GoodId,
     unit: UnitId,
 ) -> i128 {
-    index
-        .sellers
-        .get(&(buyer, good, unit))
-        .into_iter()
-        .flatten()
+    let key = (buyer, good, unit);
+    let sellers = index.sellers.get(&key).map_or(&[][..], Vec::as_slice);
+    if let Some(&lowest) = index.cheapest.get(&key) {
+        debug_assert_eq!(
+            lowest,
+            lowest_posted(recurring, sellers, good, unit),
+            "no posted price moves in a pass with standing prices"
+        );
+        return lowest;
+    }
+    lowest_posted(recurring, sellers, good, unit)
+}
+
+/// The lowest price that `sellers` post for a product, or 0.
+fn lowest_posted(
+    recurring: &RecurringEconomy,
+    sellers: &[SiteId],
+    good: GoodId,
+    unit: UnitId,
+) -> i128 {
+    sellers
+        .iter()
         .filter_map(|&seller| posted(recurring, seller, good, unit))
         .map(Currency::micro_units)
         .min()
@@ -989,8 +1036,15 @@ pub(crate) mod tests {
         let wages = |s: SiteId, u: UnitId| Ok(funded(s, u));
         let mut compared = 0;
         let mut read = 0;
-        for (catalog, recurring) in [(&catalog, &recurring), (&crowded, &recurring)] {
-            let index = LimitIndex::new(catalog, recurring);
+        for (catalog, recurring, index) in [
+            (&catalog, &recurring, LimitIndex::new(&catalog, &recurring)),
+            (&crowded, &recurring, LimitIndex::new(&crowded, &recurring)),
+            (
+                &crowded,
+                &recurring,
+                LimitIndex::new(&crowded, &recurring).while_prices_stand(&recurring),
+            ),
+        ] {
             for buyer in [site(5), site(7), site(8)] {
                 for item in [1_u8, 2, 9, 4] {
                     for quote in [dollars(5), dollars(500)] {
@@ -1026,7 +1080,7 @@ pub(crate) mod tests {
             limit_in((&crowded, &index), &recurring, &wages, product, dollars(5))
                 .expect("the limit reads")
         );
-        assert_eq!(compared, 48);
+        assert_eq!(compared, 72);
         assert!(read > 0, "some limits read, the others refuse alike");
         // The cheapest of the crowded product is the provider at $12.
         assert_eq!(

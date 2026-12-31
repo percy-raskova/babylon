@@ -18,7 +18,7 @@ use crate::{
 };
 use babylon_kernel::content_digest;
 use babylon_kernel::currency::Currency;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The share of an order's price its buyer advances: one part in two.
 pub const EQUIPMENT_ADVANCE_PARTS: i128 = 2;
@@ -67,13 +67,13 @@ pub(crate) fn recorded(book: &MonetaryBook, order: OrderId) -> bool {
 
 /// The buyer of a new equipment order pays its maker the advance: for each unit one part in
 /// `EQUIPMENT_ADVANCE_PARTS` of the price, rounded down, or what the buyer's cash pays for each unit where
-/// that is less. An advance of nothing a unit writes no record.
+/// that is less. An advance of nothing a unit writes no record. `named` holds the identity of every order there is.
 ///
 /// # Errors
 /// `DuplicateRow` where the identity of the record is already an order's or a principal's; the book's
 /// refusals.
 pub(crate) fn pay(
-    state_orders: &[OrderRow],
+    named: &BTreeSet<OrderId>,
     book: &mut MonetaryBook,
     order: &OrderRow,
     price: Currency,
@@ -83,7 +83,7 @@ pub(crate) fn pay(
     let OutboundOrderId::Delivery(derived) = id else {
         return Err(MaterialCircuitError::EquipmentInvariant);
     };
-    if book.purchase(id).is_ok() || state_orders.iter().any(|row| row.order_id == derived) {
+    if book.purchase(id).is_ok() || named.contains(&derived) {
         return Err(MaterialCircuitError::DuplicateRow);
     }
     let buyer = AccountId::Site(order.buyer_site_id);
@@ -351,7 +351,7 @@ mod tests {
         let mut money = book(40, 0);
         let mut transfers = Vec::new();
         let refused = super::pay(
-            &[standing],
+            &BTreeSet::from([standing.order_id]),
             &mut money,
             &new,
             Currency::from_micro_units(20),
@@ -367,9 +367,9 @@ mod tests {
         let mut money = book(40, 0);
         let mut transfers = Vec::new();
         let price = Currency::from_micro_units(20);
-        super::pay(&[], &mut money, &new, price, &mut transfers).expect("the advance");
+        super::pay(&BTreeSet::new(), &mut money, &new, price, &mut transfers).expect("the advance");
         assert_eq!(
-            super::pay(&[], &mut money, &new, price, &mut transfers),
+            super::pay(&BTreeSet::new(), &mut money, &new, price, &mut transfers),
             Err(MaterialCircuitError::DuplicateRow)
         );
         assert_eq!((cash(&money, 1), cash(&money, 2)), (30, 10));
@@ -382,7 +382,7 @@ mod tests {
         let mut money = book(14, 0);
         let mut transfers = Vec::new();
         super::pay(
-            &[],
+            &BTreeSet::new(),
             &mut money,
             &new,
             Currency::from_micro_units(20),
@@ -400,7 +400,7 @@ mod tests {
         let mut money = book(30, 0);
         let mut transfers = Vec::new();
         super::pay(
-            &[],
+            &BTreeSet::new(),
             &mut money,
             &new,
             Currency::from_micro_units(20),
@@ -463,7 +463,7 @@ mod tests {
         let mut money = book(30, 0);
         let mut paid = Vec::new();
         super::pay(
-            &[],
+            &BTreeSet::new(),
             &mut money,
             &new,
             Currency::from_micro_units(20),

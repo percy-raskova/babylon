@@ -22,7 +22,7 @@ use crate::{
     SiteLogisticsNode, SupplierRoute, SupplierTransport, TradeTerms, MAX_HOUSEHOLD_NEEDS,
     MAX_HOUSEHOLD_WANTS, MAX_INPUT_COEFFICIENTS, MAX_MATERIAL_CIRCUIT_ROWS, MAX_SUPPLIER_ROUTES,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 /// Mutable authored input for admission as a campaign catalog.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -68,6 +68,9 @@ pub struct MaterialCatalogDefinition {
 pub struct MaterialCatalog {
     definition: MaterialCatalogDefinition,
     catalog_digest: [u8; 32],
+    /// Where each route's stages start and end in the definition's sorted rows. A period asks for the
+    /// stages of a route several million times.
+    stages: HashMap<RouteId, (usize, usize)>,
 }
 
 impl std::ops::Deref for MaterialCatalog {
@@ -89,10 +92,22 @@ impl MaterialCatalog {
         definition.canonicalize();
         definition.validate()?;
         let catalog_digest = digest(&definition)?;
+        let mut stages = HashMap::<_, (usize, usize)>::new();
+        for (at, row) in definition.route_stages.iter().enumerate() {
+            stages.entry(row.route_id).or_insert((at, at)).1 = at + 1;
+        }
         Ok(Self {
             definition,
             catalog_digest,
+            stages,
         })
+    }
+
+    /// The stages of `route` in their order; none for a route without any.
+    pub(crate) fn stages_of(&self, route: RouteId) -> &[RouteStage] {
+        self.stages
+            .get(&route)
+            .map_or(&[], |&(start, end)| &self.route_stages[start..end])
     }
 
     /// Return the construction input, consuming the admitted catalog.

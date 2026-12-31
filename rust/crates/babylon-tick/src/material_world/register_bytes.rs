@@ -31,6 +31,14 @@ impl PartialEq for RegisterBytes {
 impl Eq for RegisterBytes {}
 
 impl RegisterBytes {
+    /// Those of a register that a period is still writing.
+    pub(super) fn unwritten() -> Self {
+        Self {
+            whole: OnceLock::new(),
+            around: None,
+        }
+    }
+
     pub(super) fn of(bytes: SharedCanonicalBytes) -> Self {
         Self {
             whole: OnceLock::from(bytes),

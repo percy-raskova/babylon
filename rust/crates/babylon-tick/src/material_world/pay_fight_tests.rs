@@ -1070,6 +1070,9 @@ fn a_close_weighs_the_call_and_the_world_keeps_the_book_and_the_next_orders() {
         Err(MaterialWorldError::Wire),
         "a close is weighed once"
     );
+    prepared
+        .seal(&catalog, &resolver())
+        .expect("the period's world is whole");
     let section = prepared
         .register()
         .pay_fight()

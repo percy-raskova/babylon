@@ -66,6 +66,115 @@ fn encode(graph: &HypergraphStore, resolver: &StableElementResolver) -> StableGr
     stable_state::encode_stable_graph_state(graph, resolver).expect("the shape encodes")
 }
 
+/// A resolver compares a store's shape once, and again only once the shape may have changed. So each change must be seen
+/// after a comparison that found none, in the store itself and in a copy of it.
+#[test]
+fn every_change_of_shape_is_seen_after_a_shape_that_was_compared() {
+    type Change = fn(&mut HypergraphStore, &Opening);
+    let changes: [(&str, Change); 6] = [
+        ("a node is added", |graph, _| {
+            graph.add_node("workplace").expect("a node mints");
+        }),
+        ("a node is removed", |graph, opening| {
+            graph.remove_node(opening.dock).expect("the dock stands");
+        }),
+        ("an edge is added", |graph, opening| {
+            graph
+                .add_edge("holds", opening.organization, opening.dock, 1.0)
+                .expect("both ends stand");
+        }),
+        ("a hyperedge is added", |graph, opening| {
+            graph
+                .add_hyperedge("coalition", &[opening.plant, opening.dock])
+                .expect("both members stand");
+        }),
+        ("a hyperedge is removed", |graph, opening| {
+            graph
+                .remove_hyperedge(opening.coalition)
+                .expect("the coalition stands");
+        }),
+        ("a hyperedge has other members", |graph, opening| {
+            graph
+                .remove_hyperedge(opening.coalition)
+                .expect("the coalition stands");
+            graph
+                .add_hyperedge("coalition", &[opening.organization, opening.dock])
+                .expect("both members stand");
+        }),
+    ];
+    for (name, change) in changes {
+        let mut world = opening();
+        let mut copy = world.graph.clone();
+        for _ in 0..2 {
+            world
+                .resolver
+                .validate_topology(&world.graph)
+                .expect("the opening's own shape");
+        }
+        change(&mut copy, &world);
+        assert_eq!(
+            world.resolver.validate_topology(&copy),
+            Err(StableIdentityError::TopologyChanged),
+            "in a copy, {name}"
+        );
+        let mut graph = std::mem::take(&mut world.graph);
+        change(&mut graph, &world);
+        assert_eq!(
+            world.resolver.validate_topology(&graph),
+            Err(StableIdentityError::TopologyChanged),
+            "in the store itself, {name}"
+        );
+    }
+}
+
+#[test]
+fn an_edge_that_goes_is_seen_and_a_value_that_moves_changes_no_shape() {
+    let mut world = opening();
+    world
+        .graph
+        .add_edge("holds", world.organization, world.plant, 1.0)
+        .expect("both ends stand");
+    let resolver = StableElementResolver::seal(
+        &world.graph,
+        SCENARIO,
+        &HashMap::from([
+            (world.organization, "wayne-organizers".to_owned()),
+            (world.plant, "plant".to_owned()),
+            (world.dock, "dock".to_owned()),
+        ]),
+        &HashMap::from([(world.coalition, "front".to_owned())]),
+    )
+    .expect("the opening seals");
+    resolver
+        .validate_topology(&world.graph)
+        .expect("the sealed shape");
+    let mark = world.graph.shape_mark();
+    world
+        .graph
+        .update_node(world.plant, "wear", 0.5)
+        .expect("the plant stands");
+    world
+        .graph
+        .update_edge(
+            "holds",
+            world.organization,
+            world.plant,
+            "holds/strength",
+            2.0,
+        )
+        .expect("the edge stands");
+    assert_eq!(world.graph.shape_mark(), mark, "values have no part in it");
+    assert_eq!(resolver.validate_topology(&world.graph), Ok(()));
+    world
+        .graph
+        .remove_edge("holds", world.organization, world.plant)
+        .expect("the edge stands");
+    assert_eq!(
+        resolver.validate_topology(&world.graph),
+        Err(StableIdentityError::TopologyChanged)
+    );
+}
+
 #[test]
 fn a_minted_element_is_named_after_its_stem_and_its_identity() {
     let mut world = opening();

@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, TryReserveError};
 
 use babylon_kernel::content_digest;
 
+use crate::shape_mark::SeenShape;
 use crate::state_hash::CanonicalState;
 use crate::substrate::{GraphSubstrate, HyperedgeId, NodeId};
 
@@ -388,6 +389,8 @@ pub struct StableElementResolver {
     hyperedge_by_handle: HashMap<HyperedgeId, StableElementKey>,
     hyperedge_by_name: BTreeMap<String, HyperedgeId>,
     sealed_topology: SealedTopology,
+    /// The last shape of a store that was compared with `sealed_topology` and found equal.
+    seen: SeenShape,
     manifest: StableElementResolverManifest,
     /// Every name the opening gave, whether or not its element is still live.
     opening: OpeningNames,
@@ -659,6 +662,7 @@ impl StableElementResolver {
             hyperedge_by_handle,
             hyperedge_by_name,
             sealed_topology: topology,
+            seen: SeenShape::default(),
             manifest,
             opening,
             earlier: None,
@@ -742,6 +746,7 @@ impl StableElementResolver {
             hyperedge_by_handle,
             hyperedge_by_name,
             sealed_topology: topology,
+            seen: SeenShape::default(),
             manifest: self.manifest.clone(),
             opening: self.opening.clone(),
             earlier: Some(Box::new(self.clone())),
@@ -895,8 +900,18 @@ impl StableElementResolver {
         &self,
         graph: &G,
     ) -> Result<(), StableIdentityError> {
+        let shape = graph.shape_mark();
+        if self.seen.is(shape) {
+            debug_assert_eq!(
+                snapshot_topology(graph).as_ref(),
+                Ok(&self.sealed_topology),
+                "a graph whose shape changed drew a new mark"
+            );
+            return Ok(());
+        }
         let current = snapshot_topology(graph)?;
         if current == self.sealed_topology {
+            self.seen.keep(shape);
             Ok(())
         } else {
             Err(StableIdentityError::TopologyChanged)

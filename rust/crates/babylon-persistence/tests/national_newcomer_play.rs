@@ -1253,6 +1253,7 @@ fn a_newcomer_plays_the_first_year() {
             at.elapsed().as_secs_f64()
         ));
         say(&hours::line(&live, &after));
+        say(&hours::leaning_line(&live, &after));
         say(&militia_line(&live));
         for line in strike_lines(&live) {
             say(&line);

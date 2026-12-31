@@ -1,12 +1,13 @@
 //! How many hours the player asks of each member household (R261231), and the hours that hold the county.
 
 use babylon_graph::stable_element::StableElementKey;
+use babylon_graph::substrate::GraphSubstrate;
 use babylon_practice_contract::{
     OrganizationMemberId, OrganizerChoice, OrganizerMemberHours, OrganizerMembersGive,
     OrganizerView, StateForces,
 };
 use babylon_tick::class_orientation::{self, Movement};
-use babylon_tick::material_world::{self, state_tree_turn};
+use babylon_tick::material_world;
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -120,8 +121,7 @@ pub(crate) fn line(live: &Live, view: &OrganizerView) -> String {
     let counted = movement
         .gave
         .hold(most, |group| with.get(&group).copied().unwrap_or(0));
-    let share = state_tree_turn::force_share(&pd.config, register.state());
-    let police = state_tree_turn::force_budget_paid(&pd.config, share).expect("a payment");
+    let police = pd.paid_time(register.state()).expect("a payment");
     let mut stays: BTreeMap<Option<u64>, u64> = BTreeMap::new();
     for crew in now.into_iter().flat_map(|now| &now.crews) {
         *stays.entry(crew.stays_at(most)).or_default() += 1;
@@ -143,6 +143,86 @@ pub(crate) fn line(live: &Live, view: &OrganizerView) -> String {
         police.hours,
         with.values().sum::<u64>(),
         watched(live),
+    )
+}
+
+/// How the people of the members' groups lean, class by class: with the order, with the movement, with the fascists, and
+/// with nobody. Beside it what brings somebody over: care, being met at work, and whether the movement has proven itself.
+pub(crate) fn leaning_line(live: &Live, view: &OrganizerView) -> String {
+    let state = live.material().organizer_state().expect("the organizer");
+    let groups: BTreeSet<_> = view
+        .meeting
+        .iter()
+        .flat_map(|meeting| &meeting.slices)
+        .map(|slice| slice.household)
+        .collect();
+    let session = live.graph_session();
+    let (graph, resolver) = (session.graph(), session.stable_resolver());
+    let mut classes: BTreeMap<String, [f64; 4]> = BTreeMap::new();
+    for row in live.labor().households() {
+        if !groups.contains(&row.principal().as_bytes()) {
+            continue;
+        }
+        let StableElementKey::Node { local_name, .. } = row.subject() else {
+            panic!("a household is a node");
+        };
+        let node = resolver
+            .node_handle_by_local_name(local_name)
+            .expect("a node");
+        for class in graph.hyperedges_of(node, "CLASS").expect("its classes") {
+            let name = resolver.hyperedge_key(class).map_or_else(
+                |_| format!("{class:?}"),
+                |key| {
+                    format!("{key:?}")
+                        .split('"')
+                        .nth(1)
+                        .unwrap_or("?")
+                        .to_owned()
+                },
+            );
+            let sum = classes.entry(name).or_default();
+            for (sum, field) in sum.iter_mut().zip(class_orientation::LEANINGS) {
+                *sum += graph
+                    .membership_attribute(class, node, field)
+                    .expect("a count");
+            }
+        }
+    }
+    let total = classes.values().fold([0.0; 4], |mut all, row| {
+        all.iter_mut()
+            .zip(row)
+            .for_each(|(sum, count)| *sum += count);
+        all
+    });
+    let memory = live.material().class_hours();
+    let rows = memory.iter().flat_map(|memory| {
+        let nations = memory
+            .nations
+            .iter()
+            .flat_map(|(id, rows)| rows.iter().map(move |row| (id, row)));
+        memory.groups.iter().chain(nations)
+    });
+    let [down, up] = rows
+        .filter(|(id, _)| groups.contains(&id.as_bytes()))
+        .fold([0, 0], |[down, up], (_, row)| {
+            [down + row.looking_down, up + row.turned]
+        });
+    let [_, kept, came_over] = with_us(live);
+    let proven = state.engagement.as_ref().and_then(|book| book.proven);
+    format!(
+        "LEAN {} groups: order {} us {} fascists {} nobody {} | lost ground, met before {down}, not met {up} | came over at work {came_over}, kept by care in a year {kept}, proven {proven:?} | {}",
+        groups.len(),
+        total[0],
+        total[1],
+        total[2],
+        total[3],
+        classes
+            .iter()
+            .map(|(name, [order, us, fascists, nobody])| {
+                format!("{name} {order}/{us}/{fascists}/{nobody}")
+            })
+            .collect::<Vec<_>>()
+            .join(", "),
     )
 }
 

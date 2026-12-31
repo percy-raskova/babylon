@@ -53,7 +53,7 @@ each place gets a row and the save keeps its form.
 
 Three games from one start, 68 turns, 15 past the last region leaving: an hour a household with leftover hours kept, up
 to three with them kept, and up to three with them given at doors. At turn 68 the third had 15,859 member households, which gave 47,578
-hours, a twelfth of the police's 564,640. 826 of them counted for holding the county, because 291 people of their groups
+hours, a ninth of the 435,000 the city could pay its police for that turn. 826 of them counted for holding the county, because 291 people of their groups
 were with the movement. Everyone who joins at work and still has something to lose stays outside that count.
 
 ## Not chosen

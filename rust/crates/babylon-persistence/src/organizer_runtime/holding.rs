@@ -1,8 +1,8 @@
 //! Who holds the organization's county (ADR521): three counts, each of the order's side against the
 //! movement's in one unit. They are shown and change nothing.
 //!
-//! Every figure is the period's own. The hours of police are those the county's own payment of its
-//! force covered ([`state_tree_turn::force_budget_paid`]), and the organization's hours are the ones
+//! Every figure is the period's own. The hours of police are those its office paid for, which can be
+//! fewer than the county granted ([`babylon_tick::material_world::CityPdRegister::paid_time`]), and the organization's hours are the ones
 //! the class orientation weighs ([`Movement::read`]). The page keeps no holder of its own: until the
 //! counts take effect the county is the order's, and a tie leaves it there.
 
@@ -19,7 +19,6 @@ use babylon_practice_contract::{OrganizerConfig, StateForces};
 use babylon_tick::class_orientation::{self, Movement};
 use babylon_tick::homes;
 use babylon_tick::material_replay::MaterialReplaySession;
-use babylon_tick::material_world::state_tree_turn;
 use babylon_tick::material_world::{MaterialTickReceipts, MaterialWorldRegister};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -290,8 +289,7 @@ pub(super) fn read(
     ) else {
         return Ok(None);
     };
-    let share = state_tree_turn::force_share(&pd.config, register.state());
-    let police = state_tree_turn::force_budget_paid(&pd.config, share).map_err(|_| refused)?;
+    let police = pd.paid_time(register.state()).map_err(|_| refused)?;
     let (food, money) = match closed.filter(|_| period > 0) {
         None => (None, None),
         Some(closed) => {

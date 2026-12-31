@@ -20,7 +20,8 @@ use babylon_material_circuit::{
 use babylon_practice_contract::{
     CityPdCaseStatus, CityPdConfig, CityPdDecision, CityPdDecisionReceipt, CityPdDetentionRecord,
     CityPdOutcome, CityPdReceipt, CityPdRecordedOdds, DetentionRecordError, DetentionTerms,
-    ForceKind, PerceivedThreat, StateForces, StateTreeMemory, StateTreeRecord, CITY_PD_MAX_ROWS,
+    EventCost, ForceKind, PerceivedThreat, StateForces, StateTreeMemory, StateTreeRecord,
+    CITY_PD_MAX_ROWS,
 };
 
 use super::city_pd_detention::{self, DetentionChoice, DetentionSubject};
@@ -91,6 +92,19 @@ impl CityPdRegister {
         self.office_hours
             .map(OfficeHours::share)
             .or_else(|| super::state_tree_turn::force_share(&self.config, material))
+    }
+
+    /// The time of its officers that City PD paid for in the period that closed: what holds the street, whatever the
+    /// county granted it.
+    ///
+    /// # Errors
+    /// Refuses a share that is not a part of what was asked, and a product that does not fit.
+    pub fn paid_time(
+        &self,
+        material: &MaterialCircuitState,
+    ) -> Result<EventCost, CityPdRegisterError> {
+        let grant = super::state_tree_turn::force_share(&self.config, material);
+        super::city_pd_hours::paid_time(&self.config, self.office_hours, grant)
     }
 
     pub(crate) fn decide_next(

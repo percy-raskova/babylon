@@ -6,7 +6,7 @@ use crate::material_world::state_tree_turn;
 use babylon_material_circuit::{
     LaborCapacityRow, LaborUseReceipt, MaterialCircuitState, MaterialCircuitTransition,
 };
-use babylon_practice_contract::CityPdConfig;
+use babylon_practice_contract::{CityPdConfig, EventCost};
 
 /// Kept only when the workplace paid a smaller fraction than the county sent.
 /// The opening and the wage receipts are no longer available after a checkpoint.
@@ -103,6 +103,16 @@ impl OfficeHours {
     }
 }
 
+/// The time of `config`'s officers that is paid for: the share its office could pay where that is less than `grant`, the
+/// county's own, and the grant's otherwise.
+pub(super) fn paid_time(
+    config: &CityPdConfig,
+    office: Option<OfficeHours>,
+    grant: Option<(i128, i128)>,
+) -> Result<EventCost, Error> {
+    state_tree_turn::force_budget_paid(config, office.map(OfficeHours::share).or(grant))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -152,6 +162,18 @@ mod tests {
         let budget = state_tree_turn::force_budget_paid(&pd, Some(hours.share())).expect("budget");
         assert_eq!(budget.hours, 50 * 160);
         assert_eq!(budget.money_micros, pd.payroll_micros / 2);
+    }
+
+    /// The county granted all that was asked and the office could pay half of its shifts: half the officers are out.
+    #[test]
+    fn the_street_has_the_officers_the_office_paid_and_not_those_the_county_granted() {
+        let (pd, shift, wage) = office();
+        let whole = (pd.payroll_micros, pd.payroll_micros);
+        let limited = OfficeHours::measured(&pd, 12, &[shift], &[wage], whole).expect("one office");
+        let hours = |office, grant| paid_time(&pd, office, grant).expect("a time").hours;
+        assert_eq!(hours(limited, Some(whole)), 50 * 160);
+        assert_eq!(hours(None, Some(whole)), 100 * 160);
+        assert_eq!(hours(None, Some((1, 4))), 25 * 160);
     }
 
     #[test]

@@ -251,7 +251,14 @@ fn deal_machines(
     }
     let custom = dealing::customs(builder, weights.into_iter())?;
     let makers = dealing::domestic_makers(builder, locations)?;
-    let dealt = dealing::deal_makers(builder, network, cargo, &custom, &makers, 1)?;
+    let dealt = dealing::deal_makers(
+        builder,
+        network,
+        cargo,
+        &custom,
+        &makers,
+        (1, dealing::Last::Next),
+    )?;
     Ok(Some(
         dealt
             .into_iter()
@@ -1032,6 +1039,7 @@ fn policies(
                 buyer: actor.site_id,
                 key: &key,
                 required: super::quantity(starts, coefficient)?,
+                on_day_one: super::quantity(starts, coefficient)?,
                 target_bps: builder.policy.supplies_target_bps(actor.function, &key),
             },
         )?;

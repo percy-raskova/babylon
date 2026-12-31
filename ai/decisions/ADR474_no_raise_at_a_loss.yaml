@@ -95,11 +95,6 @@ ADR474_no_raise_at_a_loss:
     - >-
       Let the price step follow the price as it stands, as the pay step follows
       the rate: prices would chase pay and both would climb.
-      Played on 2026-12-31 for 84 periods, one start, nobody acting: the price
-      steps by 2.5 percent of the price that stands. Pay and prices did not
-      chase each other: a needed basket costs 279 dollars at period 80 against
-      266, and an hour's pay is 33.46 against 34.51. But it cost jobs: 144.7
-      million at work at period 80 against 151.5 million. It stays out.
     - >-
       Give machine making to the regions that do it (ADR314 A20): played twice.
       With the orders kept at home, three in ten people in Africa are out of

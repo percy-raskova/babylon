@@ -96,6 +96,14 @@ fn body_scope() -> OrganizerBodyScope {
     }
 }
 
+const fn standing_work() -> OrganizerStandingWork {
+    OrganizerStandingWork {
+        partner_actor_id: 3,
+        authorized: true,
+        paused_reason: None,
+    }
+}
+
 fn reply(payer: i128, gift: i128, price: i128) -> RuntimeSessionResponse {
     RuntimeSessionResponse::OrganizerStatus {
         request_id: 2,
@@ -152,11 +160,7 @@ fn reply(payer: i128, gift: i128, price: i128) -> RuntimeSessionResponse {
                 reports_maintenance: false,
                 content_digest: [2; 32],
                 resource_digest: [3; 32],
-                standing: OrganizerStandingWork {
-                    partner_actor_id: 3,
-                    authorized: true,
-                    paused_reason: None,
-                },
+                standing: standing_work(),
                 agreements: vec![],
                 total_observation_count: 0,
                 observations: vec![],

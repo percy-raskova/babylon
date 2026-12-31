@@ -28,7 +28,8 @@ use babylon_persistence::production_observation::ProductionProcess;
 use std::collections::BTreeSet;
 
 impl ProductionNavigation {
-    /// Opens the county the player stands in. A workplace they picked there stays open.
+    /// Opens the county the player stands in. A workplace they picked there stays open. Any other workplace is let go, and
+    /// a household group or the organization stays picked, as on every screen.
     fn open_county(
         &mut self,
         county: CountyGeoid,
@@ -47,7 +48,9 @@ impl ProductionNavigation {
             self.county_open = true;
             reach.close_readings();
             self.cohort_page = 0;
-            selected.let_go();
+            if selected.site().is_some() {
+                selected.let_go();
+            }
             self.history.clear();
         }
     }

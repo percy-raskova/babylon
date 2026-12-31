@@ -70,7 +70,8 @@ impl ProductionNavigation {
         });
         match site {
             Some(site) => navigation::pick_site(&site.id, selected, snapshot),
-            None => selected.let_go(),
+            None if selected.site().is_some() => selected.let_go(),
+            None => {}
         }
         self.begun_in = selected.county();
         if route.site.is_some() && site.is_none() {

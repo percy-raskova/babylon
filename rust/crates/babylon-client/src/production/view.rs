@@ -4,6 +4,7 @@ use super::accounting::AccountsView;
 use super::customers::{CustomerControl, Receipt};
 use super::source_codes::{self, Codes};
 use super::{accounting, customers, navigation, orders};
+use crate::atlas::CountyAtlas;
 use crate::navigation::{Navigation, NavigationSet, NavigationSnapshot, Workspace};
 use crate::visit_history::position::NavigationFocus;
 use crate::visit_history::position::ProductionFocus;
@@ -1881,6 +1882,7 @@ pub(crate) struct ReadingSources<'w> {
     accounts: Option<Res<'w, AccountsView>>,
     codes: Option<Res<'w, Codes>>,
     household: Option<Res<'w, Receipt>>,
+    atlas: Option<Res<'w, CountyAtlas>>,
 }
 
 pub(crate) struct BriefScope {
@@ -1888,6 +1890,15 @@ pub(crate) struct BriefScope {
     site: Option<String>,
     county: Option<CountyGeoid>,
     county_open: bool,
+}
+
+/// What the panel says of the county that is open while no workplace is picked.
+fn county_brief(atlas: Option<&CountyAtlas>, county: Option<CountyGeoid>) -> String {
+    let place = county.map_or_else(
+        || "No county".to_owned(),
+        |county| selection::name(atlas, county),
+    );
+    format!("{place}\nChoose a workplace to follow its goods, its freight and its workers.")
 }
 
 pub(crate) fn paint_readings(
@@ -1903,6 +1914,7 @@ pub(crate) fn paint_readings(
         accounts,
         codes,
         household,
+        atlas,
     } = sources;
     let ProductionObservation { frame, state } = observation;
     let context = state.context();
@@ -1990,7 +2002,7 @@ pub(crate) fn paint_readings(
                     }
                     reading
                 },
-                (Some(snapshot), None, true) if navigation.county_open => format!("COUNTY {}\nChoose a commodity cohort to follow its circuit.\n{}", selected.county().as_ref().map_or("unavailable", CountyGeoid::as_str), snapshot.scenario_label),
+                (Some(_), None, true) if navigation.county_open => county_brief(atlas.as_deref(), selected.county()),
                 (Some(snapshot), None, true) => production_brief::describe_overview(snapshot),
                 (None, _, true) => "No production relationships are disclosed at this period and perspective. Open World to explore the information available to you.".into(),
                 _ => String::new(),
@@ -2068,7 +2080,7 @@ use crate::observer_ui::ObserverFontRole;
 use crate::production_brief;
 use crate::production_freight;
 use crate::production_layout;
-use crate::selection::Selection;
+use crate::selection::{self, Selection};
 use crate::ui;
 use crate::ui::{Block, Interaction, Stand};
 use babylon_interface::theme::ColorToken;

@@ -43,7 +43,9 @@ ADR570_one_selection_holds_what_the_player_picked:
     county, or in none when it is abroad. Standing in another county lets go of
     the workplace, and picking another workplace lets go of the household. A
     company is in many places at once, so it stays picked wherever the player
-    goes, until another is picked.
+    goes, until another is picked. The map and Production open the county that
+    the player stands in. They let go of a workplace elsewhere and of nothing
+    else, so a household group can be followed through both.
 
     S6. THE BAR SAYS IT. One bar at the foot of every workspace names what is
     picked, with one number of it from each screen, out of what that screen

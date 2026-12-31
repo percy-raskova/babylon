@@ -604,6 +604,8 @@ fn place_network_labels(mut placement: NetworkLabelPlacement) {
 }
 
 /// Enter a selected county's disclosed network once. Period refreshes and row activation preserve manual pan and zoom.
+/// With a state open the camera stays on that state, whose counties are there to press: the network reaches over the
+/// whole country, further than the camera goes there.
 fn frame_network(
     observation: RelationshipObservation,
     viewport: Res<ObserverViewport>,
@@ -623,6 +625,9 @@ fn frame_network(
         return;
     };
     let key = (observation.session.campaign, county);
+    if observation.position.open_state().is_some() {
+        *framed = Some(key);
+    }
     if *framed == Some(key)
         || !usable(
             &observation.ui,
@@ -701,8 +706,9 @@ mod tests {
     use super::super::tests;
     use super::*;
     use crate::class_graph::read;
+    use crate::map::UsState;
     use crate::map_economy_lens::MaterialGoodKey;
-    use crate::navigation::{support, NavigationSet, NavigationSnapshot};
+    use crate::navigation::{support, MapLevel, NavigationSet, NavigationSnapshot};
     use crate::observer::Perspective;
     use crate::observer::SessionPhase;
     use crate::observer_map3d::scene::projection_fixture;
@@ -769,6 +775,13 @@ mod tests {
         assert_eq!(legend, Visibility::Visible, "the live legend");
         assert!(framed, "the live world frames the network");
         assert_eq!(shown, 1, "the hovered node shows its label");
+        let michigan = UsState::of_county("26163").expect("a state");
+        let in_a_state = NavigationSnapshot::in_game().with_map_level(MapLevel::State(michigan));
+        assert_eq!(
+            economy_network_at(in_a_state),
+            (Visibility::Visible, false, 1),
+            "an open state keeps the camera, and the network is drawn over it"
+        );
         for position in projection_fixture::covered_positions() {
             assert_eq!(
                 economy_network_at(position),

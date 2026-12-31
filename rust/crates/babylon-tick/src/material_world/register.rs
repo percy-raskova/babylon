@@ -34,11 +34,12 @@ use super::pay_fight::PayFightOutcomes;
 use super::pay_fight::PayFightReceipts;
 use super::pay_fight::PayFightRegister;
 use super::recurring_receipt;
+use super::register_bytes::RegisterBytes;
 use super::service_receipt;
 use super::workforce_receipt;
 use super::AgencyPaidReceipt;
 use super::EngagementOffer;
-use crate::public_venue::AdmittedPublicVenueSource;
+use crate::public_venue::{AdmittedPublicVenueSource, AgencyVisitRows};
 use crate::workplace_events::WorkplaceChanges;
 use babylon_graph::stable_element::StableElementResolver;
 use babylon_kernel::economic_location::EconomicLocation;
@@ -463,7 +464,7 @@ pub struct SharedCanonicalBytes(
 );
 
 impl SharedCanonicalBytes {
-    fn from_vec(bytes: Vec<u8>) -> Self {
+    pub(super) fn from_vec(bytes: Vec<u8>) -> Self {
         // STYLE-EXCEPTION(EXC-04): adopts the caller's canonical byte allocation.
         Self(Arc::new(bytes))
     }
@@ -503,10 +504,13 @@ pub struct MaterialWorldRegister {
     /// Present exactly for a register read from its stored form without its ledger: the ledger's frame by its
     /// length and SHA-256 (PER-412).
     class_hours_reference: Option<ClassHoursReference>,
-    canonical_bytes: SharedCanonicalBytes,
+    canonical_bytes: RegisterBytes,
     /// Digest of the immutable catalog that admitted this register's state frame.
     catalog_digest: [u8; 32],
     digest: [u8; 32],
+    /// Whether a period is still writing this register. It has neither bytes nor a digest until it is sealed, once, at
+    /// the period's end.
+    open: bool,
 }
 
 /// Failure never publishes any part of a proposed material transition.
@@ -568,6 +572,14 @@ struct RegisterSections {
     class_hours: Option<ClassHoursRegister>,
 }
 
+/// What stands beside a register's state, checked and written.
+struct SectionBytes {
+    /// The organizer's section and City PD's, which every register has.
+    bound: [Vec<u8>; 2],
+    /// The company decisions, the county's section, the pay fight's and the class layer's ledger.
+    trailing: [Option<Vec<u8>>; 4],
+}
+
 #[derive(Clone, Copy)]
 struct AssemblyEvidence<'a> {
     resolver: Option<&'a StableElementResolver>,
@@ -597,24 +609,11 @@ impl MaterialWorldRegister {
         )
     }
 
-    /// Admit one engine-produced canonical successor without a second decode pass.
-    ///
-    /// The caller supplies the immutable catalog and a state that already passed
-    /// the engine's own canonical admission. This path encodes the state exactly
-    /// once to mint the register bytes; it never drops the candidate and decodes
-    /// it again merely to recover the value it already owns.
+    /// The register that a close leaves for the rest of its period to write. [`Self::seal`] checks its state. `sections`
+    /// carries only the company decisions, the pay fight's section and the class layer's ledger: the others are bound
+    /// after the close.
     /// # Errors
-    /// Refuses a zero period, an invalid circuit state under the catalog, or the
-    /// aggregate register byte bound.
-    #[cfg(test)]
-    pub(super) fn from_validated_candidate(
-        catalog: &MaterialCatalog,
-        state: MaterialCircuitState,
-    ) -> Result<Self, MaterialWorldError> {
-        Self::from_candidate(catalog, state, RegisterSections::default())
-    }
-    /// `sections` carries only the company decisions, the pay fight's section and the class layer's ledger: the
-    /// others are bound after the close.
+    /// Refuses a zero period.
     fn from_candidate(
         catalog: &MaterialCatalog,
         state: MaterialCircuitState,
@@ -624,18 +623,66 @@ impl MaterialWorldRegister {
             .period
             .checked_sub(1)
             .ok_or(MaterialWorldError::PeriodMismatch)?;
-        let (state, state_bytes) =
-            babylon_material_circuit::admit_material_circuit_state(catalog, state)?;
-        Self::assemble(
-            catalog,
+        Ok(Self::open(catalog, completed_tick, state, sections))
+    }
+
+    /// As a close leaves it, and sealed at once.
+    #[cfg(test)]
+    pub(super) fn from_validated_candidate(
+        catalog: &MaterialCatalog,
+        state: MaterialCircuitState,
+    ) -> Result<Self, MaterialWorldError> {
+        let mut register = Self::from_candidate(catalog, state, RegisterSections::default())?;
+        register.seal(catalog, None)?;
+        Ok(register)
+    }
+
+    fn open(
+        catalog: &MaterialCatalog,
+        completed_tick: u64,
+        state: MaterialCircuitState,
+        sections: RegisterSections,
+    ) -> Self {
+        let RegisterSections {
+            company_portfolios,
+            organizer,
+            public_venue,
+            city_pd,
+            county_review,
+            pay_fight,
+            class_hours,
+        } = sections;
+        Self {
             completed_tick,
             state,
-            sections,
-            AssemblyEvidence {
-                resolver: None,
-                state_bytes: &state_bytes,
-            },
-        )
+            company_portfolios,
+            organizer,
+            public_venue,
+            city_pd,
+            county_review,
+            pay_fight,
+            class_hours,
+            class_hours_reference: None,
+            canonical_bytes: RegisterBytes::unwritten(),
+            catalog_digest: catalog.catalog_digest(),
+            digest: [0; 32],
+            open: true,
+        }
+    }
+
+    /// Check the state that the period leaves, whole, and write the register's bytes and its digest. A register that
+    /// is sealed already stays as it is.
+    fn seal(
+        &mut self,
+        catalog: &MaterialCatalog,
+        resolver: Option<&StableElementResolver>,
+    ) -> Result<(), MaterialWorldError> {
+        if !self.open {
+            return Ok(());
+        }
+        let state_bytes = babylon_material_circuit::admit_in_place(catalog, &mut self.state)?;
+        let sections = self.section_bytes(catalog, resolver)?;
+        self.close(&sections, &state_bytes)
     }
 
     fn build(
@@ -666,31 +713,6 @@ impl MaterialWorldRegister {
         )
     }
 
-    /// This register with other `sections` over the same material state. The state and its bytes were admitted
-    /// when this register was built, so neither is encoded nor decoded again.
-    fn with_sections(
-        &self,
-        catalog: &MaterialCatalog,
-        sections: RegisterSections,
-        resolver: Option<&StableElementResolver>,
-    ) -> Result<Self, MaterialWorldError> {
-        let mut frames = self
-            .canonical_bytes()
-            .get(REGISTER_DOMAIN.len() + 12..)
-            .ok_or(MaterialWorldError::Wire)?;
-        let state_bytes = take_organizer_section(&mut frames)?;
-        Self::assemble(
-            catalog,
-            self.completed_tick,
-            self.state.clone(),
-            sections,
-            AssemblyEvidence {
-                resolver,
-                state_bytes,
-            },
-        )
-    }
-
     fn assemble(
         catalog: &MaterialCatalog,
         completed_tick: u64,
@@ -698,81 +720,119 @@ impl MaterialWorldRegister {
         sections: RegisterSections,
         evidence: AssemblyEvidence<'_>,
     ) -> Result<Self, MaterialWorldError> {
-        let AssemblyEvidence {
-            resolver,
-            state_bytes,
-        } = evidence;
-        let RegisterSections {
-            company_portfolios,
-            organizer,
-            public_venue,
-            city_pd,
-            county_review,
-            pay_fight,
-            class_hours,
-        } = sections;
-        validate_city_pd_venue(
-            city_pd.as_ref(),
-            public_venue.as_ref(),
-            organizer.as_ref().map(|(config, _, _)| config),
-        )?;
-        let organizer_bytes = encode_bound_organizer(
-            catalog,
-            completed_tick,
-            &state,
-            organizer.as_ref(),
-            public_venue.as_ref(),
-        )?;
-        let city_pd_bytes =
-            city_pd::encode(city_pd.as_ref(), catalog, &state, completed_tick, resolver)?;
+        let mut register = Self::open(catalog, completed_tick, state, sections);
+        let sections = register.section_bytes(catalog, evidence.resolver)?;
+        register.close(&sections, evidence.state_bytes)?;
+        Ok(register)
+    }
+
+    /// What was written of this register no longer holds.
+    fn reopen(&mut self) {
+        self.open = true;
+        self.digest = [0; 32];
+        self.canonical_bytes = RegisterBytes::unwritten();
+    }
+
+    /// Check what stands beside the state, and write it.
+    fn section_bytes(
+        &self,
+        catalog: &MaterialCatalog,
+        resolver: Option<&StableElementResolver>,
+    ) -> Result<SectionBytes, MaterialWorldError> {
+        let completed_tick = self.completed_tick;
+        let bound = self.bound_bytes(catalog, resolver)?;
         if (catalog.company_portfolios.is_some() && completed_tick > 0)
-            != company_portfolios.is_some()
+            != self.company_portfolios.is_some()
         {
             return Err(MaterialWorldError::Wire);
         }
-        let company_bytes = company_portfolios
+        let companies = self
+            .company_portfolios
             .as_ref()
-            .map(|r| r.canonical_bytes(catalog, &state, completed_tick))
+            .map(|r| r.canonical_bytes(catalog, &self.state, completed_tick))
             .transpose()?;
-        let county_bytes = match &county_review {
+        let [county, pay_fight] = self.fight_bytes()?;
+        let class_hours = self
+            .class_hours
+            .as_ref()
+            .map(class_hours::encode)
+            .transpose()?;
+        Ok(SectionBytes {
+            bound,
+            trailing: [companies, county, pay_fight, class_hours],
+        })
+    }
+
+    /// The organizer's section and City PD's.
+    fn bound_bytes(
+        &self,
+        catalog: &MaterialCatalog,
+        resolver: Option<&StableElementResolver>,
+    ) -> Result<[Vec<u8>; 2], MaterialWorldError> {
+        validate_city_pd_venue(
+            self.city_pd.as_ref(),
+            self.public_venue.as_ref(),
+            self.organizer.as_ref().map(|(config, _, _)| config),
+        )?;
+        let organizer = encode_bound_organizer(
+            catalog,
+            self.completed_tick,
+            &self.state,
+            self.organizer.as_ref(),
+            self.public_venue.as_ref(),
+        )?;
+        let city_pd = city_pd::encode(
+            self.city_pd.as_ref(),
+            catalog,
+            &self.state,
+            self.completed_tick,
+            resolver,
+        )?;
+        Ok([organizer, city_pd])
+    }
+
+    /// The county's section and the pay fight's.
+    fn fight_bytes(&self) -> Result<[Option<Vec<u8>>; 2], MaterialWorldError> {
+        let county = match &self.county_review {
             Some(register) => {
-                county_review::validate_world(register, &state, completed_tick)?;
+                county_review::validate_world(register, &self.state, self.completed_tick)?;
                 Some(county_review::encode(register)?)
             }
             None => None,
         };
-        let pay_fight_bytes = pay_fight
+        let pay_fight = self
+            .pay_fight
             .as_ref()
-            .map(|register| pay_fight::encode(register, completed_tick))
+            .map(|register| pay_fight::encode(register, self.completed_tick))
             .transpose()?;
-        let class_hours_bytes = class_hours.as_ref().map(class_hours::encode).transpose()?;
+        Ok([county, pay_fight])
+    }
+
+    /// Write the register's bytes and its digest from those of its checked parts.
+    fn close(
+        &mut self,
+        sections: &SectionBytes,
+        state_bytes: &[u8],
+    ) -> Result<(), MaterialWorldError> {
+        let SectionBytes {
+            bound: [organizer, city_pd],
+            trailing: [companies, county, pay_fight, class_hours],
+        } = sections;
         let bytes = register_bytes(
-            completed_tick,
+            self.completed_tick,
             state_bytes,
-            &[&organizer_bytes, &city_pd_bytes],
+            &[organizer, city_pd],
             [
-                company_bytes.as_deref(),
-                county_bytes.as_deref(),
-                pay_fight_bytes.as_deref(),
-                class_hours_bytes.as_deref(),
+                companies.as_deref(),
+                county.as_deref(),
+                pay_fight.as_deref(),
+                class_hours.as_deref(),
             ],
         )?;
-        let digest = content_digest::sha256_of(&bytes);
-        Ok(Self {
-            completed_tick,
-            state,
-            company_portfolios,
-            organizer,
-            public_venue,
-            city_pd,
-            county_review,
-            pay_fight,
-            class_hours,
-            class_hours_reference: None,
-            canonical_bytes: SharedCanonicalBytes::from_vec(bytes),
-            catalog_digest: catalog.catalog_digest(),
-            digest,
-        })
+        self.digest = content_digest::sha256_of(&bytes);
+        self.canonical_bytes = RegisterBytes::of(SharedCanonicalBytes::from_vec(bytes));
+        self.open = false;
+        Ok(())
     }
 
     fn rebuild_binding(
@@ -811,7 +871,7 @@ impl MaterialWorldRegister {
         }
         // The private material state and frame were admitted under this exact
         // immutable catalog. Rebind components without admitting the core again.
-        let canonical_bytes = self.canonical_bytes;
+        let canonical_bytes = self.shared_canonical_bytes();
         let mut sections = canonical_bytes
             .as_slice()
             .get(REGISTER_DOMAIN.len() + 12..)
@@ -1096,15 +1156,34 @@ impl MaterialWorldRegister {
     }
     #[must_use]
     pub fn canonical_bytes(&self) -> &[u8] {
-        self.canonical_bytes.as_slice()
+        self.held_bytes().as_slice()
     }
     /// Share the immutable canonical allocation without cloning the state or bytes.
     #[must_use]
     pub fn shared_canonical_bytes(&self) -> SharedCanonicalBytes {
-        self.canonical_bytes.clone()
+        self.held_bytes().clone()
+    }
+    fn held_bytes(&self) -> &SharedCanonicalBytes {
+        debug_assert!(
+            !self.open,
+            "a period's register has bytes once it is sealed"
+        );
+        self.canonical_bytes.get(self.catalog_digest, &self.state)
+    }
+    /// Give back the register's bytes, once its period is stored from them. Playing on from the register reads none of
+    /// them, and whoever asks for them later gets them written again.
+    ///
+    /// # Errors
+    /// Refuses canonical bytes that do not walk.
+    pub fn let_go_of_canonical_bytes(&mut self) -> Result<(), MaterialWorldError> {
+        self.canonical_bytes.let_go(REGISTER_DOMAIN.len() + 12)
     }
     #[must_use]
     pub const fn digest(&self) -> [u8; 32] {
+        debug_assert!(
+            !self.open,
+            "a period's register has a digest once it is sealed"
+        );
         self.digest
     }
     /// Digest of the immutable catalog this register was admitted under.
@@ -1380,9 +1459,10 @@ impl MaterialWorldRegister {
             pay_fight,
             class_hours,
             class_hours_reference,
-            canonical_bytes,
+            canonical_bytes: RegisterBytes::of(canonical_bytes),
             catalog_digest: catalog.catalog_digest(),
             digest,
+            open: false,
         })
     }
 
@@ -1401,7 +1481,7 @@ impl MaterialWorldRegister {
         let transition = babylon_material_circuit::advance_material_circuit(catalog, &self.state)?;
         // No rule reads the classes on this route, so what they remember stands still.
         let class_hours = self.class_hours.clone();
-        self.prepare_transition(
+        let mut prepared = self.prepare_transition(
             catalog,
             transition,
             None,
@@ -1409,10 +1489,14 @@ impl MaterialWorldRegister {
             &StateForces::default(),
             None,
             class_hours,
-        )
+        )?;
+        // Nothing else writes to a period on this route.
+        prepared.register.seal(catalog, None)?;
+        Ok(prepared)
     }
 
-    /// Seal the result of the shared closed-period planner on this exact opening. `orders` are the orders the close
+    /// Take the result of the shared closed-period planner on this exact opening. The rest of the period writes to the
+    /// world it answers, and then seals it ([`PreparedMaterialWorld::seal`]). `orders` are the orders the close
     /// took (ADR323), whose member shares' dues the meeting reads each share's pay by. `class_hours` is the class
     /// layer's ledger after the close, present exactly where this opening carries one.
     #[allow(
@@ -1437,6 +1521,12 @@ impl MaterialWorldRegister {
         }
         let receipts = encode_material_receipts(catalog, self.state.period, &transition)?;
         let agency_attendance = transition.agency_attendance.clone();
+        let agency_visits = AgencyVisitRows::of(
+            self.state.period,
+            agency_paid_receipt::from_funding(&agency_attendance)?,
+            &transition.wage_accruals,
+            &transition.money_transfers,
+        );
         let organizer_facts = self
             .organizer_config()
             .map(|config| organizer_workplace_facts(config, catalog, &self.state, &transition))
@@ -1463,21 +1553,7 @@ impl MaterialWorldRegister {
             None if transition.collections.is_empty() => None,
             None => return Err(MaterialWorldError::Wire),
         };
-        let partner_reports = match self.organizer_config() {
-            Some(config) => super::organizer_reports::closed(
-                config.aid_bindings.iter().map(|binding| {
-                    (
-                        binding.partner.actor_id,
-                        FinalDemandPrincipalId::from_bytes(binding.recipient_principal_id),
-                        &binding.report_sharing,
-                    )
-                }),
-                &self.state,
-                self.state.period,
-                &transition,
-            )?,
-            None => Vec::new(),
-        };
+        let partner_reports = self.partner_reports(&transition)?;
         let county_labor_facts = self
             .county_review
             .as_ref()
@@ -1518,6 +1594,7 @@ impl MaterialWorldRegister {
             county_labor_facts,
             public_venue_opening: self.public_venue.clone(),
             agency_attendance,
+            agency_visits,
             venue_sources: venue_sources.to_vec(),
             organization_household_pay,
             forces: *forces,
@@ -1528,6 +1605,28 @@ impl MaterialWorldRegister {
             pay_steps: Vec::new(),
             workplaces: WorkplaceChanges::default(),
         })
+    }
+
+    /// What the organizer's partners report of the close, as their agreements let them.
+    fn partner_reports(
+        &self,
+        transition: &MaterialCircuitTransition,
+    ) -> Result<Vec<(u64, OrganizerPartnerFacts)>, MaterialWorldError> {
+        let Some(config) = self.organizer_config() else {
+            return Ok(Vec::new());
+        };
+        super::organizer_reports::closed(
+            config.aid_bindings.iter().map(|binding| {
+                (
+                    binding.partner.actor_id,
+                    FinalDemandPrincipalId::from_bytes(binding.recipient_principal_id),
+                    &binding.report_sharing,
+                )
+            }),
+            &self.state,
+            self.state.period,
+            transition,
+        )
     }
 
     /// The sections the close itself carries to the successor: the company decisions it observed, the pay
@@ -1724,6 +1823,8 @@ pub struct PreparedMaterialWorld {
     county_labor_facts: Option<CountyLaborFacts>,
     public_venue_opening: Option<PublicVenueHistory>,
     agency_attendance: Vec<AgencyObservationFundingReceipt>,
+    /// The rows of [`Self::receipt_bytes`] that speak of the agency's visits.
+    agency_visits: AgencyVisitRows,
     venue_sources: Vec<AdmittedPublicVenueSource>,
     /// The wages each household's members accrued in the period, where the organizer keeps an organization
     /// book; a membership decision weighs them against dues (PER-401).
@@ -1800,17 +1901,6 @@ impl PreparedMaterialWorld {
     }
     /// Every optional section of the candidate register. A writer changes the one it owns and
     /// keeps the rest, so no writer can drop another's section.
-    fn sections(&self) -> RegisterSections {
-        RegisterSections {
-            company_portfolios: self.register.company_portfolios.clone(),
-            organizer: self.register.organizer.clone(),
-            public_venue: self.register.public_venue.clone(),
-            city_pd: self.register.city_pd.clone(),
-            county_review: self.register.county_review.clone(),
-            pay_fight: self.register.pay_fight.clone(),
-            class_hours: self.register.class_hours.clone(),
-        }
-    }
     pub(crate) fn organizer_collection_fact(&self) -> Option<&OrganizerCollectionFact> {
         self.organizer_collection_fact.as_ref()
     }
@@ -2026,10 +2116,9 @@ impl PreparedMaterialWorld {
             self.register.completed_tick,
             &self.register.state,
         )?;
-        let mut state = self.register.state.clone();
         babylon_material_circuit::consume_household_contributions(
             catalog,
-            &mut state,
+            &mut self.register.state,
             self.register.completed_tick,
             &uses,
         )?;
@@ -2042,7 +2131,7 @@ impl PreparedMaterialWorld {
                 .chain(super::organizer_reports::completed_time(
                     &config,
                     self.register.completed_tick,
-                    &state,
+                    &self.register.state,
                 )?)
         {
             babylon_practice_contract::record_partner_report(
@@ -2054,23 +2143,60 @@ impl PreparedMaterialWorld {
             )
             .map_err(MaterialWorldError::Organizer)?;
         }
-        self.register = MaterialWorldRegister::build(
-            catalog,
-            self.register.completed_tick,
-            state,
-            RegisterSections {
-                organizer: Some((config, organizer, journal)),
-                public_venue: self
-                    .register
-                    .public_venue
-                    .clone()
-                    .or_else(|| self.public_venue_opening.clone()),
-                ..self.sections()
-            },
-            Some(resolver),
-        )?;
-        Ok(())
+        self.bind_organizer(catalog, (config, organizer, journal), resolver)
     }
+
+    /// The organizer's section as the period leaves it, with the public desk that stood as the period opened where the
+    /// close left none.
+    fn bind_organizer(
+        &mut self,
+        catalog: &MaterialCatalog,
+        organizer: (OrganizerConfig, OrganizerState, OrganizerPeriodJournal),
+        resolver: &StableElementResolver,
+    ) -> Result<(), MaterialWorldError> {
+        self.register.organizer = Some(organizer);
+        if self.register.public_venue.is_none() {
+            self.register
+                .public_venue
+                .clone_from(&self.public_venue_opening);
+        }
+        self.changed(catalog, resolver)
+    }
+
+    /// Refuse sections that don't fit the state the period has written so far: those that the period writes after its
+    /// close. The company decisions and the class layer's ledger come from the close and wait for [`Self::seal`]. A
+    /// register that was sealed is open again.
+    fn changed(
+        &mut self,
+        catalog: &MaterialCatalog,
+        resolver: &StableElementResolver,
+    ) -> Result<(), MaterialWorldError> {
+        self.register.reopen();
+        self.register.bound_bytes(catalog, Some(resolver))?;
+        self.register.fight_bytes().map(drop)
+    }
+
+    /// The register as the period leaves it now.
+    #[cfg(test)]
+    pub(super) fn sealed(
+        &mut self,
+        catalog: &MaterialCatalog,
+        resolver: &StableElementResolver,
+    ) -> &MaterialWorldRegister {
+        self.seal(catalog, resolver)
+            .expect("the period's world is whole");
+        &self.register
+    }
+
+    /// Check the period's whole state and write its register, once nothing in the period changes it any more.
+    pub(crate) fn seal(
+        &mut self,
+        catalog: &MaterialCatalog,
+        resolver: &StableElementResolver,
+    ) -> Result<(), MaterialWorldError> {
+        self.register.seal(catalog, Some(resolver))
+    }
+
     #[must_use]
     pub fn organizer_workplace_facts(&self) -> Option<&OrganizerWorkplaceFacts> {
         self.organizer_facts.as_ref()
@@ -2165,8 +2291,7 @@ impl PreparedMaterialWorld {
             &asks,
         )?;
         let next = self.with_county_floor(next)?;
-        let mut sections = self.sections();
-        if let Some((config, state, _)) = &mut sections.organizer {
+        if let Some((config, state, _)) = &mut self.register.organizer {
             outcomes.called_period = state
                 .strike_call
                 .filter(|_| config.strike.is_some())
@@ -2188,10 +2313,8 @@ impl PreparedMaterialWorld {
                 book.whole_member_workplaces = places;
             }
         }
-        sections.pay_fight = Some(next);
-        self.register = self
-            .register
-            .with_sections(catalog, sections, Some(resolver))?;
+        self.register.pay_fight = Some(next);
+        self.changed(catalog, resolver)?;
         self.pay_fight_receipts = None;
         Ok(outcomes)
     }
@@ -2208,20 +2331,7 @@ impl PreparedMaterialWorld {
         state.street.clone_from(&self.street);
         state.lender.clone_from(&self.lender);
         state.without_homes = self.without_homes;
-        self.register = self.register.with_sections(
-            catalog,
-            RegisterSections {
-                organizer: Some((config, state, journal)),
-                public_venue: self
-                    .register
-                    .public_venue
-                    .clone()
-                    .or_else(|| self.public_venue_opening.clone()),
-                ..self.sections()
-            },
-            Some(resolver),
-        )?;
-        Ok(())
+        self.bind_organizer(catalog, (config, state, journal), resolver)
     }
     pub(crate) fn city_pd_opening(&self) -> Option<&CityPdRegister> {
         self.city_pd_opening.as_ref()
@@ -2258,12 +2368,12 @@ impl PreparedMaterialWorld {
             .config()
             .clone();
         let period = self.register.completed_tick;
-        let mut state = self.register.state.clone();
+        let state = &mut self.register.state;
         let mut uses = Vec::new();
         if let Some(held) = session {
             county_review::write_support_lines(
                 &config,
-                &mut state,
+                state,
                 &held.record.lines,
                 &held.record.collective_lines,
             )?;
@@ -2273,7 +2383,7 @@ impl PreparedMaterialWorld {
         uses.extend(super::county_government::vote_uses(&config, period, votes)?);
         if !uses.is_empty() {
             babylon_material_circuit::consume_household_contributions(
-                catalog, &mut state, period, &uses,
+                catalog, state, period, &uses,
             )?;
         }
         let account = PublicAccountId::from_bytes(config.public_account_id);
@@ -2285,33 +2395,26 @@ impl PreparedMaterialWorld {
         if let Some(floor) =
             county_law::floor_in_force(next.government.as_ref(), config.county, opens)?
         {
-            let lifts = county_law::floor_lifts(account, floor, &state)?;
+            let lifts = county_law::floor_lifts(account, floor, state)?;
             if !lifts.is_empty() && self.register.pay_fight.is_none() {
                 return Err(CountyReviewRegisterError::PayFloorWithoutOrders.into());
             }
-            county_law::raise_grants(account, &lifts, &mut state)?;
+            county_law::raise_grants(account, &lifts, state)?;
         }
-        county_review::hold_cap_to_lines(&config, catalog, &mut state)?;
+        county_review::hold_cap_to_lines(&config, catalog, state)?;
         // The county's choice of order when short (ADR362 R6): its session runs after City PD's turn, so it
         // reads the threat City PD documented in the period that closed. A row of the county's law in force at
         // the next opening sets the order in its place, and the county's own rule is not called (design D.6).
-        let threat = self
-            .register
-            .city_pd()
-            .map(|pd| PerceivedThreat::from_city_pd(&pd.state.cases, pd.known_members(), period));
+        let threat =
+            self.register.city_pd.as_ref().map(|pd| {
+                PerceivedThreat::from_city_pd(&pd.state.cases, pd.known_members(), period)
+            });
         let ordered = county_law::order_in_force(next.government.as_ref(), opens)?;
-        county_law::hold_debt_order(account, ordered, threat, &mut state)?;
-        self.register = MaterialWorldRegister::build(
-            catalog,
-            period,
-            state,
-            RegisterSections {
-                county_review: Some(CountyReviewRegister::try_new(config, next)?),
-                ..self.sections()
-            },
-            Some(resolver),
-        )?;
-        Ok(())
+        county_law::hold_debt_order(account, ordered, threat, state)?;
+        // The county's lines stand in the state's own order for whoever reads it next. The seal checks them.
+        babylon_material_circuit::sort_circuit_state(state);
+        self.register.county_review = Some(CountyReviewRegister::try_new(config, next)?);
+        self.changed(catalog, resolver)
     }
     /// The weighed section with the county pay floor's rate orders for the next opening (ADR364, design D.2):
     /// the floor in force then lifts the rows the county's step raised the grants of, from the same closed
@@ -2347,18 +2450,14 @@ impl PreparedMaterialWorld {
         venue: PublicVenueHistory,
         resolver: &StableElementResolver,
     ) -> Result<(), MaterialWorldError> {
-        self.register = self.register.with_sections(
-            catalog,
-            RegisterSections {
-                public_venue: Some(venue),
-                ..self.sections()
-            },
-            Some(resolver),
-        )?;
-        Ok(())
+        self.register.public_venue = Some(venue);
+        self.changed(catalog, resolver)
     }
     pub(crate) fn agency_attendance(&self) -> &[AgencyObservationFundingReceipt] {
         &self.agency_attendance
+    }
+    pub(crate) fn agency_visits(&self) -> &AgencyVisitRows {
+        &self.agency_visits
     }
     pub(crate) fn venue_sources(&self) -> &[AdmittedPublicVenueSource] {
         &self.venue_sources
@@ -2372,15 +2471,8 @@ impl PreparedMaterialWorld {
         city_pd: CityPdRegister,
         resolver: &StableElementResolver,
     ) -> Result<(), MaterialWorldError> {
-        self.register = self.register.with_sections(
-            catalog,
-            RegisterSections {
-                city_pd: Some(city_pd),
-                ..self.sections()
-            },
-            Some(resolver),
-        )?;
-        Ok(())
+        self.register.city_pd = Some(city_pd);
+        self.changed(catalog, resolver)
     }
     #[must_use]
     pub const fn prior_digest(&self) -> [u8; 32] {
@@ -2390,9 +2482,16 @@ impl PreparedMaterialWorld {
     pub const fn register(&self) -> &MaterialWorldRegister {
         &self.register
     }
+    /// The period's encoded receipts; empty once they are let go of.
     #[must_use]
     pub fn receipt_bytes(&self) -> &[u8] {
         &self.receipt_bytes
+    }
+    pub(crate) fn let_go_of_receipt_bytes(&mut self) {
+        self.receipt_bytes = Vec::new();
+    }
+    pub(crate) fn let_go_of_register_bytes(&mut self) -> Result<(), MaterialWorldError> {
+        self.register.let_go_of_canonical_bytes()
     }
     #[must_use]
     pub(crate) fn into_parts(self) -> (MaterialWorldRegister, Vec<AdmittedPublicVenueSource>) {

@@ -111,6 +111,7 @@ pub use receipt_format::MaterialReceiptFormat;
 mod engagement;
 pub use engagement::EngagementOffer;
 mod register;
+mod register_bytes;
 
 pub use adjustment_receipt::{PlaceMoves, ADJUSTMENT_BYTES, MAX_ADJUSTMENTS_PER_PERIOD};
 pub use agency_paid_receipt::AgencyPaidReceipt;

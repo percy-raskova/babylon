@@ -47,7 +47,9 @@ pub use flow_model::{
     PeriodWindow,
 };
 pub(crate) use founding::JournalFounding;
-pub(crate) use handover::{ClosedRecords, GameRecords, RecordsCarry};
+#[cfg(test)]
+pub(crate) use handover::RecordsCarry;
+pub(crate) use handover::{ClosedPeriodWorld, GameRecords};
 pub(crate) use labor_facts::LaborFacts;
 pub use labor_flows::{
     CountyLaborCarry, LaborAmount, LaborCarryAmount, LaborDirections, LaborFlowPage, LaborFlowRow,
@@ -66,5 +68,5 @@ pub use share_prices::{
     ShareMarketReading, ShareMoved, ShareQuote, ShareReason, Walkout,
 };
 pub use statement_read::PublishedSitePeriod;
-pub(crate) use storage::VIEWS;
+pub(crate) use storage::{newest_recorded, VIEWS};
 pub use storage::{prune_money_journal_detail, MoneyJournalWriter};

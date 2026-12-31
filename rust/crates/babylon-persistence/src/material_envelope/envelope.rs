@@ -63,17 +63,17 @@ impl CommittedMaterialTickEnvelope {
         receipts: &[u8],
         history_checkpoint: Option<[u8; 32]>,
     ) -> Result<Self, RustPersistenceRuntimeError> {
-        let (components, capacity) =
-            prepare_components(identity, families, register, receipts, history_checkpoint)?;
-        let bytes = encode_into(
-            BoundedSink::new(Vec::with_capacity(capacity), capacity),
+        let (components, capacity) = prepare_components(identity, families, register, receipts)?;
+        let mut sink = BoundedSink::new(Vec::with_capacity(capacity), capacity);
+        encode_families(
+            &mut sink,
             campaign,
             identity,
             &components,
             register,
             receipts,
-            history_checkpoint,
         )?;
+        let (bytes, _) = close(sink, history_checkpoint)?;
         let digest = content_digest::sha256_of(&bytes);
         Ok(Self { bytes, digest })
     }
@@ -98,31 +98,32 @@ pub(crate) struct CommittedMaterialTickAttestation {
 impl CommittedMaterialTickAttestation {
     /// Frame six typed component families followed by register and material receipt families, and hash them as they
     /// are framed. The envelope of the whole country is hundreds of megabytes, so nobody holds it in one piece.
+    /// `history_checkpoint` is asked once the other families are hashed: the digest it answers closes the envelope as
+    /// family 9.
     /// # Errors
     /// Refuses component ordering/shape, aggregate bounds, hash mismatch and allocation failure.
-    /// A present `history_checkpoint` digest closes the envelope as family 9.
     pub(crate) fn of(
         campaign: CampaignId,
         identity: &IdentifiedMaterialTick,
         families: CommittedTickRowFamilies,
         register: &[u8],
         receipts: &[u8],
-        history_checkpoint: Option<[u8; 32]>,
+        history_checkpoint: impl FnOnce() -> Option<[u8; 32]>,
     ) -> Result<Self, RustPersistenceRuntimeError> {
-        let (components, capacity) =
-            prepare_components(identity, families, register, receipts, history_checkpoint)?;
-        let digest = encode_into(
-            BoundedSink::new(BufferedDigest::new()?, capacity),
+        let (components, capacity) = prepare_components(identity, families, register, receipts)?;
+        let mut sink = BoundedSink::new(BufferedDigest::new()?, capacity);
+        encode_families(
+            &mut sink,
             campaign,
             identity,
             &components,
             register,
             receipts,
-            history_checkpoint,
         )?;
+        let (digest, encoded_bytes) = close(sink, history_checkpoint())?;
         Ok(Self {
             digest,
-            encoded_bytes: capacity,
+            encoded_bytes,
         })
     }
 
@@ -137,12 +138,12 @@ impl CommittedMaterialTickAttestation {
     }
 }
 
+/// The six component families, and how many bytes the envelope takes without a history checkpoint.
 pub(crate) fn prepare_components(
     identity: &IdentifiedMaterialTick,
     families: CommittedTickRowFamilies,
     register: &[u8],
     receipts: &[u8],
-    history_checkpoint: Option<[u8; 32]>,
 ) -> Result<([CommittedTickRowBatch; 6], usize), RustPersistenceRuntimeError> {
     material_component_lengths(register.len(), receipts.len())?;
     if content_digest::sha256_of(receipts) != identity.receipt_digest() {
@@ -159,13 +160,6 @@ pub(crate) fn prepare_components(
         .checked_add(body_bytes)
         .and_then(|bytes| bytes.checked_add(register.len()))
         .and_then(|bytes| bytes.checked_add(receipts.len()))
-        .and_then(|bytes| {
-            bytes.checked_add(if history_checkpoint.is_some() {
-                HISTORY_CHECKPOINT_FRAMING_BYTES
-            } else {
-                0
-            })
-        })
         .ok_or(RustPersistenceRuntimeError::CampaignConflict)?;
     if capacity > MAX_COMMITTED_MATERIAL_TICK_BYTES {
         return Err(RustPersistenceRuntimeError::CampaignConflict);
@@ -175,15 +169,14 @@ pub(crate) fn prepare_components(
 
 /// Both consumers receive exactly the same ordered chunks. The digest consumer
 /// updates one SHA state over their concatenation; it does not combine hashes.
-pub(crate) fn encode_into<S: ByteSink>(
-    mut sink: BoundedSink<S>,
+pub(crate) fn encode_families<S: ByteSink>(
+    sink: &mut BoundedSink<S>,
     campaign: CampaignId,
     identity: &IdentifiedMaterialTick,
     components: &[CommittedTickRowBatch; 6],
     register: &[u8],
     receipts: &[u8],
-    history_checkpoint: Option<[u8; 32]>,
-) -> Result<S::Output, RustPersistenceRuntimeError> {
+) -> Result<(), RustPersistenceRuntimeError> {
     sink.append(DOMAIN)?;
     sink.append(&4_u32.to_be_bytes())?;
     sink.append(campaign.canonical_bytes())?;
@@ -193,22 +186,32 @@ pub(crate) fn encode_into<S: ByteSink>(
         let tag =
             u8::try_from(index + 1).map_err(|_| RustPersistenceRuntimeError::CampaignConflict)?;
         sink.append(&[tag])?;
-        append_u64(&mut sink, batch.rows().len())?;
+        append_u64(sink, batch.rows().len())?;
         for row in batch.rows() {
-            append_row(&mut sink, row.key(), row.payload())?;
+            append_row(sink, row.key(), row.payload())?;
         }
     }
     for (tag, payload) in [(7, register), (8, receipts)] {
         sink.append(&[tag])?;
         sink.append(&1_u64.to_be_bytes())?;
-        append_row(&mut sink, &[], payload)?;
+        append_row(sink, &[], payload)?;
     }
+    Ok(())
+}
+
+/// Close the envelope, with the history checkpoint's digest where the period has one. Answers how long it is too.
+fn close<S: ByteSink>(
+    mut sink: BoundedSink<S>,
+    history_checkpoint: Option<[u8; 32]>,
+) -> Result<(S::Output, usize), RustPersistenceRuntimeError> {
     if let Some(digest) = history_checkpoint {
+        sink.extend(HISTORY_CHECKPOINT_FRAMING_BYTES)?;
         sink.append(&[HISTORY_CHECKPOINT_TAG])?;
         sink.append(&1_u64.to_be_bytes())?;
         append_row(&mut sink, &[], &digest)?;
     }
-    sink.finish()
+    let encoded_bytes = sink.expected;
+    Ok((sink.finish()?, encoded_bytes))
 }
 
 pub(crate) fn append_u64<S: ByteSink>(
@@ -271,6 +274,15 @@ impl<S: ByteSink> BoundedSink<S> {
             written: 0,
             failed: false,
         }
+    }
+    /// Admit `bytes` more, as far as an envelope may be long.
+    fn extend(&mut self, bytes: usize) -> Result<(), RustPersistenceRuntimeError> {
+        self.expected = self
+            .expected
+            .checked_add(bytes)
+            .filter(|&total| total <= MAX_COMMITTED_MATERIAL_TICK_BYTES)
+            .ok_or(RustPersistenceRuntimeError::CampaignConflict)?;
+        Ok(())
     }
     pub(super) fn append(&mut self, bytes: &[u8]) -> Result<(), RustPersistenceRuntimeError> {
         if self.failed {

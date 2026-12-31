@@ -4,17 +4,16 @@ use super::metadata::Metadata;
 use super::ProductionProjectionError;
 
 use crate::production_observation::{
-    self, ProductionDeliveryEvidence, ProductionDeliveryStage, ProductionEvent,
+    self, Names, ProductionDeliveryEvidence, ProductionDeliveryStage, ProductionEvent, SharedText,
 };
 
 use crate::michigan_economy;
-use babylon_material_circuit::{OrderId, SupplierRoute, SupplierTransport};
+use babylon_material_circuit::{OrderId, SiteId, SupplierRoute, SupplierTransport};
 use babylon_tick::material_world::MaterialTickReceipts;
 use std::panic;
 use std::result::Result as StdResult;
 use std::thread;
 type Result<T> = StdResult<T, ProductionProjectionError>;
-type Emit<'a> = dyn FnMut(&str, Vec<String>, String, Option<ProductionDeliveryEvidence>) + 'a;
 
 fn order_route<'a>(
     metadata: &Metadata<'a>,
@@ -44,7 +43,7 @@ pub(super) fn project_events(
     digest: [u8; 32],
 ) -> Result<Vec<ProductionEvent>> {
     let told = Told {
-        receipt_digest: michigan_economy::digest_hex(&digest),
+        receipt_digest: michigan_economy::digest_hex(&digest).into(),
         period: receipts.resolve_tick,
     };
     let (sent, received) = thread::scope(|scope| {
@@ -66,7 +65,7 @@ pub(super) fn project_events(
 
 /// What every event of a period says of it.
 struct Told {
-    receipt_digest: String,
+    receipt_digest: SharedText,
     period: u64,
 }
 
@@ -74,21 +73,45 @@ impl Told {
     /// The events that `emit_all` tells, not numbered yet.
     fn by(
         &self,
-        emit_all: impl FnOnce(&mut Emit<'_>) -> Result<()>,
+        emit_all: impl FnOnce(&mut Telling<'_>) -> Result<()>,
     ) -> Result<Vec<ProductionEvent>> {
-        let mut events = Vec::new();
-        emit_all(&mut |kind, subjects, description, delivery_evidence| {
-            events.push(ProductionEvent {
-                id: String::new(),
-                period: self.period,
-                subject_site_ids: subjects,
-                kind: kind.to_owned(),
-                description,
-                receipt_digest: self.receipt_digest.clone(),
-                delivery_evidence,
-            });
-        })?;
-        Ok(events)
+        let mut telling = Telling {
+            told: self,
+            names: Names::default(),
+            events: Vec::new(),
+        };
+        emit_all(&mut telling)?;
+        Ok(telling.events)
+    }
+}
+
+/// Events as they are told, which share the names of what they are about.
+struct Telling<'a> {
+    told: &'a Told,
+    names: Names,
+    events: Vec<ProductionEvent>,
+}
+
+impl Telling<'_> {
+    fn tell(
+        &mut self,
+        kind: &str,
+        subjects: &[SiteId],
+        description: String,
+        delivery_evidence: Option<ProductionDeliveryEvidence>,
+    ) {
+        self.events.push(ProductionEvent {
+            id: String::new(),
+            period: self.told.period,
+            subject_site_ids: subjects
+                .iter()
+                .map(|site| self.names.id(site.as_bytes()))
+                .collect(),
+            kind: self.names.text(kind),
+            description,
+            receipt_digest: self.told.receipt_digest.clone(),
+            delivery_evidence,
+        });
     }
 }
 
@@ -97,7 +120,7 @@ fn emit_sent(
     metadata: &Metadata<'_>,
     history: &OrderHistory,
     receipts: &MaterialTickReceipts,
-    emit: &mut Emit<'_>,
+    emit: &mut Telling<'_>,
 ) -> Result<()> {
     emit_production_events(metadata, receipts, emit)?;
     for dispatch in &receipts.dispatches {
@@ -123,7 +146,7 @@ fn emit_received(
     metadata: &Metadata<'_>,
     history: &OrderHistory,
     receipts: &MaterialTickReceipts,
-    emit: &mut Emit<'_>,
+    emit: &mut Telling<'_>,
 ) -> Result<()> {
     for loss in &receipts.losses {
         emit_route_event(
@@ -187,7 +210,7 @@ fn emit_received(
 fn emit_production_events(
     metadata: &Metadata<'_>,
     receipts: &MaterialTickReceipts,
-    emit: &mut Emit<'_>,
+    emit: &mut Telling<'_>,
 ) -> Result<()> {
     for production in &receipts.production {
         let (site, _, recipe) = metadata
@@ -202,9 +225,9 @@ fn emit_production_events(
             .produced_batches
             .checked_mul(recipe.output.quantity)
             .ok_or(ProductionProjectionError::Arithmetic)?;
-        emit(
+        emit.tell(
             "production",
-            vec![michigan_economy::digest_hex(&site.site_id.as_bytes())],
+            &[site.site_id],
             format!(
                 "{}: {} of {} planned batches made. {}: {}.",
                 site.label,
@@ -223,7 +246,7 @@ fn emit_local_trade_events(
     metadata: &Metadata<'_>,
     history: &OrderHistory,
     receipts: &MaterialTickReceipts,
-    emit: &mut Emit<'_>,
+    emit: &mut Telling<'_>,
 ) -> Result<()> {
     for transfer in &receipts.local_transfers {
         let route = order_route(metadata, history, transfer.order_id)?;
@@ -273,7 +296,7 @@ fn emit_local_trade_events(
         ) {
             return Err(ProductionProjectionError::State);
         }
-        emit("end-buyer fulfillment", vec![michigan_economy::digest_hex(&retailer.site_id.as_bytes())], format!(
+        emit.tell("end-buyer fulfillment", &[retailer.site_id], format!(
             "{}: {} {} {} delivered to local end buyers; consumption and payment have separate receipts.",
             retailer.label, fulfillment.quantity, good.unit_label, good.label,
         ), None);
@@ -288,36 +311,35 @@ fn emit_route_event(
     quantity: u64,
     arrival: Option<u64>,
     stage: Option<ProductionDeliveryStage>,
-    emit: &mut Emit<'_>,
+    emit: &mut Telling<'_>,
 ) -> Result<()> {
     let supplier = metadata.site(route.supplier_site_id)?;
     let buyer = metadata.site(route.buyer_site_id)?;
     let good = metadata.good(route.good_id, route.unit_id)?;
     let suffix = arrival.map_or_else(String::new, |period| format!(" Arrival period {period}."));
-    emit(
+    let names = &mut emit.names;
+    let evidence = stage.map(|stage| ProductionDeliveryEvidence {
+        supplier_relation_id: names.id(super::routes::relation_digest((
+            route.buyer_site_id,
+            route.supplier_site_id,
+            route.good_id,
+            route.unit_id,
+        ))),
+        stage,
+        order_id: names.id(order_id.as_bytes()),
+        route_id: names.id(route.route_id.as_bytes()),
+        good_id: names.id(good.good_id.as_bytes()),
+        unit_id: names.id(good.unit_id.as_bytes()),
+        quantity,
+    });
+    emit.tell(
         kind,
-        vec![
-            michigan_economy::digest_hex(&supplier.site_id.as_bytes()),
-            michigan_economy::digest_hex(&buyer.site_id.as_bytes()),
-        ],
+        &[supplier.site_id, buyer.site_id],
         format!(
             "{} -> {}: {quantity} {} {} {kind}.{suffix}",
             supplier.label, buyer.label, good.unit_label, good.label
         ),
-        stage.map(|stage| ProductionDeliveryEvidence {
-            supplier_relation_id: super::routes::relation_id((
-                route.buyer_site_id,
-                route.supplier_site_id,
-                route.good_id,
-                route.unit_id,
-            )),
-            stage,
-            order_id: michigan_economy::digest_hex(&order_id.as_bytes()),
-            route_id: michigan_economy::digest_hex(&route.route_id.as_bytes()),
-            good_id: michigan_economy::digest_hex(&good.good_id.as_bytes()),
-            unit_id: michigan_economy::digest_hex(&good.unit_id.as_bytes()),
-            quantity,
-        }),
+        evidence,
     );
     Ok(())
 }

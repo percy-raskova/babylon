@@ -14,6 +14,8 @@ use std::fmt::Write;
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Result as IoResult, Write as IoWrite};
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Sender};
+use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use babylon_decision::{
@@ -27,6 +29,7 @@ use babylon_practice_contract::{
     CityPdActMass, CityPdCase, CityPdCaseStatus, CityPdDecision, CityPdRecordedOdds,
 };
 use babylon_tick::material_world::{CityPdRegister, MaterialWorldRegister};
+use babylon_tick::shared::Shared;
 use serde_json::{json, Error as JsonError, Value};
 use sha2::{Digest, Sha256};
 
@@ -238,6 +241,83 @@ impl DecisionHost {
                 self.lane.report(&failed(&status, &error));
                 None
             }
+        }
+    }
+}
+
+/// What the thread that asks ahead waits for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MayAsk {
+    /// The full view of the closed period stands, so there is room for the model's memory.
+    Now,
+    /// The game ends, and nobody waits for an answer.
+    Never,
+}
+
+/// City PD's question for the next period, put while the player reads the one that closed. It asks only what the
+/// closed period's register says, which the player's orders don't change, so the answer is the one that the next
+/// period's start would get.
+pub(super) struct AskedAhead {
+    /// `None` once the answer is taken.
+    asking: Option<JoinHandle<(DecisionHost, Option<CityPdRecordedOdds>)>>,
+    may_ask: Sender<MayAsk>,
+    settings: DecisionSettings,
+    source_period: u64,
+}
+
+impl AskedAhead {
+    /// Have `host` ask after `register`'s close, once [`Self::may_ask`] is told.
+    pub(super) fn after(host: DecisionHost, register: Shared<MaterialWorldRegister>) -> Self {
+        let settings = DecisionSettings::load();
+        let source_period = register.completed_tick();
+        let (may_ask, told) = mpsc::channel();
+        let asked_under = settings.clone();
+        let asking = thread::spawn(move || {
+            let mut host = host;
+            let odds = (told.recv() == Ok(MayAsk::Now))
+                .then(|| host.city_pd_odds_under(asked_under, &register))
+                .flatten();
+            (host, odds)
+        });
+        Self {
+            asking: Some(asking),
+            may_ask,
+            settings,
+            source_period,
+        }
+    }
+
+    /// Who tells the thread that it may ask.
+    pub(super) fn may_ask(&self) -> Sender<MayAsk> {
+        self.may_ask.clone()
+    }
+
+    /// The host, and City PD's odds for the period after `register`'s close. Settings that the player has changed
+    /// since, or another period than the one asked after, are asked now. A thread that panicked takes its host with
+    /// it, and City PD keeps its rotation.
+    pub(super) fn answer(
+        mut self,
+        register: &MaterialWorldRegister,
+    ) -> (Option<DecisionHost>, Option<CityPdRecordedOdds>) {
+        let Some(Ok((mut host, odds))) = self.asking.take().map(JoinHandle::join) else {
+            return (None, None);
+        };
+        let settings = DecisionSettings::load();
+        if settings == self.settings && register.completed_tick() == self.source_period {
+            return (Some(host), odds);
+        }
+        let odds = host.city_pd_odds_under(settings, register);
+        (Some(host), odds)
+    }
+}
+
+impl Drop for AskedAhead {
+    /// The game that ends asks nothing more, and leaves no model behind.
+    fn drop(&mut self) {
+        if let Some(asking) = self.asking.take() {
+            // A thread that has asked already needs no word.
+            let _ = self.may_ask.send(MayAsk::Never);
+            let _ = asking.join();
         }
     }
 }

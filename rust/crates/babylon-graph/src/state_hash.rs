@@ -147,6 +147,7 @@
 //! no rounding, no locale.
 
 use crate::allocator_state::AllocatorState;
+use crate::shape_mark::ShapeMark;
 use crate::substrate::{GraphError, HyperedgeId, NodeId};
 use babylon_kernel::content_digest;
 use babylon_kernel::currency::Currency;
@@ -516,6 +517,11 @@ impl StateEncoder {
 /// exists to surface. A required method makes every implementor answer the
 /// question out loud, at compile time.
 pub trait CanonicalState: AllocatorState {
+    /// The mark of this graph's shape, where the store keeps one: a store that does draws a new mark before every change
+    /// to its nodes, edges, hyperedges or members.
+    fn shape_mark(&self) -> Option<ShapeMark> {
+        None
+    }
     /// Every node, in any order — [`Self::encode_state`] sorts.
     fn all_nodes(&self) -> Vec<(NodeId, String)>;
     /// Every attribute row, in any order.

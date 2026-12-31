@@ -5,9 +5,14 @@ mod freight_orders;
 
 mod physical_routes;
 
+mod shared_text;
+
 pub(crate) use freight_orders::FreightOrderRegistry;
 
 pub use freight_orders::{freight_order_identity, FreightOrderError, FreightOrderIndex};
+
+pub use shared_text::SharedText;
+pub(crate) use shared_text::{reading_shared, Names};
 
 pub use physical_routes::{PhysicalRouteError, PhysicalRouteIndex};
 

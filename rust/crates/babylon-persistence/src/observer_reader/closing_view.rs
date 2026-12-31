@@ -1,7 +1,8 @@
-//! The running game makes the full view of each period it closes (ADR399). The turn works the view out from the world
-//! it holds in memory, beside its own preparation, and writes the file while the period is stored. Readers find the
-//! view once the period is committed. What reads the save itself (the publisher, and a client without a saved view)
-//! proves the same view from the stored bytes.
+//! The running game makes the full view of each period it closes (ADR399). Once the period is committed, a thread of its
+//! own works the view out from the worlds that the game holds in memory, and writes the file, while the player reads
+//! and plans. The game says that it makes the view before the period is committed, so a reader that finds the period
+//! waits for the view. The next period starts once the view stands. What reads the save itself (the publisher, and a
+//! client without a saved view) proves the same view from the stored bytes.
 
 use super::company_decision::CompanyFounding;
 use super::counties;
@@ -27,11 +28,11 @@ use crate::production_projection::{
     self, context, staffing, CompletedPeriod, ProductionProjectionError,
 };
 use crate::stored_tick::StoredEvent;
-use babylon_graph::hypergraph_store::HypergraphStore;
-use babylon_tick::material_replay::{MaterialReplaySession, PreparedMaterialTick};
+use babylon_graph::stable_state::StableGraphState;
+use babylon_tick::material_replay::CommittedPeriod;
 use babylon_tick::material_world::{MaterialTickReceipts, MaterialWorldRegister};
+use babylon_tick::shared::Shared;
 use std::result::Result as StdResult;
-use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::{self, JoinHandle};
 
 type Result<T> = StdResult<T, ObserverEconomyError>;
@@ -60,7 +61,7 @@ impl ViewFounding {
         let companies = saved_readings::companies_at_opening(&capture, opening.state())?;
         let accounts = FoundingAccounts::of_parts(&capture, opening)
             .map_err(ObserverEconomyError::EconomicFlow)?;
-        capture.let_go_of_bytes();
+        capture.keep_for_readers();
         Ok(Some(Self {
             capture,
             accounts,
@@ -70,20 +71,28 @@ impl ViewFounding {
     }
 }
 
-/// A period that is closing, with both of its worlds.
-pub(crate) struct ClosingPeriod<'a> {
-    pub(crate) campaign: CampaignId,
-    /// Still at the period's opening.
-    pub(crate) session: &'a MaterialReplaySession<HypergraphStore>,
-    pub(crate) closing: &'a PreparedMaterialTick<HypergraphStore>,
-    pub(crate) receipts: &'a MaterialTickReceipts,
+/// What the view of a period is made from beside its committed worlds. The turn worked all of it out to store the
+/// period.
+pub(crate) struct SeenPeriod {
+    /// The graph as the period opened.
+    pub(crate) opening_graph: StableGraphState,
+    pub(crate) receipts: Shared<MaterialTickReceipts>,
     /// The period's own orders and what moved on them.
-    pub(crate) completed: &'a CompletedPeriod,
-    /// The orders after the period. Whoever asks may wait for them.
-    pub(crate) orders: &'a (dyn Fn() -> Option<&'a OrderHistory> + Sync),
+    pub(crate) completed: CompletedPeriod,
+    /// The orders after the period.
+    pub(crate) orders: Shared<OrderHistory>,
 }
 
-/// The view of a closing period, but for the digest of the envelope that the period is stored under.
+/// A committed period, with both of its worlds.
+pub(crate) struct ClosedPeriod {
+    pub(crate) campaign: CampaignId,
+    pub(crate) period: CommittedPeriod,
+    pub(crate) seen: SeenPeriod,
+    /// The digest of the envelope that the period is stored under.
+    pub(crate) envelope: [u8; 32],
+}
+
+/// The view of a committed period.
 pub(crate) struct ClosedView {
     snapshot: ObserverEconomySnapshot,
     readings: FrameReadings,
@@ -92,22 +101,22 @@ pub(crate) struct ClosedView {
 impl ClosedView {
     /// # Errors
     /// Refuses what a reader of the stored period would.
-    pub(crate) fn of(founding: &ViewFounding, period: &ClosingPeriod<'_>) -> Result<Self> {
-        let identity = period.closing.identity();
+    pub(crate) fn of(founding: &ViewFounding, closed: &ClosedPeriod) -> Result<Self> {
+        let identity = &closed.period.identity;
         let tick = identity.resolve_tick();
         // The projection takes longest. The staffing and the readings ask nothing of it.
         let (production, staffing, readings) = thread::scope(|scope| {
             let staffing = scope.spawn(|| {
                 let _timing = Timing::start(Stage::Staffing, tick);
-                staffing_accounts(period)
+                staffing_accounts(closed)
             });
             let readings = scope.spawn(|| {
                 let _timing = Timing::start(Stage::SavedViewReadings, tick);
-                readings(founding, period)
+                readings(founding, closed)
             });
             let production = {
                 let _timing = Timing::start(Stage::CurrentProjection, tick);
-                production(founding, period)
+                production(founding, closed)
             };
             (
                 production,
@@ -125,7 +134,7 @@ impl ClosedView {
         .map_err(|_| INVALID)?;
         Ok(Self {
             snapshot: ObserverEconomySnapshot {
-                campaign_id: period.campaign.as_uuid().to_string(),
+                campaign_id: closed.campaign.as_uuid().to_string(),
                 resolve_tick: tick,
                 foundation_digest: michigan_economy::digest_hex(&identity.foundation_digest()),
                 nominal_world_hash: Some(michigan_economy::digest_hex(
@@ -134,7 +143,7 @@ impl ClosedView {
                 tick_content_hash: Some(michigan_economy::digest_hex(
                     identity.tick_content_hash().as_bytes(),
                 )),
-                envelope_digest: None,
+                envelope_digest: Some(michigan_economy::digest_hex(&closed.envelope)),
                 visibility: ObserverVisibility::FullObserver,
                 counties: founding.counties.clone(),
                 production: Some(production),
@@ -143,15 +152,9 @@ impl ClosedView {
         })
     }
 
-    /// Write the view of the period that is stored under `envelope`, where nobody reads it yet.
-    fn stage(
-        mut self,
-        views: &SavedViews,
-        campaign: CampaignId,
-        envelope: [u8; 32],
-    ) -> Result<Staged> {
+    /// Write the view where nobody reads it yet.
+    fn stage(mut self, views: &SavedViews, campaign: CampaignId) -> Result<Staged> {
         let period = self.snapshot.resolve_tick;
-        self.snapshot.envelope_digest = Some(michigan_economy::digest_hex(&envelope));
         let digest = Timing::start(Stage::SavedViewDigest, period);
         let evidence = self
             .snapshot
@@ -173,57 +176,53 @@ impl ClosedView {
 }
 
 /// The production of the period, but for its staffing and what was observed of the country.
-fn production(founding: &ViewFounding, period: &ClosingPeriod<'_>) -> Result<ProductionSnapshot> {
+fn production(founding: &ViewFounding, closed: &ClosedPeriod) -> Result<ProductionSnapshot> {
+    let ClosedPeriod { period, seen, .. } = closed;
     production_projection::project_closing(
         EconomicProjectionView {
-            continued: period.session.continued(),
+            continued: period.continued,
             ..founding.capture.view()
         },
-        period.session.catalog(),
-        period.closing.material().register(),
-        period.session.material(),
-        (period.receipts, period.closing.identity().receipt_digest()),
-        period.completed,
-        &|| (period.orders)().ok_or(ProductionProjectionError::History),
+        &period.catalog,
+        &period.closing,
+        &period.opening,
+        (&seen.receipts, period.identity.receipt_digest()),
+        &seen.completed,
+        &|| Ok::<_, ProductionProjectionError>(&*seen.orders),
     )
     .map_err(|_| INVALID)
 }
 
 /// What the pages of the view ask of the period beyond it.
-fn readings(founding: &ViewFounding, period: &ClosingPeriod<'_>) -> Result<FrameReadings> {
-    let graph = period.closing.graph_report();
+fn readings(founding: &ViewFounding, closed: &ClosedPeriod) -> Result<FrameReadings> {
+    let period = &closed.period;
+    let graph = period.report.result_stable_graph();
     saved_readings::readings(
-        period.campaign,
+        closed.campaign,
         ReadingsFounding {
             company: CompanyFounding {
                 capture: &founding.capture,
-                holds_portfolios: period.session.catalog().company_portfolios.is_some(),
-                scope: graph.result_stable_graph().scenario_scope(),
+                holds_portfolios: period.catalog.company_portfolios.is_some(),
+                scope: graph.scenario_scope(),
             },
             accounts: &founding.accounts,
             companies: founding.companies.as_deref(),
         },
         ClosedFrame {
-            identity: period.closing.identity(),
-            opening: period.session.material(),
-            register: period.closing.material().register(),
-            receipts: period.receipts,
-            orders: &CompanyOrders::read(
-                GraphNodeView::from(graph.result_stable_graph()).node_f64,
-            )?,
+            identity: &period.identity,
+            opening: &period.opening,
+            register: &period.closing,
+            receipts: &closed.seen.receipts,
+            orders: &CompanyOrders::read(GraphNodeView::from(graph).node_f64)?,
         },
     )
 }
 
 /// The staffing of the period, from the graphs on both sides of it and what its staffing rule said.
-fn staffing_accounts(period: &ClosingPeriod<'_>) -> Result<Vec<ProductionStaffingAccount>> {
-    let graph = period.closing.graph_report();
-    let opening = period
-        .session
-        .graph_session()
-        .stable_graph_state()
-        .map_err(|_| INVALID)?;
-    let events: Vec<StoredEvent> = graph
+fn staffing_accounts(closed: &ClosedPeriod) -> Result<Vec<ProductionStaffingAccount>> {
+    let ClosedPeriod { period, seen, .. } = closed;
+    let events: Vec<StoredEvent> = period
+        .report
         .successful_event_batch()
         .events()
         .iter()
@@ -231,12 +230,12 @@ fn staffing_accounts(period: &ClosingPeriod<'_>) -> Result<Vec<ProductionStaffin
         .map(StoredEvent::of)
         .collect();
     staffing::project_staffing_accounts(
-        period.session.labor(),
-        graph.result_stable_graph().into(),
-        period.closing.material().register(),
-        Some((&opening).into()),
+        &period.labor,
+        period.report.result_stable_graph().into(),
+        &period.closing,
+        Some((&seen.opening_graph).into()),
         &events,
-        Some(period.receipts),
+        Some(&seen.receipts),
     )
     .map_err(|_| INVALID)
 }
@@ -244,16 +243,10 @@ fn staffing_accounts(period: &ClosingPeriod<'_>) -> Result<Vec<ProductionStaffin
 /// The game's own part in the saved views of its campaign.
 pub(crate) struct GameViews {
     /// `None` where this game makes no views.
-    founding: Option<ViewFounding>,
+    founding: Option<Shared<ViewFounding>>,
     views: Option<SavedViews>,
-    /// Writes the last closed period's view, and puts it in place once the period is committed.
-    writer: Option<JoinHandle<()>>,
-}
-
-/// The view of a period that is being stored. Dropped before the period is committed, it leaves nothing behind.
-pub(crate) struct PendingView {
-    committed: Sender<()>,
-    writer: JoinHandle<()>,
+    /// Makes the last committed period's view.
+    maker: Option<JoinHandle<()>>,
 }
 
 impl GameViews {
@@ -268,9 +261,10 @@ impl GameViews {
                     .inspect_err(|cause| eprintln!("the game leaves its views to others: {cause}"))
                     .ok()
                     .flatten()
+                    .map(Shared::of)
             }),
             views: None,
-            writer: None,
+            maker: None,
         }
     }
 
@@ -279,78 +273,69 @@ impl GameViews {
         self.views = views;
     }
 
-    /// Say that the view of the period that is closing is being made. `None` where this game makes none, or where
+    /// Wait for the view of the last committed period. It holds both of that period's worlds while it's made, so the
+    /// next period starts after it.
+    pub(crate) fn finish_last(&mut self) {
+        finish(self.maker.take());
+    }
+
+    /// Say that the view of the period that is closing will be made. `None` where this game makes none, or where
     /// another game makes this campaign's.
-    pub(crate) fn closing(&mut self, campaign: CampaignId) -> Option<(&ViewFounding, Making)> {
+    pub(crate) fn closing(&mut self, campaign: CampaignId) -> Option<Making> {
         let Some(views) = &self.views else {
             // A game that starts without them never makes one.
             self.founding = None;
             return None;
         };
-        let founding = self.founding.as_ref()?;
-        // One period's view is written at a time.
-        finish(self.writer.take());
-        Some((founding, views.make(campaign)?))
+        self.founding.as_ref()?;
+        // One period's view is made at a time.
+        finish(self.maker.take());
+        views.make(campaign)
     }
 
-    /// Write the view beside the storing of its period.
-    pub(crate) fn storing(
-        &self,
-        campaign: CampaignId,
-        view: ClosedView,
+    /// Make the view of a period that is committed, beside play, and say `then` once it stands or is given up.
+    pub(crate) fn committed(
+        &mut self,
+        closed: ClosedPeriod,
         making: Making,
-        envelope: [u8; 32],
-    ) -> Option<PendingView> {
-        let views = self.views.clone()?;
-        let (committed, commit) = mpsc::channel();
-        let writer = thread::spawn(move || {
-            // The claim ends with the thread, so a view that isn't written goes to whoever reads the save.
-            let _making = making;
-            let period = view.snapshot.resolve_tick;
-            if let Err(cause) = write(&views, campaign, view, envelope, &commit) {
-                eprintln!("the view of period {period} is left to others: {cause}");
-            }
-        });
-        Some(PendingView { committed, writer })
-    }
-
-    /// The period of the pending view is committed, so readers may find the view.
-    pub(crate) fn committed(&mut self, pending: Option<PendingView>) {
-        let Some(PendingView { committed, writer }) = pending else {
+        then: impl FnOnce() + Send + 'static,
+    ) {
+        let (Some(founding), Some(views)) = (self.founding.clone(), self.views.clone()) else {
+            then();
             return;
         };
-        // A writer that has already given up needs no word.
-        let _ = committed.send(());
-        self.writer = Some(writer);
+        self.maker = Some(thread::spawn(move || {
+            // The claim ends with the thread, so a view that isn't made goes to whoever reads the save.
+            let _making = making;
+            let period = closed.period.identity.resolve_tick();
+            if let Err(cause) = make(&founding, &views, closed) {
+                eprintln!("the view of period {period} is left to others: {cause}");
+            }
+            then();
+        }));
     }
 }
 
 impl Drop for GameViews {
     fn drop(&mut self) {
         // The view of the last closed period stands before the game ends.
-        finish(self.writer.take());
+        finish(self.maker.take());
     }
 }
 
-fn finish(writer: Option<JoinHandle<()>>) {
-    if let Some(writer) = writer {
+fn finish(maker: Option<JoinHandle<()>>) {
+    if let Some(maker) = maker {
         // A thread that panicked leaves its view to others, as a refused one does.
-        let _ = writer.join();
+        let _ = maker.join();
     }
 }
 
-fn write(
-    views: &SavedViews,
-    campaign: CampaignId,
-    view: ClosedView,
-    envelope: [u8; 32],
-    commit: &Receiver<()>,
-) -> Result<()> {
-    let staged = view.stage(views, campaign, envelope)?;
-    if commit.recv().is_err() {
-        // The period was never committed, so nobody may find its view.
-        return Ok(());
-    }
+fn make(founding: &ViewFounding, views: &SavedViews, closed: ClosedPeriod) -> Result<()> {
+    let campaign = closed.campaign;
+    let view = ClosedView::of(founding, &closed)?;
+    // The file is written from the view alone, so the world before the period can go.
+    drop(closed);
+    let staged = view.stage(views, campaign)?;
     views
         .stand(&staged)
         .map_err(|_| ObserverEconomyError::SavedView)

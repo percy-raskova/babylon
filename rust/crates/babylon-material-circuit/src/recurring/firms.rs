@@ -805,7 +805,8 @@ pub(crate) fn replenish(
     };
     let (by_market, at_posted_price) = markets_of(catalog, &policies);
     if !by_market.is_empty() {
-        let index = LimitIndex::of_state(catalog, state)?;
+        // Restocking buys at the posted prices and at what its markets clear at. It posts none.
+        let index = LimitIndex::with_standing_prices(catalog, state)?;
         let mut market = Market {
             catalog,
             costs,
@@ -815,7 +816,8 @@ pub(crate) fn replenish(
         };
         for indices in by_market.into_values() {
             let mut members: Vec<_> = indices.iter().map(|&i| (i, &policies[i])).collect();
-            members.sort_by_key(|&(_, p)| {
+            // The order's identity is a hash: it is worked out once a row, not once a comparison.
+            members.sort_by_cached_key(|&(_, p)| {
                 recurring_procurement_order_id(
                     state.period,
                     p.buyer_site_id,

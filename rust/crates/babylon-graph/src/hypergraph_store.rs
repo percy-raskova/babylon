@@ -35,6 +35,7 @@
 //! to the library.
 
 use crate::allocator_state::{AllocatorCursors, AllocatorState};
+use crate::shape_mark::ShapeMark;
 use crate::stable_element::{self, MintedStems, StableElementResolver, StableIdentityError};
 use crate::stable_state::{StableGraphState, StableGraphStateRows};
 use crate::state_hash::CanonicalState;
@@ -118,6 +119,9 @@ pub struct HypergraphStore {
     inner: Hypergraph<(), String, MembershipPayload>,
     next_id: u64,
     next_hyperedge_id: u64,
+    /// Drawn anew before every change to what [`CanonicalState::all_nodes`], `all_edges` or `all_hyperedges` list,
+    /// strengths apart.
+    shape: ShapeMark,
 }
 
 impl Clone for HypergraphStore {
@@ -135,6 +139,7 @@ impl Clone for HypergraphStore {
             inner: self.inner.copy(),
             next_id: self.next_id,
             next_hyperedge_id: self.next_hyperedge_id,
+            shape: self.shape,
         }
     }
 }
@@ -201,6 +206,7 @@ impl HypergraphStore {
             return Ok(None);
         }
         let mut shaped = self.clone();
+        shaped.shape = ShapeMark::new();
         let mut stems = MintedStems::default();
         let nodes = shaped.shape_nodes(resolver, source, &mut stems)?;
         shaped.shape_edges(source, &nodes)?;
@@ -589,6 +595,7 @@ fn try_hash_map<K: Eq + std::hash::Hash, V>(
 impl GraphSubstrate for HypergraphStore {
     fn add_node(&mut self, node_type: &str) -> Result<NodeId, GraphError> {
         self.check_not_frozen()?;
+        self.shape = ShapeMark::new();
         let next_id = self.next_id.checked_add(1).ok_or_else(|| GraphError {
             message: "node identity allocator exhausted".to_owned(),
         })?;
@@ -605,6 +612,7 @@ impl GraphSubstrate for HypergraphStore {
 
     fn remove_node(&mut self, id: NodeId) -> Result<(), GraphError> {
         self.check_not_frozen()?;
+        self.shape = ShapeMark::new();
         if self.nodes.remove(&id).is_none() {
             return Err(GraphError {
                 message: format!("no such node: {id:?}"),
@@ -679,6 +687,7 @@ impl GraphSubstrate for HypergraphStore {
         strength: f64,
     ) -> Result<(), GraphError> {
         self.check_not_frozen()?;
+        self.shape = ShapeMark::new();
         if !self.node_exists(from) || !self.node_exists(to) {
             return Err(GraphError {
                 message: "edge endpoint does not exist".into(),
@@ -696,6 +705,7 @@ impl GraphSubstrate for HypergraphStore {
 
     fn remove_edge(&mut self, edge_type: &str, from: NodeId, to: NodeId) -> Result<(), GraphError> {
         self.check_not_frozen()?;
+        self.shape = ShapeMark::new();
         let key = (edge_type.to_owned(), from, to);
         self.edges
             .remove(&key)
@@ -901,6 +911,7 @@ impl GraphSubstrate for HypergraphStore {
         members: &[NodeId],
     ) -> Result<HyperedgeId, GraphError> {
         self.check_not_frozen()?;
+        self.shape = ShapeMark::new();
         // The loud preamble (delta §8 covenant 3), CD2/CD3 in one place:
         // empty, duplicate, and unknown members are all loud errors here,
         // before delegation — the sort happens anyway (members come back
@@ -950,6 +961,7 @@ impl GraphSubstrate for HypergraphStore {
 
     fn remove_hyperedge(&mut self, id: HyperedgeId) -> Result<(), GraphError> {
         self.check_not_frozen()?;
+        self.shape = ShapeMark::new();
         let key = hyperedge_key(id);
         let hyperedge_type = self.inner.edge_attrs(&key).cloned();
         self.inner.remove_edge(&key).map_err(|_| GraphError {
@@ -1203,6 +1215,10 @@ impl GraphSubstrate for HypergraphStore {
 }
 
 impl CanonicalState for HypergraphStore {
+    fn shape_mark(&self) -> Option<ShapeMark> {
+        Some(self.shape)
+    }
+
     fn all_nodes(&self) -> Vec<(NodeId, String)> {
         self.nodes
             .iter()

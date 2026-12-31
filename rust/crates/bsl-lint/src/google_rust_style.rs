@@ -43,9 +43,11 @@ const MAX_WALK_DEPTH: usize = 32;
 const EXC_04_REGISTERED_FILES: &[&str] = &[
     "rust/crates/babylon-kernel/src/geography/roster.rs",
     "rust/crates/babylon-tick/src/material_world/register.rs",
+    "rust/crates/babylon-tick/src/shared.rs",
     "rust/crates/babylon-persistence/src/economic_content.rs",
     "rust/crates/babylon-persistence/src/state_storage/register.rs",
     "rust/crates/babylon-persistence/src/observer_material/snapshot.rs",
+    "rust/crates/babylon-persistence/src/production_observation/shared_text.rs",
     "rust/crates/babylon-persistence/src/observer_reader/saved_readings.rs",
     "rust/crates/babylon-persistence/src/economic_catalog/sources.rs",
     "rust/crates/babylon-persistence/src/archive_worker.rs",
@@ -627,6 +629,8 @@ impl<'a> StyleVisitor<'a> {
                     )
                     | ("EconomicContentHandle", "strong_count", "strong_count")
                     | ("EconomicContentHandle", "downgrade", "downgrade")
+                    | ("Shared", "of", "new")
+                    | ("Shared", "clone", "clone")
                     | ("OpeningRegister", "from_opening", "new")
                     | ("SavedReadings", "over", "new")
                     | ("RotatingSink", "open", "new")
@@ -639,6 +643,8 @@ impl<'a> StyleVisitor<'a> {
                     "NationalCountyRoster"
                         | "MaterialReceiptHandle"
                         | "SharedCanonicalBytes"
+                        | "Shared"
+                        | "SharedText"
                         | "EconomicContentHandle"
                         | "PeriodRegister"
                         | "ArchiveWorkerCancellation"
@@ -1435,6 +1441,7 @@ fn registered_owner(file: &str, owner: &str) -> bool {
                 "EconomicAdmissionOwner",
             ],
         ),
+        ("babylon-tick/src/shared.rs", &["Shared"]),
         (
             "babylon-persistence/src/state_storage/register.rs",
             &["OpeningRegister"],
@@ -1442,6 +1449,10 @@ fn registered_owner(file: &str, owner: &str) -> bool {
         (
             "babylon-persistence/src/observer_material/snapshot.rs",
             &["PeriodRegister"],
+        ),
+        (
+            "babylon-persistence/src/production_observation/shared_text.rs",
+            &["SharedText"],
         ),
         (
             "babylon-persistence/src/observer_reader/saved_readings.rs",
@@ -1492,6 +1503,7 @@ fn registered_method(owner: &str, method: &str) -> bool {
                 "EconomicContentHandle",
                 "new" | "strong_count" | "downgrade"
             )
+            | ("Shared", "of" | "clone")
             | ("OpeningRegister", "from_opening")
             | ("PeriodRegister", "new")
             | ("SavedReadings", "over")

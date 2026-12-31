@@ -288,11 +288,12 @@ impl CapturedEconomicCatalog {
         catalog.digest = content_digest::sha256_of(&catalog.bytes);
         Ok(catalog)
     }
-    /// Give back the raw sources and their encoding. What was read from them stays, and with it every view of the
-    /// opening; the catalog can't be stored or compared any more.
-    pub(crate) fn let_go_of_bytes(&mut self) {
+    /// Keep what the views of a campaign's periods ask of its founding. The raw sources, their encoding and what only a
+    /// new game is founded from are given back, so the catalog can't be stored, compared or founded from any more.
+    pub(crate) fn keep_for_readers(&mut self) {
         self.bytes = Vec::new();
         self.input.sources = Vec::new();
+        self.opening.keep_for_readers();
     }
     /// Captured national gift bindings, regenerated only from admitted source bytes.
     #[must_use]

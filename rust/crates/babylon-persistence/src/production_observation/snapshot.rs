@@ -1,5 +1,6 @@
 //! Leaf implementation for the parent module; public paths stay on the parent.
 
+use super::SharedText;
 use crate::ArchiveEvidenceClass;
 use crate::CompletedMaterialBalance;
 use crate::ProductionGoodsPriceAccount;
@@ -389,14 +390,14 @@ pub struct CompletedProductionStaffing {
 #[serde(deny_unknown_fields)]
 pub struct ProductionRoute {
     /// Stable buyer/supplier/good/unit relationship identity.
-    pub id: String,
-    pub physical_route_id: String,
-    pub supplier_site_id: String,
-    pub buyer_site_id: String,
-    pub good_id: String,
-    pub unit_id: String,
-    pub good: String,
-    pub unit: String,
+    pub id: SharedText,
+    pub physical_route_id: SharedText,
+    pub supplier_site_id: SharedText,
+    pub buyer_site_id: SharedText,
+    pub good_id: SharedText,
+    pub unit_id: SharedText,
+    pub good: SharedText,
+    pub unit: SharedText,
     pub grams_per_unit: u64,
     pub ordered: u64,
     pub shipped: u64,
@@ -410,13 +411,13 @@ pub struct ProductionRoute {
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PhysicalRouteDefinition {
-    pub id: String,
+    pub id: SharedText,
     pub travel_periods: u64,
     /// Stage indices order time; capacity memberships are unique multisets.
     pub stages: Vec<ProductionRouteStage>,
     pub transport_kind: ProductionRouteTransport,
     /// Repeated edges and their sequence remain meaningful.
-    pub physical_edge_ids: Vec<String>,
+    pub physical_edge_ids: Vec<SharedText>,
     pub distance_mm: Option<u64>,
 }
 
@@ -425,13 +426,13 @@ pub struct PhysicalRouteDefinition {
 #[serde(deny_unknown_fields)]
 pub struct ProductionFreight {
     pub id: String,
-    pub route_id: String,
-    pub source_site_id: String,
-    pub destination_site_id: String,
-    pub good_id: String,
-    pub unit_id: String,
-    pub good: String,
-    pub unit: String,
+    pub route_id: SharedText,
+    pub source_site_id: SharedText,
+    pub destination_site_id: SharedText,
+    pub good_id: SharedText,
+    pub unit_id: SharedText,
+    pub good: SharedText,
+    pub unit: SharedText,
     pub quantity: u64,
     pub dispatch_period: u64,
     pub arrival_period: u64,
@@ -445,10 +446,10 @@ pub struct ProductionFreight {
 pub struct ProductionEvent {
     pub id: String,
     pub period: u64,
-    pub subject_site_ids: Vec<String>,
-    pub kind: String,
+    pub subject_site_ids: Vec<SharedText>,
+    pub kind: SharedText,
     pub description: String,
-    pub receipt_digest: String,
+    pub receipt_digest: SharedText,
     /// Typed receipt metadata, never inferred from the event's description.
     pub delivery_evidence: Option<ProductionDeliveryEvidence>,
 }
@@ -466,12 +467,12 @@ pub enum ProductionDeliveryStage {
 #[serde(deny_unknown_fields)]
 pub struct ProductionDeliveryEvidence {
     /// Stable trade relationship, distinct from the native physical route below.
-    pub supplier_relation_id: String,
+    pub supplier_relation_id: SharedText,
     pub stage: ProductionDeliveryStage,
-    pub order_id: String,
-    pub route_id: String,
-    pub good_id: String,
-    pub unit_id: String,
+    pub order_id: SharedText,
+    pub route_id: SharedText,
+    pub good_id: SharedText,
+    pub unit_id: SharedText,
     pub quantity: u64,
 }
 
@@ -480,7 +481,7 @@ pub struct ProductionDeliveryEvidence {
 #[serde(deny_unknown_fields)]
 pub struct ProductionRouteStage {
     pub stage_index: u16,
-    pub capacity_ids: Vec<String>,
+    pub capacity_ids: Vec<SharedText>,
     pub travel_periods: u64,
 }
 
@@ -488,12 +489,12 @@ pub struct ProductionRouteStage {
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProductionFreightCapacityAccount {
-    pub corridor_id: String,
-    pub corridor_label: String,
+    pub corridor_id: SharedText,
+    pub corridor_label: SharedText,
     pub kind: ProductionCapacityKind,
-    pub merchant_site_ids: Vec<String>,
+    pub merchant_site_ids: Vec<SharedText>,
     /// Physical route identities; several supplier relationships can share one.
-    pub route_ids: Vec<String>,
+    pub route_ids: Vec<SharedText>,
     pub next_opening_period: u64,
     pub next_opening_available_grams: u64,
     /// Absent at foundation. Completed zero reservations remain explicit.
@@ -517,7 +518,7 @@ pub struct ProductionFreightReservation {
     pub opening_available_grams: u64,
     pub newly_reserved_grams: u64,
     pub remaining_available_grams: u64,
-    pub orders: Vec<String>,
+    pub orders: Vec<SharedText>,
     pub support_orders: Vec<ProductionAidCapacityOrder>,
 }
 
@@ -525,7 +526,7 @@ pub struct ProductionFreightReservation {
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProductionFreightOrderDefinition {
-    pub id: String,
+    pub id: SharedText,
     pub order: ProductionFreightCapacityOrder,
 }
 
@@ -543,13 +544,13 @@ const fn withdrew_nothing(units: &u64) -> bool {
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProductionFreightCapacityOrder {
-    pub supplier_relation_id: Option<String>,
-    pub order_id: String,
-    pub route_id: Option<String>,
+    pub supplier_relation_id: Option<SharedText>,
+    pub order_id: SharedText,
+    pub route_id: Option<SharedText>,
     pub kind: ProductionOutboundKind,
-    pub supplier_site_id: String,
-    pub good_id: String,
-    pub unit_id: String,
+    pub supplier_site_id: SharedText,
+    pub good_id: SharedText,
+    pub unit_id: SharedText,
     pub requested: u64,
     pub dispatched: u64,
     /// Units the period's rules took off the order after it moved: a restocking order's unsent units cancelled

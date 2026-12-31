@@ -361,8 +361,8 @@ fn with_no_campaign_the_countys_frame_is_byte_identical_to_todays() {
         county_review_execution::resolve(&mut governed, &catalog, &resolver, Some(&terms))
             .expect("the county's period resolves with the Commission");
         assert_eq!(
-            governed.register().canonical_bytes(),
-            today.register().canonical_bytes()
+            governed.sealed(&catalog, &resolver).canonical_bytes(),
+            today.sealed(&catalog, &resolver).canonical_bytes()
         );
     }
     let (catalog, mut governed) = county_review_tests::organized_candidate();
@@ -501,7 +501,10 @@ fn replay_gives_the_same_bytes() {
         .expect("a section with a count waiting is written");
     let decoded = MaterialWorldRegister::decode_external(
         &catalog,
-        prepared.register().canonical_bytes().to_vec(),
+        prepared
+            .sealed(&catalog, &resolver)
+            .canonical_bytes()
+            .to_vec(),
     )
     .expect("the register decodes");
     assert_eq!(
@@ -530,7 +533,7 @@ fn the_votes_are_charged_to_the_groups_time_as_a_session_hour_is() {
     prepared
         .set_county_review(&catalog, section.state().clone(), None, &votes, &resolver)
         .expect("the votes are charged");
-    let digest = prepared.register().digest();
+    let digest = prepared.sealed(&catalog, &resolver).digest();
     let CircuitAccounting::Monetary(economy) = &prepared.register().state().accounting else {
         panic!("the paid world is monetary");
     };
@@ -558,7 +561,7 @@ fn the_votes_are_charged_to_the_groups_time_as_a_session_hour_is() {
         .set_county_review(&catalog, section.state().clone(), None, &votes, &resolver)
         .expect("the same votes are charged again");
     assert_eq!(
-        prepared.register().digest(),
+        prepared.sealed(&catalog, &resolver).digest(),
         digest,
         "charging twice is one use"
     );

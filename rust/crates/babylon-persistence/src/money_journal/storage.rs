@@ -14,7 +14,7 @@ use crate::observer_reader::{
 use crate::production_projection::diagnostics::{Stage, Timing};
 use babylon_material_circuit::SiteId;
 use babylon_tick::material_replay::IdentifiedMaterialTick;
-use postgres::{Client, Config, GenericClient, IsolationLevel, NoTls, Row, Transaction};
+use postgres::{Client, Config, Error, GenericClient, IsolationLevel, NoTls, Row, Transaction};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::ops::RangeInclusive;
@@ -509,6 +509,18 @@ fn insert_totals(
     )
     .map_err(|_| JournalError::Database)?;
     Ok(())
+}
+
+/// The last period of the campaign that has its records; zero where none has.
+pub(crate) fn newest_recorded(client: &mut Client, campaign: CampaignId) -> Result<u64, Error> {
+    let newest: i64 = client
+        .query_one(
+            "SELECT COALESCE(max(resolve_tick),0) FROM babylon_state.money_journal_period_v1 WHERE campaign_id=$1",
+            &[campaign.as_uuid()],
+        )?
+        .try_get(0)?;
+    // The table holds no period before the first.
+    Ok(u64::try_from(newest).unwrap_or(0))
 }
 
 /// What the stored records of `tail` leave the next period to go on from; none while they aren't stored.

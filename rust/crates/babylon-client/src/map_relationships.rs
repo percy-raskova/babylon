@@ -28,6 +28,7 @@ use crate::selection::Selection;
 use crate::ui;
 use crate::ui::Interaction;
 use babylon_persistence::production_observation::PhysicalRouteIndex;
+use babylon_persistence::production_observation::SharedText;
 use bevy::camera::visibility::RenderLayers;
 use bevy::window::PrimaryWindow;
 
@@ -297,7 +298,7 @@ fn relation_roads(
                 && route.unit_id == key.unit
         })
         .filter_map(|route| definitions.get(route))
-        .flat_map(|route| route.physical_edge_ids.iter().map(String::as_str))
+        .flat_map(|route| route.physical_edge_ids.iter().map(SharedText::as_str))
         .collect();
     if ids.is_empty() {
         return Some(BTreeMap::new());

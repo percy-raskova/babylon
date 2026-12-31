@@ -817,7 +817,7 @@ fn check_captured_road_fallback(
         distance_version: String::new(),
         routing_profile_version: String::new(),
     });
-    campaign.physical_routes[0].physical_edge_ids = vec!["actual-captured-corridor".to_owned()];
+    campaign.physical_routes[0].physical_edge_ids = vec!["actual-captured-corridor".into()];
     campaign.physical_routes[0].distance_mm = Some(1000);
     campaign.physical_edges.push(ProductionPhysicalEdge {
         id: "actual-captured-corridor".into(),

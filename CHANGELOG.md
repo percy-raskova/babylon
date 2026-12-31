@@ -43,6 +43,10 @@
 - The package carries its database finished, so the first launch builds nothing.
 - If the publisher of City PD's model takes it down, the first launch fetches our copy.
 - The game holds far less memory, so it plays on a computer with 16 GB.
+- A new turn comes up sooner. The full view, City PD's next choice and the records are made while
+  the player reads it.
+- A game that is stopped dead no longer leaves City PD's model running. Opened again, it makes the
+  money, labor and share records that it still owed.
 
 Games saved in `v0.5.0` do not open in this version. Installing it removes 0.5.0 and
 keeps those saves; install 0.5.0 again to play them.

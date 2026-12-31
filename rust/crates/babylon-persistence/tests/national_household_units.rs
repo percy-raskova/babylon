@@ -5877,11 +5877,56 @@ fn the_committed_demand_is_what_the_game_s_first_period_buys() {
             }
         }
     }
+    let under = demand_record::under_the_need(&table, &demand_record::needs(&played.opening));
+    for ((place, product), row, need) in &under {
+        println!("DEMAND under the need {place} {product}: {row} of {need}");
+    }
     assert!(
         stale.is_empty(),
         "the committed table is stale, record it again: {}",
         stale.join(", ")
     );
+    let raised = demand_record::NEVER_UNDER_THE_NEED;
+    assert!(
+        !under.iter().any(|(pair, ..)| raised.contains(&pair.1)),
+        "a place opens with less than its people need, record the table again: {under:?}"
+    );
+}
+
+/// A row recorded where few could pay is raised to what the people of the place need, a row above its need stays,
+/// and food stays as it was read.
+#[test]
+fn a_recorded_row_is_never_under_the_need_but_food_s() {
+    let row = |product, units| (("somewhere".to_owned(), product), units);
+    let needs: Table = [
+        row("food", 100),
+        row("household_services", 100),
+        row("housing", 40),
+    ]
+    .into();
+    let mut table: Table = [
+        row("food", 3),
+        row("household_services", 3),
+        row("housing", 90),
+        row("leisure", 7),
+    ]
+    .into();
+    assert_eq!(
+        demand_record::under_the_need(&table, &needs),
+        vec![
+            (("somewhere".to_owned(), "food"), 3, 100),
+            (("somewhere".to_owned(), "household_services"), 3, 100)
+        ]
+    );
+    demand_record::raise_to_need(&mut table, &needs);
+    let expected: Table = [
+        row("food", 3),
+        row("household_services", 100),
+        row("housing", 90),
+        row("leisure", 7),
+    ]
+    .into();
+    assert_eq!(table, expected);
 }
 
 /// What one round brought to the rest: the table and the money it compiled, what it recorded, the next table and

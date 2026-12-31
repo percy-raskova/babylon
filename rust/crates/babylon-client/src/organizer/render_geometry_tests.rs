@@ -11,7 +11,7 @@ use bevy::prelude::*;
 
 use super::super::board::{ChoicePair, ComparisonCard};
 use super::super::OrganizerClient;
-use super::{tests, SceneRoot};
+use super::{tests, ActionButton, DetailControls, OrganizerAction, SceneRoot};
 use crate::navigation::Workspace;
 use crate::observer_ui::{ObserverFontRole, ObserverViewport};
 use babylon_interface::theme::PrintedGlyph;
@@ -513,16 +513,15 @@ fn a_long_file_leaves_the_hand_and_the_seal_in_view() {
         }
         let world = app.world_mut();
         let seal = world
-            .query::<(Entity, &super::ActionButton)>()
+            .query::<(Entity, &ActionButton)>()
             .iter(world)
             .find_map(|(entity, button)| {
-                (button.0 == super::OrganizerAction::Contact(ContactControl::Seal))
-                    .then_some(entity)
+                (button.0 == OrganizerAction::Contact(ContactControl::Seal)).then_some(entity)
             })
             .expect("the button that seals the hand");
         let board = {
             let mut at = seal;
-            while world.get::<super::DetailControls>(at).is_none() {
+            while world.get::<DetailControls>(at).is_none() {
                 at = world
                     .get::<ChildOf>(at)
                     .expect("the table has its board")

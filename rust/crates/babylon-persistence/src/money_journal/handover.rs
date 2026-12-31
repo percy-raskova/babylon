@@ -1,18 +1,21 @@
-//! The running game stores the records of its own periods (ADR465 R7). The turn that closes a period works its rows
-//! out while its world is at hand, and a thread of the game stores them while the next turn is played, so nobody
-//! reads that world again.
+//! The running game stores the records of its own periods (ADR465 R7). Once a period is committed, a thread of the game
+//! works its rows out from the worlds that play goes on from, and another stores them, so nobody reads those worlds
+//! again and the player waits for neither.
 use super::company_books::{ClosedPeriodBooks, CompanyPublication};
 use super::{
     storage, ClosedWorld, JournalError, JournalFounding, MoneyJournalWriter, PeriodRecords,
+    RecordedPeriod,
 };
 use crate::company_statements::CompanyBooks;
 use crate::identity::CampaignId;
 use crate::material_runtime::MaterialRuntimeFoundation;
+use crate::production_projection::diagnostics::{Stage, Timing};
 use crate::rebuild_turn::OwnRecords;
 use crate::recorded_labor::RecordedLaborLedger;
 use babylon_material_circuit::MaterialCatalog;
-use babylon_tick::material_replay::IdentifiedMaterialTick;
-use babylon_tick::material_world::MaterialWorldRegister;
+use babylon_tick::material_replay::{CommittedPeriod, IdentifiedMaterialTick};
+use babylon_tick::material_world::{MaterialTickReceipts, MaterialWorldRegister};
+use babylon_tick::shared::Shared;
 use postgres::Config;
 use std::sync::mpsc::{self, SyncSender};
 use std::thread::{self, JoinHandle};
@@ -118,18 +121,12 @@ impl RecordsWriter {
             thread: Some(thread),
         })
     }
-
-    /// Whether the thread took the period. It has ended where a period before it was refused.
-    fn store(&self, records: PeriodRecords) -> bool {
-        self.periods
-            .as_ref()
-            .is_some_and(|periods| periods.send(records).is_ok())
-    }
 }
 
 impl Drop for RecordsWriter {
     fn drop(&mut self) {
-        // The periods already closed are stored before the game ends or opens another campaign.
+        // The periods already closed are stored before the game ends or opens another campaign: whoever still works one
+        // out holds a sender too, and the thread ends with the last of them.
         self.periods = None;
         if let Some(thread) = self.thread.take() {
             // A thread that panicked leaves its period to the publisher, as a refused one does.
@@ -141,28 +138,78 @@ impl Drop for RecordsWriter {
 /// The game's own part in the records of its campaign.
 pub(crate) struct GameRecords {
     /// None where the campaign keeps no records.
-    founding: Option<JournalFounding>,
+    founding: Option<Shared<JournalFounding>>,
     /// None while the period before the next one hasn't been stored, as after a crash.
     carry: Option<RecordsCarry>,
+    /// Works out the rows of the last committed period, and answers what the next one goes on from.
+    working: Option<JoinHandle<Option<RecordsCarry>>>,
     writer: Option<RecordsWriter>,
     /// Where this process stores the campaign's records; none where it only plays periods.
     storage: Option<Config>,
 }
 
-/// A period's rows and what the next period goes on from, until the period is committed.
-pub(crate) struct ClosedRecords {
-    carry: RecordsCarry,
-    rows: PeriodRecords,
+/// A committed period and the worlds on both sides of it.
+pub(crate) struct ClosedPeriodWorld {
+    period: RecordedPeriod,
+    opening: Shared<MaterialWorldRegister>,
+    closing: Shared<MaterialWorldRegister>,
+    catalog: Shared<MaterialCatalog>,
+    receipts: Shared<MaterialTickReceipts>,
+}
+
+impl ClosedPeriodWorld {
+    /// None without the period's receipts: they can't be read, or nobody keeps records.
+    pub(crate) fn of(
+        campaign_id: CampaignId,
+        period: &CommittedPeriod,
+        receipts: Option<Shared<MaterialTickReceipts>>,
+    ) -> Option<Self> {
+        Some(Self {
+            period: RecordedPeriod {
+                campaign_id,
+                identity: period.identity,
+            },
+            opening: period.opening.clone(),
+            closing: period.closing.clone(),
+            catalog: period.catalog.clone(),
+            receipts: receipts?,
+        })
+    }
+
+    /// The period's rows. Records that can't be worked out here are left to their publisher, and never stop play.
+    pub(crate) fn records(
+        &self,
+        founding: &JournalFounding,
+        carry: &mut RecordsCarry,
+    ) -> Option<PeriodRecords> {
+        let _timing = Timing::start(Stage::JournalSource, self.period.identity.resolve_tick());
+        let world = ClosedWorld {
+            period: RecordedPeriod {
+                campaign_id: self.period.campaign_id,
+                identity: self.period.identity,
+            },
+            opening: &self.opening,
+            closing: &self.closing,
+            receipts: &self.receipts,
+        };
+        carry
+            .close(founding, &self.catalog, &world)
+            .inspect_err(|cause| eprintln!("the records of a period: {cause}"))
+            .ok()
+    }
 }
 
 impl GameRecords {
     /// Keep what the records need of a founding that is about to be played from, at its opening or later.
     pub(crate) fn of(foundation: &MaterialRuntimeFoundation, at_opening: bool) -> Self {
         Self {
-            founding: JournalFounding::before_play(foundation).ok(),
+            founding: JournalFounding::before_play(foundation)
+                .ok()
+                .map(Shared::of),
             carry: at_opening
                 .then(|| RecordsCarry::at_founding(foundation).ok())
                 .flatten(),
+            working: None,
             writer: None,
             storage: None,
         }
@@ -173,14 +220,18 @@ impl GameRecords {
         self.storage = Some(storage.clone());
     }
 
-    /// Get ready for the next period. Where the game doesn't know what it goes on from, that is read from the records
-    /// of the last period, once they are stored.
+    /// Get ready for the next period: wait until the last one is worked out. Where the game doesn't know what the next
+    /// goes on from, that is read from the records of the last period, once they are stored.
     pub(crate) fn ready(
         &mut self,
         campaign: CampaignId,
         catalog: &MaterialCatalog,
         opening: (&MaterialWorldRegister, Option<&IdentifiedMaterialTick>),
     ) {
+        if let Some(working) = self.working.take() {
+            // A thread that panicked leaves its period to the publisher, as a refused one does.
+            self.carry = working.join().ok().flatten();
+        }
         let (Some(founding), Some(config)) = (self.founding.as_ref(), self.storage.as_ref()) else {
             return;
         };
@@ -200,40 +251,36 @@ impl GameRecords {
         }
     }
 
-    /// What the closing period's rows are worked out with; none where nobody stores them. A period that then isn't
-    /// committed, or whose rows can't be worked out, leaves nothing to go on from.
-    pub(crate) fn closing(&mut self) -> Option<(&JournalFounding, RecordsCarry)> {
-        // A period that closes without a writer leaves nothing to go on from either, so it is taken first.
-        let carry = self.carry.take()?;
-        self.writer.as_ref()?;
-        Some((self.founding.as_ref()?, carry))
+    /// Whether the rows of the next period will be worked out here.
+    pub(crate) fn are_kept(&self) -> bool {
+        self.founding.is_some() && self.carry.is_some() && self.writer.is_some()
     }
 
-    /// Take the rows of a period that is now committed.
-    pub(crate) fn committed(&mut self, closed: Option<ClosedRecords>) {
-        let Some(ClosedRecords { carry, rows }) = closed else {
-            return;
-        };
-        if self
+    /// Work out and store the rows of a period that is now committed, beside play. A period without a world, or whose
+    /// rows can't be worked out or stored, leaves nothing to go on from.
+    pub(crate) fn committed(&mut self, closed: Option<ClosedPeriodWorld>) {
+        let carry = self.carry.take();
+        let periods = self
             .writer
             .as_ref()
-            .is_some_and(|writer| writer.store(rows))
-        {
-            self.carry = Some(carry);
-        }
+            .and_then(|writer| writer.periods.clone());
+        let (Some(mut carry), Some(periods), Some(founding), Some(closed)) =
+            (carry, periods, self.founding.clone(), closed)
+        else {
+            return;
+        };
+        self.working = Some(thread::spawn(move || {
+            let rows = closed.records(&founding, &mut carry)?;
+            // The worlds go before the rows wait for their turn.
+            drop(closed);
+            // The writer has ended where a period before this one was refused.
+            periods.send(rows).is_ok().then_some(carry)
+        }));
     }
-}
 
-impl ClosedRecords {
-    /// Work out the rows of the period that is closing.
-    pub(crate) fn of(
-        founding: &JournalFounding,
-        mut carry: RecordsCarry,
-        catalog: &MaterialCatalog,
-        world: &ClosedWorld<'_>,
-    ) -> Result<Self, JournalError> {
-        let rows = carry.close(founding, catalog, world)?;
-        Ok(Self { carry, rows })
+    /// Forget what the next period would go on from.
+    pub(crate) fn let_go(&mut self) {
+        self.carry = None;
     }
 }
 

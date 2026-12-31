@@ -52,6 +52,7 @@ fn runtime() -> DurableMaterialRuntime {
         body_attribution: None,
         history: None,
         decision: None,
+        asked: None,
         records,
         views,
     }

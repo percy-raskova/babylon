@@ -12,6 +12,7 @@ use crate::history_checkpoint::HistoryCheckpoint;
 use crate::money_journal::GameRecords;
 use crate::production_projection::history::OrderHistory;
 use babylon_tick::public_venue::AdmittedPublicVenueSource;
+use babylon_tick::shared::Shared;
 use material_storage::Error;
 use material_storage::OpeningRegister;
 use postgres::Client;
@@ -139,7 +140,8 @@ pub(super) fn restore<C>(
         captured.tick,
         captured.history,
         stored.as_ref(),
-    )?;
+    )?
+    .map(Shared::of);
     let tail_envelope_digest = stored.as_ref().map(|tick| tick.envelope.digest());
     // The restored tail's own receipts: the fund's figures of the period that closed survive a reopening.
     let closed_fund = stored.as_ref().and_then(|tick| tick.closed_fund.clone());
@@ -174,6 +176,7 @@ pub(super) fn restore<C>(
         body_attribution,
         history,
         decision: None,
+        asked: None,
         records,
         views,
     })

@@ -154,7 +154,7 @@ pub(super) fn read(parts: [&[u8]; PARTS]) -> IoResult<ObserverEconomySnapshot> {
                 })
             })
         });
-        let events = scope.spawn(|| unpack(events, |text| read_rows::<ProductionEvent>(text)));
+        let events = scope.spawn(|| unpack(events, read_rows::<ProductionEvent>));
         let rest = unpack(rest, |text| {
             let workplaces = Workplaces {
                 sites: read_rows(text)?,
@@ -187,7 +187,7 @@ mod tests {
             write_rows(&mut text, rows.clone()).expect("the list is written");
             let mut left = text.as_slice();
             assert_eq!(read_rows::<usize>(&mut left).expect("the list reads"), rows);
-            assert!(left.is_empty());
+            assert_eq!(left, [] as [u8; 0]);
         }
     }
 

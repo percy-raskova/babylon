@@ -233,13 +233,29 @@ pub fn encode(
         return Err(Error::Tick);
     }
     let admitted_receipts = AdmittedReceipts::new(receipts, Some(current))?;
+    encode_admitted(current, &admitted_receipts, opening, previous_chain)
+}
+
+/// As [`encode`], for receipts that the caller has decoded and admitted already.
+///
+/// # Errors
+/// The same refusals, but for those of the receipts' own bytes.
+pub(crate) fn encode_admitted(
+    current: &MaterialWorldRegister,
+    admitted_receipts: &AdmittedReceipts<'_>,
+    opening: &OpeningRegister,
+    previous_chain: [u8; 32],
+) -> Result<EncodedMaterial> {
+    if current.completed_tick() == 0 {
+        return Err(Error::Tick);
+    }
     if admitted_receipts.resolve_tick() != current.completed_tick() {
         return Err(Error::Tick);
     }
     let mut state =
         state_storage::encode_register_with_opening(opening, current, opening.lookup())?;
     let mut staged = appended(opening.lookup(), &state.lookup_delta)?;
-    let receipt_storage_bytes = receipt_storage::encode(&admitted_receipts, &mut staged)?;
+    let receipt_storage_bytes = receipt_storage::encode(admitted_receipts, &mut staged)?;
     if staged.entries().get(..opening.lookup().entries().len()) != Some(opening.lookup().entries())
     {
         return Err(Error::LookupPrefix);

@@ -217,6 +217,19 @@ impl ClosedFundReceipts {
         let receipts = material_world::decode_material_receipts(prepared.receipt_bytes())?;
         Self::of_register(prepared.register(), &receipts).map(Some)
     }
+
+    /// As [`Self::of_close`], from the receipts that the caller has decoded already.
+    ///
+    /// # Errors
+    /// As [`Self::of_register`].
+    pub(crate) fn of_decoded(
+        register: &MaterialWorldRegister,
+        receipts: &MaterialTickReceipts,
+    ) -> Result<Option<Self>, MaterialWorldError> {
+        Self::kept_by(register)
+            .then(|| Self::of_register(register, receipts))
+            .transpose()
+    }
 }
 
 /// What the organization's own fund took in dues and paid in strike pay in the period `receipts` are of. A

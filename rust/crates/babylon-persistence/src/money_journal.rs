@@ -48,7 +48,9 @@ pub use flow_model::{
     PeriodWindow,
 };
 pub(crate) use founding::JournalFounding;
-pub(crate) use handover::{ClosedRecords, GameRecords, RecordsCarry};
+#[cfg(test)]
+pub(crate) use handover::RecordsCarry;
+pub(crate) use handover::{ClosedPeriodWorld, GameRecords};
 pub(crate) use labor_facts::LaborFacts;
 pub use labor_flows::{
     CountyLaborCarry, LaborAmount, LaborCarryAmount, LaborDirections, LaborFlowPage, LaborFlowRow,

@@ -267,6 +267,7 @@ that Babylon needs.
 | `babylon-kernel/src/geography/roster.rs` `NationalCountyRoster` | Immutable county identifier snapshot shared by every material reader. |
 | `babylon-tick/src/material_world/register.rs` `MaterialReceiptHandle` | One immutable committed receipt family shared by storage and observers. |
 | `babylon-tick/src/material_world/register.rs` `SharedCanonicalBytes` | Immutable canonical register bytes. This is the only retained `Arc<Vec<u8>>`, because owned admission adopts the caller's authenticated allocation. |
+| `babylon-tick/src/shared.rs` `Shared` | The world, the content list and the staffing that a session plays on from, held also by the thread that makes the closed period's full view and by the one that asks City PD ahead. Each world holds hundreds of megabytes. |
 | `babylon-persistence/src/economic_content.rs` `EconomicContentHandle`, `EconomicContentRef`, `EconomicAdmissionOwner` | Admitted immutable foundation shared across worker and reader threads. The cursor holds only a weak reference. |
 | `babylon-persistence/src/state_storage/register.rs` `OpeningRegister` | Cloned opening readers share one parsed section table and one interned lookup. |
 | `babylon-persistence/src/observer_material/snapshot.rs` `PeriodRegister` | Observation-history clones share one immutable completed period register. |

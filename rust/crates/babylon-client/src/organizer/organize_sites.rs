@@ -8,6 +8,7 @@
 //! organization has investigated or where it already has members (R7); god mode's full view shows
 //! it at every one. A figure the view does not carry is stated as not known, with what is missing,
 //! and is never shown as zero (UI-07). The cards of `organize_cards` lead the reading and hold the acts.
+use super::pay_cuts;
 use super::strike_cards::{self, Chance};
 use super::ui::OrganizerAction;
 use super::{OrganizerClient, OrganizerInspector};
@@ -80,24 +81,23 @@ pub(super) fn control_visible(
     }
 }
 
-/// The words for a workplace of the county: its label as the economy's source writes it, or its
-/// site where the view lists no label for it.
+/// The words for a workplace of the county: our own by its label, another by its label as the economy's source writes
+/// it, or by its site where the view lists it without one.
 pub(super) fn workplace_name(view: &OrganizerView, workplace: OrganizerStrikeTerms) -> String {
     if super::membership::lives_there(workplace) {
         return super::membership::AT_HOME.into();
     }
-    view.county_workplaces
-        .iter()
-        .find(|row| row.workplace == workplace)
-        .map_or_else(
-            || {
-                format!(
-                    "A workplace of the county (site {})",
-                    super::strike_sites::site_words(workplace)
-                )
-            },
-            |row| row.label.clone(),
+    let mut listed = view.county_workplaces.iter();
+    if let Some(row) = listed.find(|row| row.workplace == workplace) {
+        row.label.clone()
+    } else if pay_cuts::is_own(view, workplace) {
+        view.workplace_label.clone()
+    } else {
+        format!(
+            "A workplace of the county (site {})",
+            super::strike_sites::site_words(workplace)
         )
+    }
 }
 
 /// How much a reading shows (R7): what the organization knows, or in god mode's full view the

@@ -1039,6 +1039,19 @@ fn a_plan_to_look_into_a_workplace_names_no_other() {
     }
 }
 
+/// The view lists every workplace but our own, so the news of our own said its number.
+#[test]
+fn the_news_names_our_own_workplace_too() {
+    let mut app = fixture(county());
+    let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+    let view = client.view.as_mut().expect("fixture status");
+    view.other_strike_workplaces = vec![NOWHERE];
+    let name = |workplace| organize_sites::workplace_name(view, workplace);
+    assert_eq!(name(HOME), "Wayne County Food");
+    assert_eq!(name(THERE), "Wayne County: business_services (3)");
+    assert_eq!(name(NOWHERE), "A workplace of the county (site 77777777)");
+}
+
 #[test]
 fn the_plan_and_the_dispatch_name_the_workplace() {
     let app = fixture(county());

@@ -5652,11 +5652,11 @@ fn a_cash_table_that_does_not_fit_the_opening_is_refused_by_name() {
 
 /// The sha256 of the committed side file's text, as the census pins its text (`national_opening_census.rs`). The
 /// recorder writes the file; record it again, and this pin with it, whenever the numbers change.
-const DEMAND_TEXT_SHA256: &str = "7ae098ccbbf4442f95cabfb897ed896faa2a2c90deed4b1e0364967d791309e0";
+const DEMAND_TEXT_SHA256: &str = "c9835dcd256135ba1d1d4c579700d9f1762d81fb78863735285af735bd9c2861";
 
 /// The sha256 of the game's own side file's text, pinned as the rebuilt country's is.
 const GAME_DEMAND_TEXT_SHA256: &str =
-    "c199ad56887f75af13d4ea61de5c0c405658b9a2dc060b28ff077861221a6aff";
+    "896a8ccc30e7ee96a47eb1078cf36a7af91a389618fddd4ae9ff52f7d2058d4e";
 
 /// The side file of the country a new national game plays (ADR373).
 const OPENING_GAME: &[u8] =
@@ -5944,11 +5944,56 @@ fn the_committed_demand_is_what_the_game_s_first_period_buys() {
             }
         }
     }
+    let under = demand_record::under_the_need(&table, &demand_record::needs(&played.opening));
+    for ((place, product), row, need) in &under {
+        println!("DEMAND under the need {place} {product}: {row} of {need}");
+    }
     assert!(
         stale.is_empty(),
         "the committed table is stale, record it again: {}",
         stale.join(", ")
     );
+    let raised = demand_record::NEVER_UNDER_THE_NEED;
+    assert!(
+        !under.iter().any(|(pair, ..)| raised.contains(&pair.1)),
+        "a place opens with less than its people need, record the table again: {under:?}"
+    );
+}
+
+/// A row recorded where few could pay is raised to what the people of the place need, a row above its need stays,
+/// and food stays as it was read.
+#[test]
+fn a_recorded_row_is_never_under_the_need_but_food_s() {
+    let row = |product, units| (("somewhere".to_owned(), product), units);
+    let needs: Table = [
+        row("food", 100),
+        row("household_services", 100),
+        row("housing", 40),
+    ]
+    .into();
+    let mut table: Table = [
+        row("food", 3),
+        row("household_services", 3),
+        row("housing", 90),
+        row("leisure", 7),
+    ]
+    .into();
+    assert_eq!(
+        demand_record::under_the_need(&table, &needs),
+        vec![
+            (("somewhere".to_owned(), "food"), 3, 100),
+            (("somewhere".to_owned(), "household_services"), 3, 100)
+        ]
+    );
+    demand_record::raise_to_need(&mut table, &needs);
+    let expected: Table = [
+        row("food", 3),
+        row("household_services", 100),
+        row("housing", 90),
+        row("leisure", 7),
+    ]
+    .into();
+    assert_eq!(table, expected);
 }
 
 /// What one round brought to the rest: the table and the money it compiled, what it recorded, the next table and

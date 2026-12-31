@@ -1287,7 +1287,8 @@ fn joined_at_home(
 }
 
 /// The people of each household group who came over at every workplace.
-fn won_over(memory: &ClassHoursRegister) -> BTreeMap<FinalDemandPrincipalId, u64> {
+#[must_use]
+pub fn won_over(memory: &ClassHoursRegister) -> BTreeMap<FinalDemandPrincipalId, u64> {
     let mut parts: BTreeMap<FinalDemandPrincipalId, u64> = BTreeMap::new();
     for place in memory.workplaces.values() {
         for (group, won) in &place.won {

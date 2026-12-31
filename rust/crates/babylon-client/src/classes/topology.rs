@@ -159,6 +159,8 @@ pub(crate) struct Group {
     /// How many of its people the class rules count in each class (ADR425), the largest first, so the first one colors
     /// its ball. The own view tells no class of anybody.
     pub(crate) classes: Vec<(ClassRelation, u64)>,
+    /// How many of its people survive with the movement. Nobody told the own view, which has none.
+    pub(crate) with_the_movement: u64,
 }
 
 /// What hours are given to.
@@ -278,6 +280,8 @@ impl Board {
                         .map(|ball| (ball.at, ball.radius)),
                     at_home: Some(group.day.at_home),
                     classes,
+                    with_the_movement: at
+                        .map_or(0, |index| standing.particles[index].split.revolutionary),
                 }
             })
             .collect();
@@ -368,6 +372,7 @@ impl Board {
                     ball: Some((Vec3::new(at.x, radius, at.y), radius)),
                     at_home: None,
                     classes: Vec::new(),
+                    with_the_movement: 0,
                 }
             })
             .collect();

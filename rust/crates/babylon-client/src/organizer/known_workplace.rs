@@ -2,14 +2,18 @@
 //!
 //! It is what the cards of "Where to organize" say of the place, in a few words.
 
-use super::{organize_sites, pay_cuts, presentation, strike_fund, strike_sites, OrganizerClient};
+use super::{
+    membership, organize_sites, pay_cuts, presentation, strike_fund, strike_sites, OrganizerClient,
+};
 use crate::cli;
 use crate::dossier;
 use crate::human_numbers;
 use crate::observer::ObserverSession;
+use babylon_material_circuit::FinalDemandPrincipalId;
 use babylon_persistence::money_journal::ShareLineKind;
 use babylon_persistence::runtime_session::{CompanyThere, OrganizerView, PeopleThere};
 use babylon_practice_contract::{OrganizerStrikeForecast, OrganizerStrikeTerms};
+use std::collections::BTreeMap;
 
 /// The organization's view of the turn on screen.
 #[derive(Clone, Copy, Debug)]
@@ -43,6 +47,15 @@ pub(crate) struct OnTheRoll {
     /// The least that a call would ask, in steps, for every hour there to be held back; `None` where the forecast has
     /// somebody at work through every call, and where there is no forecast.
     pub(crate) everybody_at: Option<u16>,
+}
+
+/// The households of one group that are ours.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct OurHomes {
+    /// Those with a worker who joined at work.
+    pub(crate) at_work: u64,
+    /// Those where nobody is paid, which joined where they live because our care came (ADR190).
+    pub(crate) through_care: u64,
 }
 
 impl OnTheRoll {
@@ -129,6 +142,25 @@ impl<'a> OurCounty<'a> {
                     .map(|terms| of(terms, Some(terms))),
             )
             .collect()
+    }
+
+    /// The households of each group that are ours, by where they joined.
+    pub(crate) fn homes(self) -> BTreeMap<FinalDemandPrincipalId, OurHomes> {
+        let mut homes = BTreeMap::<_, OurHomes>::new();
+        for slice in self.view.meeting.iter().flat_map(|meeting| &meeting.slices) {
+            let group = FinalDemandPrincipalId::from_bytes(slice.household);
+            let row = homes.entry(group).or_default();
+            let joined = if membership::lives_there(OrganizerStrikeTerms {
+                site_id: slice.site_id,
+                unit_id: slice.unit_id,
+            }) {
+                &mut row.through_care
+            } else {
+                &mut row.at_work
+            };
+            *joined = joined.saturating_add(slice.households);
+        }
+        homes
     }
 
     /// What our hours went to in the period that closed, the most first.

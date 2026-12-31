@@ -263,6 +263,7 @@ pub(crate) fn whole() -> CountyTopology {
             here: here(),
             everybody: everybody(),
         },
+        came_over: None,
     }
 }
 

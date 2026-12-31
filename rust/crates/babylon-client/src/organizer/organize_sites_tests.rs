@@ -12,8 +12,9 @@ use crate::navigation::{support, GodMode, Perspective, Place};
 use crate::observer::ObserverSession;
 use crate::organizer::{
     organize_cards, organize_sites, organizing_demand, presentation, strike_sites, workspace,
-    workspace_copy, OrganizerClient, OrganizerInspector, OurCounty,
+    workspace_copy, OrganizerClient, OrganizerInspector, OurCounty, OurHomes,
 };
+use babylon_material_circuit::FinalDemandPrincipalId;
 use babylon_persistence::runtime_session::{
     OrganizerAllocation, OrganizerChoice, OrganizerPreview, OrganizerStrikeNotice, OrganizerView,
     PeopleThere, RuntimeSessionRequest,
@@ -26,6 +27,7 @@ use babylon_practice_contract::{
     OrganizerStrikeAskForecast, OrganizerStrikeCall, OrganizerStrikeForecast, OrganizerStrikeTerms,
 };
 use bevy::prelude::*;
+use std::collections::BTreeMap;
 
 const SITES: OrganizerAction = OrganizerAction::Inspect(OrganizerInspector::OrganizeSites);
 
@@ -864,6 +866,30 @@ pub(super) fn crew_talked_with_in(talked: u64) -> OrganizerView {
         can_learn: Vec::new(),
     });
     view.clone()
+}
+
+/// A home where nobody is paid joins where it lives, so its slice names no workplace (ADR190).
+#[test]
+fn each_group_has_its_households_that_joined_at_work_and_through_our_care() {
+    let mut view = crew_talked_with_in(19);
+    let meeting = view.meeting.as_mut().expect("a meeting");
+    let through_care = OrganizerSliceNotice {
+        site_id: [0; 32],
+        unit_id: [0; 32],
+        households: 40,
+        ..meeting.slices[0]
+    };
+    meeting.slices.push(through_care);
+    let homes = OurCounty::over(&view, &[], &[]).homes();
+    let row = |at_work, through_care| OurHomes {
+        at_work,
+        through_care,
+    };
+    let group = |byte: u8| FinalDemandPrincipalId::from_bytes([byte; 32]);
+    assert_eq!(
+        homes,
+        BTreeMap::from([(group(1), row(9, 40)), (group(2), row(3, 0))])
+    );
 }
 
 /// A crew weighs a year of dues against the raise we organize for, which counts through the thirteenth period after our

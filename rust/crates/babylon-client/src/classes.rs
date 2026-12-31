@@ -31,6 +31,7 @@ mod topology_card;
 mod visuals;
 mod web;
 pub(crate) mod wells;
+mod with_us;
 
 pub(crate) use labels::{overlay, pinned, set_box};
 #[cfg(test)]

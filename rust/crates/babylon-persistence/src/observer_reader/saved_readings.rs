@@ -4,6 +4,7 @@
 //! holds neither the campaign's founding nor the period's registers.
 
 use super::bills;
+use super::came_over::{self, EveryGroup, Remembered};
 use super::company_decision::{self, CompanyDecisionReport, CompanyFounding, DecisionSubject};
 use super::county_books::{self, CountyBooks};
 use super::hours::{self, Hours, PlaceDay};
@@ -135,6 +136,8 @@ enum Subject {
     Everybody,
     /// How the people of one county did.
     CountyDay,
+    /// What brought people to the movement.
+    CameOver,
 }
 
 /// The key of a county's page of hours.
@@ -326,6 +329,24 @@ impl FrameEvidence<'_> {
                 .county_day(county),
         }
     }
+
+    /// What brought each group's people to the movement; `None` where the turn's memory of it is gone.
+    pub(super) fn came_over_for_frame(
+        self,
+        campaign: CampaignId,
+        tick: u64,
+        foundation: [u8; 32],
+        tick_hash: [u8; 32],
+    ) -> Result<Option<EveryGroup>> {
+        match self {
+            Self::Cursor(cursor) => {
+                let (admission, close) =
+                    cursor.displayed_frame(campaign, tick, foundation, tick_hash)?;
+                Ok(came_over::read(close.frame(&admission).register))
+            }
+            Self::Saved(saved) => saved.of(campaign, tick, foundation, tick_hash)?.came_over(),
+        }
+    }
 }
 
 /// The committed period the readings are of.
@@ -387,6 +408,8 @@ pub(super) struct FrameReadings {
     /// `None` where the campaign counts nobody's hours, or counts them wrong. A page of the hours reads the save itself
     /// then, which says why there are none.
     hours: Option<Hours>,
+    /// `None` where the turn's memory of it is gone.
+    came_over: Option<EveryGroup>,
 }
 
 impl FrameReadings {
@@ -413,6 +436,10 @@ impl FrameReadings {
             for (county, day) in &hours.counties {
                 records.add(page_of(*county), &Page::of(day).ok_or_else(malformed)?)?;
             }
+        }
+        if let Some(groups) = &self.came_over {
+            let groups = Remembered::from(groups);
+            records.add((Subject::CameOver, [0; 32]), &groups)?;
         }
         Ok(())
     }
@@ -524,6 +551,7 @@ pub(super) fn readings(
             Err(refusal) => return Err(refusal),
         },
         hours: hours::hours_of(capture, &close, close.identity.resolve_tick(), |_| true).ok(),
+        came_over: came_over::read(close.register),
     })
 }
 
@@ -686,6 +714,17 @@ impl SavedReadings {
             hours.counties.insert(county, day?);
         }
         hours.of(county).map(Some)
+    }
+}
+
+impl SavedReadings {
+    /// What brought each group's people to the movement; `None` where the turn's memory of it was gone.
+    /// # Errors
+    /// Refuses a damaged file.
+    pub(crate) fn came_over(&self) -> Result<Option<EveryGroup>> {
+        self.read::<Remembered>((Subject::CameOver, [0; 32]))?
+            .map(|saved| saved.groups().ok_or(ObserverEconomyError::SavedView))
+            .transpose()
     }
 }
 

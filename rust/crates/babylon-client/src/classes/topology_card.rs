@@ -4,7 +4,7 @@
 //! also the way from a group to its workplaces, to whoever it is tied to, and to the hours behind a tie. It orders
 //! nothing: a key on it opens the page of the organization where that order is given.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use babylon_interface::kit::key::{self, KeyKind};
 use babylon_interface::kit::{card_table as lay_out, link};
@@ -22,14 +22,14 @@ use bevy::ui_widgets::Activate;
 use super::plugin::ClassesCommand;
 use super::things::Asked;
 use super::topology::{self, Board, Hub, Spot, TieSeen, Topology};
-use super::{labels, mapping, scene};
+use super::{labels, mapping, scene, with_us};
 use crate::cli;
 use crate::dossier;
 use crate::glance::named::{self, Names};
 use crate::human_numbers;
 use crate::navigation::{ClassesPlate, Navigation, OrganizerInspector};
 use crate::observer_theme as theme;
-use crate::organizer::{self, OnTheRoll, OrganizerAction};
+use crate::organizer::{self, OnTheRoll, OrganizerAction, OurHomes};
 use crate::selection::{Selection, Thing};
 use crate::tooltip;
 
@@ -145,6 +145,8 @@ pub(crate) struct Sources<'a> {
     pub(crate) topology: &'a Topology,
     /// Every workplace that the organization has heard of. Empty outside its own live period.
     pub(crate) roll: &'a [OnTheRoll],
+    /// The households of each group that are the organization's.
+    pub(crate) homes: &'a BTreeMap<FinalDemandPrincipalId, OurHomes>,
     /// What the organization's hours went to.
     pub(crate) spent: &'a [(&'static str, u64)],
     /// The hours a turn that each member household gives, in a game where the organization sets them.
@@ -156,7 +158,7 @@ fn hours(count: u64) -> String {
     tooltip::counted(count.into(), "hour", "hours")
 }
 
-fn people(count: u64) -> String {
+pub(super) fn people(count: u64) -> String {
     tooltip::counted(count.into(), "person", "people")
 }
 
@@ -170,7 +172,7 @@ pub(crate) const fn tie_ink(kind: TieKind) -> Color {
     }
 }
 
-fn row(ink: Option<Color>, name: impl Into<String>, figure: impl Into<String>) -> Part {
+pub(super) fn row(ink: Option<Color>, name: impl Into<String>, figure: impl Into<String>) -> Part {
     Part::Row {
         ink,
         name: name.into(),
@@ -312,6 +314,8 @@ impl Sources<'_> {
                 )
             })
             .collect();
+        let ours = self.homes.get(&home).copied().unwrap_or_default();
+        parts.extend(with_us::says_of_the_movement(self.topology, group, ours));
         if !parts.is_empty() {
             parts.push(Part::Head("What they gave their hours to"));
         }

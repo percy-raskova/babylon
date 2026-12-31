@@ -12,6 +12,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::picking::hover::HoverMap;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
+use std::collections::BTreeMap;
 
 use super::ropes;
 use super::scene::{self, ClassesCamera};
@@ -26,7 +27,7 @@ use crate::navigation::{ClassesPlate, Navigation};
 use crate::observer::ObserverSession;
 use crate::observer_theme as theme;
 use crate::observer_ui::ObserverViewport;
-use crate::organizer::{members_hours, OnTheRoll, OrganizerClient, OurCounty};
+use crate::organizer::{members_hours, OnTheRoll, OrganizerClient, OurCounty, OurHomes};
 use crate::selection::{Selection, Thing};
 
 /// The radius of the thinnest and of the widest line of hours.
@@ -61,6 +62,7 @@ pub(crate) struct Picture {
     pub(crate) board: Board,
     pub(crate) focus: Focus,
     roll: Vec<OnTheRoll>,
+    homes: BTreeMap<FinalDemandPrincipalId, OurHomes>,
     spent: Vec<(&'static str, u64)>,
     /// The hours a turn that each member household gives, in a game where the organization sets them.
     members_give: Option<u64>,
@@ -102,6 +104,7 @@ impl Picture {
             board: &self.board,
             topology: reading.topology()?,
             roll: &self.roll,
+            homes: &self.homes,
             spent: &self.spent,
             members_give: self.members_give,
             county: reading.key()?.county,
@@ -229,12 +232,14 @@ pub(super) fn compose(sources: Composed, mut picture: ResMut<Picture>) {
         .and_then(|(client, session)| members_hours::members_hours(client, session))
         .map(|hours| hours.asked.hours);
     let roll = ours.map_or_else(Vec::new, OurCounty::roll);
+    let homes = ours.map_or_else(BTreeMap::new, OurCounty::homes);
     let spent = ours.map_or_else(Vec::new, OurCounty::spent);
     let board = sources.board(&roll);
     let focus = focus(&board, &sources.selection, *sources.asked, &roll);
     let same = picture.board == board
         && picture.focus == focus
         && picture.roll == roll
+        && picture.homes == homes
         && picture.spent == spent
         && picture.members_give == members_give
         // The card tells a tie, which the focus of its group doesn't show.
@@ -248,6 +253,7 @@ pub(super) fn compose(sources: Composed, mut picture: ResMut<Picture>) {
         board,
         focus,
         roll,
+        homes,
         spent,
         members_give,
         revision,

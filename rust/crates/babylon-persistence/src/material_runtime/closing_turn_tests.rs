@@ -18,7 +18,7 @@ use babylon_practice_contract::OrderedPracticeActionBatch;
 use babylon_tick::material_replay::MaterialReplaySession;
 use babylon_tick::replay_session::ReplayCommitDisposition;
 use babylon_tick::shared::Shared;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::convert::Infallible;
 use uuid::Uuid;
 
@@ -82,6 +82,12 @@ fn every_county_s_hours_are_saved(readings: &SavedReadings) {
     }
     assert!(everybody.counties[&wayne].at_work > 0);
     assert!(!everybody.abroad.is_empty());
+}
+
+/// The view is made while the turn still remembers what brings people to the movement. In a first turn nothing has yet.
+fn it_can_say_what_brought_anybody(readings: &SavedReadings) {
+    let brought = readings.came_over().expect("a sound page");
+    assert_eq!(brought, Some(BTreeMap::new()));
 }
 
 /// From its first turn on, some workplaces of the shipped game work without a good or a service they can spare
@@ -174,6 +180,7 @@ fn the_shipped_game_s_turn_leaves_its_records_and_its_view() {
 
     let mut read = files.standing(campaign, 1).expect("a sound file");
     every_county_s_hours_are_saved(&read.readings);
+    it_can_say_what_brought_anybody(&read.readings);
     assert_eq!(
         read.evidence,
         read.snapshot

@@ -1,6 +1,7 @@
 //! Separate read-only economic observer and per-signal granted preview capabilities.
 
 mod bills;
+mod came_over;
 mod class_graph;
 mod closing_view;
 mod company_decision;
@@ -17,6 +18,7 @@ mod site_procurement;
 mod tiers;
 mod view_parts;
 pub use bills::{AllBillsReading, BillStanding, SiteBillsReading};
+pub use came_over::CameOver;
 pub(crate) use closing_view::{ClosedPeriod, GameViews, SeenPeriod};
 pub use county_books::CountyBooks;
 pub use hours::{Day, Everybody, GroupDay, PlaceDay, Shift, Workplace, WorldPay};

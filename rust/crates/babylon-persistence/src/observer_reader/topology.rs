@@ -13,7 +13,9 @@ use crate::michigan_economy;
 use crate::national_household_allocation::HouseholdBudgetKey;
 use crate::observer_reader::hours::{Day, Everybody, PlaceDay, Shift};
 use crate::observer_reader::saved_readings::wire;
-use crate::observer_reader::{FrameEvidence, ObserverEconomyError, ObserverEconomyReader};
+use crate::observer_reader::{
+    CameOver, FrameEvidence, ObserverEconomyError, ObserverEconomyReader,
+};
 use babylon_graph::stable_state::StableGraphState;
 use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
 use babylon_kernel::geography::CountyGeoid;
@@ -26,6 +28,9 @@ use std::collections::{BTreeMap, BTreeSet};
 pub struct CountyTopology {
     pub social: SocialGraph,
     pub day: PlaceDay,
+    /// What brought the people of its groups to the movement, for each group that anything brought somebody of. `None`
+    /// where the game no longer remembers it of this period.
+    pub came_over: Option<BTreeMap<FinalDemandPrincipalId, CameOver>>,
 }
 
 /// A household group that the organization meets at a workplace it knows, or that gives it hours.
@@ -112,6 +117,28 @@ fn broken_away(
     Ok(apart)
 }
 
+/// What brought the people of the groups of `day` to the movement, where what the client holds of the period says it.
+fn came_over(
+    (campaign, tick, foundation, tick_hash): Frame<'_>,
+    day: &PlaceDay,
+    evidence: Option<FrameEvidence<'_>>,
+) -> Result<Option<BTreeMap<FinalDemandPrincipalId, CameOver>>, ObserverEconomyError> {
+    let digests = wire::digest(foundation).zip(wire::digest(tick_hash));
+    let Some((evidence, (founding, hash))) = evidence.zip(digests) else {
+        return Ok(None);
+    };
+    let every_group = match evidence.came_over_for_frame(campaign, tick, founding, hash) {
+        // What the client holds is of another period.
+        Err(ObserverEconomyError::SourceChanged) => None,
+        read => read?,
+    };
+    Ok(every_group.map(|mut groups| {
+        let here: BTreeSet<_> = day.groups.iter().map(|group| group.principal).collect();
+        groups.retain(|home, _| here.contains(home));
+        groups
+    }))
+}
+
 impl ObserverEconomyReader {
     /// Read one county's class hypergraph with its topology, at an exact committed period of an observed frame.
     ///
@@ -127,6 +154,7 @@ impl ObserverEconomyReader {
     ) -> Result<(CountyClassGraph, CountyTopology), ObserverEconomyError> {
         let frame = (campaign, tick, foundation, tick_hash);
         let mut day = self.day_of(frame, county, evidence)?;
+        let came_over = came_over(frame, &day, evidence)?;
         self.county_graph_for_frame(frame, |graph, expected| {
             let Everybody {
                 counties, abroad, ..
@@ -136,7 +164,12 @@ impl ObserverEconomyReader {
             let classes = super::full_reading(county, &stored, expected)?;
             let names = names_of(expected);
             let social = social_graph::read(county, &stored, &strikes, tick, &names)?;
-            Ok((classes, CountyTopology { social, day }))
+            let topology = CountyTopology {
+                social,
+                day,
+                came_over,
+            };
+            Ok((classes, topology))
         })
     }
 

@@ -6,6 +6,7 @@ use babylon_material_circuit::FinalDemandPrincipalId;
 use bevy::ecs::world::CommandQueue;
 use bevy::prelude::*;
 use bevy::ui::UiGlobalTransform;
+use std::collections::BTreeMap;
 
 use super::{Card, Names, Part, Question, Sources, Way};
 use crate::class_graph::read;
@@ -13,7 +14,7 @@ use crate::classes::scene;
 use crate::classes::standing::{tests as plates, Particle, Standing};
 use crate::classes::topology::tests::{self as hours, BETTER, FOOD, LOWER, MILL, POWER, UNREAD};
 use crate::classes::topology::{Board, Topology};
-use crate::organizer::OnTheRoll;
+use crate::organizer::{OnTheRoll, OurHomes};
 use crate::selection::{Selection, Thing};
 use crate::test_support;
 
@@ -22,6 +23,7 @@ struct Plate {
     board: Board,
     topology: Topology,
     roll: Vec<OnTheRoll>,
+    homes: BTreeMap<FinalDemandPrincipalId, OurHomes>,
     members_give: Option<u64>,
 }
 
@@ -30,6 +32,7 @@ fn full() -> Plate {
         board: hours::full_board(),
         topology: Topology::Full(Box::new(hours::whole())),
         roll: hours::roll(),
+        homes: BTreeMap::new(),
         members_give: None,
     }
 }
@@ -39,6 +42,7 @@ fn known() -> Plate {
         board: hours::known_board(),
         topology: Topology::Known(Box::new(hours::known())),
         roll: hours::roll(),
+        homes: BTreeMap::new(),
         members_give: None,
     }
 }
@@ -49,6 +53,7 @@ impl Plate {
             board: &self.board,
             topology: &self.topology,
             roll: &self.roll,
+            homes: &self.homes,
             spent: &[("Agitate", 4), ("Investigate", 1)],
             members_give: self.members_give,
             county: read::wayne(),
@@ -187,6 +192,31 @@ fn a_group_of_the_own_view_is_told_only_where_we_know_it() {
             "[Who they're tied to]",
         ]
     );
+}
+
+/// What a group's people are comes first, then who of them is with us, and then what their hours went to.
+#[test]
+fn a_group_of_ours_says_how_its_households_joined() {
+    let mut plate = known();
+    let ours = OurHomes {
+        at_work: 3,
+        through_care: 12,
+    };
+    plate.homes.insert(home(LOWER), ours);
+    let card = lines(&plate.of(Thing::Group(home(LOWER))));
+    assert_eq!(
+        card[..6],
+        [
+            "The lower-paid half",
+            "[In your organization]",
+            "Joined at work: 3 households",
+            "Joined through our care: 12 homes",
+            "[What they gave their hours to]",
+            "At work, where we know it: 550 hours",
+        ]
+    );
+    let other = lines(&plate.of(Thing::Group(home(BETTER))));
+    assert!(!other.contains(&"[In your organization]".to_owned()));
 }
 
 #[test]

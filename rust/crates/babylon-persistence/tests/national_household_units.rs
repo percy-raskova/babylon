@@ -5646,11 +5646,11 @@ fn a_cash_table_that_does_not_fit_the_opening_is_refused_by_name() {
 
 /// The sha256 of the committed side file's text, as the census pins its text (`national_opening_census.rs`). The
 /// recorder writes the file; record it again, and this pin with it, whenever the numbers change.
-const DEMAND_TEXT_SHA256: &str = "7ae098ccbbf4442f95cabfb897ed896faa2a2c90deed4b1e0364967d791309e0";
+const DEMAND_TEXT_SHA256: &str = "c9835dcd256135ba1d1d4c579700d9f1762d81fb78863735285af735bd9c2861";
 
 /// The sha256 of the game's own side file's text, pinned as the rebuilt country's is.
 const GAME_DEMAND_TEXT_SHA256: &str =
-    "c199ad56887f75af13d4ea61de5c0c405658b9a2dc060b28ff077861221a6aff";
+    "896a8ccc30e7ee96a47eb1078cf36a7af91a389618fddd4ae9ff52f7d2058d4e";
 
 /// The side file of the country a new national game plays (ADR373).
 const OPENING_GAME: &[u8] =

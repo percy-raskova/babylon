@@ -52,7 +52,8 @@ type LinkItem = (
     &'static mut ThemedText,
 );
 
-/// Sets every link's look from its hover, press, focus and choice in one frame.
+/// Sets every link's look from its hover, press, focus and choice in one frame. A page may lay itself anew in the same
+/// frame, so a link can be gone by the time that its ring comes.
 #[expect(
     clippy::needless_pass_by_value,
     reason = "Bevy system parameters are taken by value"
@@ -75,14 +76,16 @@ pub(super) fn apply_link_looks(
         }
         let ring = focus_visible.0 && focus.get() == Some(entity);
         if ring && !ringed {
-            commands.entity(entity).insert(themed::outline(
+            commands.entity(entity).try_insert(themed::outline(
                 &theme,
                 ColorToken::Gold,
                 STROKE_FRAME,
                 SPACE_2,
             ));
         } else if !ring && ringed {
-            commands.entity(entity).remove::<(ThemedOutline, Outline)>();
+            commands
+                .entity(entity)
+                .try_remove::<(ThemedOutline, Outline)>();
         }
     }
 }

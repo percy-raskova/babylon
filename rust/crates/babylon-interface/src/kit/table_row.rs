@@ -213,15 +213,17 @@ pub(super) fn apply_row_looks(
         }
         let ring = focus_visible.0 && focus.get() == Some(entity);
         if ring && !ringed {
-            // The ring stands inside the row, which its neighbours touch.
-            commands.entity(entity).insert(themed::outline(
+            // The ring stands inside the row, which its neighbours touch. A page may lay its rows anew in the same frame.
+            commands.entity(entity).try_insert(themed::outline(
                 &theme,
                 ColorToken::Gold,
                 STROKE_FRAME,
                 -SPACE_2,
             ));
         } else if !ring && ringed {
-            commands.entity(entity).remove::<(ThemedOutline, Outline)>();
+            commands
+                .entity(entity)
+                .try_remove::<(ThemedOutline, Outline)>();
         }
     }
 }

@@ -96,7 +96,8 @@ pub(super) fn press_by_key(
     }
 }
 
-/// Keeps the names of what is picked lit.
+/// Keeps the names of what is picked lit. A page may lay itself anew at a pick, so a name can be gone by the time that
+/// its light comes.
 pub(super) fn light(
     selection: Res<Selection>,
     names: Query<(Entity, &Names, Has<LinkChosen>)>,
@@ -105,9 +106,9 @@ pub(super) fn light(
     for (entity, name, lit) in &names {
         let picked = name.is_picked(&selection);
         if picked && !lit {
-            commands.entity(entity).insert(LinkChosen);
+            commands.entity(entity).try_insert(LinkChosen);
         } else if !picked && lit {
-            commands.entity(entity).remove::<LinkChosen>();
+            commands.entity(entity).try_remove::<LinkChosen>();
         }
     }
 }
@@ -153,5 +154,34 @@ mod tests {
         });
         app.update();
         assert_eq!(lit(&app), [false, false, true]);
+    }
+
+    /// The sheet of the day lays its rows anew at a pick, in the frame in which the names light.
+    #[test]
+    fn a_page_that_lays_itself_anew_at_a_pick_takes_its_names_along() {
+        fn lay_anew(
+            selection: Res<Selection>,
+            names: Query<Entity, With<Names>>,
+            mut commands: Commands,
+        ) {
+            if selection.site().is_some() {
+                names
+                    .iter()
+                    .for_each(|name| commands.entity(name).despawn());
+            }
+        }
+        let mut app = App::new();
+        app.init_resource::<Selection>().add_observer(pick);
+        app.add_systems(Update, (lay_anew, light).chain_ignore_deferred());
+        let names = Names::workplace([7; 32], counties::macomb());
+        let mill = app
+            .world_mut()
+            .spawn((Text::new("A mill"), on_paper(names)))
+            .id();
+        app.update();
+        app.world_mut().trigger(Activate { entity: mill });
+        app.update();
+        assert!(app.world().get_entity(mill).is_err());
+        assert!(app.world().resource::<Selection>().site().is_some());
     }
 }

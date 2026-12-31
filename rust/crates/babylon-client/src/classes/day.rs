@@ -77,6 +77,19 @@ pub(crate) enum Whose {
     World(World),
 }
 
+impl Whose {
+    /// Whether the row is of the thing that is picked.
+    fn is_picked(&self, picked: Option<&Thing>) -> bool {
+        match (self, picked) {
+            (Self::Group(home), Some(Thing::Group(picked))) => home == picked,
+            (Self::Abroad(EconomicLocation::Foreign(region)), Some(Thing::Region(picked))) => {
+                region == picked
+            }
+            _ => false,
+        }
+    }
+}
+
 /// One row of the sheet.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Row {
@@ -103,6 +116,8 @@ pub(crate) struct Sheet {
     pub(crate) an_hour: Option<i128>,
     /// Why there are no parts.
     pub(crate) no_parts: Option<&'static str>,
+    /// The row of what is picked, by its place in [`Sheet::rows`]. Where that is on no row, the place the sheet is of.
+    pub(crate) picked: usize,
 }
 
 /// The sides of what the first world draws from the third, in the order they are told.
@@ -114,6 +129,16 @@ const WORLDS: [(World, &str); 4] = [
 ];
 
 impl Sheet {
+    /// Every row, in the order they are drawn.
+    pub(crate) fn rows(&self) -> impl Iterator<Item = &Row> {
+        self.above.iter().chain(&self.worlds).chain(&self.parts)
+    }
+
+    /// The hours that the whole width of a bar stands for, one for every row. No row reaches further, so no bar is cut.
+    pub(crate) fn widest(&self) -> u64 {
+        self.rows().map(Row::longest).fold(WIDEST, u64::max)
+    }
+
     /// What an hour's pay buys of the world's work in the first world, against the third. Imperial rent is this
     /// difference, so it leads.
     pub(crate) fn an_hour_s_pay(&self) -> Option<String> {
@@ -181,6 +206,9 @@ pub(super) const fn began_unpaid(kind: HouseholdBudgetKey) -> bool {
     !(kind.earning() || kind.collective() || kind.pooled_external())
 }
 
+/// The fewest hours that the whole width of a bar stands for: a turn, and room for pay that buys back more.
+const WIDEST: u64 = 768;
+
 /// How much of a bar of `widest` hours one of these people's hours fill, in hundredths. Never more than all of it.
 #[expect(
     clippy::cast_precision_loss,
@@ -207,6 +235,17 @@ pub(crate) fn each(hours: u64, adults: u64) -> u64 {
 }
 
 impl Row {
+    /// The hours of the world's work that the dollars got for theirs stand for.
+    pub(crate) fn stands_for(&self) -> Option<u64> {
+        u64::try_from(self.priced?.got / 1_000_000).ok()
+    }
+
+    /// The longest of what their pay buys back and what their dollars stand for, for each adult.
+    fn longest(&self) -> u64 {
+        let hours = self.buys_back.max(self.stands_for()).unwrap_or(0);
+        hours.div_ceil(self.day.adults.max(1))
+    }
+
     /// What the bar says in words, for each adult.
     pub(crate) fn words(&self) -> String {
         let each = |hours| each(hours, self.day.adults);
@@ -232,12 +271,18 @@ impl Row {
         let each = |hours| each(hours, self.day.adults);
         let gives = each(self.day.worked());
         self.buys_back.map_or_else(
-            || {
-                format!(
-                    "They give {gives}. Their region broke away, and its pay buys nothing here."
-                )
-            },
+            || format!("They give {gives}. Their region broke away, and its pay buys nothing here"),
             |back| format!("They give {gives} and their pay buys back {}", each(back)),
+        )
+    }
+
+    /// What the row says of its hours: where they went, with what the pay for them buys back, and what they got in
+    /// dollars.
+    pub(crate) fn told(&self) -> (String, Option<String>) {
+        let hours = format!("{}. {}.", self.words(), self.exchange());
+        (
+            hours,
+            self.told_in_dollars().map(|words| format!("{words}.")),
         )
     }
 
@@ -508,6 +553,7 @@ impl Sources<'_> {
         for level in down.into_iter().flatten() {
             sheet.above.push(self.level(level)?);
         }
+        sheet.picked = sheet.above.len() - 1;
         let mut parts = match self.parts(level)? {
             Ok(parts) => parts,
             Err(why) => {
@@ -520,10 +566,7 @@ impl Sources<'_> {
         }
         parts.sort_by(|a, b| b.day.adults.cmp(&a.day.adults).then(a.name.cmp(&b.name)));
         let people: u64 = parts.iter().map(|row| row.day.adults).sum();
-        let picked = |row: &Row| match (&row.whose, self.picked) {
-            (Whose::Group(home), Some(Thing::Group(picked))) => home == picked,
-            _ => false,
-        };
+        let picked = |row: &Row| row.whose.is_picked(self.picked);
         let by_itself = |(at, row): (usize, &Row)| {
             let large = row.day.adults.saturating_mul(SMALL_ONE_IN) >= people;
             (at < PARTS && large) || picked(row)
@@ -552,6 +595,8 @@ impl Sources<'_> {
         }
         parts.sort_by_key(|row| row.began_unpaid);
         sheet.parts = parts;
+        let at = sheet.rows().position(picked);
+        sheet.picked = at.unwrap_or(sheet.picked);
         Ok(sheet)
     }
 }

@@ -1,17 +1,19 @@
 //! The sheet of everybody's hours (ADR573): one bar of 672 hours for each place, and a thin one for what its pay buys
-//! back. `super::day` says what each row holds. A press on a name goes there: up, down, or to a household group, which
-//! is then picked on every other screen.
+//! back. `super::day` says what each row holds, and `super::day_words` says one of them in words. A press on a name goes
+//! there: up, down, or to a household group or a region abroad, which is then picked on every other screen.
 
 use babylon_interface::kit::{card_table as lay_out, link};
 use babylon_interface::theme::{
     text, ColorToken, InterfaceFonts, Theme, TypeStyle, SPACE_2, SPACE_4, SPACE_8,
 };
+use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
 use babylon_kernel::geography::CountyGeoid;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
 
 use super::day::{self, AllParts, Level, Row, Sheet, Sources, Whose, SHARES};
+use super::day_words::{self, Reached, RowOf, Says};
 use super::homes::{self, Homes};
 use super::labels;
 use super::members_band;
@@ -33,8 +35,6 @@ const TURN_ROOM: f32 = 256.0;
 const TITLE: &str = "How everybody spends the 672 hours of a turn";
 /// What stands over the homes where nobody was paid as the game began.
 const BEGAN_UNPAID: &str = "Homes that began the game with nobody paid";
-/// The hours that the whole width of a bar stands for: a turn, and room for pay that buys back more.
-const WIDEST: u64 = 768;
 /// The heights of the two bars of a row, and the width of the column of the names.
 const BAR: f32 = 15.0;
 const THIN: f32 = 4.0;
@@ -56,6 +56,10 @@ struct Shown(Option<Result<(Sheet, bool), String>>);
 #[derive(Component)]
 struct OverlayPart;
 
+/// The page of the rows, which scrolls.
+#[derive(Component)]
+struct Page;
+
 /// The bar of a row, by the row's place on the sheet.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct HoursBar(pub(super) usize);
@@ -75,7 +79,7 @@ pub(super) enum Goes {
 #[derive(Component)]
 pub(super) struct Column;
 
-fn open(mut commands: Commands) {
+fn open(mut commands: Commands, theme: Res<Theme>, fonts: Res<InterfaceFonts>) {
     let mut column = lay_out::stretched(lay_out::headed(
         lay_out::file(SPACE_4),
         labels::PLATE_MARGIN,
@@ -83,13 +87,17 @@ fn open(mut commands: Commands) {
     column.left = px(labels::PLATE_MARGIN + CLEAR_OF_THE_FRAME);
     column.right = px(labels::PLATE_MARGIN);
     column.bottom = px(labels::PLATE_MARGIN);
-    commands
+    let sheet = commands
         .spawn((
             DayOverlay,
             Shown::default(),
             labels::overlay(SurfaceId::ClassHypergraph, ClassesPlate::Day),
         ))
-        .with_child((Column, column, Pickable::IGNORE));
+        .id();
+    let column = commands
+        .spawn((Column, column, Pickable::IGNORE, ChildOf(sheet)))
+        .id();
+    day_words::lay(&mut commands, column, (&theme, &fonts));
 }
 
 /// What the sheet is made of.
@@ -137,20 +145,36 @@ impl Made<'_> {
     }
 }
 
-/// Standing in another county looks at that county again, and at the largest of its parts. Back brings the county and how far
-/// the player looked in one frame, and both stay.
+/// Where the player looks: at a county, or at a region abroad.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Looks {
+    At(CountyGeoid),
+    Abroad(ForeignCounterpart),
+}
+
+/// Standing in another county looks at that county again, and at the largest of its parts. Picking a region abroad looks at
+/// the Earth, and letting go of it stays there. Back brings what was picked and how far the player looked in one frame, and
+/// both stay.
 fn follow(
     selection: Res<Selection>,
-    mut stood: Local<Option<CountyGeoid>>,
+    mut looked: Local<Option<Looks>>,
     (mut level, mut all): (ResMut<Level>, ResMut<AllParts>),
 ) {
-    let county = Some(selection.place());
-    if *stood != county {
-        if stood.is_some() && !level.is_changed() {
-            level.set_if_neq(Level::County);
-            all.set_if_neq(AllParts(false));
-        }
-        *stood = county;
+    let looks = selection
+        .region()
+        .map_or_else(|| Looks::At(selection.place()), Looks::Abroad);
+    let before = looked.replace(looks);
+    if before.is_none() || before == Some(looks) || level.is_changed() {
+        return;
+    }
+    let let_go = matches!(before, Some(Looks::Abroad(_))) && selection.county().is_none();
+    let next = match looks {
+        Looks::Abroad(_) => Level::Earth,
+        Looks::At(_) if let_go => return,
+        Looks::At(_) => Level::County,
+    };
+    if level.set_if_neq(next) || next == Level::County {
+        all.set_if_neq(AllParts(false));
     }
 }
 
@@ -220,12 +244,17 @@ impl Print<'_, '_, '_> {
             Whose::Level(level) => Some(Goes::Level(*level)),
             Whose::County(county) => Some(Goes::To(*county)),
             Whose::Others => Some(Goes::All),
-            Whose::Abroad(_) | Whose::Home | Whose::World(_) => None,
+            Whose::Abroad(EconomicLocation::Foreign(region)) => {
+                let names = named::on_paper(Names::region(*region));
+                self.commands.entity(name).insert(names);
+                None
+            }
             Whose::Group(home) => {
                 let names = Names::of(Thing::Group(*home), read::wayne());
                 self.commands.entity(name).insert(named::on_paper(names));
                 None
             }
+            Whose::Abroad(_) | Whose::Home | Whose::World(_) => None,
         };
         if let Some(goes) = goes {
             self.commands
@@ -241,9 +270,17 @@ impl Print<'_, '_, '_> {
         );
     }
 
-    /// One row: its name, its bar of 672 hours, what its pay buys back, and both in words.
-    fn row(&mut self, sheet: Entity, (index, row): (usize, &Row), (inside, last): (f32, bool)) {
+    /// One row: its name, its bar of 672 hours, and what its pay buys back.
+    fn row(
+        &mut self,
+        sheet: Entity,
+        (index, row, widest): (usize, &Row, u64),
+        (inside, last): (f32, bool),
+    ) {
         let line = self.place(sheet, lay_out::rank(SPACE_8));
+        self.commands
+            .entity(line)
+            .insert((RowOf(index), day_words::SEEN));
         // Every bar begins at one line, so the names of the parts give up what they stand in by.
         let mut names = NAMES;
         if inside > 0.0 {
@@ -257,24 +294,16 @@ impl Print<'_, '_, '_> {
         self.commands.entity(bar).insert(HoursBar(index));
         let adults = row.day.adults;
         for share in &SHARES {
-            self.stretch(bar, ((share.of)(&row.day), adults), (BAR, share.ink));
+            let hours = ((share.of)(&row.day), adults, widest);
+            self.stretch(bar, hours, (BAR, share.ink));
         }
         if let Some(back) = row.buys_back.filter(|back| *back > 0) {
             let thin = self.place(bars, lay_out::high(lay_out::rank(0.0), THIN));
-            self.stretch(thin, (back, adults), (THIN, theme::CLASS_OWNER));
+            self.stretch(thin, (back, adults, widest), (THIN, theme::CLASS_OWNER));
         }
-        let got = row.priced.and_then(|priced| {
-            let hours = u64::try_from(priced.got / 1_000_000).ok()?;
-            (hours > 0).then_some(hours)
-        });
-        if let Some(got) = got {
+        if let Some(got) = row.stands_for().filter(|got| *got > 0) {
             let thin = self.place(bars, lay_out::high(lay_out::rank(0.0), THIN));
-            self.stretch(thin, (got, adults), (THIN, theme::FLOW_COMMODITIES));
-        }
-        let words = format!("{}. {}", row.words(), row.exchange());
-        self.words(bars, TypeStyle::Caption, ColorToken::PrintMuted, &words);
-        if let Some(words) = row.told_in_dollars() {
-            self.words(bars, TypeStyle::Caption, ColorToken::PrintMuted, &words);
+            self.stretch(thin, (got, adults, widest), (THIN, theme::FLOW_COMMODITIES));
         }
     }
 
@@ -285,13 +314,18 @@ impl Print<'_, '_, '_> {
         self.words(line, TypeStyle::BodySmStrong, ColorToken::PrintRed, words);
     }
 
-    /// A stretch of a bar, as long as the hours of each of these people.
-    fn stretch(&mut self, bar: Entity, (hours, adults): (u64, u64), (high, ink): (f32, Color)) {
+    /// A stretch of a bar of `widest` hours, as long as the hours of each of these people.
+    fn stretch(
+        &mut self,
+        bar: Entity,
+        (hours, adults, widest): (u64, u64, u64),
+        (high, ink): (f32, Color),
+    ) {
         if hours == 0 || adults == 0 {
             return;
         }
         let mut node = lay_out::high(Node::default(), high);
-        node.width = percent(day::hundredths(hours, adults, WIDEST));
+        node.width = percent(day::hundredths(hours, adults, widest));
         self.commands
             .spawn((node, BackgroundColor(ink), Pickable::IGNORE, ChildOf(bar)));
     }
@@ -310,6 +344,7 @@ fn fill(
     mut overlays: Query<(Entity, &mut Shown), With<DayOverlay>>,
     columns: Query<Entity, With<Column>>,
     parts: Query<Entity, With<OverlayPart>>,
+    pages: Query<&ScrollPosition, With<Page>>,
 ) {
     let (Ok((root, mut shown)), Ok(column)) = (overlays.single_mut(), columns.single()) else {
         return;
@@ -321,6 +356,13 @@ fn fill(
     if shown.0.as_ref() == Some(&next) {
         return;
     }
+    let place = |of: &Result<(Sheet, bool), String>| {
+        let (sheet, _) = of.as_ref().ok()?;
+        sheet.above.last().map(|row| row.whose.clone())
+    };
+    // A pick redraws the rows. The player stays at the row they pressed, for as long as the sheet is of one place.
+    let stays = shown.0.as_ref().and_then(place) == place(&next);
+    let down = pages.single().ok().filter(|_| stays).cloned();
     for part in &parts {
         commands.entity(part).despawn();
     }
@@ -331,22 +373,25 @@ fn fill(
             let frame = labels::stand_in(&mut commands, root, *theme, &fonts, (TITLE, words));
             commands.entity(frame).insert(OverlayPart);
         }
-        Ok((sheet, _)) => lay(&mut commands, column, sheet, (*theme, &fonts)),
+        Ok((sheet, _)) => lay(
+            &mut commands,
+            (column, down.unwrap_or_default()),
+            sheet,
+            (*theme, &fonts),
+        ),
     }
     shown.0 = Some(next);
 }
 
 fn lay(
     commands: &mut Commands,
-    column: Entity,
+    (column, down): (Entity, ScrollPosition),
     sheet: &Sheet,
     (theme, fonts): (Theme, &InterfaceFonts),
 ) {
     let mut place = lay_out::stretched(lay_out::filling(lay_out::file(SPACE_4)));
     place.overflow = Overflow::scroll_y();
-    let page = commands
-        .spawn((OverlayPart, place, ScrollPosition::default()))
-        .id();
+    let page = commands.spawn((OverlayPart, Page, place, down)).id();
     commands.entity(column).insert_children(0, &[page]);
     let mut print = Print {
         commands,
@@ -354,16 +399,17 @@ fn lay(
         fonts,
     };
     print.head(page);
+    let widest = sheet.widest();
     let last = sheet.above.len() - 1;
     for (index, row) in sheet.above.iter().enumerate() {
-        print.row(page, (index, row), (0.0, index == last));
+        print.row(page, (index, row, widest), (0.0, index == last));
     }
     let mut next = last + 1;
     if let Some(words) = sheet.an_hour_s_pay() {
         print.over_the_parts(page, &words);
     }
     for row in &sheet.worlds {
-        print.row(page, (next, row), (PART_IN, false));
+        print.row(page, (next, row, widest), (PART_IN, false));
         next += 1;
     }
     let unpaid = sheet.parts.iter().position(|row| row.began_unpaid);
@@ -371,7 +417,7 @@ fn lay(
         if unpaid == Some(index) {
             print.over_the_parts(page, BEGAN_UNPAID);
         }
-        print.row(page, (next + index, row), (PART_IN, false));
+        print.row(page, (next + index, row, widest), (PART_IN, false));
     }
     if let Some(why) = sheet.no_parts {
         print.words(page, TypeStyle::BodySm, ColorToken::Print, why);
@@ -387,6 +433,14 @@ fn lay(
         );
         print.words(page, TypeStyle::Caption, ColorToken::PrintMuted, &words);
     }
+}
+
+/// Says in words the row that the player is on, and with none the one of what is picked.
+fn speak(sheets: Query<&Shown>, reached: Reached, mut lines: Query<(&Says, &mut Text)>) {
+    let shown = sheets.single().ok().and_then(|shown| shown.0.as_ref());
+    let sheet = shown.and_then(|shown| shown.as_ref().ok());
+    let sheet = sheet.map(|(sheet, _)| sheet);
+    day_words::write(sheet, reached.row(), &mut lines);
 }
 
 /// Goes where a press on a name goes.
@@ -443,7 +497,7 @@ pub(super) fn install(app: &mut App) {
         .add_systems(OnEnter(ClassesPlate::Day), open)
         .add_systems(
             Update,
-            (follow, fill, members_band::fill, fit)
+            (follow, fill, speak, members_band::fill, fit)
                 .chain()
                 .in_set(ObserverSet::Paint),
         );

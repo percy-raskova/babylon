@@ -11,6 +11,7 @@
 mod callouts;
 pub(crate) mod day;
 mod day_sheet;
+mod day_words;
 mod drawn;
 mod homes;
 pub(crate) mod labels;

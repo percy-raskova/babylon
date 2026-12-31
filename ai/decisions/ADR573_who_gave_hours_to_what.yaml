@@ -146,7 +146,16 @@ ADR573_who_gave_hours_to_what:
     rule reads them. The own view gets them for places and companies, which are
     published, and for no workplace that the organization doesn't know from the
     inside.
+
+    H17. ONE ROW SPEAKS. The rows of the day's sheet have a name and their bars.
+    One of them says its hours in words, at one place under the sheet: the row
+    under the pointer, else the one that the keys have reached, else the one of
+    what is picked, else the place the sheet is of. No row moves as the pointer
+    goes down them.
   alternatives_rejected:
+    - >-
+      The words of every row under its bars: ten rows were twenty sentences, and
+      the line about the first world and the third drowned in them.
     - >-
       A ball for each shift: a county has thousands, and the same crew would
       stand in as many places.

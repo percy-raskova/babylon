@@ -56,6 +56,22 @@ fn at_wayne(level: Level) -> Sheet {
     sheet(&full(), read::wayne(), level, false)
 }
 
+/// Pay that buys back more than the bars have room for makes the whole sheet's bars stand for more, so none is cut and
+/// the hours of any two rows still compare.
+#[test]
+fn the_longest_row_of_a_sheet_sets_how_far_its_bars_reach() {
+    let mut sheet = at_wayne(Level::County);
+    let row = sheet.above.last_mut().expect("Wayne");
+    let adults = row.day.adults;
+    row.buys_back = Some(adults * 700);
+    let short = sheet.widest();
+    let row = sheet.above.last_mut().expect("Wayne");
+    row.buys_back = Some(adults * 882);
+    assert_eq!((short, sheet.widest()), (super::WIDEST, 882));
+    let full = super::hundredths(adults * 882, adults, sheet.widest());
+    assert!((full - 100.0).abs() < 0.01, "{full}");
+}
+
 fn michigan() -> Level {
     Level::State(UsState::of_county("26163").expect("Michigan"))
 }
@@ -351,6 +367,32 @@ fn in_dollars() -> Topology {
     let everybody = std::mem::take(&mut read.day.everybody);
     read.day.everybody = everybody.with_prices(Some(prices));
     Topology::Full(Box::new(read))
+}
+
+/// One row says its hours in words: the thing that is picked where it's on the sheet, else the place that the sheet is of.
+#[test]
+fn the_row_of_what_is_picked_is_the_one_that_speaks() {
+    let (topology, homes) = (full(), Homes::default());
+    let speaks = |level, picked: Option<&Thing>| {
+        let sources = Sources {
+            picked,
+            ..of(&topology, &homes, read::wayne())
+        };
+        let sheet = sources.sheet(level, false).expect("a small sum");
+        let row = sheet.rows().nth(sheet.picked).expect("a row");
+        row.name.clone()
+    };
+    let india = Thing::Region(ForeignCounterpart::India);
+    assert_eq!(speaks(Level::Earth, None), "Everybody on Earth");
+    assert_eq!(speaks(Level::Earth, Some(&india)), "India");
+    assert_eq!(
+        speaks(Level::Country, Some(&india)),
+        "The United States",
+        "India is on no row of the country"
+    );
+    let better = Thing::Group(hours::home(hours::BETTER));
+    assert_eq!(speaks(Level::County, Some(&better)), "The better-paid 40%");
+    assert_eq!(speaks(Level::County, None), "County 26163");
 }
 
 /// What prices bring some, they take from others: every level is its parts, and the Earth is left with nothing.

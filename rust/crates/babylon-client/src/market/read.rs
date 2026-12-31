@@ -106,6 +106,13 @@ impl Current {
         self.key.is_some() && self.result.is_none()
     }
 
+    /// The earlier period whose prices still show while those of the period on screen are on their way.
+    pub(super) fn behind(&self) -> Option<u64> {
+        let (shown, _) = self.reading().filter(|_| self.has_prices())?;
+        let on_screen = self.key.as_ref().map(|key| key.context.tick);
+        (on_screen != Some(shown)).then_some(shown)
+    }
+
     /// Why no price shows, or why the prices are an earlier period's; `None` while the period's own show.
     pub(super) fn words(&self) -> Option<String> {
         let shown = self.reading().map(|(period, _)| period);
@@ -135,7 +142,7 @@ impl Current {
     }
 
     /// Turns to another observation, and keeps the market that showed while it is of the same game and no later.
-    fn turn_to(
+    pub(super) fn turn_to(
         &mut self,
         now: &ObservationContext,
         key: Option<TurnOnScreen>,
@@ -416,13 +423,15 @@ mod tests {
             current.words().as_deref(),
             Some("The prices of period 5 are being written down. These are period 4's.")
         );
+        assert_eq!(current.behind(), Some(4));
         current.result = Some(Ok(support::market()));
         assert_eq!(current.reading().map(|(period, _)| period), Some(5));
+        assert_eq!(current.behind(), None);
         // The other view asks again for the prices that show.
         current.turn_to(&next.context, Some(next.clone()), None);
         current.result = None;
         current.last = Some((next.clone(), support::market()));
-        assert_eq!(current.words(), None);
+        assert_eq!((current.words(), current.behind()), (None, None));
         // Going back to an earlier period, or to another game, keeps nothing.
         let earlier = TurnOnScreen::at(3);
         current.turn_to(&earlier.context, Some(earlier.clone()), None);

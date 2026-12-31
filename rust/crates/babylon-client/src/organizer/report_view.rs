@@ -44,7 +44,7 @@ pub(super) fn spawn(commands: &mut Commands) {
                 left: percent(14),
                 right: percent(14),
                 top: px(106),
-                bottom: px(16),
+                bottom: px(16.0 + crate::glance::RISE),
                 padding: UiRect::all(px(20)),
                 display: Display::None,
                 ..ui::column()

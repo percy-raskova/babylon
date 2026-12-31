@@ -13,7 +13,7 @@ mod owner;
 mod reading;
 
 pub use bar::GlancePlugin;
-pub(crate) use bar::RISE;
+pub(crate) use bar::{HIGH, RISE};
 #[cfg(test)]
 pub(crate) use owner::Company;
 pub(crate) use owner::{line, Known, Owner, Whose};

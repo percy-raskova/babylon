@@ -35,7 +35,9 @@ const OVER: f32 = 2.0;
 /// The margin that the lowest panels of a workspace keep under them.
 const MARGIN: f32 = 12.0;
 /// How far they rise to make room for the bar.
-pub(crate) const RISE: f32 = LINE + OVER - MARGIN;
+pub(crate) const RISE: f32 = HIGH - MARGIN;
+/// The room that the bar takes at the foot of the window.
+pub(crate) const HIGH: f32 = LINE + OVER;
 
 /// The part of the bar that goes to a screen.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]

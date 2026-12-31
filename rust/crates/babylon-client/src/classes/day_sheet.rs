@@ -134,7 +134,8 @@ impl Made<'_> {
     }
 }
 
-/// Standing in another county looks at that county again, and at the largest of its parts.
+/// Standing in another county looks at that county again, and at the largest of its parts. Back brings the county and how far
+/// the player looked in one frame, and both stay.
 fn follow(
     selection: Res<Selection>,
     mut stood: Local<Option<CountyGeoid>>,
@@ -142,7 +143,7 @@ fn follow(
 ) {
     let county = Some(selection.place());
     if *stood != county {
-        if stood.is_some() {
+        if stood.is_some() && !level.is_changed() {
             level.set_if_neq(Level::County);
             all.set_if_neq(AllParts(false));
         }

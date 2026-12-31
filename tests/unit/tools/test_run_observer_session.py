@@ -1680,8 +1680,10 @@ def test_lifecycle_requires_committed_world_hash(monkeypatch, tmp_path, world_ha
         24.0,
         25,
         25.0,
+        28,
         28.0,
-        29,
+        29.0,
+        30,
     ],
 )
 def test_installation_check_refuses_unsupported_or_untyped_version(

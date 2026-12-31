@@ -3804,7 +3804,11 @@ fn the_setting_asks_what_the_mended_bench_asks() {
         !bench.equipment_from_realized_surplus && !bench.public_budgets_follow_receipts,
         "parts 6 and 7 are not asked for"
     );
-    assert_eq!(bench.adjustments.len(), 7, "the seven rules of ADR314");
+    assert_eq!(
+        bench.adjustments.len(),
+        8,
+        "the seven rules of ADR314 and the one on a service's price"
+    );
     assert!(
         adjusted.market_clearing.as_ref() == Some(&bench),
         "the setting's policy is the bench's"

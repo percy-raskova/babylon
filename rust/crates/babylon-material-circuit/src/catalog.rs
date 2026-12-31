@@ -1463,7 +1463,7 @@ mod tests {
     fn needs_is_the_table_of_the_refusals() {
         use crate::AdjustmentRule::{
             CompaniesPassOn, GoodsStepDown, HiringWithinMeans, OwnerRestart, RestingPrice,
-            SeekingInPlace, StopWithoutPay,
+            SeekingInPlace, ServiceStepDownWithSpareCrew, StopWithoutPay,
         };
         let all = [
             HiringWithinMeans,
@@ -1473,6 +1473,7 @@ mod tests {
             OwnerRestart { outlay_periods: 1 },
             GoodsStepDown,
             CompaniesPassOn,
+            ServiceStepDownWithSpareCrew,
         ];
         for rule in all {
             assert_eq!(
@@ -1501,10 +1502,10 @@ mod tests {
     }
 
     #[test]
-    fn admission_admits_all_seven_rules_together() {
+    fn admission_admits_all_eight_rules_together() {
         use crate::AdjustmentRule::{
             CompaniesPassOn, GoodsStepDown, HiringWithinMeans, OwnerRestart, RestingPrice,
-            SeekingInPlace, StopWithoutPay,
+            SeekingInPlace, ServiceStepDownWithSpareCrew, StopWithoutPay,
         };
         let all = [
             HiringWithinMeans,
@@ -1514,6 +1515,7 @@ mod tests {
             OwnerRestart { outlay_periods: 1 },
             GoodsStepDown,
             CompaniesPassOn,
+            ServiceStepDownWithSpareCrew,
         ];
         assert!(!refused(asking(&all)), "every rule is built");
         assert!(
@@ -1524,6 +1526,11 @@ mod tests {
             !refused(asking(&[CompaniesPassOn])),
             "paying on asks for no other rule"
         );
+        assert!(
+            !refused(asking(&[ServiceStepDownWithSpareCrew])),
+            "a service's step down asks for no other rule"
+        );
+        assert_eq!(ServiceStepDownWithSpareCrew.tag(), 8);
     }
 
     #[test]

@@ -103,6 +103,7 @@ pub(super) fn update(
     );
     let closing = state.period;
     let staffed = staffed_plans(catalog, state, markets, next_period)?;
+    let idle = idle_crews(catalog, state, markets)?;
     let CircuitAccounting::Monetary(e) = &mut state.accounting else {
         return Ok(());
     };
@@ -147,13 +148,21 @@ pub(super) fn update(
                 n.checked_add(o.quantity)
                     .ok_or(MaterialCircuitError::Arithmetic)
             })?;
-        market.planned_quantity = planned_quantity(
+        let asked = planned_quantity(
             catalog,
             (market, key),
             (priced, owed.get(&key).copied().unwrap_or(0)),
             future,
-        )?
-        .max(staffed.get(&key).copied().unwrap_or(0));
+        )?;
+        let room = if idle.contains_key(&key) {
+            asked / CREW_ROOM
+        } else {
+            0
+        };
+        market.planned_quantity = asked
+            .checked_add(room)
+            .ok_or(MaterialCircuitError::Arithmetic)?
+            .max(staffed.get(&key).copied().unwrap_or(0));
         set_planned_batches(catalog, &mut r.production, market)?;
         let priced_out = priced.priced_out(market.site_id, market.good_id, market.unit_id) > 0;
         let (price, reason) = if resting.contains(&key) {
@@ -166,7 +175,10 @@ pub(super) fn update(
             });
             (market.old_price, ServicePriceDecision::Hold)
         } else {
-            quote(market, &offer.pricing, priced_out)?
+            let full_crew = idle
+                .get(&key)
+                .is_some_and(|units| *units <= market.performed_quantity / CREW_ROOM);
+            quote(market, &offer.pricing, (priced_out, full_crew))?
         };
         offer.unit_price = price;
         market.next_price = price;
@@ -350,10 +362,65 @@ fn planned_quantity(
         .ok_or(MaterialCircuitError::Arithmetic)?;
     Ok(wanted.max(future))
 }
+/// The part of what a local service was asked for that it hires hands for on top, and that its crew may stand idle
+/// before its price steps down: one in a hundred. A price step of a fortieth moves what homes ask for by about as much.
+const CREW_ROOM: u64 = 100;
+
+/// Where the market policy asks for `ServiceStepDownWithSpareCrew`, what each local service's crew could still have made
+/// in the closing period, in units, past the one batch that rounding may leave; else nothing. Such a service is made of
+/// its crew's hours, and its machines nearly always have room: read from them, the price fell each time every buyer
+/// was served, and the lower price sold the next period out. A utility sells what its plant or its homes can carry, so
+/// it has no row. `labor.available` holds the hours paid or given in the closing period and not used.
+fn idle_crews(
+    catalog: &MaterialCatalog,
+    state: &MaterialCircuitState,
+    markets: &[ServiceMarketReceipt],
+) -> Result<BTreeMap<MarketKey, u64>> {
+    let mut idle = BTreeMap::new();
+    let asks = catalog.market_clearing.as_ref().is_some_and(|policy| {
+        adjustment::asks(
+            &policy.adjustments,
+            AdjustmentRule::ServiceStepDownWithSpareCrew,
+        )
+    });
+    if !asks {
+        return Ok(idle);
+    }
+    for market in markets {
+        let CommodityKind::PeriodService {
+            stage: ServiceStage::LocalServiceProvision,
+        } = super::kind(catalog, market.good_id, market.unit_id)?
+        else {
+            continue;
+        };
+        let Some(labor) = crate::technique::labour(catalog, state, market.process_id)? else {
+            continue;
+        };
+        let left = state
+            .labor
+            .binary_search_by_key(&(state.period, market.site_id, labor.unit_id), |hours| {
+                (hours.period, hours.site_id, hours.unit_id)
+            })
+            .map_or(0, |index| state.labor[index].available);
+        let batches = left.checked_div(labor.quantity_per_batch).unwrap_or(0);
+        let per_batch = crate::production::process_output(catalog, market.process_id)
+            .ok_or(MaterialCircuitError::ProcessInvariant)?
+            .quantity_per_batch;
+        let units = batches
+            .saturating_sub(1)
+            .checked_mul(per_batch)
+            .ok_or(MaterialCircuitError::Arithmetic)?;
+        idle.insert((market.site_id, market.good_id, market.unit_id), units);
+    }
+    Ok(idle)
+}
+/// A step up where buyers with money went without or a unit cost more than it brought, a step down where there was
+/// room for more buyers, and else no step. A local service with a full crew has no such room, however many of its machines stood
+/// still (`idle_crews`).
 fn quote(
     row: &ServiceMarketReceipt,
     policy: &PricePolicy,
-    priced_out: bool,
+    (priced_out, full_crew): (bool, bool),
 ) -> Result<(Currency, ServicePriceDecision)> {
     let PricePolicy::ServiceResponsive {
         minimum,
@@ -378,7 +445,8 @@ fn quote(
         ServicePriceDecision::PricedOut
     } else if row.performed_quantity > 0 && row.direct_cost.micro_units() > receipts_value {
         ServicePriceDecision::CostPressure
-    } else if row.performed_quantity < row.available_capacity
+    } else if !full_crew
+        && row.performed_quantity < row.available_capacity
         && (row.performed_quantity == 0 || row.direct_cost.micro_units() < receipts_value)
     {
         ServicePriceDecision::SpareCapacity

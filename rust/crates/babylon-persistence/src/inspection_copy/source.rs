@@ -514,7 +514,7 @@ mod tests {
                 "babylon_state.graph_hyperedge_member_v1"
             ));
         }
-        assert_eq!(WITHOUT_MEMBER_VALUES.len(), SOURCES.len() - 17);
+        assert_eq!(WITHOUT_MEMBER_VALUES.len(), SOURCES.len() - 18);
         for marker in WITHOUT_MEMBER_VALUES {
             assert!(SOURCES.iter().any(|s| s.marker == marker));
         }

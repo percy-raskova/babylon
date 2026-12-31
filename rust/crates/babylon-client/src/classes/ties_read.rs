@@ -7,6 +7,8 @@
 //! with every county in it by name. The money and the goods show as soon as they are read; the
 //! people come after them, since who lives where is told only once the opening is checked.
 
+use std::collections::BTreeSet;
+
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_kernel::geography::CountyGeoid;
 use babylon_persistence::observer_reader::{ObserverEconomyError, ObserverEconomyReader};
@@ -163,6 +165,7 @@ pub(super) fn at(turn: &TurnOnScreen, county: CountyGeoid) -> ClassGraphKey {
     ClassGraphKey {
         turn: turn.clone(),
         county,
+        inside: BTreeSet::new(),
     }
 }
 

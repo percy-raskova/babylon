@@ -139,7 +139,7 @@ pub(super) fn members_at(view: &OrganizerView, workplace: OrganizerStrikeTerms) 
 }
 
 /// Whether we have members at `workplace` or have investigated it.
-fn known_to_us(view: &OrganizerView, workplace: OrganizerStrikeTerms) -> bool {
+pub(super) fn known_to_us(view: &OrganizerView, workplace: OrganizerStrikeTerms) -> bool {
     investigated(view, workplace).is_some() || members_at(view, workplace).is_some()
 }
 

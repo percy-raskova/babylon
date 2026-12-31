@@ -67,7 +67,7 @@ pub(super) fn place(
         });
     };
     let under = Vec3::new(0.0, up, POOL + 0.1);
-    let words = format!("{} standing still", picture::dollars(standing.cash.closing));
+    let words = format!("{} in hand", picture::dollars(standing.cash.closing));
     say(
         under,
         words,

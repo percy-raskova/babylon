@@ -5,9 +5,7 @@ use std::time::Duration;
 
 use babylon_interface::kit::missing_state::MissingState;
 use babylon_interface::theme::{ColorToken, ThemedBackground};
-use babylon_persistence::observer_reader::{
-    ClassRelation, ObserverEconomyError, ObserverEconomyReader,
-};
+use babylon_persistence::observer_reader::{ClassRelation, ObserverEconomyError};
 use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
@@ -18,7 +16,9 @@ use super::{
     PRODUCTION_RADIUS,
 };
 use crate::class_graph::read::support as reading;
-use crate::class_graph::read::{Answer, ClassGraph, ClassGraphKey, ClassGraphRefusal, Source};
+use crate::class_graph::read::{
+    Access, Answer, ClassGraph, ClassGraphKey, ClassGraphRefusal, Source,
+};
 use crate::class_layout::{LayoutPhase, LayoutPositions, LayoutProgress, LayoutSettings, NodeKind};
 use crate::classes::labels::{ClassesOverlay, NodeLabel, SceneNote};
 use crate::classes::living::{FlowParticle, TendrilSegment, WebThread};
@@ -30,7 +30,8 @@ use crate::classes::visuals::{self, FlowScale, HOURS_RADIUS as FLOW_RADIUS, MONE
 use crate::classes::{support, ClassesScene};
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
 use crate::navigation::{
-    support as navigation, ClassesRail, NavigationSnapshot as At, Perspective, Place,
+    support as navigation, ClassesPlate, ClassesRail, Navigate, NavigationSnapshot as At,
+    Perspective, Place,
 };
 use crate::observer_map3d::CLASSES_LAYER;
 use crate::observer_theme as theme;
@@ -39,10 +40,10 @@ use crate::observer_theme as theme;
     clippy::unnecessary_wraps,
     reason = "the function stands in for the read, which can refuse"
 )]
-fn wayne(_: Option<ObserverEconomyReader>, key: &ClassGraphKey) -> Answer {
+fn wayne(_: Access, key: &ClassGraphKey) -> Answer {
     Ok(match key.turn.context.perspective {
-        Perspective::FullObserver => ClassGraph::Full(Box::new(fixture::wayne_graph())),
-        Perspective::PlayerKnowledge => ClassGraph::Public(fixture::wayne_public()),
+        Perspective::FullObserver => ClassGraph::Full(Box::new(fixture::wayne_graph())).into(),
+        Perspective::PlayerKnowledge => ClassGraph::Public(fixture::wayne_public()).into(),
     })
 }
 
@@ -51,17 +52,17 @@ fn wayne(_: Option<ObserverEconomyReader>, key: &ClassGraphKey) -> Answer {
     clippy::unnecessary_wraps,
     reason = "the function stands in for the read, which can refuse"
 )]
-fn growing(_: Option<ObserverEconomyReader>, key: &ClassGraphKey) -> Answer {
+fn growing(_: Access, key: &ClassGraphKey) -> Answer {
     let mut graph = fixture::wayne_graph();
     graph.classes[0].persons += key.turn.context.tick;
-    Ok(ClassGraph::Full(Box::new(graph)))
+    Ok(ClassGraph::Full(Box::new(graph)).into())
 }
 
-fn not_captured(_: Option<ObserverEconomyReader>, _: &ClassGraphKey) -> Answer {
+fn not_captured(_: Access, _: &ClassGraphKey) -> Answer {
     Err(ObserverEconomyError::ClassHypergraphNotCaptured)
 }
 
-fn not_kept(_: Option<ObserverEconomyReader>, _: &ClassGraphKey) -> Answer {
+fn not_kept(_: Access, _: &ClassGraphKey) -> Answer {
     Err(ObserverEconomyError::ClassHypergraphPeriodNotKept)
 }
 
@@ -72,6 +73,7 @@ fn app_reading(source: Source) -> App {
     reading::observe(&mut app, 1);
     app.update();
     navigation::put_at(&mut app, At::in_game_at(Place::CLASSES));
+    support::turn_to_the_body(&mut app);
     draw(&mut app);
     app
 }
@@ -311,6 +313,7 @@ fn leaving_the_workspace_hides_the_parts_and_keeps_them_spawned() {
 
     // The rail of the workspace keeps the scene.
     navigation::show(&mut app, Place::Classes(ClassesRail::History));
+    support::turn_to_the_body(&mut app);
     draw(&mut app);
     assert_eq!(
         visibility_of::<ClassesScene>(&mut app),
@@ -382,7 +385,7 @@ fn the_layout_comes_to_rest_under_the_scene() {
     clippy::unnecessary_wraps,
     reason = "the function stands in for the read, which can refuse"
 )]
-fn crowded(_: Option<ObserverEconomyReader>, _: &ClassGraphKey) -> Answer {
+fn crowded(_: Access, _: &ClassGraphKey) -> Answer {
     use babylon_kernel::economic_identity::EconomicFunction;
     use babylon_persistence::observer_reader::{
         ClassLink, ClassLinkTarget, OwnerNode, WorkforceGroup, WorkforceGroupKey,
@@ -456,7 +459,7 @@ fn crowded(_: Option<ObserverEconomyReader>, _: &ClassGraphKey) -> Answer {
             });
         }
     }
-    Ok(ClassGraph::Full(Box::new(graph)))
+    Ok(ClassGraph::Full(Box::new(graph)).into())
 }
 
 #[test]
@@ -578,6 +581,18 @@ fn the_keys_steer_the_camera_only_in_the_workspace_and_home_returns_to_the_fit()
     assert_eq!(home.framing, Framing::Fitted);
     assert_eq!(home.rig.yaw.to_bits(), fitted.rig.yaw.to_bits());
     assert_eq!(home.rig.distance.to_bits(), home.fitted_distance.to_bits());
+
+    // Everybody's hours are print, and a hand on them moves no scene behind them.
+    let before = *app.world().resource::<ClassesOrbit>();
+    navigation::navigate(&mut app, Navigate::ShowPlate(ClassesPlate::Day));
+    press(&mut app, KeyCode::Equal);
+    app.update();
+    let after = *app.world().resource::<ClassesOrbit>();
+    assert_eq!(
+        after.rig.distance.to_bits(),
+        before.rig.distance.to_bits(),
+        "the sheet of hours is no scene"
+    );
 
     // Outside the workspace the same keys belong to the map.
     navigation::show(&mut app, Place::MAP);
@@ -715,6 +730,7 @@ fn known_reading(source: Source) -> App {
     navigation::view(&mut app, Perspective::PlayerKnowledge);
     reading::observe(&mut app, 1);
     navigation::show(&mut app, Place::CLASSES);
+    support::turn_to_the_body(&mut app);
     draw(&mut app);
     app
 }
@@ -784,8 +800,8 @@ fn a_full_reading_answered_to_the_known_only_view_draws_nothing() {
         clippy::unnecessary_wraps,
         reason = "the function stands in for the read, which can refuse"
     )]
-    fn full_always(_: Option<ObserverEconomyReader>, _: &ClassGraphKey) -> Answer {
-        Ok(ClassGraph::Full(Box::new(fixture::wayne_graph())))
+    fn full_always(_: Access, _: &ClassGraphKey) -> Answer {
+        Ok(ClassGraph::Full(Box::new(fixture::wayne_graph())).into())
     }
     let mut app = known_reading(full_always);
     assert_eq!(visibility_of::<GraphRoot>(&mut app), Visibility::Hidden);
@@ -977,6 +993,7 @@ fn the_overlay_leaves_with_the_workspace() {
     assert_eq!(count::<ClassesOverlay>(&mut app), 0);
     assert_eq!(count::<NodeLabel>(&mut app), 0);
     navigation::show(&mut app, Place::CLASSES);
+    support::turn_to_the_body(&mut app);
     draw(&mut app);
     assert_eq!(count::<ClassesOverlay>(&mut app), 1);
     assert_eq!(count::<NodeLabel>(&mut app), 11);

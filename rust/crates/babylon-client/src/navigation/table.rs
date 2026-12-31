@@ -9,15 +9,17 @@ use super::god_mode::GodMode;
 use super::intent::Navigate;
 use super::place::Place;
 use super::snapshot::NavigationSnapshot;
-use super::state::{Launch, MapLevel, Overlay, Popover, Screen, TitleMenu, Workspace};
+use super::state::{
+    ClassesPlate, Launch, MapLevel, Overlay, Popover, Screen, TitleMenu, Workspace,
+};
 
 /// A turn of the plate of a workspace that has more than one side.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum PlateTurn {
     /// To its next side.
     Next,
-    /// To what ties the county to other places.
-    Ties,
+    /// To this side of the class plate.
+    Side(ClassesPlate),
     /// To one company of the share market.
     Company,
     /// To every company of the share market.
@@ -82,12 +84,12 @@ impl Move {
         })
     }
 
-    /// Enters the class workspace on the side of the ties, or turns its plate to them.
-    fn ties(position: NavigationSnapshot) -> Option<Self> {
+    /// Enters the class workspace on this side, or turns its plate to it.
+    fn side(position: NavigationSnapshot, side: ClassesPlate) -> Option<Self> {
         let place = (position.workspace() != Some(Workspace::Classes)).then_some(Place::CLASSES);
         position.world_takes_input().then(|| Self {
             place,
-            plate: Some(PlateTurn::Ties),
+            plate: Some(PlateTurn::Side(side)),
             ..Self::stay()
         })
     }
@@ -277,7 +279,7 @@ pub(super) fn decide(
         },
         Navigate::OpenState(_) | Navigate::CloseState => map_level(position, intent),
         Navigate::TurnPlate => Move::turned_plate(position),
-        Navigate::ShowTies => Move::ties(position),
+        Navigate::ShowPlate(side) => Move::side(position, side),
         Navigate::ShowCompany => Move::company(position),
         Navigate::ShowEveryCompany => Move::every_company(position),
         Navigate::TogglePopover(_)

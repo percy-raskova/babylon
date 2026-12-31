@@ -173,7 +173,7 @@ fn write_next_states(world: &mut World, step: Move) {
                 .map(|plate| plate.get().turned());
             set_next(world, side);
         }
-        Some(PlateTurn::Ties) => set_next(world, Some(ClassesPlate::Ties)),
+        Some(PlateTurn::Side(side)) => set_next(world, Some(side)),
         Some(PlateTurn::Company) => set_next(world, Some(MarketPlate::Company)),
         Some(PlateTurn::Everybody) => set_next(world, Some(MarketPlate::Everybody)),
     }

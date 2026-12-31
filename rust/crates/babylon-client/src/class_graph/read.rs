@@ -27,20 +27,25 @@
 //! twice: the page a class tooltip opens, and the way back to the workspace, show it at once.
 //! Nothing of it stays when its view ends.
 
+use std::collections::BTreeSet;
+
 use babylon_kernel::geography::CountyGeoid;
+use babylon_material_circuit::SiteId;
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::observer_reader::{
-    ClassNode, ClassRelation, CountyClassGraph, ObserverEconomyError, ObserverEconomyReader,
-    PublicClassGraph,
+    ClassNode, ClassRelation, CountyClassGraph, FrameEvidence, ObserverEconomyError,
+    ObserverEconomyReader, ObserverMaterialCursor, PublicClassGraph, SavedReadings,
 };
 use bevy::prelude::*;
 
+use crate::classes::topology::Topology;
 use crate::cli;
 use crate::errand::Errand;
 use crate::navigation::{Navigation, Perspective, WorldLive};
 use crate::observer::ObserverSession;
-use crate::observer_io::{ObservationCache, ObserverSet};
+use crate::observer_io::{self, ObservationCache, ObserverSet};
 use crate::observer_ui::ObserverFrame;
+use crate::organizer::{OrganizerClient, OurCounty};
 use crate::turn_on_screen::TurnOnScreen;
 use crate::wiki::nav::WikiNavigation;
 
@@ -60,6 +65,8 @@ pub(crate) fn wayne() -> CountyGeoid {
 pub(crate) struct ClassGraphKey {
     pub(crate) turn: TurnOnScreen,
     pub(crate) county: CountyGeoid,
+    /// The workplaces that the organization knows from the inside, in its own view. The full view needs no leave.
+    pub(crate) inside: BTreeSet<SiteId>,
 }
 
 impl ClassGraphKey {
@@ -67,7 +74,7 @@ impl ClassGraphKey {
     /// of the session's reads is left out: one committed period under one tick identity holds
     /// one graph, however often the session asked for it.
     fn same_observation(&self, other: &Self) -> bool {
-        self.county == other.county && self.turn.is(&other.turn)
+        self.county == other.county && self.inside == other.inside && self.turn.is(&other.turn)
     }
 }
 
@@ -84,11 +91,29 @@ pub(crate) struct PageObservation {
     pub(crate) tick_hash: [u8; 32],
 }
 
+/// What one read of the kept graph brings back: the class hypergraph, and who gave hours to what (ADR573). The kept
+/// graph is large, so it is loaded once for both.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct CountyRead {
+    pub(crate) graph: ClassGraph,
+    /// `None` only where a test reads the classes alone.
+    pub(crate) topology: Option<Topology>,
+}
+
+impl From<ClassGraph> for CountyRead {
+    fn from(graph: ClassGraph) -> Self {
+        Self {
+            graph,
+            topology: None,
+        }
+    }
+}
+
 /// The graph of an observation the reading turned from.
 #[derive(Debug)]
 struct HeldGraph {
     key: ClassGraphKey,
-    graph: ClassGraph,
+    read: CountyRead,
 }
 
 /// One county's class hypergraph as one view reads it.
@@ -204,7 +229,7 @@ impl ClassGraphRefusal {
 #[derive(Resource, Default, Debug)]
 pub(crate) struct ClassGraphReading {
     key: Option<ClassGraphKey>,
-    result: Option<Result<ClassGraph, ClassGraphRefusal>>,
+    result: Option<Result<CountyRead, ClassGraphRefusal>>,
     /// The graph of the last observation the reading turned from, for a later ask of the
     /// same observation. It is in no result while it waits here.
     held: Option<HeldGraph>,
@@ -213,13 +238,13 @@ pub(crate) struct ClassGraphReading {
 impl ClassGraphReading {
     /// A reading of `key` as its read left it, for a test that needs no application.
     #[cfg(test)]
-    pub(crate) const fn of(
+    pub(crate) fn of<R: Into<CountyRead>>(
         key: ClassGraphKey,
-        result: Result<ClassGraph, ClassGraphRefusal>,
+        result: Result<R, ClassGraphRefusal>,
     ) -> Self {
         Self {
             key: Some(key),
-            result: Some(result),
+            result: Some(result.map(R::into)),
             held: None,
         }
     }
@@ -232,13 +257,19 @@ impl ClassGraphReading {
 
     /// The result for the observation asked for; `None` while its read is in flight.
     #[cfg(test)]
-    pub(crate) fn result(&self) -> Option<&Result<ClassGraph, ClassGraphRefusal>> {
-        self.result.as_ref()
+    pub(crate) fn result(&self) -> Option<Result<&ClassGraph, ClassGraphRefusal>> {
+        let result = self.result.as_ref()?.as_ref();
+        Some(result.map(|read| &read.graph).map_err(|refusal| *refusal))
     }
 
     /// The graph of the observation asked for, when its read returned one.
     pub(crate) fn graph(&self) -> Option<&ClassGraph> {
-        self.result.as_ref()?.as_ref().ok()
+        Some(&self.result.as_ref()?.as_ref().ok()?.graph)
+    }
+
+    /// Who gave hours to what in that observation.
+    pub(crate) fn topology(&self) -> Option<&Topology> {
+        self.result.as_ref()?.as_ref().ok()?.topology.as_ref()
     }
 
     /// The result of the read of `page` in the full view; `None` while that read is in flight
@@ -257,7 +288,7 @@ impl ClassGraphReading {
         if !asked {
             return None;
         }
-        match self.result.as_ref()? {
+        match self.result.as_ref()?.as_ref().map(|read| &read.graph) {
             Ok(ClassGraph::Full(graph)) => Some(Ok(graph)),
             // `take` holds no public reading under a full-view key.
             Ok(ClassGraph::Public(_)) => None,
@@ -301,7 +332,7 @@ impl ClassGraphReading {
             return;
         }
         let left = match (self.key.take(), self.result.take()) {
-            (Some(key), Some(Ok(graph))) => Some(HeldGraph { key, graph }),
+            (Some(key), Some(Ok(read))) => Some(HeldGraph { key, read }),
             _ => None,
         };
         let held = self.held.take();
@@ -312,7 +343,7 @@ impl ClassGraphReading {
         (self.result, self.held) = match (held, &wanted) {
             (held, _) if founding => (Some(Err(ClassGraphRefusal::NoPeriodClosed)), left.or(held)),
             (Some(held), Some(key)) if held.key.same_observation(key) => {
-                (Some(Ok(held.graph)), left)
+                (Some(Ok(held.read)), left)
             }
             (held, _) => (None, left.or(held)),
         };
@@ -339,9 +370,9 @@ impl ClassGraphReading {
         if self.key.as_ref() != Some(key) {
             return;
         }
-        let answer = answer.and_then(|graph| {
-            if graph.perspective() == key.turn.context.perspective {
-                Ok(graph)
+        let answer = answer.and_then(|read| {
+            if read.graph.perspective() == key.turn.context.perspective {
+                Ok(read)
             } else {
                 Err(ObserverEconomyError::Authority)
             }
@@ -350,10 +381,42 @@ impl ClassGraphReading {
     }
 }
 
-pub(crate) type Answer = Result<ClassGraph, ObserverEconomyError>;
+pub(crate) type Answer = Result<CountyRead, ObserverEconomyError>;
 
 /// The read itself, as a value, so that a test answers without a database.
-pub(crate) type Source = fn(Option<ObserverEconomyReader>, &ClassGraphKey) -> Answer;
+pub(crate) type Source = fn(Access, &ClassGraphKey) -> Answer;
+
+/// What a read reaches its period through.
+#[derive(Default)]
+pub(crate) struct Access {
+    reader: Option<ObserverEconomyReader>,
+    /// What the full view on screen already holds.
+    held: Option<Held>,
+    /// Whether what is saved of the period is still being written.
+    coming: bool,
+}
+
+/// What a full view holds of its period: what was saved of it, or the books themselves.
+pub(crate) enum Held {
+    Saved(SavedReadings),
+    Books(Box<ObserverMaterialCursor>),
+}
+
+impl Held {
+    /// What the full view of `campaign` on screen holds. A reader checks the period it is of.
+    pub(crate) fn of(cache: &ObservationCache, campaign: CampaignId) -> Option<Self> {
+        let books = || Some(Self::Books(Box::new(cache.full_evidence(campaign)?.1)));
+        let saved = cache.saved_readings(campaign).map(Self::Saved);
+        saved.or_else(books)
+    }
+
+    pub(crate) const fn evidence(&self) -> FrameEvidence<'_> {
+        match self {
+            Self::Saved(saved) => FrameEvidence::Saved(saved),
+            Self::Books(books) => FrameEvidence::Cursor(books),
+        }
+    }
+}
 
 /// The one read in flight and the function that answers it.
 #[derive(Resource)]
@@ -400,25 +463,44 @@ impl Worker {
 ///
 /// `reader` is the session's admitted reader when the cache holds one. The reader checks its
 /// role, the campaign, the foundation and the tick identity again. The known-only view takes
-/// the public sums alone: the reader projects them before it returns, so the client never
-/// holds a company's name or a figure of its own there.
-fn read(reader: Option<ObserverEconomyReader>, key: &ClassGraphKey) -> Answer {
+/// the public sums, and the hours and the ties of the workplaces that the organization knows from
+/// the inside: the reader cuts them out before it returns, so the client never holds a figure of
+/// any other workplace there.
+fn read(access: Access, key: &ClassGraphKey) -> Answer {
     let (foundation, hash) = key
         .turn
         .closed()
         .ok_or(ObserverEconomyError::SourceChanged)?;
-    let reader = match reader {
+    let reader = match access.reader {
         Some(reader) => reader,
         None => ObserverEconomyReader::from_observer_env()?,
     };
     let (campaign, tick) = (key.turn.context.campaign, key.turn.context.tick);
+    // The hours come from what was saved as the period closed. The books of the whole world take a minute more.
+    let held = access.held.or_else(|| {
+        let saved = observer_io::saved_readings(&reader, (campaign, tick), access.coming);
+        saved.map(Held::Saved)
+    });
+    let evidence = held.as_ref().map(Held::evidence);
     match key.turn.context.perspective {
         Perspective::FullObserver => reader
-            .county_class_graph_for_frame(campaign, tick, key.county, foundation, hash)
-            .map(|graph| ClassGraph::Full(Box::new(graph))),
+            .county_topology_for_frame(campaign, tick, key.county, (foundation, hash), evidence)
+            .map(|(graph, topology)| CountyRead {
+                graph: ClassGraph::Full(Box::new(graph)),
+                topology: Some(Topology::Full(Box::new(topology))),
+            }),
         Perspective::PlayerKnowledge => reader
-            .county_public_class_graph_for_frame(campaign, tick, key.county, foundation, hash)
-            .map(ClassGraph::Public),
+            .county_known_topology_for_frame(
+                campaign,
+                tick,
+                key.county,
+                (foundation, hash),
+                (&key.inside, evidence),
+            )
+            .map(|(graph, topology)| CountyRead {
+                graph: ClassGraph::Public(graph),
+                topology: Some(Topology::Known(Box::new(topology))),
+            }),
     }
 }
 
@@ -443,14 +525,22 @@ fn wanted(
     session: &ObserverSession,
     frame: &ObserverFrame,
     position: &Navigation,
-    wiki: Option<&WikiNavigation>,
+    (wiki, organizer): (Option<&WikiNavigation>, Option<&OrganizerClient>),
 ) -> Option<ClassGraphKey> {
     if position.perspective() != session.context().perspective {
         return None;
     }
+    let ours = organizer
+        .filter(|_| position.perspective() == Perspective::PlayerKnowledge)
+        .and_then(|client| OurCounty::of(client, session));
     Some(ClassGraphKey {
         county: county_shown(position, wiki)?,
         turn: TurnOnScreen::of(session, frame)?,
+        inside: ours
+            .into_iter()
+            .flat_map(OurCounty::inside)
+            .map(SiteId::from_bytes)
+            .collect(),
     })
 }
 
@@ -460,7 +550,7 @@ fn follow(
     session: Option<Res<ObserverSession>>,
     frame: Option<Res<ObserverFrame>>,
     cache: Option<Res<ObservationCache>>,
-    wiki: Option<Res<WikiNavigation>>,
+    (wiki, organizer): (Option<Res<WikiNavigation>>, Option<Res<OrganizerClient>>),
     position: Navigation,
     mut reading: ResMut<ClassGraphReading>,
     mut worker: ResMut<Worker>,
@@ -468,7 +558,10 @@ fn follow(
     let wanted = session
         .as_deref()
         .zip(frame.as_deref())
-        .and_then(|(session, frame)| wanted(session, frame, &position, wiki.as_deref()));
+        .and_then(|(session, frame)| {
+            let asked = (wiki.as_deref(), organizer.as_deref());
+            wanted(session, frame, &position, asked)
+        });
     if reading.key != wanted {
         reading.turn_to(wanted);
     }
@@ -489,8 +582,16 @@ fn follow(
         let shared = cache.as_deref().and_then(ObservationCache::full_reader);
         // Without a reader, `read` answers with the refusal of the connection it tries.
         let reader = worker.reader(shared, || ObserverEconomyReader::from_observer_env().ok());
+        let (campaign, tick) = (key.turn.context.campaign, key.turn.context.tick);
+        let access = Access {
+            reader,
+            held: cache.as_deref().and_then(|cache| Held::of(cache, campaign)),
+            coming: session
+                .as_deref()
+                .is_some_and(|session| observer_io::view_is_coming(tick, session.durable_tick)),
+        };
         let source = worker.source;
-        worker.errand.send(key, move |key| source(reader, key));
+        worker.errand.send(key, move |key| source(access, key));
     }
 }
 
@@ -510,6 +611,7 @@ pub(crate) fn install(app: &mut App) {
 /// Test support: a committed view to read, and a read that answers without a database.
 #[cfg(test)]
 pub(crate) mod support {
+    use std::collections::BTreeSet;
     use std::thread;
     use std::time::Duration;
 
@@ -542,8 +644,9 @@ pub(crate) mod support {
                     tick_hash: hash(session.viewed_tick),
                 },
                 county: super::wayne(),
+                inside: BTreeSet::new(),
             }),
-            result: Some(Ok(graph)),
+            result: Some(Ok(graph.into())),
             held: None,
         }
     }
@@ -610,14 +713,15 @@ mod tests {
     };
     use bevy::prelude::*;
 
+    use std::collections::BTreeSet;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use babylon_kernel::geography::CountyGeoid;
 
     use super::support::{self as reading, FOUNDATION};
     use super::{
-        read, wayne, Answer, ClassGraph, ClassGraphKey, ClassGraphReading, ClassGraphRefusal,
-        Source, Worker, NOT_READ,
+        read, wayne, Access, Answer, ClassGraph, ClassGraphKey, ClassGraphReading,
+        ClassGraphRefusal, Source, Worker, NOT_READ,
     };
     use crate::classes;
     use crate::classes::scene::ClassSceneModel;
@@ -677,10 +781,14 @@ mod tests {
         clippy::unnecessary_wraps,
         reason = "the function stands in for the read, which can refuse"
     )]
-    fn answers(_: Option<ObserverEconomyReader>, key: &ClassGraphKey) -> Answer {
+    fn answers(_: Access, key: &ClassGraphKey) -> Answer {
         Ok(match key.turn.context.perspective {
-            Perspective::FullObserver => ClassGraph::Full(Box::new(graph(key.turn.context.tick))),
-            Perspective::PlayerKnowledge => ClassGraph::Public(public(key.turn.context.tick)),
+            Perspective::FullObserver => {
+                ClassGraph::Full(Box::new(graph(key.turn.context.tick))).into()
+            }
+            Perspective::PlayerKnowledge => {
+                ClassGraph::Public(public(key.turn.context.tick)).into()
+            }
         })
     }
 
@@ -694,11 +802,11 @@ mod tests {
         clippy::unnecessary_wraps,
         reason = "the function stands in for the read, which can refuse"
     )]
-    fn answers_full(_: Option<ObserverEconomyReader>, key: &ClassGraphKey) -> Answer {
-        Ok(ClassGraph::Full(Box::new(graph(key.turn.context.tick))))
+    fn answers_full(_: Access, key: &ClassGraphKey) -> Answer {
+        Ok(ClassGraph::Full(Box::new(graph(key.turn.context.tick))).into())
     }
 
-    fn not_captured(_: Option<ObserverEconomyReader>, _: &ClassGraphKey) -> Answer {
+    fn not_captured(_: Access, _: &ClassGraphKey) -> Answer {
         Err(ObserverEconomyError::ClassHypergraphNotCaptured)
     }
 
@@ -737,6 +845,7 @@ mod tests {
                     tick_hash: reading::hash(1),
                 },
                 county: wayne(),
+                inside: BTreeSet::new(),
             })
         );
         assert_eq!(wayne().as_str(), "26163");
@@ -874,7 +983,7 @@ mod tests {
         assert_eq!(reading(&app).graph(), None);
         assert_eq!(
             reading(&app).result(),
-            Some(&Err(ClassGraphRefusal::Unavailable(
+            Some(Err(ClassGraphRefusal::Unavailable(
                 ObserverEconomyError::Authority
             )))
         );
@@ -956,7 +1065,7 @@ mod tests {
         assert!(!in_flight(&app));
         assert_eq!(
             reading(&app).result(),
-            Some(&Err(ClassGraphRefusal::NoPeriodClosed))
+            Some(Err(ClassGraphRefusal::NoPeriodClosed))
         );
     }
 
@@ -966,7 +1075,7 @@ mod tests {
         reading::settle(&mut app);
         assert_eq!(
             reading(&app).result(),
-            Some(&Err(ClassGraphRefusal::NotCaptured))
+            Some(Err(ClassGraphRefusal::NotCaptured))
         );
         assert_eq!(
             reading(&app).words(),
@@ -980,7 +1089,10 @@ mod tests {
         app.update();
         let mut key = reading(&app).key().cloned().expect("period 1 is asked for");
         key.turn.tick_hash = None;
-        assert_eq!(read(None, &key), Err(ObserverEconomyError::SourceChanged));
+        assert_eq!(
+            read(Access::default(), &key),
+            Err(ObserverEconomyError::SourceChanged)
+        );
     }
 
     #[test]
@@ -1030,9 +1142,9 @@ mod tests {
         clippy::unnecessary_wraps,
         reason = "the function stands in for the read, which can refuse"
     )]
-    fn counted(_: Option<ObserverEconomyReader>, key: &ClassGraphKey) -> Answer {
+    fn counted(_: Access, key: &ClassGraphKey) -> Answer {
         COUNTED_READS.fetch_add(1, Ordering::SeqCst);
-        Ok(full(key.turn.context.tick))
+        Ok(full(key.turn.context.tick).into())
     }
 
     #[test]
@@ -1124,11 +1236,12 @@ mod tests {
         clippy::unnecessary_wraps,
         reason = "the function stands in for the read, which can refuse"
     )]
-    fn of_its_county(_: Option<ObserverEconomyReader>, key: &ClassGraphKey) -> Answer {
+    fn of_its_county(_: Access, key: &ClassGraphKey) -> Answer {
         Ok(ClassGraph::Full(Box::new(CountyClassGraph {
             county: key.county,
             ..graph(key.turn.context.tick)
-        })))
+        }))
+        .into())
     }
 
     #[test]

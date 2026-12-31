@@ -6,6 +6,7 @@
 use babylon_interface::kit::{link, LinkChosen};
 use babylon_interface::theme::ColorToken;
 use babylon_kernel::geography::CountyGeoid;
+use babylon_material_circuit::FinalDemandPrincipalId;
 use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
 
@@ -18,20 +19,49 @@ use crate::selection::{Selection, Thing};
 pub(crate) struct Names {
     thing: Thing,
     at: CountyGeoid,
+    /// The other end of the tie that the name opens, where it is one.
+    tied_to: Option<FinalDemandPrincipalId>,
 }
 
 impl Names {
     /// A workplace of the county `at`.
     pub(crate) fn workplace(site: [u8; 32], at: CountyGeoid) -> Self {
+        Self::of(Thing::Site(dossier::hex_bytes(site)), at)
+    }
+
+    /// `thing`, which is in the county `at`.
+    pub(crate) const fn of(thing: Thing, at: CountyGeoid) -> Self {
         Self {
-            thing: Thing::Site(dossier::hex_bytes(site)),
+            thing,
             at,
+            tied_to: None,
         }
     }
 
-    fn is_picked(&self, selection: &Selection) -> bool {
-        let Thing::Site(id) = &self.thing;
-        selection.is_site(id)
+    /// The tie between two groups of the county `at`, seen from the first.
+    pub(crate) const fn tie([one, other]: [FinalDemandPrincipalId; 2], at: CountyGeoid) -> Self {
+        Self {
+            thing: Thing::Group(one),
+            at,
+            tied_to: Some(other),
+        }
+    }
+
+    pub(crate) fn is_picked(&self, selection: &Selection) -> bool {
+        let tied_to = selection.tied().map(|[_, other]| other);
+        selection.thing() == Some(&self.thing)
+            && self.tied_to.is_none_or(|end| tied_to == Some(end))
+    }
+
+    /// Picks what the name stands for.
+    pub(crate) fn pick(&self, selection: &mut Selection) {
+        selection.pick(self.thing.clone(), Some(self.at));
+        if let Some(end) = self.tied_to {
+            selection.follow(end);
+        } else if selection.tied().is_some() {
+            // The name of a group leads back from its tie to the group.
+            selection.unfollow();
+        }
     }
 }
 
@@ -50,7 +80,7 @@ pub(crate) fn on_paper(names: Names) -> impl Bundle {
 /// Picks what the pressed name stands for.
 pub(super) fn pick(event: On<Activate>, names: Query<&Names>, mut selection: ResMut<Selection>) {
     if let Ok(name) = names.get(event.entity) {
-        selection.pick(name.thing.clone(), Some(name.at));
+        name.pick(&mut selection);
     }
 }
 

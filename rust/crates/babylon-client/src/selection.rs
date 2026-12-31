@@ -19,6 +19,10 @@ use crate::class_graph::read;
 pub enum Thing {
     /// A workplace, by the identity the reader gives it.
     Site(String),
+    /// A group of households, by the identity that every book pays it under.
+    Group(FinalDemandPrincipalId),
+    /// The player's own organization.
+    Organization,
 }
 
 /// What the player picked: where they stand, a thing there, and who that thing is seen with.
@@ -29,9 +33,9 @@ pub enum Thing {
 pub struct Selection {
     county: Option<CountyGeoid>,
     thing: Option<Thing>,
-    /// The other end of one of the thing's ties: the household a workplace sold to. It is never
-    /// picked without the thing.
-    household: Option<FinalDemandPrincipalId>,
+    /// The other end of one of the thing's ties: the household a workplace sold to, or the group that
+    /// another group is tied to. It is never picked without the thing.
+    other_end: Option<FinalDemandPrincipalId>,
     /// The company the player follows, or the plants abroad that owners here hold. It stands in many
     /// places at once, so it stays picked wherever the player goes.
     company: Option<ShareLineKind>,
@@ -62,7 +66,7 @@ impl Selection {
     pub fn pick(&mut self, thing: Thing, at: Option<CountyGeoid>) {
         let thing = Some(thing);
         if self.thing != thing {
-            self.household = None;
+            self.other_end = None;
         }
         self.thing = thing;
         self.county = at;
@@ -71,13 +75,31 @@ impl Selection {
     /// Lets go of the thing and of its other end, and stays in the county.
     pub fn let_go(&mut self) {
         self.thing = None;
-        self.household = None;
+        self.other_end = None;
+    }
+
+    /// What is picked, where that isn't a place or a company.
+    #[must_use]
+    pub const fn thing(&self) -> Option<&Thing> {
+        self.thing.as_ref()
     }
 
     /// The picked workplace.
     #[must_use]
     pub fn site(&self) -> Option<&str> {
-        self.thing.as_ref().map(|Thing::Site(id)| id.as_str())
+        match self.thing.as_ref()? {
+            Thing::Site(id) => Some(id),
+            Thing::Group(_) | Thing::Organization => None,
+        }
+    }
+
+    /// The picked group of households.
+    #[must_use]
+    pub const fn group(&self) -> Option<FinalDemandPrincipalId> {
+        match self.thing {
+            Some(Thing::Group(home)) => Some(home),
+            Some(Thing::Site(_) | Thing::Organization) | None => None,
+        }
     }
 
     /// Whether the workplace `id` is the picked one.
@@ -88,18 +110,26 @@ impl Selection {
 
     /// The household whose purchases at the picked workplace are open.
     #[must_use]
-    pub const fn household(&self) -> Option<FinalDemandPrincipalId> {
-        self.household
+    pub fn household(&self) -> Option<FinalDemandPrincipalId> {
+        self.other_end.filter(|_| self.site().is_some())
     }
 
-    /// Follows the picked workplace's sales to `household`. Without a workplace there are none.
-    pub fn follow(&mut self, household: FinalDemandPrincipalId) {
-        self.household = self.site().is_some().then_some(household);
+    /// The two groups whose tie is open: the picked one, and the one it is tied to.
+    #[must_use]
+    pub fn tied(&self) -> Option<[FinalDemandPrincipalId; 2]> {
+        Some([self.group()?, self.other_end?])
     }
 
-    /// Comes back from the household to the workplace. Says whether there was one to leave.
+    /// Follows a tie of the picked thing to `other`: the picked workplace's sales to a household, or what the picked
+    /// group has with another. Nothing else has ties, and no group is tied to itself.
+    pub fn follow(&mut self, other: FinalDemandPrincipalId) {
+        let has_ties = self.site().is_some() || self.group().is_some_and(|group| group != other);
+        self.other_end = has_ties.then_some(other);
+    }
+
+    /// Comes back from the other end of a tie to the thing. Says whether there was one to leave.
     pub const fn unfollow(&mut self) -> bool {
-        self.household.take().is_some()
+        self.other_end.take().is_some()
     }
 
     /// The company the player follows.
@@ -241,6 +271,23 @@ mod tests {
         selection.let_go();
         selection.follow(household());
         assert_eq!(selection.household(), None, "no workplace to follow from");
+    }
+
+    #[test]
+    fn a_tie_between_two_groups_belongs_to_the_picked_one() {
+        let [one, other] = [1, 2].map(|id| FinalDemandPrincipalId::from_bytes([id; 32]));
+        let mut selection = at_the_mill();
+        selection.pick(Thing::Group(one), Some(support::macomb()));
+        assert_eq!((selection.site(), selection.group()), (None, Some(one)));
+        assert_eq!(selection.tied(), None);
+        selection.follow(one);
+        assert_eq!(selection.tied(), None, "no group is tied to itself");
+        selection.follow(other);
+        assert_eq!(selection.tied(), Some([one, other]));
+        assert_eq!(selection.household(), None, "nobody bought anything");
+        selection.pick(Thing::Organization, Some(support::macomb()));
+        selection.follow(other);
+        assert_eq!(selection.tied(), None);
     }
 
     #[test]

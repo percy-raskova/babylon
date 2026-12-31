@@ -276,14 +276,26 @@ for the lines and `Tip::Arrows` in
 an ink on the plate is the ink in the file. A label stands on a slip of the same paper. The classes
 carry their names; `classes/callouts.rs` sets every other name at the side with a ruled line.
 
-**Its other side.** `ClassesPlate::Standing` shows where the county's people stand (ADR500).
-`classes/standing.rs` says what one reading holds and where each part goes, with no system in it, and
-`classes/wells.rs` draws it. A part is placed by a count and never by a force. Hang what you add under
-`WellsRoot`, which carries the scale, and name a group by its `Particle::id`: a new period replaces the
-parts, so an entity or an index does not last. Φ carries no figure there
-where a part of the county's hours is missing. `Navigate::TurnPlate` turns to the next side.
+**Its other side, the topology.** `ClassesPlate::Standing` shows where a county's people stand (ADR500) and what they
+gave the turn's hours to (ADR573). One read brings the class graph and the hours: `ClassGraphReading::topology()`.
+`classes/standing.rs` and `classes/topology.rs` say what a reading holds and where each part goes, with no system in
+them. `classes/things.rs` keeps the `Picture` that both views draw and the bar reads, `classes/wells.rs` draws the plate
+and the names, and `classes/topology_card.rs` writes the card beside it. The organization's own view is the same picture
+over the workplaces that it knows from the inside (`KnownTopology`), so take what you show from `Picture` and never from
+the full reading. A part is placed by a count and never by a force. Hang what you add under `WellsRoot`, which carries
+the scale, and name a group by its `FinalDemandPrincipalId`: a new period replaces the parts, so an entity or an index
+does not last. A tie is shown and no rule reads it: keep a screen from saying that a tie changes what happens. Φ carries
+no figure there where a part of the county's hours is missing. `Navigate::TurnPlate` turns to the next side.
 
-**Its third side.** `ClassesPlate::Ties` shows what ties a place to every other (ADR522). `classes/ties.rs`
+**Everybody's hours.** `ClassesPlate::Day` shows the 672 hours of a turn from the Earth down to a household group
+(ADR573 H9). `classes/day.rs` says what each row holds and `classes/day_sheet.rs` draws it. Every level is the sum of its
+parts, so add days with `Everybody::sum` and never average an average: `day::each` divides once, at the end. What pay
+buys back comes from `Everybody::buys_back`. The county is the one of the selection, and only the level over it is kept
+apart. The hours are read from the view that the game saves of each closed turn (`SavedReadings::county_day`), so a
+county opens without the books of the whole world. `ClassesCommand::Show` opens the workspace on any side of the plate, and the bar has a cell for the topology and
+one for the day.
+
+**Its last side.** `ClassesPlate::Ties` shows what ties a place to every other (ADR522). `classes/ties.rs`
 holds the numbers, with no system in it, `classes/ties_read.rs` takes them (the payments from `TurnMoney`, the people
 read after), and `classes/web.rs` draws the gates. The county is the one the player stands in (`Selection`). To open the web of a county from another screen, send
 `ClassesCommand::Web`, or `ObserverCommand::CountyWeb` for the selected one. A county that shares its books

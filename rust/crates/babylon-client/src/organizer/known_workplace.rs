@@ -2,14 +2,14 @@
 //!
 //! It is what the cards of "Where to organize" say of the place, in a few words.
 
-use super::{organize_sites, pay_cuts, strike_fund, strike_sites, OrganizerClient};
+use super::{organize_sites, pay_cuts, presentation, strike_fund, strike_sites, OrganizerClient};
 use crate::cli;
 use crate::dossier;
 use crate::human_numbers;
 use crate::observer::ObserverSession;
 use babylon_persistence::money_journal::ShareLineKind;
 use babylon_persistence::runtime_session::{CompanyThere, OrganizerView, PeopleThere};
-use babylon_practice_contract::OrganizerStrikeTerms;
+use babylon_practice_contract::{OrganizerStrikeForecast, OrganizerStrikeTerms};
 
 /// The organization's view of the turn on screen.
 #[derive(Clone, Copy, Debug)]
@@ -29,6 +29,46 @@ pub(crate) struct KnownWorkplace {
     pub(crate) pays: Option<i128>,
     /// Who of ours is there, or whether we have looked into the place.
     pub(crate) ours: String,
+}
+
+/// A workplace of the county as the topology's two questions weigh it (ADR573).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct OnTheRoll {
+    pub(crate) site: [u8; 32],
+    pub(crate) name: String,
+    /// Whether we know it from the inside: we work there, our members do, or we have looked into it.
+    pub(crate) inside: bool,
+    /// The households there that are with us.
+    pub(crate) with_us: u128,
+    /// The least that a call would ask, in steps, for every hour there to be held back; `None` where the forecast has
+    /// somebody at work through every call, and where there is no forecast.
+    pub(crate) everybody_at: Option<u16>,
+}
+
+impl OnTheRoll {
+    /// Where do we have someone?
+    pub(crate) const fn has_someone(&self) -> bool {
+        self.with_us > 0
+    }
+
+    /// Where would everybody walk out? Only where we have someone to call them.
+    pub(crate) const fn has_everybody(&self) -> bool {
+        self.has_someone() && self.everybody_at.is_some()
+    }
+}
+
+/// The least that a call would ask for every hour on the rolls there to be held back in some period of it.
+fn everybody_at(row: &OrganizerStrikeForecast) -> Option<u16> {
+    let all_out = |withheld: u64| row.hours > 0 && withheld >= row.hours;
+    row.asks
+        .iter()
+        .filter(|ask| {
+            ask.periods
+                .iter()
+                .any(|period| all_out(period.withheld_hours))
+        })
+        .map(|ask| ask.asked_steps)
+        .min()
 }
 
 impl<'a> OurCounty<'a> {
@@ -63,6 +103,54 @@ impl<'a> OurCounty<'a> {
     /// The identity of our own workplace.
     pub(crate) fn home(self) -> Option<[u8; 32]> {
         self.own().map(|own| own.site_id)
+    }
+
+    /// Every workplace of the county that the organization has heard of, its own first.
+    pub(crate) fn roll(self) -> Vec<OnTheRoll> {
+        let own = self.own();
+        let of = |terms: OrganizerStrikeTerms, listed: Option<OrganizerStrikeTerms>| OnTheRoll {
+            site: terms.site_id,
+            name: strike_sites::workplace_name(self.view, listed),
+            inside: listed.is_none() || organize_sites::known_to_us(self.view, terms),
+            with_us: organize_sites::members_at(self.view, terms).unwrap_or(0),
+            everybody_at: self
+                .view
+                .strike_forecast
+                .iter()
+                .find(|row| row.workplace == terms)
+                .and_then(everybody_at),
+        };
+        let others = self.view.county_workplaces.iter().map(|row| row.workplace);
+        own.map(|own| of(own, None))
+            .into_iter()
+            .chain(
+                others
+                    .filter(|terms| Some(*terms) != own)
+                    .map(|terms| of(terms, Some(terms))),
+            )
+            .collect()
+    }
+
+    /// What our hours went to in the period that closed, the most first.
+    pub(crate) fn spent(self) -> Vec<(&'static str, u64)> {
+        let mut spent: Vec<(&'static str, u64)> = Vec::new();
+        let receipts = self.view.receipts.iter();
+        for receipt in receipts.filter(|row| row.period == self.view.period && row.hours_spent > 0)
+        {
+            let act = presentation::choice_in(Some(self.view), receipt.choice);
+            match spent.iter_mut().find(|(known, _)| *known == act) {
+                Some((_, hours)) => *hours = hours.saturating_add(receipt.hours_spent),
+                None => spent.push((act, receipt.hours_spent)),
+            }
+        }
+        spent.sort_by_key(|(_, hours)| std::cmp::Reverse(*hours));
+        spent
+    }
+
+    /// The workplaces that we know from the inside.
+    pub(crate) fn inside(self) -> Vec<[u8; 32]> {
+        let known = self.roll().into_iter().filter(|place| place.inside);
+        known.map(|place| place.site).collect()
     }
 
     /// The company that holds `site`, where we know the workplace from the inside: our members work there, or we have

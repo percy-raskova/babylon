@@ -19,7 +19,8 @@ mod runtime;
 
 use runtime::PreparedObservation;
 pub(crate) use runtime::{
-    campaign_preset, ObservationCache, RuntimePipe, RuntimeSendError, LAUNCHER_REQUIRED,
+    campaign_preset, saved_readings, view_is_coming, ObservationCache, RuntimePipe,
+    RuntimeSendError, LAUNCHER_REQUIRED,
 };
 #[cfg(test)]
 use runtime::{

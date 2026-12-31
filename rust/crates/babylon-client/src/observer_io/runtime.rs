@@ -50,7 +50,7 @@ use babylon_kernel::clock::CampaignDuration;
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::observer_reader::ObserverEconomyError;
 use babylon_persistence::observer_reader::{
-    FrameEvidence, ObserverMaterialCursor, SavedReadings, SavedView, SavedViews,
+    FrameEvidence, ObserverMaterialCursor, SavedReadings, SavedViews,
 };
 use babylon_persistence::runtime_session::OrganizerCommitment;
 use babylon_persistence::runtime_session::OrganizerSnapshot;
@@ -1547,7 +1547,7 @@ fn views_for(requested: &ObservationContext, qualified: bool) -> Option<SavedVie
 
 /// Whether the running game saves the full view of a period soon. It saves one for each period it closes, so a game that
 /// has just begun has none to wait for.
-const fn view_is_coming(period: u64, durable: u64) -> bool {
+pub(crate) const fn view_is_coming(period: u64, durable: u64) -> bool {
     period > 0 && period == durable
 }
 
@@ -1577,49 +1577,64 @@ impl Outlook {
     }
 }
 
-/// What came of waiting for a saved full view.
-enum AwaitedView {
-    Saved(Box<SavedView>),
+/// What came of waiting for something that is saved with a full view.
+enum Awaited<T> {
+    Saved(Box<T>),
     /// None is on its way, so the save has to be read.
     NotComing,
     /// One was on its way, and whoever was making it has stopped.
     Lost,
 }
 
-/// The saved full view of the period. The newest period's is on its way while the game that is running saves one for
-/// each period it closes, and waiting for it spares this process the books of the whole country.
-async fn saved_view(
-    reader: &ObserverEconomyReader,
+/// What `read` finds saved of a period of `campaign`. The newest period's is on its way while the game that is running
+/// saves one for each period it closes, and waiting for it spares this process the books of the whole country.
+async fn awaited<T>(
     views: &SavedViews,
-    requested: &ObservationContext,
+    campaign: CampaignId,
     coming: bool,
-) -> AwaitedView {
+    read: impl Fn() -> Result<Option<T>, ObserverEconomyError>,
+) -> Awaited<T> {
     let started = Instant::now();
     let mut asked = None;
     let mut last_kept = started;
     let mut was_kept = false;
     loop {
         // Asked first: a view saved just before its keeper stopped still counts.
-        if views.is_kept() || views.is_made(requested.campaign) {
+        if views.is_kept() || views.is_made(campaign) {
             last_kept = Instant::now();
             was_kept = true;
         }
         let outlook = Outlook::of(coming, was_kept, last_kept.elapsed(), started.elapsed());
-        match reader.saved_view(views, requested.campaign, requested.tick) {
-            Ok(Some(view)) => return AwaitedView::Saved(Box::new(view)),
+        match read() {
+            Ok(Some(saved)) => return Awaited::Saved(Box::new(saved)),
             Ok(None) => match outlook {
-                Outlook::Coming => asked = asked.or_else(|| views.want(requested.campaign)),
-                Outlook::Lost => return AwaitedView::Lost,
-                Outlook::NotComing => return AwaitedView::NotComing,
+                Outlook::Coming => asked = asked.or_else(|| views.want(campaign)),
+                Outlook::Lost => return Awaited::Lost,
+                Outlook::NotComing => return Awaited::NotComing,
             },
             Err(error) => {
                 bevy::log::warn!(reason = %error, "saved full view refused; reading the save itself");
-                return AwaitedView::NotComing;
+                return Awaited::NotComing;
             }
         }
         thread::sleep(SAVED_VIEW_POLL);
         // A reading that the player has moved on from is dropped here.
         tasks::futures_lite::future::yield_now().await;
+    }
+}
+
+/// What was saved beside the full view of a closed period, for a reader that opens a page of it in either view. Where
+/// the period's view is `coming`, it waits for it as the full view does.
+pub(crate) fn saved_readings(
+    reader: &ObserverEconomyReader,
+    (campaign, period): (CampaignId, u64),
+    coming: bool,
+) -> Option<SavedReadings> {
+    let views = SavedViews::of_player()?;
+    let read = || reader.saved_readings(&views, campaign, period);
+    match tasks::block_on(awaited(&views, campaign, coming, read)) {
+        Awaited::Saved(readings) => Some(*readings),
+        Awaited::NotComing | Awaited::Lost => None,
     }
 }
 
@@ -1631,16 +1646,18 @@ async fn read_saved_frame(
     game_behind: bool,
 ) -> Option<ObservationRead> {
     let started = Instant::now();
-    let view = match saved_view(reader.as_ref().ok()?, &views?, requested, coming).await {
-        AwaitedView::Saved(view) => view,
-        AwaitedView::Lost if game_behind => {
+    let (reader, views) = (reader.as_ref().ok()?, views?);
+    let read = || reader.saved_view(&views, requested.campaign, requested.tick);
+    let view = match awaited(&views, requested.campaign, coming, read).await {
+        Awaited::Saved(view) => view,
+        Awaited::Lost if game_behind => {
             return Some(ObservationRead {
                 result: Ok(ObservationOutput::ViewLost),
                 cursor: ReadCursor::KnownPreview,
             })
         }
         // A game that is only watched has no other view to go back to.
-        AwaitedView::NotComing | AwaitedView::Lost => return None,
+        Awaited::NotComing | Awaited::Lost => return None,
     };
     let presentation_read_elapsed_ns = qualification::elapsed(started).ok()?;
     bevy::log::info!(target: "babylon_client::timing",

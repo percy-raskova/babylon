@@ -429,9 +429,8 @@ fn the_national_game_with_county_debt_is_created_played_and_reopened() {
     );
     let mut world = [0_u8; 32];
     let mut latest = opening.clone();
-    let mut before = opening.clone();
     for tick in 1..=PERIODS {
-        before = latest;
+        let before = latest;
         (runtime, world, latest) = period(runtime, &target.writer, digest, tick);
         published(&observer, &journal, tick);
         if tick == OWING {

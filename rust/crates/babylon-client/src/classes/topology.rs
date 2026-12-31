@@ -356,10 +356,7 @@ impl Board {
         let groups = known
             .into_iter()
             .map(|(people, group)| {
-                let kind = group.budget.map_or_else(
-                    || group.name.clone(),
-                    |key| household_names::name(key).to_owned(),
-                );
+                let kind = household_names::of(&group.name, group.budget);
                 let radius = (standing::share(people.into(), most.into()).cbrt() * KNOWN_GROUP)
                     .max(LEAST_GROUP);
                 let at = standing::free_point(&stood, radius);

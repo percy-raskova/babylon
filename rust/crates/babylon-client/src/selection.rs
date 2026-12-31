@@ -165,6 +165,14 @@ pub(crate) fn drawn(atlas: &CountyAtlas, county: CountyGeoid) -> Option<County<'
     atlas.county(atlas.index_of_fips(county.as_str())?)
 }
 
+/// The short name of `county`, as every picture writes it. A county that the map lacks goes by its number.
+pub(crate) fn name(atlas: Option<&CountyAtlas>, county: CountyGeoid) -> String {
+    atlas.and_then(|atlas| drawn(atlas, county)).map_or_else(
+        || format!("County {}", county.as_str()),
+        |county| county.name.to_owned(),
+    )
+}
+
 /// The identity of an atlas row.
 pub(crate) fn county_at(atlas: &CountyAtlas, row: usize) -> Option<CountyGeoid> {
     CountyGeoid::try_from(atlas.county(row)?.fips).ok()

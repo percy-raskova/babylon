@@ -33,7 +33,7 @@ use crate::production_brief::DependencyDirection;
 use crate::production_layout;
 use crate::production_layout::ProductionLayout;
 use crate::selection;
-use crate::selection::Selection;
+use crate::selection::{Selection, Thing};
 use babylon_material_circuit::FinalDemandPrincipalId;
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::observer_reader::{ObserverEconomySnapshot, ObserverVisibility};
@@ -1788,6 +1788,41 @@ fn send_command(app: &mut App, command: ProductionCommand) {
         .resource_mut::<Messages<ProductionCommand>>()
         .write(command);
     app.update();
+}
+
+/// The map and Production each open the county that the player stands in. A picked workplace of another county is let go
+/// there. A household group is not theirs to let go of, so it can be followed through both.
+#[test]
+fn the_map_and_production_open_a_county_and_keep_a_picked_group() {
+    let mut app = production_panel_app();
+    app.add_systems(
+        Update,
+        view::paint_readings.after(NavigationSet::AfterInstall),
+    );
+    let group = Thing::Group(FinalDemandPrincipalId::from_bytes([7; 32]));
+    let county = selection::support::county("26099");
+    for command in [ProductionCommand::Map, ProductionCommand::Open] {
+        app.world_mut()
+            .resource_mut::<ProductionNavigation>()
+            .begun_in = None;
+        app.world_mut()
+            .resource_mut::<Selection>()
+            .pick(group.clone(), Some(county));
+        send_command(&mut app, command);
+        let navigation = app.world().resource::<ProductionNavigation>();
+        assert_eq!(navigation.begun_in, Some(county));
+        assert!(navigation.county_open);
+        let picked = app.world().resource::<Selection>();
+        assert_eq!(
+            (picked.thing(), picked.county()),
+            (Some(&group), Some(county))
+        );
+    }
+    let brief = panel_text::<ProductionBrief>(&mut app);
+    assert!(
+        brief.starts_with("Macomb County, MI\nChoose a workplace"),
+        "{brief}"
+    );
 }
 
 #[test]

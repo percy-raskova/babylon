@@ -146,5 +146,6 @@ pub(super) fn in_history(reading: OrganizerInspector) -> bool {
             | OrganizerInspector::ClosingReport
             | OrganizerInspector::Government
             | OrganizerInspector::Election
+            | OrganizerInspector::Events
     )
 }

@@ -28,7 +28,6 @@ use std::f32::consts::{PI, TAU};
 use super::mapping;
 use crate::household_names;
 use crate::human_numbers;
-use crate::tooltip;
 
 /// How far each well stands from the centre of the plate.
 const WELL_REACH: f32 = 5.4;
@@ -257,14 +256,6 @@ pub(crate) struct Standing {
     pub(crate) movement: Option<MovementStanding>,
 }
 
-/// The plain name of a household group.
-fn group_name(group: &HouseholdGroup) -> String {
-    group.budget.map_or_else(
-        || group.name.clone(),
-        |key| household_names::name(key).to_owned(),
-    )
-}
-
 /// `money` in millionths of the hours the group's own wages buy; `None` where it has none.
 fn bought(money: u64, group: &HouseholdGroup) -> Option<u128> {
     (group.wages_micros != 0).then(|| {
@@ -295,7 +286,7 @@ fn particle(group: &HouseholdGroup) -> Particle {
     .collect();
     Particle {
         id: group.name.clone(),
-        name: group_name(group),
+        name: household_names::of(&group.name, group.budget),
         persons,
         split: group.orientation,
         class: class.0,
@@ -501,10 +492,6 @@ fn people(count: u64) -> String {
     human_numbers::grouped(count.into())
 }
 
-fn counted_people(count: u64) -> String {
-    tooltip::counted(count.into(), "person", "people")
-}
-
 fn hours(count: u128) -> String {
     format!("{} hours", human_numbers::grouped(count))
 }
@@ -556,7 +543,10 @@ impl Standing {
     /// The words of the box of the people outside every well.
     pub(crate) fn stranded_lines(&self) -> Vec<String> {
         vec![
-            format!("{} went without this turn.", counted_people(self.stranded)),
+            format!(
+                "{} went without this turn.",
+                human_numbers::people(self.stranded)
+            ),
             "The order doesn't cover them, and nobody has shown them another way to live."
                 .to_owned(),
         ]
@@ -603,7 +593,7 @@ impl Standing {
     /// The words of a particle's tooltip.
     pub(crate) fn particle_lines(&self, particle: &Particle) -> Vec<String> {
         let split = &particle.split;
-        let mut lines = vec![counted_people(particle.persons)];
+        let mut lines = vec![human_numbers::people(particle.persons)];
         let stands: Vec<String> = WellKind::ALL
             .into_iter()
             .map(|kind| (kind.persons(split), kind.name().to_lowercase()))

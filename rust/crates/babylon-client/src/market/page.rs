@@ -18,10 +18,12 @@ use bevy::ui::InteractionDisabled;
 use bevy::ui_widgets::Activate;
 
 use super::hand::{self, Hand};
+use super::hour::{self, HourGets};
 use super::plugin::MarketCommand;
 use super::read::{Current, Past};
 use super::words::{self, Moved, Order};
 use crate::atlas::CountyAtlas;
+use crate::class_graph::read::ClassGraphReading;
 use crate::classes;
 use crate::decision_surface::SurfaceId;
 use crate::glance::Whose;
@@ -68,8 +70,10 @@ const ROW: f32 = 30.0;
 const HEADING: f32 = 24.0;
 /// The most lines a table shows, on the largest window.
 const MOST_ROWS: usize = 20;
-/// The width of the table's plate.
-const TABLE: f32 = 760.0;
+/// The width of the table's plate, with room for the longest name. It gives some up where the window is small.
+const TABLE: f32 = 904.0;
+/// The least width that the plates at its left keep, with room for one company's name, its price and its move.
+const CLOSE_UP: f32 = 456.0;
 /// The height of what stands over the plates.
 const HEAD: f32 = 58.0;
 /// What a plate with a table keeps for its title, its keys, its padding and its shadow.
@@ -86,16 +90,19 @@ enum Field {
     Moved,
     /// The profit in an hour of its crews' work.
     AnHour,
+    /// The dollars that an hour of that work gets.
+    Gets,
     Why,
 }
 
 impl Field {
-    const ALL: [Self; 6] = [
+    const ALL: [Self; 7] = [
         Self::Place,
         Self::Name,
         Self::Cost,
         Self::Moved,
         Self::AnHour,
+        Self::Gets,
         Self::Why,
     ];
 
@@ -105,8 +112,8 @@ impl Field {
             Self::Name => CellRoom::Rest,
             Self::Cost => CellRoom::Px(70.0),
             Self::Moved => CellRoom::Px(74.0),
-            Self::AnHour => CellRoom::Px(84.0),
-            Self::Why => CellRoom::Px(176.0),
+            Self::AnHour | Self::Gets => CellRoom::Px(80.0),
+            Self::Why => CellRoom::Px(156.0),
         }
     }
 
@@ -114,7 +121,7 @@ impl Field {
         match self {
             Self::Place | Self::Why => TypeStyle::BodySm,
             Self::Name | Self::Moved => TypeStyle::BodySmStrong,
-            Self::Cost | Self::AnHour => TypeStyle::ReadoutXs,
+            Self::Cost | Self::AnHour | Self::Gets => TypeStyle::ReadoutXs,
         }
     }
 
@@ -125,6 +132,7 @@ impl Field {
             Self::Cost => "All shares",
             Self::Moved => "This period",
             Self::AnHour => "Profit an hour",
+            Self::Gets => "An hour gets",
             Self::Why => "What moved it",
         }
     }
@@ -153,6 +161,8 @@ enum Says {
     Turn,
     /// Which lines of how many the table shows.
     Lines,
+    /// The dollars that an hour of the world's work gets.
+    WorldHour,
     Cell(usize, Field),
 }
 
@@ -164,11 +174,13 @@ struct Shown<'a> {
     lines: Vec<&'a ShareQuote>,
     chosen: Option<&'a ShareQuote>,
     atlas: Option<&'a CountyAtlas>,
+    gets: &'a HourGets,
 }
 
 impl<'a> Shown<'a> {
     fn new(
         current: &'a Current,
+        gets: &'a HourGets,
         company: Option<ShareLineKind>,
         sheet: Sheet,
         atlas: Option<&'a CountyAtlas>,
@@ -187,9 +199,10 @@ impl<'a> Shown<'a> {
                 (words, _) => words,
             },
             sheet,
-            lines: reading.map_or_else(Vec::new, |reading| sheet.order.sort(reading)),
+            lines: reading.map_or_else(Vec::new, |reading| sheet.order.sort(reading, gets)),
             chosen: reading.and_then(|reading| close_line(company, reading)),
             atlas,
+            gets,
         }
     }
 
@@ -223,6 +236,7 @@ impl<'a> Shown<'a> {
                 || ("no crew".to_owned(), ColorToken::InkFaint),
                 |profit| (human_numbers::money(profit), ColorToken::Ink),
             ),
+            Field::Gets => HourGets::dollars(self.gets.at(line.kind)),
             Field::Why => (sentence_case(words::why(line.reason)), ColorToken::InkMuted),
         }
     }
@@ -307,6 +321,7 @@ impl<'a> Shown<'a> {
                     ColorToken::InkMuted,
                 )
             }
+            Says::WorldHour => HourGets::dollars(self.gets.world),
             _ => self.close_up(says),
         }
     }
@@ -373,6 +388,7 @@ impl Hand<'_, '_, '_> {
         self.figure(figures, "All shares cost", Says::AllCost);
         self.figure(figures, "On the books", Says::AllBooks);
         self.figure(figures, "For $1 of yearly profit", Says::ForADollar);
+        self.figure(figures, "An hour gets, world", Says::WorldHour);
     }
 
     fn index(&mut self, under: Entity) {
@@ -440,8 +456,10 @@ impl Hand<'_, '_, '_> {
             .entity(whole)
             .insert(ChildOf(foot))
             .observe(open_company);
+        // The words take what the button leaves, so the button keeps its one line in the smallest window.
+        let beside = self.place(foot, lay_out::filling(lay_out::file(0.0)));
         self.words(
-            foot,
+            beside,
             TypeStyle::Caption,
             ColorToken::InkMuted,
             "Where its people work, and what a strike there would bring",
@@ -485,11 +503,17 @@ impl Hand<'_, '_, '_> {
                 .observe(press_row);
         }
         let foot = self.place(body, lay_out::high(lay_out::rank(SPACE_12), 36.0));
-        for order in [Order::Dearest, Order::MovedMost, Order::MostAnHour] {
+        for order in [
+            Order::Dearest,
+            Order::MovedMost,
+            Order::MostAnHour,
+            Order::GetsMost,
+        ] {
             let label = match order {
                 Order::Dearest => "Dearest",
-                Order::MovedMost => "Biggest moves",
+                Order::MovedMost => "Moves",
                 Order::MostAnHour => "Profit an hour",
+                Order::GetsMost => "An hour gets",
             };
             let key = key::key(self.commands, self.theme, self.fonts, KeyKind::Plain, label);
             self.commands
@@ -502,7 +526,7 @@ impl Hand<'_, '_, '_> {
             self.theme,
             self.fonts,
             KeyKind::Plain,
-            "Next lines",
+            "Next",
         );
         self.commands
             .entity(next)
@@ -539,22 +563,26 @@ fn open(mut commands: Commands, theme: Res<Theme>, fonts: Res<InterfaceFonts>) {
             ChildOf(page),
         ))
         .id();
-    let left = hand.place(plates, lay_out::filling(lay_out::file(SPACE_16)));
+    let mut left = lay_out::filling(lay_out::file(SPACE_16));
+    left.min_width = px(CLOSE_UP);
+    let left = hand.place(plates, left);
     hand.index(left);
     hand.close_up(left);
-    let right = hand.place(plates, lay_out::wide(lay_out::file(0.0), TABLE));
+    let mut right = lay_out::wide(lay_out::file(0.0), TABLE);
+    right.flex_shrink = 1.0;
+    let right = hand.place(plates, right);
     hand.table(right);
 }
 
 fn press_row(
     event: On<Activate>,
     rows: Query<&Row>,
-    current: Res<Current>,
+    (current, gets): (Res<Current>, Res<HourGets>),
     sheet: Res<Sheet>,
     whose: Whose,
     mut selection: ResMut<Selection>,
 ) {
-    let shown = Shown::new(&current, whose.line(&selection), *sheet, None);
+    let shown = Shown::new(&current, &gets, whose.line(&selection), *sheet, None);
     let line = rows
         .get(event.entity)
         .ok()
@@ -632,11 +660,12 @@ type Reads<'w> = (
     Res<'w, Selection>,
     Res<'w, Sheet>,
     Option<Res<'w, CountyAtlas>>,
+    Res<'w, HourGets>,
 );
 
 /// Writes what every text of the page tells, and lights the chosen line.
 fn write(
-    (current, selection, sheet, atlas): Reads,
+    (current, selection, sheet, atlas, gets): Reads,
     whose: Whose,
     opened: Query<(), Added<Page>>,
     mut texts: Query<(&Says, &mut Text, &mut ThemedText)>,
@@ -644,12 +673,13 @@ fn write(
     mut rows: Query<(Entity, &Row, &mut Node, Has<RowChosen>)>,
     mut commands: Commands,
 ) {
-    let changed = current.is_changed() || selection.is_changed() || sheet.is_changed();
+    let changed =
+        current.is_changed() || selection.is_changed() || sheet.is_changed() || gets.is_changed();
     if opened.is_empty() && !changed && !whose.is_changed() {
         return;
     }
     let company = whose.line(&selection);
-    let shown = Shown::new(&current, company, *sheet, atlas.as_deref());
+    let shown = Shown::new(&current, &gets, company, *sheet, atlas.as_deref());
     for (says, mut words, mut ink) in &mut texts {
         let (next, token) = shown.say(*says);
         words.set_if_neq(Text::new(next));
@@ -758,11 +788,13 @@ fn is_open(position: Navigation) -> bool {
 pub(super) fn install(app: &mut App) {
     app.init_resource::<Selection>()
         .init_resource::<Sheet>()
+        .init_resource::<HourGets>()
+        .init_resource::<ClassGraphReading>()
         .init_resource::<ObserverViewport>()
         .add_systems(OnEnter(MarketPlate::Everybody), open)
         .add_systems(
             Update,
-            (fit, write, shut, measure, draw)
+            (fit, hour::follow, write, shut, measure, draw)
                 .chain()
                 .in_set(ObserverSet::Paint)
                 .run_if(is_open),
@@ -774,13 +806,15 @@ mod tests {
     use super::super::words::support;
     use super::*;
 
+    static NOT_READ: HourGets = HourGets::NONE;
+
     fn shown(current: &Current, company: Option<ShareLineKind>, first: usize) -> Shown<'_> {
         let sheet = Sheet {
             order: Order::Dearest,
             first,
             room: 12,
         };
-        Shown::new(current, company, sheet, None)
+        Shown::new(current, &NOT_READ, company, sheet, None)
     }
 
     fn says(current: &Current, says: Says) -> String {
@@ -811,6 +845,7 @@ mod tests {
                 "$190bn",
                 "▼ 5.0%",
                 "$1,220",
+                "not counted",
                 "Crews are out"
             ]
         );

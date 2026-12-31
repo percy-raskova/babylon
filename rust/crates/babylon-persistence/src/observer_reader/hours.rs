@@ -4,6 +4,7 @@
 //! An hour has one owner and goes to one thing. So a group's day adds up to the hours it had, and a
 //! county's day is the sum of its groups' days, down to the hour. The hours a person sleeps or that the
 //! game doesn't count are in no sum here; [`PlaceDay::uncounted`] says how many those are.
+use super::prices::Prices;
 use super::{ObserverEconomyError, ObserverMaterialCursor};
 use crate::economic_catalog::{CapturedEconomicCatalog, EconomicOpening};
 use crate::identity::CampaignId;
@@ -13,6 +14,7 @@ use babylon_graph::stable_element::StableElementKey;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_kernel::geography::CountyGeoid;
 use babylon_material_circuit::{AccountId, FinalDemandPrincipalId, SiteId};
+use babylon_tick::value_price::Melt;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -109,6 +111,10 @@ pub struct Everybody {
     /// The regions that broke away. Their hours are out of the world's average pay, and it buys them nothing.
     pub apart: BTreeSet<EconomicLocation>,
     pub pay: Option<WorldPay>,
+    /// What the hours got in money. `None` where the game keeps no accounts of it.
+    pub prices: Option<Prices>,
+    /// The money that an hour of the world's work stands for, those at home and in every region among them.
+    pub melt: Option<Melt>,
 }
 
 impl Everybody {
@@ -144,7 +150,24 @@ impl Everybody {
             abroad,
             apart,
             pay,
+            prices: None,
+            melt: None,
         }
+    }
+
+    /// The same days with what their hours got in money.
+    #[must_use]
+    pub fn with_prices(mut self, prices: Option<Prices>) -> Self {
+        let days = self.counties.values().chain(self.abroad.values());
+        self.melt = prices.as_ref().and_then(|prices| prices.melt(days));
+        self.prices = prices;
+        self
+    }
+
+    /// The same turn, where the regions `apart` broke away.
+    #[must_use]
+    pub(super) fn where_these_left(self, apart: BTreeSet<EconomicLocation>) -> Self {
+        Self::of(self.counties, self.abroad, apart).with_prices(self.prices)
     }
 }
 
@@ -405,7 +428,8 @@ pub(super) fn hours_of(
         every_hour_is_somewhere(&county.groups, &county.shifts).is_ok()
     });
     Ok(Hours {
-        everybody: Everybody::of(everywhere, abroad, BTreeSet::new()),
+        everybody: Everybody::of(everywhere, abroad, BTreeSet::new())
+            .with_prices(Prices::of(capture, close)?),
         counties,
     })
 }

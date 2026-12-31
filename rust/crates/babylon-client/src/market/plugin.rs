@@ -217,7 +217,7 @@ mod tests {
         let linen = |app: &mut App| texts(app).contains(&"Linen · National 1".to_owned());
         assert!(linen(&mut app));
         assert_eq!(shut(&mut app).len(), 1);
-        let moves = key_named(&mut app, "BIGGEST MOVES");
+        let moves = key_named(&mut app, "MOVES");
         app.world_mut().trigger(Activate { entity: moves });
         app.update();
         app.update();

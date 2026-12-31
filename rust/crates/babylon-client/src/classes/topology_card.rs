@@ -22,7 +22,7 @@ use bevy::ui_widgets::Activate;
 use super::plugin::ClassesCommand;
 use super::things::Asked;
 use super::topology::{self, Board, Hub, Spot, TieSeen, Topology};
-use super::{labels, mapping, scene, with_us};
+use super::{day, labels, mapping, scene, with_us};
 use crate::cli;
 use crate::dossier;
 use crate::glance::named::{self, Names};
@@ -45,6 +45,9 @@ const PLACES: usize = 3;
 const GROUPS: usize = 6;
 const TIES: usize = 4;
 const ACTS: usize = 3;
+
+/// What the card of a group that began with nobody paid says once somebody there has a job.
+const HIRED_SINCE: &str = "All of them were hired since the game began.";
 
 /// A question to the whole plate, which one press asks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Component)]
@@ -156,10 +159,6 @@ pub(crate) struct Sources<'a> {
 
 fn hours(count: u64) -> String {
     tooltip::counted(count.into(), "hour", "hours")
-}
-
-pub(super) fn people(count: u64) -> String {
-    tooltip::counted(count.into(), "person", "people")
 }
 
 /// The ink of a kind of tie, on the plate and on the card.
@@ -310,11 +309,12 @@ impl Sources<'_> {
                 row(
                     Some(scene::class_colour(*class)),
                     mapping::people_name(*class),
-                    people(*count),
+                    human_numbers::people(*count),
                 )
             })
             .collect();
         let ours = self.homes.get(&home).copied().unwrap_or_default();
+        parts.extend(self.who_has_a_job(home));
         parts.extend(with_us::says_of_the_movement(self.topology, group, ours));
         if !parts.is_empty() {
             parts.push(Part::Head("What they gave their hours to"));
@@ -357,6 +357,29 @@ impl Sources<'_> {
             parts,
             of_a_pick: true,
         })
+    }
+
+    /// How many of a group have a job. A group keeps the name it had as the game opened, so one that began with nobody
+    /// paid says that whoever works there now was hired since. The full view reads it in the books.
+    fn who_has_a_job(self, home: FinalDemandPrincipalId) -> Vec<Part> {
+        let Topology::Full(full) = self.topology else {
+            return Vec::new();
+        };
+        let Some(group) = full.social.groups.iter().find(|group| group.home == home) else {
+            return Vec::new();
+        };
+        let workers = group.workers.amount;
+        let mut parts = vec![row(None, "With a job", human_numbers::people(workers))];
+        let mut homes = full.day.groups.iter();
+        let kind = homes.find(|group| group.principal == home);
+        if workers > 0
+            && kind
+                .and_then(|group| group.budget)
+                .is_some_and(day::began_unpaid)
+        {
+            parts.push(Part::Says(HIRED_SINCE.to_owned()));
+        }
+        parts
     }
 
     fn where_it_works(self, parts: &mut Vec<Part>, index: usize) {
@@ -423,16 +446,17 @@ impl Sources<'_> {
                 .map(|pull| i128::from(pull.figure.amount))
                 .sum()
         };
+        // What the order pays a group past its own labor is the pay past its hours and its profit. The profit has a line of
+        // its own here, so that no dollar shows twice.
+        let profit = sum(|from| matches!(from, PullSource::Company(_)));
+        let past_their_labor = sum(|from| from == PullSource::OrderBeyondLabour);
         let pulls = [
             (
-                "The order, past their own labor",
-                sum(|from| from == PullSource::OrderBeyondLabour),
+                "Pay past their own labor",
+                past_their_labor.saturating_sub(profit).max(0),
             ),
+            ("Profit from companies", profit),
             ("Public money", sum(|from| from == PullSource::State)),
-            (
-                "Profit from companies",
-                sum(|from| matches!(from, PullSource::Company(_))),
-            ),
         ];
         if pulls.iter().all(|(_, money)| *money == 0) {
             return;
@@ -656,8 +680,8 @@ impl Sources<'_> {
             .map(|figure| figure.map_or(0, |figure| figure.amount));
         Some(Part::Says(format!(
             "Bought off: an hour's pay buys {} there more than an hour of other people's work, and {} no more than they give.",
-            people(gain),
-            people(missed)
+            human_numbers::people(gain),
+            human_numbers::people(missed)
         )))
     }
 

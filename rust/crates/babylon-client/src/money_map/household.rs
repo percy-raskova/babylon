@@ -270,7 +270,7 @@ fn income_received(report: &HouseholdPeriodReport) -> String {
         return "Income received\nCash accounting unavailable for this period.".into();
     };
     format!(
-        "Income received\nWages: {}\nOwnership payments from sites: {}\nOwnership payments from companies: {}\nRents from homes it lets: {}\nPublic cash support: {}\nMutual aid received in cash: {}\nMoney from the street: {}",
+        "Income received\nWages paid: {}\nOwnership payments from sites: {}\nOwnership payments from companies: {}\nRents from homes it lets: {}\nPublic cash support: {}\nMutual aid received in cash: {}\nMoney from the street: {}",
         rail::amount(&report.cash.wages_paid),
         rail::amount(&income.site_ownership),
         rail::amount(&income.company_ownership),
@@ -420,7 +420,7 @@ pub(crate) fn sections(result: Option<&Reading>, atlas: &CountyAtlas) -> Vec<Str
     ];
     if report.cash.other_income_received.is_some() {
         sections.push(format!(
-            "Wages accrued {}\nPurchases settled: goods {} · services {}\nRent paid {}\nSpent on the street {} · stolen from it {}",
+            "Wages earned {}\nPurchases settled: goods {} · services {}\nRent paid {}\nSpent on the street {} · stolen from it {}",
             rail::amount(&report.cash.wages_accrued),
             rail::amount(&report.cash.goods_purchases_settled),
             rail::amount(&report.cash.service_purchases_settled),

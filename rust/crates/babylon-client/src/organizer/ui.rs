@@ -331,7 +331,9 @@ fn spawn(mut commands: Commands) {
             Node {
                 position_type: PositionType::Absolute,
                 width: percent(100),
-                height: percent(100),
+                top: px(0),
+                // The bar stays clear: a name on the page picks, and the bar takes the player to what is picked.
+                bottom: px(crate::glance::HIGH),
                 display: Display::None,
                 ..default()
             },

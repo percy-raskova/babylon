@@ -248,7 +248,7 @@ fn the_fund_of_a_mass_organization_is_held_against_the_pay_of_everyone_who_pays_
         "{said}"
     );
     assert!(
-        said.contains("Everyone's pay: $2 billion a period: That's what the 471,203 households who paid dues took home in period 3. Strike pay is counted before tax, so it comes to more. Our money pays 126,960 of them for one period, at most. Our own households at "),
+        said.contains("Everyone's take-home pay: $2 billion a period: That's what the 471,203 households who paid dues took home in period 3. Strike pay is counted before tax, so it comes to more. Our money pays 126,960 of them for one period, at most. Our own households at "),
         "{said}"
     );
     assert!(

@@ -539,29 +539,9 @@ fn spawn_hud(commands: &mut Commands) {
                     ..default()
                 })
                 .insert(crate::organizer::processing_feedback::IdleHeading);
-                button(
-                    bar,
-                    "Time +",
-                    ObserverCommand::Disclosure(PopoverKind::TimeControls),
-                );
-                bar.spawn(Node {
-                    width: px(12),
-                    ..default()
-                });
-                crate::production::button(
-                    bar,
-                    crate::production::OPEN_LABEL,
-                    ProductionCommand::Open,
-                );
-                crate::production::button(bar, "World [M]", ProductionCommand::Map);
-                button(bar, crate::classes::OPEN_LABEL, ObserverCommand::Classes);
-                button(
-                    bar,
-                    crate::circulation::OPEN_LABEL,
-                    ObserverCommand::Circulation,
-                );
-                button(bar, "Menu [Esc]", ObserverCommand::Menu);
-                button(bar, "Advance one period", ObserverCommand::Step);
+                spawn_screens(bar);
+                spawn_time_and_menu(bar);
+                button(bar, ADVANCE_LABEL, ObserverCommand::Step);
             });
             hud.spawn(Node {
                 width: percent(100),
@@ -571,6 +551,31 @@ fn spawn_hud(commands: &mut Commands) {
             })
             .with_children(spawn_hud_readings);
         });
+}
+
+/// What the button that plays the next turn says, in both top bars.
+pub(crate) const ADVANCE_LABEL: &str = "Advance one period";
+
+/// The ways to the four screens, the same in both top bars.
+pub(crate) fn spawn_screens(bar: &mut ChildSpawnerCommands) {
+    crate::production::button(bar, "World [M]", ProductionCommand::Map);
+    crate::production::button(bar, crate::production::OPEN_LABEL, ProductionCommand::Open);
+    button(bar, crate::classes::OPEN_LABEL, ObserverCommand::Classes);
+    button(
+        bar,
+        crate::circulation::OPEN_LABEL,
+        ObserverCommand::Circulation,
+    );
+}
+
+/// The clock's own controls and the menu, the same in both top bars.
+pub(crate) fn spawn_time_and_menu(bar: &mut ChildSpawnerCommands) {
+    button(
+        bar,
+        "Time",
+        ObserverCommand::Disclosure(PopoverKind::TimeControls),
+    );
+    button(bar, "Menu [Esc]", ObserverCommand::Menu);
 }
 
 fn spawn_hud_readings(bar: &mut ChildSpawnerCommands) {
@@ -1610,9 +1615,12 @@ fn caption(
             "Stop on delivery: {}",
             if ui.stop_on_delivery { "ON" } else { "OFF" }
         ),
-        ObserverCommand::History => {
-            format!("History {} [H]", if at.shows_history() { "-" } else { "+" })
+        ObserverCommand::History => if at.shows_history() {
+            "Close trends [H]"
+        } else {
+            "Trends [H]"
         }
+        .into(),
         ObserverCommand::EconomicDetails => format!(
             "Economic readings {}",
             if ui.economic_details_open { "-" } else { "+" }
@@ -2039,7 +2047,7 @@ fn county_developments(snapshot: Option<&ObserverEconomySnapshot>, county: &str)
         .collect();
     if developments.is_empty() {
         return format!(
-            "Period {}: no production developments are disclosed for this county in this observation. This does not establish that nothing changed. Open History or the cited Archive.",
+            "Period {}: no production developments are disclosed for this county in this observation. This does not establish that nothing changed. Open Trends or the cited Archive.",
             snapshot.resolve_tick
         );
     }
@@ -2049,7 +2057,7 @@ fn county_developments(snapshot: Option<&ObserverEconomySnapshot>, county: &str)
         text.push_str(description);
     }
     if developments.len() > 4 {
-        text.push_str("\nMore reported developments are available in History.");
+        text.push_str("\nMore reported developments are available in Trends.");
     }
     text
 }
@@ -2683,7 +2691,7 @@ pub(crate) mod tests {
             "{text}"
         );
         assert!(text.ends_with(
-            "\n• second development\n• third development\n• fourth development\nMore reported developments are available in History."
+            "\n• second development\n• third development\n• fourth development\nMore reported developments are available in Trends."
         ));
         for absent in [
             "fifth development",

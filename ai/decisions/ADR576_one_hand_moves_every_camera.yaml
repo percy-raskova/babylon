@@ -27,6 +27,12 @@ ADR576_one_hand_moves_every_camera:
 
     P3. ONE WAY TO DRAW TO A PART OF THE WINDOW, `orbit::draw_to`, for every
     camera.
+
+    P4. A PRESS DOESN'T TAKE THE LAND AWAY. With a state open, picking one of its
+    counties leaves the camera on the state. The county's suppliers and buyers
+    are drawn over it and reach past its edge. Before, the camera went to the
+    middle of all of them, no further out than a state allows, and the county
+    was gone from the view.
   alternatives_rejected:
     - >-
       One camera entity that moves from scene to scene: the scenes stand in

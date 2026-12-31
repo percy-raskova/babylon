@@ -131,10 +131,6 @@ fn relief(bill: &LawRow) -> Option<i128> {
     }
 }
 
-fn people(count: u64) -> String {
-    words::counted(count, "person", "people")
-}
-
 /// What the bill changes and for how many, or what stays as it was.
 fn changes(
     page: &CountyGovernmentPage,
@@ -165,7 +161,10 @@ fn changes(
             ));
         }
         if let (Some(_), Some(count)) = (relief(bill), on_relief(county)) {
-            lines.push((Glyph::People, format!("{} are on it now.", people(count))));
+            lines.push((
+                Glyph::People,
+                format!("{} are on it now.", human_numbers::people(count)),
+            ));
         }
         return Sheet {
             lines,
@@ -179,7 +178,7 @@ fn changes(
                 Glyph::People,
                 format!(
                     "It goes to everyone on county relief: {} now.",
-                    people(count)
+                    human_numbers::people(count)
                 ),
             ));
         }

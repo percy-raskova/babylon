@@ -579,7 +579,7 @@ fn verdict(row: &OrganizerStrikeForecast) -> String {
 /// What a stoppage at the workplace of `row` costs both sides a period, and what the employer holds to sell.
 pub(super) fn figures(row: &OrganizerStrikeForecast) -> String {
     format!(
-        "The strikers' pay · {} a period: {} hours on the rolls at {} an hour\nThe employer's loss · {} a period with everyone paid there out{}; {}\nIts finished goods on hand · {}",
+        "The strikers' pay at today's rate · {} a period: {} hours on the rolls at {} an hour\nThe employer's loss · {} a period with everyone paid there out{}; {}\nIts finished goods on hand · {}",
         human_numbers::money(row.strikers_pay_micros),
         human_numbers::grouped(u128::from(row.hours)),
         human_numbers::money(row.rate_micros_per_hour),

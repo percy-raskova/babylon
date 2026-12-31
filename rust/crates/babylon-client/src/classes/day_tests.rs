@@ -1,11 +1,14 @@
 //! Going up adds and going down opens the sum, so every level of the sheet holds the same hours.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
 use babylon_kernel::geography::CountyGeoid;
+use babylon_persistence::national_economy::{Holder, World};
 use babylon_persistence::national_household_allocation::HouseholdBudgetKey as Kind;
-use babylon_persistence::observer_reader::{Day, Everybody, GroupDay};
+use babylon_persistence::observer_reader::{Day, Everybody, GroupDay, Prices};
+use babylon_persistence::{ProductionPlaceValue, ProductionValueAgainstPrice};
+use babylon_tick::value_price::LabourAndMoney;
 
 use super::{Level, Row, Sheet, Sources, Whose, GROUPS_NOT_KNOWN};
 use crate::class_graph::read;
@@ -223,8 +226,8 @@ fn homes_that_began_with_nobody_paid_stand_together_after_the_others() {
             ("The lower-paid half", false),
             ("Shelters and group homes", false),
             ("Others from the lower-paid half", false),
-            ("Households nobody pays", true),
-            ("Business owners nobody pays", true),
+            ("Households that started unpaid", true),
+            ("Business owners who started unpaid", true),
         ]
     );
 }
@@ -305,4 +308,120 @@ fn a_region_that_broke_away_buys_nothing_here() {
     let india = &sheet.parts[0];
     assert_eq!((india.name.as_str(), india.buys_back), ("India", None));
     assert!(india.exchange().contains("broke away"));
+}
+
+/// The same turn, where the work of every place got dollars: 6,000 in the United States, 2,000 in China and 500 in India,
+/// for a thousand hours at work in each. The United States draws profit from India, which rulers on a cut hold.
+fn in_dollars() -> Topology {
+    let mut read = hours::whole();
+    let work = |hours: u64, dollars: i128| LabourAndMoney {
+        micro_hours: hours * 1_000_000,
+        money_micros: dollars * 1_000_000,
+    };
+    let county = |code: &str| {
+        EconomicLocation::domestic_county(hours::county(code)).expect("a county of the country")
+    };
+    let china = EconomicLocation::Foreign(ForeignCounterpart::China);
+    let row = |place, holder, drawn| ProductionPlaceValue {
+        place,
+        opened_held_by: Some(holder),
+        people: 1_000,
+        workplace_micro_hours: 0,
+        home_micro_hours: 0,
+        money_micro_units: 0,
+        profit_from_abroad_micro_units: 0,
+        profit_drawn_micro_units: drawn,
+    };
+    let prices = Prices {
+        places: BTreeMap::from([
+            (county("26163"), work(600, 5_000)),
+            (county("26099"), work(400, 1_000)),
+            (china, work(1_000, 2_000)),
+            (INDIA, work(1_000, 500)),
+        ]),
+        countries: ProductionValueAgainstPrice {
+            places: vec![
+                row(None, Holder::OwnOwners, 900),
+                row(Some(china), Holder::OwnOwners, 0),
+                row(Some(INDIA), Holder::RulersOnACut, 0),
+            ],
+        },
+        ..Prices::default()
+    };
+    let everybody = std::mem::take(&mut read.day.everybody);
+    read.day.everybody = everybody.with_prices(Some(prices));
+    Topology::Full(Box::new(read))
+}
+
+/// What prices bring some, they take from others: every level is its parts, and the Earth is left with nothing.
+#[test]
+fn hours_against_dollars_add_up_to_nothing_over_the_earth() {
+    let topology = in_dollars();
+    let of = |level| sheet(&topology, read::wayne(), level, false);
+    let gain = |row: &Row| row.priced.expect("the accounts").gain();
+    for level in [Level::Earth, Level::Country, michigan()] {
+        let sheet = of(level);
+        let whole = gain(sheet.above.last().expect("the level itself"));
+        let parts: i128 = sheet.parts.iter().map(gain).sum();
+        // Each sum rounds down by less than a millionth of an hour.
+        assert!(whole.abs_diff(parts) <= 4, "{level:?}: {whole} and {parts}");
+    }
+    let earth = of(Level::Earth);
+    assert!(gain(&earth.above[0]).unsigned_abs() <= 1);
+    let words = |row: &Row| row.told_in_dollars().expect("words");
+    assert!(words(&earth.above[0]).ends_with("Over the whole Earth it comes to zero"));
+    let [india, _, country] = earth.parts.as_slice() else {
+        panic!("three countries");
+    };
+    assert!(gain(india) < 0 && gain(country) > 0);
+    assert!(
+        words(india).ends_with("spread them over everybody who gets more dollars for an hour"),
+        "{}",
+        words(india)
+    );
+    assert!(words(country).contains(", so prices bring "));
+    // The hours that make value are those of the places there. "They give" is kept for what the people there give.
+    for row in &earth.above {
+        assert!(!words(row).contains("give"), "{}", words(row));
+        assert!(row.exchange().starts_with("They give "));
+    }
+    // A home's hours are in its county. What its people do at work is counted where they do it.
+    let homes = of(Level::County);
+    assert!(homes.parts.iter().all(|row| row.priced.is_none()));
+    assert!(homes.above.iter().all(|row| row.priced.is_some()));
+}
+
+/// Imperial rent leads: the first world stands against the third before any country does, by what the books say.
+#[test]
+fn the_first_world_stands_against_the_third_first() {
+    let earth = sheet(&in_dollars(), read::wayne(), Level::Earth, false);
+    let worlds: Vec<_> = earth
+        .worlds
+        .iter()
+        .map(|row| (row.name.as_str(), &row.whose, row.day))
+        .collect();
+    let of = |name: &str| {
+        let mut parts = earth.parts.iter();
+        parts.find(|row| row.name == name).expect("a country").day
+    };
+    assert_eq!(
+        worlds,
+        [
+            (
+                "The first world",
+                &Whose::World(World::First),
+                of("The United States")
+            ),
+            ("The third world", &Whose::World(World::Third), of("India")),
+            ("On neither side", &Whose::World(World::Rival), of("China")),
+        ]
+    );
+    let pay = earth.an_hour_s_pay().expect("both sides");
+    assert!(
+        pay.starts_with("An hour of work in the first world is paid what buys "),
+        "{pay}"
+    );
+    assert_eq!(at_wayne(Level::Earth).an_hour_s_pay(), None, "no accounts");
+    let country = sheet(&in_dollars(), read::wayne(), Level::Country, false);
+    assert_eq!(country.worlds, []);
 }

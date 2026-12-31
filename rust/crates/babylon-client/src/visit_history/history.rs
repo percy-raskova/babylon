@@ -3,13 +3,16 @@
 use babylon_persistence::identity::CampaignId;
 use bevy::prelude::*;
 
+use crate::circulation::Near;
+use crate::classes::day::Level;
 use crate::map_economy_lens::MapLens;
-use crate::navigation::{MapLevel, PopoverKind, Workspace};
+use crate::navigation::{ClassesPlate, MapLevel, MarketPlate, PopoverKind, Workspace};
 use crate::observer::{ObserverSession, Perspective};
 use crate::observer_map3d::MapOrbit;
 use crate::observer_ui::{NetworkSector, RoadLayer};
 use crate::organizer::navigation::OrganizerRoute;
 use crate::production::shared_navigation::ProductionRoute;
+use crate::selection::Selection;
 use crate::ui::dossier_navigation::ArchiveRoute;
 
 use super::position::SavedPosition;
@@ -72,6 +75,8 @@ pub(crate) enum ArchiveVisit {
 pub(crate) struct Route {
     pub(crate) period: ViewedPeriod,
     pub(crate) primary: Option<Workspace>,
+    pub(crate) classes: Option<ClassesPlate>,
+    pub(crate) market: Option<MarketPlate>,
     pub(crate) map_level: Option<MapLevel>,
     pub(crate) county: Option<String>,
     pub(crate) organizer: Option<OrganizerRoute>,
@@ -83,9 +88,24 @@ pub(crate) struct Route {
     pub(crate) economic_details: Panel,
 }
 
+impl Route {
+    /// Whether another screen shows here than at `other`: another workspace, or another side of its plate. The game that
+    /// opens comes from no screen.
+    fn is_another_screen(&self, other: &Self) -> bool {
+        let screen = |route: &Self| (route.primary, route.classes, route.market);
+        self.primary.is_some() && other.primary.is_some() && screen(self) != screen(other)
+    }
+}
+
+/// A place in the window with what the player had picked there and how far they looked.
 #[derive(Clone)]
 pub(crate) struct Visit {
     pub(crate) route: Route,
+    pub(crate) picked: Selection,
+    /// How far up the player looked at everybody's day.
+    pub(crate) day: Option<Level>,
+    /// Whether the maps of the money stood close to one place.
+    pub(crate) near: Option<Near>,
     pub(crate) lens: MapLens,
     pub(crate) roads: RoadLayer,
     pub(crate) sector: NetworkSector,
@@ -100,7 +120,8 @@ struct NavigationScope {
     epoch: Option<u64>,
 }
 
-/// Accepted handler markers authorize recording; a changed resource alone never does.
+/// Accepted handler markers authorize recording, and so does another screen, which only the reducer brings. Another change
+/// of a resource alone never does.
 #[derive(Resource, Default)]
 pub(crate) struct NavigationHistory {
     scope: Option<NavigationScope>,
@@ -157,7 +178,11 @@ impl NavigationHistory {
             }
             self.detail_closed = false;
         }
-        if !self.accepted_route || self.suppress_recording {
+        if self.suppress_recording {
+            return;
+        }
+        let moved = |origin: &Visit| destination.route.is_another_screen(&origin.route);
+        if !self.accepted_route && !self.origin.as_ref().is_some_and(moved) {
             return;
         }
         let Some(origin) = self.origin.take() else {
@@ -178,6 +203,11 @@ impl NavigationHistory {
         self.accepted_route = false;
         self.restore = None;
         self.back.pop()
+    }
+
+    /// The visit is on its way back to the screen, over as many frames as its turn takes to load.
+    pub(crate) fn restoring(&mut self) {
+        self.suppress_recording = true;
     }
 
     pub(crate) fn closed_detail(&mut self) {

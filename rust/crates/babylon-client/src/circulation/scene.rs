@@ -42,7 +42,7 @@ const SHAPE: f32 = 16.0 / 9.0;
 
 /// Whether the maps stand close to one place, or far enough back for the whole country.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) struct Near(pub(super) bool);
+pub(crate) struct Near(pub(super) bool);
 
 /// What the maps show.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

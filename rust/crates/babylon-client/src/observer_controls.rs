@@ -3,7 +3,7 @@
 
 use crate::navigation::GodMode;
 use crate::observer::{ObserverSession, SessionPhase};
-use crate::observer_ui::ObserverCommand;
+use crate::observer_ui::{self, ObserverCommand};
 use babylon_kernel::clock::{CampaignDuration, DAYS_PER_TICK, TICKS_PER_YEAR, WEEKS_PER_TICK};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -399,7 +399,7 @@ pub(crate) fn turn_presentation(state: &ObserverSession) -> TurnPresentation {
         SessionPhase::Complete => "Scenario complete".into(),
         _ => next.map_or_else(
             || "Period limit reached".into(),
-            |period| format!("Advance to period {period}"),
+            |_| observer_ui::ADVANCE_LABEL.into(),
         ),
     };
     TurnPresentation {
@@ -435,7 +435,10 @@ mod tests {
             "PERIOD 0\n4 weeks / 28 days"
         );
         assert_eq!(turn_presentation(&state).play_label, "Play");
-        assert_eq!(turn_presentation(&state).step_label, "Advance to period 1");
+        assert_eq!(
+            turn_presentation(&state).step_label,
+            observer_ui::ADVANCE_LABEL
+        );
         let request = state
             .begin_advance()
             .expect("the session begins the authored advance");

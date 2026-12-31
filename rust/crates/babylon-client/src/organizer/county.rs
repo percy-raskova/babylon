@@ -168,7 +168,7 @@ fn earned_wage(text: &mut String, earned: &PositionEarned) {
 fn income_lines(text: &mut String, position: &PositionView) {
     let earned = position.earned.as_ref();
     if position.has_wages {
-        text.push_str("\n  Wages");
+        text.push_str("\n  Wages earned");
         if let Some(earned) = earned {
             earned_wage(text, earned);
         }

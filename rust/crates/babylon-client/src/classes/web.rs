@@ -42,7 +42,7 @@ use crate::observer_map3d::money_map::rail;
 use crate::observer_map3d::CLASSES_LAYER;
 use crate::observer_theme as theme;
 use crate::observer_ui::ObserverViewport;
-use crate::selection::Selection;
+use crate::selection::{self, Selection};
 use crate::tooltip::{self, Composed, Span};
 use crate::turn_money::PaidFor;
 
@@ -176,13 +176,7 @@ fn gate_label(ties: &Ties, gate: &Gate, atlas: &CountyAtlas) -> (String, Option<
     let Some(EconomicLocation::County(county)) = gate.end else {
         return (gate_name(ties, gate, atlas), None);
     };
-    let name = atlas
-        .index_of_fips(county.geoid().as_str())
-        .and_then(|index| atlas.county(index))
-        .map_or_else(
-            || gate_name(ties, gate, atlas),
-            |county| county.name.to_owned(),
-        );
+    let name = selection::name(Some(atlas), county.geoid());
     let more = ties.behind(gate).len().saturating_sub(1);
     let shared = (more > 0).then(|| match more {
         1 => "and 1 more county".to_owned(),
@@ -199,13 +193,6 @@ fn gate_name(ties: &Ties, gate: &Gate, atlas: &CountyAtlas) -> String {
         Some(elsewhere) => rail::location(Some(&elsewhere.to_string()), atlas),
         None => "Companies in many places".to_owned(),
     }
-}
-
-fn dollars(micros: u128) -> String {
-    i128::try_from(micros).map_or_else(
-        |_| "more than can be told".into(),
-        human_numbers::currency_at_a_glance,
-    )
 }
 
 /// An amount of goods by its weight.
@@ -227,7 +214,7 @@ fn glance(gate: &Gate) -> Vec<String> {
     .into_iter()
     .filter(|(_, of)| of(gate.money) != 0)
     .map(|(side, of)| {
-        let amount = dollars(of(gate.money));
+        let amount = human_numbers::payments_at_a_glance(of(gate.money));
         match gate.mostly(of) {
             Some((name, true)) => format!("Money {side} {amount}, {name}"),
             Some((name, false)) => format!("Money {side} {amount}, mostly {name}"),
@@ -259,7 +246,9 @@ fn uses(gate: &Gate) -> Vec<String> {
             let sides: Vec<String> = [(amount.out, "out"), (amount.into, "in")]
                 .into_iter()
                 .filter(|(moved, _)| *moved != 0)
-                .map(|(moved, side)| format!("{} {side}", dollars(moved)))
+                .map(|(moved, side)| {
+                    format!("{} {side}", human_numbers::payments_at_a_glance(moved))
+                })
                 .collect();
             format!("For {name}: {}", sides.join(", "))
         })
@@ -413,7 +402,7 @@ fn compose(tip: &WebTip, ties: Option<&Ties>, atlas: &CountyAtlas) -> Composed {
                 lines.push(format!(
                     "And {} more, with {} both ways together.",
                     more.len(),
-                    dollars(money)
+                    human_numbers::payments_at_a_glance(money)
                 ));
             }
             written("The other places", lines)
@@ -437,8 +426,8 @@ fn compose(tip: &WebTip, ties: Option<&Ties>, atlas: &CountyAtlas) -> Composed {
             }
             lines.push(format!(
                 "{} changed hands inside, and {} went in or out.",
-                dollars(ties.inside),
-                dollars(ties.crossing())
+                human_numbers::payments_at_a_glance(ties.inside),
+                human_numbers::payments_at_a_glance(ties.crossing())
             ));
             lines.extend(shared(ties.counties(), atlas));
             written(&place_name(ties.place, ties.counties().len(), atlas), lines)
@@ -952,7 +941,7 @@ fn fill(
             ColorToken::Print,
             &format!(
                 "{} changed hands inside{}",
-                dollars(ties.inside),
+                human_numbers::payments_at_a_glance(ties.inside),
                 match ties.people {
                     People::Awaited => "\nReading who lives here…",
                     People::Here(_) => "",

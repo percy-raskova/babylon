@@ -1,6 +1,6 @@
 //! The Events reading on the organizer's board: what it paints in god mode and outside it, and
 //! what the known-only view is refused.
-use super::super::{tests, ActionButton, OrganizerAction, TextPart};
+use super::super::{tests, ActionButton, OrganizerAction, OrganizerInspectorRoot, TextPart};
 use crate::navigation::{support, GodMode, Perspective};
 use crate::observer::ObserverSession;
 use crate::organizer::events::{self, EventsRead, ReadPeriod};
@@ -206,6 +206,32 @@ fn an_answer_shows_only_for_the_observation_it_was_read_for() {
         events::reading(client, session, GodMode::Off),
         "The events of period 2 were not read: causal events refused: PeriodAbsent"
     );
+}
+
+/// The page reads the turn on screen, so it stays open over an old turn as over the live one.
+#[test]
+fn the_events_of_an_old_turn_stand_on_an_open_page() {
+    let mut app = events_fixture();
+    tests::inspect_period(&mut app, 2);
+    let context = app.world().resource::<ObserverSession>().context();
+    let mut read = read_period();
+    read.period = 2;
+    app.world_mut().resource_mut::<OrganizerClient>().events =
+        EventsRead::answered(context, Ok(read));
+    open(&mut app);
+    let world = app.world_mut();
+    let page = world
+        .query_filtered::<&Node, With<OrganizerInspectorRoot>>()
+        .single(world)
+        .expect("one page");
+    assert_eq!(page.display, Display::Flex);
+    let shown = painted(&mut app);
+    for words in EITHER[1..]
+        .iter()
+        .chain(&["Events of period 2 · 2 recorded"])
+    {
+        assert!(shown.contains(words), "{words:?} is missing: {shown}");
+    }
 }
 
 #[test]

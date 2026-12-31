@@ -547,6 +547,13 @@ fn whoever_knows_every_workplace_finds_every_tie() {
     ];
     let all = read_with(&rows::stored(), &strikes);
     let known = known_at(&[1, 2, 3, 4, 5], &strikes);
+    // A group's people with a job are its people in all those crews.
+    for group in &all.groups {
+        let theirs = known.crews.iter().filter(|crew| crew.home == group.home);
+        let at_work: u64 = theirs.map(|crew| crew.workers.amount).sum();
+        assert!(at_work > 0, "{} has somebody at work", group.name);
+        assert_eq!(group.workers, workers(at_work), "{}", group.name);
+    }
     let mut ties = all.ties;
     assert!(ties.iter().any(|tie| tie.drawn.is_some()));
     for tie in &mut ties {

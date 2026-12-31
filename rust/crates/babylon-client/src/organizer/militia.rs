@@ -22,11 +22,6 @@ fn grouped(count: u64) -> String {
     human_numbers::grouped(u128::from(count))
 }
 
-fn people(count: u64) -> String {
-    let noun = if count == 1 { "person" } else { "people" };
-    format!("{} {noun}", grouped(count))
-}
-
 /// What it comes for, as we call it.
 const fn ours(target: FactionTarget) -> &'static str {
     match target {
@@ -105,14 +100,18 @@ fn losses(attack: &FactionAttackRecord, broke_up: bool) -> String {
         return words;
     }
     if attack.left > 0 {
-        let _ = write!(words, " {} left it for good.", people(attack.left));
+        let _ = write!(
+            words,
+            " {} left it for good.",
+            human_numbers::people(attack.left)
+        );
     }
     if attack.out > 0 {
         let are = if attack.out == 1 { "is" } else { "are" };
         let _ = write!(
             words,
             " {} {are} off the street for now.",
-            people(attack.out)
+            human_numbers::people(attack.out)
         );
     }
     words
@@ -135,7 +134,7 @@ fn breaking_up(notice: &OrganizerFactionNotice) -> String {
 
 /// How it ended where we went to them (ADR507).
 fn sought_news(attack: &FactionAttackRecord, broke_up: bool) -> String {
-    let there = people(attack.came);
+    let there = human_numbers::people(attack.came);
     match attack.end {
         FactionAttackEnd::FoundNobody => "WE WENT TO THE MILITIA AND FOUND NOBODY.".into(),
         FactionAttackEnd::Held => {
@@ -160,7 +159,7 @@ fn attack_news(notice: &OrganizerFactionNotice) -> Option<String> {
         return Some(sought_news(&attack, broke_up) + &breaking_up(notice));
     }
     let ours = ours(attack.target);
-    let came = people(attack.came);
+    let came = human_numbers::people(attack.came);
     let proved = if attack.proved {
         " Our members' households can count on what we provide."
     } else {
@@ -239,7 +238,7 @@ pub(super) fn news(view: &OrganizerView) -> Vec<String> {
         if last.turned_back > 0 {
             news.push(format!(
                 "The militia turned {} against us, whom we had met at work.",
-                people(last.turned_back)
+                human_numbers::people(last.turned_back)
             ));
         }
     }
@@ -257,7 +256,7 @@ fn crew_at(
 /// What we know of the militia at a workplace of the county: that it is there, and how many where we have looked.
 pub(super) fn line(view: &OrganizerView, workplace: OrganizerStrikeTerms) -> Option<String> {
     Some(match crew_at(view, workplace)?.people {
-        Some(count) => format!("The militia has {} there.", people(count)),
+        Some(count) => format!("The militia has {} there.", human_numbers::people(count)),
         None => "The militia has people there. Investigate to learn how many.".into(),
     })
 }
@@ -277,7 +276,7 @@ pub(super) fn who_is_there(faction: &EngagementFaction) -> String {
         } else {
             format!("The militia comes for {}", ours(faction.target))
         },
-        people(count),
+        human_numbers::people(count),
         faction.crews.len(),
         if faction.crews.len() == 1 {
             "workplace"
@@ -325,7 +324,10 @@ pub(super) fn to_be_found(faction: &EngagementFaction) -> String {
         .crews
         .iter()
         .fold(0, |sum, crew| u64::saturating_add(sum, crew.people));
-    let mut text = format!("Or go to the militia: {} are on the street.", people(count));
+    let mut text = format!(
+        "Or go to the militia: {} are on the street.",
+        human_numbers::people(count)
+    );
     if let Some(chance) = chance(faction.chance) {
         text.push(' ');
         text.push_str(&chance);

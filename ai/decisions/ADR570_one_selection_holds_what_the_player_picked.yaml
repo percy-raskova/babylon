@@ -43,7 +43,9 @@ ADR570_one_selection_holds_what_the_player_picked:
     county, or in none when it is abroad. Standing in another county lets go of
     the workplace, and picking another workplace lets go of the household. A
     company is in many places at once, so it stays picked wherever the player
-    goes, until another is picked.
+    goes, until another is picked. The map and Production open the county that
+    the player stands in. They let go of a workplace elsewhere and of nothing
+    else, so a household group can be followed through both.
 
     S6. THE BAR SAYS IT. One bar at the foot of every workspace names what is
     picked, with one number of it from each screen, out of what that screen
@@ -54,6 +56,9 @@ ADR570_one_selection_holds_what_the_player_picked:
     organization's view the bar tells what is in the papers and the public
     totals of Wayne, and never where a company's plants stand (UI-09). It names
     the company that holds a workplace only by S8.
+    In a small window the picked name is cut and no figure is, since a figure that
+    is cut reads as another figure. What is picked is named once: the market's
+    cell doesn't say the name of a picked company again.
 
     S7. A NAME PICKS. A page of the organization keeps no way of its own to a
     workplace. The workplace's name on a card is a link that picks it, and the

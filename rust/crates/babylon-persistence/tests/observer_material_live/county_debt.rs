@@ -153,13 +153,14 @@ fn stored_register_bytes(config: &Config, tick: u64) -> i32 {
         .get(0)
 }
 
-/// The game's debt books, which must be Wayne's one book with its creditors' claims.
+/// The game's debt books, Wayne's first with its creditors' claims. The governments of the twelve regions abroad keep
+/// one each beside it (ADR471).
 fn county_books(runtime: &DurableMaterialRuntime) -> Vec<DebtBook> {
     let register = runtime.session().material();
     let CircuitAccounting::Monetary(economy) = &register.state().accounting else {
         panic!("the game keeps money")
     };
-    let books = economy.financial.debt_books.clone();
+    let mut books = economy.financial.debt_books.clone();
     let wayne = PublicAccountId::from_bytes(
         register
             .city_pd()
@@ -167,8 +168,13 @@ fn county_books(runtime: &DurableMaterialRuntime) -> Vec<DebtBook> {
             .config
             .public_account_id,
     );
-    assert_eq!(books.len(), 1, "Wayne alone keeps a debt book");
-    assert_eq!(books[0].account, wayne, "the book is Wayne's");
+    assert_eq!(books.len(), 13, "the twelve regions and Wayne County");
+    books.sort_by_key(|book| book.account != wayne);
+    assert_eq!(books[0].account, wayne, "Wayne keeps a book");
+    assert!(
+        books[1..].iter().all(|book| book.account != wayne),
+        "Wayne keeps one book"
+    );
     assert!(
         !books[0].claims.is_empty(),
         "Wayne owes its businesses from the opening"
@@ -421,8 +427,8 @@ fn the_national_game_with_county_debt_is_created_played_and_reopened() {
     }
     drop(runtime);
     assert_ne!(
-        latest, opening,
-        "the periods change the book, so the store has written one that is not the opening's"
+        latest[0], opening[0],
+        "the periods change Wayne's book, so the store has written one that is not the opening's"
     );
     the_journal_holds_the_debt(&observer, &target.writer, &before, &latest);
     hours_read(&observer);

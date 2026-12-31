@@ -39,7 +39,8 @@ pub(super) fn reads_as_the_save_does(
         FrameEvidence::Saved(&view.readings),
     ];
     let production = snapshot.production.as_ref().expect("production");
-    for site in &production.sites {
+    // Each site and household is read twice, once from the save, so the machine's cores share them.
+    at_once(&production.sites, |site| {
         let site = SiteId::from_bytes(digest(&site.id));
         assert_eq!(
             saved.site_procurement_for_frame(campaign, period, site, foundation, tick_hash),
@@ -57,14 +58,14 @@ pub(super) fn reads_as_the_save_does(
             saved.site_company_decision_for_frame(campaign, period, site, foundation, tick_hash),
             save.site_company_decision_for_frame(campaign, period, site, foundation, tick_hash)
         );
-    }
-    for household in &production.household_accounts {
+    });
+    at_once(&production.household_accounts, |household| {
         let household = FinalDemandPrincipalId::from_bytes(digest(&household.demand_principal_id));
         assert_eq!(
             saved.household_period_for_frame(campaign, period, household, foundation, tick_hash),
             save.household_period_for_frame(campaign, period, household, foundation, tick_hash)
         );
-    }
+    });
     let county = CountyGeoid::try_from("26163").expect("a county");
     assert_eq!(
         saved.county_day_for_frame(campaign, period, county, foundation, tick_hash),
@@ -85,4 +86,14 @@ pub(super) fn reads_as_the_save_does(
     assert!(saved
         .all_bills_for_frame(campaign, period + 1, foundation, tick_hash)
         .is_err());
+}
+
+/// Checks every row, on as many threads as the machine has cores. A row that fails ends the test.
+fn at_once<T: Sync>(rows: &[T], check: impl Fn(&T) + Sync) {
+    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+    std::thread::scope(|scope| {
+        for part in rows.chunks(rows.len().div_ceil(cores).max(1)) {
+            scope.spawn(|| part.iter().for_each(&check));
+        }
+    });
 }

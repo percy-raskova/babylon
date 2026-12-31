@@ -407,16 +407,10 @@ fn a_national_game_makes_the_view_of_each_period_it_closes() {
     super::journal_queue::make_own_views(&mut runtime, &observer, campaign);
 }
 
-/// The game a player starts has goods and services that a trade can work without (`[[missing_goods]]`), and from its
-/// first turn on some workplaces do. Its own records and views say so, and read back from the save as they were.
-#[test]
-#[ignore = "requires the task-owned disposable PostgreSQL runtime and national sources; about ten minutes"]
-fn the_shipped_game_keeps_the_records_and_the_view_of_work_done_without_a_good() {
+/// The game as it ships, at its opening in `target`, as a session finds it that stores its own records.
+fn shipped_game(target: &mut DisposableTarget) -> (DurableMaterialRuntime, Config, CampaignId) {
     use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
-    use babylon_material_circuit::AdjustmentReceipt;
     use babylon_persistence::economic_catalog::{self, CapturedEconomicCatalog};
-    use babylon_persistence::money_journal::PeriodWindow;
-    let mut target = DisposableTarget::create();
     let campaign = CampaignId::from_uuid(Uuid::from_u128(0x7394));
     let foundation = CapturedEconomicCatalog::capture_national_campaign(
         economic_catalog::national_game_catalog_input(),
@@ -432,10 +426,33 @@ fn the_shipped_game_keeps_the_records_and_the_view_of_work_done_without_a_good()
         .expect("the shipped game's opening commits");
     super::install_reader_role(&target.writer).expect("reader grants");
     super::provision_observer_role(&target.writer).expect("observer grants");
-    let observer_config = target.login("babylon_observer", "shippedrecords");
+    let observer = target.login("babylon_observer", "shippedrecords");
     runtime.store_own_records(&target.writer);
-    // Plays two periods and reads the second one's view from the save.
-    super::journal_queue::make_own_views(&mut runtime, &observer_config, campaign);
+    (runtime, observer, campaign)
+}
+
+/// The view of a period of the shipped game, made as the period closes, reads for every site and household as the save
+/// does. Beside the records in one test, the two took longer than one phase of the database's tests may.
+#[test]
+#[ignore = "requires the task-owned disposable PostgreSQL runtime and national sources; about ten minutes on four cores"]
+fn the_shipped_game_keeps_the_view_of_work_done_without_a_good() {
+    let mut target = DisposableTarget::create();
+    let (mut runtime, observer, campaign) = shipped_game(&mut target);
+    super::journal_queue::make_own_views(&mut runtime, &observer, campaign);
+}
+
+/// The game a player starts has goods and services that a trade can work without (`[[missing_goods]]`), and from its
+/// first turn on some workplaces do. Its own records and views say so, and read back from the save as they were.
+#[test]
+#[ignore = "requires the task-owned disposable PostgreSQL runtime and national sources; about ten minutes"]
+fn the_shipped_game_keeps_the_records_of_work_done_without_a_good() {
+    use babylon_material_circuit::AdjustmentReceipt;
+    use babylon_persistence::money_journal::PeriodWindow;
+    let mut target = DisposableTarget::create();
+    let (mut runtime, observer_config, campaign) = shipped_game(&mut target);
+    for _ in 1..=2 {
+        super::advance_material_period(&mut runtime);
+    }
     let observer =
         ObserverEconomyReader::connect(&observer_config, ObserverVisibility::FullObserver)
             .expect("observer target");

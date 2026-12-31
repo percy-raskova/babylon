@@ -123,7 +123,13 @@ fn say(current: &Current, Cell(part, cell): Cell) -> Said {
         .filter(|_| current.has_prices());
     match (part, cell, reading) {
         (Part::Open, 0, _) => (MORE.to_owned(), ColorToken::Gold),
-        (Part::Index, 0, _) => ("Babylon 100".to_owned(), ColorToken::InkMuted),
+        (Part::Index, 0, _) => (
+            current.behind().map_or_else(
+                || "Babylon 100".to_owned(),
+                |period| format!("Babylon 100 · period {period}"),
+            ),
+            ColorToken::InkMuted,
+        ),
         // The first company's place is free while there is none, and the reason stands there.
         (Part::Mover(0), 0, None) => {
             let waits = current.reading().is_some() || current.words().is_none();
@@ -292,6 +298,7 @@ mod tests {
     use super::super::read::Refusal;
     use super::super::words::support;
     use super::*;
+    use crate::turn_on_screen::TurnOnScreen;
 
     fn line(current: &Current) -> Vec<String> {
         Part::ALL
@@ -324,6 +331,15 @@ mod tests {
                 MORE
             ]
         );
+    }
+
+    #[test]
+    fn it_names_the_period_whose_prices_still_show_after_the_next_has_closed() {
+        let next = TurnOnScreen::at(5);
+        let mut current = Current::of(4, Ok(support::market()));
+        current.turn_to(&next.context, Some(next.clone()), None);
+        let line = line(&current);
+        assert_eq!(line[..2], ["Babylon 100 · period 4", "9,660"]);
     }
 
     #[test]

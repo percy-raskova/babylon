@@ -5418,10 +5418,11 @@ fn a_table_that_does_not_fit_the_opening_is_refused() {
 /// Copper and then chips as trades of their own (D261229-copper-is-a-trade-of-its-own,
 /// D261229-chips-are-a-trade-of-their-own), and iron, steel, cars, lithium and cobalt beside them
 /// (D261230-iron-steel-and-car-plants-stand-apart, D261230-lithium-and-cobalt-stand-apart), then moved both.
+/// Who buys from whom at the opening (D261231-orders-follow-what-a-workplace-asks) then moved the foundation alone.
 const DEALT_OPENING_CATALOG_DIGEST: &str =
     "ca81ec8dd69991727d683eb71178b0286761b37a583296be1179d45590ee7d15";
 const DEALT_OPENING_FOUNDATION_DIGEST: &str =
-    "c87aa83e9a8f9d77ba27ad71a69478497b8c8e6b0ce37308809483d8e356a400";
+    "867252054e8c5ebe13f0180a2b5adbc3386a74b0328deb4e75cb6a1142493dd6";
 
 /// Task 13, step 1: a side file with no demand row compiles every byte of Task 12's opening, catalog and state.
 #[test]
@@ -5652,11 +5653,11 @@ fn a_cash_table_that_does_not_fit_the_opening_is_refused_by_name() {
 
 /// The sha256 of the committed side file's text, as the census pins its text (`national_opening_census.rs`). The
 /// recorder writes the file; record it again, and this pin with it, whenever the numbers change.
-const DEMAND_TEXT_SHA256: &str = "c9835dcd256135ba1d1d4c579700d9f1762d81fb78863735285af735bd9c2861";
+const DEMAND_TEXT_SHA256: &str = "c62e1ef9076fd92490114350be746b7617ce6de6474d87b34b531714b74eb52e";
 
 /// The sha256 of the game's own side file's text, pinned as the rebuilt country's is.
 const GAME_DEMAND_TEXT_SHA256: &str =
-    "896a8ccc30e7ee96a47eb1078cf36a7af91a389618fddd4ae9ff52f7d2058d4e";
+    "4f523863cba514dd23704ffc3ca931fa9b4663a9b06240f04dae6cdca2513d4f";
 
 /// The side file of the country a new national game plays (ADR373).
 const OPENING_GAME: &[u8] =
@@ -5760,13 +5761,29 @@ fn the_country_s_offices_can_serve_everybody_at_the_opening() {
     );
 }
 
-/// O5 counts the units a crew serves at the opening: slow the country's crews to day one's demand, with the price left
-/// at their recipe's units, and the opening is refused. The game opened that way, 18% under what leisure costs.
+/// O5 counts the units a crew serves at the opening: slow the country's crews to a day one on which restaurants and
+/// hotels are asked for a fifth less, with the price left at their recipe's units, and the opening is refused. The game
+/// opened that way, 18% under what leisure costs.
 #[test]
 fn a_crew_slowed_under_its_cost_is_refused() {
     let side = std::str::from_utf8(OPENING_GAME).expect("the side file is text");
-    let slowed = side.replacen("country_pace = false", "country_pace = true", 1);
-    assert_ne!(slowed, side);
+    let mut leisure = false;
+    let slowed: String = side
+        .replace("country_pace = false", "country_pace = true")
+        .lines()
+        .map(|line| {
+            let units = line.strip_prefix("units = ").filter(|_| leisure);
+            leisure = line == "product = \"leisure\"";
+            units.map_or_else(
+                || format!("{line}\n"),
+                |units| {
+                    let units: u64 = units.parse().expect("a row holds its units");
+                    format!("units = {}\n", units / 5 * 4)
+                },
+            )
+        })
+        .collect();
+    assert!(slowed.contains("country_pace = true"));
     let input = economic_catalog::national_catalog_input_for(
         &RecordedWorld::Game.defines(slowed.as_bytes()),
     )
@@ -5923,11 +5940,116 @@ fn play_round(world: RecordedWorld, side: &[u8]) -> Round {
 /// moves is under `STILL_PPM`, so a table it has just written is within twice that.
 const COMMITTED_DEMAND_PPM: u128 = 2 * demand_record::STILL_PPM;
 
+/// The first period of the game a new player opens, played once for the tests that read it.
+fn first_period() -> &'static Round {
+    static PLAYED: OnceLock<Round> = OnceLock::new();
+    PLAYED.get_or_init(|| play_round(RecordedWorld::Game, OPENING_GAME))
+}
+
+/// What the counties' workplaces of each product are asked for in the first period, each with its persons at work:
+/// a service's as its market has it, a stored good's as its buyers order it.
+fn asked_on_day_one(round: &Round, product: &str) -> Vec<(u128, u128)> {
+    let opening = &round.opening;
+    let good = opening
+        .commodity_labels
+        .iter()
+        .find(|row| row.key == product)
+        .map(|row| row.good_id)
+        .expect("the product has a label");
+    let mut persons = BTreeMap::<SiteId, u128>::new();
+    for pool in &opening.staffing {
+        *persons.entry(pool.pool.site_id()).or_default() += pool
+            .members
+            .iter()
+            .map(|member| u128::from(member.employed))
+            .sum::<u128>();
+    }
+    let recipes: BTreeSet<_> = opening
+        .recipes
+        .iter()
+        .filter(|recipe| recipe.output.good_id == good)
+        .map(|recipe| recipe.id)
+        .collect();
+    let mut asked: BTreeMap<SiteId, u128> = opening
+        .sites
+        .iter()
+        .filter(|site| matches!(site.location, EconomicLocation::County(_)))
+        .filter(|site| {
+            site.processes
+                .iter()
+                .any(|row| recipes.contains(&row.recipe))
+        })
+        .map(|site| (site.site_id, 0))
+        .collect();
+    let receipts = &round.stepped.receipts;
+    let services = receipts
+        .service_markets
+        .iter()
+        .filter(|row| row.good_id == good)
+        .map(|row| (row.site_id, row.requested_quantity));
+    let goods = receipts
+        .procurement
+        .iter()
+        .filter(|row| row.good_id == good)
+        .map(|row| (row.supplier_site_id, row.desired_quantity));
+    for (site, units) in services.chain(goods) {
+        if let Some(sum) = asked.get_mut(&site) {
+            *sum += u128::from(units);
+        }
+    }
+    asked
+        .into_iter()
+        .map(|(site, units)| (units, persons.get(&site).copied().unwrap_or(0)))
+        .filter(|(_, persons)| *persons > 0)
+        .collect()
+}
+
+/// The jobs stand where the published counts have them, so the orders have to follow them: a workplace dealt too few
+/// lets its people go in the second period, and a place loses them that did nothing
+/// (D261231-orders-follow-what-a-workplace-asks).
+#[test]
+fn every_crew_opens_with_its_share_of_the_orders() {
+    let round = first_period();
+    let mut refused = Vec::new();
+    // Of each trade, the persons that its short workplaces have no orders for, in parts of ten thousand of all.
+    for (product, most) in [
+        ("business_services", 50),
+        ("cars", 50),
+        ("food", 50),
+        ("materials", 50),
+        ("consumer_goods", 150),
+    ] {
+        let rows = asked_on_day_one(round, product);
+        let units: u128 = rows.iter().map(|row| row.0).sum();
+        let persons: u128 = rows.iter().map(|row| row.1).sum();
+        let mut idle = 0;
+        for (asked, at_work) in &rows {
+            // Parts of ten thousand of what its people would have at the trade's own ratio.
+            let part = asked * persons * 10_000 / (at_work * units);
+            if part < 9_500 {
+                idle += at_work * (10_000 - part) / 10_000;
+            }
+            if product == "business_services" && *at_work >= 10_000 {
+                println!("ORDERS {product} {at_work} persons: {part}");
+                if !(9_500..=10_500).contains(&part) {
+                    refused.push(format!("{product}: {at_work} persons with {part}"));
+                }
+            }
+        }
+        let share = idle * 10_000 / persons;
+        println!("ORDERS {product}: {idle} of {persons} persons without, {share} in 10,000");
+        if share > most {
+            refused.push(format!("{product}: {share} in 10,000 without orders"));
+        }
+    }
+    assert!(refused.is_empty(), "{refused:#?}");
+}
+
 /// The game's table of day-one demand is what its own first period buys. A change to the rules, the numbers or the
 /// programs that moves what people buy moves this too: then record the table again (`record_game_opening_demand`).
 #[test]
 fn the_committed_demand_is_what_the_game_s_first_period_buys() {
-    let played = play_round(RecordedWorld::Game, OPENING_GAME);
+    let played = first_period();
     let text = std::str::from_utf8(OPENING_GAME).expect("the side file is text");
     let (table, cash) = demand_record::read_side(text);
     let bought = demand_record::table(&played.opening, &played.reading);

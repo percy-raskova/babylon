@@ -48,7 +48,7 @@ pub enum ShareLineKind {
     PlantsAbroad(ForeignCounterpart),
 }
 
-/// The hours that a line's crews withheld in the period.
+/// The hours that a line's crews withheld in the period, in whole hours.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Walkout {
     pub hours: u64,
@@ -119,6 +119,8 @@ pub struct ShareQuote {
     pub price_before: Option<i128>,
     /// What its plants made in the period, each by the line's shares in it: the profit that the price reads.
     pub profit: i128,
+    /// The hours that its crews worked and withheld in the period, in whole hours.
+    pub crew_hours: u64,
     /// What moved the price; all nothing for a first price.
     pub moved: ShareMoved,
     /// What it gave the index, in millionths of a point; `None` for a line the index does not count.
@@ -232,6 +234,7 @@ fn quote(row: &Row) -> Result<ShareQuote, JournalError> {
         price: amount(row, "price")?,
         price_before: Some(amount(row, "price_before")?).filter(|before| *before > 0),
         profit: amount(row, "profit")?,
+        crew_hours: count(row, "crew_hours")?,
         moved: ShareMoved {
             sales: amount(row, "moved_sales")?,
             costs: amount(row, "moved_costs")?,

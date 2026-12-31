@@ -9,8 +9,8 @@ use super::place::Place;
 use super::reducer::NavigationSet;
 use super::snapshot::NavigationSnapshot as At;
 use super::state::{
-    CirculationRail, ClassesPlate, ClassesRail, Launch, MapRail, MarketRail, OrganizerInspector,
-    ProductionRail, TitleMenu, Workspace,
+    CirculationRail, ClassesPlate, ClassesRail, Launch, MapRail, MarketPlate, MarketRail,
+    OrganizerInspector, ProductionRail, TitleMenu, Workspace,
 };
 use super::support;
 use super::view::Navigation;
@@ -244,6 +244,36 @@ fn the_plate_turns_over_and_back_and_is_forgotten_when_its_workspace_is_left() {
         Some(ClassesPlate::Ties),
         "the map opens a county's ties at once"
     );
+}
+
+#[test]
+fn a_company_is_opened_from_any_place_and_the_markets_page_forgets_it_when_it_is_left() {
+    let page = |app: &App| {
+        app.world()
+            .get_resource::<State<MarketPlate>>()
+            .map(|plate| *plate.get())
+    };
+    let mut app = support::navigation_app();
+    support::put_at(&mut app, At::in_game());
+    assert_eq!(page(&app), None, "no other workspace has the page");
+    let market = At::in_game_at(Place::MARKET);
+    assert_eq!(support::navigate(&mut app, Navigate::ShowCompany), market);
+    assert_eq!(page(&app), Some(MarketPlate::Company));
+    assert_eq!(
+        support::navigate(&mut app, Navigate::ShowEveryCompany),
+        market
+    );
+    assert_eq!(page(&app), Some(MarketPlate::Everybody));
+    let dated = At::in_game_at(Place::Market(MarketRail::History));
+    support::put_at(&mut app, dated);
+    assert_eq!(
+        support::navigate(&mut app, Navigate::ShowCompany),
+        dated,
+        "turning the page keeps the rail"
+    );
+    support::navigate(&mut app, Navigate::Show(Place::MAP));
+    support::navigate(&mut app, Navigate::Show(Place::MARKET));
+    assert_eq!(page(&app), Some(MarketPlate::Everybody));
 }
 
 #[test]

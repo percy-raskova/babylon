@@ -45,6 +45,7 @@ mod act_costs;
 mod board;
 #[cfg(test)]
 mod button_words;
+pub(crate) mod call_there;
 mod campaign;
 mod campaign_cards;
 mod closing_report;
@@ -99,9 +100,11 @@ mod without_homes;
 mod workspace;
 pub(crate) use board::Overlay as OrganizerOverlay;
 pub(crate) use known_workplace::{KnownWorkplace, OurCounty};
+pub(crate) use presentation::asked_percent;
 /// Test support: an organization that has done nothing yet.
 #[cfg(test)]
 pub(crate) use scene::tests::view as new_organization;
+pub(crate) use ui::OrganizerAction;
 pub(crate) use ui::SceneRoot as OrganizerSceneRegion;
 pub(crate) mod workspace_copy;
 
@@ -591,6 +594,7 @@ pub(crate) mod tests {
             locals: Vec::new(),
             allies: Vec::new(),
             people_there: Vec::new(),
+            companies_there: Vec::new(),
             walkouts: Vec::new(),
             standing_ask: None,
             meeting_done: None,
@@ -1159,6 +1163,7 @@ pub(crate) mod tests {
                     locals: Vec::new(),
                     allies: Vec::new(),
                     people_there: Vec::new(),
+                    companies_there: Vec::new(),
                     walkouts: Vec::new(),
                     standing_ask: None,
                     meeting_done: None,
@@ -1304,6 +1309,7 @@ pub(crate) mod tests {
                         locals: Vec::new(),
                         allies: Vec::new(),
                         people_there: Vec::new(),
+                        companies_there: Vec::new(),
                         walkouts: Vec::new(),
                         standing_ask: None,
                         meeting_done: None,

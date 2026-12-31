@@ -9,6 +9,9 @@ ADR570_one_selection_holds_what_the_player_picked:
       Director, 2026-12-30: "I'd really like to focus in on the Bevy UI making
       it all unified, connected, well architecdted", "in a coherent algebra and
       like show how everything is connected".
+    - >-
+      Director, 2026-12-30, on the design with the market's and the topology's
+      pictures: "Build it this way". S8 is its first screen.
     - ADR350, whose UI-08 asks for one subject identity and one selection.
   context: |
     Twenty places in the client each kept what the player had picked. Seven of
@@ -49,18 +52,33 @@ ADR570_one_selection_holds_what_the_player_picked:
     the player leads: the plant, else the company, else the county, else the
     whole country. Where a screen has no number, words say why. In the
     organization's view the bar tells what is in the papers and the public
-    totals of Wayne, and never where a company's plants stand or who owns a
-    plant (UI-09).
+    totals of Wayne, and never where a company's plants stand (UI-09). It names
+    the company that holds a workplace only by S8.
 
     S7. A NAME PICKS. A page of the organization keeps no way of its own to a
     workplace. The workplace's name on a card is a link that picks it, and the
     bar says what the organization knows of it: its name, the people at work
-    there, who of ours is among them and what an hour is paid. It never says
-    who owns the workplace. Our own workplace in the list of groups and places
+    there, who of ours is among them and what an hour is paid. Our own workplace in the list of groups and places
     is picked the same way.
     A pick goes along into the full view. Back in the organization's view it is
     let go, because the full view has workplaces that the organization doesn't
     know.
+
+    S8. A COMPANY HAS A PAGE. It is a plate of the market, for the company that
+    is picked, and any screen that names a company leads there. The papers print
+    its price, its profit in an hour of its crews' work, and the six causes of
+    the price's move, which add up to the move. The list of its workplaces and
+    its owners stay in the full view. The organization's view lists those of its
+    workplaces that the organization knows from the inside, says how it knows
+    them, and says that the papers don't list the rest. A workplace is known
+    from the inside when it is our own, when a member works there, or when we
+    have investigated it. The snapshot carries the company of those workplaces
+    and of no other, so the client has nothing to hide.
+    A walkout can be called from the page. The page shows the same forecast as
+    the cards of Where to strike, by the same function, and beside it the
+    workplace's part in the company's hours of work. A press puts the call in
+    the plan of the turn, as a card does, and the player signs it there. Shares
+    are never bought or sold.
   alternatives_rejected:
     - >-
       Messages from screen to screen when a pick changes: each new screen adds a
@@ -94,6 +112,14 @@ ADR570_one_selection_holds_what_the_player_picked:
     and both are read again after every turn. A plant finds its company by one
     small read, in the full view alone.
 
+    A member can say who they work for, so the organization's view now names the
+    company of our own workplace from the first turn. The session speaks
+    protocol 30, whose snapshot has `companies_there`.
+
+    The market's table shows the profit in an hour of the crews' work where it
+    showed the yearly profit over the price, because an hour withheld is what a
+    strike takes. The yield is on the company's page.
+
     A county's money is told as what more came in or went out, over everybody
     there. That is no gain of the pool on Money's page, which is the cash of the
     businesses alone.
@@ -104,3 +130,8 @@ ADR570_one_selection_holds_what_the_player_picked:
     a county and nothing, in both views, and of where each press goes. Tests of
     the names on both pages, of what the bar says of a workplace that the
     organization knows, and of the pick that goes along into the full view.
+    Tests of the company's page: that the six causes add up, that each view
+    lists the workplaces it may, that a press on a workplace picks it, and that
+    a call drafted there is the one that the card drafts. A test on the opening
+    game that the snapshot names the company of our own workplace and of those
+    investigated, and no other.

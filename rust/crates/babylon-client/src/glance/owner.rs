@@ -1,10 +1,14 @@
-//! Which company holds the picked plant, and where the plants of that company stand.
+//! Which company holds the picked plant, where the plants of that company stand and where its owners live.
 //!
 //! It follows the loader pattern of rule UI-07. A company's plants and its owners aren't in the papers, so the full
-//! view alone reads them (UI-09).
+//! view alone reads them (UI-09). In its own view the organization knows whose the workplaces are that it knows from
+//! the inside, and [`line`] goes by that.
 
-use babylon_persistence::money_journal::{CompanyPlant, JournalError, ShareLineKind};
+use babylon_persistence::money_journal::{
+    CompanyOwners, CompanyPlant, JournalError, ShareLineKind,
+};
 use babylon_persistence::observer_reader::ObserverEconomyReader;
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
 use crate::cli;
@@ -13,6 +17,7 @@ use crate::navigation::{Navigation, Perspective, WorldLive};
 use crate::observer::ObserverSession;
 use crate::observer_io::{ObservationCache, ObserverSet};
 use crate::observer_ui::ObserverFrame;
+use crate::organizer::{OrganizerClient, OurCounty};
 use crate::selection::Selection;
 use crate::turn_money;
 use crate::turn_on_screen::TurnOnScreen;
@@ -37,11 +42,12 @@ impl Asked {
     }
 }
 
-/// A company and its plants.
+/// A company, its plants and its owners by the place where they live.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct Company {
-    pub(super) line: ShareLineKind,
-    pub(super) plants: Vec<CompanyPlant>,
+pub(crate) struct Company {
+    pub(crate) line: ShareLineKind,
+    pub(crate) plants: Vec<CompanyPlant>,
+    pub(crate) owners: Vec<CompanyOwners>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -62,7 +68,7 @@ pub(crate) struct Owner {
 
 /// What the bar knows of the company of what is picked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Known<'a> {
+pub(crate) enum Known<'a> {
     /// The papers don't print it, or nothing is picked that a company could hold.
     Not,
     Reading,
@@ -73,6 +79,12 @@ pub(super) enum Known<'a> {
 }
 
 impl Owner {
+    /// Test support: the full view has read this company.
+    #[cfg(test)]
+    pub(crate) fn of_company(company: Company) -> Self {
+        Self::read(Asked::Company(company.line), Ok(Some(company)))
+    }
+
     #[cfg(test)]
     pub(super) fn read(asked: Asked, result: Answer) -> Self {
         Self {
@@ -84,7 +96,7 @@ impl Owner {
         }
     }
 
-    pub(super) const fn known(&self) -> Known<'_> {
+    pub(crate) const fn known(&self) -> Known<'_> {
         match (&self.key, &self.result) {
             (None, _) => Known::Not,
             (Some(_), None) => Known::Reading,
@@ -94,11 +106,67 @@ impl Owner {
         }
     }
 
-    pub(super) const fn company(&self) -> Option<&Company> {
+    pub(crate) const fn company(&self) -> Option<&Company> {
         match self.known() {
             Known::Company(company) => Some(company),
             _ => None,
         }
+    }
+}
+
+/// The company of what is picked, as far as the view on screen may know it: whose the picked workplace is, or the
+/// company the player follows where no workplace is picked. A followed company is never told as a workplace's owner.
+pub(crate) fn line(
+    owner: &Owner,
+    ours: Option<OurCounty>,
+    selection: &Selection,
+) -> Option<ShareLineKind> {
+    let read = owner.company().map(|company| company.line);
+    match selection.site() {
+        Some(site) => read.or_else(|| ours?.company_of(site)),
+        None => read.or_else(|| selection.company()),
+    }
+}
+
+/// Whose what is picked is, for a system of another screen.
+#[derive(SystemParam)]
+pub(crate) struct Whose<'w> {
+    owner: Option<Res<'w, Owner>>,
+    organizer: Option<Res<'w, OrganizerClient>>,
+    session: Option<Res<'w, ObserverSession>>,
+}
+
+impl Whose<'_> {
+    /// The company of what is picked.
+    pub(crate) fn line(&self, selection: &Selection) -> Option<ShareLineKind> {
+        let ours = self
+            .organizer
+            .as_deref()
+            .zip(self.session.as_deref())
+            .and_then(|(client, session)| OurCounty::of(client, session));
+        match &self.owner {
+            Some(owner) => line(owner, ours, selection),
+            None => line(&Owner::default(), ours, selection),
+        }
+    }
+
+    /// Follows `company`. A picked workplace that the company doesn't hold is let go, so that one thing is picked and
+    /// not two.
+    pub(crate) fn follow(&self, selection: &mut ResMut<Selection>, company: ShareLineKind) {
+        if self.line(selection) != Some(company) {
+            selection.let_go();
+        }
+        if selection.company() != Some(company) {
+            selection.pick_company(Some(company));
+        }
+    }
+
+    pub(crate) fn is_changed(&self) -> bool {
+        self.owner.as_ref().is_some_and(DetectChanges::is_changed)
+            || self
+                .organizer
+                .as_ref()
+                .is_some_and(DetectChanges::is_changed)
     }
 }
 
@@ -114,9 +182,11 @@ fn bring(reader: Option<ObserverEconomyReader>, key: &Key) -> Answer {
         Asked::Plant(site) => reader.company_of_plant_for_frame(campaign, period, frame, &site)?,
     };
     line.map(|line| {
-        reader
-            .company_plants_for_frame(campaign, period, frame, line)
-            .map(|plants| Company { line, plants })
+        Ok(Company {
+            line,
+            plants: reader.company_plants_for_frame(campaign, period, frame, line)?,
+            owners: reader.company_owners_for_frame(campaign, period, frame, line)?,
+        })
     })
     .transpose()
 }

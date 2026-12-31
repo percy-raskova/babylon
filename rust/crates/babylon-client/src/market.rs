@@ -2,12 +2,16 @@
 //!
 //! `read` brings the share market of one committed period from the save, for both of them. The papers print it, so
 //! the organization's view reads it as well as the full one. `words` turns a reading into what is written, with
-//! arithmetic alone. `strip` stands under the top bar of every workspace, `page` fills a workspace of its own, and
-//! `plugin` holds the key and what a press opens.
+//! arithmetic alone. `strip` stands under the top bar of every workspace, `page` fills a workspace of its own,
+//! and `plugin` holds the key and what a press opens. `company_page` is the page of one company, and `company` makes its
+//! words. Both pages lay their parts with `hand`.
 //!
 //! The engine sets every price at the close of a period, so a number here changes once a turn and stands still
 //! between two turns.
 
+mod company;
+mod company_page;
+mod hand;
 mod page;
 mod plugin;
 mod read;

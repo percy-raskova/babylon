@@ -22,6 +22,7 @@ mod pay_fight_tests;
 pub(crate) mod strike_ledger;
 pub use encounter::{CityPdEncounter, CITY_PD_ENCOUNTER_SCHEMA_VERSION};
 
+pub(crate) mod companies_there;
 pub(crate) mod locals;
 mod material_preview;
 mod meeting_done;
@@ -39,6 +40,7 @@ pub use abroad::{
     WageWork,
 };
 pub use collection_preview::OrganizerCollectionPreview;
+pub use companies_there::CompanyThere;
 pub use contradictions::{ContradictionsPage, PoliceAgainstOrganization, StruckWorkplace};
 pub use holding::{Hold, HoldingCount, HoldingPage, HoldingSide};
 pub use land::{LandPage, LandPlace};

@@ -3,16 +3,13 @@
 //! Its parts are laid once, when the workspace opens, and stay until it ends: a reading changes only what they say.
 //! Nothing scrolls. The table shows as many lines as the window has room for, and a key turns to the next ones.
 
-use babylon_interface::kit::columns::{self, Column};
 use babylon_interface::kit::key::{self, KeyKind};
-use babylon_interface::kit::plate;
 use babylon_interface::kit::{
-    card_table as lay_out, table_row, BodyPadding, CellRoom, PartState, PlateSpec, RowChosen,
-    TableCell,
+    card_table as lay_out, columns, table_row, CellRoom, RowChosen, TableCell,
 };
 use babylon_interface::theme::{
-    text, themed, ColorToken, InterfaceFonts, Theme, ThemedText, TypeStyle, SPACE_12, SPACE_16,
-    SPACE_24, SPACE_4, SPACE_8,
+    ColorToken, InterfaceFonts, Theme, ThemedText, TypeStyle, SPACE_12, SPACE_16, SPACE_24,
+    SPACE_4, SPACE_8,
 };
 use babylon_persistence::money_journal::{ShareLineKind, ShareMarketReading, ShareQuote};
 use bevy::input_focus::tab_navigation::TabGroup;
@@ -20,13 +17,16 @@ use bevy::prelude::*;
 use bevy::ui::InteractionDisabled;
 use bevy::ui_widgets::Activate;
 
+use super::hand::{self, Hand};
+use super::plugin::MarketCommand;
 use super::read::{Current, Past};
 use super::words::{self, Moved, Order};
 use crate::atlas::CountyAtlas;
 use crate::classes;
 use crate::decision_surface::SurfaceId;
-use crate::kit_surface::KitSurface;
-use crate::navigation::{Navigation, Workspace};
+use crate::glance::Whose;
+use crate::human_numbers;
+use crate::navigation::{MarketPlate, Navigation};
 use crate::observer_io::ObserverSet;
 use crate::observer_ui::ObserverViewport;
 use crate::selection::Selection;
@@ -76,8 +76,6 @@ const HEAD: f32 = 58.0;
 const AROUND_THE_TABLE: f32 = 34.0 + SPACE_12 + HEADING + SPACE_8 + 36.0 + SPACE_16 + 12.0;
 /// The height of the index's plate.
 const INDEX: f32 = 150.0;
-/// A figure's chart keeps room for this many closes: two years of them.
-const CLOSES_TO_COME: usize = 26;
 
 /// The columns of the table, from left to right.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,7 +84,8 @@ enum Field {
     Name,
     Cost,
     Moved,
-    Yields,
+    /// The profit in an hour of its crews' work.
+    AnHour,
     Why,
 }
 
@@ -96,7 +95,7 @@ impl Field {
         Self::Name,
         Self::Cost,
         Self::Moved,
-        Self::Yields,
+        Self::AnHour,
         Self::Why,
     ];
 
@@ -106,16 +105,16 @@ impl Field {
             Self::Name => CellRoom::Rest,
             Self::Cost => CellRoom::Px(70.0),
             Self::Moved => CellRoom::Px(74.0),
-            Self::Yields => CellRoom::Px(52.0),
+            Self::AnHour => CellRoom::Px(84.0),
             Self::Why => CellRoom::Px(176.0),
         }
     }
 
     const fn style(self) -> TypeStyle {
         match self {
-            Self::Place | Self::Yields | Self::Why => TypeStyle::BodySm,
+            Self::Place | Self::Why => TypeStyle::BodySm,
             Self::Name | Self::Moved => TypeStyle::BodySmStrong,
-            Self::Cost => TypeStyle::ReadoutXs,
+            Self::Cost | Self::AnHour => TypeStyle::ReadoutXs,
         }
     }
 
@@ -124,8 +123,8 @@ impl Field {
             Self::Place => "",
             Self::Name => "Company",
             Self::Cost => "All shares",
-            Self::Moved => "This turn",
-            Self::Yields => "Yields",
+            Self::Moved => "This period",
+            Self::AnHour => "Profit an hour",
             Self::Why => "What moved it",
         }
     }
@@ -183,7 +182,7 @@ impl<'a> Shown<'a> {
             reading,
             note: match (current.words(), current.reading()) {
                 (None, Some((_, reading))) if reading.history.is_empty() => {
-                    Some(NOT_OPEN_YET.to_owned())
+                    Some(words::NO_PRICE_YET.to_owned())
                 }
                 (words, _) => words,
             },
@@ -220,9 +219,9 @@ impl<'a> Shown<'a> {
                 let moved = Moved::of(line);
                 (moved.words, moved.ink)
             }
-            Field::Yields => (
-                words::yields(words::yearly_profit(line), line.price).unwrap_or_default(),
-                ColorToken::InkMuted,
+            Field::AnHour => words::profit_an_hour(line).map_or_else(
+                || ("no crew".to_owned(), ColorToken::InkFaint),
+                |profit| (human_numbers::money(profit), ColorToken::Ink),
             ),
             Field::Why => (sentence_case(words::why(line.reason)), ColorToken::InkMuted),
         }
@@ -313,8 +312,6 @@ impl<'a> Shown<'a> {
     }
 }
 
-const NOT_OPEN_YET: &str = "The market has not opened yet. Buyers wait for a few periods of sales and costs before they name a price.";
-
 /// `words` with its first letter in upper case.
 fn sentence_case(words: &str) -> String {
     let mut letters = words.chars();
@@ -353,62 +350,8 @@ enum Length {
     Cost,
 }
 
-/// Lays the page's parts.
-struct Hand<'a, 'w, 's> {
-    commands: &'a mut Commands<'w, 's>,
-    theme: &'a Theme,
-    fonts: &'a InterfaceFonts,
-}
-
+/// The parts of this page.
 impl Hand<'_, '_, '_> {
-    /// A text that the reading writes.
-    fn says(&mut self, under: Entity, style: TypeStyle, says: Says) -> Entity {
-        self.commands
-            .spawn((
-                text::text(self.theme, self.fonts, style, ColorToken::Ink, ""),
-                says,
-                ChildOf(under),
-            ))
-            .id()
-    }
-
-    /// Words that stay.
-    fn words(&mut self, under: Entity, style: TypeStyle, ink: ColorToken, words: &str) {
-        self.commands.spawn((
-            text::text(self.theme, self.fonts, style, ink, words),
-            ChildOf(under),
-        ));
-    }
-
-    fn place(&mut self, under: Entity, node: Node) -> Entity {
-        self.commands.spawn((node, ChildOf(under))).id()
-    }
-
-    /// A plate that fills `place`, and its body.
-    fn plate(&mut self, under: Entity, title: &str) -> Entity {
-        let slots = plate::plate(
-            self.commands,
-            self.theme,
-            self.fonts,
-            PlateSpec {
-                title: Some(title),
-                state: PartState::Neutral,
-                body: BodyPadding::Padded,
-                footer: false,
-            },
-        );
-        self.commands
-            .entity(slots.root)
-            .insert((lay_out::filling(lay_out::file(0.0)), ChildOf(under)));
-        slots.body
-    }
-
-    fn figure(&mut self, under: Entity, label: &str, says: Says) {
-        let place = self.place(under, lay_out::file(SPACE_4));
-        self.words(place, TypeStyle::Caption, ColorToken::InkMuted, label);
-        self.says(place, TypeStyle::CardHeading, says);
-    }
-
     fn head(&mut self, page: Entity) {
         let head = self.place(page, lay_out::high(lay_out::rank(SPACE_24), HEAD));
         let index = self.place(head, lay_out::filling(lay_out::file(SPACE_4)));
@@ -485,6 +428,24 @@ impl Hand<'_, '_, '_> {
             Chart::Price,
             ChildOf(body),
         ));
+        let foot = self.place(body, lay_out::rank(SPACE_8));
+        let whole = key::key(
+            self.commands,
+            self.theme,
+            self.fonts,
+            KeyKind::Primary,
+            "Its page",
+        );
+        self.commands
+            .entity(whole)
+            .insert(ChildOf(foot))
+            .observe(open_company);
+        self.words(
+            foot,
+            TypeStyle::Caption,
+            ColorToken::InkMuted,
+            "Where its people work, and what a strike there would bring",
+        );
     }
 
     fn table(&mut self, under: Entity) {
@@ -524,10 +485,11 @@ impl Hand<'_, '_, '_> {
                 .observe(press_row);
         }
         let foot = self.place(body, lay_out::high(lay_out::rank(SPACE_12), 36.0));
-        for order in [Order::Dearest, Order::MovedMost] {
+        for order in [Order::Dearest, Order::MovedMost, Order::MostAnHour] {
             let label = match order {
-                Order::Dearest => "Dearest first",
-                Order::MovedMost => "Biggest moves first",
+                Order::Dearest => "Dearest",
+                Order::MovedMost => "Biggest moves",
+                Order::MostAnHour => "Profit an hour",
             };
             let key = key::key(self.commands, self.theme, self.fonts, KeyKind::Plain, label);
             self.commands
@@ -551,19 +513,10 @@ impl Hand<'_, '_, '_> {
 }
 
 fn open(mut commands: Commands, theme: Res<Theme>, fonts: Res<InterfaceFonts>) {
-    // No camera draws a world here, so the page's own ground covers the window under the bars.
-    commands.spawn((
-        lay_out::backdrop(0.0),
-        themed::background(&theme, ColorToken::Field),
-        KitSurface(SurfaceId::Market),
-        DespawnOnExit(Workspace::Market),
-        GlobalZIndex(-1),
-        Pickable::IGNORE,
-    ));
     let root = commands
         .spawn((
             Page,
-            classes::overlay(SurfaceId::Market, Workspace::Market),
+            classes::overlay(SurfaceId::Market, MarketPlate::Everybody),
             TabGroup::new(12),
         ))
         .id();
@@ -572,6 +525,7 @@ fn open(mut commands: Commands, theme: Res<Theme>, fonts: Res<InterfaceFonts>) {
         theme: &theme,
         fonts: &fonts,
     };
+    hand.ground(MarketPlate::Everybody);
     let mut whole = lay_out::backdrop(0.0);
     whole.flex_direction = FlexDirection::Column;
     whole.row_gap = px(SPACE_8);
@@ -597,16 +551,32 @@ fn press_row(
     rows: Query<&Row>,
     current: Res<Current>,
     sheet: Res<Sheet>,
+    whose: Whose,
     mut selection: ResMut<Selection>,
 ) {
-    let shown = Shown::new(&current, selection.company(), *sheet, None);
+    let shown = Shown::new(&current, whose.line(&selection), *sheet, None);
     let line = rows
         .get(event.entity)
         .ok()
         .and_then(|row| shown.row(row.0))
         .map(|line| line.kind);
-    if line.is_some() && line != selection.company() {
-        selection.pick_company(line);
+    if let Some(line) = line {
+        whose.follow(&mut selection, line);
+    }
+}
+
+/// Opens the page of the company that shows close.
+fn open_company(
+    _: On<Activate>,
+    (current, selection): (Res<Current>, Res<Selection>),
+    whose: Whose,
+    mut commands: MessageWriter<MarketCommand>,
+) {
+    let line = current
+        .reading()
+        .and_then(|(_, reading)| close_line(whose.line(&selection), reading));
+    if let Some(line) = line {
+        commands.write(MarketCommand::Open(Some(line.kind)));
     }
 }
 
@@ -667,17 +637,19 @@ type Reads<'w> = (
 /// Writes what every text of the page tells, and lights the chosen line.
 fn write(
     (current, selection, sheet, atlas): Reads,
+    whose: Whose,
     opened: Query<(), Added<Page>>,
     mut texts: Query<(&Says, &mut Text, &mut ThemedText)>,
     mut parts: Query<&mut Node, (With<NeedsPrices>, Without<Row>)>,
     mut rows: Query<(Entity, &Row, &mut Node, Has<RowChosen>)>,
     mut commands: Commands,
 ) {
-    if opened.is_empty() && !(current.is_changed() || selection.is_changed() || sheet.is_changed())
-    {
+    let changed = current.is_changed() || selection.is_changed() || sheet.is_changed();
+    if opened.is_empty() && !changed && !whose.is_changed() {
         return;
     }
-    let shown = Shown::new(&current, selection.company(), *sheet, atlas.as_deref());
+    let company = whose.line(&selection);
+    let shown = Shown::new(&current, company, *sheet, atlas.as_deref());
     for (says, mut words, mut ink) in &mut texts {
         let (next, token) = shown.say(*says);
         words.set_if_neq(Text::new(next));
@@ -724,67 +696,39 @@ fn shut(
 
 /// Sets the two bars of the chosen company by one scale: the longer one is whole.
 fn measure(
-    (current, selection): (Res<Current>, Res<Selection>),
+    (current, selection, whose): (Res<Current>, Res<Selection>, Whose),
     opened: Query<(), Added<Page>>,
     mut bars: Query<(&Length, &mut Node)>,
 ) {
-    if opened.is_empty() && !(current.is_changed() || selection.is_changed()) {
+    let changed = current.is_changed() || selection.is_changed() || whose.is_changed();
+    if opened.is_empty() && !changed {
         return;
     }
     let line = current
         .reading()
-        .and_then(|(_, reading)| close_line(selection.company(), reading));
+        .and_then(|(_, reading)| close_line(whose.line(&selection), reading));
     for (length, mut node) in &mut bars {
         let part = line.map_or(0.0, |line| {
             let own = match length {
                 Length::Books => line.books,
                 Length::Cost => line.price,
             };
-            part_of(own, line.books.max(line.price))
+            hand::part_of(own, line.books.max(line.price))
         });
-        let width = percent(100.0 * part);
-        if node.width != width {
-            node.width = width;
-        }
+        hand::ink_to(&mut node, part);
     }
-}
-
-/// What part `own` is of `whole`, from nothing to all of it.
-fn part_of(own: i128, whole: i128) -> f32 {
-    if own <= 0 || whole <= 0 {
-        return 0.0;
-    }
-    #[expect(
-        clippy::cast_precision_loss,
-        reason = "a length on the screen, in thousandths"
-    )]
-    let thousandths = (1_000 * own.min(whole) / whole) as f32;
-    thousandths / 1_000.0
-}
-
-/// The columns of a figure's closes, the last one lit.
-fn closes(figure: impl Iterator<Item = i128>, ink: ColorToken) -> Vec<Column> {
-    let figure: Vec<i128> = figure.collect();
-    let highest = figure.iter().copied().max().unwrap_or(0);
-    let last = figure.len().saturating_sub(1);
-    figure
-        .iter()
-        .enumerate()
-        .map(|(at, value)| Column {
-            height: part_of(*value, highest),
-            ink: if at == last { ColorToken::Gold } else { ink },
-        })
-        .collect()
 }
 
 /// Draws the two charts again when their figures change.
 fn draw(
     (current, selection, past): (Res<Current>, Res<Selection>, Res<Past>),
+    whose: Whose,
     theme: Res<Theme>,
     frames: Query<(Entity, Ref<Chart>, Option<&Children>)>,
     mut commands: Commands,
 ) {
-    let changed = current.is_changed() || selection.is_changed() || past.is_changed();
+    let changed =
+        current.is_changed() || selection.is_changed() || past.is_changed() || whose.is_changed();
     let reading = current.reading().map(|(_, reading)| reading);
     for (frame, chart, held) in &frames {
         if !changed && !chart.is_added() {
@@ -792,34 +736,30 @@ fn draw(
         }
         let figure = match (*chart, reading) {
             (_, None) => Vec::new(),
-            (Chart::Index, Some(reading)) => closes(
+            (Chart::Index, Some(reading)) => hand::closes(
                 reading.history.iter().map(|close| i128::from(close.index)),
                 ColorToken::Chrome2,
             ),
-            (Chart::Price, Some(reading)) => close_line(selection.company(), reading)
+            (Chart::Price, Some(reading)) => close_line(whose.line(&selection), reading)
                 .and_then(|line| past.prices(line.kind))
-                .map(|prices| closes(prices.iter().map(|(_, price)| *price), ColorToken::Chrome3))
+                .map(|prices| {
+                    hand::closes(prices.iter().map(|(_, price)| *price), ColorToken::Chrome3)
+                })
                 .unwrap_or_default(),
         };
-        for child in held.into_iter().flatten() {
-            commands.entity(*child).despawn();
-        }
-        if !figure.is_empty() {
-            let drawn = columns::columns(&mut commands, &theme, CLOSES_TO_COME, &figure);
-            commands.entity(frame).add_child(drawn);
-        }
+        hand::draw(&mut commands, *theme, frame, held, &figure);
     }
 }
 
 fn is_open(position: Navigation) -> bool {
-    position.workspace() == Some(Workspace::Market)
+    position.market_plate() == Some(MarketPlate::Everybody)
 }
 
 pub(super) fn install(app: &mut App) {
     app.init_resource::<Selection>()
         .init_resource::<Sheet>()
         .init_resource::<ObserverViewport>()
-        .add_systems(OnEnter(Workspace::Market), open)
+        .add_systems(OnEnter(MarketPlate::Everybody), open)
         .add_systems(
             Update,
             (fit, write, shut, measure, draw)
@@ -870,7 +810,7 @@ mod tests {
                 "Coal · National 1",
                 "$190bn",
                 "▼ 5.0%",
-                "3.2%",
+                "$1,220",
                 "Crews are out"
             ]
         );
@@ -909,7 +849,7 @@ mod tests {
             (line.price, line.price_before) = (0, None);
         }
         let current = Current::of(2, Ok(early));
-        assert_eq!(says(&current, Says::Under), NOT_OPEN_YET);
+        assert_eq!(says(&current, Says::Under), words::NO_PRICE_YET);
         for silent in [
             Says::Index,
             Says::LoanRate,
@@ -936,17 +876,5 @@ mod tests {
         assert_eq!(rows_in(572.0), 12);
         assert_eq!(rows_in(10.0), 1);
         assert_eq!(rows_in(5_000.0), MOST_ROWS);
-    }
-
-    #[test]
-    fn a_chart_stands_on_nothing_and_its_highest_close_is_whole() {
-        let drawn = closes([50, 100, 25].into_iter(), ColorToken::Chrome2);
-        let heights: Vec<f32> = drawn.iter().map(|column| column.height).collect();
-        assert_eq!(heights, [0.5, 1.0, 0.25]);
-        assert_eq!(
-            drawn.iter().map(|column| column.ink).collect::<Vec<_>>(),
-            [ColorToken::Chrome2, ColorToken::Chrome2, ColorToken::Gold]
-        );
-        assert_eq!(closes(std::iter::empty(), ColorToken::Chrome2).len(), 0);
     }
 }

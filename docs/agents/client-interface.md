@@ -130,6 +130,12 @@ A name on a page that stands for a thing in the game picks it: put `glance::name
 name. It is the kit's `link`, and it stays lit while its thing is picked. A page adds no button that leads to
 another screen: the bar does that.
 
+A company's page is the plate `MarketPlate::Company` of the market, and `Navigate::ShowCompany` opens it for the
+company that is picked (ADR570 S8). In the organization's view a screen says which company holds a workplace only
+through `glance::Whose`, which knows it for the workplaces in the snapshot's `companies_there`. A screen that offers a
+walkout takes the call from `organizer/call_there.rs`, so its forecast is the one on the cards of Where to strike and
+its press drafts the same order.
+
 A subject kind is retained or live (ADR354), and `ArchiveSubjectKind::retained` says which. The
 Archive stores a page for a retained kind: county, place, workplace and organization. It stores
 nothing for a live kind: agency, stoppage and class. A live subject has the same identity type. Its

@@ -1,0 +1,123 @@
+ADR573_who_gave_hours_to_what:
+  status: accepted
+  date: '2026-12-31'
+  title: One reading of a turn says who gave hours to what, and the topology and everybody's day draw those hours and nothing else
+  issue: PER-425
+  evidence_class: Designed (a picture of figures the engine already keeps; no rule of the game changes)
+  authority:
+    - >-
+      Director, 2026-12-30: "Organizations and labor hours seems like they need
+      a way of adjusting, and that needs to tie into the flow of labor hours in
+      the game ... You could, like, represent it as, like, a graph and, like,
+      show how everything's connected on the topology."
+    - >-
+      Director, 2026-12-30: "being able to aggregate up and down through
+      Lauvier's adjoints."
+    - >-
+      Director, 2026-12-30, on the design with the topology's pictures: "Build
+      it this way".
+    - ADR571, whose one graph of a closed turn this reads for one county.
+    - ADR506, whose books of what two groups did together and against each other are the ties.
+  amends:
+    - >-
+      ADR500 T4 to T6 and T9. The ropes and the pulls show for the group that is
+      picked, and what stands at the back of the plate is every place that took
+      hours, in place of one ball for all the businesses. A tie is one of the
+      five kinds that the books of ADR506 give, in place of the two that wages
+      alone told. The organization's own view shows what it knows from the
+      inside, in place of words.
+  context: |
+    The other side of the class plate showed where a county's people stand and
+    which side pays them. It did not show the workplaces themselves, a strike,
+    or the hours the player's own organization gets, and a press on it did
+    nothing. In the organization's own view it showed words alone.
+  decision: |
+    H1. ONE READING. `county_day` reads what every household group of a county
+    did with the hours of the turn: at work and where, at home, kept, given to
+    the organization, left, and held back by a strike. It adds nothing that the
+    turn's record does not hold, and its sums are the record's to the hour.
+
+    H2. HOURS ARE ARROWS. An arrow runs from a group to what it gave hours to: a
+    workplace, the workplaces of other counties, a strike, the organization, or
+    its own home. Going up is adding arrows. Going down opens a sum into the
+    arrows it was made of, and never divides one by guessing.
+
+    H3. TIES ARE NOT HOURS. A tie is between two groups, and it is read out of
+    the hours they gave together and against each other. Hours add from groups
+    to a county. Ties do not, so no sum of ties is ever shown.
+
+    H4. BEHIND A TIE. A press on a tie opens the hours behind it, act by act.
+    The card says that no rule of the game reads a tie yet, for as long as none
+    does.
+
+    H5. TWO QUESTIONS. "Where do we have someone?" is answered by every
+    workplace where at least one person of the organization works. "Where would
+    everybody walk out?" is answered only by those of them where the whole crew
+    comes out for a raise that can be called. What answers the second always
+    answers the first. They are the two adjoints of looking up a person's
+    workplace: some, and all.
+
+    H6. THE OWN VIEW IS A RESTRICTION. The organization sees the arrows into the
+    workplaces that it knows from the inside, because a member works there or
+    because it investigated them. Every other workplace is a ring without a
+    number. A group's hours at home, where it stands and who draws profit
+    from whom are not on that plate, and neither is a tie whose hours were all
+    given somewhere the organization does not know.
+
+    H7. A PRESS PICKS. A ball, a name and a line of the card pick the thing in
+    the one selection of ADR570, so the bar and every other screen follow it. A
+    group, a tie and the organization can be picked too.
+
+    H8. PLACED, NOT PULLED. The places at the back stand in two rows by the
+    hours they took, so nothing covers anything. No force is computed, and the
+    plate's own box says so.
+
+    H9. EVERYBODY'S DAY. The class plate has a side for the 672 hours of a turn.
+    It stands on the way from the Earth to the country, a state, a county and its
+    household groups. Each level shows every level over it and its own parts,
+    and its hours are the sum of the hours of its parts. Parts that are too
+    small to show by themselves are told as one sum and never left out. The
+    hours that the game does not count, with sleep and meals first, are one pale
+    piece.
+    A county, any county, opens down to its household groups in the full view.
+    The groups that began the game with nobody paid stand together under words
+    of their own, after the others: what pay buys back means something else for
+    them. A group keeps the kind of home it began as, whoever has found a job
+    there since.
+
+    H10. WHAT PAY BUYS BACK. Beside its hours each place has what its pay buys
+    back: its wages at the world's average pay for an hour given, at a workplace
+    or at home, which is the average that phi is taken from (ADR425). The
+    average is kept as its two sums, so over the Earth what comes back is what
+    was given, to the hour. A region that broke away is out of the average and
+    buys nothing. A shift that no workplace paid is on neither side.
+
+    H11. WHO MAY SEE A DAY. The averages of a place are published, so both views
+    have them. What one household group does with its hours is not, so the
+    organization's own view says so and shows no group.
+
+    H12. THE HOURS ARE WRITTEN DOWN AS THE TURN CLOSES. The view that the game
+    saves of each closed turn (ADR399) keeps everybody's day and a page for each
+    county. The topology opens one county's page, in both views, and the day
+    opens another county's when the player looks down into it. In the own
+    view the reader opens it and cuts it down before anything reaches the
+    window. Without a saved view the reader takes the books of the whole world,
+    which is slow and gives the same page. The save itself keeps nothing new.
+  alternatives_rejected:
+    - >-
+      A ball for each shift: a county has thousands, and the same crew would
+      stand in as many places.
+    - >-
+      A workplace the organization does not know left off the plate: the player
+      would not learn that there is somewhere to go.
+    - >-
+      A table of hours in the save: every saved game would grow by what its
+      receipts already hold.
+    - >-
+      A tie's strength as one score: two groups can have struck together and
+      worked through each other's strikes, and one number hides both.
+  consequences: |
+    A card that acts on a group, a workplace or a tie has a place to land. The
+    class graph and the topology are one read of a turn, so opening one does not
+    wait for the other. A new use of hours is a new part of the day, and every
+    level over the household group gets it by the same addition.

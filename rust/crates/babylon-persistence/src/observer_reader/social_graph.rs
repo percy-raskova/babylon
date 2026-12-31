@@ -9,12 +9,11 @@
 //! change for them.
 
 use super::{
-    ClassNode, ClassRelation, CountyClassGraph, KeptGraph, MovementStanding, Reading,
-    StoredClassGraph, StoredHyperedge, DISTRIBUTIONS, EMPLOYED, LEFT_OUT, REFUSED,
+    ClassNode, ClassRelation, KeptGraph, MovementStanding, Reading, StoredClassGraph,
+    StoredHyperedge, DISTRIBUTIONS, EMPLOYED, LEFT_OUT, REFUSED,
 };
 use crate::economic_catalog::CapturedEconomicCatalog;
-use crate::identity::CampaignId;
-use crate::observer_reader::{ObserverEconomyError, ObserverEconomyReader};
+use crate::observer_reader::ObserverEconomyError;
 use babylon_graph::stable_element::StableElementKey;
 use babylon_graph::stable_state::StableGraphState;
 use babylon_kernel::economic_location::EconomicLocation;
@@ -673,6 +672,32 @@ fn turn(
     Ok(ties)
 }
 
+/// Every tie among the groups of `ours`: of their crews, of the owners among them, and of the acts that they took part in.
+fn tied(
+    crews: &Crews,
+    drawn: &BTreeMap<(CompanyId, FinalDemandPrincipalId), u64>,
+    acts: &[SocialAct],
+    period: u64,
+    ours: &BTreeSet<FinalDemandPrincipalId>,
+) -> Reading<Vec<SocialTie>> {
+    let extraction = extraction(crews, drawn)?;
+    let drawing = extraction
+        .iter()
+        .filter_map(|tie| match tie.ends {
+            [TieEnd::Home(owner), TieEnd::Home(worker)] => {
+                Some([owner.min(worker), owner.max(worker)])
+            }
+            _ => None,
+        })
+        .collect();
+    let common = in_common(acts, period, ours)?;
+    let mut ties = turn(side_by_side(crews)?, common, crews, &drawing)?;
+    ties.extend(across_the_line(crews)?);
+    ties.extend(extraction);
+    ties.sort_by_key(|tie| (tie.kind, tie.ends));
+    Ok(ties)
+}
+
 /// The acts that the strikes of `strikes` are parts of. Every tie of a strike that spread names the period the whole of it
 /// was called in, and people come out in a later one. A walkout nobody called names its own first period: it is an act by
 /// itself, whatever else began then.
@@ -835,25 +860,11 @@ pub(crate) fn read(
     groups.sort_by_key(|group| group.home);
     pulls.sort_by_key(|pull| (pull.to, pull.from));
     let acts = acts(strikes, names)?;
-    let extraction = extraction(&crews, &drawn)?;
-    let drawing = extraction
-        .iter()
-        .filter_map(|tie| match tie.ends {
-            [TieEnd::Home(owner), TieEnd::Home(worker)] => {
-                Some([owner.min(worker), owner.max(worker)])
-            }
-            _ => None,
-        })
-        .collect();
     let ours = groups
         .iter()
         .map(|group: &SocialGroup| group.home)
         .collect();
-    let common = in_common(&acts, period, &ours)?;
-    let mut ties = turn(side_by_side(&crews)?, common, &crews, &drawing)?;
-    ties.extend(across_the_line(&crews)?);
-    ties.extend(extraction);
-    ties.sort_by_key(|tie| (tie.kind, tie.ends));
+    let ties = tied(&crews, &drawn, &acts, period, &ours)?;
     let hours = |amount| Figure::new(amount, FigureUnit::Hours, FigureBook::Orientation);
     let movement = classes
         .iter()
@@ -874,49 +885,92 @@ pub(crate) fn read(
     })
 }
 
+/// What the crews at some workplaces of a county have between them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct KnownTies {
+    /// The county's people at those workplaces, by workplace and then group.
+    pub crews: Vec<SocialCrew>,
+    /// The ties that run through those workplaces alone. What an owner drew is left out: only the books say it.
+    pub ties: Vec<SocialTie>,
+    /// What was done at those workplaces.
+    pub acts: Vec<SocialAct>,
+}
+
+/// The county's social graph as somebody reads it who knows the workplaces of `inside` and no other. It is the same
+/// reading of less: whoever knows every workplace finds the ties and the acts of the whole.
+///
+/// # Errors
+/// Those of [`read`].
+pub(super) fn known(
+    county: CountyGeoid,
+    stored: &StoredClassGraph,
+    strikes: &[StoredHyperedge],
+    period: u64,
+    (names, inside): (&SocialNames, &BTreeSet<SiteId>),
+) -> Reading<KnownTies> {
+    let homes = super::read_classes(county, &stored.classes)?.homes;
+    let mut crews = crews(&stored.workforces, &homes, names)?;
+    crews.retain(|place, _| inside.contains(&place.site));
+    let owners: BTreeSet<CompanyId> = crews.keys().filter_map(|place| place.company).collect();
+    let mut drawn = drawn(&stored.owners, &homes, names)?;
+    drawn.retain(|(company, _), _| owners.contains(company));
+    let known_strikes: Vec<StoredHyperedge> = strikes
+        .iter()
+        .filter(|strike| {
+            strike.members.iter().any(|member| {
+                let place = names.places.get(&member.name);
+                place.is_some_and(|place| inside.contains(&place.site))
+            })
+        })
+        .cloned()
+        .collect();
+    let acts = acts(&known_strikes, names)?;
+    let ours = homes
+        .iter()
+        .map(|name| names.home(name))
+        .collect::<Reading<_>>()?;
+    let mut ties = tied(&crews, &drawn, &acts, period, &ours)?;
+    for tie in &mut ties {
+        tie.drawn = None;
+    }
+    Ok(KnownTies {
+        crews: crews
+            .values()
+            .flat_map(|here| here.values().copied())
+            .collect(),
+        ties,
+        acts,
+    })
+}
+
+/// The county's stored rows of a whole stable graph, and every strike that its people are in.
+///
+/// # Errors
+/// Those of the county's class rows.
+pub(super) fn rows(
+    graph: &StableGraphState,
+    county: CountyGeoid,
+) -> Reading<(StoredClassGraph, Vec<StoredHyperedge>)> {
+    let stored = super::county_rows(graph, county)?;
+    let homes = super::read_classes(county, &stored.classes)?.homes;
+    let strikes = strikes(&KeptGraph::new(graph), &homes)?;
+    drop(homes);
+    Ok((stored, strikes))
+}
+
 /// One county's social graph from the whole stable graph that the close of `period` left.
 ///
 /// # Errors
 /// Those of [`read`], and of the county's class rows.
+#[cfg(test)]
 pub(crate) fn of_period(
     graph: &StableGraphState,
     period: u64,
     county: CountyGeoid,
     names: &SocialNames,
 ) -> Result<SocialGraph, ObserverEconomyError> {
-    let stored = super::county_rows(graph, county)?;
-    let homes = super::read_classes(county, &stored.classes)?.homes;
-    let strikes = strikes(&KeptGraph::new(graph), &homes)?;
+    let (stored, strikes) = rows(graph, county)?;
     read(county, &stored, &strikes, period, names)
-}
-
-impl ObserverEconomyReader {
-    /// Read one county's class hypergraph and its social graph at an exact committed period of an observed frame.
-    ///
-    /// Both are views of the same kept graph, which is large, so they are read together.
-    ///
-    /// # Errors
-    /// The refusals of [`Self::county_class_graph_for_frame`].
-    pub fn county_social_graph_for_frame(
-        &self,
-        campaign: CampaignId,
-        tick: u64,
-        county: CountyGeoid,
-        foundation: &str,
-        tick_hash: &str,
-    ) -> Result<(CountyClassGraph, SocialGraph), ObserverEconomyError> {
-        self.with_statement_source(campaign, tick, |transaction, expected| {
-            let frame = (campaign, tick, foundation, tick_hash);
-            let (period, hash) = super::authenticated_period(transaction, frame, expected)?;
-            let scope = expected.foundation_graph().scenario_scope();
-            let graph = super::kept_graph(transaction, campaign, period, scope)?;
-            let classes =
-                super::full_reading(county, &super::county_rows(&graph, county)?, expected)?;
-            let names = SocialNames::of(scope, expected.economic_catalog());
-            let social = of_period(&graph, tick, county, &names)?;
-            Ok(((classes, social), Some(hash)))
-        })
-    }
 }
 
 #[cfg(test)]

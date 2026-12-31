@@ -188,7 +188,7 @@ impl Press<'_> {
                 Rect::new(42.0, 66.0, 290.0, 142.0),
                 Justify::Left,
                 (TypeStyle::Caption, ColorToken::InkMuted),
-                "V, the ring, is every hour worked for a wage, at work and at home. W, the light, is what that wage is worth at the world's average pay.",
+                "V, the ring, is every hour worked for a wage, at work and at home. W, the light, is what that wage is worth at the world's average pay. Φ counts the people who are paid past what they give.",
             ),
             (
                 Rect::new(243.0, 642.0, 1083.0, 682.0),
@@ -238,7 +238,11 @@ impl Press<'_> {
             if lost.is_some() { 88.0 } else { 44.0 },
         )];
         if let Some(third) = &head.third {
-            let words = format!("{}\nΦ {} of each hour", third.name, reading::phi(third));
+            let words = format!(
+                "{}\nW \u{2212} V: {} of each hour",
+                third.name,
+                reading::phi(third)
+            );
             told.push((bitten, words, ColorToken::CrimsonInk, 44.0));
         }
         for (sign, words, ink, height) in told {
@@ -255,7 +259,7 @@ impl Press<'_> {
             over,
             muted,
             Justify::Left,
-            "Φ, of each hour they work",
+            "W \u{2212} V, of each hour they work",
         );
         for (sight, eye) in head.grip.iter().zip(&eyes.grip) {
             let row = |from: f32, to: f32| Rect::new(from, line - LINE, to, line + LINE);

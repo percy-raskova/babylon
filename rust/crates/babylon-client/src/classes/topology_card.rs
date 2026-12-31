@@ -419,16 +419,17 @@ impl Sources<'_> {
                 .map(|pull| i128::from(pull.figure.amount))
                 .sum()
         };
+        // What the order pays a group past its own labor is the pay past its hours and its profit. The profit has a line of
+        // its own here, so that no dollar shows twice.
+        let profit = sum(|from| matches!(from, PullSource::Company(_)));
+        let past_their_labor = sum(|from| from == PullSource::OrderBeyondLabour);
         let pulls = [
             (
-                "The order, past their own labor",
-                sum(|from| from == PullSource::OrderBeyondLabour),
+                "Pay past their own labor",
+                past_their_labor.saturating_sub(profit).max(0),
             ),
+            ("Profit from companies", profit),
             ("Public money", sum(|from| from == PullSource::State)),
-            (
-                "Profit from companies",
-                sum(|from| matches!(from, PullSource::Company(_))),
-            ),
         ];
         if pulls.iter().all(|(_, money)| *money == 0) {
             return;

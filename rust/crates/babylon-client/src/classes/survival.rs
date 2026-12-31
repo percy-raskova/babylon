@@ -254,7 +254,7 @@ fn sides(survival: &ClassSurvival) -> Vec<String> {
         + u128::from(now.home_share_micros)
         + u128::from(won);
     let mut going_along = format!(
-        "Going along keeps {}: rent share {} + social wage {}",
+        "Going along keeps {}: {} that the order pays past their own labor, profit included, + social wage {}",
         human_numbers::currency_to_dollar(i128::try_from(order).unwrap_or(i128::MAX)),
         dollars(now.rent_share_micros),
         dollars(now.social_wage_micros)
@@ -264,7 +264,7 @@ fn sides(survival: &ClassSurvival) -> Vec<String> {
         going_along.push_str(&dollars(now.home_share_micros));
     }
     if won > 0 {
-        going_along.push_str(" + won raise past the rent share ");
+        going_along.push_str(" + won raise beyond that ");
         going_along.push_str(&dollars(won));
     }
     let mut lines = vec![going_along];
@@ -355,7 +355,7 @@ fn moved(survival: &ClassSurvival) -> String {
     let now = &survival.now;
     let money = [
         (
-            "rent share",
+            "the order's pay past their own labor",
             before.rent_share_micros,
             now.rent_share_micros,
         ),
@@ -473,8 +473,8 @@ mod tests {
         // The won raise counts on the order's side past the part the rent share holds already.
         assert_eq!(
             lines[1],
-            "Going along keeps $3,375: rent share $1,000 + social wage $2,000 + won raise past \
-             the rent share $375"
+            "Going along keeps $3,375: $1,000 that the order pays past their own labor, profit included, + social wage $2,000 + won raise \
+             beyond that $375"
         );
         // q = min(1, O ÷ R) = 30 ÷ 40 of the strike pay survives repression.
         assert_eq!(
@@ -518,7 +518,7 @@ mod tests {
         let text = panel_text(&weighed(MovementStanding::Proven, Some(before)), false);
         assert!(
             text.contains(
-                "Since the period before: rent share +$100 · social wage -$100 · homes they own -$250 · strike pay and shared food \
+                "Since the period before: the order's pay past their own labor +$100 · social wage -$100 · homes they own -$250 · strike pay and shared food \
                  +$400 · hours its members gave +20 h"
             ),
             "{text}"
@@ -556,7 +556,7 @@ mod tests {
             "With the movement: strike pay and shared food $400, all of it after repression (no paid hour was \
              spent against it), beside $3,000 in comforts kept"
         ));
-        assert!(text.contains("Going along keeps $3,000: rent share $1,000 + social wage $2,000"));
+        assert!(text.contains("Going along keeps $3,000: $1,000 that the order pays past their own labor, profit included, + social wage $2,000"));
         assert!(!text.contains("Won raise"), "no raise, no line");
     }
 

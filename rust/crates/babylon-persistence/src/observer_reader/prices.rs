@@ -2,9 +2,9 @@
 //!
 //! An hour of the world's work stands for so many dollars in a period: all the new money over all the hours that make
 //! value, with unpaid work at home among them. Whoever gets more dollars for an hour than that gets the work of others,
-//! and whoever gets fewer gives work away. Prices do it, so nobody hands it to anybody, and over the world it comes to
-//! nothing. It is not imperial rent, which is what people's pay buys. No rule reads it and the save holds none of it:
-//! this adds up the accounts that the game makes of each close.
+//! and from whoever gets fewer prices take work and spread it over all who get more. Nobody hands it to anybody, and over
+//! the world it comes to nothing. It is not imperial rent, which is what people's pay buys. No rule reads it and the
+//! save holds none of it: this adds up the accounts that the game makes of each close.
 use super::hours::{Day, Everybody};
 use super::ObserverEconomyError;
 use crate::economic_catalog::{CapturedEconomicCatalog, EconomicSourceView};

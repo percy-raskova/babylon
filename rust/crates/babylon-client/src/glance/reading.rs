@@ -591,8 +591,12 @@ impl<'a> Sources<'a> {
     }
 
     /// The dollars that an hour's work gets at the picked workplace or company, against the whole world's (ADR461). Nothing
-    /// where no price pays for the work, or where the view doesn't know the workplace.
+    /// where no price pays for the work, or where the view doesn't know the workplace. A household group that is picked
+    /// over a company leads.
     fn an_hour_gets(self, everybody: &Everybody) -> Option<Said> {
+        if self.selection.group().is_some() {
+            return None;
+        }
         let prices = everybody.prices.as_ref()?;
         let work = match (self.selection.site(), self.line()) {
             (Some(site), _) => {
@@ -609,7 +613,7 @@ impl<'a> Sources<'a> {
             .checked_mul(1_000_000)?
             .checked_div(i128::from(work.micro_hours))?;
         Some(Said::number(format!(
-            "an hour gets {}, the world over {}",
+            "gets {} an hour, world {}",
             human_numbers::money(gets),
             human_numbers::money(everybody.an_hour_stands_for()?)
         )))
@@ -1111,13 +1115,17 @@ mod tests {
         let site = |id: u8| Thing::Site(format!("{id:02x}").repeat(32));
         let day = |turn: &Turn| turn.sources().at(Stop::Day).words;
         turn.selection.pick(site(hours::FOOD), Some(read::wayne()));
-        assert_eq!(day(&turn), "an hour gets $1.25, the world over $3.00");
+        assert_eq!(day(&turn), "gets $1.25 an hour, world $3.00");
         turn.selection.pick(site(hours::POWER), Some(read::wayne()));
         assert!(day(&turn).starts_with("give "), "{}", day(&turn));
         turn.selection.let_go();
         turn.selection.pick_company(Some(BREAD));
         turn.owner = Owner::read(Asked::Company(BREAD), Ok(Some(bread())));
-        assert_eq!(day(&turn), "an hour gets $38.00, the world over $3.00");
+        assert_eq!(day(&turn), "gets $38.00 an hour, world $3.00");
+        // A group that is picked over the company leads, and its day is told.
+        let group = Thing::Group(hours::home(hours::LOWER));
+        turn.selection.pick(group, Some(read::wayne()));
+        assert!(day(&turn).starts_with("give "), "{}", day(&turn));
     }
 
     #[test]

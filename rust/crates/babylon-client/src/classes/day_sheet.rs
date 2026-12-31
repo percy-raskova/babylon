@@ -28,6 +28,8 @@ use crate::observer_ui::ObserverViewport;
 use crate::selection::{Selection, Thing};
 
 const TURN_LABEL: &str = "What ties it to others [G]";
+/// What the key to the inks leaves at its right for that button.
+const TURN_ROOM: f32 = 256.0;
 const TITLE: &str = "How everybody spends the 672 hours of a turn";
 /// What stands over the homes where nobody was paid as the game began.
 const BEGAN_UNPAID: &str = "Homes that began the game with nobody paid";
@@ -184,15 +186,11 @@ impl Print<'_, '_, '_> {
     /// The title, and the ink of each part of a turn.
     fn head(&mut self, sheet: Entity) {
         self.words(sheet, TypeStyle::CardHeading, ColorToken::Print, TITLE);
-        let keys = self.place(
-            sheet,
-            lay_out::wrapping(lay_out::rank(SPACE_8 * 2.0), SPACE_2),
-        );
+        let mut keys = lay_out::wrapping(lay_out::rank(SPACE_8 * 2.0), SPACE_2);
+        keys.padding.right = px(TURN_ROOM);
+        let keys = self.place(sheet, keys);
         let gold = ("what their pay buys back", theme::CLASS_OWNER);
-        let dollars = (
-            "what the dollars got there stand for",
-            theme::FLOW_COMMODITIES,
-        );
+        let dollars = ("what the dollars stand for", theme::FLOW_COMMODITIES);
         for (name, ink) in SHARES
             .iter()
             .map(|share| (share.name, share.ink))

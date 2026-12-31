@@ -1,17 +1,19 @@
 //! What an hour of each company's work gets in dollars, beside an hour of the whole world's (ADR461, ADR574).
 //!
 //! It is value against price, one company at a time: all the new money of its workplaces over the hours in them that
-//! make value. A company above the world's gets the work of others, and one below it gives work away. It isn't profit:
-//! wages are in it too.
+//! make value. A company above the world's gets the work of others. From one below it prices take work, and spread it over
+//! everybody above. It isn't profit: wages are in it too.
 
 use std::collections::BTreeMap;
 
+use babylon_interface::theme::ColorToken;
 use babylon_material_circuit::CompanyId;
 use babylon_persistence::money_journal::ShareLineKind;
 use babylon_persistence::observer_reader::Everybody;
 use bevy::prelude::*;
 
 use crate::class_graph::read::ClassGraphReading;
+use crate::human_numbers;
 
 /// The figures of the turn on screen, in millionths of a dollar.
 #[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
@@ -51,6 +53,14 @@ impl HourGets {
             return None;
         };
         self.companies.get(&CompanyId::from_bytes(company)).copied()
+    }
+
+    /// What `gets` reads as in a figure or a cell.
+    pub(super) fn dollars(gets: Option<i128>) -> (String, ColorToken) {
+        gets.map_or_else(
+            || ("not counted".to_owned(), ColorToken::InkFaint),
+            |gets| (human_numbers::money(gets), ColorToken::Ink),
+        )
     }
 }
 
@@ -105,6 +115,8 @@ mod tests {
         assert_eq!(gets.world, Some(2_000_000));
         assert_eq!(gets.at(LINEN), Some(9_000_000));
         assert_eq!(gets.at(ShareLineKind::Company([9; 32])), None);
+        assert_eq!(HourGets::dollars(gets.world).0, "$2.00");
+        assert_eq!(HourGets::dollars(None).0, "not counted");
         let market = support::market();
         let first = |gets: &HourGets| Order::GetsMost.sort(&market, gets)[0].kind;
         assert_eq!(first(&gets), LINEN);

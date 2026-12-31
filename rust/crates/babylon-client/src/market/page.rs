@@ -70,8 +70,10 @@ const ROW: f32 = 30.0;
 const HEADING: f32 = 24.0;
 /// The most lines a table shows, on the largest window.
 const MOST_ROWS: usize = 20;
-/// The width of the table's plate.
-const TABLE: f32 = 760.0;
+/// The width of the table's plate, with room for the longest name. It gives some up where the window is small.
+const TABLE: f32 = 904.0;
+/// The least width that the plates at its left keep, with room for one company's name, its price and its move.
+const CLOSE_UP: f32 = 456.0;
 /// The height of what stands over the plates.
 const HEAD: f32 = 58.0;
 /// What a plate with a table keeps for its title, its keys, its padding and its shadow.
@@ -110,8 +112,8 @@ impl Field {
             Self::Name => CellRoom::Rest,
             Self::Cost => CellRoom::Px(70.0),
             Self::Moved => CellRoom::Px(74.0),
-            Self::AnHour | Self::Gets => CellRoom::Px(84.0),
-            Self::Why => CellRoom::Px(176.0),
+            Self::AnHour | Self::Gets => CellRoom::Px(80.0),
+            Self::Why => CellRoom::Px(156.0),
         }
     }
 
@@ -159,7 +161,7 @@ enum Says {
     Turn,
     /// Which lines of how many the table shows.
     Lines,
-    /// What an hour of the world's work stands for.
+    /// The dollars that an hour of the world's work gets.
     WorldHour,
     Cell(usize, Field),
 }
@@ -234,10 +236,7 @@ impl<'a> Shown<'a> {
                 || ("no crew".to_owned(), ColorToken::InkFaint),
                 |profit| (human_numbers::money(profit), ColorToken::Ink),
             ),
-            Field::Gets => self.gets.at(line.kind).map_or_else(
-                || ("not counted".to_owned(), ColorToken::InkFaint),
-                |gets| (human_numbers::money(gets), ColorToken::Ink),
-            ),
+            Field::Gets => HourGets::dollars(self.gets.at(line.kind)),
             Field::Why => (sentence_case(words::why(line.reason)), ColorToken::InkMuted),
         }
     }
@@ -322,12 +321,7 @@ impl<'a> Shown<'a> {
                     ColorToken::InkMuted,
                 )
             }
-            Says::WorldHour => {
-                let words = self.gets.world.map(|world| {
-                    format!("An hour gets {} the world over", human_numbers::money(world))
-                });
-                (words.unwrap_or_default(), ColorToken::InkMuted)
-            }
+            Says::WorldHour => HourGets::dollars(self.gets.world),
             _ => self.close_up(says),
         }
     }
@@ -394,6 +388,7 @@ impl Hand<'_, '_, '_> {
         self.figure(figures, "All shares cost", Says::AllCost);
         self.figure(figures, "On the books", Says::AllBooks);
         self.figure(figures, "For $1 of yearly profit", Says::ForADollar);
+        self.figure(figures, "An hour gets, world", Says::WorldHour);
     }
 
     fn index(&mut self, under: Entity) {
@@ -461,8 +456,10 @@ impl Hand<'_, '_, '_> {
             .entity(whole)
             .insert(ChildOf(foot))
             .observe(open_company);
+        // The words take what the button leaves, so the button keeps its one line in the smallest window.
+        let beside = self.place(foot, lay_out::filling(lay_out::file(0.0)));
         self.words(
-            foot,
+            beside,
             TypeStyle::Caption,
             ColorToken::InkMuted,
             "Where its people work, and what a strike there would bring",
@@ -514,7 +511,7 @@ impl Hand<'_, '_, '_> {
         ] {
             let label = match order {
                 Order::Dearest => "Dearest",
-                Order::MovedMost => "Biggest moves",
+                Order::MovedMost => "Moves",
                 Order::MostAnHour => "Profit an hour",
                 Order::GetsMost => "An hour gets",
             };
@@ -529,14 +526,13 @@ impl Hand<'_, '_, '_> {
             self.theme,
             self.fonts,
             KeyKind::Plain,
-            "Next lines",
+            "Next",
         );
         self.commands
             .entity(next)
             .insert(ChildOf(foot))
             .observe(turn);
         self.says(foot, TypeStyle::Caption, Says::Lines);
-        self.says(foot, TypeStyle::Caption, Says::WorldHour);
     }
 }
 
@@ -567,10 +563,14 @@ fn open(mut commands: Commands, theme: Res<Theme>, fonts: Res<InterfaceFonts>) {
             ChildOf(page),
         ))
         .id();
-    let left = hand.place(plates, lay_out::filling(lay_out::file(SPACE_16)));
+    let mut left = lay_out::filling(lay_out::file(SPACE_16));
+    left.min_width = px(CLOSE_UP);
+    let left = hand.place(plates, left);
     hand.index(left);
     hand.close_up(left);
-    let right = hand.place(plates, lay_out::wide(lay_out::file(0.0), TABLE));
+    let mut right = lay_out::wide(lay_out::file(0.0), TABLE);
+    right.flex_shrink = 1.0;
+    let right = hand.place(plates, right);
     hand.table(right);
 }
 

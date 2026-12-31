@@ -379,7 +379,12 @@ fn hours_against_dollars_add_up_to_nothing_over_the_earth() {
         "{}",
         words(india)
     );
-    assert!(words(country).contains("Prices bring "));
+    assert!(words(country).contains(", so prices bring "));
+    // The hours that make value are those of the places there. "They give" is kept for what the people there give.
+    for row in &earth.above {
+        assert!(!words(row).contains("give"), "{}", words(row));
+        assert!(row.exchange().starts_with("They give "));
+    }
     // A home's hours are in its county. What its people do at work is counted where they do it.
     let homes = of(Level::County);
     assert!(homes.parts.iter().all(|row| row.priced.is_none()));

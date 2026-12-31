@@ -47,8 +47,7 @@ const TIES: usize = 4;
 const ACTS: usize = 3;
 
 /// What the card of a group that began with nobody paid says once somebody there has a job.
-const HIRED_SINCE: &str =
-    "Nobody in these homes was paid when the game began. Whoever has a job here was hired since.";
+const HIRED_SINCE: &str = "All of them were hired since the game began.";
 
 /// A question to the whole plate, which one press asks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Component)]

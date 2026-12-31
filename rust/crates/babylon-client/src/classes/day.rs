@@ -237,8 +237,9 @@ impl Row {
         )
     }
 
-    /// The hours that make value there against those that its dollars stand for. What prices bring or take has no owner
-    /// at the other end: everybody who gets fewer dollars for an hour gives some of it.
+    /// The hours that make value there, against those that the dollars got for them stand for. They are the hours of
+    /// the workplaces and homes there, so they are not what these people give. What prices bring or take has no owner at
+    /// the other end: everybody who gets fewer dollars for an hour gives some of it.
     pub(crate) fn told_in_dollars(&self) -> Option<String> {
         let priced = self.priced?;
         let each = |micro_hours: u128| {
@@ -258,12 +259,14 @@ impl Row {
         } else if moved == 0 {
             String::new()
         } else if gain > 0 {
-            format!(". Prices bring {moved} from everybody who gets fewer dollars for an hour")
+            format!(", so prices bring {moved} from everybody who gets fewer dollars for an hour")
         } else {
-            format!(". Prices take {moved} and spread them over everybody who gets more dollars for an hour")
+            format!(
+                ", so prices take {moved} and spread them over everybody who gets more dollars for an hour"
+            )
         };
         Some(format!(
-            "Hours against dollars: {given} given, {got} got{ends}"
+            "Of the work done there, {given} hours each make value. The dollars got for them stand for {got}{ends}"
         ))
     }
 

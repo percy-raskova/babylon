@@ -328,6 +328,14 @@ impl ObserverEconomyReader {
         })
     }
 
+    /// Take over the founding that `last` admitted, where this reader has admitted none. One copy in memory then
+    /// serves both, and every read still checks the stored founding against it.
+    pub fn share_founding_of(&self, last: &Self) {
+        if self.visibility == last.visibility {
+            self.foundation.take_over(&last.foundation);
+        }
+    }
+
     /// Give back the admitted founding this reader kept from its last read.
     pub(crate) fn let_go_of_foundation(&self) {
         self.foundation.let_go();

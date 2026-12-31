@@ -423,10 +423,9 @@ impl Held {
 struct Worker {
     source: Source,
     errand: Errand<ClassGraphKey, Answer>,
-    /// The reader of a session whose cache holds none: an organizer campaign's. Its clones
-    /// share one admission of the campaign's founding, which takes the longest part of the
-    /// first read, so the reads of later periods find it done.
-    own_reader: Option<ObserverEconomyReader>,
+    /// The reader of the last read. Its clones share one admission of the campaign's founding, which takes the
+    /// longest part of the first read, so the reads of later periods and of the other view find it done.
+    kept_reader: Option<ObserverEconomyReader>,
 }
 
 impl Default for Worker {
@@ -434,27 +433,30 @@ impl Default for Worker {
         Self {
             source: read,
             errand: Errand::default(),
-            own_reader: None,
+            kept_reader: None,
         }
     }
 }
 
 impl Worker {
-    /// The reader of the next read: the session's, else the worker's own, which `connect`
-    /// makes once. A session that has a reader needs no second admission kept beside its own.
+    /// The reader of the next read: the session's, else the last one's, else the one that `connect` makes.
+    /// The session makes a new reader with each full view. It takes over the founding that the last one admitted, so a
+    /// change of view reads no founding again and the client holds one.
     fn reader(
         &mut self,
         shared: Option<ObserverEconomyReader>,
         connect: impl FnOnce() -> Option<ObserverEconomyReader>,
     ) -> Option<ObserverEconomyReader> {
-        if shared.is_some() {
-            self.own_reader = None;
-            return shared;
+        if let Some(session) = shared {
+            if let Some(last) = self.kept_reader.take() {
+                session.share_founding_of(&last);
+            }
+            self.kept_reader = Some(session);
         }
-        if self.own_reader.is_none() {
-            self.own_reader = connect();
+        if self.kept_reader.is_none() {
+            self.kept_reader = connect();
         }
-        self.own_reader.clone()
+        self.kept_reader.clone()
     }
 }
 
@@ -874,29 +876,39 @@ mod tests {
         );
     }
 
+    /// A reader of the client's own database. What it may read tells a test one reader from another.
+    fn reader_of(visibility: ObserverVisibility) -> Option<ObserverEconomyReader> {
+        let config = "host=127.0.0.1 port=5432 dbname=babylon user=babylon_observer"
+            .parse()
+            .expect("the authored literal parses as the declared type");
+        ObserverEconomyReader::connect(&config, visibility).ok()
+    }
+
     #[test]
     fn an_organizer_campaign_keeps_one_reader_for_every_period() {
-        let connect = || {
-            ObserverEconomyReader::connect(
-                &"host=127.0.0.1 port=5432 dbname=babylon user=babylon_observer"
-                    .parse()
-                    .expect("the authored literal parses as the declared type"),
-                ObserverVisibility::FullObserver,
-            )
-            .ok()
-        };
+        let connect = || reader_of(ObserverVisibility::FullObserver);
         let mut worker = Worker::default();
         assert!(worker.reader(None, connect).is_some());
+        let again = || panic!("a second reader admits the founding again");
         assert!(
-            worker
-                .reader(None, || panic!("a second reader admits the founding again"))
-                .is_some(),
+            worker.reader(None, again).is_some(),
             "the read of the next period takes the reader of the first"
         );
-        assert!(worker.reader(connect(), || None).is_some());
-        assert!(
-            worker.own_reader.is_none(),
-            "a session's own reader leaves no second admission in memory"
+    }
+
+    #[test]
+    fn a_session_s_own_reader_is_the_one_that_is_kept() {
+        let session = || reader_of(ObserverVisibility::KnownPreview);
+        let seen = |reader: Option<ObserverEconomyReader>| reader.map(|it| it.visibility());
+        let theirs = seen(session());
+        let mut worker = Worker::default();
+        let first = worker.reader(None, || reader_of(ObserverVisibility::FullObserver));
+        assert_ne!(seen(first), theirs);
+        assert_eq!(seen(worker.reader(session(), || None)), theirs);
+        assert_eq!(
+            seen(worker.reader(None, || None)),
+            theirs,
+            "the view that has no reader of its own goes on with the last one, so no second admission stays in memory"
         );
     }
 

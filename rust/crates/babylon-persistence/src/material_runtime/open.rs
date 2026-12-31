@@ -121,7 +121,7 @@ pub(super) fn restore<C>(
     let stored = if let Some(checkpoint) = captured.checkpoint {
         let scope = foundation.graph.stable_resolver().scenario_scope();
         let components = MaterialComponentIdentity::from_foundation(&foundation.graph_foundation);
-        Some(checkpoint.admit(MaterialReadAuthority::cold(
+        Some(checkpoint.admit_at_once(MaterialReadAuthority::cold(
             scope,
             digest,
             &components,

@@ -2,13 +2,13 @@
 
 use std::collections::BTreeMap;
 
-use babylon_kernel::economic_location::EconomicLocation;
+use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
 use babylon_kernel::geography::CountyGeoid;
 use babylon_persistence::money_journal::{Held, JournalError};
 use babylon_persistence::observer_reader::CountyBooks;
 use babylon_persistence::production_observation::ProductionSnapshot;
 
-use crate::turn_money::{Money, PaidFor, Refusal};
+use crate::turn_money::{Money, PaidFor, Place, Refusal};
 
 /// What money that goes from one place to another is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -95,6 +95,47 @@ impl Workers {
     }
 }
 
+/// What a region abroad and this country paid each other in a period, in millionths of a dollar. A company with workplaces
+/// in many places here stands in none of them, and it is of this country too.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct WithRegion {
+    /// For goods and work of the region.
+    pub(crate) for_its_goods: u128,
+    /// For goods and work of this country.
+    pub(crate) for_ours: u128,
+    /// The profits of the region that owners here got.
+    pub(crate) profits_here: u128,
+    /// The profits of this country that owners there got.
+    pub(crate) profits_there: u128,
+}
+
+impl WithRegion {
+    /// Every region's.
+    fn all(money: &Money) -> BTreeMap<ForeignCounterpart, Self> {
+        let regions = ForeignCounterpart::ALL.into_iter();
+        regions
+            .map(|region| (region, Self::of(money, region)))
+            .collect()
+    }
+
+    pub(crate) fn of(money: &Money, region: ForeignCounterpart) -> Self {
+        let there = Some(EconomicLocation::Foreign(region));
+        let here = |end: &Place| !matches!(end, Some(EconomicLocation::Foreign(_)));
+        let mut sums = Self::default();
+        for (from, to, paid, amount) in money.flows.arrows() {
+            let sum = match (Stream::of(paid), *from == there, *to == there) {
+                (Stream::Trade, false, true) if here(from) => &mut sums.for_its_goods,
+                (Stream::Trade, true, false) if here(to) => &mut sums.for_ours,
+                (Stream::Profits, true, false) if here(to) => &mut sums.profits_here,
+                (Stream::Profits, false, true) if here(from) => &mut sums.profits_there,
+                _ => continue,
+            };
+            *sum = sum.saturating_add(amount);
+        }
+        sums
+    }
+}
+
 /// One place of the country, with what its businesses held and who worked there.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Standing {
@@ -118,6 +159,8 @@ pub(crate) struct Reading {
     pub(crate) books: CountyBooks,
     /// What companies that stand in no one place took in from each place, and paid out there.
     pub(crate) companies: BTreeMap<EconomicLocation, (u128, u128)>,
+    /// What each region abroad and the country paid each other.
+    pub(crate) regions: BTreeMap<ForeignCounterpart, WithRegion>,
 }
 
 /// One end of a flow as the far side of a place sees it.
@@ -130,6 +173,7 @@ impl Reading {
     pub(crate) fn of(money: &Money, production: &ProductionSnapshot) -> Result<Self, Refusal> {
         let mut reading = Self {
             books: money.books.clone(),
+            regions: WithRegion::all(money),
             ..Self::default()
         };
         reading.take(money)?;
@@ -341,6 +385,7 @@ pub(crate) mod support {
         };
         let money = money();
         reading.take(&money).expect("the money fits");
+        reading.regions = WithRegion::all(&money);
         for row in &money.held {
             if let Some(standing) = reading.standing(row.place) {
                 *standing = Standing {

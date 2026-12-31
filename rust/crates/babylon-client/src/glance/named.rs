@@ -5,11 +5,14 @@
 
 use babylon_interface::kit::{link, LinkChosen};
 use babylon_interface::theme::ColorToken;
+use babylon_kernel::economic_location::ForeignCounterpart;
 use babylon_kernel::geography::CountyGeoid;
 use babylon_material_circuit::FinalDemandPrincipalId;
+use babylon_persistence::money_journal::ShareLineKind;
 use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
 
+use super::owner::Whose;
 use crate::dossier;
 use crate::observer_focus::{ObserverFocusTarget, ObserverKeyboardActivate};
 use crate::selection::{Selection, Thing};
@@ -17,23 +20,66 @@ use crate::selection::{Selection, Thing};
 /// What a name on a page stands for.
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Names {
-    thing: Thing,
-    at: CountyGeoid,
+    what: What,
+    /// The county it is in. A region abroad is in none, and neither is a company, which is in many.
+    at: Option<CountyGeoid>,
     /// The other end of the tie that the name opens, where it is one.
     tied_to: Option<FinalDemandPrincipalId>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum What {
+    /// The county itself.
+    County,
+    Thing(Thing),
+    Company(ShareLineKind),
+}
+
 impl Names {
+    pub(crate) const fn county(county: CountyGeoid) -> Self {
+        Self {
+            what: What::County,
+            at: Some(county),
+            tied_to: None,
+        }
+    }
+
+    pub(crate) const fn company(line: ShareLineKind) -> Self {
+        Self {
+            what: What::Company(line),
+            at: None,
+            tied_to: None,
+        }
+    }
+
     /// A workplace of the county `at`.
     pub(crate) fn workplace(site: [u8; 32], at: CountyGeoid) -> Self {
-        Self::of(Thing::Site(dossier::hex_bytes(site)), at)
+        Self::site(dossier::hex_bytes(site), Some(at))
+    }
+
+    /// The workplace that the reader calls `id`. One abroad is in no county.
+    pub(crate) const fn site(id: String, at: Option<CountyGeoid>) -> Self {
+        Self {
+            what: What::Thing(Thing::Site(id)),
+            at,
+            tied_to: None,
+        }
     }
 
     /// `thing`, which is in the county `at`.
     pub(crate) const fn of(thing: Thing, at: CountyGeoid) -> Self {
         Self {
-            thing,
-            at,
+            what: What::Thing(thing),
+            at: Some(at),
+            tied_to: None,
+        }
+    }
+
+    /// A country or a group of countries abroad.
+    pub(crate) const fn region(region: ForeignCounterpart) -> Self {
+        Self {
+            what: What::Thing(Thing::Region(region)),
+            at: None,
             tied_to: None,
         }
     }
@@ -41,21 +87,39 @@ impl Names {
     /// The tie between two groups of the county `at`, seen from the first.
     pub(crate) const fn tie([one, other]: [FinalDemandPrincipalId; 2], at: CountyGeoid) -> Self {
         Self {
-            thing: Thing::Group(one),
-            at,
+            what: What::Thing(Thing::Group(one)),
+            at: Some(at),
             tied_to: Some(other),
         }
     }
 
     pub(crate) fn is_picked(&self, selection: &Selection) -> bool {
         let tied_to = selection.tied().map(|[_, other]| other);
-        selection.thing() == Some(&self.thing)
-            && self.tied_to.is_none_or(|end| tied_to == Some(end))
+        match &self.what {
+            What::County => selection.thing().is_none() && selection.county() == self.at,
+            What::Company(line) => selection.company() == Some(*line),
+            What::Thing(thing) => {
+                selection.thing() == Some(thing)
+                    && self.tied_to.is_none_or(|end| tied_to == Some(end))
+            }
+        }
     }
 
-    /// Picks what the name stands for.
-    pub(crate) fn pick(&self, selection: &mut Selection) {
-        selection.pick(self.thing.clone(), Some(self.at));
+    /// Picks what the name stands for. `whose` says whether a picked workplace is of a company that is named.
+    pub(crate) fn pick(&self, selection: &mut ResMut<Selection>, whose: &Whose) {
+        let thing = match &self.what {
+            What::County => {
+                selection.let_go();
+                selection.stand_in(self.at);
+                return;
+            }
+            What::Company(line) => {
+                whose.follow(selection, *line);
+                return;
+            }
+            What::Thing(thing) => thing,
+        };
+        selection.pick(thing.clone(), self.at);
         if let Some(end) = self.tied_to {
             selection.follow(end);
         } else if selection.tied().is_some() {
@@ -67,20 +131,30 @@ impl Names {
 
 /// Makes a text node on printed paper a name that picks what it `names`.
 pub(crate) fn on_paper(names: Names) -> impl Bundle {
+    in_ink(names, ColorToken::Print, ColorToken::PrintRed)
+}
+
+/// Makes a text node on a dark ground a name that picks what it `names`.
+pub(crate) fn on_dark(names: Names) -> impl Bundle {
+    in_ink(names, ColorToken::Ink, ColorToken::Gold)
+}
+
+fn in_ink(names: Names, rest: ColorToken, lit: ColorToken) -> impl Bundle {
     let mut reached = ObserverFocusTarget::action(None);
     // A pick changes nothing in the game, so the name can be pressed whenever it is seen.
     reached.available = true;
-    (
-        names,
-        link::link(ColorToken::Print, ColorToken::PrintRed),
-        reached,
-    )
+    (names, link::link(rest, lit), reached)
 }
 
 /// Picks what the pressed name stands for.
-pub(super) fn pick(event: On<Activate>, names: Query<&Names>, mut selection: ResMut<Selection>) {
+pub(super) fn pick(
+    event: On<Activate>,
+    names: Query<&Names>,
+    whose: Whose,
+    mut selection: ResMut<Selection>,
+) {
     if let Ok(name) = names.get(event.entity) {
-        name.pick(&mut selection);
+        name.pick(&mut selection, &whose);
     }
 }
 

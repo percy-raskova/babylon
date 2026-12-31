@@ -43,6 +43,6 @@ mod state;
 
 pub(super) use geometry::frame_bounds;
 pub(crate) use grouping::account_words;
-pub(crate) use rail::region_name;
+pub(crate) use rail::{region_in_words, region_name};
 pub(super) use state::install;
 pub(crate) use state::{MoneyRail, MoneyView};

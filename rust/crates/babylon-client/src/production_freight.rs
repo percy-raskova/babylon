@@ -13,6 +13,8 @@ use babylon_persistence::production_observation::{
 };
 use babylon_persistence::ProductionHouseholdAccount;
 
+use crate::production;
+
 /// Capacity mass is displayed in kilograms without rounding away gram residuals.
 pub(crate) fn format_freight_mass(grams: u64) -> String {
     let whole = grams / 1_000;
@@ -266,23 +268,27 @@ fn route_label(route: &ProductionRoute, snapshot: &ProductionSnapshot) -> String
             .sites
             .iter()
             .find(|site| site.id == id)
-            .map(|site| site.name.as_str())
+            .map(|site| production::business_name(site.name.trim_end_matches(" cohort")))
     };
     match (name(&route.supplier_site_id), name(&route.buyer_site_id)) {
-        (Some(supplier), Some(buyer)) => format!(
-            "{} -> {} / {}",
-            supplier.trim_end_matches(" cohort"),
-            buyer.trim_end_matches(" cohort"),
-            route.good
-        ),
+        (Some(supplier), Some(buyer)) => format!("{} -> {} / {}", supplier, buyer, route.good),
         _ => "Route endpoints unavailable in this observation".into(),
     }
+}
+
+/// The name of a pool without the key that ends it where nobody named it: a key says nothing to a player, and the
+/// Freight reading keeps it.
+fn pool_name(label: &str) -> &str {
+    label
+        .rsplit_once(' ')
+        .filter(|(_, key)| crate::cli::identity_bytes(key).is_some())
+        .map_or(label, |(name, _)| name)
 }
 
 /// The relationship rail keeps the capacity principal visible; full route
 /// accounts live in the Freight reading.
 pub(crate) fn account_brief(account: &ProductionFreightCapacityAccount) -> String {
-    let mut output = format!("{}\n", account.corridor_label);
+    let mut output = format!("{}\n", pool_name(&account.corridor_label));
     if let Some(completed) = &account.completed {
         for reservation in &completed.reservations {
             writeln!(
@@ -1063,6 +1069,16 @@ pub(crate) mod tests {
             account.next_opening_available_grams = grams;
             assert!(account_brief(&account).contains(&format!("Period 2 opening: {expected}")));
         }
+    }
+
+    /// A pool that nobody named has its own key at the end of its label. The panel leaves it out.
+    #[test]
+    fn a_pool_s_key_stays_out_of_the_panel() {
+        let mut account = fixture().freight_capacity_accounts[0].clone();
+        account.corridor_label = format!("Shared freight capacity {}", "0a".repeat(32)).into();
+        let brief = account_brief(&account);
+        assert!(brief.starts_with("Shared freight capacity\n"), "{brief}");
+        assert_eq!(pool_name("Road pool 3"), "Road pool 3");
     }
 
     #[test]

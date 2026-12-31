@@ -6,6 +6,7 @@
 //!
 //! A thing is named by its game identity, never by its row in a file or its place in a list.
 
+use babylon_kernel::economic_location::ForeignCounterpart;
 use babylon_kernel::geography::CountyGeoid;
 use babylon_material_circuit::FinalDemandPrincipalId;
 use babylon_persistence::money_journal::ShareLineKind;
@@ -14,7 +15,7 @@ use bevy::prelude::*;
 use crate::atlas::{County, CountyAtlas};
 use crate::class_graph::read;
 
-/// A thing in the game that isn't a place.
+/// A thing in the game that isn't a county.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Thing {
     /// A workplace, by the identity the reader gives it.
@@ -23,6 +24,8 @@ pub enum Thing {
     Group(FinalDemandPrincipalId),
     /// The player's own organization.
     Organization,
+    /// A country or a group of countries abroad. It is in no county.
+    Region(ForeignCounterpart),
 }
 
 /// What the player picked: where they stand, a thing there, and who that thing is seen with.
@@ -64,6 +67,14 @@ impl Selection {
 
     /// Picks `thing`, which is in the county `at`, or in none when it is abroad.
     pub fn pick(&mut self, thing: Thing, at: Option<CountyGeoid>) {
+        // The plants abroad that the player followed are those of one region, so another region takes their place.
+        if let (Thing::Region(region), Some(ShareLineKind::PlantsAbroad(followed))) =
+            (&thing, self.company)
+        {
+            if followed != *region {
+                self.company = None;
+            }
+        }
         let thing = Some(thing);
         if self.thing != thing {
             self.other_end = None;
@@ -89,7 +100,7 @@ impl Selection {
     pub fn site(&self) -> Option<&str> {
         match self.thing.as_ref()? {
             Thing::Site(id) => Some(id),
-            Thing::Group(_) | Thing::Organization => None,
+            Thing::Group(_) | Thing::Organization | Thing::Region(_) => None,
         }
     }
 
@@ -98,8 +109,22 @@ impl Selection {
     pub const fn group(&self) -> Option<FinalDemandPrincipalId> {
         match self.thing {
             Some(Thing::Group(home)) => Some(home),
-            Some(Thing::Site(_) | Thing::Organization) | None => None,
+            Some(Thing::Site(_) | Thing::Organization | Thing::Region(_)) | None => None,
         }
+    }
+
+    /// The picked region abroad.
+    #[must_use]
+    pub const fn region(&self) -> Option<ForeignCounterpart> {
+        match self.thing {
+            Some(Thing::Region(region)) => Some(region),
+            Some(Thing::Site(_) | Thing::Organization | Thing::Group(_)) | None => None,
+        }
+    }
+
+    /// Picks a region abroad. The player who looks at one stands in no county.
+    pub fn pick_region(&mut self, region: ForeignCounterpart) {
+        self.pick(Thing::Region(region), None);
     }
 
     /// Whether the workplace `id` is the picked one.
@@ -220,7 +245,7 @@ pub(crate) mod support {
 #[cfg(test)]
 mod tests {
     use super::support;
-    use super::{FinalDemandPrincipalId, Selection, ShareLineKind, Thing};
+    use super::{FinalDemandPrincipalId, ForeignCounterpart, Selection, ShareLineKind, Thing};
 
     fn household() -> FinalDemandPrincipalId {
         FinalDemandPrincipalId::from_bytes([7; 32])
@@ -306,6 +331,34 @@ mod tests {
         assert!(selection.is_site("mill"));
         selection.let_go();
         assert_eq!(selection, Selection::of_county(Some(support::macomb())));
+    }
+
+    #[test]
+    fn a_region_abroad_stays_picked_until_the_player_stands_in_a_county() {
+        let mut selection = at_the_mill();
+        let company = Some(ShareLineKind::Company([3; 32]));
+        selection.pick_company(company);
+        selection.pick_region(ForeignCounterpart::India);
+        assert_eq!(selection.region(), Some(ForeignCounterpart::India));
+        assert_eq!((selection.county(), selection.site()), (None, None));
+        assert_eq!(selection.company(), company, "followed from there too");
+        selection.follow(household());
+        assert_eq!((selection.tied(), selection.household()), (None, None));
+        selection.stand_in(None);
+        assert_eq!(selection.region(), Some(ForeignCounterpart::India));
+        selection.stand_in(Some(support::macomb()));
+        assert_eq!(selection.region(), None);
+    }
+
+    #[test]
+    fn another_region_takes_the_place_of_the_plants_that_were_followed() {
+        let mut selection = Selection::default();
+        let plants = Some(ShareLineKind::PlantsAbroad(ForeignCounterpart::India));
+        selection.pick_company(plants);
+        selection.pick_region(ForeignCounterpart::India);
+        assert_eq!(selection.company(), plants);
+        selection.pick_region(ForeignCounterpart::Mexico);
+        assert_eq!(selection.company(), None);
     }
 
     #[test]

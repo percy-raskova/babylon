@@ -1026,6 +1026,31 @@ fn ranked_remainder_reports_all_off_page_groups_and_keeps_paging_directional() {
     }
 }
 
+/// The rail tells the payments of the county the player stands in. With a region abroad picked there is no county to
+/// wait for, so it leaves the panel.
+#[test]
+fn the_rail_leaves_the_panel_while_a_region_abroad_is_picked() {
+    use super::rail;
+    use babylon_kernel::economic_location::ForeignCounterpart;
+
+    let (mut app, _, _, _) = interaction_fixture();
+    let rail = app
+        .world_mut()
+        .spawn((state::MoneyRail, Node::default()))
+        .id();
+    app.add_systems(Update, rail::paint);
+    let shows = |app: &mut App| {
+        app.update();
+        let node = app.world().get::<Node>(rail).expect("the rail");
+        node.display != Display::None
+    };
+    assert!(shows(&mut app));
+    app.world_mut()
+        .resource_mut::<Selection>()
+        .pick_region(ForeignCounterpart::India);
+    assert!(!shows(&mut app));
+}
+
 fn set_industry_page(view: &mut MoneyView, scope: Scope) -> (ConnectionKey, ConnectionKey) {
     use babylon_persistence::money_journal::FlowPage;
 

@@ -208,8 +208,13 @@ impl<'a> Sources<'a> {
                 *last = here;
             }
         }
+        // The row over them says already that they are the US-owned plants.
+        let name = |other: &ShareQuote| match other.kind {
+            ShareLineKind::PlantsAbroad(region) => rail::region_name(region).to_owned(),
+            ShareLineKind::Company(_) => words::name(other),
+        };
         rows.extend(beside.into_iter().map(|other| AnHour {
-            name: words::name(other),
+            name: name(other),
             company: Some(other.kind),
             here: other.kind == line.kind,
             profit: words::profit_an_hour(other),

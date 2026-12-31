@@ -36,7 +36,7 @@ pub(super) fn amount(micros: &str) -> String {
         .map_or_else(|_| format!("{micros} micros"), crate::human_numbers::money)
 }
 
-/// A region abroad in words.
+/// A region abroad by the one name it has on every screen.
 pub(crate) const fn region_name(region: ForeignCounterpart) -> &'static str {
     match region {
         ForeignCounterpart::Canada => "Canada",
@@ -45,13 +45,20 @@ pub(crate) const fn region_name(region: ForeignCounterpart) -> &'static str {
         ForeignCounterpart::Russia => "Russia",
         ForeignCounterpart::India => "India",
         ForeignCounterpart::Japan => "Japan",
-        ForeignCounterpart::EuropeanUnion => "European Union",
-        ForeignCounterpart::RemainingEurope => "Remaining Europe",
+        ForeignCounterpart::EuropeanUnion => "The European Union",
+        ForeignCounterpart::RemainingEurope => "The rest of Europe",
         ForeignCounterpart::LatinAmericaCaribbean => "Latin America and the Caribbean",
         ForeignCounterpart::WestAsiaNorthAfrica => "West Asia and North Africa",
         ForeignCounterpart::SubSaharanAfrica => "Sub-Saharan Africa",
-        ForeignCounterpart::RemainingAsiaPacific => "Remaining Asia-Pacific",
+        ForeignCounterpart::RemainingAsiaPacific => "The rest of Asia and the Pacific",
     }
+}
+
+/// That name inside a sentence.
+pub(crate) fn region_in_words(region: ForeignCounterpart) -> String {
+    let name = region_name(region);
+    name.strip_prefix("The ")
+        .map_or_else(|| name.to_owned(), |rest| format!("the {rest}"))
 }
 
 /// A county by name and state, since thirty states have a Washington County. The background
@@ -254,11 +261,13 @@ pub(super) fn paint(
         || obs.ui.is_changed()
         || obs.primary.is_changed()
         || obs.session.is_changed()
+        || obs.selected.is_changed()
         || node.is_added())
     {
         return;
     }
-    let active = obs.active();
+    // These are the payments of one county, and a region abroad is in none. Money shows what it paid and was paid.
+    let active = obs.active() && obs.selected.region().is_none();
     let key = RailKey {
         scope: view.scope.clone(),
         offset: view.offset,

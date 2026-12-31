@@ -1315,7 +1315,7 @@ pub(crate) fn spawn_county_cohorts(
     let mut sites: Vec<_> = navigation::cohorts_of(selected, snapshot).collect();
     sites.sort_by(|a, b| (&a.sector_code, &a.id).cmp(&(&b.sector_code, &b.id)));
     panel.spawn(text(
-        format!("COUNTY COHORTS / {} disclosed", sites.len()),
+        format!("WORKPLACES / {} disclosed", sites.len()),
         15.0,
         theme::YELLOW,
     ));
@@ -1423,7 +1423,7 @@ pub(crate) fn spawn_freight_participants(
                 panel,
                 &format!(
                     "{}\nInspect shared-freight participant",
-                    competitor.name.trim_end_matches(" cohort")
+                    readings::business_name(competitor.name.trim_end_matches(" cohort"))
                 ),
                 ProductionCommand::Select {
                     site_id: competitor.id.clone(),
@@ -1455,7 +1455,7 @@ pub(crate) fn visible_dependency_directions<'a>(
 #[derive(PartialEq, Eq)]
 pub(crate) enum DependencyPage {
     County {
-        county: Option<CountyGeoid>,
+        listed: Listed,
         page: usize,
     },
     Site {
@@ -1469,7 +1469,7 @@ impl DependencyPage {
     fn for_navigation(navigation: &ProductionNavigation, selected: &Selection) -> Self {
         if navigation.county_open {
             Self::County {
-                county: selected.county(),
+                listed: (selected.county(), selected.region()),
                 page: navigation.cohort_page,
             }
         } else {
@@ -1567,7 +1567,7 @@ pub(crate) fn rebuild_dependencies(
                         panel,
                         &format!(
                             "{}\n{}",
-                            neighbor.name.trim_end_matches(" cohort"),
+                            readings::business_name(neighbor.name.trim_end_matches(" cohort")),
                             dependency_flow_summary(site, neighbor, direction, snapshot)
                         ),
                         ProductionCommand::Select {
@@ -1590,20 +1590,20 @@ pub(crate) fn rebuild_county_cohorts(
     observation: ProductionObservation,
     navigation: Res<ProductionNavigation>,
     selected: Res<Selection>,
-    mut last_context: Local<Option<(ObservationContext, Option<CountyGeoid>, usize)>>,
+    mut last_context: Local<Option<(ObservationContext, Listed, usize)>>,
 ) {
     let context = observation.state.context();
-    let county = selected.county();
+    let place = (selected.county(), selected.region());
     if !observation.frame.is_changed()
         && last_context
             .as_ref()
             .is_some_and(|(previous, listed, page)| {
-                previous == &context && *listed == county && *page == navigation.cohort_page
+                previous == &context && *listed == place && *page == navigation.cohort_page
             })
     {
         return;
     }
-    *last_context = Some((context.clone(), county, navigation.cohort_page));
+    *last_context = Some((context.clone(), place, navigation.cohort_page));
     let snapshot = observation
         .frame
         .for_session(&observation.state)
@@ -1888,16 +1888,25 @@ pub(crate) struct ReadingSources<'w> {
 pub(crate) struct BriefScope {
     context: ObservationContext,
     site: Option<String>,
-    county: Option<CountyGeoid>,
+    listed: Listed,
     county_open: bool,
 }
 
-/// What the panel says of the county that is open while no workplace is picked.
-fn county_brief(atlas: Option<&CountyAtlas>, county: Option<CountyGeoid>) -> String {
-    let place = county.map_or_else(
-        || "No county".to_owned(),
-        |county| selection::name(atlas, county),
-    );
+/// The county the player stands in, or the region abroad they picked: whose workplaces are listed.
+pub(super) type Listed = (Option<CountyGeoid>, Option<ForeignCounterpart>);
+
+/// The name of the place whose workplaces are listed.
+pub(super) fn listed_name(atlas: Option<&CountyAtlas>, listed: Listed) -> String {
+    match listed {
+        (Some(county), _) => selection::name(atlas, county),
+        (None, Some(region)) => money_map::region_name(region).to_owned(),
+        (None, None) => "No county".to_owned(),
+    }
+}
+
+/// What the panel says of the county or the region abroad that is open while no workplace is picked.
+fn county_brief(atlas: Option<&CountyAtlas>, listed: Listed) -> String {
+    let place = listed_name(atlas, listed);
     format!("{place}\nChoose a workplace to follow its goods, its freight and its workers.")
 }
 
@@ -1923,7 +1932,7 @@ pub(crate) fn paint_readings(
             previous.context != context
                 || previous.site.as_deref() != selected.site()
                 || previous.county_open != navigation.county_open
-                || previous.county != selected.county()
+                || previous.listed != (selected.county(), selected.region())
         });
     let readings = position.shows_readings();
     if navigation.is_changed()
@@ -1940,7 +1949,7 @@ pub(crate) fn paint_readings(
                 context: context.clone(),
                 site: selected.site().map(str::to_owned),
                 county_open: navigation.county_open,
-                county: selected.county(),
+                listed: (selected.county(), selected.region()),
             });
         }
         for mut target in &mut reading_targets {
@@ -2002,7 +2011,7 @@ pub(crate) fn paint_readings(
                     }
                     reading
                 },
-                (Some(_), None, true) if navigation.county_open => county_brief(atlas.as_deref(), selected.county()),
+                (Some(_), None, true) if navigation.county_open => county_brief(atlas.as_deref(), (selected.county(), selected.region())),
                 (Some(snapshot), None, true) => production_brief::describe_overview(snapshot),
                 (None, _, true) => "No production relationships are disclosed at this period and perspective. Open World to explore the information available to you.".into(),
                 _ => String::new(),
@@ -2067,15 +2076,17 @@ impl Plugin for ProductionPlugin {
                 )
                     .chain()
                     .in_set(ObserverSet::Paint),
-            );
+            )
+            .add_systems(Update, begin::begin.in_set(ObserverSet::Paint));
     }
 }
 
 use navigation::ProductionControlAvailability;
 
-use super::readings;
+use super::{begin, readings};
 use crate::observer::Perspective;
 use crate::observer_layout::ObserverRegion;
+use crate::observer_map3d::money_map;
 use crate::observer_ui::ObserverFontRole;
 use crate::production_brief;
 use crate::production_freight;
@@ -2084,6 +2095,7 @@ use crate::selection::{self, Selection};
 use crate::ui;
 use crate::ui::{Block, Interaction, Stand};
 use babylon_interface::theme::ColorToken;
+use babylon_kernel::economic_location::ForeignCounterpart;
 use babylon_kernel::geography::CountyGeoid;
 use babylon_persistence::identity::CampaignId;
 use bevy::ui::UiSystems;

@@ -23,6 +23,7 @@ use super::wells::{self, StandingModel, WellsAssets};
 use crate::class_graph::read::ClassGraphReading;
 use crate::class_layout::LayoutPositions;
 use crate::glance::named::Names;
+use crate::glance::Whose;
 use crate::navigation::{ClassesPlate, Navigation};
 use crate::observer::ObserverSession;
 use crate::observer_theme as theme;
@@ -175,7 +176,8 @@ fn focus(board: &Board, selection: &Selection, asked: Asked, roll: &[OnTheRoll])
             seen.hubs
                 .extend(hubs.filter(|(_, hub)| picked(hub)).map(|(index, _)| index));
         }
-        None => {}
+        // The plate is of one county, and a region abroad is on no part of it.
+        Some(Thing::Region(_)) | None => {}
     }
     seen.looking = !seen.groups.is_empty() || !seen.hubs.is_empty();
     seen
@@ -649,6 +651,7 @@ pub(super) fn press(
     position: Navigation,
     pointer: Pointer,
     (picture, reading): (Res<Picture>, Res<ClassGraphReading>),
+    whose: Whose,
     mut selection: ResMut<Selection>,
 ) {
     if !position.world_takes_input() || position.classes_plate() != Some(ClassesPlate::Standing) {
@@ -667,7 +670,7 @@ pub(super) fn press(
         .iter()
         .filter_map(|hub| Some((Picture::names_of(hub, county)?, hub.at, hub.radius)));
     if let Some(names) = pointer.pressed(groups.chain(things)) {
-        names.pick(&mut selection);
+        names.pick(&mut selection, &whose);
     }
 }
 

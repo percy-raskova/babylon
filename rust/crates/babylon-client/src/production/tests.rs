@@ -1,4 +1,5 @@
 use super::accounting::AccountsView;
+use super::begin::{self, Begin};
 use super::view;
 use super::view::{
     ProductionBrief, ProductionButton, ProductionCamera, ProductionCommand,
@@ -34,6 +35,8 @@ use crate::production_layout;
 use crate::production_layout::ProductionLayout;
 use crate::selection;
 use crate::selection::{Selection, Thing};
+use babylon_interface::theme::{InterfaceFonts, Theme};
+use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
 use babylon_material_circuit::FinalDemandPrincipalId;
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::observer_reader::{ObserverEconomySnapshot, ObserverVisibility};
@@ -1825,6 +1828,60 @@ fn the_map_and_production_open_a_county_and_keep_a_picked_group() {
     );
 }
 
+/// A region abroad has its workplaces listed as a county has, and it stays picked until one of them is.
+#[test]
+fn production_lists_the_workplaces_of_a_picked_region() {
+    let mut app = production_panel_app();
+    app.add_systems(
+        Update,
+        view::paint_readings.after(NavigationSet::AfterInstall),
+    );
+    let india = ForeignCounterpart::India;
+    let mut frame = app.world_mut().resource_mut::<ObserverFrame>();
+    let snapshot = frame.0.as_mut().expect("the turn on screen");
+    let production = snapshot.production.as_mut().expect("its workplaces");
+    production.sites[0].location = EconomicLocation::Foreign(india);
+    let there = production.sites[0].id.clone();
+    let mut selection = app.world_mut().resource_mut::<Selection>();
+    selection.pick_region(india);
+    send_command(&mut app, ProductionCommand::Open);
+    assert!(app.world().resource::<ProductionNavigation>().county_open);
+    let selection = app.world().resource::<Selection>();
+    assert_eq!(selection.region(), Some(india));
+    let frame = app.world().resource::<ObserverFrame>();
+    let production = frame.0.as_ref().and_then(|frame| frame.production.as_ref());
+    let listed = navigation::cohorts_of(selection, production.expect("its workplaces"));
+    assert_eq!(listed.map(|site| &site.id).collect::<Vec<_>>(), [&there]);
+    let brief = panel_text::<ProductionBrief>(&mut app);
+    assert!(brief.starts_with("India\nChoose a workplace"), "{brief}");
+}
+
+/// The field of Work is dark until a workplace is chosen, so it says what to do there, and whose workplaces they are.
+#[test]
+fn the_dark_field_of_work_says_to_choose_a_workplace() {
+    let mut app = production_panel_app();
+    app.insert_resource(Theme::play())
+        .init_resource::<InterfaceFonts>()
+        .insert_resource(ObserverViewport(Some(Rect::new(0.0, 0.0, 1000.0, 800.0))))
+        .add_systems(Update, begin::begin.after(NavigationSet::AfterInstall));
+    let said = |app: &mut App| {
+        app.update();
+        let world = app.world_mut();
+        let mut words = world.query_filtered::<Entity, With<Begin>>();
+        let fields: Vec<_> = words.iter(world).collect();
+        fields.len()
+    };
+    app.world_mut()
+        .resource_mut::<Selection>()
+        .pick_region(ForeignCounterpart::India);
+    send_command(&mut app, ProductionCommand::Open);
+    assert_eq!((said(&mut app), said(&mut app)), (1, 1));
+    let context = app.world().resource::<ObserverSession>().context();
+    let site_id = "b".to_owned();
+    send_command(&mut app, ProductionCommand::Select { site_id, context });
+    assert_eq!(said(&mut app), 0);
+}
+
 #[test]
 fn county_selection_keeps_readings_closed_until_a_cohort_is_chosen() {
     let mut app = production_panel_app();
@@ -3501,6 +3558,7 @@ fn production_subject_replaces_only_governed_national_name_tokens() {
     let mut operating_site = site("a", &[]);
     operating_site.function = "capital_goods".into();
     for (authored, expected) in [
+        ("india: Capital goods", "India: Capital goods"),
         (
             "representative capital_goods — Wayne/AboveCellReserveRate",
             "representative Capital goods — Wayne · above the cell reserve rate",

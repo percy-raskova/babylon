@@ -26,6 +26,7 @@ fn spawn_boards(body: &mut ChildSpawnerCommands) {
     crate::organizer::strike_cards::spawn(body);
     crate::organizer::organize_cards::spawn(body);
     crate::organizer::abroad_cards::spawn(body);
+    crate::organizer::region_names::spawn(body);
     crate::organizer::prisons::spawn(body);
     crate::organizer::tenant_cards::spawn(body);
     crate::organizer::land_cards::spawn(body);

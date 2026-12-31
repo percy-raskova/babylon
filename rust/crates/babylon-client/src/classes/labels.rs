@@ -366,7 +366,7 @@ fn spawn_note(
 
 /// The words that stand in place of what the plate would show, on a dark plate of their own: the
 /// sheet behind them is as pale as they are.
-pub(super) fn stand_in(
+pub(crate) fn stand_in(
     commands: &mut Commands,
     root: Entity,
     theme: Theme,

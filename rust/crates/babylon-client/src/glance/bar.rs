@@ -181,6 +181,10 @@ impl Readings<'_> {
                 .organizer
                 .as_deref()
                 .and_then(|client| OurCounty::of(client, session)),
+            abroad: self
+                .organizer
+                .as_deref()
+                .and_then(|client| client.abroad_at(session.viewed_tick)),
         })
     }
 
@@ -251,9 +255,12 @@ struct Ways<'w> {
 }
 
 impl Ways<'_> {
-    /// Goes to the map, close enough to see what is picked.
+    /// Goes to the map, close enough to see what is picked. A region abroad stands beside the whole country.
     fn go_to_the_map(&mut self, selection: &Selection) {
         self.production.write(ProductionCommand::Map);
+        if selection.region().is_some() {
+            self.navigate.write(Navigate::CloseState);
+        }
         let state = selection
             .county()
             .and_then(|county| UsState::of_county(county.as_str()));
@@ -262,11 +269,13 @@ impl Ways<'_> {
         }
     }
 
-    /// Goes to Money, close to the county the player stands in.
+    /// Goes to Money, close to the county the player stands in, or at the region they picked.
     fn go_to_the_money(&mut self, selection: &Selection) {
         self.money.write(CirculationCommand::Open);
         if let Some(county) = selection.county() {
             self.money.write(CirculationCommand::Show(county));
+        } else if let Some(region) = selection.region() {
+            self.money.write(CirculationCommand::ShowAbroad(region));
         }
     }
 
@@ -300,7 +309,7 @@ fn go(event: On<Activate>, parts: Query<&Goes>, readings: Readings, mut ways: Wa
     }
     match stop {
         Stop::Market => {
-            let line = readings.sources().and_then(Sources::line);
+            let line = readings.sources().and_then(Sources::listed);
             ways.market.write(MarketCommand::Open(line));
         }
         Stop::Map => ways.go_to_the_map(&readings.selection),
@@ -332,6 +341,7 @@ fn let_go(_: On<Activate>, position: Navigation, mut selection: ResMut<Selection
 
 #[cfg(test)]
 mod tests {
+    use babylon_kernel::economic_location::ForeignCounterpart;
     use babylon_persistence::money_journal::ShareLineKind;
     use bevy::ui_widgets::Button;
 
@@ -471,6 +481,47 @@ mod tests {
             sent::<ProductionCommand>(&app).last(),
             Some(ProductionCommand::Open)
         ));
+    }
+
+    #[test]
+    fn a_picked_region_is_followed_to_every_screen() {
+        let mut app = app_at(Place::MAP);
+        let state = UsState::of_county("26099").expect("Michigan");
+        app.world_mut().write_message(Navigate::OpenState(state));
+        app.update();
+        app.world_mut()
+            .resource_mut::<Selection>()
+            .pick_region(ForeignCounterpart::Canada);
+        press(&mut app, Some(Stop::Map));
+        let level = navigation::position(&app).map_level();
+        assert_eq!(level, Some(MapLevel::Country), "it is in no state");
+        let entity = row(&mut app, Some(Stop::Money));
+        app.world_mut().trigger(Activate { entity });
+        assert_eq!(
+            sent::<CirculationCommand>(&app),
+            [
+                CirculationCommand::Open,
+                CirculationCommand::ShowAbroad(ForeignCounterpart::Canada)
+            ]
+        );
+        let entity = row(&mut app, Some(Stop::Market));
+        app.world_mut().trigger(Activate { entity });
+        let plants = ShareLineKind::PlantsAbroad(ForeignCounterpart::Canada);
+        let opened = |app: &App| match sent::<MarketCommand>(app).last() {
+            Some(MarketCommand::Open(line)) => *line,
+            _ => panic!("the market was asked for"),
+        };
+        assert_eq!(opened(&app), Some(plants));
+        app.update();
+        assert_eq!(says(&mut app, None), "Canada", "it stays picked there");
+        // Nobody here holds plants in India, so no page tells of them.
+        app.world_mut()
+            .resource_mut::<Selection>()
+            .pick_region(ForeignCounterpart::India);
+        app.update();
+        let entity = row(&mut app, Some(Stop::Market));
+        app.world_mut().trigger(Activate { entity });
+        assert_eq!(opened(&app), None);
     }
 
     #[test]

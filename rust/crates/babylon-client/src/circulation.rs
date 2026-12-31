@@ -27,4 +27,5 @@ pub(crate) use plugin::{CirculationCommand, OPEN_LABEL};
 /// Test support: the payments of a small country.
 #[cfg(test)]
 pub(crate) use reading::support;
+pub(crate) use reading::WithRegion;
 pub(crate) use scene::Near;

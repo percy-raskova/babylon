@@ -37,6 +37,8 @@ const RIVALS: [ForeignCounterpart; 2] = [ForeignCounterpart::China, ForeignCount
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Sight {
     pub(super) name: String,
+    /// The region it is of. The country itself and the third world as a whole are none.
+    pub(super) region: Option<EconomicLocation>,
     /// The hours its people gave for their wages, on the clock and at home.
     pub(super) given: u64,
     /// The hours their pay brings back, nobody counted for more than they gave (ADR425 C4).
@@ -51,6 +53,7 @@ impl Sight {
     fn of(row: &RegionAbroad) -> Self {
         Self {
             name: abroad::title(row),
+            region: Some(row.region),
             given: row.standing.hours_given,
             back: row.standing.hours_back,
             beyond: row.standing.hours_beyond,
@@ -206,6 +209,7 @@ fn third_world(page: &AbroadPage) -> Option<Sight> {
         .filter(|row| row.loss.is_none() && row.standing.holder == RegionHolder::RulersOnACut);
     let mut sum = Sight {
         name: "The third world".into(),
+        region: None,
         given: 0,
         back: 0,
         beyond: 0,
@@ -248,6 +252,7 @@ impl Head {
     pub(super) fn of(page: &AbroadPage) -> Option<Self> {
         let here = Sight {
             name: "The United States".into(),
+            region: None,
             given: page.wage_work.given,
             back: page
                 .wage_work

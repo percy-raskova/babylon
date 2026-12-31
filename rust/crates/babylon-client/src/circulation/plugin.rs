@@ -1,10 +1,12 @@
 //! The entry to the money and the work: its key, its button, and what a press on the map opens.
 
+use babylon_kernel::economic_location::ForeignCounterpart;
 use babylon_kernel::geography::CountyGeoid;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
 use super::names::{self, Pressable};
+use super::picture::Opens;
 use super::read::{self, Current};
 use super::scene::{self, Near};
 use crate::navigation::{Navigate, Navigation, NavigationSet, Reach, Workspace};
@@ -29,6 +31,17 @@ pub(crate) enum CirculationCommand {
     Turn,
     /// Stand in this county, and open the place that keeps its books.
     Show(CountyGeoid),
+    /// Pick this region abroad, on the maps of the whole country.
+    ShowAbroad(ForeignCounterpart),
+}
+
+impl From<Opens> for CirculationCommand {
+    fn from(opens: Opens) -> Self {
+        match opens {
+            Opens::Place(county) => Self::Show(county),
+            Opens::Region(region) => Self::ShowAbroad(region),
+        }
+    }
 }
 
 /// Registers the money and the work of the country.
@@ -75,14 +88,14 @@ fn inputs(
     }
     if inside && mouse.just_pressed(MouseButton::Left) {
         let pointer = windows.single().ok().and_then(Window::cursor_position);
-        if let Some(county) = pointer.and_then(|pointer| pressable.at(pointer)) {
-            commands.write(CirculationCommand::Show(county));
+        if let Some(opens) = pointer.and_then(|pointer| pressable.at(pointer)) {
+            commands.write(opens.into());
         }
     }
 }
 
 fn obey(
-    In(spot): In<Option<CountyGeoid>>,
+    In(spot): In<Option<Opens>>,
     (mut commands, mut shell): (
         MessageReader<CirculationCommand>,
         MessageReader<ObserverCommand>,
@@ -98,7 +111,7 @@ fn obey(
         .filter(|command| matches!(command, ObserverCommand::Circulation))
         .map(|_| CirculationCommand::Open)
         .collect::<Vec<_>>();
-    let pressed = spot.map(CirculationCommand::Show);
+    let pressed = spot.map(CirculationCommand::from);
     for command in commands.read().copied().chain(opened).chain(pressed) {
         if !position.world_takes_input() {
             continue;
@@ -109,9 +122,22 @@ fn obey(
                 intents.write(Navigate::ClosePopover);
             }
             CirculationCommand::Turn => {
-                if current.reading().is_some() {
+                if current.reading().is_none() {
+                    continue;
+                }
+                // Nothing of a region abroad stands closer, so the maps leave it for the place of the player.
+                if selected.region().is_some() {
+                    selected.let_go();
+                    near.set_if_neq(Near(true));
+                } else {
                     near.0 = !near.0;
                 }
+            }
+            CirculationCommand::ShowAbroad(region) => {
+                if selected.region() != Some(region) {
+                    selected.pick_region(region);
+                }
+                near.set_if_neq(Near(false));
             }
             CirculationCommand::Show(county) => {
                 let kept = current
@@ -201,6 +227,21 @@ mod tests {
         tell(&mut app, CirculationCommand::Turn);
         tell(&mut app, CirculationCommand::Turn);
         assert_eq!(view(&app), View::Place(reading::county("17031")));
+    }
+
+    #[test]
+    fn a_region_abroad_is_picked_on_the_whole_country_and_the_key_leaves_it() {
+        let canada = ForeignCounterpart::Canada;
+        let mut app = app_at(At::in_game_at(Place::CIRCULATION));
+        app.update();
+        app.insert_resource(Current::of(Ok(reading::reading())));
+        tell(&mut app, CirculationCommand::Show(reading::county("17031")));
+        tell(&mut app, Opens::Region(canada).into());
+        let picked = |app: &App| app.world().resource::<Selection>().region();
+        assert_eq!((view(&app), picked(&app)), (View::Country, Some(canada)));
+        tell(&mut app, CirculationCommand::Turn);
+        assert_eq!(picked(&app), None);
+        assert_eq!(view(&app), View::Place(reading::county("26163")));
     }
 
     #[test]

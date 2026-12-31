@@ -1,6 +1,7 @@
 //! The world abroad (ADR392): the news of a region that breaks away, the reading of every region, and the board
 //! that opens it.
 use super::super::{tests, ActionButton, OrganizerAction};
+use crate::glance::named::Names;
 use crate::navigation::support;
 use crate::observer::ObserverSession;
 use crate::organizer::abroad::Hold;
@@ -232,12 +233,34 @@ fn the_board_opens_the_reading_where_the_world_counts_the_regions() {
         "a movement's strength is told in the full view alone"
     );
     assert_eq!(shown.cards[1].hold, Hold::Shut, "no movement of its own");
-    assert_eq!(
-        shown.others,
-        "Held by their own owners, so none of them breaks away: Canada."
-    );
+    let held_by_owners: Vec<_> = shown.others.iter().map(|row| row.name.as_str()).collect();
+    assert_eq!(held_by_owners, ["Canada"]);
     for told in shown.cards.iter().flat_map(|card| &card.figures) {
         assert!(!told.contains("police"), "{told}");
+    }
+}
+
+#[test]
+fn every_region_on_the_page_can_be_picked_whoever_holds_it() {
+    let mut app = fixture(Some(page(
+        3,
+        vec![
+            owned(region(ForeignCounterpart::Canada, 250_000, None)),
+            region(ForeignCounterpart::Mexico, 230_000, None),
+            region(ForeignCounterpart::India, 0, Some((3, 260_000))),
+        ],
+    )));
+    app.world_mut().write_message(ABROAD);
+    app.update();
+    app.update();
+    let world = app.world_mut();
+    let names: Vec<Names> = world.query::<&Names>().iter(world).cloned().collect();
+    for region in [
+        ForeignCounterpart::Canada,
+        ForeignCounterpart::Mexico,
+        ForeignCounterpart::India,
+    ] {
+        assert!(names.contains(&Names::region(region)), "{region:?}");
     }
 }
 

@@ -33,13 +33,20 @@ pub(super) enum Asked {
 }
 
 impl Asked {
-    /// The picked plant, else the company the player follows; `None` where neither is picked.
+    /// The picked plant, else the plants of owners here in the picked region, else the company the player follows;
+    /// `None` where none is picked.
     fn of(selection: &Selection) -> Option<Self> {
         match selection.site() {
             Some(site) => cli::identity_bytes(site).map(Self::Plant),
-            None => selection.company().map(Self::Company),
+            None => followed(selection).map(Self::Company),
         }
     }
+}
+
+/// What the market has of a picked region: the plants there that owners here hold. Else the company the player follows.
+fn followed(selection: &Selection) -> Option<ShareLineKind> {
+    let abroad = selection.region().map(ShareLineKind::PlantsAbroad);
+    abroad.or_else(|| selection.company())
 }
 
 /// A company, its plants and its owners by the place where they live.
@@ -114,8 +121,8 @@ impl Owner {
     }
 }
 
-/// The company of what is picked, as far as the view on screen may know it: whose the picked workplace is, or the
-/// company the player follows where no workplace is picked. A followed company is never told as a workplace's owner.
+/// The company of what is picked, as far as the view on screen may know it: whose the picked workplace is, the plants of
+/// owners here in the picked region, or the company the player follows where neither is picked. A followed company is never told as a workplace's owner.
 pub(crate) fn line(
     owner: &Owner,
     ours: Option<OurCounty>,
@@ -124,7 +131,7 @@ pub(crate) fn line(
     let read = owner.company().map(|company| company.line);
     match selection.site() {
         Some(site) => read.or_else(|| ours?.company_of(site)),
-        None => read.or_else(|| selection.company()),
+        None => followed(selection).or(read),
     }
 }
 
@@ -151,10 +158,15 @@ impl Whose<'_> {
     }
 
     /// Follows `company`. A picked workplace that the company doesn't hold is let go, so that one thing is picked and
-    /// not two.
+    /// not two. The plants abroad of a region are what the market has of it, so the region is picked with them.
     pub(crate) fn follow(&self, selection: &mut ResMut<Selection>, company: ShareLineKind) {
         if self.line(selection) != Some(company) {
             selection.let_go();
+        }
+        if let ShareLineKind::PlantsAbroad(region) = company {
+            if selection.region() != Some(region) {
+                selection.pick_region(region);
+            }
         }
         if selection.company() != Some(company) {
             selection.pick_company(Some(company));
@@ -249,6 +261,9 @@ pub(super) fn install(app: &mut App) {
 
 #[cfg(test)]
 mod tests {
+    use babylon_kernel::economic_location::ForeignCounterpart;
+    use bevy::ecs::system::RunSystemOnce;
+
     use super::*;
 
     #[test]
@@ -260,6 +275,32 @@ mod tests {
         assert_eq!(Asked::of(&selection), Some(Asked::Company(company)));
         selection.pick_here(&"07".repeat(32));
         assert_eq!(Asked::of(&selection), Some(Asked::Plant([7; 32])));
+    }
+
+    /// What the market has of a region is one thing with it, so a press on either picks both.
+    #[test]
+    fn a_region_goes_with_the_plants_there_that_owners_here_hold() {
+        let plants = ShareLineKind::PlantsAbroad(ForeignCounterpart::India);
+        let bread = ShareLineKind::Company([3; 32]);
+        let mut selection = Selection::default();
+        selection.pick_company(Some(bread));
+        selection.pick_region(ForeignCounterpart::India);
+        assert_eq!(Asked::of(&selection), Some(Asked::Company(plants)));
+        assert_eq!(line(&Owner::default(), None, &selection), Some(plants));
+        let mut app = App::new();
+        app.init_resource::<Selection>();
+        let mut follow = |company| {
+            app.world_mut()
+                .run_system_once(move |whose: Whose, mut selection: ResMut<Selection>| {
+                    whose.follow(&mut selection, company);
+                })
+                .expect("the press is taken");
+            let selection = app.world().resource::<Selection>();
+            (selection.region(), selection.company())
+        };
+        let india = Some(ForeignCounterpart::India);
+        assert_eq!(follow(plants), (india, Some(plants)));
+        assert_eq!(follow(bread), (None, Some(bread)), "one thing and not two");
     }
 
     #[test]

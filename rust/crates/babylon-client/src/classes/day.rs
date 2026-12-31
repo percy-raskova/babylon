@@ -120,13 +120,7 @@ impl Sheet {
         let buys = |world| {
             let mut rows = self.worlds.iter();
             let row = rows.find(|row| row.whose == Whose::World(world))?;
-            let (back, given) = (row.buys_back?, row.day.worked());
-            let minutes = (u128::from(back) * 60).checked_div(u128::from(given))?;
-            Some(if minutes < 60 {
-                format!("{minutes} minutes")
-            } else {
-                format!("{} h {} min", minutes / 60, minutes % 60)
-            })
+            an_hour_buys(row.day.worked(), row.buys_back?)
         };
         Some(format!(
             "An hour of work in the first world is paid what buys {} of the world's work. In the third world it buys {}.",
@@ -194,6 +188,16 @@ pub(super) const fn began_unpaid(kind: HouseholdBudgetKey) -> bool {
 )]
 pub(crate) fn hundredths(hours: u64, adults: u64, widest: u64) -> f32 {
     (hours as f32 / adults.max(1) as f32 / widest as f32 * 100.0).min(100.0)
+}
+
+/// What an hour's work of people who worked `given` hours buys of the world's work, where all their pay buys `back`.
+pub(crate) fn an_hour_buys(given: u64, back: u64) -> Option<String> {
+    let minutes = (u128::from(back) * 60).checked_div(u128::from(given))?;
+    Some(if minutes < 60 {
+        format!("{minutes} minutes")
+    } else {
+        format!("{} h {} min", minutes / 60, minutes % 60)
+    })
 }
 
 /// A sum of these people's hours for each adult, rounded half up.

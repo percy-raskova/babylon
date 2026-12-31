@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 use babylon_interface::theme::{ColorToken, ThemedBackground};
+use babylon_kernel::economic_location::ForeignCounterpart;
 use babylon_persistence::observer_reader::ObserverEconomySnapshot;
 use bevy::ecs::system::SystemParam;
 use bevy::input_focus::tab_navigation::TabGroup;
@@ -35,6 +36,7 @@ use crate::observer_focus::{
     ObserverKeyboardClaim,
 };
 use crate::observer_layout::{HistoryDrawerState, ObserverLayout, ObserverRegion};
+use crate::observer_map3d::money_map;
 use crate::observer_opening::ProductionRoot;
 use crate::observer_progress::OperationProgress;
 use crate::observer_theme as theme;
@@ -2005,7 +2007,15 @@ pub fn format_lens_reading(reading: CountyLensReading, unit: &str) -> String {
     }
 }
 
-fn county_circuit_intro(snapshot: &ProductionSnapshot, county: Option<&str>) -> String {
+/// What leads the list of workplaces of the county, or of the region abroad that is picked.
+fn county_circuit_intro(
+    snapshot: &ProductionSnapshot,
+    county: Option<&str>,
+    region: Option<ForeignCounterpart>,
+) -> String {
+    if region.is_some() {
+        return "Choose a workplace to follow its goods, its freight and its workers.".into();
+    }
     let Some(county) = county else {
         return "Select a county to follow its work and dependencies.".into();
     };
@@ -2248,7 +2258,11 @@ fn repaint(
                 MapLens::Workforce(_) | MapLens::Qcew(_) | MapLens::Soil => format!("0..{} {}", lens.maximum().map_or_else(|| "-".into(), grouped), lens.unit),
                 MapLens::Material {..} => lens.good_label.as_ref().map_or_else(|| "Material unavailable".into(), |good|format!("{good} ({})", lens.unit)),
             },
-            ObserverText::County => county.as_ref().map_or_else(|| "Select a county".into(), |county| county.name.to_owned()),
+            ObserverText::County => match (county.as_ref(), selected.region()) {
+                (Some(county), _) => county.name.to_owned(),
+                (None, Some(region)) => money_map::region_name(region).to_owned(),
+                (None, None) => "Select a county".into(),
+            },
             ObserverText::Measures if matches!(ui.lens, MapLens::Money) => "Inspect settled payments or recorded labor transfers for the viewed period.".into(),
             ObserverText::Measures if matches!(ui.lens, MapLens::Readiness) => "Agitation readiness is read by H3 cell, not by county. Point at a hexagon or click it; the map legend reads it.".into(),
             ObserverText::Measures if matches!(ui.lens, MapLens::Relationships) => "Choose an economic lens to inspect exact county readings.".into(),
@@ -2274,7 +2288,7 @@ fn repaint(
                     let missing = "We have no reading of what is made and traded here.";
                     if position.perspective() == Perspective::PlayerKnowledge { format!("{missing} {}", crate::observer_controls::FULL_VIEW_KEY) } else { missing.into() }
                 }, |production|
-                    county_circuit_intro(production, county.as_ref().map(|county| county.fips))),
+                    county_circuit_intro(production, county.as_ref().map(|county| county.fips), selected.region())),
         };
         text.set_if_neq(Text::new(value));
     }

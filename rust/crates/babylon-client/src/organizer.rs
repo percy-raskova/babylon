@@ -86,6 +86,7 @@ mod owners;
 mod pay_cuts;
 pub(crate) mod processing_feedback;
 mod reading_entry;
+mod region_names;
 pub(crate) mod resource_hud;
 mod rule_boxes;
 mod sheets;

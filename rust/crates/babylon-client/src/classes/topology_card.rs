@@ -215,7 +215,7 @@ impl Sources<'_> {
                 cli::identity_bytes(id).map(|site| self.workplace(SiteId::from_bytes(site)))
             }
             Some(Thing::Organization) => Some(self.organization()),
-            None => None,
+            Some(Thing::Region(_)) | None => None,
         };
         picked.unwrap_or_else(|| self.key())
     }

@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 
 use babylon_interface::theme::CardPrints;
-use babylon_kernel::economic_location::EconomicLocation;
+use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
 use babylon_kernel::geography::CountyGeoid;
 use babylon_persistence::observer_reader::CountyBooks;
 use bevy::asset::RenderAssetUsages;
@@ -19,7 +19,7 @@ use bevy::window::PrimaryWindow;
 use super::close;
 use super::ink::{self, Inks};
 use super::land::{self, Ground, Outline};
-use super::picture::{self, Name, Picture, Ribbon};
+use super::picture::{self, Name, Opens, Picture, Ribbon};
 use super::read::Current;
 use super::reading::Reading;
 use super::rivers::{self, Network};
@@ -68,14 +68,19 @@ impl Showing<'_> {
     pub(super) fn view(&self) -> View {
         View::of(*self.near, &self.selected, &self.current)
     }
+
+    fn picked_region(&self) -> Option<ForeignCounterpart> {
+        self.selected.region()
+    }
 }
 
 impl View {
-    /// Without a reading no one knows which counties a place holds, so the country shows bare.
+    /// Without a reading no one knows which counties a place holds, so the country shows bare. A region abroad stands
+    /// beside the country, so the whole country shows with it.
     pub(super) fn of(near: Near, selected: &Selection, current: &Current) -> Self {
         current
             .reading()
-            .filter(|_| near.0)
+            .filter(|_| near.0 && selected.region().is_none())
             .and_then(|reading| reading.books.place_of(selected.place()))
             .map_or(Self::Country, Self::Place)
     }
@@ -120,11 +125,11 @@ struct Ways {
     network: Network,
 }
 
-/// The names of the picture, and where a press opens a place.
+/// The names of the picture, and where a press opens something.
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub(super) struct PictureNames {
     pub(super) names: Vec<Name>,
-    spots: Vec<(CountyGeoid, Vec3)>,
+    spots: Vec<(Opens, Vec3)>,
 }
 
 #[derive(Resource)]
@@ -448,7 +453,8 @@ fn paint(
         (None, _) => Picture::default(),
         (Some(reading), View::Country) => {
             let rivers = ways.network.rivers(reading);
-            picture::country(&ways.network, &rivers, reading, |county| {
+            let picked = showing.picked_region();
+            picture::country(&ways.network, &rivers, reading, picked, |county| {
                 short_name(&atlas, county)
             })
         }
@@ -459,7 +465,9 @@ fn paint(
             }
             close::place(county, reading, |end| match end {
                 EconomicLocation::County(county) => short_name(&atlas, county.geoid()),
-                _ => rail::location(Some(&end.to_string()), &atlas),
+                // It stands inside a sentence: "most from the rest of Europe".
+                EconomicLocation::Foreign(region) => rail::region_in_words(region),
+                EconomicLocation::Dependency(_) => rail::location(Some(&end.to_string()), &atlas),
             })
         }
     };
@@ -607,7 +615,7 @@ pub(super) struct CirculationPose;
 /// How near the pointer must be to a place to open it, in window pixels.
 const REACH: f32 = 18.0;
 
-/// The place whose pool or post the pointer presses on the map of the country.
+/// The place whose pool or post the pointer presses on the map of the country, or the region whose ring it does.
 pub(super) fn pressed(
     position: Navigation,
     names: Res<PictureNames>,
@@ -615,7 +623,7 @@ pub(super) fn pressed(
     viewport: Res<ObserverViewport>,
     mouse: Res<ButtonInput<MouseButton>>,
     cameras: Query<(&Camera, &Transform), With<CirculationCamera>>,
-) -> Option<CountyGeoid> {
+) -> Option<Opens> {
     if !mouse.just_pressed(MouseButton::Left)
         || position.workspace() != Some(Workspace::Circulation)
     {
@@ -628,12 +636,12 @@ pub(super) fn pressed(
     names
         .spots
         .iter()
-        .filter_map(|(county, at)| {
+        .filter_map(|(opens, at)| {
             let far = camera.world_to_viewport(&eye, *at).ok()?.distance(pointer);
-            (far <= REACH).then_some((*county, far))
+            (far <= REACH).then_some((*opens, far))
         })
         .min_by(|a, b| a.1.total_cmp(&b.1))
-        .map(|(county, _)| county)
+        .map(|(opens, _)| opens)
 }
 
 /// Registers the scene.
@@ -725,6 +733,13 @@ mod tests {
         assert_eq!(shown(true, &Current::default()), View::Country);
         assert_eq!(shown(false, &read), View::Country);
         assert_eq!(shown(true, &read), View::Place(reading::county("26163")));
+        let mut abroad = selected.clone();
+        abroad.pick_region(ForeignCounterpart::Canada);
+        assert_eq!(
+            View::of(Near(true), &abroad, &read),
+            View::Country,
+            "it stands beside the whole country"
+        );
     }
 
     #[test]

@@ -1,5 +1,6 @@
 //! The contradictions reading (ADR422): both sides of each, who leads and the gap, in the full view alone.
 use super::super::{tests, ActionButton, OrganizerAction};
+use crate::glance::named::Names;
 use crate::navigation::{support, GodMode, Perspective};
 use crate::observer::ObserverSession;
 use crate::organizer::{contradictions, OrganizerClient, OrganizerInspector};
@@ -232,6 +233,27 @@ fn the_board_opens_the_reading_where_the_full_view_holds_its_page() {
         support::position(&app).inspector(),
         OrganizerInspector::Contradictions
     );
+}
+
+#[test]
+fn the_regions_that_rulers_on_a_cut_hold_can_be_picked_over_the_reading() {
+    let mut app = fixture(Some(page()));
+    let held: Vec<Names> = abroad()
+        .regions
+        .iter()
+        .filter(|row| row.standing.holder == RegionHolder::RulersOnACut)
+        .filter_map(|row| match row.region {
+            EconomicLocation::Foreign(region) => Some(Names::region(region)),
+            _ => None,
+        })
+        .collect();
+    assert_ne!(held, []);
+    app.world_mut().write_message(CONTRADICTIONS);
+    app.update();
+    app.update();
+    let world = app.world_mut();
+    let names: Vec<Names> = world.query::<&Names>().iter(world).cloned().collect();
+    assert_eq!(names, held);
 }
 
 #[test]

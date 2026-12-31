@@ -45,14 +45,19 @@ impl ProductionNavigation {
                 .any(|site| selected.is_site(&site.id) && site.is_in_county(county.as_str()))
         });
         if !resume {
-            self.county_open = true;
-            reach.close_readings();
-            self.cohort_page = 0;
             if selected.site().is_some() {
                 selected.let_go();
             }
-            self.history.clear();
+            self.open_list(reach);
         }
+    }
+
+    /// Lists the workplaces of the county the player stands in, or of the region abroad they picked.
+    fn open_list(&mut self, reach: &mut Reach) {
+        self.county_open = true;
+        reach.close_readings();
+        self.cohort_page = 0;
+        self.history.clear();
     }
 
     fn open_resident_receipt(
@@ -163,16 +168,20 @@ fn page_exists(
     page < count.div_ceil(6).max(1)
 }
 
-/// The disclosed workplaces of the county the player stands in.
+/// The disclosed workplaces of the county the player stands in, or of the region abroad they picked.
 pub(super) fn cohorts_of<'a>(
     selected: &Selection,
     snapshot: &'a ProductionSnapshot,
 ) -> impl Iterator<Item = &'a ProductionSite> {
-    let county = selected.county();
+    let (county, region) = (selected.county(), selected.region());
     snapshot
         .sites
         .iter()
-        .filter(move |site| county.is_some_and(|county| site.is_in_county(county.as_str())))
+        .filter(move |site| match (county, region) {
+            (Some(county), _) => site.is_in_county(county.as_str()),
+            (None, Some(region)) => site.location == EconomicLocation::Foreign(region),
+            (None, None) => false,
+        })
 }
 
 /// Picks the workplace `id` where it stands. One that the observation doesn't hold leaves the
@@ -457,6 +466,8 @@ pub(crate) fn navigate(
                 scene.intents.write(Navigate::ClosePopover);
                 if let Some(county) = scene.selected.county() {
                     navigation.open_county(county, &mut scene.selected, snapshot, &mut reach);
+                } else if scene.selected.region().is_some() {
+                    navigation.open_list(&mut reach);
                 }
             }
             ProductionCommand::Map => {
@@ -511,7 +522,8 @@ pub(crate) fn navigate(
 }
 
 /// The county a workplace stands in. `None` for one abroad or in a territory.
-fn county_of(site: &ProductionSite) -> Option<CountyGeoid> {
+/// The county a workplace is in. One abroad is in none.
+pub(crate) fn county_of(site: &ProductionSite) -> Option<CountyGeoid> {
     match site.location {
         EconomicLocation::County(county) => Some(county.geoid()),
         _ => None,

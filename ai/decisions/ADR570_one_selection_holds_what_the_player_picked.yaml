@@ -88,7 +88,26 @@ ADR570_one_selection_holds_what_the_player_picked:
     makes the owner beside every other company of the trade, the trade and the
     whole market. Over many companies that is all of their profit over all of
     their hours.
+
+    S9. A REGION ABROAD IS A THING. A country or a group of countries abroad is
+    picked by its name on the Earth's sheet, on Money and on the three pages of
+    the organization that name them: the world abroad, the head of the empire and
+    the contradictions. It is in no county, so the player who picks it stands in
+    none, and standing in a county lets go of it. The sheet of the day then looks
+    at the Earth and Money at the whole country. The bar says what the region
+    sent here, what it paid owners here, who holds it, since when it is free, and
+    what an hour of its work buys. Both views know who holds a region, from the
+    organization's page about the world abroad or else from everybody's hours.
+    The market has the plants there that owners here hold (ADR560), which are the
+    region as the market sees it, so a press on either picks both. Another region
+    lets go of the plants in the first. Work lists the workplaces of the region.
+    The topology is of one county and has no part for a region. A region has one
+    name on every screen, and one inside a sentence.
   alternatives_rejected:
+    - >-
+      A region that stays picked like a company while the player goes from county
+      to county: the bar would have two things to tell in one cell, and each
+      number would need words for whose it is.
     - >-
       Messages from screen to screen when a pick changes: each new screen adds a
       message for each old one, and a screen that is closed misses it.

@@ -102,7 +102,7 @@ pub(crate) fn name(line: &ShareQuote) -> String {
     match line.kind {
         ShareLineKind::Company(_) => line.name.clone(),
         ShareLineKind::PlantsAbroad(region) => {
-            format!("US-owned plants, {}", rail::region_name(region))
+            format!("US-owned plants, {}", rail::region_in_words(region))
         }
     }
 }

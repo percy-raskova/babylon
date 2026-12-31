@@ -11,6 +11,7 @@ use babylon_material_circuit::{CompanyId, SiteId};
 use babylon_persistence::money_journal::{CompanyPlant, ShareLineKind, ShareQuote};
 use babylon_persistence::observer_reader::{ClassNode, Everybody, ObserverEconomySnapshot};
 use babylon_persistence::production_observation::{ProductionLaborCompensation, ProductionSite};
+use babylon_persistence::runtime_session::AbroadPage;
 
 use super::owner::{self, Known, Owner};
 use crate::atlas::CountyAtlas;
@@ -23,10 +24,11 @@ use crate::map_economy_lens::{self, MapLens, WorkforceMetric};
 use crate::market::words::{self, Moved};
 use crate::market::Current;
 use crate::navigation::{Perspective, Workspace};
+use crate::observer_map3d::money_map::rail;
 use crate::organizer::{KnownWorkplace, OurCounty};
 use crate::production;
 use crate::selection::{self, Selection, Thing};
-use crate::turn_money::TurnMoney;
+use crate::turn_money::{Money, TurnMoney};
 
 /// A screen that the bar goes to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -79,7 +81,7 @@ pub(super) struct Said {
 }
 
 impl Said {
-    fn number(words: impl Into<String>) -> Self {
+    pub(super) fn number(words: impl Into<String>) -> Self {
         Self {
             words: words.into(),
             ink: ColorToken::Ink,
@@ -87,7 +89,7 @@ impl Said {
     }
 
     /// Words in place of a number.
-    fn why(words: &str) -> Self {
+    pub(super) fn why(words: &str) -> Self {
         Self {
             words: words.to_owned(),
             ink: ColorToken::InkMuted,
@@ -95,9 +97,9 @@ impl Said {
     }
 }
 
-const NOT_KNOWN: &str = "not known to us";
+pub(super) const NOT_KNOWN: &str = "not known to us";
 /// The full view has it counted for every place but this one.
-const NOT_COUNTED: &str = "not counted here";
+pub(super) const NOT_COUNTED: &str = "not counted here";
 const READING: &str = "reading…";
 const NOT_READ: &str = "not read";
 
@@ -118,6 +120,8 @@ pub(super) struct Sources<'a> {
     pub(super) board: &'a Board,
     /// What the organization knows of its county's workplaces.
     pub(super) ours: Option<OurCounty<'a>>,
+    /// What the country gets from each region abroad in the turn on screen.
+    pub(super) abroad: Option<&'a AbroadPage>,
 }
 
 /// The county as an end of a payment.
@@ -131,18 +135,18 @@ fn by_sign(micros: i128, [up, down]: [&'static str; 2]) -> (&'static str, String
     (which, words::dollars(micros.saturating_abs()))
 }
 
-fn counted(count: usize, [one, many]: [&str; 2]) -> String {
+pub(super) fn counted(count: usize, [one, many]: [&str; 2]) -> String {
     let word = if count == 1 { one } else { many };
     let count = u128::try_from(count).unwrap_or(u128::MAX);
     format!("{} {word}", human_numbers::grouped(count))
 }
 
 impl<'a> Sources<'a> {
-    fn full(self) -> bool {
+    pub(super) fn full(self) -> bool {
         self.view == Perspective::FullObserver
     }
 
-    fn sites(self) -> Option<&'a [ProductionSite]> {
+    pub(super) fn sites(self) -> Option<&'a [ProductionSite]> {
         Some(self.snapshot?.production.as_ref()?.sites.as_slice())
     }
 
@@ -166,6 +170,12 @@ impl<'a> Sources<'a> {
     /// The company the bar tells of.
     pub(super) fn line(self) -> Option<ShareLineKind> {
         owner::line(self.owner, self.ours, self.selection)
+    }
+
+    /// The company whose page the market opens. A region where owners here hold no plants has none.
+    pub(super) fn listed(self) -> Option<ShareLineKind> {
+        self.line()
+            .filter(|_| self.selection.region().is_none() || self.quote().is_some())
     }
 
     /// What the market has of that company in the turn on screen.
@@ -192,7 +202,7 @@ impl<'a> Sources<'a> {
         }
     }
 
-    /// The name of the picked group, of the two whose tie is open, or of the organization.
+    /// The name of the picked group, of the two whose tie is open, of the organization or of a region.
     fn picked_on_the_picture(self) -> Option<Said> {
         let name = |home| {
             let group = self.board.groups.get(self.board.group(home)?)?;
@@ -201,6 +211,7 @@ impl<'a> Sources<'a> {
         let picked = match self.selection.thing()? {
             Thing::Site(_) => return None,
             Thing::Organization => "Your organization".to_owned(),
+            Thing::Region(region) => rail::region_name(*region).to_owned(),
             Thing::Group(home) => match (name(*home), self.selection.tied()) {
                 (Some(one), Some([_, other])) => {
                     let other = name(other).unwrap_or_else(|| "another group".to_owned());
@@ -239,6 +250,10 @@ impl<'a> Sources<'a> {
     }
 
     pub(super) fn at(self, stop: Stop) -> Said {
+        let region = self.selection.region();
+        if let Some(said) = region.and_then(|region| self.of_the_region(region, stop)) {
+            return said;
+        }
         match stop {
             Stop::Market => self.market_says(),
             Stop::Map => self.map_says(),
@@ -261,9 +276,10 @@ impl<'a> Sources<'a> {
         let (name, moved, price) = if let Some(quote) = self.quote() {
             let price = words::dollars(quote.price);
             // A picked company is named at the left. A workplace says here whose it is.
-            let name = match self.selection.site() {
-                Some(_) => words::short_name(quote),
-                None => "shares".to_owned(),
+            let name = match self.selection.thing() {
+                Some(Thing::Site(_)) => words::short_name(quote),
+                Some(Thing::Region(_)) => "US-owned plants".to_owned(),
+                _ => "shares".to_owned(),
             };
             (name, Moved::of(quote), price)
         } else if self.selection.site().is_some() {
@@ -271,6 +287,8 @@ impl<'a> Sources<'a> {
                 Known::Not => "owner not known to us",
                 _ => self.no_plants(),
             });
+        } else if self.selection.region().is_some() {
+            return Said::why("no US-owned plants");
         } else {
             let price = market.history.last().map_or(0, |close| close.index);
             let name = "Babylon 100".to_owned();
@@ -338,7 +356,7 @@ impl<'a> Sources<'a> {
     }
 
     /// Why the full view, which has everything, hasn't got this.
-    fn not_counted(self) -> Said {
+    pub(super) fn not_counted(self) -> Said {
         Said::why(match self.snapshot {
             None => READING,
             Some(_) => NOT_COUNTED,
@@ -493,11 +511,9 @@ impl<'a> Sources<'a> {
                 },
             );
         }
-        let Some(money) = self.money.money() else {
-            return Said::why(match self.money.result() {
-                Some(_) => NOT_READ,
-                None => READING,
-            });
+        let money = match self.payments() {
+            Ok(money) => money,
+            Err(why) => return why,
         };
         let Some(county) = self.selection.county() else {
             return money.flows.all().map_or_else(
@@ -519,6 +535,16 @@ impl<'a> Sources<'a> {
         Said::number(format!("{more} more {way}"))
     }
 
+    /// Who paid whom in the turn, or why it isn't told.
+    pub(super) fn payments(self) -> Result<&'a Money, Said> {
+        self.money.money().ok_or_else(|| {
+            Said::why(match self.money.result() {
+                Some(_) => NOT_READ,
+                None => READING,
+            })
+        })
+    }
+
     /// The hours of what is picked, or what two groups did to each other.
     fn hours_say(self) -> Option<Said> {
         let at_a_glance =
@@ -534,6 +560,8 @@ impl<'a> Sources<'a> {
                     format!("{} there", at_a_glance(there.hours?))
                 }))
             }
+            // Of a region the bar says who holds it.
+            Thing::Region(_) => None,
             Thing::Organization => {
                 let given = at_a_glance(self.board.totals.given);
                 Some(Said::number(format!("{given} given to you")))
@@ -554,27 +582,37 @@ impl<'a> Sources<'a> {
         }
     }
 
+    /// Everybody's hours of the turn, or why they aren't told.
+    pub(super) fn everybody(self) -> Result<&'a Everybody, Said> {
+        self.classes
+            .topology()
+            .map(Topology::everybody)
+            .ok_or_else(|| {
+                Said::why(match self.classes.refusal() {
+                    None => READING,
+                    Some(_) => NOT_READ,
+                })
+            })
+    }
+
     /// What people give the world's work in a turn, and what their pay buys back of it: the picked group, else the
     /// county, else the whole country. Of a picked workplace or company, what an hour of its work gets in dollars.
     fn day_says(self) -> Said {
-        let Some(topology) = self.classes.topology() else {
-            return Said::why(match self.classes.refusal() {
-                None => READING,
-                Some(_) => NOT_READ,
-            });
+        let everybody = match self.everybody() {
+            Ok(everybody) => everybody,
+            Err(why) => return why,
         };
-        let everybody = topology.everybody();
         if let Some(gets) = self.an_hour_gets(everybody) {
             return gets;
         }
-        let day = match (self.selection.group(), topology) {
-            (Some(home), Topology::Full(read)) => {
+        let day = match (self.selection.group(), self.classes.topology()) {
+            (Some(home), Some(Topology::Full(read))) => {
                 let mut groups = read.day.groups.iter();
                 groups
                     .find(|group| group.principal == home)
                     .map(|group| group.day)
             }
-            (Some(_), Topology::Known(_)) => return Said::why(NOT_KNOWN),
+            (Some(_), _) => return Said::why(NOT_KNOWN),
             (None, _) => match self.selection.county() {
                 Some(county) => everybody.counties.get(&county).copied(),
                 None => Everybody::sum(everybody.counties.values()).ok(),
@@ -647,7 +685,7 @@ impl<'a> Sources<'a> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
     use babylon_persistence::observer_reader::{
@@ -675,19 +713,20 @@ mod tests {
     const BREAD: ShareLineKind = ShareLineKind::Company([1; 32]);
 
     /// Everything the screens have read of a turn.
-    struct Turn {
-        selection: Selection,
+    pub(in super::super) struct Turn {
+        pub(in super::super) selection: Selection,
         view: Perspective,
-        snapshot: ObserverEconomySnapshot,
+        pub(in super::super) snapshot: ObserverEconomySnapshot,
         market: Current,
         owner: Owner,
-        money: TurnMoney,
+        pub(in super::super) money: TurnMoney,
         classes: ClassGraphReading,
         board: Board,
         /// The organization, and the people at each workplace of its county.
         ours: Option<(OrganizerView, Vec<PeopleThere>)>,
         /// Whose the workplaces are that the organization knows from the inside.
         companies: Vec<CompanyThere>,
+        pub(in super::super) abroad: Option<AbroadPage>,
     }
 
     fn class(relation: ClassRelation, given: u64, worth: u64, rent: u64) -> ClassNode {
@@ -758,7 +797,7 @@ mod tests {
     }
 
     impl Turn {
-        fn full() -> Self {
+        pub(in super::super) fn full() -> Self {
             let mut production = crate::production_freight::tests::fixture();
             production.sites[0].id = "07".repeat(32);
             production.sites[0].name = "Steel mill, Wayne County".to_owned();
@@ -784,11 +823,12 @@ mod tests {
                 board: Board::default(),
                 ours: None,
                 companies: Vec::new(),
+                abroad: None,
             }
         }
 
         /// The turn as the organization knows it.
-        fn known() -> Self {
+        pub(in super::super) fn known() -> Self {
             let mut turn = Self::full();
             turn.view = Perspective::PlayerKnowledge;
             turn.snapshot.production = None;
@@ -797,7 +837,7 @@ mod tests {
             turn
         }
 
-        fn sources(&self) -> Sources<'_> {
+        pub(in super::super) fn sources(&self) -> Sources<'_> {
             Sources {
                 selection: &self.selection,
                 atlas: None,
@@ -813,7 +853,20 @@ mod tests {
                     .ours
                     .as_ref()
                     .map(|(view, people)| OurCounty::over(view, people, &self.companies)),
+                abroad: self.abroad.as_ref(),
             }
+        }
+
+        /// The same turn, where everybody spent their hours as `topology` has them.
+        pub(in super::super) fn with_hours(mut self, topology: Topology) -> Self {
+            self.classes = ClassGraphReading::of(
+                key(),
+                Ok(CountyRead {
+                    graph: wayne(),
+                    topology: Some(topology),
+                }),
+            );
+            self
         }
 
         fn says(&self) -> [String; 6] {

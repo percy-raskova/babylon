@@ -13,7 +13,7 @@ pub(crate) mod day;
 mod day_sheet;
 mod drawn;
 mod homes;
-mod labels;
+pub(crate) mod labels;
 mod living;
 pub(crate) mod mapping;
 mod members_band;

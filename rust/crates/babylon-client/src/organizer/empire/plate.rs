@@ -16,9 +16,11 @@ use super::page;
 use super::places::{self, Eye, Eyes, Set, ENGRAVED, PLATE};
 use super::reading::{self, Loss};
 use super::{Head, Sight, Tooth, ToothKind};
+use crate::glance::named;
 use crate::navigation::Navigation;
 use crate::observer::ObserverSession;
 use crate::observer_io::ObserverSet;
+use crate::organizer::region_names;
 use crate::organizer::ui::{self, DetailControls};
 use crate::organizer::{OrganizerClient, OrganizerInspector};
 use crate::tooltip::{self, Composed, Span};
@@ -72,7 +74,33 @@ impl Press<'_> {
             });
     }
 
-    /// Words on a slip of the plate's own dark, so no line of the engraving runs through them.
+    /// The name of a country, which picks it.
+    fn name(self, plate: &mut ChildSpawnerCommands, room: Rect, side: Justify, sight: &Sight) {
+        let (style, ink) = (TypeStyle::BodySmStrong, ColorToken::Ink);
+        plate
+            .spawn((card_table::on_sheet(PLATE, room), Pickable::IGNORE))
+            .with_children(|slip| {
+                let mut name = slip.spawn((
+                    text::text(&self.theme, self.fonts, style, ink, &sight.name),
+                    TextLayout::justify(side),
+                    card_table::filling(Node::default()),
+                ));
+                if let Some(names) = sight.region.and_then(region_names::names) {
+                    name.insert(named::on_dark(names));
+                }
+            });
+    }
+
+    /// A slip of the plate's own dark, so no line of the engraving runs through what stands on it.
+    fn dark(self, plate: &mut ChildSpawnerCommands, room: Rect) {
+        plate.spawn((
+            card_table::on_sheet(PLATE, room),
+            BackgroundColor(self.theme.color(ColorToken::Field)),
+            Pickable::IGNORE,
+        ));
+    }
+
+    /// Words on such a slip.
     fn slip(
         self,
         plate: &mut ChildSpawnerCommands,
@@ -80,11 +108,7 @@ impl Press<'_> {
         style: (TypeStyle, ColorToken),
         words: &str,
     ) {
-        plate.spawn((
-            card_table::on_sheet(PLATE, room),
-            BackgroundColor(self.theme.color(ColorToken::Field)),
-            Pickable::IGNORE,
-        ));
+        self.dark(plate, room);
         self.words(plate, room, style, Justify::Center, words);
     }
 
@@ -203,7 +227,6 @@ impl Press<'_> {
 
     /// The name of each eye, and the hours of those that the plate tells beside it.
     fn names(self, plate: &mut ChildSpawnerCommands, head: &Head, eyes: &Eyes) {
-        let strong = (TypeStyle::BodySmStrong, ColorToken::Ink);
         for (sight, eye) in head.crown.iter().zip(&eyes.crown) {
             let side = if eye.middle.x < PLATE.x * 0.5 + 1.0 {
                 -1.0
@@ -216,7 +239,8 @@ impl Press<'_> {
             // The words stand by the eye's upper side, but never past the head of the plate.
             let line = (eye.middle.y - eye.white - 2.0).max(38.0);
             let row = |line: f32| Rect::new(near.min(far), line - LINE, near.max(far), line + LINE);
-            self.slip(plate, row(line), strong, &sight.name);
+            self.dark(plate, row(line));
+            self.name(plate, row(line), Justify::Center, sight);
             self.slip(
                 plate,
                 row(line + 2.0 * LINE),
@@ -271,7 +295,7 @@ impl Press<'_> {
             let figure = row(hours_end - 70.0, hours_end);
             self.words(plate, figure, style, Justify::Right, &told);
             let name = row(names_start, PLATE.x - 24.0);
-            self.words(plate, name, strong, Justify::Left, &sight.name);
+            self.name(plate, name, Justify::Left, sight);
             if sight.free.is_none() {
                 let from = Vec2::new(hours_end - 62.0, line);
                 let edge = eye.middle + (from - eye.middle).clamp_length_max(eye.white);
@@ -284,7 +308,6 @@ impl Press<'_> {
     /// The rivals, outside the head: what they are, and the hours that some there give and others get.
     fn rivals(self, plate: &mut ChildSpawnerCommands, head: &Head, eyes: &Eyes) {
         let muted = (TypeStyle::Caption, ColorToken::InkMuted);
-        let strong = (TypeStyle::BodySmStrong, ColorToken::Ink);
         let heading = (TypeStyle::Nameplate, ColorToken::Ink);
         let edge = PLATE.x - 24.0;
         for (room, style, words) in [
@@ -305,12 +328,9 @@ impl Press<'_> {
                 reading::hours(sight.short()),
                 reading::hours(sight.beyond)
             );
+            let name = Rect::new(left, middle - 28.0, left + 52.0, middle - 8.0);
+            self.name(plate, name, Justify::Left, sight);
             for (room, style, words) in [
-                (
-                    Rect::new(left, middle - 28.0, left + 52.0, middle - 8.0),
-                    strong,
-                    sight.name.as_str(),
-                ),
                 (
                     Rect::new(left + 54.0, middle - 28.0, edge, middle - 8.0),
                     toward(sight),

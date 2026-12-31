@@ -7,6 +7,7 @@ use super::sign::{self, Sign};
 use super::{Head, Sight, ToothKind};
 use crate::class_graph::read::support as graphs;
 use crate::class_graph::read::{ClassGraph, ClassGraphReading};
+use crate::glance::named::Names;
 use crate::navigation::support;
 use crate::observer::ObserverSession;
 use crate::organizer::ui::{tests, ActionButton, OrganizerAction, OrganizerInspectorRoot};
@@ -449,6 +450,20 @@ fn panel(app: &mut App) -> Val {
         .single(world)
         .expect("one panel for the readings")
         .left
+}
+
+#[test]
+fn every_country_on_the_plate_can_be_picked() {
+    let mut app = fixture(Some(page(3, 75 * BILLION, &[(Place::India, 3)])));
+    app.world_mut().write_message(EMPIRE);
+    for _ in 0..3 {
+        app.update();
+    }
+    let world = app.world_mut();
+    let names: Vec<Names> = world.query::<&Names>().iter(world).cloned().collect();
+    for region in Place::ALL {
+        assert!(names.contains(&Names::region(region)), "{region:?}");
+    }
 }
 
 #[test]

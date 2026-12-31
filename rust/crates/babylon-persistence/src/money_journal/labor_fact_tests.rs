@@ -9,6 +9,7 @@ use crate::recorded_labor::{
     RecordedAsset, RecordedAssetIdentity, RecordedLaborPeriod,
 };
 use crate::test_support;
+use babylon_practice_contract::{OrganizerMemberHours, OrganizerPrisonHours, OrganizerStrikeTerms};
 use std::collections::BTreeSet;
 
 #[test]
@@ -199,4 +200,55 @@ fn the_save_admits_every_name_of_the_labor_record() {
             .map(|end| end.as_str().expect("a word"))
             .collect()
     );
+}
+
+/// Where the record of labor keeps the hours of members sent `to`: the node they stand in and the receipts they come
+/// by. Hours that make nothing people use are in no such record. A new way to send the members has no answer here until
+/// it gets one.
+const fn recorded(to: OrganizerMemberHours) -> Option<(&'static str, LaborReceiptFamily)> {
+    match to {
+        OrganizerMemberHours::Care | OrganizerMemberHours::CommonLand => {
+            Some(("common_land", LaborReceiptFamily::CommonHarvests))
+        }
+        OrganizerMemberHours::Doors
+        | OrganizerMemberHours::Workplaces
+        | OrganizerMemberHours::Strike(_) => None,
+    }
+}
+
+/// As [`recorded`], for the members who go to a prison.
+const fn recorded_at_a_prison(
+    to: OrganizerPrisonHours,
+) -> Option<(&'static str, LaborReceiptFamily)> {
+    match to {
+        OrganizerPrisonHours::Study | OrganizerPrisonHours::Families => None,
+    }
+}
+
+/// Wherever the members' hours go, the save admits what the record of labor says of them.
+#[test]
+fn the_save_admits_every_kind_of_hours_a_member_gives() {
+    let place = OrganizerStrikeTerms {
+        site_id: [1; 32],
+        unit_id: [2; 32],
+    };
+    let nodes = admitted(
+        "(octet_length(descriptor_sha256)=32),\n    kind text NOT NULL CHECK(kind IN (",
+        "))",
+    );
+    let receipts = admitted("r.receipt_family IN (", ")");
+    let ways = [
+        OrganizerMemberHours::Care,
+        OrganizerMemberHours::CommonLand,
+        OrganizerMemberHours::Doors,
+        OrganizerMemberHours::Workplaces,
+        OrganizerMemberHours::Strike(place),
+    ]
+    .map(recorded)
+    .into_iter()
+    .chain([OrganizerPrisonHours::Study, OrganizerPrisonHours::Families].map(recorded_at_a_prison));
+    for (node, family) in ways.flatten() {
+        assert!(nodes.contains(node), "{node}");
+        assert!(receipts.contains(family.name()), "{family:?}");
+    }
 }

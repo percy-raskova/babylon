@@ -540,7 +540,7 @@ fn a_games_share_market_reads_the_same_in_both_views() {
         .committed_material_receipts(campaign, 1)
         .expect("source authenticates");
     super::share_prices::national(&mut target, &observer, campaign, &source.identity);
-    // Prices come at the third close and move from the fourth on. `BABYLON_SHARE_PERIODS` plays on to them, at half a
+    // Prices come at the fifth close and move from the sixth on. `BABYLON_SHARE_PERIODS` plays on to them, at half a
     // minute a period.
     let periods = std::env::var("BABYLON_SHARE_PERIODS")
         .map_or(1, |text| text.parse().expect("a count of periods"));

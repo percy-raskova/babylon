@@ -204,13 +204,14 @@ trust_in_rise_bps = 10000
 # p. 533), and prices were later measured to turn back at about that distance (Bouchaud and others, 2017). Without a
 # limit a small company that began to earn again cost eight times what its profit bears.
 most_over_profit_bps = 20000
-# Designed (Amendment AO): a company that earns nothing costs a tenth of its books, what its plants fetch sold off.
-# (1) Gameplay: a company in trouble stays on the ticker with a price that says so. (2) Realism: used plant sold in
-# haste fetches a small part of what stands on the books. (3) Effort: a principled figure needs a market for used
-# machines, which the game does not have.
-least_of_books_bps = 1000
-# Designed: a quarter, so that no price rests on the first period alone.
-opens_at = 3
+# Published: a company that earns nothing costs 35 per cent of its books, what its plants fetch sold off. That is what
+# plant, property and equipment recovers of its cost less wear when a firm is liquidated (Kermani and Ma, "Asset
+# Specificity of Non-Financial Firms", NBER Working Paper 27642, 2020; https://www.nber.org/papers/w27642, read
+# 2026-12-30). A tenth, as designed before, let a company cost several times as much at its first profit.
+least_of_books_bps = 3500
+# Designed: a quarter after the first two periods, so that no price rests on one period alone, and none on the two in
+# which the game finds its level and hotels and restaurants lose money.
+opens_at = 5
 # The Babylon 100: the hundred dearest companies of the close before.
 index_members = 100
 

@@ -38,6 +38,9 @@ use uuid::Uuid;
 
 /// Enough periods for the county's book to change: it first repays principal in the second.
 const PERIODS: u64 = 3;
+/// The last period that closes with Wayne in debt. It opens owing half a billion dollars, and its cash beyond one
+/// period of its rows repays that in two (ADR362 R3).
+const OWING: u64 = 2;
 
 fn campaign() -> CampaignId {
     CampaignId::from_uuid(Uuid::from_u128(0x0026_1215_deb7))
@@ -179,13 +182,16 @@ fn county_books(runtime: &DurableMaterialRuntime) -> Vec<DebtBook> {
         books[1..].iter().all(|book| book.account != wayne),
         "Wayne keeps one book"
     );
-    assert!(
+    let owes = runtime.session().completed_tick() <= OWING;
+    assert_eq!(
         !books[0].claims.is_empty(),
-        "Wayne owes its businesses from the opening"
+        owes,
+        "Wayne owes its businesses from the opening, until its idle cash has repaid them"
     );
-    assert!(
+    assert_eq!(
         books[0].owed().expect("the claims add").micro_units() > 0,
-        "Wayne owes money"
+        owes,
+        "Wayne owes money as long as a claim stands"
     );
     books
 }
@@ -289,7 +295,7 @@ fn stored_debt_totals(writer: &Config) -> Vec<(i64, String, i64, String)> {
 }
 
 /// The published journal holds the county's debt: its repayment under its own purpose, and on the stored
-/// statement of its first lender the claim the debt book held before and after the last close.
+/// statement of its first lender the claim the debt book held before and after the close of `OWING`.
 fn the_journal_holds_the_debt(
     observer: &ObserverEconomyReader,
     writer: &Config,
@@ -313,7 +319,7 @@ fn the_journal_holds_the_debt(
         .find(|claim| claim.holder == holder)
         .map_or(Currency::from_micro_units(0), owed);
     let statement = observer
-        .published_site_period(campaign(), PERIODS, holder)
+        .published_site_period(campaign(), OWING, holder)
         .expect("the lender's published period")
         .statement
         .expect("the game keeps monetary books");
@@ -327,7 +333,7 @@ fn the_journal_holds_the_debt(
         "and closes holding what the county still owes it"
     );
     let companies = observer
-        .published_company_period_statements(campaign(), PERIODS)
+        .published_company_period_statements(campaign(), OWING)
         .expect("the published company books")
         .companies;
     let held = |line: fn(&CompanyBalance) -> Currency| {
@@ -428,13 +434,15 @@ fn the_national_game_with_county_debt_is_created_played_and_reopened() {
         before = latest;
         (runtime, world, latest) = period(runtime, &target.writer, digest, tick);
         published(&observer, &journal, tick);
+        if tick == OWING {
+            the_journal_holds_the_debt(&observer, &target.writer, &before, &latest);
+        }
     }
     drop(runtime);
     assert_ne!(
         latest[0], opening[0],
         "the periods change Wayne's book, so the store has written one that is not the opening's"
     );
-    the_journal_holds_the_debt(&observer, &target.writer, &before, &latest);
     hours_read(&observer);
     let (reopened, tail) = session(
         &target.writer,

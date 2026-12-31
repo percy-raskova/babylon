@@ -154,7 +154,7 @@ fn stored_register_bytes(config: &Config, tick: u64) -> i32 {
 }
 
 /// The game's debt books, Wayne's first with its creditors' claims. The governments of the twelve regions abroad keep
-/// one each beside it (ADR471).
+/// one each beside it (ADR471), which the first period opens.
 fn county_books(runtime: &DurableMaterialRuntime) -> Vec<DebtBook> {
     let register = runtime.session().material();
     let CircuitAccounting::Monetary(economy) = &register.state().accounting else {
@@ -168,7 +168,11 @@ fn county_books(runtime: &DurableMaterialRuntime) -> Vec<DebtBook> {
             .config
             .public_account_id,
     );
-    assert_eq!(books.len(), 13, "the twelve regions and Wayne County");
+    let expected = match runtime.session().completed_tick() {
+        0 => (1, "Wayne County's alone"),
+        _ => (13, "the twelve regions' and Wayne County's"),
+    };
+    assert_eq!(books.len(), expected.0, "{}", expected.1);
     books.sort_by_key(|book| book.account != wayne);
     assert_eq!(books[0].account, wayne, "Wayne keeps a book");
     assert!(

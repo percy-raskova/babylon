@@ -2,13 +2,17 @@
 
 use babylon_interface::theme::{InterfaceFonts, Theme};
 use babylon_kernel::geography::CountyGeoid;
-use babylon_material_circuit::FinalDemandPrincipalId;
+use babylon_material_circuit::{CompanyId, FinalDemandPrincipalId};
+use babylon_persistence::national_household_allocation::HouseholdBudgetKey;
+use babylon_persistence::observer_reader::{
+    Figure, FigureBook, FigureUnit, PullSource, SocialGroup, SocialPull,
+};
 use bevy::ecs::world::CommandQueue;
 use bevy::prelude::*;
 use bevy::ui::UiGlobalTransform;
 use std::collections::BTreeMap;
 
-use super::{Card, Names, Part, Question, Sources, Way};
+use super::{Card, Names, Part, Question, Sources, Way, HIRED_SINCE};
 use crate::class_graph::read;
 use crate::classes::scene;
 use crate::classes::standing::{tests as plates, Particle, Standing};
@@ -159,6 +163,67 @@ fn a_group_says_what_it_gave_its_hours_to_and_who_it_is_tied_to() {
         leads_to(&card).contains(&tie),
         "the tie opens the hours behind it"
     );
+}
+
+/// A group keeps the name it had as the game opened. One that began with nobody paid says how many have a job now, and
+/// that they were hired since; no other group says so. No dollar of what the order pays it stands on two lines.
+#[test]
+fn a_group_that_began_unpaid_says_who_was_hired_since() {
+    let figure = |amount, unit, book| Figure { amount, unit, book };
+    let people = |amount| figure(amount, FigureUnit::Persons, FigureBook::Orientation);
+    let pull = |from, dollars: u64| SocialPull {
+        from,
+        to: home(LOWER),
+        figure: figure(
+            dollars * 1_000_000,
+            FigureUnit::MicroMoney,
+            FigureBook::Classes,
+        ),
+    };
+    let read = |budget, workers| {
+        let mut plate = full();
+        let Topology::Full(topology) = &mut plate.topology else {
+            panic!("the full view");
+        };
+        topology.social.groups = vec![SocialGroup {
+            home: home(LOWER),
+            name: "lower".to_owned(),
+            classes: Vec::new(),
+            standing: [people(0); 4],
+            unread: people(0),
+            workers: figure(workers, FigureUnit::Workers, FigureBook::Workforce),
+            hours: figure(0, FigureUnit::Hours, FigureBook::Classes),
+            wages: figure(0, FigureUnit::MicroMoney, FigureBook::Classes),
+        }];
+        topology.social.pulls = vec![
+            pull(PullSource::OrderBeyondLabour, 70),
+            pull(PullSource::Company(CompanyId::from_bytes([1; 32])), 30),
+            pull(PullSource::Company(CompanyId::from_bytes([2; 32])), 20),
+            pull(PullSource::State, 9),
+        ];
+        topology.day.groups[0].budget = Some(budget);
+        lines(&plate.of(Thing::Group(home(LOWER))))
+    };
+    let unpaid = read(HouseholdBudgetKey::NoEarnerNonowner, 6);
+    let of = |line: &str| unpaid.iter().position(|told| told == line);
+    assert_eq!(of("With a job: 6 people"), Some(3), "{unpaid:?}");
+    assert_eq!(of(HIRED_SINCE), Some(4), "{unpaid:?}");
+    let reaches = of("[What reaches them]").expect("what the order pays them");
+    assert_eq!(
+        unpaid[reaches + 1..reaches + 4],
+        [
+            "Pay past their own labor: $20",
+            "Profit from companies: $50",
+            "Public money: $9",
+        ]
+    );
+    let none = read(HouseholdBudgetKey::NoEarnerNonowner, 0);
+    assert!(none.contains(&"With a job: 0 people".to_owned()));
+    let paid = read(HouseholdBudgetKey::EarningLowerPaidHalf, 6);
+    assert!(paid.contains(&"With a job: 6 people".to_owned()));
+    for told in [none, paid] {
+        assert!(!told.contains(&HIRED_SINCE.to_owned()), "{told:?}");
+    }
 }
 
 /// The class that most of a group is in colors its ball, and it is the first line of its card.

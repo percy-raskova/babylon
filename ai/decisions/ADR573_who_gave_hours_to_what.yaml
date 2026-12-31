@@ -122,6 +122,13 @@ ADR573_who_gave_hours_to_what:
     count for holding the county, so that nobody takes the one for the other,
     and beside doors stands what City PD makes of whoever it sees there. A press
     changes the draft of the plan and nothing else.
+
+    H15. A NAME THAT STAYS TRUE. A group is named by how its homes stood as the
+    game opened, and every screen says so in the name: "Households that started
+    unpaid". The card of a picked group counts how many of its people have a job
+    now, and says of a group that started unpaid that they were hired since. The
+    few homes that the game sets apart as it opens, those that give and get
+    mutual aid and those that ask for county relief, go by what they are.
   alternatives_rejected:
     - >-
       A ball for each shift: a county has thousands, and the same crew would

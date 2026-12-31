@@ -140,7 +140,7 @@ pub(crate) const SHARES: [Share; 6] = [
 
 /// Whether somebody lived in a home of this kind as the game began, and nobody there was paid. Shelters and group homes
 /// are neither, and nothing says who was paid in a place told as one.
-const fn began_unpaid(kind: HouseholdBudgetKey) -> bool {
+pub(super) const fn began_unpaid(kind: HouseholdBudgetKey) -> bool {
     !(kind.earning() || kind.collective() || kind.pooled_external())
 }
 
@@ -248,8 +248,7 @@ impl Sources<'_> {
         let known = self.county == self.read;
         let mut kinds = Kinds::default();
         let rows = order.into_iter().map(|group| {
-            let kind = group.budget.map(household_names::name);
-            let name = kind.map_or_else(|| group.name.clone(), |kind| kinds.next(kind));
+            let name = kinds.next(&household_names::of(&group.name, group.budget));
             // On the plate the group has this name already, and the groups there stand in the order of all their people.
             let plate = self.standing.filter(|_| known);
             let mut seen = plate.iter().flat_map(|all| &all.particles);

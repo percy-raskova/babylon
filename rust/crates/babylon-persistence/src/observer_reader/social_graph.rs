@@ -98,6 +98,8 @@ pub struct SocialGroup {
     pub standing: [Figure; 4],
     /// Its people whom the orientation has not read.
     pub unread: Figure,
+    /// Its people who have a job, wherever they work.
+    pub workers: Figure,
     pub hours: Figure,
     pub wages: Figure,
 }
@@ -443,6 +445,13 @@ fn crews(edges: &[StoredHyperedge], homes: &BTreeSet<&str>, names: &SocialNames)
         }
     }
     Ok(found)
+}
+
+/// The people of one group who have a job, over every workplace.
+fn workers_of(home: FinalDemandPrincipalId, crews: &Crews) -> Reading<Figure> {
+    let nobody = Figure::new(0, FigureUnit::Workers, FigureBook::Workforce);
+    let mut theirs = crews.values().filter_map(|here| here.get(&home));
+    theirs.try_fold(nobody, |sum, crew| sum.plus(crew.workers.amount))
 }
 
 /// The people of `crews` that `of` counts.
@@ -845,6 +854,7 @@ pub(crate) fn read(
                 stands(orientation.stranded),
             ],
             unread: stands(orientation.unread),
+            workers: workers_of(home, &crews)?,
             hours: Figure::new(group.hours, FigureUnit::Hours, FigureBook::Classes),
             wages: Figure::new(
                 group.wages_micros,

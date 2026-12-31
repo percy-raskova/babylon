@@ -256,14 +256,6 @@ pub(crate) struct Standing {
     pub(crate) movement: Option<MovementStanding>,
 }
 
-/// The plain name of a household group.
-fn group_name(group: &HouseholdGroup) -> String {
-    group.budget.map_or_else(
-        || group.name.clone(),
-        |key| household_names::name(key).to_owned(),
-    )
-}
-
 /// `money` in millionths of the hours the group's own wages buy; `None` where it has none.
 fn bought(money: u64, group: &HouseholdGroup) -> Option<u128> {
     (group.wages_micros != 0).then(|| {
@@ -294,7 +286,7 @@ fn particle(group: &HouseholdGroup) -> Particle {
     .collect();
     Particle {
         id: group.name.clone(),
-        name: group_name(group),
+        name: household_names::of(&group.name, group.budget),
         persons,
         split: group.orientation,
         class: class.0,

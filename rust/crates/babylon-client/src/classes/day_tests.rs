@@ -223,8 +223,8 @@ fn homes_that_began_with_nobody_paid_stand_together_after_the_others() {
             ("The lower-paid half", false),
             ("Shelters and group homes", false),
             ("Others from the lower-paid half", false),
-            ("Households nobody pays", true),
-            ("Business owners nobody pays", true),
+            ("Households that started unpaid", true),
+            ("Business owners who started unpaid", true),
         ]
     );
 }

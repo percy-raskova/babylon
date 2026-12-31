@@ -22,7 +22,7 @@ use bevy::ui_widgets::Activate;
 use super::plugin::ClassesCommand;
 use super::things::Asked;
 use super::topology::{self, Board, Hub, Spot, TieSeen, Topology};
-use super::{labels, mapping, scene, with_us};
+use super::{day, labels, mapping, scene, with_us};
 use crate::cli;
 use crate::dossier;
 use crate::glance::named::{self, Names};
@@ -45,6 +45,10 @@ const PLACES: usize = 3;
 const GROUPS: usize = 6;
 const TIES: usize = 4;
 const ACTS: usize = 3;
+
+/// What the card of a group that began with nobody paid says once somebody there has a job.
+const HIRED_SINCE: &str =
+    "Nobody in these homes was paid when the game began. Whoever has a job here was hired since.";
 
 /// A question to the whole plate, which one press asks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Component)]
@@ -311,6 +315,7 @@ impl Sources<'_> {
             })
             .collect();
         let ours = self.homes.get(&home).copied().unwrap_or_default();
+        parts.extend(self.who_has_a_job(home));
         parts.extend(with_us::says_of_the_movement(self.topology, group, ours));
         if !parts.is_empty() {
             parts.push(Part::Head("What they gave their hours to"));
@@ -353,6 +358,29 @@ impl Sources<'_> {
             parts,
             of_a_pick: true,
         })
+    }
+
+    /// How many of a group have a job. A group keeps the name it had as the game opened, so one that began with nobody
+    /// paid says that whoever works there now was hired since. The full view reads it in the books.
+    fn who_has_a_job(self, home: FinalDemandPrincipalId) -> Vec<Part> {
+        let Topology::Full(full) = self.topology else {
+            return Vec::new();
+        };
+        let Some(group) = full.social.groups.iter().find(|group| group.home == home) else {
+            return Vec::new();
+        };
+        let workers = group.workers.amount;
+        let mut parts = vec![row(None, "With a job", human_numbers::people(workers))];
+        let mut homes = full.day.groups.iter();
+        let kind = homes.find(|group| group.principal == home);
+        if workers > 0
+            && kind
+                .and_then(|group| group.budget)
+                .is_some_and(day::began_unpaid)
+        {
+            parts.push(Part::Says(HIRED_SINCE.to_owned()));
+        }
+        parts
     }
 
     fn where_it_works(self, parts: &mut Vec<Part>, index: usize) {

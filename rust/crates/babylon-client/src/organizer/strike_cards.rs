@@ -4,7 +4,7 @@
 //! the forecast says and never that a strike will win.
 
 use super::rule_boxes::{self, Rules};
-use super::strike_sites;
+use super::strike_sites::{self, Help};
 #[cfg(test)]
 use super::ui::ActionButton;
 use super::ui::{self, DetailControls, OrganizerAction};
@@ -28,8 +28,8 @@ use babylon_interface::theme::{
 };
 use babylon_persistence::runtime_session::OrganizerView;
 use babylon_practice_contract::{
-    OrganizationContract, OrganizerChoice, OrganizerStrikeAskForecast, OrganizerStrikeForecast,
-    OrganizerStrikeTerms,
+    OrganizationContract, OrganizerChoice, OrganizerMemberHours, OrganizerStrikeAskForecast,
+    OrganizerStrikeForecast, OrganizerStrikeTerms,
 };
 use bevy::prelude::*;
 use std::cmp::Reverse;
@@ -111,6 +111,8 @@ pub(super) struct Prospect {
     /// Who walks out, how long they hold out, and what the employer can take.
     lines: Vec<(Glyph, String)>,
     asks: Vec<u16>,
+    /// What members who work elsewhere can do for our strike there (ADR506).
+    help: Option<Help>,
 }
 
 #[cfg(test)]
@@ -329,6 +331,7 @@ fn won(
         verdict: "Already won".into(),
         lines,
         asks: Vec::new(),
+        help: None,
     }
 }
 
@@ -353,6 +356,7 @@ fn prospect(view: &OrganizerView, workplace: Option<OrganizerStrikeTerms>) -> Pr
             verdict: "Not known".into(),
             lines: vec![(Glyph::Lens, strike_sites::no_forecast(view).into())],
             asks,
+            help: None,
         };
     };
     let wins_after = (chance == Chance::Wins).then_some(ask.wins_after).flatten();
@@ -396,7 +400,23 @@ fn prospect(view: &OrganizerView, workplace: Option<OrganizerStrikeTerms>) -> Pr
         verdict: verdict(chance, ask),
         lines,
         asks,
+        help: None,
     }
+}
+
+/// The card of a workplace with what members who work elsewhere can do for our strike there.
+fn helped(mut prospect: Prospect, view: &OrganizerView) -> Prospect {
+    prospect.help = strike_sites::help_at(view, prospect.workplace);
+    if prospect.help == Some(Help::Sent) {
+        prospect.lines.insert(
+            0,
+            (
+                Glyph::Escort,
+                "Members from our other workplaces give their hours to this strike.".into(),
+            ),
+        );
+    }
+    prospect
 }
 
 /// The places a call may be put, best chance first: those where the forecast wins, each
@@ -405,7 +425,7 @@ fn prospect(view: &OrganizerView, workplace: Option<OrganizerStrikeTerms>) -> Pr
 pub(super) fn prospects(view: &OrganizerView) -> Vec<Prospect> {
     let mut rows: Vec<_> = strike_sites::places(view)
         .into_iter()
-        .map(|workplace| prospect(view, workplace))
+        .map(|workplace| helped(prospect(view, workplace), view))
         .collect();
     rows.sort_by_key(|row| {
         let (stock, raise) = if row.chance == Chance::Wins {
@@ -420,11 +440,11 @@ pub(super) fn prospects(view: &OrganizerView) -> Vec<Prospect> {
 
 /// The board in one sentence.
 fn lead(view: &OrganizerView, prospects: &[Prospect]) -> String {
-    if let Some(call) = view.strike.and_then(|notice| notice.call) {
+    if let Some(first) = strike_sites::standing_calls(view).next() {
         return format!(
-            "Our call stands at {} since period {}.",
-            strike_sites::workplace_name(view, call.workplace),
-            call.called_period
+            "Our strike stands at {} since period {}. Call people out anywhere else and it spreads there.",
+            strike_sites::standing_places(view),
+            first.called_period
         );
     }
     let Some(best) = prospects.first() else {
@@ -593,6 +613,20 @@ fn card(cards: &mut ChildSpawnerCommands, theme: Theme, prospect: &Prospect) {
                         }),
                     );
                 }
+                if let Some(help) = prospect.help {
+                    let (label, to) = match help {
+                        Help::CanGo(place) => (
+                            "Send members to this strike",
+                            OrganizerMemberHours::Strike(place),
+                        ),
+                        Help::Sent => ("Send them back to work", OrganizerMemberHours::Workplaces),
+                    };
+                    ui::button(
+                        calls,
+                        label,
+                        OrganizerAction::Choose(OrganizerChoice::SendMembers { to }),
+                    );
+                }
             });
         });
 }
@@ -645,7 +679,7 @@ pub(super) fn install_tips(app: &mut App) {
     app.add_systems(Update, fill_bodies.after(TooltipSystems::Step));
 }
 
-/// The calls the board's cards hold, for a test to press.
+/// The calls and the orders for members' hours that the board's cards hold, for a test to press.
 #[cfg(test)]
 pub(super) fn shown_calls(world: &mut World) -> Vec<OrganizerChoice> {
     let mut stack: Vec<Entity> = world
@@ -655,7 +689,7 @@ pub(super) fn shown_calls(world: &mut World) -> Vec<OrganizerChoice> {
     let mut calls = Vec::new();
     while let Some(entity) = stack.pop() {
         if let Some(ActionButton(OrganizerAction::Choose(
-            choice @ OrganizerChoice::CallStrike { .. },
+            choice @ (OrganizerChoice::CallStrike { .. } | OrganizerChoice::SendMembers { .. }),
         ))) = world.get::<ActionButton>(entity)
         {
             calls.push(*choice);

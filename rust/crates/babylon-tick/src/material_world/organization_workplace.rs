@@ -61,8 +61,8 @@ pub(super) struct Reading<'a> {
     pub(super) config: &'a OrganizerConfig,
     /// The organizer's state as the period opened: its roster and invitations.
     pub(super) opening: &'a OrganizerState,
-    /// The call standing after the period's practice, if any.
-    pub(super) call: Option<OrganizerStrikeCall>,
+    /// The calls of the strike standing after the period's practice, if any.
+    pub(super) calls: &'a [OrganizerStrikeCall],
     pub(super) receipts: &'a PayFightReceipts,
     /// The weighings' book as the period opened: what is asked where a call stands.
     pub(super) book: &'a PayFightBook,
@@ -99,11 +99,11 @@ impl Place {
     }
 }
 
-/// The organization's account, and the workplace where the call standing after the period's
-/// practice stands, if one does.
+/// The organization's account, and the call standing after the period's practice at each workplace
+/// where one stands (ADR506).
 struct Terms {
     organization: OrganizationAccountId,
-    called: Option<Place>,
+    called: BTreeMap<Place, OrganizerStrikeCall>,
 }
 
 /// The workplaces' facts for the meeting of `reading.period`. A campaign without a book, strike
@@ -125,8 +125,10 @@ pub(super) fn facts(reading: &Reading<'_>) -> Result<WorkplaceFacts, MaterialWor
     let terms = Terms {
         organization: OrganizationAccountId::from_bytes(collection.organization_account_id),
         called: reading
-            .call
-            .map(|call| call.workplace.map_or(own, Place::of)),
+            .calls
+            .iter()
+            .map(|call| (call.workplace.map_or(own, Place::of), *call))
+            .collect(),
     };
     let reached = reading.organized_at.map_or(own, Place::of);
     let pools = pools(
@@ -657,10 +659,9 @@ fn asked_rise(
     place: Place,
     household: FinalDemandPrincipalId,
 ) -> Result<Option<(Currency, Currency)>, MaterialWorldError> {
-    let (Some(call), LaborCompensation::Wage(rate)) = (
-        reading.call.filter(|_| terms.called == Some(place)),
-        rate_of(economy, place, household),
-    ) else {
+    let (Some(call), LaborCompensation::Wage(rate)) =
+        (terms.called.get(&place), rate_of(economy, place, household))
+    else {
         return Ok(None);
     };
     let rise = if let Some(ask) = reading.book.asks().get(&(place.site_id, place.unit_id)) {

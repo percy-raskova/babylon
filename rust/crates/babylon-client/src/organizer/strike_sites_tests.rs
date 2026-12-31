@@ -20,10 +20,11 @@ use babylon_persistence::runtime_session::{
 };
 use babylon_practice_contract::{
     OrganizationContract, OrganizerAgitationNotice, OrganizerCountyLandlord,
-    OrganizerCountyWorkplace, OrganizerLandlord, OrganizerOutcome, OrganizerPartnerResponse,
-    OrganizerPayCut, OrganizerPayCuts, OrganizerReceipt, OrganizerRefusal, OrganizerRentStrikeEnd,
-    OrganizerStrikeAskForecast, OrganizerStrikeCall, OrganizerStrikeDeciderForecast,
-    OrganizerStrikeForecast, OrganizerStrikePeriodForecast, OrganizerStrikeTerms, OrganizerView,
+    OrganizerCountyWorkplace, OrganizerLandlord, OrganizerMemberHours, OrganizerOutcome,
+    OrganizerPartnerResponse, OrganizerPayCut, OrganizerPayCuts, OrganizerReceipt,
+    OrganizerRefusal, OrganizerRentStrikeEnd, OrganizerStrikeAskForecast, OrganizerStrikeCall,
+    OrganizerStrikeDeciderForecast, OrganizerStrikeForecast, OrganizerStrikeHelp,
+    OrganizerStrikePeriodForecast, OrganizerStrikeTerms, OrganizerView,
 };
 use bevy::ecs::system::RunSystemOnce;
 use bevy::prelude::*;
@@ -905,11 +906,11 @@ fn the_dispatch_says_we_won_and_how_a_standing_call_goes() {
     {
         let mut client = app.world_mut().resource_mut::<OrganizerClient>();
         // The rule keeps the hours the call was put on, so its price is not the forecast's $4,160 of a new call.
-        client.standing_ask = Some(StruckWorkplace {
+        client.standing_asks = vec![StruckWorkplace {
             workplace: ELSEWHERE,
             year_of_ask_micros: 3_900_000_000,
             stoppages_micros: 125_000_000,
-        });
+        }];
         let view = client.view.as_mut().expect("fixture status");
         view.strike = Some(notice(Some(OrganizerStrikeCall {
             asked_steps: 4,
@@ -1424,7 +1425,8 @@ fn a_call_at_a_workplace_where_no_member_works_is_refused() {
     );
     assert_eq!(workspace::strike_refusal(view, call(1, None)), None);
 
-    // One call stands at a time, wherever it stands, and the reading says where it is.
+    // Our strike takes no second call where it stands, a call anywhere else spreads it (ADR506), and the reading says
+    // where it is.
     let app = fixture(
         Some(notice(Some(OrganizerStrikeCall {
             asked_steps: 4,
@@ -1438,12 +1440,150 @@ fn a_call_at_a_workplace_where_no_member_works_is_refused() {
     let client = app.world().resource::<OrganizerClient>();
     let view = client.view.as_ref().expect("fixture status");
     assert_eq!(
-        workspace::strike_refusal(view, call(1, None)),
+        workspace::strike_refusal(view, call(1, Some(ELSEWHERE))),
         Some(OrganizerRefusal::StrikeAlreadyCalled)
     );
+    assert_eq!(workspace::strike_refusal(view, call(1, None)), None);
     assert_lines(
         &known(&app),
-        &["A call stands at Another workplace of our members (site 15151515) since period 2. Withdraw it before calling anywhere else: one call stands at a time."],
+        &[
+            "Our strike stands:",
+            "Another workplace of our members (site 15151515) since period 2",
+            "A call at another workplace takes the same strike there. One fund pays everyone out, so each figure above for another workplace is what the fund would do for it alone.",
+        ],
+    );
+}
+
+#[test]
+fn a_strike_at_two_workplaces_names_both_everywhere_it_is_told() {
+    let first = OrganizerStrikeCall {
+        asked_steps: 4,
+        called_period: 2,
+        workplace: Some(ELSEWHERE),
+        line: None,
+    };
+    let mut app = fixture(
+        Some(notice(Some(first))),
+        vec![ELSEWHERE],
+        vec![losing(), winning()],
+    );
+    app.world_mut()
+        .resource_mut::<OrganizerClient>()
+        .view
+        .as_mut()
+        .expect("fixture status")
+        .strike_spread = vec![OrganizerStrikeCall {
+        asked_steps: 1,
+        called_period: 3,
+        workplace: None,
+        line: None,
+    }];
+    app.update();
+    let client = app.world().resource::<OrganizerClient>();
+    let view = client.view.as_ref().expect("fixture status");
+    for workplace in [None, Some(ELSEWHERE)] {
+        assert_eq!(
+            workspace::strike_refusal(view, call(1, workplace)),
+            Some(OrganizerRefusal::StrikeAlreadyCalled)
+        );
+    }
+    let both = format!(
+        "Another workplace of our members (site 15151515) and {}",
+        view.workplace_label
+    );
+    let (lead, _) = cards(&app);
+    assert_eq!(
+        lead,
+        format!("Our strike stands at {both} since period 2. Call people out anywhere else and it spreads there.")
+    );
+    let news = strike_sites::standing_news(view, &[]).expect("the strike is news");
+    assert_eq!(news.lines().count(), 2, "{news}");
+    assert!(news.contains("since period 2: ") && news.contains("since period 3: "));
+    assert_lines(
+        &known(&app),
+        &[&format!("{} since period 3", view.workplace_label)],
+    );
+}
+
+/// The two workplaces with our strike at `ELSEWHERE`, and what members who work elsewhere can do for it.
+fn helped(sent_to: Option<OrganizerStrikeTerms>) -> App {
+    let standing = OrganizerStrikeCall {
+        asked_steps: 4,
+        called_period: 2,
+        workplace: Some(ELSEWHERE),
+        line: None,
+    };
+    let mut app = fixture(
+        Some(notice(Some(standing))),
+        vec![ELSEWHERE],
+        vec![losing(), winning()],
+    );
+    app.world_mut()
+        .resource_mut::<OrganizerClient>()
+        .view
+        .as_mut()
+        .expect("fixture status")
+        .strike_help = Some(OrganizerStrikeHelp {
+        stands_at: vec![ELSEWHERE],
+        someone_to_send: true,
+        sent_to,
+    });
+    app.update();
+    act(&mut app, SITES);
+    app
+}
+
+const fn send(to: OrganizerMemberHours) -> OrganizerChoice {
+    OrganizerChoice::SendMembers { to }
+}
+
+#[test]
+fn members_who_work_elsewhere_are_sent_to_the_strike_from_its_card_and_brought_back_there() {
+    let to_it = send(OrganizerMemberHours::Strike(ELSEWHERE));
+    let back = send(OrganizerMemberHours::Workplaces);
+    let orders = |app: &mut App| -> Vec<OrganizerChoice> {
+        strike_cards::shown_calls(app.world_mut())
+            .into_iter()
+            .filter(|choice| matches!(choice, OrganizerChoice::SendMembers { .. }))
+            .collect()
+    };
+    let mut app = helped(None);
+    assert_eq!(orders(&mut app), [to_it], "one card, where the strike is");
+    assert_eq!(
+        button_display(&mut app, OrganizerAction::Choose(to_it)),
+        Some(Display::Flex)
+    );
+    act(&mut app, OrganizerAction::Choose(to_it));
+    let client = app.world().resource::<OrganizerClient>();
+    assert_eq!(client.choice(), to_it);
+    let view = client.view.as_ref().expect("fixture status");
+    assert_lines(
+        &presentation::approach(view, to_it),
+        &[
+            "A standing order; no organizer-hours",
+            "At Another workplace of our members (site 15151515)",
+            "It ends with the strike there",
+        ],
+    );
+
+    let mut app = helped(Some(ELSEWHERE));
+    assert_eq!(orders(&mut app), [back]);
+    let (_, told) = cards(&app);
+    let sent = "Members from our other workplaces give their hours to this strike.";
+    assert_eq!(
+        told.iter().filter(|card| card.contains(sent)).count(),
+        1,
+        "{told:?}"
+    );
+    let client = app.world().resource::<OrganizerClient>();
+    let view = client.view.as_ref().expect("fixture status");
+    assert_eq!(
+        strike_sites::admits_help(view, OrganizerMemberHours::Workplaces),
+        Some(Ok(()))
+    );
+    assert_lines(
+        &presentation::approach(view, send(OrganizerMemberHours::Doors)),
+        &["This order ends their work for the strike at Another workplace of our members (site 15151515)"],
     );
 }
 

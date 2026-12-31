@@ -174,9 +174,8 @@ fn agency_facts(
 fn stoppage_facts(view: &OrganizerView, subject: &ArchivePageRef) -> Option<StoppageFacts> {
     let (organization, called_period) = subject.stoppage_parts()?;
     let notice = view.strike?;
-    let call = notice
-        .call
-        .filter(|call| organization == view.actor_id && call.called_period == called_period)?;
+    let call = strike_sites::standing_calls(view)
+        .find(|call| organization == view.actor_id && call.called_period == called_period)?;
     let forecast = strike_sites::forecast_at(view, call.workplace).map(|row| StoppageForecast {
         strikers_pay_micros: row.strikers_pay_micros,
         lost_profit_micros: row.lost_profit_micros,

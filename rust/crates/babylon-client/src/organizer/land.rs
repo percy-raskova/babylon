@@ -69,7 +69,8 @@ pub(super) const fn drafts(choice: OrganizerChoice) -> bool {
     )
 }
 
-/// Whether the contract would admit an order that sends the members to common land, or brings them back from it.
+/// Whether the contract would admit an order that sends the members to common land or to a strike, or brings them back
+/// from either.
 /// `None` for any other choice, and for one that a campaign's order decides.
 pub(super) fn admits(
     view: &OrganizerView,
@@ -86,7 +87,7 @@ pub(super) fn admits(
             Err(OrganizerRefusal::NoMemberToName)
         }),
         (OrganizerMemberHours::Workplaces, Some(land)) if land.ordered => Some(Ok(())),
-        _ => None,
+        _ => super::strike_sites::admits_help(view, to),
     }
 }
 
@@ -98,6 +99,9 @@ pub(super) const fn order_words(to: OrganizerMemberHours) -> &'static str {
         }
         OrganizerMemberHours::Doors => {
             "Their hours carry our programme door to door · they invite nobody at work meanwhile"
+        }
+        OrganizerMemberHours::Strike(_) => {
+            "Members who work elsewhere give their hours to the strike there: they talk with the strikers and invite whoever hasn't joined · they invite nobody at their own workplaces meanwhile"
         }
         OrganizerMemberHours::Workplaces => "Their hours go to their fellow workers again",
     }

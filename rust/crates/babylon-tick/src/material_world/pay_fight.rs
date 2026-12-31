@@ -80,10 +80,11 @@ pub struct PayFightOutcomes {
     pub refused: Vec<Refused>,
     /// Each household's decision for the next period (PF5), in workplace and household order.
     pub decisions: Vec<HouseholdDecision>,
-    /// The period the organization put the call the close weighed, where one stood.
+    /// The period the organization put the first call of the strike the close weighed, where one stood.
     pub called_period: Option<u64>,
-    /// The call the close ended because its employer gave way (PF11).
-    pub ended: Option<StrikeCall>,
+    /// Each call the close ended because its employer gave way (PF11), in workplace order. A strike that stands at
+    /// several workplaces goes on at the others (ADR506).
+    pub ended: Vec<StrikeCall>,
 }
 
 impl PayFightOutcomes {
@@ -93,7 +94,7 @@ impl PayFightOutcomes {
         self.gave_way.is_empty()
             && self.refused.is_empty()
             && self.decisions.is_empty()
-            && self.ended.is_none()
+            && self.ended.is_empty()
     }
 }
 
@@ -275,16 +276,17 @@ impl PayFightReceipts {
     }
 }
 
-/// The weighings' calls from the organization's own record (PF10): its call standing at the workplace it names, or
-/// at the workplace captured for its members where it names none (ADR349 R2), asking the steps it wrote. None where
-/// the campaign has no strike terms or no call stands.
+/// The weighings' calls from the organization's own record (PF10): each call of its standing strike (ADR506) at the
+/// workplace it names, or at the workplace captured for its members where it names none (ADR349 R2), asking the steps
+/// it wrote, in workplace and unit order. None where the campaign has no strike terms or no call stands.
 #[must_use]
 pub fn strike_calls(config: &OrganizerConfig, state: &OrganizerState) -> Vec<StrikeCall> {
-    state
-        .strike_call
-        .and_then(|call| weighed_call(config, call))
-        .into_iter()
-        .collect()
+    let mut calls: Vec<StrikeCall> = state
+        .standing_calls()
+        .filter_map(|call| weighed_call(config, call))
+        .collect();
+    calls.sort_by_key(|call| (call.site_id, call.unit_id));
+    calls
 }
 
 /// The organization's call as the weighings read it: at the workplace it names, or its own where it names none.
@@ -342,15 +344,18 @@ pub fn member_households(
     )
 }
 
-/// The fund behind the organization's standing call (PF3, PF10) at the call's workplace (ADR349 R4): the account
-/// its collections fill, paying strike pay to its member households (`member_households`) and to its member shares
-/// there. None where no call stands or the organization has no account of its own.
+/// The fund behind each call of the organization's standing strike (PF3, PF10; ADR506) at the call's workplace
+/// (ADR349 R4), in workplace and unit order: the account its collections fill, paying strike pay to its member
+/// households (`member_households`) and to its member shares there. One account pays them all, so what it pays at the
+/// first is gone for the next. None where no call stands or the organization has no account of its own.
 #[must_use]
 pub fn strike_funds(config: &OrganizerConfig, state: &OrganizerState) -> Vec<StrikeFund> {
-    babylon_practice_contract::standing_call_workplace(config, state)
-        .and_then(|terms| fund_at(config, state, terms))
+    let mut funds: Vec<StrikeFund> = babylon_practice_contract::strike_stands_at(config, state)
         .into_iter()
-        .collect()
+        .filter_map(|terms| fund_at(config, state, terms))
+        .collect();
+    funds.sort_by_key(|fund| (fund.site_id, fund.unit_id));
+    funds
 }
 
 /// The fund that would pay strike pay behind a call at `terms` (PF3): the account the organization's
@@ -721,76 +726,71 @@ pub(super) fn renew_contracts(
     Ok(())
 }
 
-/// End the organization's call where its employer gave way at this close (PF11): what was asked is won, and a call
-/// still standing would put a new ask on the new rate. The organization's book keeps the contract it won, the rise
-/// on the rate the call was first put on, from the period after this close (ADR348 R5), and the line the call was
-/// put under (the Director's ruling of 2026-12-17 on trade-union strikes). Returns the call it ended.
+/// End each of the organization's calls whose employer gave way at this close (PF11): what was asked is won, and a call
+/// still standing would put a new ask on the new rate. The strike goes on wherever else it stands (ADR506). The
+/// organization's book keeps each contract it won, the rise on the rate the call was first put on, from the period
+/// after this close (ADR348 R5), and the line the call was put under (the Director's ruling of 2026-12-17 on
+/// trade-union strikes). Returns the calls it ended, in workplace and unit order.
 ///
-/// The call is the one standing in `state`, or `stood`, the one that stood as the period opened. A call withdrawn
+/// The calls are those standing in `state`, and `stood`, the ones that stood as the period opened. A call withdrawn
 /// in the period still stood through it: the employer's answer at the close reads that period's stoppage, and the
 /// withdrawal is a decision for the next (ADR323, the order inside a period; ADR349 R2, a call stands until
 /// withdrawn or won). So a win at that close ends it as won.
 ///
 /// # Errors
 /// `Arithmetic` on overflow.
-pub(super) fn end_won_call(
+pub(super) fn end_won_calls(
     config: &OrganizerConfig,
     state: &mut OrganizerState,
-    stood: Option<OrganizerStrikeCall>,
+    stood: &[OrganizerStrikeCall],
     opening: &PayFightBook,
     closed_period: u64,
     gave_way: &[GaveWay],
-) -> Result<Option<StrikeCall>, MaterialWorldError> {
-    let won = [state.strike_call, stood]
-        .into_iter()
-        .flatten()
-        .filter_map(|call| weighed_call(config, call).map(|weighed| (weighed, call.line)))
-        .find(|(call, _)| {
-            gave_way
-                .iter()
-                .any(|row| (row.site_id, row.unit_id) == (call.site_id, call.unit_id))
-        });
-    let Some((call, line)) = won else {
-        return Ok(None);
-    };
-    let key = (call.site_id, call.unit_id);
-    if strike_calls(config, state)
-        .iter()
-        .any(|standing| (standing.site_id, standing.unit_id) == key)
-    {
-        state.strike_call = None;
-    }
-    let won_rate = gave_way
-        .iter()
-        .find(|row| (row.site_id, row.unit_id) == key)
-        .map(|row| row.rate);
-    if let (Some(book), Some(ask), Some(rate)) = (
-        state.organization.as_mut(),
-        opening.asks().get(&key),
-        won_rate,
-    ) {
-        let rise = rate
-            .checked_sub(ask.rate_before)
-            .map_err(|_| MaterialWorldError::Arithmetic)?;
-        if rise.micro_units() > 0 {
-            let from_period = closed_period
-                .checked_add(1)
-                .ok_or(MaterialWorldError::Arithmetic)?;
-            book.contracts.push(
-                OrganizationContract::won(
-                    call.site_id.as_bytes(),
-                    call.unit_id.as_bytes(),
-                    from_period,
-                    rise.micro_units(),
-                )
-                .ok_or(MaterialWorldError::Arithmetic)?
-                .with_line(line),
-            );
-            book.contracts
-                .sort_by_key(|row| (row.site_id, row.unit_id, row.from_period));
+) -> Result<Vec<StrikeCall>, MaterialWorldError> {
+    // A call standing now is read before the same one as the period opened.
+    let mut calls = BTreeMap::new();
+    for call in state.standing_calls().chain(stood.iter().copied()) {
+        if let Some(weighed) = weighed_call(config, call) {
+            calls
+                .entry((weighed.site_id, weighed.unit_id))
+                .or_insert((weighed, call));
         }
     }
-    Ok(Some(call))
+    let mut ended = Vec::new();
+    for (key, (weighed, call)) in calls {
+        let Some(won) = gave_way
+            .iter()
+            .find(|row| (row.site_id, row.unit_id) == key)
+        else {
+            continue;
+        };
+        state.end_call(config, call.workplace);
+        if let (Some(book), Some(ask)) = (state.organization.as_mut(), opening.asks().get(&key)) {
+            let rise = won
+                .rate
+                .checked_sub(ask.rate_before)
+                .map_err(|_| MaterialWorldError::Arithmetic)?;
+            if rise.micro_units() > 0 {
+                let from_period = closed_period
+                    .checked_add(1)
+                    .ok_or(MaterialWorldError::Arithmetic)?;
+                book.contracts.push(
+                    OrganizationContract::won(
+                        weighed.site_id.as_bytes(),
+                        weighed.unit_id.as_bytes(),
+                        from_period,
+                        rise.micro_units(),
+                    )
+                    .ok_or(MaterialWorldError::Arithmetic)?
+                    .with_line(call.line),
+                );
+                book.contracts
+                    .sort_by_key(|row| (row.site_id, row.unit_id, row.from_period));
+            }
+        }
+        ended.push(weighed);
+    }
+    Ok(ended)
 }
 
 /// What an organization puts to a close's weighings: its calls, the fund behind each call that has one, the dues
@@ -870,7 +870,7 @@ pub(super) fn weigh(
             refused: weighed.refused,
             decisions: weighed.decisions,
             called_period: None,
-            ended: None,
+            ended: Vec::new(),
         },
     ))
 }

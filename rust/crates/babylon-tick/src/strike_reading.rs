@@ -1,14 +1,22 @@
 //! The strikes of each period, read from its books onto the graph (PER-210).
 //!
-//! A strike is one `STRIKE` tie: the workplace and every household group that has come out there in it. It is
+//! A strike is one `STRIKE` tie: the workplace and every household group with hours in it, on either side. It is
 //! made in the first period hours are withheld at a workplace, and it carries who struck, where, for how long
 //! and how it ended:
 //!
 //! - `strike/began`: the first period out;
+//! - `strike/called`: the period in which the whole strike was first called, the same on every tie of a strike that spread
+//!   to other workplaces (ADR506), or the first period out where nobody called one;
 //! - `strike/turns`: how many periods running it has been out, so its last is `began + turns - 1`;
 //! - `strike/end`: `STANDING`, or how it ended, written in the period after its last;
 //! - `strike/hours` and `strike/turns-out`, on each group's membership: the hours the group has withheld in it
-//!   and the periods it was out.
+//!   and the periods it was out;
+//! - `strike/helped`: the hours the group's members gave the strike in contacts at the workplace;
+//! - `strike/through`: the hours the group worked at the workplace while people were out.
+//!
+//! So the tie holds everybody who was there, on either side of the strike: a group that only worked through it has no
+//! hours withheld and no periods out. Who stood with whom is read from these four numbers in one place
+//! (`crate::common_hours`).
 //!
 //! This step is the only writer of them. Nothing here decides anything: who struck and for how many hours is the
 //! period's withheld-hours receipts summed by workplace and household, and how a strike ended is what the
@@ -35,7 +43,9 @@ use babylon_bsl::write_log::{CollectingWriteLog, Write, WriteRecord};
 use babylon_graph::stable_element::MintedStems;
 use babylon_graph::substrate::{GraphError, GraphSubstrate, HyperedgeId, NodeId};
 use babylon_material_circuit::{FinalDemandPrincipalId, SiteId, WithheldReceipt};
-use babylon_practice_contract::{OrganizerChoice, OrganizerOutcome};
+use babylon_practice_contract::{
+    OrganizerChoice, OrganizerOutcome, OrganizerPeriodJournalEntries, OrganizerReceipt,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{Formatter, Result as FmtResult};
@@ -52,13 +62,16 @@ const BUSINESS: &str = "BUSINESS";
 const HOUSEHOLD: &str = "HOUSEHOLD";
 const BEGAN: &str = "strike/began";
 const TURNS: &str = "strike/turns";
+const CALLED: &str = "strike/called";
 const END: &str = "strike/end";
 const HOURS: &str = "strike/hours";
 const TURNS_OUT: &str = "strike/turns-out";
+const HELPED: &str = "strike/helped";
+const THROUGH: &str = "strike/through";
 const STRIKE_END: &str = "StrikeEnd";
 
 /// Every field this step owns: no rule may write one.
-pub(crate) const FIELDS: [&str; 5] = [BEGAN, TURNS, END, HOURS, TURNS_OUT];
+pub(crate) const FIELDS: [&str; 8] = [BEGAN, TURNS, CALLED, END, HOURS, TURNS_OUT, HELPED, THROUGH];
 
 /// How a strike stands, or how it ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -198,7 +211,18 @@ pub struct StrikeBooks<'a> {
     /// How the strike that was out at a workplace in the period before ended, asked only where nobody is out
     /// now or where it was won: [`how_it_ended`] of the register the period opened with.
     pub ended: &'a dyn Fn(SiteId) -> StrikeEnd,
+    /// The period in which the strike that stands at a workplace was first called, wherever that was: [`first_called`] of
+    /// the same register. Asked only where people come out anew.
+    pub called: &'a dyn Fn(SiteId) -> Option<u64>,
+    /// The hours each group worked at a workplace in the period, asked only where people are out.
+    pub worked: &'a dyn Fn(SiteId) -> HoursByHome,
+    /// The hours each group's members gave to contacts at a workplace in the period before, whose meeting closed after
+    /// this step last ran ([`helped`] of the opening register). Asked only of a strike that was out then.
+    pub helped: &'a dyn Fn(SiteId) -> HoursByHome,
 }
+
+/// Hours by household group; a group with none is left out.
+pub type HoursByHome = BTreeMap<FinalDemandPrincipalId, u64>;
 
 /// The recorded writes, their audit receipts and the ties made and cut; all empty where no one struck and no
 /// strike ended.
@@ -258,8 +282,8 @@ pub fn how_it_ended(opening: &MaterialWorldRegister, site: SiteId, period: u64) 
     {
         return StrikeEnd::Won;
     }
-    // WithdrawStrike names no workplace. The one standing call it cancels
-    // belongs to the last successful call receipt, never to a different site.
+    // WithdrawStrike names no workplace: it calls the strike off wherever it stood (ADR506). It stood here where a call
+    // was put here since the last withdrawal, and nobody gave way, which is told above.
     let Some(journal) = opening.organizer_journal() else {
         return StrikeEnd::WentBack;
     };
@@ -271,19 +295,65 @@ pub fn how_it_ended(opening: &MaterialWorldRegister, site: SiteId, period: u64) 
     }) {
         return StrikeEnd::WentBack;
     }
-    let called = journal.periods.iter().rev().find_map(|entries| {
-        entries
-            .receipts()
-            .find(|row| row.outcome == OrganizerOutcome::StrikeCalled)
-    });
-    if let Some(OrganizerChoice::CallStrike { workplace, .. }) = called.map(|row| row.choice) {
-        if babylon_practice_contract::workplace_of(config, workplace)
-            .is_some_and(|terms| terms.site_id == site.as_bytes())
-        {
-            return StrikeEnd::CalledOff;
+    let called_here = |row: &OrganizerReceipt| match (row.choice, row.outcome) {
+        (OrganizerChoice::CallStrike { workplace, .. }, OrganizerOutcome::StrikeCalled) => {
+            babylon_practice_contract::workplace_of(config, workplace)
+                .is_some_and(|terms| terms.site_id == site.as_bytes())
         }
+        _ => false,
+    };
+    let earlier = journal.periods.iter().rev().skip(1);
+    let of_this_strike = earlier.take_while(|entries| {
+        let mut receipts = entries.receipts();
+        !receipts.any(|row| row.outcome == OrganizerOutcome::StrikeWithdrawn)
+    });
+    if of_this_strike
+        .flat_map(OrganizerPeriodJournalEntries::receipts)
+        .any(called_here)
+    {
+        return StrikeEnd::CalledOff;
     }
     StrikeEnd::WentBack
+}
+
+/// The period in which the strike that stands at `site` as the period opens was first called (ADR506). None where the
+/// organization has no call there.
+#[must_use]
+pub fn first_called(opening: &MaterialWorldRegister, site: SiteId) -> Option<u64> {
+    let (config, state) = (opening.organizer_config()?, opening.organizer_state()?);
+    material_world::strike_calls(config, state)
+        .iter()
+        .any(|call| call.site_id == site)
+        .then(|| state.standing_strike_began())?
+}
+
+/// The hours each group's members gave to contacts at `site` in the last period `opening` holds: those who work there and
+/// those sent there from other workplaces (ADR506 R7).
+#[must_use]
+pub fn helped(opening: &MaterialWorldRegister, site: SiteId) -> HoursByHome {
+    let mut given = HoursByHome::new();
+    let meeting = opening
+        .organizer_journal()
+        .and_then(|journal| journal.latest())
+        .and_then(|entries| entries.meeting.as_ref());
+    for contacts in meeting
+        .into_iter()
+        .flat_map(|meeting| &meeting.member_contacts)
+    {
+        let there = !contacts.at_doors
+            && !contacts.on_common_land
+            && !contacts.standing
+            && contacts.at_prison.is_none();
+        if there && contacts.workplace.site_id == site.as_bytes() {
+            for row in &contacts.hours {
+                let hours = given
+                    .entry(FinalDemandPrincipalId::from_bytes(row.household))
+                    .or_default();
+                *hours = hours.saturating_add(row.hours);
+            }
+        }
+    }
+    given
 }
 
 /// A material rule cannot add or remove any of the engine's strikes.
@@ -298,6 +368,27 @@ pub(crate) fn strike_ids(graph: &impl GraphSubstrate) -> Vec<HyperedgeId> {
 struct Part {
     hours: u64,
     turns_out: u64,
+    helped: u64,
+    through: u64,
+}
+
+impl Part {
+    /// Its four numbers with the field that holds each.
+    const fn fields(self) -> [(&'static str, u64); 4] {
+        [
+            (HOURS, self.hours),
+            (TURNS_OUT, self.turns_out),
+            (HELPED, self.helped),
+            (THROUGH, self.through),
+        ]
+    }
+
+    /// Whether it is one this step could have written in a strike of `turns` periods.
+    const fn sound(self, turns: u64) -> bool {
+        (self.hours == 0) == (self.turns_out == 0)
+            && self.turns_out <= turns
+            && (self.hours > 0 || self.helped > 0 || self.through > 0)
+    }
 }
 
 /// What a strike's tie says.
@@ -305,6 +396,7 @@ struct Part {
 struct Strike {
     workplace: NodeId,
     began: u64,
+    called: u64,
     turns: u64,
     end: StrikeEnd,
     parts: BTreeMap<NodeId, Part>,
@@ -338,11 +430,8 @@ pub(crate) fn latest_walkouts(
     for id in ids {
         let strike = read_strike(graph, &names, id)?;
         if !seen.insert((strike.workplace, strike.began))
-            || strike.parts.is_empty()
-            || strike
-                .parts
-                .values()
-                .any(|part| part.hours == 0 || part.turns_out == 0 || part.turns_out > strike.turns)
+            || strike.parts.values().all(|part| part.hours == 0)
+            || !strike.parts.values().all(|part| part.sound(strike.turns))
         {
             return Err(StrikeReadingError::Shape(id));
         }
@@ -412,16 +501,14 @@ struct StrikePlan {
 /// What the period does to the graph: the ties cut first, so that each leaves its room to the ones made.
 fn plan(
     strikes: &[(HyperedgeId, Strike)],
-    mut out: BTreeMap<NodeId, BTreeMap<NodeId, u64>>,
+    mut out: Crews,
     room: StrikeRoom,
     books: StrikeBooks<'_>,
     places: &Places,
     names: &EndNames,
 ) -> Result<StrikePlan> {
-    let mut cut = Vec::new();
-    let mut made = Vec::new();
-    let mut fields = Vec::new();
     let mut over = BTreeSet::new();
+    let mut read = BTreeMap::new();
     let mut standing = 0_usize;
     for (id, strike) in strikes {
         if strike.end != StrikeEnd::Standing {
@@ -431,85 +518,121 @@ fn plan(
         if strike.began.checked_add(strike.turns) != Some(books.period) {
             return Err(StrikeReadingError::Gap(*id));
         }
-        let end = (books.ended)(places.site(strike.workplace)?);
+        let site = places.site(strike.workplace)?;
+        let mut next = strike.clone();
+        for (home, hours) in places.homes_of(&(books.helped)(site))? {
+            let part = next.parts.entry(home).or_default();
+            part.helped = more(part.helped, hours)?;
+        }
+        let end = (books.ended)(site);
         // A win ends it even if people are out again at once: that is the next strike.
         let crew = if end == StrikeEnd::Won {
             None
         } else {
             out.remove(&strike.workplace)
         };
-        let Some(crew) = crew else {
-            fields.push(set(WriteTarget::Hyperedge(*id), END, names.ordinal(end)?));
-            over.insert((strike.began, *id));
-            continue;
-        };
-        standing += 1;
-        let went_on = go_on(strike, &crew)?;
-        if went_on.parts.len() == strike.parts.len() {
-            fields.push(set(
-                WriteTarget::Hyperedge(*id),
-                TURNS,
-                exact(went_on.turns)?,
-            ));
-            for member in crew.keys() {
-                let target = WriteTarget::Membership {
-                    hyperedge: *id,
-                    member: *member,
-                };
-                let part = went_on.parts[member];
-                fields.push(set(target.clone(), HOURS, exact(part.hours)?));
-                fields.push(set(target, TURNS_OUT, exact(part.turns_out)?));
-            }
+        if let Some(crew) = crew {
+            standing += 1;
+            next.turns = more(next.turns, 1)?;
+            stand(&mut next, &crew, &places.homes_of(&(books.worked)(site))?)?;
         } else {
-            // A tie's members never change: with more of them it is made again, whole, in the same place.
-            cut.push(*id);
-            made.push(went_on);
+            next.end = end;
+            over.insert((strike.began, *id));
         }
+        read.insert(*id, (strike, next));
     }
+    let mut cut = Vec::new();
+    let mut made = Vec::new();
     for (workplace, crew) in out {
         if u64::try_from(over.len() + standing).map_or(true, |held| held >= room.strikes) {
             // The oldest strike that is over makes way.
             let (_, oldest) = over
                 .pop_first()
                 .ok_or(StrikeReadingError::Full(room.strikes))?;
-            fields.retain(|write| write.target != WriteTarget::Hyperedge(oldest));
+            read.remove(&oldest);
             cut.push(oldest);
         }
         standing += 1;
-        let parts = crew
-            .into_iter()
-            .map(|(member, hours)| {
-                (
-                    member,
-                    Part {
-                        hours,
-                        turns_out: 1,
-                    },
-                )
-            })
-            .collect();
-        made.push(Strike {
+        let site = places.site(workplace)?;
+        let mut strike = Strike {
             workplace,
             began: books.period,
+            called: (books.called)(site).unwrap_or(books.period),
             turns: 1,
             end: StrikeEnd::Standing,
-            parts,
-        });
+            parts: BTreeMap::new(),
+        };
+        stand(&mut strike, &crew, &places.homes_of(&(books.worked)(site))?)?;
+        made.push(strike);
     }
-    Ok(StrikePlan { cut, made, fields })
+    let mut fields = Vec::new();
+    let mut remade = Vec::new();
+    for (id, (before, after)) in read {
+        if after.parts.len() == before.parts.len() {
+            changes(id, before, &after, names, &mut fields)?;
+        } else {
+            // A tie's members never change: with more of them it is made again, whole, in the same place.
+            cut.push(id);
+            remade.push(after);
+        }
+    }
+    remade.append(&mut made);
+    Ok(StrikePlan {
+        cut,
+        made: remade,
+        fields,
+    })
 }
 
-/// The strike with one more period out: each group in `crew` a period and its hours longer, and any group that
-/// was not in it before now in it.
-fn go_on(strike: &Strike, crew: &BTreeMap<NodeId, u64>) -> Result<Strike> {
-    let mut next = strike.clone();
-    next.turns = more(next.turns, 1)?;
-    for (member, hours) in crew {
-        let part = next.parts.entry(*member).or_default();
+/// The hours each group gave or withheld, by workplace and then group.
+type Crews = BTreeMap<NodeId, BTreeMap<NodeId, u64>>;
+
+/// Add a period in which `crew` was out while `worked` worked beside it.
+fn stand(
+    strike: &mut Strike,
+    crew: &BTreeMap<NodeId, u64>,
+    worked: &BTreeMap<NodeId, u64>,
+) -> Result<()> {
+    for (home, hours) in crew {
+        let part = strike.parts.entry(*home).or_default();
         part.hours = more(part.hours, *hours)?;
         part.turns_out = more(part.turns_out, 1)?;
     }
-    Ok(next)
+    for (home, hours) in worked {
+        let part = strike.parts.entry(*home).or_default();
+        part.through = more(part.through, *hours)?;
+    }
+    Ok(())
+}
+
+/// The writes that take the tie `id` from `before` to `after`, which holds the same groups.
+fn changes(
+    id: HyperedgeId,
+    before: &Strike,
+    after: &Strike,
+    names: &EndNames,
+    fields: &mut Vec<PendingWrite>,
+) -> Result<()> {
+    let tie = WriteTarget::Hyperedge(id);
+    if after.turns != before.turns {
+        fields.push(set(tie.clone(), TURNS, exact(after.turns)?));
+    }
+    if after.end != before.end {
+        fields.push(set(tie, END, names.ordinal(after.end)?));
+    }
+    for (member, part) in &after.parts {
+        let was = before.parts[member].fields();
+        for ((field, value), (_, old)) in part.fields().into_iter().zip(was) {
+            if value != old {
+                let target = WriteTarget::Membership {
+                    hyperedge: id,
+                    member: *member,
+                };
+                fields.push(set(target, field, exact(value)?));
+            }
+        }
+    }
+    Ok(())
 }
 
 fn more(value: u64, by: u64) -> Result<u64> {
@@ -548,11 +671,13 @@ fn tie(
     members.sort_unstable();
     let id = graph.add_hyperedge(STRIKE, &members)?;
     graph.update_hyperedge_attribute(id, BEGAN, exact(strike.began)?)?;
+    graph.update_hyperedge_attribute(id, CALLED, exact(strike.called)?)?;
     graph.update_hyperedge_attribute(id, TURNS, exact(strike.turns)?)?;
     graph.update_hyperedge_attribute(id, END, names.ordinal(strike.end)?)?;
     for (member, part) in &strike.parts {
-        graph.update_membership_attribute(id, *member, HOURS, exact(part.hours)?)?;
-        graph.update_membership_attribute(id, *member, TURNS_OUT, exact(part.turns_out)?)?;
+        for (field, value) in part.fields() {
+            graph.update_membership_attribute(id, *member, field, exact(value)?)?;
+        }
     }
     Ok(id)
 }
@@ -622,6 +747,8 @@ fn read_strike(graph: &impl GraphSubstrate, names: &EndNames, id: HyperedgeId) -
                 let part = Part {
                     hours: read(HOURS)?,
                     turns_out: read(TURNS_OUT)?,
+                    helped: read(HELPED)?,
+                    through: read(THROUGH)?,
                 };
                 parts.insert(node, part);
             }
@@ -633,6 +760,7 @@ fn read_strike(graph: &impl GraphSubstrate, names: &EndNames, id: HyperedgeId) -
     Ok(Strike {
         workplace: workplace.ok_or(StrikeReadingError::Shape(id))?,
         began: read(BEGAN)?,
+        called: read(CALLED)?,
         turns: read(TURNS)?,
         end: names.end(graph.hyperedge_attribute(id, END)?)?,
         parts,
@@ -719,9 +847,22 @@ impl Places {
             .ok_or(StrikeReadingError::Node(MaterialStaffingError::NodeBinding))
     }
 
+    /// `hours` by the graph's nodes.
+    fn homes_of(&self, hours: &HoursByHome) -> Result<BTreeMap<NodeId, u64>> {
+        hours
+            .iter()
+            .filter(|(_, hours)| **hours > 0)
+            .map(|(home, hours)| {
+                let node = self.homes.get(home);
+                let node = node.ok_or(StrikeReadingError::UnknownHousehold(*home))?;
+                Ok((*node, *hours))
+            })
+            .collect()
+    }
+
     /// The hours each household group withheld at each workplace; a receipt of no hours is nobody out.
-    fn out(&self, withheld: &[WithheldReceipt]) -> Result<BTreeMap<NodeId, BTreeMap<NodeId, u64>>> {
-        let mut out: BTreeMap<NodeId, BTreeMap<NodeId, u64>> = BTreeMap::new();
+    fn out(&self, withheld: &[WithheldReceipt]) -> Result<Crews> {
+        let mut out = Crews::new();
         for row in withheld.iter().filter(|row| row.withheld_hours > 0) {
             let workplace = *self
                 .sites
@@ -739,7 +880,7 @@ impl Places {
 }
 
 fn validate_fields(context: StaffingEffectContext<'_>) -> Result<()> {
-    let on_members: BTreeSet<&str> = [HOURS, TURNS_OUT].into();
+    let on_members: BTreeSet<&str> = [HOURS, TURNS_OUT, HELPED, THROUGH].into();
     for field in FIELDS {
         let declared = context.types.fields.get(field);
         let typed = if field == END {

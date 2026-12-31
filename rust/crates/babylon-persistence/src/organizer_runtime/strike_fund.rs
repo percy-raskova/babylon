@@ -86,16 +86,16 @@ fn share_households(
 /// group (a share of wages names no workplace, ADR360 R5), or one for a whole group. `None` when the sum leaves
 /// `u64`.
 fn households_of(shares: &BTreeMap<ShareKey, u64>, household: [u8; 32]) -> Option<u64> {
-    households_at(shares, household, None)
+    households_at(shares, household, &BTreeSet::new())
 }
 
-/// The households a payment of strike pay to `household` names: its member shares' at `called`, the workplace
-/// where the call stands, which is where the fund pays shares (ADR349 R4); its shares' at every workplace where it
+/// The households a payment of strike pay to `household` names: its member shares' at `called`, the workplaces
+/// where the strike stands, which is where the fund pays shares (ADR349 R4); its shares' at every workplace where it
 /// has none there or no call stands; one for a whole group. `None` when the sum leaves `u64`.
 fn households_at(
     shares: &BTreeMap<ShareKey, u64>,
     household: [u8; 32],
-    called: Option<Place>,
+    called: &BTreeSet<Place>,
 ) -> Option<u64> {
     let group: Vec<(Place, u64)> = shares
         .range((household, [0; 32], [0; 32])..=(household, [0xff; 32], [0xff; 32]))
@@ -104,18 +104,23 @@ fn households_at(
     if group.is_empty() {
         return Some(1);
     }
-    let there = group.iter().any(|(place, _)| Some(*place) == called);
+    let there = group.iter().any(|(place, _)| called.contains(place));
     group
         .iter()
-        .filter(|(place, _)| !there || Some(*place) == called)
+        .filter(|(place, _)| !there || called.contains(place))
         .try_fold(0_u64, |sum, (_, households)| sum.checked_add(*households))
 }
 
-/// The workplace where the organizer's call stands, if one does: the one it names, or its own.
-fn called_workplace(config: &OrganizerConfig, organizer: Option<&OrganizerState>) -> Option<Place> {
-    let call = organizer?.strike_call?;
-    let place = call.workplace.or(config.strike)?;
-    Some((place.site_id, place.unit_id))
+/// The workplaces where the organizer's strike stands (ADR506).
+fn called_workplaces(
+    config: &OrganizerConfig,
+    organizer: Option<&OrganizerState>,
+) -> BTreeSet<Place> {
+    organizer
+        .into_iter()
+        .flat_map(|state| babylon_practice_contract::strike_stands_at(config, state))
+        .map(|place| (place.site_id, place.unit_id))
+        .collect()
 }
 
 /// The receipts of one committed period that name a fund (PF3): the shares of wages taken as dues and the
@@ -240,7 +245,7 @@ pub(super) fn closed(
         }
         None => BTreeMap::new(),
     };
-    let called = called_workplace(config, organizer.map(|(state, _)| state));
+    let called = called_workplaces(config, organizer.map(|(state, _)| state));
     let mut paid_dues = BTreeSet::new();
     let mut figures = OrganizerStrikeFundClosed {
         period: receipts.period,
@@ -280,7 +285,7 @@ pub(super) fn closed(
         let households = u32::try_from(households_at(
             &shares,
             row.order.household.as_bytes(),
-            called,
+            &called,
         )?)
         .ok()?;
         figures.strike_pay_households = figures.strike_pay_households.checked_add(households)?;
@@ -478,7 +483,7 @@ pub(super) fn disclosed(
         None => BTreeMap::new(),
     };
     let orders = section.orders();
-    let called = called_workplace(config, organizer);
+    let called = called_workplaces(config, organizer);
     let mut dues_households: u32 = 0;
     let mut payers = BTreeSet::new();
     for payer in orders
@@ -512,7 +517,7 @@ pub(super) fn disclosed(
         .filter(|order| order.organization == organization)
     {
         let households =
-            u32::try_from(households_at(&shares, order.household.as_bytes(), called)?).ok()?;
+            u32::try_from(households_at(&shares, order.household.as_bytes(), &called)?).ok()?;
         strike_pay_households = strike_pay_households.checked_add(households)?;
         strike_pay_micros = strike_pay_micros.checked_add(order.amount.micro_units())?;
     }

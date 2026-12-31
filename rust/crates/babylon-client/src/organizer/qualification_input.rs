@@ -4737,7 +4737,7 @@ mod tests {
             people_there: Vec::new(),
             companies_there: Vec::new(),
             walkouts: Vec::new(),
-            standing_ask: None,
+            standing_asks: Vec::new(),
             meeting_done: None,
             paid_strikers: Vec::new(),
             engagement: None,

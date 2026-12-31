@@ -705,7 +705,7 @@ fn a_strike_won_over_two_periods() -> (PeriodEvents, PeriodEvents) {
         gave_way: vec![employer_gives_way(2)],
         decisions: vec![],
         called_period: Some(1),
-        ended: Some(the_call()),
+        ended: vec![the_call()],
         ..PayFightOutcomes::default()
     };
     let second = causal_events::material_period_events(
@@ -908,10 +908,13 @@ fn a_graph_with_a_strike() -> String {
   (defenum StrikeEnd (STANDING WON CALLED_OFF WENT_BACK))
   (deffield business/went-back int extensive)
   (deffield strike/began int extensive)
+  (deffield strike/called int extensive)
   (deffield strike/turns int extensive)
   (deffield strike/end enum StrikeEnd)
   (deffield strike/hours int extensive :member NodeType/HOUSEHOLD)
-  (deffield strike/turns-out int extensive :member NodeType/HOUSEHOLD)",
+  (deffield strike/turns-out int extensive :member NodeType/HOUSEHOLD)
+  (deffield strike/helped int extensive :member NodeType/HOUSEHOLD)
+  (deffield strike/through int extensive :member NodeType/HOUSEHOLD)",
         1,
     );
     let body = declared
@@ -922,8 +925,9 @@ fn a_graph_with_a_strike() -> String {
         "{body}
   (node home NodeType/HOUSEHOLD)
   (hyperedge walkout HyperedgeType/STRIKE (members consumers-workplace
-    (member NodeType/HOUSEHOLD home (strike/hours 4) (strike/turns-out 1))))
+    (member NodeType/HOUSEHOLD home (strike/hours 4) (strike/turns-out 1) (strike/helped 0) (strike/through 0))))
   (hyperedge-attr walkout strike/began 0)
+  (hyperedge-attr walkout strike/called 0)
   (hyperedge-attr walkout strike/turns 1)
   (hyperedge-attr walkout strike/end StrikeEnd/STANDING))"
     )
@@ -1047,7 +1051,7 @@ fn no_rule_writes_a_strike() {
     let forged = rule_at_a_workplace(
         "(add-hyperedge HyperedgeType/STRIKE another \
                (members (member NodeType/BUSINESS self) (member NodeType/HOUSEHOLD \
-                 (select-max (nodes NodeType/HOUSEHOLD) 1) (strike/hours 1) (strike/turns-out 1))) \
+                 (select-max (nodes NodeType/HOUSEHOLD) 1) (strike/hours 1) (strike/turns-out 1) (strike/helped 0) (strike/through 0))) \
                (strike/began 1) (strike/turns 1) (strike/end StrikeEnd/WON))",
     );
     let refusal = struck_session(&forged)

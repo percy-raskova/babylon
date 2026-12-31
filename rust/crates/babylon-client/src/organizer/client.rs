@@ -331,8 +331,9 @@ pub(crate) struct OrganizerClient {
     pub(super) companies_there: Vec<CompanyThere>,
     /// The last walkout at each workplace where we can call a stoppage.
     pub(super) walkouts: Vec<WorkplaceWalkout>,
-    /// What our standing call asks for in a year against what stoppages there have cost, as the rule weighs them.
-    pub(super) standing_ask: Option<StruckWorkplace>,
+    /// What our standing strike asks for in a year against what stoppages have cost, at each workplace it stands at, as the
+    /// rule weighs them.
+    pub(super) standing_asks: Vec<StruckWorkplace>,
     /// What our meeting of the viewed period did: whom it invited, and what became of the support we ordered.
     pub(super) meeting_done: Option<MeetingDone>,
     /// The members our strike fund paid within the year.
@@ -479,14 +480,14 @@ impl OrganizerClient {
         }
     }
 
-    /// A plan to take up a line that we hold by now is over, and so are a plan to call while a call stands and
+    /// A plan to take up a line that we hold by now is over, and so are a plan to call where our strike stands and
     /// an investigation that the period since `last` carried out, so the routine is the plan again.
     fn drop_a_plan_that_is_over(&mut self, last: Option<u64>) {
         let choice = self.choice();
         let over = self.view.as_ref().is_some_and(|view| {
             super::doctrine::refusal(view, choice) == Some(OrganizerRefusal::DoctrineAlreadyHeld)
-                || super::strike_sites::call_stands(view)
-                    && matches!(choice, OrganizerChoice::CallStrike { .. })
+                || matches!(choice, OrganizerChoice::CallStrike { workplace, .. }
+                    if super::strike_sites::call_stands_at(view, workplace))
                 || last.is_some_and(|last| last < view.period)
                     && (super::organize_sites::just_investigated(view, choice)
                         || super::tenants::just_ordered(view, choice))
@@ -929,7 +930,7 @@ impl OrganizerClient {
         self.people_there = snapshot.people_there;
         self.companies_there = snapshot.companies_there;
         self.walkouts = snapshot.walkouts;
-        self.standing_ask = snapshot.standing_ask;
+        self.standing_asks = snapshot.standing_asks;
         self.meeting_done = snapshot.meeting_done;
         self.paid_strikers = snapshot.paid_strikers;
         self.nations = snapshot.nations;

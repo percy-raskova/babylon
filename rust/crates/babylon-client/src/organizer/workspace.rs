@@ -7,6 +7,7 @@ use babylon_persistence::runtime_session::{
     OrganizerGiftConsent, OrganizerInquiry, OrganizerMaterialAidPreview, OrganizerObservation,
     OrganizerOutcome, OrganizerReceipt, OrganizerRefusal, OrganizerView,
 };
+use babylon_practice_contract::OrganizerMemberHours;
 
 use crate::observer::{ObserverSession, SessionPhase};
 
@@ -213,6 +214,8 @@ pub(super) enum PossibleBenefit {
     },
     WorkplaceContact,
     NeighborhoodContact,
+    /// The members give their hours where the order sends them.
+    MembersHours(OrganizerMemberHours),
     Collection,
     LocalGift,
     RemoteGift,
@@ -493,8 +496,8 @@ fn possible_benefit(
         OrganizerChoice::DeclareDoctrine { .. } => PossibleBenefit::Doctrine,
         OrganizerChoice::DeclareCampaign { .. }
         | OrganizerChoice::FileCandidacy { .. }
-        | OrganizerChoice::Canvass { .. }
-        | OrganizerChoice::SendMembers { .. } => PossibleBenefit::Campaign,
+        | OrganizerChoice::Canvass { .. } => PossibleBenefit::Campaign,
+        OrganizerChoice::SendMembers { to } => PossibleBenefit::MembersHours(to),
         OrganizerChoice::MoveBill { .. } => {
             PossibleBenefit::Bill(client.government.as_ref().map(BillVotes::of))
         }

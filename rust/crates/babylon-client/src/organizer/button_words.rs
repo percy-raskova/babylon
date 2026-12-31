@@ -7,7 +7,11 @@
 use super::ui::closing_report_tests::strike_fund_tests::campaign_tests;
 use super::ui::closing_report_tests::tenant_cards_tests;
 use super::ui::{tests, ActionButton, OrganizerAction};
-use super::{campaign_cards, meeting, presentation, OrganizerClient, OrganizerInspector};
+use super::{
+    campaign_cards, meeting, presentation, workspace, workspace_copy, OrganizerClient,
+    OrganizerInspector,
+};
+use crate::observer::ObserverSession;
 use babylon_practice_contract::{
     AgendaItemId, DetentionAnswer, MeetingChoice, OrganizationMemberId, OrganizerCare,
     OrganizerChoice, OrganizerCountyLandlord, OrganizerElectionBook, OrganizerHearingOffer,
@@ -53,15 +57,17 @@ const fn order(choice: OrganizerChoice) -> &'static [&'static str] {
         },
         OrganizerChoice::Canvass { .. } => &["Canvass"],
         OrganizerChoice::SendMembers { to } => match to {
-            OrganizerMemberHours::Doors => &["to doors", "Send the members' hours"],
+            OrganizerMemberHours::Doors => &["to doors"],
             OrganizerMemberHours::Workplaces => &[
                 "to work",
                 "back to their workplaces",
-                "Send the members' hours",
+                "Send the members back to work",
             ],
-            OrganizerMemberHours::CommonLand => &["tend common land", "Send the members' hours"],
-            OrganizerMemberHours::Care => &["look after people", "Send the members' hours"],
-            OrganizerMemberHours::Strike(_) => &["to this strike", "Send the members' hours"],
+            OrganizerMemberHours::CommonLand => {
+                &["tend common land", "Send the members to common land"]
+            }
+            OrganizerMemberHours::Care => &["look after people"],
+            OrganizerMemberHours::Strike(_) => &["to this strike", "Send the members to a strike"],
         },
         OrganizerChoice::SendToPrison { work: None } => {
             &["Bring them back", "Bring the members back from the prison"]
@@ -353,6 +359,51 @@ fn the_members_card_sends_them_to_look_after_people_and_back() {
         ..care
     };
     assert!(!sent(nobody).contains(&OrganizerMemberHours::Care));
+}
+
+/// The plan of an order for the members' hours says where they go and what it may bring there. In a game the plan that
+/// sent them to look after people said that households would know our programme when the county counts.
+#[test]
+fn the_plan_says_where_the_members_go_and_what_it_may_bring() {
+    let book = OrganizerElectionBook {
+        campaign: Some(campaign_tests::our_campaign(&[], 0)),
+        seats: Vec::new(),
+    };
+    let page = campaign_tests::page(None, book, &campaign_tests::known());
+    let mut app = campaign_tests::as_player(campaign_tests::fixture(Some(page)));
+    let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+    client.view.as_mut().expect("a view").care = Some(OrganizerCare {
+        ordered: false,
+        hours: 0,
+        members: true,
+    });
+    for (to, name, brings) in [
+        (
+            OrganizerMemberHours::Care,
+            "Send the members to look after people",
+            "What it may bring: Whoever gets all the care they were short of has proof of us, and can join us.",
+        ),
+        (
+            OrganizerMemberHours::Doors,
+            "Send the members to doors",
+            "What it may bring: The households they reach at doors know the programme when the county counts.",
+        ),
+    ] {
+        let order = OrganizerChoice::SendMembers { to };
+        campaign_tests::act(&mut app, OrganizerAction::Choose(order));
+        let client = app.world().resource::<OrganizerClient>();
+        assert_eq!(client.choice(), order, "{}", client.message);
+        assert_eq!(presentation::choice(order), name);
+        let compared = workspace::comparison(client, app.world().resource::<ObserverSession>())
+            .expect("the plan on the table");
+        let plan = compared
+            .alternatives
+            .iter()
+            .find(|plan| plan.choice == order)
+            .expect("the order is on the table");
+        let terms = workspace_copy::terms(client.view.as_ref().expect("a view"), plan);
+        assert!(terms.ends_with(brings), "{terms}");
+    }
 }
 
 #[test]

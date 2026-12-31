@@ -1,6 +1,7 @@
 //! Short card copy and dated navigation derived from the admitted view.
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::runtime_session::{OrganizerReport, OrganizerView};
+use babylon_practice_contract::OrganizerMemberHours;
 use std::fmt::Write as _;
 
 use super::presentation;
@@ -321,6 +322,27 @@ pub(super) fn terms(view: &OrganizerView, choice: &PracticeChoice) -> String {
     )
 }
 
+/// What the members' hours may bring where the order sends them.
+const fn members_hours(to: OrganizerMemberHours) -> &'static str {
+    match to {
+        OrganizerMemberHours::Doors => {
+            "The households they reach at doors know the programme when the county counts."
+        }
+        OrganizerMemberHours::Workplaces => {
+            "They talk with the people they work beside, and invite whoever is ready to join."
+        }
+        OrganizerMemberHours::CommonLand => {
+            "They save soil and grow food for neighbors who go without."
+        }
+        OrganizerMemberHours::Care => {
+            "Whoever gets all the care they were short of has proof of us, and can join us."
+        }
+        OrganizerMemberHours::Strike(_) => {
+            "They talk with the strikers there, and invite whoever hasn't joined."
+        }
+    }
+}
+
 /// What the act may bring about, as the card's outcome line states it.
 fn benefit_text(view: &OrganizerView, choice: &PracticeChoice) -> String {
     use babylon_persistence::runtime_session::OrganizerAllocation;
@@ -370,6 +392,7 @@ fn benefit_text(view: &OrganizerView, choice: &PracticeChoice) -> String {
         PossibleBenefit::Campaign => {
             "The households our campaign reaches know the programme when the county counts.".into()
         }
+        PossibleBenefit::MembersHours(to) => members_hours(to).into(),
         PossibleBenefit::Bill(votes) => votes.map_or_else(
             || "The commission votes on it next period.".into(),
             super::government_words::our_bill_on_the_card,

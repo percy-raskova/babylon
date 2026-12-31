@@ -435,7 +435,8 @@ impl<'a> Sources<'a> {
         Said::number(format!("{} at work", human_numbers::grouped(people)))
     }
 
-    /// What an hour's work is paid at a workplace that has no books of a company.
+    /// What an hour's work is paid at a workplace that has no books of a company. Where its people
+    /// don't all have one rate it's the mean over the hours that they are on its rolls for.
     fn pay_at(self, site: &str) -> Said {
         let say = |rate| Said::number(format!("pays {} an hour", human_numbers::money(rate)));
         if !self.full() {
@@ -453,17 +454,17 @@ impl<'a> Sources<'a> {
             .iter()
             .filter(|account| account.site_id == site)
             .flat_map(|account| &account.members);
-        let (mut paid, mut people) = (0_i128, 0_i128);
+        let (mut paid, mut hours) = (0_i128, 0_i128);
         for crew in crews {
             if let Some(ProductionLaborCompensation::Wage { hourly_micro_units }) =
                 crew.compensation
             {
-                let employed = i128::from(crew.employed);
-                paid = paid.saturating_add(hourly_micro_units.saturating_mul(employed));
-                people += employed;
+                let worked = i128::from(crew.next_opening_hours);
+                paid = paid.saturating_add(hourly_micro_units.saturating_mul(worked));
+                hours += worked;
             }
         }
-        match paid.checked_div(people) {
+        match paid.checked_div(hours) {
             Some(rate) => say(rate),
             None => Said::why("pays no wage"),
         }

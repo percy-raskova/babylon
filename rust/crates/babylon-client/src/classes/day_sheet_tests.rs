@@ -15,6 +15,7 @@ use crate::classes::day::tests as days;
 use crate::classes::topology::tests as hours;
 use crate::classes::wells::tests as wells;
 use crate::classes::ClassesCommand;
+use crate::glance::named::support::press_each;
 use crate::map::UsState;
 use crate::navigation::{ClassesPlate, Perspective};
 use crate::observer_ui::ObserverViewport;
@@ -42,6 +43,11 @@ fn press(app: &mut App, way: Goes) {
     let (entity, _) = found.expect("a name that goes there");
     app.world_mut().trigger(Activate { entity });
     settle(app);
+}
+
+fn ways(app: &mut App) -> Vec<Goes> {
+    let mut ways = app.world_mut().query::<&Goes>();
+    ways.iter(app.world()).copied().collect()
 }
 
 #[test]
@@ -238,4 +244,26 @@ fn the_own_view_shows_the_places_and_says_why_no_group_shows() {
             .any(|words| words.starts_with("Nobody publishes")),
         "{texts:?}"
     );
+}
+
+/// The ways up and down, each followed by the names of the sheet that it opens.
+#[test]
+fn every_name_on_every_sheet_of_the_day_can_be_pressed() {
+    for (view, groups) in [
+        (Perspective::FullObserver, 3),
+        (Perspective::PlayerKnowledge, 0),
+    ] {
+        let mut app = at_the_day(view);
+        assert_eq!(press_each(&mut app).len(), groups);
+        let there = [ForeignCounterpart::India, ForeignCounterpart::China].map(Names::region);
+        let mut regions = 0;
+        let mut gone: Vec<Goes> = Vec::new();
+        while let Some(way) = ways(&mut app).into_iter().find(|way| !gone.contains(way)) {
+            press(&mut app, way);
+            let names = press_each(&mut app);
+            regions += there.iter().filter(|region| names.contains(region)).count();
+            gone.push(way);
+        }
+        assert_eq!((gone.len(), regions), (4, 2), "{gone:?}");
+    }
 }

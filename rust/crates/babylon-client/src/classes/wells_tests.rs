@@ -3,6 +3,7 @@
 use babylon_interface::kit::missing_state::MissingState;
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::observer_reader::{ClassOrientation, CountyClassGraph};
+use babylon_practice_contract::{OrganizerCountyWorkplace, OrganizerStrikeTerms};
 use bevy::prelude::*;
 use uuid::Uuid;
 
@@ -24,10 +25,12 @@ use crate::classes::topology::tests as hours;
 use crate::classes::topology::{Board, Topology};
 use crate::classes::topology_card::{LetGo, Question};
 use crate::classes::{support, survival, wells, ClassesCommand};
+use crate::glance::named::support::press_each;
 use crate::navigation::{
     support as navigation, ClassesPlate, NavigationSnapshot as At, Perspective, Place,
 };
 use crate::observer_theme as theme;
+use crate::organizer::{members_hours, OrganizerClient};
 use crate::selection::{Selection, Thing};
 use crate::tooltip::{Composed, Span};
 
@@ -554,4 +557,38 @@ fn unwaged_households_are_paid_in_money_only() {
         "{lines:?}"
     );
     assert_eq!(paid_on_the_plate(&graph), "What the order pays\n200 hours");
+}
+
+/// The player's organization, live in period 1 of the game that the plate shows.
+fn ours() -> OrganizerClient {
+    let (mut client, _) = members_hours::tests::ready();
+    let mut view = client.view.take().expect("its view");
+    view.period = 1;
+    view.county_workplaces = hours::roll()
+        .into_iter()
+        .map(|place| OrganizerCountyWorkplace {
+            workplace: OrganizerStrikeTerms {
+                site_id: place.site,
+                unit_id: [1; 32],
+            },
+            label: place.name,
+        })
+        .collect();
+    client.admitted(Uuid::from_u128(7));
+    client.view = Some(view);
+    client
+}
+
+#[test]
+fn every_name_on_the_topology_and_on_its_cards_can_be_pressed() {
+    let mut app = turned_in(Perspective::FullObserver);
+    let pressed = press_each(&mut app);
+    // Two groups, the tie between them from either side, two workplaces and the player's organization.
+    assert_eq!(pressed.len(), 7, "{pressed:?}");
+    let mut app = turned_in(Perspective::PlayerKnowledge);
+    app.insert_resource(ours());
+    draw(&mut app);
+    let pressed = press_each(&mut app);
+    // And the workplace of theirs that nobody they know works at has no hours, so no name on the plate.
+    assert_eq!(pressed.len(), 6, "{pressed:?}");
 }

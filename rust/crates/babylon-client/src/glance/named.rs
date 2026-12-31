@@ -187,6 +187,92 @@ pub(super) fn light(
     }
 }
 
+/// Presses the names of a page for its tests.
+#[cfg(test)]
+pub(crate) mod support {
+    use bevy::ecs::system::SystemState;
+    use bevy::input_focus::{FocusCause, InputFocus};
+
+    use super::*;
+
+    /// Presses every name that the page shows, each once, and every name that a press brings. A pressed name is picked.
+    ///
+    /// Every press comes at the worst time. The lights are given before the page lays itself anew at the pick, and they
+    /// come after it. So a page whose names can't be gone by then stops here, and not once in a hundred presses.
+    pub(crate) fn press_each(app: &mut App) -> Vec<Names> {
+        if !app.world().contains_resource::<Lit>() {
+            app.init_resource::<Lit>()
+                .init_resource::<Selection>()
+                .add_observer(pick)
+                .add_systems(Update, light);
+        }
+        let mut pressed: Vec<Names> = Vec::new();
+        // Each name with the press that brought it. A card may leave with its other names at the next press.
+        let mut brought: Vec<(Names, Option<Names>)> = Vec::new();
+        let mut again = 0;
+        loop {
+            let shown = shown(app);
+            for (_, names) in &shown {
+                if !brought.iter().any(|(known, _)| known == names) {
+                    brought.push((names.clone(), pressed.last().cloned()));
+                }
+            }
+            let mut left = brought.iter().filter(|(names, _)| !pressed.contains(names));
+            let at = |names: &Names| shown.iter().find(|(_, shown)| shown == names);
+            let next = shown.iter().find(|(_, names)| !pressed.contains(names));
+            let back = || left.find_map(|(_, by)| at(by.as_ref()?));
+            let Some((entity, names)) = next.or_else(back) else {
+                break;
+            };
+            press(app, *entity);
+            let selection = app.world().resource::<Selection>();
+            assert!(names.is_picked(selection), "a press picks {names:?}");
+            if pressed.contains(names) {
+                again += 1;
+                assert!(again <= brought.len(), "a press no longer brings its names");
+            } else {
+                pressed.push(names.clone());
+            }
+        }
+        assert_eq!(pressed.len(), brought.len(), "every name was pressed");
+        pressed
+    }
+
+    fn shown(app: &mut App) -> Vec<(Entity, Names)> {
+        let world = app.world_mut();
+        let mut names = world.query::<(Entity, &Names)>();
+        let names = names.iter(world);
+        names.map(|(at, names)| (at, names.clone())).collect()
+    }
+
+    /// Whether the app picks and lights its names.
+    #[derive(Resource, Default)]
+    struct Lit;
+
+    /// What [`light`] reads and writes.
+    type Lights = (
+        Res<'static, Selection>,
+        Query<'static, 'static, (Entity, &'static Names, Has<LinkChosen>)>,
+        Commands<'static, 'static>,
+    );
+
+    fn press(app: &mut App, entity: Entity) {
+        let world = app.world_mut();
+        if let Some(mut focus) = world.get_resource_mut::<InputFocus>() {
+            focus.set(entity, FocusCause::Pressed);
+        }
+        world.trigger(Activate { entity });
+        let mut late: SystemState<Lights> = SystemState::new(world);
+        let (selection, names, commands) = late.get_mut(world).expect("the window's names");
+        light(selection, names, commands);
+        app.update();
+        late.apply(app.world_mut());
+        for _ in 0..3 {
+            app.update();
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

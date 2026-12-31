@@ -7,7 +7,7 @@ use super::super::super::{
 };
 use crate::class_graph::read;
 use crate::dossier;
-use crate::glance::named::Names;
+use crate::glance::named::{support::press_each, Names};
 use crate::navigation::{support, GodMode, Perspective, Place};
 use crate::observer::ObserverSession;
 use crate::organizer::{
@@ -616,6 +616,7 @@ fn the_name_on_a_card_picks_its_workplace() {
             ("energy_utilities (5)".to_owned(), picks(BESIDE)),
         ]
     );
+    assert_eq!(press_each(&mut app).len(), 2);
 }
 
 #[test]

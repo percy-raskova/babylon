@@ -1703,6 +1703,7 @@ impl Plugin for WikiPlugin {
 mod tests {
     use super::*;
     use crate::atlas::CountyAtlas;
+    use crate::glance::named::support::press_each;
     use crate::navigation::{support, MapRail, NavigationSnapshot};
     use crate::organizer::tests as organizer_fixtures;
     use crate::test_support::{EnvVarGuard, HeadlessVisibilityPlugin};
@@ -2236,6 +2237,7 @@ mod tests {
             named("Oakland County", Named::County(oakland)),
             named("A mill", Named::Workplace(SiteId::from_bytes([4; 32]))),
             named("Somewhere", Named::Workplace(SiteId::from_bytes([9; 32]))),
+            named("A company", Named::Company(CompanyId::from_bytes([5; 32]))),
         ]]);
         let mut app = panel_app(ObserverUiState::default(), open_navigation(), Some(read));
         app.insert_resource(ObserverFrame(Some(mill::snapshot()), None));
@@ -2258,6 +2260,7 @@ mod tests {
         );
         assert_eq!(picks(&mut app, "A mill"), Some(mill));
         assert_eq!(picks(&mut app, "Somewhere"), None);
+        assert_eq!(press_each(&mut app).len(), 3);
     }
 
     #[test]

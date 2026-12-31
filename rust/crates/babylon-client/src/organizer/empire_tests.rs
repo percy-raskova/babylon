@@ -7,7 +7,7 @@ use super::sign::{self, Sign};
 use super::{Head, Sight, ToothKind};
 use crate::class_graph::read::support as graphs;
 use crate::class_graph::read::{ClassGraph, ClassGraphReading};
-use crate::glance::named::Names;
+use crate::glance::named::{support::press_each, Names};
 use crate::navigation::support;
 use crate::observer::ObserverSession;
 use crate::organizer::ui::{tests, ActionButton, OrganizerAction, OrganizerInspectorRoot};
@@ -459,8 +459,7 @@ fn every_country_on_the_plate_can_be_picked() {
     for _ in 0..3 {
         app.update();
     }
-    let world = app.world_mut();
-    let names: Vec<Names> = world.query::<&Names>().iter(world).cloned().collect();
+    let names = press_each(&mut app);
     for region in Place::ALL {
         assert!(names.contains(&Names::region(region)), "{region:?}");
     }

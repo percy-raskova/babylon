@@ -5,7 +5,7 @@
 
 use babylon_interface::kit::key::{self, KeyKind};
 use babylon_interface::kit::{
-    card_table as lay_out, columns, table_row, CellRoom, RowChosen, TableCell,
+    card_table as lay_out, columns, link, table_row, CellRoom, RowChosen, TableCell,
 };
 use babylon_interface::theme::{
     ColorToken, InterfaceFonts, Theme, ThemedText, TypeStyle, SPACE_12, SPACE_16, SPACE_24,
@@ -17,8 +17,9 @@ use bevy::prelude::*;
 use bevy::ui::InteractionDisabled;
 use bevy::ui_widgets::Activate;
 
-use super::company::{self, AskColumn, Cause, Figure, Sources, Workplace, CAUSES};
+use super::company::{self, AnHour, AskColumn, Cause, Figure, Sources, Workplace, CAUSES};
 use super::hand::{self, Hand};
+use super::plugin::MarketCommand;
 use super::read::{Current, Past};
 use super::words::{self, Moved};
 use crate::atlas::CountyAtlas;
@@ -26,6 +27,7 @@ use crate::classes;
 use crate::decision_surface::SurfaceId;
 use crate::dossier;
 use crate::glance::{self, Owner};
+use crate::human_numbers;
 use crate::navigation::{MarketPlate, Navigate, Navigation, Perspective};
 use crate::observer::ObserverSession;
 use crate::observer_io::ObserverSet;
@@ -47,6 +49,15 @@ const WHY: f32 = 392.0;
 const CALL: f32 = 432.0;
 /// What the plate with the list keeps for its title, its foot, its padding and its shadow.
 const AROUND_THE_LIST: f32 = 34.0 + SPACE_12 + HEADING + SPACE_8 + 36.0 + 52.0 + SPACE_16 + 12.0;
+
+/// The height of a line that sets what an hour makes one owner beside another, and what its plate keeps for its title,
+/// its padding and its shadow.
+const BESIDE: f32 = 24.0;
+const AROUND_BESIDE: f32 = 34.0 + SPACE_12 + SPACE_8 + SPACE_16 + 12.0;
+/// The fewest of those lines that are worth a plate, and the most, on the largest window: the market, the trade and its
+/// companies.
+const FEWEST_BESIDE: usize = 5;
+const MOST_BESIDE: usize = 18;
 
 /// The columns of the list of workplaces.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -104,6 +115,9 @@ enum Says {
     CallAt,
     Facts,
     Ask(usize, AskColumn),
+    /// Whose hour a line of the comparison is of, and what it makes the owner.
+    Beside(usize),
+    Makes(usize),
 }
 
 /// The part of the list of workplaces that shows.
@@ -137,6 +151,8 @@ enum Appears {
     AForecast,
     /// Nobody at the company is with us, so the way goes by the places where we may organize.
     NobodyThere,
+    /// The list of workplaces leaves room to set the company beside the others of its trade.
+    Beside,
 }
 
 impl Appears {
@@ -145,6 +161,7 @@ impl Appears {
             Self::MorePlaces => shown.places.len() > shown.list.room,
             Self::AForecast => shown.call.is_some_and(|call| !call.asks.is_empty()),
             Self::NobodyThere => shown.call.is_none() && can_call_elsewhere,
+            Self::Beside => !shown.beside.is_empty(),
         }
     }
 }
@@ -156,6 +173,16 @@ struct Length {
     up: bool,
 }
 
+/// The plate of the list of workplaces. It takes the whole column, or no more than its lines need.
+#[derive(Component)]
+struct PlacesPlate;
+
+/// A line that sets what an hour makes one owner beside another, by its place, and the inked part of its bar.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+struct BesideLine(usize);
+#[derive(Component, Clone, Copy)]
+struct BesideBar(usize);
+
 /// The frame of the price's chart.
 #[derive(Component)]
 struct Chart;
@@ -165,17 +192,41 @@ struct Shown<'a> {
     sources: Sources<'a>,
     places: Vec<Workplace>,
     call: Option<&'a CallThere>,
+    /// What an hour makes the owners, where the list leaves room for it.
+    beside: Vec<AnHour>,
     list: List,
+}
+
+/// How many lines of the comparison fit under a list of `places` workplaces in a column with room for `room` of them.
+fn beside_in(room: usize, places: usize) -> usize {
+    let left = room.saturating_sub(places.max(1));
+    #[expect(
+        clippy::cast_precision_loss,
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a small count of lines, clamped first"
+    )]
+    let lines = ((left as f32 * ROW - AROUND_BESIDE) / BESIDE).clamp(0.0, 40.0) as usize;
+    if lines < FEWEST_BESIDE {
+        0
+    } else {
+        lines.min(MOST_BESIDE)
+    }
 }
 
 impl<'a> Shown<'a> {
     fn new(sources: Sources<'a>, list: List) -> Self {
         let places = sources.workplaces();
         let call = sources.call(&places);
+        let beside = match beside_in(list.room, places.len()) {
+            0 => Vec::new(),
+            lines => sources.an_hour(lines),
+        };
         Self {
             sources,
             places,
             call,
+            beside,
             list,
         }
     }
@@ -196,7 +247,7 @@ impl<'a> Shown<'a> {
             Field::AtWork => place.at_work.map_or_else(
                 || faint("not known"),
                 |people| {
-                    let people = crate::human_numbers::grouped(u128::from(people));
+                    let people = human_numbers::grouped(u128::from(people));
                     (people, ColorToken::Ink)
                 },
             ),
@@ -253,6 +304,30 @@ impl<'a> Shown<'a> {
                 .call
                 .and_then(|call| call.asks.get(row))
                 .map_or_else(|| (String::new(), ColorToken::Ink), |ask| column.says(*ask)),
+            Says::Beside(at) => self.beside.get(at).map_or_else(
+                || (String::new(), ColorToken::Ink),
+                |line| (line.name.clone(), line.ink()),
+            ),
+            Says::Makes(at) => self.beside.get(at).map_or_else(
+                || (String::new(), ColorToken::Ink),
+                |line| match line.profit {
+                    Some(profit) if profit < 0 => {
+                        (human_numbers::money(profit), ColorToken::CrimsonInk)
+                    }
+                    Some(profit) => (human_numbers::money(profit), line.ink()),
+                    None => ("no crew".to_owned(), ColorToken::InkFaint),
+                },
+            ),
+        }
+    }
+}
+
+impl AnHour {
+    const fn ink(&self) -> ColorToken {
+        match (self.here, self.company) {
+            (true, _) => ColorToken::Gold,
+            (false, Some(_)) => ColorToken::Ink,
+            (false, None) => ColorToken::InkMuted,
         }
     }
 }
@@ -345,6 +420,34 @@ impl Hand<'_, '_, '_> {
         );
         self.commands
             .spawn((lay_out::filling(lay_out::rank(0.0)), Chart, ChildOf(body)));
+    }
+
+    /// What an hour of work makes the owner here, beside the market, the trade and the other companies of it.
+    fn beside(&mut self, under: Entity) {
+        let body = self.plate(under, "What an hour of work makes the owner");
+        let lines = self.place(body, lay_out::file(0.0));
+        for at in 0..MOST_BESIDE {
+            let line = self.place(lines, lay_out::high(lay_out::rank(SPACE_8), BESIDE));
+            self.commands.entity(line).insert(BesideLine(at));
+            let place = self.place(line, lay_out::wide(lay_out::rank(0.0), 220.0));
+            let name = self.says(place, TypeStyle::BodySm, Says::Beside(at));
+            // The market and the trade come first, and no press opens many companies at once.
+            if at >= 2 {
+                self.commands
+                    .entity(name)
+                    .insert((
+                        BesideLine(at),
+                        link::link(ColorToken::Ink, ColorToken::Gold),
+                    ))
+                    .observe(open_beside);
+            }
+            let place = self.place(line, lay_out::filling(lay_out::rank(0.0)));
+            let bar = columns::bar(self.commands, self.theme, ColorToken::Chrome3);
+            self.commands.entity(bar.inked).insert(BesideBar(at));
+            self.commands.entity(bar.root).insert(ChildOf(place));
+            let place = self.place(line, lay_out::wide(lay_out::rank(0.0), 64.0));
+            self.says(place, TypeStyle::ReadoutXs, Says::Makes(at));
+        }
     }
 
     fn places(&mut self, under: Entity) {
@@ -503,8 +606,13 @@ fn open(mut commands: Commands, theme: Res<Theme>, fonts: Res<InterfaceFonts>) {
     );
     let why = hand.place(across, lay_out::wide(lay_out::file(0.0), WHY));
     hand.why(why);
-    let places = hand.place(across, lay_out::filling(lay_out::file(0.0)));
+    let middle = hand.place(across, lay_out::filling(lay_out::file(SPACE_16)));
+    let places = hand.place(middle, lay_out::filling(lay_out::file(0.0)));
+    hand.commands.entity(places).insert(PlacesPlate);
     hand.places(places);
+    let beside = hand.place(middle, lay_out::filling(lay_out::file(0.0)));
+    hand.commands.entity(beside).insert(Appears::Beside);
+    hand.beside(beside);
     let call = hand.place(across, lay_out::wide(lay_out::file(0.0), CALL));
     hand.call(call);
 }
@@ -552,6 +660,7 @@ impl Readings<'_> {
             calls,
             selection: &self.selection,
             atlas: self.atlas.as_deref(),
+            market: reading,
         }
     }
 
@@ -590,6 +699,23 @@ fn press_row(
     };
     if let Some((site, county)) = picked {
         sources.p1().pick(Thing::Site(site), county);
+    }
+}
+
+/// Opens the company that a line of the comparison is of.
+fn open_beside(
+    event: On<Activate>,
+    lines: Query<&BesideLine>,
+    list: Res<List>,
+    readings: Readings,
+    mut market: MessageWriter<MarketCommand>,
+) {
+    let calls = readings.calls();
+    let shown = Shown::new(readings.sources(&calls), *list);
+    let line = lines.get(event.entity).ok();
+    let company = line.and_then(|line| shown.beside.get(line.0)?.company);
+    if company.is_some() && readings.position.world_takes_input() {
+        market.write(MarketCommand::Open(company));
     }
 }
 
@@ -758,6 +884,48 @@ fn write(
     }
 }
 
+/// The parts of the comparison that grow and shrink: its lines, their bars, and the plate over it.
+type BesideParts<'w, 's> = (
+    Query<'w, 's, (&'static BesideLine, &'static mut Node)>,
+    Query<'w, 's, (&'static BesideBar, &'static mut Node), Without<BesideLine>>,
+    Query<'w, 's, &'static mut Node, (With<PlacesPlate>, Without<BesideLine>, Without<BesideBar>)>,
+);
+
+/// Sizes the comparison, and gives the list of workplaces no more of the column than its lines need while it shows.
+fn size_beside(
+    (readings, list, opened): (Readings, Res<List>, Query<(), Added<Page>>),
+    (mut lines, mut bars, mut plates): BesideParts,
+) {
+    if opened.is_empty() && !readings.changed() && !list.is_changed() {
+        return;
+    }
+    let calls = readings.calls();
+    let shown = Shown::new(readings.sources(&calls), *list);
+    for (line, mut node) in &mut lines {
+        show(&mut node, line.0 < shown.beside.len());
+    }
+    let most = shown.beside.iter().filter_map(|line| line.profit).max();
+    for (bar, mut node) in &mut bars {
+        let profit = shown.beside.get(bar.0).and_then(|line| line.profit);
+        hand::ink_to(
+            &mut node,
+            hand::part_of(profit.unwrap_or(0), most.unwrap_or(0)),
+        );
+    }
+    for mut node in &mut plates {
+        #[expect(clippy::cast_precision_loss, reason = "a small count of lines")]
+        let lines = shown.places.len().max(1) as f32;
+        let next = if shown.beside.is_empty() {
+            (1.0, Val::Auto)
+        } else {
+            (0.0, px(AROUND_THE_LIST + ROW * lines))
+        };
+        if (node.flex_grow, node.min_height) != next {
+            (node.flex_grow, node.min_height) = next;
+        }
+    }
+}
+
 /// Draws the price's chart again when its closes change.
 fn draw(
     (readings, past): (Readings, Res<Past>),
@@ -789,10 +957,11 @@ pub(super) fn install(app: &mut App) {
         .init_resource::<Owner>()
         .init_resource::<ObserverViewport>()
         .add_message::<OrganizerAction>()
+        .add_message::<MarketCommand>()
         .add_systems(OnEnter(MarketPlate::Company), open)
         .add_systems(
             Update,
-            (fit, write, draw)
+            (fit, write, size_beside, draw)
                 .chain()
                 .in_set(ObserverSet::Paint)
                 .run_if(is_open),
@@ -928,8 +1097,12 @@ mod tests {
                 .map(|(part, _)| *part)
                 .collect::<Vec<_>>()
         };
-        // Two workplaces fit, and no game is played in which a call could be put anywhere.
-        assert_eq!(shown(&mut app), []);
+        // Two workplaces fit, with room under them, and no game is played in which a call could be put anywhere.
+        assert_eq!(shown(&mut app), [Appears::Beside]);
+        let said = texts(&mut app);
+        for name in ["The whole market", "All of coal"] {
+            assert!(said.contains(&name.to_owned()), "{name} in {said:?}");
+        }
         app.insert_resource(Owner::of_company(Company {
             line: COAL,
             plants: (1..=30).map(|site| plant(site, "county:26163")).collect(),
@@ -946,5 +1119,18 @@ mod tests {
         assert_eq!(rows_in(572.0), 10);
         assert_eq!(rows_in(10.0), 1);
         assert_eq!(rows_in(5_000.0), MOST_ROWS);
+    }
+
+    #[test]
+    fn the_comparison_takes_only_the_room_that_the_list_leaves() {
+        assert_eq!(beside_in(10, 2), 6);
+        assert_eq!(
+            beside_in(10, 0),
+            beside_in(10, 1),
+            "an empty list keeps a line"
+        );
+        assert_eq!(beside_in(10, 4), 0, "too few lines are none");
+        assert_eq!(beside_in(10, 30), 0);
+        assert_eq!(beside_in(MOST_ROWS, 1), MOST_BESIDE);
     }
 }

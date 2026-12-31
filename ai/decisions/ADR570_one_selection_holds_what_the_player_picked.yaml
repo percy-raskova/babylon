@@ -79,6 +79,10 @@ ADR570_one_selection_holds_what_the_player_picked:
     workplace's part in the company's hours of work. A press puts the call in
     the plan of the turn, as a card does, and the player signs it there. Shares
     are never bought or sold.
+    Where the list of workplaces is short, the page sets what an hour of work
+    makes the owner beside every other company of the trade, the trade and the
+    whole market. Over many companies that is all of their profit over all of
+    their hours.
   alternatives_rejected:
     - >-
       Messages from screen to screen when a pick changes: each new screen adds a

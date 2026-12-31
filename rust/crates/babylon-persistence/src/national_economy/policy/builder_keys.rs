@@ -105,6 +105,8 @@ pub(super) struct RawOpeningCustom {
 pub(super) struct RawCashRow {
     household: String,
     micros: u64,
+    #[serde(default)]
+    support: u64,
 }
 
 #[derive(Deserialize)]
@@ -214,6 +216,7 @@ fn opening_custom(
         .map(|row| CashRow {
             household: row.household,
             micros: row.micros,
+            support: row.support,
         })
         .collect();
     cash.sort_unstable_by(|a, b| a.household.cmp(&b.household));

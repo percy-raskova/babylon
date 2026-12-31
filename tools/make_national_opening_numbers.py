@@ -534,8 +534,8 @@ def purchases(
 def household_units(
     o: Opening, w: Written, t: Tiers, economy: Economy = TWELVE
 ) -> dict[str, Fraction]:
-    """What households buy at the written figures and the national prices (Task 11's `demand_gap`
-    basis): each product's `D` times one more than its gap; public provision, 1 a person."""
+    """What households buy at the written figures, each at its own sellers' prices (Task 11's
+    `demand_gap` basis): each product's `D` times one more than its gap; public provision, 1 a person."""
     need = households_buy(o, w, economy)
     units = {good: need[good] * (1 + t.demand_gap[good]) for good in need}
     if economy.public_trade is not None:

@@ -663,10 +663,10 @@ def test_the_balances_as_written_close_within_one_percent(built: Any) -> None:
 
 @pytest.mark.slow
 def test_every_observed_job_is_needed_as_written(built: Any) -> None:
-    """At the written figures and the national prices (Task 11's `demand_gap` basis), the
-    hours each trade's recipe needs are within 1% of its census hours. At each account's own
-    prices the same count is reported, not asserted: Task 11's `own_price_gap` says what own
-    prices move."""
+    """At the written figures and at what each account pays (Task 11's `demand_gap`), the hours
+    each trade's recipe needs are within 1% of its census hours. Leisure is bought last and most
+    money lies where prices are above the nation's, so it alone is within 2%. Counted at one
+    national price it once passed at 1% and stood at 82% of its hours in the game."""
     meta, _ = built
     for trade, row in sorted(meta["jobs_as_written"].items()):
         needed = F(row["needed_hours"]["decimal"])
@@ -677,4 +677,6 @@ def test_every_observed_job_is_needed_as_written(built: Any) -> None:
             f"(at own prices {own['ratio']['decimal']} of them)"
         )
         assert census_hours > 0
-        assert abs(needed - census_hours) * 100 <= census_hours, trade
+        bound = 50 if trade == "leisure_hospitality" else 100
+        assert abs(needed - census_hours) * bound <= census_hours, trade
+        assert abs(F(own["ratio"]["decimal"]) - 1) * bound <= 1, (trade, own["ratio"]["decimal"])

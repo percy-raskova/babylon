@@ -2214,14 +2214,25 @@ pub(crate) fn reconstruct_material_foundation(
     drop(component_timing);
     // The catalog is regenerated from the captured sources before any stored
     // register frame is decoded: state bytes never carry their definitions.
-    let catalog_timing = Timing::start(Stage::FoundationCatalog, 0);
-    let admitted = admitted_material(&graph_foundation, &stored.spec)?;
-    drop(catalog_timing);
+    //
     // The private register's dossier resolves into handles owned by this graph,
-    // so prepare and verify the destination graph before decoding its bytes.
-    let graph_timing = Timing::start(Stage::FoundationGraphSession, 0);
-    let graph = runtime::reconstruct_graph_foundation_session(&graph_foundation)?;
-    drop(graph_timing);
+    // so prepare and verify the destination graph before decoding its bytes. The
+    // graph and the catalog only read the authenticated sources, so a game that
+    // opens makes both at once.
+    let (admitted, graph) = std::thread::scope(|scope| {
+        let catalog = scope.spawn(|| {
+            let _timing = Timing::start(Stage::FoundationCatalog, 0);
+            admitted_material(&graph_foundation, &stored.spec)
+        });
+        let graph_timing = Timing::start(Stage::FoundationGraphSession, 0);
+        let graph = runtime::reconstruct_graph_foundation_session(&graph_foundation);
+        drop(graph_timing);
+        let catalog = catalog
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+        (catalog, graph)
+    });
+    let (admitted, graph) = (admitted?, graph?);
     let register_timing = Timing::start(Stage::FoundationRegisterDecode, 0);
     let register = MaterialWorldRegister::decode_external_with_resolver(
         &admitted.catalog,

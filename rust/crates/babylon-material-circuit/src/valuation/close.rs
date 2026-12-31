@@ -6,6 +6,7 @@ use super::IncomeReceipt;
 use super::IncomeStatement;
 use super::Result;
 use super::{CompanyBasisAsset, CompanyBasisMovement, CompanySale};
+use crate::equipment::need::SoldFor;
 use crate::payments::AttendanceLedger;
 use crate::payments::LaborUse;
 use crate::AgencyAttendanceOutcome;
@@ -43,7 +44,7 @@ pub(crate) struct CostClose {
     /// Household orders whose goods are used at the purchase and never stocked: wants.
     used_at_purchase: BTreeSet<OrderId>,
     /// What a unit of each seller's product really sold for in the period, once its markets are over.
-    pub(crate) sold_for: crate::equipment::need::SoldFor,
+    pub(crate) sold_for: SoldFor,
 }
 pub(super) struct ActiveCosts {
     pub(super) company_basis: Option<Vec<CompanyBasisMovement>>,

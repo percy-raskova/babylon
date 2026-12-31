@@ -59,7 +59,7 @@ use crate::observer_ui::ObserverViewport;
 /// The name of the plate.
 const PLATE_TITLE: &str = "The body of Wayne County";
 /// The words of the key that turns the plate to its next side.
-const TURN_LABEL: &str = "Where they stand [G]";
+const TURN_LABEL: &str = "Where the hours went [G]";
 /// The line over the words that stand in place of the graph.
 pub(super) const MISSING_KIND: &str = "The classes of Wayne County";
 /// The gap between the foot of a node and the top of its label, in window pixels.

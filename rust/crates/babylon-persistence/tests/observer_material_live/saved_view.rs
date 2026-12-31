@@ -1,4 +1,5 @@
 //! A saved full view answers every page as the save itself does.
+use babylon_kernel::geography::CountyGeoid;
 use babylon_material_circuit::{FinalDemandPrincipalId, SiteId};
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::observer_reader::{
@@ -64,6 +65,11 @@ pub(super) fn reads_as_the_save_does(
             save.household_period_for_frame(campaign, period, household, foundation, tick_hash)
         );
     }
+    let county = CountyGeoid::try_from("26163").expect("a county");
+    assert_eq!(
+        saved.county_day_for_frame(campaign, period, county, foundation, tick_hash),
+        save.county_day_for_frame(campaign, period, county, foundation, tick_hash)
+    );
     assert_eq!(
         saved.all_bills_for_frame(campaign, period, foundation, tick_hash),
         save.all_bills_for_frame(campaign, period, foundation, tick_hash)

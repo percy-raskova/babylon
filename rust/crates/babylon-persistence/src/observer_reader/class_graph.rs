@@ -1647,20 +1647,14 @@ impl ObserverEconomyReader {
         tick_hash: &str,
     ) -> Result<PublicClassGraph, ObserverEconomyError> {
         let frame = (campaign, tick, foundation, tick_hash);
-        self.county_reading_for_frame(frame, county, |county, stored, expected| {
-            aggregate_public(
-                county,
-                stored,
-                &admitted_workplaces(&expected.view(), county),
-            )
-        })
+        self.county_reading_for_frame(frame, county, public_reading)
     }
 
     /// Authenticates the period of the frame `(campaign, tick, foundation, tick_hash)` and
     /// projects the county's stored rows of its kept graph with `project`.
     fn county_reading_for_frame<T>(
         &self,
-        (campaign, tick, foundation, tick_hash): (CampaignId, u64, &str, &str),
+        frame: (CampaignId, u64, &str, &str),
         county: CountyGeoid,
         project: impl FnOnce(
             CountyGeoid,
@@ -1668,17 +1662,27 @@ impl ObserverEconomyReader {
             &EconomicContentHandle,
         ) -> Result<T, ObserverEconomyError>,
     ) -> Result<T, ObserverEconomyError> {
+        self.county_graph_for_frame(frame, |graph, expected| {
+            project(county, &county_rows(graph, county)?, expected)
+        })
+    }
+
+    /// Authenticates the period of the frame `(campaign, tick, foundation, tick_hash)` and
+    /// projects its whole kept graph with `project`.
+    fn county_graph_for_frame<T>(
+        &self,
+        frame: (CampaignId, u64, &str, &str),
+        project: impl FnOnce(
+            &StableGraphState,
+            &EconomicContentHandle,
+        ) -> Result<T, ObserverEconomyError>,
+    ) -> Result<T, ObserverEconomyError> {
+        let (campaign, tick, ..) = frame;
         self.with_statement_source(campaign, tick, |transaction, expected| {
-            let (period, hash) = authenticated_period(
-                transaction,
-                (campaign, tick, foundation, tick_hash),
-                expected,
-            )?;
+            let (period, hash) = authenticated_period(transaction, frame, expected)?;
             let scope = expected.foundation_graph().scenario_scope();
             let graph = kept_graph(transaction, campaign, period, scope)?;
-            let stored = county_rows(&graph, county)?;
-            drop(graph);
-            Ok((project(county, &stored, expected)?, Some(hash)))
+            Ok((project(&graph, expected)?, Some(hash)))
         })
     }
 }
@@ -1713,6 +1717,19 @@ pub(super) fn authenticated_period(
         return Err(ObserverEconomyError::SourceChanged);
     }
     Ok((period, hash))
+}
+
+/// The public reading of one county: [`aggregate_public`] over the workplaces of its founding.
+fn public_reading(
+    county: CountyGeoid,
+    stored: &StoredClassGraph,
+    expected: &EconomicContentHandle,
+) -> Result<PublicClassGraph, ObserverEconomyError> {
+    aggregate_public(
+        county,
+        stored,
+        &admitted_workplaces(&expected.view(), county),
+    )
 }
 
 /// The full reading of one county: [`aggregate`], with each named owner's company label.
@@ -1760,6 +1777,9 @@ fn full_reading(
 
 #[path = "social_graph.rs"]
 pub(crate) mod social_graph;
+
+#[path = "topology.rs"]
+pub(super) mod topology;
 
 #[path = "rent_history.rs"]
 pub(super) mod rent_history;

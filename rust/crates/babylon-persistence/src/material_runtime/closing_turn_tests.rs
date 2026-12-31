@@ -10,6 +10,7 @@ use crate::money_journal::{JournalFounding, RecordsCarry};
 use crate::production_observation::ProductionSnapshot;
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_graph::hypergraph_store::HypergraphStore;
+use babylon_kernel::geography::CountyGeoid;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_material_circuit::AdjustmentReceipt;
 use babylon_practice_contract::OrderedPracticeActionBatch;
@@ -157,6 +158,17 @@ fn the_shipped_game_s_turn_leaves_its_records_and_its_view() {
     drop(views);
 
     let mut read = files.standing(campaign, 1).expect("a sound file");
+    // Every county's page of hours is in it, and their people together are the ones that everybody's day counts.
+    let wayne = CountyGeoid::try_from("26163").expect("a county");
+    let day = read.readings.county_day(wayne).expect("a sound page");
+    let everybody = day.expect("the hours are saved").everybody;
+    for (county, sum) in &everybody.counties {
+        let day = read.readings.county_day(*county).expect("a sound page");
+        let day = day.expect("the hours are saved");
+        assert_eq!((day.here, day.groups.is_empty()), (*sum, false), "{county}");
+    }
+    assert!(everybody.counties[&wayne].at_work > 0);
+    assert!(!everybody.abroad.is_empty());
     assert_eq!(
         read.evidence,
         read.snapshot

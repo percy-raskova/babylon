@@ -852,6 +852,7 @@ mod tests {
                 tick_hash: Some("cd".repeat(32)),
             },
             county: read::wayne(),
+            inside: BTreeSet::new(),
         }
     }
 
@@ -959,7 +960,7 @@ mod tests {
                 ClassReading::Refused(ObserverEconomyError::Database.to_string()),
             ),
         ] {
-            let held = ClassGraphReading::of(key_of_the_request(), Err(refusal));
+            let held = ClassGraphReading::of::<ClassGraph>(key_of_the_request(), Err(refusal));
             assert_eq!(class_reading(&request, Some(&held)), Some(expected));
         }
     }

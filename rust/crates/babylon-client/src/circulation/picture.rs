@@ -395,7 +395,7 @@ fn legends(picture: &mut Picture, reading: &Reading) {
         let words = format!("{} to national firms", dollars(into));
         money.push((words, Size::Plain, theme::GRAY));
     }
-    let words = format!("{} standing still", dollars(country.cash.closing));
+    let words = format!("{} in hand", dollars(country.cash.closing));
     money.push((words, Size::Plain, still()));
     picture.legend(on(Vec2::new(LEGEND, 0.0), APART), Lean::Left, money);
     let (red, teal) = (theme::RED, theme::FLOW_COMMODITIES.mix(&theme::PAPER, 0.35));
@@ -500,7 +500,7 @@ mod tests {
         let words: Vec<_> = picture.names.iter().map(|n| n.words.as_str()).collect();
         assert!(words.contains(&"$8 billion in trade"));
         assert!(words.contains(&"$7 billion to national firms"));
-        assert!(words.contains(&"$11 billion standing still"));
+        assert!(words.contains(&"$11 billion in hand"));
         assert!(words.contains(&"1.8 million at work"));
         assert!(!words.iter().any(|words| words.contains("wages")));
     }

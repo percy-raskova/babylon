@@ -106,6 +106,14 @@ pub(crate) fn name(line: &ShareQuote) -> String {
     }
 }
 
+/// The trade of a company, which its name opens with. The US-owned plants of a region are in many trades.
+pub(super) fn trade(line: &ShareQuote) -> Option<&str> {
+    match line.kind {
+        ShareLineKind::Company(_) => line.name.split(" · ").next(),
+        ShareLineKind::PlantsAbroad(_) => None,
+    }
+}
+
 /// The name of a company on the strip, where a trade that takes in two goes by the first of them.
 pub(crate) fn short_name(line: &ShareQuote) -> String {
     let name = name(line);
@@ -156,6 +164,17 @@ pub(super) const fn yearly_profit(line: &ShareQuote) -> i128 {
 pub(super) fn profit_an_hour(line: &ShareQuote) -> Option<i128> {
     let hours = i128::from(line.crew_hours);
     (hours > 0).then(|| line.profit / hours)
+}
+
+/// What an hour of work makes the owners over some companies: all of their profit over all of the hours, so a large
+/// company weighs as much as its crews do.
+pub(super) fn profit_an_hour_of<'a>(lines: impl Iterator<Item = &'a ShareQuote>) -> Option<i128> {
+    let (mut profit, mut hours) = (0_i128, 0_i128);
+    for line in lines {
+        profit += line.profit;
+        hours += i128::from(line.crew_hours);
+    }
+    (hours > 0).then(|| profit / hours)
 }
 
 /// What a year's profit is of the price, in tenths of a percent; `None` where there is no price or no profit.

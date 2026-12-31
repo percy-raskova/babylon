@@ -7,13 +7,16 @@
 use babylon_interface::theme::ColorToken;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_kernel::geography::CountyGeoid;
+use babylon_material_circuit::SiteId;
 use babylon_persistence::money_journal::{CompanyPlant, ShareLineKind, ShareQuote};
-use babylon_persistence::observer_reader::{ClassNode, ObserverEconomySnapshot};
+use babylon_persistence::observer_reader::{ClassNode, Everybody, ObserverEconomySnapshot};
 use babylon_persistence::production_observation::{ProductionLaborCompensation, ProductionSite};
 
 use super::owner::{self, Known, Owner};
 use crate::atlas::CountyAtlas;
 use crate::class_graph::read::{self, ClassGraph, ClassGraphReading, ClassGraphRefusal};
+use crate::classes::day;
+use crate::classes::topology::{self, Board, Spot, Topology};
 use crate::cli;
 use crate::human_numbers;
 use crate::map_economy_lens::{self, MapLens, WorkforceMetric};
@@ -22,7 +25,7 @@ use crate::market::Current;
 use crate::navigation::{Perspective, Workspace};
 use crate::organizer::{KnownWorkplace, OurCounty};
 use crate::production;
-use crate::selection::Selection;
+use crate::selection::{Selection, Thing};
 use crate::turn_money::TurnMoney;
 
 /// A screen that the bar goes to.
@@ -33,15 +36,17 @@ pub(super) enum Stop {
     Production,
     Money,
     Classes,
+    Day,
 }
 
 impl Stop {
-    pub(super) const ALL: [Self; 5] = [
+    pub(super) const ALL: [Self; 6] = [
         Self::Market,
         Self::Map,
         Self::Production,
         Self::Money,
         Self::Classes,
+        Self::Day,
     ];
 
     pub(super) const fn name(self) -> &'static str {
@@ -50,7 +55,8 @@ impl Stop {
             Self::Map => "Map",
             Self::Production => "Work",
             Self::Money => "Money",
-            Self::Classes => "Classes",
+            Self::Classes => "Topology",
+            Self::Day => "The day",
         }
     }
 
@@ -60,7 +66,7 @@ impl Stop {
             Self::Map => Workspace::Map,
             Self::Production => Workspace::Production,
             Self::Money => Workspace::Circulation,
-            Self::Classes => Workspace::Classes,
+            Self::Classes | Self::Day => Workspace::Classes,
         }
     }
 }
@@ -108,6 +114,8 @@ pub(super) struct Sources<'a> {
     pub(super) owner: &'a Owner,
     pub(super) money: &'a TurnMoney,
     pub(super) classes: &'a ClassGraphReading,
+    /// Where the hours of the county whose classes are drawn went.
+    pub(super) board: &'a Board,
     /// What the organization knows of its county's workplaces.
     pub(super) ours: Option<OurCounty<'a>>,
 }
@@ -186,8 +194,32 @@ impl<'a> Sources<'a> {
         }
     }
 
+    /// The name of the picked group, of the two whose tie is open, or of the organization.
+    fn picked_on_the_picture(self) -> Option<Said> {
+        let name = |home| {
+            let group = self.board.groups.get(self.board.group(home)?)?;
+            Some(group.name.clone())
+        };
+        let picked = match self.selection.thing()? {
+            Thing::Site(_) => return None,
+            Thing::Organization => "Your organization".to_owned(),
+            Thing::Group(home) => match (name(*home), self.selection.tied()) {
+                (Some(one), Some([_, other])) => {
+                    let other = name(other).unwrap_or_else(|| "another group".to_owned());
+                    format!("{one} and {}", other.to_lowercase())
+                }
+                (Some(one), None) => one,
+                (None, _) => "A household group".to_owned(),
+            },
+        };
+        Some(Said::number(picked))
+    }
+
     /// The name of what is picked.
     pub(super) fn picked(self) -> Said {
+        if let Some(said) = self.picked_on_the_picture() {
+            return said;
+        }
         let place = self
             .selection
             .county()
@@ -215,6 +247,7 @@ impl<'a> Sources<'a> {
             Stop::Production => self.production_says(),
             Stop::Money => self.money_says(),
             Stop::Classes => self.classes_say(),
+            Stop::Day => self.day_says(),
         }
     }
 
@@ -485,12 +518,86 @@ impl<'a> Sources<'a> {
         Said::number(format!("{more} more {way}"))
     }
 
-    /// Imperial rent to the county whose classes are drawn. One county's are today.
+    /// The hours of what is picked, or what two groups did to each other.
+    fn hours_say(self) -> Option<Said> {
+        let at_a_glance =
+            |hours: u64| human_numbers::hours_at_a_glance(u128::from(hours) * 1_000_000);
+        match self.selection.thing()? {
+            Thing::Site(site) => {
+                let site = SiteId::from_bytes(cli::identity_bytes(site)?);
+                let hubs = &self.board.hubs;
+                let there = hubs.iter().find(|hub| hub.spot == Spot::Workplace(site))?;
+                Some(Said::number(if there.held_back > 0 {
+                    format!("{} on strike", at_a_glance(there.held_back))
+                } else {
+                    format!("{} there", at_a_glance(there.hours?))
+                }))
+            }
+            Thing::Organization => {
+                let given = at_a_glance(self.board.totals.given);
+                Some(Said::number(format!("{given} given to you")))
+            }
+            Thing::Group(home) => {
+                if let Some(ends) = self.selection.tied() {
+                    let tie = self.classes.topology()?.between(ends).first()?.tie.kind;
+                    return Some(Said::number(topology::tie_name(tie)));
+                }
+                let lines = self.board.hours_of(self.board.group(*home)?);
+                let at_work = lines.into_iter().filter(|line| {
+                    let hub = self.board.hubs.get(line.hub);
+                    hub.is_some_and(|hub| matches!(hub.spot, Spot::Workplace(_) | Spot::Elsewhere))
+                });
+                let at_work = at_a_glance(at_work.map(|line| line.hours).sum());
+                Some(Said::number(format!("{at_work} at work")))
+            }
+        }
+    }
+
+    /// What people give the world's work in a turn, and what their pay buys back of it: the picked group, else the
+    /// county, else the whole country.
+    fn day_says(self) -> Said {
+        let Some(topology) = self.classes.topology() else {
+            return Said::why(match self.classes.refusal() {
+                None => READING,
+                Some(_) => NOT_READ,
+            });
+        };
+        let everybody = topology.everybody();
+        let day = match (self.selection.group(), topology) {
+            (Some(home), Topology::Full(read)) => {
+                let mut groups = read.day.groups.iter();
+                groups
+                    .find(|group| group.principal == home)
+                    .map(|group| group.day)
+            }
+            (Some(_), Topology::Known(_)) => return Said::why(NOT_KNOWN),
+            (None, _) => match self.selection.county() {
+                Some(county) => everybody.counties.get(&county).copied(),
+                None => Everybody::sum(everybody.counties.values()).ok(),
+            },
+        };
+        let Some((day, back)) = day.and_then(|day| Some((day, everybody.buys_back(None, &day)?)))
+        else {
+            return Said::why(NOT_COUNTED);
+        };
+        let each = |hours| day::each(hours, day.adults);
+        Said::number(format!(
+            "give {} h, buy back {}",
+            each(day.worked()),
+            each(back)
+        ))
+    }
+
+    /// The hours of what is picked. Where they aren't known, imperial rent to the county whose classes are drawn: one
+    /// county's are today.
     fn classes_say(self) -> Said {
         let graph = match self.classes_here() {
             Ok(graph) => graph,
             Err(why) => return why,
         };
+        if let Some(hours) = self.hours_say() {
+            return hours;
+        }
         graph.wage_workers().map_or_else(
             || Said::why(NOT_KNOWN),
             |wages| {
@@ -503,6 +610,8 @@ impl<'a> Sources<'a> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use babylon_persistence::observer_reader::{
         ClassOrientation, ClassRelation, ObserverVisibility, PublicClassGraph,
     };
@@ -514,7 +623,8 @@ mod tests {
     use super::super::owner::{Asked, Company};
     use super::*;
     use crate::circulation::support as payments;
-    use crate::class_graph::read::ClassGraphKey;
+    use crate::class_graph::read::{ClassGraphKey, CountyRead};
+    use crate::classes::topology::tests as hours;
     use crate::market::support as prices;
     use crate::organizer;
     use crate::selection::support as counties;
@@ -534,6 +644,7 @@ mod tests {
         owner: Owner,
         money: TurnMoney,
         classes: ClassGraphReading,
+        board: Board,
         /// The organization, and the people at each workplace of its county.
         ours: Option<(OrganizerView, Vec<PeopleThere>)>,
         /// Whose the workplaces are that the organization knows from the inside.
@@ -580,6 +691,7 @@ mod tests {
         ClassGraphKey {
             turn: TurnOnScreen::at(PERIOD),
             county: read::wayne(),
+            inside: BTreeSet::new(),
         }
     }
 
@@ -630,6 +742,7 @@ mod tests {
                 owner: Owner::default(),
                 money: TurnMoney::read(None, Ok(payments::money())),
                 classes: ClassGraphReading::of(key(), Ok(wayne())),
+                board: Board::default(),
                 ours: None,
                 companies: Vec::new(),
             }
@@ -656,6 +769,7 @@ mod tests {
                 owner: &self.owner,
                 money: &self.money,
                 classes: &self.classes,
+                board: &self.board,
                 ours: self
                     .ours
                     .as_ref()
@@ -665,7 +779,7 @@ mod tests {
 
         fn says(&self) -> [String; 6] {
             let sources = self.sources();
-            let [market, map, production, money, classes] =
+            let [market, map, production, money, classes, _] =
                 Stop::ALL.map(|stop| sources.at(stop).words);
             [
                 sources.picked().words,
@@ -889,6 +1003,48 @@ mod tests {
         assert_eq!(turn.says()[0], "A workplace in 26163");
     }
 
+    /// The bar names what is picked on the topology, and its last cell reads the hours of it.
+    #[test]
+    fn a_group_a_tie_and_the_organization_are_told_by_their_hours() {
+        let mut turn = Turn::full();
+        turn.classes = ClassGraphReading::of(
+            key(),
+            Ok(CountyRead {
+                graph: wayne(),
+                topology: Some(Topology::Full(Box::new(hours::whole()))),
+            }),
+        );
+        turn.board = hours::full_board();
+        let mut says = |change: &dyn Fn(&mut Selection)| {
+            change(&mut turn.selection);
+            let [picked, .., classes] = turn.says();
+            [picked, classes]
+        };
+        let group = |home: u8| Thing::Group(hours::home(home));
+        assert_eq!(
+            says(&|selection| selection.pick(group(hours::LOWER), Some(read::wayne()))),
+            ["The lower-paid half", "950 hours at work"]
+        );
+        assert_eq!(
+            says(&|selection| selection.follow(hours::home(hours::BETTER))),
+            ["The lower-paid half and better", "Against each other"]
+        );
+        assert_eq!(
+            says(&|selection| selection.pick(Thing::Organization, None)),
+            ["Your organization", "5 hours given to you"]
+        );
+        let food = Thing::Site(format!("{:02x}", hours::FOOD).repeat(32));
+        assert_eq!(
+            says(&|selection| selection.pick(food.clone(), Some(read::wayne())))[1],
+            "70 hours on strike"
+        );
+        let power = Thing::Site(format!("{:02x}", hours::POWER).repeat(32));
+        assert_eq!(
+            says(&|selection| selection.pick(power.clone(), Some(read::wayne())))[1],
+            "400 hours there"
+        );
+    }
+
     #[test]
     fn what_has_not_been_read_shows_no_number() {
         let mut turn = Turn::full();
@@ -908,14 +1064,14 @@ mod tests {
         assert_eq!(out.at(Stop::Market).words, READING);
         assert_eq!(
             Stop::ALL.map(|stop| unread.at(stop).words),
-            ["no prices yet", READING, READING, READING, READING].map(str::to_owned)
+            ["no prices yet", READING, READING, READING, READING, READING,].map(str::to_owned)
         );
         for (refusal, words) in [
             (ClassGraphRefusal::NotKept, "kept for two periods"),
             (ClassGraphRefusal::NoPeriodClosed, "no period has closed"),
             (ClassGraphRefusal::SourceChanged, NOT_READ),
         ] {
-            turn.classes = ClassGraphReading::of(key(), Err(refusal));
+            turn.classes = ClassGraphReading::of::<ClassGraph>(key(), Err(refusal));
             assert_eq!(turn.says()[5], words);
         }
         turn.money = TurnMoney::read(None, Err(Refusal::NoPeriodClosed));

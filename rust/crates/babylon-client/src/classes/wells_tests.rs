@@ -2,28 +2,33 @@
 
 use babylon_interface::kit::missing_state::MissingState;
 use babylon_persistence::identity::CampaignId;
-use babylon_persistence::observer_reader::{
-    ClassOrientation, CountyClassGraph, ObserverEconomyReader,
-};
+use babylon_persistence::observer_reader::{ClassOrientation, CountyClassGraph};
 use bevy::prelude::*;
 use uuid::Uuid;
 
 use super::{
-    PartName, ParticleBall, PullLine, StandingModel, StandingTip, TailLine, TieLine, WellsRoot,
-    READING,
+    Column, Label, PartName, ParticleBall, StandingModel, StandingTip, TailLine, WellsRoot, READING,
 };
+use crate::class_graph::read;
 use crate::class_graph::read::support as reading;
-use crate::class_graph::read::{Answer, ClassGraph, ClassGraphKey};
+use crate::class_graph::read::{Access, Answer, ClassGraph, ClassGraphKey, CountyRead};
 use crate::class_layout::NodeKind;
 use crate::classes::labels::{ClassesOverlay, LabelBox, TurnKey};
 use crate::classes::mapping::fixture;
 use crate::classes::standing::tests as plates;
 use crate::classes::standing::{BodyKind, Side, Standing, WellKind, DEEPEST, PLATE_REACH};
+use crate::classes::things::{
+    HomeRing, HourLine, Picture, PullLine, ThingBall, ThingRing, TieRope,
+};
+use crate::classes::topology::tests as hours;
+use crate::classes::topology::{Board, Topology};
+use crate::classes::topology_card::{LetGo, Question};
 use crate::classes::{support, survival, wells, ClassesCommand};
 use crate::navigation::{
     support as navigation, ClassesPlate, NavigationSnapshot as At, Perspective, Place,
 };
 use crate::observer_theme as theme;
+use crate::selection::{Selection, Thing};
 use crate::tooltip::{Composed, Span};
 
 /// The county of [`plates::county`]; from period 2 on, ten of its people have turned to fascism.
@@ -31,14 +36,20 @@ use crate::tooltip::{Composed, Span};
     clippy::unnecessary_wraps,
     reason = "the function stands in for the read, which can refuse"
 )]
-fn wayne(_: Option<ObserverEconomyReader>, key: &ClassGraphKey) -> Answer {
+fn wayne(_: Access, key: &ClassGraphKey) -> Answer {
     Ok(match key.turn.context.perspective {
-        Perspective::FullObserver => ClassGraph::Full(Box::new(if key.turn.context.tick < 2 {
-            plates::county()
-        } else {
-            later()
-        })),
-        Perspective::PlayerKnowledge => ClassGraph::Public(fixture::wayne_public()),
+        Perspective::FullObserver => CountyRead {
+            graph: ClassGraph::Full(Box::new(if key.turn.context.tick < 2 {
+                plates::county()
+            } else {
+                later()
+            })),
+            topology: Some(Topology::Full(Box::new(hours::whole()))),
+        },
+        Perspective::PlayerKnowledge => CountyRead {
+            graph: ClassGraph::Public(fixture::wayne_public()),
+            topology: Some(Topology::Known(Box::new(hours::known()))),
+        },
     })
 }
 
@@ -61,7 +72,7 @@ fn draw(app: &mut App) {
 }
 
 /// The workspace at period 1 in this view, with its plate turned.
-fn turned_in(view: Perspective) -> App {
+pub(crate) fn turned_in(view: Perspective) -> App {
     let mut app = support::app();
     reading::read_with(&mut app, wayne);
     reading::observe(&mut app, 1);
@@ -71,7 +82,6 @@ fn turned_in(view: Perspective) -> App {
     reading::observe(&mut app, 1);
     navigation::show(&mut app, Place::CLASSES);
     draw(&mut app);
-    turn(&mut app);
     app
 }
 
@@ -84,7 +94,7 @@ fn turn(app: &mut App) {
     }
 }
 
-fn count<C: Component>(app: &mut App) -> usize {
+pub(crate) fn count<C: Component>(app: &mut App) -> usize {
     let world = app.world_mut();
     world.query::<&C>().iter(world).count()
 }
@@ -122,13 +132,13 @@ fn turning_the_plate_trades_one_picture_for_the_other() {
     );
     assert_eq!(count::<ClassesOverlay>(&mut app), 0);
     assert_eq!(count::<TurnKey>(&mut app), 1, "the way on shows");
-    turn(&mut app);
-    assert_eq!(
-        *app.world().resource::<State<ClassesPlate>>().get(),
-        ClassesPlate::Ties
-    );
-    assert_eq!(shown::<WellsRoot>(&mut app), Visibility::Hidden);
-    assert_eq!(count::<PartName>(&mut app), 0);
+    for side in [ClassesPlate::Day, ClassesPlate::Ties] {
+        turn(&mut app);
+        assert_eq!(*app.world().resource::<State<ClassesPlate>>().get(), side);
+        assert_eq!(shown::<WellsRoot>(&mut app), Visibility::Hidden);
+        assert_eq!(count::<PartName>(&mut app), 0);
+        assert_eq!(count::<ClassesOverlay>(&mut app), 0);
+    }
     turn(&mut app);
     assert_eq!(count::<ClassesOverlay>(&mut app), 1);
     assert_eq!(count::<TurnKey>(&mut app), 1);
@@ -140,11 +150,61 @@ fn each_part_of_the_reading_is_drawn_once_and_nothing_else_is() {
     // One group stands on two sides. The third was read nowhere, so it has no ball, and its lack is
     // said in words.
     assert_eq!(count::<ParticleBall>(&mut app), 3);
-    assert_eq!(count::<PullLine>(&mut app), 2);
-    assert_eq!(count::<TieLine>(&mut app), 1);
+    // The food plant, the power works, the workplaces of other counties, the strike and the organization.
+    assert_eq!(count::<ThingBall>(&mut app), 5);
+    assert_eq!(
+        count::<ThingRing>(&mut app),
+        1,
+        "the plant's people are out"
+    );
+    // Five shifts, of which two are outside the county and one of them is the mill, two hours of strike and one gift.
+    assert_eq!(count::<HourLine>(&mut app), 8);
+    assert_eq!(count::<HomeRing>(&mut app), 2);
+    assert_eq!(
+        (count::<PullLine>(&mut app), count::<TieRope>(&mut app)),
+        (0, 0),
+        "what reaches a group shows once it is picked"
+    );
     assert_eq!(count::<TailLine>(&mut app), 0, "no period before was read");
-    // Three wells and the stranded, four bodies, and a name for each ball.
+    // Three wells and the stranded, five things, and one name for each of the two groups, however many balls it has.
     assert_eq!(count::<PartName>(&mut app), 11);
+}
+
+fn pick(app: &mut App, thing: Thing) {
+    app.world_mut()
+        .resource_mut::<Selection>()
+        .pick(thing, Some(read::wayne()));
+    for _ in 0..2 {
+        app.update();
+    }
+}
+
+#[test]
+fn a_picked_group_shows_its_ties_and_who_pays_it_and_an_open_tie_stays() {
+    let mut app = turned_in(Perspective::FullObserver);
+    pick(&mut app, Thing::Group(hours::home(hours::LOWER)));
+    // The two ties to the better-paid, and the public money.
+    assert_eq!(count::<TieRope>(&mut app), 2);
+    assert_eq!(count::<PullLine>(&mut app), 1);
+    assert_eq!(count::<LetGo>(&mut app), 1, "its card has a way back");
+    let texts = texts(&mut app);
+    assert!(
+        texts.contains(&"Who they're tied to".to_owned()),
+        "{texts:?}"
+    );
+    app.world_mut()
+        .resource_mut::<Selection>()
+        .follow(hours::home(hours::BETTER));
+    for _ in 0..2 {
+        app.update();
+    }
+    let texts = self::texts(&mut app);
+    assert!(
+        texts.contains(&"The hours behind it".to_owned()),
+        "{texts:?}"
+    );
+    pick(&mut app, Thing::Organization);
+    assert_eq!(count::<TieRope>(&mut app), 0);
 }
 
 #[test]
@@ -170,19 +230,42 @@ fn a_tail_shows_only_the_group_whose_people_changed_sides() {
     );
 }
 
+pub(crate) fn texts(app: &mut App) -> Vec<String> {
+    let world = app.world_mut();
+    let mut texts = world.query::<&Text>();
+    texts.iter(world).map(|text| text.0.clone()).collect()
+}
+
+/// Without an organization the own view knows no workplace from the inside, so there is nothing to draw.
 #[test]
-fn the_known_only_view_shows_words_and_no_figure() {
+fn the_known_only_view_shows_words_where_the_player_has_no_organization() {
     let mut app = turned_in(Perspective::PlayerKnowledge);
     assert_eq!(shown::<WellsRoot>(&mut app), Visibility::Hidden);
     assert_eq!(count::<PartName>(&mut app), 0);
     assert_eq!(count::<MissingState>(&mut app), 1);
-    let world = app.world_mut();
-    let texts: Vec<String> = world
-        .query::<&Text>()
-        .iter(world)
-        .map(|text| text.0.clone())
-        .collect();
+    assert_eq!(count::<Question>(&mut app), 0);
+    let texts = texts(&mut app);
     assert!(texts.contains(&survival::WITHHELD.to_owned()), "{texts:?}");
+}
+
+/// The own view names what the organization knows, and tells nobody's survival, class or hours at home.
+#[test]
+fn the_own_view_names_no_side_that_people_stand_on() {
+    let picture = Picture::of(hours::known_board());
+    let labels = wells::names(None, (&picture, read::wayne()), &Selection::default());
+    let words: Vec<&str> = labels.iter().map(|label| label.words.as_str()).collect();
+    assert_eq!(
+        words,
+        [
+            "Food (private)\n630 hours",
+            "On strike at Food (private)\n70 hours",
+            "Your organization\n5 hours",
+            "The lower-paid half",
+            "The better-paid 40%",
+        ],
+        "the power works is an outline, and an outline has no name until it is looked at"
+    );
+    assert!(labels.iter().all(|label| label.picks.is_some()));
 }
 
 #[test]
@@ -216,7 +299,8 @@ fn every_name_opens_its_own_box_and_a_box_makes_nothing_up() {
     let standing = Standing::of(&plates::county());
     let mut model = StandingModel::default();
     model.take(campaign, 1, standing.clone());
-    for (_, tip, _) in wells::names(&standing) {
+    let boxes = named(&standing).into_iter().filter_map(|label| label.tip);
+    for tip in boxes.chain([BodyKind::Order, BodyKind::State].map(StandingTip::Body)) {
         assert_eq!(StandingTip::from_key(&tip.key()), Some(tip.clone()));
         assert_ne!(
             wells::compose(&tip, &model, true).heading,
@@ -244,12 +328,8 @@ fn every_name_opens_its_own_box_and_a_box_makes_nothing_up() {
 #[test]
 fn the_order_has_no_figure_where_the_countys_hours_are_missing() {
     let standing = Standing::of(&plates::county());
-    let mut words: Vec<String> = wells::names(&standing)
-        .into_iter()
-        .map(|(_, _, words)| words)
-        .filter(|words| words.starts_with(BodyKind::Order.name()))
-        .chain(standing.body_lines(BodyKind::Order))
-        .collect();
+    let mut words = vec![standing.payer_name(BodyKind::Order)];
+    words.extend(standing.body_lines(BodyKind::Order));
     for particle in &standing.particles {
         let paid = particle
             .pulls
@@ -275,15 +355,34 @@ fn the_order_has_no_figure_where_the_countys_hours_are_missing() {
     }
 }
 
+/// The names of the plate of `standing` with nothing picked.
+fn named(standing: &Standing) -> Vec<Label> {
+    named_with(standing, &Selection::default())
+}
+
+fn named_with(standing: &Standing, selection: &Selection) -> Vec<Label> {
+    let board = Board::full(&hours::whole(), standing, read::wayne());
+    let picture = Picture::of(board);
+    wells::names(Some(standing), (&picture, read::wayne()), selection)
+}
+
 #[test]
-fn the_plate_keeps_the_orders_place_and_gives_its_number() {
+fn a_picked_group_names_whoever_pays_it_and_the_order_gives_its_number() {
     let standing = Standing::of(&measured_county());
-    let (part, _, words) = wells::names(&standing)
-        .into_iter()
-        .find(|(_, tip, _)| *tip == StandingTip::Body(BodyKind::Order))
-        .expect("the order always has its place");
-    assert_eq!(words, "What the order pays\n200 hours");
-    assert_eq!(part.at, BodyKind::Order.place());
+    let paid_by = |home: u8| -> Vec<(String, Vec3)> {
+        let mut selection = Selection::default();
+        selection.pick(Thing::Group(hours::home(home)), None);
+        let labels = named_with(&standing, &selection);
+        let payers = labels
+            .into_iter()
+            .filter(|label| matches!(label.tip, Some(StandingTip::Body(_))));
+        payers.map(|label| (label.words, label.part.at)).collect()
+    };
+    let order = "What the order pays\n200 hours".to_owned();
+    assert_eq!(paid_by(hours::BETTER), [(order, BodyKind::Order.place())]);
+    let state = ("The State".to_owned(), BodyKind::State.place());
+    assert_eq!(paid_by(hours::LOWER), [state]);
+    assert_eq!(paid_by(hours::UNREAD), [], "nobody read where they stand");
 }
 
 #[test]
@@ -306,12 +405,12 @@ fn the_lines_of_the_plate_dip_only_at_the_wells() {
 #[test]
 fn the_names_of_the_balls_stand_clear_of_one_another_beside_the_plate() {
     let bounds = Vec2::new(1880.0, 866.0);
-    let boxes: Vec<(Side, LabelBox)> = (0..14_u16)
+    let boxes: Vec<(Column, LabelBox)> = (0..14_u16)
         .map(|index| {
             let (side, x) = if index % 2 == 0 {
-                (Side::Stranded, 480.0)
+                (Column::Left, 480.0)
             } else {
-                (Side::ALL[1], 740.0)
+                (Column::Right, 740.0)
             };
             let anchor = Vec2::new(x + f32::from(index), 420.0 + f32::from(index * 7 % 40));
             let label = LabelBox {
@@ -326,7 +425,7 @@ fn the_names_of_the_balls_stand_clear_of_one_another_beside_the_plate() {
         .collect();
     let placed = wells::ball_names(&boxes, &[], bounds);
     for (index, ((side, _), rect)) in boxes.iter().zip(&placed).enumerate() {
-        if *side == Side::Stranded {
+        if *side == Column::Left {
             assert!(
                 rect.max.x <= bounds.x * 0.17,
                 "{rect:?} ends left of the plate"
@@ -337,6 +436,28 @@ fn the_names_of_the_balls_stand_clear_of_one_another_beside_the_plate() {
         for other in &placed[index + 1..] {
             assert!(rect.intersect(*other).is_empty(), "two names overlap");
         }
+    }
+}
+
+#[test]
+fn no_name_of_a_ball_stands_on_the_card() {
+    let bounds = Vec2::new(1880.0, 866.0);
+    let card = Rect::from_corners(Vec2::splat(40.0), Vec2::new(412.0, 620.0));
+    let boxes: Vec<(Column, LabelBox)> = (0..5_u16)
+        .map(|index| {
+            let label = LabelBox {
+                id: "ball",
+                kind: NodeKind::WorkforceGroup,
+                size: 1,
+                anchor: Vec2::new(480.0, 400.0 + f32::from(index * 9)),
+                rect: Rect::from_corners(Vec2::ZERO, Vec2::new(190.0, 18.0)),
+            };
+            (Column::Left, label)
+        })
+        .collect();
+    for rect in wells::ball_names(&boxes, &[card], bounds) {
+        assert!(rect.intersect(card).is_empty(), "{rect:?} is on the card");
+        assert!(rect.max.y < bounds.y, "{rect:?} is under the plate");
     }
 }
 
@@ -353,11 +474,7 @@ fn a_well_takes_the_ink_of_its_side_as_far_as_it_is_deep_and_an_empty_side_none(
 }
 
 fn paid_on_the_plate(graph: &CountyClassGraph) -> String {
-    wells::names(&Standing::of(graph))
-        .into_iter()
-        .find(|(_, tip, _)| *tip == StandingTip::Body(BodyKind::Order))
-        .expect("what the order pays")
-        .2
+    Standing::of(graph).payer_name(BodyKind::Order)
 }
 
 fn measured_county() -> CountyClassGraph {

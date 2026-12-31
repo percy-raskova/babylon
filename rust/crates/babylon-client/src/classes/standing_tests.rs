@@ -9,7 +9,7 @@ use babylon_persistence::observer_reader::{
 
 use bevy::prelude::Vec2;
 
-use super::{Ball, BodyKind, Side, Standing, TieKind, WellKind, BALL_GAP, DEEPEST, LEAST_RADIUS};
+use super::{Ball, BodyKind, Side, Standing, WellKind, BALL_GAP, DEEPEST, LEAST_RADIUS};
 use crate::classes::mapping::fixture;
 use crate::classes::standing;
 
@@ -183,7 +183,7 @@ fn balls_on_one_side_never_cover_each_other_and_none_is_too_small_to_see() {
 }
 
 #[test]
-fn the_largest_group_of_a_kind_takes_its_name_and_a_crew_out_of_it_says_so() {
+fn the_largest_group_of_a_kind_takes_its_name_and_any_other_says_that_its_another() {
     let mut graph = county();
     let mut crew = graph.groups[0].clone();
     crew.name = "crew".to_owned();
@@ -192,7 +192,7 @@ fn the_largest_group_of_a_kind_takes_its_name_and_a_crew_out_of_it_says_so() {
     let standing = Standing::of(&graph);
     assert_eq!(
         standing.particles[0].name,
-        "4 people from the lower-paid half"
+        "Others from the lower-paid half"
     );
     assert_eq!(standing.particles[1].name, "The lower-paid half");
 }
@@ -211,29 +211,9 @@ fn a_pull_is_set_in_the_hours_the_groups_own_wage_buys() {
     assert_eq!(pulls(0), [(BodyKind::State, Some(12_000_000))]);
     assert_eq!(pulls(1), [(BodyKind::Order, Some(200_000_000))]);
     assert_eq!(pulls(2), []);
-    assert_eq!(standing.strongest_pull(), 200_000_000);
-    let order = standing
-        .bodies
-        .iter()
-        .find(|body| body.kind == BodyKind::Order)
-        .expect("the order always stands");
     assert_eq!(
-        order.hours, 200,
-        "a body is as large as the sum of its lines"
-    );
-}
-
-#[test]
-fn a_tie_is_bought_off_where_one_side_alone_gets_more_than_it_gives() {
-    let mut graph = county();
-    let tie = Standing::of(&graph).ties[0];
-    assert_eq!((tie.ends, tie.kind), ((1, 0), TieKind::BoughtOff));
-    assert_eq!((tie.workplaces, tie.workers), (3, 50));
-    graph.groups[1].hours_commanded_micros = 400_000_000;
-    assert_eq!(
-        Standing::of(&graph).ties[0].kind,
-        TieKind::SideBySide,
-        "as many hours as it gives is not more"
+        standing.order_hours, 200,
+        "the order's hours are the sum of its lines"
     );
 }
 
@@ -244,24 +224,6 @@ fn the_movements_well_says_why_nobody_can_come() {
         lines[1].starts_with("Nobody can come here yet."),
         "{lines:?}"
     );
-    assert!(Standing::of(&county())
-        .bodies
-        .iter()
-        .any(|body| body.kind == BodyKind::Organization && body.hours == 12));
-}
-
-#[test]
-fn a_campaign_without_an_organization_shows_no_such_body() {
-    let mut graph = county();
-    for class in &mut graph.classes {
-        if let Some(survival) = &mut class.survival {
-            survival.movement = MovementStanding::NoOrganization;
-        }
-    }
-    assert!(Standing::of(&graph)
-        .bodies
-        .iter()
-        .all(|body| body.kind != BodyKind::Organization));
 }
 
 #[test]

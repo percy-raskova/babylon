@@ -11,7 +11,9 @@ use std::collections::BTreeMap;
 use babylon_interface::theme::ColorToken;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_kernel::geography::CountyGeoid;
-use babylon_persistence::money_journal::{ShareLineKind, ShareMoved, ShareQuote};
+use babylon_persistence::money_journal::{
+    ShareLineKind, ShareMarketReading, ShareMoved, ShareQuote,
+};
 use babylon_persistence::observer_reader::ObserverEconomySnapshot;
 
 use super::words::{self, Moved};
@@ -121,6 +123,20 @@ pub(super) struct Sources<'a> {
     pub(super) calls: &'a [CallThere],
     pub(super) selection: &'a Selection,
     pub(super) atlas: Option<&'a CountyAtlas>,
+    /// The whole market of the turn, which is in the papers.
+    pub(super) market: Option<&'a ShareMarketReading>,
+}
+
+/// What an hour of work makes the owners, of one company or of many together.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct AnHour {
+    pub(super) name: String,
+    /// The company it is of, which a press opens. `None` for many together.
+    pub(super) company: Option<ShareLineKind>,
+    /// Whether it is the company of the page.
+    pub(super) here: bool,
+    /// `None` where nobody works.
+    pub(super) profit: Option<i128>,
 }
 
 /// The people at work at each workplace.
@@ -152,6 +168,53 @@ impl<'a> Sources<'a> {
             || format!("county:{county}"),
             |county| county.name.to_owned(),
         )
+    }
+
+    /// What an hour makes the owners over the whole market, over the trade, and at each company of the trade with the
+    /// most first: `room` of them in all. The company of the page always shows.
+    pub(super) fn an_hour(self, room: usize) -> Vec<AnHour> {
+        let (Some(line), Some(market)) = (self.line, self.market) else {
+            return Vec::new();
+        };
+        let many = |name: String, profit| AnHour {
+            name,
+            company: None,
+            here: false,
+            profit,
+        };
+        let all = words::profit_an_hour_of(market.lines.iter());
+        let mut rows = vec![many("The whole market".to_owned(), all)];
+        let trade = words::trade(line);
+        // The US-owned plants abroad have no trade, so they stand beside each other, region by region.
+        let in_it = market
+            .lines
+            .iter()
+            .filter(|other| words::trade(other) == trade);
+        let mut beside: Vec<&ShareQuote> = in_it.collect();
+        rows.push(many(
+            trade.map_or_else(
+                || "US-owned plants abroad".to_owned(),
+                |trade| format!("All of {}", trade.to_lowercase()),
+            ),
+            words::profit_an_hour_of(beside.iter().copied()),
+        ));
+        beside.sort_by_key(|other| Reverse(words::profit_an_hour(other)));
+        let room = room.saturating_sub(rows.len()).max(1);
+        if beside.len() > room {
+            let here = beside.iter().position(|other| other.kind == line.kind);
+            let here = here.filter(|at| *at >= room).map(|at| beside[at]);
+            beside.truncate(room);
+            if let (Some(here), Some(last)) = (here, beside.last_mut()) {
+                *last = here;
+            }
+        }
+        rows.extend(beside.into_iter().map(|other| AnHour {
+            name: words::name(other),
+            company: Some(other.kind),
+            here: other.kind == line.kind,
+            profit: words::profit_an_hour(other),
+        }));
+        rows
     }
 
     /// The company's workplaces that the view may know: ours first, then by the people at work there.
@@ -497,6 +560,7 @@ mod tests {
             calls: &calls,
             selection: &Selection::default(),
             atlas: None,
+            market: Some(&market),
         })
     }
 
@@ -552,6 +616,60 @@ mod tests {
                 "There's nowhere to put a call this period."
             );
         });
+    }
+
+    /// Three bakers and the rest of the market. What an hour makes over many companies is all of their profit over all
+    /// of their hours, and not the middle of what each one makes.
+    #[test]
+    fn an_hour_is_set_beside_the_trade_and_the_whole_market() {
+        let mut market = support::market();
+        for (id, profit, hours) in [(51, 30, 1), (52, 10, 4), (53, -5, 5)] {
+            let mut baker = support::quote(id, &format!("Bread · National {id}"), 100, 100);
+            baker.profit = profit * 1_000_000;
+            baker.crew_hours = hours;
+            market.lines.push(baker);
+        }
+        market.lines[0].profit = 0;
+        market.lines[0].crew_hours = 0;
+        let owner = Owner::default();
+        let hours = |room| {
+            let sources = Sources {
+                line: market.lines.iter().find(|line| line.kind == BREAD),
+                owner: &owner,
+                snapshot: None,
+                full: true,
+                ours: None,
+                calls: &[],
+                selection: &Selection::default(),
+                atlas: None,
+                market: Some(&market),
+            };
+            let rows = sources.an_hour(room);
+            rows.into_iter()
+                .map(|row| (row.name, row.here, row.profit))
+                .collect::<Vec<_>>()
+        };
+        let all = hours(10);
+        assert_eq!(all[0].0, "The whole market");
+        let row = |name: &str, here, profit| (name.to_owned(), here, profit);
+        assert_eq!(
+            all[1..],
+            [
+                row("All of bread", false, Some(3_500_000)),
+                row("Bread · National 51", false, Some(30_000_000)),
+                row("Bread · National 52", false, Some(2_500_000)),
+                row("Bread · National 53", false, Some(-1_000_000)),
+                row("Bread · National 1", true, None),
+            ]
+        );
+        assert_eq!(
+            hours(4)[2..],
+            [
+                row("Bread · National 51", false, Some(30_000_000)),
+                row("Bread · National 1", true, None),
+            ],
+            "the company of the page always shows"
+        );
     }
 
     #[test]

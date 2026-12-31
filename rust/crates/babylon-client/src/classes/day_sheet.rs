@@ -1,0 +1,408 @@
+//! The sheet of everybody's hours (ADR573): one bar of 672 hours for each place, and a thin one for what its pay buys
+//! back. `super::day` says what each row holds. A press on a name goes there: up, down, or to a household group, which
+//! is then picked on every other screen.
+
+use babylon_interface::kit::{card_table as lay_out, link};
+use babylon_interface::theme::{
+    text, ColorToken, InterfaceFonts, Theme, TypeStyle, SPACE_2, SPACE_4, SPACE_8,
+};
+use babylon_kernel::geography::CountyGeoid;
+use bevy::ecs::system::SystemParam;
+use bevy::prelude::*;
+use bevy::ui_widgets::Activate;
+
+use super::day::{self, AllParts, Level, Row, Sheet, Sources, Whose, SHARES};
+use super::homes::{self, Homes};
+use super::labels;
+use super::wells::StandingModel;
+use crate::atlas::CountyAtlas;
+use crate::class_graph::read::{self, ClassGraphReading};
+use crate::decision_surface::SurfaceId;
+use crate::glance::named::{self, Names};
+use crate::navigation::{ClassesPlate, Navigation};
+use crate::observer_io::ObserverSet;
+use crate::observer_theme as theme;
+use crate::observer_ui::ObserverViewport;
+use crate::selection::{Selection, Thing};
+
+const TURN_LABEL: &str = "What ties it to others [G]";
+const TITLE: &str = "How everybody spends the 672 hours of a turn";
+/// What stands over the homes where nobody was paid as the game began.
+const BEGAN_UNPAID: &str = "Homes that began the game with nobody paid";
+/// The hours that the whole width of a bar stands for: a turn, and room for pay that buys back more.
+const WIDEST: u64 = 768;
+/// The heights of the two bars of a row, and the width of the column of the names.
+const BAR: f32 = 15.0;
+const THIN: f32 = 4.0;
+const NAMES: f32 = 250.0;
+/// How far the sheet stands in from the marks on the plate's frame.
+const CLEAR_OF_THE_FRAME: f32 = 14.0;
+/// How far a part of the last place stands in from its edge.
+const PART_IN: f32 = 24.0;
+
+/// The root of the words and the bars of this side of the plate.
+#[derive(Component)]
+struct DayOverlay;
+
+/// The sheet that shows, as it was drawn.
+#[derive(Component, Default)]
+struct Shown(Option<Result<(Sheet, bool), String>>);
+
+/// A child of the overlay that leaves when the overlay shows something else.
+#[derive(Component)]
+struct OverlayPart;
+
+/// The bar of a row, by the row's place on the sheet.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct HoursBar(pub(super) usize);
+
+/// Where a press on a name goes.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Goes {
+    /// A level over the county, up or down from here.
+    Level(Level),
+    /// The county, where the player then stands.
+    To(CountyGeoid),
+    /// Every part, in place of the sum of the small ones.
+    All,
+}
+
+fn open(mut commands: Commands) {
+    commands.spawn((
+        DayOverlay,
+        Shown::default(),
+        labels::overlay(SurfaceId::ClassHypergraph, ClassesPlate::Day),
+    ));
+}
+
+/// What the sheet is made of.
+#[derive(SystemParam)]
+struct Made<'w> {
+    reading: Res<'w, ClassGraphReading>,
+    model: Res<'w, StandingModel>,
+    atlas: Option<Res<'w, CountyAtlas>>,
+    selection: Res<'w, Selection>,
+    level: Res<'w, Level>,
+    all: Res<'w, AllParts>,
+    homes: Res<'w, Homes>,
+}
+
+impl Made<'_> {
+    fn changed(&self) -> bool {
+        self.reading.is_changed()
+            || self.model.is_changed()
+            || self.selection.is_changed()
+            || self.level.is_changed()
+            || self.all.is_changed()
+            || self.homes.is_changed()
+    }
+
+    /// The sheet and whether all the parts of its last place show, or the words that stand in its place.
+    fn sheet(&self) -> Result<(Sheet, bool), String> {
+        let read = self.reading.key().map(|key| key.county);
+        let (Some(topology), Some(read)) = (self.reading.topology(), read) else {
+            let words = self.reading.words();
+            return Err(words.unwrap_or_else(|| "Reading everybody's hours…".to_owned()));
+        };
+        let sources = Sources {
+            topology,
+            standing: self.model.standing(),
+            atlas: self.atlas.as_deref(),
+            county: self.selection.place(),
+            read,
+            homes: &self.homes,
+            picked: self.selection.thing(),
+        };
+        let sheet = sources.sheet(*self.level, self.all.0);
+        sheet
+            .map(|sheet| (sheet, self.all.0))
+            .map_err(|_| "This turn's hours don't add up, so none are shown.".to_owned())
+    }
+}
+
+/// Standing in another county looks at that county again, and at the largest of its parts.
+fn follow(
+    selection: Res<Selection>,
+    mut stood: Local<Option<CountyGeoid>>,
+    (mut level, mut all): (ResMut<Level>, ResMut<AllParts>),
+) {
+    let county = Some(selection.place());
+    if *stood != county {
+        if stood.is_some() {
+            level.set_if_neq(Level::County);
+            all.set_if_neq(AllParts(false));
+        }
+        *stood = county;
+    }
+}
+
+/// Prints the parts of the sheet.
+struct Print<'a, 'w, 's> {
+    commands: &'a mut Commands<'w, 's>,
+    theme: Theme,
+    fonts: &'a InterfaceFonts,
+}
+
+impl Print<'_, '_, '_> {
+    fn place(&mut self, under: Entity, node: Node) -> Entity {
+        self.commands
+            .spawn((node, Pickable::IGNORE, ChildOf(under)))
+            .id()
+    }
+
+    fn words(&mut self, under: Entity, style: TypeStyle, ink: ColorToken, words: &str) -> Entity {
+        self.commands
+            .spawn((
+                text::text(&self.theme, self.fonts, style, ink, words),
+                ChildOf(under),
+            ))
+            .id()
+    }
+
+    /// The title, and the ink of each part of a turn.
+    fn head(&mut self, sheet: Entity) {
+        self.words(sheet, TypeStyle::CardHeading, ColorToken::Print, TITLE);
+        let keys = self.place(
+            sheet,
+            lay_out::wrapping(lay_out::rank(SPACE_8 * 2.0), SPACE_2),
+        );
+        let gold = ("what their pay buys back", theme::CLASS_OWNER);
+        for (name, ink) in SHARES
+            .iter()
+            .map(|share| (share.name, share.ink))
+            .chain([gold])
+        {
+            let key = self.place(keys, lay_out::rank(SPACE_4));
+            let swatch = lay_out::high(
+                lay_out::wide(Node::default(), labels::KEY_WIDTH),
+                labels::KEY_HEIGHT,
+            );
+            self.commands
+                .spawn((swatch, BackgroundColor(ink), ChildOf(key)));
+            self.words(key, TypeStyle::Caption, ColorToken::Print, name);
+        }
+    }
+
+    /// The name of a row, and what a press on it does.
+    fn name(&mut self, column: Entity, row: &Row, last: bool) {
+        let ink = if last {
+            ColorToken::PrintRed
+        } else {
+            ColorToken::Print
+        };
+        let name = self.words(column, TypeStyle::BodySmStrong, ink, &row.name);
+        let goes = match &row.whose {
+            Whose::Level(_) if last => None,
+            Whose::Level(level) => Some(Goes::Level(*level)),
+            Whose::County(county) => Some(Goes::To(*county)),
+            Whose::Others => Some(Goes::All),
+            Whose::Abroad(_) | Whose::Home => None,
+            Whose::Group(home) => {
+                let names = Names::of(Thing::Group(*home), read::wayne());
+                self.commands.entity(name).insert(named::on_paper(names));
+                None
+            }
+        };
+        if let Some(goes) = goes {
+            self.commands
+                .entity(name)
+                .insert((goes, link::link(ColorToken::Print, ColorToken::PrintRed)))
+                .observe(go);
+        }
+        self.words(
+            column,
+            TypeStyle::Caption,
+            ColorToken::PrintMuted,
+            &row.people(),
+        );
+    }
+
+    /// One row: its name, its bar of 672 hours, what its pay buys back, and both in words.
+    fn row(&mut self, sheet: Entity, (index, row): (usize, &Row), (inside, last): (f32, bool)) {
+        let line = self.place(sheet, lay_out::rank(SPACE_8));
+        // Every bar begins at one line, so the names of the parts give up what they stand in by.
+        let mut names = NAMES;
+        if inside > 0.0 {
+            self.place(line, lay_out::wide(Node::default(), inside));
+            names -= inside + SPACE_8;
+        }
+        let column = self.place(line, lay_out::wide(lay_out::file(0.0), names));
+        self.name(column, row, last);
+        let bars = self.place(line, lay_out::filling(lay_out::file(SPACE_2)));
+        let bar = self.place(bars, lay_out::high(lay_out::rank(0.0), BAR));
+        self.commands.entity(bar).insert(HoursBar(index));
+        let adults = row.day.adults;
+        for share in &SHARES {
+            self.stretch(bar, ((share.of)(&row.day), adults), (BAR, share.ink));
+        }
+        if let Some(back) = row.buys_back.filter(|back| *back > 0) {
+            let thin = self.place(bars, lay_out::high(lay_out::rank(0.0), THIN));
+            self.stretch(thin, (back, adults), (THIN, theme::CLASS_OWNER));
+        }
+        let words = format!("{}. {}", row.words(), row.exchange());
+        self.words(bars, TypeStyle::Caption, ColorToken::PrintMuted, &words);
+    }
+
+    /// The words over the homes that began with nobody paid.
+    fn over_the_unpaid(&mut self, sheet: Entity) {
+        let line = self.place(sheet, lay_out::rank(SPACE_8));
+        self.place(line, lay_out::wide(Node::default(), PART_IN));
+        self.words(
+            line,
+            TypeStyle::BodySmStrong,
+            ColorToken::PrintRed,
+            BEGAN_UNPAID,
+        );
+    }
+
+    /// A stretch of a bar, as long as the hours of each of these people.
+    fn stretch(&mut self, bar: Entity, (hours, adults): (u64, u64), (high, ink): (f32, Color)) {
+        if hours == 0 || adults == 0 {
+            return;
+        }
+        let mut node = lay_out::high(Node::default(), high);
+        node.width = percent(day::hundredths(hours, adults, WIDEST));
+        self.commands
+            .spawn((node, BackgroundColor(ink), Pickable::IGNORE, ChildOf(bar)));
+    }
+}
+
+/// What the thin bar is worth, and what the bars set equal.
+const NOTE: &str = "The thin gold bar is what their pay buys back, at the world's average pay for an hour. The Φ on the \
+                    emblem counts a home once somebody in it is paid. A full job is 160 hours a turn everywhere on \
+                    Earth in this game.";
+
+/// Draws the sheet again when anything it is made of changes.
+fn fill(
+    mut commands: Commands,
+    made: Made,
+    (theme, fonts): (Res<Theme>, Res<InterfaceFonts>),
+    mut overlays: Query<(Entity, &mut Shown), With<DayOverlay>>,
+    parts: Query<Entity, With<OverlayPart>>,
+) {
+    let Ok((root, mut shown)) = overlays.single_mut() else {
+        return;
+    };
+    if !made.changed() && shown.0.is_some() {
+        return;
+    }
+    let next = made.sheet();
+    if shown.0.as_ref() == Some(&next) {
+        return;
+    }
+    for part in &parts {
+        commands.entity(part).despawn();
+    }
+    let corner = labels::spawn_turn_key(&mut commands, root, *theme, &fonts, TURN_LABEL);
+    commands.entity(corner).insert(OverlayPart);
+    match &next {
+        Err(words) => {
+            let frame = labels::stand_in(&mut commands, root, *theme, &fonts, (TITLE, words));
+            commands.entity(frame).insert(OverlayPart);
+        }
+        Ok((sheet, _)) => lay(&mut commands, root, sheet, (*theme, &fonts)),
+    }
+    shown.0 = Some(next);
+}
+
+fn lay(
+    commands: &mut Commands,
+    root: Entity,
+    sheet: &Sheet,
+    (theme, fonts): (Theme, &InterfaceFonts),
+) {
+    let mut place = lay_out::stretched(lay_out::headed(
+        lay_out::file(SPACE_4),
+        labels::PLATE_MARGIN,
+    ));
+    place.left = px(labels::PLATE_MARGIN + CLEAR_OF_THE_FRAME);
+    place.right = px(labels::PLATE_MARGIN);
+    place.bottom = px(labels::PLATE_MARGIN);
+    place.overflow = Overflow::scroll_y();
+    let page = commands
+        .spawn((OverlayPart, place, ScrollPosition::default(), ChildOf(root)))
+        .id();
+    let mut print = Print {
+        commands,
+        theme,
+        fonts,
+    };
+    print.head(page);
+    let last = sheet.above.len() - 1;
+    for (index, row) in sheet.above.iter().enumerate() {
+        print.row(page, (index, row), (0.0, index == last));
+    }
+    let unpaid = sheet.parts.iter().position(|row| row.began_unpaid);
+    for (index, row) in sheet.parts.iter().enumerate() {
+        if unpaid == Some(index) {
+            print.over_the_unpaid(page);
+        }
+        print.row(page, (last + 1 + index, row), (PART_IN, false));
+    }
+    if let Some(why) = sheet.no_parts {
+        print.words(page, TypeStyle::BodySm, ColorToken::Print, why);
+    }
+    print.words(page, TypeStyle::Caption, ColorToken::PrintMuted, NOTE);
+}
+
+/// Goes where a press on a name goes.
+fn go(
+    event: On<Activate>,
+    ways: Query<&Goes>,
+    position: Navigation,
+    (mut level, mut all): (ResMut<Level>, ResMut<AllParts>),
+    mut selection: ResMut<Selection>,
+) {
+    let Ok(goes) = ways.get(event.entity) else {
+        return;
+    };
+    if !position.world_takes_input() {
+        return;
+    }
+    match goes {
+        Goes::Level(to) => {
+            level.set_if_neq(*to);
+            all.set_if_neq(AllParts(false));
+        }
+        Goes::To(county) => {
+            selection.stand_in(Some(*county));
+            level.set_if_neq(Level::County);
+            all.set_if_neq(AllParts(false));
+        }
+        Goes::All => {
+            all.set_if_neq(AllParts(true));
+        }
+    }
+}
+
+/// Keeps the sheet on the rectangle that the window leaves the plate.
+fn fit(
+    (viewport, scale): (Res<ObserverViewport>, Option<Res<UiScale>>),
+    mut overlays: Query<&mut Node, With<DayOverlay>>,
+) {
+    let (Some(bounds), Ok(mut overlay)) = (viewport.0, overlays.single_mut()) else {
+        return;
+    };
+    let scale = scale.map_or(1.0, |scale| scale.0);
+    labels::set_box(
+        &mut overlay,
+        bounds.min / scale,
+        Some(bounds.size() / scale),
+    );
+}
+
+/// Registers this side of the plate.
+pub(super) fn install(app: &mut App) {
+    homes::install(app);
+    app.init_resource::<Level>()
+        .init_resource::<AllParts>()
+        .add_systems(OnEnter(ClassesPlate::Day), open)
+        .add_systems(
+            Update,
+            (follow, fill, fit).chain().in_set(ObserverSet::Paint),
+        );
+}
+
+#[cfg(test)]
+#[path = "day_sheet_tests.rs"]
+mod tests;

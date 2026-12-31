@@ -36,7 +36,7 @@ use bevy::prelude::*;
 use bevy::render::render_resource::Face;
 use bevy::window::PrimaryWindow;
 
-use babylon_interface::theme::CardPrints;
+use babylon_interface::theme::{CardPrints, ColorToken};
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::observer_reader::{ClassNode, ClassRelation};
 
@@ -434,6 +434,16 @@ pub(super) fn solid(colour: Color) -> StandardMaterial {
         base_color: colour,
         emissive: colour.to_linear() * 0.25,
         perceptual_roughness: 0.6,
+        ..default()
+    }
+}
+
+/// A body that the player doesn't look at, printed flat and half gone into the paper. A clear one would show the dark of
+/// its own edge, and a lit one would shine.
+pub(super) fn pale(colour: Color) -> StandardMaterial {
+    StandardMaterial {
+        base_color: colour.mix(&theme::play(ColorToken::Paper), 0.68),
+        unlit: true,
         ..default()
     }
 }
@@ -1151,8 +1161,13 @@ struct Breath<'w> {
 }
 
 /// Gives the camera the pose the player's hand asks for.
-fn steer(hand: Hand, mut orbit: ResMut<ClassesOrbit>) {
-    if !hand.holds(Workspace::Classes) {
+fn steer(hand: Hand, position: Navigation, mut orbit: ResMut<ClassesOrbit>) {
+    // The sides with a scene of this camera's. The others are print, and a hand on them moves nothing behind them.
+    let has_scene = matches!(
+        position.classes_plate(),
+        Some(ClassesPlate::Standing | ClassesPlate::Economy)
+    );
+    if !has_scene || !hand.holds(Workspace::Classes) {
         return;
     }
     let mut next = *orbit;

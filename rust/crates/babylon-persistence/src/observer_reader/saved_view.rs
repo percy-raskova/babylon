@@ -353,6 +353,18 @@ impl SavedViews {
 
     /// The saved view of `identity`; `None` where none stands or the one that stands is of something else.
     fn load(&self, campaign: CampaignId, identity: &Identity) -> IoResult<Option<SavedView>> {
+        let Some(open) = self.open(campaign, identity)? else {
+            return Ok(None);
+        };
+        Ok(Some(SavedView {
+            snapshot: open.snapshot()?,
+            evidence: open.evidence,
+            readings: open.readings,
+        }))
+    }
+
+    /// The file of the view of `identity`, once its digest is checked, with nothing of the view itself unpacked.
+    fn open(&self, campaign: CampaignId, identity: &Identity) -> IoResult<Option<OpenView>> {
         if !self.stands(campaign, identity)? {
             return Ok(None);
         }
@@ -379,9 +391,8 @@ impl SavedViews {
         for (place, bytes) in places.iter_mut().zip(foot.as_chunks::<8>().0) {
             *place = usize::try_from(u64::from_be_bytes(*bytes)).map_err(|_| malformed())?;
         }
-        let [rest, shipments, events, readings, index, close] = places;
-        let between = |from, to| sealed_before_foot.get(from..to).ok_or_else(malformed);
-        let index = between(index, close)?;
+        let [.., index, close] = places;
+        let index = sealed_before_foot.get(index..close).ok_or_else(malformed)?;
         let index: Index = serde_json::from_slice(&zstd::decode_all(index)?)?;
         let frame = frame(
             campaign,
@@ -390,15 +401,32 @@ impl SavedViews {
             identity.tick_content_hash.as_deref(),
         )
         .ok_or_else(malformed)?;
-        Ok(Some(SavedView {
-            snapshot: view_parts::read([
-                between(rest, shipments)?,
-                between(shipments, events)?,
-                between(events, readings)?,
-            ])?,
+        Ok(Some(OpenView {
             evidence: header.evidence,
             readings: SavedReadings::over(file, index, frame),
+            bytes,
+            places,
         }))
+    }
+}
+
+/// A file of a view whose digest was checked.
+struct OpenView {
+    evidence: Option<ProductionEvidenceDigest>,
+    readings: SavedReadings,
+    bytes: Vec<u8>,
+    places: [usize; PLACES],
+}
+
+impl OpenView {
+    fn snapshot(&self) -> IoResult<ObserverEconomySnapshot> {
+        let [rest, shipments, events, readings, ..] = self.places;
+        let between = |from, to| self.bytes.get(from..to).ok_or_else(malformed);
+        view_parts::read([
+            between(rest, shipments)?,
+            between(shipments, events)?,
+            between(events, readings)?,
+        ])
     }
 }
 
@@ -591,6 +619,28 @@ impl ObserverEconomyReader {
         }
         views
             .load(campaign, &self.view_identity(views, campaign, period)?)
+            .map_err(|_| ObserverEconomyError::SavedView)
+    }
+
+    /// What was saved beside the full view of a committed period, without the view itself. `None` where none is saved
+    /// of this period by this version of the game.
+    /// # Errors
+    /// As [`Self::saved_view`].
+    pub fn saved_readings(
+        &self,
+        views: &SavedViews,
+        campaign: CampaignId,
+        period: u64,
+    ) -> Result<Option<SavedReadings>, ObserverEconomyError> {
+        if self.visibility != ObserverVisibility::FullObserver {
+            return Err(ObserverEconomyError::Authority);
+        }
+        if period == 0 || !views.holds(campaign, period) {
+            return Ok(None);
+        }
+        views
+            .open(campaign, &self.view_identity(views, campaign, period)?)
+            .map(|open| open.map(|open| open.readings))
             .map_err(|_| ObserverEconomyError::SavedView)
     }
 

@@ -6,8 +6,8 @@ use std::time::Duration;
 use babylon_interface::kit::{TooltipAnchor, TooltipBox, TooltipKey};
 use babylon_kernel::economic_identity::EconomicFunction;
 use babylon_persistence::observer_reader::{
-    ClassLink, ClassLinkTarget, ClassRelation, CountyClassGraph, ObserverEconomyReader,
-    WorkforceGroup, WorkforceGroupKey, WorkplacePlacement,
+    ClassLink, ClassLinkTarget, ClassRelation, CountyClassGraph, WorkforceGroup, WorkforceGroupKey,
+    WorkplacePlacement,
 };
 use babylon_persistence::ArchivePageRef;
 use bevy::camera::NormalizedRenderTarget;
@@ -21,7 +21,7 @@ use bevy::time::TimeUpdateStrategy;
 
 use super::Tip;
 use crate::class_graph::read::support as reading;
-use crate::class_graph::read::{Answer, ClassGraph, ClassGraphKey};
+use crate::class_graph::read::{Access, Answer, ClassGraph, ClassGraphKey};
 use crate::classes::mapping::{self, fixture, ClassScene};
 use crate::classes::support;
 use crate::navigation::{
@@ -412,8 +412,8 @@ fn a_class_of_the_public_reading_shows_its_ties_and_no_page() {
     clippy::unnecessary_wraps,
     reason = "the function stands in for the read, which can refuse"
 )]
-fn wayne(_: Option<ObserverEconomyReader>, _: &ClassGraphKey) -> Answer {
-    Ok(ClassGraph::Full(Box::new(fixture::wayne_graph())))
+fn wayne(_: Access, _: &ClassGraphKey) -> Answer {
+    Ok(ClassGraph::Full(Box::new(fixture::wayne_graph())).into())
 }
 
 /// Every wiki page asked for, copied in the frame that asked.
@@ -450,6 +450,7 @@ fn workspace() -> App {
     reading::observe(&mut app, 1);
     app.update();
     navigation::put_at(&mut app, At::in_game_at(Place::CLASSES));
+    support::turn_to_the_body(&mut app);
     reading::settle(&mut app);
     for _ in 0..3 {
         app.update();

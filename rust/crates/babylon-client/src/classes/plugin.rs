@@ -2,12 +2,14 @@
 
 use bevy::prelude::*;
 
-use super::{drawn, labels, mapping, scene, tooltip, web, wells};
+use super::{day_sheet, drawn, labels, mapping, scene, tooltip, web, wells};
 use crate::class_graph;
 use crate::class_graph::read;
 use crate::class_graph::read::WAYNE_FIPS;
 use crate::class_layout::HypergraphLayoutPlugin;
-use crate::navigation::{MapRail, Navigate, Navigation, NavigationSet, Place, Reach, Workspace};
+use crate::navigation::{
+    ClassesPlate, MapRail, Navigate, Navigation, NavigationSet, Place, Reach, Workspace,
+};
 use crate::observer_focus::ObserverKeyboardClaim;
 use crate::observer_io::ObserverSet;
 use crate::observer_ui::ObserverCommand;
@@ -32,6 +34,8 @@ pub enum ClassesCommand {
     /// Turn its plate to the next side: the county's body, where its people stand, or what ties it to
     /// other places.
     Turn,
+    /// Enter the workspace on this side of its plate, or turn the plate to it.
+    Show(ClassesPlate),
     /// Show what ties this county to other places.
     Web(CountyGeoid),
     /// Open the wiki page of this class of the county the workspace shows (ADR354).
@@ -71,6 +75,7 @@ impl Plugin for ClassesPlugin {
         tooltip::install(app);
         wells::install(app);
         web::install(app);
+        day_sheet::install(app);
     }
 }
 
@@ -137,10 +142,14 @@ pub(super) fn navigate(
             ClassesCommand::Turn => {
                 intents.write(Navigate::TurnPlate);
             }
+            ClassesCommand::Show(side) => {
+                intents.write(Navigate::ClosePopover);
+                intents.write(Navigate::ShowPlate(side));
+            }
             ClassesCommand::Web(county) => {
                 selected.stand_in(Some(county));
                 intents.write(Navigate::ClosePopover);
-                intents.write(Navigate::ShowTies);
+                intents.write(Navigate::ShowPlate(ClassesPlate::Ties));
             }
             // The wiki page is a panel of the map's dossier rail, so the reducer is asked
             // for that place and the page for the class. The dossier behind the panel is the
@@ -178,7 +187,7 @@ pub(crate) mod support {
 
     use super::ClassesPlugin;
     use crate::kit_surface::KitClientPlugin;
-    use crate::navigation::NavigationPlugin;
+    use crate::navigation::{ClassesPlate, NavigationPlugin};
     use crate::observer_io::ObserverSet;
 
     /// The state tree, the kit and the Classes plugin on a headless base, before the first
@@ -205,6 +214,14 @@ pub(crate) mod support {
         .init_resource::<Assets<StandardMaterial>>()
         .add_plugins((NavigationPlugin, KitClientPlugin::headless(), ClassesPlugin));
         app
+    }
+
+    /// Turns the open plate from the topology to the county's body.
+    pub(crate) fn turn_to_the_body(app: &mut App) {
+        app.world_mut()
+            .resource_mut::<NextState<ClassesPlate>>()
+            .set(ClassesPlate::Economy);
+        app.update();
     }
 }
 

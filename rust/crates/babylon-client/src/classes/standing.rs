@@ -1,6 +1,6 @@
 //! Where the people of the county stand, as the other side of the class plate reads it.
 //!
-//! One committed full reading becomes wells, particles, bodies, pulls and ties (ADR500). It is
+//! One committed full reading becomes wells, particles and pulls (ADR500). It is
 //! a picture of the count the engine already keeps (ADR366) and computes nothing of its own:
 //!
 //! - A particle is a household group (ADR317 R4). It has one ball in each place where some of
@@ -9,16 +9,14 @@
 //! - A well is a place to stand: going along, fascism, or the movement. It is as deep as the
 //!   hours of work of the people in it. People left stranded stand outside every well, since
 //!   nobody keeps them alive.
-//! - A body is a side that commands hours: the businesses, the State and the organization. Over
-//!   them hangs what the order pays the county's people beyond their own labor.
-//! - A pull is what a body pays a group, in the hours that group's own wage buys. No rate
+//! - A pull is what the order or the State pays a group beside its wage, in the hours that group's own wage buys. No rate
 //!   joins an hour to a dollar for the county (ADR317 R1): each group's money is set against
 //!   that group's own hours alone.
-//! - A tie joins two groups that work at one workplace or more in common.
+//!
+//! What the groups give their hours to, and what ties them for it, is [`super::topology`]'s (ADR573).
 //!
 //! It is placed, not pulled: no force moves a ball, and each stands where its people do.
 
-use babylon_kernel::economic_identity::EconomicFunction;
 use babylon_persistence::observer_reader::{
     ClassOrientation, ClassRelation, CountyClassGraph, HouseholdGroup, MovementStanding,
 };
@@ -180,17 +178,15 @@ fn imperial_rent_hours(graph: &CountyClassGraph) -> Option<u64> {
     u64::try_from(micros / 1_000_000).ok()
 }
 
-/// A side that commands hours of work.
+/// Who pays a group beside its wage, and the organization it can give hours to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) enum BodyKind {
     /// What the order pays the county's people beyond their own labour, profit included. It isn't Φ:
     /// a group's share is counted at the group's own wage, and profit is in it.
     Order,
-    /// The workplaces of the county's people that the State does not run.
-    Businesses,
-    /// The workplaces of public administration.
+    /// The public budgets.
     State,
-    /// The player's organization; absent in a campaign without one.
+    /// The player's organization.
     Organization,
 }
 
@@ -198,7 +194,6 @@ impl BodyKind {
     pub(crate) const fn name(self) -> &'static str {
         match self {
             Self::Order => "What the order pays",
-            Self::Businesses => "The businesses",
             Self::State => "The State",
             Self::Organization => "Your organization",
         }
@@ -209,20 +204,12 @@ impl BodyKind {
     pub(crate) fn place(self) -> Vec3 {
         let (over, turn, height) = match self {
             Self::Order => return Vec3::new(0.0, 4.6, 0.0),
-            Self::Businesses => (WellKind::GoingAlong, 0.55, 2.4),
             Self::State => (WellKind::GoingAlong, -0.55, 2.4),
             Self::Organization => (WellKind::Movement, -0.62, 1.6),
         };
         let at = Vec2::from_angle(turn).rotate(over.centre()) * 1.55;
         Vec3::new(at.x, height, at.y)
     }
-}
-
-/// One body and the hours it commands this period.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Body {
-    pub(crate) kind: BodyKind,
-    pub(crate) hours: u64,
 }
 
 /// What a body pays a group, in the hours the group's own wage buys.
@@ -251,53 +238,23 @@ pub(crate) struct Particle {
     pub(crate) pulls: Vec<Pull>,
 }
 
-/// What a tie between two groups shows this period.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub(crate) enum TieKind {
-    /// They work at the same places, and nothing more is on the record.
-    SideBySide,
-    /// One side's pay buys more hours than it works and the other's does not.
-    BoughtOff,
-}
-
-impl TieKind {
-    pub(crate) const fn name(self) -> &'static str {
-        match self {
-            Self::SideBySide => "Side by side",
-            Self::BoughtOff => "Bought off",
-        }
-    }
-}
-
-/// One tie, between two particles by their place in [`Standing::particles`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Tie {
-    pub(crate) ends: (usize, usize),
-    pub(crate) kind: TieKind,
-    pub(crate) workplaces: u64,
-    /// The workers of both groups at those workplaces.
-    pub(crate) workers: u64,
-}
-
 /// The other side of the class plate, for one committed full reading.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Standing {
     /// Φ in hours, where both readings are complete.
     imperial_rent: Option<u64>,
     pub(crate) wells: [Well; 3],
-    pub(crate) bodies: Vec<Body>,
+    /// What the order pays all of them, in whole hours: the sum of its pulls.
+    order_hours: u64,
     pub(crate) particles: Vec<Particle>,
     /// One ball for each place where some of a group's people stand.
     pub(crate) balls: Vec<Ball>,
-    pub(crate) ties: Vec<Tie>,
     /// Persons who went without and have no proven way out.
     pub(crate) stranded: u64,
     /// Persons the orientation has not read; they stand nowhere.
     pub(crate) unread: u64,
     /// The movement as the orientation read it; `None` for a period kept before it weighed.
     pub(crate) movement: Option<MovementStanding>,
-    /// The paid hours the forces spent against the organization.
-    pub(crate) repression_hours: u64,
 }
 
 /// The plain name of a household group.
@@ -349,11 +306,6 @@ fn particle(group: &HouseholdGroup) -> Particle {
     }
 }
 
-/// Whether the group's pay buys more hours than it works.
-fn gains(particle: &Particle) -> bool {
-    u128::from(particle.hours_commanded_micros) > u128::from(particle.hours) * 1_000_000
-}
-
 /// The hours of a group by where its people stand, in the order of [`WellKind::ALL`]. The
 /// hours of its stranded and unread people stand in no well, and all of them add up.
 fn hours_by_well(particle: &Particle) -> [u64; 3] {
@@ -375,21 +327,31 @@ fn hours_by_well(particle: &Particle) -> [u64; 3] {
     hours
 }
 
-/// Tells groups of one kind apart: the largest keeps the name of the kind, and any other is the
-/// people it holds, out of that kind.
-fn tell_apart(particles: &mut [Particle]) {
-    let mut largest: BTreeMap<String, (u64, usize)> = BTreeMap::new();
-    for (index, particle) in particles.iter().enumerate() {
-        let found = largest.entry(particle.name.clone()).or_default();
-        if particle.persons > found.0 {
-            *found = (particle.persons, index);
+/// Tells groups of one kind of household apart, for a list that gives them in their order: the first keeps the name of
+/// the kind, and every other says that it's another. How many people it is stands where the group is told about.
+#[derive(Debug, Default)]
+pub(crate) struct Kinds(BTreeMap<String, usize>);
+
+impl Kinds {
+    /// The name of the next group of this `kind`.
+    pub(crate) fn next(&mut self, kind: &str) -> String {
+        let seen = self.0.entry(kind.to_owned()).or_default();
+        *seen += 1;
+        match *seen {
+            1 => kind.to_owned(),
+            2 => format!("Others from {}", kind.to_lowercase()),
+            nth => format!("Others from {}, {}", kind.to_lowercase(), nth - 1),
         }
     }
-    for (index, particle) in particles.iter_mut().enumerate() {
-        if largest[&particle.name].1 != index {
-            let kind = particle.name.to_lowercase();
-            particle.name = format!("{} from {kind}", counted_people(particle.persons));
-        }
+}
+
+/// Gives each group a name of its own, the largest of a kind first.
+fn tell_apart(particles: &mut [Particle]) {
+    let mut order: Vec<usize> = (0..particles.len()).collect();
+    order.sort_by_key(|index| (std::cmp::Reverse(particles[*index].persons), *index));
+    let mut kinds = Kinds::default();
+    for index in order {
+        particles[index].name = kinds.next(&particles[index].name);
     }
 }
 
@@ -459,77 +421,24 @@ impl Standing {
                 well.hours += hours;
             }
         }
-        let place = |name: &str| particles.iter().position(|particle| particle.id == name);
-        let ties = graph
-            .ties
-            .iter()
-            .filter_map(|tie| {
-                let ends = (place(&tie.first)?, place(&tie.second)?);
-                Some(Tie {
-                    ends,
-                    kind: if gains(&particles[ends.0]) == gains(&particles[ends.1]) {
-                        TieKind::SideBySide
-                    } else {
-                        TieKind::BoughtOff
-                    },
-                    workplaces: tie.workplaces,
-                    workers: tie.workers.0.saturating_add(tie.workers.1),
-                })
-            })
-            .collect();
         // The movement's figures are the same on every class (ADR366).
         let survival = graph.classes.iter().find_map(|class| class.survival);
-        let hours_of = |public: bool| {
-            graph
-                .workforces
-                .iter()
-                .filter(|group| {
-                    (group.key.function == Some(EconomicFunction::PublicProvisioning)) == public
-                })
-                .map(|group| group.hours)
-                .sum()
-        };
-        // The body is as large as the sum of its lines, in whole hours.
         let paid: u128 = particles
             .iter()
             .flat_map(|particle| &particle.pulls)
             .filter(|pull| pull.from == BodyKind::Order)
             .filter_map(|pull| pull.micro_hours)
             .sum();
-        let mut bodies = vec![
-            Body {
-                kind: BodyKind::Order,
-                hours: u64::try_from(paid / 1_000_000).unwrap_or(u64::MAX),
-            },
-            Body {
-                kind: BodyKind::Businesses,
-                hours: hours_of(false),
-            },
-            Body {
-                kind: BodyKind::State,
-                hours: hours_of(true),
-            },
-        ];
-        if let Some(survival) =
-            survival.filter(|found| found.movement != MovementStanding::NoOrganization)
-        {
-            bodies.push(Body {
-                kind: BodyKind::Organization,
-                hours: survival.now.organization_hours,
-            });
-        }
         let balls = balls(&particles, depths_of(&wells));
         Self {
             imperial_rent: imperial_rent_hours(graph),
             balls,
             wells,
-            bodies,
+            order_hours: u64::try_from(paid / 1_000_000).unwrap_or(u64::MAX),
             stranded: particles.iter().map(|found| found.split.stranded).sum(),
             unread: particles.iter().map(|found| found.split.unread).sum(),
             particles,
-            ties,
             movement: survival.map(|found| found.movement),
-            repression_hours: survival.map_or(0, |found| found.now.repression_hours),
         }
     }
 
@@ -567,16 +476,6 @@ impl Standing {
                     main
                 }
             })
-    }
-
-    /// The largest pull on any group, which every pull's width is a share of.
-    pub(crate) fn strongest_pull(&self) -> u128 {
-        self.particles
-            .iter()
-            .flat_map(|particle| &particle.pulls)
-            .filter_map(|pull| pull.micro_hours)
-            .max()
-            .unwrap_or(0)
     }
 }
 
@@ -663,40 +562,25 @@ impl Standing {
         ]
     }
 
-    /// The words of a body's tooltip.
+    /// The words of the box of whoever pays a group beside its wage.
     pub(crate) fn body_lines(&self, kind: BodyKind) -> Vec<String> {
-        let commanded = self
-            .bodies
-            .iter()
-            .find(|body| body.kind == kind)
-            .map_or(0, |body| body.hours);
         let mut lines = vec![match kind {
             BodyKind::Order if self.imperial_rent.is_none() => {
                 "The household total is unknown for this turn.".to_owned()
             }
             BodyKind::Order => format!(
-                "Its lines add up to {} this turn, including profit.",
-                hours(commanded.into())
+                "It pays all the groups {} this turn, including profit.",
+                hours(self.order_hours.into())
             ),
-            BodyKind::Businesses | BodyKind::State | BodyKind::Organization => format!(
-                "Commands {} of work a turn. Its size shows them.",
-                hours(commanded.into())
-            ),
-        }];
-        lines.push(match kind {
-            BodyKind::Order => "Each line shows what the group's share buys at its own wage. Groups without wages show money only."
-                .to_owned(),
-            BodyKind::Businesses => {
-                "The hours worked in the workplaces that the State doesn't run.".to_owned()
-            }
             BodyKind::State => {
-                "Its lines are what the public budgets transfer to each group.".to_owned()
+                "Its line is what the public budgets pay the group this turn.".to_owned()
             }
-            BodyKind::Organization => format!(
-                "The police spent {} against it.",
-                hours(self.repression_hours.into())
-            ),
-        });
+            BodyKind::Organization => "The hours that its members gave it.".to_owned(),
+        }];
+        if kind == BodyKind::Order {
+            lines.push("A line shows what the group's share buys at its own wage. Groups without wages show money only."
+                .to_owned());
+        }
         if let (BodyKind::Order, Some(rent)) = (kind, self.imperial_rent) {
             lines.push(format!(
                 "Φ, imperial rent, is {}: what pay here buys of other workers' time, beyond the hours given.",
@@ -706,14 +590,14 @@ impl Standing {
         lines
     }
 
-    /// What a body is called on the plate, over the hours it commands. The order has no figure where a part of
-    /// the county's hours is missing (ADR425).
-    pub(crate) fn body_name(&self, body: &Body) -> String {
-        let name = body.kind.name();
-        if body.kind == BodyKind::Order && self.imperial_rent.is_none() {
+    /// What a payer is called on the plate. The order has its hours under it, but none where a part of the county's
+    /// hours is missing (ADR425).
+    pub(crate) fn payer_name(&self, kind: BodyKind) -> String {
+        let name = kind.name();
+        if kind != BodyKind::Order || self.imperial_rent.is_none() {
             return name.to_owned();
         }
-        format!("{name}\n{}", hours(body.hours.into()))
+        format!("{name}\n{}", hours(self.order_hours.into()))
     }
 
     /// The words of a particle's tooltip.
@@ -752,9 +636,7 @@ impl Standing {
             let money = human_numbers::currency_to_dollar(pull.money_micros.into());
             let what = match pull.from {
                 BodyKind::Order => "beyond their own labor, including profit",
-                BodyKind::State | BodyKind::Businesses | BodyKind::Organization => {
-                    "in public money"
-                }
+                BodyKind::State | BodyKind::Organization => "in public money",
             };
             lines.push(pull.micro_hours.map_or_else(
                 || format!("The order pays them {money} {what}. Nobody there is paid a wage"),
@@ -767,30 +649,6 @@ impl Standing {
             ));
         }
         lines
-    }
-
-    /// The words of a particle's ties, the most workers first.
-    pub(crate) fn tie_lines(&self, index: usize) -> Vec<String> {
-        let mut ties: Vec<(&Tie, usize)> = self
-            .ties
-            .iter()
-            .filter_map(|tie| match tie.ends {
-                (first, second) if first == index => Some((tie, second)),
-                (first, second) if second == index => Some((tie, first)),
-                _ => None,
-            })
-            .collect();
-        ties.sort_by_key(|(tie, other)| (std::cmp::Reverse(tie.workers), *other));
-        ties.into_iter()
-            .map(|(tie, other)| {
-                format!(
-                    "{} with {} at {}",
-                    tie.kind.name(),
-                    self.particles[other].name.to_lowercase(),
-                    tooltip::counted(tie.workplaces.into(), "workplace", "workplaces")
-                )
-            })
-            .collect()
     }
 }
 

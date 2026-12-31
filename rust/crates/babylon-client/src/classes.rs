@@ -9,7 +9,10 @@
 //! the tooltip of its node, and a class the way to its wiki page.
 
 mod callouts;
+pub(crate) mod day;
+mod day_sheet;
 mod drawn;
+mod homes;
 mod labels;
 mod living;
 pub(crate) mod mapping;
@@ -18,9 +21,12 @@ mod ropes;
 pub(crate) mod scene;
 pub(crate) mod standing;
 mod survival;
+pub(crate) mod things;
 mod ties;
 mod ties_read;
 mod tooltip;
+pub(crate) mod topology;
+mod topology_card;
 mod visuals;
 mod web;
 pub(crate) mod wells;

@@ -320,7 +320,7 @@ fn furnish(
 }
 
 /// How to read each view.
-const COUNTRY_READS: &str = "A river is as wide as the dollars that passed this period, dark where it leaves and bright where it arrives. A pool is cash standing still. Press a place to open it.";
+const COUNTRY_READS: &str = "A river is as wide as the dollars that passed this period, dark where it leaves and bright where it arrives. A pool is the cash in hand as the period closed. Press a place to open it.";
 const PLACE_READS: &str = "What came in is on the left, what went out on the right. Clear glass is goods sold off since the period opened, and people without work.";
 
 /// Keeps what the corners say true.

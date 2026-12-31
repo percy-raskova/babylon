@@ -13,14 +13,16 @@ use super::reading::{Said, Sources, Stop};
 use crate::atlas::CountyAtlas;
 use crate::circulation::CirculationCommand;
 use crate::class_graph::read::ClassGraphReading;
+use crate::classes::things::Picture;
+use crate::classes::ClassesCommand;
 use crate::decision_surface::SurfaceId;
 use crate::kit_surface::KitSurface;
 use crate::map::UsState;
 use crate::market::{Current, MarketCommand};
-use crate::navigation::{Navigate, Navigation, Screen};
+use crate::navigation::{ClassesPlate, Navigate, Navigation, Screen};
 use crate::observer::ObserverSession;
 use crate::observer_io::ObserverSet;
-use crate::observer_ui::{ObserverCommand, ObserverFrame};
+use crate::observer_ui::ObserverFrame;
 use crate::organizer::{OrganizerClient, OurCounty};
 use crate::production::ProductionCommand;
 use crate::selection::Selection;
@@ -55,7 +57,7 @@ impl Plugin for GlancePlugin {
         turn_money::install(app);
         owner::install(app);
         app.init_resource::<Selection>()
-            .add_message::<ObserverCommand>()
+            .add_message::<ClassesCommand>()
             .add_message::<ProductionCommand>()
             .add_message::<MarketCommand>()
             .add_message::<CirculationCommand>()
@@ -143,6 +145,7 @@ struct Readings<'w> {
     owner: Res<'w, Owner>,
     money: Res<'w, TurnMoney>,
     classes: Res<'w, ClassGraphReading>,
+    picture: Res<'w, Picture>,
     organizer: Option<Res<'w, OrganizerClient>>,
     position: Navigation<'w>,
 }
@@ -163,6 +166,7 @@ impl Readings<'_> {
             owner: &self.owner,
             money: &self.money,
             classes: &self.classes,
+            board: &self.picture.board,
             ours: self
                 .organizer
                 .as_deref()
@@ -176,6 +180,7 @@ impl Readings<'_> {
             || self.owner.is_changed()
             || self.money.is_changed()
             || self.classes.is_changed()
+            || self.picture.is_changed()
             || self
                 .organizer
                 .as_ref()
@@ -213,7 +218,10 @@ fn light(
     mut commands: Commands,
 ) {
     for (entity, Goes(stop), lit) in &parts {
-        let shows = position.workspace() == Some(stop.workspace());
+        // One workspace has two of the stops, on two sides of its plate.
+        let on_the_day = position.classes_plate() == Some(ClassesPlate::Day);
+        let shows =
+            position.workspace() == Some(stop.workspace()) && on_the_day == (*stop == Stop::Day);
         if shows && !lit {
             commands.entity(entity).insert(RowChosen);
         } else if !shows && lit {
@@ -225,7 +233,7 @@ fn light(
 /// The messages that open the screens. Each screen says itself whether it may open.
 #[derive(SystemParam)]
 struct Ways<'w> {
-    shell: MessageWriter<'w, ObserverCommand>,
+    classes: MessageWriter<'w, ClassesCommand>,
     market: MessageWriter<'w, MarketCommand>,
     money: MessageWriter<'w, CirculationCommand>,
     production: MessageWriter<'w, ProductionCommand>,
@@ -289,17 +297,21 @@ fn go(event: On<Activate>, parts: Query<&Goes>, readings: Readings, mut ways: Wa
         Stop::Production => ways.go_to_production(&readings),
         Stop::Money => ways.go_to_the_money(&readings.selection),
         Stop::Classes => {
-            ways.shell.write(ObserverCommand::Classes);
+            ways.classes
+                .write(ClassesCommand::Show(ClassesPlate::Standing));
+        }
+        Stop::Day => {
+            ways.classes.write(ClassesCommand::Show(ClassesPlate::Day));
         }
     }
 }
 
-/// Lets go of what is picked, one step at a time: the household, the plant, the company, then the county.
+/// Lets go of what is picked, one step at a time: the other end of a tie, the thing, the company, then the county.
 fn let_go(_: On<Activate>, position: Navigation, mut selection: ResMut<Selection>) {
     if !position.world_takes_input() || selection.unfollow() {
         return;
     }
-    if selection.site().is_some() {
+    if selection.thing().is_some() {
         selection.let_go();
     } else if selection.company().is_some() {
         selection.pick_company(None);
@@ -380,7 +392,8 @@ mod tests {
                 let row = row(&mut app, Some(stop));
                 app.world().entity(row).contains::<RowChosen>()
             });
-            let shows = Stop::ALL.map(|stop| stop.workspace() == place.workspace());
+            let shows =
+                Stop::ALL.map(|stop| stop.workspace() == place.workspace() && stop != Stop::Day);
             assert_eq!(lit, shows, "{place:?}");
             navigation::put_at(&mut app, At::title_home());
             app.update();
@@ -404,6 +417,16 @@ mod tests {
         );
         press(&mut app, Some(Stop::Classes));
         assert_eq!(navigation::position(&app), At::in_game_at(Place::CLASSES));
+        let lit = |app: &mut App| {
+            [Stop::Classes, Stop::Day].map(|stop| {
+                let row = row(app, Some(stop));
+                app.world().entity(row).contains::<RowChosen>()
+            })
+        };
+        assert_eq!(lit(&mut app), [true, false]);
+        press(&mut app, Some(Stop::Day));
+        assert_eq!(navigation::position(&app), At::in_game_at(Place::CLASSES));
+        assert_eq!(lit(&mut app), [false, true], "one workspace, another side");
 
         let entity = row(&mut app, Some(Stop::Map));
         app.world_mut().trigger(Activate { entity });

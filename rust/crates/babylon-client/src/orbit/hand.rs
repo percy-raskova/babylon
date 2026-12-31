@@ -2,7 +2,8 @@
 //!
 //! Every scene that turns takes its pose from here: right-drag turns, middle-drag pans, the
 //! wheel and the equals and minus keys zoom, W, A, S and D turn, and Home asks for the pose
-//! the scene opens in. A scene says when its camera may move and how far.
+//! the scene opens in. A scene says when its camera may move and how far. Over a panel that scrolls, the wheel is
+//! the panel's.
 
 use bevy::camera::Viewport;
 use bevy::ecs::change_detection::Mut;
@@ -28,10 +29,19 @@ pub(crate) struct Hand<'w, 's> {
     mouse: Res<'w, ButtonInput<MouseButton>>,
     motion: Res<'w, AccumulatedMouseMotion>,
     scroll: Res<'w, AccumulatedMouseScroll>,
+    panels: Query<'w, 's, ScrollingPanel, With<ScrollPosition>>,
     keys: Res<'w, ButtonInput<KeyCode>>,
     claim: Option<Res<'w, ObserverKeyboardClaim>>,
     time: Res<'w, Time>,
 }
+
+/// What tells whether the wheel moves a panel.
+type ScrollingPanel = (
+    &'static Node,
+    &'static ComputedNode,
+    &'static UiGlobalTransform,
+    &'static InheritedVisibility,
+);
 
 impl Hand<'_, '_> {
     /// Whether the camera of this workspace may move: it is on screen, and nothing lies over it.
@@ -67,14 +77,30 @@ impl Hand<'_, '_> {
 
     /// What the pointer asks of the camera; `None` while it is outside the scene.
     fn gesture(&self) -> Option<PointerGesture> {
-        let cursor = self.windows.single().ok()?.cursor_position()?;
+        let window = self.windows.single().ok()?;
+        let cursor = window.cursor_position()?;
+        let wheel = if self.is_over_a_panel(cursor * window.scale_factor()) {
+            0.0
+        } else {
+            rig::wheel_zoom(&self.scroll)
+        };
         self.viewport.0?.contains(cursor).then(|| PointerGesture {
             drag: PointerDrag {
                 turns: self.mouse.pressed(MouseButton::Right),
                 pans: self.mouse.pressed(MouseButton::Middle),
             },
             motion: self.motion.delta,
-            wheel: rig::wheel_zoom(&self.scroll),
+            wheel,
+        })
+    }
+
+    /// Whether a panel lies under `point` that has more to it than it shows.
+    fn is_over_a_panel(&self, point: Vec2) -> bool {
+        self.panels.iter().any(|(node, computed, place, seen)| {
+            node.overflow.y == OverflowAxis::Scroll
+                && seen.get()
+                && computed.content_size().y > computed.size().y
+                && computed.contains_point(*place, point)
         })
     }
 }
@@ -101,5 +127,73 @@ pub(crate) fn draw_to(camera: &mut Mut<Camera>, rect: Rect, window: &Window) {
         old.physical_position != next.physical_position || old.physical_size != next.physical_size
     }) {
         camera.viewport = Some(next);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bevy::ecs::system::RunSystemOnce as _;
+    use bevy::math::Affine2;
+
+    use super::*;
+    use crate::navigation::support as navigation;
+
+    const PANEL: Vec2 = Vec2::new(100.0, 100.0);
+
+    fn rig() -> OrbitRig {
+        OrbitRig::new(Vec3::ZERO, 0.0, 0.6, 20.0)
+    }
+
+    fn rolled(app: &mut App, pointer: Vec2) -> OrbitRig {
+        let world = app.world_mut();
+        let mut windows = world.query_filtered::<&mut Window, With<PrimaryWindow>>();
+        let mut window = windows.single_mut(world).expect("the window");
+        window.set_cursor_position(Some(pointer));
+        world
+            .run_system_once(|hand: Hand| hand.moved(rig()))
+            .expect("the hand reads")
+    }
+
+    /// The window with a panel of 40 by 40 that has `content` of height.
+    fn app_with_a_panel(content: f32) -> App {
+        let mut app = navigation::navigation_app();
+        install(&mut app);
+        app.init_resource::<Time>()
+            .insert_resource(ObserverViewport(Some(Rect::new(0.0, 0.0, 800.0, 600.0))))
+            .insert_resource(AccumulatedMouseScroll {
+                delta: Vec2::Y,
+                ..default()
+            });
+        app.world_mut().spawn((Window::default(), PrimaryWindow));
+        let place = Affine2::from_translation(PANEL);
+        app.world_mut().spawn((
+            Node {
+                overflow: Overflow::scroll_y(),
+                ..default()
+            },
+            ScrollPosition::default(),
+            InheritedVisibility::VISIBLE,
+            UiGlobalTransform::from(place),
+            ComputedNode {
+                size: Vec2::splat(40.0),
+                content_size: Vec2::new(40.0, content),
+                ..default()
+            },
+        ));
+        app
+    }
+
+    #[test]
+    fn the_wheel_moves_the_panel_under_the_pointer_and_not_the_camera_behind_it() {
+        let still = rig();
+        let mut app = app_with_a_panel(90.0);
+        assert_eq!(rolled(&mut app, PANEL), still);
+        let beside = PANEL + Vec2::new(30.0, 0.0);
+        assert!(rolled(&mut app, beside).distance < still.distance);
+        let mut app = app_with_a_panel(40.0);
+        assert!(
+            rolled(&mut app, PANEL).distance < still.distance,
+            "a panel that shows all it has takes no wheel"
+        );
     }
 }

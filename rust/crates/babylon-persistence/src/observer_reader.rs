@@ -6,9 +6,11 @@ mod closing_view;
 mod company_decision;
 mod county_books;
 mod government;
+mod hours;
 mod household;
 mod money_use;
 mod rent_reader;
+mod saved_hours;
 mod saved_readings;
 mod saved_view;
 mod site_procurement;
@@ -17,6 +19,7 @@ mod view_parts;
 pub use bills::{AllBillsReading, BillStanding, SiteBillsReading};
 pub(crate) use closing_view::{ClosedPeriod, GameViews, SeenPeriod};
 pub use county_books::CountyBooks;
+pub use hours::{Day, Everybody, GroupDay, PlaceDay, Shift, Workplace, WorldPay};
 pub use household::HouseholdPeriodReport;
 pub use money_use::MoneyUseReading;
 pub use saved_readings::{FrameEvidence, SavedReadings, SiteReadings};
@@ -34,10 +37,11 @@ pub use class_graph::rent_history::{
 #[cfg(test)]
 pub(crate) use class_graph::social_graph;
 pub use class_graph::social_graph::{
-    ActKind, ActPart, ActPlace, CrewSide, Figure, FigureBook, FigureUnit, PullSource, SocialAct,
-    SocialCrew, SocialGraph, SocialGroup, SocialMovement, SocialPlace, SocialPull, SocialTie,
-    SocialTransfer, TieEnd, TieKind,
+    ActKind, ActPart, ActPlace, CommonHours, CrewSide, Figure, FigureBook, FigureUnit, KnownTies,
+    PullSource, SocialAct, SocialCrew, SocialGraph, SocialGroup, SocialMovement, SocialPlace,
+    SocialPull, SocialTie, SocialTransfer, TieEnd, TieKind,
 };
+pub use class_graph::topology::{CountyTopology, KnownGroup, KnownTopology};
 pub use class_graph::{
     ClassLink, ClassLinkTarget, ClassNode, ClassOrientation, ClassRelation, ClassSurvival,
     CountyClassGraph, HouseholdGroup, HouseholdTie, MovementStanding, OtherOwners, OwnerNode,

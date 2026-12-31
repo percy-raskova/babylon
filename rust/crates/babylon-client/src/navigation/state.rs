@@ -197,11 +197,12 @@ pub enum MarketPlate {
 #[source(Workspace = Workspace::Classes)]
 pub enum ClassesPlate {
     /// The body of the county: who works for whom, and what flows between them.
-    #[default]
     Economy,
-    /// Where the county's people stand: with the order, with fascism, with the movement, or
-    /// with nobody.
+    /// The topology, which the workspace opens on: where the county's people stand, and what they gave their hours to.
+    #[default]
     Standing,
+    /// How everybody spends the hours of a turn, from the Earth down to a household group.
+    Day,
     /// What ties the county to other places: the money and the goods that go in and out.
     Ties,
 }
@@ -212,7 +213,8 @@ impl ClassesPlate {
     pub const fn turned(self) -> Self {
         match self {
             Self::Economy => Self::Standing,
-            Self::Standing => Self::Ties,
+            Self::Standing => Self::Day,
+            Self::Day => Self::Ties,
             Self::Ties => Self::Economy,
         }
     }

@@ -6,8 +6,10 @@
 use super::bills;
 use super::company_decision::{self, CompanyDecisionReport, CompanyFounding, DecisionSubject};
 use super::county_books::{self, CountyBooks};
+use super::hours::{self, Hours, PlaceDay};
 use super::household;
 use super::money_use;
+use super::saved_hours::{Page, Places};
 use super::site_procurement;
 use super::{
     AllBillsReading, HouseholdPeriodReport, MoneyUseReading, SiteBillsReading,
@@ -129,6 +131,19 @@ enum Subject {
     Household,
     /// Which counties keep one set of books.
     Counties,
+    /// How everybody on Earth spent the period.
+    Everybody,
+    /// How the people of one county did.
+    CountyDay,
+}
+
+/// The key of a county's page of hours.
+fn page_of(county: CountyGeoid) -> Key {
+    let mut key = [0; 32];
+    for (place, letter) in key.iter_mut().zip(county.as_str().bytes()) {
+        *place = letter;
+    }
+    (Subject::CountyDay, key)
 }
 
 type Key = (Subject, [u8; 32]);
@@ -292,6 +307,25 @@ impl FrameEvidence<'_> {
                 .household(household),
         }
     }
+
+    /// `None` where the view was saved without the hours.
+    pub fn county_day_for_frame(
+        self,
+        campaign: CampaignId,
+        tick: u64,
+        county: CountyGeoid,
+        foundation: [u8; 32],
+        tick_hash: [u8; 32],
+    ) -> Result<Option<PlaceDay>> {
+        match self {
+            Self::Cursor(cursor) => cursor
+                .county_day_for_frame(campaign, tick, county, foundation, tick_hash)
+                .map(Some),
+            Self::Saved(saved) => saved
+                .of(campaign, tick, foundation, tick_hash)?
+                .county_day(county),
+        }
+    }
 }
 
 /// The committed period the readings are of.
@@ -350,6 +384,9 @@ pub(super) struct FrameReadings {
     households: Vec<(FinalDemandPrincipalId, HouseholdPeriodReport)>,
     /// `None` where the campaign counts no groups of counties.
     counties: Option<Counties>,
+    /// `None` where the campaign counts nobody's hours, or counts them wrong. A page of the hours reads the save itself
+    /// then, which says why there are none.
+    hours: Option<Hours>,
 }
 
 impl FrameReadings {
@@ -369,6 +406,13 @@ impl FrameReadings {
         }
         if let Some(counties) = &self.counties {
             records.add((Subject::Counties, [0; 32]), counties)?;
+        }
+        if let Some(hours) = &self.hours {
+            let places = Places::of(&hours.everybody).ok_or_else(malformed)?;
+            records.add((Subject::Everybody, [0; 32]), &places)?;
+            for (county, day) in &hours.counties {
+                records.add(page_of(*county), &Page::of(day).ok_or_else(malformed)?)?;
+            }
         }
         Ok(())
     }
@@ -479,6 +523,7 @@ pub(super) fn readings(
             Err(ObserverEconomyError::ScenarioMismatch) => None,
             Err(refusal) => return Err(refusal),
         },
+        hours: hours::hours_of(capture, &close, close.identity.resolve_tick(), |_| true).ok(),
     })
 }
 
@@ -619,6 +664,28 @@ impl SavedReadings {
         self.read::<Counties>((Subject::Counties, [0; 32]))?
             .map(|counties| counties.books().ok_or(ObserverEconomyError::SavedView))
             .transpose()
+    }
+}
+
+impl SavedReadings {
+    /// How the people of a county spent the period, with everybody's day beside it; `None` where the view was saved
+    /// without the hours.
+    /// # Errors
+    /// Refuses a county whose hours didn't add up, and a damaged file.
+    pub fn county_day(&self, county: CountyGeoid) -> Result<Option<PlaceDay>> {
+        let Some(places) = self.read::<Places>((Subject::Everybody, [0; 32]))? else {
+            return Ok(None);
+        };
+        let page = self.read::<Page>(page_of(county))?;
+        let day = page.map(|page| page.day().ok_or(ObserverEconomyError::SavedView));
+        let mut hours = Hours {
+            everybody: places.everybody(),
+            counties: BTreeMap::new(),
+        };
+        if let Some(day) = day {
+            hours.counties.insert(county, day?);
+        }
+        hours.of(county).map(Some)
     }
 }
 

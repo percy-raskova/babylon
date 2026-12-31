@@ -99,7 +99,7 @@ mod withdraw;
 mod without_homes;
 mod workspace;
 pub(crate) use board::Overlay as OrganizerOverlay;
-pub(crate) use known_workplace::{KnownWorkplace, OurCounty};
+pub(crate) use known_workplace::{KnownWorkplace, OnTheRoll, OurCounty};
 pub(crate) use presentation::asked_percent;
 /// Test support: an organization that has done nothing yet.
 #[cfg(test)]

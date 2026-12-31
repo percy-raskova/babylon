@@ -211,12 +211,17 @@ fn the_plate_turns_over_and_back_and_is_forgotten_when_its_workspace_is_left() {
     assert_eq!(plate(&app), None, "no other workspace has the plate");
     let classes = At::in_game_at(Place::Classes(ClassesRail::History));
     support::put_at(&mut app, classes);
-    assert_eq!(plate(&app), Some(ClassesPlate::Economy));
+    assert_eq!(
+        plate(&app),
+        Some(ClassesPlate::Standing),
+        "the workspace opens on the topology"
+    );
     for side in [
-        ClassesPlate::Standing,
+        ClassesPlate::Day,
         ClassesPlate::Ties,
         ClassesPlate::Economy,
         ClassesPlate::Standing,
+        ClassesPlate::Day,
     ] {
         assert_eq!(
             support::navigate(&mut app, Navigate::TurnPlate),
@@ -228,15 +233,15 @@ fn the_plate_turns_over_and_back_and_is_forgotten_when_its_workspace_is_left() {
     assert_eq!(support::refusals(&app), 0);
     support::navigate(&mut app, Navigate::Show(Place::MAP));
     support::navigate(&mut app, Navigate::Show(Place::CLASSES));
-    assert_eq!(plate(&app), Some(ClassesPlate::Economy));
+    assert_eq!(plate(&app), Some(ClassesPlate::Standing));
     assert_eq!(
-        support::navigate(&mut app, Navigate::ShowTies),
+        support::navigate(&mut app, Navigate::ShowPlate(ClassesPlate::Ties)),
         At::in_game_at(Place::CLASSES)
     );
     assert_eq!(plate(&app), Some(ClassesPlate::Ties));
     support::navigate(&mut app, Navigate::Show(Place::MAP));
     assert_eq!(
-        support::navigate(&mut app, Navigate::ShowTies),
+        support::navigate(&mut app, Navigate::ShowPlate(ClassesPlate::Ties)),
         At::in_game_at(Place::CLASSES)
     );
     assert_eq!(

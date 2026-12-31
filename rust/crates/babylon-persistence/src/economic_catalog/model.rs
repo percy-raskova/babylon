@@ -311,7 +311,6 @@ impl EconomicOpening {
         self.equipment_position = EquipmentPosition::default();
         let policies = &mut self.policies;
         policies.company_payouts = Vec::new();
-        policies.household_time_policy = Vec::new();
         policies.offers = Vec::new();
         policies.replenishment = Vec::new();
         policies.household_purchases = Vec::new();

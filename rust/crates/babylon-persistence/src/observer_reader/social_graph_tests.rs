@@ -2,13 +2,14 @@
 
 use super::super::tests as rows;
 use super::{
-    ActKind, CrewSide, Figure, FigureBook, FigureUnit, PullSource, SocialCrew, SocialGraph,
-    SocialNames, SocialPlace, SocialTie, SocialTransfer, TieEnd, TieKind,
+    ActKind, CrewSide, Figure, FigureBook, FigureUnit, KnownTies, PullSource, SocialCrew,
+    SocialGraph, SocialNames, SocialPlace, SocialTie, SocialTransfer, TieEnd, TieKind,
 };
 use crate::observer_reader::class_graph::{StoredClassGraph, StoredHyperedge, StoredMember};
 use crate::observer_reader::{ClassRelation, MovementStanding, ObserverEconomyError};
 use babylon_material_circuit::{CompanyId, FinalDemandPrincipalId, SiteId};
 use babylon_tick::strike_reading::StrikeEnd;
+use std::collections::BTreeSet;
 
 const MILLION: u64 = 1_000_000;
 
@@ -519,4 +520,64 @@ fn a_name_the_campaign_never_opened_with_refuses_the_reading() {
         super::read(rows::wayne(), &rows::stored(), &[nowhere], 8, &names()),
         refused
     );
+}
+
+/// The reading of someone who knows the workplaces `inside`, and no other.
+fn known_at(inside: &[u8], strikes: &[StoredHyperedge]) -> KnownTies {
+    let inside: BTreeSet<SiteId> = inside.iter().map(|id| place(*id).site).collect();
+    super::known(
+        rows::wayne(),
+        &rows::stored(),
+        strikes,
+        8,
+        (&names(), &inside),
+    )
+    .expect("the stored rows are whole")
+}
+
+/// Knowing every workplace gives the whole reading, but for what the owners drew, which only their books say.
+#[test]
+fn whoever_knows_every_workplace_finds_every_tie() {
+    let strikes = [
+        at_the_plant(&[
+            ("h1", [900.0, 2.0, 0.0, 100.0]),
+            ("h2", [50.0, 2.0, 0.0, 0.0]),
+        ]),
+        strike("strike-o1", ("office", 7.0, 0.0), &[("h3", 40.0, 2.0)]),
+    ];
+    let all = read_with(&rows::stored(), &strikes);
+    let known = known_at(&[1, 2, 3, 4, 5], &strikes);
+    let mut ties = all.ties;
+    assert!(ties.iter().any(|tie| tie.drawn.is_some()));
+    for tie in &mut ties {
+        tie.drawn = None;
+    }
+    assert_eq!((known.ties, known.acts), (ties, all.acts));
+}
+
+#[test]
+fn whoever_knows_one_workplace_finds_what_runs_through_it_and_nothing_else() {
+    let strikes = [
+        at_the_plant(&[
+            ("h1", [900.0, 2.0, 0.0, 0.0]),
+            ("h2", [50.0, 2.0, 0.0, 0.0]),
+        ]),
+        strike("strike-o1", ("office", 7.0, 0.0), &[("h3", 40.0, 2.0)]),
+    ];
+    let depot = known_at(&[2], &strikes);
+    assert_eq!(depot.crews, [crew(2, 1, 2, 0)]);
+    assert_eq!(depot.acts, [], "nobody struck there");
+    let ends: Vec<_> = depot.ties.iter().map(|tie| (tie.kind, tie.ends)).collect();
+    let owner_and_worker = [3, 1].map(|id| TieEnd::Home(home(id)));
+    assert_eq!(ends, [(TieKind::Extraction, owner_and_worker)]);
+    assert_eq!(depot.ties[0].people, [None, Some(workers(2))]);
+    assert_eq!(known_at(&[], &strikes), KnownTies::default());
+    let plant = known_at(&[1], &strikes);
+    let struck: Vec<_> = plant.acts[0].parts.iter().map(|part| part.home).collect();
+    assert_eq!((plant.acts.len(), struck), (1, vec![home(1), home(2)]));
+    let solidarity = [1, 2].map(|id| TieEnd::Home(home(id)));
+    assert!(plant
+        .ties
+        .iter()
+        .any(|tie| (tie.kind, tie.ends) == (TieKind::Solidarity, solidarity)));
 }

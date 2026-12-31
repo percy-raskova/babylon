@@ -228,7 +228,10 @@ def test_the_held_patterns_give_the_true_residual() -> None:
 def dear_and_cheap(problem: t.TierProblem) -> t.TierProblem:
     """The same accounts, every other one of a place where care costs a third more and housing half
     more, the rest of a place where care costs a third less."""
-    dear = OWN | {"household_services": OWN["household_services"] * 4 // 3, "housing": OWN["housing"] * 3 // 2}
+    dear = OWN | {
+        "household_services": OWN["household_services"] * 4 // 3,
+        "housing": OWN["housing"] * 3 // 2,
+    }
     cheap = OWN | {"household_services": OWN["household_services"] * 2 // 3}
     return replace(
         problem,

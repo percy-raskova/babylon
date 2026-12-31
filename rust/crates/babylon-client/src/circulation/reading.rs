@@ -53,7 +53,7 @@ impl Stream {
             Self::Trade => "in trade",
             Self::Public => "in public money",
             Self::Profits => "in profits",
-            Self::Wages => "in wages",
+            Self::Wages => "in wages paid",
             Self::Homes => "in rent and mortgages",
             Self::Aid => "in aid",
         }

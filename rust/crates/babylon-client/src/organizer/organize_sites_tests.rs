@@ -249,7 +249,7 @@ fn the_board_opens_where_to_organize_with_what_we_know_of_each_workplace_of_the_
             "Wayne County: business_services (3)",
             "Our members there · none yet",
             "Investigated · in period 2",
-            "The strikers' pay · $1,000 a period: 40 hours on the rolls at $25.00 an hour",
+            "The strikers' pay at today's rate · $1,000 a period: 40 hours on the rolls at $25.00 an hour",
             "The employer's loss · $1,130 a period with everyone paid there out; the employer loses $1.13 for each $1 of pay the strikers give up",
             "Its finished goods on hand · none. It makes nothing it can hold, so a stoppage costs it from the first period.",
             "Ask 2.5% (1 step) · LOSES",

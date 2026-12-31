@@ -286,7 +286,7 @@ fn joined_at_work(view: &OrganizerView) -> u128 {
 fn everyone_out(view: &OrganizerView, notice: OrganizerStrikeNotice, payers: Payers) -> Sheet {
     let mut sheet = card(
         format!(
-            "Everyone's pay: {} a period",
+            "Everyone's take-home pay: {} a period",
             human_numbers::money(payers.take_home_micros)
         ),
         vec![(

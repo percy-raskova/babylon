@@ -367,7 +367,7 @@ fn the_board_opens_where_to_strike_with_the_forecast_at_each_workplace_of_our_me
         &[
             "Fixture workplace · our workplace",
             "No ask wins here now. Where to organize lists the county's other workplaces.",
-            "The strikers' pay · $1,000 a period: 40 hours on the rolls at $25.00 an hour",
+            "The strikers' pay at today's rate · $1,000 a period: 40 hours on the rolls at $25.00 an hour",
             "The employer's loss · $380.00 a period with everyone paid there out; the employer loses $0.38 for each $1 of pay the strikers give up",
             "Ask 2.5% · the employer gives way past $1,040 of losses: 3 periods with everyone out · the strikers hold out 2 periods with our fund, 1 period without · LOSES",
             "Another workplace of our members (site 15151515)",

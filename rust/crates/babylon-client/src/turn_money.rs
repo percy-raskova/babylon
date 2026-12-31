@@ -78,7 +78,7 @@ impl PaidFor {
             Self::Taxes => "taxes",
             Self::PublicMoney => "public money",
             Self::Profits => "profits",
-            Self::Wages => "wages",
+            Self::Wages => "wages paid",
             Self::Rent => "rent",
             Self::Mortgages => "mortgages",
             Self::Bills => "bills between businesses",

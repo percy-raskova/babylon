@@ -32,8 +32,8 @@ impl EconomyMetric {
     pub const fn label(self) -> &'static str {
         match self {
             Self::Employment => "Employment",
-            Self::Payroll => "Annual payroll",
-            Self::WeeklyWage => "Mean weekly wage",
+            Self::Payroll => "Annual payroll, 2024",
+            Self::WeeklyWage => "Mean weekly wage, 2024",
             Self::Establishments => "Establishments",
         }
     }

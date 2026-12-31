@@ -486,7 +486,7 @@ impl<'a> Sources<'a> {
                 |class| class.income_micros,
                 |income| {
                     let income = i128::try_from(income).unwrap_or(i128::MAX);
-                    format!("{} earned", words::dollars(income))
+                    format!("{} income", words::dollars(income))
                 },
             );
         }
@@ -914,7 +914,7 @@ mod tests {
             [
                 "1,200,000 residents at work",
                 "190 million hours worked",
-                "$8.1bn earned",
+                "$8.1bn income",
                 "Φ 220 million hours"
             ],
             "the county's totals are in the public statistics"

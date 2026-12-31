@@ -26,6 +26,10 @@ const LISTED: usize = 4;
 const IN_A_REGION: &str =
     "The game counts this county's people and workplaces with the rest of its region.";
 
+/// What the organization's own view says: only the full view reads the books of every workplace.
+const NOT_KNOWN: &str =
+    "Who works where is in the books of the workplaces. Press K for the full view, which shows it.";
+
 /// The card's complete declaration: one file, one registry line.
 pub const SPEC: CardSpec = CardSpec {
     kind: KIND,
@@ -49,8 +53,13 @@ fn render(request: &CardRequest) -> CardOutcome {
         let live = snapshot
             .production
             .as_ref()
-            .and_then(|production| production_observation::county_commuting(production, county));
-        CardOutcome::Rows(compose(live.as_ref(), surveyed, county_name))
+            .map(|production| production_observation::county_commuting(production, county));
+        let live = match &live {
+            Some(Some(live)) => Ok(live),
+            Some(None) => Err(IN_A_REGION),
+            None => Err(NOT_KNOWN),
+        };
+        CardOutcome::Rows(compose(live, surveyed, county_name))
     })
 }
 
@@ -62,33 +71,31 @@ fn county_name(county: CountyGeoid) -> String {
         .map_or_else(|| county.to_string(), |county| county.name().to_owned())
 }
 
-/// Pure composition: those who come in, those who go out, then the bureau's own counts.
+/// Pure composition: those who come in and those who go out, or why nobody can say, then the bureau's own counts.
 fn compose(
-    live: Option<&CountyCommuting>,
+    live: Result<&CountyCommuting, &str>,
     (out, come_in): (u64, u64),
     name: impl Fn(CountyGeoid) -> String,
 ) -> Vec<Vec<DossierSegment>> {
     let mut rows = Vec::new();
-    if let Some(live) = live {
-        rows.extend(way(
-            "Come in to work",
-            live.come_in,
-            "live in",
-            &live.from,
-            &name,
-        ));
-        rows.extend(way(
-            "Go out to work",
-            live.go_out,
-            "work in",
-            &live.to,
-            &name,
-        ));
-    } else {
-        rows.push(vec![access::segment(
-            IN_A_REGION.to_owned(),
-            DossierTone::BoneDim,
-        )]);
+    match live {
+        Ok(live) => {
+            rows.extend(way(
+                "Come in to work",
+                live.come_in,
+                "live in",
+                &live.from,
+                &name,
+            ));
+            rows.extend(way(
+                "Go out to work",
+                live.go_out,
+                "work in",
+                &live.to,
+                &name,
+            ));
+        }
+        Err(why) => rows.push(vec![access::segment(why.to_owned(), DossierTone::BoneDim)]),
     }
     let count = |persons: u64| human_numbers::grouped(u128::from(persons));
     rows.push(vec![access::segment(
@@ -133,7 +140,7 @@ fn way(
             title,
             access::segment(
                 format!(
-                    "{} people, who work {} hours a turn and take home {}, or {} each",
+                    "{} people. Next turn opens with {} hours of work for them, at {} before tax, or {} each",
                     count(people.persons),
                     count(people.hours),
                     human_numbers::money(people.pay_micros),
@@ -157,7 +164,7 @@ mod tests {
         CountyGeoid::try_from(geoid).expect("a county")
     }
 
-    fn lines(live: Option<&CountyCommuting>) -> Vec<String> {
+    fn lines(live: Result<&CountyCommuting, &str>) -> Vec<String> {
         compose(live, (183, 243), |county| format!("County {county}"))
             .iter()
             .map(|row| row.iter().map(|part| part.text.as_str()).collect())
@@ -187,9 +194,9 @@ mod tests {
             to: Vec::new(),
         };
         assert_eq!(
-            lines(Some(&live)),
+            lines(Ok(&live)),
             [
-                "Come in to work: 2,000 people, who work 320,000 hours a turn and take home $18 million, or $9,000 \
+                "Come in to work: 2,000 people. Next turn opens with 320,000 hours of work for them, at $18 million before tax, or $9,000 \
                  each",
                 "They live in: County 26125 900, County 26099 500, County 26115 300, County 26161 200, elsewhere 100",
                 "Go out to work: nobody",
@@ -200,6 +207,7 @@ mod tests {
 
     #[test]
     fn a_county_in_a_region_shows_the_survey_alone() {
-        assert_eq!(lines(None), [IN_A_REGION, SURVEY]);
+        assert_eq!(lines(Err(IN_A_REGION)), [IN_A_REGION, SURVEY]);
+        assert_eq!(lines(Err(NOT_KNOWN)), [NOT_KNOWN, SURVEY]);
     }
 }

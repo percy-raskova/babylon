@@ -4,7 +4,8 @@ use bevy::input_focus::pointer_focus::PointerFocusPlugin;
 use bevy::input_focus::tab_navigation::TabNavigationPlugin;
 use bevy::input_focus::{InputDispatchPlugin, InputFocusPlugin};
 use bevy::prelude::Time;
-use bevy::prelude::{App, IntoScheduleConfigs, Plugin, Update};
+use bevy::prelude::{App, IntoScheduleConfigs, Plugin, PostUpdate, Update};
+use bevy::ui::UiSystems;
 use bevy::ui_widgets::ButtonPlugin;
 
 use crate::theme::{InterfaceSystems, InterfaceThemePlugin};
@@ -102,6 +103,10 @@ impl Plugin for KitPlugin {
                 view_badge::follow_theme,
             )
                 .in_set(InterfaceSystems::Follow),
+        );
+        app.add_systems(
+            PostUpdate,
+            link::keep_lines_whole.after(UiSystems::PostLayout),
         );
     }
 }

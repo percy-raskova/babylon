@@ -4,8 +4,9 @@ use bevy::input_focus::tab_navigation::TabIndex;
 use bevy::input_focus::{InputFocus, InputFocusVisible};
 use bevy::picking::hover::Hovered;
 use bevy::prelude::{
-    Bundle, Commands, Component, Entity, Has, Outline, Query, Res, Underline, With,
+    Bundle, Changed, Commands, Component, Entity, Has, Outline, Query, Res, Underline, With,
 };
+use bevy::text::TextLayoutInfo;
 use bevy::ui::Pressed;
 use bevy::ui_widgets::Button;
 
@@ -86,11 +87,33 @@ pub(super) fn apply_link_looks(
     }
 }
 
+/// Keeps the line under every link at least one pixel of the screen thick.
+///
+/// A font asks for a line as thin as its letters are small, and one thinner than a pixel can fall between two rows of
+/// pixels and not show. The layout counts in pixels of the screen, so this holds at every size of the window.
+pub(super) fn keep_lines_whole(mut lines: Query<&mut TextLayoutInfo, UnderlinedAnew>) {
+    for mut layout in &mut lines {
+        if layout
+            .run_geometry
+            .iter()
+            .any(|run| run.underline_thickness < 1.0)
+        {
+            for run in &mut layout.run_geometry {
+                run.underline_thickness = run.underline_thickness.max(1.0);
+            }
+        }
+    }
+}
+
+/// A line of text with a line under it, laid out since the last look.
+type UnderlinedAnew = (With<Underline>, Changed<TextLayoutInfo>);
+
 #[cfg(test)]
 mod tests {
     use bevy::input_focus::{InputFocus, InputFocusVisible};
     use bevy::picking::hover::Hovered;
     use bevy::prelude::{App, Entity, Outline, Underline};
+    use bevy::text::{RunGeometry, TextLayoutInfo};
     use bevy::ui::Pressed;
 
     use super::{link, LinkChosen};
@@ -119,6 +142,28 @@ mod tests {
             .get::<ThemedText>()
             .expect("the link's ink")
             .0
+    }
+
+    /// At the size of a caption in a window of 1366 by 768 the font asks for 0.65 of a pixel.
+    #[test]
+    fn the_line_under_a_link_is_never_thinner_than_a_pixel() {
+        let mut app = test_support::kit_plugin_app();
+        let link = name(&mut app);
+        let run = |underline_thickness| RunGeometry {
+            underline_thickness,
+            ..RunGeometry::default()
+        };
+        app.world_mut().entity_mut(link).insert(TextLayoutInfo {
+            run_geometry: vec![run(0.65), run(1.5)],
+            ..TextLayoutInfo::default()
+        });
+        app.update();
+        let layout = app.world().entity(link).get::<TextLayoutInfo>();
+        let lines = layout.expect("the link is laid out").run_geometry.iter();
+        assert_eq!(
+            lines.map(|run| run.underline_thickness).collect::<Vec<_>>(),
+            [1.0, 1.5]
+        );
     }
 
     #[test]

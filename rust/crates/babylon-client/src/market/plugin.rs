@@ -4,9 +4,10 @@ use babylon_persistence::money_journal::ShareLineKind;
 use bevy::input::keyboard::Key;
 use bevy::prelude::*;
 
-use super::page;
+use super::{company_page, page};
 use super::{read, strip};
-use crate::navigation::{Navigate, Navigation, NavigationSet, Reach, Workspace};
+use crate::glance::Whose;
+use crate::navigation::{Navigate, Navigation, NavigationSet, Place, Workspace};
 use crate::observer_focus::ObserverKeyboardClaim;
 use crate::observer_io::ObserverSet;
 use crate::observer_ui::ObserverCommand;
@@ -18,7 +19,7 @@ pub(crate) const OPEN_LABEL: &str = "The market [$]";
 /// What the player asks of the market.
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum MarketCommand {
-    /// Open the page, at this line where one is named.
+    /// Open the page of every company, or of this one where one is named.
     Open(Option<ShareLineKind>),
 }
 
@@ -39,6 +40,7 @@ impl Plugin for MarketPlugin {
             );
         read::install(app);
         page::install(app);
+        company_page::install(app);
         strip::install(app);
     }
 }
@@ -60,10 +62,10 @@ fn obey(
     mut commands: MessageReader<MarketCommand>,
     mut shell: MessageReader<ObserverCommand>,
     position: Navigation,
+    whose: Whose,
     mut selection: ResMut<Selection>,
     mut intents: MessageWriter<Navigate>,
 ) {
-    let mut reach = Reach::from(&position);
     let opened = shell
         .read()
         .filter(|command| matches!(command, ObserverCommand::Market))
@@ -73,13 +75,16 @@ fn obey(
         if !position.world_takes_input() {
             continue;
         }
-        if line.is_some() && line != selection.company() {
-            selection.pick_company(line);
-        }
-        reach.enter(Workspace::Market);
+        intents.write(match line {
+            Some(line) => {
+                whose.follow(&mut selection, line);
+                Navigate::ShowCompany
+            }
+            None if position.workspace() == Some(Workspace::Market) => Navigate::ShowEveryCompany,
+            None => Navigate::Show(Place::MARKET),
+        });
         intents.write(Navigate::ClosePopover);
     }
-    reach.ask(&mut intents);
 }
 
 #[cfg(test)]
@@ -212,7 +217,7 @@ mod tests {
         let linen = |app: &mut App| texts(app).contains(&"Linen · National 1".to_owned());
         assert!(linen(&mut app));
         assert_eq!(shut(&mut app).len(), 1);
-        let moves = key_named(&mut app, "BIGGEST MOVES FIRST");
+        let moves = key_named(&mut app, "BIGGEST MOVES");
         app.world_mut().trigger(Activate { entity: moves });
         app.update();
         app.update();

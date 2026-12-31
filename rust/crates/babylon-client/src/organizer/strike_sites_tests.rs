@@ -5,8 +5,11 @@
 use super::super::super::{tests, ActionButton, OrganizerAction, TextPart};
 use crate::class_graph::read;
 use crate::glance::named::Names;
-use crate::navigation::{support, GodMode, Perspective};
+use crate::navigation::{
+    support, GodMode, NavigationSnapshot as At, Perspective, Place as Screen, Workspace,
+};
 use crate::observer::ObserverSession;
+use crate::organizer::call_there::{self, CallThere};
 use crate::organizer::strike_cards::Prospect;
 use crate::organizer::workspace::DispatchDestination;
 use crate::organizer::{
@@ -24,6 +27,7 @@ use babylon_practice_contract::{
     OrganizerStrikeAskForecast, OrganizerStrikeCall, OrganizerStrikeDeciderForecast,
     OrganizerStrikeForecast, OrganizerStrikePeriodForecast, OrganizerStrikeTerms, OrganizerView,
 };
+use bevy::ecs::system::RunSystemOnce;
 use bevy::prelude::*;
 
 const SITES: OrganizerAction = OrganizerAction::Inspect(OrganizerInspector::StrikeSites);
@@ -211,6 +215,52 @@ fn both() -> App {
         vec![ELSEWHERE],
         vec![losing(), winning()],
     )
+}
+
+#[test]
+fn another_screen_reads_a_call_as_the_cards_do_and_drafts_the_same_one() {
+    let mut app = both();
+    let world = app.world();
+    let calls = call_there::calls(
+        world.resource::<OrganizerClient>(),
+        world.resource::<ObserverSession>(),
+    );
+    let sites: Vec<_> = calls.iter().map(|call| call.site).collect();
+    assert_eq!(sites, [OWN.site_id, ELSEWHERE.site_id]);
+    assert_eq!((calls[0].hours, calls[1].hours), (Some(40), Some(50)));
+    let asks = |call: &CallThere| {
+        let asks = call.asks.iter();
+        asks.map(|ask| (ask.steps, ask.turns_out, ask.wins_after))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(asks(&calls[0]), [(1, 2, None), (4, 4, None)]);
+    assert_eq!(asks(&calls[1]), [(1, 2, Some(1)), (4, 3, Some(2))]);
+    let offers: Vec<_> = calls[1].offers.iter().map(|offer| offer.steps).collect();
+    assert_eq!(offers, [1, 4, 8]);
+    assert!(calls[1].offers.iter().all(|offer| offer.available));
+    // From the market, a press lands on the desk with the call in the plan.
+    support::put_at(
+        &mut app,
+        At::in_game_at(Screen::entering(Workspace::Market)),
+    );
+    let call = calls[1].clone();
+    let draft = move |mut actions: MessageWriter<OrganizerAction>| call.draft(4, &mut actions);
+    app.world_mut()
+        .run_system_once(draft)
+        .expect("the press is taken");
+    app.update();
+    app.update();
+    assert_eq!(
+        support::position(&app),
+        At::in_game_at(Screen::entering(Workspace::Organizer))
+    );
+    assert_eq!(
+        app.world().resource::<OrganizerClient>().choice(),
+        OrganizerChoice::CallStrike {
+            asked_steps: 4,
+            workplace: Some(ELSEWHERE),
+        }
+    );
 }
 
 #[test]

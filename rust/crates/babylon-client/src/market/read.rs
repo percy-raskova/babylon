@@ -10,6 +10,7 @@ use bevy::prelude::*;
 
 use super::page;
 use crate::errand::Errand;
+use crate::glance::Whose;
 use crate::navigation::{Navigation, Perspective, Workspace, WorldLive};
 use crate::observer::{ObservationContext, ObserverSession};
 use crate::observer_io::{ObservationCache, ObserverSet};
@@ -108,12 +109,14 @@ impl Current {
     /// Why no price shows, or why the prices are an earlier period's; `None` while the period's own show.
     pub(super) fn words(&self) -> Option<String> {
         let shown = self.reading().map(|(period, _)| period);
+        // A market that hadn't opened has no prices to speak of.
+        let priced = shown.filter(|_| self.has_prices());
         match (&self.key, &self.result) {
             (_, Some(Ok(_))) => None,
             (_, Some(Err(refusal))) => Some(refusal.words()),
             // The other view asks again for the same prices.
             (Some(key), None) if shown == Some(key.context.tick) => None,
-            (Some(key), None) => Some(match (shown, self.unwritten) {
+            (Some(key), None) => Some(match (priced, self.unwritten) {
                 (Some(period), _) => format!(
                     "The prices of period {} are being written down. These are period {period}'s.",
                     key.context.tick
@@ -124,7 +127,7 @@ impl Current {
                 ),
                 (None, false) => format!("Reading the prices of period {}…", key.context.tick),
             }),
-            (None, None) => match shown {
+            (None, None) => match priced {
                 Some(period) => Some(format!("These are the prices of period {period}.")),
                 None => Some("No price has been read yet.".to_owned()),
             },
@@ -308,7 +311,7 @@ fn follow(
 
 /// Reads the closes of the line that the page shows.
 fn follow_past(
-    (current, selection): (Res<Current>, Res<Selection>),
+    (current, selection, whose): (Res<Current>, Res<Selection>, Whose),
     cache: Option<Res<ObservationCache>>,
     position: Navigation,
     mut past: ResMut<Past>,
@@ -323,7 +326,7 @@ fn follow_past(
         .and_then(|(key, reading)| {
             Some((
                 key.clone(),
-                page::close_line(selection.company(), reading)?.kind,
+                page::close_line(whose.line(&selection), reading)?.kind,
             ))
         });
     if past.of != of {
@@ -429,6 +432,21 @@ mod tests {
         other.context.campaign = CampaignId::from_uuid(Uuid::max());
         current.turn_to(&other.context, Some(other.clone()), None);
         assert_eq!(current.reading(), None);
+    }
+
+    #[test]
+    fn a_market_that_had_not_opened_has_no_prices_to_speak_of() {
+        let mut early = support::market();
+        early.history.clear();
+        let mut current = Current::of(4, Ok(early));
+        assert_eq!(current.words(), None);
+        let next = TurnOnScreen::at(5);
+        current.turn_to(&next.context, Some(next.clone()), None);
+        current.unwritten = true;
+        assert_eq!(
+            current.words().as_deref(),
+            Some("The prices of period 5 are being written down.")
+        );
     }
 
     #[test]

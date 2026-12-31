@@ -4,9 +4,11 @@
 
 use super::{organize_sites, pay_cuts, strike_fund, strike_sites, OrganizerClient};
 use crate::cli;
+use crate::dossier;
 use crate::human_numbers;
 use crate::observer::ObserverSession;
-use babylon_persistence::runtime_session::{OrganizerView, PeopleThere};
+use babylon_persistence::money_journal::ShareLineKind;
+use babylon_persistence::runtime_session::{CompanyThere, OrganizerView, PeopleThere};
 use babylon_practice_contract::OrganizerStrikeTerms;
 
 /// The organization's view of the turn on screen.
@@ -14,6 +16,7 @@ use babylon_practice_contract::OrganizerStrikeTerms;
 pub(crate) struct OurCounty<'a> {
     view: &'a OrganizerView,
     people: &'a [PeopleThere],
+    companies: &'a [CompanyThere],
 }
 
 /// A workplace as the organization knows it.
@@ -33,20 +36,54 @@ impl<'a> OurCounty<'a> {
         Some(Self {
             view: strike_fund::live_view(client, session)?,
             people: &client.people_there,
+            companies: &client.companies_there,
         })
     }
 
     /// Test support: the county of an organization with this view.
     #[cfg(test)]
-    pub(crate) const fn over(view: &'a OrganizerView, people: &'a [PeopleThere]) -> Self {
-        Self { view, people }
+    pub(crate) const fn over(
+        view: &'a OrganizerView,
+        people: &'a [PeopleThere],
+        companies: &'a [CompanyThere],
+    ) -> Self {
+        Self {
+            view,
+            people,
+            companies,
+        }
     }
 
-    /// The identity of our own workplace, once its people have been read.
-    pub(crate) fn home(self) -> Option<[u8; 32]> {
+    /// Our own workplace, once its people have been read.
+    pub(super) fn own(self) -> Option<OrganizerStrikeTerms> {
         let mut places = self.people.iter().map(|row| row.workplace);
-        let own = places.find(|workplace| pay_cuts::is_own(self.view, *workplace))?;
-        Some(own.site_id)
+        places.find(|workplace| pay_cuts::is_own(self.view, *workplace))
+    }
+
+    /// The identity of our own workplace.
+    pub(crate) fn home(self) -> Option<[u8; 32]> {
+        self.own().map(|own| own.site_id)
+    }
+
+    /// The company that holds `site`, where we know the workplace from the inside: our members work there, or we have
+    /// looked into it.
+    pub(crate) fn company_of(self, site: &str) -> Option<ShareLineKind> {
+        let site = cli::identity_bytes(site)?;
+        let mut rows = self.companies.iter();
+        let row = rows.find(|row| row.workplace.site_id == site)?;
+        Some(ShareLineKind::Company(row.company))
+    }
+
+    /// The workplaces of `company` that we know from the inside.
+    pub(crate) fn places_of(self, company: ShareLineKind) -> Vec<([u8; 32], KnownWorkplace)> {
+        self.companies
+            .iter()
+            .filter(|row| ShareLineKind::Company(row.company) == company)
+            .filter_map(|row| {
+                let site = row.workplace.site_id;
+                Some((site, self.workplace(&dossier::hex_bytes(site))?))
+            })
+            .collect()
     }
 
     /// The workplace whose identity is `site`, where it is one of ours or one we may organize at.

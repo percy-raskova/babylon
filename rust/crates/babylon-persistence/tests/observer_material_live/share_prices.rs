@@ -61,6 +61,17 @@ pub(super) fn national(
         .filter(|line| matches!(line.kind, ShareLineKind::Company(_)))
         .count();
     assert_eq!((companies, market.lines.len()), (177, 189));
+    // Whole hours: some 120 million people work at the country's companies, about 160 hours each.
+    let hours: u64 = market
+        .lines
+        .iter()
+        .filter(|line| matches!(line.kind, ShareLineKind::Company(_)))
+        .map(|line| line.crew_hours)
+        .sum();
+    assert!(
+        (10_000_000_000..40_000_000_000).contains(&hours),
+        "{hours} hours at the companies"
+    );
     for line in &market.lines {
         assert_eq!(
             (line.price, line.price_before, line.reason),

@@ -11,13 +11,17 @@ use super::place::Place;
 use super::snapshot::NavigationSnapshot;
 use super::state::{Launch, MapLevel, Overlay, Popover, Screen, TitleMenu, Workspace};
 
-/// A turn of the plate of the class workspace.
+/// A turn of the plate of a workspace that has more than one side.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum PlateTurn {
     /// To its next side.
     Next,
     /// To what ties the county to other places.
     Ties,
+    /// To one company of the share market.
+    Company,
+    /// To every company of the share market.
+    Everybody,
 }
 
 /// The next state values of one allowed transition. A field left `None` stays as Bevy leaves it.
@@ -34,7 +38,7 @@ pub(super) struct Move {
     pub(super) popover: Option<Popover>,
     pub(super) place: Option<Place>,
     pub(super) map_level: Option<MapLevel>,
-    /// How the plate of the class workspace turns.
+    /// How the plate of the workspace turns.
     pub(super) plate: Option<PlateTurn>,
     /// Whether the session is keyed to the other view.
     pub(super) switch_view: bool,
@@ -84,6 +88,25 @@ impl Move {
         position.world_takes_input().then(|| Self {
             place,
             plate: Some(PlateTurn::Ties),
+            ..Self::stay()
+        })
+    }
+
+    /// Enters the share market at one company, or turns its page to it.
+    fn company(position: NavigationSnapshot) -> Option<Self> {
+        let place = (position.workspace() != Some(Workspace::Market)).then_some(Place::MARKET);
+        position.world_takes_input().then(|| Self {
+            place,
+            plate: Some(PlateTurn::Company),
+            ..Self::stay()
+        })
+    }
+
+    /// Turns the share market's page to every company.
+    fn every_company(position: NavigationSnapshot) -> Option<Self> {
+        let shown = position.workspace() == Some(Workspace::Market);
+        (shown && position.world_takes_input()).then(|| Self {
+            plate: Some(PlateTurn::Everybody),
             ..Self::stay()
         })
     }
@@ -255,6 +278,8 @@ pub(super) fn decide(
         Navigate::OpenState(_) | Navigate::CloseState => map_level(position, intent),
         Navigate::TurnPlate => Move::turned_plate(position),
         Navigate::ShowTies => Move::ties(position),
+        Navigate::ShowCompany => Move::company(position),
+        Navigate::ShowEveryCompany => Move::every_company(position),
         Navigate::TogglePopover(_)
         | Navigate::ClosePopover
         | Navigate::ReplayInterfaceTour

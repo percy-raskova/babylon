@@ -2,11 +2,14 @@
 //! real tick of the game.
 
 use babylon_bsl::structural_verbs::CollectingSink;
-use babylon_practice_contract::OrganizerChoice;
+use babylon_practice_contract::{
+    self as practice, OrganizerChoice, OrganizerInvestigatedWorkplace,
+};
 use babylon_tick::replay_session::ReplayCommitDisposition;
 
 use super::city_pd_bail_tests as campaign;
 use super::city_pd_witness_tests::{self as fixture, Session};
+use crate::organizer_runtime::companies_there;
 use crate::organizer_runtime::people_there::{self, PeopleThere};
 
 fn read(session: &Session) -> Vec<PeopleThere> {
@@ -81,4 +84,39 @@ fn the_first_close_says_whom_the_transfer_misses_at_each_workplace_of_the_county
     );
     assert!(hotels > 15 && hotels < 60, "{hotels} in 100");
     assert!(offices * 3 < hotels, "{offices} in 100 against {hotels}");
+}
+
+#[test]
+fn a_company_is_named_only_at_a_workplace_known_from_the_inside() {
+    let foundation = campaign::game_foundation("companies-there");
+    let world = &foundation.register;
+    let config = world.organizer_config().expect("organizer");
+    let state = world.organizer_state().expect("state");
+    let journal = world.organizer_journal().expect("journal");
+    let ours = config.controlled_actor_id;
+    let mut view = practice::organizer_view(config, state, journal, ours).expect("the view");
+    let home = config.strike.expect("our workplace");
+    assert!(view.other_strike_workplaces.is_empty() && view.investigated_workplaces.is_empty());
+    let told = companies_there::read(world, &view);
+    assert_eq!(told.len(), 1, "our own workplace and no other: {told:?}");
+    assert_eq!(told[0].workplace, home);
+
+    let labeled = |label: &str| {
+        let workplaces = &config.county_workplaces;
+        let found = workplaces.iter().find(|row| row.label.contains(label));
+        found.expect("a workplace of the county").workplace
+    };
+    let restaurants = labeled("Leisure and hospitality (private)");
+    let looked_into = |workplace| OrganizerInvestigatedWorkplace {
+        workplace,
+        period: 1,
+    };
+    view.investigated_workplaces = vec![looked_into(restaurants), looked_into(home)];
+    let told = companies_there::read(world, &view);
+    let mut known: Vec<_> = told.iter().map(|row| row.workplace.site_id).collect();
+    known.sort_unstable();
+    let mut both = [home.site_id, restaurants.site_id];
+    both.sort_unstable();
+    assert_eq!(known, both, "each once, and none that nobody looked into");
+    assert_ne!(told[0].company, told[1].company);
 }

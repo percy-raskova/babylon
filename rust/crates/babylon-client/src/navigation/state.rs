@@ -179,6 +179,18 @@ pub enum MarketRail {
     History,
 }
 
+/// What the share market's page stands on. It exists only in [`Workspace::Market`], beside its rail, and leaving the
+/// workspace forgets it.
+#[derive(SubStates, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[source(Workspace = Workspace::Market)]
+pub enum MarketPlate {
+    /// Every company, in a table.
+    #[default]
+    Everybody,
+    /// One company, close: what moved its price, where its people work, and a strike there.
+    Company,
+}
+
 /// The side of the plate the class workspace shows. It exists only in [`Workspace::Classes`],
 /// beside its rail, and leaving the workspace forgets it.
 #[derive(SubStates, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]

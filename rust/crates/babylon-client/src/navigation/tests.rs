@@ -394,6 +394,10 @@ fn refused_cases() -> Vec<(Navigate, At)> {
         (Navigate::TurnPlate, At::title_home()),
         (Navigate::ShowTies, At::pause_menu()),
         (Navigate::ShowTies, At::title_home()),
+        (Navigate::ShowCompany, At::pause_menu()),
+        (Navigate::ShowCompany, At::title_home()),
+        (Navigate::ShowEveryCompany, At::in_game()),
+        (Navigate::ShowEveryCompany, At::title_home()),
     ]
 }
 

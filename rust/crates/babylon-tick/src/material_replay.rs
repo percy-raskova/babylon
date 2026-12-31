@@ -1779,22 +1779,7 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
                 grant_opening: self.grant_opening.as_deref(),
             },
         )?;
-        if self.material.city_pd().map(|pd| &pd.config)
-            != material.register().city_pd().map(|pd| &pd.config)
-            || self
-                .material
-                .county_review()
-                .map(CountyReviewRegister::config)
-                != material
-                    .register()
-                    .county_review()
-                    .map(CountyReviewRegister::config)
-            || self.material.public_venue().map(|venue| &venue.policy)
-                != material
-                    .register()
-                    .public_venue()
-                    .map(|venue| &venue.policy)
-        {
+        if !keeps_its_terms(&self.material, material.register()) {
             return Err(MaterialReplayError::Material(MaterialWorldError::Wire));
         }
         validate_venue_sources(material.register().public_venue(), material.venue_sources())?;
@@ -1988,6 +1973,15 @@ impl MaterialReplaySession<HypergraphStore> {
         self.venue_sources = venue_sources;
         Ok(())
     }
+}
+
+/// Whether a period kept the terms its game was founded on: City PD's, the county review's and the public venue's.
+fn keeps_its_terms(before: &MaterialWorldRegister, after: &MaterialWorldRegister) -> bool {
+    before.city_pd().map(|pd| &pd.config) == after.city_pd().map(|pd| &pd.config)
+        && before.county_review().map(CountyReviewRegister::config)
+            == after.county_review().map(CountyReviewRegister::config)
+        && before.public_venue().map(|venue| &venue.policy)
+            == after.public_venue().map(|venue| &venue.policy)
 }
 
 fn validate_venue_sources(

@@ -1703,7 +1703,7 @@ impl Plugin for WikiPlugin {
 mod tests {
     use super::*;
     use crate::atlas::CountyAtlas;
-    use crate::glance::named::support::press_each;
+    use crate::glance::named::support as names_there;
     use crate::navigation::{support, MapRail, NavigationSnapshot};
     use crate::organizer::tests as organizer_fixtures;
     use crate::test_support::{EnvVarGuard, HeadlessVisibilityPlugin};
@@ -2260,7 +2260,7 @@ mod tests {
         );
         assert_eq!(picks(&mut app, "A mill"), Some(mill));
         assert_eq!(picks(&mut app, "Somewhere"), None);
-        assert_eq!(press_each(&mut app).len(), 3);
+        assert_eq!(names_there::press_each(&mut app).len(), 3);
     }
 
     #[test]

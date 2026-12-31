@@ -4,7 +4,8 @@
 //! carry is not known and never zero.
 use super::super::super::{tests, ActionButton, OrganizerAction, TextPart};
 use crate::class_graph::read;
-use crate::glance::named::{support::press_each, Names};
+use crate::glance::named::support as names_there;
+use crate::glance::named::Names;
 use crate::navigation::{
     support, GodMode, NavigationSnapshot as At, Perspective, Place as Screen, Workspace,
 };
@@ -268,7 +269,7 @@ fn another_screen_reads_a_call_as_the_cards_do_and_drafts_the_same_one() {
 fn every_name_on_the_strike_page_picks_its_workplace_ours_too() {
     let mut app = both();
     act(&mut app, SITES);
-    let picked = press_each(&mut app);
+    let picked = names_there::press_each(&mut app);
     assert_eq!(picked.len(), 2);
     for workplace in [OWN, ELSEWHERE] {
         assert!(picked.contains(&Names::workplace(workplace.site_id, read::wayne())));

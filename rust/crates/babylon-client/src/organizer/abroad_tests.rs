@@ -1,7 +1,8 @@
 //! The world abroad (ADR392): the news of a region that breaks away, the reading of every region, and the board
 //! that opens it.
 use super::super::{tests, ActionButton, OrganizerAction};
-use crate::glance::named::{support::press_each, Names};
+use crate::glance::named::support as names_there;
+use crate::glance::named::Names;
 use crate::navigation::support;
 use crate::observer::ObserverSession;
 use crate::organizer::abroad::Hold;
@@ -253,7 +254,7 @@ fn every_region_on_the_page_can_be_picked_whoever_holds_it() {
     app.world_mut().write_message(ABROAD);
     app.update();
     app.update();
-    let names = press_each(&mut app);
+    let names = names_there::press_each(&mut app);
     for region in [
         ForeignCounterpart::Canada,
         ForeignCounterpart::Mexico,

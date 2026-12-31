@@ -25,7 +25,7 @@ use crate::classes::topology::tests as hours;
 use crate::classes::topology::{Board, Topology};
 use crate::classes::topology_card::{LetGo, Question};
 use crate::classes::{support, survival, wells, ClassesCommand};
-use crate::glance::named::support::press_each;
+use crate::glance::named::support as names_there;
 use crate::navigation::{
     support as navigation, ClassesPlate, NavigationSnapshot as At, Perspective, Place,
 };
@@ -582,13 +582,13 @@ fn ours() -> OrganizerClient {
 #[test]
 fn every_name_on_the_topology_and_on_its_cards_can_be_pressed() {
     let mut app = turned_in(Perspective::FullObserver);
-    let pressed = press_each(&mut app);
+    let pressed = names_there::press_each(&mut app);
     // Two groups, the tie between them from either side, two workplaces and the player's organization.
     assert_eq!(pressed.len(), 7, "{pressed:?}");
     let mut app = turned_in(Perspective::PlayerKnowledge);
     app.insert_resource(ours());
     draw(&mut app);
-    let pressed = press_each(&mut app);
+    let pressed = names_there::press_each(&mut app);
     // And the workplace of theirs that nobody they know works at has no hours, so no name on the plate.
     assert_eq!(pressed.len(), 6, "{pressed:?}");
 }

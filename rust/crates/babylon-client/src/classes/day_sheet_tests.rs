@@ -15,7 +15,7 @@ use crate::classes::day::tests as days;
 use crate::classes::topology::tests as hours;
 use crate::classes::wells::tests as wells;
 use crate::classes::ClassesCommand;
-use crate::glance::named::support::press_each;
+use crate::glance::named::support as names_there;
 use crate::map::UsState;
 use crate::navigation::{ClassesPlate, Perspective};
 use crate::observer_ui::ObserverViewport;
@@ -254,13 +254,13 @@ fn every_name_on_every_sheet_of_the_day_can_be_pressed() {
         (Perspective::PlayerKnowledge, 0),
     ] {
         let mut app = at_the_day(view);
-        assert_eq!(press_each(&mut app).len(), groups);
+        assert_eq!(names_there::press_each(&mut app).len(), groups);
         let there = [ForeignCounterpart::India, ForeignCounterpart::China].map(Names::region);
         let mut regions = 0;
         let mut gone: Vec<Goes> = Vec::new();
         while let Some(way) = ways(&mut app).into_iter().find(|way| !gone.contains(way)) {
             press(&mut app, way);
-            let names = press_each(&mut app);
+            let names = names_there::press_each(&mut app);
             regions += there.iter().filter(|region| names.contains(region)).count();
             gone.push(way);
         }

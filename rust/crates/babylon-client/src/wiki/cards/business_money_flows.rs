@@ -112,12 +112,9 @@ pub(crate) fn compose(page: &FlowPage) -> Vec<Vec<DossierSegment>> {
 /// One returned counterparty row: its label, then the read's exact external
 /// inflow, external outflow, and net.
 fn flow_row(row: &FlowRow) -> Vec<DossierSegment> {
-    let label = access::counterparty_words(row.key.as_deref(), row.label.as_deref());
     vec![
-        DossierSegment {
-            text: format!("{label}  "),
-            tone: DossierTone::BoneDim,
-        },
+        access::counterparty_name(row.key.as_deref(), row.label.as_deref()),
+        access::segment("  ".to_owned(), DossierTone::BoneDim),
         DossierSegment {
             text: format!("in {}", money_text(&row.current.inflow_micros)),
             tone: DossierTone::Bone,

@@ -10,7 +10,7 @@ use babylon_persistence::{national_commuting, national_counties, ArchiveSubjectK
 
 use super::access;
 use crate::human_numbers;
-use crate::ui::dossier_compose::{DossierSegment, DossierTone};
+use crate::ui::dossier_compose::{DossierSegment, DossierTone, Named};
 use crate::wiki::card::{CardKindId, CardOutcome, CardRequest, CardSpec};
 
 /// The one decision question this card answers.
@@ -126,14 +126,18 @@ fn way(
         ]];
     };
     let count = |persons: u64| human_numbers::grouped(u128::from(persons));
-    let mut listed: Vec<String> = places
-        .iter()
-        .take(LISTED)
-        .map(|(county, persons)| format!("{} {}", name(*county), count(*persons)))
-        .collect();
+    let plain = |words: String| access::segment(words, DossierTone::BoneDim);
+    let mut listed = vec![plain(format!("They {verb}: "))];
+    for (at, (county, persons)) in places.iter().take(LISTED).enumerate() {
+        if at > 0 {
+            listed.push(plain(", ".to_owned()));
+        }
+        listed.push(access::name(name(*county), Named::County(*county)));
+        listed.push(plain(format!(" {}", count(*persons))));
+    }
     let others: u64 = places.iter().skip(LISTED).map(|(_, persons)| persons).sum();
     if others > 0 {
-        listed.push(format!("elsewhere {}", count(others)));
+        listed.push(plain(format!(", elsewhere {}", count(others))));
     }
     vec![
         vec![
@@ -149,10 +153,7 @@ fn way(
                 DossierTone::BoneDim,
             ),
         ],
-        vec![access::segment(
-            format!("They {verb}: {}", listed.join(", ")),
-            DossierTone::BoneDim,
-        )],
+        listed,
     ]
 }
 

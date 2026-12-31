@@ -4,7 +4,8 @@ use bevy::input_focus::tab_navigation::TabIndex;
 use bevy::input_focus::{InputFocus, InputFocusVisible};
 use bevy::picking::hover::Hovered;
 use bevy::prelude::{
-    Bundle, Changed, Commands, Component, Entity, Has, Outline, Query, Res, Underline, With,
+    Bundle, Changed, Children, Commands, Component, Entity, Has, Or, Outline, Query, Res,
+    Underline, With,
 };
 use bevy::text::TextLayoutInfo;
 use bevy::ui::Pressed;
@@ -108,14 +109,17 @@ pub(super) fn keep_lines_whole(mut lines: Query<&mut TextLayoutInfo, UnderlinedA
     }
 }
 
-/// A line of text with a line under it, laid out since the last look.
-type UnderlinedAnew = (With<Underline>, Changed<TextLayoutInfo>);
+/// A line of text laid out since the last look, with a line under it or with parts of its own that may have one.
+type UnderlinedAnew = (
+    Or<(With<Underline>, With<Children>)>,
+    Changed<TextLayoutInfo>,
+);
 
 #[cfg(test)]
 mod tests {
     use bevy::input_focus::{InputFocus, InputFocusVisible};
     use bevy::picking::hover::Hovered;
-    use bevy::prelude::{App, Entity, Outline, Underline};
+    use bevy::prelude::{children, App, Entity, Outline, TextSpan, Underline};
     use bevy::text::{RunGeometry, TextLayoutInfo};
     use bevy::ui::Pressed;
 
@@ -167,6 +171,29 @@ mod tests {
             lines.map(|run| run.underline_thickness).collect::<Vec<_>>(),
             [1.0, 1.5]
         );
+    }
+
+    /// The layout of a line belongs to the line, also where the link is one part of it.
+    #[test]
+    fn a_link_inside_a_line_keeps_its_own_line_too() {
+        let mut app = test_support::kit_plugin_app();
+        let run_geometry = vec![RunGeometry {
+            underline_thickness: 0.65,
+            ..RunGeometry::default()
+        }];
+        let layout = TextLayoutInfo {
+            run_geometry,
+            ..TextLayoutInfo::default()
+        };
+        let part = (
+            TextSpan::new("Steel mill"),
+            link(ColorToken::Print, ColorToken::PrintRed),
+        );
+        let line = app.world_mut().spawn((layout, children![part])).id();
+        app.update();
+        let layout = app.world().entity(line).get::<TextLayoutInfo>();
+        let first = &layout.expect("the line is laid out").run_geometry[0];
+        assert!((first.underline_thickness - 1.0).abs() < f32::EPSILON);
     }
 
     #[test]

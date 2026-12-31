@@ -29,7 +29,7 @@ mod work_change;
 
 pub use stock_cover::stock_cover_lines;
 pub(crate) use work_change::grouped;
-pub use work_change::{work_change_lines, WorkChangeScope};
+pub use work_change::{work_change_lines, NamedWorkplace, WorkChangeLine, WorkChangeScope};
 
 pub use snapshot::{
     CompletedProductionFinalDemand, CompletedProductionFreightCapacity, CompletedProductionLabor,

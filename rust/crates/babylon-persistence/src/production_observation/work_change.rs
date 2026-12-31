@@ -10,6 +10,7 @@ use crate::{
 use babylon_kernel::economic_identity::EconomicFunction;
 use babylon_kernel::economic_location::EconomicLocation;
 use std::collections::BTreeMap;
+use std::fmt::{Display, Formatter, Result as FmtResult};
 
 /// The workplaces that let the most people go, at most this many.
 const WORKPLACES: usize = 8;
@@ -539,7 +540,7 @@ fn workplace_lines(
     sites: &BTreeMap<&str, &ProductionSite>,
     by_site: &BTreeMap<&str, People>,
     causes: &BTreeMap<&str, &ProductionWorkplaceCause>,
-) -> Vec<String> {
+) -> Vec<WorkChangeLine> {
     let mut ranked: Vec<(&str, People)> = by_site
         .iter()
         .filter(|(id, p)| {
@@ -552,7 +553,11 @@ fn workplace_lines(
     let mut lines = Vec::new();
     let one = matches!(scope, WorkChangeScope::Workplace(_));
     if !one && ranked.first().is_some_and(|(_, p)| p.fell() > 0) {
-        lines.push("Workplaces with the largest drops in employment:".to_owned());
+        lines.push(
+            "Workplaces with the largest drops in employment:"
+                .to_owned()
+                .into(),
+        );
     }
     for (id, people) in ranked.iter().take(WORKPLACES) {
         let site = sites[id];
@@ -572,11 +577,13 @@ fn workplace_lines(
         } else {
             format!("{} ({kind})", site.name)
         };
-        lines.push(format!(
-            "  {name}: {}. {} {why}.",
-            moved(*people),
-            people.staffing()
-        ));
+        lines.push(WorkChangeLine {
+            workplace: Some(NamedWorkplace {
+                id: site.id.clone(),
+                name,
+            }),
+            words: format!(": {}. {} {why}.", moved(*people), people.staffing()),
+        });
     }
     lines
 }
@@ -616,12 +623,46 @@ fn inputs_line(causes: &BTreeMap<&str, &ProductionWorkplaceCause>) -> String {
     short_line(Shortage::Order, inputs)
 }
 
+/// A workplace that a line is about: whose it is and the name the line gives it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NamedWorkplace {
+    pub id: String,
+    pub name: String,
+}
+
+/// One line of the reading: the workplace it is about, where it is about one, and what it says.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WorkChangeLine {
+    pub workplace: Option<NamedWorkplace>,
+    /// What the line says after the name.
+    pub words: String,
+}
+
+impl From<String> for WorkChangeLine {
+    fn from(words: String) -> Self {
+        Self {
+            workplace: None,
+            words,
+        }
+    }
+}
+
+/// The line as it reads: a workplace's stands in from the margin.
+impl Display for WorkChangeLine {
+    fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
+        if let Some(workplace) = &self.workplace {
+            write!(f, "  {}", workplace.name)?;
+        }
+        f.write_str(&self.words)
+    }
+}
+
 /// The reading's lines for one scope of a snapshot, in the order god mode shows them.
 #[must_use]
 pub fn work_change_lines(
     production: &ProductionSnapshot,
     scope: WorkChangeScope<'_>,
-) -> Vec<String> {
+) -> Vec<WorkChangeLine> {
     let sites: BTreeMap<&str, &ProductionSite> = production
         .sites
         .iter()
@@ -642,7 +683,8 @@ pub fn work_change_lines(
     if by_site.is_empty() {
         return vec![
             "No committed staffing in this view: the foundation, or a period that published none here."
-                .to_owned(),
+                .to_owned()
+                .into(),
         ];
     }
     let causes: BTreeMap<&str, &ProductionWorkplaceCause> = production
@@ -655,17 +697,18 @@ pub fn work_change_lines(
     for cause in causes.values() {
         rules.add(cause);
     }
-    let mut lines = vec![format!("{}: {}.", moved(total), flows(total))];
+    let mut lines: Vec<WorkChangeLine> =
+        vec![format!("{}: {}.", moved(total), flows(total)).into()];
     // One workplace is told whole below: a count of workplaces and kinds of work says nothing more of it.
     if !matches!(scope, WorkChangeScope::Workplace(_)) {
-        lines.push(kinds_line(&sites, &by_site));
-        lines.extend(rules.lines());
+        lines.push(kinds_line(&sites, &by_site).into());
+        lines.extend(rules.lines().into_iter().map(WorkChangeLine::from));
     }
     lines.extend(workplace_lines(scope, &sites, &by_site, &causes));
     if !matches!(scope, WorkChangeScope::Workplace(_)) {
-        lines.push(households_line(production, scope));
+        lines.push(households_line(production, scope).into());
     }
-    lines.push(inputs_line(&causes));
+    lines.push(inputs_line(&causes).into());
     lines
 }
 

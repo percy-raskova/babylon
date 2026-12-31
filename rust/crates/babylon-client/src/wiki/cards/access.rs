@@ -10,16 +10,16 @@ use std::fmt::Display;
 #[cfg(test)]
 use babylon_kernel::clock::CampaignDuration;
 use babylon_kernel::geography::CountyGeoid;
-use babylon_material_circuit::CompanyId;
+use babylon_material_circuit::{CompanyId, SiteId};
 use babylon_persistence::company_statements::{CompanyOpeningReport, CompanyStatementsError};
 use babylon_persistence::money_journal::PublishedSitePeriod;
 use babylon_persistence::observer_reader::{
     CountyClassGraph, FrameEvidence, ObserverEconomyError, ObserverEconomyReader,
     ObserverEconomySnapshot, ObserverMaterialCursor, ObserverVisibility, SavedReadings,
 };
+use babylon_persistence::production_observation::{self, WorkChangeLine, WorkChangeScope};
 #[cfg(test)]
-use babylon_persistence::production_observation::ProductionSnapshot;
-use babylon_persistence::production_observation::{self, WorkChangeScope};
+use babylon_persistence::production_observation::{NamedWorkplace, ProductionSnapshot};
 use babylon_persistence::{CampaignNames, CausalEventError};
 use babylon_practice_contract::{CausalEvent, EventCause, EventDecision, EventId};
 
@@ -27,7 +27,8 @@ use crate::class_graph::read::{ClassGraphReading, ClassGraphRefusal, PageObserva
 use crate::navigation::GodMode;
 use crate::observer_map3d::money_map;
 use crate::organizer::event_page::{self, PeriodRecord};
-use crate::ui::dossier_compose::{DossierSegment, DossierTone};
+use crate::production;
+use crate::ui::dossier_compose::{DossierSegment, DossierTone, Named};
 use crate::wiki::card::{CardOutcome, CardRequest, ClassReading, OrganizerKnowledge};
 
 /// The honest line when the committed observation is not the one requested.
@@ -85,6 +86,31 @@ pub(crate) fn economy_reader(
 /// One segment of a card's row.
 pub(crate) fn segment(text: String, tone: DossierTone) -> DossierSegment {
     DossierSegment { text, tone }
+}
+
+/// The name of something that the player can pick from the page.
+pub(crate) fn name(text: String, named: Named) -> DossierSegment {
+    segment(text, DossierTone::Name(named))
+}
+
+/// Whose the other side of a payment is, by the journal's own key: a company's or a workplace's.
+fn counterparty(key: &str) -> Option<Named> {
+    let (kind, id) = key.split_once(':')?;
+    let id = crate::cli::identity_bytes(id)?;
+    match kind {
+        "company" => Some(Named::Company(CompanyId::from_bytes(id))),
+        "site_cash" => Some(Named::Workplace(SiteId::from_bytes(id))),
+        _ => None,
+    }
+}
+
+/// The name of the other side of a payment, which can be picked where it is a company or a workplace.
+pub(crate) fn counterparty_name(key: Option<&str>, label: Option<&str>) -> DossierSegment {
+    let words = counterparty_words(key, label);
+    match key.and_then(counterparty) {
+        Some(named) => name(words, named),
+        None => segment(words, DossierTone::BoneDim),
+    }
 }
 
 /// The honest line at the foundation, where no period has closed.
@@ -338,11 +364,33 @@ pub(crate) fn work_change_outcome(
     snapshot.production.as_ref().map_or_else(
         || CardOutcome::Missing(NO_PRODUCTION.to_owned()),
         |production| {
-            CardOutcome::Rows(work_change_rows(
-                &production_observation::work_change_lines(production, scope),
-            ))
+            CardOutcome::Rows(work_change(&production_observation::work_change_lines(
+                production, scope,
+            )))
         },
     )
+}
+
+/// The reading's rows: a line about a workplace begins with its name, which leads there.
+fn work_change(lines: &[WorkChangeLine]) -> Vec<Vec<DossierSegment>> {
+    let words: Vec<String> = lines.iter().map(|line| line.words.clone()).collect();
+    let mut rows = work_change_rows(&words);
+    for (row, line) in rows.iter_mut().zip(lines) {
+        if let Some(workplace) = &line.workplace {
+            let site = crate::cli::identity_bytes(&workplace.id).map(SiteId::from_bytes);
+            let tone = site.map_or(DossierTone::BoneDim, |site| {
+                DossierTone::Name(Named::Workplace(site))
+            });
+            row.insert(
+                0,
+                DossierSegment {
+                    text: production::business_name(&workplace.name),
+                    tone,
+                },
+            );
+        }
+    }
+    rows
 }
 
 /// One row a line: the opening line and the listing's heading stand out.
@@ -806,6 +854,36 @@ mod tests {
         assert!(rows[0][0]
             .text
             .starts_with("No committed staffing in this view"));
+    }
+
+    /// A line about a workplace begins with its name, and the name leads there.
+    #[test]
+    fn a_workplace_that_let_people_go_leads_there() {
+        let lines = [
+            WorkChangeLine::from("The workplaces that let the most go:".to_owned()),
+            WorkChangeLine {
+                workplace: Some(NamedWorkplace {
+                    id: "ab".repeat(32),
+                    name: "Detroit Bakery".to_owned(),
+                }),
+                words: ": 10 at work at the open, 9 at the close.".to_owned(),
+            },
+        ];
+        let rows = work_change(&lines);
+        assert_eq!(rows[0].len(), 1, "a heading names nobody");
+        assert_eq!(
+            rows[1],
+            [
+                name(
+                    "Detroit Bakery".to_owned(),
+                    Named::Workplace(SiteId::from_bytes([0xab; 32])),
+                ),
+                segment(
+                    ": 10 at work at the open, 9 at the close.".to_owned(),
+                    DossierTone::BoneDim,
+                ),
+            ]
+        );
     }
 
     #[test]

@@ -180,10 +180,35 @@ fn country() -> ProductionSnapshot {
     snapshot
 }
 
+/// The reading as it reads, line by line.
+fn work_change_lines(production: &ProductionSnapshot, scope: WorkChangeScope<'_>) -> Vec<String> {
+    super::work_change_lines(production, scope)
+        .iter()
+        .map(ToString::to_string)
+        .collect()
+}
+
+/// A line about a workplace carries whose it is, so that a page can lead there.
+#[test]
+fn a_line_about_a_workplace_says_whose_it_is() {
+    let named: Vec<_> = super::work_change_lines(&country(), WorkChangeScope::Country)
+        .into_iter()
+        .filter_map(|line| line.workplace)
+        .map(|workplace| (workplace.id, workplace.name))
+        .collect();
+    assert_eq!(
+        named,
+        [
+            ("aa".to_owned(), "Wayne: mill (Manufacturing)".to_owned()),
+            ("bb".to_owned(), "Wayne: farm (Food)".to_owned()),
+        ]
+    );
+}
+
 #[test]
 fn the_country_reading_names_who_let_people_go_and_why() {
     assert_eq!(
-        super::work_change_lines(&country(), WorkChangeScope::Country),
+        work_change_lines(&country(), WorkChangeScope::Country),
         vec![
             "1,800 at work at the open, 1,360 at the close (-24.4%): 10 hired where they were looking for work, 450 let go.",
             "Where work fell most: Manufacturing, 1,000 at work at the open, 600 at the close (-40.0%); Food, 500 at work at the open, 450 at the close (-10.0%).",
@@ -224,12 +249,12 @@ fn a_workplace_reading_says_what_it_worked_without() {
         without("Meals out", 0, 0),
         without("Consumer goods", 80_000, 30_000),
     ];
-    let lines = super::work_change_lines(&snapshot, WorkChangeScope::Workplace("cc"));
+    let lines = work_change_lines(&snapshot, WorkChangeScope::Workplace("cc"));
     assert!(
         lines[1].contains("Meals out: it had 0 of the 140,000 its work needed, and went on without the rest. Consumer goods: it had 80,000 of the 140,000 its work needed, and left 30% of its work undone for want of the rest."),
         "{lines:#?}"
     );
-    let country = super::work_change_lines(&snapshot, WorkChangeScope::Country);
+    let country = work_change_lines(&snapshot, WorkChangeScope::Country);
     assert!(
         country.contains(&"1 workplace worked without some of the goods it needs.".to_owned()),
         "{country:#?}"
@@ -238,7 +263,7 @@ fn a_workplace_reading_says_what_it_worked_without() {
 
 #[test]
 fn a_county_reading_keeps_to_its_own_workplaces_and_households() {
-    let lines = super::work_change_lines(&country(), WorkChangeScope::County("26125"));
+    let lines = work_change_lines(&country(), WorkChangeScope::County("26125"));
     assert_eq!(
         lines,
         vec![
@@ -265,14 +290,14 @@ fn the_flows_of_the_opening_line_add_up() {
     let done = account.completed.as_mut().expect("a closed period");
     (done.arrived, done.employed_removed, done.hires) = (20, 2, 10);
     assert_eq!(
-        super::work_change_lines(&snapshot, WorkChangeScope::County("26125"))[0],
+        work_change_lines(&snapshot, WorkChangeScope::County("26125"))[0],
         "300 at work at the open, 328 at the close (+9.3%): 10 hired where they were looking for work, 20 hired from those looking at other workplaces, 2 died, retired or were taken to jail."
     );
 }
 
 #[test]
 fn a_workplace_reading_has_its_own_people_and_causes_and_no_households() {
-    let lines = super::work_change_lines(&country(), WorkChangeScope::Workplace("bb"));
+    let lines = work_change_lines(&country(), WorkChangeScope::Workplace("bb"));
     assert_eq!(
         lines,
         [
@@ -306,9 +331,9 @@ fn a_service_that_let_people_go_says_what_its_people_could_make_and_its_buyers_a
         }],
         ..ProductionWorkplaceCause::default()
     });
-    let lines = super::work_change_lines(&snapshot, WorkChangeScope::Workplace("ee"));
+    let lines = work_change_lines(&snapshot, WorkChangeScope::Workplace("ee"));
     assert!(
-        super::work_change_lines(&snapshot, WorkChangeScope::County("26163")).contains(
+        work_change_lines(&snapshot, WorkChangeScope::County("26163")).contains(
             &"1 workplace gave services with fewer people, or planned none with people on hand."
                 .to_owned()
         )
@@ -338,7 +363,7 @@ fn idle_workplaces_distinguish_failed_restarts_from_requests_for_wages() {
         cause("bb", ProductionRestartOutcome::WithoutCash, 25_000_000),
         cause("cc", ProductionRestartOutcome::WithoutCash, 0),
     ];
-    let country = super::work_change_lines(&snapshot, WorkChangeScope::Country).join(" ");
+    let country = work_change_lines(&snapshot, WorkChangeScope::Country).join(" ");
     assert!(
         country
             .contains("Of 1 workplace that stood idle and got a test for a restart, 0 restarted, 1 failed the test (1 for want of inputs) and 0 passed it but got no money from the owner."),
@@ -348,8 +373,7 @@ fn idle_workplaces_distinguish_failed_restarts_from_requests_for_wages() {
         country.contains("2 workplaces asked the owner for money to pay wages, and 1 got some."),
         "{country}"
     );
-    let workplace =
-        |id| super::work_change_lines(&snapshot, WorkChangeScope::Workplace(id)).join(" ");
+    let workplace = |id| work_change_lines(&snapshot, WorkChangeScope::Workplace(id)).join(" ");
     let mill = workplace("aa");
     assert!(
         mill.contains("Wayne: mill (Manufacturing)")
@@ -376,7 +400,7 @@ fn idle_workplaces_distinguish_failed_restarts_from_requests_for_wages() {
 #[test]
 fn a_view_with_no_committed_staffing_says_so() {
     assert_eq!(
-        super::work_change_lines(&opening(), WorkChangeScope::Country),
+        work_change_lines(&opening(), WorkChangeScope::Country),
         vec!["No committed staffing in this view: the foundation, or a period that published none here."]
     );
 }
@@ -385,7 +409,7 @@ fn a_view_with_no_committed_staffing_says_so() {
 fn next_turn_can_lose_hours_even_when_no_goods_order_was_cut() {
     let mut snapshot = country();
     snapshot.staffing_accounts[2] = pool("cc", 300, 290);
-    let lines = super::work_change_lines(&snapshot, WorkChangeScope::Workplace("cc"));
+    let lines = work_change_lines(&snapshot, WorkChangeScope::Workplace("cc"));
     assert!(lines[1].contains(
         "Next turn's hiring plan is held by available inputs or stock to 1,500 of 2,000 hours"
     ));
@@ -396,7 +420,7 @@ fn next_turn_can_lose_hours_even_when_no_goods_order_was_cut() {
 fn missing_evidence_does_not_rule_out_a_cause() {
     let mut snapshot = country();
     snapshot.workplace_causes.clear();
-    let lines = super::work_change_lines(&snapshot, WorkChangeScope::Workplace("aa"));
+    let lines = work_change_lines(&snapshot, WorkChangeScope::Workplace("aa"));
     assert!(lines[1].contains("No further cause was recorded"));
 }
 
@@ -416,7 +440,7 @@ fn staffing_keeps_each_pools_higher_request_before_transfers() {
         .expect("closed")
         .previous_unretained_hours = 320;
     snapshot.staffing_accounts.push(other);
-    let lines = super::work_change_lines(&snapshot, WorkChangeScope::Workplace("aa"));
+    let lines = work_change_lines(&snapshot, WorkChangeScope::Workplace("aa"));
     assert!(lines[1].contains("It asked for 96,320 hours of work last turn and 81,600 this turn."));
     assert!(lines[1].contains("Each of its 2 crews keeps people for its own higher request, 97,600 hours in all: 610 people, before any changed workplaces."));
 }

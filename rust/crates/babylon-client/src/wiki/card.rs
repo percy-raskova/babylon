@@ -24,7 +24,7 @@ use babylon_persistence::observer_reader::{CountyClassGraph, ObserverVisibility}
 use babylon_persistence::{ArchivePageRef, ArchiveSubjectKind};
 use babylon_practice_contract::{OrganizerStrikeFund, OrganizerStrikePay};
 
-use crate::ui::dossier_compose::DossierSegment;
+use crate::ui::dossier_compose::{DossierSegment, Named};
 
 /// Stable identity of one card kind, spelled once in the card's own file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -171,6 +171,8 @@ pub struct StoppageForecast {
 pub struct StoppageFacts {
     /// The name of the workplace where the call stands.
     pub workplace: String,
+    /// The workplace itself, by its identity.
+    pub at: Named,
     /// The period the call was put.
     pub called_period: u64,
     /// What is asked, in steps of pay.

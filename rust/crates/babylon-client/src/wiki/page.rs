@@ -46,6 +46,7 @@ use bevy::text::LineBreak;
 use crate::class_graph::read::ClassGraphReading;
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
 use crate::dossier;
+use crate::glance::named::{self, Names};
 use crate::navigation::{Navigation, NavigationSnapshot, Place, PopoverKind};
 use crate::observer::{ObservationContext, ObserverSession, Perspective};
 use crate::observer_focus::{
@@ -53,14 +54,16 @@ use crate::observer_focus::{
 };
 use crate::observer_io::{ObservationCache, ObserverSet};
 use crate::observer_ui::{ObserverFontRole, ObserverFrame, ObserverUiState};
-use crate::organizer::{wiki_facts, OrganizerClient};
+use crate::organizer::{wiki_facts, OrganizerClient, OurCounty};
 use crate::palette;
+use crate::production::ProductionCommand;
 use crate::ui::dossier_card;
 use crate::ui::dossier_compose::{DossierSegment, DossierTone};
 use crate::wiki::card::{
     self, CardKindId, CardOutcome, CardRequest, CardSpec, ClassReading, OrganizerKnowledge,
 };
 use crate::wiki::cards::access;
+use crate::wiki::names::Known;
 use crate::wiki::nav::{WikiNavigation, WikiPageRequested, WikiPageTarget};
 use crate::wiki::template::{self, PageBlock};
 use crate::wiki::workplace::{self, WorkplaceSiteBinding};
@@ -408,6 +411,19 @@ impl WikiReadIdentity<'_> {
         self.frame.as_ref()?.for_session(self.session.as_ref()?)
     }
 
+    /// What the view on screen knows of the workplaces that a page names.
+    fn known(&self) -> Known<'_> {
+        let session = self.session.as_deref();
+        Known {
+            snapshot: self.committed_snapshot(),
+            ours: self
+                .organizer
+                .as_deref()
+                .zip(session)
+                .and_then(|(client, session)| OurCounty::of(client, session)),
+        }
+    }
+
     /// The request of the page of `target` before the class reading joins it.
     fn asked(&self, target: &WikiPageTarget) -> Option<CardRequest> {
         let session = self.session.as_ref()?;
@@ -482,6 +498,8 @@ struct PaintedFrom<'a> {
     fetch: &'a WikiFetchState,
     installed: &'a InstalledWikiPage,
     unread: UnreadPage,
+    /// What the names on the page may pick.
+    known: Known<'a>,
 }
 
 /// The player's view that a read capability serves.
@@ -575,6 +593,19 @@ fn close_hidden_wiki_page(mut navigation: ResMut<WikiNavigation>, position: Navi
         return;
     }
     navigation.close();
+}
+
+/// Who goes to the map from the bar or by its key wants to see the map, so the page over it closes.
+fn close_page_on_the_way_to_the_map(
+    mut asked: MessageReader<ProductionCommand>,
+    mut navigation: ResMut<WikiNavigation>,
+) {
+    let to_the_map = asked
+        .read()
+        .any(|command| matches!(command, ProductionCommand::Map));
+    if to_the_map && navigation.current().is_some() {
+        navigation.close();
+    }
 }
 
 /// Collect the completed page read, refusing a stale completion: the page
@@ -711,6 +742,7 @@ fn repaint_wiki_page(
         fetch: &fetch,
         installed: &installed,
         unread: identity.unread(target, &fetch),
+        known: identity.known(),
     };
     paint_wiki_zones(&mut commands, &zones, &mut panels, &page, focus_context);
 }
@@ -784,6 +816,7 @@ fn paint_wiki_zones(
         fetch,
         installed,
         unread,
+        known,
     } = *page;
     let Some(target) = navigation.current() else {
         return;
@@ -798,7 +831,7 @@ fn paint_wiki_zones(
         .and_then(dossier::retained_page);
 
     let title_text = page_title(target, retained.map(|page| page.title.as_str()));
-    set_line(
+    let title = set_line(
         commands,
         zones.title,
         title_text.clone(),
@@ -806,6 +839,9 @@ fn paint_wiki_zones(
         24.0,
         ObserverFontRole::Display,
     );
+    if let Some(names) = read.and_then(|read| known.subject(&read.request)) {
+        commands.entity(title).insert(named::on_dark(names));
+    }
 
     // The question line: the retained page's own question, else the honest line while that
     // page is still being read, else the question of the page's kind. The page says that it
@@ -840,7 +876,7 @@ fn paint_wiki_zones(
         (None, Some(shown)) => unread_page_rows(target, &title_text, shown),
         (None, None) => Vec::new(),
     };
-    set_segment_rows(commands, zones.cards, &card_rows);
+    set_segment_rows(commands, zones.cards, &card_rows, known);
 
     let links = current_page_links(navigation, installed);
     paint_wiki_places(commands, zones.places, links, focus_context.clone());
@@ -1256,7 +1292,7 @@ fn set_segments(commands: &mut Commands, zone: Entity, segments: &[DossierSegmen
     }
 }
 
-/// Rebuild one zone entity as a single styled line.
+/// Rebuild one zone entity as a single styled line, and return the line.
 fn set_line(
     commands: &mut Commands,
     zone: Entity,
@@ -1264,18 +1300,21 @@ fn set_line(
     color: Color,
     font_size: f32,
     font_role: ObserverFontRole,
-) {
+) -> Entity {
     commands.entity(zone).despawn_related::<Children>();
-    commands.entity(zone).with_child((
-        TextSpan::new(text),
-        TextColor(color),
-        TextFont {
-            font_size: FontSize::Px(font_size),
-            ..default()
-        },
-        font_role,
-        DeclaredSurface::new(WIKI_SURFACE),
-    ));
+    commands
+        .spawn((
+            TextSpan::new(text),
+            TextColor(color),
+            TextFont {
+                font_size: FontSize::Px(font_size),
+                ..default()
+            },
+            font_role,
+            DeclaredSurface::new(WIKI_SURFACE),
+            ChildOf(zone),
+        ))
+        .id()
 }
 
 /// The face of the cards zone: the body face, Source Sans 3.
@@ -1289,7 +1328,14 @@ fn set_line(
 const CARDS_FACE: ObserverFontRole = ObserverFontRole::Body;
 
 /// Rebuild one zone entity's children as one multi-segment row per entry.
-fn set_segment_rows(commands: &mut Commands, zone: Entity, rows: &[Vec<DossierSegment>]) {
+///
+/// A name that the view on screen knows picks what it names. Any other name is plain words.
+fn set_segment_rows(
+    commands: &mut Commands,
+    zone: Entity,
+    rows: &[Vec<DossierSegment>],
+    known: Known,
+) {
     commands.entity(zone).despawn_related::<Children>().insert((
         Node {
             width: percent(100),
@@ -1324,7 +1370,7 @@ fn set_segment_rows(commands: &mut Commands, zone: Entity, rows: &[Vec<DossierSe
                 ))
                 .with_children(|text| {
                     for segment in row {
-                        text.spawn((
+                        let mut words = text.spawn((
                             TextSpan::new(segment.text.clone()),
                             TextColor(dossier_card::tone_color(segment.tone)),
                             TextFont {
@@ -1338,9 +1384,19 @@ fn set_segment_rows(commands: &mut Commands, zone: Entity, rows: &[Vec<DossierSe
                             CARDS_FACE,
                             DeclaredSurface::new(WIKI_SURFACE),
                         ));
+                        if let Some(names) = names_of(segment, known) {
+                            words.insert(named::on_dark(names));
+                        }
                     }
                 });
         });
+    }
+}
+
+fn names_of(segment: &DossierSegment, known: Known) -> Option<Names> {
+    match segment.tone {
+        DossierTone::Name(named) => known.names(named),
+        _ => None,
     }
 }
 
@@ -1610,11 +1666,13 @@ impl Plugin for WikiPlugin {
             .init_resource::<WikiFetchState>()
             .init_resource::<ObserverKeyboardClaim>()
             .add_message::<WikiControl>()
+            .add_message::<ProductionCommand>()
             .add_systems(Startup, spawn_wiki_page)
             .add_systems(
                 Update,
                 (
                     close_hidden_wiki_page,
+                    close_page_on_the_way_to_the_map,
                     drop_page_of_another_view,
                     drive_wiki_page,
                     collect_wiki_page,
@@ -1649,6 +1707,8 @@ mod tests {
     use crate::organizer::tests as organizer_fixtures;
     use crate::test_support::{EnvVarGuard, HeadlessVisibilityPlugin};
     use crate::ui::dossier_card::DossierCampaignId;
+    use crate::ui::dossier_compose::Named;
+    use crate::wiki::cards::business_identity::tests as mill;
     use crate::wiki::cards::fixtures;
     use babylon_persistence::archive_revision::{
         ArchiveChangePage, ArchiveDossierPage, ArchiveDossierState, ArchiveDossierUnavailable,
@@ -2165,6 +2225,41 @@ mod tests {
         );
     }
 
+    /// The title picks the workplace that the page is of, and a card's names pick what they name. A workplace that the
+    /// view doesn't know stays plain words.
+    #[test]
+    fn the_names_on_a_page_pick_what_they_name() {
+        let mut read = installed_read(subject("7"));
+        let named = |text: &str, named| access::name(text.to_owned(), named);
+        let oakland = "26125".try_into().expect("a county");
+        read.cards[0].1 = CardOutcome::Rows(vec![vec![
+            named("Oakland County", Named::County(oakland)),
+            named("A mill", Named::Workplace(SiteId::from_bytes([4; 32]))),
+            named("Somewhere", Named::Workplace(SiteId::from_bytes([9; 32]))),
+        ]]);
+        let mut app = panel_app(ObserverUiState::default(), open_navigation(), Some(read));
+        app.insert_resource(ObserverFrame(Some(mill::snapshot()), None));
+        for _ in 0..3 {
+            app.update();
+        }
+        let title = zone_entity(&mut app, WikiZone::Title);
+        let title = first_child(&app, title);
+        let mill = Names::workplace([4; 32], "26163".try_into().expect("a county"));
+        assert_eq!(app.world().get::<Names>(title), Some(&mill));
+        let mut spans = app.world_mut().query::<(&TextSpan, Option<&Names>)>();
+        let mut picks = |app: &mut App, words: &str| {
+            let mut found = spans.iter(app.world());
+            let (_, pick) = found.find(|(span, _)| span.0 == words).expect("the words");
+            pick.cloned()
+        };
+        assert_eq!(
+            picks(&mut app, "Oakland County"),
+            Some(Names::county(oakland))
+        );
+        assert_eq!(picks(&mut app, "A mill"), Some(mill));
+        assert_eq!(picks(&mut app, "Somewhere"), None);
+    }
+
     #[test]
     fn an_unavailable_read_names_the_reason_the_state_carries() {
         let reason = ArchiveDossierUnavailable::SubjectNotDisclosed;
@@ -2620,6 +2715,22 @@ mod tests {
         );
     }
 
+    /// The map is what the player asked for, and it is under the page.
+    #[test]
+    fn going_to_the_map_closes_the_page_over_it() {
+        let mut app = App::new();
+        app.insert_resource(open_navigation())
+            .add_message::<ProductionCommand>()
+            .add_systems(Update, close_page_on_the_way_to_the_map);
+        let open = |app: &App| app.world().resource::<WikiNavigation>().current().is_some();
+        app.world_mut().write_message(ProductionCommand::Details);
+        app.update();
+        assert!(open(&app));
+        app.world_mut().write_message(ProductionCommand::Map);
+        app.update();
+        assert!(!open(&app));
+    }
+
     #[test]
     fn opening_the_menu_hides_the_archive_page_without_closing_it() {
         let mut navigation = open_navigation();
@@ -3013,8 +3124,11 @@ mod tests {
         assert_eq!(zone_text(&mut app, WikiZone::Title), "City PD\n");
         let cards = zone_text(&mut app, WikiZone::Cards);
         assert!(cards.contains("Visits on record"), "{cards}");
-        // Each span of a row is on its own line here.
-        assert!(cards.contains("Period 2\n | Fixture workplace"), "{cards}");
+        // Each span of a row is on its own line here, and the name of our workplace is one.
+        assert!(
+            cards.contains("Period 2\n | \nFixture workplace"),
+            "{cards}"
+        );
         // A live page has no subject chip, so Close alone must stay from frame to frame.
         let close = control_entity(&mut app, &WikiControl::Close);
         for frame in 0..3 {

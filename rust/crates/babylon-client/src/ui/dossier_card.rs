@@ -328,7 +328,7 @@ fn faint_words() -> Color {
 
 pub(crate) fn tone_color(tone: DossierTone) -> Color {
     match tone {
-        DossierTone::Bone => palette::BONE,
+        DossierTone::Bone | DossierTone::Name(_) => palette::BONE,
         DossierTone::BoneDim => palette::BONE.with_alpha(0.7),
         DossierTone::Gold => palette::GOLD,
         DossierTone::Crimson => palette::CRIMSON,

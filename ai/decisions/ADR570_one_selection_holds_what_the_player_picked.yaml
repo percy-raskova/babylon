@@ -103,11 +103,24 @@ ADR570_one_selection_holds_what_the_player_picked:
     lets go of the plants in the first. Work lists the workplaces of the region.
     The topology is of one county and has no part for a region. A region has one
     name on every screen, and one inside a sentence.
+
+    S10. THE WIKI LEADS OUT. The title of a page picks what the page is about, and
+    so does the name of a county, a workplace or a company in its cards. The page
+    stays open and the bar shows what was picked, so the player reads on or goes
+    where the bar leads. Going to the map closes the page, which lies over it. A
+    card marks what it names, and the page decides whether the view may pick it:
+    a workplace that the organization doesn't know stays plain words. A household
+    group is still named in words alone, because the page has no key of its own
+    for one.
   alternatives_rejected:
     - >-
       A region that stays picked like a company while the player goes from county
       to county: the bar would have two things to tell in one cell, and each
       number would need words for whose it is.
+    - >-
+      A name in the wiki that opens that thing's own page there: most things a
+      card names have no page, and the player would walk from page to page and
+      never come back to the game.
     - >-
       Messages from screen to screen when a pick changes: each new screen adds a
       message for each old one, and a screen that is closed misses it.

@@ -113,12 +113,9 @@ pub(crate) fn compose(page: &LaborFlowPage) -> Vec<Vec<DossierSegment>> {
 /// One returned counterparty row: its label, then the read's recorded
 /// inbound, outbound and internal hours.
 fn labor_row(row: &LaborFlowRow) -> Vec<DossierSegment> {
-    let label = access::counterparty_words(row.key.as_deref(), row.label.as_deref());
     vec![
-        DossierSegment {
-            text: format!("{label}  "),
-            tone: DossierTone::BoneDim,
-        },
+        access::counterparty_name(row.key.as_deref(), row.label.as_deref()),
+        access::segment("  ".to_owned(), DossierTone::BoneDim),
         DossierSegment {
             text: format!(
                 "in {}",

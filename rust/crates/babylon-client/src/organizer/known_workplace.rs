@@ -118,6 +118,16 @@ impl<'a> OurCounty<'a> {
         self.own().map(|own| own.site_id)
     }
 
+    /// The identity of the workplace whose page in the Archive is of `actor`, where that is our own.
+    pub(crate) fn home_of(self, actor: u64) -> Option<[u8; 32]> {
+        self.home().filter(|_| self.view.workplace_id == actor)
+    }
+
+    /// Whether `actor` is our organization.
+    pub(crate) const fn is_us(self, actor: u64) -> bool {
+        self.view.actor_id == actor
+    }
+
     /// Every workplace of the county that the organization has heard of, its own first.
     pub(crate) fn roll(self) -> Vec<OnTheRoll> {
         let own = self.own();

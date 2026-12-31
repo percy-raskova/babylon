@@ -33,7 +33,9 @@ jobs:
   analyze:
     name: Analyze ${{ matrix.language }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # The Rust scan alone takes about 20 minutes since the line of 0.6.0 grew
+    # (19:41 at fc258e145), and a scan that is cut off reports nothing.
+    timeout-minutes: 45
     permissions:
       actions: read
       contents: read

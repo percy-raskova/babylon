@@ -7,6 +7,7 @@ use babylon_persistence::observer_reader::{
 };
 use babylon_persistence::qualification_audit::policy;
 use postgres::Config;
+use std::num::NonZero;
 
 pub(super) fn reads_as_the_save_does(
     views: &SavedViews,
@@ -90,7 +91,7 @@ pub(super) fn reads_as_the_save_does(
 
 /// Checks every row, on as many threads as the machine has cores. A row that fails ends the test.
 fn at_once<T: Sync>(rows: &[T], check: impl Fn(&T) + Sync) {
-    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+    let cores = std::thread::available_parallelism().map_or(1, NonZero::get);
     std::thread::scope(|scope| {
         for part in rows.chunks(rows.len().div_ceil(cores).max(1)) {
             scope.spawn(|| part.iter().for_each(&check));

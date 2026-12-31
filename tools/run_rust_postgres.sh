@@ -716,7 +716,7 @@ if [ "$status" -eq 0 ]; then
       for shipped_test in the_shipped_game_keeps_the_view_of_work_done_without_a_good \
           the_shipped_game_keeps_the_records_of_work_done_without_a_good; do
         [ "$status" -eq 0 ] || break
-        run_phase "$shipped_test" 1800 cargo test -p babylon-persistence \
+        run_phase "money_journal_$shipped_test" 1800 cargo test -p babylon-persistence \
           --test observer_material_live "money_journal::$shipped_test" --locked -- --nocapture --ignored --exact \
           --test-threads=1 || status=$?
       done

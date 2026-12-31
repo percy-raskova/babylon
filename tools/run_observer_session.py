@@ -41,7 +41,7 @@ OBSERVER_CAPTURE_FILTER = "session=debug,babylon_client=debug"
 RUNTIME_SHUTDOWN_GRACE_SECONDS = 150
 # The name that tools/release/package_linux.py gives the image: the start of its own digest.
 DATABASE_IMAGE = re.compile(r"babylon-postgres:[0-9a-f]{16}")
-RUNTIME_SESSION_PROTOCOL_VERSION: int = 28
+RUNTIME_SESSION_PROTOCOL_VERSION: int = 29
 ADVANCE_STAGES = (
     "preparing_commitments",
     "resolving_economy",

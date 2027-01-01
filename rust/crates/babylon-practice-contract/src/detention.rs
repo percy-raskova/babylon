@@ -17,11 +17,14 @@
 //! document the organizer, as [`ParticipantStanding::Organizer`], but the
 //! ranking leaves them out, however well documented they are.
 //!
-//! City PD weighs an arrest against what watching still brings in. While its
-//! file gained at least one record naming the best-documented member in the
-//! last [`DETENTION_WATCH_PERIODS`] periods, it keeps watching and detains no
-//! one; once that member's records dry up, it detains. The count of new
-//! records is on every row of the ranking, so god mode can show it.
+//! City PD weighs an arrest against what watching still brings in (ADR361 R1.1,
+//! the Director's choice of 2026-12-23). For each member it reads two sides
+//! from its own file, over the last [`DETENTION_WATCH_PERIODS`] periods. The
+//! yield is the ties the file first linked through the member: the people named
+//! beside them, and their contacts and commitments. The acts are the member's
+//! public activities. It detains the first member of its ranking whose acts
+//! outrun their yield, and watches while no member's do. Both counts are on
+//! every row of the ranking, so god mode can show them.
 //!
 //! It pays from its own hours and money; with too little of either it holds.
 //! A detention lasts one to three periods, drawn the same for everyone from
@@ -39,9 +42,9 @@
 //! and the federal force weigh members too (ADR347 C.4). The forces weigh in
 //! [`DETENTION_WEIGHING_ORDER`], highest tier first, and each takes the first
 //! member of the ranking no force before it took at that close
-//! ([`decide_force_detentions`]). City PD and the state force watch while their
-//! own candidate yields; the federal force watches while any member does
-//! ([`ForceKind::watches_the_organization`]). Each force draws its lengths from
+//! ([`decide_force_detentions`]). The state force watches while the file still
+//! gains records that name its own candidate; the federal force watches while it
+//! gains any on any member ([`ForceKind::watches_the_organization`]). Each force draws its lengths from
 //! its own stream, one to its longest detention with exact odds
 //! ([`draw_force_detention_length`]); a federal detention allows no support.
 //!
@@ -55,6 +58,7 @@ use std::collections::BTreeSet;
 use std::fmt::{Display, Formatter, Result as FormatResult};
 
 use babylon_kernel::content_digest;
+use babylon_kernel::opposition::{Pole, Sides};
 use babylon_kernel::replay::{ReplayIdentityError, ReplaySeed, ReplaySessionId, RngDomain};
 use babylon_kernel::rng::KernelRng;
 use serde::{Deserialize, Serialize};
@@ -66,7 +70,7 @@ use crate::{
 };
 
 /// Domain of the content digest that names a detention decision.
-pub const DETENTION_DECISION_DOMAIN_BYTES: &[u8] = b"babylon.city-pd-detention-decision.v1";
+pub const DETENTION_DECISION_DOMAIN_BYTES: &[u8] = b"babylon.city-pd-detention-decision.v2";
 /// Domain of the digest that names one detention decision in the record of events.
 pub const DETENTION_EVENT_DECISION_DOMAIN_BYTES: &[u8] =
     b"babylon.city-pd-detention-event-decision.v1";
@@ -76,16 +80,16 @@ pub const DETENTION_LENGTH_DOMAIN: &str = "city-pd/detention-length";
 pub const DETENTION_LENGTH_SLOT: &str = "detention-length";
 /// The longest detention, in periods (ADR344 R2). The shortest is one.
 pub const DETENTION_LONGEST_PERIODS: u64 = 3;
-/// How many periods back City PD counts the new records that name a member
-/// when it weighs watching that member against detaining them: 3 periods,
-/// the period it decides in and the two before it.
+/// How many periods back a force counts what its file gained on a member when
+/// it weighs watching that member against detaining them: 3 periods, the
+/// period it decides in and the two before it.
 ///
 /// Designed under Amendment AO. It facilitates interesting gameplay: a player
-/// who learns that City PD holds off while a member keeps yielding records
-/// can keep that member public to shield them, at the price of feeding City
-/// PD's file. It does not detract from the realism: a force leaves a known
-/// member free while watching them still produces intelligence and moves once
-/// the source goes dry. Making a principled simulation-grade number would be
+/// who learns that City PD holds off while a member still leads it to new
+/// people, and moves on one who acts in public with the same few, can choose
+/// who stands in front and with whom. It does not detract from the realism: a
+/// force leaves a known member free while watching them still produces
+/// intelligence and moves once they only cost it. Making a principled simulation-grade number would be
 /// way more effort than the reward: it would need a model of how the force
 /// values a record against an arrest, which nothing in the circuit holds.
 pub const DETENTION_WATCH_PERIODS: u64 = 3;
@@ -155,8 +159,14 @@ pub struct DocumentedParticipant {
     pub public_activities: u64,
     /// How many captured public records newly named the participant in City
     /// PD's file in the last [`DETENTION_WATCH_PERIODS`] periods: what
-    /// watching them still yields.
+    /// watching them still yields to a state or federal force.
     pub recent_records: u64,
+    /// The ties the file first linked through the participant in the same
+    /// periods: people named beside them, contacts and commitments.
+    pub new_ties: u64,
+    /// The participant's public activities the file documented in the same
+    /// periods.
+    pub new_acts: u64,
 }
 
 /// A participant City PD may detain, with the count that ranks them.
@@ -168,14 +178,38 @@ pub struct RankedParticipant {
     pub organization_id: u64,
     /// Contacts, commitments and public activities together, unweighted.
     pub documented_ties: u64,
-    /// The yield of watching: the captured public records that newly named
-    /// the participant in the last [`DETENTION_WATCH_PERIODS`] periods.
+    /// The captured public records that newly named the participant in the last
+    /// [`DETENTION_WATCH_PERIODS`] periods, what a state or federal force weighs.
     pub recent_records: u64,
+    /// What watching the participant still yields City PD: the ties the file first linked
+    /// through them in those periods.
+    pub new_ties: u64,
+    /// The participant's public activities the file documented in those periods.
+    pub new_acts: u64,
     /// Whether the participant has left the organization's roster. A current member ranks
     /// before every former one (the Director's ruling of 2026-12-16). Not written when false,
     /// so a ranking of current members keeps its bytes.
     #[serde(default, skip_serializing_if = "is_false")]
     pub former_member: bool,
+}
+
+impl RankedParticipant {
+    /// City PD's watch against its detain over this participant (ADR361 R1.1): pole A is what
+    /// watching still yields, pole B the public acts.
+    #[must_use]
+    pub const fn watch_against_detain(&self) -> Sides {
+        Sides {
+            a: self.new_ties as u128,
+            b: self.new_acts as u128,
+        }
+    }
+
+    /// Whether the participant's public acts outrun what watching them yields. One with neither
+    /// is watched.
+    #[must_use]
+    pub fn acts_outrun_yield(&self) -> bool {
+        self.watch_against_detain().leading() == Some(Pole::B)
+    }
 }
 
 #[allow(
@@ -239,6 +273,8 @@ pub fn rank_detention_targets(
             organization_id: row.organization_id,
             documented_ties,
             recent_records: row.recent_records,
+            new_ties: row.new_ties,
+            new_acts: row.new_acts,
             former_member: row.standing == ParticipantStanding::FormerMember,
         });
     }
@@ -252,8 +288,9 @@ pub enum DetentionHold {
     /// No open case documents an organization with a participant in the file
     /// other than its organizer.
     NoOneDocumented,
-    /// Its file gained a record naming the best-documented participant in
-    /// the last [`DETENTION_WATCH_PERIODS`] periods, so it keeps watching.
+    /// Watching still pays: for City PD no participant's acts outrun their yield, and for a
+    /// force above it the file still gains records in the last [`DETENTION_WATCH_PERIODS`]
+    /// periods.
     Watching,
     /// Its available hours or money do not cover the detention's price.
     CannotPay,
@@ -288,11 +325,9 @@ impl DetentionDecision {
 /// act. `price` is the detention's Designed cost in investigator hours and
 /// money; `available` is what City PD has this period.
 ///
-/// City PD looks only at the best-documented participant. If watching them
-/// yielded at least one new record in the window it holds as
-/// [`DetentionHold::Watching`], whatever it could pay; it does not pass to
-/// the next participant in the ranking. With no new record it detains them.
-/// This is [`decide_force_detentions`] with City PD weighing alone.
+/// City PD takes the first participant of its ranking whose public acts outrun
+/// what watching them yields. While there is none it holds as
+/// [`DetentionHold::Watching`], whatever it could pay. This is [`decide_force_detentions`] with City PD weighing alone.
 ///
 /// # Errors
 ///
@@ -340,16 +375,28 @@ impl ForceDetentionDecision {
     }
 }
 
-/// Whether watching still yields for `kind`: its candidate, the first of `ranking`, was named
-/// by a new record in the window, or, for a force that watches the organization, any
-/// participant of `ranking` was.
+/// Whom `kind` detains out of `ranking` where it can pay, or none while it watches.
+///
+/// City PD takes the first participant whose acts outrun their yield (ADR361 R1.1). A force above
+/// it takes the first of all, once the file has gained no record in the window that names them,
+/// or, for a force that watches the organization, that names anyone in `ranking` (ADR347 C.4).
 #[must_use]
-pub fn force_yields(kind: ForceKind, ranking: &[RankedParticipant]) -> bool {
-    if kind.watches_the_organization() {
-        ranking.iter().any(|row| row.recent_records > 0)
-    } else {
-        ranking.first().is_some_and(|row| row.recent_records > 0)
+pub fn force_candidate(
+    kind: ForceKind,
+    ranking: &[RankedParticipant],
+) -> Option<RankedParticipant> {
+    if kind == ForceKind::CityPd {
+        return ranking.iter().find(|row| row.acts_outrun_yield()).copied();
     }
+    let watched = if kind.watches_the_organization() {
+        ranking.len()
+    } else {
+        ranking.len().min(1)
+    };
+    ranking
+        .first()
+        .filter(|_| ranking[..watched].iter().all(|row| row.recent_records == 0))
+        .copied()
 }
 
 /// One force's decision on `ranking`: hold for want of anyone, watch while watching yields,
@@ -360,18 +407,18 @@ fn weigh(
     available: EventCost,
     price: EventCost,
 ) -> DetentionDecision {
-    let Some(&target) = ranking.first() else {
+    if ranking.is_empty() {
         return DetentionDecision::Hold {
             reason: DetentionHold::NoOneDocumented,
             ranking,
         };
-    };
-    if force_yields(kind, &ranking) {
+    }
+    let Some(target) = force_candidate(kind, &ranking) else {
         return DetentionDecision::Hold {
             reason: DetentionHold::Watching,
             ranking,
         };
-    }
+    };
     if available.hours < price.hours || available.money_micros < price.money_micros {
         return DetentionDecision::Hold {
             reason: DetentionHold::CannotPay,
@@ -433,9 +480,9 @@ pub fn decide_force_detentions(
 ///
 /// 1. the domain and a zero separator;
 /// 2. the ranking's length, 8 bytes;
-/// 3. for each row, 56 bytes: the participant's 32-byte identity as it is,
-///    the organization, 8 bytes, the tie count, 8 bytes, and the count of
-///    recent records, 8 bytes;
+/// 3. for each row, 72 bytes: the participant's 32-byte identity as it is,
+///    then 8 bytes each for the organization, the tie count, the recent
+///    records, the new ties and the new acts;
 /// 4. the available hours, 8 bytes, and money, 16 bytes;
 /// 5. the price's hours, 8 bytes, and money, 16 bytes;
 /// 6. when any row is a former member, how many are, 8 bytes; a ranking of current members
@@ -470,6 +517,8 @@ pub fn force_detention_decision_digest(
         bytes.extend_from_slice(&row.organization_id.to_be_bytes());
         bytes.extend_from_slice(&row.documented_ties.to_be_bytes());
         bytes.extend_from_slice(&row.recent_records.to_be_bytes());
+        bytes.extend_from_slice(&row.new_ties.to_be_bytes());
+        bytes.extend_from_slice(&row.new_acts.to_be_bytes());
     }
     for cost in [available, price] {
         bytes.extend_from_slice(&cost.hours.to_be_bytes());

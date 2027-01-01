@@ -99,9 +99,17 @@ fn actual_national_playable_source_and_cold_foundation_preserve_one_opening() {
     let raw_frame_size = raw.canonical_bytes().len();
     drop(raw);
     assert_no_opponent_route(&playable, campaign);
+    let organization_rules = [
+        include_str!("../../../../content/scenarios/national/organization-locals.bsl"),
+        include_str!("../../../../content/scenarios/national/organization-coalition.bsl"),
+    ];
     let mut rules = material_rules;
     rules.push(b'\n');
     rules.extend_from_slice(organizer_rules);
+    for organization in organization_rules {
+        rules.push(b'\n');
+        rules.extend_from_slice(organization.as_bytes());
+    }
     rules.push(b'\n');
     rules.extend_from_slice(city_pd_rules);
     rules.push(b'\n');
@@ -163,7 +171,15 @@ fn actual_national_playable_source_and_cold_foundation_preserve_one_opening() {
         cold_catalog,
         &expected_config,
         raw_frame_size,
-        organizer_rules.len() + 1 + city_pd_rules.len() + 1 + county_review_rules.len(),
+        organizer_rules.len()
+            + organization_rules
+                .iter()
+                .map(|rules| 1 + rules.len())
+                .sum::<usize>()
+            + 1
+            + city_pd_rules.len()
+            + 1
+            + county_review_rules.len(),
     );
     // Actual native session admission validates the captured organizer rules.
     let session = foundation

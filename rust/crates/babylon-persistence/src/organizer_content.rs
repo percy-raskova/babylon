@@ -10,12 +10,13 @@ use crate::identity::CampaignId;
 use crate::michigan_cohorts::MICHIGAN_COHORT_SCENARIO;
 use crate::michigan_defines::{MichiganDefinesError, OrganizerDefines};
 use babylon_kernel::content_digest;
+use babylon_tick::roster_graph::{self, COLLECTIVE};
 
 const DECLARATIONS: &str =
     include_str!("../../../../content/scenarios/michigan/organizer-declarations.bscn");
-pub(crate) const COLLECTIVE: &str = "wayne-organizing-collective";
-pub(crate) const WORKPLACE_COMMITTEE: &str = "wayne-workplace-committee";
-pub(crate) const NEIGHBORHOOD: &str = "wayne-neighborhood-contact-group";
+
+pub(crate) const WORKPLACE_COMMITTEE: &str = roster_graph::WORKPLACE_COMMITTEE;
+pub(crate) const NEIGHBORHOOD: &str = roster_graph::NEIGHBORHOOD;
 const CONTRIBUTOR_NAMES: [&str; 3] = [
     "wayne-collective-contributors",
     "wayne-workplace-contributors",
@@ -28,7 +29,7 @@ pub(crate) fn actor_id(name: &str) -> Result<u64, MichiganDefinesError> {
         scenario: MICHIGAN_COHORT_SCENARIO.to_owned(),
         local_name: name.to_owned(),
     };
-    crate::campaign_names::actor_id_of(&key).ok_or(MichiganDefinesError::Canonical)
+    key.actor_id().ok_or(MichiganDefinesError::Canonical)
 }
 fn authority(campaign: CampaignId, actor: u64) -> [u8; 16] {
     let mut bytes = b"babylon.organizer-input-authority.v1\0".to_vec();

@@ -1109,20 +1109,12 @@ enforces that, verified against the current tree rather than assumed:
   fuel-bounds today (per the tests cited above) but cannot be tick-executed until that slice's
   evaluator work lands. `run_tick` itself (`babylon-bsl/src/tick.rs`) never references `domain`
   or `:graph` either, so a `(domain :graph)`-anchored rule is in the same position.
-- *What does hold the line today*, stated plainly rather than assumed: on landed Slice 1 the
-  loader refuses every one of the six structural "shape" verbs (`add-node`, `remove-node`,
-  `add-edge`, `remove-edge`, `add-hyperedge`, `remove-hyperedge`) at LOAD, unconditionally
-  (`check_no_deferred_shape_verbs`, defined `structural_verbs.rs:1388`, enforced
-  `rule_pipeline.rs:268`) — so no rule can mint a second node of any type at tick time
-  regardless of ceiling. Nothing but that blanket refusal keeps a carrier singular today: no
-  rule can create a second node of *any* kind yet, which is a different fact from the ceiling
-  law being independently enforced. That stops being true the moment shape verbs land (a later
-  slice), at which point
-  the ceiling check stops being vacuous and starts being load-bearing — which is exactly why
-  the honest answer to "what enforces this" is that **enforcement lands with the train that
-  first ships a carrier**: wiring `manifest` into `rule_pipeline::split_content` and serving
-  `the` in the evaluator are both small, already-scoped, mechanical tasks (the rule_pipeline
-  comment's own words: "adding a case is mechanical when one does"), not open design questions.
+- *What holds the line today:* a rule may mint nodes since ADR423 (bsl-language D230), and only of a
+  type its scenario's `manifest` gives a `ceiling` row. A rule set that mints a type with no row is
+  refused at load (`refuse_unroomed_mints`), and a period that would grow a type past its row is
+  refused whole (`check_room`, both in `babylon-tick/src/tick_runner.rs`). So a carrier stays singular
+  as long as its scenario gives it no row, or a row of 1. Serving `the` in the evaluator is still
+  owed and lands with the train that first ships a carrier.
 
 **The D-record template.** Each new carrier is a closed-vocabulary addition (naming discipline,
 above) and gets one row in the content set's own D-record ledger before it ships. The real

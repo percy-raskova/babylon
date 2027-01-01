@@ -53,7 +53,7 @@ pub(super) fn control_visible(
 }
 
 /// A region in a sentence.
-fn name(row: &RegionAbroad) -> String {
+pub(super) fn name(row: &RegionAbroad) -> String {
     match row.region {
         EconomicLocation::Foreign(ForeignCounterpart::EuropeanUnion) => "the European Union".into(),
         EconomicLocation::Foreign(ForeignCounterpart::RemainingEurope) => {

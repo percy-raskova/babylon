@@ -4720,6 +4720,39 @@ mod tests {
         ));
     }
 
+    fn pending_status_snapshot(
+        client: &OrganizerClient,
+        session: &ObserverSession,
+    ) -> babylon_persistence::runtime_session::OrganizerSnapshot {
+        babylon_persistence::runtime_session::OrganizerSnapshot {
+            county_review: None,
+            government: None,
+            abroad: None,
+            prisons: None,
+            land: None,
+            holding: None,
+            contradictions: None,
+            locals: Vec::new(),
+            allies: Vec::new(),
+            engagement: None,
+            body: OrganizerBodyDisclosure::Unavailable,
+            body_scope: super::super::tests::body_scope(),
+            view: client.view.clone().expect("the fixture value clones"),
+            pending: client.commitment.clone(),
+            duration: session
+                .duration
+                .expect("the fixture session records its duration"),
+            continued: false,
+            aid: client.aid.clone(),
+            pending_aid: client.pending_aid.clone(),
+            aid_resolutions: client.aid_resolutions.clone(),
+            fights: client.fights.clone(),
+            city_pd_encounters: client.city_pd_encounters.clone(),
+            collection: client.collection.clone(),
+            collection_resolutions: client.collection_resolutions.clone(),
+        }
+    }
+
     #[test]
     fn qualification_confirmation_waits_for_the_actual_pending_status_after_acceptance() {
         #[derive(Resource)]
@@ -4770,30 +4803,7 @@ mod tests {
             .as_ref()
             .expect("the fixture set the optional field before this read")
             .id;
-        let fresh = babylon_persistence::runtime_session::OrganizerSnapshot {
-            county_review: None,
-            government: None,
-            abroad: None,
-            prisons: None,
-            land: None,
-            holding: None,
-            engagement: None,
-            body: OrganizerBodyDisclosure::Unavailable,
-            body_scope: super::super::tests::body_scope(),
-            view: client.view.clone().expect("the fixture value clones"),
-            pending: client.commitment.clone(),
-            duration: session
-                .duration
-                .expect("the fixture session records its duration"),
-            continued: false,
-            aid: client.aid.clone(),
-            pending_aid: client.pending_aid.clone(),
-            aid_resolutions: client.aid_resolutions.clone(),
-            fights: client.fights.clone(),
-            city_pd_encounters: client.city_pd_encounters.clone(),
-            collection: client.collection.clone(),
-            collection_resolutions: client.collection_resolutions.clone(),
-        };
+        let fresh = pending_status_snapshot(&client, &session);
         let mut app = App::new();
         app.insert_resource(session)
             .insert_resource(client)

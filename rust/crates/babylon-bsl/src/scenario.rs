@@ -97,6 +97,7 @@ pub mod seed;
 
 use crate::error_identity::ErrorIdentity;
 use crate::evaluator::Value;
+use crate::manifest::Manifest;
 use crate::probability::MassDeclarationAnalysis;
 use crate::reader::ScaledLit;
 use crate::reader::{Atom, FormPath, LexCode, ReadError, ReadErrorKind, SExpr, ScaledKind};
@@ -375,6 +376,9 @@ pub struct LoadedScenario {
     /// ACTUALLY seeded, never a manifest-declared constant independent of
     /// the world (hyperedge-lane Task 1, same plan).
     pub max_members_seen: HashMap<String, u64>,
+    /// The room the scenario's `(manifest …)` form gives each type to grow in play, empty when it has none. A
+    /// rule may mint only a type with a row here, and never past the row's ceiling.
+    pub room: Manifest,
     /// The fields the scenario DECLARED, keyed by qname.
     ///
     /// This is the `deffield` registry in miniature: a rule's typechecker
@@ -1213,6 +1217,7 @@ fn load_scenario_forms(
     // own doc for the argument.
     let mut hyperedge_types: HashMap<String, u64> = HashMap::new();
     let mut max_members_seen: HashMap<String, u64> = HashMap::new();
+    let mut room: Option<Manifest> = None;
     // Fix round 1, review I3: the local-name table `load_hyperedge` checks
     // duplicates against — same purpose as `named` does for nodes
     // (`load_node`'s own duplicate refusal). Task 6's `(hyperedge-attr …)`
@@ -1343,11 +1348,20 @@ fn load_scenario_forms(
                     &enums,
                 )?;
             }
+            Some(SExpr::Atom(Atom::Symbol(tag))) if tag == "manifest" => {
+                let manifest = Manifest::parse(form).map_err(|error| ScenarioError {
+                    code: error.spec_code(),
+                    ..err(error.to_string())
+                })?;
+                if room.replace(manifest).is_some() {
+                    return Err(err("a scenario has one `manifest` form"));
+                }
+            }
             _ => {
                 return Err(err(
                     "a scenario body form must begin with `defenum`, `defvocabulary`, \
-                     `deffield`, `defconst`, `node`, `edge`, `edge-attr`, `hyperedge` \
-                     or `hyperedge-attr`",
+                     `deffield`, `defconst`, `node`, `edge`, `edge-attr`, `hyperedge`, \
+                     `hyperedge-attr` or `manifest`",
                 ));
             }
         }
@@ -1366,7 +1380,7 @@ fn load_scenario_forms(
     let hyperedge_content_ids = invert_hyperedge_content_ids(&seeded_hyperedge_names);
     scenario_mass_declarations.extend(prelude_mass_declarations);
 
-    Ok(LoadedScenario {
+    let loaded = LoadedScenario {
         id,
         node_count,
         edge_count,
@@ -1374,6 +1388,7 @@ fn load_scenario_forms(
         edge_types,
         hyperedge_types,
         max_members_seen,
+        room: room.unwrap_or_default(),
         fields,
         membership_fields,
         consts,
@@ -1383,7 +1398,9 @@ fn load_scenario_forms(
         vocabulary,
         node_content_ids,
         hyperedge_content_ids,
-    })
+    };
+    seed::check_opening_room(&loaded)?;
+    Ok(loaded)
 }
 
 /// Invert `named` (local name -> [`NodeId`]) into the content-id map

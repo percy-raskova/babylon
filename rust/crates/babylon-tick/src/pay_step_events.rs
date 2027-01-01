@@ -12,7 +12,7 @@ use babylon_kernel::content_digest;
 use babylon_material_circuit::{PayStepCause, PayStepReceipt};
 use babylon_practice_contract::{
     ActEvents, CausalEvent, EventActor, EventCause, EventCost, EventError, EventKind,
-    EventPractice, EventTarget, PracticeId,
+    EventPractice, EventTarget, PracticeId, EMPLOYER_RAISED_PAY,
 };
 
 /// Domain of the content digest that names a pay step decision.
@@ -39,23 +39,30 @@ pub fn pay_step_decision_digest(receipt: &PayStepReceipt) -> [u8; 32] {
 
 /// The business act a pay step records and the new rate it wrote.
 ///
-/// The act's actor is the business by its workplace identity, it is done to that
-/// workplace and unit, its one cause is
-/// the [`pay_step_decision_digest`], and it spends nothing. It takes
+/// The act's actor is `employer`, who answers for the workplace (ADR420 R1). It is
+/// done to that workplace and unit, its one cause is the
+/// [`pay_step_decision_digest`], and it spends nothing. It takes
 /// `ordinal` in the closed period; the outcome takes the next ordinal in the
 /// same period.
 ///
 /// # Errors
 ///
 /// Returns [`EventError::Arithmetic`] when `ordinal` is the last one.
-pub fn pay_step_events(receipt: &PayStepReceipt, ordinal: u32) -> Result<ActEvents, EventError> {
-    let practice = match receipt.cause {
-        PayStepCause::Cut => Some(EventPractice::Practice(PracticeId::CapitalStrike)),
-        PayStepCause::Raise => None,
+pub fn pay_step_events(
+    receipt: &PayStepReceipt,
+    employer: EventActor,
+    ordinal: u32,
+) -> Result<ActEvents, EventError> {
+    let (practice, writes) = match receipt.cause {
+        PayStepCause::Cut => (
+            Some(EventPractice::Practice(PracticeId::CapitalStrike)),
+            vec![],
+        ),
+        PayStepCause::Raise => (None, vec![EMPLOYER_RAISED_PAY.to_owned()]),
     };
     let act = CausalEvent {
         kind: EventKind::Act,
-        actor: Some(EventActor::Business(receipt.site_id.as_bytes())),
+        actor: Some(employer),
         cell: None,
         practice,
         target: Some(EventTarget::Workplace {
@@ -65,7 +72,7 @@ pub fn pay_step_events(receipt: &PayStepReceipt, ordinal: u32) -> Result<ActEven
         site: None,
         causes: vec![EventCause::Decision(pay_step_decision_digest(receipt))],
         draws: vec![],
-        writes: vec![],
+        writes,
         cost: EventCost::default(),
         period: receipt.period,
         ordinal,
@@ -114,15 +121,18 @@ mod tests {
         }
     }
 
+    const EMPLOYER: EventActor = EventActor::Organization(41);
+
     #[test]
     fn a_cut_is_a_capital_strike_act_and_a_raise_files_no_practice() {
-        let cut = pay_step_events(&receipt(PayStepCause::Cut), 0).expect("ordinals fit");
+        let cut = pay_step_events(&receipt(PayStepCause::Cut), EMPLOYER, 0).expect("ordinals fit");
         assert_eq!(
             cut.act.practice,
             Some(EventPractice::Practice(PracticeId::CapitalStrike))
         );
-        assert_eq!(cut.act.actor, Some(EventActor::Business([3; 32])));
-        let raise = pay_step_events(&receipt(PayStepCause::Raise), 0).expect("ordinals fit");
+        assert_eq!(cut.act.actor, Some(EMPLOYER));
+        let raise =
+            pay_step_events(&receipt(PayStepCause::Raise), EMPLOYER, 0).expect("ordinals fit");
         assert_eq!(raise.act.practice, None);
         assert_ne!(
             cut.act.causes, raise.act.causes,
@@ -132,7 +142,8 @@ mod tests {
 
     #[test]
     fn a_pay_step_joins_the_record_act_then_outcome() {
-        let events = pay_step_events(&receipt(PayStepCause::Cut), 6).expect("ordinals fit");
+        let events =
+            pay_step_events(&receipt(PayStepCause::Cut), EMPLOYER, 6).expect("ordinals fit");
         let outcome = events.outcome.expect("a pay step writes a rate");
         assert_eq!(
             outcome.writes,
@@ -142,7 +153,7 @@ mod tests {
         log.append(events.act).expect("the act is valid");
         log.append(outcome).expect("the outcome follows its act");
         assert_eq!(
-            pay_step_events(&receipt(PayStepCause::Cut), u32::MAX).err(),
+            pay_step_events(&receipt(PayStepCause::Cut), EMPLOYER, u32::MAX).err(),
             Some(EventError::Arithmetic)
         );
     }

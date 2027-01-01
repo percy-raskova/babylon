@@ -61,7 +61,7 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> RuleDia
             .tick
             .checked_add(1)
             .ok_or("tick counter overflow before adjudication")?;
-        let report = crate::run_prepared_tick_with(
+        let (report, shape) = crate::run_prepared_tick_with(
             &self.prepared,
             &mut self.graph,
             sink,
@@ -73,6 +73,9 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> RuleDia
             next,
             |_boundary, graph| graph.state_hash(),
         )?;
+        if let Some(resolver) = shape {
+            self.resolver = resolver;
+        }
         self.tick = next;
         Ok(report)
     }
@@ -321,7 +324,7 @@ mod tests {
         .expect("the fixture topology has stable replay identities");
         let replay_session =
             ReplaySessionId::try_from("per281/runtime-live").expect("fixed replay identity");
-        let report = crate::run_prepared_tick_with(
+        let (report, _) = crate::run_prepared_tick_with(
             &session.prepared,
             &mut session.graph,
             publisher,

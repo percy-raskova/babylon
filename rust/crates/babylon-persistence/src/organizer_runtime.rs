@@ -2,6 +2,7 @@
 
 mod abroad;
 mod collection_preview;
+pub(crate) mod contradictions;
 pub(crate) mod county_debt;
 pub(crate) mod county_review;
 #[cfg(test)]
@@ -18,7 +19,9 @@ pub(crate) use government::disclose_government;
 mod pay_fight_tests;
 pub use encounter::{CityPdEncounter, CITY_PD_ENCOUNTER_SCHEMA_VERSION};
 
+pub(crate) mod locals;
 mod material_preview;
+mod sheets;
 pub(crate) mod state_nodes;
 mod strike_fund;
 mod strike_pay;
@@ -27,9 +30,12 @@ pub use abroad::{
     AbroadPage, BreakCause, HomeMeasures, RegionAbroad, RegionHolder, RegionLoss, RegionStanding,
 };
 pub use collection_preview::OrganizerCollectionPreview;
+pub use contradictions::{ContradictionsPage, PoliceAgainstOrganization, StruckWorkplace};
 pub use holding::{Hold, HoldingCount, HoldingPage, HoldingSide};
 pub use land::{LandPage, LandPlace};
+pub use locals::{LocalAgainstPolice, OrganizationLocal};
 pub use prisons::{PrisonOrganizing, PrisonRow, PrisonStanding, PrisonsPage};
+pub use sheets::{AgentSheet, Barred, SheetAct, SheetActor, SheetOption};
 
 pub(crate) use material_preview::decimal_i128;
 pub use material_preview::*;

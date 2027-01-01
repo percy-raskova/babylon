@@ -10,7 +10,7 @@ use babylon_material_circuit::{
     GaveWay, HouseholdDecision, IncomeReceipt, MaterialCatalog, MaterialCircuitState,
     MaterialCircuitTransition, MemberDues, MemberLaborUseReceipt, MemberShare, OrderReceipt,
     OrganizationAccountId, OrganizationPaymentOrder, PayFightAsked, PayFightBook, PayFightReading,
-    PayFightWeighings, PeriodOrders, RateOrder, ShareDuesOrder, SiteId, StaffingMemberId,
+    PayFightWeighings, PeriodOrders, RateOrder, Refused, ShareDuesOrder, SiteId, StaffingMemberId,
     StaffingMemberReceipt, StockCover, StrikeCall, StrikeFund, UnitId, WageShareOrder,
     WageShareReceipt, WithheldHoursOrder, WithheldOrder, WithheldReceipt,
 };
@@ -74,6 +74,8 @@ impl PayFightRegister {
 pub struct PayFightOutcomes {
     /// Each employer that gave way (PF7), in workplace order.
     pub gave_way: Vec<GaveWay>,
+    /// Each employer that refused (PF7), in workplace order.
+    pub refused: Vec<Refused>,
     /// Each household's decision for the next period (PF5), in workplace and household order.
     pub decisions: Vec<HouseholdDecision>,
     /// The period the organization put the call the close weighed, where one stood.
@@ -86,7 +88,10 @@ impl PayFightOutcomes {
     /// Whether the close decided nothing.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.gave_way.is_empty() && self.decisions.is_empty() && self.ended.is_none()
+        self.gave_way.is_empty()
+            && self.refused.is_empty()
+            && self.decisions.is_empty()
+            && self.ended.is_none()
     }
 }
 
@@ -734,6 +739,7 @@ pub(super) fn weigh(
         PayFightRegister::try_new(weighed.book, weighed.orders)?,
         PayFightOutcomes {
             gave_way: weighed.gave_way,
+            refused: weighed.refused,
             decisions: weighed.decisions,
             called_period: None,
             ended: None,

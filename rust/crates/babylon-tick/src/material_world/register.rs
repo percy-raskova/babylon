@@ -38,6 +38,7 @@ use super::workforce_receipt;
 use super::AgencyPaidReceipt;
 use super::EngagementOffer;
 use crate::public_venue::AdmittedPublicVenueSource;
+use crate::workplace_events::WorkplaceChanges;
 use babylon_graph::stable_element::StableElementResolver;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::AdjustmentReceipt;
@@ -1525,6 +1526,7 @@ impl MaterialWorldRegister {
             forces: *forces,
             landlords: Vec::new(),
             pay_steps: Vec::new(),
+            workplaces: WorkplaceChanges::default(),
         })
     }
 
@@ -1543,14 +1545,7 @@ impl MaterialWorldRegister {
         let company_portfolios = catalog
             .company_portfolios
             .as_ref()
-            .map(|_| {
-                CompanyPortfolioRegister::observe(
-                    catalog,
-                    &self.state,
-                    transition,
-                    self.company_portfolios.as_ref(),
-                )
-            })
+            .map(|_| CompanyPortfolioRegister::observe(catalog, &self.state, transition))
             .transpose()?;
         // The close spent the orders the section held; it carries the book until the weighings of this close.
         let pay_fight = self
@@ -1737,6 +1732,9 @@ pub struct PreparedMaterialWorld {
     /// Each employer's step of pay at the close (PF4), in site and unit order: what the period's causal
     /// events and its news read. The successor holds the new rates; the steps are no part of its bytes.
     pay_steps: Vec<PayStepReceipt>,
+    /// The workplaces the close closed or opened again: what the period's causal events read. The successor
+    /// holds who is employed; this is no part of its bytes.
+    workplaces: WorkplaceChanges,
 }
 
 impl PreparedMaterialWorld {
@@ -1755,6 +1753,17 @@ impl PreparedMaterialWorld {
     pub(crate) fn with_pay_steps(mut self, pay_steps: Vec<PayStepReceipt>) -> Self {
         self.pay_steps = pay_steps;
         self
+    }
+    /// The candidate with the workplaces its close closed or opened again.
+    #[must_use]
+    pub(crate) fn with_workplace_changes(mut self, workplaces: WorkplaceChanges) -> Self {
+        self.workplaces = workplaces;
+        self
+    }
+    /// The workplaces the close closed or opened again (ADR420).
+    #[must_use]
+    pub const fn workplace_changes(&self) -> &WorkplaceChanges {
+        &self.workplaces
     }
     /// Each employer's step of pay at the close (PF4), in site and unit order; empty where no employer moved
     /// its pay.

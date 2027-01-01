@@ -28,6 +28,7 @@ fn rows(count: usize) -> StableGraphStateRowsInput {
         hyperedge_f64: vec![],
         membership_f64: Vec::new(),
         membership_currency: Vec::new(),
+        cursors: None,
     }
 }
 

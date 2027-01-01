@@ -25,9 +25,7 @@ use crate::material_envelope::{CommittedMaterialTickAttestation, CommittedMateri
 use crate::money_journal::{
     ClosedRecords, ClosedWorld, GameRecords, JournalFounding, RecordedPeriod, RecordsCarry,
 };
-use crate::observer_reader::{
-    ClosedView, ClosingPeriod, CompanyDraws, GameViews, SavedViews, ViewFounding,
-};
+use crate::observer_reader::{ClosedView, ClosingPeriod, GameViews, SavedViews, ViewFounding};
 use crate::production_projection::diagnostics::{self, Stage, Timing};
 use crate::production_projection::history::OrderHistory;
 use crate::production_projection::{self, CompletedPeriod, ProductionProjectionError};
@@ -2239,7 +2237,6 @@ impl StoredMaterialEnvelope {
 
 /// A fully authenticated committed material tick, never a partial checkpoint read.
 pub(crate) struct StoredMaterialTick<'w> {
-    pub(crate) company_draws: CompanyDraws,
     pub(crate) identity: IdentifiedMaterialTick,
     pub(super) envelope: StoredMaterialEnvelope,
     /// The period's graph: its component digests and node rows, and the whole graph where the
@@ -2846,7 +2843,7 @@ impl CapturedMaterialTick {
         let families_timing = Timing::start(Stage::CheckpointFamilies, tick);
         let (graph_rows, _) = graph.digests().rows()?;
         let events = self.events.admit()?;
-        let (choice_receipt, company_draws) = self.choices.admit()?;
+        let choice_receipt = self.choices.admit()?;
         let families = CommittedTickRowFamilies {
             graph: graph_rows,
             state: semantic_batches::compose_material_state_rows(&material)?,
@@ -2871,7 +2868,6 @@ impl CapturedMaterialTick {
             return Err(MaterialRuntimeError::InvalidCheckpoint);
         }
         Ok(StoredMaterialTick {
-            company_draws,
             identity,
             envelope,
             graph,

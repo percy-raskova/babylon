@@ -6,16 +6,16 @@
 //! name already, so the rows are built from it and never the other way round: a stored row that
 //! differs from the foundation's is refused.
 //!
-//! A business is not here yet. It acts by its workplace's identity until it becomes an
-//! organization (the second step of ADR420's build order).
+//! A company is an actor like any other organization. A workplace no company owns is answered for by
+//! its own owners, who are named by their workplace and have no row (ADR420 R1).
 
-use babylon_graph::stable_element::StableElementKey;
-use babylon_kernel::content_digest;
 use babylon_practice_contract::{
     EventActor, ForceKind, OrganizerConfig, OrganizerPrisonTerms, OrganizerStrikeTerms,
 };
+use babylon_tick::company_graph;
 use postgres::{Error, GenericClient, Row};
 
+use crate::economic_catalog::CapturedEconomicCatalog;
 use crate::identity::CampaignId;
 use crate::material_runtime::{MaterialRuntimeError, MaterialRuntimeFoundation};
 
@@ -36,15 +36,6 @@ const ACTORS_SQL: &str = "SELECT actor_id,actor_kind,name FROM babylon_state.act
      WHERE campaign_id=$1";
 const WORKPLACES_SQL: &str = "SELECT site_id,unit_id,name FROM babylon_state.workplace_v1 \
      WHERE campaign_id=$1";
-
-/// The nonzero id a stable key gives its actor: the first eight bytes of the key's digest.
-///
-/// None for a key with no canonical bytes, or whose digest begins with eight zero bytes.
-pub(crate) fn actor_id_of(key: &StableElementKey) -> Option<u64> {
-    let digest = content_digest::sha256_of(&key.canonical_bytes().ok()?);
-    let (id, _) = digest.split_first_chunk::<8>()?;
-    Some(u64::from_be_bytes(*id)).filter(|id| *id != 0)
-}
 
 /// One actor of a campaign and the name people know it by.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -121,6 +112,16 @@ impl CampaignNames {
             .map(|row| row.name.as_str())
     }
 
+    /// The name of the workplace at `site_id`, whatever its unit of hours, or none for a site with
+    /// no row.
+    #[must_use]
+    pub fn site(&self, site_id: [u8; 32]) -> Option<&str> {
+        self.workplaces
+            .iter()
+            .find(|row| row.workplace.site_id == site_id)
+            .map(|row| row.name.as_str())
+    }
+
     /// The name of the workplace at `site_id` with the unit of hours `unit_id`, or none for a
     /// workplace with no row.
     #[must_use]
@@ -190,7 +191,33 @@ fn actors_of(
             COUNTY_INCUMBENTS,
         ));
     }
+    actors.extend(companies_of(foundation)?);
     in_id_order(actors)
+}
+
+/// Every company of the campaign's captured country, by the id of its node.
+///
+/// # Errors
+///
+/// Returns [`MaterialRuntimeError::FoundationMismatch`] for a company whose node gives no id.
+fn companies_of(
+    foundation: &MaterialRuntimeFoundation,
+) -> Result<Vec<CampaignActor>, MaterialRuntimeError> {
+    let scope = foundation.graph.stable_resolver().scenario_scope();
+    foundation
+        .graph_foundation
+        .content_bundle()
+        .economic_catalog()
+        .and_then(CapturedEconomicCatalog::national_companies)
+        .map_or(&[][..], |capture| &capture.companies)
+        .iter()
+        .map(|company| {
+            company_graph::company_key(scope, company.key.id())
+                .actor_id()
+                .map(|id| CampaignActor::organization(id, &company.key.label()))
+                .ok_or(MaterialRuntimeError::FoundationMismatch)
+        })
+        .collect()
 }
 
 /// `actors` in id order, each once.

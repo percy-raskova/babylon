@@ -12,6 +12,8 @@ mod homes;
 pub use homes::{GameHomesPolicy, GameLandlord, GameLandlordPool};
 pub use land::{GameLand, GameLandPlace, GameLandWells};
 
+pub(crate) use admission::{refused_stock, StockTable};
+pub(crate) use game::stock_for;
 pub use game::{
     CashRow, DemandRow, GameAbroadPolitics, GameAidPolicy, GameCargoWays, GameCityPdPolicy,
     GameCommodity, GameCountyGovernmentPolicy, GameCountyReviewPolicy, GameCreditPolicy,
@@ -22,7 +24,8 @@ pub use game::{
     GameOrganizerPolicy, GameOwnershipClaim, GamePeripheryTechnique, GamePlaceGrant, GamePrice,
     GamePrison, GamePrisonKind, GamePrisonPrices, GamePrisons, GameProcurement, GameProfile,
     GameProfileWage, GameProgram, GameProgramRecipients, GameProgramTerms, GamePublicDebt,
-    GameRecipe, GameServiceReach, GameWages, GameWant, InitialAgeDistribution, NationalGamePolicy,
-    NationalGamePolicyError, OpeningCustom, OwnershipIssuer, ResidentOpeningCounts, VenueLogReader,
-    DEMAND_PRODUCTS, MAX_GAME_PROGRAM_SHARE_BPS, MAX_POLICY_BYTES, MAX_POLICY_BYTES_SCHEMA_8,
+    GameRecipe, GameServiceReach, GameStocksByTrade, GameWages, GameWant, InitialAgeDistribution,
+    NationalGamePolicy, NationalGamePolicyError, OpeningCustom, OwnershipIssuer,
+    ResidentOpeningCounts, VenueLogReader, DEMAND_PRODUCTS, MAX_GAME_PROGRAM_SHARE_BPS,
+    MAX_POLICY_BYTES, MAX_POLICY_BYTES_SCHEMA_8,
 };

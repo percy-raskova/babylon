@@ -636,6 +636,73 @@ fn commitment_lines(
         .collect()
 }
 
+/// The workplaces of one kind that open a period with less of a stored supply than their plans use in it.
+#[derive(Default)]
+struct Shelves {
+    working: u64,
+    short: u64,
+    /// The hours of the plans, and those a short supply leaves without it, by the supply that leaves the most.
+    hours: u128,
+    cut: u128,
+    by_good: BTreeMap<GoodId, u128>,
+}
+
+/// Who runs short of a stored supply, at home and abroad (ADR460): every process with a plan, against its stock
+/// on hand with the freight whose stage arrives by the period. Each short workplace of a dependency has a line of
+/// its own, with its place, its trade and the supply that leaves the most undone.
+fn shelf_lines(circuit: &CircuitFacts, plan: &PlanFacts, open: &PlanOpen) -> Vec<String> {
+    let asked = asked_of_resources(plan, open);
+    let mut by: BTreeMap<&'static str, Shelves> = BTreeMap::new();
+    let mut places = Vec::new();
+    for process in &plan.processes {
+        let hours = process.labor.map_or(0, |(_, per)| {
+            u128::from(wanted_batches(open, process.id)) * u128::from(per)
+        });
+        if hours == 0 || process.inputs.is_empty() {
+            continue;
+        }
+        let shelves = by.entry(circuit.place_kind(process.site)).or_default();
+        shelves.working += 1;
+        shelves.hours += hours;
+        let worst = process
+            .inputs
+            .iter()
+            .filter_map(|(good, unit, _)| {
+                let key = (process.site, *good, *unit);
+                let need = asked.goods.get(&key).copied().unwrap_or(0);
+                let there = open.supply.get(&key).copied().unwrap_or(0);
+                (need > there).then(|| (hours * (need - there) / need, *good, need, there))
+            })
+            .max();
+        if let Some((cut, good, need, there)) = worst {
+            if let Some(place) = circuit.dependency(process.site) {
+                places.push(format!(
+                    "PLAN-TERMS {} SHORT AT {place}: {there} of the {need} {} its plan uses; hours planned {hours}, left without it {cut}",
+                    open.period,
+                    circuit.good(good)
+                ));
+            }
+            shelves.short += 1;
+            shelves.cut += cut;
+            *shelves.by_good.entry(good).or_default() += cut;
+        }
+    }
+    by.iter()
+        .map(|(kind, shelves)| {
+            let mut text = format!(
+                "PLAN-TERMS {} SHELVES {kind}: {} processes with a plan, {} short of a stored supply; hours planned {}, left without it {}; by the supply",
+                open.period, shelves.working, shelves.short, shelves.hours, shelves.cut
+            );
+            for (good, cut) in &shelves.by_good {
+                let [a, b, ..] = good.as_bytes();
+                let _ = write!(text, " {a:02x}{b:02x}:{cut}");
+            }
+            text
+        })
+        .chain(places)
+        .collect()
+}
+
 /// The restocking decisions of one kind of buyer at one kind of seller, in micros at the decision's price.
 #[derive(Clone, Copy, Default)]
 struct Restock {
@@ -832,6 +899,7 @@ pub fn close(
     }
     let mut lines = commitment_lines(first, plan, open, stepped);
     lines.extend(maker_lines(first, plan, open, stepped, after));
+    lines.extend(shelf_lines(circuit, plan, open));
     lines.extend(restock_lines(circuit, plan, stepped));
     lines.extend(price_lines(circuit, stepped, after, base));
     Ok(lines)
@@ -839,5 +907,5 @@ pub fn close(
 
 /// The text of the new lines for a reader of the print.
 pub fn header() -> String {
-    "PLAN-TERMS lines (PER-370), printed after each close's money circuit and never asserted. Money is in thousand millions of dollars at the price the seller posted at the open of the closed period. COMMITTED k sets the plan each of the counties' makers of storable goods held at the open of period k (the plan of close k - 1 after rule A6) against the batches the engine committed for the period and those made: the engine commits the plan within the capacity row and cuts it in proportion wherever the workplace's plans together ask more of the period's labor row or of a stocked input than is there (`derive_next_period_production`). A process committed under its plan is counted under what its workplace was short of at the open: its labor row (people present), a stocked input (stock on hand with the freight whose stage arrives by the period), both, or neither read. MAKERS k reads, for the counties' processes whose product is a storable good, the engine's own plan receipt: the plan for period k + 1 is the whole batches of sent + waiting + buffer - closing stock, never under 0 (`plan_production`), where sent is what the seller sent in period k, waiting what it was asked and has not sent (open orders, households' expired demand, what buyers were priced out of, and what a price that stepped down gains), and the buffer is fixed; rule A6 may raise it from spare money, and the state after the close gives that plan. The change of the plan from this period's is given in the rule's own parts. A maker whose plan fell is counted under the more negative of two parts: sent less this period's plan, or buffer less closing stock. Where a maker sent less than it planned to make, the shortfall goes first to what it was admitted at this close and did not send (cancelled), then to what was asked of it and not admitted, and the rest was not asked. Buyers' orders are the restocking decisions of this close at the seller; equipment orders are made after the dispatch and are in waiting. RESTOCK k gives the restocking decisions of storable goods by the buyer's kind and the seller's (those wholly abroad are left out): a decision asks its fixed target stock less what is on hand and inbound. PRICES k gives three indices of posted prices, each a fixed basket: goods at their makers and services weighted by the units made in period 1, goods at the merchants by their stock at the opening. SHORT MARKETS k gives what the short markets sold at their quotes and at the market's price.".to_owned()
+    "PLAN-TERMS lines (PER-370), printed after each close's money circuit and never asserted. Money is in thousand millions of dollars at the price the seller posted at the open of the closed period. COMMITTED k sets the plan each of the counties' makers of storable goods held at the open of period k (the plan of close k - 1 after rule A6) against the batches the engine committed for the period and those made: the engine commits the plan within the capacity row and cuts it in proportion wherever the workplace's plans together ask more of the period's labor row or of a stocked input than is there (`derive_next_period_production`). A process committed under its plan is counted under what its workplace was short of at the open: its labor row (people present), a stocked input (stock on hand with the freight whose stage arrives by the period), both, or neither read. MAKERS k reads, for the counties' processes whose product is a storable good, the engine's own plan receipt: the plan for period k + 1 is the whole batches of sent + waiting + buffer - closing stock, never under 0 (`plan_production`), where sent is what the seller sent in period k, waiting what it was asked and has not sent (open orders, households' expired demand, what buyers were priced out of, and what a price that stepped down gains), and the buffer is fixed; rule A6 may raise it from spare money, and the state after the close gives that plan. The change of the plan from this period's is given in the rule's own parts. A maker whose plan fell is counted under the more negative of two parts: sent less this period's plan, or buffer less closing stock. Where a maker sent less than it planned to make, the shortfall goes first to what it was admitted at this close and did not send (cancelled), then to what was asked of it and not admitted, and the rest was not asked. Buyers' orders are the restocking decisions of this close at the seller; equipment orders are made after the dispatch and are in waiting. SHELVES k counts, for each kind of workplace, the processes with a plan that open period k with less of a stored supply (stock on hand with the freight whose stage arrives by the period) than their workplace's plans use of it, and the hours of the plans that the supply shortest of all leaves without it. RESTOCK k gives the restocking decisions of storable goods by the buyer's kind and the seller's (those wholly abroad are left out): a decision asks its fixed target stock less what is on hand and inbound. PRICES k gives three indices of posted prices, each a fixed basket: goods at their makers and services weighted by the units made in period 1, goods at the merchants by their stock at the opening. SHORT MARKETS k gives what the short markets sold at their quotes and at the market's price.".to_owned()
 }

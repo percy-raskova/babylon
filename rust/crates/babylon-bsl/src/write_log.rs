@@ -143,6 +143,48 @@ pub enum Write {
         /// The amount now stored.
         value: Currency,
     },
+    /// A node `add-node` made, with the fields it opened with.
+    NodeAdded {
+        /// The identity its allocator gave it.
+        id: NodeId,
+        /// Its declared type.
+        node_type: String,
+    },
+    /// A node `remove-node` took out, with its edges and its memberships.
+    NodeRemoved {
+        /// The node that left.
+        id: NodeId,
+    },
+    /// A dyadic edge `add-edge` made.
+    EdgeAdded {
+        /// The edge's declared type.
+        edge_type: String,
+        /// Source node.
+        from: NodeId,
+        /// Target node.
+        to: NodeId,
+    },
+    /// A dyadic edge `remove-edge` took out.
+    EdgeRemoved {
+        /// The edge's declared type.
+        edge_type: String,
+        /// Source node.
+        from: NodeId,
+        /// Target node.
+        to: NodeId,
+    },
+    /// A hyperedge `add-hyperedge` made.
+    HyperedgeAdded {
+        /// The identity its allocator gave it.
+        id: HyperedgeId,
+        /// Its declared type.
+        hyperedge_type: String,
+    },
+    /// A hyperedge `remove-hyperedge` took out.
+    HyperedgeRemoved {
+        /// The hyperedge that left.
+        id: HyperedgeId,
+    },
 }
 
 /// A [`Write`] with its attribution: which rule performed it, and where in

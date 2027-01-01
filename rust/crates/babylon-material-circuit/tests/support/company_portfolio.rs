@@ -1,10 +1,10 @@
-//! Due capital, actual purchases and rejected alternatives on the equipment fixture.
+//! Due capital, actual purchases and refused orders on the equipment fixture.
 use babylon_material_circuit::{
-    AccountId, CashAccount, CompanyConditionOrder, CompanyId, CompanyPayoutPolicy,
-    CompanyPortfolio, CompanyPortfolioPolicy, CompanyPortfolioRegister, CompanyPortfolioSelection,
-    DistributionPolicy, EquityCarryingValue, HistoricalCostBook, LaborCapacityRow, MaterialCatalog,
-    MaterialCircuitError, MaterialCircuitState, MaterialCircuitTransition, MemberLaborCapacityRow,
-    MonetaryBook, OwnershipClaim, PeriodCloseInputs, StaffingMemberId,
+    AccountId, CashAccount, CompanyId, CompanyPayoutPolicy, CompanyPortfolioPolicy,
+    CompanyPortfolioRegister, CompanyPortfolioSelection, DistributionPolicy, EquityCarryingValue,
+    HistoricalCostBook, LaborCapacityRow, MaterialCatalog, MaterialCircuitError,
+    MaterialCircuitState, MaterialCircuitTransition, MemberLaborCapacityRow, MonetaryBook,
+    OwnershipClaim, PeriodCloseInputs, StaffingMemberId,
 };
 fn company_equipment() -> (MaterialCatalog, MaterialCircuitState, CompanyId) {
     let (mut catalog, mut start) = super::opening();
@@ -12,18 +12,7 @@ fn company_equipment() -> (MaterialCatalog, MaterialCircuitState, CompanyId) {
     let id = CompanyId::from_bytes([9; 32]);
     let owner = AccountId::Company(id);
     let mut d = catalog.into_definition();
-    d.company_portfolios = Some(CompanyPortfolioPolicy {
-        condition_order: CompanyConditionOrder::FirstApplicable,
-        rows: [
-            [70, 30, 0, 0],
-            [10, 70, 15, 5],
-            [60, 25, 15, 0],
-            [10, 10, 60, 20],
-        ],
-        high_utilization_bps: 8000,
-        history_periods: 3,
-        modest_expansion_bps: 5000,
-    });
+    d.company_portfolios = Some(CompanyPortfolioPolicy { money_cost_ppm: 0 });
     d.company_payouts = vec![CompanyPayoutPolicy {
         company: id,
         earnings_bps: 0,
@@ -114,48 +103,63 @@ fn selected(
         }],
     )
 }
+/// The first period's evidence, as if the workplace had earned `income` in it.
+fn earned(
+    catalog: &MaterialCatalog,
+    start: &MaterialCircuitState,
+    first: &MaterialCircuitTransition,
+    income: i128,
+) -> CompanyPortfolioRegister {
+    let mut register = CompanyPortfolioRegister::observe(catalog, start, first)
+        .expect("completed material observations");
+    register.companies[0].processes[0].income = super::money(income);
+    register
+}
 #[test]
-fn selected_company_capital_becomes_next_period_cash_and_purchase_after_restart() {
+fn a_company_order_becomes_next_period_cash_and_purchase_after_restart() {
     let (catalog, start, company) = company_equipment();
     let first = babylon_material_circuit::advance_material_circuit(&catalog, &start)
-        .expect("company founding defers before a sample");
+        .expect("a founding period orders nothing");
     assert_eq!(first.investment[0].admitted_units, 0);
-    let observed = CompanyPortfolioRegister::observe(&catalog, &start, &first, None)
+    let at_a_loss = CompanyPortfolioRegister::observe(&catalog, &start, &first)
         .expect("completed material observations");
+    let workplace = &at_a_loss.companies[0].processes[0];
+    assert_eq!(workplace.income, super::money(-2));
+    assert!(workplace.capital.micro_units() > 0);
+    let order = CompanyPortfolioSelection {
+        company,
+        evidence_period: 1,
+        least_rate_ppm: 0,
+    };
+    let refused = selected(&catalog, &first.state, &at_a_loss, &[order])
+        .expect("a workplace at a loss gets nothing");
+    assert_eq!(refused.contributions, []);
+    assert_eq!(refused.investment[0].admitted_units, 0);
+
+    let observed = earned(&catalog, &start, &first, 2);
     let data = observed
         .canonical_bytes(&catalog, &first.state, 1)
         .expect("sealed observations");
     let restored = CompanyPortfolioRegister::decode(&catalog, &first.state, 1, &data)
-        .expect("restore the full row and action limits");
+        .expect("restore the full row");
     assert_eq!(restored, observed);
-    assert_eq!(restored.companies[0].history, vec![super::money(-2)]);
-    assert_eq!(restored.companies[0].weights, [70, 30, 0, 0]);
-    let replace = CompanyPortfolioSelection {
-        company,
-        evidence_period: 1,
-        portfolio: CompanyPortfolio::ReplacementOnly,
-    };
-    assert_eq!(
-        selected(&catalog, &first.state, &observed, &[]),
-        Err(MaterialCircuitError::CompanyPortfolioSelection)
-    );
-    assert_eq!(
-        selected(
-            &catalog,
-            &first.state,
-            &observed,
-            &[CompanyPortfolioSelection {
-                portfolio: CompanyPortfolio::LargerExpansion,
-                ..replace
-            }]
-        ),
-        Err(MaterialCircuitError::CompanyPortfolioSelection)
-    );
-    let bought = selected(&catalog, &first.state, &restored, &[replace])
-        .expect("fund eligible replacement in next period");
+    for wrong in [
+        vec![],
+        vec![CompanyPortfolioSelection {
+            evidence_period: 2,
+            ..order
+        }],
+    ] {
+        assert_eq!(
+            selected(&catalog, &first.state, &observed, &wrong),
+            Err(MaterialCircuitError::CompanyPortfolioSelection)
+        );
+    }
+    let bought = selected(&catalog, &first.state, &restored, &[order])
+        .expect("the treasury pays for the worn machine in the next period");
     assert_eq!(
         bought,
-        selected(&catalog, &first.state, &observed, &[replace]).expect("uninterrupted")
+        selected(&catalog, &first.state, &observed, &[order]).expect("uninterrupted")
     );
     assert_eq!(bought.contributions.len(), 1);
     assert_eq!(
@@ -173,18 +177,18 @@ fn selected_company_capital_becomes_next_period_cash_and_purchase_after_restart(
             .expect("the buying company has a treasury account"),
         super::money(0)
     );
-    let deferred = selected(
+    let asked_more = selected(
         &catalog,
         &first.state,
         &restored,
         &[CompanyPortfolioSelection {
-            portfolio: CompanyPortfolio::Defer,
-            ..replace
+            least_rate_ppm: u64::MAX,
+            ..order
         }],
     )
-    .expect("defer");
-    assert_eq!(deferred.contributions, []);
-    assert_eq!(deferred.investment[0].admitted_units, 0);
+    .expect("an order may ask for more than any workplace earns");
+    assert_eq!(asked_more.contributions, []);
+    assert_eq!(asked_more.investment[0].admitted_units, 0);
 }
 
 /// PER-371: with no memory of the stop rule given, the entry that takes every input closes a company's choice
@@ -194,12 +198,11 @@ fn the_entry_with_every_input_closes_a_company_choice_as_the_portfolio_entry_doe
     let (catalog, start, company) = company_equipment();
     let first = babylon_material_circuit::advance_material_circuit(&catalog, &start)
         .expect("company founding defers before a sample");
-    let observed = CompanyPortfolioRegister::observe(&catalog, &start, &first, None)
-        .expect("completed material observations");
+    let observed = earned(&catalog, &start, &first, 2);
     let replace = CompanyPortfolioSelection {
         company,
         evidence_period: 1,
-        portfolio: CompanyPortfolio::ReplacementOnly,
+        least_rate_ppm: 0,
     };
     let old = babylon_material_circuit::close_material_period_with_portfolios(
         &catalog,

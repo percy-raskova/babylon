@@ -71,6 +71,17 @@ pub enum StableElementKey {
 }
 
 impl StableElementKey {
+    /// The nonzero id this key gives its actor: the first eight bytes of the key's digest (ADR420
+    /// K1: one id for each actor).
+    ///
+    /// None for a key with no canonical bytes, or whose digest begins with eight zero bytes.
+    #[must_use]
+    pub fn actor_id(&self) -> Option<u64> {
+        let digest = content_digest::sha256_of(&self.canonical_bytes().ok()?);
+        let (id, _) = digest.split_first_chunk::<8>()?;
+        Some(u64::from_be_bytes(*id)).filter(|id| *id != 0)
+    }
+
     /// Decode one exact standalone binary stable-element key.
     ///
     /// # Errors
@@ -310,6 +321,16 @@ impl StableElementKey {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StableElementCarrierSegment(String);
 
+impl StableElementKey {
+    /// The name of a node or a hyperedge. An edge has none of its own.
+    pub(crate) fn local_name(&self) -> Result<&str, StableIdentityError> {
+        match self {
+            Self::Node { local_name, .. } | Self::Hyperedge { local_name, .. } => Ok(local_name),
+            Self::Edge { .. } => Err(StableIdentityError::ElementNotSealed),
+        }
+    }
+}
+
 impl StableElementCarrierSegment {
     /// Borrow the exact framed ASCII segment.
     #[must_use]
@@ -368,6 +389,39 @@ pub struct StableElementResolver {
     hyperedge_by_name: BTreeMap<String, HyperedgeId>,
     sealed_topology: SealedTopology,
     manifest: StableElementResolverManifest,
+    /// Every name the opening gave, whether or not its element is still live.
+    opening: OpeningNames,
+    /// The resolver this one advanced from, for the records of the same period that name what has since left.
+    earlier: Option<Box<StableElementResolver>>,
+}
+
+/// The names of a sealed opening. No element minted in play may take one, even once its element is gone.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct OpeningNames {
+    nodes: BTreeSet<String>,
+    hyperedges: BTreeSet<String>,
+}
+
+/// What to call each element minted since a resolver was sealed or advanced: the stem of its name, by its handle.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MintedStems {
+    pub nodes: BTreeMap<NodeId, String>,
+    pub hyperedges: BTreeMap<HyperedgeId, String>,
+}
+
+/// The name of an element minted in play: its stem and the identity its allocator gave it, `<stem>-m<id>`.
+///
+/// The allocator never gives an identity twice, so neither is a name, and the name alone says which handle a
+/// reopened game gives the element back.
+fn minted_name(stem: &str, id: u64) -> String {
+    format!("{stem}-m{id}")
+}
+
+/// The stem and the allocator identity a minted name carries, or none for a name no mint gives.
+pub(crate) fn minted_parts(local_name: &str) -> Option<(&str, u64)> {
+    let (stem, digits) = local_name.rsplit_once("-m")?;
+    let id = digits.parse().ok()?;
+    (!stem.is_empty() && minted_name(stem, id) == local_name).then_some((stem, id))
 }
 
 /// Checked stable identity, resolver, topology, or bounded-codec failure.
@@ -594,6 +648,10 @@ impl StableElementResolver {
             resolve_hyperedges(scenario_scope, &topology.hyperedges, hyperedge_names)?;
         let manifest =
             encode_manifest(scenario_scope, &topology, &node_by_name, &hyperedge_by_name)?;
+        let opening = OpeningNames {
+            nodes: node_by_name.keys().cloned().collect(),
+            hyperedges: hyperedge_by_name.keys().cloned().collect(),
+        };
         Ok(Self {
             scenario_scope: scenario_scope.to_owned(),
             node_by_handle,
@@ -602,17 +660,129 @@ impl StableElementResolver {
             hyperedge_by_name,
             sealed_topology: topology,
             manifest,
+            opening,
+            earlier: None,
         })
     }
 
-    /// Resolve a runtime node to its stable authored identity.
+    /// The resolver of `graph` as it now stands, after elements were minted in it or removed from it.
+    ///
+    /// An element that was live keeps its name, an element that is gone loses its handle, and each new one is
+    /// named after its stem in `minted`. The manifest stays the opening's: a period's own state holds its shape.
+    ///
+    /// # Errors
+    /// Refuses a new element with no stem, a stem for an element that is not new, a name the opening gave, and
+    /// what [`Self::seal`] refuses.
+    pub fn advance<G: CanonicalState>(
+        &self,
+        graph: &G,
+        minted: &MintedStems,
+    ) -> Result<Self, StableIdentityError> {
+        let topology = snapshot_topology(graph)?;
+        validate_resolver_row_count(topology.nodes.len(), topology.hyperedges.len())?;
+        let mut node_names = reserve_hashmap("advanced node names", topology.nodes.len())?;
+        for node in topology.nodes.keys() {
+            let name = match self.node_by_handle.get(node) {
+                Some(_) => self.node_local_name(*node)?.to_owned(),
+                None => match minted.nodes.get(node) {
+                    Some(stem) => minted_name(stem, node.0),
+                    None => return Err(StableIdentityError::MissingNodeName { node: *node }),
+                },
+            };
+            if !self.node_by_handle.contains_key(node) && self.opening.nodes.contains(&name) {
+                return Err(StableIdentityError::DuplicateNodeName { local_name: name });
+            }
+            node_names.insert(*node, name);
+        }
+        if let Some(node) = minted
+            .nodes
+            .keys()
+            .find(|node| self.node_by_handle.contains_key(node))
+        {
+            return Err(StableIdentityError::ExtraNodeName { node: *node });
+        }
+        let mut hyperedge_names =
+            reserve_hashmap("advanced hyperedge names", topology.hyperedges.len())?;
+        for hyperedge in topology.hyperedges.keys() {
+            let name = match self.hyperedge_by_handle.get(hyperedge) {
+                Some(key) => key.local_name()?.to_owned(),
+                None => match minted.hyperedges.get(hyperedge) {
+                    Some(stem) => minted_name(stem, hyperedge.0),
+                    None => {
+                        return Err(StableIdentityError::MissingHyperedgeName {
+                            hyperedge: *hyperedge,
+                        })
+                    }
+                },
+            };
+            if !self.hyperedge_by_handle.contains_key(hyperedge)
+                && self.opening.hyperedges.contains(&name)
+            {
+                return Err(StableIdentityError::DuplicateHyperedgeName { local_name: name });
+            }
+            hyperedge_names.insert(*hyperedge, name);
+        }
+        if let Some(hyperedge) = minted
+            .hyperedges
+            .keys()
+            .find(|hyperedge| self.hyperedge_by_handle.contains_key(hyperedge))
+        {
+            return Err(StableIdentityError::ExtraHyperedgeName {
+                hyperedge: *hyperedge,
+            });
+        }
+        let (node_by_handle, node_by_name) =
+            resolve_nodes(&self.scenario_scope, &topology.nodes, &node_names)?;
+        let (hyperedge_by_handle, hyperedge_by_name) =
+            resolve_hyperedges(&self.scenario_scope, &topology.hyperedges, &hyperedge_names)?;
+        Ok(Self {
+            scenario_scope: self.scenario_scope.clone(),
+            node_by_handle,
+            node_by_name,
+            hyperedge_by_handle,
+            hyperedge_by_name,
+            sealed_topology: topology,
+            manifest: self.manifest.clone(),
+            opening: self.opening.clone(),
+            earlier: Some(Box::new(self.clone())),
+        })
+    }
+
+    /// The first element of the opening, by name, that is no longer live: a node before a hyperedge.
+    #[must_use]
+    pub fn opening_element_gone(&self) -> Option<&str> {
+        let gone = |name: &&String, live: &dyn Fn(&str) -> bool| !live(name.as_str());
+        self.opening
+            .nodes
+            .iter()
+            .find(|name| gone(name, &|name| self.node_by_name.contains_key(name)))
+            .or_else(|| {
+                self.opening
+                    .hyperedges
+                    .iter()
+                    .find(|name| gone(name, &|name| self.hyperedge_by_name.contains_key(name)))
+            })
+            .map(String::as_str)
+    }
+
+    /// This resolver once its period is closed: it no longer answers for an element that has left.
+    #[must_use]
+    pub fn settled(mut self) -> Self {
+        self.earlier = None;
+        self
+    }
+
+    /// Resolve a runtime node to its stable authored identity. Until [`Self::settled`], a node that left in the
+    /// open period still has its name.
     ///
     /// # Errors
     /// Returns [`StableIdentityError::UnknownNode`] for an unsealed handle.
     pub fn node_key(&self, node: NodeId) -> Result<&StableElementKey, StableIdentityError> {
-        self.node_by_handle
-            .get(&node)
-            .ok_or(StableIdentityError::UnknownNode { node })
+        match (self.node_by_handle.get(&node), &self.earlier) {
+            (Some(key), _) => Ok(key),
+            (None, Some(earlier)) => earlier.node_key(node),
+            (None, None) => Err(StableIdentityError::UnknownNode { node }),
+        }
     }
 
     /// Resolve a runtime hyperedge to its stable authored identity.
@@ -623,9 +793,11 @@ impl StableElementResolver {
         &self,
         hyperedge: HyperedgeId,
     ) -> Result<&StableElementKey, StableIdentityError> {
-        self.hyperedge_by_handle
-            .get(&hyperedge)
-            .ok_or(StableIdentityError::UnknownHyperedge { hyperedge })
+        match (self.hyperedge_by_handle.get(&hyperedge), &self.earlier) {
+            (Some(key), _) => Ok(key),
+            (None, Some(earlier)) => earlier.hyperedge_key(hyperedge),
+            (None, None) => Err(StableIdentityError::UnknownHyperedge { hyperedge }),
+        }
     }
 
     /// Resolve one sealed directed dyadic edge through named endpoints.
@@ -643,6 +815,9 @@ impl StableElementResolver {
         let target_name = self.node_local_name(target)?;
         let owned_edge = (copy_string("stable edge type", edge_type)?, source, target);
         if !self.sealed_topology.edges.contains(&owned_edge) {
+            if let Some(earlier) = &self.earlier {
+                return earlier.edge_key(edge_type, source, target);
+            }
             return Err(StableIdentityError::UnknownEdge {
                 edge_type: owned_edge.0,
                 source,
@@ -1452,6 +1627,7 @@ mod tests {
         StableIdentityError, MAX_STABLE_EDGES, MAX_STABLE_RESOLVER_FACT_UNITS,
         MAX_STABLE_RESOLVER_HYPEREDGE_MEMBERS,
     };
+    use crate::allocator_state::{AllocatorCursors, AllocatorState};
     use crate::state_hash::CanonicalState;
     use crate::substrate::{HyperedgeId, NodeId};
 
@@ -1459,6 +1635,12 @@ mod tests {
         nodes: Vec<(NodeId, String)>,
         edges: Vec<(String, NodeId, NodeId, f64)>,
         hyperedges: Vec<(HyperedgeId, String, Vec<NodeId>)>,
+    }
+
+    impl AllocatorState for Facts {
+        fn allocator_cursors(&self) -> AllocatorCursors {
+            AllocatorCursors::after(&self.all_nodes(), &self.all_hyperedges())
+        }
     }
 
     impl CanonicalState for Facts {

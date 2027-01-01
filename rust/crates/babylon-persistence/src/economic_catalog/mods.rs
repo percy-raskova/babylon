@@ -1,6 +1,7 @@
-//! The rules a modder adds to a new national game: the `.bsl` files of a mods folder, read once
-//! when the campaign is captured. Their bytes join the captured rule pack, so an opened campaign
-//! and its replay run the captured rules, never what the folder holds later.
+//! What a modder adds to a new national game: the `.bsl` files of rules and the `.toml` files of figures of a mods
+//! folder, read once when the campaign is captured. The rules join the captured rule pack and the figures the
+//! captured policy, so an opened campaign and its replay run the captured ones, never what the folder holds later.
+use super::mod_figures::{self, ModFigures, MOD_FIGURES_EXTENSION};
 use babylon_bsl::rule_pipeline;
 use std::fmt::Formatter;
 use std::fmt::Result as FmtResult;
@@ -10,9 +11,9 @@ use std::path::Path;
 
 /// The largest mod file the capture reads.
 pub const MAX_MOD_FILE_BYTES: u64 = 1024 * 1024;
-/// The most mod files one capture reads.
+/// The most mod files one capture reads, of either kind.
 pub const MAX_MOD_FILES: usize = 256;
-/// The extension of a mod rule file; other files in the folder, such as a README, are not read.
+/// The extension of a mod rule file. Files that are neither rules nor figures, such as a README, are not read.
 pub const MOD_FILE_EXTENSION: &str = "bsl";
 
 /// One mod file: its name in the folder and its exact bytes.
@@ -35,11 +36,12 @@ impl ModRuleFile {
     }
 }
 
-/// The mod files of one capture, in byte order of their names. Empty when the folder is absent
-/// or holds no rule file.
+/// The mod files of one capture, the rules and the figures each in byte order of their names. Empty when the
+/// folder is absent or holds neither.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ModRules {
     files: Vec<ModRuleFile>,
+    figures: Vec<ModFigures>,
 }
 
 /// Why a mod file or folder cannot be read.
@@ -57,8 +59,8 @@ pub enum ModFolderError {
     Duplicate { name: String },
     /// A file is not UTF-8.
     Encoding { name: String },
-    /// A file does not read as BSL rules on its own: a parse error, no rule, a duplicate rule id
-    /// or an intrinsic declaration. Mods add rules only.
+    /// A file of rules does not read as BSL rules on its own (a parse error, no rule, a duplicate rule id
+    /// or an intrinsic declaration), or a file of figures changes what a mod may not, or by a wrong figure.
     Content { name: String, detail: String },
 }
 
@@ -76,7 +78,7 @@ impl std::fmt::Display for ModFolderError {
             ),
             Self::TooMany => write!(
                 f,
-                "the mods folder holds more than {MAX_MOD_FILES} rule files"
+                "the mods folder holds more than {MAX_MOD_FILES} files of rules and figures"
             ),
             Self::Duplicate { name } => write!(f, "mod file {name} is given twice"),
             Self::Encoding { name } => write!(f, "mod file {name} is not UTF-8"),
@@ -88,18 +90,21 @@ impl std::fmt::Display for ModFolderError {
 impl std::error::Error for ModFolderError {}
 
 impl ModRules {
-    /// No mod: the shipped rules alone.
+    /// No mod: the shipped rules and figures alone.
     #[must_use]
     pub const fn none() -> Self {
-        Self { files: Vec::new() }
+        Self {
+            files: Vec::new(),
+            figures: Vec::new(),
+        }
     }
 
-    /// The mod files of a folder: every file named `*.bsl` directly in it, in byte order of their
+    /// The mod files of a folder: every file named `*.bsl` or `*.toml` directly in it, in byte order of their
     /// names. A folder that does not exist holds no mod.
     ///
     /// # Errors
     /// Refuses an unreadable folder or file, a file name that is not UTF-8, a file over the size
-    /// bound, too many files, and a file that does not read as BSL rules on its own.
+    /// bound, too many files, and a file that does not read as BSL rules or as figures on its own.
     pub fn read_folder(folder: &Path) -> Result<Self, ModFolderError> {
         let folder_name = || folder.display().to_string();
         let entries = match fs::read_dir(folder) {
@@ -117,8 +122,8 @@ impl ModRules {
                 name: folder_name(),
             })?;
             let path = entry.path();
-            if path.extension().and_then(|extension| extension.to_str()) != Some(MOD_FILE_EXTENSION)
-            {
+            let extension = path.extension().and_then(|extension| extension.to_str());
+            if !matches!(extension, Some(MOD_FILE_EXTENSION | MOD_FIGURES_EXTENSION)) {
                 continue;
             }
             let name = entry
@@ -153,6 +158,7 @@ impl ModRules {
             return Err(ModFolderError::TooMany);
         }
         let mut admitted = Vec::with_capacity(files.len());
+        let mut figures = Vec::new();
         for (name, bytes) in files {
             if name.is_empty() || name.chars().any(char::is_control) {
                 return Err(ModFolderError::Name { name });
@@ -163,6 +169,11 @@ impl ModRules {
             let Ok(text) = String::from_utf8(bytes) else {
                 return Err(ModFolderError::Encoding { name });
             };
+            let extension = Path::new(&name).extension();
+            if extension.is_some_and(|extension| extension == MOD_FIGURES_EXTENSION) {
+                figures.push(ModFigures::read(name, &text)?);
+                continue;
+            }
             match rule_pipeline::split_content(&text) {
                 Ok((intrinsics, rules)) if intrinsics.is_empty() && !rules.is_empty() => {}
                 Ok((intrinsics, _)) if !intrinsics.is_empty() => {
@@ -195,16 +206,36 @@ impl ModRules {
                 name: pair[0].name.clone(),
             });
         }
-        Ok(Self { files: admitted })
+        figures.sort_by(|left, right| left.name().as_bytes().cmp(right.name().as_bytes()));
+        mod_figures::refuse_shared_rows(&figures)?;
+        Ok(Self {
+            files: admitted,
+            figures,
+        })
     }
 
     /// Whether no mod file was read.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.files.is_empty()
+        self.files.is_empty() && self.figures.is_empty()
     }
 
-    /// The mod files in capture order.
+    /// The files of figures in capture order.
+    #[must_use]
+    pub fn figures(&self) -> &[ModFigures] {
+        &self.figures
+    }
+
+    /// The game's defines with every file of figures after them, each a row of `[[mod_figures]]` that names its
+    /// file.
+    ///
+    /// # Errors
+    /// `Content` for a file that does not write back as TOML.
+    pub fn compose_figures(&self, defines: &[u8]) -> Result<Vec<u8>, ModFolderError> {
+        mod_figures::compose(&self.figures, defines)
+    }
+
+    /// The mod files of rules in capture order.
     #[must_use]
     pub fn files(&self) -> &[ModRuleFile] {
         &self.files

@@ -328,7 +328,7 @@ fn lenders(
     }
     let mut rows = BTreeMap::new();
     for hyperedge in mortgages {
-        let (lender, landlords) = anchored(graph, hyperedge, "COMPANY", LANDLORD)?;
+        let (lender, landlords) = anchored(graph, hyperedge, "ORGANIZATION", LANDLORD)?;
         let company = *companies
             .get(&node_name(context, lender)?)
             .ok_or(HomesError::Missing("a lender's company"))?;

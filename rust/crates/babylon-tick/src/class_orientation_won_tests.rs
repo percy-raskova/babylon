@@ -652,6 +652,19 @@ fn a_trade_union_win_makes_a_member_cost_the_movement_more() {
 }
 
 #[test]
+fn a_fund_that_could_keep_all_five_reaches_only_members() {
+    // Each of the five stands to lose 20. Only the roster changes between the two runs.
+    for members in [2, 5] {
+        let mut movement = movement(100, vec![]);
+        movement
+            .members
+            .insert(principal("home-elsewhere"), members);
+        let [_, elsewhere] = led(&movement, &mut ClassHoursRegister::default());
+        assert_eq!(elsewhere.holding.revolutionary, members);
+    }
+}
+
+#[test]
 fn every_membership_carries_its_own_people_by_how_they_lean() {
     let mut movement = movement(70, vec![]);
     movement.members.insert(principal("home-elsewhere"), 5);

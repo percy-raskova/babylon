@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 import sqlite3
+import tomllib
 from pathlib import Path
 from typing import Any
 
@@ -21,8 +22,8 @@ import yaml
 
 COHORTS = ("26099/332", "26125/311", "26161/311", "26163/331", "26163/3363")
 FREIGHT_SERIES = "detroit_canada_truck_import_hs72"
-PYARROW_VERSION = "25.0.0"
-DEFAULT_FIXTURES = Path(__file__).resolve().parents[2] / "tests/fixtures/historical/michigan"
+ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_FIXTURES = ROOT / "tests/fixtures/historical/michigan"
 EMPLOYMENT_SQL = """SELECT c.fips AS county_fips, i.naics_code, o.own_code,
  t.year, t.quarter, s.source_code, f.employment_begin, f.employment_end,
  f.employment_stable, f.hires_all, f.hires_new, f.separations,
@@ -266,9 +267,22 @@ def _database_fingerprint(database: Path, before: os.stat_result) -> dict[str, A
     return {"sqlite_source_sha256": digest, "sqlite_source_bytes": after.st_size}
 
 
+def _checked_writer_version() -> str:
+    """Pin fresh Parquet bytes to the lock without relabeling older artifacts."""
+    with (ROOT / "uv.lock").open("rb") as stream:
+        packages = tomllib.load(stream)["package"]
+    versions: list[str] = [p["version"] for p in packages if p["name"] == "pyarrow"]
+    if len(versions) != 1:
+        raise ValueError("expected exactly one pyarrow version in uv.lock")
+    if pa.__version__ != versions[0]:
+        raise ValueError(
+            f"reproducible extracts require pyarrow {versions[0]} from uv.lock, found {pa.__version__}"
+        )
+    return versions[0]
+
+
 def extract(database: Path, sources: Path, destination: Path) -> dict[str, Any]:
-    if pa.__version__ != PYARROW_VERSION:
-        raise ValueError(f"reproducible extracts require pyarrow {PYARROW_VERSION}")
+    writer_version = _checked_writer_version()
     database = database.resolve(strict=True)
     before = database.stat()
     if _wal_contains_pages(database):
@@ -289,7 +303,7 @@ def extract(database: Path, sources: Path, destination: Path) -> dict[str, Any]:
     destination.mkdir(parents=True, exist_ok=True)
     manifest: dict[str, Any] = {
         "schema": "babylon.historical-observations.v1",
-        "pyarrow_version": PYARROW_VERSION,
+        "pyarrow_version": writer_version,
         "sqlite_source": database.name,
         **fingerprint,
         "database_access": "read-only transaction",

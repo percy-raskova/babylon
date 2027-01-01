@@ -275,6 +275,13 @@ cleanup_checked() {
 }
 
 wait_for_runtime() {
+  local census="$REPO_ROOT/rust/crates/babylon-persistence/src/fixtures/fresh_schema_census.txt"
+  local server postgis vector
+  server="$(sed -n 's/^# provenance|postgres_server_version_num|//p' "$census")"
+  postgis="$(sed -n 's/^# provenance|postgis_version|//p' "$census")"
+  vector="$(sed -n 's/^# provenance|pgvector_version|//p' "$census")"
+  [[ "$server" =~ ^17[0-9]{4}$ && "$postgis" =~ ^3[.][0-9]+[.][0-9]+$ &&
+     "$vector" =~ ^[0-9]+[.][0-9]+[.][0-9]+$ ]] || die "invalid PostgreSQL census versions"
   local deadline=$((SECONDS + 90))
   local host_probe
   local remaining
@@ -286,9 +293,9 @@ wait_for_runtime() {
     if [ "$(timeout --signal=TERM --kill-after=1s "${remaining}s" \
       docker exec "$CONTAINER" psql -qAt -U test -d template1 -c \
         "SELECT pg_catalog.current_setting('babylon.disposable_runtime', true) = '$CANARY' \
-           AND pg_catalog.current_setting('server_version_num')::pg_catalog.int4 / 10000 = 17 \
-           AND (SELECT extversion = '3.5.7' FROM pg_catalog.pg_extension WHERE extname = 'postgis') \
-           AND (SELECT extversion = '0.8.5' FROM pg_catalog.pg_extension WHERE extname = 'vector')" \
+           AND pg_catalog.current_setting('server_version_num') = '$server' \
+           AND (SELECT extversion = '$postgis' FROM pg_catalog.pg_extension WHERE extname = 'postgis') \
+           AND (SELECT extversion = '$vector' FROM pg_catalog.pg_extension WHERE extname = 'vector')" \
         2>/dev/null || true)" = "t" ]; then
       host_probe="$(timeout --signal=TERM --kill-after=1s 1s \
         env -u PGHOSTADDR -u PGOPTIONS -u PGSERVICE -u PGSERVICEFILE \
@@ -331,7 +338,7 @@ runtime_observation() {
       PGPASSWORD=test PGCONNECT_TIMEOUT=2 PGSSLMODE=disable \
     psql -X -w -qAt -h 127.0.0.1 -p "$PORT" -U test -d "$1" \
       -v ON_ERROR_STOP=1 -c "SELECT \
-        (SELECT (pg_catalog.count(*) = 1 AND pg_catalog.bool_and(singleton AND pg_catalog.octet_length(schema_sha256) = 32))::pg_catalog.text FROM babylon_meta.current_schema) \
+        (SELECT (pg_catalog.count(*) = 1 AND pg_catalog.bool_and(singleton AND pg_catalog.octet_length(schema_sha256) = 32 AND pg_catalog.octet_length(raw_attributes_sha256) = 32))::pg_catalog.text FROM babylon_meta.current_schema) \
         || '|' || (SELECT pg_catalog.count(*)::pg_catalog.text FROM babylon_meta.campaign) \
         || '|' || (pg_catalog.to_regclass('public.hex_spatial_map') IS NULL)::pg_catalog.text \
         || '|' || (pg_catalog.to_regclass('babylon_state.campaign_foundation') IS NOT NULL)::pg_catalog.text"

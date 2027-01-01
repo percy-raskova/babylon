@@ -11,7 +11,7 @@ For retained Pydantic data tools, `model_copy(update=...)` skips validation.
 
 ## Postgres Data Volumes Are Lineage-Bound
 
-The container default is `babylon-pg-alpine-c-utf8-v1`. Fresh clusters use
+The container default is `babylon-pg-alpine-c-utf8-v2`. Fresh clusters use
 Postgres 17's built-in `C.UTF-8` locale provider and receive an exact lineage
 marker only after initialization and every init script complete successfully.
 Startup accepts an empty data directory or that exact marked lineage. It rejects
@@ -23,37 +23,49 @@ reuse across incompatible image/libc lineages; it is not a security boundary.
 The injected check is deliberately fail-before-chown. No wrapper or fallback is
 allowed to run around the digest-pinned upstream entrypoint.
 
-The retired Debian-lineage `babylon-pg-data` volume remains deliberately outside
-the Compose file. Keep it unchanged and never attach it to the Alpine image.
+Keep both retired volumes outside Compose. Preserve the Debian volume
+`babylon-pg-data` and the PostGIS 3.5 volume `babylon-pg-alpine-c-utf8-v1`.
+Keep them unchanged and never attach either to the current image.
 `mise run db:nuke` removes only the current Compose volume. It does not remove
-the retired volume or a bind-mounted `BABYLON_PG_DATA` directory.
+either retired volume or a bind-mounted `BABYLON_PG_DATA` directory.
 
 The repository does not automate physical-volume migration. If an old volume
 contains valuable data, keep it unchanged. Plan an offline logical dump/restore
-with the original Debian-lineage image (`pg_dump`/`pg_restore` or `pg_dumpall`).
-Restore into a fresh current-lineage cluster. Check the restored database before
-you retire the old volume. `REINDEX`, collation metadata refresh, and in-place
-extension updates do not make cross-libc physical reuse a supported migration
-path.
+with the original image for that volume (`pg_dump`/`pg_restore` or `pg_dumpall`).
+Use this process to recover data. A logical restore assigns new column
+versions. A copy can match every row and still fail the runtime check on
+reopen. To preserve the original catalog, use a physical backup with the
+same image lineage. Keep the original until you check recovery. `REINDEX`,
+collation metadata refresh and extension updates cannot make physical reuse
+safe across different C libraries.
 
-The current census v2 fixtures record observations from the digest-pinned
-PostGIS image on Alpine 3.24.1 with PostgreSQL 17.11, PostGIS 3.5.7, H3 and
-H3/PostGIS 4.5.0, pgvector 0.8.5, and the built-in `C.UTF-8` locale. The image
-contract pins the base and source archive checksums plus final runtime package
-revisions; builder packages remain repository-resolved, so the contract makes
-no byte-reproducibility claim. The exact lineage marker is
-`babylon-postgres-lineage-v1|postgres=17|locale-provider=builtin|locale=C.UTF-8|encoding=UTF8|postgis=3.5.7|h3=4.5.0|h3_postgis=4.5.0|vector=0.8.5`.
-The v1 census files remain immutable archives, while v2 is the sole current
-adoption and fresh-schema path.
+The image uses Alpine 3.24.4, Postgres 17.12 and PostGIS 3.7.0. It includes
+H3 and H3/PostGIS 4.5.0, `pgvector` 0.8.5 and the built-in `C.UTF-8` locale.
+The image contract pins the base and source archive checksums. The build takes all
+published Alpine fixes. Rebuilds can differ in their package revisions.
+The exact lineage marker is
+`babylon-postgres-lineage-v1|postgres=17|locale-provider=builtin|locale=C.UTF-8|encoding=UTF8|postgis=3.7.0|h3=4.5.0|h3_postgis=4.5.0|vector=0.8.5`.
 
-One legacy row changed solely because locale collation reversed the first two
-members of the otherwise identical `conservation_audit_log` partition-constraint
-array. The archived libc `en_US.utf8` payload orders the hex-hash-length check
-before the scale check and hashes to
-`30ef0e3b7795606b15a35a2f91bcc40dc60be80f0a000d362bc17c5737ff00e2`.
-The built-in `C.UTF-8` payload orders the scale check first and hashes to
-`5eff9766641285da9cf078e6633f603a3492f2735b6e5dd6f1c9b1fd07b84b50`.
-The checked-in canonical JSON receipts hash to those two fixture digests. The
-bounded Rust contract parses both complete payloads, swaps the first two
-partition-constraint values, and proves the entire remaining JSON equal. The
-DDL is unchanged, and every v2 header records the exact census SQL digest.
+Postgres 17.12 stores a WAL position in each column's `pg_attver` option.
+[The Postgres notes on column versions](https://github.com/postgres/postgres/blob/REL_17_12/src/backend/catalog/README.attver.md)
+explain why two installs of the same schema have different values. The live
+census requires one positive version per column, checks the WAL upper bound
+and rejects decreasing versions within a row type. Across installs, the
+digest compares relative version ranks and every user option. Columns
+created together must still have the same rank. This includes columns of
+named composite types.
+
+The installer records a SHA-256 of the full raw options in
+`babylon_meta.current_schema.raw_attributes_sha256` in the same transaction
+as the schema identity. On every reopen, even after a lost acknowledgment,
+the runtime checks that digest before it writes. It rejects any mismatch
+and never replaces the original digest. Only the inspection tool can
+read an older schema with a known identity and matching catalog.
+
+After changing the base image, measure both fresh databases (with and
+without `babylon_intel`) and the owner, reader, observer and combined grant
+layouts on independent installs. Compare every logical row. Check that
+local fingerprints distinguish installations and that a user option
+such as `n_distinct` still causes rejection. Record the current catalog
+sources and image provenance in the fixtures. The game schema marker
+changes only when the schema sources change.

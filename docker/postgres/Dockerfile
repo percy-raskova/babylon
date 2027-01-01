@@ -2,7 +2,7 @@
 
 # Isolated test/runtime Postgres for Babylon (spec-087 FR-002).
 #
-# Base: supported postgis/postgis 17-3.5 Alpine lineage for both stages. Using
+# Base: supported postgis/postgis 17-3.7 Alpine lineage for both stages. Using
 # one digest keeps the compiled extensions on the final image's PostgreSQL,
 # musl, and PostGIS ABI. Native source installations and CI use this same
 # PostgreSQL 17 runtime through Docker Compose.
@@ -19,10 +19,8 @@
 # interface. Changing a declared input is a reviewed change: record it and
 # re-run the PostgreSQL integration gates and blocking image scan.
 #
-# Pinned 2026-08-30: tag 17-3.5-alpine, OCI index digest
-# sha256:08f4b1e1f4a571008c60272ceb9e0d1f9f8f643792d006b74a35b1bec44c2218
-# (linux/amd64 manifest sha256:35d90a44f150ef26c1c734e86e3f888753ca7fd6e1321d85e73f66a7dbffb531,
-# Alpine Linux v3.24.1).
+# The two stages must share the same reviewed OCI index. The fresh schema
+# census records which image provided the admitted catalog.
 FROM postgis/postgis:17-3.7-alpine@sha256:5e7de529a138ed368638dc22552de7e7de948789dee397ddf54587f64e4dedf0 AS extension-builder
 
 # Official release tags resolve to h3-pg ed9a09c834787abb5952318bccef1c4fee119f1d,
@@ -96,7 +94,7 @@ RUN --mount=type=bind,source=patch-entrypoint.awk,target=/tmp/patch-entrypoint.a
     mv "$patched_entrypoint" "$entrypoint"; \
     expected_gosu='exec gosu postgres "$BASH_SOURCE" "$@"'; \
     expected_su_exec='exec su-exec postgres "$BASH_SOURCE" "$@"'; \
-    expected_lineage='babylon-postgres-lineage-v1|postgres=17|locale-provider=builtin|locale=C.UTF-8|encoding=UTF8|postgis=3.5.7|h3=4.5.0|h3_postgis=4.5.0|vector=0.8.5'; \
+    expected_lineage='babylon-postgres-lineage-v1|postgres=17|locale-provider=builtin|locale=C.UTF-8|encoding=UTF8|postgis=3.7.0|h3=4.5.0|h3_postgis=4.5.0|vector=0.8.5'; \
     ! grep -Fq "$expected_gosu" "$entrypoint"; \
     test "$(awk -v expected="$expected_su_exec" \
         '{ line=$0; sub(/^[[:space:]]*/, "", line); if (line == expected) count++ } \
@@ -110,8 +108,8 @@ RUN --mount=type=bind,source=patch-entrypoint.awk,target=/tmp/patch-entrypoint.a
     ! command -v gosu; \
     su-exec nobody true; \
     grep -Eqx '3\.24\.[0-9]+' /etc/alpine-release; \
-    test "$(postgres --version)" = 'postgres (PostgreSQL) 17.11'; \
-    grep -Fx "default_version = '3.5.7'" \
+    test "$(postgres --version)" = 'postgres (PostgreSQL) 17.12'; \
+    grep -Fx "default_version = '3.7.0'" \
         /usr/local/share/postgresql/extension/postgis.control; \
     grep -Fx "default_version = '4.5.0'" \
         /usr/local/share/postgresql/extension/h3.control; \

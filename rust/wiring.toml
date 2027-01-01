@@ -1328,6 +1328,14 @@ consumer = "rust/crates/babylon-persistence/src/runtime_session/backend.rs::ModR
 effect = "A new national game adds the rules of every .bsl file in the player's mods folder, and the save keeps them."
 
 [[subsystem]]
+id = "feature/local-narration"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-client/src/dispatch/report.rs::refresh"
+consumer = "rust/crates/babylon-client/src/organizer/ui.rs::paint_text"
+effect = "The optional local-narration client feature writes brief headlines and accounts from visible organizer receipts. The organization wiki cites matching Archive grants. Reports remain available without a model."
+
+[[subsystem]]
 id = "feature/decision-model"
 kind = "feature"
 status = "live"

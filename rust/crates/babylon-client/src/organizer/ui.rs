@@ -5,6 +5,7 @@ use super::navigation::OrganizerFocus;
 use super::{board, workspace, workspace_copy as copy, OurCounty};
 use crate::class_graph::read;
 use crate::class_graph::read::ClassGraphReading;
+use crate::dispatch::Dispatch;
 use crate::selection::{Selection, Thing};
 use crate::visit_history::position::NavigationFocus;
 use crate::visit_history::position::ReadingRegion;
@@ -2217,6 +2218,7 @@ fn paint(
     scope: Scope,
     focus: Res<InputFocus>,
     classes: Option<Res<ClassGraphReading>>,
+    dispatch: Option<Res<Dispatch>>,
     mut paint: Paint,
 ) {
     let primary = scope.view.workspace() == Some(Workspace::Organizer)
@@ -2228,8 +2230,15 @@ fn paint(
         || scope.view.is_changed()
         || focus.is_changed()
         || classes.as_ref().is_some_and(Res::is_changed)
+        || dispatch.as_ref().is_some_and(Res::is_changed)
     {
-        paint_text(&scope, &focus, classes.as_deref(), &mut paint);
+        paint_text(
+            &scope,
+            &focus,
+            classes.as_deref(),
+            dispatch.as_deref(),
+            &mut paint,
+        );
     }
     paint_buttons(&scope, &mut paint.buttons);
 }
@@ -2332,17 +2341,25 @@ fn paint_text(
     scope: &Scope,
     focus: &InputFocus,
     classes: Option<&ClassGraphReading>,
+    dispatch: Option<&Dispatch>,
     paint: &mut Paint,
 ) {
     let historical = scope.session.viewed_tick != scope.session.durable_tick;
     let complete = scope.session.phase == SessionPhase::Complete;
-    let (inspector_title, inspector_body) = presentation::inspector_text(
+    let (inspector_title, mut inspector_body) = presentation::inspector_text(
         &scope.client,
         scope.position.inspector(),
         &scope.session,
         (scope.position.perspective(), scope.position.god_mode()),
         classes,
     );
+    if scope.position.inspector() == OrganizerInspector::Receipts {
+        if let Some(brief) =
+            dispatch.and_then(|report| report.for_inspector(&scope.session, &scope.client))
+        {
+            inspector_body.insert_str(0, &brief);
+        }
+    }
     let note_focused = focus
         .get()
         .is_some_and(|entity| paint.notes.contains(entity));

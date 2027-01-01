@@ -33,9 +33,9 @@ Director (ADR401). `mise run check:pins` enforces the rules below in `mise run c
 | Build runner's packages | Ubuntu | Nothing, by design | Deletes old ones | Each run |
 | Debian 13 test image | Docker Hub | Digest | Can be deleted | Monthly list |
 | Reference data | This repository's releases | SHA-256 | No, it is ours | By hand |
-| **Player:** the game and its database | This repository's releases | SHA-256 | No, it is ours | Each release |
+| **Player:** the game, database and optional wizard | This repository's releases | SHA-256 | Babylon controls publication | Each release |
 | **Player:** Docker and desktop libraries | Debian or Ubuntu | `Depends`, by name | Keeps them for the release's life | The player's `apt` |
-| **Player:** City PD's model and its program | Hugging Face, GitHub | Address of one revision, SHA-256 | Yes, so the `model-copies` release here keeps both (ADR402) | Never by itself (ADR391) |
+| **Player:** City PD, local narration and their shared server | Hugging Face, GitHub | Revision and SHA-256 | Yes. See `model-copies` (ADR402). | Explicit pin change only |
 
 ## How an update arrives
 
@@ -44,7 +44,7 @@ patch update that is up to date with `dev`. It refuses while a code-scanning ale
 cannot bring a branch up to date. An agent does the rest.
 
 Every night at 07:00 UTC `nightly-release-run.yml` starts the whole release run on `dev`: it builds
-and scans the database, installs the package on a clean Debian 13, fetches the model, plays a new
+and scans the database, installs the package on Debian 13, downloads the City PD model, plays a new
 game and removes it. A red night opens or updates a pinned `nightly-red` issue. The tested package is
 the run's `native-linux-x86_64` artifact.
 
@@ -81,6 +81,21 @@ Dependabot cannot see these. Do them in one pull request, or say in it why one w
   `git grep -E '17\.11|170011'` finds.
 - **The Debian 13 test image:** `DEBIAN_IMAGE` in `main.yml` and `debian-package.yml`.
 
-City PD's model is not on the list. The game's odds were measured with that one file, so a new one is
-a change to the game. When a pin does change, `model-copies.yml` adds the new file to our copy. Never
-delete that release or an old file in it: installed games ask for them.
+`tools/decision_model.py` pins the City PD weights. A change to those
+weights changes the game and requires a new measurement of the odds (ADR391).
+`tools/release/narrator_model.py` pins the narrator weights. It uses the
+same server pin as City PD. Update the names and sources in
+`tools/release/distribution/model-copies-NOTICE.md` with any new pin.
+Keep the LFM Open License v1.0 and the MIT license with the copies.
+
+The weekly `model-copies.yml` job checks all three files on `dev` (ADR402).
+It also runs when a pin changes on `dev`. Keep the release and its older
+copies for installed games. A pin alone does not prove that a copy exists.
+Check the published copy against the digest before you report it available.
+
+The release jobs build `babylon-setup-<version>.pyz` from the verified
+Debian package. The wizard embeds the package identity and digest.
+Promote the native archive, Debian package, wizard and their three
+checksums together. Keep model weights out of all three downloads.
+The ordinary smoke check needs no models. The Debian qualification
+requests City PD explicitly with `--decision-model`.

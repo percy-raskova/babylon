@@ -644,6 +644,50 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_story_waits_for_its_own_status_on_live_and_historical_pages() {
+        let (mut client, mut session) = ready();
+        session.set_perspective(Perspective::PlayerKnowledge);
+        for period in [3, 2, 3] {
+            session.inspect_tick(period);
+            assert!(session.installed(&session.context()));
+            assert!(client.story_view(&session).is_none());
+            client.queue(&mut session, RequestKind::Status, None);
+            let RuntimeSessionRequest::OrganizerStatus { request_id, .. } =
+                client.outbox.take().expect("status queued")
+            else {
+                panic!("status request")
+            };
+            let (_, _, _, snapshot) = status_fixture();
+            assert_eq!(
+                client.status(request_id, snapshot, &mut session),
+                Ok(StatusDisposition::Installed)
+            );
+            assert_eq!(
+                client.story_view(&session).map(|view| view.actor_id),
+                Some(90)
+            );
+        }
+    }
+
+    #[test]
+    fn a_still_visible_body_does_not_authorize_a_story_after_a_view_switch() {
+        let (mut client, mut session, request, snapshot) = status_fixture();
+        let RuntimeSessionRequest::OrganizerStatus { request_id, .. } = request else {
+            panic!("status request")
+        };
+        assert_eq!(
+            client.status(request_id, snapshot, &mut session),
+            Ok(StatusDisposition::Installed)
+        );
+        assert!(client.story_view(&session).is_none());
+        session.begin_advance().expect("the turn begins");
+        session.set_perspective(Perspective::PlayerKnowledge);
+        assert!(session.installed(&session.context()));
+        assert!(client.body_for(&session).is_some());
+        assert!(client.story_view(&session).is_none());
+    }
+
+    #[test]
     fn organizer_body_scope_refuses_stale_and_foreign() {
         let (mut client, mut session, request, snapshot) = status_fixture();
         session.inspect_tick(2);

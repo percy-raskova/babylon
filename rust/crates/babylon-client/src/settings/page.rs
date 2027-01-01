@@ -6,6 +6,8 @@
 //! row; Enter, Space and a click step it forward. The shell's hotkeys keep working: they change
 //! the same resources, and the file follows whichever way a setting changed.
 
+#[cfg(feature = "local-narration")]
+use crate::dispatch::{self, Dispatch};
 use bevy::ecs::system::SystemParam;
 use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::input::ButtonState;
@@ -13,6 +15,8 @@ use bevy::input_focus::InputFocus;
 use bevy::picking::hover::Hovered;
 use bevy::picking::pointer::PointerButton;
 use bevy::prelude::*;
+#[cfg(feature = "local-narration")]
+use bevy::tasks::{self, IoTaskPool, Task};
 
 use babylon_interface::kit::setting_row;
 use babylon_interface::theme::{text, ColorToken, InterfaceFonts, Theme, TypeStyle};
@@ -147,9 +151,13 @@ pub(crate) struct SettingControl(pub(crate) SettingKey);
 #[derive(Component, Clone, Copy, Debug)]
 pub(crate) struct SettingValueOf(pub(crate) SettingKey);
 
-/// The decision-model lane's status line.
+/// Separate facts about the two independent optional models.
 #[derive(Component, Clone, Copy, Debug)]
-pub(crate) struct LaneStatusLine;
+pub(crate) enum LaneStatusLine {
+    City,
+    #[cfg(feature = "local-narration")]
+    Narrator,
+}
 
 /// The one line about the settings file: a file not used, or a write that failed.
 #[derive(Component, Clone, Copy, Debug)]
@@ -159,8 +167,24 @@ pub(crate) struct SettingsNotice;
 #[derive(Resource, Debug, Default)]
 pub(crate) struct LanePoll {
     reading: LaneReading,
+    #[cfg(feature = "local-narration")]
+    narrator: String,
     read_at: Option<f64>,
     showing: bool,
+}
+
+impl LanePoll {
+    pub(super) fn for_launch(city_pd_allowed: bool) -> Self {
+        let reading = if city_pd_allowed {
+            LaneReading::Unread
+        } else {
+            LaneReading::Disabled
+        };
+        Self {
+            reading,
+            ..Self::default()
+        }
+    }
 }
 
 /// The list the menu's settings column holds. The page fills it once the kit is ready.
@@ -205,12 +229,17 @@ fn spawn_page(commands: &mut Commands, theme: Theme, fonts: &InterfaceFonts, slo
             spawn_row(commands, theme, fonts, slot, *key);
         }
         if keys.contains(&SettingKey::DecisionModel) {
-            commands.spawn((
-                text::text(&theme, fonts, TypeStyle::Caption, ColorToken::InkMuted, ""),
-                LaneStatusLine,
-                surface,
-                ChildOf(slot),
-            ));
+            let mut status_line = |line: LaneStatusLine| {
+                commands.spawn((
+                    text::text(&theme, fonts, TypeStyle::Caption, ColorToken::InkMuted, ""),
+                    line,
+                    surface,
+                    ChildOf(slot),
+                ));
+            };
+            status_line(LaneStatusLine::City);
+            #[cfg(feature = "local-narration")]
+            status_line(LaneStatusLine::Narrator);
         }
     }
     spawn_row(commands, theme, fonts, slot, SettingKey::RestoreDefaults);
@@ -537,12 +566,21 @@ pub(super) fn poll_lane_status(
     position: Navigation,
     store: Res<SettingsStore>,
     mut poll: ResMut<LanePoll>,
+    #[cfg(feature = "local-narration")] report: Option<Res<Dispatch>>,
+    #[cfg(feature = "local-narration")] mut pending: Local<Option<Task<String>>>,
 ) {
     if !observer_ui::settings_page_shows(position.snapshot()) {
         if poll.showing {
             poll.showing = false;
         }
         return;
+    }
+    #[cfg(feature = "local-narration")]
+    if let Some(task) = pending.as_mut() {
+        if let Some(status) = tasks::block_on(tasks::futures_lite::future::poll_once(task)) {
+            poll.narrator = status;
+            *pending = None;
+        }
     }
     let now = time.elapsed_secs_f64();
     if poll.showing
@@ -552,9 +590,18 @@ pub(super) fn poll_lane_status(
     {
         return;
     }
-    poll.reading = store
-        .lane_status_path()
-        .map_or(LaneReading::Missing, lane_status::read);
+    if !matches!(poll.reading, LaneReading::Disabled) {
+        poll.reading = store
+            .lane_status_path()
+            .map_or(LaneReading::Missing, lane_status::read);
+    }
+    #[cfg(feature = "local-narration")]
+    if let Some(status) = dispatch::narration_status(report.as_deref()) {
+        *pending = None;
+        poll.narrator = status;
+    } else if pending.is_none() {
+        *pending = Some(IoTaskPool::get().spawn(async { crate::local_narrator::progress() }));
+    }
     poll.read_at = Some(now);
     poll.showing = true;
 }
@@ -572,7 +619,7 @@ pub(super) struct PageSources<'w> {
 
 type ValueTexts<'w, 's> = Query<'w, 's, (&'static SettingValueOf, &'static mut Text)>;
 type StatusTexts<'w, 's> =
-    Query<'w, 's, &'static mut Text, (With<LaneStatusLine>, Without<SettingValueOf>)>;
+    Query<'w, 's, (&'static LaneStatusLine, &'static mut Text), Without<SettingValueOf>>;
 type NoticeTexts<'w, 's> = Query<
     'w,
     's,
@@ -609,8 +656,13 @@ pub(super) fn paint(
         text.set_if_neq(Text::new(value_text(key.0, &facts)));
     }
     let status = lane_status::status_line(settings.decision_model, &sources.poll.reading);
-    for mut text in &mut statuses {
-        text.set_if_neq(Text::new(status.clone()));
+    for (line, mut text) in &mut statuses {
+        let reading = match line {
+            LaneStatusLine::City => &status,
+            #[cfg(feature = "local-narration")]
+            LaneStatusLine::Narrator => &sources.poll.narrator,
+        };
+        text.set_if_neq(Text::new(reading.clone()));
     }
     let notice = sources.store.notice();
     for (mut text, mut node) in &mut notices {

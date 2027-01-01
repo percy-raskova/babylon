@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Find what Babylon's own copy of City PD's model lacks, and lay it out for upload (ADR402).
+"""Prepare missing copies of the two optional models and their shared server (ADR402).
 
 The game takes a file from the copy only when its publisher no longer has the pinned one. This fetches
 each file from the copy as a player's computer would, and holds it to its digest. A file that is missing
@@ -25,6 +25,7 @@ from tools.decision_model import (  # noqa: E402
     Download,
     PinnedFileGoneError,
 )
+from tools.release import narrator_model  # noqa: E402
 
 NOTICE: Final = ROOT / "tools/release/distribution/model-copies-NOTICE.md"
 PAPERS: Final[tuple[Path, ...]] = (
@@ -32,7 +33,11 @@ PAPERS: Final[tuple[Path, ...]] = (
     ROOT / "assets/licenses/llama.cpp-MIT.txt",
     NOTICE,
 )
-FILES: Final[tuple[Download, ...]] = (decision_model.WEIGHTS, decision_model.SERVER)
+FILES: Final[tuple[Download, ...]] = (
+    decision_model.WEIGHTS,
+    narrator_model.WEIGHTS,
+    decision_model.SERVER,
+)
 
 
 def lay_out_missing(folder: Path) -> list[Download]:

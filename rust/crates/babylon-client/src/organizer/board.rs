@@ -29,6 +29,7 @@ use bevy::prelude::*;
 use widgets::Stand;
 use workspace::ChoiceAvailability;
 
+use crate::dispatch::Dispatch;
 use crate::observer_theme::{PRINT, PRINT_RED as RUST};
 
 #[derive(Component)]
@@ -966,7 +967,7 @@ fn paint_history_links(
 }
 
 fn paint_bulletin(
-    scope: Scope,
+    (scope, report): (Scope, Option<Res<Dispatch>>),
     mut commands: Commands,
     mut cached: Local<Option<Bulletin>>,
     links: Query<Entity, With<BulletinLinks>>,
@@ -975,11 +976,14 @@ fn paint_bulletin(
     mut text: Query<(&mut Text, Option<&PeriodTitle>, Option<&TextPart>)>,
 ) {
     if scope.view.scene(scope.session.organizer_enabled) != Workspace::Organizer
-        || !(scope.client.is_changed() || scope.session.is_changed() || scope.view.is_changed())
+        || !(scope.client.is_changed()
+            || scope.session.is_changed()
+            || scope.view.is_changed()
+            || report.as_ref().is_some_and(DetectChanges::is_changed))
     {
         return;
     }
-    let next = copy::bulletin(&scope);
+    let next = copy::bulletin(&scope, report.as_deref());
     if cached.as_ref() == Some(&next) {
         return;
     }

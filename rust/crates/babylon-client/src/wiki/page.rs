@@ -35,7 +35,9 @@ use babylon_persistence::archive_revision::{
 };
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::observer_reader::{ObserverEconomySnapshot, ObserverVisibility};
-use babylon_persistence::{ArchivePageRef, ArchiveSubjectKind, SemanticArchiveReader};
+use babylon_persistence::{
+    ArchivePageRef, ArchiveSubjectKind, OrganizerStoppageEvidence, SemanticArchiveReader,
+};
 
 use bevy::ecs::system::SystemParam;
 use bevy::input_focus::tab_navigation::TabGroup;
@@ -45,6 +47,9 @@ use bevy::text::LineBreak;
 
 use crate::class_graph::read::ClassGraphReading;
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
+use crate::dispatch::{self, Dispatch};
+#[cfg(feature = "local-narration")]
+use crate::dispatch::{Reprint, Source};
 use crate::dossier;
 use crate::glance::named::{self, Names};
 use crate::navigation::{Navigation, NavigationSnapshot, Place, PopoverKind};
@@ -57,12 +62,13 @@ use crate::observer_ui::{ObserverFontRole, ObserverFrame, ObserverUiState};
 use crate::organizer::{wiki_facts, OrganizerClient, OurCounty};
 use crate::palette;
 use crate::production::ProductionCommand;
+use crate::turn_on_screen::TurnOnScreen;
 use crate::ui::dossier_card;
 use crate::ui::dossier_compose::{DossierSegment, DossierTone};
 use crate::wiki::card::{
     self, CardKindId, CardOutcome, CardRequest, CardSpec, ClassReading, OrganizerKnowledge,
 };
-use crate::wiki::cards::access;
+use crate::wiki::cards::{access, organization_report};
 use crate::wiki::names::Known;
 use crate::wiki::nav::{WikiNavigation, WikiPageRequested, WikiPageTarget};
 use crate::wiki::template::{self, PageBlock};
@@ -155,6 +161,19 @@ pub struct WikiPageRead {
     pub archive: Option<ArchiveDossierRead>,
     /// Every card for the page kind, in registry order, with its outcome.
     pub cards: Vec<(&'static CardSpec, CardOutcome)>,
+}
+
+impl WikiPageRead {
+    /// A completed drain can supersede a pending read, including one that was still
+    /// in flight when the progress message arrived. Never poll a late grant each frame.
+    fn archive_refresh_due(&self, verified: u64, retried_at: Option<u64>) -> bool {
+        verified >= self.request.tick
+            && retried_at != Some(verified)
+            && self.archive.as_ref().is_some_and(|archive| {
+                archive.processed_tick < verified
+                    && matches!(archive.state, ArchiveDossierState::Pending { .. })
+            })
+    }
 }
 
 /// Why one page read failed; database errors never become content absence.
@@ -358,7 +377,15 @@ fn composed_page(
         ..request.clone()
     };
     let cards = card::cards_for(bound.subject.kind())
-        .map(|spec| (spec, (spec.render)(&bound)))
+        .map(|spec| {
+            let outcome = match archive.as_ref() {
+                Some(read) if spec.kind == organization_report::KIND => {
+                    organization_report::from_page(&bound, read)
+                }
+                _ => (spec.render)(&bound),
+            };
+            (spec, outcome)
+        })
         .collect();
     WikiPageRead {
         request,
@@ -457,10 +484,16 @@ impl WikiReadIdentity<'_> {
     /// the same view.
     fn observation_still_open(&self, request: &CardRequest) -> bool {
         self.view_still_open(request)
-            && self
-                .session
-                .as_ref()
-                .is_some_and(|session| session.viewed_tick == request.tick)
+            && self.committed_snapshot().is_some_and(|snapshot| {
+                snapshot.resolve_tick == request.tick
+                    && crate::cli::identity_bytes(&snapshot.foundation_digest)
+                        == Some(request.foundation)
+                    && snapshot
+                        .tick_content_hash
+                        .as_deref()
+                        .and_then(crate::cli::identity_bytes)
+                        == request.tick_hash
+            })
     }
 
     /// The session still shows the campaign and the view the captured read
@@ -491,12 +524,22 @@ enum UnreadPage {
     BeingRead(Option<ObservationShown>),
 }
 
+/// A new authority or observation must retire the previous reader's displayed copy.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct ArticleReader {
+    actor: u64,
+    authority: [u8; 16],
+    generation: u64,
+}
+
 /// What the panel paints from.
 #[derive(Clone, Copy)]
 struct PaintedFrom<'a> {
     navigation: &'a WikiNavigation,
     fetch: &'a WikiFetchState,
     installed: &'a InstalledWikiPage,
+    dispatch: Option<&'a Dispatch>,
+    events: [&'a [OrganizerStoppageEvidence]; 2],
     unread: UnreadPage,
     /// What the names on the page may pick.
     known: Known<'a>,
@@ -510,16 +553,46 @@ const fn perspective_of(visibility: ObserverVisibility) -> Perspective {
     }
 }
 
-/// Drop the installed page when the session turns to another campaign or
-/// view, so a full-view page never stays on screen in the known-only view
-/// while the next read runs, or after it fails.
+/// Retire the whole page before fetching another observation. A loading or
+/// failed read must never expose a later turn's title, reports or links.
 fn drop_page_of_another_view(identity: WikiReadIdentity, mut installed: ResMut<InstalledWikiPage>) {
     let stale = installed
         .0
         .as_ref()
-        .is_some_and(|read| !identity.view_still_open(&read.request));
+        .is_some_and(|read| !identity.observation_still_open(&read.request));
     if stale {
         installed.0 = None;
+    }
+}
+
+/// Back and Forward retain subject identities. A name supplied by a link and
+/// a failed read both belong to the observation in which they were obtained.
+/// Check after controls, since Back can immediately reveal an installed page.
+fn retire_wiki_disclosures(
+    identity: WikiReadIdentity,
+    mut navigation: ResMut<WikiNavigation>,
+    mut fetch: ResMut<WikiFetchState>,
+    mut previous: Local<Option<TurnOnScreen>>,
+) {
+    let turn = identity
+        .session
+        .as_deref()
+        .zip(identity.frame.as_deref())
+        .and_then(|(session, frame)| TurnOnScreen::of(session, frame));
+    if navigation.current().is_some()
+        && ((previous.is_some() && *previous != turn)
+            || (turn.is_none() && navigation.is_changed()))
+    {
+        navigation.forget_labels();
+    }
+    *previous = turn;
+    if let WikiFetchState::Failed { request, .. } = &*fetch {
+        let current = navigation
+            .current()
+            .and_then(|page| identity.page_request(page));
+        if current.as_ref() != Some(request) {
+            *fetch = WikiFetchState::Idle;
+        }
     }
 }
 
@@ -533,6 +606,7 @@ fn drive_wiki_page(
     installed: Res<InstalledWikiPage>,
     observation: Option<Res<ObservationCache>>,
     position: Navigation,
+    mut retried_at: Local<Option<u64>>,
 ) {
     if !page_conditions_open(position.snapshot()) {
         return;
@@ -550,12 +624,16 @@ fn drive_wiki_page(
         } if *failed == request => return,
         WikiFetchState::Idle | WikiFetchState::Failed { .. } => {}
     }
-    if installed
-        .0
-        .as_ref()
-        .is_some_and(|read| read.request == request)
-    {
-        return;
+    if let Some(read) = installed.0.as_ref().filter(|read| read.request == request) {
+        let Some(session) = &identity.session else {
+            return;
+        };
+        if !read.archive_refresh_due(session.archive_verified_tick, *retried_at) {
+            return;
+        }
+        *retried_at = Some(session.archive_verified_tick);
+    } else {
+        *retried_at = None;
     }
     let read_request = request.clone();
     // The page starts from what the client already read of this period: reading the country again takes most of a
@@ -700,6 +778,7 @@ fn repaint_wiki_page(
     navigation: Res<WikiNavigation>,
     fetch: Res<WikiFetchState>,
     installed: Res<InstalledWikiPage>,
+    dispatch: Option<Res<Dispatch>>,
     ui: Option<Res<ObserverUiState>>,
     position: Navigation,
     zones: Query<(Entity, &WikiZone)>,
@@ -707,6 +786,8 @@ fn repaint_wiki_page(
     mut roots: Query<&mut Visibility, With<WikiPageRoot>>,
     mut bodies: Query<&mut ScrollPosition, With<WikiPageBody>>,
     mut shown: Local<Option<WikiPageTarget>>,
+    mut painted_reader: Local<Option<ArticleReader>>,
+    #[cfg(feature = "local-narration")] mut reprint: Local<Reprint>,
 ) {
     let visible = page_visible(&navigation, position.snapshot());
     let (Ok(mut root), Ok(mut scroll)) = (roots.single_mut(), bodies.single_mut()) else {
@@ -719,12 +800,33 @@ fn repaint_wiki_page(
     }
     let became_visible = *root != Visibility::Visible;
     root.set_if_neq(Visibility::Visible);
+    let reader = installed.0.as_ref().and_then(|page| {
+        if page.request.subject.kind() != ArchiveSubjectKind::Organization
+            || page.request != identity.page_request(navigation.current()?)?
+        {
+            return None;
+        }
+        let session = identity.session.as_ref()?;
+        let view = identity.organizer.as_ref()?.story_view(session)?;
+        Some(ArticleReader {
+            actor: view.actor_id,
+            authority: view.authority_id,
+            generation: session.context().generation,
+        })
+    });
+    #[cfg(feature = "local-narration")]
+    let arrived = reprint.collect();
+    #[cfg(not(feature = "local-narration"))]
+    let arrived = false;
     // Rebuilding a zone despawns and respawns its nodes, so an unchanged
     // frame must not paint at all.
     if !(became_visible
+        || *painted_reader != reader
+        || arrived
         || navigation.is_changed()
         || fetch.is_changed()
         || installed.is_changed()
+        || dispatch.as_ref().is_some_and(DetectChanges::is_changed)
         || ui.as_ref().is_some_and(DetectChanges::is_changed)
         || position.is_changed())
     {
@@ -737,14 +839,41 @@ fn repaint_wiki_page(
     let Some(zones) = wiki_zones(&zones) else {
         return;
     };
+    let events = reader.and_then(|who| stoppages(installed.0.as_ref()?, who.actor));
+    let report = dispatch.as_deref();
+    #[cfg(feature = "local-narration")]
+    let report = {
+        let source = reader.and_then(|who| {
+            let session = identity.session.as_deref()?;
+            if session.viewed_tick >= session.durable_tick || !dispatch::enabled() {
+                return None;
+            }
+            let latest = most_recent_reports(events.as_deref()?);
+            let [original] = latest else {
+                return None;
+            };
+            Source::from_archive(
+                TurnOnScreen::of(session, identity.frame.as_deref()?)?,
+                &installed.0.as_ref()?.request,
+                who.actor,
+                who.authority,
+                original,
+            )
+        });
+        reprint.select(source).or(report)
+    };
+    let sections = strike_sections(events.unwrap_or_default());
     let page = PaintedFrom {
         navigation: &navigation,
         fetch: &fetch,
         installed: &installed,
+        dispatch: report,
+        events: sections.each_ref().map(Vec::as_slice),
         unread: identity.unread(target, &fetch),
         known: identity.known(),
     };
     paint_wiki_zones(&mut commands, &zones, &mut panels, &page, focus_context);
+    *painted_reader = reader;
 }
 
 /// A newly opened page starts at the top: a page a link opens, a page Back or Forward steps
@@ -815,6 +944,8 @@ fn paint_wiki_zones(
         navigation,
         fetch,
         installed,
+        dispatch,
+        events,
         unread,
         known,
     } = *page;
@@ -872,7 +1003,16 @@ fn paint_wiki_zones(
     // With no read and none under way, the status line says what the page waits for or why
     // its read failed, and the cards zone says nothing.
     let card_rows = match (read, being_read) {
-        (Some(_), _) => wiki_card_rows(read, &title_text),
+        (Some(page), _) => {
+            let mut history = Vec::new();
+            for acts in events {
+                if let Some(rows) = stoppage_history(&page.request, acts, dispatch) {
+                    history.extend(rows);
+                }
+            }
+            history.extend(wiki_card_rows(read, &title_text));
+            history
+        }
         (None, Some(shown)) => unread_page_rows(target, &title_text, shown),
         (None, None) => Vec::new(),
     };
@@ -889,6 +1029,123 @@ fn paint_wiki_zones(
     }
 
     paint_wiki_controls(commands, zones.actions, navigation, focus_context);
+}
+
+fn stoppages(read: &WikiPageRead, actor: u64) -> Option<Vec<OrganizerStoppageEvidence>> {
+    let request = &read.request;
+    if request.subject.kind() != ArchiveSubjectKind::Organization
+        || request.visibility != ObserverVisibility::KnownPreview
+    {
+        return None;
+    }
+    let scope = committed_scope(request).ok()?;
+    let archive = read.archive.as_ref()?;
+    if archive.subject != request.subject {
+        return None;
+    }
+    archive.organizer_stoppages(&scope, actor)
+}
+
+/// Each subject keeps its own overview, dates and citations. Never pair acts across subjects.
+fn strike_sections(events: Vec<OrganizerStoppageEvidence>) -> [Vec<OrganizerStoppageEvidence>; 2] {
+    let (rent, work) = events.into_iter().partition(|event| event.action.is_rent());
+    [work, rent]
+}
+
+/// Grant keys make the timeline stable but cannot order two acts in one period.
+fn most_recent_reports(events: &[OrganizerStoppageEvidence]) -> &[OrganizerStoppageEvidence] {
+    let Some(last) = events.last() else {
+        return &[];
+    };
+    let start = events.partition_point(|event| event.observed_period < last.observed_period);
+    &events[start..]
+}
+
+fn record_summary(events: &[OrganizerStoppageEvidence], rent: bool) -> String {
+    use babylon_persistence::OrganizerStoppage::{Called, RentCalled};
+
+    let calls = events
+        .iter()
+        .filter(|event| matches!(event.action, Called | RentCalled))
+        .count();
+    let other = events.len() - calls;
+    let call = if calls == 1 { "call" } else { "calls" };
+    if rent {
+        return format!(
+            "Calls for a rent strike · {calls}\nDecisions to end a rent strike · {other}"
+        );
+    }
+    let term = if other == 1 {
+        "withdrawal"
+    } else {
+        "withdrawals"
+    };
+    format!("The reports on this page record {calls} {call} and {other} {term}.")
+}
+
+/// A bounded, dated account of the organization's own calls. Never join a withdrawal
+/// to a particular call without evidence of that link, or infer current participation.
+pub(crate) fn stoppage_history(
+    request: &CardRequest,
+    events: &[OrganizerStoppageEvidence],
+    report: Option<&Dispatch>,
+) -> Option<Vec<Vec<DossierSegment>>> {
+    let last = events.last()?;
+    let lead = match most_recent_reports(events) {
+        [one] => report
+            .and_then(|story| story.for_article(request, &one.grant_key))
+            .unwrap_or_else(|| dispatch::account(one.action).to_owned()),
+        group => format!(
+            "Organizers reported {} actions this period. Their order is unknown.",
+            group.len()
+        ),
+    };
+    let rent = last.action.is_rent();
+    let (title, limit, history) = if rent {
+        (
+            "Rent strikes",
+            "These acts do not tell us who withheld rent or what the landlord did.",
+            "History of reported rent strikes",
+        )
+    } else {
+        (
+            "Stoppage calls",
+            "The call record alone does not tell us who stopped work.",
+            "History of reported calls",
+        )
+    };
+    let mut rows = vec![
+        line(
+            format!("{title} · Period {}", last.observed_period),
+            DossierTone::Gold,
+        ),
+        line(lead, DossierTone::Bone),
+        line(limit, DossierTone::BoneDim),
+        line(history, DossierTone::Gold),
+        line(record_summary(events, rent), DossierTone::Bone),
+        line("Original reports and sources", DossierTone::Gold),
+    ];
+    for event in events {
+        rows.push(line(
+            format!(
+                "Period {} · {}",
+                event.observed_period,
+                dispatch::account(event.action)
+            ),
+            DossierTone::Bone,
+        ));
+        rows.push(line(
+            format!(
+                "Learned in period {} · Archive revision {} · {} · {}",
+                event.acquired_period,
+                event.published_period,
+                event.citation.source_id(),
+                event.citation.locator()
+            ),
+            DossierTone::Dim,
+        ));
+    }
+    Some(rows)
 }
 
 /// The status zone: the named view with dual-tick honesty, or the read's
@@ -1664,6 +1921,7 @@ impl Plugin for WikiPlugin {
         app.init_resource::<WikiNavigation>()
             .init_resource::<InstalledWikiPage>()
             .init_resource::<WikiFetchState>()
+            .init_resource::<Dispatch>()
             .init_resource::<ObserverKeyboardClaim>()
             .add_message::<WikiControl>()
             .add_message::<ProductionCommand>()
@@ -1677,6 +1935,8 @@ impl Plugin for WikiPlugin {
                     drive_wiki_page,
                     collect_wiki_page,
                     apply_wiki_controls,
+                    retire_wiki_disclosures,
+                    dispatch::refresh,
                     repaint_wiki_page,
                 )
                     .chain()
@@ -1932,6 +2192,210 @@ mod tests {
             .expect("the fixture frame carries a snapshot");
         let other = CampaignId::from_uuid(Uuid::new_v4());
         assert!(page_request(&target, other, &session, snapshot).is_none());
+    }
+
+    #[test]
+    fn the_history_dates_both_reports_without_inventing_an_order_or_settlement() {
+        use babylon_persistence::OrganizerStoppage;
+
+        let target = page_of(ArchiveSubjectKind::Organization, "90", "Our organization");
+        let request = CardRequest {
+            visibility: ObserverVisibility::KnownPreview,
+            ..expected_request(target.subject())
+        };
+        let entry = |action, period, id: &str| OrganizerStoppageEvidence {
+            action,
+            observed_period: period,
+            acquired_period: period,
+            published_period: 3,
+            grant_key: format!("practice-{}", id.repeat(32)),
+            citation: ArchiveCitation::try_new(
+                "committed-organizer-report-v1".into(),
+                format!(
+                    "source-actor/90/observed-period/{period}/acquired-period/{period}/receipt/{}",
+                    id.repeat(32)
+                ),
+            )
+            .expect("receipt citation"),
+        };
+        let call = entry(OrganizerStoppage::Called, 2, "ab");
+        let withdrawn = entry(OrganizerStoppage::Withdrawn, 3, "cd");
+        let reports = |items: &[OrganizerStoppageEvidence]| {
+            stoppage_history(&request, items, None)
+                .expect("a dated article")
+                .into_iter()
+                .flatten()
+                .map(|segment| segment.text)
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        assert!(stoppage_history(&request, &[], None).is_none());
+        let article = reports(&[call, withdrawn.clone()]);
+        assert!(article.starts_with("Stoppage calls · Period 3\nOrganizers withdrew"));
+        assert!(article.contains("1 call and 1 withdrawal"));
+        assert!(article.contains("Period 2 · Organizers issued a stoppage call."));
+        assert!(article.contains("Period 3 · Organizers withdrew the stoppage call."));
+        assert!(article.contains(&"ab".repeat(32)));
+        assert!(article.contains(&"cd".repeat(32)));
+        assert!(!article.contains("settlement"));
+        let together = reports(&[entry(OrganizerStoppage::Called, 3, "ab"), withdrawn]);
+        assert!(together.contains("Their order is unknown."));
+        assert!(!together.contains("Latest"));
+
+        let [work, rent] = strike_sections(vec![
+            entry(OrganizerStoppage::Called, 2, "11"),
+            entry(OrganizerStoppage::RentCalled, 2, "22"),
+            entry(OrganizerStoppage::RentEnded, 3, "33"),
+        ]);
+        let work = reports(&work);
+        let rent = reports(&rent);
+        assert!(work.starts_with("Stoppage calls · Period 2"));
+        assert!(!work.contains("rent strike"));
+        assert!(rent.starts_with("Rent strikes · Period 3\nOrganizers ended a rent strike."));
+        assert!(rent.contains("Period 2 · Organizers called a rent strike."));
+        assert!(rent.contains("Calls for a rent strike · 1"));
+        assert!(rent.contains("Decisions to end a rent strike · 1"));
+        assert!(rent.contains(&"22".repeat(32)));
+        assert!(rent.contains(&"33".repeat(32)));
+        assert!(!rent.contains(&"11".repeat(32)));
+        assert!(!rent.contains("withdrawal"));
+        assert!(!rent.contains("stopped work"));
+    }
+
+    #[test]
+    fn a_rewind_retires_opening_labels_on_the_page_and_both_history_stacks() {
+        let mut app = plugin_app(current_read(), WikiFetchState::Idle);
+        {
+            let mut pages = app.world_mut().resource_mut::<WikiNavigation>();
+            pages.open(target("8"));
+            pages.open(target("9"));
+            assert!(pages.go_back());
+            assert!(pages.current().and_then(WikiPageTarget::label).is_some());
+        }
+        app.world_mut()
+            .resource_mut::<ObserverSession>()
+            .viewed_tick = 2;
+        app.update();
+        for id in ["8", "7", "8", "9"] {
+            let mut pages = app.world_mut().resource_mut::<WikiNavigation>();
+            let old = pages.current().expect("one page").subject().id();
+            if old != id {
+                if id == "7" {
+                    assert!(pages.go_back());
+                } else {
+                    assert!(pages.go_forward());
+                }
+            }
+            app.update();
+            let open = app
+                .world()
+                .resource::<WikiNavigation>()
+                .current()
+                .expect("still open");
+            assert_eq!(open.subject().id(), id);
+            assert_eq!(open.label(), None);
+            for zone in [WikiZone::Title, WikiZone::Cards] {
+                assert!(!zone_text(&mut app, zone).contains("Wayne metal-parts workplace"));
+            }
+        }
+    }
+
+    #[test]
+    fn a_failed_read_leaves_when_back_returns_to_the_installed_page() {
+        let mut app = plugin_app(current_read(), WikiFetchState::Idle);
+        app.world_mut()
+            .resource_mut::<WikiNavigation>()
+            .open(target("8"));
+        app.insert_resource(WikiFetchState::Failed {
+            request: expected_request(&subject("8")),
+            error: WikiFetchError::ReadFailed("second page refused".into()),
+        });
+        app.update();
+        assert!(zone_text(&mut app, WikiZone::Status).contains("second page refused"));
+        app.world_mut().write_message(WikiControl::Back);
+        app.update();
+        let status = zone_text(&mut app, WikiZone::Status);
+        assert!(status.contains(VIEW_LINE), "{status}");
+        assert!(!status.contains("second page refused"));
+    }
+
+    #[test]
+    fn a_later_organization_report_leaves_before_an_earlier_read_can_fail() {
+        let target = page_of(ArchiveSubjectKind::Organization, "90", "Our organization");
+        let request = expected_request(target.subject());
+        let read = composed_page(
+            request.clone(),
+            Some(archive_read(request.subject.clone())),
+            None,
+        );
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(session())
+            .insert_resource(frame())
+            .insert_resource(DossierCampaignId(campaign_id()))
+            .insert_resource(InstalledWikiPage(Some(read)))
+            .add_systems(Update, drop_page_of_another_view);
+        app.update();
+        assert!(app.world().resource::<InstalledWikiPage>().0.is_some());
+        app.world_mut()
+            .resource_mut::<ObserverSession>()
+            .viewed_tick = 2;
+        app.update();
+        assert!(app.world().resource::<InstalledWikiPage>().0.is_none());
+    }
+
+    #[test]
+    fn the_report_card_uses_the_same_verified_read_as_the_article() {
+        let target = page_of(ArchiveSubjectKind::Organization, "90", "Our organization");
+        let request = expected_request(target.subject());
+        let mut archive = archive_read(request.subject.clone());
+        let expected = organization_report::compose(&archive.state);
+        let read = composed_page(request.clone(), Some(archive.clone()), None);
+        assert_eq!(card_outcome(&read, "organization-report"), &expected);
+        archive.scope =
+            ArchiveReadScope::committed(campaign_id(), 3, [0xba; 32]).expect("different history");
+        let other = composed_page(request, Some(archive), None);
+        assert!(matches!(
+            card_outcome(&other, "organization-report"),
+            CardOutcome::Refused(_)
+        ));
+    }
+
+    #[test]
+    fn a_pending_organization_page_refreshes_once_when_its_close_is_verified() {
+        use babylon_persistence::archive_revision::ArchiveDossierPending;
+
+        let target = page_of(ArchiveSubjectKind::Organization, "90", "Our organization");
+        let mut read = WikiPageRead {
+            request: CardRequest {
+                visibility: ObserverVisibility::KnownPreview,
+                ..expected_request(target.subject())
+            },
+            archive: Some(archive_read(target.subject().clone())),
+            cards: Vec::new(),
+        };
+        assert!(!read.archive_refresh_due(4, None), "a ready page stays put");
+        let archive = read.archive.as_mut().expect("retained subject");
+        archive.processed_tick = 1;
+        archive.state = ArchiveDossierState::Pending {
+            page: None,
+            reason: ArchiveDossierPending::ReceiptProcessing,
+        };
+        assert!(
+            !read.archive_refresh_due(2, None),
+            "still short of period 3"
+        );
+        assert!(read.archive_refresh_due(3, None));
+        assert!(!read.archive_refresh_due(3, Some(3)), "no repeated reads");
+
+        let archive = read.archive.as_mut().expect("retained subject");
+        archive.processed_tick = 3;
+        archive.state = ArchiveDossierState::Pending {
+            page: Some(archive_page()),
+            reason: ArchiveDossierPending::KnowledgeRefresh,
+        };
+        assert!(!read.archive_refresh_due(3, None), "still the same pin");
+        assert!(read.archive_refresh_due(4, Some(3)), "now historical");
     }
 
     #[test]

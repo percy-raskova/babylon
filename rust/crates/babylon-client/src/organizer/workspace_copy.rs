@@ -10,6 +10,7 @@ use super::tenants::HomesNews;
 use super::ui::{OrganizerAction, Scope};
 use super::workspace;
 use super::{OrganizerClient, OrganizerInspector, RequestKind};
+use crate::dispatch::Dispatch;
 use crate::observer::SessionPhase;
 use crate::observer::{ObservationContext, ObserverSession, Perspective};
 use crate::observer_controls::ControlAvailability;
@@ -881,7 +882,7 @@ fn tell_standing_call(scope: &Scope, live: Option<&OrganizerView>, bulletin: &mu
     }
 }
 
-pub(super) fn bulletin(scope: &Scope) -> Bulletin {
+pub(super) fn bulletin(scope: &Scope, report: Option<&Dispatch>) -> Bulletin {
     let Some(dispatch) = workspace::dispatch(&scope.client, scope.session.viewed_tick) else {
         return Bulletin {
             heading: "Period dispatch".into(),
@@ -901,6 +902,10 @@ pub(super) fn bulletin(scope: &Scope) -> Bulletin {
         .view
         .as_ref()
         .filter(|view| view.period == dispatch.period);
+    let lead = report.and_then(|report| report.brief(&scope.session, &scope.client));
+    if let Some((story, _)) = &lead {
+        bulletin.tell(story);
+    }
     tell_militia(scope, live, dispatch.period, &mut bulletin);
     bulletin.tell_all(&live.map(super::strike_sites::won_news).unwrap_or_default());
     tell_bargaining(scope, &mut bulletin);
@@ -960,14 +965,15 @@ pub(super) fn bulletin(scope: &Scope) -> Bulletin {
         bulletin.rows(&scope.session, view, dispatch.period, &dispatch.current);
     }
     bulletin.copy.truncate(bulletin.copy.trim_end().len());
-    if !dispatch.history.practices.is_empty()
+    if lead.is_some()
+        || !dispatch.history.practices.is_empty()
         || !dispatch.history.reports.is_empty()
         || !dispatch.history.encounters.is_empty()
     {
         bulletin.link(
             &scope.session,
             dispatch.period,
-            "Dated history".into(),
+            lead.map_or("Dated history", |(_, label)| label).into(),
             Destination::Detail(DispatchDestination::Inspector(OrganizerInspector::Receipts)),
         );
     }

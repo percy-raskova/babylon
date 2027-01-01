@@ -1,6 +1,7 @@
 //! `SettingsPlugin`: the settings in play at launch, the page's systems, and the write of each
 //! change.
 
+use babylon_persistence::material_runtime::decision_host::DecisionHost;
 use bevy::prelude::*;
 
 use super::page::{self, LanePoll, SettingInput};
@@ -22,7 +23,7 @@ pub(crate) struct SettingsPlugin;
 impl Plugin for SettingsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<SettingsStore>()
-            .init_resource::<LanePoll>()
+            .insert_resource(LanePoll::for_launch(DecisionHost::allowed_at_launch()))
             .init_resource::<NextDice>()
             .add_message::<SettingInput>()
             .add_systems(Startup, apply_at_launch)

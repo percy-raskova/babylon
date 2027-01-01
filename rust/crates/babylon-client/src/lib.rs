@@ -13,6 +13,7 @@ pub mod cli;
 mod company_investment;
 mod county_palette;
 pub mod decision_surface;
+mod dispatch;
 pub mod dossier;
 mod economy_status;
 pub(crate) mod errand;
@@ -21,6 +22,8 @@ pub mod glance;
 mod household_names;
 mod human_numbers;
 pub mod kit_surface;
+#[cfg(feature = "local-narration")]
+mod local_narrator;
 pub mod logging;
 pub mod map;
 pub mod map_economy_lens;

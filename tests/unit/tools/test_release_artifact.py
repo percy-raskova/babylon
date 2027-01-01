@@ -10,6 +10,7 @@ import tarfile
 import zipfile
 from dataclasses import replace
 from pathlib import Path
+from typing import TypedDict
 
 import pytest
 from tools.release_artifact import (
@@ -175,6 +176,16 @@ def test_lineage_pr_must_be_merged_to_exact_main_commit() -> None:
         validate_pr(pr, repository=REPO, release_pr=2, release_sha=RELEASE)
 
 
+class DownloadFault(TypedDict, total=False):
+    source: str
+    version: str
+    bad_checksum: bool
+    bad_package_checksum: bool
+    bad_setup_checksum: bool
+    missing_setup: bool
+    extra: bool
+
+
 def make_download(
     tmp_path: Path,
     *,
@@ -182,6 +193,8 @@ def make_download(
     version: str = "0.4.0",
     bad_checksum: bool = False,
     bad_package_checksum: bool = False,
+    bad_setup_checksum: bool = False,
+    missing_setup: bool = False,
     extra: bool = False,
 ) -> tuple[Path, Selection]:
     archive_name = "babylon-0.4.0-linux-x86_64.tar.gz"
@@ -204,6 +217,12 @@ def make_download(
         package_digest = "0" * 64 if bad_package_checksum else hashlib.sha256(package).hexdigest()
         zip_file.writestr(package_name, package)
         zip_file.writestr(package_name + ".sha256", f"{package_digest}  {package_name}\n")
+        if not missing_setup:
+            setup = b"fixture setup"
+            name = "babylon-setup-0.4.0.pyz"
+            setup_digest = "0" * 64 if bad_setup_checksum else hashlib.sha256(setup).hexdigest()
+            zip_file.writestr(name, setup)
+            zip_file.writestr(name + ".sha256", f"{setup_digest}  {name}\n")
         if extra:
             zip_file.writestr("../outside", "refuse")
     return path, replace(
@@ -217,6 +236,7 @@ def test_verified_download_preserves_qualified_archive_bytes(tmp_path: Path) -> 
     destination.mkdir()
     verify_download(path, selected, destination)
     assert (destination / "babylon-0.4.0-linux-x86_64.tar.gz").is_file()
+    assert (destination / "babylon-setup-0.4.0.pyz").read_bytes() == b"fixture setup"
     assert (destination / "babylon_0.4.0_amd64.deb").read_bytes() == b"fixture package"
 
 
@@ -227,11 +247,13 @@ def test_verified_download_preserves_qualified_archive_bytes(tmp_path: Path) -> 
         {"version": "0.5.0"},
         {"bad_checksum": True},
         {"bad_package_checksum": True},
+        {"bad_setup_checksum": True},
+        {"missing_setup": True},
         {"extra": True},
     ],
 )
 def test_inner_package_must_match_exact_qualification(
-    tmp_path: Path, kwargs: dict[str, object]
+    tmp_path: Path, kwargs: DownloadFault
 ) -> None:
     path, selected = make_download(tmp_path, **kwargs)
     destination = tmp_path / "staging"

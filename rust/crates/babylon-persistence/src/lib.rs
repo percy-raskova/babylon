@@ -72,7 +72,9 @@ pub mod recorded_labor_report;
 mod reference_csv;
 pub mod site_financial_statements;
 pub mod world_reference;
-pub use organizer_archive::OrganizerDossierProducer;
+pub use organizer_archive::{
+    OrganizerDossierProducer, OrganizerStoppage, OrganizerStoppageEvidence,
+};
 pub mod event_storage;
 pub mod graph_storage;
 pub mod material_storage;

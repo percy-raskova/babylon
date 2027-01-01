@@ -187,19 +187,29 @@ impl Lane {
     /// also keep the port, so the next game would ask it and load a second one.
     fn server(&self) -> Command {
         let setpriv = Path::new(SETPRIV);
-        if !setpriv.exists() {
-            return Command::new(&self.config.server_binary);
+        let mut command = if setpriv.exists() {
+            let mut wrapper = Command::new(setpriv);
+            wrapper
+                .args(["--pdeathsig", "KILL", "--"])
+                .arg(&self.config.server_binary);
+            wrapper
+        } else {
+            Command::new(&self.config.server_binary)
+        };
+        isolate(&mut command);
+        // Packaged paths are absolute. ggml searches this directory for loadable libraries.
+        if self.config.server_binary.is_absolute() && self.config.weights.is_absolute() {
+            if let Some(root) = self.config.server_binary.parent() {
+                command.current_dir(root);
+            }
         }
-        let mut command = Command::new(setpriv);
-        command
-            .args(["--pdeathsig", "KILL", "--"])
-            .arg(&self.config.server_binary);
         command
     }
 
     /// The first GPU the server can see (`--list-devices`), or why there is none.
     fn gpu_device(&self) -> Result<String, String> {
-        let output = Command::new(&self.config.server_binary)
+        let output = self
+            .server()
             .arg("--list-devices")
             .stdin(Stdio::null())
             .output()
@@ -227,6 +237,28 @@ impl Lane {
 impl Drop for Lane {
     fn drop(&mut self) {
         self.stop();
+    }
+}
+
+/// Neither device discovery nor inference needs the writer's database credentials.
+fn isolate(command: &mut Command) {
+    command
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("LANG", "C.UTF-8")
+        .env("HOME", "/nonexistent")
+        .env("__GL_SHADER_DISK_CACHE", "0");
+    for key in [
+        "VK_DRIVER_FILES",
+        "VK_ICD_FILENAMES",
+        "GGML_VK_VISIBLE_DEVICES",
+        "CUDA_VISIBLE_DEVICES",
+        "DRI_PRIME",
+        "MESA_VK_DEVICE_SELECT",
+    ] {
+        if let Some(value) = std::env::var_os(key) {
+            command.env(key, value);
+        }
     }
 }
 
@@ -266,6 +298,19 @@ mod tests {
     fn runs(pid: &str) -> bool {
         fs::read_to_string(format!("/proc/{pid}/stat"))
             .is_ok_and(|stat| !stat.contains(") Z ") && !stat.contains(") X "))
+    }
+
+    #[test]
+    fn a_model_child_receives_only_runtime_and_device_settings() {
+        let mut command = Command::new("/usr/bin/env");
+        command.env("BABYLON_RUNTIME_DSN", "sample-only");
+        isolate(&mut command);
+        let output = command.output().expect("read the child's environment");
+        let text = String::from_utf8(output.stdout).expect("environment");
+        assert!(text.contains("PATH=/usr/bin:/bin"));
+        assert!(!text.contains("BABYLON_"));
+        assert!(!text.contains("PGPASSWORD="));
+        assert!(!text.contains("LD_PRELOAD="));
     }
 
     /// A game that is stopped dead can't stop its server, which holds gigabytes.

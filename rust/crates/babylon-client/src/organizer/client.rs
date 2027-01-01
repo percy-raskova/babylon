@@ -26,7 +26,7 @@ use babylon_persistence::runtime_session::{
 
 use bevy::prelude::*;
 
-use crate::observer::{ObservationContext, ObserverSession, SessionPhase};
+use crate::observer::{ObservationContext, ObserverSession, Perspective, SessionPhase};
 
 use crate::observer_io::{ObserverSet, RuntimePipe, RuntimeSendError};
 
@@ -377,6 +377,27 @@ impl OrganizerClient {
         self.view
             .as_ref()
             .filter(|_| self.campaign == Some(*session.campaign.as_uuid()))
+    }
+
+    /// A story needs this exact view, even while the board may retain the previous one.
+    /// On a historical page only the actor identifies the reader. The Archive supplies the acts.
+    pub(crate) fn story_view(&self, session: &ObserverSession) -> Option<&OrganizerView> {
+        let read = self.body_context.as_ref()?;
+        if !session.organizer_enabled
+            || !matches!(session.phase, SessionPhase::Ready | SessionPhase::Complete)
+            || read.perspective != Perspective::PlayerKnowledge
+            || !session.accepts(read)
+        {
+            return None;
+        }
+        let view = self.view_in(session)?;
+        let (_, scope) = self.body_for(session)?;
+        (scope.actor_id == view.actor_id
+            && scope.campaign_id == *session.campaign.canonical_bytes()
+            && scope.period == session.viewed_tick
+            && view.period == session.durable_tick
+            && scope.content_digest == view.content_digest)
+            .then_some(view)
     }
 
     /// Derive a scene only from the authenticated view for this period.

@@ -113,10 +113,22 @@ impl DecisionHost {
         })
     }
 
+    /// Both the session and the menu honor the launcher's choice, even if files remain.
+    #[must_use]
+    pub fn allowed_at_launch() -> bool {
+        env::var("BABYLON_NO_MODELS").as_deref() != Ok("1")
+            && env::var("BABYLON_DECISION_MODEL").as_deref() != Ok("0")
+    }
+
     /// The host for a play session: `None`, with the reason in the lane status the settings row
     /// reads, when the model files are not installed.
     #[must_use]
     pub fn open() -> Option<Self> {
+        // An unattended session or a player who skipped City PD must never
+        // discover or hash an installed model, even from another campaign.
+        if !Self::allowed_at_launch() {
+            return None;
+        }
         match Self::from_env() {
             Ok(host) => Some(host),
             Err(why) => {

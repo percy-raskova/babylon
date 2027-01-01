@@ -4,8 +4,8 @@
 
 use babylon_practice_contract::{
     EngagementCard, EngagementOutcome, EngagementStatus, OrganizationMemberId, OrganizerChoice,
-    OrganizerEngagement, OrganizerOutcome, ENGAGEMENT_HAND_MAX, ENGAGEMENT_PASS,
-    ENGAGEMENT_PLAY_MAX, ENGAGEMENT_UNUSED,
+    OrganizerEngagement, OrganizerOutcome, PublicVenueRecordKind, ENGAGEMENT_HAND_MAX,
+    ENGAGEMENT_PASS, ENGAGEMENT_PLAY_MAX, ENGAGEMENT_UNUSED,
 };
 
 use super::city_pd_detention_tests::{self as detention, TERMS};
@@ -24,7 +24,10 @@ fn session(name: &str) -> Session {
         .with_detention(TERMS);
     let register =
         detention::without_doctrine(&foundation, &detention::register_with(&foundation, pd));
+    let forces = foundation.forces;
     fixture::controlled_session(foundation, register, None)
+        .with_forces(forces)
+        .expect("the State's forces bind")
 }
 
 /// The fights the organizer's page tells of.
@@ -176,6 +179,7 @@ fn an_engagement_is_fought_posted_back_and_its_captives_held() {
     // The next period opens with the captives held and plays on.
     detention::advance_ordering(&mut session, None);
     assert_eq!(session.material().completed_tick(), 3);
+    the_fight_is_on_file_and_brings_officers(&session);
 
     // A second session of the same campaign fights the same engagement to the same bytes.
     let mut replay = self::session("national-contact-fight");
@@ -185,6 +189,88 @@ fn an_engagement_is_fought_posted_back_and_its_captives_held() {
         replay.material().canonical_bytes(),
         session.material().canonical_bytes()
     );
+}
+
+/// City PD's visit of period 3 read the fight at the venue: it is on file, and it is the one act there that brings
+/// officers from outside, though the agitation before it is on file too (ADR504 R3).
+fn the_fight_is_on_file_and_brings_officers(session: &Session) {
+    assert_eq!(fights_on_record(session), 1);
+    let site = site(session);
+    let offer = session
+        .engagement_offer(site)
+        .expect("the offer is dealt")
+        .expect("the campaign keeps an organizer");
+    let mut on_file: Vec<(u64, bool, bool)> = offer
+        .state
+        .cases
+        .iter()
+        .map(|case| {
+            (
+                case.observed_period,
+                case.observed_receipt,
+                case.brings_officers,
+            )
+        })
+        .collect();
+    on_file.sort_unstable();
+    assert_eq!(
+        on_file,
+        [(0, false, false), (1, true, false), (2, true, true)],
+        "the notice, the agitation and the fight"
+    );
+    assert_eq!(
+        offer
+            .state
+            .outside
+            .iter()
+            .map(|force| force.cards)
+            .sum::<u64>(),
+        1,
+        "one card of officers for the one fight: {:?}",
+        offer.state.outside
+    );
+}
+
+/// The street fights the venue published.
+fn fights_on_record(session: &Session) -> usize {
+    session
+        .material()
+        .public_venue()
+        .expect("the national campaign has a venue")
+        .records
+        .iter()
+        .filter(|record| matches!(record.kind, PublicVenueRecordKind::StreetFight { .. }))
+        .count()
+}
+
+#[test]
+fn a_fight_called_off_is_not_on_the_record() {
+    let mut session = session("national-contact-called-off");
+    let site = site(&session);
+    let offer = session
+        .engagement_offer(site)
+        .expect("the offer is dealt")
+        .expect("the campaign keeps an organizer");
+    let mut plays = [ENGAGEMENT_UNUSED; ENGAGEMENT_PLAY_MAX];
+    plays[0] = ENGAGEMENT_PASS;
+    let engagement = OrganizerEngagement {
+        site,
+        deck: offer.deck_digest,
+        hand: strongest_hand(&offer.deck),
+        plays,
+        auto: false,
+    };
+    detention::advance_ordering(&mut session, Some(OrganizerChoice::Engage(engagement)));
+    let outcome = session
+        .material()
+        .organizer_journal()
+        .and_then(|journal| journal.latest())
+        .and_then(|entry| entry.engagement.as_ref())
+        .and_then(|record| record.result())
+        .expect("the journal keeps it")
+        .outcome;
+    assert_eq!(outcome, EngagementOutcome::Aborted);
+    assert_eq!(fights_on_record(&session), 0);
 }
 
 #[test]
@@ -215,6 +301,7 @@ fn a_stale_deck_refuses_the_engagement_and_nothing_is_fought() {
     assert!(record.result().is_none());
     assert!(record.refusal.is_some());
     assert_eq!(told(&session), [], "no fight, so no news of one");
+    assert_eq!(fights_on_record(&session), 0);
     assert!(register
         .organizer_state()
         .and_then(|state| state.engagement.as_ref())

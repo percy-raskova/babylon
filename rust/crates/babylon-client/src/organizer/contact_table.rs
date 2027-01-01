@@ -477,24 +477,30 @@ impl Deal<'_> {
             })
             .collect();
         let seen = progress.state_hand_visible();
-        felt.spawn(lay_out::high(lay_out::rank(8.0), CARD_HEIGHT * BACK_SCALE))
+        let left: Vec<&EngagementCard> = (0_u8..)
+            .zip(&progress.state_hand)
+            .filter(|(at, _)| !played.contains(at))
+            .map(|(_, card)| card)
+            .collect();
+        let gap = if left.len() > ROOMY_HAND { 3.0 } else { 8.0 };
+        felt.spawn(lay_out::high(lay_out::rank(gap), CARD_HEIGHT * BACK_SCALE))
             .with_children(|hand| {
                 hand.spawn(ui::text(
                     if seen {
-                        "We hold Eyes:\nthe State's hand"
+                        "We hold Eyes:\nthe State's hand".to_owned()
                     } else {
-                        "The State's hand,\nface down"
+                        format!("The State's hand,\n{} face down", left.len())
                     },
                     14.0,
                     theme::GRAY,
                 ));
-                for (at, card) in progress.state_hand.iter().enumerate() {
-                    if u8::try_from(at).is_ok_and(|at| played.contains(&at)) {
-                        continue;
-                    }
-                    let press = self.printer.press();
-                    if seen {
+                let press = self.printer.press();
+                if seen {
+                    for (card, count) in alike(&left) {
                         let spec = self.face(card);
+                        if count > 1 {
+                            hand.spawn(ui::text(format!("{count} of"), 14.0, theme::GRAY));
+                        }
                         hand.spawn(lay_out::strip_place()).with_children(|place| {
                             card_face::print_strip(
                                 place,
@@ -503,18 +509,20 @@ impl Deal<'_> {
                                 CardMotion::lying(Pose::FLAT),
                             );
                         });
-                    } else {
-                        hand.spawn(lay_out::small_place(BACK_SCALE))
-                            .with_children(|place| {
-                                card_face::print_back(
-                                    place,
-                                    press,
-                                    CardBack::Steel,
-                                    BACK_SCALE,
-                                    CardMotion::lying(Pose::FLAT),
-                                );
-                            });
                     }
+                    return;
+                }
+                for _ in &left {
+                    hand.spawn(lay_out::small_place(BACK_SCALE))
+                        .with_children(|place| {
+                            card_face::print_back(
+                                place,
+                                press,
+                                CardBack::Steel,
+                                BACK_SCALE,
+                                CardMotion::lying(Pose::FLAT),
+                            );
+                        });
                 }
             });
     }
@@ -673,6 +681,25 @@ impl Deal<'_> {
 /// The State's cards face down are shown at this share of a card's size.
 const BACK_SCALE: f32 = 0.3;
 
+/// The most cards the State's hand holds before its backs lie closer.
+const ROOMY_HAND: usize = 12;
+
+/// The State's cards by what they are, the first of each kind and strength with how many there are: a thick file and four
+/// officers' cards don't need a strip each.
+fn alike<'a>(cards: &[&'a EngagementCard]) -> Vec<(&'a EngagementCard, usize)> {
+    let mut rows: Vec<(&EngagementCard, usize)> = Vec::new();
+    for card in cards {
+        match rows
+            .iter_mut()
+            .find(|(first, _)| first.kind == card.kind && first.strength == card.strength)
+        {
+            Some((_, count)) => *count += 1,
+            None => rows.push((card, 1)),
+        }
+    }
+    rows
+}
+
 /// How the fight came out: a stamp, and what it means in words.
 fn outcome(felt: &mut ChildSpawnerCommands, result: &EngagementResult) {
     let color = match result.outcome {
@@ -724,8 +751,9 @@ pub(super) fn paint_rail(
             match (table.stage, table.progress(offer, false)) {
                 (ContactStage::Fighting, Some(progress)) => standing(&progress),
                 _ => format!(
-                    "{}\n\nA sealed hand is final, with no starting over.",
-                    contact::state_words(offer)
+                    "{}\n{}\n\nA sealed hand is final, with no starting over.",
+                    contact::state_words(offer),
+                    contact::file_words(offer).join("\n")
                 ),
             }
         },

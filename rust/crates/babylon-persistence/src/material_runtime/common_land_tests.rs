@@ -44,6 +44,7 @@ fn bring_members(session: &mut Session) {
                 unit_id: place.unit_id,
                 households: MEMBERS,
                 invited_period: period,
+                apart: None,
             };
             Some((job.payee.as_bytes(), slice))
         })

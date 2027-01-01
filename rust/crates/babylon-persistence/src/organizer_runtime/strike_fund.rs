@@ -922,6 +922,7 @@ mod tests {
             unit_id: strike.unit_id,
             households,
             invited_period,
+            apart: None,
         };
         let organizer = OrganizationMember::new(1, [9; 32], 0, MemberRole::Organizer, 4);
         let members = [
@@ -977,6 +978,7 @@ mod tests {
             acts: vec![],
             detentions: vec![],
             member_contacts: vec![],
+            learners: vec![],
         });
         let mut journal = OrganizerPeriodJournal::empty();
         journal.append(entries).expect("the journal");

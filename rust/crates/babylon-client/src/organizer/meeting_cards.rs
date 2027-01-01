@@ -7,7 +7,7 @@ use super::meeting;
 use super::rule_boxes::{self, Rules};
 use super::sheets::{self, Ink, Sheet, FOUR_IN_A_ROW};
 use super::ui::{self, DetailControls, OrganizerAction};
-use super::{detention, membership, OrganizerClient, OrganizerInspector};
+use super::{cadre, detention, membership, OrganizerClient, OrganizerInspector};
 use crate::observer::ObserverSession;
 use crate::observer_io::ObserverSet;
 use crate::observer_theme as theme;
@@ -53,6 +53,15 @@ const RULES: &Rules = &[
         &[
             "A member is a whole household group, or a few households who joined at one workplace, one worker each.",
             "Those at work have a card here. A whole group has one when it has slides, an act to answer or a detention.",
+        ],
+    ),
+    (
+        "How a member becomes cadre",
+        &[
+            "A year of our own work, 2 hours a period, beside our organizer or somebody who already is cadre, with a strike or a street fight in it.",
+            "Name one member. Where they joined with others at work, one household comes out of the crew to learn.",
+            "Our organizer and each cadre bring up one member at a time. Whoever is held neither learns nor teaches.",
+            "A period with no hours counts only if the next meeting struggles over it.",
         ],
     ),
     (
@@ -102,8 +111,9 @@ fn lead(client: &OrganizerClient, view: &OrganizerView, notice: &OrganizerMeetin
 
 fn cost(notice: &OrganizerMeetingNotice) -> String {
     format!(
-        "{} To struggle over one act takes {} of our organizer's {} hours a period. At {} slides, the meeting names split pressure on a member.",
+        "{} {} To struggle over one act takes {} of our organizer's {} hours a period. At {} slides, the meeting names split pressure on a member.",
         membership::strength(notice),
+        cadre::standing(notice),
         notice.struggle_hours_per_item,
         notice.hours_available,
         notice.split_threshold
@@ -177,6 +187,9 @@ fn people(view: &OrganizerView, notice: &OrganizerMeetingNotice) -> Vec<Sheet> {
         .map(|row| row.member)
         .chain(notice.items.iter().map(|item| item.member))
         .chain(notice.detentions.iter().map(|taken| taken.member))
+        .chain(notice.cadre.iter().map(|row| row.member))
+        .chain(notice.learners.iter().map(|row| row.member))
+        .chain(notice.can_learn.iter().copied())
         .filter(|member| !slices.contains(member))
         .collect();
     let mut cards: Vec<Sheet> = at_work
@@ -225,9 +238,32 @@ fn person(
     {
         lines.push((Glyph::Cell, "Held now.".into()));
     }
+    if let Some(row) = notice.cadre.iter().find(|row| row.member == member) {
+        lines.push((
+            Glyph::Flag,
+            match row.since {
+                Some(since) => format!("Cadre since period {since}."),
+                None => "Cadre.".into(),
+            },
+        ));
+    }
+    if let Some(row) = notice.learners.iter().find(|row| row.member == member) {
+        lines.push((Glyph::Scroll, "Learning to be cadre.".into()));
+        lines.extend(
+            cadre::missing(row)
+                .into_iter()
+                .map(|line| (Glyph::Scroll, line)),
+        );
+    }
+    let acts = if notice.can_learn.contains(&member) {
+        vec![(cadre::NAME.into(), OrganizerAction::Train(member))]
+    } else {
+        Vec::new()
+    };
     Sheet {
         ink: Ink::Red,
         lines,
+        acts,
         ..Sheet::named(CardStock::Ticket, member.party_name())
     }
 }

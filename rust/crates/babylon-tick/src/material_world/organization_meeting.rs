@@ -333,6 +333,7 @@ pub(super) fn resolve(
         &workplace.workplace(),
         &OrganizationDetentions {
             in_force: &inputs.detentions.in_force,
+            taken_in_fights: &inputs.detentions.captured,
             support_hourly_micros: inputs.detentions.support_hourly_micros,
             state_support_hourly_micros: inputs.detentions.state_support_hourly_micros,
             // Support is bail the organization pays the county's public account, by order at the

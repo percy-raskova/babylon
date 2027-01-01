@@ -12,6 +12,7 @@ mod action_style;
 mod aid_cards;
 mod amount_editor;
 mod archive_nav;
+mod cadre;
 mod draft;
 mod prisons;
 

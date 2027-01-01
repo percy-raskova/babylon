@@ -32,7 +32,7 @@ use super::{
 use super::{OrganizerCountyLandlord, OrganizerLandlord, OrganizerTenantAct};
 use super::{OrganizerPrisonNotice, OrganizerPrisonTerms, OrganizerPrisonWork};
 use crate::county_review::{ContactPreview, PositionKey};
-use crate::{EngagementBook, OrganizerEngagementRecord};
+use crate::{EngagementBook, EngagementOutcome, OrganizerEngagementRecord};
 use crate::{OrganizationMemberId, Road};
 
 use serde::{Deserialize, Serialize};
@@ -1093,6 +1093,16 @@ pub struct OrganizerPeriodJournalEntries {
 }
 
 impl OrganizerPeriodJournalEntries {
+    /// Whether the organization fought the State in the street this period: an engagement was fought and not called
+    /// off.
+    #[must_use]
+    pub fn fought_in_the_street(&self) -> bool {
+        self.engagement
+            .as_ref()
+            .and_then(OrganizerEngagementRecord::result)
+            .is_some_and(|result| result.outcome != EngagementOutcome::Aborted)
+    }
+
     /// Empty evidence for the supplied period.
     #[must_use]
     pub const fn new(period: u64) -> Self {

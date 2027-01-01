@@ -178,6 +178,7 @@ fn slice_there(households: u64, invited_period: u64) -> MemberSlice {
         unit_id: THERE.unit_id,
         households,
         invited_period,
+        apart: None,
     }
 }
 

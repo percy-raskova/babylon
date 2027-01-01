@@ -70,6 +70,7 @@ const fn slice_there(households: u64, invited_period: u64) -> MemberSlice {
         unit_id: THERE.unit_id,
         households,
         invited_period,
+        apart: None,
     }
 }
 
@@ -585,6 +586,7 @@ fn a_held_slice_gives_no_contact_hours() {
         },
         &OrganizationDetentions {
             in_force: &held,
+            taken_in_fights: &[],
             support_hourly_micros: 0,
             state_support_hourly_micros: None,
             support_funds_micros: 0,
@@ -643,6 +645,7 @@ fn with_the_large_slice_held(
         },
         &OrganizationDetentions {
             in_force: &held,
+            taken_in_fights: &[],
             support_hourly_micros: city_hourly,
             state_support_hourly_micros: state_hourly,
             support_funds_micros: 0,

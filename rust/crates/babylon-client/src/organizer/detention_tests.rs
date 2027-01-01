@@ -59,6 +59,9 @@ fn notice(
         cold,
         slices: Vec::new(),
         left: Vec::new(),
+        cadre: Vec::new(),
+        learners: Vec::new(),
+        can_learn: Vec::new(),
     }
 }
 

@@ -48,6 +48,7 @@ fn donors_slice(households: u64) -> MemberSlice {
         unit_id: pay_fight_tests::terms().unit_id,
         households,
         invited_period: 1,
+        apart: None,
     }
 }
 

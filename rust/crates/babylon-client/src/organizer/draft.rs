@@ -37,6 +37,9 @@ pub(super) struct OrganizerDraft {
     /// absorbed, as it is when the period resolves. Like the struggled items, the answers stay
     /// in this window and the personal draft file does not keep them.
     pub meeting_support: BTreeSet<OrganizationMemberId>,
+    /// The member named to begin a year of work toward cadre at the next meeting. Like the answers, it stays in this
+    /// window and the personal draft file does not keep it.
+    pub meeting_train: Option<OrganizationMemberId>,
 }
 
 impl OrganizerDraft {
@@ -75,6 +78,7 @@ impl OrganizerDraft {
             selected_reference: None,
             meeting_struggle: BTreeSet::new(),
             meeting_support: BTreeSet::new(),
+            meeting_train: None,
         }
     }
 
@@ -220,6 +224,7 @@ fn read_at(
         selected_reference,
         meeting_struggle: BTreeSet::new(),
         meeting_support: BTreeSet::new(),
+        meeting_train: None,
     })
 }
 

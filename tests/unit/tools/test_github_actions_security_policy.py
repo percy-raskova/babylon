@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import re
+import subprocess
 from pathlib import Path
 from typing import Any
 
+import pytest
 import yaml
+from tools.pr_policy import SCOPED_CI_CHECKS
 
 ROOT = Path(__file__).resolve().parents[3]
 AUTOMATION_ROOTS = (ROOT / ".github" / "actions", ROOT / ".github" / "workflows")
@@ -157,6 +160,64 @@ def test_codeql_scans_pull_requests_and_protected_branches_with_least_privilege(
         "category": "/language:${{ matrix.language }}",
         "upload": "always",
     }
+
+
+@pytest.mark.parametrize(
+    ("changed", "skipped"),
+    [
+        ("uv.lock", True),
+        ("docs/page.md", True),
+        ("rust/crates/a/src/lib.rs", False),
+        ("rust/Cargo.lock", False),
+        ("tools/helper.rs", False),
+        (".github/workflows/codeql.yml", False),
+    ],
+)
+def test_the_rust_scan_rests_only_when_a_pull_request_changes_no_rust(
+    tmp_path: Path, changed: str, skipped: bool
+) -> None:
+    steps = _workflow("codeql.yml")["jobs"]["analyze"]["steps"]
+    look = next(step for step in steps if step.get("id") == "rust")
+    assert "github.base_ref == 'dev'" in look["if"]
+    for name in ("Initialize CodeQL", "Perform CodeQL Analysis"):
+        step = next(step for step in steps if step["name"] == name)
+        assert step["if"] == "steps.rust.outputs.unchanged != 'true'"
+
+    def git(*args: str) -> None:
+        subprocess.run(  # noqa: S603
+            ["git", "-c", "user.name=t", "-c", "user.email=t@t", *args],  # noqa: S607
+            cwd=tmp_path,
+            check=True,
+            capture_output=True,
+        )
+
+    git("init", "-q", "-b", "dev")
+    git("commit", "-q", "--allow-empty", "-m", "dev")
+    git("checkout", "-q", "-b", "change")
+    path = tmp_path / changed
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("changed")
+    git("add", "-A")
+    git("commit", "-q", "-m", "change")
+    git("checkout", "-q", "dev")
+    git("merge", "-q", "--no-ff", "-m", "merge", "change")
+    output = tmp_path / "output"
+    output.touch()
+    subprocess.run(  # noqa: S603
+        ["bash", "-e", "-c", look["run"]],  # noqa: S607
+        cwd=tmp_path,
+        check=True,
+        env={"GITHUB_OUTPUT": str(output), "PATH": "/usr/bin:/bin"},
+    )
+    assert (output.read_text() == "unchanged=true\n") is skipped
+
+
+def test_the_merge_command_knows_every_job_that_a_small_change_skips() -> None:
+    """A job with a new name would refuse each pull request that rightly skips it."""
+    jobs = _workflow("ci.yml")["jobs"].values()
+    skippable = {job["name"] for job in jobs if "needs.scope.outputs" in str(job.get("if"))}
+    assert len(skippable) == 5
+    assert skippable <= SCOPED_CI_CHECKS
 
 
 def test_pages_write_permissions_exist_only_on_the_deploy_job() -> None:

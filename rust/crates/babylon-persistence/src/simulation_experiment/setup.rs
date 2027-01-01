@@ -26,6 +26,7 @@ pub struct InputSetup {
 #[derive(Debug, Serialize)]
 pub struct ProcessSetup {
     pub process_key: String,
+    pub staffing_subject: String,
     pub series_id: String,
     pub initial_jobs: u64,
     pub initial_reserve: u64,
@@ -105,6 +106,7 @@ fn regional(
             .collect::<Result<Vec<_>>>()?;
         processes.push(ProcessSetup {
             process_key: p.key.clone(),
+            staffing_subject: pool.workplace_local_name(),
             series_id: format!("{}/{}", site.county_geoid, p.industry_code),
             initial_jobs: pool.employed,
             initial_reserve: pool.reserve,

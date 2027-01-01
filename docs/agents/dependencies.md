@@ -40,7 +40,7 @@ Director (ADR401). `mise run check:pins` enforces the rules below in `mise run c
 ## How an update arrives
 
 Dependabot opens a pull request, CI tests it, and `dependabot-automerge.yml` merges a green minor or
-patch update that is up to date with `dev`. It refuses while a code-scanning alert is open, and it
+patch update that is up to date with `dev`. It refuses an update that brings a new security alert, and it
 cannot bring a branch up to date. An agent does the rest.
 
 Every night at 07:00 UTC `nightly-release-run.yml` starts the whole release run on `dev`: it builds

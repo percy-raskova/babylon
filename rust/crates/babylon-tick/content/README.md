@@ -18,7 +18,9 @@ Current authored numeric values live in
 Twelve packs that later rules replaced were deleted on 2026-12-23: class
 dynamics, community, consciousness, the first fundamental theorem, lifecycle,
 organization, production, solidarity, struggle spark, territory, vitality and
-worldview. `ai/decisions/LEDGER.md` section 4 says where to read them and what
+worldview. Vitality attrition followed once
+`content/scenarios/national/hunger.bsl` did its work in the game.
+`ai/decisions/LEDGER.md` section 4 says where to read them and what
 replaced each one. Comments in the remaining files still name them as
 provenance. The engine's own fixtures are not content: they live in
 `tests/fixtures/`.

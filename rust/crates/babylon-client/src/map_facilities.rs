@@ -468,6 +468,7 @@ mod tests {
                 admitted: 9,
                 fulfilled: 0,
                 expired: 9,
+                starved: 0,
             }),
         };
         production.household_accounts.push(row.clone());

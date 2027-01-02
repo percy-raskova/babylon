@@ -445,7 +445,7 @@ fn check_household_period(
     check_household_frame(cursor, source, id, &output.stdout);
     let report: Value = serde_json::from_slice(&output.stdout).expect("household period JSON");
     assert_eq!(report["household"], household);
-    assert_eq!(report["version"], 4);
+    assert_eq!(report["version"], 5);
     assert_eq!(report["opening_role"]["budget"], "no-earner-nonowner");
     assert_eq!(
         report["opening_role"]["authored_subject"],
@@ -461,6 +461,11 @@ fn check_household_period(
         trade::hex(&durable.identity.result_world_hash())
     );
     assert_eq!(report["population"]["births"], age.births);
+    // Even with no food, one 28-day period falls short of the first death at 46 days.
+    assert_eq!(
+        report["population"]["starved"],
+        serde_json::json!({"under_16":0,"age_16_17":0,"age_18_64":0,"age_65_plus":0})
+    );
     assert_eq!(
         report["population"]["closing"]["age_65_plus"],
         age.closing.age_65_plus

@@ -124,6 +124,9 @@ pub struct NationalGamePolicy {
     /// The regions abroad whose businesses pay a rate of their own on operating income (`[[abroad.tax]]`,
     /// ADR471 G3), in basis points; every other region pays the country's.
     pub abroad_operating_income_tax_bps: BTreeMap<ForeignCounterpart, u16>,
+    /// How unevenly each region's people share their food (`[[abroad.food]]`, ADR393 H2), in basis points; the rule
+    /// has the figure for everyone who isn't named.
+    pub abroad_food_spread_bps: BTreeMap<ForeignCounterpart, u16>,
     /// Credit between accounts (`[credit]`, PER-393); every instrument off when absent.
     pub credit: GameCreditPolicy,
     /// Whether the opening asks for the adjusted economy (`[economy_adjustment]`, PER-371): the seven

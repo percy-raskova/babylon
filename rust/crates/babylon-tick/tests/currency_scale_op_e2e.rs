@@ -33,7 +33,10 @@
 
 use babylon_bsl::evaluator::Value;
 use babylon_bsl::structural_verbs::CollectingSink;
+use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_graph::memory::MemoryGraph;
+use babylon_graph::substrate::{GraphSubstrate, NodeId};
+use babylon_kernel::currency::Currency;
 
 const SCENARIO: &str = r"
 (scenario scale-op-e2e/one-territory
@@ -378,4 +381,50 @@ fn a_guard_gated_ratio_multiply_never_evaluates_when_the_channel_is_off() {
         "the multiply must never evaluate when the channel is off: {:?}",
         sink.events
     );
+}
+
+// ---- money held in fields ----
+
+const MONEY_SCENARIO: &str = include_str!("fixtures/engine_money.bscn");
+const MONEY_RULE: &str = include_str!("fixtures/engine_money.bsl");
+
+/// A money field divides by whole heads, scales by a ratio and compares with
+/// another money field: `100$ / 10 x 0.9 = 9$` meets a need of `9$` exactly,
+/// so `>=` holds with no rounding, and `99$ / 10 x 0.9 = 8.91$` does not. The
+/// class without people does not abort the tick, and nothing reports it. The
+/// rule only reads the money, so each field keeps its amount.
+#[test]
+fn a_money_field_divides_by_heads_and_meets_a_need_exactly_on_the_line() {
+    let mut graph = HypergraphStore::new();
+    let mut sink = CollectingSink::default();
+    babylon_tick::run_once_into(MONEY_SCENARIO, MONEY_RULE, &mut graph, &mut sink)
+        .expect("a class without people must not abort the tick");
+
+    let money = |micro_units| Value::Currency(Currency::from_micro_units(micro_units));
+    let expected =
+        [(0, 10_000_000, 9_000_000), (1, 9_900_000, 8_910_000)].map(|(subject, each, edge)| {
+            (
+                "SHARE_READ".to_owned(),
+                vec![
+                    ("subject".to_owned(), Value::NodeRef(NodeId(subject))),
+                    ("each".to_owned(), money(each)),
+                    ("edge".to_owned(), money(edge)),
+                ],
+            )
+        });
+    assert_eq!(sink.events, expected);
+
+    for (node, clears, wealth) in [(0, 1.0_f64, 100), (1, 0.0, 99), (2, 0.0, 5)] {
+        let read = graph
+            .node_attribute(NodeId(node), "social-class/clears")
+            .expect("every class has the flag");
+        assert_eq!(read.to_bits(), clears.to_bits(), "class {node}");
+        assert_eq!(
+            graph
+                .node_attribute_currency(NodeId(node), "social-class/wealth")
+                .expect("every class has wealth"),
+            Currency::from_micro_units(wealth * 1_000_000),
+            "class {node}"
+        );
+    }
 }

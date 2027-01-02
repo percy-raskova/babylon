@@ -4,6 +4,9 @@
 ### Python engine, so nothing checks it. The packs `vitality.bsl`,
 ### `solidarity.bsl`, `struggle-spark.bsl` and `lifecycle.bsl` that it cites
 ### were retired on 2026-12-23: read them with `git show fef962acd:<path>`.
+### Two rows left on 2026-12-24 with the only pack that emitted them,
+### `vitality-attrition.bsl`: POPULATION_ATTRITION and the BSL-only
+### SUBSISTENCE_CLEARANCE_MEASURED. The totals below still count them.
 ###
 ### Theme 7 of the BSL refactor program (C-1 rescope, 2026-08-18). Loaded by
 ### `babylon.sentinels.event_schema_registry.registry.load_registry`; synced
@@ -218,37 +221,12 @@ keys = [
   { name = "mechanism", required = false, source = "builder-only", note = "see source-id's note — no BSL site provides a string payload field" },
 ]
 
-[[tier1]]
-event_type = "POPULATION_ATTRITION"
-citations = ["rust/crates/babylon-tick/content/rules/vitality-attrition.bsl:583"]
-keys = [
-  { name = "entity-id", required = true, source = "bsl" },
-  { name = "deaths", required = true, source = "bsl" },
-  { name = "remaining-population", required = true, source = "bsl" },
-  { name = "failing-certain", required = true, source = "bsl" },
-  { name = "attrition-rate", required = true, source = "bsl" },
-]
-
 # =============================================================================
 # BSL-only emit names absent from Python's EventType enum entirely — NOT part
 # of the three tiers above (which exhaustively partition the 100-member
 # Python universe; folding this in would break that partition and falsely
 # imply it is a real, disposed member).
 # =============================================================================
-
-[[unminted_bsl_only]]
-name = "SUBSISTENCE_CLEARANCE_MEASURED"
-citation = "rust/crates/babylon-tick/content/rules/vitality-attrition.bsl:371"
-note = "vitality-attrition.bsl's own 'THE EVENT TYPE' comment (#491 T5): a knowingly-unminted measure event from the subsistence-clearing rule — disclosed in content rather than silently minted; no Python EventType member exists and minting is a forward-declared, deliberately out-of-scope follow-up (Python frozen/reference-only, ADR172/Amendment AE). Loads clean: nothing declares a defvocabulary naming EventType for its scenario, so check_enum_ref_membership stays inert on the undeclared kind."
-keys = [
-  { name = "entity-id", required = true, source = "bsl" },
-  { name = "w-bar", required = true, source = "bsl" },
-  { name = "s-stock", required = true, source = "bsl" },
-  { name = "mass-sum", required = true, source = "bsl" },
-  { name = "clearing", required = true, source = "bsl" },
-  { name = "failing-certain", required = true, source = "bsl" },
-  { name = "straddle-band", required = true, source = "bsl" },
-]
 
 # =============================================================================
 # TIER 2 — verified-python-builder (65 members: every EVENT_BUILDERS entry

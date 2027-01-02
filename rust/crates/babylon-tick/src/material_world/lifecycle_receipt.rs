@@ -70,7 +70,7 @@ pub(super) fn validate_time_scope(
     Ok(())
 }
 
-fn append_ages(bytes: &mut Vec<u8>, ages: &ResidentAges) {
+pub(super) fn append_ages(bytes: &mut Vec<u8>, ages: &ResidentAges) {
     for n in [
         ages.under_16,
         ages.age_16_17,
@@ -81,7 +81,7 @@ fn append_ages(bytes: &mut Vec<u8>, ages: &ResidentAges) {
     }
 }
 
-fn ages(cursor: &mut ReceiptCursor<'_>) -> Result<ResidentAges, MaterialWorldError> {
+pub(super) fn ages(cursor: &mut ReceiptCursor<'_>) -> Result<ResidentAges, MaterialWorldError> {
     Ok(ResidentAges {
         under_16: cursor.u64()?,
         age_16_17: cursor.u64()?,

@@ -582,6 +582,39 @@ struct RawAbroad {
     politics: Option<RawAbroadPolitics>,
     #[serde(default)]
     tax: Vec<RawAbroadTax>,
+    #[serde(default)]
+    food: Vec<RawAbroadFood>,
+}
+
+/// One `[[abroad.food]]` row as written (ADR393 H2): how unevenly a region's people share their food, solved from the
+/// published part of them who are undernourished.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawAbroadFood {
+    region: String,
+    evidence_class: String,
+    undernourished_bps: u16,
+    spread_bps: u16,
+}
+
+/// The regions' own spreads of food: each region named once, a share and a spread above zero and under the whole.
+fn abroad_food(abroad: Option<&mut RawAbroad>) -> Result<BTreeMap<ForeignCounterpart, u16>, Error> {
+    let bad = || Error::Profile("abroad.food".to_owned());
+    let mut spreads = BTreeMap::new();
+    for row in abroad
+        .map(|table| std::mem::take(&mut table.food))
+        .unwrap_or_default()
+    {
+        let region = ForeignCounterpart::from_key(&row.region).ok_or_else(bad)?;
+        if row.evidence_class != "Derived"
+            || !(1..10_000).contains(&row.undernourished_bps)
+            || !(1..10_000).contains(&row.spread_bps)
+            || spreads.insert(region, row.spread_bps).is_some()
+        {
+            return Err(bad());
+        }
+    }
+    Ok(spreads)
 }
 
 /// One `[[abroad.tax]]` row as written (ADR471 G3): a region's own rate on its businesses' operating income, solved
@@ -1334,6 +1367,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         land: admit_optional(raw.land, RawLand::admit)?,
         prisons: raw.prisons.take().map(prisons).transpose()?,
         abroad_operating_income_tax_bps: abroad_tax(raw.abroad.as_mut())?,
+        abroad_food_spread_bps: abroad_food(raw.abroad.as_mut())?,
         credit: admit_credit(raw.credit)?,
         freight,
         economy_adjustment: economy_adjustment(raw.economy_adjustment.as_ref(), trades)?,

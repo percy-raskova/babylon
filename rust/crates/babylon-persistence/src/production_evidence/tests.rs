@@ -373,6 +373,7 @@ fn household_disclosure(production: &mut ProductionSnapshot) {
                 admitted: 4,
                 fulfilled: 3,
                 expired: 1,
+                starved: 0,
             }),
         });
 }

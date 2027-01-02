@@ -3962,6 +3962,7 @@ fn open_retailer_with_unfulfilled_food(app: &mut App) -> String {
         admitted: 3,
         fulfilled: 0,
         expired: 3,
+        starved: 0,
     });
     let retailer = row.retailer_site_id.clone();
     let mut materials = row.clone();

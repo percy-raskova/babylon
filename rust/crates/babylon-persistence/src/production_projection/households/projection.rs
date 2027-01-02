@@ -5,9 +5,9 @@ use super::super::{lifecycle, ProductionProjectionError};
 use babylon_kernel::economic_location::EconomicLocation;
 
 use babylon_material_circuit::{
-    FinalDemandPrincipalId, GoodId, HouseholdCohort, HouseholdConsumptionReceipt,
-    HouseholdDemandReceipt, HouseholdNeed, HouseholdPurchasePolicy, HouseholdPurchaseShare,
-    MaterialCatalog, MaterialCircuitState, SiteId, UnitId,
+    AdjustmentReceipt, FinalDemandPrincipalId, GoodId, HouseholdCohort,
+    HouseholdConsumptionReceipt, HouseholdDemandReceipt, HouseholdNeed, HouseholdPurchasePolicy,
+    HouseholdPurchaseShare, MaterialCatalog, MaterialCircuitState, SiteId, UnitId,
 };
 
 use babylon_tick::material_world::MaterialTickReceipts;
@@ -178,6 +178,36 @@ pub struct CompletedHouseholdBalance {
     pub admitted: u64,
     pub fulfilled: u64,
     pub expired: u64,
+    /// The persons of the cohort who died of hunger in the period (ADR393), the same on each of its goods.
+    #[serde(default, skip_serializing_if = "nobody")]
+    pub starved: u64,
+}
+
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde calls the predicate with a reference"
+)]
+const fn nobody(persons: &u64) -> bool {
+    *persons == 0
+}
+
+/// The persons of each cohort who died of hunger in the period.
+fn starved(receipt: &MaterialTickReceipts) -> Result<BTreeMap<FinalDemandPrincipalId, u64>> {
+    receipt
+        .adjustments
+        .iter()
+        .filter_map(|row| match row {
+            AdjustmentReceipt::Starvation(row) => Some(row),
+            _ => None,
+        })
+        .map(|row| {
+            let dead = row
+                .deaths
+                .persons()
+                .map_err(|_| ProductionProjectionError::Arithmetic)?;
+            Ok((row.principal_id, dead))
+        })
+        .collect()
 }
 
 pub(in crate::production_projection) fn project_with_labels(
@@ -297,6 +327,22 @@ fn shown_seller(
     }
 }
 
+/// The demand of each need. One row a seller: the rows of a key are one need, read as their sum.
+fn demand_by_need(
+    receipt: &MaterialTickReceipts,
+) -> Result<BTreeMap<Key, Vec<&HouseholdDemandReceipt>>> {
+    let mut demand = BTreeMap::<Key, Vec<&HouseholdDemandReceipt>>::new();
+    let mut sellers = BTreeSet::new();
+    for row in &receipt.household_demand {
+        let key = (row.principal_id, row.good_id, row.unit_id);
+        if !sellers.insert((key, row.retailer_site_id)) {
+            return Err(ProductionProjectionError::State);
+        }
+        demand.entry(key).or_default().push(row);
+    }
+    Ok(demand)
+}
+
 pub(in crate::production_projection) fn completed_balances(
     catalog: &MaterialCatalog,
     prior: &MaterialCircuitState,
@@ -324,16 +370,7 @@ pub(in crate::production_projection) fn completed_balances(
         .iter()
         .map(|row| ((row.principal_id, row.good_id, row.unit_id), row.quantity))
         .collect();
-    // One row a seller: the rows of a key are one need, read as their sum.
-    let mut demand = BTreeMap::<Key, Vec<&HouseholdDemandReceipt>>::new();
-    let mut sellers = BTreeSet::new();
-    for row in &receipt.household_demand {
-        let key = (row.principal_id, row.good_id, row.unit_id);
-        if !sellers.insert((key, row.retailer_site_id)) {
-            return Err(ProductionProjectionError::State);
-        }
-        demand.entry(key).or_default().push(row);
-    }
+    let mut demand = demand_by_need(receipt)?;
     if opening.len() != before.household_stocks.len()
         || closing.len() != after.household_stocks.len()
         || opening.keys().ne(closing.keys())
@@ -342,6 +379,7 @@ pub(in crate::production_projection) fn completed_balances(
     }
     let mut received = received_stock(receipt, &opening)?;
     let gifts = super::super::aid::join(catalog, prior, current, receipt)?;
+    let starved = starved(receipt)?;
     let mut result = BTreeMap::new();
     for row in &receipt.household_consumption {
         let key = (row.principal_id, row.good_id, row.unit_id);
@@ -396,6 +434,7 @@ pub(in crate::production_projection) fn completed_balances(
                 admitted: purchase.admitted,
                 fulfilled: purchase.fulfilled,
                 expired: purchase.expired,
+                starved: starved.get(&row.principal_id).copied().unwrap_or_default(),
             },
         );
     }

@@ -89,6 +89,7 @@ pub(crate) fn county() -> CountyClassGraph {
             before: None,
             won_raise_in_rent_micros: 0,
             movement: MovementStanding::Unproven,
+            breakup: None,
         });
     }
     graph

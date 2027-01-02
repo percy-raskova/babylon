@@ -1,0 +1,48 @@
+ADR394_the_labour_aristocracy_breaks_up_in_the_open:
+  status: accepted
+  date: '2026-12-23'
+  title: Each period the labour aristocracy's losses in persons and in imperial rent are written on its class, where a player and a rule can read them
+  issue: PER-405
+  evidence_class: Derived from the class reading; no constant is set
+  authority:
+    - >-
+      ADR342 and ADR365 (class places by the hours that wages bring back, and
+      the fundamental theorem on a class's body).
+    - >-
+      Director, 2026-12-17: BSL is required, because modding is part of the
+      game, and everything built must be wired into the live game.
+  context: |
+    The rule pack `decomposition.bsl` broke up the labour aristocracy when its
+    wages failed. It ran only in tests. It moved a Designed 15 in the hundred
+    of the class to one class and 85 to another. The live game already places
+    every person again each period, by the hours their wages bring back, so
+    those who lose the bribe already stand in another class. Nothing said so.
+    A player saw a smaller number, and no rule could read the loss.
+  decision: |
+    B1. `content/scenarios/national/class-breakup.bsl` replaces the pack. It
+    moves nobody. After the fundamental theorem has written the period's
+    imperial rent, it sets the labour aristocracy of each place against the
+    period before. It writes the persons and the imperial rent that the class
+    lost, each zero where it grew.
+
+    B2. No share, threshold or delay is set. The Designed 15 and 85 never
+    reach the game. The pack stays in the tests beside `control-ratio.bsl`,
+    which one test runs it with, and both leave when prisons are built.
+
+    B3. The player reads "Breaking up: 8,860 fewer persons than the period
+    before, and 1,200 fewer hours of imperial rent" on the class's page. Where
+    the rent falls and nobody has left yet, the page says that its bribe is
+    thinning. Where it lost neither, it says nothing.
+
+    B4. The loss is net. A person who left and another who came in the same
+    period cancel, and a move to another place reads as a loss here.
+  alternatives_rejected:
+    - >-
+      Port the pack as it stood: it would move people whom the class reading
+      has already moved, and its shares are invented.
+    - >-
+      Retire it as covered: the people do move, but the break-up of the class
+      that holds the empire's peace at home would stay out of sight.
+  consequences: |
+    Other rules can read the break-up as it happens. Which class receives
+    those who fall out is left to the class reading and is not written down.

@@ -19,8 +19,7 @@ ADR473_nobody_lives_where_nobody_was_counted:
     `defines.toml` and in the design report of 2026-09-20. No ruling asked for
     them. 19 of the 50 opened with a job, one at least in each of twelve
     trades, too few to run most of them. Their jobs went, and in a game of 72
-    periods with the hunger rule in review (pull request 1381) 21 of them
-    starved.
+    periods under ADR393's hunger 21 of them starved.
 
     It was the only place that opened on a made-up count. The seven other
     areas the tables leave out (Antarctica, Bouvet, the British Indian Ocean
@@ -44,4 +43,5 @@ ADR473_nobody_lives_where_nobody_was_counted:
     the setting and its note changed, and no figure the game reads. The recorded openings lose the rows of the place.
   related:
     - ADR075_data_constitution
+    - ADR393_hunger_kills_a_class_from_its_poorest_up
     - ADR395_a_dependency_buys_outside_when_its_own_maker_is_short

@@ -1,0 +1,252 @@
+ADR393_hunger_kills_a_class_from_its_poorest_up:
+  status: accepted
+  date: '2026-12-24'
+  title: A class shares its food unevenly, its poorest ranks fall under what a starved body burns, and those whose days run out die
+  issue: PER-405
+  evidence_class: >-
+    Derived: the floor, the days and the spreads are all from published
+    figures. Designed: how fast food gives the days back, and the sixteen ranks
+  authority:
+    - >-
+      ADR191 R3 (Director): the deaths of attrition are the mass of the
+      within-class distribution that fails to clear subsistence. The engine
+      sets no curve and keeps no fitted factor.
+    - >-
+      ADR210 R13 (Director): the biological floor kills. The floor of a
+      class's own standard of living does not.
+    - >-
+      Director, 2026-12-17: BSL is required, because modding is part of the
+      game, and everything built must be wired into the live game.
+    - >-
+      Coordinator, 2026-12-24, told to the Director, who can overrule it: this
+      rule replaces the even sharing of this record's first draft, at home and
+      abroad; the floor stands at the least activity people do; and nothing
+      is scaled to meet a published count of deaths.
+  context: |
+    The rule pack `vitality-attrition.bsl` killed people below subsistence. It
+    ran only in tests. It spread a class's wealth over sixteen steps, read who
+    fell short, and killed a share of them set by a fitted constant. In the
+    live game nobody could die of want. A household without food for a year
+    lost only the people that its age rates take (ADR298).
+
+    The first draft of this record shared a household's food evenly down to
+    half rations and killed whoever got none for two periods running. So a
+    place with no food died all at once, a class on half rations buried nobody
+    however long it lasted, and nobody abroad could die at all.
+  decision: |
+    H1. THE FLOOR. `content/scenarios/national/hunger.bsl` replaces the pack.
+    A starved body at rest burns 964 kcal a day where it burned 1,595 fed (the
+    Minnesota experiment, 1944 to 1945). The least that people who aren't
+    bedridden burn is 1.40 times the resting body's: that is the lower end of
+    the UN food agency's lowest activity level, and the level its experts advise
+    for people in crises, who are rarely idle. A moderately active person's
+    normal need is 1.85 times. So the floor is
+    964 / 1,595 x 1.40 / 1.85 = 0.457 of a normal need. Whoever eats that much
+    lives on, and whoever eats less runs down.
+
+    H2. THE SHARING. A class doesn't share evenly. The UN food agency spreads
+    food over a population on a lognormal curve and publishes the part of it
+    that is undernourished. From that part follows how wide the curve is, and
+    the part of the width that is people of different size, 0.095 by the
+    agency's own formula, is taken out. `[[abroad.food]]` in `abroad.toml` has
+    the spread of five regions: Africa south of the Sahara 0.265, West Asia and
+    North Africa 0.1655, India 0.158, the rest of Asia and the Pacific 0.115,
+    Latin America and the Caribbean 0.111. The country and every other region
+    get 0.08, the most that the agency's "under 2.5%" allows. The rule cuts a
+    class into sixteen ranks from its poorest, finer at the bottom. What the
+    ranks eat always adds up to the food that came.
+
+    H3. THE BODY. With no food at all a body lasts as long as the ten hunger
+    strikers did who died in the north of Ireland in 1981: 46, 59, 60, 61, 61,
+    61, 62, 66, 71 and 73 days. Each ten persons of a rank hold one of each.
+    With some food under the floor, the days count in proportion to what is
+    missing. Food over the floor gives them back in the same way. When all of
+    a rank's days are given back, the living are ranked anew.
+
+    H4. Only food kills. Going without a home, power, clothes or care does
+    not, because the game holds no evidence of how many it kills.
+
+    H5. The dead are buried at the next close, over the household's living
+    age bands in proportion, before its births and birthdays. They are part
+    of the period's deaths and are kept on a receipt of their own, so a
+    player can tell them from the others. No more can die in a period than
+    were there as it opened.
+
+    H6. The player reads "1,204 people died of hunger" on the county's food
+    mark, which stays up in the period of the deaths, and "311 deaths, 309 of
+    hunger" on the household's page. The card of each region abroad says who
+    died of hunger there and how much of its food its worst-off households had.
+    Where people die though there is food enough for everyone, it says that too:
+    "The poorest get too little of it."
+
+    H7. The close leaves on each household the part of its food need that went
+    unmet. Everything after that is the rule's, and a mod can change it: the
+    floor, the days, the ranks and the country's spread stand in the rule, and
+    the regions' spreads in `abroad.toml`. A household that never went this
+    hungry carries none of what the rule remembers, so the rule adds next to
+    nothing to the size of a new game.
+  changes:
+    - >-
+      ADR298: a period's deaths are now those its age rates take, and those
+      who starve. Its rates do not move.
+  sources: |
+    - The starved body: United Nations University, table 4 of "Protein-energy
+      interactions", after Keys and others:
+      https://archive.unu.edu/unupress/food2/UID08E/uid08e03.htm
+    - Activity levels: FAO, WHO and UNU, "Human energy requirements", 2001:
+      https://www.fao.org/4/y5686e/y5686e07.htm (sedentary or light, 1.40 to
+      1.69; active or moderately active, 1.70 to 1.99)
+    - Undernourishment: FAO and others, "The State of Food Security and
+      Nutrition in the World 2026", table 2.1; the method, annex 1B of the
+      2025 edition
+    - The hunger strike: CAIN, Ulster University:
+      https://cain.ulster.ac.uk/events/hstrike/dead.htm
+    - Warsaw: https://pmc.ncbi.nlm.nih.gov/articles/PMC7455495
+    - Leningrad: monthly deaths,
+      https://dspace.spbu.ru/bitstream/11701/33489/1/294-323.pdf; rations by
+      class, eajc.org; other counts of the dead, Carl Beck Papers 49
+    - Deaths of nutritional deficiencies in 2021, Global Burden of Disease:
+      https://pmc.ncbi.nlm.nih.gov/articles/PMC11774684, table 1
+    - Deaths linked to child growth failure in 2023, Global Burden of Disease:
+      https://www.eurekalert.org/news-releases/1107932
+  checks: |
+    Two famines with published rations and deaths, through the same rule over
+    the time each lasted, with a spread of 0.15 and a need of 2,250 kcal.
+    Nothing is fitted to them.
+
+    | | Rations by class, kcal a day | Lasted | The rule | Recorded |
+    |---|---|---|---|---|
+    | Warsaw ghetto | 784 to 1,665 | 21 periods | 18.5% | about 22%, typhus included |
+    | Leningrad, December to March | 403 to 1,009 | 4 periods | 24.2% | about 22%; other authors 34 to 42% |
+
+    A floor of 0.37, which is a body lying still, gives 3.9% and 6.1%. A floor
+    of half gives 28.1% and 36.8%. The Dutch winter of 1944 to 1945 tests
+    nothing: on the official ration alone the rule would kill 92%, and under 1%
+    died, because people there ate far more than the ration.
+  measured: |
+    What it does to a class of the country that gets this part of its food,
+    from its first hungry period, if nothing else changes:
+
+    | Food | Dead within 13 periods | When |
+    |---|---|---|
+    | half | 0.06% | from the ninth |
+    | 40% | 16% | most from the eighth |
+    | 30% | 42% | most in the fifth to seventh |
+    | 20% | 65% | the third to fifth |
+    | none | all | one in ten in the second, the rest in the third |
+
+    In play. The class game over 72 periods, nobody acting, with a region's
+    lost orders placed again (#1372), more makers for the shops at home
+    (#1390) and the governments abroad of ADR471 before their G5. Nobody in
+    the 50 states or in the five inhabited dependencies starves. 157.6 million
+    people are at work at home in period 52 and 156.9 in period 72. No region
+    breaks away in that game, because the police abroad aren't set for ADR471
+    yet, so it doesn't show what a break does.
+
+    In that game 21 of 52 persons on the Minor Outlying Islands starved in
+    periods 71 and 72. Nobody has counted residents there: the 50 the game
+    opened with were made up, and their jobs had gone. ADR473 takes them out.
+
+    Abroad only Africa south of the Sahara loses people to hunger, 1.87
+    million over the 72 periods, none of them after period 43.
+
+    Past the breaks: the same game from the same start over 80 periods, with
+    #1391 whole, its police at 2.3 of 100 (ADR392 B10) and #1390 in. Six
+    regions leave in periods 36 to 44. Nobody in the 50 states or in the five
+    dependencies starves in any period, and at the worst 0.04% of the food the
+    states need goes unmet (period 70). 161.6 million people are at work at
+    home before the breaks, 157.6 in period 64 and 153.0 in period 80. Abroad
+    only Africa south of the Sahara loses people to hunger, 3.38 million, 1.5
+    million of them from period 71 on: it gets a fifth too little food in
+    periods 64 to 72, long after it left (period 44).
+
+    With no raise at a loss (ADR474), the same start over 80 periods on the
+    main version that holds ADR471, farmland and prisons. Six regions leave
+    in periods 43 to 47. Nobody at home or in the dependencies starves, and
+    no region is short of food. 1.87 million die south of the Sahara, the
+    last of them in period 43. The shortage of periods 64 to 72 doesn't come,
+    and neither do its 1.5 million deaths. 161.9 million people are at work
+    at home on average in periods 1 to 51, and 152.4 million in period 80.
+
+    On the main version of December 25 (8178292de), which adds the ordering
+    repair (ADR466) and the wells of nine states, the same start over 66
+    periods. The regions leave in periods 48 to 51. Again nobody at home or in
+    the dependencies starves, 1.87 million die south of the Sahara, none of
+    them after period 43, and the region isn't short of food. 161.9 million
+    people are at work at home on average in periods 1 to 51.
+  abroad: |
+    Africa south of the Sahara loses people to hunger even when it gets all
+    the food it needs. In play, with ADR474, that is about 34,000 a period
+    over its first year (26 periods), 39,000 over its second and nobody in
+    the third. They come in bunches, 400,000 in period 36, because a whole
+    rank runs out of days at once. Reckoned over ten years it is 14,000 a
+    period. Two published counts for the same region, a period:
+
+    | | Deaths a period | What it counts |
+    |---|---|---|
+    | Global Burden of Disease 2021 | 6,570 | deaths put down to a nutritional deficiency, all ages (85,417 a year) |
+    | Global Burden of Disease 2023 | 47,500 | deaths of children under five linked to being underweight, wasted or stunted (618,000 a year) |
+
+    Hunger kills mostly through infection, and a death certificate names the
+    infection, so the first count is narrower than what the rule counts. The
+    second holds only small children, and counts milder hunger as well.
+    Nothing is scaled to meet either.
+
+    Where the rule's count comes from. Not from the food: the region gets all
+    it needs. It comes from the 0.24% of its people, 3 million, who eat less
+    than the floor by the agency's curve. That is the curve's far end, which
+    no survey measures well, so the count moves a lot with small changes: a
+    floor of 0.42 in place of 0.457 gives 7,700 in the first year, and a
+    spread of 0.24 in place of 0.265 gives 6,700.
+
+    So the game's figure, 14,000 a period over ten years, lies between the two
+    published ones. That is no match with either: they count different
+    things, and small changes to the floor or the spread move the count of
+    the first year by a factor of three.
+
+    The rule also counts too many at first and too few later. Its ranks are
+    persons who stay as poor as they began, where in the world people move in
+    and out of the worst hunger. The game can't say who moves: a region is one
+    household account with one income, so nobody's own pay is known. This is a
+    known limit until households abroad have pay of their own. When the lowest
+    ranks are gone, about 0.15% of the region over four years, nobody follows
+    them while the region stays fed.
+  left_out: |
+    - Moving away. No household moves between places in the game, and the homes
+      work (PER-426) finds an evicted household another home in its own place.
+      People leave a starving place before they die in it, so this is the next
+      step for hunger.
+    - Age. Children and the old starve first. The dead are spread over the ages
+      in proportion, because the ten men of 1981 say nothing about them.
+    - Disease. Hunger kills through infection as well. The rule counts the
+      body running down and nothing else.
+    - Public food given as goods. Food stamps give money, which buys nothing in
+      an empty shop.
+  alternatives_rejected:
+    - >-
+      Port the pack as it stood: its factor was fitted to nothing, and ADR191
+      R3 rules out the curve.
+    - >-
+      Share evenly down to half rations and kill whoever gets none twice
+      running: built and played first. Whole places died in one period, and
+      nobody could die on too little for too long.
+    - >-
+      A floor at half a normal need, because the Minnesota men lived 24 weeks on
+      it: they lost a quarter of their weight, so they were still running down.
+    - >-
+      A floor at 0.37, a body lying still: nobody can lie still for a year, and
+      both famines come out at a quarter of the recorded dead or less.
+    - >-
+      Leave the 0.20 for people of different size in the spread, as the agency's
+      method of 2002 did: its method now gives about 0.095.
+    - >-
+      Scale the spread or the floor until Africa's count is the published one:
+      a fitted factor, which ADR191 R3 rules out.
+    - >-
+      Seed the rule's memory at zero on every household: a new game's opening
+      passed its bound of 128 MiB and the game could not start.
+  consequences: |
+    A shortage of food is now a danger and not only a line on a page. A place
+    left with a third of its food for half a year loses two in five of its
+    people, its poorest first, so a fault in the economy there can kill a
+    county or a colony.

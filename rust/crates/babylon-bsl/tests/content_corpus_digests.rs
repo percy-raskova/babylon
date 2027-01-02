@@ -127,10 +127,6 @@ const PINNED_DIGESTS: &[(&str, &str)] = &[
         "ccc325e7e91b8bbe0a0b904025b214c6138c6b2954263669c51b8581c93650a9",
     ),
     (
-        "vitality-attrition.bsl",
-        "50621cfd0d628791bd5ade93daa81a23f029445bc356978b2b70869b24f1958e",
-    ),
-    (
         "doctrine_adventurism.bsl",
         "f1aa5ff4971b15c5aa1e96e2e85bc5675b4e725cf8004ff67d3f5b255e73230c",
     ),
@@ -249,10 +245,6 @@ const PINNED_DIGESTS: &[(&str, &str)] = &[
     (
         "query-lane-e2e.bscn",
         "d6cd61b2fedb9d80ca24ba4366f0f96c7bb57969007170c7d740fe5a1069d407",
-    ),
-    (
-        "vitality-attrition-conformance.bscn",
-        "5d54b8aa59ad350af6764541549e5e51bd719e3ecc28b43f7eeb5719baff48f8",
     ),
     (
         "organization-practice.bscn",

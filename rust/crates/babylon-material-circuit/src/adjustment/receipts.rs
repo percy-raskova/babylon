@@ -6,8 +6,8 @@ use crate::PublicDebtReceipt;
 use babylon_kernel::currency::Currency;
 
 use crate::{
-    AccountId, FinalDemandPrincipalId, GoodId, OrderId, SiteId, StaffingMemberId, StaffingPoolId,
-    UnitId,
+    AccountId, FinalDemandPrincipalId, GoodId, OrderId, ResidentAges, SiteId, StaffingMemberId,
+    StaffingPoolId, UnitId,
 };
 
 /// What the rules of ADR314 did at one close, in the order they acted.
@@ -42,6 +42,20 @@ pub enum AdjustmentReceipt {
     /// What happened to one holder's claim on a public account at the opening: bonds sold, interest paid or
     /// overdue, principal repaid, interest charged (ADR362).
     PublicDebt(PublicDebtReceipt),
+    /// The persons of one household account who died of hunger, by age (ADR393).
+    Starvation(StarvationReceipt),
+}
+
+/// The persons of one household account who died of hunger at one close. They are inside the deaths
+/// of the account's `HouseholdLifecycleReceipt` of the period, which counts every death.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StarvationReceipt {
+    /// The period that closed.
+    pub period: u64,
+    /// The household account.
+    pub principal_id: FinalDemandPrincipalId,
+    /// The dead, by age.
+    pub deaths: ResidentAges,
 }
 
 /// What one restocking row's decision used in place of its stored policy at one close. Written only where the

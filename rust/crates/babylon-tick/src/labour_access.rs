@@ -31,9 +31,9 @@ use babylon_graph::substrate::{GraphSubstrate, NodeId};
 use babylon_kernel::content_digest;
 use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
 use babylon_material_circuit::{
-    AccountId, CapacitySupply, CircuitAccounting, ClosedMaterialPeriod, CorridorId,
-    FinalDemandPrincipalId, MaterialCatalog, MaterialCircuitState, MaterialCircuitTransition,
-    SharedCapacitySupply,
+    AccountId, AdjustmentReceipt, CapacitySupply, CircuitAccounting, ClosedMaterialPeriod,
+    CorridorId, FinalDemandPrincipalId, GoodId, MaterialCatalog, MaterialCircuitState,
+    MaterialCircuitTransition, SharedCapacitySupply,
 };
 use babylon_recorded_labor::MICROS_PER_HOUR;
 use std::collections::{BTreeMap, BTreeSet};
@@ -82,13 +82,19 @@ pub const HOURS_BACK: &str = "region/hours-back";
 pub const STATE_HOURS: &str = "region/state-hours";
 /// Of the goods its people needed in it, at the prices shops posted, the part they went without, in basis points.
 pub const NEEDS_UNMET_BPS: &str = "region/needs-unmet-bps";
+/// Of the food the people of its worst-off household account needed in it, the part they went without, in basis points.
+pub const FOOD_SHORT_BPS: &str = "region/food-short-bps";
+/// Its people who died of hunger in it (ADR393).
+pub const STARVED: &str = "region/starved";
 /// The fields that only the engine writes.
-pub const ENGINE_FIELDS: [&str; 15] = [
+pub const ENGINE_FIELDS: [&str; 17] = [
     PERSONS,
     HOURS_GIVEN,
     HOURS_BACK,
     STATE_HOURS,
     NEEDS_UNMET_BPS,
+    FOOD_SHORT_BPS,
+    STARVED,
     SHIPPED_GRAMS,
     LIMITED_SINCE,
     OPEN_GRAMS,
@@ -328,15 +334,19 @@ pub(crate) struct RegionLife {
     back: u64,
     state: u64,
     unmet_bps: u64,
+    food_short_bps: u64,
+    starved: u64,
 }
 
 impl RegionLife {
-    /// Read each region's life from a closed period's receipts, in the order of `access`.
+    /// Read each region's life from a closed period's receipts, in the order of `access`. `food` is the good that
+    /// people starve without; a session that names none reads nobody short of it.
     pub(crate) fn read(
         access: &LabourAccess,
         opening: &MaterialCircuitState,
         transition: &MaterialCircuitTransition,
         wage_hours: &HouseholdWageHours,
+        food: Option<GoodId>,
     ) -> Result<Vec<Self>, LabourAccessError> {
         if access.regions.is_empty() {
             return Ok(Vec::new());
@@ -374,6 +384,7 @@ impl RegionLife {
             }
         }
         needs_of_regions(&homes, transition, &mut totals)?;
+        hunger_of_regions(&homes, transition, food, &mut totals)?;
         if let CircuitAccounting::Monetary(economy) = &opening.accounting {
             let governments: BTreeMap<_, _> = economy
                 .financial
@@ -401,13 +412,15 @@ impl RegionLife {
     }
 
     /// The measures by field.
-    const fn fields(self) -> [(&'static str, u64); 5] {
+    const fn fields(self) -> [(&'static str, u64); 7] {
         [
             (PERSONS, self.persons),
             (HOURS_GIVEN, self.given),
             (HOURS_BACK, self.back),
             (STATE_HOURS, self.state),
             (NEEDS_UNMET_BPS, self.unmet_bps),
+            (FOOD_SHORT_BPS, self.food_short_bps),
+            (STARVED, self.starved),
         ]
     }
 }
@@ -451,6 +464,38 @@ fn needs_of_regions(
     Ok(())
 }
 
+/// Find how much of its food each region's worst-off household account went without, and add up the people who died
+/// of hunger there. The mean over a region would hide the account that starves.
+fn hunger_of_regions(
+    homes: &BTreeMap<FinalDemandPrincipalId, ForeignCounterpart>,
+    transition: &MaterialCircuitTransition,
+    food: Option<GoodId>,
+    totals: &mut BTreeMap<ForeignCounterpart, Totals>,
+) -> Result<(), LabourAccessError> {
+    let bad = || LabourAccessError::Measure;
+    for row in &transition.household_consumption {
+        let (Some(region), true) = (homes.get(&row.principal_id), Some(row.good_id) == food) else {
+            continue;
+        };
+        let short = u128::from(row.unmet_quantity.min(row.required_quantity))
+            .checked_mul(10_000)
+            .and_then(|short| short.checked_div(u128::from(row.required_quantity)))
+            .unwrap_or(0);
+        let totals = totals.entry(*region).or_default();
+        totals.food_short_bps = totals.food_short_bps.max(short);
+    }
+    for row in &transition.adjustments {
+        let AdjustmentReceipt::Starvation(row) = row else {
+            continue;
+        };
+        if let Some(region) = homes.get(&row.principal_id) {
+            totals.entry(*region).or_default().starved +=
+                u128::from(row.deaths.persons().map_err(|_| bad())?);
+        }
+    }
+    Ok(())
+}
+
 /// A region's sums over a period's receipts: people, hours, micro-hours and money.
 #[derive(Default)]
 struct Totals {
@@ -463,6 +508,9 @@ struct Totals {
     /// The goods needed and those gone without, in money at posted prices.
     needed: u128,
     unmet: u128,
+    /// The largest part of its food that one household account went without, in basis points.
+    food_short_bps: u128,
+    starved: u128,
 }
 
 impl Totals {
@@ -485,6 +533,8 @@ impl Totals {
                     .unwrap_or(0),
             )
             .ok()?,
+            food_short_bps: u64::try_from(self.food_short_bps).ok()?,
+            starved: u64::try_from(self.starved).ok()?,
         })
     }
 }

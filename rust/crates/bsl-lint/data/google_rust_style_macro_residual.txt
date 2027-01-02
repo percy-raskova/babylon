@@ -135,4 +135,3 @@ rust/crates/babylon-tick/tests/support_smoke_conformance.rs|support|attribute
 rust/crates/babylon-tick/tests/tick_content_hash_contract.rs|babylon_kernel::content_digest|sha256_of
 rust/crates/babylon-tick/tests/tick_content_hash_contract.rs|babylon_kernel::rng|seed_for
 rust/crates/babylon-tick/tests/tick_goldens.rs|babylon_tick|hex
-rust/crates/babylon-tick/tests/vitality_attrition_conformance.rs|babylon_tick|hex

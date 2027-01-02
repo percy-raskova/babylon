@@ -9,6 +9,6 @@ pub(crate) use close::close;
 pub(crate) use model::MAX_BIRTHDAY_PERIODS;
 pub use model::{
     HouseholdLifecycleBook, HouseholdLifecyclePosition, HouseholdLifecycleRates,
-    HouseholdLifecycleReceipt, ResidentAges,
+    HouseholdLifecycleReceipt, ResidentAges, StarvedHousehold,
 };
 pub use workforce::{reconcile_resident_workforce, ResidentWorkforceAttrition};

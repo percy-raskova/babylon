@@ -17,6 +17,7 @@ use crate::CompanyBasisMovement;
 use crate::CompanyPortfolioRegister;
 use crate::CompanyPortfolioSelection;
 use crate::HouseholdLifecycleReceipt;
+use crate::StarvedHousehold;
 
 use crate::agency_attendance::PendingAgency;
 use crate::valuation::CostClose;
@@ -2183,6 +2184,7 @@ pub fn close_material_period_with_portfolios(
         (previous, selections),
         None,
         None,
+        &[],
     )
 }
 
@@ -2204,6 +2206,7 @@ pub fn close_material_period_with_standing(
         (None, &[]),
         Some(standing),
         None,
+        &[],
     )
 }
 
@@ -2229,6 +2232,7 @@ pub fn close_material_period_with_orders(
         (None, &[]),
         standing,
         Some(orders),
+        &[],
     )?;
     closed.orders = (!orders.is_empty()).then(|| orders.clone());
     Ok(closed)
@@ -2252,6 +2256,8 @@ pub struct PeriodCloseInputs<'a> {
     pub homes: Option<&'a HomesBook>,
     /// What the stop rule remembered before this close: `Some` exactly when the catalog asks for the rule.
     pub standing: Option<&'a WorkplaceStanding>,
+    /// The persons of each household account who died of hunger, as the rule decided them (ADR393).
+    pub starved: &'a [StarvedHousehold],
     /// The food aid the rule decided for the period (ADR404).
     pub food_aid: &'a [FoodAidClaim],
     /// The shared corridors that carry less than their installed supply this period, each with its grams.
@@ -2275,6 +2281,7 @@ impl PeriodCloseInputs<'_> {
             selections: &[],
             homes: None,
             standing: None,
+            starved: &[],
             food_aid: &[],
             limits: &[],
             grounds: None,
@@ -2324,6 +2331,7 @@ pub fn close_material_period_with_inputs(
         (inputs.previous, inputs.selections),
         inputs.standing,
         None,
+        inputs.starved,
     )
 }
 
@@ -2349,6 +2357,7 @@ pub fn close_material_period_with_ordered_inputs(
         (inputs.previous, inputs.selections),
         inputs.standing,
         Some(orders),
+        inputs.starved,
     )?;
     closed.orders = (!orders.is_empty()).then(|| orders.clone());
     Ok(closed)
@@ -2382,6 +2391,7 @@ fn close_with_rules(
     ),
     standing: Option<&WorkplaceStanding>,
     orders: Option<&PeriodOrders>,
+    starved: &[StarvedHousehold],
 ) -> Result<ClosedMaterialPeriod, MaterialCircuitError> {
     let (previous, selections) = company;
     let (.., limits, _grounds, _kept_at) = support;
@@ -2433,7 +2443,8 @@ fn close_with_rules(
         &mut close.outbound,
         &mut close.dispatches,
     )?;
-    let household_lifecycle = crate::household_lifecycle::close(catalog, &mut close.state)?;
+    let (household_lifecycle, hunger) =
+        crate::household_lifecycle::close(catalog, &mut close.state, starved)?;
     let tiers = close.funded.services.tier_receipts(close.state.period)?;
     let opened_custom = close.funded.services.custom().clone();
     let mut bound = plans.bound;
@@ -2507,6 +2518,8 @@ fn close_with_rules(
             .copied()
             .map(AdjustmentReceipt::PublicDebt),
     );
+    // Who died of hunger, in the order of the household accounts (ADR393).
+    adjustments.extend(hunger.into_iter().map(AdjustmentReceipt::Starvation));
     let mut transition = MaterialCircuitTransition {
         household_lifecycle,
         resident_workforce_attrition: Vec::new(),

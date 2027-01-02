@@ -109,6 +109,7 @@ fn household(county: &str, good: &str, required: u64, unmet: u64) -> ProductionH
             admitted: required - unmet,
             fulfilled: required - unmet,
             expired: 0,
+            starved: 0,
         }),
     }
 }

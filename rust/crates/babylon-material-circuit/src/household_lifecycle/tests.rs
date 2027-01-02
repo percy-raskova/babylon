@@ -1,7 +1,129 @@
+use super::model::{HouseholdLifecyclePosition, Result};
 use crate::{
-    FinalDemandPrincipalId, HouseholdLifecycleBook, HouseholdLifecycleRates, MarketClearingPolicy,
-    ResidentAges,
+    FinalDemandPrincipalId, HouseholdLifecycleBook, HouseholdLifecycleRates,
+    HouseholdLifecycleReceipt, MarketClearingPolicy, ResidentAges,
 };
+
+impl HouseholdLifecyclePosition {
+    /// The close of an account that lost nobody to hunger.
+    fn next(
+        &mut self,
+        rates: HouseholdLifecycleRates,
+        period: u64,
+        households: u64,
+    ) -> Result<HouseholdLifecycleReceipt> {
+        self.advance(rates, period, households, 0)
+            .map(|(row, _)| row)
+    }
+}
+
+#[test]
+fn the_hungry_dead_are_shared_over_the_living_and_counted_in_the_deaths() {
+    let id = FinalDemandPrincipalId::from_bytes([1; 32]);
+    let rates = HouseholdLifecycleRates {
+        births_per_million_working_age_per_period: 0,
+        deaths_per_million_per_period: [0, 0, 0, 500_000],
+    };
+    let opening = ResidentAges {
+        under_16: 200,
+        age_16_17: 0,
+        age_18_64: 600,
+        age_65_plus: 400,
+    };
+    let book = HouseholdLifecycleBook::new(rates, vec![(id, opening)])
+        .expect("captured resident exposure");
+    let mut hungry = book.positions[0].clone();
+    let (row, hunger) = hungry
+        .advance(rates, 1, 500, 100)
+        .expect("valid four-week population close");
+    // Half of the 400 oldest die as the rates say. The 100 are then shared over 200, 600 and 200.
+    assert_eq!(
+        hunger,
+        ResidentAges {
+            under_16: 20,
+            age_16_17: 0,
+            age_18_64: 60,
+            age_65_plus: 20,
+        }
+    );
+    assert_eq!(row.deaths.age_65_plus, 220);
+    assert_eq!(row.deaths.persons(), Ok(300));
+    assert_eq!(row.closing.persons(), Ok(900));
+    row.validate().expect("the flows conserve persons");
+    hungry.validate(2).expect("the next opening is lawful");
+
+    // More dead than living takes the living and no more.
+    let mut emptied = book.positions[0].clone();
+    let (row, hunger) = emptied
+        .advance(rates, 1, 500, u64::MAX)
+        .expect("valid four-week population close");
+    assert_eq!(hunger.persons(), Ok(1_000));
+    assert_eq!(row.closing.persons(), Ok(0));
+    assert_eq!(row.closing_households, 0);
+    emptied.validate(2).expect("the next opening is lawful");
+
+    // Nobody named is the close as it always was.
+    let mut fed = book.positions[0].clone();
+    let (row, hunger) = fed
+        .advance(rates, 1, 500, 0)
+        .expect("valid four-week population close");
+    assert_eq!(hunger, ResidentAges::default());
+    assert_eq!(
+        row,
+        book.positions[0]
+            .clone()
+            .next(rates, 1, 500)
+            .expect("the same close")
+    );
+}
+/// Kalawao, Hawaii: its largest account opens with 16 people of working age and 5 older ones, 13 of them starve
+/// in the 48th period and 8 in the 49th, and a child is born in the 49th. So 22 die there and never more,
+/// whatever the rule asks for.
+#[test]
+fn hunger_never_buries_more_than_the_people_who_are_there() {
+    let id = FinalDemandPrincipalId::from_bytes([1; 32]);
+    let rates = HouseholdLifecycleRates {
+        births_per_million_working_age_per_period: 1_350,
+        deaths_per_million_per_period: [15, 20, 340, 3_250],
+    };
+    let opening = ResidentAges {
+        under_16: 0,
+        age_16_17: 0,
+        age_18_64: 16,
+        age_65_plus: 5,
+    };
+    let book = HouseholdLifecycleBook::new(rates, vec![(id, opening)])
+        .expect("captured resident exposure");
+    let mut account = book.positions[0].clone();
+    let persons = |ages: ResidentAges| ages.persons().expect("a count of people");
+    let (mut households, mut born, mut dead) = (1, 0, 0);
+    for period in 1..=52 {
+        let starved = match period {
+            0..48 => 0,
+            48 => 13,
+            49 => 8,
+            _ => 1_000,
+        };
+        let (row, hunger) = account
+            .advance(rates, period, households, starved)
+            .expect("valid four-week population close");
+        assert!(persons(hunger) <= persons(row.deaths));
+        assert!(
+            persons(row.deaths) <= persons(row.opening),
+            "more died in period {period} than were there"
+        );
+        households = row.closing_households;
+        born += row.births;
+        dead += persons(row.deaths);
+        let expected = match period {
+            0..48 => (0, 0, 21),
+            48 => (0, 13, 8),
+            49 => (1, 21, 1),
+            _ => (1, 22, 0),
+        };
+        assert_eq!((born, dead, persons(account.ages)), expected);
+    }
+}
 #[test]
 fn whole_people_and_carried_fraction_have_distinct_openings() {
     let h = FinalDemandPrincipalId::from_bytes([1; 32]);

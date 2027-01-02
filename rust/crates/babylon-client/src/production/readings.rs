@@ -917,6 +917,7 @@ mod aid_reading_tests {
                 admitted: 3,
                 fulfilled: 3,
                 expired: 0,
+                starved: 0,
             });
         let site = snapshot
             .sites

@@ -104,6 +104,9 @@ pub struct CatalogObjectKey {
 pub struct CatalogCensusEntry {
     key: CatalogObjectKey,
     digest_hex: Box<str>,
+    // Only a live database row has this value. Derived equality retains exact local
+    // versions, while fixture comparison uses the validated relative versions.
+    raw_attributes_sha256: Option<[u8; 32]>,
 }
 
 /// Parsed bounded census.
@@ -210,6 +213,8 @@ pub enum CatalogError {
     LockUnavailable,
     /// The same actual census key appeared more than once.
     DuplicateCensusObject { key: CatalogObjectKey },
+    /// A live attribute had missing, malformed, duplicate or inconsistent version metadata.
+    InvalidAttributeVersion,
     /// Expected object signatures did not match.
     CensusMismatch {
         /// Expected objects absent from the live census.
@@ -246,6 +251,7 @@ impl CatalogError {
             Self::UnsupportedConnectionTarget { .. }
             | Self::LockUnavailable
             | Self::DuplicateCensusObject { .. }
+            | Self::InvalidAttributeVersion
             | Self::CensusMismatch { .. }
             | Self::UnsupportedCatalogExtras { .. }
             | Self::Decode { .. }
@@ -315,6 +321,10 @@ impl CatalogObjectKey {
 }
 
 impl CatalogCensusEntry {
+    pub(crate) fn raw_attributes_sha256(&self) -> Option<[u8; 32]> {
+        self.raw_attributes_sha256
+    }
+
     pub(crate) fn digest_hex(&self) -> &str {
         &self.digest_hex
     }
@@ -330,6 +340,7 @@ impl CatalogCensusEntry {
         Ok(Self {
             key,
             digest_hex: digest_hex.into(),
+            raw_attributes_sha256: None,
         })
     }
 
@@ -550,10 +561,19 @@ fn decode_census_rows(rows: &[Row]) -> Result<Vec<CatalogCensusEntry>, CatalogEr
         if !keys.insert(key.clone()) {
             return Err(CatalogError::DuplicateCensusObject { key });
         }
-        entries.push(
-            CatalogCensusEntry::new(key, &digest)
-                .map_err(|_| CatalogError::Decode { operation })?,
-        );
+        let mut entry = CatalogCensusEntry::new(key, &digest)
+            .map_err(|_| CatalogError::Decode { operation })?;
+        if kind == CatalogObjectKind::Database {
+            let raw: Option<Vec<u8>> = row
+                .try_get(7)
+                .map_err(|_| CatalogError::Decode { operation })?;
+            let raw = raw.ok_or(CatalogError::InvalidAttributeVersion)?;
+            entry.raw_attributes_sha256 = Some(
+                raw.try_into()
+                    .map_err(|_| CatalogError::Decode { operation })?,
+            );
+        }
+        entries.push(entry);
     }
     Ok(entries)
 }

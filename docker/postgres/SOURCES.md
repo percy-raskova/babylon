@@ -5,8 +5,8 @@ its own license.
 
 | Part | License | Source |
 | --- | --- | --- |
-| PostgreSQL 17.11 | PostgreSQL License | <https://ftp.postgresql.org/pub/source/v17.11/> |
-| PostGIS 3.5.7 | GPL-2.0-or-later | <https://download.osgeo.org/postgis/source/> |
+| `PostgreSQL 17.12` | `PostgreSQL License` | <https://ftp.postgresql.org/pub/source/v17.12/> |
+| PostGIS 3.7.0 | GPL-2.0-or-later | <https://download.osgeo.org/postgis/source/> |
 | h3-pg 4.5.0 and H3 4.5.0 | Apache-2.0 | <https://github.com/postgis/h3-pg>, <https://github.com/uber/h3> |
 | pgvector 0.8.5 | PostgreSQL License | <https://github.com/pgvector/pgvector> |
 | Alpine Linux 3.24 packages | named for each package | <https://gitlab.alpinelinux.org/alpine/aports> |

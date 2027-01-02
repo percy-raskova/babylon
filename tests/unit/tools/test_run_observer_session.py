@@ -84,8 +84,8 @@ def test_packaged_database_owns_its_loopback_port_project_and_state(
         },
     )
     assert launcher._target_parameters(environment["BABYLON_RUNTIME_DSN"])["port"] == "49177"
-    assert environment["XDG_STATE_HOME"] == str(tmp_path / "state/babylon-preview/0.4.0")
-    assert environment["XDG_DATA_HOME"] == str(tmp_path / "data/babylon-preview/0.4.0")
+    assert environment["XDG_STATE_HOME"] == str(tmp_path / "state/babylon-preview/v2/0.4.0")
+    assert environment["XDG_DATA_HOME"] == str(tmp_path / "data/babylon-preview/v2/0.4.0")
     assert environment["BABYLON_D1_WEIGHTS"] == str(
         tmp_path / "data/babylon/models/d1-2B-Q8_0.gguf"
     )
@@ -97,7 +97,7 @@ def test_packaged_database_owns_its_loopback_port_project_and_state(
         "docker",
         "compose",
         "--project-name",
-        "babylon-preview-4242-0-4-0",
+        "babylon-preview-v2-4242-0-4-0",
         "--file",
     ]
     for _, child_environment in calls:

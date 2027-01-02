@@ -11,6 +11,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from tools.devtools import postgres_provenance as pg
 
 ROOT = Path(__file__).resolve().parents[3]
 DOCKERFILE_PATH = ROOT / "docker" / "postgres" / "Dockerfile"
@@ -468,16 +469,13 @@ def test_retired_or_unknown_focus_is_refused_before_docker(tmp_path: Path, focus
     assert calls == []
 
 
-POSTGIS_ALPINE = (
-    "postgis/postgis:17-3.5-alpine@"
-    "sha256:08f4b1e1f4a571008c60272ceb9e0d1f9f8f643792d006b74a35b1bec44c2218"
-)
+POSTGIS_ALPINE = pg.IMAGE
 LINEAGE = (
     "babylon-postgres-lineage-v1|postgres=17|locale-provider=builtin|"
-    "locale=C.UTF-8|encoding=UTF8|postgis=3.5.7|h3=4.5.0|"
-    "h3_postgis=4.5.0|vector=0.8.5"
+    f"locale=C.UTF-8|encoding=UTF8|postgis={pg.POSTGIS}|h3={pg.H3}|"
+    f"h3_postgis={pg.H3}|vector={pg.VECTOR}"
 )
-NEW_DEFAULT_VOLUME = "babylon-pg-alpine-c-utf8-v1"
+NEW_DEFAULT_VOLUME = "babylon-pg-alpine-c-utf8-v2"
 
 UPSTREAM_ENTRYPOINT_SHAPE = "\n".join(
     (
@@ -543,6 +541,11 @@ def test_postgres_extensions_share_one_pinned_alpine_lineage() -> None:
         f"FROM {POSTGIS_ALPINE} AS extension-builder",
         f"FROM {POSTGIS_ALPINE}",
     ]
+    assert f"postgres (PostgreSQL) 17.{int(pg.SERVER[2:])}" in dockerfile
+    assert f"default_version = '{pg.POSTGIS}'" in dockerfile
+    distribution = (ROOT / "tools/release/distribution/compose.yaml").read_text(encoding="utf-8")
+    assert f"server_version_num') = '{pg.SERVER}'" in distribution
+    assert f"extversion = '{pg.POSTGIS}'" in distribution
     for forbidden in ("bullseye", "gcc:", "apt-archive", ".deb", "dpkg"):
         assert forbidden not in dockerfile
 
@@ -680,8 +683,10 @@ def test_entrypoint_patch_fails_closed_when_upstream_shape_drifts() -> None:
         assert "refusing unexpected upstream entrypoint shape" in result.stderr
 
 
-def test_unmarked_pgdata_rejection_preserves_content_mode_and_skips_mutator(
+@pytest.mark.parametrize("legacy_marker", [False, True])
+def test_old_pgdata_rejection_preserves_content_mode_and_skips_mutator(
     tmp_path: Path,
+    legacy_marker: bool,
 ) -> None:
     entrypoint = _write_patched_entrypoint(tmp_path)
     pgdata = tmp_path / "legacy-pgdata"
@@ -691,6 +696,11 @@ def test_unmarked_pgdata_rejection_preserves_content_mode_and_skips_mutator(
     version.write_bytes(b"17\n")
     sentinel.write_bytes(b"legacy-bytes\x00must-not-change")
     sentinel.chmod(0o640)
+    marker = pgdata / ".babylon-postgres-lineage-v1"
+    prior = LINEAGE.replace(f"postgis={pg.POSTGIS}", "postgis=3.5.7") + "\n"
+    if legacy_marker:
+        marker.write_text(prior)
+        marker.chmod(0o444)
     mutator_receipt = tmp_path / "mutator-called"
     before = (
         stat.S_IMODE(pgdata.stat().st_mode),
@@ -734,6 +744,9 @@ _main postgres
     assert "No PGDATA ownership, mode, or content mutation was attempted." in result.stderr
     assert not mutator_receipt.exists()
     assert after == before
+    if legacy_marker:
+        assert marker.read_text() == prior
+        assert stat.S_IMODE(marker.stat().st_mode) == 0o444
 
 
 def test_fresh_init_appends_fixed_locale_args_and_writes_exact_marker_last(
@@ -822,6 +835,7 @@ def test_compose_rotates_the_default_volume_without_touching_the_legacy_name() -
     assert f"  {NEW_DEFAULT_VOLUME}:" in compose
     assert "${BABYLON_PG_DATA:-babylon-pg-data}" not in compose
     assert "\n  babylon-pg-data:\n" not in compose
+    assert "babylon-pg-alpine-c-utf8-v1" not in compose
 
 
 def test_local_start_tasks_always_build_the_declared_postgres_image() -> None:
@@ -840,13 +854,13 @@ def test_compose_healthcheck_proves_the_exact_runtime_and_cluster_lineage() -> N
     for required in (
         "$${PGDATA}/.babylon-postgres-lineage-v1",
         LINEAGE,
-        "server_version_num') = '170011'",
+        f"server_version_num') = '{pg.SERVER}'",
         "pg_encoding_to_char(database_row.encoding) = 'UTF8'",
         "database_row.datlocprovider = 'b'",
         "database_row.datlocale = 'C.UTF-8'",
-        "extension_row.extversion = '3.5.7'",
-        "extension_row.extversion = '0.8.5'",
-        "available.default_version = '4.5.0'",
+        f"extension_row.extversion = '{pg.POSTGIS}'",
+        f"extension_row.extversion = '{pg.VECTOR}'",
+        f"available.default_version = '{pg.H3}'",
         "available.name = 'h3'",
         "available.name = 'h3_postgis'",
     ):

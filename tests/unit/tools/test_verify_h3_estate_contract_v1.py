@@ -7,6 +7,7 @@ import hashlib
 from pathlib import Path
 
 import pytest
+import yaml
 from tools.verify_h3_estate_contract_v1 import (
     H3EstateContractRefusal,
     canonical_contract_digest,
@@ -37,7 +38,14 @@ def test_checked_in_reference_predecessor_and_artifacts_verify() -> None:
         "issue": "PER-275",
         "parent": "PER-21",
     }
-    assert verify_contract(contract, ROOT) == []
+    historical = copy.deepcopy(contract)
+    current = verify_contract(contract, ROOT)
+    assert contract == historical
+    assert set(current) == {spec["file"] for spec in historical["artifacts"]}
+    changed = {
+        spec["name"] for spec in historical["artifacts"] if current[spec["file"]] != spec["sha256"]
+    }
+    assert changed == {"bridge_county_h3", "dim_county", "dim_county_geometry"}
 
 
 def test_reference_predecessor_refuses_changed_evidence_even_with_valid_shape() -> None:
@@ -95,6 +103,26 @@ def test_artifact_manifest_drift_refuses() -> None:
 
     with pytest.raises(H3EstateContractRefusal) as exc_info:
         verify_artifact_manifest(contract, MANIFEST)
+
+    assert exc_info.value.code == "artifact_manifest_drift"
+
+
+@pytest.mark.parametrize("drift", ["rollback", "substitution", "duplicate"])
+def test_distribution_rejects_wrong_or_ambiguous_pin(tmp_path: Path, drift: str) -> None:
+    contract = load_contract(CONTRACT)
+    pins = verify_contract(contract, ROOT)
+    bridge = next(row for row in contract["artifacts"] if row["name"] == "bridge_county_h3")
+    data = yaml.safe_load(MANIFEST.read_bytes())
+    row = next(entry for entry in data["artifacts"] if entry["name"] == bridge["name"])
+    if drift == "duplicate":
+        data["artifacts"].append(row.copy())
+    else:
+        row["sha256"] = bridge["sha256"] if drift == "rollback" else pins["dim_county.parquet"]
+    path = tmp_path / "data-artifacts.yaml"
+    path.write_text(yaml.safe_dump(data), encoding="utf-8")
+
+    with pytest.raises(H3EstateContractRefusal) as exc_info:
+        verify_artifact_manifest(contract, path)
 
     assert exc_info.value.code == "artifact_manifest_drift"
 

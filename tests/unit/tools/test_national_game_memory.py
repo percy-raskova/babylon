@@ -334,6 +334,14 @@ def retiring_thread_children() -> Iterator[tuple[subprocess.Popen[bytes], subpro
                 child.stdout.close()
 
 
+def _assert_resumed_after_retirement(bindings: tuple[memory.ProcessBinding, ...]) -> None:
+    # After worker.join(), /proc can still list the retiring task during this check.
+    deadline = time.monotonic() + 2
+    for binding in bindings:
+        threads = memory.stable_thread_census(binding, deadline)
+        assert all(row.state not in {"T", "t"} for row in threads)
+
+
 @pytest.mark.parametrize("race", ["after-records", "missing-task-record"])
 @pytest.mark.parametrize("phase", ["before-stop", "restoration"])
 def test_real_worker_retirement_retries_only_verified_census_changes(
@@ -394,8 +402,7 @@ def test_real_worker_retirement_retries_only_verified_census_changes(
             assert len(capture.observe()) == 2
         assert retired
         assert all(child.poll() is None for child in retiring_thread_children)
-        for binding in scope.bindings:
-            assert all(row.state not in {"T", "t"} for row in memory.thread_census(binding))
+        _assert_resumed_after_retirement(scope.bindings)
 
 
 def test_perpetual_census_changes_have_a_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -469,8 +476,7 @@ def test_retired_open_record_retries_only_after_real_thread_membership_changes(
             assert len(capture.observe()) == 2
         assert retired
         assert all(child.poll() is None for child in retiring_thread_children)
-        for binding in scope.bindings:
-            assert all(row.state not in {"T", "t"} for row in memory.thread_census(binding))
+        _assert_resumed_after_retirement(scope.bindings)
 
 
 def test_retiring_task_listed_through_the_next_scan_is_retried(

@@ -37,6 +37,22 @@ Director (ADR401). `mise run check:pins` enforces the rules below in `mise run c
 | **Player:** Docker and desktop libraries | Debian or Ubuntu | `Depends`, by name | Keeps them for the release's life | The player's `apt` |
 | **Player:** City PD, local narration and their shared server | Hugging Face, GitHub | Revision and SHA-256 | Yes. See `model-copies` (ADR402). | Explicit pin change only |
 
+The `fetch-reference-db` action uses `tag` for the SQLite subset and TIGER archive.
+It uses `parquet-tag` for the Parquet files and schema. Keep old releases for tools
+that check the old hashes.
+
+If a new writer changes bytes, follow ADR076. Compare the hashes, ordered rows and
+schemas from two runs of the generator. Run `tools/build_reference_db.py` and check
+the database hash. Publish a new data release and change the matching hashes in
+`data-artifacts.yaml` with the action pin. Keep entries from other generators unchanged.
+
+The six H3 files have a separate check in `tools/verify_h3_estate_contract_v1.py`.
+Keep the source contract that identifies the map. For a new distribution, hash
+the output of `sha256sum` on the six bare file names in sorted order. Check that
+digest against `EXPECTED_DISTRIBUTION_DIGEST`. Change it only after the row and
+schema comparison. Run the verifier with `--artifact-root` on a fresh download
+to check the file bytes and the map records.
+
 ## How an update arrives
 
 Dependabot opens a pull request, CI tests it, and `dependabot-automerge.yml` merges a green minor or
@@ -76,9 +92,8 @@ Dependabot cannot see these. Do them in one pull request, or say in it why one w
   too, and has its own release rules.
 - **Database add-ons:** the three archives in `docker/postgres/Dockerfile`, and
   `docker/postgres/SOURCES.md`.
-- **A new database base image:** Dependabot changes the digest. The server's exact version is also in
-  the Dockerfile, both compose files, `docker/postgres/SOURCES.md` and the tests that
-  `git grep -E '17\.11|170011'` finds.
+- **Database image:** Check `docker/postgres/Dockerfile`, both Compose files,
+  the entrypoint, `docker/postgres/SOURCES.md` and [the census procedure](gotchas.md).
 - **The Debian 13 test image:** `DEBIAN_IMAGE` in `main.yml` and `debian-package.yml`.
 
 `tools/decision_model.py` pins the City PD weights. A change to those

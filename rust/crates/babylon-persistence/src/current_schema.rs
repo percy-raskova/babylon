@@ -136,6 +136,8 @@ pub enum CurrentSchemaError {
     AnotherVersion,
     NonCanonicalSession,
     IdentityMismatch,
+    /// The raw attribute options differ from the receipt sealed by this installation.
+    AttributeReceiptMismatch,
     AuthoritySentinelResidue,
     FreshCensusMismatch {
         without_intel: Box<CatalogError>,
@@ -181,6 +183,7 @@ impl CurrentSchemaError {
             | Self::AuthoritySentinelResidue
             | Self::FreshCensusMismatch { .. }
             | Self::CurrentCensusMismatch
+            | Self::AttributeReceiptMismatch
             | Self::AmbiguousCommitUnresolved
             | Self::AmbiguousCommitAndReconciliation(_) => None,
         }
@@ -314,9 +317,13 @@ fn install_locked(
     }
     for attempt in 0..2 {
         let mut tx = begin_install(session.client())?;
-        execute_before_identity(&mut tx)?;
+        let attributes = execute_before_identity(&mut tx)?;
         let identity = current_schema_sha256();
-        let affected = tx.execute("INSERT INTO babylon_meta.current_schema (singleton, schema_sha256) VALUES (true, $1)", &[&identity.as_slice()])
+        let affected = tx.execute(
+            "INSERT INTO babylon_meta.current_schema (singleton, schema_sha256, raw_attributes_sha256) \
+             VALUES (true, $1, $2)",
+            &[&identity.as_slice(), &attributes.as_slice()],
+        )
             .map_err(|error| database(CurrentSchemaOperation::InsertIdentity, &error))?;
         if affected != 1 {
             return Err(decode(CurrentSchemaOperation::InsertIdentity));
@@ -413,12 +420,12 @@ fn begin_install(client: &mut Client) -> Result<Transaction<'_>, CurrentSchemaEr
     }
     Ok(tx)
 }
-fn execute_before_identity(tx: &mut Transaction<'_>) -> Result<(), CurrentSchemaError> {
+fn execute_before_identity(tx: &mut Transaction<'_>) -> Result<[u8; 32], CurrentSchemaError> {
     for sql in [CURRENT_SCHEMA_SQL, CURRENT_ARCHIVE_SQL, CURRENT_VIEWS_SQL] {
         tx.batch_execute(sql)
             .map_err(|error| database(CurrentSchemaOperation::ExecuteSchema, &error))?;
     }
-    verify_current_census(tx)
+    verify_current_census_timed(tx, &mut SchemaTiming::default())
 }
 
 fn inspect(client: &mut impl GenericClient) -> Result<Presence, CurrentSchemaError> {
@@ -499,11 +506,12 @@ pub(crate) fn require_current_schema_timed(
     verify_owner_and_server(client)?;
     verify_sentinels(client)?;
     timing.settings_owner_sentinels = started.elapsed();
-    verify_current_census_timed(client, timing)?;
+    let attributes = verify_current_census_timed(client, timing)?;
     let started = Instant::now();
     let rows = client
         .query(
-            "SELECT singleton, schema_sha256 FROM babylon_meta.current_schema LIMIT 2",
+            "SELECT singleton, schema_sha256, raw_attributes_sha256 \
+             FROM babylon_meta.current_schema LIMIT 2",
             &[],
         )
         .map_err(|error| database(CurrentSchemaOperation::ReadIdentity, &error))?;
@@ -519,6 +527,12 @@ pub(crate) fn require_current_schema_timed(
     let expected = current_schema_sha256();
     if !singleton || digest != expected {
         return Err(CurrentSchemaError::IdentityMismatch);
+    }
+    let sealed: Vec<u8> = row
+        .try_get(2)
+        .map_err(|error| database(CurrentSchemaOperation::ReadIdentity, &error))?;
+    if sealed != attributes {
+        return Err(CurrentSchemaError::AttributeReceiptMismatch);
     }
     timing.source_identity = started.elapsed();
     Ok(CurrentSchemaIdentity(expected))
@@ -583,14 +597,11 @@ fn compare_fresh_census(actual: &[CatalogCensusEntry]) -> Result<(), CurrentSche
         }
     })
 }
-fn verify_current_census(client: &mut impl GenericClient) -> Result<(), CurrentSchemaError> {
-    verify_current_census_timed(client, &mut SchemaTiming::default())
-}
-
+/// Only the installation transaction may seal this fingerprint. Reopen compares it exactly.
 fn verify_current_census_timed(
     client: &mut impl GenericClient,
     timing: &mut SchemaTiming,
-) -> Result<(), CurrentSchemaError> {
+) -> Result<[u8; 32], CurrentSchemaError> {
     let mut actual = postgres_catalog::read_census_rows_timed(client, &mut timing.census)
         .map_err(CurrentSchemaError::Census)?;
     let started = Instant::now();
@@ -609,7 +620,10 @@ fn verify_current_census_timed(
             .map_err(CurrentSchemaError::CensusFixture)?;
         if postgres_catalog::compare_catalog_census(&expected, &actual).is_ok() {
             timing.fixture_match = started.elapsed();
-            return Ok(());
+            return actual
+                .iter()
+                .find_map(CatalogCensusEntry::raw_attributes_sha256)
+                .ok_or(CurrentSchemaError::CurrentCensusMismatch);
         }
     }
     Err(CurrentSchemaError::CurrentCensusMismatch)
@@ -895,6 +909,91 @@ mod live_tests {
 
     #[test]
     #[ignore = "requires the task-owned disposable PostgreSQL runtime"]
+    fn live_attribute_versions_retain_raw_identity_and_compare_relative_order() {
+        let base = validated_base_config();
+        let db = TestDatabase::create(&base, "versions");
+        let mut client = db.config(&base).connect(NoTls).expect("owner connects");
+        let mut sample = |ddl: &str| {
+            let mut tx = client.transaction().expect("the test opens a transaction");
+            tx.batch_execute("SET LOCAL search_path TO pg_catalog; SET LOCAL jit TO off")
+                .expect("the census uses the catalog search path");
+            tx.batch_execute(ddl).expect("the column layout installs");
+            let entries = postgres_catalog::read_census_rows(&mut tx).expect("the census is valid");
+            let signature = entries
+                .iter()
+                .find(|entry| entry.key().name() == "version_probe")
+                .expect("the census includes the new table")
+                .digest_hex()
+                .to_owned();
+            tx.rollback().expect("the table creation rolls back");
+            (entries, signature)
+        };
+        let together = "CREATE TABLE public.version_probe (a int, b int)";
+        let (first, together_signature) = sample(together);
+        let (second, repeated_signature) = sample(together);
+        assert_ne!(
+            first, second,
+            "the raw WAL positions must distinguish installations"
+        );
+        assert_eq!(together_signature, repeated_signature);
+        let (_, separate_signature) = sample(
+            "CREATE TABLE public.version_probe (a int); ALTER TABLE public.version_probe ADD COLUMN b int",
+        );
+        assert_ne!(together_signature, separate_signature);
+        let (_, option_signature) = sample(&format!(
+            "{together}; ALTER TABLE public.version_probe ALTER COLUMN a SET (n_distinct = 42)"
+        ));
+        assert_ne!(together_signature, option_signature);
+        let composite = "CREATE TYPE public.version_probe AS (a int, b int)";
+        let (first, together_signature) = sample(composite);
+        let (second, repeated_signature) = sample(composite);
+        assert_ne!(first, second);
+        assert_eq!(together_signature, repeated_signature);
+        let (_, separate_signature) = sample(
+            "CREATE TYPE public.version_probe AS (a int); ALTER TYPE public.version_probe ADD ATTRIBUTE b int",
+        );
+        assert_ne!(together_signature, separate_signature);
+        drop(client);
+        db.cleanup();
+    }
+
+    #[test]
+    #[ignore = "requires the task-owned disposable PostgreSQL runtime"]
+    fn live_reopen_rejects_an_altered_raw_receipt_without_replacing_it() {
+        let base = validated_base_config();
+        let db = TestDatabase::create(&base, "receipt");
+        let config = db.config(&base);
+        install_current_schema(&config).expect("the schema and raw receipt install together");
+        let mut client = config.connect(NoTls).expect("owner connects");
+        let changed: Vec<u8> = client
+            .query_one(
+                "UPDATE babylon_meta.current_schema SET raw_attributes_sha256 = \
+                 set_byte(raw_attributes_sha256, 0, get_byte(raw_attributes_sha256, 0) # 1) \
+                 RETURNING raw_attributes_sha256",
+                &[],
+            )
+            .expect("the test changes one bit of the installation receipt")
+            .get(0);
+        for result in [
+            preflight_current_schema(&config),
+            install_current_schema(&config).map(|_| ()),
+        ] {
+            assert_eq!(result, Err(CurrentSchemaError::AttributeReceiptMismatch));
+        }
+        let retained: Vec<u8> = client
+            .query_one(
+                "SELECT raw_attributes_sha256 FROM babylon_meta.current_schema",
+                &[],
+            )
+            .expect("the installation still has its one receipt")
+            .get(0);
+        assert_eq!(retained, changed);
+        drop(client);
+        db.cleanup();
+    }
+
+    #[test]
+    #[ignore = "requires the task-owned disposable PostgreSQL runtime"]
     fn live_current_identity_shape_owner_and_privilege_drift_refuse_before_writes() {
         let base = validated_base_config();
         let db = TestDatabase::create(&base, "drift");
@@ -908,6 +1007,7 @@ mod live_tests {
             "UPDATE babylon_meta.current_schema SET schema_sha256 = decode(repeat('00',32),'hex')",
             "DELETE FROM babylon_meta.current_schema",
             "ALTER TABLE babylon_meta.current_schema ADD COLUMN extra text",
+            "ALTER TABLE babylon_state.tick_commit ALTER COLUMN resolve_tick SET (n_distinct = 42)",
             "ALTER TABLE babylon_state.tick_commit DROP CONSTRAINT tick_commit_envelope_layout_v4",
             "GRANT SELECT ON babylon_state.tick_commit TO PUBLIC",
             "ALTER DEFAULT PRIVILEGES GRANT SELECT ON TABLES TO PUBLIC",

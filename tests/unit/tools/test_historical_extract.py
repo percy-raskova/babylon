@@ -2,11 +2,17 @@
 
 import copy
 import json
+import sqlite3
+from contextlib import closing
+from importlib.metadata import version
 from pathlib import Path
 
+import pandas as pd
+import pyarrow as pa  # type: ignore[import-untyped]
 import pytest
 from tools.devtools.historical_extract import (
     DEFAULT_FIXTURES,
+    extract,
     load_fixtures,
     starting_specs,
     validate_rows,
@@ -29,6 +35,60 @@ def test_committed_fixture_identity_schema_partitions_and_starting_specs() -> No
         {"series_id": "26163/331", "jobs": 4464},
         {"series_id": "26163/3363", "jobs": 17378},
     ]
+
+
+def test_fresh_extract_uses_locked_writer_and_preserves_experiment_bytes(tmp_path: Path) -> None:
+    """Feed the checked-in observations through the real SQLite queries and Parquet writer."""
+    original, jobs, freight = load_fixtures(DEFAULT_FIXTURES)
+    database = tmp_path / "reference.sqlite"
+    with closing(sqlite3.connect(database)) as connection:
+        pd.DataFrame(jobs).to_sql("jobs", connection, index=False)
+        pd.DataFrame(freight).to_sql("freight", connection, index=False)
+        # Use disjoint row IDs for the two sources in the shared dimensions.
+        connection.executescript(
+            """
+            CREATE VIEW fact_qwi_county_flow AS
+                SELECT *, rowid AS county_id, rowid AS industry_id, rowid AS ownership_id,
+                       rowid AS time_id, rowid AS source_id FROM jobs;
+            CREATE VIEW fact_transborder_port_commodity AS
+                SELECT *, rowid AS hs2_id, -rowid AS time_id, -rowid AS source_id FROM freight;
+            CREATE VIEW dim_county AS SELECT rowid AS county_id, county_fips AS fips FROM jobs;
+            CREATE VIEW dim_industry AS SELECT rowid AS industry_id, naics_code FROM jobs;
+            CREATE VIEW dim_ownership AS SELECT rowid AS ownership_id, own_code FROM jobs;
+            CREATE VIEW dim_hs2_commodity AS SELECT rowid AS hs2_id, hs2_code FROM freight;
+            CREATE VIEW dim_time AS
+                SELECT rowid AS time_id, year, quarter, NULL AS month FROM jobs
+                UNION ALL SELECT -rowid, year, NULL, month FROM freight;
+            CREATE VIEW dim_data_source AS
+                SELECT rowid AS source_id, source_code FROM jobs
+                UNION ALL SELECT -rowid, source_code FROM freight;
+            """
+        )
+    for source in original["source_manifests"]:
+        path = tmp_path / source["manifest_filename"]
+        path.parent.mkdir()
+        path.write_text(json.dumps(source))
+
+    first = tmp_path / "first"
+    second = tmp_path / "second"
+    manifest = extract(database, tmp_path, first)
+    assert manifest["pyarrow_version"] == version("pyarrow")
+    assert load_fixtures(first) == (manifest, jobs, freight)
+    assert manifest == extract(database, tmp_path, second)
+    for file in first.iterdir():
+        assert file.read_bytes() == (second / file.name).read_bytes()
+    for kind in ("employment", "freight"):
+        name = f"{kind}_experiment.json"
+        assert (first / name).read_bytes() == (DEFAULT_FIXTURES / name).read_bytes()
+
+
+def test_unlocked_writer_is_refused_before_reading_input(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(pa, "__version__", "unlocked")
+    with pytest.raises(ValueError, match="reproducible extracts require pyarrow"):
+        extract(tmp_path / "absent.sqlite", tmp_path, tmp_path / "out")
+    assert not (tmp_path / "out").exists()
 
 
 def test_heldout_values_never_enter_engine_inputs() -> None:

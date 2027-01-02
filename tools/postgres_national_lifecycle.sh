@@ -476,7 +476,7 @@ national_source_paths() {
   done
   find content -type f -print0
   national_input_paths || return 1
-  printf '%s\0' tools/run_rust_postgres.sh tools/postgres_national_lifecycle.sh tools/run_observer_session.py tools/devtools/national_windowed_qualification.py tools/devtools/national_native_evidence.py tools/devtools/national_native_pair.py tools/devtools/national_native_runner.py tools/devtools/national_game_memory.py tools/devtools/wayne_qualification_storage.py tools/devtools/wayne_qualification_backup.py tools/devtools/national_storage_qualification.py tools/devtools/national_storage_snapshot.py tools/devtools/national_storage_relations.sql
+  printf '%s\0' tools/run_rust_postgres.sh tools/postgres_national_lifecycle.sh tools/run_observer_session.py tools/devtools/national_windowed_qualification.py tools/devtools/national_native_evidence.py tools/devtools/national_native_pair.py tools/devtools/national_native_runner.py tools/devtools/national_game_memory.py tools/devtools/postgres_provenance.py tools/devtools/wayne_qualification_storage.py tools/devtools/wayne_qualification_backup.py tools/devtools/national_storage_qualification.py tools/devtools/national_storage_snapshot.py tools/devtools/national_storage_relations.sql
 }
 
 national_source_manifest() {

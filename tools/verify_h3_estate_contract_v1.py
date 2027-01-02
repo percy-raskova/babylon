@@ -44,6 +44,13 @@ EXPECTED_HISTORICAL_CONTRACT_DIGEST: Final = (
     "b7fcde99da1d68d1f389f3e1f905d8434f97d2a9d620979001ce4d0f793e4db7"
 )
 
+# SHA-256 of sha256sum output for the six files in filename order. The
+# installed cohort identifies the original input. PyArrow 26.0.1 changed
+# three file footers in ci-data-parquet-v9 without changing any rows.
+EXPECTED_DISTRIBUTION_DIGEST: Final = (
+    "c8bdf93b82d316a75500403ebb963f51ebb3ae2c982d25bd4fe2e25c5f7f7f80"
+)
+
 
 class _UniqueKeyLoader(yaml.SafeLoader):
     """Safe YAML loader that refuses duplicate mapping keys."""
@@ -158,7 +165,7 @@ def checked_land_fraction(value: object, *, scale: int, tolerance: float = 1e-12
         raise H3EstateContractRefusal("invalid_land_scale", str(scale))
     if not math.isfinite(tolerance) or tolerance < 0:
         raise H3EstateContractRefusal("invalid_land_tolerance", str(tolerance))
-    factor = 10**scale
+    factor: int = 10**scale
     scaled = round(number * factor)
     if not math.isclose(number, scaled / factor, rel_tol=0.0, abs_tol=tolerance):
         raise H3EstateContractRefusal("land_fraction_scale", repr(value))
@@ -216,7 +223,11 @@ def _verify_contract_shape(contract: dict[str, Any]) -> None:
         ("temporary_shapes", temporary),
         ("artifacts", artifacts),
     ):
-        names = [row.get("name") for row in rows if isinstance(row, dict)]
+        names: list[str] = [
+            row["name"]
+            for row in rows
+            if isinstance(row, dict) and isinstance(row.get("name"), str)
+        ]
         if len(names) != len(rows) or names != sorted(names) or len(names) != len(set(names)):
             raise H3EstateContractRefusal("contract_order", key)
     gaps = _require_list(contract, "hard_gaps")
@@ -299,23 +310,26 @@ def _load_yaml_mapping(path: Path, maximum: int) -> dict[str, Any]:
     return loaded
 
 
-def verify_artifact_manifest(contract: dict[str, Any], manifest_path: Path) -> None:
-    """Prove every governed artifact pin against data-artifacts.yaml."""
+def verify_artifact_manifest(contract: dict[str, Any], manifest_path: Path) -> dict[str, str]:
+    """Authenticate the current release independently of the historical source receipt."""
     manifest = _load_yaml_mapping(manifest_path, MAX_SOURCE_BYTES)
     rows = manifest.get("artifacts")
     if manifest.get("version") != "2.0.0" or not isinstance(rows, list):
         raise H3EstateContractRefusal("manifest_shape", str(manifest_path))
-    indexed = {
-        row.get("name"): row
-        for row in rows
-        if isinstance(row, dict) and isinstance(row.get("name"), str)
-    }
+    indexed: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        if not isinstance(row, dict) or not isinstance(row.get("name"), str):
+            raise H3EstateContractRefusal("manifest_shape", str(manifest_path))
+        if row["name"] in indexed:
+            raise H3EstateContractRefusal("artifact_manifest_drift", row["name"])
+        indexed[row["name"]] = row
+
+    pins: dict[str, str] = {}
     for spec in contract["artifacts"]:
         row = indexed.get(spec["name"])
         expected = {
             "format": "parquet",
             "rows": spec["rows"],
-            "sha256": spec["sha256"],
             "home": f"dist/data-artifacts/{spec['file']}",
         }
         if not isinstance(row, dict) or any(
@@ -324,6 +338,15 @@ def verify_artifact_manifest(contract: dict[str, Any], manifest_path: Path) -> N
             raise H3EstateContractRefusal("artifact_manifest_drift", spec["name"])
         if spec.get("manifest_version") != manifest["version"]:
             raise H3EstateContractRefusal("artifact_manifest_drift", f"{spec['name']}:version")
+        digest = row.get("sha256")
+        if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+            raise H3EstateContractRefusal("artifact_manifest_drift", spec["name"])
+        pins[spec["file"]] = digest
+
+    checksums = "".join(f"{pins[name]}  {name}\n" for name in sorted(pins))
+    if hashlib.sha256(checksums.encode("utf-8")).hexdigest() != EXPECTED_DISTRIBUTION_DIGEST:
+        raise H3EstateContractRefusal("artifact_manifest_drift", "distribution digests")
+    return pins
 
 
 def _canonical_h3(text: object) -> bool:
@@ -479,12 +502,14 @@ def _semantic_digest(domain: bytes, rows: list[bytes]) -> str:
     return digest.hexdigest()
 
 
-def verify_artifact_bytes(contract: dict[str, Any], artifact_root: Path) -> dict[str, Any]:
+def _verify_artifact_bytes(
+    contract: dict[str, Any], artifact_root: Path, pins: dict[str, str]
+) -> dict[str, Any]:
     """Hash-prove, then decode and validate the six governed Parquet artifacts."""
     pinned: dict[str, tuple[dict[str, Any], bytes]] = {}
     for spec in contract["artifacts"]:
         payload = verified_artifact_bytes(
-            artifact_root / spec["file"], spec["bytes"], spec["sha256"]
+            artifact_root / spec["file"], spec["bytes"], pins[spec["file"]]
         )
         pinned[spec["name"]] = (spec, payload)
 
@@ -647,14 +672,14 @@ def verify_artifact_bytes(contract: dict[str, Any], artifact_root: Path) -> dict
     }
 
 
-def verify_contract(contract: dict[str, Any], repo_root: Path) -> list[str]:
+def verify_contract(contract: dict[str, Any], repo_root: Path) -> dict[str, str]:
     """Verify the immutable reference predecessor, shared vectors, and artifact pins."""
     _verify_contract_shape(contract)
     if canonical_contract_digest(contract) != EXPECTED_HISTORICAL_CONTRACT_DIGEST:
         raise H3EstateContractRefusal(
             "historical_contract_digest", EXPECTED_HISTORICAL_CONTRACT_DIGEST
         )
-    verify_artifact_manifest(contract, repo_root / "data-artifacts.yaml")
+    pins = verify_artifact_manifest(contract, repo_root / "data-artifacts.yaml")
     vectors = contract["vectors"]
     verify_h3_vectors(contract, repo_root / vectors["path"])
     for artifact in contract["artifacts"]:
@@ -667,7 +692,7 @@ def verify_contract(contract: dict[str, Any], repo_root: Path) -> list[str]:
         ).hexdigest()
         if actual != artifact.get("source_manifest_sha256"):
             raise H3EstateContractRefusal("source_manifest_digest", artifact["name"])
-    return []
+    return pins
 
 
 def main() -> int:
@@ -680,13 +705,13 @@ def main() -> int:
     args = parser.parse_args()
     try:
         contract = load_contract(args.contract)
-        verify_contract(contract, args.repo_root)
+        pins = verify_contract(contract, args.repo_root)
         digest = canonical_contract_digest(contract)
         print(f"H3EstateContractV1 verified: {digest}")
         if args.artifact_root is None:
             print("artifact bytes: not requested")
         else:
-            receipt = verify_artifact_bytes(contract, args.artifact_root)
+            receipt = _verify_artifact_bytes(contract, args.artifact_root, pins)
             print(f"artifact bytes: verified {json.dumps(receipt, sort_keys=True)}")
     except H3EstateContractRefusal as error:
         print(f"{error.code}: {error.detail}")

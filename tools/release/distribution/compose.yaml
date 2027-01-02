@@ -28,10 +28,10 @@ services:
         - >-
           pg_isready -U test -d babylon_test &&
           test "$$(psql -X -qAt -v ON_ERROR_STOP=1 -U test -d babylon_test -c
-          "SELECT pg_catalog.current_setting('server_version_num') = '170011'
+          "SELECT pg_catalog.current_setting('server_version_num') = '170012'
              AND pg_catalog.pg_encoding_to_char(d.encoding) = 'UTF8'
              AND d.datlocprovider = 'b' AND d.datlocale = 'C.UTF-8'
-             AND (SELECT extversion = '3.5.7' FROM pg_catalog.pg_extension WHERE extname = 'postgis')
+             AND (SELECT extversion = '3.7.0' FROM pg_catalog.pg_extension WHERE extname = 'postgis')
              AND (SELECT extversion = '0.8.5' FROM pg_catalog.pg_extension WHERE extname = 'vector')
              AND (SELECT default_version = '4.5.0' FROM pg_catalog.pg_available_extensions WHERE name = 'h3')
              AND (SELECT default_version = '4.5.0' FROM pg_catalog.pg_available_extensions WHERE name = 'h3_postgis')

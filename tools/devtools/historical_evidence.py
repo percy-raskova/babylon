@@ -9,6 +9,7 @@ from uuid import UUID
 from tools.devtools.historical_evaluate import HistoricalTrajectory
 from tools.devtools.historical_extract import digest_file
 from tools.devtools.simulation_qualification import (
+    CAPTURE_DIGESTS,
     PERIOD_FIELDS,
     SETUP_FIELDS,
     _hash,
@@ -19,6 +20,7 @@ from tools.devtools.simulation_qualification import (
     _periods,
     _resolved_inputs,
     _wiring,
+    verify_replay_inputs,
 )
 
 MAX_EVIDENCE_BYTES = 4 * 1024 * 1024
@@ -27,8 +29,7 @@ REQUIRED_FILES = {
     "trajectory.json",
     "captured_setup.json",
     "periods.json",
-    "captured_defines.bin",
-    "foundation.bin",
+    *CAPTURE_DIGESTS,
 }
 FREIGHT_SETUP_FIELDS = {
     "kind",
@@ -157,13 +158,9 @@ def validate_capture(
         "reference_sha256",
     ):
         _hash(setup[key], "setup." + key)
-    for filename, key in (
-        ("canonical_experiment.json", "experiment_input_sha256"),
-        ("foundation.bin", "foundation_sha256"),
-        ("captured_defines.bin", "defines_sha256"),
-    ):
-        if setup[key] != digest_file(directory / filename):
-            raise ValueError(f"{filename} differs from captured identity")
+    if setup["experiment_input_sha256"] != digest_file(directory / "canonical_experiment.json"):
+        raise ValueError("canonical_experiment.json differs from captured identity")
+    verify_replay_inputs(directory, setup)
     if setup["defines_sha256"] != trajectory.experiment.resolved_inputs_sha256:
         raise ValueError("captured resolved inputs differ from trajectory identity")
     horizon = trajectory.completed_periods
@@ -183,7 +180,7 @@ def validate_capture(
                 "resolved employment differs from observed starting jobs or Designed zero reserve"
             )
         periods, _ = _periods(raw_periods, horizon, mass, pools)
-        subjects = {"workforce-" + row["process_key"]: row["series_id"] for row in processes}
+        subjects = {row["staffing_subject"]: row["series_id"] for row in processes}
         jobs = {(row.period, row.series_id): row.jobs for row in trajectory.employment}
         for period in periods:
             if any(

@@ -44,7 +44,7 @@ test -f /home/player/.local/share/babylon/mods/README.md
 if dpkg --verify babylon | grep -v " /usr/share/doc/"; then exit 1; fi
 test -z "$(find /usr/lib/babylon -newer /tmp/refused)"
 
-project="babylon-preview-$(id -u player)-${VERSION//./-}"
+project="babylon-preview-v2-$(id -u player)-${VERSION//./-}"
 test -n "$(docker ps --quiet --filter "label=com.docker.compose.project=$project")"
 apt-get remove --yes babylon
 test -z "$(docker ps --all --quiet --filter "label=com.docker.compose.project=$project")"

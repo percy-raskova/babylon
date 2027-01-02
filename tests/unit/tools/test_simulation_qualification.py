@@ -1,6 +1,7 @@
 """Long diagnostic success requires complete, typed, replayable engine evidence."""
 
 import copy
+import gzip
 import hashlib
 import json
 from pathlib import Path
@@ -8,16 +9,13 @@ from pathlib import Path
 import pytest
 from tools.devtools.simulation_qualification import validate_run
 
-SUBJECTS = [
-    f"workforce-{key}"
-    for key in [
-        "sheet-rolling",
-        "panel-forming",
-        "subassembly-making",
-        "meal-milling",
-        "meal-packaging",
-    ]
-]
+WORKPLACES = {
+    "sheet-rolling": "workplace-wayne-primary-metal",
+    "panel-forming": "workplace-macomb-fabricated-metal",
+    "subassembly-making": "workplace-wayne-vehicle-parts",
+    "meal-milling": "workplace-washtenaw-food",
+    "meal-packaging": "workplace-oakland-food",
+}
 
 
 def _json(path: Path, value: object) -> None:
@@ -37,9 +35,7 @@ def _refresh(output: Path) -> None:
 
 
 def _wire_fixture(setup: dict, periods: list[dict]) -> None:
-    subjects = sorted(
-        "workforce-" + row["process_key"] for row in setup["resolved_inputs"]["processes"]
-    )
+    subjects = sorted(row["staffing_subject"] for row in setup["resolved_inputs"]["processes"])
     counts = {
         "production": len(subjects),
         "staffing": len(subjects),
@@ -65,8 +61,8 @@ def _wire_fixture(setup: dict, periods: list[dict]) -> None:
                 "evidence": "designed",
                 "effects": [
                     "event:EventType/WORKFORCE_STAFFING",
+                    "node-field:business/previous-unretained-labor-hours",
                     "node-field:social-class/employed-population",
-                    "node-field:social-class/previous-unretained-labor-hours",
                     "node-field:social-class/reserve-population",
                 ],
             }
@@ -121,8 +117,8 @@ def _fixture(output: Path, profile: str = "sustained", *, persisted: bool = Fals
     _json(output / "canonical_experiment.json", spec)
     defines = b"defines"
     foundation = b"foundation"
-    (output / "captured_defines.bin").write_bytes(defines)
-    (output / "foundation.bin").write_bytes(foundation)
+    (output / "captured_defines.bin.gz").write_bytes(gzip.compress(defines))
+    (output / "foundation.bin.gz").write_bytes(gzip.compress(foundation))
     setup = {
         "canonical_spec": spec,
         "resolved_inputs": {
@@ -132,7 +128,8 @@ def _fixture(output: Path, profile: str = "sustained", *, persisted: bool = Fals
             "opening_policy": "Designed opening inventories",
             "processes": [
                 {
-                    "process_key": subject.removeprefix("workforce-"),
+                    "process_key": process,
+                    "staffing_subject": subject,
                     "series_id": "example",
                     "initial_jobs": 2,
                     "initial_reserve": 3,
@@ -144,7 +141,7 @@ def _fixture(output: Path, profile: str = "sustained", *, persisted: bool = Fals
                     "opening_planned_batches": 1,
                     "inputs": [],
                 }
-                for subject in SUBJECTS
+                for process, subject in WORKPLACES.items()
             ],
             "routes": [
                 {
@@ -210,7 +207,8 @@ def _fixture(output: Path, profile: str = "sustained", *, persisted: bool = Fals
                     }
                 ],
                 "staffing": [
-                    {"subject": subject, "employed": 2, "reserve": 3} for subject in SUBJECTS
+                    {"subject": subject, "employed": 2, "reserve": 3}
+                    for subject in WORKPLACES.values()
                 ],
             }
         )
@@ -254,6 +252,9 @@ def test_required_wiring_evidence_cannot_be_omitted(tmp_path: Path) -> None:
         "unselected_receipt",
         "native_as_bsl",
         "wrong_subject",
+        "duplicate_workplace",
+        "wrong_receipt_subject",
+        "wrong_memory_owner",
         "wrong_family_count",
         "wrong_attribution",
     ],
@@ -275,6 +276,15 @@ def test_wiring_and_actual_receipts_must_agree(tmp_path: Path, corruption: str) 
         )
     elif corruption == "wrong_subject":
         setup["wiring"]["staffing_subjects"].pop()
+    elif corruption == "duplicate_workplace":
+        processes = setup["resolved_inputs"]["processes"]
+        processes[0]["staffing_subject"] = processes[1]["staffing_subject"]
+    elif corruption == "wrong_receipt_subject":
+        periods[0]["staffing"][0]["subject"] = "workforce-sheet-rolling"
+    elif corruption == "wrong_memory_owner":
+        setup["wiring"]["native_compositions"][0]["effects"][1] = (
+            "node-field:social-class/previous-unretained-labor-hours"
+        )
     elif corruption == "wrong_family_count":
         next(row for row in setup["wiring"]["material_families"] if row["family"] == "production")[
             "captured_rows"
@@ -386,7 +396,7 @@ def test_incomplete_or_inconsistent_evidence_fails_closed(tmp_path: Path, failur
     output = tmp_path / "run"
     spec = _fixture(output, persisted=True)
     if failure == "corrupt":
-        (output / "foundation.bin").write_bytes(b"corrupt")
+        (output / "foundation.bin.gz").write_bytes(b"corrupt")
     elif failure == "failure_artifact":
         (output / "failure.json").write_text("{}")
     elif failure in {"missing_manifest_file", "unknown_manifest_file"}:
@@ -413,6 +423,31 @@ def test_incomplete_or_inconsistent_evidence_fails_closed(tmp_path: Path, failur
         _refresh(output)
     with pytest.raises((ValueError, OSError)):
         validate_run(output, spec, persisted=True)
+
+
+@pytest.mark.parametrize("damage", ["substituted", "truncated", "oversized", "empty"])
+def test_replay_input_must_match_setup_even_with_fresh_manifest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, damage: str
+) -> None:
+    from tools.devtools import simulation_qualification
+
+    output = tmp_path / "run"
+    spec = _fixture(output)
+    capture = output / "foundation.bin.gz"
+    if damage == "substituted":
+        capture.write_bytes(gzip.compress(b"another foundation"))
+    elif damage == "truncated":
+        capture.write_bytes(capture.read_bytes()[:-1])
+    elif damage == "empty":
+        capture.write_bytes(b"")
+        setup = json.loads((output / "captured_setup.json").read_bytes())
+        setup["foundation_sha256"] = hashlib.sha256(b"").hexdigest()
+        _json(output / "captured_setup.json", setup)
+    else:
+        monkeypatch.setattr(simulation_qualification, "MAX_CAPTURE_BYTES", 8)
+    _refresh(output)
+    with pytest.raises(ValueError, match="foundation.bin.gz"):
+        validate_run(output, spec, persisted=False)
 
 
 def test_readable_six_case_table_keeps_recipe_counts_separate(tmp_path: Path) -> None:

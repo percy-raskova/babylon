@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import argparse
+import gzip
 import hashlib
 import json
 import os
 import re
+import zlib
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -15,6 +17,11 @@ from tools.devtools.sim_report import _bounded_process_run
 
 ROOT = Path(__file__).resolve().parents[2]
 MAX_ARTIFACT_BYTES = 4 * 1024 * 1024
+MAX_CAPTURE_BYTES = 64 * 1024 * 1024
+CAPTURE_DIGESTS = {
+    "foundation.bin.gz": "foundation_sha256",
+    "captured_defines.bin.gz": "defines_sha256",
+}
 
 
 SPEC_FIELDS = {
@@ -83,19 +90,16 @@ RECEIPT_FAMILIES = {
 }
 STAFFING_EFFECTS = [
     "event:EventType/WORKFORCE_STAFFING",
+    "node-field:business/previous-unretained-labor-hours",
     "node-field:social-class/employed-population",
-    "node-field:social-class/previous-unretained-labor-hours",
     "node-field:social-class/reserve-population",
 ]
-WORKFORCE_SUBJECTS = {
-    f"workforce-{key}"
-    for key in (
-        "sheet-rolling",
-        "panel-forming",
-        "subassembly-making",
-        "meal-milling",
-        "meal-packaging",
-    )
+PROCESS_KEYS = {
+    "sheet-rolling",
+    "panel-forming",
+    "subassembly-making",
+    "meal-milling",
+    "meal-packaging",
 }
 INTERVENTION_ORDER = {
     "regional_delivery": 0,
@@ -161,11 +165,7 @@ def _wiring(setup: dict[str, Any], periods: list[dict[str, Any]]) -> dict[str, A
     )
     resolved = setup["resolved_inputs"]
     freight = resolved["kind"] == "freight"
-    subjects = (
-        []
-        if freight
-        else sorted("workforce-" + row["process_key"] for row in resolved["processes"])
-    )
+    subjects = [] if freight else sorted(row["staffing_subject"] for row in resolved["processes"])
     if _ordered_labels(wiring["staffing_subjects"], "wiring staffing subjects") != subjects:
         raise ValueError("wiring workforce selection differs from captured initialization")
     material_rule = {
@@ -350,11 +350,13 @@ def _resolved_inputs(value: object) -> dict[str, int]:
         raise ValueError("long diagnostic setup must use the captured regional boundary")
     _integer(regional["hours_per_person_period"], "working hours per period", minimum=1)
     pools: dict[str, int] = {}
+    processes: set[str] = set()
     for value in _list(regional["processes"], "resolved processes"):
         process = _object(
             value,
             {
                 "process_key",
+                "staffing_subject",
                 "series_id",
                 "initial_jobs",
                 "initial_reserve",
@@ -369,12 +371,17 @@ def _resolved_inputs(value: object) -> dict[str, int]:
             "resolved process",
         )
         key = process["process_key"]
-        if (
-            not isinstance(key, str)
-            or "workforce-" + key not in WORKFORCE_SUBJECTS
-            or "workforce-" + key in pools
-        ):
+        if not isinstance(key, str) or key not in PROCESS_KEYS or key in processes:
             raise ValueError("resolved process identity is unknown or duplicated")
+        processes.add(key)
+        subject = process["staffing_subject"]
+        if (
+            not isinstance(subject, str)
+            or not subject.startswith("workplace-")
+            or subject == "workplace-"
+            or subject in pools
+        ):
+            raise ValueError("resolved staffing workplace is invalid or duplicated")
         for field in (
             "initial_jobs",
             "initial_reserve",
@@ -385,7 +392,7 @@ def _resolved_inputs(value: object) -> dict[str, int]:
             "opening_planned_batches",
         ):
             _integer(process[field], "resolved process." + field)
-        pools["workforce-" + key] = process["initial_jobs"] + process["initial_reserve"]
+        pools[subject] = process["initial_jobs"] + process["initial_reserve"]
         for value in _list(process["inputs"], "resolved inputs"):
             item = _object(
                 value,
@@ -394,7 +401,7 @@ def _resolved_inputs(value: object) -> dict[str, int]:
             )
             _integer(item["quantity_per_batch"], "input quantity per batch")
             _integer(item["opening_quantity"], "opening input quantity")
-    if set(pools) != WORKFORCE_SUBJECTS:
+    if processes != PROCESS_KEYS:
         raise ValueError("resolved initialization must cover the five workforce pools")
     for value in _list(regional["routes"], "resolved routes"):
         route = _object(
@@ -425,9 +432,8 @@ def _periods(
     periods = _list(value, "period evidence")
     if len(periods) != horizon:
         raise ValueError("incomplete period evidence")
-    pool_totals = dict(initial_pools)
     process_ids: dict[str, str] = {}
-    process_batches = {subject.removeprefix("workforce-"): 0 for subject in initial_pools}
+    process_batches = dict.fromkeys(sorted(PROCESS_KEYS), 0)
     for expected, value in enumerate(periods, 1):
         row = _object(value, PERIOD_FIELDS, "period evidence")
         for key in (
@@ -473,19 +479,38 @@ def _periods(
             subject = receipt["subject"]
             if (
                 not isinstance(subject, str)
-                or subject not in WORKFORCE_SUBJECTS
+                or subject not in initial_pools
                 or subject in unique_subjects
             ):
                 raise ValueError("unknown or duplicate workforce subject")
             unique_subjects.add(subject)
             employed = _integer(receipt["employed"], "employed slots")
             reserve = _integer(receipt["reserve"], "reserve slots")
-            if subject in pool_totals and pool_totals[subject] != employed + reserve:
+            if initial_pools[subject] != employed + reserve:
                 raise ValueError("workforce pool does not conserve employed and reserve slots")
-            pool_totals[subject] = employed + reserve
-        if unique_subjects != WORKFORCE_SUBJECTS:
+        if unique_subjects != initial_pools.keys():
             raise ValueError("staffing evidence does not cover the five workforce pools")
     return periods, process_batches
+
+
+def verify_replay_inputs(directory: Path, setup: dict[str, Any]) -> None:
+    """Check the original bytes after validating the stored gzip files."""
+    for filename, key in CAPTURE_DIGESTS.items():
+        digest = hashlib.sha256()
+        size = 0
+        try:
+            with gzip.open(directory / filename, "rb") as stream:
+                while chunk := stream.read(64 * 1024):
+                    size += len(chunk)
+                    if size > MAX_CAPTURE_BYTES:
+                        raise ValueError(f"{filename} exceeds the decoded replay input bound")
+                    digest.update(chunk)
+        except (gzip.BadGzipFile, EOFError, zlib.error) as error:
+            raise ValueError(f"invalid gzip capture: {filename}") from error
+        if not size:
+            raise ValueError(f"empty replay input: {filename}")
+        if digest.hexdigest() != setup[key]:
+            raise ValueError(f"{filename} checksum mismatch")
 
 
 def validate_run(output: Path, spec: dict[str, Any], *, persisted: bool) -> dict[str, Any]:
@@ -504,8 +529,7 @@ def validate_run(output: Path, spec: dict[str, Any], *, persisted: bool) -> dict
         "trajectory.json",
         "captured_setup.json",
         "periods.json",
-        "captured_defines.bin",
-        "foundation.bin",
+        *CAPTURE_DIGESTS,
     }
     if persisted:
         required |= {"parity.json", "campaign.json"}
@@ -535,12 +559,7 @@ def validate_run(output: Path, spec: dict[str, Any], *, persisted: bool) -> dict
         _hash(setup[key], "setup." + key)
     if setup["experiment_input_sha256"] != digest:
         raise ValueError("captured input checksum mismatch")
-    for filename, key in (
-        ("foundation.bin", "foundation_sha256"),
-        ("captured_defines.bin", "defines_sha256"),
-    ):
-        if hashlib.sha256((output / filename).read_bytes()).hexdigest() != setup[key]:
-            raise ValueError(f"{filename} checksum mismatch")
+    verify_replay_inputs(output, setup)
     if (
         not isinstance(setup["initialization_evidence"], str)
         or not setup["initialization_evidence"]

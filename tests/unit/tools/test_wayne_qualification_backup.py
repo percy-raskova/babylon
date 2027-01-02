@@ -15,6 +15,7 @@ from unittest.mock import MagicMock
 
 import pytest
 from psycopg.pq import TransactionStatus
+from tools.devtools import postgres_provenance as pg
 from tools.devtools import wayne_qualification_backup as backup
 from tools.devtools import wayne_qualification_storage as storage
 
@@ -383,7 +384,7 @@ def _physical_scan_fixture(
         elif "pg_control_version" in stmt:
             cursor.fetchall.return_value = [
                 (
-                    "170011",
+                    pg.SERVER,
                     1700,
                     202406281,
                     8192,

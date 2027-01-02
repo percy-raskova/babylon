@@ -56,6 +56,9 @@ SCOPED_CI_CHECKS: Final[frozenset[str]] = frozenset(
     {
         "Rust Lint",
         "Rust Validation",
+        "Rust Validation (${{ matrix.part }})",
+        "Rust Validation (crates)",
+        "Rust Validation (programs)",
         "Python Tooling Tests",
         "Security Audit (pip-audit policy — blocking since item-41)",
         "PostgreSQL Contract",

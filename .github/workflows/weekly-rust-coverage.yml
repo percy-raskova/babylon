@@ -19,7 +19,10 @@ jobs:
   rust-coverage:
     name: Rust coverage receipts (advisory)
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # Run 53195397638 took 109m 30s, including 44m 41s to compile and
+    # 60m 23s for nextest. Allow for runner variation, coverage reporting
+    # and artifact upload on the same instrumented workspace pass.
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:

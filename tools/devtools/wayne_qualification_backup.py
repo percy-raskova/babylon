@@ -24,6 +24,7 @@ import psycopg
 from psycopg import sql
 from psycopg.abc import QueryNoTemplate
 from pydantic import Field, StrictBool, StrictInt, StrictStr, ValidationError
+from tools.devtools import postgres_provenance as pg
 from tools.devtools import wayne_qualification_storage as storage
 from tools.devtools.national_native_evidence import OriginalDecision
 from tools.devtools.national_storage_qualification import (
@@ -2065,7 +2066,7 @@ def _physical_witness(run: Run, physical: dict[str, Any], conn: Connection) -> P
         """,
         )
         if (major, control_version, catalog, block, segment, preload, save, extension) != (
-            "170011",
+            pg.SERVER,
             1700,
             202406281,
             PAGE,

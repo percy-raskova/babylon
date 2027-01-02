@@ -789,6 +789,12 @@ compilation. Each 16-period sensitivity case has a 60-second bound. All
 profiles have a 4 MiB artifact bound. Keep incomplete output as failure
 evidence.
 
+The runner compresses the two replay
+inputs, ``captured_defines.bin.gz`` and ``foundation.bin.gz``. The manifest
+checks the stored files. The reports compare each original input with its
+digest in ``captured_setup.json`` and reject any input that expands beyond
+64 MiB.
+
 ``diagnostic-sustained.json`` covers 130 four-week periods with finite stocks
 and orders that support activity in the final modeled year.
 ``diagnostic-depletion.json`` extends the current finite endowment to the same

@@ -647,9 +647,49 @@ shape_targets AS MATERIALIZED (
     UNION
     SELECT member.objid FROM extension_relation_members AS member
 ),
+candidate_user_types AS MATERIALIZED (
+    SELECT user_type.oid
+    FROM pg_catalog.pg_type AS user_type
+    JOIN candidate_namespaces AS n ON n.oid = user_type.typnamespace
+    LEFT JOIN pg_catalog.pg_class AS type_relation ON type_relation.oid = user_type.typrelid
+    WHERE user_type.typtype <> 'd'
+      AND coalesce(type_relation.relkind, 'c') NOT IN ('r', 'p', 'v', 'm', 'f')
+      AND NOT EXISTS (
+          SELECT 1
+          FROM pg_catalog.pg_type AS base_type
+          WHERE base_type.typarray = user_type.oid
+      )
+      AND NOT EXISTS (
+          SELECT 1
+          FROM pg_catalog.pg_depend AS dependency
+          WHERE dependency.classid = 'pg_catalog.pg_type'::pg_catalog.regclass
+            AND dependency.objid = user_type.oid
+            AND dependency.deptype = 'e'
+      )
+    ORDER BY n.nspname, user_type.typname, user_type.oid
+    LIMIT $1
+),
+user_type_targets AS MATERIALIZED (
+    SELECT candidate.oid FROM candidate_user_types AS candidate
+    UNION
+    SELECT member.objid
+    FROM safe_extension_members AS member
+    JOIN pg_catalog.pg_type AS user_type
+      ON user_type.oid = member.objid
+     AND user_type.typtype <> 'd'
+    WHERE member.classid = 'pg_catalog.pg_type'::pg_catalog.regclass
+),
+-- Named composite types own attributes too, including those in installed extensions.
+attribute_targets AS MATERIALIZED (
+    SELECT target.oid FROM shape_targets AS target
+    UNION
+    SELECT t.typrelid FROM user_type_targets AS target
+    JOIN pg_catalog.pg_type AS t ON t.oid = target.oid
+    WHERE t.typrelid <> 0
+),
 candidate_attributes AS MATERIALIZED (
     SELECT target.oid AS relation_oid, selected.attnum
-    FROM shape_targets AS target
+    FROM attribute_targets AS target
     CROSS JOIN LATERAL (
         SELECT attribute.attnum
         FROM pg_catalog.pg_attribute AS attribute
@@ -672,6 +712,58 @@ candidate_attribute_options AS MATERIALIZED (
         ORDER BY option_item.value
         LIMIT $1
     ) AS selected
+),
+-- PostgreSQL 17.12 stores a WAL insertion position in each attribute's pg_attver.
+-- Preserve all bounded raw options for exact same-installation equality. Across
+-- installations the catalog compares relative version order within each row type.
+attribute_versions AS MATERIALIZED (
+    SELECT a.relation_oid, a.attnum,
+           pg_catalog.array_agg(o.option_value ORDER BY o.option_value) AS raw_options,
+           pg_catalog.count(*) FILTER (
+               WHERE pg_catalog.split_part(o.option_value, '=', 1) = 'pg_attver'
+           ) AS version_count,
+           pg_catalog.max(CASE WHEN o.option_value ~ '^pg_attver=[1-9][0-9]{0,19}$'
+               THEN pg_catalog.split_part(o.option_value, '=', 2)::pg_catalog.numeric
+           END) AS version_lsn
+    FROM candidate_attributes AS a
+    LEFT JOIN candidate_attribute_options AS o USING (relation_oid, attnum)
+    GROUP BY a.relation_oid, a.attnum
+),
+ranked_attributes AS MATERIALIZED (
+    SELECT a.*,
+           pg_catalog.dense_rank() OVER (
+               PARTITION BY a.relation_oid ORDER BY a.version_lsn
+           ) AS version_rank,
+           pg_catalog.lag(a.version_lsn) OVER (
+               PARTITION BY a.relation_oid ORDER BY a.attnum
+           ) AS previous_lsn
+    FROM attribute_versions AS a
+),
+raw_attribute_fingerprint AS (
+    SELECT CASE WHEN pg_catalog.bool_and(
+        CASE WHEN pg_catalog.current_setting('server_version_num')::pg_catalog.int4 >= 170012
+        THEN a.version_count = 1 AND a.version_lsn IS NOT NULL
+             AND a.version_lsn >= coalesce(a.previous_lsn, 1)
+             AND a.version_lsn <= pg_catalog.pg_wal_lsn_diff(
+                 pg_catalog.pg_current_wal_insert_lsn(), '0/0'::pg_catalog.pg_lsn
+             )
+        ELSE a.version_count = 0 END
+    ) THEN pg_catalog.sha256(pg_catalog.convert_to(
+        pg_catalog.jsonb_agg(pg_catalog.jsonb_build_array(
+            ns.nspname, c.relname, a.attnum, a.raw_options
+        ) ORDER BY ns.nspname, c.relname, a.attnum)::pg_catalog.text, 'UTF8'
+    )) END AS digest
+    FROM ranked_attributes AS a
+    JOIN pg_catalog.pg_class AS c ON c.oid = a.relation_oid
+    JOIN pg_catalog.pg_namespace AS ns ON ns.oid = c.relnamespace
+),
+logical_attribute_options AS MATERIALIZED (
+    SELECT o.relation_oid, o.attnum,
+           CASE WHEN pg_catalog.split_part(o.option_value, '=', 1) = 'pg_attver'
+                THEN 'pg_attver=rank:' || a.version_rank
+                ELSE o.option_value END AS option_value
+    FROM candidate_attribute_options AS o
+    JOIN ranked_attributes AS a USING (relation_oid, attnum)
 ),
 candidate_attribute_fdw_options AS MATERIALIZED (
     SELECT candidate.relation_oid, candidate.attnum, selected.value AS option_value
@@ -918,7 +1010,7 @@ relation_shapes AS (
                             SELECT pg_catalog.jsonb_agg(
                                 option_row.option_value ORDER BY option_row.option_value
                             )
-                            FROM candidate_attribute_options AS option_row
+                            FROM logical_attribute_options AS option_row
                             WHERE option_row.relation_oid = c.oid
                               AND option_row.attnum = a.attnum
                         ), '[]'::pg_catalog.jsonb),
@@ -1998,38 +2090,6 @@ routine_objects AS (
     JOIN candidate_routines AS candidate ON candidate.oid = routine.routine_oid
     GROUP BY routine.schema_name, routine.object_name
 ),
-candidate_user_types AS MATERIALIZED (
-    SELECT user_type.oid
-    FROM pg_catalog.pg_type AS user_type
-    JOIN candidate_namespaces AS n ON n.oid = user_type.typnamespace
-    LEFT JOIN pg_catalog.pg_class AS type_relation ON type_relation.oid = user_type.typrelid
-    WHERE user_type.typtype <> 'd'
-      AND coalesce(type_relation.relkind, 'c') NOT IN ('r', 'p', 'v', 'm', 'f')
-      AND NOT EXISTS (
-          SELECT 1
-          FROM pg_catalog.pg_type AS base_type
-          WHERE base_type.typarray = user_type.oid
-      )
-      AND NOT EXISTS (
-          SELECT 1
-          FROM pg_catalog.pg_depend AS dependency
-          WHERE dependency.classid = 'pg_catalog.pg_type'::pg_catalog.regclass
-            AND dependency.objid = user_type.oid
-            AND dependency.deptype = 'e'
-      )
-    ORDER BY n.nspname, user_type.typname, user_type.oid
-    LIMIT $1
-),
-user_type_targets AS MATERIALIZED (
-    SELECT candidate.oid FROM candidate_user_types AS candidate
-    UNION
-    SELECT member.objid
-    FROM safe_extension_members AS member
-    JOIN pg_catalog.pg_type AS user_type
-      ON user_type.oid = member.objid
-     AND user_type.typtype <> 'd'
-    WHERE member.classid = 'pg_catalog.pg_type'::pg_catalog.regclass
-),
 candidate_user_type_acls AS MATERIALIZED (
     SELECT
         candidate.oid AS type_oid,
@@ -2072,17 +2132,10 @@ candidate_enum_labels AS MATERIALIZED (
     ) AS selected
 ),
 candidate_composite_attributes AS MATERIALIZED (
-    SELECT candidate.oid AS type_oid, selected.attnum
+    SELECT candidate.oid AS type_oid, a.attnum
     FROM user_type_targets AS candidate
-    JOIN pg_catalog.pg_type AS user_type ON user_type.oid = candidate.oid
-    CROSS JOIN LATERAL (
-        SELECT attribute.attnum
-        FROM pg_catalog.pg_attribute AS attribute
-        WHERE attribute.attrelid = user_type.typrelid
-          AND attribute.attnum > 0
-        ORDER BY attribute.attnum
-        LIMIT $1
-    ) AS selected
+    JOIN pg_catalog.pg_type AS t ON t.oid = candidate.oid
+    JOIN candidate_attributes AS a ON a.relation_oid = t.typrelid
 ),
 user_type_payloads AS (
     SELECT
@@ -2159,7 +2212,14 @@ user_type_payloads AS (
                             ELSE pg_catalog.quote_ident(collation_ns.nspname) || '.' ||
                                  pg_catalog.quote_ident(collation_row.collname)
                         END
-                    ) END
+                    ) END || coalesce((
+                        SELECT pg_catalog.jsonb_build_object(
+                            'options', pg_catalog.jsonb_agg(o.option_value ORDER BY o.option_value)
+                        )
+                        FROM logical_attribute_options AS o
+                        WHERE o.relation_oid = attribute.attrelid AND o.attnum = attribute.attnum
+                        HAVING pg_catalog.count(*) > 0
+                    ), '{}'::pg_catalog.jsonb)
                     ORDER BY attribute.attnum
                 )
                 FROM candidate_composite_attributes AS candidate_attribute
@@ -4639,7 +4699,9 @@ SELECT
     output.digest_hex,
     output.overflow_resource,
     output.overflow_actual,
-    output.overflow_max
+    output.overflow_max,
+    CASE WHEN output.kind = 'database'
+         THEN (SELECT digest FROM raw_attribute_fingerprint) END AS raw_attributes_sha256
 FROM catalog_output AS output
 ORDER BY output.kind, output.schema_name, output.object_name
 LIMIT $1

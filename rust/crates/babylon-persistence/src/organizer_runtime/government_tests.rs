@@ -15,7 +15,7 @@ use crate::national_economy::government::{
 /// The incumbents of the fixture's Commission.
 const INCUMBENTS: u64 = 900_900;
 
-fn terms() -> CountyGovernmentTerms {
+pub(super) fn terms() -> CountyGovernmentTerms {
     CountyGovernmentTerms {
         county: *b"26163",
         terms: babylon_practice_contract::wayne_county_commission_terms(),

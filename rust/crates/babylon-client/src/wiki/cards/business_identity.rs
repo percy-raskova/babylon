@@ -213,7 +213,7 @@ fn role_label(role: ProductionSiteRole) -> &'static str {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::test_support::EnvVarGuard;
     use crate::wiki::card::{ClassReading, OrganizerKnowledge};
@@ -277,6 +277,7 @@ mod tests {
             national_observed_contexts: Vec::new(),
             process_attributions: Vec::new(),
             workplace_causes: Vec::new(),
+            value_against_price: None,
             provenance: Vec::new(),
         }
     }
@@ -297,7 +298,8 @@ mod tests {
         }
     }
 
-    fn snapshot() -> ObserverEconomySnapshot {
+    /// One workplace, in Wayne.
+    pub(crate) fn snapshot() -> ObserverEconomySnapshot {
         let request = request();
         ObserverEconomySnapshot {
             campaign_id: request.campaign.as_uuid().to_string(),

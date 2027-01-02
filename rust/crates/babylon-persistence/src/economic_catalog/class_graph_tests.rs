@@ -13,6 +13,10 @@ use crate::graph_keyframe::{GraphComponentDigests, GraphKeyframe};
 use crate::identity::CampaignId;
 use crate::material_envelope::{CommittedMaterialTickEnvelope, MAX_COMMITTED_MATERIAL_TICK_BYTES};
 use crate::material_runtime::MaterialRuntimeFoundation;
+use crate::national_economy::government::{self, GovernmentReader, Known, NotHeld};
+use crate::observer_reader::social_graph::{self, SocialNames};
+use crate::observer_reader::{SocialTransfer, TieEnd, TieKind};
+use crate::organizer_runtime::{self, ClosedFundReceipts, OrganizerSnapshot};
 use crate::runtime;
 use crate::state_storage::OpeningRegister;
 use babylon_bsl::scenario::LoadedScenario;
@@ -23,8 +27,12 @@ use babylon_graph::stable_state::{self, StableGraphState};
 use babylon_graph::substrate::{GraphSubstrate, HyperedgeId, NodeId};
 use babylon_kernel::content_digest;
 use babylon_kernel::economic_location::EconomicLocation;
+use babylon_kernel::geography::CountyGeoid;
+use babylon_material_circuit::{
+    FinancialInstitutions, PublicBudgetReceipt, PublicTransferTreatment,
+};
 use babylon_tick::material_replay::{MaterialReplaySession, PreparedMaterialTick};
-use babylon_tick::material_world::MaterialWorldRegister;
+use babylon_tick::material_world::{MaterialTickReceipts, MaterialWorldRegister};
 use babylon_tick::replay_session::ReplayCommitDisposition;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -33,8 +41,9 @@ use uuid::Uuid;
 
 /// The stable graph digest of the shipped national world, computed at 8af0c363 before ADR342.
 /// The Minor Outlying Islands opening with nobody (ADR473) then moved it.
+/// A business now acts as an organization and carries its cost of money and order (ADR420 and ADR421).
 const SHIPPED_GRAPH_DIGEST: &str =
-    "1574e4ad948c35e76ccd084b65656ddb240f53e181d214c8c543c03d3a24e295";
+    "a9583c459826221c7c7839a223d1fa73a6e24572409fcd743550a1989188dd57";
 
 const DEFINES: &[u8] = include_bytes!("../../../../../content/scenarios/national/defines.toml");
 
@@ -120,15 +129,19 @@ fn the_class_declarations_are_the_company_declarations_and_the_class_block() {
     let class = std::str::from_utf8(preset::CLASS_STRUCTURE).expect("text");
     let widened = company
         .replace(
-            "PARTICIPANT_BODY COMPANY))",
-            "PARTICIPANT_BODY COMPANY CLASS_BODY REGION COUNTRY LANDLORD HOUSING_COURT LAND PRISON))",
+            "PARTICIPANT_BODY))",
+            "PARTICIPANT_BODY CLASS_BODY REGION COUNTRY LANDLORD HOUSING_COURT LAND PRISON NATION_BODY SETTLER_PROGRAM OWNERS_COUNCIL STREET HOME_MARKET))",
         )
         .replace(
-            "(defvocabulary HyperedgeType (ORGANIZATION_BODY))",
+            "(defvocabulary HyperedgeType (ORGANIZATION_BODY COALITION))",
             concat!(
-                "(defvocabulary HyperedgeType (ORGANIZATION_BODY WORKFORCE OWNERS CLASS",
-                " TENANCY HOLDERS MORTGAGE HOLDING))"
+                "(defvocabulary HyperedgeType (ORGANIZATION_BODY COALITION WORKFORCE OWNERS CLASS",
+                " TENANCY HOLDERS MORTGAGE HOLDING STRIKE NATION STREET_TRADE HOME_LOAN))"
             ),
+        )
+        .replace(
+            "(manifest founding",
+            "(manifest founding\n    (ceiling HyperedgeType/STRIKE :ceiling 260 :max-members 80)",
         );
     let head = widened
         .strip_suffix("))\n")
@@ -142,7 +155,7 @@ fn the_class_declarations_are_the_company_declarations_and_the_class_block() {
 /// The household node of each principal, and the staffing cells summed per (workplace, household).
 struct Expected {
     homes: BTreeMap<String, EconomicLocation>,
-    cells: BTreeMap<(String, String), (u64, u64)>,
+    cells: BTreeMap<(String, String), u64>,
 }
 
 fn expected(catalog: &CapturedEconomicCatalog) -> Expected {
@@ -163,9 +176,7 @@ fn expected(catalog: &CapturedEconomicCatalog) -> Expected {
             .to_owned();
         for member in &pool.members {
             let home = by_principal[&member.member.household_id()].clone();
-            let cell: &mut (u64, u64) = cells.entry((workplace.clone(), home)).or_default();
-            cell.0 += member.employed;
-            cell.1 += member.reserve;
+            *cells.entry((workplace.clone(), home)).or_default() += member.employed;
         }
     }
     Expected { homes, cells }
@@ -244,14 +255,14 @@ fn the_setting_on_seeds_workforces_owners_and_six_classes_per_place() {
         let workplace = names[business[0]].clone();
         for member in members.iter().filter(|m| **m != *business[0]) {
             let home = names[member].clone();
-            let (employed, reserve) = expected.cells[&(workplace.clone(), home)];
+            let employed = expected.cells[&(workplace.clone(), home)];
             #[allow(
                 clippy::cast_precision_loss,
                 reason = "staffing counts are exact in f64"
             )]
-            let (employed, reserve) = (employed as f64, reserve as f64);
+            let employed = employed as f64;
             assert!((read(&graph, edge, *member, "workforce/employed") - employed).abs() < 0.5);
-            assert!((read(&graph, edge, *member, "workforce/reserve") - reserve).abs() < 0.5);
+            assert!(read(&graph, edge, *member, "workforce/left-out").abs() < f64::EPSILON);
             assert!(read(&graph, edge, *member, "workforce/hours").abs() < f64::EPSILON);
             assert!(read(&graph, edge, *member, "workforce/wages").abs() < f64::EPSILON);
             seen += 1;
@@ -267,7 +278,7 @@ fn the_setting_on_seeds_workforces_owners_and_six_classes_per_place() {
         let members = graph.members_of(edge).expect("members");
         let companies = members
             .iter()
-            .filter(|m| graph.node_type_of(**m).expect("exists") == "COMPANY")
+            .filter(|m| graph.node_type_of(**m).expect("exists") == "ORGANIZATION")
             .count();
         assert_eq!(companies, 1, "an OWNERS hyperedge holds one company");
         assert!(members.len() > 1, "an OWNERS hyperedge holds its owners");
@@ -323,8 +334,10 @@ fn the_setting_on_seeds_workforces_owners_and_six_classes_per_place() {
                 "class/hours",
                 "class/income",
                 "class/hours-commanded",
-                "class/hours-unknown",
-                "class/units-unmeasured",
+                "class/liberal",
+                "class/revolutionary",
+                "class/fascist",
+                "class/stranded",
             ] {
                 assert!(
                     read(&graph, edge, member, field).abs() < f64::EPSILON,
@@ -515,8 +528,9 @@ fn the_class_game_founds() {
         rows.len(),
         frame * 1000 / classes
     );
-    // The rows a period used to store pass 128 MiB; what it stores now is far smaller.
-    assert!(relational > 134_217_728);
+    // The rows a period used to store pass 120 MiB, with one set of books a region; what it stores now is far
+    // smaller.
+    assert!(relational > 125_829_120);
     assert_eq!(rows.len(), 9);
     assert!(batch <= MAX_COMMITTED_GRAPH_ROW_BATCH_BYTES);
     assert!(frame < classes);
@@ -648,6 +662,54 @@ fn stores_its_ledger_by_reference(
     );
 }
 
+/// Wayne's social graph of a real period holds the class reading's own groups and figures, and every home, workplace and
+/// company it names is one of the campaign's.
+fn reads_its_social_graph(period: u64, graph: &StableGraphState, names: &SocialNames) {
+    let wayne = CountyGeoid::try_from("26163").expect("a county of Michigan");
+    let started = Instant::now();
+    let read = social_graph::of_period(graph, period, wayne, names).expect("Wayne's social graph");
+    let count = |kind| read.ties.iter().filter(|tie| tie.kind == kind).count();
+    println!(
+        "class game period {period}: Wayne has {} groups, {} ties side by side, {} bought off, {} of extraction, {} \
+         pulls, transfer {:?}, read in {:?}",
+        read.groups.len(),
+        count(TieKind::SideBySide),
+        count(TieKind::BoughtOff),
+        count(TieKind::Extraction),
+        read.pulls.len(),
+        read.transfer
+            .iter()
+            .map(SocialTransfer::phi_micro_hours)
+            .collect::<Vec<_>>(),
+        started.elapsed()
+    );
+    let across: Vec<_> = read
+        .ties
+        .iter()
+        .filter(|tie| tie.kind == TieKind::BoughtOff)
+        .collect();
+    let homes: BTreeSet<_> = read.groups.iter().map(|group| group.home).collect();
+    assert!(homes.len() == read.groups.len() && homes.len() > 1);
+    let known = |end: &TieEnd| match end {
+        TieEnd::Home(home) => homes.contains(home),
+        TieEnd::Crew { .. } => true,
+    };
+    assert!(read
+        .ties
+        .iter()
+        .all(|tie| tie.ends.iter().all(known) && tie.ends[0] != tie.ends[1]));
+    let at_work = across.iter().flat_map(|tie| tie.people).flatten();
+    let on_the_books = across.iter().flat_map(|tie| &tie.through);
+    let sums: (u64, u64) = (
+        at_work.map(|people| people.amount).sum(),
+        on_the_books.map(|crew| crew.workers.amount).sum(),
+    );
+    assert_eq!(sums.0, sums.1, "the two sides are everyone who works there");
+    assert!(count(TieKind::BoughtOff) > 0 && count(TieKind::Extraction) > 0);
+    assert_eq!(read.transfer.len(), 2, "the two classes that are paid");
+    assert!(read.acts.is_empty(), "nobody has struck");
+}
+
 /// Close the next period, in which the player orders nothing.
 fn close_period(
     live: &mut MaterialReplaySession<HypergraphStore>,
@@ -664,6 +726,364 @@ fn close_period(
     )
     .expect("an ordinary organizer period");
     live.prepare_advance(&actions).expect("a closed period")
+}
+
+/// Read a municipal payment from the two books and the actual tick receipts.
+fn check_office(
+    opening: &MaterialWorldRegister,
+    closed: &MaterialWorldRegister,
+    receipts: &[PublicBudgetReceipt],
+) {
+    use babylon_material_circuit::{
+        AccountId, CircuitAccounting, PublicAccountId, PublicTransferTreatment,
+    };
+    use babylon_practice_contract::{LedgerLine, LedgerLineKind};
+    let pd = closed.city_pd().expect("the city's force");
+    let county = PublicAccountId::from_bytes(pd.config.public_account_id);
+    let CircuitAccounting::Monetary(before) = &opening.state().accounting else {
+        panic!("money")
+    };
+    let CircuitAccounting::Monetary(after) = &closed.state().accounting else {
+        panic!("money")
+    };
+    let office = before
+        .financial
+        .city_office(county)
+        .expect("the municipal budget");
+    let id = AccountId::Public(office);
+    let cash = before.book.cash(id).expect("opening balance").micro_units();
+    let remaining = after.book.cash(id).expect("closing balance").micro_units();
+    let mut spent = 0;
+    let mut paid = 0;
+    let mut asked = 0;
+    for row in receipts {
+        if row.public_account == office {
+            assert_eq!(
+                row.treatment,
+                PublicTransferTreatment::ProviderOperatingGrant
+            );
+            assert!(
+                matches!(row.recipient, AccountId::Site(site) if site.as_bytes() == pd.config.payroll_site_account_id)
+            );
+            spent += row.paid.micro_units();
+        }
+        if row.recipient == id {
+            assert_eq!(row.public_account, county);
+            assert_eq!(row.treatment, PublicTransferTreatment::CityOfficeGrant);
+            paid += row.paid.micro_units();
+            asked += row.requested.micro_units();
+        }
+    }
+    assert!(spent <= cash);
+    assert_eq!(remaining, cash - spent + paid);
+    let review = closed.county_review().expect("the county");
+    let ledger = crate::organizer_runtime::county_review::ledger_input(closed, review)
+        .expect("county ledger");
+    let (line, available, limit) = ledger
+        .lines
+        .iter()
+        .find_map(|r| match r.kind {
+            LedgerLineKind::CityOffice {
+                available_micros,
+                limit_micros,
+            } => Some((r, available_micros, limit_micros)),
+            _ => None,
+        })
+        .expect("the office is visible");
+    let json = serde_json::to_vec(line).expect("the player ledger writes");
+    assert_eq!(
+        &serde_json::from_slice::<LedgerLine>(&json).expect("the player ledger reads"),
+        line
+    );
+    assert!(line.first_class);
+    assert_eq!(available, remaining);
+    assert_eq!(asked, line.amount_micros - (cash - spent));
+    assert_eq!(available.min(limit), remaining);
+    assert!(ledger
+        .lines
+        .iter()
+        .any(|r| r.kind == LedgerLineKind::CityPdPayroll
+            && r.amount_micros == pd.config.payroll_micros));
+    println!("Municipal office opened with {cash}, spent {spent}, received {paid} of {asked} and closed with {remaining} micros");
+}
+
+/// Read one close both as an organizer with no seats and as a full observer.
+fn check_requests(
+    live: &MaterialReplaySession<HypergraphStore>,
+    closed: &MaterialWorldRegister,
+    receipts: &MaterialTickReceipts,
+    snapshot: &mut OrganizerSnapshot,
+) {
+    let terms = live.county_government().expect("the commission");
+    organizer_runtime::disclose_government(snapshot, live.catalog(), closed, Some(terms))
+        .expect("organizer's government");
+    organizer_runtime::disclose_closed_fund(snapshot, closed, receipts).expect("payments");
+    let known = snapshot.government.as_ref().expect("public record");
+    assert_eq!(known.ledger.get(), Err(NotHeld::CountyLedger));
+
+    snapshot.government =
+        government::read_page(live.catalog(), closed, terms, &GovernmentReader::Full)
+            .expect("observer's government");
+    organizer_runtime::disclose_closed_fund(snapshot, closed, receipts).expect("payments");
+    assert!(organizer_runtime::closed_fund_answers(closed, receipts, snapshot).expect("receipts"));
+    let page = snapshot.government.as_mut().expect("the county");
+    let Known::Held(ledger) = &mut page.ledger else {
+        panic!("the full observer holds the ledger");
+    };
+    let spending = ledger.spending.as_mut().expect("closed payments");
+    let county = closed.county_review().expect("county").config();
+    let expected = receipts.public_budgets.iter().filter(|row| {
+        row.public_account.as_bytes() == county.public_account_id
+            && !matches!(
+                row.treatment,
+                PublicTransferTreatment::FederalGrantReturn
+                    | PublicTransferTreatment::StateGrantReturn
+            )
+    });
+    assert_eq!(spending.period, closed.completed_tick());
+    if spending.period == 1 {
+        for label in [
+            "Wayne County: Public provisioning (state)",
+            "Wayne County: Public provisioning (federal)",
+        ] {
+            assert!(
+                spending
+                    .rows
+                    .iter()
+                    .any(|row| row.label == label && row.paid_micros > 0),
+                "{label}"
+            );
+        }
+    }
+    // The municipal office asks only for what its money doesn't cover, so it has a row in the periods it asks, and
+    // always in the first.
+    let office_asked = receipts
+        .public_budgets
+        .iter()
+        .any(|row| row.treatment == PublicTransferTreatment::CityOfficeGrant);
+    assert!(office_asked || spending.period > 1);
+    assert_eq!(
+        spending
+            .rows
+            .iter()
+            .any(|row| row.label == "Municipal offices"),
+        office_asked
+    );
+    assert!(spending
+        .rows
+        .iter()
+        .any(|row| row.label == "City PD payroll"));
+    assert!(spending
+        .rows
+        .iter()
+        .map(|row| (row.asked_micros, row.paid_micros, row.cut_micros))
+        .eq(expected.map(|row| (
+            row.requested.micro_units(),
+            row.paid.micro_units(),
+            row.unfunded.micro_units()
+        ))));
+    spending.rows[0].paid_micros += 1;
+    assert!(!organizer_runtime::closed_fund_answers(closed, receipts, snapshot).expect("receipts"));
+}
+
+/// Check the county totals from both the founded and the decoded campaign.
+/// An altered payment can pass a register check alone, never the receipt check.
+fn check_county_payments(
+    live: &MaterialReplaySession<HypergraphStore>,
+    closed: &MaterialWorldRegister,
+    receipts: &MaterialTickReceipts,
+) {
+    let mut snapshot = organizer_runtime::captured_organizer_snapshot(
+        live.catalog(),
+        closed,
+        None,
+        live.horizon(),
+    )
+    .expect("county view");
+    organizer_runtime::disclose_closed_fund(&mut snapshot, closed, receipts)
+        .expect("closed payments");
+    let shown = snapshot
+        .county_review
+        .as_ref()
+        .and_then(|view| view.debt.as_ref())
+        .and_then(|debt| debt.payments)
+        .expect("the closed ledger");
+    assert!(ClosedFundReceipts::kept_by(closed));
+    assert_eq!(shown.period, closed.completed_tick());
+    let hours = shown.force_hours.expect("the force's time");
+    assert!(hours.full > 0 && hours.paid <= hours.full);
+    let pd = closed.city_pd().expect("the force");
+    let payroll = receipts
+        .public_budgets
+        .iter()
+        .find(|r| {
+            r.public_account.as_bytes() == pd.config.public_account_id
+                && r.treatment == PublicTransferTreatment::AgencyPayroll
+        })
+        .expect("the county paid the force");
+    assert_eq!(
+        (shown.force_asked_micros, shown.force_paid_micros),
+        (payroll.requested.micro_units(), payroll.paid.micro_units())
+    );
+    assert!(
+        organizer_runtime::aid_snapshot_matches(live.catalog(), closed, &snapshot)
+            .expect("register")
+    );
+    assert!(organizer_runtime::closed_fund_answers(closed, receipts, &snapshot).expect("receipts"));
+    check_requests(live, closed, receipts, &mut snapshot.clone());
+    let debt = snapshot
+        .county_review
+        .as_mut()
+        .and_then(|view| view.debt.as_mut())
+        .expect("the book");
+    debt.payments
+        .as_mut()
+        .expect("the county's close")
+        .relief_paid_micros += 1;
+    assert!(
+        !organizer_runtime::closed_fund_answers(closed, receipts, &snapshot).expect("receipts")
+    );
+}
+
+/// Receipt admission already reconciles each payer and recipient with cash.
+/// Check the jurisdiction of the payments a real game actually makes.
+fn check_grant_returns(financial: &FinancialInstitutions, receipts: &MaterialTickReceipts) {
+    use babylon_material_circuit::AccountId;
+    let fund = crate::national_economy::fund_account();
+    let states: BTreeMap<_, _> = financial
+        .locations
+        .iter()
+        .filter_map(|row| match (row.account, row.location) {
+            (AccountId::Public(id), EconomicLocation::County(place)) if id != fund => {
+                Some((id, place.geoid().state_fips()))
+            }
+            _ => None,
+        })
+        .collect();
+    let mut federal = 0;
+    let mut state = 0;
+    for row in &receipts.public_budgets {
+        let AccountId::Public(to) = row.recipient else {
+            continue;
+        };
+        match row.treatment {
+            PublicTransferTreatment::FederalGrantReturn => {
+                assert!(states.contains_key(&row.public_account));
+                assert_eq!(to, fund);
+                federal += row.paid.micro_units();
+            }
+            PublicTransferTreatment::StateGrantReturn => {
+                assert_ne!(row.public_account, to);
+                assert_eq!(states[&row.public_account], states[&to]);
+                state += row.paid.micro_units();
+            }
+            PublicTransferTreatment::PlaceGrant | PublicTransferTreatment::CityOfficeGrant => {}
+            other => panic!("unexpected payment to a public body: {other:?}"),
+        }
+    }
+    let period = receipts.resolve_tick;
+    let relief: i128 = receipts
+        .public_budgets
+        .iter()
+        .filter(|r| r.treatment == PublicTransferTreatment::HouseholdIncomeSupport)
+        .map(|r| r.paid.micro_units())
+        .sum();
+    let programs: i128 = receipts
+        .public_programs
+        .iter()
+        .map(|r| r.paid.micro_units())
+        .sum();
+    let income: i128 = receipts
+        .income
+        .iter()
+        .filter(|r| matches!(r.account, AccountId::Household(_)))
+        .map(|r| r.statement.public_transfer_income.micro_units())
+        .sum();
+    assert_eq!(
+        income,
+        relief + programs,
+        "only household payments reach households"
+    );
+    println!(
+        "Period {period} · federal {federal} · state {state} · relief {relief} · programs {programs} micros"
+    );
+    if period == 1 {
+        assert_eq!(
+            (federal, state),
+            (0, 0),
+            "the opening spends the original caps"
+        );
+    } else {
+        assert!(federal > 0, "unused federal grants must reach the fund");
+        assert!(state > 0, "unused state grants must reach other places");
+    }
+}
+
+/// Read the saved receipts independently of the catalog. Each standing grant
+/// must explain exactly one ranked payment, including any unfunded part.
+fn grant_payments(
+    live: &MaterialReplaySession<HypergraphStore>,
+    candidate: &PreparedMaterialTick<HypergraphStore>,
+) -> Vec<PublicBudgetReceipt> {
+    use babylon_material_circuit::{AccountId, CircuitAccounting};
+    let CircuitAccounting::Monetary(economy) = &candidate.material().register().state().accounting
+    else {
+        panic!("the class game keeps money");
+    };
+    let fund = crate::national_economy::fund_account();
+    let mut expected: BTreeMap<_, _> = economy
+        .financial
+        .public_allocations
+        .iter()
+        .filter(|r| r.public_account == fund)
+        .map(|r| (r.recipient, (r.priority, r.amount_per_period)))
+        .collect();
+    assert!(!expected.is_empty());
+    let receipts = babylon_tick::material_world::decode_material_receipts(
+        candidate.material().receipt_bytes(),
+    )
+    .expect("the period's financial receipts read");
+    check_county_payments(live, candidate.material().register(), &receipts);
+    let CircuitAccounting::Monetary(before) = &live.material().state().accounting else {
+        panic!("the class game keeps money");
+    };
+    assert_eq!(
+        before
+            .book
+            .total_cash_and_reserves()
+            .expect("opening money"),
+        economy
+            .book
+            .total_cash_and_reserves()
+            .expect("closing money")
+    );
+    check_grant_returns(&economy.financial, &receipts);
+    let budgets = receipts.public_budgets;
+    check_office(live.material(), candidate.material().register(), &budgets);
+    let rows: Vec<_> = budgets
+        .iter()
+        .filter(|r| r.treatment == PublicTransferTreatment::PlaceGrant)
+        .collect();
+    for row in &rows {
+        assert_eq!(row.public_account, fund);
+        assert!(matches!(row.recipient, AccountId::Public(place) if place != fund));
+        assert_eq!(
+            expected.remove(&row.recipient),
+            Some((row.priority, row.requested))
+        );
+        assert_eq!(
+            row.paid.micro_units() + row.unfunded.micro_units(),
+            row.requested.micro_units()
+        );
+    }
+    assert!(expected.is_empty());
+    let paid: i128 = rows.iter().map(|r| r.paid.micro_units()).sum();
+    let short: i128 = rows.iter().map(|r| r.unfunded.micro_units()).sum();
+    println!(
+        "{} place grants paid {paid} micros with {short} unfunded",
+        rows.len()
+    );
+    budgets
 }
 
 /// A game opened from its stored bytes plays the turns the founded game plays: the same graph and
@@ -688,6 +1108,7 @@ fn the_class_game_plays_the_same_periods_from_its_stored_bytes() {
             *candidate.identity(),
             graph.stored_bytes().to_vec(),
             candidate.material().register().digest(),
+            grant_payments(&founded, &candidate),
         ));
         founded
             .commit_prepared_and_publish(&mut CollectingSink::default(), candidate, |_, _| {
@@ -701,7 +1122,7 @@ fn the_class_game_plays_the_same_periods_from_its_stored_bytes() {
         .into_session()
         .expect("a typed replay session");
     drop(bytes);
-    for (identity, graph, register) in played {
+    for (identity, graph, register, grants) in played {
         let candidate = close_period(&mut stored);
         assert_eq!(*candidate.identity(), identity);
         assert_eq!(
@@ -712,6 +1133,7 @@ fn the_class_game_plays_the_same_periods_from_its_stored_bytes() {
             graph
         );
         assert_eq!(candidate.material().register().digest(), register);
+        assert_eq!(grant_payments(&stored, &candidate), grants);
         stored
             .commit_prepared_and_publish(&mut CollectingSink::default(), candidate, |_, _| {
                 Ok::<_, &str>(ReplayCommitDisposition::Committed)
@@ -728,6 +1150,14 @@ fn the_class_game_plays_the_same_periods_from_its_stored_bytes() {
 #[test]
 fn the_class_game_prepares_its_first_periods_for_storage() {
     let (campaign, foundation) = class_game_foundation();
+    let names = SocialNames::of(
+        foundation.graph.stable_resolver().scenario_scope(),
+        foundation
+            .graph_foundation()
+            .content_bundle()
+            .economic_catalog()
+            .expect("the class game's catalog"),
+    );
     let mut live = foundation.into_session().expect("a typed replay session");
     let opening =
         OpeningRegister::from_opening(live.material()).expect("the game's opening is admitted");
@@ -735,6 +1165,11 @@ fn the_class_game_prepares_its_first_periods_for_storage() {
         let candidate = close_period(&mut live);
         let sizes = prepare_for_storage(campaign, period, &candidate);
         stores_its_ledger_by_reference(period, &opening, candidate.material().register());
+        reads_its_social_graph(
+            period,
+            candidate.graph_report().result_stable_graph(),
+            &names,
+        );
         assert!(sizes.largest_section <= MAX_CHECKPOINT_SECTION_BYTES);
         // The graph's section, stored with each name once, is far inside the bound.
         assert!(sizes.graph_section * 6 < MAX_CHECKPOINT_SECTION_BYTES);

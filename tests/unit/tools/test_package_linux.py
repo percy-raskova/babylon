@@ -84,6 +84,32 @@ def test_distribution_contains_the_complete_pinned_statewide_authority(
         tmp_path / "image/database-image.tar.gz"
     ).read_bytes()
     assert (destination / "notices/database-image-packages.txt").is_file()
+    files = (destination / "SHA256SUMS").read_text()
+    for script in (
+        "babylon_setup.py",
+        "setup_preferences.py",
+        "narrator_model.py",
+        "narrator_server.json",
+    ):
+        assert (destination / "tools" / script).read_bytes() == (
+            package.ROOT / "tools/release" / script
+        ).read_bytes()
+        assert f"  tools/{script}\n" in files
+    for sound in ("wizard", "forward", "back", "disk", "complete"):
+        name = f"assets/setup/{sound}.ogg"
+        assert (destination / name).read_bytes() == (package.ROOT / name).read_bytes()
+        assert f"  {name}\n" in files
+    assert not list(destination.rglob("*.gguf"))
+    assert not list(destination.rglob("llama-server"))
+    assert (destination / "notices/assets/licenses/d1-2B-LFM-Open-License-1.0.txt").is_file()
+    setup = subprocess.run(
+        [sys.executable, "-I", "-B", str(destination / "tools/babylon_setup.py"), "--help"],
+        cwd=tmp_path,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert "--configure" in setup.stdout
     content = destination / "content/scenarios/michigan"
     manifest = json.loads((content / "statewide-sources.json").read_text())
     for filename, pin in (

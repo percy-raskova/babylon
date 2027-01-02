@@ -10,10 +10,11 @@ use super::{
 use babylon_persistence::economic_catalog::{self, CapturedEconomicCatalog};
 use babylon_persistence::identity::CampaignId;
 use babylon_practice_contract::{
-    self as contract, OrganizationContract, OrganizerAllocation, OrganizerCommand, OrganizerConfig,
-    OrganizerLandlord, OrganizerMeetingOrder, OrganizerMeetingReceipt, OrganizerPauseReason,
-    OrganizerPeriodJournal, OrganizerPeriodJournalEntries, OrganizerPrisonHours,
-    OrganizerPrisonWork, OrganizerState, OrganizerStrikeCall, OrganizerStrikeTerms, TreeKind,
+    self as contract, MemberSlice, OrganizationContract, OrganizationMember, OrganizerAllocation,
+    OrganizerCommand, OrganizerConfig, OrganizerLandlord, OrganizerMeetingOrder,
+    OrganizerMeetingReceipt, OrganizerMemberHours, OrganizerPauseReason, OrganizerPeriodJournal,
+    OrganizerPeriodJournalEntries, OrganizerPrisonHours, OrganizerPrisonWork, OrganizerState,
+    OrganizerStrikeCall, OrganizerStrikeTerms, TreeKind,
 };
 use std::collections::BTreeSet;
 use uuid::Uuid;
@@ -78,6 +79,11 @@ fn acts(config: &OrganizerConfig) -> Vec<OrganizerChoice> {
             });
         }
     }
+    for workplace in elsewhere.iter().copied().chain(config.strike) {
+        acts.push(OrganizerChoice::SendMembers {
+            to: OrganizerMemberHours::Strike(workplace),
+        });
+    }
     if let Some(terms) = &config.agitation {
         for site in [terms.workplace_cell, terms.neighbourhood_cell] {
             acts.push(OrganizerChoice::Agitate { site });
@@ -94,7 +100,14 @@ fn acts(config: &OrganizerConfig) -> Vec<OrganizerChoice> {
         acts.push(OrganizerChoice::MeetTenants { landlord });
         acts.push(OrganizerChoice::CallRentStrike { landlord });
         acts.push(OrganizerChoice::EndRentStrike { landlord });
+        acts.push(OrganizerChoice::StandAtDoors { at: landlord });
     }
+    let lender = config.county_lender.as_ref().map(|row| row.lender);
+    for lender in lender.into_iter().chain([u64::MAX]) {
+        acts.push(OrganizerChoice::MeetOwners { lender });
+        acts.push(OrganizerChoice::StandAtDoors { at: lender });
+    }
+    acts.push(OrganizerChoice::TakeIn);
     acts.push(OrganizerChoice::SendToPrison { work: None });
     for to in [OrganizerPrisonHours::Study, OrganizerPrisonHours::Families] {
         acts.push(OrganizerChoice::SendToPrison {
@@ -121,6 +134,12 @@ const fn compared(choice: OrganizerChoice) -> bool {
         | OrganizerChoice::MeetTenants { .. }
         | OrganizerChoice::CallRentStrike { .. }
         | OrganizerChoice::EndRentStrike { .. }
+        | OrganizerChoice::MeetOwners { .. }
+        | OrganizerChoice::StandAtDoors { .. }
+        | OrganizerChoice::TakeIn
+        | OrganizerChoice::SendMembers {
+            to: OrganizerMemberHours::Strike(_),
+        }
         | OrganizerChoice::SendToPrison { .. } => true,
         // The material world prices the first three. The hearing's date and the county's sessions rule the next
         // two; the county government's page the campaign's acts; and the hand that was dealt, the last.
@@ -195,9 +214,7 @@ const fn offered(refusal: Option<OrganizerRefusal>) -> bool {
 fn differences(position: &Position) -> (Vec<String>, BTreeSet<String>) {
     let (config, state) = position;
     let mut journal = OrganizerPeriodJournal::empty();
-    if state.period > 0 {
-        journal.periods = vec![quiet(state.period)];
-    }
+    journal.periods = (1..=state.period).map(quiet).collect();
     let view = match contract::organizer_view(config, state, &journal, config.controlled_actor_id) {
         Ok(view) => view,
         Err(error) => {
@@ -250,6 +267,8 @@ fn landlord(landlord: u64, organized: u64, striking: u64) -> OrganizerLandlord {
         withheld_micros: 0,
         receiver: false,
         homes_to_win: None,
+        stopped: 0,
+        closed_to_a_record: 0,
     }
 }
 
@@ -257,6 +276,10 @@ fn landlord(landlord: u64, organized: u64, striking: u64) -> OrganizerLandlord {
 fn quiet(period: u64) -> OrganizerPeriodJournalEntries {
     OrganizerPeriodJournalEntries {
         meeting: Some(OrganizerMeetingReceipt {
+            full_time: vec![],
+            learners: vec![],
+            members_give: vec![],
+            hours_left_over: 0,
             receipt_id: [1; 32],
             period,
             decision_digest: [2; 32],
@@ -297,6 +320,21 @@ fn agitate(config: &OrganizerConfig, state: &mut OrganizerState, times: usize) {
     for _ in 0..times {
         book.agitate(hex, mandate.social_class_target);
     }
+}
+
+/// A household that works at `place` joins.
+fn member_at(config: &OrganizerConfig, state: &mut OrganizerState, place: OrganizerStrikeTerms) {
+    let slice = MemberSlice {
+        site_id: place.site_id,
+        unit_id: place.unit_id,
+        households: 1,
+        invited_period: 1,
+        apart: None,
+    };
+    let member =
+        OrganizationMember::slice_of(config.controlled_actor_id, [0x5e; 32], slice, state.period);
+    let book = state.organization.as_mut().expect("a book");
+    book.roster = book.roster.with_member(member).expect("they join");
 }
 
 /// The contract a strike won at `place`, holding in the next period.
@@ -343,6 +381,34 @@ fn strike_positions(open: &Position) -> Vec<(&'static str, Position)> {
         ),
         ("a call stands", called(None)),
         ("a call stands elsewhere", called(Some(elsewhere))),
+        ("a strike at ours, and members elsewhere", {
+            let (config, mut state) = called(None);
+            member_at(&config, &mut state, elsewhere);
+            (config, state)
+        }),
+        ("members sent to the strike", {
+            let (config, mut state) = called(None);
+            member_at(&config, &mut state, elsewhere);
+            state.members_at_strike = Some(own);
+            (config, state)
+        }),
+        ("a strike at both", {
+            let (mut config, mut state) = called(Some(elsewhere));
+            // The game's hearing is held in this turn, with a record of its own: here it comes later.
+            if let Some(hearing) = &mut config.hearing {
+                hearing.period += 9;
+                hearing.review_period += 9;
+            }
+            state.period += 1;
+            let period = state.period;
+            state.put_call(OrganizerStrikeCall {
+                asked_steps: 1,
+                called_period: period,
+                workplace: None,
+                line: None,
+            });
+            (config, state)
+        }),
     ]
 }
 
@@ -440,10 +506,13 @@ fn a_card_gives_the_hours_and_the_reasons_that_the_engine_gives() {
         Some(OrganizerRefusal::DoctrineUnavailable),
         Some(OrganizerRefusal::InsufficientCommittedTime),
         Some(OrganizerRefusal::InvalidCommand),
+        Some(OrganizerRefusal::NoDoorsToHold),
         Some(OrganizerRefusal::NoMemberToName),
         Some(OrganizerRefusal::NoOrganizedTenants),
         Some(OrganizerRefusal::NoRentStrike),
         Some(OrganizerRefusal::NoStrikeCalled),
+        Some(OrganizerRefusal::NobodyBehind),
+        Some(OrganizerRefusal::NobodyToTakeIn),
         Some(OrganizerRefusal::NotACountyLandlord),
         Some(OrganizerRefusal::NotACountyWorkplace),
         Some(OrganizerRefusal::OrganizeAtUnavailable),

@@ -5,9 +5,12 @@ from __future__ import annotations
 import hashlib
 import io
 import re
+import shutil
 import tarfile
 import urllib.error
 from email.message import Message
+from functools import partial
+from http.client import IncompleteRead
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -15,7 +18,7 @@ from typing import Any
 import pytest
 import yaml
 from tools import decision_model as model
-from tools.release import model_copies
+from tools.release import model_copies, narrator_model
 
 
 def _published(body: bytes) -> model.Download:
@@ -165,19 +168,20 @@ def test_both_gone_says_so(tmp_path: Path) -> None:
         model.fetch(pinned, tmp_path / "w", io.StringIO(), opener=web, copies=COPIES)
 
 
+@pytest.mark.parametrize("absent", [model.WEIGHTS, narrator_model.WEIGHTS, model.SERVER])
 def test_only_what_the_copy_lacks_is_laid_out_with_licences_and_origin(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    absent: model.Download, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def fetch_from(address: str, _download: object, destination: Path, _out: object) -> None:
-        if address == model.WEIGHTS.copy(model.COPIES):
+        if address == absent.copy(model.COPIES):
             raise model.PinnedFileGoneError("gone")
         destination.write_text(address)
 
     monkeypatch.setattr(model, "fetch_from", fetch_from)
-    assert model_copies.lay_out_missing(tmp_path / "up") == [model.WEIGHTS]
-    assert (tmp_path / "up" / model.WEIGHTS.copy_name).read_text() == model.WEIGHTS.url
+    assert model_copies.lay_out_missing(tmp_path / "up") == [absent]
+    assert (tmp_path / "up" / absent.copy_name).read_text() == absent.url
     assert {path.name for path in (tmp_path / "up").iterdir()} == {
-        model.WEIGHTS.copy_name,
+        absent.copy_name,
         "d1-2B-LFM-Open-License-1.0.txt",
         "llama.cpp-MIT.txt",
         "model-copies-NOTICE.md",
@@ -198,6 +202,8 @@ def test_trouble_on_the_line_to_the_copy_uploads_nothing(
 
 def test_the_notice_names_the_pinned_files() -> None:
     notice = model_copies.NOTICE.read_text()
+    assert len(model_copies.FILES) == 3
+    assert set(model_copies.FILES) == {model.WEIGHTS, model.SERVER, narrator_model.WEIGHTS}
     for download in model_copies.FILES:
         assert download.copy_name in notice
         assert download.url in notice
@@ -212,6 +218,7 @@ def test_the_copy_is_never_taken_for_a_version_of_the_game() -> None:
     # No pull request may write to a release.
     assert set(workflow[True]) == {"push", "schedule", "workflow_dispatch"}
     assert workflow[True]["push"]["branches"] == ["dev"]
+    assert "tools/release/narrator_model.py" in workflow[True]["push"]["paths"]
     (job,) = workflow["jobs"].values()
     assert job["if"] == "github.ref == 'refs/heads/dev'"
     tag = model.COPIES.rpartition("/")[2]
@@ -263,10 +270,27 @@ def test_a_failed_fetch_says_why_and_lets_the_game_open(
     assert model.prepare(tmp_path / "models", settings, out) is False
 
 
+def test_an_interrupted_http_response_allows_play_without_city_pd(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    reply = _Reply(200, io.BytesIO())
+
+    def interrupted(_amount: int) -> bytes:
+        raise IncompleteRead(b"short", 10)
+
+    monkeypatch.setattr(shutil, "disk_usage", lambda _: SimpleNamespace(free=10**10))
+    monkeypatch.setattr(reply, "read", interrupted)
+    monkeypatch.setattr(model, "fetch", partial(model.fetch, opener=lambda *_a, **_k: reply))
+    out = io.StringIO()
+    assert not model.prepare(tmp_path / "models", {"XDG_CONFIG_HOME": str(tmp_path)}, out)
+    assert "Playing without City PD's decision model" in out.getvalue()
+    assert "did not arrive" in out.getvalue()
+
+
 def test_a_full_disk_is_said_before_anything_is_fetched(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(model.shutil, "disk_usage", lambda _: SimpleNamespace(free=10**9))
+    monkeypatch.setattr(shutil, "disk_usage", lambda _: SimpleNamespace(free=10**9))
     monkeypatch.setattr(model, "fetch", lambda *_: pytest.fail("fetched onto a full disk"))
     with pytest.raises(model.DecisionModelError, match=r"needs 2\.9 GB of free disk"):
         model.install(tmp_path, io.StringIO())

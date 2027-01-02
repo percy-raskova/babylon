@@ -248,17 +248,21 @@ def verify_download(download: Path, selected: Selection, staging: Path) -> None:
         "download does not match the GitHub artifact digest",
     )
     archive_name = f"babylon-{selected.version}-linux-x86_64.tar.gz"
-    names = (archive_name, f"babylon_{selected.version}_amd64.deb")
+    names = (
+        archive_name,
+        f"babylon_{selected.version}_amd64.deb",
+        f"babylon-setup-{selected.version}.pyz",
+    )
     expected = {file for name in names for file in (name, name + ".sha256")}
     with zipfile.ZipFile(download) as archive:
         entries = archive.infolist()
         require(
             len(entries) == len(expected) and {entry.filename for entry in entries} == expected,
-            "qualified ZIP must contain only the native archive, the Debian package and their checksums",
+            "qualified ZIP must contain only the native archive, Debian package, setup wizard and their checksums",
         )
         for entry in entries:
             require(
-                not entry.is_dir() and entry.file_size <= MAX_ARCHIVE_BYTES,
+                not entry.is_dir() and 0 < entry.file_size <= MAX_ARCHIVE_BYTES,
                 "artifact entry is not a bounded file",
             )
             with archive.open(entry) as source, (staging / entry.filename).open("xb") as target:

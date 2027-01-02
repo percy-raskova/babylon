@@ -7,12 +7,23 @@
 //! hour of labour is entered for it. What a landlord pays its lender or its owner is paid out of that income.
 
 mod book;
+mod owners;
 mod payments;
 mod strike_trial;
+mod waiting;
 
 pub use book::{
-    apportion as apportion_homes, Book as HomesBook, Group as HomesGroup,
-    Landlord as HomesLandlord, StrikeEnd, Tenancy as HomesTenancy, Terms as HomesTerms,
+    apportion as apportion_homes, Book as HomesBook, Decided as LandlordDecided, Door as HomesDoor,
+    DoorAt as HomesDoorAt, Group as HomesGroup, Landlord as HomesLandlord, StrikeEnd,
+    Tenancy as HomesTenancy, Terms as HomesTerms,
+};
+pub use owners::{
+    LoanTerms as HomeLoanTerms, Loans as HomeLoans, Owners as HomeOwners, Stake as HomeStake,
+    LATE_STEPS, REDEEM_STEPS,
 };
 pub(crate) use payments::settle;
 pub use payments::{HousingPayment, HousingPaymentKind};
+pub(crate) use waiting::without_a_home;
+pub use waiting::{
+    AfterTerms as HomesAfterTerms, Waiting as HomesWaiting, SAVE_STEPS, SPREAD_AT, WAIT_STEPS,
+};

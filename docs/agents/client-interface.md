@@ -74,6 +74,11 @@ which stay the client's colours until a screen moves to the kit. Do not round a 
 design has no radius. Size, space, type style and stroke bind for a client screen when that
 screen moves to the kit.
 
+A trade is drawn in the colour of its family, with the trade's name beside it, on every screen.
+`trade_family::TradeFamily` gives the family of a trade, its name and its colour: materials and
+power, factories and building, food, shops and services, care and public. A new trade joins a
+family and brings no colour. Where a screen filters by trade, it filters by family.
+
 **UI-06. Controls come from the kit.** Build a control or a frame from a kit widget. Kit widgets
 use Bevy's headless widgets, `Activate` observers, and the `Hovered` and `Pressed` components.
 Do not add a read of the deprecated `Interaction` component. The `Interaction` rule binds now in
@@ -91,11 +96,45 @@ One status type holds idle, in flight and failed, as `WikiFetchState` does. Bind
 card: add one file under `wiki/cards/`, its module line and one registry line. Binds at stage 5
 for the other loaders, which then take this form. Until then, do not add a status enum.
 
+The closed turn on screen has one key, `TurnOnScreen` in `src/turn_on_screen.rs` (ADR578): the game,
+the view, the period and what the store calls them. Build it with `TurnOnScreen::of` and nowhere
+else. A loader's own key is that and what it asks for beside it, like a county or a household. It
+sends for what it wants with `Errand` in `src/errand.rs` (ADR579), which keeps the read that is under
+way and hands the answer back with its key. Don't spawn a task for a read of the store yourself.
+
+What a whole turn holds is read once and shared. `TurnMoney` in `src/turn_money.rs` brings the
+payments of the turn on screen as one graph of places and kinds, and the money map and the ties are
+two pictures of it (ADR574). A screen that shows payments takes its picture from there, with the
+kinds of `PaidFor`, and adds no query of its own. The laws that such pictures keep are in
+`babylon-persistence/src/turn_graph.rs` (ADR571).
+
 **UI-08. One subject identity.** The identity of a game subject is `ArchivePageRef` from
 `babylon-persistence`: a subject kind and an id. The wiki and the Archive dossier use it now.
 Each drawn thing that stands for a game subject carries it, and one resource holds the current
 selection. Do not add a subject or selection type for one screen. Binds now for the wiki and the
 dossier. Binds at stage 5 for the other screens.
+
+That resource is `Selection` in `src/selection.rs` (ADR570). A screen reads what is picked there and
+writes it there, by the thing's game identity and never by a row of a file. The county stands there
+now, for every screen, and so do the picked workplace and the household whose receipt is open. A
+thing is in one place: `pick` stands the player in its county, and `stand_in` another county lets
+go of it. A screen that still keeps a choice of its own moves it there, and the commit that moves it
+deletes the old copy.
+
+The bar at the foot of every workspace (`src/glance/`) names what is picked, with one number of it from
+each screen. A new screen gets a `Stop` in `glance/reading.rs`: its name, its workspace and what it says of
+a plant, a company, a county and nothing. Take the number out of the reading that the screen draws, and give
+words where there is none. Whatever stands at the foot of a workspace rises by `glance::RISE` to leave it its line.
+
+A name on a page that stands for a thing in the game picks it: put `glance::named::on_paper` on the text node of the
+name. It is the kit's `link`, and it stays lit while its thing is picked. A page adds no button that leads to
+another screen: the bar does that.
+
+A company's page is the plate `MarketPlate::Company` of the market, and `Navigate::ShowCompany` opens it for the
+company that is picked (ADR570 S8). In the organization's view a screen says which company holds a workplace only
+through `glance::Whose`, which knows it for the workplaces in the snapshot's `companies_there`. A screen that offers a
+walkout takes the call from `organizer/call_there.rs`, so its forecast is the one on the cards of Where to strike and
+its press drafts the same order.
 
 A subject kind is retained or live (ADR354), and `ArchiveSubjectKind::retained` says which. The
 Archive stores a page for a retained kind: county, place, workplace and organization. It stores
@@ -168,7 +207,7 @@ and the play palette outside one (UI-09). It runs after `NavigationSet::AfterIns
 
 **Kit.** A widget is a function that spawns its entities and returns the root or its named
 slots. These widgets exist: plate, card, well, HUD bar, view badge, chip, key, key hints,
-missing state, ramp rule, menu list, menu dialog and statement dialog. The key uses Bevy's
+missing state, ramp rule, menu list, menu dialog, statement dialog and link, which is a name that can be pressed. The key uses Bevy's
 headless button and has five looks: rest, hover, pressed, focus and disabled. Add
 `InterfaceThemePlugin` and then `KitPlugin`, after `DefaultPlugins`. The kit reads
 `ButtonInput<KeyCode>`, so Bevy's input plugin must be present.
@@ -205,18 +244,25 @@ printed at its edges. The sheets, the glyphs
 and the sounds are made by `design/bevy-assets/cards/make_cards.py`, and `cards.toml` beside it
 pins them.
 
-**Φ, the sign of imperial rent.** `imperial_rent(ImperialRent { worked, worth, brightest, lost }, side)`
+**Φ, the sign of imperial rent.** `imperial_rent(ImperialRent { worked, worth, bright, lost }, side)`
 in `kit/imperial_rent.rs` is the one sign of imperial rent, wherever it is shown (ADR413). Give it
-the hours worked (V), the hours the pay is worth at the world's average pay (W), the Φ that burns
-brightest and the share of Φ lost, and change the `ImperialRent` component to move it. `side` is the
+the hours worked for a wage (V), the hours the pay is worth at the world's average pay (W), how
+brightly it burns and the share of Φ lost, and change the `ImperialRent` component to move it. `side` is the
 whole picture with its glow: the iron is seven eighths of it high, and it reads down to 48 pixels.
 Write the number in words beside it. Take W and Φ from the class rules' reading and work out
 neither, so that the sign and the class line agree. Where the reading has no hours, draw no sign.
-Until the class rules are in, no Φ goes on a screen of the game.
+`organizer/empire/sign.rs` lays it over the home map with the county's hours, and it opens the head of
+the empire (`organizer/empire/plate.rs`), where it is the great eye (ADR414). `empire/reading.rs` says
+what each part of that plate reads, with no system in it. A figure that the page of the world abroad
+doesn't hold is not drawn, and no screen says that the two jaws hold the same.
 Φ alone may glow, have depth and move by itself. Give nothing else that look.
 
+**The camera.** A scene that turns takes its pose from `orbit::Hand`, which reads the mouse and the keys,
+and draws to its part of the window with `orbit::draw_to` (ADR576). It keeps its own pose and bounds, and
+reads no mouse of its own. The map alone stands behind a gate of its own, for the organizer's desk.
+
 **Tables.** A board whose cards lie on the table takes the whole window: `organizer/table_room.rs`
-lays the wood and makes the room for Contact and for Doctrine. Add an inspector to `make_room` and
+lays the wood and makes the room for Contact and for Doctrine. Add an inspector to `place` and `make_room` there and
 call `table_room::boards` for the next one.
 
 **Rules.** A rule of the game is told by a tooltip over the thing it rules, not by a paragraph on the
@@ -230,16 +276,34 @@ for the lines and `Tip::Arrows` in
 an ink on the plate is the ink in the file. A label stands on a slip of the same paper. The classes
 carry their names; `classes/callouts.rs` sets every other name at the side with a ruled line.
 
-**Its other side.** `ClassesPlate::Standing` shows where the county's people stand (ADR500).
-`classes/standing.rs` says what one reading holds and where each part goes, with no system in it, and
-`classes/wells.rs` draws it. A part is placed by a count and never by a force. Hang what you add under
-`WellsRoot`, which carries the scale, and name a group by its `Particle::id`: a new period replaces the
-parts, so an entity or an index does not last. Φ carries no figure there while
-`standing::CLASS_RULES_IN` is false, because its hours are to come from the class rules. `Navigate::TurnPlate` turns to the next side.
+**Its other side, the topology.** `ClassesPlate::Standing` shows where a county's people stand (ADR500) and what they
+gave the turn's hours to (ADR573). One read brings the class graph and the hours: `ClassGraphReading::topology()`.
+`classes/standing.rs` and `classes/topology.rs` say what a reading holds and where each part goes, with no system in
+them. `classes/things.rs` keeps the `Picture` that both views draw and the bar reads, `classes/wells.rs` draws the plate
+and the names, and `classes/topology_card.rs` writes the card beside it. The organization's own view is the same picture
+over the workplaces that it knows from the inside (`KnownTopology`), so take what you show from `Picture` and never from
+the full reading. A part is placed by a count and never by a force. Hang what you add under `WellsRoot`, which carries
+the scale, and name a group by its `FinalDemandPrincipalId`: a new period replaces the parts, so an entity or an index
+does not last. A tie is shown and no rule reads it: keep a screen from saying that a tie changes what happens. Φ carries
+no figure there where a part of the county's hours is missing. `Navigate::TurnPlate` turns to the next side.
 
-**Its third side.** `ClassesPlate::Ties` shows what ties a place to every other (ADR522). `classes/ties.rs`
-holds the numbers, with no system in it, `classes/ties_read.rs` reads them (the payments first, the people
-after), and `classes/web.rs` draws the gates. `WebCounty` says whose web it is. To open the web of a county from another screen, send
+**Everybody's hours.** `ClassesPlate::Day` shows the 672 hours of a turn from the Earth down to a household group
+(ADR573 H9). `classes/day.rs` says what each row holds and `classes/day_sheet.rs` draws it. Every level is the sum of its
+parts, so add days with `Everybody::sum` and never average an average: `day::each` divides once, at the end. What pay
+buys back comes from `Everybody::buys_back`. The county is the one of the selection, and only the level over it is kept
+apart. The hours are read from the view that the game saves of each closed turn (`SavedReadings::county_day`), so a
+county opens without the books of the whole world. `ClassesCommand::Show` opens the workspace on any side of the plate, and the bar has a cell for the topology and
+one for the day.
+
+**What we ask of our members.** The foot of that sheet sets the hours a turn that each member household gives, and where
+the hours left over go (ADR573 H14, R261231). `organizer/members_hours.rs` reads the view and writes the one row of the
+meeting's order, and `classes/members_band.rs` draws the keys. The most that can be asked is
+`OrganizerMembersHours::most`: never write a number of hours into the window. `OrganizerAction::MembersGive` is the one
+organizer action that a screen of Classes may write, and it changes the draft.
+
+**Its last side.** `ClassesPlate::Ties` shows what ties a place to every other (ADR522). `classes/ties.rs`
+holds the numbers, with no system in it, `classes/ties_read.rs` takes them (the payments from `TurnMoney`, the people
+read after), and `classes/web.rs` draws the gates. The county is the one the player stands in (`Selection`). To open the web of a county from another screen, send
 `ClassesCommand::Web`, or `ObserverCommand::CountyWeb` for the selected one. A county that shares its books
 opens as the place that holds them, so name it with `place_name` and never by the county alone.
 
@@ -286,14 +350,14 @@ has a status line under its list: the entity `MenuDialogSlots.status`, marked `D
 caller writes its `Text`, and its wrapper takes no room while the text is empty.
 
 **Gallery.** From `rust/`, `cargo run -p babylon-interface --example gallery` shows the kit in
-one window and needs no database. It has five pages: `parts`, `menus`, `dialogs`, `cards` and
-`rent`, which shows Φ in made-up readings.
-`--page <name>` opens a page, and the keys `1` to `5` change the page. On `dialogs` the
+one window and needs no database. It has six pages: `parts`, `menus`, `dialogs`, `cards`,
+`rent`, which shows Φ in made-up readings, and `tables`.
+`--page <name>` opens a page, and the keys `1` to `6` change the page. On `dialogs` the
 `D` key changes between the menu dialog and the statement dialog. `--theme observer` opens the
 observer palette, and the `T` key changes the palette.
 
-`--tour` runs the tour of the opened page. The `cards` and `rent` pages hold no control
-and have no tour. The tour writes pointer and keyboard input inside
+`--tour` runs the tour of the opened page. The `cards`, `rent` and `tables` pages have no
+tour. The tour writes pointer and keyboard input inside
 the program and does not move the pointer of the desktop. It first prints the size of the
 page's content and the size of the window, and it fails when the content does not fit. At each
 step it prints the state that the real components report, and it exits with code 1 when a step
@@ -303,7 +367,7 @@ to see the look. A script that runs a tour must find the `tour: passed` line and
 The kit does not have these parts of the design system yet:
 
 - Structure: frame, tabs, popover, scroll area and inspector.
-- Data: data table, gauge, signal row, wiki link and load states.
+- Data: gauge, signal row, wiki link and load states.
 - Input: text input, checkbox, radio and slider.
 - Bars: context strip and phase readout.
 - Marks: icons. An unavailable row has no absent mark, and a critical tab has no warning mark.
@@ -322,6 +386,11 @@ pipeline of a gradient and of a sliced image when each is first used, so a cut p
 about half a second in a new window. The client warms those pipelines with a plate it spawns at
 start-up (see the next section). Add a part when a stage needs it, and add it to the gallery in
 the same change.
+
+**Tables and charts.** `kit/table_row.rs` lays a line of a table that can be pressed: `table_heading` over the table and
+`table_row` for each line, with the same `TableCell` widths, so their columns meet. `RowChosen` keeps the line lit whose
+subject shows beside the table. `kit/columns.rs` draws a figure over time as columns on one line, `mark` a hair line
+across it, and `bar` a sum beside another by one scale. The caller writes the cells' texts and redraws a chart whole.
 
 ## A kit surface in the client
 
@@ -378,17 +447,26 @@ Screen                          replaces OpeningStage and splash_visible
    └─ Workspace                 built at stage 3; replaced PrimaryView
       ├─ Map
       │  ├─ MapRail             Inspector · Dossier · History; built at stage 3
-      │  └─ MapLayer            Relationships · Money · Readings; stage 4
-      │     └─ MoneyMode        Unscoped · Flow · Freight · CountyAccounts · Company; stage 4
+      │  └─ MapLayer            Relationships · Money · Readings; not built yet
+      │     └─ MoneyMode        Unscoped · Flow · Freight · CountyAccounts · Company; not built yet
       ├─ Production
       │  └─ ProductionRail      Closed · Readings · History; built at stage 3
       ├─ Organizer
       │  └─ OrganizerInspector  Closed · the twenty-three readings · History; built at stage 3
-      └─ Classes                the class hypergraph of one county (ADR342)
-         ├─ ClassesRail         Closed · History
-         └─ ClassesPlate        Economy · Standing; the side of the plate (ADR500)
+      ├─ Classes                the class hypergraph of one county (ADR342)
+      │  ├─ ClassesRail         Closed · History
+      │  └─ ClassesPlate        Economy · Standing · Ties; the side of the plate (ADR500, ADR522)
+      ├─ Circulation            the money and the work of the whole country (ADR524)
+      │  └─ CirculationRail     Closed · History
+      └─ Market                 what every company's shares cost
+         └─ MarketRail          Closed · History
 Perspective                     FullObserver · PlayerKnowledge; a root state, built at stage 3
 ```
+
+Four keys and their buttons open a workspace, from any other: M the map, P the workplaces, G the
+classes and Y the money (ADR575). They work with a button in focus too, and a text field keeps its
+letters. P opens the production view in the full view. In the organization's own view, which has no
+books, it opens "Where to organize".
 
 `MapLevel` stands beside `Workspace` and not under `Map`, because the open state outlives a visit to
 another workspace. `Navigation::open_state()` gives it. A control sends
@@ -493,7 +571,7 @@ Stage 3 built `Workspace`, its three rails and `Perspective`. These points say h
 
 - **A place.** `Place` is a workspace with its rail, as one value: `Place::Map(MapRail)`,
   `Place::Production(ProductionRail)`, `Place::Organizer(OrganizerInspector)` or
-  `Place::Classes(ClassesRail)`. One intent,
+  `Place::Classes(ClassesRail)`, and so for each later workspace. One intent,
   `Navigate::Show(place)`, moves the workspace and the rail together. One rail shows at a time.
 - **A rail forgets.** A rail takes its default when its workspace is entered, and the workspace
   is taken anew when the game is entered: the organizer's for an organizer campaign and the map
@@ -511,8 +589,9 @@ Stage 3 built `Workspace`, its three rails and `Perspective`. These points say h
   card for each act and each unanswered detention, with its two answers under it, and a
   membership card for each member the notice names. "Pay support" and "Absorb" answer a
   detention, and the ruling's meeting order carries the supported members. A detention that
-  allows no support offers neither. Under the cards the reading adds up the answers and lists
-  each member's cold contacts.
+  allows no support offers neither. A member's card names them to learn (ADR503), and a cadre's
+  takes them off the job or sends them back, beside what the job pays (ADR505); the order carries
+  both. Under the cards the reading adds up the answers and lists each member's cold contacts.
 - **The events** (PER-381, ADR340) are the reading `OrganizerInspector::Events`. The board's
   "Events of the period" button opens it with `Navigate::Show`. It lists the events of the
   viewed period and what each came after. The read is the full observer's, so the reading
@@ -532,20 +611,38 @@ Stage 3 built `Workspace`, its three rails and `Perspective`. These points say h
 - **The strike fund** (PER-403) is the page `OrganizerInspector::StrikeFund`. The board's
   "Strike fund" button opens it at the live period of a campaign that offers a call of a
   stoppage. It answers "How long can we pay the members who stop?" from the committed organizer
-  view. One sentence says how long the fund lasts if every member household stops, and four
-  cards (`organizer/fund_cards.rs`) say what we have, the dues in, the strike pay out and the
-  pay a strike would cost us; the rules are in boxes. What came in and went out comes from the
+  view. One sentence says how long the fund lasts if every member household stops, and five
+  cards (`organizer/fund_cards.rs`) say what we have, the dues in, the strike pay out, the
+  pay a strike would cost us and what else the money pays for; the rules are in boxes. The view
+  has no hours for members who joined at work, so with such members everyone's pay is told from the
+  dues of the period that closed, which are a share of it. What came in and went out comes from the
   closed period's committed receipts, and the closing report repeats them for the final period.
   A figure the view does not carry is stated as not known, with what is missing (UI-07). Its
   word in the control protocol is `"StrikeFund"`. The news of a period says what the fund paid in
   strike pay (`strike_fund::paid_news`).
+- **How a strike ended** (`organizer/strike_over.rs`) is the page `OrganizerInspector::StrikeOver`. It
+  opens once by itself in the period in which we learn that a strike of ours was won or lost. The
+  pages of what is decided (`organizer/ending.rs`) open one after the other: a strike's end, a vote on
+  our bill, a count; and a notice of a detention waits for them; the board's button reopens it in that period. One
+  sentence says the result, over a picture of its own for a win and for a loss. Under it stand the
+  members whom the books show walking out, by the strike pay they drew, and nobody else. Four cards
+  say what it brought, how the walkout went, what it cost us and what comes next.
 - **A gift under review** (`organizer/aid_cards.rs`): over the paper of a plan for local aid or remote
   solidarity, one sentence says what may go and to whom, and that nothing would go where the givers
   have no food to spare. Four cards say what the food takes, who pays the money, who gets it and
   when, and what we ask of them after. A plan already set shows the same cards.
+- **A strike that spreads** (ADR506): the calls of the standing strike are read through
+  `strike_sites::standing_calls`, never from `view.strike` alone, which holds the first one. The page,
+  the news and the review of calling it off name every workplace it stands at. A card whose workplace
+  the strike stands at sends members who work elsewhere to it, or brings them back
+  (`strike_sites::help_at`, from `view.strike_help`).
 - **An ask people aren't ready for** (`strike_sites::out_of_reach`): a strike can win only with an
   ask that needs more agitation than there's been. Where to strike then says so on the card and in
   its first sentence, and the home screen sends the player to agitate, not to call.
+- **A crew about to leave** (`organizing_demand::runs_out`): a crew leaves in the fourteenth period after
+  the organizer last talked at its workplace, where nothing is won and no strike of ours stands. The home
+  screen names it three periods ahead, over the control that opens Where to organize. In the last period to
+  go back in it is the next move, except where a strike can be called.
 - **Where to organize** (ADR360) is the reading `OrganizerInspector::OrganizeSites`. The
   board's "Where to organize" button opens it at the live period of a campaign that captured the
   workplaces of its county. It answers "Where do we organize next, and what do we know of each
@@ -602,24 +699,34 @@ Stage 3 built `Workspace`, its three rails and `Perspective`. These points say h
 - **The land** (ADR440, ADR441) is the reading `OrganizerInspector::Land`. The board's "The land"
   button opens it at the live period of a game whose farms stand on land. It answers "How much
   soil does farming leave us, and whose soil does this country eat from?" from the committed page
-  of the land. `organizer/land_cards.rs` lays a card for common land, one for Michigan and the states
-  most worn, and one for each region abroad that is worn. Common land's card drafts the members'
+  of the land. `organizer/land_cards.rs` lays a card for common land, one for the country as a whole, one
+  for Michigan and the states most worn, and one for each region abroad that is worn. Common land's card drafts the members'
   standing order: to tend it, or back to their workplaces. The hours they gave come from the
   organizer view, and the soil they put back and the food they grew from the page.
 - **Tenants and landlords** (ADR430, ADR434) is the reading `OrganizerInspector::Tenants`.
   `organizer/tenant_cards.rs` lays a card for each landlord, one with a rent strike first and then
-  the one that lacks the fewest homes to win, with the orders its tenants can take now.
+  the one that lacks the fewest homes to win, with the orders its tenants can take now. Under them
+  stand the county as a whole and each kind of landlord that is too many to meet, without orders.
 - **The government** (ADR364, design G.3) is the reading `OrganizerInspector::Government`. The
   board's "Government" button opens it. It answers "Who holds the county, what law is in force
-  over us, and what can our seats do this period?": each seat, each row of law by government
-  with its status and, for a preempted row, the row that voids it, Michigan's election law with
-  its sources, the closed roads with their reasons, the motion, the roll call seat by seat, the
-  lapses, and the county's ledger, which a seat opens. Its controls move a bill of our programme.
+  over us, and what can our seats do this period?". `organizer/government_cards.rs` lays what a player
+  can act on first: our seats, each bill of our programme with the control that moves it, what a bill
+  needs, the last vote and the county's money. The law the game follows, and any law the county made,
+  stands on cards below. Laws nothing in the game follows yet, Michigan's election law and the closed
+  roads are folded into boxes over their headings. The record under the cards holds the roll call seat
+  by seat, the lapses, and the county's ledger, which a seat opens.
   Its word in the control protocol is `"Government"`.
-- **The election notice** (ADR364, design G.3) is the reading `OrganizerInspector::Election`. A
+- **How the commission voted** (ADR364, `organizer/county_vote.rs`) is the page
+  `OrganizerInspector::CountyVote`, in the period in which the commission votes on a bill of ours, or
+  drops it because we hold no seat. The result stands over a picture of its own, for a law and for a
+  bill that failed or that Michigan voids. A slip for each seat shows whose it is and how it voted. Four
+  cards say what changes and for how many people, how the vote went, what it took and what comes next.
+- **How the county voted** (ADR364, design G.3) is the reading `OrganizerInspector::Election`. Its head
+  (`organizer/election_page.rs`) is laid the same way: the seats we won, a slip for each seat with the
+  votes, what the seats let us do, whom we reached and what comes next. A
   count that is news in the live period, the primary's or the general's, pauses play and opens it
-  once, as a detention does; the board's "Election notice" button reopens it while a count is
-  news. It answers "What did the count say, and why?": each seat's count by row (kept, switched,
+  once, as a detention does; the board's "How the county voted" button reopens it while a count is
+  news. Under the head stands the count: each seat's count by row (kept, switched,
   without an hour, stayed home, never reached) and, after a primary, each line's nominee. It has
   no action. A god-mode event page opens the county's decision bodies (a count, the incumbents'
   filing, a roll call, a row of law, a lapsed bill) on their rows
@@ -690,6 +797,17 @@ Stage 3 built `Workspace`, its three rails and `Perspective`. These points say h
   changes a river. `picture.rs` (the country) and `close.rs` (one place) turn the reading into
   parts and names with arithmetic alone, `scene.rs` draws them on render layer 4, and `names.rs`
   leaves out a name that has no room.
+- **The share market** (`D261225-every-company-has-a-share-price`) is the workspace `Workspace::Market`: what
+  every company's shares cost, what moved each price, and one company close. The `$` key opens it, read as the sign
+  and not as a key of one keyboard, and so does "The market [$]" on the shelf "The wider world", which stays shut until
+  shares have prices. `src/market/read.rs` holds the market of one committed period for both views, because the papers
+  print it (UI-09). While the market of a new period is being written down, the last one stays and what shows says
+  which period it is of. `words.rs` turns a reading into words with arithmetic alone, and `page.rs` lays its parts
+  once: a reading changes only what they say, and the table shows as many lines as the window has room for.
+- **The strip of the share market** (`src/market/strip.rs`) stands under the top bar of every workspace, on
+  `observer_layout::UNDER_THE_BARS`: start what a workspace holds there and never at a number of your own. It names the
+  Babylon 100, the three prices that moved most with a strike first, and what a loan costs. A press on a company sends
+  `MarketCommand::Open` with its line, and the page opens at it.
 - **The dossier** is a rail of the map only. The Archive command does nothing in another
   workspace.
 - **`Reach`.** The reducer applies an intent after the system that sent it. A system whose

@@ -1,11 +1,11 @@
 //! The country's money and work as parts and names to draw. It is arithmetic alone.
 
-use babylon_kernel::economic_location::EconomicLocation;
+use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
 use babylon_kernel::geography::CountyGeoid;
 use bevy::prelude::*;
 
 use super::ink::{Paint, Pen, Shape};
-use super::reading::{self, Reading, Standing, Stream, Streams};
+use super::reading::{self, Reading, Standing, Stream, Streams, WithRegion};
 use super::rivers::{self, Network, Rivers};
 use crate::human_numbers;
 use crate::observer_map3d::money_map::rail;
@@ -34,7 +34,12 @@ const NAMED: usize = 7;
 /// The gap between a river and the line between its ends.
 const BANK: f32 = 0.004;
 /// Where the legends of the two sheets end, in widths of the country from its middle.
-const LEGEND: f32 = -0.76;
+const LEGEND: f32 = -0.79;
+
+/// Where the sums of a picked region begin, in widths of the country from its middle: near enough for the longest of them
+/// to end inside the picture. And how high between the two sheets they stand, as a part of the way up.
+const ACROSS: f32 = 0.6;
+const BETWEEN: f32 = 0.3;
 
 /// What stood here a period ago, or could: clear, so the eye takes the difference.
 pub(super) fn glass() -> Paint {
@@ -48,6 +53,8 @@ pub(super) fn colour(stream: Stream) -> Color {
         Stream::Public => theme::CLASS_PUBLIC_REVENUE.mix(&theme::PAPER, 0.45),
         Stream::Profits => theme::CLASS_OWNERSHIP.mix(&theme::PAPER, 0.18),
         Stream::Wages => theme::CLASS_PROLETARIAT,
+        Stream::Homes => theme::CLASS_LUMPEN.mix(&theme::PAPER, 0.30),
+        Stream::Aid => theme::CLASS_LABOUR_ARISTOCRACY,
     }
 }
 
@@ -81,6 +88,15 @@ pub(super) enum Size {
     Large,
 }
 
+/// What a press on a name or a point of the picture leads to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Opens {
+    /// A place of the country, which the maps then stand close to.
+    Place(CountyGeoid),
+    /// A region abroad. The maps have no picture of it alone, so it's picked on the map of the country.
+    Region(ForeignCounterpart),
+}
+
 /// Words at a point of the scene.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Name {
@@ -91,8 +107,8 @@ pub(super) struct Name {
     pub(super) lean: Lean,
     /// How many lines of plain words lower it stands.
     pub(super) line: f32,
-    /// The place it opens when pressed.
-    pub(super) opens: Option<CountyGeoid>,
+    /// What it opens when pressed.
+    pub(super) opens: Option<Opens>,
 }
 
 /// Everything to draw.
@@ -101,8 +117,8 @@ pub(super) struct Picture {
     pub(super) ribbons: Vec<Ribbon>,
     pub(super) pen: Pen,
     pub(super) names: Vec<Name>,
-    /// Where a press opens a place.
-    pub(super) spots: Vec<(CountyGeoid, Vec3)>,
+    /// Where a press opens something.
+    pub(super) spots: Vec<(Opens, Vec3)>,
 }
 
 impl Picture {
@@ -133,18 +149,6 @@ pub(super) const fn drawn(count: usize) -> f32 {
     count as f32
 }
 
-pub(super) fn dollars(micros: u128) -> String {
-    const TENTH_OF_A_TRILLION: u128 = 100_000_000_000_000_000;
-    let tenths = micros.saturating_add(TENTH_OF_A_TRILLION / 2) / TENTH_OF_A_TRILLION;
-    if tenths >= 10 {
-        return format!("${}.{} trillion", tenths / 10, tenths % 10);
-    }
-    i128::try_from(micros).map_or_else(
-        |_| "more than can be told".into(),
-        human_numbers::currency_at_a_glance,
-    )
-}
-
 /// A number of people to three figures.
 pub(super) fn people(persons: u64) -> String {
     let whole = u128::from(persons);
@@ -172,11 +176,13 @@ fn on(at: Vec2, up: f32) -> Vec3 {
     Vec3::new(at.x, 0.0, at.y) * SPAN + Vec3::Y * up
 }
 
-/// The whole country: rivers and pools above, stock and people below.
+/// The whole country: rivers and pools above, stock and people below. The region that is `picked` says what it and the
+/// country paid each other.
 pub(super) fn country(
     network: &Network,
     rivers: &Rivers,
     reading: &Reading,
+    picked: Option<ForeignCounterpart>,
     name: impl Fn(CountyGeoid) -> String,
 ) -> Picture {
     let mut picture = Picture::default();
@@ -207,13 +213,16 @@ pub(super) fn country(
         let foot = on(at, 0.02);
         work_of(&mut picture.pen, foot, standing);
         if let EconomicLocation::County(county) = end {
-            let county = county.geoid();
-            picture.spots.extend([(county, pool), (county, foot)]);
+            let opens = Opens::Place(county.geoid());
+            picture.spots.extend([(opens, pool), (opens, foot)]);
         }
     }
     // The first names get the room.
     legends(&mut picture, reading);
-    abroad(&mut picture, network, reading, money);
+    if let Some(region) = picked {
+        with(&mut picture, region, reading);
+    }
+    abroad(&mut picture, network, reading, (money, picked));
     apart(&mut picture, network, money);
     names(&mut picture, network, reading, money, name);
     picture
@@ -279,37 +288,99 @@ fn work_of(pen: &mut Pen, foot: Vec3, standing: &Standing) {
 }
 
 /// The regions abroad: where the rivers leave the country. Their own cash is not on this map.
-fn abroad(picture: &mut Picture, network: &Network, reading: &Reading, money: f32) {
-    for node in &network.nodes {
-        let EconomicLocation::Foreign(region) = node.end else {
-            continue;
-        };
+fn abroad(
+    picture: &mut Picture,
+    network: &Network,
+    reading: &Reading,
+    (money, picked): (f32, Option<ForeignCounterpart>),
+) {
+    let abroad = network.nodes.iter().filter_map(|node| match node.end {
+        EconomicLocation::Foreign(region) => Some((node, region)),
+        _ => None,
+    });
+    let mut abroad: Vec<_> = abroad.collect();
+    // The picked one is the first to get room.
+    abroad.sort_by_key(|(_, region)| picked != Some(*region));
+    for (node, region) in abroad {
         let at = on(node.at, money);
-        let paint = Paint::Flat(theme::PAPER);
-        picture.pen.flat(Shape::Ring, at, 0.16, paint);
-        if reading
-            .flows
-            .keys()
-            .any(|(from, to)| *from == node.end || *to == node.end)
-        {
-            picture.names.push(Name {
-                at,
-                words: rail::region_name(region).into(),
-                size: Size::Small,
-                colour: theme::PAPER,
-                // Beside the ring where the sheet below comes close, and never over its posts.
-                lean: if node.at.y < -0.35 {
-                    Lean::Under
-                } else if node.at.x < 0.0 || node.at.y > 0.35 {
-                    Lean::Left
-                } else {
-                    Lean::Right
-                },
-                line: 0.0,
-                opens: None,
-            });
+        let is_picked = picked == Some(region);
+        let ink = if is_picked {
+            theme::YELLOW
+        } else {
+            theme::PAPER
+        };
+        picture.pen.flat(Shape::Ring, at, 0.16, Paint::Flat(ink));
+        if is_picked {
+            let lit = Paint::Flat(ink);
+            picture.pen.flat(Shape::Disc, at, 0.09, lit);
         }
+        let opens = Some(Opens::Region(region));
+        // Beside the ring where the sheet below comes close, and never over its posts.
+        let lean = if node.at.y < -0.35 {
+            Lean::Under
+        } else if node.at.x < 0.0 || node.at.y > 0.35 {
+            Lean::Left
+        } else {
+            Lean::Right
+        };
+        let mut flows = reading.flows.keys();
+        if is_picked || flows.any(|(from, to)| *from == node.end || *to == node.end) {
+            let name = in_lines(rail::region_name(region), lean);
+            let first = -0.5 * drawn(name.len() - 1);
+            for (line, words) in name.into_iter().enumerate() {
+                picture.names.push(Name {
+                    at,
+                    words,
+                    size: Size::Small,
+                    colour: ink,
+                    lean,
+                    line: first + drawn(line),
+                    opens,
+                });
+            }
+        }
+        picture.spots.push((Opens::Region(region), at));
     }
+}
+
+/// The lines of a region's name. A long one to the left of its ring is in two, or it would reach the sums of the country.
+fn in_lines(name: &str, lean: Lean) -> Vec<String> {
+    let parts = name.split_once(" and ").filter(|_| lean == Lean::Left);
+    match parts {
+        Some((first, rest)) => vec![first.to_owned(), format!("and {rest}")],
+        None => vec![name.to_owned()],
+    }
+}
+
+/// What the picked region and the country paid each other, each with what it was for. It stands across from the sums of
+/// the country, between the two sheets, where no name of a place comes.
+fn with(picture: &mut Picture, region: ForeignCounterpart, reading: &Reading) {
+    let paid: WithRegion = reading.regions.get(&region).copied().unwrap_or_default();
+    let dollars = human_numbers::payments_at_a_glance;
+    let told = vec![
+        (
+            rail::region_name(region).to_owned(),
+            Size::Large,
+            theme::YELLOW,
+        ),
+        (
+            format!("sold us {} of goods and work", dollars(paid.for_its_goods)),
+            Size::Plain,
+            colour(Stream::Trade),
+        ),
+        (
+            format!("paid owners here {}", dollars(paid.profits_here)),
+            Size::Plain,
+            colour(Stream::Profits),
+        ),
+        (
+            format!("bought {} from us", dollars(paid.for_ours)),
+            Size::Plain,
+            colour(Stream::Trade),
+        ),
+    ];
+    let across = on(Vec2::new(ACROSS, 0.0), APART * BETWEEN);
+    picture.legend(across, Lean::Right, told);
 }
 
 /// The names of the parts of the country that stand beside the rest.
@@ -372,7 +443,7 @@ fn names(
                 colour: theme::PAPER,
                 lean: Lean::Under,
                 line: 0.0,
-                opens: Some(*county),
+                opens: Some(Opens::Place(*county)),
             });
         }
     }
@@ -384,16 +455,27 @@ fn legends(picture: &mut Picture, reading: &Reading) {
     for stream in Stream::ALL {
         let amount = crossed.get(stream);
         if amount > 0 {
-            let words = format!("{} {}", dollars(amount), stream.name());
+            let words = format!(
+                "{} {}",
+                human_numbers::payments_at_a_glance(amount),
+                stream.name()
+            );
             money.push((words, Size::Plain, colour(stream)));
         }
     }
-    let (into, _) = reading.companies;
+    let paid_in = reading.companies.values().map(|(took_in, _)| *took_in);
+    let into = paid_in.fold(0_u128, u128::saturating_add);
     if into > 0 {
-        let words = format!("{} to national firms", dollars(into));
+        let words = format!(
+            "{} to companies in many places",
+            human_numbers::payments_at_a_glance(into)
+        );
         money.push((words, Size::Plain, theme::GRAY));
     }
-    let words = format!("{} standing still", dollars(country.cash.closing));
+    let words = format!(
+        "{} in hand",
+        human_numbers::payments_at_a_glance(country.cash.closing)
+    );
     money.push((words, Size::Plain, still()));
     picture.legend(on(Vec2::new(LEGEND, 0.0), APART), Lean::Left, money);
     let (red, teal) = (theme::RED, theme::FLOW_COMMODITIES.mix(&theme::PAPER, 0.35));
@@ -418,6 +500,7 @@ fn legends(picture: &mut Picture, reading: &Reading) {
 mod tests {
     use super::super::reading::support::{self, BILLION};
     use super::super::reading::Workers;
+    use super::super::rivers::Stop;
     use super::*;
     use babylon_persistence::money_journal::Held;
 
@@ -439,10 +522,65 @@ mod tests {
         }
     }
 
+    /// Canada was paid for its goods, and Mexico had no part in the money: it stays a ring that can be pressed.
+    #[test]
+    fn a_picked_region_says_what_it_and_the_country_paid_each_other() {
+        let regions = [ForeignCounterpart::Mexico, ForeignCounterpart::Canada];
+        let mut network = Network::default();
+        network.nodes.extend(regions.map(|region| Stop {
+            end: EconomicLocation::Foreign(region),
+            at: rivers::beside(region),
+        }));
+        let words = |picked| {
+            let mut picture = Picture::default();
+            abroad(&mut picture, &network, &support::reading(), (0.0, picked));
+            assert_eq!(picture.spots.len(), 2);
+            let names = picture.names.into_iter();
+            names
+                .map(|name| (name.words, name.opens))
+                .collect::<Vec<_>>()
+        };
+        let row = |region| {
+            let words = rail::region_name(region).to_owned();
+            (words, Some(Opens::Region(region)))
+        };
+        let [mexico, canada] = regions;
+        assert_eq!(words(None), [row(canada)]);
+        assert_eq!(words(Some(canada)), [row(canada)]);
+        assert_eq!(words(Some(mexico)), [row(mexico), row(canada)]);
+        let mut picture = Picture::default();
+        with(&mut picture, canada, &support::reading());
+        let told: Vec<_> = picture.names.iter().map(|name| &*name.words).collect();
+        assert_eq!(
+            told,
+            [
+                "Canada",
+                "sold us $0 of goods and work",
+                "paid owners here $0",
+                "bought $5 billion from us",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_long_name_beside_the_sums_of_the_country_is_in_two_lines() {
+        let asia = rail::region_name(ForeignCounterpart::RemainingAsiaPacific);
+        let lines = ["The rest of Asia", "and the Pacific"];
+        assert_eq!(in_lines(asia, Lean::Left), lines);
+        assert_eq!(in_lines(asia, Lean::Under), [asia]);
+        assert_eq!(in_lines("India", Lean::Left), ["India"]);
+    }
+
     #[test]
     fn a_sum_and_a_stock_are_told_in_plain_words() {
-        assert_eq!(dollars(2_569_400 * BILLION / 1_000), "$2.6 trillion");
-        assert_eq!(dollars(949 * BILLION), "$949 billion");
+        assert_eq!(
+            human_numbers::payments_at_a_glance(2_569_400 * BILLION / 1_000),
+            "$2.6 trillion"
+        );
+        assert_eq!(
+            human_numbers::payments_at_a_glance(949 * BILLION),
+            "$949 billion"
+        );
         assert_eq!(lasting(&standing()), "goods for 0.5 of a period");
         let mut slow = standing();
         slow.sold = BILLION / 2;
@@ -497,8 +635,8 @@ mod tests {
         legends(&mut picture, &support::reading());
         let words: Vec<_> = picture.names.iter().map(|n| n.words.as_str()).collect();
         assert!(words.contains(&"$8 billion in trade"));
-        assert!(words.contains(&"$7 billion to national firms"));
-        assert!(words.contains(&"$11 billion standing still"));
+        assert!(words.contains(&"$7 billion to companies in many places"));
+        assert!(words.contains(&"$11 billion in hand"));
         assert!(words.contains(&"1.8 million at work"));
         assert!(!words.iter().any(|words| words.contains("wages")));
     }

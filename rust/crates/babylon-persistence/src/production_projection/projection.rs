@@ -13,15 +13,16 @@ use super::households::ProductionHouseholdAccount;
 use super::material_balance::CompletedMaterialBalance;
 use super::outbound::CompletedPeriod;
 use super::prices::ProductionGoodsPriceAccount;
-use crate::economic_catalog::EconomicProjectionView;
+use crate::economic_catalog::{EconomicProjectionView, EconomicSourceView};
 use crate::production_observation::{
-    PhysicalRouteDefinition, ProductionFinalDemandAccount, ProductionFreight,
+    Names, PhysicalRouteDefinition, ProductionFinalDemandAccount, ProductionFreight,
     ProductionFreightCapacityAccount, ProductionFreightOrderDefinition, ProductionLaborAccount,
     ProductionMaintenanceAccount, ProductionMerchantHandlingAccount, ProductionPhysicalEdge,
     ProductionRoadSource, ProductionRoute, ProductionSite, ProductionSnapshot,
 };
 
 use babylon_tick::material_world::{MaterialTickReceipts, MaterialWorldRegister};
+use babylon_tick::value_accounts::ValueAccountsError;
 
 #[cfg(test)]
 use crate::economic_catalog::CapturedEconomicCatalog;
@@ -30,6 +31,7 @@ use crate::michigan_economy;
 use crate::michigan_material::MichiganDeliveryPreset;
 #[cfg(test)]
 use crate::michigan_material::MichiganMaterialCatalog;
+use crate::ProductionValueAgainstPrice;
 use babylon_material_circuit::{MaterialCatalog, MaterialCircuitError, MaterialCircuitState};
 use diagnostics::Stage;
 use history::OrderHistory;
@@ -178,6 +180,14 @@ fn holdings(
                 receipt,
                 |g, u| metadata.labels(g, u),
                 |process| batches.get(&process).copied(),
+                |process, good, unit| {
+                    let rows = &catalog.input_coefficients;
+                    rows.binary_search_by_key(&(process, good, unit), |row| {
+                        (row.process_id, row.good_id, row.unit_id)
+                    })
+                    .ok()
+                    .map(|at| (rows[at].quantity_per_batch, rows[at].stops))
+                },
             )
         }
         None => Vec::new(),
@@ -307,6 +317,7 @@ fn project(
     });
     let (circulation, events, holdings) = (circulation?, events?, holdings?);
     let (physical_edges, road_source) = physical_context(&metadata);
+    let value_against_price = value_against_price(&view, done)?;
     Ok(ProductionSnapshot {
         scenario_label: view.preset_id.to_owned(),
         duration: view.duration,
@@ -333,8 +344,32 @@ fn project(
         national_observed_contexts: vec![],
         process_attributions: vec![],
         workplace_causes: holdings.workplace_causes,
+        value_against_price,
         provenance: provenance(&view),
     })
+}
+
+/// Hours given against money got over the closed period, where the scenario says how much of each trade's hours
+/// makes value.
+fn value_against_price(
+    view: &EconomicProjectionView<'_>,
+    done: Option<&MaterialTickReceipts>,
+) -> Result<Option<ProductionValueAgainstPrice>> {
+    let EconomicSourceView::National {
+        value: Some(value), ..
+    } = view.sources
+    else {
+        return Ok(None);
+    };
+    done.map(|receipts| {
+        ProductionValueAgainstPrice::read(receipts, value).map_err(|error| match error {
+            ValueAccountsError::Arithmetic => ProductionProjectionError::Arithmetic,
+            ValueAccountsError::Statement(_) | ValueAccountsError::Unplaced(_) => {
+                ProductionProjectionError::State
+            }
+        })
+    })
+    .transpose()
 }
 
 pub(crate) fn project_freight(
@@ -342,6 +377,7 @@ pub(crate) fn project_freight(
     catalog: &MaterialCatalog,
     state: &MaterialCircuitState,
 ) -> Result<Vec<ProductionFreight>> {
+    let mut names = Names::default();
     state
         .freight
         .iter()
@@ -362,15 +398,13 @@ pub(crate) fn project_freight(
             let mass = outbound::mass(catalog, lot.good_id, lot.unit_id)?;
             Ok(ProductionFreight {
                 id: michigan_economy::digest_hex(&lot.lot_id.as_bytes()),
-                route_id: michigan_economy::digest_hex(&lot.route_id.as_bytes()),
-                source_site_id: michigan_economy::digest_hex(&lot.source_site_id.as_bytes()),
-                destination_site_id: michigan_economy::digest_hex(
-                    &lot.destination_site_id.as_bytes(),
-                ),
-                good_id: michigan_economy::digest_hex(&lot.good_id.as_bytes()),
-                unit_id: michigan_economy::digest_hex(&lot.unit_id.as_bytes()),
-                good: good.label.clone(),
-                unit: good.unit_label.clone(),
+                route_id: names.id(lot.route_id.as_bytes()),
+                source_site_id: names.id(lot.source_site_id.as_bytes()),
+                destination_site_id: names.id(lot.destination_site_id.as_bytes()),
+                good_id: names.id(lot.good_id.as_bytes()),
+                unit_id: names.id(lot.unit_id.as_bytes()),
+                good: names.text(&good.label),
+                unit: names.text(&good.unit_label),
                 quantity: lot.quantity,
                 dispatch_period: lot.dispatch_period,
                 arrival_period: lot.stage_arrival_period,

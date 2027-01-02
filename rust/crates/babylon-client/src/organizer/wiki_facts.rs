@@ -7,6 +7,7 @@
 //! readings show: what the organization knows. Nothing here reads City PD's file, the State's
 //! holding, or a forecast of a workplace where the organization may not call.
 
+use babylon_material_circuit::SiteId;
 use babylon_persistence::runtime_session::{CityPdEncounter, OrganizerStrikeCall, OrganizerView};
 use babylon_persistence::{ArchivePageRef, ArchiveSubjectKind};
 
@@ -14,6 +15,7 @@ use super::{
     detention, doctrine, part_walkout, presentation, strike_sites, workspace, OrganizerClient,
 };
 use crate::observer::ObserverSession;
+use crate::ui::dossier_compose::Named;
 use crate::wiki::card::{
     AgencyFacts, AgencyVisit, AskForecast, MethodUse, OrganizerKnowledge, StoppageFacts,
     StoppageForecast,
@@ -174,9 +176,8 @@ fn agency_facts(
 fn stoppage_facts(view: &OrganizerView, subject: &ArchivePageRef) -> Option<StoppageFacts> {
     let (organization, called_period) = subject.stoppage_parts()?;
     let notice = view.strike?;
-    let call = notice
-        .call
-        .filter(|call| organization == view.actor_id && call.called_period == called_period)?;
+    let call = strike_sites::standing_calls(view)
+        .find(|call| organization == view.actor_id && call.called_period == called_period)?;
     let forecast = strike_sites::forecast_at(view, call.workplace).map(|row| StoppageForecast {
         strikers_pay_micros: row.strikers_pay_micros,
         lost_profit_micros: row.lost_profit_micros,
@@ -191,6 +192,9 @@ fn stoppage_facts(view: &OrganizerView, subject: &ArchivePageRef) -> Option<Stop
     });
     Some(StoppageFacts {
         workplace: strike_sites::workplace_name(view, call.workplace),
+        at: call.workplace.map_or(Named::OurWorkplace, |terms| {
+            Named::Workplace(SiteId::from_bytes(terms.site_id))
+        }),
         called_period: call.called_period,
         asked_steps: call.asked_steps,
         asked_share: presentation::asked_percent(call.asked_steps),

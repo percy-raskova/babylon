@@ -1654,7 +1654,13 @@ pub(crate) fn mint_page_atoms(
             subject.clone(),
             "link".to_owned(),
             "subject".to_owned(),
-            ArchiveEvidenceClass::Observed,
+            match (page_ref.kind(), link.target().kind()) {
+                (ArchiveSubjectKind::Organization, ArchiveSubjectKind::Workplace)
+                | (ArchiveSubjectKind::Workplace, ArchiveSubjectKind::Organization) => {
+                    ArchiveEvidenceClass::Designed
+                }
+                _ => ArchiveEvidenceClass::Observed,
+            },
             &ArchiveAtomValue::Text(link.target().page_key()),
             grant.citation.clone(),
             resolve_tick,

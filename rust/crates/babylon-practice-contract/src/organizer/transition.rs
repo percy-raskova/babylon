@@ -4,6 +4,7 @@ use super::aid::OrganizerAidSupportStatus;
 use super::aid::OrganizerPendingAidPractice;
 use super::doctrine::DeclarationSupply;
 use super::time_resources::OrganizerPeriodTimeResources;
+use super::time_resources::StandingHours;
 use super::DoctrineBook;
 use super::OrganizerAllocation;
 use super::OrganizerChoice;
@@ -286,6 +287,28 @@ pub(super) fn intent_for_authorized_commitment(
             super::tenants::target(b"babylon.organizer-tenants.v1", landlord),
             vec![],
         ),
+        // Owners behind on a loan are organized as tenants are, and people at a door are the same verb: the act
+        // brings together those who live there and those who come (ADR431).
+        OrganizerChoice::MeetOwners { lender } => (
+            PracticeId::Organize,
+            PracticeTargetTag::SocialClass,
+            super::tenants::target(b"babylon.organizer-owners.v1", lender),
+            vec![],
+        ),
+        OrganizerChoice::StandAtDoors { at } => (
+            PracticeId::Organize,
+            PracticeTargetTag::SocialClass,
+            super::tenants::target(b"babylon.organizer-doors.v1", at),
+            vec![],
+        ),
+        // Members and the people they take in come together as at a door (ADR432). The act names nobody else: the
+        // county's households without a home have no one landlord.
+        OrganizerChoice::TakeIn => (
+            PracticeId::Organize,
+            PracticeTargetTag::SocialClass,
+            super::tenants::target(b"babylon.organizer-take-in.v1", 0),
+            vec![],
+        ),
         OrganizerChoice::CallRentStrike { landlord } => (
             PracticeId::Organize,
             PracticeTargetTag::SocialClass,
@@ -402,12 +425,10 @@ fn has_agreement(
     partner_actor_id: u64,
     period: u64,
 ) -> bool {
-    state.agreements.iter().any(|row| {
-        row.actor_id == actor_id
-            && row.partner_actor_id == partner_actor_id
-            && row.valid_from_period <= period
-            && period <= row.valid_through_period
-    })
+    state
+        .agreements
+        .iter()
+        .any(|row| row.actor_id == actor_id && row.holds_with(partner_actor_id, period))
 }
 
 fn add_observation(
@@ -660,6 +681,9 @@ fn single_actor_outcome(choice: OrganizerChoice) -> Option<OrganizerOutcome> {
         OrganizerChoice::Engage(_) => Some(OrganizerOutcome::Engaged),
         OrganizerChoice::OrganizeAt { .. } => Some(OrganizerOutcome::WorkplaceContactMade),
         OrganizerChoice::MeetTenants { .. } => Some(OrganizerOutcome::TenantsMet),
+        OrganizerChoice::MeetOwners { .. } => Some(OrganizerOutcome::OwnersMet),
+        OrganizerChoice::StandAtDoors { .. } => Some(OrganizerOutcome::DoorsHeld),
+        OrganizerChoice::TakeIn => Some(OrganizerOutcome::TakenIn),
         OrganizerChoice::CallRentStrike { .. } => Some(OrganizerOutcome::RentStrikeCalled),
         OrganizerChoice::Inquiry(OrganizerInquiry::Workplace(_)) => {
             Some(OrganizerOutcome::WorkplaceInvestigated)
@@ -685,6 +709,9 @@ pub(crate) fn partner_for_choice(
         | OrganizerChoice::Engage(_)
         | OrganizerChoice::OrganizeAt { .. }
         | OrganizerChoice::MeetTenants { .. }
+        | OrganizerChoice::MeetOwners { .. }
+        | OrganizerChoice::StandAtDoors { .. }
+        | OrganizerChoice::TakeIn
         | OrganizerChoice::CallRentStrike { .. }
         | OrganizerChoice::EndRentStrike { .. }
         | OrganizerChoice::DeclareDoctrine { .. }
@@ -704,7 +731,7 @@ pub(crate) fn partner_for_choice(
     }
 }
 
-fn partner_response(
+pub(super) fn partner_response(
     config: &OrganizerConfig,
     partner: &OrganizerPartner,
 ) -> Result<OrganizerPartnerResponse, OrganizerError> {
@@ -1104,9 +1131,13 @@ pub fn resolve_organizer_practice_with_time(
         receipt.outcome = OrganizerOutcome::FilingFeeShort;
     } else if let Some(issued) = single_actor_outcome(choice) {
         let intent = practice_intent_with_origin(config, opening, commitment, false)?;
-        if let Some(time_use) =
-            super::time_resources::allocate_single_actor_hours(config, &intent, required, &supply)?
-        {
+        if let Some(time_use) = super::time_resources::allocate_single_actor_hours(
+            config,
+            &intent,
+            required,
+            &supply,
+            StandingHours::after(config, entries.time_uses()),
+        )? {
             receipt.time_use = time_use;
             receipt.hours_spent = required;
             receipt.outcome = issued;
@@ -1118,7 +1149,7 @@ pub fn resolve_organizer_practice_with_time(
                     super::agitation::spend_for_call(config, &mut next, asked_steps)?;
                     // The line held when the call is put, after this period's upkeep.
                     let line = next.doctrine.as_ref().and_then(DoctrineBook::strike_line);
-                    next.strike_call = Some(OrganizerStrikeCall {
+                    next.put_call(OrganizerStrikeCall {
                         asked_steps,
                         called_period: facts.period,
                         workplace,
@@ -1137,6 +1168,11 @@ pub fn resolve_organizer_practice_with_time(
                 _ => {}
             }
             next.tenant_act = super::tenants::tenant_act(choice);
+            if let Some(act) = &mut next.tenant_act {
+                if act.kind.takes_members() {
+                    act.hours = required;
+                }
+            }
         } else {
             receipt.outcome = OrganizerOutcome::InsufficientTime;
         }
@@ -1148,7 +1184,7 @@ pub fn resolve_organizer_practice_with_time(
         next.standing.paused_reason = Some(OrganizerPauseReason::Explicit);
         receipt.outcome = OrganizerOutcome::StandingPaused;
     } else if choice == OrganizerChoice::WithdrawStrike {
-        next.strike_call = None;
+        next.end_strike();
         receipt.outcome = OrganizerOutcome::StrikeWithdrawn;
     } else if let OrganizerChoice::SendMembers { to } = choice {
         super::campaign::send_members(config, &mut next, to, facts.period)?;
@@ -1156,6 +1192,8 @@ pub fn resolve_organizer_practice_with_time(
     } else if let OrganizerChoice::SendToPrison { work } = choice {
         next.prison_work = work;
         next.members_on_common_land = false;
+        next.members_giving_care = false;
+        next.members_at_strike = None;
         receipt.outcome = OrganizerOutcome::MembersSent;
     } else if required > super::contract::committed_hours(config, config.controlled_actor_id)? {
         // A saved practice can lose eligibility between periods; no invented
@@ -1305,6 +1343,7 @@ fn execute_practice(
         required,
         resources,
         super::aid::aid_binding(config, choice),
+        StandingHours::after(config, entries.time_uses()),
     )?
     else {
         if super::aid::aid_kind(choice).is_none() {
@@ -1367,6 +1406,9 @@ fn execute_practice(
         | OrganizerChoice::Engage(_)
         | OrganizerChoice::OrganizeAt { .. }
         | OrganizerChoice::MeetTenants { .. }
+        | OrganizerChoice::MeetOwners { .. }
+        | OrganizerChoice::StandAtDoors { .. }
+        | OrganizerChoice::TakeIn
         | OrganizerChoice::CallRentStrike { .. }
         | OrganizerChoice::EndRentStrike { .. }
         | OrganizerChoice::DeclareDoctrine { .. }
@@ -1499,6 +1541,7 @@ fn resolve_pending_aid(
                 binding.coordination_hours,
                 &supply,
                 Some(binding),
+                StandingHours::after(config, entries.time_uses()),
             )?;
             if let Some(uses) = time_use {
                 receipt.outcome =

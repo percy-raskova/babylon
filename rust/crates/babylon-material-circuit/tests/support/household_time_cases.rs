@@ -3,12 +3,19 @@ use babylon_material_circuit::AccountId;
 use babylon_material_circuit::CircuitAccounting;
 use babylon_material_circuit::FundedShift;
 use babylon_material_circuit::HistoricalCostBook;
+use babylon_material_circuit::HomeOwners;
+use babylon_material_circuit::HomesBook;
+use babylon_material_circuit::HomesGroup;
+use babylon_material_circuit::HomesTerms;
+use babylon_material_circuit::HomesWaiting;
 use babylon_material_circuit::HouseholdContributionUse;
 use babylon_material_circuit::HouseholdNeedBasis;
 use babylon_material_circuit::HouseholdTimeAccounting;
+use babylon_material_circuit::HouseholdTimeBasis;
 use babylon_material_circuit::HouseholdTimeBook;
 use babylon_material_circuit::HouseholdTimeCommitment;
 use babylon_material_circuit::HouseholdTimePolicy;
+use babylon_material_circuit::HouseholdTimeReceipt;
 use babylon_material_circuit::HouseholdUnmetTimeBurden;
 use babylon_material_circuit::LaborCompensation;
 use babylon_material_circuit::MaterialCatalog;
@@ -17,6 +24,7 @@ use babylon_material_circuit::MaterialCircuitState;
 use babylon_material_circuit::MaterialCircuitTransition;
 use babylon_material_circuit::MonetaryBook;
 use babylon_material_circuit::MoneyTransferPurpose;
+use babylon_material_circuit::PeriodCloseInputs;
 use babylon_material_circuit::ShiftId;
 
 fn time_opening(food: u64) -> (MaterialCatalog, MaterialCircuitState) {
@@ -37,11 +45,11 @@ fn time_opening(food: u64) -> (MaterialCatalog, MaterialCircuitState) {
         eligible_persons: 4,
         hours_per_eligible_person: 8,
         protected: HouseholdTimeCommitment {
-            basis: HouseholdNeedBasis::Households,
+            basis: HouseholdTimeBasis::Households,
             hours_per_basis: 2,
         },
         routine_provisioning: HouseholdTimeCommitment {
-            basis: HouseholdNeedBasis::Households,
+            basis: HouseholdTimeBasis::Households,
             hours_per_basis: 3,
         },
         unmet_burdens: vec![HouseholdUnmetTimeBurden {
@@ -49,6 +57,7 @@ fn time_opening(food: u64) -> (MaterialCatalog, MaterialCircuitState) {
             unit_id: crate::units(),
             hours_per_unmet_unit: 5,
         }],
+        hours_without_a_home: 0,
     };
     catalog.household_time_policy = vec![policy.clone()];
     economy.household_time = HouseholdTimeAccounting::Modeled(HouseholdTimeBook::default());
@@ -95,6 +104,49 @@ fn paid_idle_and_unmet_food_do_not_become_voluntary_time() {
     assert_eq!(row.unpaid_allocated_hours, 12);
     assert_eq!(row.unpaid_unresolved_hours, 4);
     assert_eq!(row.contribution_available_hours, 0);
+}
+
+/// ADR461: the hours a survey finds an adult works unpaid at home lengthen the day by as many hours, and the hours
+/// the day already kept for housework stay kept, so no household has an hour more or less to give.
+#[test]
+fn surveyed_unpaid_hours_leave_every_household_the_time_it_had_to_give() {
+    for food in 1..=4 {
+        for day in [6, 8, 12] {
+            let close = |surveyed: Option<u64>| {
+                let (catalog, state) = time_opening(food);
+                let mut catalog = catalog.into_definition();
+                let policy = &mut catalog.household_time_policy[0];
+                // One of the four is a child: the survey counts the hours of the other three.
+                policy.eligible_persons = 3;
+                policy.hours_per_eligible_person = day;
+                if let Some(hours) = surveyed {
+                    policy.hours_per_eligible_person += hours;
+                    policy.protected.hours_per_basis += policy.routine_provisioning.hours_per_basis;
+                    policy.routine_provisioning = HouseholdTimeCommitment {
+                        basis: HouseholdTimeBasis::EligiblePersons,
+                        hours_per_basis: hours,
+                    };
+                }
+                let catalog = MaterialCatalog::try_new(catalog).expect("the catalog stays valid");
+                babylon_material_circuit::advance_material_circuit(&catalog, &state)
+                    .expect("the period closes")
+                    .household_time
+                    .remove(0)
+            };
+            let before = close(None);
+            let after = close(Some(7));
+            assert_eq!(
+                after.contribution_available_hours, before.contribution_available_hours,
+                "food {food}, day {day}"
+            );
+            let met = |row: &HouseholdTimeReceipt| {
+                row.protected_unresolved_hours == 0 && row.unpaid_unresolved_hours == 0
+            };
+            assert_eq!(met(&after), met(&before), "food {food}, day {day}");
+            assert_eq!(after.attended_hours, before.attended_hours);
+            assert_eq!(after.endowment_hours, before.endowment_hours + 3 * 7);
+        }
+    }
 }
 
 #[test]
@@ -347,6 +399,75 @@ fn zero_eligible_persons_can_retain_needs_without_invented_time() {
     assert_eq!(row.unpaid_allocated_hours, 0);
     assert_eq!(row.unpaid_unresolved_hours, 16);
     assert_eq!(row.contribution_available_hours, 0);
+}
+
+#[test]
+fn a_household_without_a_home_loses_hours_to_it() {
+    let (catalog, opening) = time_opening(4);
+    let mut catalog = catalog.into_definition();
+    catalog.household_time_policy[0].hours_without_a_home = 5;
+    let same = MaterialCatalog::try_new(catalog).expect("the fixture catalog stays valid");
+    let homes = |unhoused: u64| {
+        let mut waiting = HomesWaiting::default();
+        waiting.since[0] = unhoused;
+        HomesBook {
+            terms: HomesTerms::default(),
+            groups: vec![HomesGroup {
+                principal: crate::household(),
+                households: 2,
+                owned: 2 - unhoused,
+                unhoused,
+                waiting,
+                out_of_work: (0, 1),
+                wages: 0,
+                money: 0,
+            }],
+            landlords: Vec::new(),
+            owners: HomeOwners::default(),
+            door: None,
+            taking_in: 0,
+        }
+    };
+    let next = babylon_material_circuit::advance_material_circuit(&same, &opening)
+        .expect("the authored material state advances one period");
+    let (mut labor, period) = (next.state.labor, next.state.period);
+    labor.retain(|row| row.period == period);
+    let CircuitAccounting::Monetary(economy) = next.state.accounting else {
+        unreachable!()
+    };
+    let mut members = economy.member_labor;
+    members.retain(|row| row.period == period);
+    let close = |unhoused: u64| {
+        let homes = homes(unhoused);
+        let inputs = PeriodCloseInputs {
+            homes: Some(&homes),
+            ..PeriodCloseInputs::none()
+        };
+        babylon_material_circuit::close_material_period_with_inputs(&same, &opening, &inputs)
+            .expect("the authored period closes")
+            .finish_with_workforce(&same, labor.clone(), members.clone())
+            .expect("the authored material state advances one period")
+    };
+    let row = |unhoused: u64| close(unhoused).household_time[0].clone();
+    assert_eq!(row(0).unpaid_requested_hours, 6);
+    let lost = row(1);
+    assert_eq!(lost.unpaid_requested_hours, 11);
+    assert_eq!(lost.contribution_available_hours, 1);
+    // At most routine 6, food 4 * 5 and both homes 2 * 5 can be claimed: 36 hours.
+    let mut state = close(2).state;
+    for (claimed, sound) in [(36, true), (37, false)] {
+        let CircuitAccounting::Monetary(economy) = &mut state.accounting else {
+            unreachable!()
+        };
+        let HouseholdTimeAccounting::Modeled(book) = &mut economy.household_time else {
+            unreachable!()
+        };
+        let row = &mut book.receipts[0];
+        row.unpaid_requested_hours = claimed;
+        row.unpaid_unresolved_hours = claimed - row.unpaid_allocated_hours;
+        let encoded = babylon_material_circuit::encode_material_circuit_state(&same, &state);
+        assert_eq!(encoded.is_ok(), sound, "{claimed}");
+    }
 }
 
 #[test]
@@ -820,7 +941,9 @@ fn want_opening() -> (MaterialCatalog, MaterialCircuitState) {
         households_limit_each_unit: false,
         hands_go_where_they_pay: false,
         equipment_soonest_maker_first: false,
+        growth_out_of_surplus: None,
         public_debt: None,
+        share_market: None,
         household_shares: Vec::new(),
         seller_reaches: Vec::new(),
         adjustments: Vec::new(),

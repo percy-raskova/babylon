@@ -12,6 +12,11 @@ meta:
   lifecycle_public_programs_techniques_schema_version: 32
   bills_techniques_schema_version: 33
   lifecycle_bills_techniques_schema_version: 34
+  sizes_schema_versions_added: 25 # Every version from 22 to 46 with the machine sizes as its last tail: 47 to 71.
+  rooms_schema_versions_added: 50 # Every version from 22 to 46 with the machine sizes and the machine rooms: 72 to 96.
+  years_schema_versions_added: 75 # Every version from 22 to 46 with the machine sizes, the machine rooms and the plans of a year: 97 to 121.
+  first_public_debt_schema_version: 35
+  share_market_schema_versions_added: 300 # Every other version with the share market as its last tail: 322 to 421.
   evidence_class: Designed
   rust_owner: babylon-material-circuit
 
@@ -40,6 +45,7 @@ domains:
   service_topup_identity: babylon.recurring-service-topup.v1
   procurement_identity: babylon.recurring-procurement.v1
   equipment_installation_identity: babylon.equipment-installation.v1
+  equipment_site_installation_identity: babylon.equipment-site-installation.v1
   equipment_purchase_identity: babylon.equipment-purchase.v1
   aid_commitment_identity: babylon.household-aid-commitment.v1
   terminator_hex: "00"
@@ -116,6 +122,19 @@ state_field_order:
   # the version and bytes it writes without mechanization.
   - techniques
   - frontiers
+  # A state in which a business means to have a size of its own (ADR463) writes one tail more, after the debt books:
+  # the count of machine_sizes as u32 and its rows. The version is 25 more than the one written without them. A state
+  # without rows writes the bytes of before.
+  - machine_sizes
+  # A state in which a business has begun a site for machines past those it opened with (D261230-a-new-site-takes-time)
+  # writes one tail more, after the machine sizes, which it writes even without rows: the count of machine_rooms as u32
+  # and its rows. The version is 50 more than the one written without either. A state without rows writes the bytes of
+  # before.
+  - machine_rooms
+  # A state in which a process is reckoned over a year (D261230-a-machine-is-reckoned-over-a-year) writes one tail more,
+  # after the machine rooms: the count of plans_of_a_year as u32 and its rows. It writes the sizes and the rooms before
+  # it even without rows. The version is 75 more than the one written without the three.
+  - plans_of_a_year
 
 accounting_field_order:
   physical_control: [accounting_mode_u8]
@@ -235,6 +254,10 @@ catalog_row_field_order:
   # (after u16 10 where both are written), then every byte the same catalog writes without it, then a tail (after
   # the handling tail where both are written): the count of want rows as u32 and each row's scale_bps as u32
   # big-endian, in the rows' order. A catalog whose every want is at 10000 writes today's bytes.
+  # A catalog with an input that stops half or none of its process's work writes u16 64 before the handling blocks'
+  # version, then every byte the same catalog writes without it, then a tail before the trades': the count of input
+  # rows as u32 and for each, in their order, what it stops as u8: 1 all, 2 half, 3 none (catalog version 64). A
+  # catalog whose every input stops all writes today's bytes.
   # Equipment content is nested in capacity_policy.
   equipment_content: [definitions, bindings, installation_inputs, installation_policies, investment_policies]
 
@@ -496,6 +519,54 @@ market_clearing:
     that is written, else after every version before it, and before every other version, then the bytes the same
     catalog writes without the marks, then the count of the marked policies as u32 and each one's process id, in
     process order. Version 52 is the same rule for goods (ADR392 B13)
+  PER370_growth_out_of_surplus: >-
+    optional terms (ADR463): least_yearly_return_bps u32, most_let_go_bps u16, most_added_bps u16 and usual_use_bps
+    u16. They are lawful only with equipment_fund_before_payout, each share is no more than 10000 and the usual use
+    is not 0. Where they stand, each process with an equipment policy at a site that no public grant carries and that
+    posts a price for its product has a return at the close, before the payout. A machine's batches a turn are its
+    nameplate, times the plan over the capacity where the plan is less. Earned is 13 x (batches x (the batch's
+    quantity x the posted price - the batch's wages and inputs at today's prices) - the machine's price / its life in
+    turns). Tied up is the machine's price and batches x the batch's wages and inputs x the turns out, which are 1
+    and (the site's stocks at today's prices and the bills owed to it) / the site's cost of a turn, 26 at most. The
+    return is earned over tied up in basis points, rounded down. Each process has a size, the machines it means to
+    have: its policy's replacement target at first, then what machine_sizes keeps. Its spare size is the machines its
+    plan runs over the usual use, rounded up. (1) Where the return is the least one or more, no more output is left
+    than the buffer and the spare size is not under the machines installed, the size becomes the machines installed
+    and most_added_bps of them, but stands where fewer are installed than the size. (2) Where the return is less, the
+    size loses most_let_go_bps of itself. (3) Else it loses as much, but never falls under the spare size. A share of
+    less than a machine is one in that part of the turns, each process in its own. With mechanize_on_reinvest a step
+    of a range that opens is reckoned the same way, on the machines it needs beyond those installed and what they
+    save in wages; it is taken where the site's cash above its bills, its floor and its need pays it and it earns no
+    less than the machine in (1), or than the least return in (2) and (3), and the size becomes what the step's
+    machines need. The process aims at the larger of its size and its plan's machines in (1) and (3) and at its size
+    in (2); it replaces up to its size. What it adds counts among what it lacks (ADR382), so it is saved for before
+    the owners are paid, and its budget is the site's cash above its bills, its floor and its need. The installation
+    decision aims at the size where that is more. A catalog with the terms writes u16 56 after version 55 where that
+    is written, else after every version before it, and before every other version, then the bytes the same catalog
+    writes without them, then the terms in their order as the last tail. A catalog without them replaces and grows as
+    before
+  PER370_site_turns: >-
+    optional rows (D261230-a-new-site-takes-time): a process with an equipment policy and the turns its trade takes to
+    build a site, u16 from 0 to 260. With 0 it installs as before. Else it has a room: the machines its installation policy replaces to at
+    first, then what machine_rooms keeps, the most it has begun a site for. Up to the room, machines are ordered,
+    delivered and installed as before. Past it, the units a period's installation decision starts are an installation
+    of their own, under the identity sha256("babylon.equipment-site-installation.v1" 0x00 period as u64 big-endian,
+    process id), with the same goods paid in at its start, and the room becomes the machines it has then. No hour is
+    worked on it before period + 1 is its start and the site's turns, so its machines run from that turn on. The room
+    stays where the machines wear out, and never shrinks. While a site is built, a process that wants no more than its
+    room replaces what wears out beside it: it aims at the larger of what it wants and the smaller of what it wants and
+    the room without the site, with the machines on the site. The growth out of surplus (ADR463) counts the machines on
+    a site as installed. Where the growth out of surplus is asked for, each process with a row keeps the batches it
+    planned in its last 13 turns, the turns before the first close as the plan of that close, and what it adds is held
+    to what those pay for (D261230-a-machine-is-reckoned-over-a-year). For t from 1 to 13, a machine with work in t of
+    the turns earns 13 x (t x its batches x what a batch leaves - 13 x its price / its life) over 13 x its price and t x
+    what its batches tie up, as ADR463 reckons one turn. The fewest t at which that is the least return gives the work
+    it needs, and the machines that ran the most batches planned in at least t turns are those that pay; none where no t
+    does. For a machine past the room the same is asked of that return times its life over its life and the site's
+    turns. The process aims past its size at no more machines than those within the room and those past it that pay.
+    What it replaces and what it lets go are as before. A catalog with rows writes u16 57 after version 56 where that is written, else after every version
+    before it, and before every other version, then the bytes the same catalog writes without them, then their count as
+    u32 and each one's process id and turns, in process order. A catalog without them installs as before
   PER370_equipment_fund_before_payout: >-
     one asking and no stored field. At the close, after the taxes and the collections and before a workplace
     pays its owners, each workplace with an equipment policy sets aside a fund: min(its net income of the
@@ -603,6 +674,23 @@ market_clearing:
     54 after version 50 where that is written, else after every version before it, and before every other
     version, then the bytes the same catalog writes without it. A catalog that does not set the flag reads the
     markets alone
+  share_market: >-
+    terms, not a flag (D261225-every-company-has-a-share-price): [loan_rate_ppm_u32, opening_years_u32,
+    trust_in_rise_ppm_u32, most_over_profit_ppm_u32, least_of_books_ppm_u32, opens_at_period_u64,
+    index_members_u32, regions_u32 then for each region in lane order its lane_corridor_id, plants_u32 and for each plant in site order site_id,
+    shares_u64, of_u64], written after the public debt terms. A catalog that carries them writes u16 61 after
+    version 55 where that is written, else after every version before it, and before every other version. At each
+    close, after owners are paid and before machines are ordered, the state's share_market is written anew: a line
+    for each company that holds a claim on a workplace, from the workplaces' books by its shares, and a line for
+    the plants abroad that households of the counties hold themselves, by region. A line's yearly sales, costs and
+    other gains each move by one part in min(closes so far, 13) of the gap to thirteen times the period's own; its
+    plain price is their sum over the ask, one part in opening_years, and never under least_of_books of its
+    books, nor under 0; its price is the plain price times 1 + trust_in_rise * (last price / remembered price
+    - 1), which is never over most_over_profit nor under one over it; its remembered price moves by one part in min(closes since the opening, 13) of the gap to the price. All
+    integer, each quotient truncated. Before opens_at every price is 0. A region whose lane the period holds at 0
+    grams costs 0 in it. The index opens at 10,000 and moves as the summed price of the index_members companies
+    dearest at the close before. It posts no money and no row of any other table reads it. A catalog without the
+    terms writes no share market
   PER370_restart_prices_unoffered_input_free: >-
     one asking and no stored field. One batch's cost of a maker, as the restart and the raise of resting prices
     read it, counts at price zero an input that has no service input row of the workplace, no offer of any
@@ -826,10 +914,20 @@ market_clearing:
     persons from the other workplaces' people, each household by the part it has left; of the people of one
     household on one list, those its own workplace takes on and those another does are each time, by largest
     remainder, the part that the uncovered and each period's laid off have of the list, so a record of layoffs
-    decides nothing; how many a place employs is what its workplaces ask for, as far as its people go; a person moved
+    decides nothing; how many a place employs is what its workplaces ask for, as far as its people go; the people of a
+    household who look are divided, by largest remainder, over the places where a workplace that still lacks hands has
+    a member of it (ADR550), each place by the labor force of that place's members with the household's residence, and
+    never by less than one; whoever finds no opening looks again where openings are left, and rounds follow while a
+    workplace lacks hands and somebody with a member at it looks; with every household at the workplaces of one place
+    alone this is ADR494's list; a person moved
     joins the host's member of their household for good, both labor forces change, and the move is a receipt
-    (PlaceMove); the record of layoffs loses whoever found work, there or elsewhere; the staffing that does not ask for the rule
-    refuses a catalog that does, and the place staffing refuses one that does not
+    (PlaceMove); the record of layoffs loses whoever found work, there or elsewhere; whoever staffs the period may say
+    that the people of some households are taken on or let go less or more often than everyone else, in ten-thousandths
+    (HouseholdChances, ADR482): each person of theirs who looks then counts for that much in the place's openings,
+    those just let go by a chance of their own, no household gets more openings than it has people looking, and a
+    workplace that lets people go takes each household's people at work times theirs, none more than it has; the
+    circuit knows no reason for it, and how many are taken on and let go stays the same; the staffing that does not
+    ask for the rule refuses a catalog that does, and the place staffing refuses one that does not
   ADR314_bound: >-
     when a catalog asks for HiringWithinMeans, at the close after the next period's plans and prices, each workplace
     asks people only for the hours it can work: a maker, the batches its capacity can run, that its service inputs
@@ -1065,6 +1163,9 @@ row_field_order:
   final_demand_orders: [order_id, retailer_site_id, demand_principal_id, good_id, unit_id, ordered, fulfilled]
   techniques: [process_id, step_u16, pending_boolean_u8, machine_factor_ppb_u64, pending_machine_factor_ppb_u64]
   frontiers: [definition_id, open_steps_u16, built_since_open_u64]
+  machine_sizes: [process_id, units_u64]
+  machine_rooms: [process_id, units_u64]
+  plans_of_a_year: [process_id, planned_batches_u64_x13_oldest_first]
 
 optional_field_order:
   maintenance_binding: [provider_site_id, consumer_process_id, spare_good_id, spare_unit_id, labor_unit_id,
@@ -1100,6 +1201,9 @@ canonical_keys:
   final_demand_orders: [order_id]
   techniques: [process_id]
   frontiers: [definition_id]
+  machine_sizes: [process_id]
+  machine_rooms: [process_id]
+  plans_of_a_year: [process_id]
 
 admission:
   - each economic site has exactly one captured logistics access point; distinct sites may share that point
@@ -1426,6 +1530,8 @@ error_codes:
   household_lifecycle_invariant: 37
   market_clearing_invariant: 38
   public_program_invariant: 39
+  housing_invariant: 40
+  share_market_invariant: 42
 
 monetary_accounting:
   opening: capture explicit cash endowments and employment terms; no default accounts, credit, or hidden issuance
@@ -1678,6 +1784,13 @@ financial_institutions:
     written under 22 to 26 (29 to 32 with techniques) as before. Row [creditor_site_id, debtor_site_id, due_i128,
     overdue_i128]: two distinct sites with accounts, neither part negative, not both 0. Version 27 has no lifecycle
     book, 28 has one (PER-393); 33 and 34 are 27 and 28 with the techniques' rows after the bills (PER-388).
+  share_market: >-
+    The frame's very last tail, after every other, written only where 300 is added to the version the frame would have
+    without it: 322 to 346. It holds [index_u64 in millionths of a point, lines_u32 then for each line in id order
+    kind_u8, id, books_i128, yearly_sales_i128, yearly_costs_i128, yearly_other_i128, price_i128, remembered_i128].
+    kind_u8: {company: 1, plants_abroad: 2}, the id of the second being its region's lane. It is there from the close
+    of period 1 on exactly where the catalog carries the market's terms
+    (D261225-every-company-has-a-share-price).
   tail: Written only under schema versions 25 to 28 and 31 to 34 (a state with a budget in proportion, a program,
     or a payer with two tax rows, or a layoff record), after the contributions. A u32 count equal to the count of
     public_budgets and one budget_rule_u8 for each budget in its order; then the programs (u32 count, rows of
@@ -1689,9 +1802,9 @@ financial_institutions:
     row: [key_len_u8, key_bytes, payer_public_account_id, rank_u32, terms_tag_u8, terms, recipient_count_u32,
           recipient_principal_ids, own_amounts_if_tag_3]
     own_amounts_if_tag_3: one i128 a recipient, in its order
-    terms_tag_u8: {per_person: 1, after_layoff: 2, per_person_own: 3}
+    terms_tag_u8: {per_person: 1, after_layoff: 2, per_person_own: 3, food_aid: 4, preference: 5, set_aside: 6}
     terms: {per_person: [amount_per_person], after_layoff: [wage_share_bps_u16, half_periods_u16],
-            per_person_own: [share_bps_u32]}
+            per_person_own: [share_bps_u32], food_aid: [jobless_periods_u16], preference: [], set_aside: []}
     canonical_keys: {programs: [key], recipients: [principal_id]}
     key: 1 to 32 bytes of a-z, 0-9 and underscore, a letter first.
     receipt_fields: [period, public_account, program_key, recipient_principal, rank, covered_persons, due, paid,
@@ -1699,8 +1812,13 @@ financial_institutions:
     receipt_order: One for each program and recipient each period in (key, recipient) order, also when the due is 0.
     rules:
       - Keys are unique; at most 256 programs; the payer holds a budget cash_in_proportion, so a capped account holds
-        none.
-      - Recipients are not empty, unique, and each the principal of a household account in the book; all programs
+        none but a set_aside.
+      - food_aid, preference and set_aside name no recipients and there is at most one of each; what a period's rules
+        decided is given to its close. food_aid owes the claims (ADR404). preference moves part of the payer's other
+        dues from some of the people of its accounts to others and owes nothing of its own (ADR480). set_aside pays
+        households out of the payer's agency_payroll row, which it needs, never more than the row is paid, and the
+        force gets that much less (ADR484).
+      - The others' recipients are not empty, unique, and each the principal of a household account in the book; all programs
         together name at most MAX_MATERIAL_CIRCUIT_ROWS recipients. Always a household account, never a site, an
         organization or a public account.
       - per_person needs amount_per_person above 0 and a household cohort row for each recipient; it owes amount times
@@ -1754,7 +1872,13 @@ financial_institutions:
     public_allocations: [public_account_id, priority, recipient_account, transfer_treatment]
     contributions: [id]
   tax_basis_u8: {wage_income: 1, positive_operating_income: 2}
-  transfer_treatment_u8: {household_income_support: 1, provider_operating_grant: 2}
+  transfer_treatment_u8:
+    household_income_support: 1
+    provider_operating_grant: 2
+    agency_appropriation: 3
+    agency_payroll: 4
+    place_grant: 7
+    city_office_grant: 8
   invariants:
     - All tables are bounded by N; account identities and explicit policy counterparties must exist.
     - Locations exactly cover organization and public accounts; locations do not create ownership or tax liability.
@@ -1763,10 +1887,23 @@ financial_institutions:
     - Contributions require a captured claim, due period and positive amount; consume each due instruction once.
     - Acquired equity debits cash and raises contributor carrying basis and issuer contributed capital, never income.
     - Capture all contribution funding before credits; no same-phase circular funding.
-    - Without a budget rule (capped_in_order), public allocations consume cash above floor and finite current
-      appropriation in priority then canonical order; with cash_in_proportion, the budget's period_cap must be 0 and its
-      allocations and programs consume cash above floor, ranks lowest first, the first rank not covered cut in
-      proportion with the floor remainder going one micro-unit each in canonical order.
+    - A capped_in_order account without a debt book pays rows from cash above its floor within its current
+      appropriation, in priority and then canonical order. Under cash_in_proportion the budget's period_cap must be
+      zero. Allocations and programs draw cash above the floor, lowest ranks first. Divide the first short rank
+      proportionally, assigning leftover micro-units in canonical order.
+    - In a city with a debt book and a first-class AgencyPayroll row, the visit appropriation comes first after
+      borrowing. When creditors are protected, pay interest and arrears next. If cash falls short, share it across
+      the force payroll and other first-class offices in proportion to their capped offers. Give each leftover
+      micro-unit to the next eligible row in canonical order. A zero offer receives nothing. When the city protects
+      the force, keep payroll ahead of other offices and pay service after them. Relief stays last under both orders.
+      The force share in the debt book uses the payroll actually funded and the amount requested.
+    - Household income support goes to a household, an agency appropriation to an organization, and a provider
+      operating grant or agency payroll to a site. Only receipts can carry grant returns (tags 5 and 6).
+    - A place grant (tag 7) goes from a cash_in_proportion budget to a different capped_in_order budget.
+      Its priority must be below 4294967295.
+    - A city office grant (tag 8) connects separate capped_in_order budgets in the same county at priority zero.
+      The county holds the debt book and pays the force. The office funds the same workplace through a single
+      operating grant matching the county's allocation. The office has no debt book or tax receipts.
     - Household income support and provider operating grants produce paired expense and income only when paid.
     - Public capital support uses the separate finite contribution instruction and its equity claim.
     - One tax policy per payer, basis and public recipient. Without the extension, one tax policy per payer; with it,

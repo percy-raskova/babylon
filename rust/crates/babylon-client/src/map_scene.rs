@@ -12,6 +12,7 @@ use crate::navigation::Workspace;
 use crate::observer_theme as theme;
 use crate::observer_ui::ObserverFontRole;
 use crate::observer_ui::ObserverViewport;
+use crate::selection;
 use crate::tessellate::Tessellation;
 use babylon_interface::theme::{CardPrints, ColorToken};
 use bevy::camera::visibility::RenderLayers;
@@ -217,9 +218,7 @@ fn spawn_county(
     index: usize,
     origin: Vec2,
 ) {
-    let county = atlas
-        .county(index)
-        .expect("scope admits each atlas identity");
+    let geoid = selection::county_at(atlas, index).expect("scope admits each atlas identity");
     let (body, edge) = super::county_prism(atlas, triangles, index, origin);
     let outline = assets.materials.add(StandardMaterial {
         base_color: theme::INK,
@@ -239,8 +238,7 @@ fn spawn_county(
             RenderLayers::layer(MAP_LAYER),
             MapScene,
             CountySlab {
-                atlas_index: index,
-                fips: county.fips.to_owned(),
+                geoid,
                 outline: outline.clone(),
             },
             DeclaredSurface::new(SurfaceId::ObserverShell),

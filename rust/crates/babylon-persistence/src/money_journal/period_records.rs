@@ -1,5 +1,6 @@
 //! Every row that the records of one closed period store, worked out from its world and holding none of it (ADR465).
 use super::company_books::CompanyPublication;
+use super::share_prices::ShareRecords;
 use super::{model, JournalError, JournalFounding, LaborFacts, MoneyMovement};
 use crate::economic_flows::{self, FlowAccount, Settlement};
 use crate::identity::CampaignId;
@@ -37,6 +38,8 @@ pub(crate) struct PeriodRecords {
     pub(super) accounting: SiteAccountingPeriod,
     pub(super) labor: LaborPublication,
     pub(super) company: Option<CompanyPublication>,
+    /// None in a world without a share market.
+    pub(super) shares: Option<ShareRecords>,
 }
 
 impl PeriodRecords {
@@ -61,17 +64,21 @@ impl PeriodRecords {
             economic_flows::settle(receipts, &founding.accounts, opening, closing)
                 .map_err(|_| JournalError::Projection)?;
         let (report, checkpoint) = labor;
+        let accounting =
+            site_financial_statements::project_period(opening.state(), closing.state(), receipts)
+                .map_err(|_| JournalError::Projection)?;
         Ok(Self {
+            shares: ShareRecords::of(
+                founding.shares.as_ref(),
+                world,
+                &accounts,
+                accounting.statements.as_deref().unwrap_or_default(),
+            )?,
             period: period.clone(),
             accounts,
             settlements,
             movements: model::movements(&receipts.money_transfers)?,
-            accounting: site_financial_statements::project_period(
-                opening.state(),
-                closing.state(),
-                receipts,
-            )
-            .map_err(|_| JournalError::Projection)?,
+            accounting,
             labor: LaborPublication {
                 facts: founding.labor(report)?,
                 checkpoint,

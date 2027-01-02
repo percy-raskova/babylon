@@ -7,7 +7,8 @@ use super::meeting;
 use super::rule_boxes::{self, Rules};
 use super::sheets::{self, Ink, Sheet, FOUR_IN_A_ROW};
 use super::ui::{self, DetailControls, OrganizerAction};
-use super::{detention, membership, OrganizerClient, OrganizerInspector};
+use super::{cadre, detention, membership, OrganizerClient, OrganizerInspector};
+use crate::human_numbers;
 use crate::observer::ObserverSession;
 use crate::observer_io::ObserverSet;
 use crate::observer_theme as theme;
@@ -53,6 +54,24 @@ const RULES: &Rules = &[
         &[
             "A member is a whole household group, or a few households who joined at one workplace, one worker each.",
             "Those at work have a card here. A whole group has one when it has slides, an act to answer or a detention.",
+        ],
+    ),
+    (
+        "How a member becomes cadre",
+        &[
+            "A year of our own work, 2 hours a period, beside our organizer or somebody who already is cadre, with a strike or a street fight in it.",
+            "Name one member. Where they joined with others at work, one household comes out of the crew to learn.",
+            "Our organizer and each cadre bring up one member at a time. Whoever is held neither learns nor teaches.",
+            "A period with no hours counts only if the next meeting struggles over it.",
+        ],
+    ),
+    (
+        "Cadre who work for us full time",
+        &[
+            "Take a cadre off the job, and from the next period they give us the job's hours. We pay their household what the job paid.",
+            "The money comes out of the account that pays strikers. About fifty members' dues feed one.",
+            "If a force holds them, we go on paying, for no hours. When they are out they work for us again.",
+            "When the account can't cover it, they look for work for a period and go back to the job. They stay cadre.",
         ],
     ),
     (
@@ -102,8 +121,9 @@ fn lead(client: &OrganizerClient, view: &OrganizerView, notice: &OrganizerMeetin
 
 fn cost(notice: &OrganizerMeetingNotice) -> String {
     format!(
-        "{} To struggle over one act takes {} of our organizer's {} hours a period. At {} slides, the meeting names split pressure on a member.",
+        "{} {} To struggle over one act takes {} of our organizer's {} hours a period. At {} slides, the meeting names split pressure on a member.",
         membership::strength(notice),
+        cadre::standing(notice),
         notice.struggle_hours_per_item,
         notice.hours_available,
         notice.split_threshold
@@ -111,7 +131,11 @@ fn cost(notice: &OrganizerMeetingNotice) -> String {
 }
 
 /// The acts and then the detentions the next meeting takes up.
-fn waiting(view: &OrganizerView, notice: &OrganizerMeetingNotice) -> Vec<Sheet> {
+fn waiting(
+    client: &OrganizerClient,
+    view: &OrganizerView,
+    notice: &OrganizerMeetingNotice,
+) -> Vec<Sheet> {
     let acts = notice.items.iter().map(|item| Sheet {
         lines: vec![
             (Glyph::People, item.member.party_name()),
@@ -130,13 +154,26 @@ fn waiting(view: &OrganizerView, notice: &OrganizerMeetingNotice) -> Vec<Sheet> 
             .to_vec(),
         ..Sheet::named(CardStock::Index, meeting::kind_words(item.kind))
     });
-    let taken = meeting::unanswered(notice).map(taken_card);
+    let taken = meeting::unanswered(notice).map(|taken| taken_card(client, view, taken));
     acts.chain(taken).collect()
 }
 
-fn taken_card(taken: &OrganizerDetentionNotice) -> Sheet {
+fn taken_card(
+    client: &OrganizerClient,
+    view: &OrganizerView,
+    taken: &OrganizerDetentionNotice,
+) -> Sheet {
     let (support, answers) = if taken.no_support.is_some() {
         (detention::NO_SUPPORT.into(), Vec::new())
+    } else if !detention::frees_sooner(taken) {
+        (detention::FREE_ANYWAY.into(), Vec::new())
+    } else if let Some(short) = meeting::support_short(client, view, taken.member) {
+        let offer = detention::support_offer(taken);
+        let short = human_numbers::money(short);
+        (
+            format!("{offer} We can't pay it: we're {short} short."),
+            Vec::new(),
+        )
     } else {
         (
             detention::support_offer(taken),
@@ -177,6 +214,9 @@ fn people(view: &OrganizerView, notice: &OrganizerMeetingNotice) -> Vec<Sheet> {
         .map(|row| row.member)
         .chain(notice.items.iter().map(|item| item.member))
         .chain(notice.detentions.iter().map(|taken| taken.member))
+        .chain(notice.cadre.iter().map(|row| row.member))
+        .chain(notice.learners.iter().map(|row| row.member))
+        .chain(notice.can_learn.iter().copied())
         .filter(|member| !slices.contains(member))
         .collect();
     let mut cards: Vec<Sheet> = at_work
@@ -186,11 +226,19 @@ fn people(view: &OrganizerView, notice: &OrganizerMeetingNotice) -> Vec<Sheet> {
             if let Some(more) = membership::brought(row) {
                 lines.push((Glyph::People, more));
             }
-            let place = super::organize_sites::workplace_name(view, membership::workplace(row));
-            let trade = place
-                .split_once(": ")
-                .map_or(place.as_str(), |(_, rest)| rest);
-            lines.push((Glyph::Factory, format!("Works at {trade}.")));
+            let workplace = membership::workplace(row);
+            if membership::lives_there(workplace) {
+                lines.push((
+                    Glyph::House,
+                    "Nobody here is paid. Joined through our care.".into(),
+                ));
+            } else {
+                let place = super::organize_sites::workplace_name(view, workplace);
+                let trade = place
+                    .split_once(": ")
+                    .map_or(place.as_str(), |(_, rest)| rest);
+                lines.push((Glyph::Factory, format!("Works at {trade}.")));
+            }
             lines.push((
                 Glyph::Flag,
                 format!("With us since period {}.", row.joined_period),
@@ -225,9 +273,40 @@ fn person(
     {
         lines.push((Glyph::Cell, "Held now.".into()));
     }
+    if let Some(row) = notice.cadre.iter().find(|row| row.member == member) {
+        lines.push((
+            Glyph::Flag,
+            match row.since {
+                Some(since) => format!("Cadre since period {since}."),
+                None => "Cadre.".into(),
+            },
+        ));
+        lines.extend(
+            cadre::job_lines(view, notice, member)
+                .into_iter()
+                .map(|line| (Glyph::Coin, line)),
+        );
+    }
+    if let Some(row) = notice.learners.iter().find(|row| row.member == member) {
+        lines.push((Glyph::Scroll, "Learning to be cadre.".into()));
+        lines.extend(
+            cadre::missing(row)
+                .into_iter()
+                .map(|line| (Glyph::Scroll, line)),
+        );
+    }
+    let acts = if notice.can_learn.contains(&member) {
+        vec![(cadre::NAME.into(), OrganizerAction::Train(member))]
+    } else {
+        cadre::job_control(notice, member)
+            .map(|label| (label.into(), OrganizerAction::Job(member)))
+            .into_iter()
+            .collect()
+    };
     Sheet {
         ink: Ink::Red,
         lines,
+        acts,
         ..Sheet::named(CardStock::Ticket, member.party_name())
     }
 }
@@ -239,7 +318,7 @@ pub(super) fn shown(client: &OrganizerClient, session: &ObserverSession) -> Opti
     Some(Shown {
         lead: lead(client, view, notice),
         cost: cost(notice),
-        waiting: waiting(view, notice),
+        waiting: waiting(client, view, notice),
         people: people(view, notice),
     })
 }
@@ -322,4 +401,19 @@ pub(super) fn install(app: &mut App) {
 pub(super) fn install_tips(app: &mut App) {
     tooltip::install(app);
     app.add_systems(Update, fill_bodies.after(TooltipSystems::Step));
+}
+
+/// The words of each card of a member the police hold, with how many answers it offers.
+#[cfg(test)]
+pub(super) fn taken_cards(
+    client: &OrganizerClient,
+    session: &ObserverSession,
+) -> Vec<(String, usize)> {
+    let (Some(notice), Some(view)) = (meeting::notice(client, session), &client.view) else {
+        return Vec::new();
+    };
+    meeting::unanswered(notice)
+        .map(|taken| taken_card(client, view, taken))
+        .map(|card| (card.words(), card.acts.len()))
+        .collect()
 }

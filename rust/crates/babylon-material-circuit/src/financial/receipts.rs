@@ -23,20 +23,23 @@ impl PublicBudgetReceipt {
     /// Refuses invalid parties, treatment, period or funding amounts.
     pub fn validate(&self) -> Result<()> {
         partition(self.period, self.requested, self.paid, self.unfunded)?;
-        if !matches!(
-            (self.treatment, self.recipient),
-            (
-                PublicTransferTreatment::HouseholdIncomeSupport,
-                AccountId::Household(_)
-            ) | (
-                PublicTransferTreatment::ProviderOperatingGrant
-                    | PublicTransferTreatment::AgencyPayroll,
-                AccountId::Site(_)
-            ) | (
-                PublicTransferTreatment::AgencyAppropriation,
-                AccountId::Organization(_)
-            )
+        if matches!(
+            self.treatment,
+            PublicTransferTreatment::FederalGrantReturn | PublicTransferTreatment::StateGrantReturn
         ) {
+            return if matches!(self.recipient, AccountId::Public(target) if target != self.public_account)
+                && self.priority == u32::MAX
+                && self.paid == self.requested
+            {
+                Ok(())
+            } else {
+                Err(MaterialCircuitError::FinancialInvariant)
+            };
+        }
+        if !self
+            .treatment
+            .allows_row(self.public_account, self.recipient, self.priority)
+        {
             return Err(MaterialCircuitError::FinancialInvariant);
         }
         Ok(())

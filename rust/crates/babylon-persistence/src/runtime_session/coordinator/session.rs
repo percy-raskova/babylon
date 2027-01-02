@@ -487,6 +487,7 @@ impl<'a, W: Write, B: SessionBackend, D: ArchiveControl> Coordinator<'a, W, B, D
         let duration = backend.duration();
         let continued = backend.continued();
         let organizer = backend.has_organizer();
+        let seed = backend.seed();
         self.active = Some(Active::new(backend, archive));
         // Driver reports can be queued, but this ACK is always flushed first.
         super::super::emit(
@@ -498,6 +499,7 @@ impl<'a, W: Write, B: SessionBackend, D: ArchiveControl> Coordinator<'a, W, B, D
                 duration,
                 continued,
                 organizer,
+                seed,
                 tail,
             },
         )
@@ -539,7 +541,7 @@ impl<'a, W: Write, B: SessionBackend, D: ArchiveControl> Coordinator<'a, W, B, D
         Ok(())
     }
 
-    fn retire(
+    pub(super) fn retire(
         &mut self,
         events: &Receiver<SessionEvent>,
         expose_progress: bool,

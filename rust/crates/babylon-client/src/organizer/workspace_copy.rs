@@ -1,13 +1,16 @@
 //! Short card copy and dated navigation derived from the admitted view.
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::runtime_session::{OrganizerReport, OrganizerView};
+use babylon_practice_contract::OrganizerMemberHours;
 use std::fmt::Write as _;
 
 use super::presentation;
 use super::scene::OrganizerSubject;
+use super::tenants::HomesNews;
 use super::ui::{OrganizerAction, Scope};
 use super::workspace;
 use super::{OrganizerClient, OrganizerInspector, RequestKind};
+use crate::dispatch::Dispatch;
 use crate::observer::SessionPhase;
 use crate::observer::{ObservationContext, ObserverSession, Perspective};
 use crate::observer_controls::ControlAvailability;
@@ -69,6 +72,9 @@ pub(super) fn availability(term: ChoiceAvailability) -> String {
         ChoiceAvailability::Waiting => "One moment".into(),
         ChoiceAvailability::Accepted { resolves_period } => {
             format!("Set for period {resolves_period}")
+        }
+        ChoiceAvailability::OtherSet { resolves_period } => {
+            format!("Something else is set for period {resolves_period}")
         }
         ChoiceAvailability::Refused(reason) => presentation::refusal(reason).into(),
         ChoiceAvailability::MissingTerms => "We do not know the terms yet".into(),
@@ -215,6 +221,7 @@ pub(super) fn review_reason(
             .unwrap_or_default(),
         // A set plan is not held up: its card says the period it is set for.
         ChoiceAvailability::Accepted { .. }
+        | ChoiceAvailability::OtherSet { .. }
         | ChoiceAvailability::Busy
         | ChoiceAvailability::Waiting => String::new(),
         blocked => format!(
@@ -294,6 +301,11 @@ pub(super) fn terms(view: &OrganizerView, choice: &PracticeChoice) -> String {
             }
         },
     );
+    // What it uses up beside its hours, on the same line as they are.
+    let cost = match super::act_costs::beside_hours(view, choice.choice) {
+        Some(uses) => format!("{cost}. {uses}"),
+        None => cost,
+    };
     let routine = match choice.routine {
         RoutineEffect::ReplacesOnce => "Our neighborhood work waits this once",
         RoutineEffect::RemainsPaused => "Neighborhood work stays paused",
@@ -309,6 +321,27 @@ pub(super) fn terms(view: &OrganizerView, choice: &PracticeChoice) -> String {
     format!(
         "Cost: {cost}\nWho: {parties}\nDone: {resolution}\nRoutine: {routine}\nWhat it may bring: {benefit}"
     )
+}
+
+/// What the members' hours may bring where the order sends them.
+const fn members_hours(to: OrganizerMemberHours) -> &'static str {
+    match to {
+        OrganizerMemberHours::Doors => {
+            "The households they reach at doors know the programme when the county counts."
+        }
+        OrganizerMemberHours::Workplaces => {
+            "They talk with the people they work beside, and invite whoever is ready to join."
+        }
+        OrganizerMemberHours::CommonLand => {
+            "They save soil and grow food for neighbors who go without."
+        }
+        OrganizerMemberHours::Care => {
+            "Whoever gets all the care they were short of has proof of us, and can join us."
+        }
+        OrganizerMemberHours::Strike(_) => {
+            "They talk with the strikers there, and invite whoever hasn't joined."
+        }
+    }
 }
 
 /// What the act may bring about, as the card's outcome line states it.
@@ -360,6 +393,11 @@ fn benefit_text(view: &OrganizerView, choice: &PracticeChoice) -> String {
         PossibleBenefit::Campaign => {
             "The households our campaign reaches know the programme when the county counts.".into()
         }
+        PossibleBenefit::MembersHours(to) => members_hours(to).into(),
+        PossibleBenefit::Bill(votes) => votes.map_or_else(
+            || "The commission votes on it next period.".into(),
+            super::government_words::our_bill_on_the_card,
+        ),
         PossibleBenefit::Prison => {
             "People held organize on the hours we bring, and what families stand behind counts when a rising ends.".into()
         }
@@ -367,10 +405,21 @@ fn benefit_text(view: &OrganizerView, choice: &PracticeChoice) -> String {
             "What a call there would cost the employer and the strikers becomes known to us.".into()
         }
         PossibleBenefit::CountyContact => {
-            "The households there ready to act with us are invited; those that join make it a place to call.".into()
+            let joins = "The households there ready to act with us are invited; those that join make it a place to call.";
+            super::act_costs::without_a_demand(view, choice.choice)
+                .map_or_else(|| joins.into(), |lacks| format!("{joins} {lacks}"))
         }
         PossibleBenefit::TenantCommittee => {
             "More homes in the tenants' committee; a strike there withholds more rent.".into()
+        }
+        PossibleBenefit::OwnersCommittee => {
+            "More homes in the owners' committee; their people come when we stand at the doors.".into()
+        }
+        PossibleBenefit::DoorsHeld => {
+            "Where we outnumber the officers, a household keeps its home for now.".into()
+        }
+        PossibleBenefit::TakenIn => {
+            "Fewer households sleep outside or in shelters, and they know who took them in.".into()
         }
         PossibleBenefit::RentStrike => {
             "A landlord that cannot pay its lender without this rent gives way and cuts it.".into()
@@ -636,7 +685,7 @@ fn arrival_warning(client: &OrganizerClient, period: u64) -> Option<String> {
     ))
 }
 
-/// Who joined us and who left us at this period's meeting, with the way to the list of our people.
+/// Who joined us, who left us, who became cadre and who went off the job or back to it at this period's meeting, with the way to the list of our people.
 fn tell_members(scope: &Scope, live: Option<&OrganizerView>, period: u64, bulletin: &mut Bulletin) {
     let told = live.and_then(|view| {
         let notice = view.meeting.as_ref()?;
@@ -648,9 +697,14 @@ fn tell_members(scope: &Scope, live: Option<&OrganizerView>, period: u64, bullet
                 |workplace| super::strike_sites::contract_ended(view, workplace),
                 place,
             ),
+            super::cadre::news(notice, period),
+            super::cadre::job_news(notice),
         ])
     });
-    let news: Vec<String> = told.into_iter().flatten().flatten().collect();
+    let mut news: Vec<String> = told.into_iter().flatten().flatten().collect();
+    if let (Some(view), Some(done)) = (live, super::meeting_news::done(&scope.client, period)) {
+        news.extend(super::meeting_news::news(done, view));
+    }
     if news.is_empty() {
         return;
     }
@@ -705,11 +759,12 @@ fn tell_prisons(scope: &Scope, period: u64, bulletin: &mut Bulletin) {
     );
 }
 
-/// The news of the places beside the county: the regions abroad, the jails and prisons, and the land.
+/// The news beside the county's own: the regions abroad, the jails and prisons, the land, and the nations.
 fn tell_places(scope: &Scope, period: u64, bulletin: &mut Bulletin) {
     tell_abroad(scope, period, bulletin);
     tell_prisons(scope, period, bulletin);
     tell_land(scope, period, bulletin);
+    tell_nations(scope, period, bulletin);
 }
 
 /// Once a year, what farming has done to the soil, with the way to the places it wore most.
@@ -727,7 +782,107 @@ fn tell_land(scope: &Scope, period: u64, bulletin: &mut Bulletin) {
     );
 }
 
-pub(super) fn bulletin(scope: &Scope) -> Bulletin {
+/// How the commission voted on our bill this period, with the way to each seat's vote.
+fn tell_county(scope: &Scope, period: u64, bulletin: &mut Bulletin) {
+    let page = scope.client.government.as_ref();
+    let Some(news) = page
+        .filter(|page| page.period == period)
+        .and_then(super::government_words::vote_news)
+    else {
+        return;
+    };
+    bulletin.tell(&news);
+    bulletin.link(
+        &scope.session,
+        period,
+        "See how each seat voted".into(),
+        Destination::Detail(DispatchDestination::Inspector(
+            OrganizerInspector::CountyVote,
+        )),
+    );
+}
+
+/// The live contract names both the deadline and the board that can answer it.
+fn tell_bargaining(scope: &Scope, bulletin: &mut Bulletin) {
+    let Some(view) = super::strike_fund::live_view(&scope.client, &scope.session) else {
+        return;
+    };
+    for contract in &view.won_contracts {
+        if view.period.checked_add(1) != Some(contract.bargaining_opens()) {
+            continue;
+        }
+        bulletin.tell(&super::strike_sites::bargaining_news(view, contract));
+        let (title, board) = if super::strike_sites::bargaining_contact(view, contract).is_some() {
+            (
+                super::organize_sites::TITLE,
+                OrganizerInspector::OrganizeSites,
+            )
+        } else if view.strike.is_some() {
+            (super::strike_sites::TITLE, OrganizerInspector::StrikeSites)
+        } else {
+            continue;
+        };
+        bulletin.link(
+            &scope.session,
+            view.period,
+            title.into(),
+            Destination::Detail(DispatchDestination::Inspector(board)),
+        );
+    }
+}
+/// The settler program as it becomes law or ends, with the way to its record.
+fn tell_nations(scope: &Scope, period: u64, bulletin: &mut Bulletin) {
+    let page = super::nations::page_at(&scope.client, period);
+    let Some(news) = page.and_then(super::nations::news) else {
+        return;
+    };
+    bulletin.tell(&news);
+    bulletin.link(
+        &scope.session,
+        period,
+        "Read who it takes from".into(),
+        Destination::Detail(DispatchDestination::Inspector(OrganizerInspector::Nations)),
+    );
+}
+
+/// What the militia did and what it comes for next, with the way to meet it.
+fn tell_militia(scope: &Scope, live: Option<&OrganizerView>, period: u64, bulletin: &mut Bulletin) {
+    bulletin.tell_all(&live.map(super::militia::news).unwrap_or_default());
+    if live.and_then(super::militia::coming).is_some() {
+        bulletin.link(
+            &scope.session,
+            period,
+            super::contact::TITLE.into(),
+            Destination::Detail(DispatchDestination::Inspector(OrganizerInspector::Contact)),
+        );
+    }
+}
+
+/// What the homes' notice adds to the period's news, with the way to the tenants.
+fn tell_homes(scope: &Scope, homes: &HomesNews, period: u64, bulletin: &mut Bulletin) {
+    for news in homes.evictions.iter().chain(&homes.foreclosures) {
+        bulletin.tell(news);
+    }
+    if homes.any() {
+        bulletin.link(
+            &scope.session,
+            period,
+            super::tenants::TITLE.into(),
+            Destination::Detail(DispatchDestination::Inspector(OrganizerInspector::Tenants)),
+        );
+    }
+}
+
+/// How our standing call goes, by the two amounts the rule weighs.
+fn tell_standing_call(scope: &Scope, live: Option<&OrganizerView>, bulletin: &mut Bulletin) {
+    let news =
+        live.and_then(|view| super::strike_sites::standing_news(view, &scope.client.standing_asks));
+    if let Some(news) = news {
+        bulletin.tell(&news);
+    }
+}
+
+pub(super) fn bulletin(scope: &Scope, report: Option<&Dispatch>) -> Bulletin {
     let Some(dispatch) = workspace::dispatch(&scope.client, scope.session.viewed_tick) else {
         return Bulletin {
             heading: "Period dispatch".into(),
@@ -747,10 +902,17 @@ pub(super) fn bulletin(scope: &Scope) -> Bulletin {
         .view
         .as_ref()
         .filter(|view| view.period == dispatch.period);
+    let lead = report.and_then(|report| report.brief(&scope.session, &scope.client));
+    if let Some((story, _)) = &lead {
+        bulletin.tell(story);
+    }
+    tell_militia(scope, live, dispatch.period, &mut bulletin);
     bulletin.tell_all(&live.map(super::strike_sites::won_news).unwrap_or_default());
+    tell_bargaining(scope, &mut bulletin);
     if let Some(news) = live.and_then(super::strike_fund::paid_news) {
         bulletin.tell(&news);
     }
+    tell_county(scope, dispatch.period, &mut bulletin);
     tell_members(scope, live, dispatch.period, &mut bulletin);
     let homes = live.map(super::tenants::news).unwrap_or_default();
     bulletin.tell_all(&homes.strikes);
@@ -758,21 +920,9 @@ pub(super) fn bulletin(scope: &Scope) -> Bulletin {
     bulletin.tell_all(&pay_cuts.ours);
     tell_places(scope, dispatch.period, &mut bulletin);
     bulletin.tell(&presentation::dispatch_practices(&dispatch));
-    if let Some(news) = live.and_then(super::strike_sites::standing_news) {
-        bulletin.tell(&news);
-    }
+    tell_standing_call(scope, live, &mut bulletin);
     bulletin.tell_all(&pay_cuts.others);
-    if let Some(news) = &homes.evictions {
-        bulletin.tell(news);
-    }
-    if homes.any() {
-        bulletin.link(
-            &scope.session,
-            dispatch.period,
-            super::tenants::TITLE.into(),
-            Destination::Detail(DispatchDestination::Inspector(OrganizerInspector::Tenants)),
-        );
-    }
+    tell_homes(scope, &homes, dispatch.period, &mut bulletin);
     for (caption, board) in pay_cuts.boards {
         bulletin.link(
             &scope.session,
@@ -815,14 +965,15 @@ pub(super) fn bulletin(scope: &Scope) -> Bulletin {
         bulletin.rows(&scope.session, view, dispatch.period, &dispatch.current);
     }
     bulletin.copy.truncate(bulletin.copy.trim_end().len());
-    if !dispatch.history.practices.is_empty()
+    if lead.is_some()
+        || !dispatch.history.practices.is_empty()
         || !dispatch.history.reports.is_empty()
         || !dispatch.history.encounters.is_empty()
     {
         bulletin.link(
             &scope.session,
             dispatch.period,
-            "Dated history".into(),
+            lead.map_or("Dated history", |(_, label)| label).into(),
             Destination::Detail(DispatchDestination::Inspector(OrganizerInspector::Receipts)),
         );
     }

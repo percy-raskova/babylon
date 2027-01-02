@@ -3,16 +3,17 @@
 use super::{
     ProductionHiringCut, ProductionHiringLimit, ProductionInputShort, ProductionPlanFall,
     ProductionRestartCause, ProductionRestartOutcome, ProductionServiceFall, ProductionStopCause,
-    ProductionWorkplaceCause,
+    ProductionWentWithout, ProductionWorkplaceCause,
 };
 use crate::michigan_economy;
 use crate::test_support;
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
-    AdjustmentReceipt, FinalDemandPrincipalId, GoodId, HiringBoundReceipt, HiringLimit, OrderId,
-    ProcessId, ProcurementReceipt, ProductionPlanReceipt, ProductionReceipt, RestartReceipt,
-    RestartTest, ServiceMarketReceipt, ServicePriceDecision, SiteId, StaffingMemberBinding,
-    StaffingMemberId, StaffingMemberReceipt, StaffingPoolId, StopHold, StopReceipt, UnitId,
+    AdjustmentReceipt, FinalDemandPrincipalId, GoodId, HiringBoundReceipt, HiringLimit, InputStop,
+    OrderId, ProcessId, ProcurementReceipt, ProductionPlanReceipt, ProductionReceipt,
+    RestartReceipt, RestartTest, ServiceMarketReceipt, ServicePriceDecision, SiteId,
+    StaffingMemberBinding, StaffingMemberId, StaffingMemberReceipt, StaffingPoolId, StopHold,
+    StopReceipt, UnitId, WentWithoutReceipt,
 };
 use babylon_tick::material_world::MaterialTickReceipts;
 
@@ -58,7 +59,10 @@ fn a_close_where_nothing_acted_has_no_causes() {
             limit: HiringLimit::None,
         }),
     ];
-    assert_eq!(super::project(&receipts, |_, _| None, |_| None), Vec::new());
+    assert_eq!(
+        super::project(&receipts, |_, _| None, |_| None, |_, _, _| None),
+        Vec::new()
+    );
 }
 
 /// A close where a stop held one workplace, the restart failed a quiet one, a bound cut a third's hiring, a
@@ -133,6 +137,7 @@ fn each_rule_that_acted_and_each_short_input_and_falling_plan_is_read_by_workpla
         &receipts,
         |g, u| (g == good && u == unit).then(|| ("parts".to_owned(), "crates".to_owned())),
         |_| None,
+        |_, _, _| None,
     );
     assert_eq!(
         causes,
@@ -207,6 +212,68 @@ fn an_empty_record_leaves_the_causes_out_and_reads_back() {
     );
 }
 
+/// A clinic that wanted 100 batches of 2 bundles each and held 80 bundles made 70: 30 of them without, and 30 more
+/// left undone. An office that nothing stops made all it wanted.
+#[test]
+fn a_workplace_says_what_it_worked_without_and_what_it_left_undone() {
+    let (clinic, office) = (site(1), site(2));
+    let (good, unit) = (GoodId::from_bytes([7; 32]), UnitId::from_bytes([8; 32]));
+    let process = |site: SiteId| ProcessId::from_bytes(site.as_bytes());
+    let mut receipts = test_support::material_receipts(3);
+    receipts.production = [(clinic, 70), (office, 100)]
+        .map(|(site_id, made)| ProductionReceipt {
+            process_id: process(site_id),
+            site_id,
+            planned_batches: made,
+            produced_batches: made,
+        })
+        .to_vec();
+    receipts.adjustments = [(clinic, 60), (office, 120)]
+        .map(|(site_id, units)| {
+            AdjustmentReceipt::WentWithout(WentWithoutReceipt {
+                period: 3,
+                process_id: process(site_id),
+                site_id,
+                good_id: good,
+                unit_id: unit,
+                units,
+            })
+        })
+        .to_vec();
+    let causes = super::project(
+        &receipts,
+        |_, _| Some(("consumer goods".to_owned(), "bundles".to_owned())),
+        |_| None,
+        |at, _, _| {
+            let stops = if at == process(clinic) {
+                InputStop::Half
+            } else {
+                InputStop::None
+            };
+            Some((2, stops))
+        },
+    );
+    let row = |site: SiteId, needed, had, made, left_out| ProductionWorkplaceCause {
+        site_id: hex(site),
+        went_without: vec![ProductionWentWithout {
+            process_id: hex(site),
+            good_id: michigan_economy::digest_hex(&good.as_bytes()),
+            unit_id: michigan_economy::digest_hex(&unit.as_bytes()),
+            good: "consumer goods".to_owned(),
+            unit: "bundles".to_owned(),
+            needed,
+            had,
+            made,
+            left_out,
+        }],
+        ..ProductionWorkplaceCause::default()
+    };
+    assert_eq!(
+        causes,
+        vec![row(clinic, 140, 80, 70, 30), row(office, 200, 80, 100, 0)]
+    );
+}
+
 fn staffed(site: SiteId, employed: u64, kept: u64) -> StaffingMemberReceipt {
     StaffingMemberReceipt {
         period: 3,
@@ -270,6 +337,7 @@ fn a_service_where_people_were_let_go_and_a_plan_of_nothing_where_people_work_ar
         &receipts,
         |_, _| Some(("care".to_owned(), "days".to_owned())),
         |_| Some((30, 2)),
+        |_, _, _| None,
     );
     // 10 people at 40 hours offer 400 hours: 13 batches of 30 hours, 2 days a batch.
     let fall = |made, asked| ProductionServiceFall {

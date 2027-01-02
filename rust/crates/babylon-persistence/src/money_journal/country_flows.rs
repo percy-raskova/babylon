@@ -21,6 +21,8 @@ pub struct CountryFlow {
     pub purpose: MoneyPurpose,
     /// What a sale delivered; `None` for a payment that is no sale.
     pub reference: Option<MoneyReferenceKind>,
+    /// The industry that did a service.
+    pub trade: Option<String>,
     pub amount_micros: u128,
 }
 
@@ -88,6 +90,10 @@ fn flow(row: &Row) -> Result<CountryFlow, JournalError> {
             .map_err(|_| JournalError::Projection)?
             .map(MoneyReferenceKind::parse)
             .transpose()?,
+        trade: row
+            .try_get::<_, Option<&str>>("trade")
+            .map_err(|_| JournalError::Projection)?
+            .map(str::to_owned),
         amount_micros: sum(row, "amount")?,
     })
 }

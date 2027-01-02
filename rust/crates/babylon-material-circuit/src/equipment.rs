@@ -8,6 +8,8 @@ pub(crate) mod advance;
 mod ahead;
 pub(crate) mod delivery;
 
+pub(crate) mod growth;
+
 mod installation;
 
 mod investment;
@@ -24,10 +26,15 @@ pub(crate) mod need;
 
 mod receipts;
 
+pub(crate) mod site;
+
 mod surplus;
 
 mod validation;
 
+pub(crate) mod year;
+
+pub use growth::{GrowthTerms, MachineSize, MoneyUse, MoneyUseReceipt};
 pub use installation::equipment_installation_id;
 
 pub(crate) use installation::{install, work_requests};
@@ -44,6 +51,10 @@ pub(crate) use investment::invest;
 pub use model::*;
 
 pub use receipts::*;
+
+pub use year::{YearOfPlans, TURNS_OF_A_YEAR};
+
+pub use site::{equipment_site_installation_id, Room, SiteTurns, MAX_SITE_TURNS};
 
 pub(crate) use validation::{
     canonicalize, canonicalize_position, row_limits_content, validate, validate_content,

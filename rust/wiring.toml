@@ -175,7 +175,7 @@ kind = "rule-file"
 status = "live"
 producer = "content/scenarios/national/company-portfolio.bsl"
 consumer = "rust/crates/babylon-persistence/src/economic_catalog/preset.rs::national/company-portfolio.bsl"
-effect = "Companies choose where to invest (a 4-way sampled choice), the one BSL-authored mechanic in play."
+effect = "The least rate of profit at which a company's workplace may buy machines. Each buys with its own money, and one that made less buys none (ADR421)."
 
 [[subsystem]]
 id = "rule/national/organizer-cycle"
@@ -184,6 +184,22 @@ status = "live"
 producer = "content/scenarios/national/organizer-cycle.bsl"
 consumer = "rust/crates/babylon-persistence/src/economic_catalog/preset.rs::national/organizer-cycle.bsl"
 effect = "The player's organizer cards resolve each period."
+
+[[subsystem]]
+id = "rule/national/organization-locals"
+kind = "rule-file"
+status = "live"
+producer = "content/scenarios/national/organization-locals.bsl"
+consumer = "rust/crates/babylon-persistence/src/economic_catalog/preset.rs::national/organization-locals.bsl"
+effect = "The organization holds a local at each workplace where three of its members work, and loses it when they have gone (ADR423)."
+
+[[subsystem]]
+id = "rule/national/organization-coalition"
+kind = "rule-file"
+status = "live"
+producer = "content/scenarios/national/organization-coalition.bsl"
+consumer = "rust/crates/babylon-persistence/src/economic_catalog/preset.rs::national/organization-coalition.bsl"
+effect = "The organization and the partners whose agreements hold stand as one coalition, which ends with the agreements (ADR423)."
 
 [[subsystem]]
 id = "rule/national/state-opponent-cycle"
@@ -207,7 +223,23 @@ kind = "rule-file"
 status = "live"
 producer = "content/scenarios/national/homes.bsl"
 consumer = "rust/crates/babylon-persistence/src/economic_catalog/preset.rs::national/homes.bsl"
-effect = "What a landlord asks for an empty home, what its tenants pay, whether it files on those behind and whether it gives way to a rent strike (ADR430)."
+effect = "What a landlord asks for an empty home, what its tenants pay, whether it files on those behind, whether it gives way to a rent strike and whether it buys homes a lender took; and what a home costs (ADR430, ADR431)."
+
+[[subsystem]]
+id = "rule/national/nations"
+kind = "rule-file"
+status = "live"
+producer = "content/scenarios/national/nations.bsl"
+consumer = "rust/crates/babylon-persistence/src/economic_catalog/preset.rs::national/nations.bsl"
+effect = "Which hours count as national liberation, by what they are spent against, and how much of the relief owed to oppressed nations the settler program takes (ADR480). How often employers take on and let go each nation's people stands on its node, for a rule to change (ADR482)."
+
+[[subsystem]]
+id = "rule/national/street"
+kind = "rule-file"
+status = "live"
+producer = "content/scenarios/national/street.bsl"
+consumer = "rust/crates/babylon-persistence/src/economic_catalog/preset.rs::national/street.bsl"
+effect = "What a household group's people who go short lack, which sends them to the street, and what the group spends on drugs (ADR490)."
 
 [[subsystem]]
 id = "rule/national/class-theory"
@@ -251,7 +283,7 @@ kind = "rule-file"
 status = "live"
 producer = "content/scenarios/national/prisons.bsl"
 consumer = "rust/crates/babylon-persistence/src/economic_catalog/preset.rs::national/prisons.bsl"
-effect = "Wayne County's jail and Michigan's 26 state prisons take people in, send them on and let them go, everyone counted once. The people held rise once the organized among them, over those the officers can hold by force, pass the part of their needs that the officers still meet; half of them hold the prison, and winning also takes support outside (ADR450, ADR451)."
+effect = "Wayne County's jail and Michigan's 26 state prisons take people in, send them on and let them go, everyone counted once. The people held rise once the organized among them, over those the officers can hold by force, pass the part of their needs that the officers still meet; half of them hold the prison, and winning also takes support outside (ADR450, ADR451). They also count the county's people who are away and who comes home, and whoever is taken is gone from their household and their work (ADR493). Whoever comes home from state prison keeps a felony record, and the page Living off the books says how many people have one (ADR495)."
 
 [[subsystem]]
 id = "rule/michigan/material-cycle"
@@ -668,7 +700,7 @@ kind = "event"
 status = "live"
 producer = "rust/crates/babylon-tick/src/homes_period_events.rs::homes_period_events"
 consumer = "rust/crates/babylon-tick/src/causal_events.rs::homes_period_events"
-effect = "Each landlord's act on the event page: whom it filed on, whom the court's officers put out, how a rent strike ended (ADR430)."
+effect = "Each landlord's act on the event page: whom it filed on, whom the court's officers put out, how a rent strike ended (ADR430); and the home lenders' act: whom they gave notice, sold out and put out (ADR431)."
 
 [[subsystem]]
 id = "event/pay_step_events"
@@ -765,6 +797,22 @@ status = "live"
 producer = "rust/crates/babylon-practice-contract/src/stoppage_case.rs::stoppage_case_events"
 consumer = "rust/crates/babylon-tick/src/city_pd_period_events.rs::stoppage_case_events"
 effect = "A case City PD opens against an observed stoppage."
+
+[[subsystem]]
+id = "event/county_budget_event"
+kind = "event"
+status = "live"
+producer = "rust/crates/babylon-practice-contract/src/county_budget.rs::county_budget_event"
+consumer = "rust/crates/babylon-tick/src/county_budget_period_events.rs::county_budget_event"
+effect = "The county's vote on its budget for the year, with each first-class row as it was and as it is set (ADR331 G8, G15)."
+
+[[subsystem]]
+id = "event/county_budget_period_event"
+kind = "event"
+status = "live"
+producer = "rust/crates/babylon-tick/src/county_budget_period_events.rs::county_budget_period_event"
+consumer = "rust/crates/babylon-tick/src/causal_events.rs::county_budget_period_event"
+effect = "Reads the period's vote from the county's budget receipts and tells it as the county's act (ADR331 G15)."
 
 [[subsystem]]
 id = "event/county_debt_funding_events"
@@ -887,12 +935,84 @@ consumer = "rust/crates/babylon-tick/src/material_replay.rs::Homes"
 effect = "Wayne's tenants pay rent out of each period's wages; those who cannot are filed on, ordered out and removed, and a household without a home goes without (ADR430)."
 
 [[subsystem]]
+id = "feature/street-economy"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-material-circuit/src/street.rs::settle"
+consumer = "rust/crates/babylon-client/src/organizer/off_the_books.rs::reading"
+effect = "People in Wayne who still go short after wages, relief and rent sell drugs or take part of what they lack (ADR490). Every dollar comes from someone, and the board's page Living off the books shows it under what employers kept by paying below the legal minimum."
+
+[[subsystem]]
 id = "feature/tenants-and-landlords"
 kind = "feature"
 status = "live"
 producer = "rust/crates/babylon-practice-contract/src/organizer/tenants.rs::tenant_act"
 consumer = "rust/crates/babylon-client/src/organizer/tenants.rs::reading"
 effect = "The organization meets a landlord's tenants, calls a rent strike and ends one, from a page that names who owns, who is behind and who was put out (ADR430)."
+
+[[subsystem]]
+id = "feature/settler-program"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-material-circuit/src/financial/preference.rs::redirect"
+consumer = "rust/crates/babylon-tick/src/material_replay.rs::Nations"
+effect = "Once a region abroad breaks away and imperial rent falls, a growing part of the relief owed to Wayne's oppressed nations and migrants is paid to its Settler nation, with no new money, and each nation's node records what was taken and paid (ADR480)."
+
+[[subsystem]]
+id = "feature/nationalism-guard"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-tick/src/owners_council.rs::contracts"
+consumer = "rust/crates/babylon-tick/src/material_replay.rs::open_nations"
+effect = "National liberation counts hours against those who hold power, whoever spends them; a pressed county pays an oppressed nation's owners for contracts out of its police's pay, which holds them to the order; and their council stands apart from the player's organization (ADR367, ADR480, ADR483, ADR484)."
+
+[[subsystem]]
+id = "feature/settler-militia"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-practice-contract/src/organizer/faction.rs::close_faction"
+consumer = "rust/crates/babylon-tick/src/tick_runner.rs::close_faction"
+effect = "A militia signs up the Settlers who took the settler program's offer, names its next act a period ahead, comes for the movement's aid or its organizer in a Contact fight without the police, and loses members and its recruiting when it is beaten (ADR481)."
+
+[[subsystem]]
+id = "feature/settler-militia-warning"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-practice-contract/src/organizer/faction.rs::notice"
+consumer = "rust/crates/babylon-client/src/organizer/militia.rs::next_move"
+effect = "The home screen leads with what the militia comes for in the next period and the choices that leaves, the map marks the partner whose aid it comes for, and the period's news says how it ended (ADR481)."
+
+[[subsystem]]
+id = "feature/going-to-the-militia"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-practice-contract/src/organizer/faction.rs::sought_side"
+consumer = "rust/crates/babylon-practice-contract/src/organizer/engagement.rs::engagement_against"
+effect = "The fight table turns from the State to the militia where some of it is on the street: a win takes one in four of those beaten for good and keeps the rest off the street for a period, proves nothing, and counts as an attack of the movement's own. Two losses within three periods break up a militia with fewer than twelve people left, and no other forms for a year; the news and the table say when it is close (ADR507)."
+
+[[subsystem]]
+id = "feature/nations-of-wayne"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-persistence/src/organizer_runtime/nations.rs::read"
+consumer = "rust/crates/babylon-client/src/organizer/nations.rs::reading"
+effect = "A board says who lives in Wayne by nation, whose hours went against those who hold power over them, and whom the settler program takes from and pays; the period's news tells the program as it becomes law and as it ends (ADR480)."
+
+[[subsystem]]
+id = "feature/owners-and-their-lenders"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-tick/src/homes/loans.rs::HOME_LOAN"
+consumer = "rust/crates/babylon-client/src/organizer/owners.rs::card"
+effect = "Owners pay their home loans, fall behind, are foreclosed on and put out; the organization meets those who are behind and stands at the doors the officers come to, a tenant's or an owner's (ADR431)."
+
+[[subsystem]]
+id = "feature/people-without-a-home"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-material-circuit/src/housing/waiting.rs::wait_a_period"
+consumer = "rust/crates/babylon-client/src/organizer/without_homes.rs::card"
+effect = "A household put out finds money, saves and looks among the landlords who take someone with a record; until then it stays with others, in a shelter or outside and loses hours, and the organization's members can take it in (ADR432)."
 
 [[subsystem]]
 id = "feature/pay-cut-news"
@@ -908,8 +1028,8 @@ kind = "feature"
 status = "god-mode"
 producer = "rust/crates/babylon-tick/src/class_orientation.rs::credit_of"
 consumer = "rust/crates/babylon-tick/src/material_replay.rs::read_classes"
-effect = "A strike call is stamped with the line it was put under and the contract it wins keeps it. Each period a trade-union win's raise, paid on every hour at the won workplace, counts on the order's side of each winner's orientation and out of its comforts, so the class screen's corner counts tilt toward going along; members' struck hours under an anti-imperialist call count in O (the Director's ruling of 2026-12-17 on trade-union strikes)."
-reason = "The corner counts it moves show only in the class screen's full view (god mode). A raise won on either line counts with the order (the Director, 2026-12-18)."
+effect = "A strike call is stamped with the line it was put under and the contract it wins keeps it. Each period a trade-union win's raise, paid on every hour at the won workplace, counts on the order's side of each winner's orientation and out of its comforts, so the class screen's counts tilt toward going along; members' struck hours under an anti-imperialist call count in O (the Director's ruling of 2026-12-17 on trade-union strikes)."
+reason = "The counts it moves show only in the class screen's full view (god mode). A raise won on either line counts with the order (the Director, 2026-12-18)."
 tracking = "PER-418"
 target = "2027-01-08"
 
@@ -930,7 +1050,7 @@ kind = "feature"
 status = "god-mode"
 producer = "rust/crates/babylon-tick/src/class_orientation.rs::apply_class_orientation"
 consumer = "rust/crates/babylon-client/src/classes/survival.rs::show"
-effect = "Hovering a class on the class screen opens a panel of what its households weigh: going along (rent share, social wage, won raise past the rent share) against the movement (strike pay after repression, O and R, comforts kept), its persons in each corner, and what moved since the period before."
+effect = "Hovering a class on the class screen opens a panel of what its households weigh: going along (rent share, social wage, won raise past the rent share) against the movement (strike pay after repression, O and R, comforts kept), its persons by how they lean, and what moved since the period before."
 reason = "The weighing shows only in the full view (god mode); the known-only view the organizer plays in says it is withheld, as no public statistic counts it."
 tracking = "PER-421"
 target = "2 — Interface stage 3"
@@ -941,7 +1061,7 @@ kind = "feature"
 status = "god-mode"
 producer = "rust/crates/babylon-tick/src/class_orientation.rs::apply_class_orientation"
 consumer = "rust/crates/babylon-client/src/classes/mapping.rs::orientation_line"
-effect = "Each period every household lands liberal, revolutionary, fascist or stranded; the class screen counts each class's persons by corner, and a Contact fight the State failed proves the movement's provision (ADR366)."
+effect = "Each period people lean liberal, revolutionary, fascist or stranded, as counts: the part of what going along paid them that is gone is the part of them who are threatened, those the movement met at work look down and the rest take the fascist offer, and meeting those with nothing to lose wins them once a Contact fight the State failed has proven the movement (ADR366, ADR425)."
 reason = "The counts show only in the full view (god mode), on the class screen and in the closing report's verdict; the known-only view the organizer plays in withholds them, as no public statistic counts them. Elections and the legislative route read ClassOrientation once they are built."
 tracking = "PER-421"
 target = "2 — Interface stage 3"
@@ -952,7 +1072,7 @@ kind = "feature"
 status = "live"
 producer = "rust/crates/babylon-client/src/organizer/closing_report.rs::append_verdict"
 consumer = "rust/crates/babylon-client/src/organizer/presentation.rs::inspector_text"
-effect = "When the campaign runs its final period (260), the closing report opens on THE VERDICT: the end Wayne settled into, today always THE LONG CONTAINMENT (ADR176), with what the four other ends wait on; in the full view it counts the county's persons by orientation corner at the final period (the Director, 2026-12-18). Once the player chooses Keep playing (feature/keep-playing) the report stays on the board without opening by itself, and the verdict stays the verdict at 260 (ADR370)."
+effect = "When the campaign runs its final period (260), the closing report opens on THE VERDICT: the end Wayne settled into, today always THE LONG CONTAINMENT (ADR176), with what the four other ends wait on; in the full view it counts the county's persons by how they lean at the final period (the Director, 2026-12-18). Once the player chooses Keep playing (feature/keep-playing) the report stays on the board without opening by itself, and the verdict stays the verdict at 260 (ADR370)."
 
 [[subsystem]]
 id = "feature/keep-playing"
@@ -979,6 +1099,14 @@ consumer = "rust/crates/babylon-client/src/organizer/event_page.rs::CampaignName
 effect = "One stored name for each actor and workplace of a campaign, by which the event page says who did what to whom (ADR420)."
 
 [[subsystem]]
+id = "feature/employer-acts"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-tick/src/workplace_events.rs::WorkplaceChanges"
+consumer = "rust/crates/babylon-client/src/organizer/event_page.rs::EMPLOYER_BOUGHT_MACHINES"
+effect = "What the county's employers decide about their workplaces, as acts with a name and a target: closing, reopening, ordering machines and choosing machines that need fewer hours (ADR420 R1)."
+
+[[subsystem]]
 id = "feature/class-hypergraph-screen"
 kind = "feature"
 status = "live"
@@ -993,6 +1121,14 @@ status = "live"
 producer = "rust/crates/babylon-persistence/src/money_journal/country_flows.rs::country_money_for_frame"
 consumer = "rust/crates/babylon-client/src/circulation/scene.rs::paint"
 effect = "The 'Money [Y]' button and the Y key open two maps over each other: above, the period's payments between places as rivers as wide as their dollars and each place's cash as a pool, below, its stock and the people at work; a press on a place opens it on the same two maps (ADR524)."
+
+[[subsystem]]
+id = "feature/share-market"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-persistence/src/money_journal/share_prices/read.rs::share_market_for_frame"
+consumer = "rust/crates/babylon-client/src/market/page.rs::write"
+effect = "What the shares of every company cost and what moved each price: a strip under the top bar with the Babylon 100 and the three largest moves, and a page that the $ key, a press on the strip and 'The market [$]' on the organizing home open. A press on a company opens the page at that company, with a walkout told by its place and its hours."
 
 [[subsystem]]
 id = "feature/where-they-stand"
@@ -1044,7 +1180,7 @@ kind = "feature"
 status = "live"
 producer = "rust/crates/babylon-tick/src/labour_access.rs::publish"
 consumer = "rust/crates/babylon-client/src/organizer/abroad.rs::news"
-effect = "The period's news names a region abroad that breaks away, why, and what it sent before, and says how the counties' jobs, what a person paid for needed goods, the people who went without and imperial rent have moved since the first one did (ADR392). The board The world abroad lists all twelve regions and, in each, the hours that go to others and the part of the goods its people needed that they went without; in the full view it also shows how near each movement is to breaking away and counts where the county's households stand."
+effect = "The period's news names a region abroad that breaks away, why, and what it sent before, and says how the counties' jobs, what a person paid for needed goods, the people who went without and imperial rent have moved since the first one did (ADR392). The board The world abroad lists all twelve regions and, in each, the hours that go to others and the part of the goods its people needed that they went without; in the full view it also shows how near each movement is to breaking away and counts where the county's households stand. The head of the empire draws the same page: what each place gives and what some in it are paid past their hours, with the country as its great eye, and the sign over the home map opens it (ADR414)."
 
 [[subsystem]]
 id = "feature/jails-and-prisons"
@@ -1069,6 +1205,30 @@ status = "live"
 producer = "rust/crates/babylon-client/src/organizer/land_cards.rs::common_card"
 consumer = "rust/crates/babylon-tick/src/farmland.rs::common_harvest"
 effect = "The board The land sends the organization's members to tend common land and brings them back (ADR441). Each hour they give puts back the soil that an hour of the state's farm work wears, up to the most it can come back to, and grows food by hand that goes first to the county's households that would go without. A proven movement can win over whoever it feeds. The board says the hours given, the tons put back against those lost, and the food grown."
+
+[[subsystem]]
+id = "feature/spreading-strike"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-practice-contract/src/organizer/strike_workplace.rs::put_call"
+consumer = "rust/crates/babylon-tick/src/material_world/pay_fight.rs::strike_calls"
+effect = "While a strike stands, calling out another workplace takes the same strike there (ADR506). Each employer weighs its own losses, one fund pays everyone out, a raise won at one workplace leaves the strike standing at the others, and calling it off ends it everywhere. Where to strike, the news and the strike's own page name every workplace it stands at."
+
+[[subsystem]]
+id = "feature/members-at-a-strike"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-practice-contract/src/organizer/campaign.rs::send_members"
+consumer = "rust/crates/babylon-practice-contract/src/organizer/organization_period.rs::contact_offers"
+effect = "Members who work where the strike doesn't stand can be sent to give their hours to it (ADR506 R7). They talk with everyone who works there and invite whoever hasn't joined, and sign nobody up at their own workplaces meanwhile. The strike's card sends them and brings them back, and the order ends with the strike there."
+
+[[subsystem]]
+id = "feature/full-time-cadre"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-client/src/organizer/meeting.rs::perform_job"
+consumer = "rust/crates/babylon-tick/src/material_world/pay_fight.rs::off_the_job_orders"
+effect = "The meeting takes a cadre off the job and sends them back (ADR505). Off it they give the organization the job's hours, most of them meeting people where their crew works, and the account that pays strikers pays their household what the job paid. Their card says what that costs. When the account can't cover it they look for work for a period, go back to the job and stay cadre, and the news says so."
 
 [[subsystem]]
 id = "feature/class-webs"
@@ -1168,6 +1328,14 @@ consumer = "rust/crates/babylon-persistence/src/runtime_session/backend.rs::ModR
 effect = "A new national game adds the rules of every .bsl file in the player's mods folder, and the save keeps them."
 
 [[subsystem]]
+id = "feature/local-narration"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-client/src/dispatch/report.rs::refresh"
+consumer = "rust/crates/babylon-client/src/organizer/ui.rs::paint_text"
+effect = "The optional local-narration client feature writes brief headlines and accounts from visible organizer receipts. The organization wiki cites matching Archive grants. Reports remain available without a model."
+
+[[subsystem]]
 id = "feature/decision-model"
 kind = "feature"
 status = "live"
@@ -1178,10 +1346,90 @@ effect = "City PD's visit is a roll on the odds of a pinned decision model, whic
 [[subsystem]]
 id = "feature/opposition-registry"
 kind = "feature"
-status = "not-built"
-effect = "The game's contradictions as first-class, measured oppositions (ADR361)."
-reason = "No Rust code on dev; the contradiction phase slots are empty."
-tracking = "PER-408"
+status = "live"
+producer = "rust/crates/babylon-kernel/src/opposition.rs::Reading"
+consumer = "rust/crates/babylon-practice-contract/src/detention.rs::watch_against_detain"
+effect = "The game's contradictions as measured oppositions (ADR361): City PD detains the first member whose public acts outrun the new ties that watching brings."
+
+[[subsystem]]
+id = "feature/county-payments"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-persistence/src/organizer_runtime/county_debt.rs::payments"
+consumer = "rust/crates/babylon-client/src/organizer/county_debt_ledger.rs::lines"
+effect = "The county ledger and closing report show actual payments, cuts, household relief and City PD hours after funding and workplace limits (ADR362 R8)."
+
+[[subsystem]]
+id = "feature/county-spending"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-persistence/src/organizer_runtime/county_review.rs::spending"
+consumer = "rust/crates/babylon-client/src/organizer/government_words.rs::spending_words"
+effect = "The Government ledger shows seat holders and full observers what each recipient requested, received and lost at the close, beside the next opening's plans (ADR364)."
+
+[[subsystem]]
+id = "feature/municipal-office"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-persistence/src/national_economy/city_pd.rs::CityOfficeGrant"
+consumer = "rust/crates/babylon-material-circuit/src/financial/close.rs::CityOfficeGrant"
+effect = "The county replenishes a separate municipal budget after its office pays the workplace. The force remains on the county debt order (ADR331 G1 and G9, ADR362 R7)."
+
+[[subsystem]]
+id = "feature/office-grant-returns"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-persistence/src/national_economy/grants.rs::capture"
+consumer = "rust/crates/babylon-material-circuit/src/financial/grant_returns.rs::Returns"
+effect = "Unused federal office grants return to the national fund. Places in the same state share unused state grants by population after the ordinary payments (PER-425)."
+
+[[subsystem]]
+id = "feature/place-grants"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-persistence/src/national_economy/opening/financial.rs::PlaceGrant"
+consumer = "rust/crates/babylon-material-circuit/src/financial/close.rs::PlaceGrant"
+effect = "The national fund pays a ranked grant into the place's next budget. Each place pays its own providers and bears any shortfall (ADR331 G9)."
+
+[[subsystem]]
+id = "feature/yearly-budgets"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-material-circuit/src/financial/vote.rs::vote"
+consumer = "rust/crates/babylon-material-circuit/src/transition/state.rs::close_household_finance"
+effect = "Every place in the country votes its offices' budgets at the close of each thirteenth period: what each office's plan costs now, less its fees (ADR331 G8)."
+
+[[subsystem]]
+id = "feature/workplace-walkouts"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-tick/src/strike_reading.rs::apply_strike_reading"
+consumer = "rust/crates/babylon-client/src/organizer/strike_sites.rs::WorkplaceWalkout"
+effect = "Where to strike shows the last walkout at each workplace where the organization can call, with the hours withheld, duration and outcome from the strike tie."
+
+[[subsystem]]
+id = "feature/organization-locals"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-persistence/src/organizer_runtime/locals.rs::OrganizationLocal"
+consumer = "rust/crates/babylon-client/src/organizer/membership.rs::OrganizationLocal"
+effect = "The organization's meeting lists its locals with their members, and god mode's contradictions reading shows each local's part of the fight with the police (ADR423)."
+
+[[subsystem]]
+id = "feature/contradiction-levels"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-persistence/src/organizer_runtime/levels.rs::StrikeLevels"
+consumer = "rust/crates/babylon-client/src/organizer/contradictions.rs::StrikeLevels"
+effect = "God mode's contradictions reading shows where each fight stands and where it is decided, from who buys and which forces came (ADR426)."
+
+[[subsystem]]
+id = "feature/contradictions-reading"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-persistence/src/organizer_runtime/contradictions.rs::ContradictionsPage"
+consumer = "rust/crates/babylon-client/src/organizer/contradictions.rs::ContradictionsPage"
+effect = "God mode's reading of four contradictions, with who leads and the gap, and the sheet of every force and owner: what it could do, what stopped it and what it chose (ADR422)."
 
 [[subsystem]]
 id = "feature/city-pd-paid-first"
@@ -1204,9 +1452,17 @@ target = "2 — Interface stage 3"
 id = "feature/labour-aristocracy-fix"
 kind = "feature"
 status = "live"
-producer = "rust/crates/babylon-tick/src/class_reading.rs::reads_aristocracy"
+producer = "rust/crates/babylon-tick/src/transfer.rs::read"
 consumer = "rust/crates/babylon-client/src/classes/mapping.rs::class_hours"
-effect = "Each workforce cell reads the labour aristocracy by its household's trailing 13 periods of hours back through wages, from a recorded-labor ledger opened once at recipe hours and carried (PER-412); the class screen's Labour aristocracy node, in the known-only view too, counts those persons and the hours they commanded through wages."
+effect = "Each workplace's people are read along their trade's spread of pay, and a person whose hour of pay commands more hours of labour, at the average pay of the countries that still trade with the US, than the household gives for it at work and at home is labour aristocracy (ADR425); the class screen's Labour aristocracy node, in the known-only view too, counts those persons and the hours their pay commands."
+
+[[subsystem]]
+id = "feature/lean-by-count"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-tick/src/leaning.rs::lean"
+consumer = "rust/crates/babylon-tick/src/class_orientation.rs::apply_class_orientation"
+effect = "The part of what going along paid people that is gone over a year is the part of them who are threatened; those the movement had met at work in the last year turn toward it and the rest take the fascist offer, and meeting those with nothing to lose wins them once the movement is proven (ADR425)."
 
 [[subsystem]]
 id = "feature/elections"
@@ -1231,3 +1487,61 @@ status = "not-built"
 effect = "Doctrine tags change what the organization can do."
 reason = "Tags are acquired, but no tag has a source of effect yet."
 tracking = "wiring workstream (no PER issue yet)"
+
+[[subsystem]]
+id = "feature/stocks-by-trade"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-persistence/src/national_economy/policy/game.rs::GameStocksByTrade"
+consumer = "rust/crates/babylon-client/src/wiki/cards/business_cover.rs::stock_cover_lines"
+effect = "Each trade holds the supplies and finished goods its trade holds in fact (ADR460), so a stoppage reaches some customers sooner than others; the workplace's page says how long it and its customers last."
+
+[[subsystem]]
+id = "feature/value-against-price"
+kind = "feature"
+status = "test-only"
+producer = "rust/crates/babylon-persistence/src/production_projection/value_against_price.rs::ProductionValueAgainstPrice"
+effect = "Each country's hours of work, unpaid work at home included, against the hours its money stands for (ADR461). It is in the client's reading of each closed period."
+reason = "The screen that shows it is being designed; until then only the long game prints it."
+tracking = "PER-425"
+target = "0.6.0"
+
+[[subsystem]]
+id = "feature/commutes-between-regions"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-persistence/src/national_economy/grain/commute.rs::apply"
+consumer = "rust/crates/babylon-client/src/wiki/cards/county_commutes.rs::render"
+effect = "A new game opens with people who live in one region and work in another, at the Census Bureau's counts; everyone who looks for work looks in each region their neighbors work in, and a county's page shows who comes in, who goes out and where the pay goes."
+
+[[subsystem]]
+id = "feature/care-program"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-tick/src/material_replay.rs::orders_with_programs"
+consumer = "rust/crates/babylon-tick/src/class_orientation.rs::kept"
+effect = "Members sent to a care program look after people of the county who go without care, one period later, and the movement is proven for a year to those whose whole shortfall it covered (D261230-a-care-program-proves-itself-to-those-it-carries)."
+
+[[subsystem]]
+id = "feature/members-hours"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-practice-contract/src/organizer/members_hours.rs::weighed"
+consumer = "rust/crates/babylon-client/src/holding.rs::counted"
+effect = "A member household gives the hours the organization's meetings set, up to the game's most, and weighs them with its dues; the county's page tells the hours everyone gave from those of members who are with the movement, which alone count for holding it (D261231-a-member-household-gives-up-to-three-hours)."
+
+[[subsystem]]
+id = "feature/joining-through-a-program"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-tick/src/material_world/organization_workplace.rs::care"
+consumer = "rust/crates/babylon-practice-contract/src/organizer/through_a_program.rs::at_home"
+effect = "A care program asks homes where nobody is paid to join where they live, as many as its hours could carry, and workers of the homes it carried at their own workplaces; a home leaves only when it went short and nobody came (D261231-homes-a-care-program-looks-after-can-join)."
+
+[[subsystem]]
+id = "feature/care-on-the-home-screen"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-persistence/src/organizer_runtime/holding.rs::short_of_care"
+consumer = "rust/crates/babylon-client/src/organizer/care_hint.rs::of"
+effect = "The next move says to send the members to care where people went without it and members have hours left or homes that joined would leave, with how many, and a plan that takes the members away from care is told the same (D261231-the-home-screen-says-when-people-go-short-of-care)."

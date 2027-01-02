@@ -9,7 +9,7 @@ use babylon_persistence::ArchiveSubjectKind;
 use super::access;
 use crate::human_numbers;
 use crate::production;
-use crate::ui::dossier_compose::{DossierSegment, DossierTone};
+use crate::ui::dossier_compose::{DossierSegment, DossierTone, Named};
 use crate::wiki::card::{CardKindId, CardOutcome, CardRequest, CardSpec};
 
 /// The one decision question this card answers.
@@ -113,14 +113,17 @@ fn named(
     }
     rows.push(vec![access::segment(heading.to_owned(), DossierTone::Gold)]);
     for row in businesses {
-        rows.push(vec![access::segment(
-            format!(
-                "  {}, {}",
+        rows.push(vec![
+            access::segment("  ".to_owned(), DossierTone::BoneDim),
+            access::name(
                 production::business_name(&row.name),
-                human_numbers::money(amount(row))
+                Named::Workplace(row.site_id),
             ),
-            DossierTone::BoneDim,
-        )]);
+            access::segment(
+                format!(", {}", human_numbers::money(amount(row))),
+                DossierTone::BoneDim,
+            ),
+        ]);
     }
 }
 

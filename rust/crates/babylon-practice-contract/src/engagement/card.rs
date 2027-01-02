@@ -85,7 +85,7 @@ impl EngagementStrength {
 pub enum EngagementSide {
     /// The player's organization.
     Movement,
-    /// The State's agencies.
+    /// The other side of the table: the State's agencies, or the militia that came (ADR481).
     State,
 }
 
@@ -121,6 +121,12 @@ pub enum EngagementCardKind {
     Sanctuary,
     /// A household City PD runs informants from: the eyes that watch the movement for the State.
     Informant,
+    /// A militia crew: the people from one workplace who come for the movement (ADR481).
+    Militia,
+    /// What the militia says it stands for: the program that pays its people.
+    MilitiaOffer,
+    /// Militia members who work beside the movement's own: they know its faces.
+    MilitiaLookout,
 }
 
 impl EngagementCardKind {
@@ -141,7 +147,10 @@ impl EngagementCardKind {
             | Self::Dossier
             | Self::Narrative
             | Self::Qrf
-            | Self::Informant => EngagementSide::State,
+            | Self::Informant
+            | Self::Militia
+            | Self::MilitiaOffer
+            | Self::MilitiaLookout => EngagementSide::State,
         }
     }
 
@@ -149,16 +158,22 @@ impl EngagementCardKind {
     #[must_use]
     pub const fn lane(self) -> EngagementLane {
         match self {
-            Self::Organizer | Self::Cadre | Self::Captured | Self::Patrol | Self::Qrf => {
-                EngagementLane::Street
+            Self::Organizer
+            | Self::Cadre
+            | Self::Captured
+            | Self::Patrol
+            | Self::Qrf
+            | Self::Militia => EngagementLane::Street,
+            Self::Supporter | Self::Readiness | Self::Narrative | Self::MilitiaOffer => {
+                EngagementLane::Word
             }
-            Self::Supporter | Self::Readiness | Self::Narrative => EngagementLane::Word,
             Self::Workplace
             | Self::Investigation
             | Self::Sanctuary
             | Self::Investigator
             | Self::Dossier
-            | Self::Informant => EngagementLane::Eyes,
+            | Self::Informant
+            | Self::MilitiaLookout => EngagementLane::Eyes,
         }
     }
 
@@ -180,6 +195,9 @@ impl EngagementCardKind {
             Self::Qrf => "Reserve",
             Self::Sanctuary => "Sanctuary",
             Self::Informant => "Informant",
+            Self::Militia => "Militia crew",
+            Self::MilitiaOffer => "Their offer",
+            Self::MilitiaLookout => "They know our faces",
         }
     }
 
@@ -199,6 +217,9 @@ impl EngagementCardKind {
             Self::Qrf => 12,
             Self::Sanctuary => 13,
             Self::Informant => 14,
+            Self::Militia => 15,
+            Self::MilitiaOffer => 16,
+            Self::MilitiaLookout => 17,
         }
     }
 }

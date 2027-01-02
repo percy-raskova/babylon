@@ -2,8 +2,11 @@
 
 use super::amount_editor::{self, AmountField};
 use super::navigation::OrganizerFocus;
-use super::{board, workspace, workspace_copy as copy};
+use super::{board, workspace, workspace_copy as copy, OurCounty};
+use crate::class_graph::read;
 use crate::class_graph::read::ClassGraphReading;
+use crate::dispatch::Dispatch;
+use crate::selection::{Selection, Thing};
 use crate::visit_history::position::NavigationFocus;
 use crate::visit_history::position::ReadingRegion;
 use crate::visit_history::NavigationHistory;
@@ -28,7 +31,7 @@ use babylon_persistence::runtime_session::{
 };
 #[cfg(test)]
 use babylon_persistence::ArchiveEvidenceClass;
-use babylon_practice_contract::DetentionAnswer;
+use babylon_practice_contract::{DetentionAnswer, OrganizerMembersGive};
 use bevy::ecs::system::SystemParam;
 use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::input::ButtonState;
@@ -41,7 +44,6 @@ use bevy::prelude::*;
 
 use crate::atlas::CountyAtlas;
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
-use crate::map::SelectedCounty;
 use crate::navigation::Workspace;
 use crate::navigation::{Navigate, Navigation, NavigationSnapshot, Place, Reach};
 use crate::observer::ObserverSession;
@@ -107,6 +109,12 @@ pub(crate) enum OrganizerAction {
     MeetingAnswer(AgendaItemId, MeetingChoice),
     /// Answers one member's detention for the next meeting in the personal draft.
     DetentionAnswer(OrganizationMemberId, DetentionAnswer),
+    /// Name a member to begin a year of work toward cadre, or take the name back.
+    Train(OrganizationMemberId),
+    /// Take a cadre off the job to work for us full time, or send one back to work (ADR505); again takes it back.
+    Job(OrganizationMemberId),
+    /// Ask this many hours of each member household from the next meeting on (R261231).
+    MembersGive(OrganizerMembersGive),
     /// One control of the Contact card table.
     Contact(ContactControl),
 }
@@ -123,8 +131,9 @@ pub(crate) enum OrganizerFeedback {
 #[derive(Event)]
 pub(crate) struct OrganizerActionRequested(pub OrganizerAction);
 
+/// Asks for the workplaces as the organization knows them.
 #[derive(Event)]
-pub(crate) struct OrganizerEvidenceRequested;
+pub(crate) struct KnownWorkplacesRequested;
 
 #[derive(Event)]
 pub(crate) struct OrganizerArchiveRequested {
@@ -323,7 +332,9 @@ fn spawn(mut commands: Commands) {
             Node {
                 position_type: PositionType::Absolute,
                 width: percent(100),
-                height: percent(100),
+                top: px(0),
+                // The bar stays clear: a name on the page picks, and the bar takes the player to what is picked.
+                bottom: px(crate::glance::HIGH),
                 display: Display::None,
                 ..default()
             },
@@ -374,8 +385,8 @@ fn spawn_scene(commands: &mut Commands) {
                 position_type: PositionType::Absolute,
                 left: px(16),
                 right: percent(28),
-                top: px(107),
-                bottom: px(266),
+                top: px(crate::observer_layout::UNDER_THE_BARS),
+                bottom: px(266.0 + crate::glance::RISE),
                 display: Display::None,
                 ..column()
             },
@@ -416,6 +427,7 @@ fn spawn_scene(commands: &mut Commands) {
                 SceneContent,
                 Pickable::IGNORE,
             ));
+            super::empire::spawn_sign(root);
         });
 }
 
@@ -1157,8 +1169,11 @@ pub(super) fn visible(
         return false;
     }
     let open = position.inspector();
-    if matches!(action, OrganizerAction::Open) {
-        return !open.is_reading();
+    match action {
+        OrganizerAction::Open => return !open.is_reading(),
+        // The hours of our members are set on the sheet of everybody's day.
+        OrganizerAction::MembersGive(_) => return view == Some(Workspace::Classes),
+        _ => {}
     }
     let by_its_board = super::county::control_visible(action, client, open)
         .or_else(|| super::meeting::control_visible(action, client, session, open))
@@ -1209,17 +1224,22 @@ pub(super) fn visible(
             && session.viewed_tick == session.durable_tick
             && client.selected_aid_partner(session).is_some();
     }
-    if matches!(action, OrganizerAction::Confirm) {
-        return view == Some(Workspace::Organizer) && open == OrganizerInspector::Review;
-    }
     if let OrganizerAction::Choose(choice) = action {
         return view == Some(Workspace::Organizer) && choice_visible(choice, client, open, session);
     }
-    if matches!(action, OrganizerAction::OpenReferences) {
-        return view == Some(Workspace::Organizer) && open == OrganizerInspector::Notes;
-    }
-    if matches!(action, OrganizerAction::Refresh) {
-        return view == Some(Workspace::Organizer) && open == OrganizerInspector::Direction;
+    // Each of these stands on one page alone.
+    let its_page = match action {
+        OrganizerAction::Confirm => Some(OrganizerInspector::Review),
+        OrganizerAction::OpenReferences => Some(OrganizerInspector::Notes),
+        OrganizerAction::Refresh => Some(OrganizerInspector::Direction),
+        OrganizerAction::PreviousEvidence
+        | OrganizerAction::NextEvidence
+        | OrganizerAction::KeepEvidence
+        | OrganizerAction::RemoveReference => Some(OrganizerInspector::Evidence),
+        _ => None,
+    };
+    if let Some(page) = its_page {
+        return view == Some(Workspace::Organizer) && open == page;
     }
     if matches!(action, OrganizerAction::ArchiveReport) {
         return open == OrganizerInspector::Evidence;
@@ -1229,15 +1249,6 @@ pub(super) fn visible(
         OrganizerAction::ArchiveWorkplace | OrganizerAction::ArchiveSelection
     ) {
         return (view == Some(Workspace::Organizer) || open.is_reading()) && !is_a_board(open);
-    }
-    if matches!(
-        action,
-        OrganizerAction::PreviousEvidence
-            | OrganizerAction::NextEvidence
-            | OrganizerAction::KeepEvidence
-            | OrganizerAction::RemoveReference
-    ) {
-        return view == Some(Workspace::Organizer) && open == OrganizerInspector::Evidence;
     }
     if matches!(action, OrganizerAction::CloseInspector) {
         return open.is_reading();
@@ -1357,8 +1368,12 @@ pub(super) fn enabled(
         OrganizerAction::Inspect(OrganizerInspector::Meeting) => {
             super::meeting::has_entry(client, session)
         }
-        OrganizerAction::MeetingAnswer(..) | OrganizerAction::DetentionAnswer(..) => {
-            super::meeting::control_enabled(action, client, session)
+        OrganizerAction::MeetingAnswer(..)
+        | OrganizerAction::DetentionAnswer(..)
+        | OrganizerAction::Train(_)
+        | OrganizerAction::Job(_) => super::meeting::control_enabled(action, client, session),
+        OrganizerAction::MembersGive(asked) => {
+            super::members_hours::enabled(client, session, asked)
         }
         OrganizerAction::Inspect(reading) => {
             super::reading_entry::has_entry(reading, client, session)
@@ -1502,7 +1517,7 @@ pub(super) struct ActionState<'w> {
     pub(super) session: ResMut<'w, ObserverSession>,
     pub(super) focus: ResMut<'w, InputFocus>,
     pub(super) atlas: Res<'w, CountyAtlas>,
-    pub(super) selected: ResMut<'w, SelectedCounty>,
+    pub(super) selected: ResMut<'w, Selection>,
     pub(super) time: Res<'w, Time>,
     pub(super) navigate: MessageWriter<'w, Navigate>,
     pub(super) position: Navigation<'w>,
@@ -1542,6 +1557,9 @@ fn feedback(action: OrganizerAction) -> Option<OrganizerFeedback> {
         | OrganizerAction::ChooseRosterSlot(_)
         | OrganizerAction::MeetingAnswer(..)
         | OrganizerAction::DetentionAnswer(..)
+        | OrganizerAction::Train(_)
+        | OrganizerAction::Job(_)
+        | OrganizerAction::MembersGive(_)
         | OrganizerAction::Choose(_) => Some(OrganizerFeedback::Select),
         OrganizerAction::Inspect(_)
         | OrganizerAction::InspectSubjectEvidence
@@ -1682,7 +1700,7 @@ fn perform_action(
         client,
         session,
         focus,
-        atlas,
+        atlas: _,
         selected,
         time,
         navigate,
@@ -1692,14 +1710,14 @@ fn perform_action(
     match action {
         OrganizerAction::Follow(_) => unreachable!("dated links were routed above"),
         OrganizerAction::Open => {
-            open_organizer(reach, client, focus, atlas, selected);
+            open_organizer(reach, client, focus, selected);
             if position.world_live() {
                 navigate.write(Navigate::ClosePopover);
             }
         }
         OrganizerAction::SetSceneMode(mode) => client.scene_mode = mode,
         OrganizerAction::SelectSubject(subject) => {
-            select_subject(subject, client, atlas, selected, session, commands);
+            select_subject(subject, client, selected, session, commands);
         }
         OrganizerAction::ShowAidPartners => {
             commands.trigger(crate::observer_map3d::FrameOrganizerCounties(
@@ -1725,8 +1743,14 @@ fn perform_action(
                 choose_approach(client, reach, focus, now, choice);
             });
         }
-        OrganizerAction::MeetingAnswer(..) | OrganizerAction::DetentionAnswer(..) => {
+        OrganizerAction::MeetingAnswer(..)
+        | OrganizerAction::DetentionAnswer(..)
+        | OrganizerAction::Train(_)
+        | OrganizerAction::Job(_) => {
             return super::meeting::perform(action, client, session);
+        }
+        OrganizerAction::MembersGive(asked) => {
+            return super::members_hours::perform(client, session, asked);
         }
         OrganizerAction::Contact(control) => {
             let now = time.elapsed_secs_f64();
@@ -1879,11 +1903,10 @@ fn open_organizer(
     reach: &mut Reach,
     client: &mut OrganizerClient,
     focus: &mut InputFocus,
-    atlas: &CountyAtlas,
-    selected: &mut SelectedCounty,
+    selected: &mut Selection,
 ) {
     reach.show(Place::ORGANIZER);
-    selected.0 = atlas.index_of_fips("26163");
+    selected.stand_in(Some(read::wayne()));
     if let Some(entity) = client.return_focus.take() {
         focus.set(entity, FocusCause::Navigated);
     }
@@ -1892,8 +1915,7 @@ fn open_organizer(
 fn select_subject(
     subject: OrganizerSubject,
     client: &mut OrganizerClient,
-    atlas: &CountyAtlas,
-    selected: &mut SelectedCounty,
+    selected: &mut Selection,
     session: &ObserverSession,
     commands: &mut Commands,
 ) {
@@ -1903,9 +1925,15 @@ fn select_subject(
             .selected_aid_partner(session)
             .and_then(partner_map::county)
     } else {
-        Some("26163".parse().expect("Wayne organizer home GEOID"))
+        Some(read::wayne())
     };
-    selected.0 = county.and_then(|county| atlas.index_of_fips(county.as_str()));
+    selected.stand_in(county);
+    if let OrganizerSubject::Workplace(_) = subject {
+        // The one workplace among our groups is our own.
+        if let Some(home) = OurCounty::of(client, session).and_then(OurCounty::home) {
+            selected.pick(Thing::Site(crate::dossier::hex_bytes(home)), county);
+        }
+    }
     if let Some(county) = county {
         commands.trigger(crate::observer_map3d::FrameOrganizerCounties(vec![county]));
     }
@@ -1985,35 +2013,46 @@ fn change_evidence(
     }
 }
 
-/// The shell state that opening the evidence reader changes.
+/// The shell state that opening the known workplaces changes.
 #[derive(SystemParam)]
-struct EvidenceShell<'w> {
+struct WorkplacesShell<'w> {
     position: Navigation<'w>,
     navigate: MessageWriter<'w, Navigate>,
+    history: Option<ResMut<'w, NavigationHistory>>,
 }
 
-fn open_evidence(
-    _event: On<OrganizerEvidenceRequested>,
+/// Opens the workplaces as the organization knows them: the county's, with what it knows of each
+/// (ADR360). An organization that knows of none gets the production view, which says so.
+fn open_known_workplaces(
+    _event: On<KnownWorkplacesRequested>,
     mut client: ResMut<OrganizerClient>,
     focus: Res<InputFocus>,
     mut session: ResMut<ObserverSession>,
-    mut shell: EvidenceShell,
-    mut navigation: Option<ResMut<NavigationHistory>>,
+    mut shell: WorkplacesShell,
 ) {
-    if session.organizer_enabled && !shell.position.touring() {
+    if shell.position.touring() {
+        return;
+    }
+    if shell.position.world_live() {
+        shell.navigate.write(Navigate::ClosePopover);
+    }
+    let mut reach = Reach::from(&shell.position);
+    if super::organize_sites::has_entry(&client, &session) {
         session.pause_playback();
-        if shell.position.world_live() {
-            shell.navigate.write(Navigate::ClosePopover);
-        }
-        client.return_focus = focus.get();
-        // Only a game has a workspace. From the title, an organizer campaign opens in its own.
-        let mut reach = Reach::from(&shell.position);
-        reach.inspect(OrganizerInspector::Evidence);
-        reach.ask(&mut shell.navigate);
-        client.open_evidence_reports(session.viewed_tick);
-        if let Some(navigation) = navigation.as_deref_mut() {
-            navigation.accepted();
-        }
+        let period = session.viewed_tick;
+        inspect(
+            &mut client,
+            &mut reach,
+            &focus,
+            OrganizerInspector::OrganizeSites,
+            period,
+        );
+    } else {
+        reach.enter(Workspace::Production);
+    }
+    reach.ask(&mut shell.navigate);
+    if let Some(history) = shell.history.as_deref_mut() {
+        history.accepted();
     }
 }
 
@@ -2179,6 +2218,7 @@ fn paint(
     scope: Scope,
     focus: Res<InputFocus>,
     classes: Option<Res<ClassGraphReading>>,
+    dispatch: Option<Res<Dispatch>>,
     mut paint: Paint,
 ) {
     let primary = scope.view.workspace() == Some(Workspace::Organizer)
@@ -2190,8 +2230,15 @@ fn paint(
         || scope.view.is_changed()
         || focus.is_changed()
         || classes.as_ref().is_some_and(Res::is_changed)
+        || dispatch.as_ref().is_some_and(Res::is_changed)
     {
-        paint_text(&scope, &focus, classes.as_deref(), &mut paint);
+        paint_text(
+            &scope,
+            &focus,
+            classes.as_deref(),
+            dispatch.as_deref(),
+            &mut paint,
+        );
     }
     paint_buttons(&scope, &mut paint.buttons);
 }
@@ -2277,9 +2324,9 @@ fn approach_text(
         choice,
         OrganizerChoice::Hold | OrganizerChoice::PauseStanding | OrganizerChoice::ResumeStanding
     );
-    if choice == scope.client.choice() && routine {
+    if choice == scope.client.plan() && routine {
         copy::terms(view, term)
-    } else if choice == scope.client.choice() {
+    } else if choice == scope.client.plan() {
         format!(
             "{}\n\nMore on our plan\n{}",
             copy::terms(view, term),
@@ -2294,17 +2341,25 @@ fn paint_text(
     scope: &Scope,
     focus: &InputFocus,
     classes: Option<&ClassGraphReading>,
+    dispatch: Option<&Dispatch>,
     paint: &mut Paint,
 ) {
     let historical = scope.session.viewed_tick != scope.session.durable_tick;
     let complete = scope.session.phase == SessionPhase::Complete;
-    let (inspector_title, inspector_body) = presentation::inspector_text(
+    let (inspector_title, mut inspector_body) = presentation::inspector_text(
         &scope.client,
         scope.position.inspector(),
         &scope.session,
         (scope.position.perspective(), scope.position.god_mode()),
         classes,
     );
+    if scope.position.inspector() == OrganizerInspector::Receipts {
+        if let Some(brief) =
+            dispatch.and_then(|report| report.for_inspector(&scope.session, &scope.client))
+        {
+            inspector_body.insert_str(0, &brief);
+        }
+    }
     let note_focused = focus
         .get()
         .is_some_and(|entity| paint.notes.contains(entity));
@@ -2343,7 +2398,7 @@ fn paint_text(
                     .is_some_and(|value| value.command.choice == *choice)
                 {
                     "SET".into()
-                } else if scope.client.choice() == *choice {
+                } else if scope.client.plan() == *choice {
                     comparison
                         .as_ref()
                         .and_then(|v| v.all_practices.iter().find(|p| p.choice == *choice))
@@ -2391,13 +2446,14 @@ fn paint_text(
 
 fn button_selected(action: OrganizerAction, client: &OrganizerClient) -> bool {
     match action {
-        OrganizerAction::Choose(choice) => choice == client.choice(),
+        OrganizerAction::Choose(choice) => choice == client.plan(),
         OrganizerAction::SetSceneMode(mode) => mode == client.scene_mode,
         OrganizerAction::SelectSubject(subject) => Some(subject) == client.selected_subject,
         OrganizerAction::ChooseRosterSlot(slot) => super::county::slot_selected(client, slot),
-        OrganizerAction::MeetingAnswer(..) | OrganizerAction::DetentionAnswer(..) => {
-            super::meeting::control_selected(action, client)
-        }
+        OrganizerAction::MeetingAnswer(..)
+        | OrganizerAction::DetentionAnswer(..)
+        | OrganizerAction::Train(_)
+        | OrganizerAction::Job(_) => super::meeting::control_selected(action, client),
         OrganizerAction::Follow(link) => {
             matches!(link.destination, Destination::Subject(subject) if Some(subject) == client.selected_subject)
         }
@@ -2520,9 +2576,9 @@ pub(super) fn install(app: &mut App) {
         Update,
         (
             (
+                super::ending::open_when_decided,
                 super::closing_report::open_when_complete,
                 super::detention::open_when_detained,
-                super::election_notice::open_when_news,
             )
                 .in_set(ObserverSet::Input)
                 .before(actions),
@@ -2562,12 +2618,7 @@ pub(super) fn install(app: &mut App) {
         .add_observer(requested)
         .add_observer(keyboard_button)
         .add_observer(notes_input)
-        .add_observer(open_evidence);
-}
-
-#[cfg(test)]
-pub(crate) fn install_evidence_observer_for_test(app: &mut App) {
-    app.add_message::<Navigate>().add_observer(open_evidence);
+        .add_observer(open_known_workplaces);
 }
 
 #[cfg(test)]

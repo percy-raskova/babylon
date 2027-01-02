@@ -112,12 +112,9 @@ pub(crate) fn compose(page: &FlowPage) -> Vec<Vec<DossierSegment>> {
 /// One returned counterparty row: its label, then the read's exact external
 /// inflow, external outflow, and net.
 fn flow_row(row: &FlowRow) -> Vec<DossierSegment> {
-    let label = access::counterparty_words(row.label.as_deref());
     vec![
-        DossierSegment {
-            text: format!("{label}  "),
-            tone: DossierTone::BoneDim,
-        },
+        access::counterparty_name(row.key.as_deref(), row.label.as_deref()),
+        access::segment("  ".to_owned(), DossierTone::BoneDim),
         DossierSegment {
             text: format!("in {}", money_text(&row.current.inflow_micros)),
             tone: DossierTone::Bone,
@@ -243,6 +240,14 @@ mod tests {
             "Wayne County  in $0.00 | out $2.25 | net -$2.25"
         );
         assert_eq!(row_text(&rows[2]), RANKED_PAGE);
+    }
+
+    #[test]
+    fn workplace_card_names_the_households_and_county_from_the_account() {
+        let mut buyer = row("county:26163|", 1, "1500000", "0", "1500000");
+        buyer.key = Some("household_cash:0102".to_owned());
+        let rows = compose(&page(vec![buyer]));
+        assert_eq!(rows[0][0].text.trim(), "Households, Wayne County, Michigan");
     }
 
     #[test]

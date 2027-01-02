@@ -108,6 +108,9 @@ class Quantities:
     # capital trade does not cross.
     accounts_machine_exports: Fraction = _ZERO
     accounts_machine_imports: Fraction = _ZERO
+    # The trades whose sellers abroad are named (`import_origins`): a shop of theirs buys from every one of them at the
+    # parts `import_sources` holds, so no seller of theirs has one region.
+    named_sellers: frozenset[str] = frozenset()
 
 
 def _imports_of_goods(
@@ -132,12 +135,17 @@ def _imports_of_goods(
     household_scale = Fraction(1000, settings.periods_per_year)
 
     def firm_weight(region: str, j: str) -> Fraction:
-        force = census.firm_assignment.get((product, region, j), 0)
+        origins = settings.import_origins.get(product)
+        if origins is None:
+            force = Fraction(census.firm_assignment.get((product, region, j), 0))
+        else:
+            # Every buyer takes from each region at its part.
+            force = origins.get(region, _ZERO) * census.trades[j].force
         if force == 0:
             return _ZERO
         if is_equipment:  # machines are the buyers' volume
             of = census.trades[j].force
-            return Fraction(force * machines.get(j, 0), of) if of > 0 else _ZERO
+            return Fraction(force * machines.get(j, 0)) / of if of > 0 else _ZERO
         coefficient = a.get(trade, {}).get(j, _ZERO)
         if coefficient == 0 or h.get(j, _ZERO) == 0:
             return _ZERO
@@ -151,8 +159,12 @@ def _imports_of_goods(
             if w > 0:
                 row[j] = w
         if shop_good and economy.shop_trade is not None:
-            served = census.retail_assignment.get((product, region), 0)
-            w = Fraction(served) * household_scale * recut.households.get(trade, _ZERO) / persons
+            origins = settings.import_origins.get(product)
+            if origins is None:
+                served = Fraction(census.retail_assignment.get((product, region), 0), persons)
+            else:
+                served = origins.get(region, _ZERO)
+            w = served * household_scale * recut.households.get(trade, _ZERO)
             if w > 0:
                 row[economy.shop_trade] = w
         if row:
@@ -275,6 +287,20 @@ def quantities(
             raise _fail("machines_netted", economy.product[capital])
         imports[capital] = Fraction(net)
         xs[capital] = _ZERO
+    # A material goes to workplaces whole: their use of it is what its makers and the imports supply, less what
+    # is sent abroad. The accounts' own figures differ from that by the trades' `kappa` alone,
+    # the game's workers over the accounts' jobs. Rounding rule: down on the grid, so no buyer needs more than there is.
+    for i in sorted(economy.material_trades):
+        if recut.households.get(i, _ZERO) != 0:
+            raise _fail("material_sold", economy.product[i])
+        used = sum((a_ij * output[j] for j, a_ij in coefficients.get(i, {}).items()), _ZERO)
+        if used == 0:
+            raise _fail("material_unused", economy.product[i])
+        scale = (output[i] + imports[i] - xs.get(i, _ZERO) * output[i]) / used
+        coefficients[i] = {
+            j: Fraction((a_ij * scale * GRID).__floor__(), GRID)
+            for j, a_ij in coefficients[i].items()
+        }
     final: dict[str, Fraction] = {}
     for i in economy.trades:
         if i not in economy.product:
@@ -282,7 +308,11 @@ def quantities(
         used = sum(
             (coefficients.get(i, {}).get(j, _ZERO) * output[j] for j in economy.trades), _ZERO
         )
-        final[i] = output[i] + imports[i] - used
+        final[i] = (
+            xs.get(i, _ZERO) * output[i]
+            if i in economy.material_trades
+            else output[i] + imports[i] - used
+        )
     machines = {
         j: (0 if j == economy.shop_trade else census.trades[j].machines) for j in economy.trades
     }
@@ -373,6 +403,9 @@ def quantities(
         wages_abroad=wages_abroad,
         accounts_machine_exports=machine_exports,
         accounts_machine_imports=machine_imports,
+        named_sellers=frozenset(
+            t for t in crossing_trades if economy.product[t] in settings.import_origins
+        ),
     )
 
 
@@ -461,13 +494,15 @@ def _trade(
         money += q.imports[i] * p_tilde[i]
     private = _private(economy)
     crossing = [t for t in private if economy.product[t] in settings.crossing]
-    ext = economy.extraction_trade
     exports = dict.fromkeys(private, _ZERO)
     ext_value = _ZERO
-    if ext is not None and ext in crossing:
-        exports[ext] = q.final[ext]
-        ext_value = p[ext] * exports[ext]
-    others = [t for t in crossing if t != ext]
+    # What the mines and a material's makers don't sell to workplaces at home goes abroad, whole.
+    whole = {economy.extraction_trade, *economy.material_trades}
+    for t in crossing:
+        if t in whole:
+            exports[t] = q.final[t]
+            ext_value += p[t] * exports[t]
+    others = [t for t in crossing if t not in whole]
     base = sum((p[t] * q.export_share.get(t, _ZERO) * q.output[t] for t in others), _ZERO)
     numerator = money - ext_value
     if base == 0:
@@ -623,10 +658,19 @@ def _own_price(
             return p * (1 + rho)
         w = Fraction(seller.wage_micros, MICROS)
         charge = rho * p * w / q.wage[shop]
-        if seller.abroad is None:
+        if trade in q.named_sellers:
+            p_r = sum(
+                (
+                    part * _region_price(q, o_p, mu, trade, region)
+                    for region, part in q.import_sources[trade].items()
+                ),
+                _ZERO,
+            )
+        elif seller.abroad is None:
             return p + charge
+        else:
+            p_r = _region_price(q, o_p, mu, trade, seller.abroad)
         cover = home_share.get(trade, _ZERO)
-        p_r = _region_price(q, o_p, mu, trade, seller.abroad)
         return p * (1 - cover) + p_r * cover + charge
     if seller is None:
         return p

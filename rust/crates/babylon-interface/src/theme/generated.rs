@@ -87,11 +87,15 @@ pub enum ColorToken {
     Form,
     /// Ink printed on `form`: the State's blue-black.
     FormInk,
+    /// The engraved lines of the dark plate Φ burns on, where its fire does not reach (ADR413). Nowhere else.
+    Ember,
+    /// What the fire of Φ lights on its plate (ADR413). Nowhere else.
+    Flame,
 }
 
 impl ColorToken {
     /// Every colour token of the design system in file order.
-    pub const ALL: [Self; 37] = [
+    pub const ALL: [Self; 39] = [
         Self::Field,
         Self::Plate,
         Self::PlateRaised,
@@ -129,6 +133,8 @@ impl ColorToken {
         Self::PrintMuted,
         Self::Form,
         Self::FormInk,
+        Self::Ember,
+        Self::Flame,
     ];
 
     /// The token's name in the design system.
@@ -172,6 +178,8 @@ impl ColorToken {
             Self::PrintMuted => "print-muted",
             Self::Form => "form",
             Self::FormInk => "form-ink",
+            Self::Ember => "ember",
+            Self::Flame => "flame",
         }
     }
 
@@ -210,6 +218,8 @@ impl ColorToken {
             Self::PrintMuted => ([92, 79, 64, 255], [92, 79, 64, 255]),
             Self::Form => ([186, 195, 183, 255], [186, 195, 183, 255]),
             Self::FormInk => ([26, 37, 46, 255], [26, 37, 46, 255]),
+            Self::Ember => ([125, 74, 51, 255], [125, 74, 51, 255]),
+            Self::Flame => ([255, 138, 53, 255], [255, 138, 53, 255]),
         };
         match theme {
             ThemeId::Play => play,

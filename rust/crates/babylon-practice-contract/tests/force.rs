@@ -157,6 +157,7 @@ fn city_pd_gives_its_shared_part_unchanged() {
         payroll_site_account_id: [18; 32],
         payroll_positions: 3529,
         payroll_hours_per_position: 160,
+        payroll_site_hours: None,
         payroll_micros: 3529 * 160 * WAGE,
         visits_per_period: 1,
         content_digest: [8; 32],

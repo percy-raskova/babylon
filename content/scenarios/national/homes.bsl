@@ -3,12 +3,14 @@
 ; counts and the close collects, but no rent moves and no tenant is filed on except by these rules.
 
 ; H6. A landlord asks one step less for an empty home after a period in which more of its homes stood empty
-; than people moving leaves empty, and one step more after it turned someone away. One step is a hundredth and
-; the ordinary empty share one home in twenty and one more (both Designed). It never asks less than its floor.
+; than people moving leaves empty, and one step more after a period in which fewer did or it turned someone away.
+; One step is a hundredth. People moving leave one home in twenty empty, give or take one home (both Designed). It
+; never asks less than its floor. The step up for few empty homes is ADR431's: until then a rent could only fall,
+; because nobody is turned away while the county has homes standing empty.
 (rule landlord/asking-rent
   :role mechanic
   :evidence designed
-  :material-basis "A landlord prices from its own empty homes: it lowers what it asks when they stay empty and raises it when it has none left for someone who could pay (the housing research of ADR315)."
+  :material-basis "A landlord prices from its own empty homes: it lowers what it asks when they stay empty and raises it when few of them do (the housing research of ADR315)."
   :fuel 256
   (anchor :after ooda)
   (bindings
@@ -18,11 +20,12 @@
     (binding stood-empty :field landlord/stood-empty)
     (binding turned-away :field landlord/turned-away)
     (binding lower :expr (* asking 0.99c))
-    (binding higher :expr (* asking 1.01r)))
-  (when (or (> turned-away 0) (> (* 20 stood-empty) (+ homes 20))))
+    (binding higher :expr (* asking 1.01r))
+    (binding wanted :expr (or (> turned-away 0) (< (+ (* 20 stood-empty) 20) homes))))
+  (when (or wanted (> (* 20 stood-empty) (+ homes 20))))
   (effects
     (update-node self landlord/asking-rent
-      (set (if (> turned-away 0)
+      (set (if wanted
                higher
                (if (> lower floor-rent) lower floor-rent))))))
 
@@ -84,3 +87,47 @@
   (when (and (> striking 0) (> mortgage-due cash)))
   (effects
     (update-node self landlord/gives-way (set 1))))
+
+; ADR431. A landlord buys homes a lender took when the price asks no more than the rent they could earn has been worth
+; since the opening, and no more of its own homes stand empty than people moving leaves empty. How many it takes is
+; its money's to say: what it holds past what it keeps in hand.
+(rule landlord/buys
+  :role mechanic
+  :evidence designed
+  :material-basis "A landlord buys for the rent. Homes taken by lenders and counties went mostly to buyers who let them: nine purchases in ten at Wayne's sales of 2005 to 2015 were investors' (the housing research of ADR315)."
+  :fuel 256
+  (anchor :after ooda)
+  (bindings
+    (binding price :field landlord/home-price)
+    (binding worth :field landlord/home-worth)
+    (binding for-sale :field landlord/homes-for-sale)
+    (binding homes :field landlord/homes)
+    (binding stood-empty :field landlord/stood-empty))
+  (when (and (> for-sale 0) (<= price worth) (<= (* 20 stood-empty) (+ homes 20))))
+  (effects
+    (update-node self landlord/buys (set 1))))
+
+; H14. The price of a home moves one step a period toward what the rent it could earn has been worth since the
+; opening, and falls a step after a period in which homes a lender took found no buyer. One step is a hundredth (Designed): between 2000 and 2025 the
+; fastest fall of Wayne's prices was 1.2 per cent a period (2008 to 2009) and the fastest rise 0.9 (2021 to 2022), by
+; the federal house price index. Prices bid up on credit wait for banks.
+(rule home-market/price
+  :role mechanic
+  :evidence designed
+  :material-basis "A home is a use-value with a price. The price follows the rent the home could bring, and a glut of homes taken by lenders pulls it down."
+  :fuel 256
+  (anchor :after ooda)
+  (bindings
+    (binding price :field home-market/price)
+    (binding worth :field home-market/worth)
+    (binding stood-unsold :field home-market/stood-unsold)
+    (binding lower :expr (* price 0.99c))
+    (binding higher :expr (* price 1.01r)))
+  (when (or (> stood-unsold 0) (> price worth) (< price worth)))
+  (effects
+    (update-node self home-market/price
+      (set (if (> stood-unsold 0)
+               lower
+               (if (> price worth)
+                   (if (> lower worth) lower worth)
+                   (if (< higher worth) higher worth)))))))

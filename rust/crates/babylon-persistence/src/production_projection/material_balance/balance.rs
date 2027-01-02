@@ -319,6 +319,8 @@ pub(in crate::production_projection) fn add_production(
             }
         }
     }
+    let mut without = babylon_material_circuit::gone_without(&receipt.adjustments)
+        .ok_or(ProductionProjectionError::State)?;
     for row in &receipt.production {
         let process = processes
             .get(&row.process_id)
@@ -337,10 +339,17 @@ pub(in crate::production_projection) fn add_production(
             )?;
         }
         for (&(good, unit), &coefficient) in &process.inputs {
+            let input = multiply(coefficient, row.produced_batches)?
+                .checked_sub(
+                    without
+                        .remove(&(row.process_id, row.site_id, good, unit))
+                        .unwrap_or(0),
+                )
+                .ok_or(ProductionProjectionError::State)?;
+            // What was used of a service is held to its performance (`services::validate`).
             if services.contains(&(good, unit)) {
                 continue;
             }
-            let input = multiply(coefficient, row.produced_batches)?;
             add(
                 &mut ledger
                     .entry((row.site_id, good, unit))
@@ -350,7 +359,7 @@ pub(in crate::production_projection) fn add_production(
             )?;
         }
     }
-    if !plans.is_empty() {
+    if !plans.is_empty() || !without.is_empty() {
         return Err(ProductionProjectionError::State);
     }
     Ok(())

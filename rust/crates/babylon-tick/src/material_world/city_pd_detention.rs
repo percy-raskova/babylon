@@ -1,14 +1,12 @@
 //! City PD's detention act in its period (ADR344 R1 and R2, PER-385).
 //!
 //! The act opens once the State's tree holds the node that sets the
-//! `state-detain-known-organizer` tag. At the end of a period City PD decides
-//! whether to detain, from the force's paid time the tree's turn left: the
-//! best-documented member of its file who is not the organizer and is not
-//! already held. While its file gained a record naming that member in the
-//! last few periods it watches instead, and the record keeps the watch and
-//! each member's yield. A decision resolves in the next period, where the
-//! length is drawn. A detention in force stays on the register until the
-//! member is free.
+//! `state-detain-known-organizer` tag. City PD ranks the people in its file,
+//! excluding the organizer and anyone already held. If it can pay, it detains
+//! the first person whose public acts outnumber the new ties it learned
+//! through them in the last three periods (ADR422 M2). If nobody qualifies,
+//! it watches. The next period draws the length for the person named in the
+//! decision. The register keeps the detention until that person is free.
 //!
 //! Two things feed the file: the leads the organization's monthly meeting
 //! left when it let an act slide, and each public-venue record City PD holds
@@ -84,8 +82,8 @@ fn holds(detention: &Detention, period: u64) -> Result<bool, CityPdRegisterError
         .map_err(|_| CityPdRegisterError::Limit)
 }
 
-/// The detention `kind` decided for `period`, begun: its length drawn from the campaign's
-/// seed under the force's own stream.
+/// The detention `kind` decided for `period`, begun on the member the decision names, who need not
+/// lead the ranking (ADR422): its length drawn from the campaign's seed under the force's own stream.
 fn begin(
     kind: ForceKind,
     pending: &PendingDetention,
@@ -97,7 +95,8 @@ fn begin(
     };
     let target = pending
         .ranking
-        .first()
+        .iter()
+        .find(|row| row.participant_id == intent.target_member_id)
         .ok_or(CityPdRegisterError::Decision)?;
     if intent.resolve_period != period {
         return Err(CityPdRegisterError::Decision);
@@ -168,9 +167,9 @@ pub fn in_force(
     Ok(held)
 }
 
-/// The members a force holds in `period`, read at the close before it: each whose detention in
-/// force still holds in `period`, and each a force decided to detain in `period`. No length is
-/// drawn here: a detention that begins in `period` holds in it, whatever its length.
+/// The members a force holds in `period`, read at the close before it: include those still
+/// detained by order or captured in an engagement, and those due to enter detention in `period`.
+/// A new detention holds for its first period regardless of the length drawn later.
 ///
 /// # Errors
 ///
@@ -181,7 +180,7 @@ pub(crate) fn held_in(
     period: u64,
 ) -> Result<BTreeSet<[u8; 32]>, CityPdRegisterError> {
     let mut held = BTreeSet::new();
-    for row in &record.held {
+    for row in record.held.iter().chain(&record.captured) {
         if holds(&row.detention, period)? {
             held.insert(row.detention.participant_id);
         }
@@ -238,16 +237,13 @@ fn file_records(
     roster: &OrganizationRoster,
     period: u64,
 ) {
+    let mut filed: BTreeSet<_> = records.iter().map(|row| (row.member, row.record)).collect();
     for member in roster.members() {
         for case in cases {
             let named = member.named_by.contains(&case.source_id)
                 || published_receipt(case)
                     .is_some_and(|receipt| member.named_by.contains(&receipt));
-            if named
-                && !records
-                    .iter()
-                    .any(|row| row.member == member.id && row.record == case.source_id)
-            {
+            if named && filed.insert((member.id, case.source_id)) {
                 records.push(DocumentedRecord {
                     member: member.id,
                     record: case.source_id,
@@ -543,7 +539,7 @@ fn free_members(
         subject.members.as_ref(),
         period,
     )
-    .map_err(|_| E::Decision)?
+    .map_err(E::Detention)?
     {
         let mut free = true;
         for held in record.held.iter().chain(&record.captured) {
@@ -678,7 +674,8 @@ pub(crate) fn decide(
 /// # Errors
 ///
 /// Returns [`CityPdRegisterError::Framing`] for a record with no State tree
-/// beside it or a malformed one, [`CityPdRegisterError::Decision`] for a
+/// beside it, [`CityPdRegisterError::Detention`] for an invalid file,
+/// [`CityPdRegisterError::Decision`] for a
 /// decision of another period, actor or config, or one the tree does not
 /// open, and [`CityPdRegisterError::History`] for a lead filed in the future
 /// or a held row that does not hold.
@@ -691,7 +688,7 @@ pub(crate) fn validate(
         return Ok(());
     };
     let tree = register.state_tree.as_ref().ok_or(E::Framing)?;
-    babylon_practice_contract::validate_city_pd_detention_record(record).map_err(|_| E::Framing)?;
+    babylon_practice_contract::validate_city_pd_detention_record(record).map_err(E::Detention)?;
     if record
         .file
         .iter()
@@ -706,8 +703,14 @@ pub(crate) fn validate(
     let filed = |ranking: &[RankedParticipant]| {
         ranking.iter().all(|row| {
             let member = OrganizationMemberId::from_bytes(row.participant_id);
-            record.file.iter().any(|lead| lead.lead.member == member)
-                || record.records.iter().any(|named| named.member == member)
+            record
+                .file
+                .binary_search_by_key(&member, |row| row.lead.member)
+                .is_ok()
+                || record
+                    .records
+                    .binary_search_by_key(&member, |row| row.member)
+                    .is_ok()
         })
     };
     if let Some(watch) = &record.watch {
@@ -838,14 +841,14 @@ mod tests {
         record
     }
 
-    /// Member 3 named by one lead, member 5 by two, and the organizer by three.
+    /// Member 3 acted in public once, member 5 twice, and the organizer is named by three leads.
     fn file() -> CityPdDetentionRecord {
         filed(&[
             lead(1, LiberalActKind::LooseTalk, 1),
             lead(1, LiberalActKind::LooseTalk, 2),
             lead(1, LiberalActKind::ActedWithoutDecision, 3),
-            lead(3, LiberalActKind::LooseTalk, 4),
-            lead(5, LiberalActKind::LooseTalk, 5),
+            lead(3, LiberalActKind::ActedWithoutDecision, 4),
+            lead(5, LiberalActKind::ActedWithoutDecision, 5),
             lead(5, LiberalActKind::ActedWithoutDecision, 6),
         ])
     }
@@ -1072,7 +1075,7 @@ mod tests {
         };
         let pending = chosen_for(&file(), &roster, 2)
             .pending
-            .expect("member 3 yields nothing, so City PD detains");
+            .expect("member 3 acted and led City PD to nobody, so it detains");
         assert_eq!(
             pending
                 .ranking
@@ -1082,10 +1085,16 @@ mod tests {
             [(member(3), false), (member(5), true)],
             "the current member first, though member 5 has more ties"
         );
-        // The file filed every lead in period 1: thirteen periods on, no one is pursued, but the
-        // file keeps everyone it named (the Director's ruling of 2026-12-17).
+        // The file filed every lead in period 1. Once those acts leave the window City PD only
+        // watches; thirteen periods on, no one is pursued, but the file keeps everyone it named (the
+        // Director's ruling of 2026-12-17).
         let last = PUBLIC_ACT_MEMORY_PERIODS;
-        assert!(chosen_for(&file(), &roster, last).pending.is_some());
+        let quiet = chosen_for(&file(), &roster, last);
+        assert_eq!(
+            quiet.pending, None,
+            "nobody has acted in the last three periods"
+        );
+        assert!(quiet.watch.is_some());
         assert_eq!(
             chosen_for(&file(), &roster, last + 1),
             DetentionChoice::default(),
@@ -1095,7 +1104,7 @@ mod tests {
         // A new lead on member 5 brings them back with every tie the file holds on them.
         let mut renamed = file();
         renamed.file.push(DocumentedLead {
-            lead: lead(5, LiberalActKind::LooseTalk, 7),
+            lead: lead(5, LiberalActKind::ActedWithoutDecision, 7),
             organization_id: ORGANIZATION,
             acquired_period: last + 1,
         });
@@ -1210,6 +1219,8 @@ mod tests {
         detentions: Vec<OrganizerDetentionAnswerRow>,
     ) -> OrganizerMeetingReceipt {
         OrganizerMeetingReceipt {
+            members_give: Vec::new(),
+            hours_left_over: 0,
             receipt_id: [1; 32],
             period,
             decision_digest: [2; 32],
@@ -1225,6 +1236,8 @@ mod tests {
             acts: vec![],
             detentions,
             member_contacts: vec![],
+            learners: vec![],
+            full_time: vec![],
         }
     }
 
@@ -1500,65 +1513,109 @@ mod tests {
         assert_eq!(again.records, second.records, "a record is filed once");
     }
 
+    /// ADR361 R1.1: watching member 5 leads City PD to member 7 in period 2, and member 5's third act in the
+    /// window outruns that.
     #[test]
-    fn city_pd_watches_a_member_whose_records_still_come_in_and_detains_once_they_stop() {
-        // Member 5 is the best documented: two leads and one captured record of period 2.
-        let mut record = file();
-        record.records = vec![DocumentedRecord {
-            member: OrganizationMemberId::from_bytes(member(5)),
-            record: [7; 32],
+    fn city_pd_watches_a_member_who_leads_it_to_people_and_detains_once_their_acts_outrun_that() {
+        let named = |tail, record, acquired_period| DocumentedRecord {
+            member: OrganizationMemberId::from_bytes(member(tail)),
+            record: [record; 32],
             organization_id: ORGANIZATION,
-            acquired_period: 2,
-        }];
-        for period in 2..2 + DETENTION_WATCH_PERIODS {
-            let choice = chosen(&record, period);
-            assert_eq!(
-                choice.pending, None,
-                "the record is yield in period {period}, so City PD detains no one"
-            );
-            let watch = choice.watch.expect("City PD keeps the watch on its record");
-            assert_eq!(watch.period, period);
-            assert_eq!(
-                watch
-                    .ranking
-                    .iter()
-                    .map(|row| (row.participant_id, row.documented_ties, row.recent_records))
-                    .collect::<Vec<_>>(),
-                vec![(member(5), 3, 1), (member(3), 1, 0)],
-                "the watch keeps each member's yield for the full view"
-            );
-            let mut watching = record.clone();
-            watching.watch = Some(watch);
-            babylon_practice_contract::validate_city_pd_detention_record(&watching)
-                .expect("the watch is one the record's own file makes");
-        }
-        let dry = 2 + DETENTION_WATCH_PERIODS;
-        let choice = chosen(&record, dry);
+            acquired_period,
+        };
+        let sides = |ranking: &[RankedParticipant]| {
+            ranking
+                .iter()
+                .map(|row| (row.participant_id, row.new_ties, row.new_acts))
+                .collect::<Vec<_>>()
+        };
+        let mut record = CityPdDetentionRecord {
+            records: vec![named(5, 7, 2), named(7, 7, 2)],
+            ..filed(&[])
+        };
+        let choice = chosen(&record, 2);
+        assert_eq!(choice.pending, None, "one new person for one act");
+        let watch = choice.watch.expect("City PD keeps the watch on its record");
+        assert_eq!(watch.period, 2);
+        assert_eq!(
+            sides(&watch.ranking),
+            [(member(5), 1, 1), (member(7), 1, 1)],
+            "the watch keeps each member's two counts for the full view"
+        );
+        record.watch = Some(watch);
+        babylon_practice_contract::validate_city_pd_detention_record(&record)
+            .expect("the watch is one the record's own file makes");
+        // Resolving the next period clears the watch until City PD chooses again.
+        let next = resolve_period(&record, 3, None).expect("City PD's period resolves");
+        assert_eq!(next.watch, None);
+
+        record.watch = None;
+        record.records = vec![named(5, 7, 2), named(5, 8, 3), named(7, 7, 2)];
+        let choice = chosen(&record, 3);
         assert_eq!(choice.watch, None);
-        let pending = choice
-            .pending
-            .expect("no record named the member in the last three periods");
+        let pending = choice.pending.expect("a second act and nobody new");
         let CityPdDecision::Detain(intent) = &pending.decision.decision else {
             panic!("a detention decision");
         };
-        assert_eq!(intent.target_member_id, member(5));
-        assert_eq!(intent.source_period, dry);
-        assert_eq!(pending.ranking[0].recent_records, 0);
+        assert_eq!(
+            (intent.target_member_id, intent.source_period),
+            (member(5), 3)
+        );
+        assert_eq!(
+            sides(&pending.ranking),
+            [(member(5), 1, 2), (member(7), 1, 1)]
+        );
+        // With somebody new beside member 5 in the same act, City PD is back on watch.
+        record.records = vec![
+            named(5, 7, 2),
+            named(5, 8, 3),
+            named(7, 7, 2),
+            named(9, 8, 3),
+        ];
+        assert_eq!(chosen(&record, 3).pending, None);
+        // Once nobody has acted for the whole window, it still watches.
+        assert_eq!(chosen(&record, 3 + DETENTION_WATCH_PERIODS).pending, None);
+    }
 
-        // A new record in the dry period puts City PD back on watch.
-        record.records.push(DocumentedRecord {
-            member: OrganizationMemberId::from_bytes(member(5)),
-            record: [8; 32],
+    /// ADR422: the best documented member still leads City PD to people, so it detains another. The cells hold the
+    /// member the decision names, and the period's record finds them there; a game stopped where they did not.
+    #[test]
+    fn the_detention_that_begins_holds_the_member_city_pd_chose_and_not_the_best_documented() {
+        let named = |tail, record| DocumentedRecord {
+            member: OrganizationMemberId::from_bytes(member(tail)),
+            record: [record; 32],
             organization_id: ORGANIZATION,
-            acquired_period: dry,
-        });
-        let choice = chosen(&record, dry);
-        assert_eq!(choice.pending, None);
-        assert_eq!(choice.watch.expect("a watch").ranking[0].recent_records, 1);
-        // Resolving the next period clears the watch until City PD chooses again.
-        record.watch = chosen(&record, dry).watch;
-        let next = resolve_period(&record, dry + 1, None).expect("City PD's period resolves");
-        assert_eq!(next.watch, None);
+            acquired_period: 2,
+        };
+        let mut record = CityPdDetentionRecord {
+            records: vec![named(5, 7), named(5, 8), named(7, 7), named(9, 7)],
+            ..filed(&[lead(3, LiberalActKind::ActedWithoutDecision, 4)])
+        };
+        for row in &mut record.file {
+            row.acquired_period = 2;
+        }
+        let pending = chosen(&record, 2)
+            .pending
+            .expect("member 3 led it to nobody");
+        assert_eq!(pending.ranking[0].participant_id, member(5));
+        assert_eq!(pending.target(), Some(member(3)));
+        record.pending = Some(pending);
+
+        let forecast = with_seed(|rng| in_force(&record, rng, 3)).expect("the forecast reads");
+        let next = resolve_period(&record, 3, None).expect("City PD's period resolves");
+        for held in [&forecast, &next.held] {
+            assert_eq!(
+                held.iter()
+                    .map(|row| (row.detention.participant_id, row.detention.from_period))
+                    .collect::<Vec<_>>(),
+                [(member(3), 3)]
+            );
+        }
+        assert_eq!(
+            held_in(&record, 3).expect("the decision reads"),
+            BTreeSet::from([member(3)]),
+            "read before the draw, it is the same member"
+        );
     }
 
     /// The tree after the State adopted nodes 2 to 6, one each period, and the turn of period 6
@@ -1595,18 +1652,24 @@ mod tests {
         turn
     }
 
-    /// Four members besides the organizer, best documented first: 5, 3, 7 and 9.
+    /// Four members besides the organizer, best documented first: 5, 3, 7 and 9. Each acted in public in period
+    /// 4 and led City PD to nobody.
     fn four_members() -> CityPdDetentionRecord {
-        filed(&[
+        let acted = |tail, evidence| lead(tail, LiberalActKind::ActedWithoutDecision, evidence);
+        let mut record = filed(&[
             lead(1, LiberalActKind::LooseTalk, 1),
-            lead(3, LiberalActKind::LooseTalk, 2),
-            lead(3, LiberalActKind::ActedWithoutDecision, 3),
-            lead(5, LiberalActKind::LooseTalk, 4),
-            lead(5, LiberalActKind::LooseTalk, 5),
-            lead(5, LiberalActKind::ActedWithoutDecision, 6),
-            lead(7, LiberalActKind::LooseTalk, 7),
-            lead(9, LiberalActKind::LooseTalk, 8),
-        ])
+            acted(3, 2),
+            acted(3, 3),
+            acted(5, 4),
+            acted(5, 5),
+            acted(5, 6),
+            acted(7, 7),
+            acted(9, 8),
+        ]);
+        for row in &mut record.file {
+            row.acquired_period = 4;
+        }
+        record
     }
 
     fn three_force_choice(
@@ -1749,12 +1812,9 @@ mod tests {
         assert_eq!(federal.pending, None);
         let state = choice.forces[0].pending.as_ref().expect("a state decision");
         assert_eq!(state.ranking[0].participant_id, member(3));
-        // The record names member 9 once more, so City PD's candidate is member 9, who yields.
-        assert_eq!(choice.pending, None);
-        let city_pd = choice
-            .watch
-            .as_ref()
-            .expect("City PD watches its own candidate");
+        // The record names member 9 once more, a second act that led City PD to nobody.
+        assert_eq!(choice.watch, None);
+        let city_pd = choice.pending.as_ref().expect("a City PD decision");
         assert_eq!(
             city_pd
                 .ranking
@@ -1764,7 +1824,8 @@ mod tests {
             vec![member(9), member(7)],
             "the leader is safe from every force while the organization stays public"
         );
-        record.watch = choice.watch.clone();
+        assert_eq!(city_pd.target(), Some(member(9)));
+        record.pending = choice.pending.clone();
         record.forces = choice.forces;
         babylon_practice_contract::validate_city_pd_detention_record(&record)
             .expect("the watch and the decisions are ones the file makes");
@@ -1826,6 +1887,15 @@ mod tests {
         with_seed(|rng| {
             assert_eq!(in_force(&after, rng, 3).expect("in force"), Vec::new());
         });
+
+        // The dues calculation reads both sources of custody, but only during the hold.
+        let free = taken.detention.release_period().expect("a release period");
+        assert!(held_in(&after, 2).expect("before capture").is_empty());
+        assert_eq!(
+            held_in(&after, 3).expect("while captured"),
+            BTreeSet::from([supporter.to_bytes()])
+        );
+        assert!(held_in(&after, free).expect("released").is_empty());
 
         // Captured again while held, the member is held once.
         let again = with_seed(|rng| resolve(&after, rng, 3, &[], Some(&organization)))

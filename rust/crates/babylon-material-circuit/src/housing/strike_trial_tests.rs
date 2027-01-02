@@ -1,4 +1,8 @@
-use crate::housing::book::{Book, Group, Landlord, StrikeEnd, Tenancy, Terms};
+use crate::housing::book::{
+    Book, Decided as LandlordDecided, Group, Landlord, StrikeEnd, Tenancy, Terms,
+};
+use crate::housing::owners::Owners;
+use crate::housing::waiting::{AfterTerms, Waiting, SAVE_STEPS};
 use crate::{
     AccountId, CompanyId, FinalDemandPrincipalId, MaterialCircuitError, OrganizationAccountId,
 };
@@ -10,7 +14,7 @@ const DOLLAR: i128 = 1_000_000;
 /// next.
 fn decide(book: &mut Book) {
     for landlord in &mut book.landlords {
-        landlord.gives_way = landlord.striking() > 0 && landlord.mortgage > landlord.cash;
+        landlord.decided.gives_way = landlord.striking() > 0 && landlord.mortgage > landlord.cash;
     }
 }
 
@@ -36,12 +40,21 @@ fn linwood(late: u64, periods: i128, unhoused: u64) -> Book {
             court_periods: 3,
             lender_periods: 3,
             meeting_homes: 12,
+            neighbor_hours: 1,
+            officer_hours: 8,
+            after: AfterTerms::default(),
         },
         groups: vec![Group {
             principal: FinalDemandPrincipalId::from_bytes([1; 32]),
             households: 500,
             owned: 455 - unhoused,
             unhoused,
+            waiting: {
+                let mut waiting = Waiting::default();
+                waiting.since[1] = unhoused;
+                waiting.saving[SAVE_STEPS - 1] = unhoused;
+                waiting
+            },
             out_of_work: (0, 750),
             wages: 2_000_000 * DOLLAR,
             money: 2_000_000 * DOLLAR,
@@ -60,8 +73,10 @@ fn linwood(late: u64, periods: i128, unhoused: u64) -> Book {
             missed: 0,
             receiver: false,
             strike_periods: 0,
-            files: true,
-            gives_way: false,
+            decided: LandlordDecided {
+                files: true,
+                ..LandlordDecided::default()
+            },
             tenants: vec![Tenancy {
                 group: 0,
                 homes: 45,
@@ -77,8 +92,14 @@ fn linwood(late: u64, periods: i128, unhoused: u64) -> Book {
             evicted: 0,
             turned_away: 0,
             stood_empty: 0,
+            bought: 0,
+            closed_bps: 0,
+            open_empty: 3,
             strike_end: StrikeEnd::None,
         }],
+        owners: Owners::default(),
+        door: None,
+        taking_in: 0,
     }
 }
 

@@ -24,7 +24,7 @@ use babylon_persistence::observer_reader::{CountyClassGraph, ObserverVisibility}
 use babylon_persistence::{ArchivePageRef, ArchiveSubjectKind};
 use babylon_practice_contract::{OrganizerStrikeFund, OrganizerStrikePay};
 
-use crate::ui::dossier_compose::DossierSegment;
+use crate::ui::dossier_compose::{DossierSegment, Named};
 
 /// Stable identity of one card kind, spelled once in the card's own file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -171,6 +171,8 @@ pub struct StoppageForecast {
 pub struct StoppageFacts {
     /// The name of the workplace where the call stands.
     pub workplace: String,
+    /// The workplace itself, by its identity.
+    pub at: Named,
     /// The period the call was put.
     pub called_period: u64,
     /// What is asked, in steps of pay.
@@ -246,7 +248,7 @@ mod tests {
     use uuid::Uuid;
 
     /// The business page ships with these cards, in this order (ADR352).
-    const WORKPLACE_CARDS: [&str; 13] = [
+    const WORKPLACE_CARDS: [&str; 15] = [
         "business-identity",
         "business-balance-sheet",
         "business-income",
@@ -255,8 +257,10 @@ mod tests {
         "business-bills",
         "business-sites",
         "business-stock",
+        "business-cover",
         "business-staff",
         "business-hours",
+        "business-money-use",
         "business-money-flows",
         "business-procurement",
         "business-work-change",

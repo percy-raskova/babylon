@@ -14,9 +14,12 @@ use toml::Table;
 use uuid::Uuid;
 
 use super::file::{self, InterfaceSize, ModelDevice, Percent, PlayerSettings};
-use super::page::{self, SettingControl, SettingKey, SettingsNotice, SettingsPageSlot, SECTIONS};
+use super::page::{
+    self, LanePoll, SettingControl, SettingKey, SettingsNotice, SettingsPageSlot, SECTIONS,
+};
 use super::{SettingsPlugin, SettingsStore};
 use crate::decision_surface::DeclaredSurface;
+use crate::game_dice::NextDice;
 use crate::kit_surface::support as kit_support;
 use crate::navigation::support;
 use crate::navigation::{GodMode, Launch, NavigationSnapshot, Perspective, TitleMenu};
@@ -86,7 +89,9 @@ fn page_app(store: SettingsStore, at: NavigationSnapshot) -> App {
         .init_resource::<ObserverAudioSettings>()
         .add_message::<ObserverCommand>()
         .insert_resource(store)
-        .add_plugins(SettingsPlugin);
+        .add_plugins(SettingsPlugin)
+        // Select the fixture's lane independently of the host's launch preferences.
+        .insert_resource(LanePoll::for_launch(true));
     app.world_mut().spawn((Window::default(), PrimaryWindow));
     let root = app
         .world_mut()
@@ -199,6 +204,11 @@ fn the_page_lists_its_sections_and_rows_with_their_values_in_order() {
         "Run the model on",
         "GPU",
         "Not started yet",
+        #[cfg(feature = "local-narration")]
+        "Local narration off. Change downloads in Babylon Setup.",
+        "NEW GAME",
+        "Dice number of the next new game",
+        "Picked for you. Type a number to choose",
         "DEBUG",
         "God mode",
         "On",
@@ -206,7 +216,10 @@ fn the_page_lists_its_sections_and_rows_with_their_values_in_order() {
     ];
     assert_eq!(lines[expected.len() + 1..], rest, "{lines:#?}");
     let sections: Vec<&str> = SECTIONS.iter().map(|(title, _)| *title).collect();
-    assert_eq!(sections, ["Display", "Sound", "Decision model", "Debug"]);
+    assert_eq!(
+        sections,
+        ["Display", "Sound", "Decision model", "New game", "Debug"]
+    );
     assert!(!files.settings.exists(), "opening the page writes nothing");
 }
 
@@ -247,6 +260,42 @@ fn a_click_steps_a_row_and_writes_the_file() {
     for line in ["[decision_model]", "enabled = false", "device = \"cpu\""] {
         assert!(text.lines().any(|found| found == line), "{line}:\n{text}");
     }
+}
+
+#[test]
+fn digits_typed_on_the_dice_row_choose_the_next_games_dice_and_no_file_keeps_them() {
+    let files = Files::new();
+    let mut app = page_app(files.store(), title_settings());
+    let digit = |app: &mut App, code, text: &str| key(app, code, Key::Character(text.into()));
+    digit(&mut app, KeyCode::Digit7, "7");
+    assert_eq!(
+        *app.world().resource::<NextDice>(),
+        NextDice::default(),
+        "digits typed elsewhere choose nothing"
+    );
+    let dice = row(&mut app, SettingKey::NextDice);
+    app.world_mut()
+        .resource_mut::<InputFocus>()
+        .set(dice, FocusCause::Navigated);
+    for (code, text) in [
+        (KeyCode::Digit4, "4"),
+        (KeyCode::Digit8, "8"),
+        (KeyCode::KeyX, "x"),
+        (KeyCode::Digit2, "2"),
+        (KeyCode::Digit9, "9"),
+    ] {
+        digit(&mut app, code, text);
+    }
+    key(&mut app, KeyCode::Backspace, Key::Backspace);
+    assert!(page_lines(&mut app).contains(&"482".to_owned()));
+    click(&mut app, SettingKey::NextDice);
+    assert!(
+        page_lines(&mut app).contains(&"482".to_owned()),
+        "a press on the row changes nothing"
+    );
+    assert!(!files.settings.exists(), "the number is for one game");
+    click(&mut app, SettingKey::RestoreDefaults);
+    assert_eq!(*app.world().resource::<NextDice>(), NextDice::default());
 }
 
 #[test]
@@ -339,6 +388,10 @@ fn the_status_line_reads_the_lane_file_when_the_page_opens() {
     support::put_at(&mut app, title_settings());
     app.update();
     assert!(page_lines(&mut app).contains(&"Off; City PD uses its rotation rule".to_owned()));
+    #[cfg(feature = "local-narration")]
+    assert!(page_lines(&mut app)
+        .iter()
+        .any(|line| line.starts_with("Local narration off.")));
     click(&mut app, SettingKey::DecisionModel);
     assert!(
         page_lines(&mut app).contains(&"GPU unavailable, using CPU: no GPU found".to_owned()),
@@ -358,6 +411,24 @@ fn the_status_line_reads_the_lane_file_when_the_page_opens() {
     support::put_at(&mut app, title_settings());
     app.update();
     assert!(page_lines(&mut app).contains(&"Not started yet".to_owned()));
+}
+
+#[test]
+fn the_status_line_ignores_a_previous_gpu_report_when_models_are_skipped() {
+    let files = Files::new();
+    let mut on = PlayerSettings::default();
+    on.decision_model.enabled = true;
+    file::write(&files.settings, on, &Table::new()).expect("writable settings");
+    files.write_status(r#"{"requested":"gpu","running":"gpu","detail":"","updated_unix":2}"#);
+    let mut app = page_app(files.store(), NavigationSnapshot::title_home());
+    app.insert_resource(LanePoll::for_launch(false));
+    support::put_at(&mut app, title_settings());
+    app.update();
+    let lines = page_lines(&mut app);
+    assert!(lines
+        .iter()
+        .any(|line| line.starts_with("Off for this launch.")));
+    assert!(!lines.iter().any(|line| line.starts_with("On GPU")));
 }
 
 #[test]

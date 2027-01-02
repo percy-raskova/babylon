@@ -3,6 +3,7 @@ use super::rail;
 use super::state::{Action, MoneyView, Observation, Scope};
 use crate::cli;
 use crate::company_investment::{self, Subject};
+use crate::errand::Errand;
 use crate::human_numbers;
 use crate::observer_focus::ObserverFocusTarget;
 use crate::observer_io::ObservationCache;
@@ -15,7 +16,6 @@ use babylon_persistence::company_statements::CompanyBookPeriod;
 use babylon_persistence::money_journal::{FlowGroup, JournalError, SelectedCompanyAccounts};
 use babylon_persistence::observer_reader::{ObserverEconomyError, ObserverEconomyReader};
 use bevy::prelude::*;
-use bevy::tasks::{self, IoTaskPool, Task};
 use bevy::text::LineBreak;
 use std::fmt::Write as _;
 
@@ -97,40 +97,15 @@ pub(super) fn selected(view: &MoneyView) -> Option<CompanyId> {
     cli::identity_bytes(peer).map(CompanyId::from_bytes)
 }
 
-struct Pending {
-    scope: Scope,
-    company: CompanyId,
-    read: Task<Result<SelectedCompanyAccounts, JournalError>>,
-}
-
-impl Pending {
-    fn start(scope: &Scope, company: CompanyId) -> Self {
-        let requested = scope.clone();
-        let read = IoTaskPool::get().spawn(async move {
-            let reader =
-                ObserverEconomyReader::from_observer_env().map_err(JournalError::Observer)?;
-            let hash = requested
-                .tick_hash
-                .as_deref()
-                .ok_or(JournalError::SourceChanged)?;
-            reader.company_accounts_for_frame(
-                requested.context.campaign,
-                requested.context.tick,
-                company,
-                &requested.foundation,
-                hash,
-            )
-        });
-        Self {
-            scope: scope.clone(),
-            company,
-            read,
-        }
-    }
+fn read((scope, company): &(Scope, CompanyId)) -> Result<SelectedCompanyAccounts, JournalError> {
+    let reader = ObserverEconomyReader::from_observer_env().map_err(JournalError::Observer)?;
+    let (foundation, hash) = scope.turn.closed().ok_or(JournalError::SourceChanged)?;
+    let (campaign, tick) = (scope.turn.context.campaign, scope.turn.context.tick);
+    reader.company_accounts_for_frame(campaign, tick, *company, foundation, hash)
 }
 
 #[derive(Resource, Default)]
-pub(super) struct Worker(Option<Pending>);
+pub(super) struct Worker(Errand<(Scope, CompanyId), Result<SelectedCompanyAccounts, JournalError>>);
 
 pub(super) fn update(
     observation: Observation,
@@ -142,8 +117,13 @@ pub(super) fn update(
         if let Some((scope, company)) = view.scope.as_ref().zip(view.company.id) {
             if selected(&view) == Some(company) && observation.active() {
                 // This first-open projection uses the installed cursor even while statements load.
-                let source = cli::identity_bytes(&scope.foundation)
-                    .zip(scope.tick_hash.as_deref().and_then(cli::identity_bytes));
+                let source = cli::identity_bytes(&scope.turn.foundation).zip(
+                    scope
+                        .turn
+                        .tick_hash
+                        .as_deref()
+                        .and_then(cli::identity_bytes),
+                );
                 let result =
                     source
                         .ok_or(JournalError::SourceChanged)
@@ -152,7 +132,7 @@ pub(super) fn update(
                                 cache.as_deref(),
                                 &observation.session,
                                 &observation.frame,
-                                &scope.context,
+                                &scope.turn.context,
                                 foundation,
                                 hash,
                                 Subject::Company(company),
@@ -162,18 +142,16 @@ pub(super) fn update(
             }
         }
     }
-    if let Some(job) = &mut worker.0 {
-        let Some(result) = tasks::block_on(tasks::futures_lite::future::poll_once(&mut job.read))
-        else {
-            return;
-        };
-        if view.scope.as_ref() == Some(&job.scope)
-            && view.company.id == Some(job.company)
-            && selected(&view) == Some(job.company)
+    if let Some(((scope, company), result)) = worker.0.back() {
+        if view.scope.as_ref() == Some(&scope)
+            && view.company.id == Some(company)
+            && selected(&view) == Some(company)
         {
             view.company.result = Some(result);
         }
-        worker.0 = None;
+    }
+    if worker.0.is_out() {
+        return;
     }
     let (Some(scope), Some(company)) = (&view.scope, view.company.id) else {
         return;
@@ -182,7 +160,7 @@ pub(super) fn update(
         && view.company.result.is_none()
         && selected(&view) == Some(company)
     {
-        worker.0 = Some(Pending::start(scope, company));
+        worker.0.send(&(scope.clone(), company), read);
     }
 }
 
@@ -311,7 +289,7 @@ fn investment_panel(
         theme::PAPER,
         ObserverFontRole::Display,
     ));
-    let mut focus = ObserverFocusTarget::reading(Some(scope.context.clone()));
+    let mut focus = ObserverFocusTarget::reading(Some(scope.turn.context.clone()));
     focus.available = true;
     rail.spawn((
         rail::label("", 15.0, theme::PAPER, ObserverFontRole::Body),
@@ -352,7 +330,7 @@ pub(super) fn panel(rail: &mut ChildSpawnerCommands, view: &MoneyView, scope: &S
         ObserverFontRole::Display,
     ));
     rail.spawn(rail::label(
-        format!("Period {}", scope.context.tick),
+        format!("Period {}", scope.turn.context.tick),
         15.0,
         theme::GRAY,
         ObserverFontRole::Body,

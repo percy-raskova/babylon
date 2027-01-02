@@ -25,9 +25,9 @@ mod labor_verification;
 mod model;
 mod payment_storage;
 mod period_records;
-mod place_payments;
 mod publication_watch;
 mod queue;
+mod share_prices;
 mod site_blocks;
 mod site_storage_keys;
 mod statement_integrity;
@@ -47,7 +47,9 @@ pub use flow_model::{
     PeriodWindow,
 };
 pub(crate) use founding::JournalFounding;
-pub(crate) use handover::{ClosedRecords, GameRecords, RecordsCarry};
+#[cfg(test)]
+pub(crate) use handover::RecordsCarry;
+pub(crate) use handover::{ClosedPeriodWorld, GameRecords};
 pub(crate) use labor_facts::LaborFacts;
 pub use labor_flows::{
     CountyLaborCarry, LaborAmount, LaborCarryAmount, LaborDirections, LaborFlowPage, LaborFlowRow,
@@ -59,9 +61,12 @@ pub use model::{
 };
 use period_records::PeriodRecords;
 pub(crate) use period_records::{ClosedWorld, RecordedPeriod};
-pub use place_payments::{PaymentSide, PlacePayment};
 pub use publication_watch::JournalPublicationWatch;
 pub use queue::{JournalQueue, JournalQueueError};
+pub use share_prices::{
+    CompanyOwners, CompanyPlant, CompanyTurn, PlaceShares, ShareIndex, ShareLineKind,
+    ShareMarketReading, ShareMoved, ShareQuote, ShareReason, Walkout,
+};
 pub use statement_read::PublishedSitePeriod;
-pub(crate) use storage::VIEWS;
+pub(crate) use storage::{newest_recorded, VIEWS};
 pub use storage::{prune_money_journal_detail, MoneyJournalWriter};

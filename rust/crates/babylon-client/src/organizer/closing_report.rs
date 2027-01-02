@@ -275,6 +275,15 @@ fn append_call(text: &mut String, view: &OrganizerView, notice: OrganizerStrikeN
                 call.called_period,
                 counted(usize::from(call.asked_steps), "step", "steps")
             );
+            for call in &view.strike_spread {
+                let _ = writeln!(
+                    text,
+                    "It spread to {} in period {} · we asked {} of pay",
+                    super::strike_sites::workplace_name(view, call.workplace),
+                    call.called_period,
+                    counted(usize::from(call.asked_steps), "step", "steps")
+                );
+            }
         }
         None => {
             let _ = writeln!(

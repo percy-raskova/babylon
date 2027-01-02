@@ -1,0 +1,45 @@
+ADR485_the_lumpen_by_nation:
+  status: accepted
+  date: '2026-12-29'
+  title: Those whom the labour market shuts out are counted by nation, and the nations' add up to the class's
+  issue: PER-371
+  evidence_class: Derived (it adds no number of its own)
+  authority:
+    - >-
+      R261224-the-lumpen-is-shut-out-of-steady-work and
+      D261229-disabled-people-count-as-shut-out: who the lumpen are, and how many of
+      the adults outside work and the job search the class reading counts.
+    - >-
+      Director, 2026-12-24 14:12Z, "Build it as designed" (ADR480): a nation shares
+      its people with the household groups and splits none of them.
+  decision: |
+    L1. ONE COUNT. The class reading decides how many people of a household group are
+    lumpen. The nations step decides nobody's class: once the period's classes stand
+    on the graph it deals each group's lumpen over the group's nations
+    (`nation/lumpen`, `nation-body/lumpen`), so that they add up to the class's to the
+    person, in each group and in the county.
+
+    L2. BY WHOM. They are dealt by the people of each nation in the group who neither
+    work nor look for work, children among them. So a nation that employers keep out
+    of work has more of its people there, as well as living where fewer work.
+
+    L3. TWO COUNTS THAT ARE NOT ONE. "Shut out for a year" (ADR482) is of those who
+    still look for work, and the lumpen are of those who don't. Nobody stands in both,
+    and the page names them apart.
+
+    LIMIT. How often a disability keeps people from work is one national share for
+    every nation (D261229), so what the count shows of nation comes from where people
+    live and from who works. The lumpen aren't counted by prison record: the game
+    follows records among those who work or look for work alone.
+  alternatives_rejected:
+    - >-
+      Adding the lumpen to `nation-body/shut-out`. That count says who has looked for
+      a year, and the hiring rule reads its people as looking for work.
+  verification: |
+    `national_nations.rs::the_shut_out_add_up`: in every group and in the county the
+    nations' lumpen come to the class's. `organizer/nations_tests.rs`: the page tells
+    the two counts apart.
+  related:
+    - ADR372_who_is_outside_every_labour_relation
+    - ADR480_waynes_people_have_nations_and_the_fascist_program_takes
+    - ADR482_hiring_counts_nation_and_a_prison_record

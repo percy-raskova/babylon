@@ -47,12 +47,15 @@ const RULES: &Rules = &[
         &[
             "It takes names from the seat's district (MCL 168.544f's minimum, as the contract holds it).",
             "A name is a household of the district our campaign has reached: at doors, in our home district only; at work, one part in each district.",
-            "This page doesn't know which district is home, so a seat shows the fewest and the most names it can hold. The review of a filing counts them exactly.",
+            "Our home district is the one our neighborhood votes in. Its seat says so.",
         ],
     ),
     (
         "How people vote",
-        &["A line carries no votes of its own: a household's vote follows its own books, never a label."],
+        &[
+            "A line carries no votes of its own: a household's vote follows its own books, never a label.",
+            "The county's own staff and the households on its relief vote for the incumbents when no campaign reaches them.",
+        ],
     ),
     (
         "What a campaign opens",
@@ -73,6 +76,15 @@ pub(super) struct Shown {
     work: Vec<Sheet>,
     filing: String,
     seats: Vec<Sheet>,
+}
+
+/// The lines of the box over `heading`.
+#[cfg(test)]
+pub(super) fn rule(heading: &str) -> Option<&'static [&'static str]> {
+    RULES
+        .iter()
+        .find(|(name, _)| *name == heading)
+        .map(|(_, lines)| *lines)
 }
 
 #[cfg(test)]
@@ -105,7 +117,7 @@ struct Race<'a> {
 }
 
 /// A sentence from words that carry no capital and no full stop.
-fn sentence(words: &str) -> String {
+pub(super) fn sentence(words: &str) -> String {
     let mut letters = words.chars();
     letters.next().map_or_else(String::new, |first| {
         format!("{}{}.", first.to_uppercase(), letters.as_str())
@@ -179,7 +191,7 @@ impl Race<'_> {
                 .programme
                 .bills()
                 .into_iter()
-                .map(|bill| (Glyph::Scroll, sentence(&words::bill_words(bill))))
+                .flat_map(pledge)
                 .collect();
             lines.push((
                 Glyph::Flag,
@@ -202,10 +214,7 @@ impl Race<'_> {
                     CardStock::Bill,
                     bills.first().copied().map_or("A programme", title),
                 );
-                sheet.lines = bills
-                    .into_iter()
-                    .map(|bill| (Glyph::Scroll, sentence(&words::bill_words(bill))))
-                    .collect();
+                sheet.lines = bills.into_iter().flat_map(pledge).collect();
                 self.offer(
                     &mut sheet,
                     "Declare on this",
@@ -234,13 +243,16 @@ impl Race<'_> {
     fn doors(&self) -> Sheet {
         let mut sheet = Sheet::named(CardStock::Ticket, "Knock on doors");
         if let Some(campaign) = self.campaign {
-            sheet.lines.push((
-                Glyph::House,
-                format!(
-                    "{} reached at doors in our home district.",
-                    words::counted(campaign.doors, "household", "households")
-                ),
-            ));
+            let reached = campaign::home_households(self.client, self.page).map_or_else(
+                || {
+                    format!(
+                        "{} reached at doors in our home district.",
+                        words::counted(campaign.doors, "household", "households")
+                    )
+                },
+                |district| home_doors(campaign.doors, district),
+            );
+            sheet.lines.push((Glyph::House, reached));
         }
         match campaign::canvass(self.view) {
             Some(choice) => self.offer(&mut sheet, "Canvass the neighborhood", choice),
@@ -260,9 +272,15 @@ impl Race<'_> {
             .as_ref()
             .and_then(|notice| Some(super::prisons::name(Some(notice), notice.work?.prison)));
         let on_land = self.view.common_land.is_some_and(|land| land.ordered);
-        // An order to a prison or to common land stands over the campaign's own.
+        let at_strike = self.view.strike_help.as_ref().and_then(|help| help.sent_to);
+        let care = self.view.care;
+        // An order to a prison, to common land, to a care program or to a strike stands over the campaign's own.
         let go = if on_land {
             Some(OrganizerMemberHours::CommonLand)
+        } else if care.is_some_and(|care| care.ordered) {
+            Some(OrganizerMemberHours::Care)
+        } else if let Some(place) = at_strike {
+            Some(OrganizerMemberHours::Strike(place))
         } else {
             self.campaign.map(|campaign| campaign.members_to)
         };
@@ -279,6 +297,16 @@ impl Race<'_> {
             ),
             Some(OrganizerMemberHours::CommonLand) => (
                 Some("They tend common land."),
+                OrganizerMemberHours::Workplaces,
+                "Send them back to work",
+            ),
+            Some(OrganizerMemberHours::Care) => (
+                Some("They look after people who go without care."),
+                OrganizerMemberHours::Workplaces,
+                "Send them back to work",
+            ),
+            Some(OrganizerMemberHours::Strike(_)) => (
+                Some("They give their hours to the strike at another workplace."),
                 OrganizerMemberHours::Workplaces,
                 "Send them back to work",
             ),
@@ -311,6 +339,11 @@ impl Race<'_> {
         } else {
             let send = OrganizerChoice::SendMembers { to: other };
             self.offer(&mut sheet, label, send);
+            if care.is_some_and(|care| !care.ordered) {
+                let to = OrganizerMemberHours::Care;
+                let send = OrganizerChoice::SendMembers { to };
+                self.offer(&mut sheet, "Send them to look after people", send);
+            }
         }
         sheet
     }
@@ -341,14 +374,17 @@ impl Race<'_> {
         };
         let name = member.party_name();
         let fee = human_numbers::money(MICHIGAN_COUNTY_FILING_FEE_MICROS);
-        if campaign::has_parties(self.page) {
+        let takes = if campaign::has_parties(self.page) {
             format!(
                 "To file for a seat, we name {name}. A party's primary costs {fee}. Without a party, it takes a petition of {} names.",
                 human_numbers::grouped(u128::from(MICHIGAN_QUALIFYING_PETITION_MINIMUM))
             )
         } else {
             format!("To file for a seat, we name {name}. It costs {fee}.")
-        }
+        };
+        self.page.home_seat.map_or(takes.clone(), |home| {
+            format!("Our doors count only in our home district, seat {home}.\n{takes}")
+        })
     }
 
     fn seat(
@@ -359,6 +395,12 @@ impl Race<'_> {
     ) -> Sheet {
         let mut sheet = Sheet::named(CardStock::Index, format!("Seat {number}"));
         sheet.lines.push((Glyph::People, held));
+        if self.page.home_seat == Some(number) {
+            sheet.lines.push((
+                Glyph::House,
+                "Our home district: every door we knock on is here.".into(),
+            ));
+        }
         let Some(campaign) = self.campaign else {
             return sheet;
         };
@@ -417,6 +459,18 @@ impl Race<'_> {
     }
 }
 
+/// What the bill would do, and whose votes it wins where the pledge alone doesn't tell.
+fn pledge(bill: OrganizerBill) -> Vec<(Glyph, String)> {
+    let mut lines = vec![(Glyph::Scroll, sentence(&words::bill_words(bill)))];
+    if matches!(bill, OrganizerBill::CountyRelief(_)) {
+        lines.push((
+            Glyph::People,
+            "It wins the households on county relief that we reach. The county's own staff gain nothing by it, and those we reach stay home.".into(),
+        ));
+    }
+    lines
+}
+
 /// What a programme is about, for the head of its card.
 const fn title(bill: OrganizerBill) -> &'static str {
     match bill {
@@ -425,6 +479,7 @@ const fn title(bill: OrganizerBill) -> &'static str {
         OrganizerBill::OrderWhenShort(CountyDebtOrder::Force) => "City PD paid first",
         OrganizerBill::PrivatePayFloor(_) => "Pay in the county",
         OrganizerBill::CountyRelief(_) => "County relief",
+        OrganizerBill::StreetPolicing(_) => "Police and the street",
     }
 }
 
@@ -436,25 +491,28 @@ const fn road_label(road: Road) -> &'static str {
     }
 }
 
-/// The names a petition holds, at least and at most, against those it needs.
-fn petition((least, most): (u64, u64)) -> String {
+/// The doors knocked against the homes there are: the count reaches no household twice.
+fn home_doors(doors: u64, district: u64) -> String {
+    let homes = human_numbers::grouped(u128::from(district));
+    if doors < district {
+        let doors = human_numbers::grouped(u128::from(doors));
+        format!("{doors} of the {homes} households in our home district reached at doors.")
+    } else {
+        format!(
+            "All {homes} households in our home district reached at doors. More doors win no more votes."
+        )
+    }
+}
+
+/// The names a petition holds against those it needs, and no more than it needs.
+fn petition(names: u64) -> String {
     let needs = MICHIGAN_QUALIFYING_PETITION_MINIMUM;
-    let verdict = if least >= needs {
-        "enough"
-    } else if most < needs {
-        "too few"
-    } else {
-        "enough only if it's our home district"
-    };
     let number = |count| human_numbers::grouped(u128::from(count));
-    let held = if least == most {
-        number(least)
-    } else {
-        format!("{} to {}", number(least), number(most))
-    };
     format!(
-        "{held} of the {} names for a petition, {verdict}.",
-        number(needs)
+        "{} of the {} names for a petition, {}.",
+        number(names.min(needs)),
+        number(needs),
+        if names >= needs { "enough" } else { "too few" }
     )
 }
 

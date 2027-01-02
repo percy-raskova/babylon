@@ -5,10 +5,12 @@ use crate::economic_content::EconomicContentAdmission;
 use crate::michigan_content::MichiganContentPreset;
 use crate::michigan_material::MichiganDeliveryPreset;
 use crate::recorded_labor::{
-    LaborBasis, LaborEdge, LaborId, LaborNode, LaborReceiptFamily, ReceiptRef, RecordedAsset,
-    RecordedAssetIdentity, RecordedLaborPeriod,
+    LaborBasis, LaborDisposition, LaborEdge, LaborId, LaborNode, LaborReceiptFamily, ReceiptRef,
+    RecordedAsset, RecordedAssetIdentity, RecordedLaborPeriod,
 };
 use crate::test_support;
+use babylon_practice_contract::{OrganizerMemberHours, OrganizerPrisonHours, OrganizerStrikeTerms};
+use std::collections::BTreeSet;
 
 #[test]
 fn actual_site_geography_and_unlocated_freight_have_distinct_sql_nodes() {
@@ -102,5 +104,151 @@ fn a_receipt_family_is_stored_under_its_serialized_name() {
             serde_json::to_value(family).expect("a family serializes"),
             family.name()
         );
+    }
+}
+
+/// The words in quotes between `from` and the first `to` after it.
+fn admitted(from: &str, to: &str) -> BTreeSet<&'static str> {
+    let schema = include_str!("../../migrations/current_schema.sql");
+    let at = schema.find(from).expect("the check stands") + from.len();
+    let end = at + schema[at..].find(to).expect("the check ends");
+    schema[at..end].split('\'').skip(1).step_by(2).collect()
+}
+
+/// The names the save gives a node's kind, and whether it stands for a good and for a unit. A new kind of node has no
+/// answer here until it gets one, and then the lists of the save have to name it.
+const fn stored(node: LaborNode) -> (&'static [&'static str], bool, bool) {
+    match node {
+        LaborNode::SiteStock { .. } => (&["site_stock"], true, true),
+        LaborNode::HouseholdStock { .. } => (&["household_stock"], true, true),
+        LaborNode::Freight { .. } => (&["commercial_freight", "aid_freight"], true, true),
+        LaborNode::Equipment { .. } => (&["equipment"], true, true),
+        LaborNode::Installation { .. } => (&["installation"], true, true),
+        LaborNode::CommonLand { .. } => (&["common_land"], true, true),
+        LaborNode::Work { .. } => (&["work"], false, true),
+        LaborNode::HouseholdWork { .. } => (&["household_work"], false, true),
+        LaborNode::Process { .. } => (&["process"], false, false),
+        LaborNode::Maintenance { .. } => (&["maintenance"], false, false),
+        LaborNode::Sink { .. } => (&["sink"], false, false),
+    }
+}
+
+/// The save admits every kind of node, every family of receipts and every end that the labor record can name. The
+/// members' work at care and on common land was in none of its lists: after a period with such work the market and the
+/// full view waited for a record that the save had refused.
+#[test]
+fn the_save_admits_every_name_of_the_labor_record() {
+    let id = LaborId([1; 32]);
+    let (site, household, good, unit) = (id, id, id, id);
+    let nodes = [
+        LaborNode::SiteStock { site, good, unit },
+        LaborNode::HouseholdStock {
+            household,
+            good,
+            unit,
+        },
+        LaborNode::Freight { lot: id },
+        LaborNode::Equipment { cohort: id },
+        LaborNode::Installation { installation: id },
+        LaborNode::CommonLand { good, unit },
+        LaborNode::Work { site, unit },
+        LaborNode::HouseholdWork { household, unit },
+        LaborNode::Process { process: id },
+        LaborNode::Maintenance { process: id },
+        LaborNode::Sink {
+            purpose: LaborDisposition::StoresNothing,
+        },
+    ];
+    let named = |keep: fn(bool, bool) -> bool| -> BTreeSet<&str> {
+        let kept = nodes.iter().map(|node| stored(*node));
+        kept.filter(|(_, good, unit)| keep(*good, *unit))
+            .flat_map(|(names, ..)| names.iter().copied())
+            .collect()
+    };
+    assert_eq!(
+        admitted(
+            "(octet_length(descriptor_sha256)=32),\n    kind text NOT NULL CHECK(kind IN (",
+            "))"
+        ),
+        named(|_, _| true)
+    );
+    assert_eq!(
+        admitted(
+            "BETWEEN -90 AND 90)))),\n    CHECK((kind IN (",
+            "))=(product_key IS NOT NULL)"
+        ),
+        named(|_, unit| unit)
+    );
+    assert_eq!(
+        admitted(
+            "NOT IN ('site_cash','household_cash'))\n           OR ((d.kind IN (",
+            "))<>(d.good_id IS NOT NULL)"
+        ),
+        named(|good, _| good)
+    );
+    assert_eq!(
+        admitted("r.receipt_family IN (", ")"),
+        LaborReceiptFamily::ALL.map(LaborReceiptFamily::name).into()
+    );
+    let all: Vec<_> = LaborDisposition::ALL
+        .iter()
+        .map(|end| serde_json::to_value(end).expect("an end has a name"))
+        .collect();
+    assert_eq!(
+        admitted("purpose text CHECK(purpose IN (", "))"),
+        all.iter()
+            .map(|end| end.as_str().expect("a word"))
+            .collect()
+    );
+}
+
+/// Where the record of labor keeps the hours of members sent `to`: the node they stand in and the receipts they come
+/// by. Hours that make nothing people use are in no such record. A new way to send the members has no answer here until
+/// it gets one.
+const fn recorded(to: OrganizerMemberHours) -> Option<(&'static str, LaborReceiptFamily)> {
+    match to {
+        OrganizerMemberHours::Care | OrganizerMemberHours::CommonLand => {
+            Some(("common_land", LaborReceiptFamily::CommonHarvests))
+        }
+        OrganizerMemberHours::Doors
+        | OrganizerMemberHours::Workplaces
+        | OrganizerMemberHours::Strike(_) => None,
+    }
+}
+
+/// As [`recorded`], for the members who go to a prison.
+const fn recorded_at_a_prison(
+    to: OrganizerPrisonHours,
+) -> Option<(&'static str, LaborReceiptFamily)> {
+    match to {
+        OrganizerPrisonHours::Study | OrganizerPrisonHours::Families => None,
+    }
+}
+
+/// Wherever the members' hours go, the save admits what the record of labor says of them.
+#[test]
+fn the_save_admits_every_kind_of_hours_a_member_gives() {
+    let place = OrganizerStrikeTerms {
+        site_id: [1; 32],
+        unit_id: [2; 32],
+    };
+    let nodes = admitted(
+        "(octet_length(descriptor_sha256)=32),\n    kind text NOT NULL CHECK(kind IN (",
+        "))",
+    );
+    let receipts = admitted("r.receipt_family IN (", ")");
+    let ways = [
+        OrganizerMemberHours::Care,
+        OrganizerMemberHours::CommonLand,
+        OrganizerMemberHours::Doors,
+        OrganizerMemberHours::Workplaces,
+        OrganizerMemberHours::Strike(place),
+    ]
+    .map(recorded)
+    .into_iter()
+    .chain([OrganizerPrisonHours::Study, OrganizerPrisonHours::Families].map(recorded_at_a_prison));
+    for (node, family) in ways.flatten() {
+        assert!(nodes.contains(node), "{node}");
+        assert!(receipts.contains(family.name()), "{family:?}");
     }
 }

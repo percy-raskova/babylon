@@ -1,11 +1,13 @@
 //! Typed decision and dispatch projections over admitted organizer records.
 
+use babylon_persistence::national_economy::government::CountyGovernmentPage;
 use babylon_persistence::runtime_session::{
     CityPdEncounter, OrganizerAidKind, OrganizerAidResolution, OrganizerChoice,
     OrganizerCollectionPreview, OrganizerCollectionResolution, OrganizerFight,
     OrganizerGiftConsent, OrganizerInquiry, OrganizerMaterialAidPreview, OrganizerObservation,
-    OrganizerReceipt, OrganizerRefusal, OrganizerView,
+    OrganizerOutcome, OrganizerReceipt, OrganizerRefusal, OrganizerView,
 };
+use babylon_practice_contract::OrganizerMemberHours;
 
 use crate::observer::{ObserverSession, SessionPhase};
 
@@ -186,6 +188,25 @@ pub(super) enum RoutineEffect {
     Resumes,
 }
 
+/// The ayes a bill of ours has, and the ayes it needs to pass and to beat a veto. The incumbents vote only for a bill that pays owners,
+/// and no bill of a programme does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct BillVotes {
+    pub ours: usize,
+    pub to_pass: u16,
+    pub to_override: u16,
+}
+
+impl BillVotes {
+    fn of(page: &CountyGovernmentPage) -> Self {
+        Self {
+            ours: page.campaign.as_ref().map_or(0, |book| book.seats.len()),
+            to_pass: page.votes_to_pass,
+            to_override: page.votes_to_override,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum PossibleBenefit {
     Report {
@@ -193,6 +214,8 @@ pub(super) enum PossibleBenefit {
     },
     WorkplaceContact,
     NeighborhoodContact,
+    /// The members give their hours where the order sends them.
+    MembersHours(OrganizerMemberHours),
     Collection,
     LocalGift,
     RemoteGift,
@@ -206,6 +229,11 @@ pub(super) enum PossibleBenefit {
     CountyContact,
     /// Homes join the tenants' committee at a landlord (ADR430).
     TenantCommittee,
+    /// Owners who stand to lose their homes join a committee (ADR431).
+    OwnersCommittee,
+    /// The court's officers are outnumbered at some doors (ADR431).
+    DoorsHeld,
+    TakenIn,
     RentStrike,
     RentStrikeEnd,
     Agitation,
@@ -218,6 +246,8 @@ pub(super) enum PossibleBenefit {
     DoctrineNotOpen,
     /// An act of the organization's campaign for the county's body (ADR364).
     Campaign,
+    /// A bill moved from our seats: what it would get and what it needs, where the page is held.
+    Bill(Option<BillVotes>),
     /// The members' contact hours at a prison, inside or with the families (ADR452).
     Prison,
     PauseRoutine,
@@ -233,7 +263,12 @@ pub(super) enum ChoiceAvailability {
     Busy,
     /// An answer to what we just asked is on its way.
     Waiting,
+    /// This act is the order that is set.
     Accepted {
+        resolves_period: u64,
+    },
+    /// An order is set, and it is another act.
+    OtherSet {
         resolves_period: u64,
     },
     Refused(OrganizerRefusal),
@@ -268,6 +303,7 @@ pub(super) struct PracticeChoice<'a> {
 
 #[derive(Debug)]
 pub(super) struct ChoiceComparison<'a> {
+    /// Our plan: the order that is set, or the draft where none is.
     pub draft_choice: OrganizerChoice,
     pub alternatives: [PracticeChoice<'a>; 2],
     pub all_practices: [PracticeChoice<'a>; ALL_PRACTICES.len()],
@@ -283,7 +319,7 @@ pub(super) fn comparison<'a>(
     if view.period != session.viewed_tick {
         return None;
     }
-    let draft_choice = client.choice();
+    let draft_choice = client.plan();
     let alternative = if draft_choice == OrganizerChoice::Hold {
         if practice(client, view, session, OrganizerChoice::Reinforce).availability
             == ChoiceAvailability::Reviewable
@@ -339,7 +375,7 @@ fn known_partner(view: &OrganizerView, actor_id: u64) -> NamedPartner<'_> {
     }
 }
 
-fn aid_kind(choice: OrganizerChoice) -> Option<OrganizerAidKind> {
+pub(super) fn aid_kind(choice: OrganizerChoice) -> Option<OrganizerAidKind> {
     match choice {
         OrganizerChoice::LocalAid => Some(OrganizerAidKind::Local),
         OrganizerChoice::RemoteAid => Some(OrganizerAidKind::Remote),
@@ -359,6 +395,9 @@ fn captured_parties<'a>(
         OrganizerChoice::Inquiry(OrganizerInquiry::Workplace(_))
         | OrganizerChoice::OrganizeAt { .. }
         | OrganizerChoice::MeetTenants { .. }
+        | OrganizerChoice::MeetOwners { .. }
+        | OrganizerChoice::StandAtDoors { .. }
+        | OrganizerChoice::TakeIn
         | OrganizerChoice::CallRentStrike { .. }
         | OrganizerChoice::EndRentStrike { .. }
         | OrganizerChoice::ReviewContact(_)
@@ -416,13 +455,20 @@ fn captured_parties<'a>(
 }
 
 /// What `choice` may bring about, as the card names it.
-fn possible_benefit(view: &OrganizerView, choice: OrganizerChoice) -> PossibleBenefit {
+fn possible_benefit(
+    client: &OrganizerClient,
+    view: &OrganizerView,
+    choice: OrganizerChoice,
+) -> PossibleBenefit {
     match choice {
         OrganizerChoice::Inquiry(OrganizerInquiry::Workplace(_)) => {
             PossibleBenefit::WorkplaceInvestigation
         }
         OrganizerChoice::OrganizeAt { .. } => PossibleBenefit::CountyContact,
         OrganizerChoice::MeetTenants { .. } => PossibleBenefit::TenantCommittee,
+        OrganizerChoice::MeetOwners { .. } => PossibleBenefit::OwnersCommittee,
+        OrganizerChoice::StandAtDoors { .. } => PossibleBenefit::DoorsHeld,
+        OrganizerChoice::TakeIn => PossibleBenefit::TakenIn,
         OrganizerChoice::CallRentStrike { .. } => PossibleBenefit::RentStrike,
         OrganizerChoice::EndRentStrike { .. } => PossibleBenefit::RentStrikeEnd,
         OrganizerChoice::Inquiry(_) => PossibleBenefit::Report {
@@ -450,9 +496,11 @@ fn possible_benefit(view: &OrganizerView, choice: OrganizerChoice) -> PossibleBe
         OrganizerChoice::DeclareDoctrine { .. } => PossibleBenefit::Doctrine,
         OrganizerChoice::DeclareCampaign { .. }
         | OrganizerChoice::FileCandidacy { .. }
-        | OrganizerChoice::Canvass { .. }
-        | OrganizerChoice::SendMembers { .. }
-        | OrganizerChoice::MoveBill { .. } => PossibleBenefit::Campaign,
+        | OrganizerChoice::Canvass { .. } => PossibleBenefit::Campaign,
+        OrganizerChoice::SendMembers { to } => PossibleBenefit::MembersHours(to),
+        OrganizerChoice::MoveBill { .. } => {
+            PossibleBenefit::Bill(client.government.as_ref().map(BillVotes::of))
+        }
         OrganizerChoice::SendToPrison { .. } => PossibleBenefit::Prison,
         OrganizerChoice::LocalAid => PossibleBenefit::LocalGift,
         OrganizerChoice::RemoteAid => PossibleBenefit::RemoteGift,
@@ -474,6 +522,9 @@ fn practice<'a>(
         OrganizerChoice::Reinforce
         | OrganizerChoice::OrganizeAt { .. }
         | OrganizerChoice::MeetTenants { .. }
+        | OrganizerChoice::MeetOwners { .. }
+        | OrganizerChoice::StandAtDoors { .. }
+        | OrganizerChoice::TakeIn
         | OrganizerChoice::CallRentStrike { .. }
         | OrganizerChoice::ResumeStanding
         | OrganizerChoice::ReviewContact(_)
@@ -515,7 +566,7 @@ fn practice<'a>(
         _ if view.standing.authorized => RoutineEffect::ReplacesOnce,
         _ => RoutineEffect::RemainsPaused,
     };
-    let benefit = possible_benefit(view, choice);
+    let benefit = possible_benefit(client, view, choice);
     let (target, partner) = captured_parties(client, view, choice);
     PracticeChoice {
         allocation: client.draft.as_ref().map_or(
@@ -559,8 +610,8 @@ fn practice<'a>(
     }
 }
 
-/// Why the view refuses a call or a withdrawal (PF10): no call where the campaign offers none, one call at a
-/// time, no call at a workplace where none of our members work (ADR349 R1), and no withdrawal without a call
+/// Why the view refuses a call or a withdrawal (PF10): no call where the campaign offers none, no second
+/// call where our strike already stands (ADR506), no call at a workplace where none of our members work (ADR349 R1), and no withdrawal without a call
 /// standing. Where the campaign has agitation terms, a call also needs a unit of the workplace's readiness for
 /// each step it asks, counted as the next fade will leave it (PER-56), wherever it is put (R3). No call goes to
 /// a workplace that a contract we won covers (PF11). `None` for every other practice.
@@ -578,7 +629,9 @@ pub(super) fn strike_refusal(
         _ => return None,
     };
     match choice {
-        OrganizerChoice::CallStrike { .. } if standing => {
+        OrganizerChoice::CallStrike { workplace, .. }
+            if super::strike_sites::call_stands_at(view, workplace) =>
+        {
             Some(OrganizerRefusal::StrikeAlreadyCalled)
         }
         OrganizerChoice::CallStrike {
@@ -595,7 +648,7 @@ pub(super) fn strike_refusal(
             Some(OrganizerRefusal::ReadinessShort)
         }
         OrganizerChoice::CallStrike { workplace, .. }
-            if super::strike_sites::call_under_contract(view, workplace) =>
+            if super::strike_sites::contract_for_call(view, workplace).is_some() =>
         {
             Some(OrganizerRefusal::StrikeUnderContract)
         }
@@ -639,8 +692,11 @@ fn availability(
         return ChoiceAvailability::Complete;
     }
     if let Some(commitment) = &client.commitment {
-        return ChoiceAvailability::Accepted {
-            resolves_period: commitment.resolves_period,
+        let resolves_period = commitment.resolves_period;
+        return if commitment.command.choice == choice {
+            ChoiceAvailability::Accepted { resolves_period }
+        } else {
+            ChoiceAvailability::OtherSet { resolves_period }
         };
     }
     if !client.available(session) {
@@ -679,6 +735,7 @@ fn availability(
         .or_else(|| super::organize_sites::refusal(view, choice))
         .or_else(|| super::tenants::refusal(view, choice))
         .or_else(|| agitation_refusal(view, choice))
+        .or_else(|| super::militia::refusal(view, choice))
         .or_else(|| super::campaign::refusal(client, view, choice))
         .or_else(|| super::prisons::refusal(view, choice))
     {
@@ -759,6 +816,8 @@ pub(super) struct DispatchPractice<'a> {
     pub aid: Option<&'a OrganizerAidResolution>,
     /// How the fight this receipt names ended, and where it was fought.
     pub fight: Option<(&'static str, &'a OrganizerFight)>,
+    /// The households a contact at a workplace of the county invited, where the snapshot says.
+    pub invited: Option<u64>,
     pub destination: DispatchDestination,
 }
 
@@ -826,6 +885,17 @@ pub(super) fn dispatch_for_view<'a>(
     })
 }
 
+/// The households a contact made at a workplace of the county invited, where the snapshot holds that period's meeting.
+fn invited(client: &OrganizerClient, receipt: &OrganizerReceipt) -> Option<u64> {
+    let (OrganizerChoice::OrganizeAt { workplace }, OrganizerOutcome::WorkplaceContactMade) =
+        (receipt.choice, receipt.outcome)
+    else {
+        return None;
+    };
+    let done = super::meeting_news::done(client, receipt.period)?;
+    Some(super::meeting_news::invited_by_contact(done, workplace))
+}
+
 fn collect_practices<'a>(
     client: &'a OrganizerClient,
     view: &'a OrganizerView,
@@ -862,6 +932,7 @@ fn collect_practices<'a>(
                         && fight.period == receipt.period
                 })
                 .map(|fight| (contact::site_name(view, fight.site), fight)),
+            invited: invited(client, receipt),
             destination: DispatchDestination::Inspector(OrganizerInspector::Receipts),
         };
         if receipt.period == period {
@@ -954,8 +1025,8 @@ mod tests {
     use babylon_persistence::runtime_session::OrganizerAidFunding;
     use babylon_persistence::runtime_session::OrganizerAllocation;
     use babylon_persistence::runtime_session::{
-        OrganizerAidOption, OrganizerAidPending, OrganizerAidTransportPreview, OrganizerOutcome,
-        OrganizerPartnerResponse, OrganizerPreview, OrganizerReport,
+        OrganizerAidOption, OrganizerAidPending, OrganizerAidTransportPreview, OrganizerCommitment,
+        OrganizerOutcome, OrganizerPartnerResponse, OrganizerPreview, OrganizerReport,
     };
     use babylon_persistence::runtime_session::{OrganizerStrikeCall, OrganizerStrikeNotice};
 
@@ -1057,6 +1128,37 @@ mod tests {
             client.selected_subject,
             Some(OrganizerSubject::Collective(90))
         );
+    }
+
+    /// A reopened game holds the order that was set and no draft of it, and Advance plays that order.
+    #[test]
+    fn a_saved_order_is_our_plan_when_the_game_reopens_and_no_other_act_is_set() {
+        let (mut client, session) = super::super::tests::ready();
+        let canvass = OrganizerChoice::Canvass { site: 7 };
+        client.commitment = Some(OrganizerCommitment {
+            command: client
+                .make_command(&session, canvass)
+                .expect("the fixture command builds"),
+            resolves_period: 4,
+            commitment_id: [4; 32],
+        });
+        assert_eq!(client.choice(), OrganizerChoice::Hold, "no draft is kept");
+        let cards = comparison(&client, &session).expect("current terms are available");
+        assert_eq!(cards.draft_choice, canvass);
+        let words = |card: &PracticeChoice<'_>| {
+            super::super::workspace_copy::availability(card.availability)
+        };
+        assert_eq!(cards.alternatives[0].choice, canvass);
+        assert_eq!(words(&cards.alternatives[0]), "Set for period 4");
+        assert_eq!(cards.alternatives[1].choice, OrganizerChoice::Hold);
+        for card in cards.alternatives[1..].iter().chain(&cards.all_practices) {
+            assert_eq!(
+                words(card),
+                "Something else is set for period 4",
+                "{:?} is not the order",
+                card.choice
+            );
+        }
     }
 
     #[test]

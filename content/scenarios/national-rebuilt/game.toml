@@ -1,6 +1,118 @@
 [class_hypergraph]
 enabled = true
 
+# THE NUMBERS TUNED FOR PLAY (D261229-numbers-that-set-the-pace-stand-in-one-table). Each is changed here and nowhere
+# else: its `value`, with the reason beside it, and a decision record that `sets` the same value. The check on the
+# decision records (`python3 tools/decisions.py check`) fails where the newest record says another value.
+# The two for abroad have one target: the first region leaves near turn 45 (R261223-first-region-breaks-near-turn-45).
+# The six for the militia are what a street fight costs it (ADR481, ADR507).
+[pace.police_abroad]
+value = 150
+unit = "hours of police work that a government abroad pays for, in every 10,000 hours of tax"
+target = "the first region abroad leaves near turn 45"
+reason = "The higher it is, the later a region leaves. It was 400 until governments abroad lived on their own taxes (ADR471), and 230 while movements opened with 1,000. States and localities in the United States spent 4 percent of their direct general expenditures on police in 2021 (Urban Institute, Criminal Justice Expenditures)."
+record = "D261229-numbers-that-set-the-pace-stand-in-one-table"
+
+[pace.movements_abroad]
+value = 12
+unit = "organized people in every 1,000,000, where a movement opens abroad"
+target = "the first region abroad leaves near turn 45"
+reason = "The game holds no count of organized people abroad. It was 1,000 while a region's people were read at their average. Read person by person (ADR425), more of them give more than they get back, so each movement grows faster from fewer."
+record = "D261229-numbers-that-set-the-pace-stand-in-one-table"
+
+# How long a new site takes (D261230-a-new-site-takes-time). A workplace has room for the machines it opened with and for
+# each it has built a site for since: a worn machine is replaced as fast as before. Machines past the room are bought
+# and stand idle until the site's turns are up. The trades named here also buy one more machine only where it would have
+# had work in enough of the last 13 turns (D261230-a-machine-is-reckoned-over-a-year), at 0 turns too. A trade that no row
+# names does neither: services, shops and offices. A trade split off from one of these gets its place here: metals with
+# the mines, chips in a row of their own, cars with the factories.
+[pace.site_mines]
+trades = ["extraction", "copper", "iron_ore", "steel", "lithium", "cobalt"]
+value = 16
+unit = "turns from the start of a new site to its first output"
+target = "a mine lost abroad is not made good at home within a year"
+reason = "A new copper mine took 2.4 years to build, 31 turns (S&P Global for the National Mining Association, June 2024, 34 mines that opened 2002 to 2023), a new smelter 43 and a new steel mill 31 (land-and-materials/ledger.md). Growing one that stands is taken as half of a mine's. The half is ours: no source gives it."
+record = "D261230-a-new-site-takes-time"
+
+[pace.site_chips]
+trades = ["chips"]
+value = 13
+unit = "turns from the start of a new site to its first output"
+target = "a chip plant lost abroad is not made good at home within a year"
+reason = "A new chip plant took 24 to 33 turns to build (land-and-materials/ledger.md). Growing one that stands is taken as about half of that, a year. The half is ours: no source gives it."
+record = "D261230-a-new-site-takes-time"
+
+[pace.site_factories]
+trades = ["food", "consumer_goods", "manufacturing", "capital_goods", "cars", "energy_utilities"]
+value = 6
+unit = "turns from the start of a new site to its first output"
+target = "jobs hold within 15% until the first region abroad leaves, and a factory can't double at once"
+reason = "Ours, with no source: about half a year to enlarge an ordinary factory or a power plant. The first number to shorten where jobs don't hold."
+record = "D261230-a-new-site-takes-time"
+
+[pace.militia_leaves_one_in]
+value = 4
+unit = "one in how many of the militia's people beaten in a fight leaves for good"
+target = "beating the militia sets it back, and brawling every turn is never the best play"
+reason = "Designed, approved by the Director on 25 December 2026 (Build it that way). A win thins the militia for good and leaves the rest to come back. One in four is the share of the movement's own losses that is final. No source at hand has a militia's membership before and after a defeat."
+record = "D261230-street-brawling-joins-the-wayne-version"
+
+[pace.militia_out_periods]
+value = 1
+unit = "turns that the rest of its beaten people stay off the street"
+target = "beating the militia sets it back, and brawling every turn is never the best play"
+reason = "Designed, approved by the Director on 25 December 2026 (Build it that way). The turn after a win there is nobody of it to find, so a brawl can't be repeated at once. No source."
+record = "D261230-street-brawling-joins-the-wayne-version"
+
+[pace.militia_comes_from_people]
+value = 12
+unit = "people of the militia's on the street before it comes for anybody"
+target = "the first time a militia comes it is a danger to an organizer alone, and one trained cadre holds the street"
+reason = "Picked by the Director on 30 December 2026 (Wait until it has 12). Twelve is one card of the militia's in a fight. An organizer alone holds the street every time against six of them and one time in ten against twelve; one cadre holds it every time up to thirteen. Before it, a militia came with two people and lost all of the seven games played. No source."
+record = "D261230-a-militia-waits-until-it-has-twelve"
+
+[pace.militia_breaks_up_at_losses]
+value = 2
+unit = "lost fights that break a militia up, 0 for never"
+target = "a small militia can be finished, a large one can't, and finishing it costs the easiest proof there is"
+reason = "Designed, approved by the Director on 25 December 2026 (Let it break up). The Silver Shirts' drive in Minneapolis ended in 1938 after the Teamsters' guard turned out twice, by Farrell Dobbs's account. One defeat did not break a group of thousands in London in 1936."
+record = "D261230-street-brawling-joins-the-wayne-version"
+
+[pace.militia_breaks_up_within_periods]
+value = 3
+unit = "turns from the first of those lost fights to the last, at most"
+target = "a small militia can be finished, a large one can't, and finishing it costs the easiest proof there is"
+reason = "Designed, approved by the Director on 25 December 2026 (Let it break up). In Minneapolis it took three months."
+record = "D261230-street-brawling-joins-the-wayne-version"
+
+[pace.militia_breaks_up_under_people]
+value = 12
+unit = "people: it breaks up only with fewer than this many left"
+target = "a small militia can be finished, a large one can't, and finishing it costs the easiest proof there is"
+reason = "Designed, approved by the Director on 25 December 2026 (Let it break up). Twelve is one card of the militia's in a fight. No source."
+record = "D261230-street-brawling-joins-the-wayne-version"
+
+[pace.militia_gone_periods]
+value = 13
+unit = "turns before another militia forms"
+target = "a small militia can be finished, a large one can't, and finishing it costs the easiest proof there is"
+reason = "Designed, approved by the Director on 25 December 2026 (Let it break up). A year. At 6 turns, finishing it would prove as much as only meeting it and leave more turns to organize, so there would be nothing to choose. No source."
+record = "D261230-street-brawling-joins-the-wayne-version"
+
+[pace.care_hours_per_household]
+value = 20
+unit = "hours a turn that a member's household gives to the care program"
+target = "going to a care program every turn proves the movement to a small group, and costs the contacts the members would have made"
+reason = "Designed. Five hours a week. At the hours the paid providers take, one household covers the whole care of 1.4 people for a turn. No source."
+record = "D261230-a-care-program-proves-itself-to-those-it-carries"
+
+[pace.member_hours_most]
+value = 3
+unit = "hours a turn, the most the organization can ask of a member household"
+target = "a crew that has won a raise can give more than one that hasn't, the extra hours weigh on members the way dues do, and a county can be held once the regions abroad leave"
+reason = "Designed, approved by the Director on 31 December 2026 (Up to 3 hours). At one hour 81% of Wayne's homes would have to join before the movement had more hours there than the police; at three, 27%. No source."
+record = "D261231-a-member-household-gives-up-to-three-hours"
+
 # Food stamps (ADR404), the federal aid that goes on when a jobless person's weekly benefit ends. The rule
 # `vitality/food-stamps` (food-stamps.bsl) decides who is owed and how much, and the country's fund pays.
 # `jobless_periods` is the law's limit for an adult able to work and without a child: three months in three years.
@@ -10,6 +122,24 @@ kind = "decided_by_rule"
 rank = 0
 recipients = "named_by_rule"
 jobless_periods = 3
+
+# The settler program (R2 of ADR367, ADR480): what the fascists offer, run by the fund that pays relief. While the
+# order draws less rent from abroad than before a region broke away, the rule `nation/settler-program` (nations.bsl)
+# takes a growing part of the relief owed to oppressed nations and migrants and pays it to the Settler nation. It
+# spends no new money. Whom it takes from and pays is the `[nations]` table's.
+[[programs]]
+key = "settler_program"
+kind = "taken_from_oppressed_nations"
+rank = 0
+recipients = "named_by_rule"
+
+# What the county pays the owners among Wayne's oppressed nations for contracts, out of its police force's pay (ADR484).
+# The rule `nation/set-aside` decides how much, from the `[nations.council]` table.
+[[programs]]
+key = "county_contracts"
+kind = "set_aside_from_the_police"
+rank = 0
+recipients = "named_by_rule"
 
 # Credit between accounts (PER-393, ADR398). A business short of cash buys its materials on a bill, due before
 # its next payroll; a bill still unpaid a period after it was due is written off as its maker's loss.
@@ -58,6 +188,46 @@ bound_periods = 2
 opening_debt_usd = 534040000
 opening_debt_class = "Observed"
 opening_debt_source = "Wayne County, Michigan, Annual Comprehensive Financial Report for the fiscal year ended September 30, 2024, Management's Discussion and Analysis, long-term debt table: governmental activities general obligation bonds (backed by the County) $534,040 thousand; https://www.waynecountymi.gov/files/assets/mainsite/v/1/management-amp-budget/documents/financial-reporting/acfr/fiscal-year-2023-2024-acfr.pdf, read 2026-12-14"
+
+# The share market. At every close each company gets the price all its shares would fetch: the profit it makes a year,
+# averaged over the last year, over what buyers ask of their money a year. The plants that owners in this country hold
+# abroad themselves get a line for each region. It reads the period and moves no money: no other number of the game
+# reads a price yet. The table is Designed as a whole; its loan rate is Observed and carries its source.
+[credit.share_market]
+evidence_class = "Designed"
+# Observed: 4.21 per cent a year. Nothing moves it yet, so it stands still.
+loan_rate_bps = 421
+loan_rate_source = "Federal Reserve, H.15, market yield on US Treasury securities at 10-year constant maturity (FRED series GS10): average of the twelve months of 2024, 4.21 per cent"
+# Designed (Amendment AO): shares open at 19 years of profit, so buyers ask 5.26 per cent a year: the loan rate and,
+# for the rest, 1.05 points for their risk.
+# (1) Gameplay: with it the owners, the next tenth and the forty under them open near the thirds of net worth that the
+# Director ruled (24 December 2026), so the class ladder and the ticker tell one story.
+# (2) Realism: the shares of US companies stood near 24 years of profit in 2024 and near 16 over the long run.
+# (3) Effort: a principled figure needs buyers who weigh one use of their money against another, which comes with
+# bonds and banks.
+opening_years = 19
+# Designed (Amendment AO): buyers count on the whole of the last year's rise to go on, and on the whole of its fall.
+# (1) Gameplay: prices overshoot what profit bears and break by themselves within about two years, so a player
+# sees a boom that ends without anybody ending it.
+# (2) Realism: in surveys since 1963 those who hold shares expect the most after the best years (Greenwood and
+# Shleifer, 2014).
+# (3) Effort: a principled figure needs holders with memories and plans of their own.
+trust_in_rise_bps = 10000
+# Published: nobody pays more than twice what a company's profit bears, or sells for under half of it. Fischer Black
+# called a market efficient when its prices stay within a factor of 2 of value ("Noise", Journal of Finance 41, 1986,
+# p. 533), and prices were later measured to turn back at about that distance (Bouchaud and others, 2017). Without a
+# limit a small company that began to earn again cost eight times what its profit bears.
+most_over_profit_bps = 20000
+# Published: a company that earns nothing costs 35 per cent of its books, what its plants fetch sold off. That is what
+# plant, property and equipment recovers of its cost less wear when a firm is liquidated (Kermani and Ma, "Asset
+# Specificity of Non-Financial Firms", NBER Working Paper 27642, 2020; https://www.nber.org/papers/w27642, read
+# 2026-12-30). A tenth, as designed before, let a company cost several times as much at its first profit.
+least_of_books_bps = 3500
+# Designed: a quarter after the first two periods, so that no price rests on one period alone, and none on the two in
+# which the game finds its level and hotels and restaurants lose money.
+opens_at = 5
+# The Babylon 100: the hundred dearest companies of the close before.
+index_members = 100
 
 # The county's government (ADR364; elections and government design, F.3 step 0): the Wayne County Commission,
 # the one body whose seats the game counts, from the county review's roster of Wayne's households. Absent, the
@@ -142,6 +312,12 @@ lender_periods = 3
 # (2) Realism: a month of one organizer's evenings in a building of 48. (3) Effort: homes that join by what they
 # owe and what they fear come with the tenants' own decision.
 meeting_homes = 12
+# Designed (Amendment AO): a removal has four of the officers' hours, and stops where the people at the door give more;
+# each home of the committee gives two. (1) Gameplay: an organizer alone holds no door, one meeting's committee holds
+# five, and the officers' month of removals is never stopped whole. (2) Realism: a crew of two for two
+# hours, and neighbors for an evening. (3) Effort: officers who come back with police wait for Contact.
+officer_hours = 4
+neighbor_hours = 2
 # Landlords with a name of their own (Designed): each stands for one holding in the streets it is named for.
 landlord = [
     { key = "linwood-avenue", label = "Linwood Avenue Apartments", company = true, mortgaged = true, homes = 48, rent_usd = 780 },
@@ -165,6 +341,368 @@ pool = [
     { key = "owners-without-mortgages", label = "Other owners without mortgages", company = false, mortgaged = false, share_bps = 2090 },
 ]
 
+# The stocks each trade keeps (ADR460; *Capital* II, ch. 6 and 13), in basis points of a 28-day period: of what the
+# trade uses in one (`supplies_bps`) and of what it makes in one (`finished_bps`). Derived, December 2024 or the
+# fourth quarter, from stocks over the goods each trade used in 2024 (the use block of
+# national_trade_accounts_2024, a thirteenth of the year) and over shipments. ADR460 holds the arithmetic.
+# A trade orders up to one period more than it holds when a period closes: what is on its way. One period on hand is
+# the least. Goods that land can be used at once, so it is spare where a delivery takes one period; by sea a delivery
+# takes two, and then it is on the way too, with nothing to spare.
+[stocks_by_trade]
+evidence_class = "Derived"
+# Census M3, February 2025 full report, table 6, materials and supplies: manufacturing 1.36 periods, capital_goods
+# 2.41; food 0.37 and consumer_goods 0.96 take the least. BEA private inventories, "Other industries", 300.1
+# billion: 2.04 for household_services, leisure_hospitality and business_services, which BEA gives as one. The
+# least where the public figure comes to less: energy_utilities 0.71 (M3 petroleum, EIA coal and working gas); or
+# where it can only say "at most": extraction 1.43 (QFR mining, which counts what the mines dug) and
+# construction_housing 1.17 (what BEA's mining, utilities and construction leaves). Government: no public figure.
+supplies_bps = { business_services = 20366, capital_goods = 24079, cars = 10000, chips = 24079, cobalt = 13557, construction_housing = 10000, consumer_goods = 10000, copper = 13557, energy_utilities = 10000, extraction = 10000, food = 10000, household_services = 20366, iron_ore = 10000, leisure_hospitality = 20366, lithium = 10000, manufacturing = 13557, public_provisioning = 10000, steel = 13557 }
+# M3 tables 1 and 6, finished goods over shipments; extraction is QFR mining inventories over net sales.
+finished_bps = { capital_goods = 5764, cars = 4737, chips = 5764, cobalt = 6338, consumer_goods = 4737, copper = 6338, extraction = 6318, food = 5423, iron_ore = 6318, lithium = 6318, manufacturing = 6338, steel = 6338 }
+# What any trade holds of one good, where that good's own stocks are published. Copper: 123 thousand tonnes of refined
+# copper at the end of 2024, with producers, users and exchanges together, against 1,860 thousand used in the year (U.S.
+# Geological Survey, Mineral Commodity Summaries 2026): 0.86 periods, so the least a trade may keep.
+# Chips: 40 days of use, the median of 2019 that the Department of Commerce found among the chips' buyers (January 2022;
+# it had fallen under 5 days by 2021): 1.43 periods.
+# Iron ore: 5,870 thousand tonnes at mines, docks and steel plants at the end of 2024, against 36,800 used in the year (the
+# same Survey): 2.07 periods. Steel: 6.5 million tonnes in service centers against 91.1 used: 0.93, so the least.
+# Cobalt: 956 tonnes with its users at the end of 2024 against 7,830 used in the year (the same Survey): 1.59 periods. No
+# public figure gives the stocks of lithium, so a car plant holds of it what it holds of the rest.
+supplies_of_bps = { chips = 14286, cobalt = 15872, copper = 10000, iron_ore = 20736, steel = 10000 }
+
+# What a missing good stops (D261230-what-a-missing-good-stops). A trade buys several goods, and each row says how much
+# of its work stops for the part of a good it doesn't have: "all", "half" or "none". A workplace with 40 percent of what
+# it needs of a "half" good loses half of the missing 60, so 30 percent of its work. It uses what it has. A pair that no
+# row names stops all, as every pair did before. A row with no `trades` holds for every trade that buys the good.
+# `ours = true`: the word is ours until the survey's own ratings are read. In 2020 IHS Markit had 30 analysts rate every
+# input of 55 industries: can production go on for two months without it? 477 were critical (15 percent), 365 important
+# (11), 2,388 not (74). Pichler, Pangallo, del Rio-Chanona, Lafond and Farmer, "Forecasting the propagation of pandemic
+# shocks with a dynamic input-output model" (Journal of Economic Dynamics and Control 144, 2022). The single ratings are
+# in Zenodo record 7113762 (CC BY 4.0). Once they are here, only the words below change.
+# Nothing here decides who gets a good that is short: public bodies still never bid above the posted price (ADR330).
+[[missing_goods]]
+goods = ["lithium"]
+trades = ["cars"]
+stops = "all"
+ours = false
+source = "Percy's pick of 30 December 2026: car plants stop without lithium."
+
+[[missing_goods]]
+goods = ["copper", "chips"]
+trades = ["capital_goods", "cars"]
+stops = "all"
+ours = false
+source = "After the 2011 earthquake in Japan, US plants of Japanese firms lost output about one for one with the parts they lost (Boehm, Flaaen and Pandalai-Nayar, Census working paper 15-28)."
+
+[[missing_goods]]
+goods = ["steel"]
+trades = ["capital_goods", "cars"]
+stops = "all"
+ours = false
+source = "The same paper on parts from Japan."
+
+[[missing_goods]]
+goods = ["cobalt"]
+trades = ["capital_goods"]
+stops = "all"
+ours = false
+source = "The same paper on parts from Japan."
+
+[[missing_goods]]
+goods = ["iron_ore"]
+trades = ["steel"]
+stops = "all"
+ours = false
+source = "The survey's own example: a steel mill can't work without iron and energy."
+
+[[missing_goods]]
+goods = ["utility"]
+stops = "all"
+ours = false
+source = "The survey: power and gas were critical for 60 percent of the industries, the most of all."
+
+[[missing_goods]]
+goods = ["resources"]
+trades = ["energy_utilities"]
+stops = "all"
+ours = true
+source = "A power station burns it. The survey's example names energy for the mill, not fuel for the station."
+
+[[missing_goods]]
+goods = ["consumer_goods"]
+trades = ["household_services", "public_provisioning"]
+stops = "half"
+ours = true
+source = "Clothes, furniture, medical and office supplies: care needs the medical supplies, and an office doesn't need the furniture this month."
+
+[[missing_goods]]
+goods = ["consumer_goods"]
+trades = ["business_services", "leisure_hospitality", "construction_housing"]
+stops = "none"
+ours = true
+source = "The same goods in offices, cafes and building: the work goes on for two months without a new desk or uniform."
+
+[[missing_goods]]
+goods = ["leisure", "housing", "business_services"]
+stops = "none"
+ours = true
+source = "Restaurants, rented rooms and consultants: the survey's own example of what a steel mill can work without. We hold it for every trade."
+
+# Unpaid work at home (ADR461): what time-use surveys find an adult does, in minutes a day over women and men alike,
+# those who did none included. It counts housework, cooking, shopping and the care of people in the household. Help
+# given to other households is left out where the survey allows. Derived: the surveys are not of one year, and four
+# regions have no survey that covers them, so they take the average the ILO weighted by population
+# ("The Unpaid Care Work and the Labour Market", 2019, 75 countries; it adds help to other households, a few minutes).
+# `adults_bps` is the share of people aged 15 and over: World Bank figures for 2025 as Destatis publishes them, and
+# for Africa south of the Sahara the Population Reference Bureau's for 2024. A region of many countries takes the
+# average of the ones named, by their people. The hours are for each person the game counts as an adult; the day of
+# an adult grows by the same hours, so what a household has left to give an organization does not change.
+[unpaid_work]
+evidence_class = "Derived"
+
+[[unpaid_work.survey]]
+place = "united_states"
+minutes_per_day = 191
+ages = "15 and over"
+years = "2024"
+source = "Bureau of Labor Statistics, American Time Use Survey, table A-1: household activities 2.01 hours, care in the household 0.51, shopping 0.67. One figure for rich and poor: BLS publishes none by wealth"
+
+[[unpaid_work.survey]]
+place = "canada"
+minutes_per_day = 202
+adults_bps = 8500
+ages = "15 and over"
+years = "2022 to 2023"
+source = "Statistics Canada, Time Use Survey, as the World Bank gives it for SDG 5.4.1: women 16.46% of the day, men 11.63%"
+
+[[unpaid_work.survey]]
+place = "mexico"
+minutes_per_day = 237
+adults_bps = 7590
+ages = "12 and over"
+years = "2024"
+source = "INEGI, ENUT 2024: 20.5 hours a week of housework by 97.3% and 11.4 of care by 67.8%. Asked as set questions, not a diary, which counts high"
+
+[[unpaid_work.survey]]
+place = "china"
+minutes_per_day = 155
+adults_bps = 8460
+ages = "15 and over"
+years = "2018"
+source = "National Bureau of Statistics, time use survey of 2018: 162 minutes less volunteering and visits to a doctor. The survey of 2024 finds 122, from age 6"
+
+[[unpaid_work.survey]]
+place = "russia"
+minutes_per_day = 216
+adults_bps = 8300
+ages = "not stated"
+years = "about 1998 to 2016"
+source = "No figure read for Russia itself. The ILO's average for Eastern Europe: women 285, men 147"
+
+[[unpaid_work.survey]]
+place = "india"
+minutes_per_day = 192
+adults_bps = 7580
+ages = "15 to 59"
+years = "2024"
+source = "Ministry of Statistics, Time Use Survey 2024: housework 155, care 37"
+
+[[unpaid_work.survey]]
+place = "japan"
+minutes_per_day = 130
+adults_bps = 8880
+ages = "10 and over"
+years = "2021"
+source = "Statistics Bureau, Survey on Time Use and Leisure Activities: housework and related work, 2 hours 10"
+
+[[unpaid_work.survey]]
+place = "european_union"
+minutes_per_day = 200
+adults_bps = 8300
+ages = "not stated"
+years = "about 1998 to 2016"
+source = "The ILO's average for Northern, Southern and Western Europe: women 261, men 138. The share of adults is the United Kingdom's"
+
+[[unpaid_work.survey]]
+place = "remaining_europe"
+minutes_per_day = 200
+adults_bps = 8300
+ages = "not stated"
+years = "about 1998 to 2016"
+source = "The ILO's average for Northern, Southern and Western Europe: women 261, men 138. The share of adults is the United Kingdom's"
+
+[[unpaid_work.survey]]
+place = "latin_america_caribbean"
+minutes_per_day = 147
+adults_bps = 8030
+ages = "mostly 15 and over"
+years = "2010 to 2022"
+source = "SDG 5.4.1 as the World Bank gives it, by people, for Argentina, Brazil, Colombia, Costa Rica, Cuba, the Dominican Republic, Ecuador and El Salvador, 7 in 10 of the region. The ILO's average is 250 and by its own word counts high. Adults: Brazil, Colombia, Argentina"
+
+[[unpaid_work.survey]]
+place = "west_asia_north_africa"
+minutes_per_day = 195
+adults_bps = 7300
+ages = "not stated"
+years = "about 1998 to 2016"
+source = "The ILO's average for the Arab countries: women 326, men 64. Adults: Egypt, Iran, Turkey, Algeria, Iraq, Saudi Arabia"
+
+[[unpaid_work.survey]]
+place = "sub_saharan_africa"
+minutes_per_day = 168
+adults_bps = 5900
+ages = "not stated"
+years = "about 1998 to 2016"
+source = "The ILO's average for the region: women 249, men 87. Fetching water and wood is not in it, so it counts low"
+
+[[unpaid_work.survey]]
+place = "remaining_asia_pacific"
+minutes_per_day = 156
+adults_bps = 7260
+ages = "not stated"
+years = "about 1998 to 2016"
+source = "The ILO's averages for Southern Asia (164), South-Eastern Asia and the Pacific (143), Eastern Asia (163) and Central and Western Asia (202), by people. Adults: Indonesia, Pakistan, Bangladesh, the Philippines, Viet Nam, South Korea"
+
+# How much of each trade's hours makes value, in ten-thousandths (ADR420 R10, ADR461). Making and moving things makes
+# value, care and teaching too, and a shop keeps its hours in the goods it carries (ADR322 H2, the Director's pick of
+# 23 November 2026); lending, renting out and guarding take a share of what others make. The two trades that mix them
+# are split by US jobs by industry (QCEW 2024 and OEWS May 2023, sorted by hand), and every country has the same split.
+# Public provision sells nothing and has no row.
+[value_accounts]
+evidence_class = "Designed"
+making_bps = { business_services = 7586, capital_goods = 10000, cars = 10000, chips = 10000, cobalt = 10000, construction_housing = 8183, consumer_goods = 10000, copper = 10000, distribution_transport = 10000, energy_utilities = 10000, extraction = 10000, food = 10000, household_services = 10000, iron_ore = 10000, leisure_hospitality = 10000, lithium = 10000, manufacturing = 10000, steel = 10000 }
+
+# How each trade's people are paid beside one another (ADR425): the hourly pay of forty equal parts of them, lowest
+# first, in cents. The money flows pay everyone at a workplace its average. The class rules read its people along this
+# spread, so that an average above the line hides nobody below it; only the shape counts, since the workplace's own
+# wages set the level. Every country has the same shapes. Made of what the BLS publishes for May 2023 (OEWS): the
+# occupations of each industry with their median and mean pay, and the percentiles of the eighty that matter most here,
+# whose shape the others borrow from the nearest in pay. It leaves out part-year work and pay off the books, so it
+# counts the lowest paid low.
+[pay_by_trade]
+evidence_class = "Derived"
+
+[pay_by_trade.cents_an_hour]
+business_services = [1238, 1421, 1554, 1655, 1746, 1838, 1936, 2030, 2125, 2212, 2292, 2382, 2469, 2561, 2651, 2734, 2820, 2909, 3009, 3100, 3203, 3322, 3445, 3585, 3722, 3880, 4056, 4256, 4481, 4737, 5010, 5333, 5715, 6136, 6579, 7183, 7998, 9141, 10651, 18067]
+capital_goods = [1378, 1594, 1709, 1803, 1889, 1963, 2034, 2096, 2158, 2217, 2281, 2344, 2407, 2474, 2541, 2609, 2680, 2753, 2825, 2906, 3006, 3102, 3214, 3330, 3465, 3601, 3765, 3952, 4148, 4370, 4617, 4885, 5216, 5611, 6033, 6569, 7256, 8243, 9843, 14447]
+cars = [1288, 1439, 1526, 1598, 1662, 1719, 1765, 1811, 1857, 1901, 1943, 1999, 2047, 2102, 2157, 2201, 2260, 2313, 2374, 2436, 2505, 2581, 2669, 2743, 2826, 2918, 3012, 3103, 3231, 3385, 3548, 3723, 4000, 4326, 4697, 5201, 5844, 6645, 7973, 11735]
+chips = [1378, 1594, 1709, 1803, 1889, 1963, 2034, 2096, 2158, 2217, 2281, 2344, 2407, 2474, 2541, 2609, 2680, 2753, 2825, 2906, 3006, 3102, 3214, 3330, 3465, 3601, 3765, 3952, 4148, 4370, 4617, 4885, 5216, 5611, 6033, 6569, 7256, 8243, 9843, 14447]
+cobalt = [1288, 1439, 1526, 1598, 1662, 1719, 1765, 1811, 1857, 1901, 1943, 1999, 2047, 2102, 2157, 2201, 2260, 2313, 2374, 2436, 2505, 2581, 2669, 2743, 2826, 2918, 3012, 3103, 3231, 3385, 3548, 3723, 4000, 4326, 4697, 5201, 5844, 6645, 7973, 11735]
+construction_housing = [1241, 1414, 1535, 1624, 1691, 1749, 1804, 1854, 1910, 1961, 2009, 2059, 2107, 2150, 2194, 2240, 2285, 2341, 2401, 2462, 2533, 2612, 2687, 2770, 2862, 2942, 3071, 3198, 3356, 3519, 3702, 3909, 4163, 4464, 4753, 5151, 5761, 6580, 8015, 12776]
+consumer_goods = [1288, 1439, 1526, 1598, 1662, 1719, 1765, 1811, 1857, 1901, 1943, 1999, 2047, 2102, 2157, 2201, 2260, 2313, 2374, 2436, 2505, 2581, 2669, 2743, 2826, 2918, 3012, 3103, 3231, 3385, 3548, 3723, 4000, 4326, 4697, 5201, 5844, 6645, 7973, 11735]
+copper = [1288, 1439, 1526, 1598, 1662, 1719, 1765, 1811, 1857, 1901, 1943, 1999, 2047, 2102, 2157, 2201, 2260, 2313, 2374, 2436, 2505, 2581, 2669, 2743, 2826, 2918, 3012, 3103, 3231, 3385, 3548, 3723, 4000, 4326, 4697, 5201, 5844, 6645, 7973, 11735]
+distribution_transport = [1044, 1174, 1274, 1330, 1381, 1424, 1468, 1514, 1554, 1597, 1636, 1674, 1709, 1743, 1780, 1824, 1874, 1924, 1981, 2042, 2083, 2135, 2203, 2249, 2314, 2393, 2475, 2561, 2661, 2783, 2923, 3066, 3234, 3462, 3615, 3885, 4372, 5012, 6186, 10942]
+energy_utilities = [1869, 2148, 2326, 2466, 2587, 2686, 2776, 2855, 2934, 3026, 3107, 3184, 3260, 3338, 3418, 3478, 3550, 3628, 3712, 3799, 3904, 4019, 4132, 4252, 4374, 4501, 4627, 4809, 5007, 5244, 5513, 5799, 6126, 6518, 6976, 7468, 8149, 9195, 10928, 18064]
+extraction = [1525, 1699, 1792, 1885, 1992, 2077, 2158, 2235, 2296, 2360, 2420, 2489, 2552, 2615, 2680, 2747, 2805, 2868, 2926, 2993, 3069, 3151, 3244, 3344, 3435, 3538, 3658, 3783, 3942, 4111, 4284, 4516, 4762, 5095, 5493, 5941, 6435, 7164, 8755, 14588]
+food = [1001, 1118, 1197, 1264, 1313, 1360, 1402, 1437, 1473, 1512, 1545, 1580, 1616, 1648, 1679, 1711, 1740, 1769, 1800, 1835, 1874, 1915, 1959, 2018, 2069, 2128, 2192, 2255, 2330, 2438, 2547, 2696, 2848, 2979, 3181, 3505, 3832, 4375, 5429, 9721]
+household_services = [1097, 1284, 1389, 1466, 1533, 1600, 1653, 1703, 1749, 1801, 1858, 1914, 1975, 2033, 2098, 2167, 2211, 2273, 2342, 2417, 2500, 2590, 2696, 2791, 2901, 3006, 3126, 3271, 3427, 3604, 3784, 3983, 4224, 4515, 4853, 5303, 5909, 6796, 8203, 13498]
+iron_ore = [1525, 1699, 1792, 1885, 1992, 2077, 2158, 2235, 2296, 2360, 2420, 2489, 2552, 2615, 2680, 2747, 2805, 2868, 2926, 2993, 3069, 3151, 3244, 3344, 3435, 3538, 3658, 3783, 3942, 4111, 4284, 4516, 4762, 5095, 5493, 5941, 6435, 7164, 8755, 14588]
+leisure_hospitality = [853, 958, 1017, 1064, 1108, 1158, 1201, 1233, 1267, 1292, 1321, 1343, 1369, 1399, 1424, 1450, 1483, 1510, 1537, 1574, 1596, 1628, 1661, 1685, 1715, 1747, 1782, 1835, 1856, 1916, 1978, 2077, 2178, 2336, 2451, 2679, 2920, 3464, 3927, 7043]
+lithium = [1525, 1699, 1792, 1885, 1992, 2077, 2158, 2235, 2296, 2360, 2420, 2489, 2552, 2615, 2680, 2747, 2805, 2868, 2926, 2993, 3069, 3151, 3244, 3344, 3435, 3538, 3658, 3783, 3942, 4111, 4284, 4516, 4762, 5095, 5493, 5941, 6435, 7164, 8755, 14588]
+manufacturing = [1288, 1439, 1526, 1598, 1662, 1719, 1765, 1811, 1857, 1901, 1943, 1999, 2047, 2102, 2157, 2201, 2260, 2313, 2374, 2436, 2505, 2581, 2669, 2743, 2826, 2918, 3012, 3103, 3231, 3385, 3548, 3723, 4000, 4326, 4697, 5201, 5844, 6645, 7973, 11735]
+public_provisioning = [1444, 1650, 1788, 1889, 1962, 2032, 2092, 2156, 2217, 2273, 2333, 2387, 2442, 2487, 2535, 2584, 2641, 2703, 2761, 2838, 2924, 3008, 3094, 3196, 3277, 3378, 3518, 3657, 3833, 4027, 4220, 4447, 4717, 5081, 5396, 5796, 6428, 7181, 8562, 13979]
+steel = [1288, 1439, 1526, 1598, 1662, 1719, 1765, 1811, 1857, 1901, 1943, 1999, 2047, 2102, 2157, 2201, 2260, 2313, 2374, 2436, 2505, 2581, 2669, 2743, 2826, 2918, 3012, 3103, 3231, 3385, 3548, 3723, 4000, 4326, 4697, 5201, 5844, 6645, 7973, 11735]
+
+# The street economy (ADR490): Wayne's drug trade and theft, by what they move. People who still go short after wages,
+# relief and rent sell drugs, as far as buyers' money goes, or take part of what they lack. Its two rules are in
+# street.bsl. The table is Designed as a whole; the figures with a source are Observed and carry it. Nothing here or in
+# the game says how any of it is done.
+[street]
+evidence_class = "Designed"
+county = "26163"
+# Of what buyers pay: half to the people who sell, a quarter to whoever runs the trade, a quarter to its supplier
+# abroad.
+sellers_bps = 5000
+runners_bps = 2500
+split_source = "Observed in one organization: about half of its drug money went to street sellers and a quarter to its leaders (Levitt and Venkatesh, NBER working paper 6592, the books of the early 1990s). Caulkins and Reuter's illustrative split of 2024 is half to retail sellers, a quarter to wholesale, an eighth to importers and an eighth abroad; the importers' eighth goes abroad here"
+runners = "earning-owner"
+supplier = "foreign:mexico"
+# Designed (Amendment AO): selling makes up four tenths at most of what people lack, and less where buyers have too
+# little. (1) Gameplay: the street never makes anyone whole, so relief, work and mutual aid still decide who eats, and
+# theft doesn't end while people go short. (2) Realism: people in Wayne lack about $50 million a period as the game
+# opens, and half of what its buyers spend, about $20 million, reaches the sellers. (3) Effort: who can sell and who
+# can't needs people the groups do not tell apart.
+selling_bps = 4000
+# Designed (Amendment AO): of what people still lack once selling has no more room, a quarter is taken. (1) Gameplay:
+# theft grows when work and relief shrink, and most of what is lacked is gone without, which is what relief and mutual
+# aid answer. (2) Realism: it opens theft near Wayne's share by people, $6.6 million a period, of the $15.8 billion lost
+# to property crime in 2019 (FBI). (3) Effort: a principled figure needs what each household would do for what it lacks.
+taken_bps = 2500
+# Designed: a tenth of it from shops, the rest from homes. Burglaries of places other than homes were 37.2 per cent of
+# burglaries' $3.0 billion in 2019 (FBI), 7 per cent of all that was taken; theft by shoppers, whose value the summary
+# does not give, makes up the rest.
+shops_bps = 1000
+hour_pay_usd = 7
+hour_pay_source = "Derived: the lowest sellers of Levitt and Venkatesh's organization made about $3.30 an hour in 1995 dollars, about $7 in 2025, less than the federal minimum wage of $7.25"
+# What employers keep by paying under the legal minimum, of all pay. It is counted and shown, never taken from anyone's
+# pay again: the game's pay comes from payroll records, which hold what was paid.
+stolen_pay_bps = 14
+stolen_pay_source = "Derived: $429 million a year in Michigan (Economic Policy Institute, 2017), about $5.6 million a period for Wayne's 17 per cent of the state's people, of about $4.0 billion of pay a period"
+# The hours on the street that go with the 153 people Wayne's jail takes in a period, so that arrests rise and fall with
+# them (ADR491).
+hours_known = 3900000
+hours_known_source = "Derived: the sellers' half of the $41 million a period that people spend on drugs in a county of Wayne's size (RAND, RR3140) and the $6.6 million taken (FBI, 2019), at $7 an hour"
+
+# The homes people own (ADR431).
+[homes.owned]
+# The lenders are many; the organization meets their borrowers and stands at their doors as one.
+lender_label = "Wayne County's home lenders"
+price_usd = 178500
+price_source = "Observed: median value of owner-occupied homes in Wayne County, American Community Survey 2020-2024 (census.gov QuickFacts)"
+payment_usd = 871
+payment_source = "Derived: Wayne's owners pay a median of $1,556 a month with a mortgage and $612 without (American Community Survey 2020-2024, census.gov QuickFacts); the gap of $944, for a four-week period. Tax and insurance are in both and are not billed yet"
+# The better-off half's loans end one after another, from this period to the 312th (24 years), so half of what they borrowed is
+# paid. The lower-paid half's are all young: each owes what its home is worth, as the Director ruled on 2026-11-20
+# ("Yes: owners with no equity"), which 320 payments left at this interest comes to. A household with no one at work opens
+# without a loan: its income in the game is what its needs cost, and could carry none.
+loans = { earning-lower-paid-half = { share_bps = 10000, soonest = 320, latest = 320 }, earning-better-paid-forty = { share_bps = 6806, soonest = 1, latest = 312 }, earning-owner = { share_bps = 6806, soonest = 1, latest = 312 } }
+loans_source = "Observed: 59.5 per cent of Wayne's owners have a mortgage (American Community Survey 2020-2024, as DataUSA reports it; the 2020 census counted 257,235 of 437,227, 58.8 per cent). Designed: which groups carry them"
+# Designed (Amendment AO): 4 per cent a year. (1) Gameplay: interest is most of a new loan's payment and little of an
+# old one's, so what a payment buys changes with the loan's age. (2) Realism: near what the country's outstanding
+# mortgages pay, most of them made before 2022. (3) Effort: a rate that moves comes with banks.
+interest_billionths = 3021534
+term_periods = 390
+late_periods = 5
+redeem_periods = 7
+long_redeem_periods = 13
+mostly_owed_bps = 6667
+law_source = "Observed: more than 120 days late before a lender may start (12 CFR 1024.41), notice for four weeks (MCL 600.3208), six months to buy the home back or a year where two thirds or less of the loan is still owed (MCL 600.3240), taken up to whole periods of 28 days"
+
+# What losing a home does afterwards (ADR432, carrying out the Director's picks of 24 December 2026).
+[homes.without]
+# Designed (Amendment AO): half of every landlord's homes are closed to a household that officers put out of one, for as
+# long as its record lasts. (1) Gameplay: people put out wait, and a won rent strike opens that landlord's homes.
+# (2) Realism: 49 per cent of 54 landlords in one online study refuse anyone with a record; no measured share for large
+# companies was found. (3) Effort: a share by kind of landlord needs that study.
+closed_bps = 4900
+record_periods = 91
+record_source = "Observed: screening companies may report an eviction for seven years (National Consumer Law Center, Salt in the Wound, 2022, on the Fair Credit Reporting Act), 91 periods of 28 days; no Michigan law that seals one was found"
+moves_bps = 2340
+moves_source = "Observed: 23.4 per cent of renters in the Detroit area had moved in within the year (Redfin on the American Community Survey, 2023)"
+shelter_bps = 340
+shelter_source = "Observed: an eviction raised the use of shelters by 3.4 points over the year after it (Collinson and others, on New York and Chicago). Designed: read by the period, of those still without a home, because the wait here is a few periods"
+# Designed, as the Director approved on 2026-11-20 (homes design, "A household without a home"): the hours the engine
+# takes for a person's food that went unmet. They come out of the time its people have left after work.
+hours_lost = 20
+# Designed (Amendment AO): two hours take in one household. (1) Gameplay: the organizer alone takes in one a period, and every
+# two members who give their hour take in one more. (2) Realism: an evening to find a household and move it in;
+# living together costs nothing yet. (3) Effort: a room each member can spare needs each member's own home.
+host_hours = 2
+# Where two periods of rent come to 30, 40, 50, 60, 80, 100 and 150 hundredths of a group's mean money.
+spread_bps = [5, 73, 355, 995, 3218, 5695, 9088]
+spread_source = "Derived: a lognormal spread of 0.35 around the group's mean money, between the narrower spread of pay inside one trade and the wider one of the whole Detroit area (Occupational Employment and Wage Statistics, May 2023). Designed: one spread for every group until each trade has its own"
+# People, whole. They stay with others, in shelters or outside, and are not among the households of the home counts above.
+staying = 16600
+sheltered = 1904
+outside = 224
+# Half of them lost their home to something the game doesn't cause yet, such as jail, illness or a family that breaks up.
+# They find one and nobody takes their place, so the county opens with that many more homes standing empty than the
+# share above: without them its rents rose by a hundredth every period from the first.
+other_causes_bps = 5000
+other_causes_source = "Derived: evictions alone keep between 3,400 and 4,400 of Wayne's households without a home (the paper sketch of the design of 24 December 2026 and the first periods played), of the 7,865 counted"
+groups_bps = { earning-lower-paid-half = 5300, no-earner-nonowner = 4700 }
+count_source = "Observed: 1,904 people in shelters and 224 outside on one night (Detroit, Hamtramck and Highland Park in 2026, the rest of Wayne in 2024; point-in-time counts). Derived: 16,600 people doubled up, the lower of two national rates applied to Wayne; no count of Wayne was found. Observed: 53 per cent of adults in shelters had wages on the books in the year (Meyer and others, Becker Friedman Institute), which sets the split by group"
+
 # The other ways fuel and ore may go (ADR470). The game counts coal, ore, oil and gas as one good, the output of a
 # minute of extraction, which goes as dry bulk. Without this it had only the railways, barges and ore docks: northern
 # Alaska's oil could not leave its county though the reference holds the pipeline to Valdez and the tankers beyond,
@@ -175,6 +713,133 @@ pool = [
 [freight.cargo.dry_bulk]
 also_by = ["crude_oil", "refined_liquid"]
 last_leg = "general"
+
+# The nations of Wayne County's people (ADR480, carrying out ADR315 and ADR367). A nation is who people belong to; it
+# is not a place and it decides nothing by itself. The game's household groups are not split: each holds so many
+# persons of each nation. People no nation of this table is named for are counted as nobody's, never left out.
+[nations]
+evidence_class = "Designed"
+county = "26163"
+# Designed (Amendment AO): how far the settler program moves in a period, a tenth of the relief it takes from.
+# (1) Gameplay: ten periods from nothing to all of it, so the player sees it come and has time to fight it. (2)
+# Realism: no Observed figure was found for how fast relief was taken from one people for another; a tenth stays
+# within what one budget changes. (3) Effort: laws passed step by step come later.
+step_bps = 1000
+# Whether a militia that acts for the settler program can form here (ADR481). It does once anybody has taken the
+# program's offer and gains more by it than a member's dues would cost.
+militia = true
+# What a lost fight costs it and what breaks it up are in `[pace]`.
+groups_source = "Derived: each nation's persons laid over the household groups by the household incomes of its census race (American Community Survey 2023, five-year, B19001A to I), poorest first. The Census prints no incomes for Arab households by bracket: theirs are the mix of the Black and the white tables that has their median, $56,907 (S0201, 2025, one-year). Migrants' incomes are those of the Asian, Black and Hispanic tables. Designed: people in collective residence are dealt by the county's own shares"
+# Hiring counts a worker's nation and a prison record, and layoffs count nation (ADR482; the Director, 2026-12-25:
+# "Count both"). Ten-thousandths: 10000 is someone nobody turns away and nobody picks out.
+called_with_record_bps = 5400
+record_bps = 590
+work_source = "Observed: with a record 15 of 100 applications got a call or an offer and without one 28 of 100, men, both nations together, New York City 2004 (Pager, Western and Sugie 2009): 100 people with a record count as 54. Observed: 8.11 per cent of adults had a felony record in 2010 and 23.42 per cent of Black adults, who were 12.5 per cent of adults (Shannon and others 2017). Derived: 5.9 per cent of everyone else. No count was found for Wayne by nation"
+# Who owns a home as the game opens (ADR436): each nation's own share of the county's households, dealt inside each
+# household group, so a group whose people own more still does. Who is put out afterwards has no figure here: it is who
+# is out of work.
+owns_bps = 6400
+homes_source = "Observed: 64 per cent of 693,446 households in Wayne County own their home (American Community Survey 2023, five-year, B25003). It stands for migrants and for people no nation is named for, whom the Census prints no such count of"
+
+# How the police choose whom they arrest: a policy with a name, one at a time (ADR486; the Director's design of
+# 2026-12-24, "Build it as designed"). `by-the-record` goes on as the count of the people held says the police have done,
+# and `alike` arrests people of every nation alike. This is the one place that holds the number. How many are arrested is
+# not in it: that goes by the hours the police are paid for (`prisons.bsl`).
+[nations.arrests]
+policy = "by-the-record"
+nation = "black"
+held_bps = 7600
+residents_bps = 3800
+source = "Observed: of the people in Wayne County's jail 76 per cent were Black, and of the county's residents 38 per cent (Vera Institute of Justice, Incarceration Trends, Wayne County, page updated August 2026). Derived: a Black resident is held 5.17 times as often as anyone else. It counts who is held and not who is arrested, so it takes both to be the same people"
+
+# The council of the oppressed nations' owners, a faction, and the contracts the county buys it off with (ADR484).
+[nations.council]
+# Designed (Amendment AO): how far the part of the police force's pay that goes to contracts moves in a period.
+# (1) Gameplay: the first step takes a strike of about thirty-five people for a full period against the whole force's
+# hours, so a newcomer's meetings don't set it off and a real fight does. (2) Realism: a budget line moves by small
+# amounts within a year. (3) Effort: the county's yearly budget votes come later.
+step_bps = 100
+# Designed (Amendment AO): the most of the force's pay it can be.
+# (1) Gameplay: ten steps, and a police force a tenth smaller at most, so pressing the county is worth it and never
+# disarms it. (2) Realism: no Observed figure was found for contracts paid for out of a police budget. (3) Effort: a
+# county that weighs police against contracts by what each buys it comes with its budget votes.
+most_bps = 1000
+
+# The Settler nation: the one that the settler program pays.
+[[nations.nation]]
+key = "settler"
+oppressed = false
+settler = true
+persons_bps = { no-earner-nonowner = 2453, earning-lower-paid-half = 3854, earning-better-paid-forty = 5156, earning-owner = 6115, no-earner-owner = 6115, collective-residence = 4109 }
+looking_bps = 560
+owns_bps = 7700
+source = "Observed: 848,912 non-Hispanic white residents (American Community Survey 2024, five-year, B03002). Derived: less the 120,640 of Arab ancestry, whom the Census counts as white (R5 of ADR367). Observed: 5.6 per cent of white people in the labor force were out of work (American Community Survey 2024, five-year, Wayne County). Observed: 77 per cent of 353,282 white households that are not Hispanic own their home (American Community Survey 2023, five-year, B25003H), Arab households among them"
+
+# New Afrikans, the Black nation.
+[[nations.nation]]
+key = "black"
+oppressed = true
+settler = false
+persons_bps = { no-earner-nonowner = 5447, earning-lower-paid-half = 3993, earning-better-paid-forty = 2538, earning-owner = 1466, no-earner-owner = 1466, collective-residence = 3680 }
+called_bps = 7400
+let_go_bps = 18000
+looking_bps = 1370
+record_bps = 2342
+owns_bps = 4700
+source = "Observed: 36.8 per cent of 1,772,259 residents, Black alone (American Community Survey 2024, five-year, S0501). Observed: white applicants got 36 per cent more calls than Black ones with the same papers, 28 pooled field experiments in this country (Quillian and others 2017), so 100 Black applicants count as 74; Black men went from work to looking for work 1.9 times as often as white men in a month and Black women 1.7 times as often as white women, 1994 to 2016 (Cajner, Radler, Ratner and Vidangos, Federal Reserve, 2017), quits included, so 1.8 for both together; 13.7 per cent were out of work (American Community Survey 2024, five-year, Wayne County). Observed: 47 per cent of 262,653 Black households own their home (American Community Survey 2023, five-year, B25003B)"
+
+# Chicanos: people of Mexican origin, born here or not.
+[[nations.nation]]
+key = "chicano"
+oppressed = true
+settler = false
+persons_bps = { no-earner-nonowner = 421, earning-lower-paid-half = 527, earning-better-paid-forty = 491, earning-owner = 335, no-earner-owner = 335, collective-residence = 471 }
+called_bps = 8100
+looking_bps = 770
+owns_bps = 6300
+source = "Observed: 83,450 residents of Mexican origin (American Community Survey 2024, five-year, B03001). Observed: white applicants got 24 per cent more calls than Latino ones (28 pooled field experiments, Quillian and others 2017), so 100 count as 81; 7.7 per cent of Hispanic people were out of work (American Community Survey 2024, five-year, Wayne County). They also lose their work more often, but schooling explains much of that, so their layoffs are left alone. Observed: 63 per cent of 35,092 Hispanic households own their home (American Community Survey 2023, five-year, B25003I)"
+
+# First Nations.
+[[nations.nation]]
+key = "indigenous"
+oppressed = true
+settler = false
+persons_bps = { no-earner-nonowner = 31, earning-lower-paid-half = 41, earning-better-paid-forty = 21, earning-owner = 15, no-earner-owner = 15, collective-residence = 30 }
+owns_bps = 6800
+source = "Observed: 0.3 per cent of residents, American Indian and Alaska Native alone (American Community Survey 2024, five-year). The Census count of those out of work here is too rough to use. Observed: 13,516 matched applications found no difference in calls for Indigenous applicants (Button and Walker 2020). Observed: 68 per cent of 2,258 American Indian and Alaska Native households own their home (American Community Survey 2023, five-year, B25003C)"
+
+# The Arab community, a national minority of its own (R5 of ADR367).
+[[nations.nation]]
+key = "arab"
+oppressed = true
+settler = false
+persons_bps = { no-earner-nonowner = 762, earning-lower-paid-half = 698, earning-better-paid-forty = 627, earning-owner = 574, no-earner-owner = 574, collective-residence = 681 }
+looking_bps = 590
+owns_bps = 6000
+source = "Observed: 120,640 residents of Arab ancestry, give or take 4,954 (American Community Survey 2024, five-year, B04006). The 2020 Census counts 139,751 of Middle Eastern or North African origin, a wider group. Yemen and Lebanon are the two largest birthplaces. Observed: 5.9 per cent were out of work, give or take 2 (S0201, 2025, one-year). The one experiment on hiring in this country is small and imprecise, so they count in full. Observed: 60 per cent of 35,689 Arab households own their home (S0201, 2025, one-year)"
+
+# Third World migrants (R6 of ADR367): people whose nations are elsewhere and who are held down here.
+[[nations.nation]]
+key = "migrants"
+oppressed = true
+settler = false
+persons_bps = { no-earner-nonowner = 277, earning-lower-paid-half = 289, earning-better-paid-forty = 421, earning-owner = 746, no-earner-owner = 746, collective-residence = 370 }
+also_counted_bps = 1471
+source = "Observed: 65,589 residents born in Latin America outside Mexico, in Africa outside the north, or in Asia outside its west, Japan, Korea, Taiwan and Hong Kong (American Community Survey 2024, five-year, B05006). Derived: 9,649 of them born in Africa or the Caribbean are counted in the Black nation too"
+
+# Growth out of surplus (ADR463; *Capital* I, ch. 24, and II, ch. 21): before a business pays its owners, it works out
+# what one more of its machines would earn a year on the money it ties up, and puts its money where it earns most.
+# `least_yearly_return_bps`: what a machine must earn a year; under it the money goes to the owners.
+# `most_added_bps`: the most machines a business adds a turn past what its plan runs, of those it holds. `most_let_go_bps`: the most it lets go
+# when they wear out, where a machine earns less or stands idle; where one would lose money over a year it buys none. `usual_use_bps`: the part of its machines a business
+# runs in usual times, close to the 79.4% the Federal Reserve gives as the average use of US industry's capacity from
+# 1972 to 2025 (G.17, table 7); at that and above it is full.
+[growth_out_of_surplus]
+evidence_class = "Designed"
+least_yearly_return_bps = 1000
+most_let_go_bps = 25
+most_added_bps = 100
+usual_use_bps = 8000
 
 [economy_adjustment]
 enabled = true

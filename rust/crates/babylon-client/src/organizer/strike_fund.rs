@@ -98,13 +98,17 @@ pub(super) fn lost_pay(notice: OrganizerStrikeNotice) -> Option<i128> {
 /// empty our account in one period, and the news says where the money went.
 pub(super) fn paid_news(view: &OrganizerView) -> Option<String> {
     let closed = view.strike?.fund?.closed?;
-    (closed.period == view.period && closed.strike_pay_households > 0).then(|| {
-        format!(
-            "Our strike fund paid {} to {} on strike.",
-            human_numbers::money(closed.strike_pay_micros),
-            households(closed.strike_pay_households)
-        )
-    })
+    (closed.period == view.period && closed.strike_pay_households > 0)
+        .then(|| paid_words(closed.strike_pay_micros, closed.strike_pay_households))
+}
+
+/// What the fund paid, and to how many.
+pub(super) fn paid_words(micros: i128, paid: u32) -> String {
+    format!(
+        "Our strike fund paid {} to {} on strike.",
+        human_numbers::money(micros),
+        households(paid)
+    )
 }
 
 /// What the fund took and paid in the period the view is of, by its receipts.
@@ -154,6 +158,40 @@ pub(super) fn lasts(notice: OrganizerStrikeNotice) -> Lasts {
         (Some(cash), Some(lost)) if cash < lost => Lasts::PartOfOne { cash, lost },
         (Some(cash), Some(lost)) => Lasts::Periods((cash / lost).unsigned_abs()),
     }
+}
+
+/// The households that paid dues in the period that closed, and the pay they took home in it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Payers {
+    pub(super) households: u32,
+    pub(super) period: u64,
+    /// The dues over their share of it: a share is taken of the pay after tax (PF3).
+    pub(super) take_home_micros: i128,
+}
+
+impl Payers {
+    /// The most of them `cash` could pay for one period, at their average. Strike pay is the pay before tax, so it
+    /// reaches fewer.
+    pub(super) fn carried(self, cash: i128) -> i128 {
+        (cash.max(0).saturating_mul(self.households.into()) / self.take_home_micros)
+            .min(self.households.into())
+    }
+}
+
+/// Everyone who paid dues, where members joined at work: their hours are not on the view, and their dues tell their
+/// pay. None where nobody joined at work, or no dues came in with a share the view carries.
+pub(super) fn payers(view: &OrganizerView, notice: OrganizerStrikeNotice) -> Option<Payers> {
+    if super::membership::slice_households(view.meeting.as_ref()?) == 0 {
+        return None;
+    }
+    let share = notice.fund?.dues_share_bps.filter(|share| *share > 0)?;
+    let closed = closed(view, notice).filter(|closed| closed.dues_households > 0)?;
+    let take_home_micros = closed.dues_micros.checked_mul(10_000)? / i128::from(share);
+    (take_home_micros > 0).then_some(Payers {
+        households: closed.dues_households,
+        period: closed.period,
+        take_home_micros,
+    })
 }
 
 /// The body of the reading: nothing where the cards of `fund_cards` tell the fund, and otherwise why there is none.

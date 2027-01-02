@@ -5,7 +5,6 @@
 use crate::map::{CountyMapScope, UsState};
 use babylon_kernel::geography::CountyGeoid;
 use bevy::asset::RenderAssetUsages;
-use bevy::camera::Viewport;
 use bevy::ecs::system::SystemParam;
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
 use bevy::mesh::PrimitiveTopology;
@@ -14,8 +13,9 @@ use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
 use crate::atlas::CountyAtlas;
+use crate::class_graph::read;
 use crate::county_palette;
-use crate::map::{HoveredCounty, SelectedCounty};
+use crate::map::HoveredCounty;
 use crate::map_economy_lens::MapLens;
 use crate::map_soil;
 use crate::navigation::{Navigation, Workspace};
@@ -44,6 +44,7 @@ mod relationships;
 #[path = "map_scene.rs"]
 mod scene;
 use crate::observer::ObservationContext;
+use crate::selection::Selection;
 use crate::tessellate::Tessellation;
 use crate::ui::Interaction;
 use bevy::ui_widgets::Button;
@@ -70,8 +71,7 @@ pub struct ObserverMapCamera;
 
 #[derive(Component)]
 struct CountySlab {
-    atlas_index: usize,
-    fips: String,
+    geoid: CountyGeoid,
     outline: Handle<StandardMaterial>,
 }
 
@@ -141,7 +141,7 @@ struct MapObservation<'w> {
     session: Res<'w, ObserverSession>,
     ui: Res<'w, ObserverUiState>,
     view: Navigation<'w>,
-    selected: Res<'w, SelectedCounty>,
+    selected: Res<'w, Selection>,
     hovered: Res<'w, HoveredCounty>,
     organizer: Option<Res<'w, OrganizerClient>>,
 }
@@ -285,8 +285,8 @@ fn hover_county(
         return;
     }
     if let Ok(county) = counties.get(over.entity) {
-        if hovered.0 != Some(county.atlas_index) {
-            hovered.0 = Some(county.atlas_index);
+        if hovered.0 != Some(county.geoid) {
+            hovered.0 = Some(county.geoid);
         }
     }
 }
@@ -297,7 +297,7 @@ fn leave_county(
 ) {
     if counties
         .get(out.entity)
-        .is_ok_and(|county| hovered.0 == Some(county.atlas_index))
+        .is_ok_and(|county| hovered.0 == Some(county.geoid))
     {
         hovered.0 = None;
     }
@@ -306,7 +306,7 @@ fn select_county(
     click: On<PointerClick>,
     counties: Query<&CountySlab>,
     navigation: Navigation,
-    mut selected: ResMut<SelectedCounty>,
+    mut selected: ResMut<Selection>,
     mut commands: MessageWriter<ObserverCommand>,
 ) {
     if click.button != PointerButton::Primary
@@ -319,13 +319,13 @@ fn select_county(
         return;
     };
     // The land of a state that is not open opens it; the command handler records the way back.
-    match UsState::of_county(&county.fips).filter(|state| navigation.open_state() != Some(*state)) {
+    match UsState::of_county(county.geoid.as_str())
+        .filter(|state| navigation.open_state() != Some(*state))
+    {
         Some(state) => {
             commands.write(ObserverCommand::OpenState(state));
         }
-        None if selected.0 != Some(county.atlas_index) => {
-            selected.0 = Some(county.atlas_index);
-        }
+        None if !selected.is_in(county.geoid) => selected.stand_in(Some(county.geoid)),
         // The county that is already chosen: its web of ties opens.
         None => {
             commands.write(ObserverCommand::CountyWeb);
@@ -385,9 +385,9 @@ fn update_observation(
     let maximum = projection.maximum();
     // Outside a game the slabs keep the look of the workspace the campaign opens in.
     let scene = input.view.scene(input.session.organizer_enabled);
-    let level = SceneLevel::new(&input, scene, counties.iter().map(|(county, ..)| county));
+    let level = SceneLevel::new(&input, scene);
     for (county, mut transform, material) in &mut counties {
-        let value = projection.county(&county.fips).value();
+        let value = projection.county(county.geoid.as_str()).value();
         let stand = level.stand(county);
         let target_height = if scene == Workspace::Organizer || stand == Stand::Outside {
             BASE_HEIGHT
@@ -399,7 +399,7 @@ fn update_observation(
         }
         let color =
             if scene == Workspace::Organizer || matches!(input.ui.lens, MapLens::Relationships) {
-                level.ground(&county.fips)
+                level.ground(county.geoid.as_str())
             } else if matches!(input.ui.lens, MapLens::Money | MapLens::Readiness) {
                 theme::LAND
             } else {
@@ -412,7 +412,7 @@ fn update_observation(
                     theme::BLUE.mix(&theme::YELLOW, weight)
                 })
             };
-        let selected = input.selected.0 == Some(county.atlas_index);
+        let selected = input.selected.is_in(county.geoid);
         let color = if selected
             && scene == Workspace::Map
             && matches!(input.ui.lens, MapLens::Relationships)
@@ -427,7 +427,7 @@ fn update_observation(
             theme::PAPER
         } else if stand == Stand::Pointed {
             theme::BLUE
-        } else if county.fips == "26163" && stand != Stand::Outside {
+        } else if county.geoid == read::wayne() && stand != Stand::Outside {
             county_palette::WAYNE_OUTLINE
         } else {
             level.seam(color)
@@ -725,7 +725,7 @@ fn navigate(
             && input.keys.just_pressed(KeyCode::Home)
         {
             if let (Some(atlas), Some(scope)) = (input.atlas.as_ref(), input.scope.as_ref()) {
-                if let Some((target, extent, _)) = wayne_focus(atlas, scope, &geometry) {
+                if let Some((target, extent)) = wayne_focus(atlas, scope, &geometry) {
                     *orbit = MapOrbit::new(extent.max_element());
                     orbit.rig.target = target;
                     orbit.framed_extent = Some(extent);
@@ -784,14 +784,14 @@ fn wayne_focus(
     atlas: &CountyAtlas,
     scope: &CountyMapScope,
     geometry: &MapGeometry,
-) -> Option<(Vec3, Vec2, usize)> {
+) -> Option<(Vec3, Vec2)> {
     let index = atlas
-        .index_of_fips("26163")
+        .index_of_fips(read::wayne().as_str())
         .filter(|index| scope.counties().contains(index))?;
     let county = atlas.county(index)?;
     let extent = (county.bbox.max - county.bbox.min) * METRES_TO_SCENE * 4.0;
     let center = (county.bbox.min + county.bbox.max) * 0.5;
-    Some((scene_point(center, geometry.origin, 0.0), extent, index))
+    Some((scene_point(center, geometry.origin, 0.0), extent))
 }
 
 /// Fit the player map to counties disclosed for the selected aid recipient or comparison.
@@ -839,7 +839,7 @@ struct CameraView<'w> {
     viewport: Res<'w, ObserverViewport>,
     atlas: Option<Res<'w, CountyAtlas>>,
     scope: Option<Res<'w, CountyMapScope>>,
-    selected: Option<ResMut<'w, SelectedCounty>>,
+    selected: Option<ResMut<'w, Selection>>,
 }
 
 #[allow(
@@ -867,14 +867,14 @@ fn sync_camera(
     let scene = view.scene(session.is_some_and(|session| session.organizer_enabled));
     if scene == Workspace::Organizer && saved.is_none() {
         if let (Some(atlas), Some(scope)) = (atlas.as_ref(), scope.as_ref()) {
-            if let Some((target, extent, index)) = wayne_focus(atlas, scope, &geometry) {
+            if let Some((target, extent)) = wayne_focus(atlas, scope, &geometry) {
                 *saved = Some(orbit.clone());
                 orbit.framed_extent = Some(extent);
                 orbit.rig.target = target;
                 orbit.rig.distance = extent.max_element() * 1.7;
                 orbit.fitted_distance = orbit.rig.distance;
                 if let Some(selected) = selected.as_deref_mut() {
-                    selected.0 = Some(index);
+                    selected.stand_in(Some(read::wayne()));
                 }
             }
         }
@@ -904,7 +904,9 @@ fn sync_camera(
     // page shows the world around its panel.
     let active = match scene {
         Workspace::Map | Workspace::Organizer => true,
-        Workspace::Production | Workspace::Classes | Workspace::Circulation => false,
+        Workspace::Production | Workspace::Classes | Workspace::Circulation | Workspace::Market => {
+            false
+        }
     };
     if camera.is_active != active {
         camera.is_active = active;
@@ -921,17 +923,7 @@ fn sync_camera(
             ),
         }
         orbit.set_if_neq(fitted);
-        let value = Viewport {
-            physical_position: (rect.min * window.scale_factor()).as_uvec2(),
-            physical_size: (rect.size() * window.scale_factor()).as_uvec2(),
-            ..default()
-        };
-        if camera.viewport.as_ref().is_none_or(|old| {
-            old.physical_position != value.physical_position
-                || old.physical_size != value.physical_size
-        }) {
-            camera.viewport = Some(value);
-        }
+        orbit::draw_to(&mut camera, rect, window);
     }
     transform.set_if_neq(orbit.transform());
     let far = scene::camera_far(geometry.extent, &orbit);
@@ -998,6 +990,7 @@ mod tests {
     use crate::map_economy_lens::EconomyMetric;
     use crate::navigation::{support, MapLevel, NavigationPlugin, NavigationSnapshot, PopoverKind};
     use crate::observer_layout::{HistoryDrawerState, ObserverLayout};
+    use crate::selection;
     use babylon_persistence::identity::CampaignId;
     use bevy::asset::AssetPlugin;
     use bevy::ecs::system::RunSystemOnce;
@@ -1510,20 +1503,19 @@ mod tests {
             .insert_resource(session)
             .insert_resource(ObserverFrame(Some(snapshot), None))
             .init_resource::<ObserverUiState>()
-            .init_resource::<SelectedCounty>()
+            .init_resource::<Selection>()
             .init_resource::<HoveredCounty>()
             .init_resource::<Assets<StandardMaterial>>()
             .add_systems(Update, update_observation);
         support::open(&mut app, Place::entering(Workspace::Organizer));
         let mut handles = Vec::new();
-        for (atlas_index, fips) in ["26163", "26099"].into_iter().enumerate() {
+        for code in ["26163", "26099"] {
             let mut materials = app.world_mut().resource_mut::<Assets<StandardMaterial>>();
             let fill = materials.add(StandardMaterial::default());
             let outline = materials.add(StandardMaterial::default());
             app.world_mut().spawn((
                 CountySlab {
-                    atlas_index,
-                    fips: fips.into(),
+                    geoid: selection::support::county(code),
                     outline: outline.clone(),
                 },
                 Transform::default(),
@@ -1551,12 +1543,14 @@ mod tests {
             material_color(&app, &handles[0].1),
             county_palette::WAYNE_OUTLINE
         );
-        app.world_mut().resource_mut::<SelectedCounty>().0 = Some(0);
+        app.world_mut()
+            .resource_mut::<Selection>()
+            .stand_in(Some(read::wayne()));
         app.update();
         assert_eq!(material_color(&app, &handles[0].0), geographic[0]);
         assert_eq!(material_color(&app, &handles[0].1), theme::PAPER);
-        app.world_mut().resource_mut::<SelectedCounty>().0 = None;
-        app.world_mut().resource_mut::<HoveredCounty>().0 = Some(0);
+        app.world_mut().resource_mut::<Selection>().stand_in(None);
+        app.world_mut().resource_mut::<HoveredCounty>().0 = Some(read::wayne());
         app.update();
         assert_eq!(material_color(&app, &handles[0].1), theme::BLUE);
         support::show(&mut app, Place::entering(Workspace::Map));
@@ -1573,7 +1567,7 @@ mod tests {
         assert_eq!(material_color(&app, &handles[1].0), theme::GRAY);
         let world = app.world_mut();
         for (county, transform) in world.query::<(&CountySlab, &Transform)>().iter(world) {
-            let expected = if county.fips == "26163" {
+            let expected = if county.geoid == read::wayne() {
                 BASE_HEIGHT + DATA_HEIGHT
             } else {
                 BASE_HEIGHT
@@ -1600,23 +1594,21 @@ mod tests {
             .insert_resource(session)
             .insert_resource(ObserverFrame(Some(snapshot), None))
             .init_resource::<ObserverUiState>()
-            .init_resource::<SelectedCounty>()
+            .init_resource::<Selection>()
             .init_resource::<HoveredCounty>()
             .init_resource::<Assets<StandardMaterial>>()
             .add_systems(Update, update_observation);
         support::open(&mut app, Place::MAP);
         let slabs: Vec<_> = ["26099", "26161", "39095"]
             .into_iter()
-            .enumerate()
-            .map(|(atlas_index, fips)| {
+            .map(|code| {
                 let mut materials = app.world_mut().resource_mut::<Assets<StandardMaterial>>();
                 let fill = materials.add(StandardMaterial::default());
                 let outline = materials.add(StandardMaterial::default());
                 app.world_mut()
                     .spawn((
                         CountySlab {
-                            atlas_index,
-                            fips: fips.into(),
+                            geoid: selection::support::county(code),
                             outline,
                         },
                         Transform::default(),
@@ -1645,7 +1637,7 @@ mod tests {
         let [michigan, ohio] =
             ["26163", "39095"].map(|county| UsState::of_county(county).expect("a state"));
 
-        app.world_mut().resource_mut::<HoveredCounty>().0 = Some(0);
+        app.world_mut().resource_mut::<HoveredCounty>().0 = Some(selection::support::macomb());
         app.update();
         let state = county_palette::state_color;
         assert_eq!(look(&app, 0).0, state(michigan));
@@ -1664,11 +1656,14 @@ mod tests {
             look(&app, 2).0,
             Stand::Outside.shade(county_palette::color("39095"))
         );
-        app.world_mut().resource_mut::<SelectedCounty>().0 = Some(1);
+        app.world_mut()
+            .resource_mut::<Selection>()
+            .stand_in(Some(selection::support::washtenaw()));
         app.update();
         assert_eq!(look(&app, 1).0, theme::YELLOW, "the pick stands out");
         assert_eq!(look(&app, 0).0, county_palette::color("26099"));
-        app.world_mut().resource_mut::<HoveredCounty>().0 = Some(2);
+        app.world_mut().resource_mut::<HoveredCounty>().0 =
+            Some(selection::support::county("39095"));
         app.update();
         assert_eq!(look(&app, 2).1, theme::BLUE, "a press here opens Ohio");
         app.world_mut().resource_mut::<ObserverUiState>().lens =
@@ -1877,15 +1872,14 @@ mod tests {
             MinimalPlugins,
             crate::test_support::HeadlessVisibilityPlugin,
         ));
-        app.init_resource::<SelectedCounty>();
+        app.init_resource::<Selection>();
         app.init_resource::<ObserverUiState>()
             .add_message::<ObserverCommand>()
             .add_plugins(NavigationPlugin);
         let entity = app
             .world_mut()
             .spawn(CountySlab {
-                atlas_index: 42,
-                fips: "26163".into(),
+                geoid: read::wayne(),
                 outline: Handle::default(),
             })
             .observe(select_county)
@@ -1914,7 +1908,7 @@ mod tests {
             support::put_at_keeping_place(&mut app, position);
             app.world_mut().trigger(click());
             assert_eq!(
-                app.world().resource::<SelectedCounty>().0,
+                app.world().resource::<Selection>().county(),
                 None,
                 "{position:?} blocks the world"
             );
@@ -1937,24 +1931,24 @@ mod tests {
             for (level, selects, opens) in [
                 (MapLevel::Country, None, vec![open(michigan)]),
                 (MapLevel::State(ohio), None, vec![open(michigan)]),
-                (MapLevel::State(michigan), Some(42), Vec::new()),
+                (MapLevel::State(michigan), Some(read::wayne()), Vec::new()),
             ] {
                 let position = position.with_map_level(level);
                 support::put_at_keeping_place(&mut app, position);
-                app.world_mut().resource_mut::<SelectedCounty>().0 = None;
+                app.world_mut().resource_mut::<Selection>().stand_in(None);
                 app.world_mut().trigger(click());
                 assert_eq!(
-                    app.world().resource::<SelectedCounty>().0,
+                    app.world().resource::<Selection>().county(),
                     selects,
                     "{position:?} leaves the world live"
                 );
                 assert_eq!(sent(&mut app), opens, "{position:?}");
             }
         }
-        app.world_mut().resource_mut::<SelectedCounty>().0 = None;
+        app.world_mut().resource_mut::<Selection>().stand_in(None);
         support::show(&mut app, Place::entering(Workspace::Production));
         app.world_mut().trigger(click());
-        assert_eq!(app.world().resource::<SelectedCounty>().0, None);
+        assert_eq!(app.world().resource::<Selection>().county(), None);
         assert_eq!(sent(&mut app), []);
     }
 
@@ -1971,11 +1965,14 @@ mod tests {
         support::put_at_keeping_place(app, NavigationSnapshot::interface_tour());
         app.world_mut().trigger(over.clone());
         app.world_mut().trigger(click);
-        assert_eq!(app.world().resource::<SelectedCounty>().0, None);
+        assert_eq!(app.world().resource::<Selection>().county(), None);
         assert_eq!(app.world().resource::<HoveredCounty>().0, None);
         support::put_at_keeping_place(app, NavigationSnapshot::in_game());
         app.world_mut().trigger(over);
-        assert_eq!(app.world().resource::<HoveredCounty>().0, Some(42));
+        assert_eq!(
+            app.world().resource::<HoveredCounty>().0,
+            Some(read::wayne())
+        );
     }
 
     #[test]
@@ -1993,8 +1990,7 @@ mod tests {
         let entity = app
             .world_mut()
             .spawn(CountySlab {
-                atlas_index: 42,
-                fips: "26163".into(),
+                geoid: read::wayne(),
                 outline: Handle::default(),
             })
             .observe(hover_county)
@@ -2035,7 +2031,7 @@ mod tests {
             app.world_mut().trigger(over());
             assert_eq!(
                 app.world().resource::<HoveredCounty>().0,
-                hovered.then_some(42),
+                hovered.then_some(read::wayne()),
                 "{view:?} hover at {position:?}"
             );
         }

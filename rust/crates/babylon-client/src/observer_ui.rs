@@ -3,7 +3,8 @@
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
-use babylon_interface::theme::ColorToken;
+use babylon_interface::theme::{ColorToken, ThemedBackground};
+use babylon_kernel::economic_location::ForeignCounterpart;
 use babylon_persistence::observer_reader::ObserverEconomySnapshot;
 use bevy::ecs::system::SystemParam;
 use bevy::input_focus::tab_navigation::TabGroup;
@@ -12,9 +13,10 @@ use bevy::window::PrimaryWindow;
 
 use crate::atlas::CountyAtlas;
 use crate::campaign_browser::ComparisonPanel;
+use crate::class_graph::read;
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
 use crate::map::CountyMapScope;
-use crate::map::{HoveredCounty, SelectedCounty, UsState};
+use crate::map::{HoveredCounty, UsState};
 use crate::map_economy_lens::MapLensProjection;
 use crate::map_economy_lens::WorkforceMetric;
 use crate::map_economy_lens::{
@@ -34,6 +36,7 @@ use crate::observer_focus::{
     ObserverKeyboardClaim,
 };
 use crate::observer_layout::{HistoryDrawerState, ObserverLayout, ObserverRegion};
+use crate::observer_map3d::money_map;
 use crate::observer_opening::ProductionRoot;
 use crate::observer_progress::OperationProgress;
 use crate::observer_theme as theme;
@@ -42,9 +45,10 @@ use crate::organizer::interface_tour::TourRoot;
 use crate::organizer::ui::OrganizerAction;
 use crate::organizer::ui::OrganizerInspectorRoot;
 use crate::organizer::OrganizerClient;
-use crate::organizer::OrganizerInspector;
 use crate::organizer::OrganizerSceneRegion;
 use crate::production::ProductionCommand;
+use crate::selection::{self, Selection};
+use crate::trade_family::TradeFamily;
 use crate::ui;
 use crate::ui::dossier_card::{ActiveCountyDossier, DossierFetchState, DossierRefresh};
 use crate::ui::{Block, Interaction, Stand};
@@ -67,7 +71,7 @@ mod holding;
 #[path = "map_trail.rs"]
 mod trail;
 
-pub(crate) const OBSERVER_PANEL_BOTTOM: f32 = 56.0;
+pub(crate) const OBSERVER_PANEL_BOTTOM: f32 = 56.0 + crate::glance::RISE;
 
 pub(crate) type ProductionEvidenceOutcome =
     Result<Option<ProductionEvidenceDigest>, ProductionEvidenceError>;
@@ -112,43 +116,19 @@ pub enum RoadLayer {
     CapturedRoads,
 }
 
-/// Industry filters affect presentation only; neighboring supplier/buyer endpoints stay visible.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+/// Trade filters affect presentation only; neighboring supplier/buyer endpoints stay visible.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum NetworkSector {
     #[default]
     All,
-    Agriculture,
-    Mining,
-    Manufacturing,
-    Production,
-    Maintenance,
-    Wholesale,
-    Retail,
-    EndBuyers,
+    Family(TradeFamily),
 }
 impl NetworkSector {
-    pub const GROUPS: [Self; 8] = [
-        Self::Agriculture,
-        Self::Mining,
-        Self::Manufacturing,
-        Self::Production,
-        Self::Maintenance,
-        Self::Wholesale,
-        Self::Retail,
-        Self::EndBuyers,
-    ];
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
-            Self::All => "All industries",
-            Self::Agriculture => "Agriculture / forestry",
-            Self::Mining => "Extraction",
-            Self::Manufacturing => "Manufacturing",
-            Self::Production => "Commodity / service producers",
-            Self::Maintenance => "Maintenance",
-            Self::Wholesale => "Wholesale",
-            Self::Retail => "Retail",
-            Self::EndBuyers => "End buyers",
+            Self::All => "All trades",
+            Self::Family(family) => family.label(),
         }
     }
 }
@@ -270,6 +250,8 @@ pub enum ObserverCommand {
     Classes,
     /// Opens the money and the work of the country.
     Circulation,
+    /// Opens the share market.
+    Market,
     /// Open what ties the selected county to other places; the Classes plugin admits it.
     CountyWeb,
     /// Open this state on the World map.
@@ -296,9 +278,6 @@ struct HistoryControls;
 struct VerificationDetails;
 #[derive(Component)]
 struct ControlHint;
-
-#[derive(Component)]
-struct CircuitNavigation;
 
 #[derive(Component, Clone, Copy)]
 enum ObserverText {
@@ -562,27 +541,9 @@ fn spawn_hud(commands: &mut Commands) {
                     ..default()
                 })
                 .insert(crate::organizer::processing_feedback::IdleHeading);
-                button(
-                    bar,
-                    "Time +",
-                    ObserverCommand::Disclosure(PopoverKind::TimeControls),
-                );
-                bar.spawn(Node {
-                    width: px(12),
-                    ..default()
-                });
-                let circuit =
-                    crate::production::button(bar, "Circuit [P]", ProductionCommand::Open);
-                bar.commands().entity(circuit).insert(CircuitNavigation);
-                crate::production::button(bar, "World [M]", ProductionCommand::Map);
-                button(bar, crate::classes::OPEN_LABEL, ObserverCommand::Classes);
-                button(
-                    bar,
-                    crate::circulation::OPEN_LABEL,
-                    ObserverCommand::Circulation,
-                );
-                button(bar, "Menu [Esc]", ObserverCommand::Menu);
-                button(bar, "Advance one period", ObserverCommand::Step);
+                spawn_screens(bar);
+                spawn_time_and_menu(bar);
+                button(bar, ADVANCE_LABEL, ObserverCommand::Step);
             });
             hud.spawn(Node {
                 width: percent(100),
@@ -592,6 +553,31 @@ fn spawn_hud(commands: &mut Commands) {
             })
             .with_children(spawn_hud_readings);
         });
+}
+
+/// What the button that plays the next turn says, in both top bars.
+pub(crate) const ADVANCE_LABEL: &str = "Advance one period";
+
+/// The ways to the four screens, the same in both top bars.
+pub(crate) fn spawn_screens(bar: &mut ChildSpawnerCommands) {
+    crate::production::button(bar, "World [M]", ProductionCommand::Map);
+    crate::production::button(bar, crate::production::OPEN_LABEL, ProductionCommand::Open);
+    button(bar, crate::classes::OPEN_LABEL, ObserverCommand::Classes);
+    button(
+        bar,
+        crate::circulation::OPEN_LABEL,
+        ObserverCommand::Circulation,
+    );
+}
+
+/// The clock's own controls and the menu, the same in both top bars.
+pub(crate) fn spawn_time_and_menu(bar: &mut ChildSpawnerCommands) {
+    button(
+        bar,
+        "Time",
+        ObserverCommand::Disclosure(PopoverKind::TimeControls),
+    );
+    button(bar, "Menu [Esc]", ObserverCommand::Menu);
 }
 
 fn spawn_hud_readings(bar: &mut ChildSpawnerCommands) {
@@ -741,6 +727,7 @@ fn spawn_footer(commands: &mut Commands) {
                 ..default()
             },
             BackgroundColor(theme::INK),
+            ThemedBackground(ColorToken::Field),
             ObserverChrome { organizer: false },
             ObserverRegion::Footer,
             TabGroup::new(40),
@@ -898,25 +885,18 @@ fn spawn_lens_controls(panel: &mut ChildSpawnerCommands) {
     });
     spawn_full_view_route(panel);
     panel.spawn(block_label(
-        "Network / industry and its trading neighbors",
+        "Network / trades and their trading neighbors",
         12.0,
         theme::GRAY,
     ));
-    for group in [
-        vec![
-            NetworkSector::All,
-            NetworkSector::Agriculture,
-            NetworkSector::Mining,
-        ],
-        vec![
-            NetworkSector::Manufacturing,
-            NetworkSector::Wholesale,
-            NetworkSector::Retail,
-        ],
-        vec![NetworkSector::Production, NetworkSector::Maintenance],
+    let [materials, factories, food, services, care] = TradeFamily::ALL.map(NetworkSector::Family);
+    for pair in [
+        [NetworkSector::All, food],
+        [materials, factories],
+        [services, care],
     ] {
         panel.spawn(row()).with_children(|bar| {
-            for sector in group {
+            for sector in pair {
                 button(bar, sector.label(), ObserverCommand::NetworkSector(sector));
             }
         });
@@ -1163,17 +1143,9 @@ fn menu_settings(panel: &mut ChildSpawnerCommands) {
     ));
 }
 
-fn spawn_shell(
-    mut commands: Commands,
-    atlas: Res<CountyAtlas>,
-    mut selected: ResMut<SelectedCounty>,
-) {
-    if selected.0.is_none() {
-        selected.0 = (0..atlas.len()).find(|index| {
-            atlas
-                .county(*index)
-                .is_some_and(|county| county.fips == "26163")
-        });
+fn spawn_shell(mut commands: Commands, mut selected: ResMut<Selection>) {
+    if selected.county().is_none() {
+        selected.stand_in(Some(read::wayne()));
     }
     commands.spawn((
         Camera2d,
@@ -1197,7 +1169,7 @@ fn spawn_shell(
         Node {
             position_type: PositionType::Absolute,
             left: px(30),
-            top: px(164),
+            top: px(crate::observer_layout::UNDER_THE_BARS + 56.0),
             ..default()
         },
         ZIndex(5),
@@ -1208,11 +1180,12 @@ fn spawn_shell(
         Node {
             position_type: PositionType::Absolute,
             left: px(32),
-            bottom: px(84),
+            bottom: px(84.0 + crate::glance::RISE),
             padding: UiRect::all(px(8)),
             ..default()
         },
         BackgroundColor(theme::INK),
+        ThemedBackground(ColorToken::Field),
         ZIndex(30),
         ControlHint,
     ));
@@ -1644,9 +1617,12 @@ fn caption(
             "Stop on delivery: {}",
             if ui.stop_on_delivery { "ON" } else { "OFF" }
         ),
-        ObserverCommand::History => {
-            format!("History {} [H]", if at.shows_history() { "-" } else { "+" })
+        ObserverCommand::History => if at.shows_history() {
+            "Close trends [H]"
+        } else {
+            "Trends [H]"
         }
+        .into(),
         ObserverCommand::EconomicDetails => format!(
             "Economic readings {}",
             if ui.economic_details_open { "-" } else { "+" }
@@ -1860,6 +1836,8 @@ fn world_shortcuts(
     claimed: &ObserverKeyboardClaim,
     commands: &mut MessageWriter<ObserverCommand>,
 ) {
+    // With Shift a digit's key writes a sign, and a sign is a key of its own: "$" opens the market.
+    let shifted = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
     for (key, command) in [
         (KeyCode::Space, ObserverCommand::TogglePlay),
         (KeyCode::Enter, ObserverCommand::Step),
@@ -1902,10 +1880,26 @@ fn world_shortcuts(
             ObserverCommand::Lens(EconomyMetric::Establishments),
         ),
     ] {
-        if keys.just_pressed(key) && !claimed.claimed(key) {
+        if keys.just_pressed(key) && !claimed.claimed(key) && !(shifted && lens_digit(key)) {
             commands.write(command);
         }
     }
+}
+
+/// The digits that choose a lens of the map.
+const fn lens_digit(key: KeyCode) -> bool {
+    matches!(
+        key,
+        KeyCode::Digit1
+            | KeyCode::Digit2
+            | KeyCode::Digit3
+            | KeyCode::Digit4
+            | KeyCode::Digit5
+            | KeyCode::Digit6
+            | KeyCode::Digit7
+            | KeyCode::Digit8
+            | KeyCode::Digit9
+    )
 }
 
 #[derive(SystemParam)]
@@ -1915,7 +1909,7 @@ pub(crate) struct KeyboardContext<'w> {
     claimed: Res<'w, ObserverKeyboardClaim>,
     scope: Option<Res<'w, CountyMapScope>>,
     atlas: Option<Res<'w, CountyAtlas>>,
-    selected: ResMut<'w, SelectedCounty>,
+    selected: ResMut<'w, Selection>,
 }
 
 pub(crate) fn keyboard(
@@ -1963,20 +1957,15 @@ pub(crate) fn keyboard(
         menu_shortcuts(&keys, &claimed, position.snapshot(), &mut commands);
         return;
     }
-    if position.workspace() == Some(Workspace::Organizer) {
-        for (key, action) in [
-            (
-                KeyCode::KeyP,
-                OrganizerAction::Inspect(OrganizerInspector::Evidence),
-            ),
-            (KeyCode::KeyI, OrganizerAction::ArchiveWorkplace),
-        ] {
-            // Reading and action focus retain navigation; editable notes claim their letters.
-            if keys.just_pressed(key) && !claimed.claimed(key) {
-                navigation.trigger(crate::organizer::ui::OrganizerActionRequested(action));
-                return;
-            }
-        }
+    // Reading and action focus retain navigation; editable notes claim their letters.
+    if position.workspace() == Some(Workspace::Organizer)
+        && keys.just_pressed(KeyCode::KeyI)
+        && !claimed.claimed(KeyCode::KeyI)
+    {
+        navigation.trigger(crate::organizer::ui::OrganizerActionRequested(
+            OrganizerAction::ArchiveWorkplace,
+        ));
+        return;
     }
     world_shortcuts(&keys, &claimed, &mut commands);
     if claimed.blocks_world_shortcuts() {
@@ -1996,9 +1985,11 @@ pub(crate) fn keyboard(
     {
         let forward = keys.just_pressed(KeyCode::ArrowRight);
         if let Some(next) = scope.as_ref().zip(atlas).and_then(|(scope, atlas)| {
-            scope.adjacent(&atlas, position.open_state(), selected.0, forward)
+            let from = selected.row(&atlas);
+            let next = scope.adjacent(&atlas, position.open_state(), from, forward)?;
+            selection::county_at(&atlas, next)
         }) {
-            selected.0 = Some(next);
+            selected.stand_in(Some(next));
         }
     }
 }
@@ -2016,7 +2007,15 @@ pub fn format_lens_reading(reading: CountyLensReading, unit: &str) -> String {
     }
 }
 
-fn county_circuit_intro(snapshot: &ProductionSnapshot, county: Option<&str>) -> String {
+/// What leads the list of workplaces of the county, or of the region abroad that is picked.
+fn county_circuit_intro(
+    snapshot: &ProductionSnapshot,
+    county: Option<&str>,
+    region: Option<ForeignCounterpart>,
+) -> String {
+    if region.is_some() {
+        return "Choose a workplace to follow its goods, its freight and its workers.".into();
+    }
     let Some(county) = county else {
         return "Select a county to follow its work and dependencies.".into();
     };
@@ -2058,7 +2057,7 @@ fn county_developments(snapshot: Option<&ObserverEconomySnapshot>, county: &str)
         .collect();
     if developments.is_empty() {
         return format!(
-            "Period {}: no production developments are disclosed for this county in this observation. This does not establish that nothing changed. Open History or the cited Archive.",
+            "Period {}: no production developments are disclosed for this county in this observation. This does not establish that nothing changed. Open Trends or the cited Archive.",
             snapshot.resolve_tick
         );
     }
@@ -2068,7 +2067,7 @@ fn county_developments(snapshot: Option<&ObserverEconomySnapshot>, county: &str)
         text.push_str(description);
     }
     if developments.len() > 4 {
-        text.push_str("\nMore reported developments are available in History.");
+        text.push_str("\nMore reported developments are available in Trends.");
     }
     text
 }
@@ -2101,7 +2100,7 @@ struct ShellState<'w> {
     ui: Res<'w, ObserverUiState>,
     position: Navigation<'w>,
     atlas: Res<'w, CountyAtlas>,
-    selected: Res<'w, SelectedCounty>,
+    selected: Res<'w, Selection>,
     hovered: Res<'w, HoveredCounty>,
     dossier: Option<Res<'w, ActiveCountyDossier>>,
     dossier_refresh: Option<Res<'w, DossierRefresh>>,
@@ -2212,7 +2211,10 @@ fn repaint(
         dossier_refresh,
         dossier_fetch,
     } = shell;
-    let county = selected.0.and_then(|index| atlas.county(index));
+    let county = selected.drawn(&atlas);
+    let pointed = hovered
+        .0
+        .and_then(|county| selection::drawn(&atlas, county));
     let installed = frame.for_session(&state);
     let archive = dossier.as_ref().and_then(|dossier| {
         dossier.for_observer(
@@ -2256,14 +2258,18 @@ fn repaint(
                 MapLens::Workforce(_) | MapLens::Qcew(_) | MapLens::Soil => format!("0..{} {}", lens.maximum().map_or_else(|| "-".into(), grouped), lens.unit),
                 MapLens::Material {..} => lens.good_label.as_ref().map_or_else(|| "Material unavailable".into(), |good|format!("{good} ({})", lens.unit)),
             },
-            ObserverText::County => county.as_ref().map_or_else(|| "Select a county".into(), |county| county.name.to_owned()),
+            ObserverText::County => match (county.as_ref(), selected.region()) {
+                (Some(county), _) => county.name.to_owned(),
+                (None, Some(region)) => money_map::region_name(region).to_owned(),
+                (None, None) => "Select a county".into(),
+            },
             ObserverText::Measures if matches!(ui.lens, MapLens::Money) => "Inspect settled payments or recorded labor transfers for the viewed period.".into(),
             ObserverText::Measures if matches!(ui.lens, MapLens::Readiness) => "Agitation readiness is read by H3 cell, not by county. Point at a hexagon or click it; the map legend reads it.".into(),
             ObserverText::Measures if matches!(ui.lens, MapLens::Relationships) => "Choose an economic lens to inspect exact county readings.".into(),
             ObserverText::Measures => county.as_ref().map_or_else(|| "Select a county to inspect this lens.".into(), |county| format!("{}\n{}", lens.label, format_lens_reading(lens.county(county.fips), &lens.unit))),
             ObserverText::Hover if position.workspace() != Some(Workspace::Map) => String::new(),
-            ObserverText::Hover if matches!(ui.lens, MapLens::Money | MapLens::Relationships | MapLens::Readiness) => hovered.0.and_then(|index| atlas.county(index)).map_or_else(String::new, |county| county.name.to_owned()),
-            ObserverText::Hover => hovered.0.and_then(|index| atlas.county(index)).map_or_else(String::new, |county| format!("{}\n{}\n{}", county.name, lens.label, format_lens_reading(lens.county(county.fips), &lens.unit))),
+            ObserverText::Hover if matches!(ui.lens, MapLens::Money | MapLens::Relationships | MapLens::Readiness) => pointed.map_or_else(String::new, |county| county.name.to_owned()),
+            ObserverText::Hover => pointed.map_or_else(String::new, |county| format!("{}\n{}\n{}", county.name, lens.label, format_lens_reading(lens.county(county.fips), &lens.unit))),
             ObserverText::Evidence => format!("Viewing period {} / Archive processed through {}\n{}", state.viewed_tick, state.archive_verified_tick, archive_detail),
             ObserverText::EvidenceDetails => installed.map_or_else(String::new, |snapshot| {
                 let mut evidence = format!("CAMPAIGN\n{}\n\nCOMMITTED EVIDENCE / PERIOD {}\n{}\n\nWORLD IDENTITY\n{}", wrapped_identity(&snapshot.campaign_id), snapshot.resolve_tick, wrapped_identity(snapshot.tick_content_hash.as_deref().unwrap_or(&snapshot.foundation_digest)), snapshot.nominal_world_hash.as_deref().map_or_else(|| "Unavailable in this observation".to_owned(), wrapped_identity));
@@ -2282,7 +2288,7 @@ fn repaint(
                     let missing = "We have no reading of what is made and traded here.";
                     if position.perspective() == Perspective::PlayerKnowledge { format!("{missing} {}", crate::observer_controls::FULL_VIEW_KEY) } else { missing.into() }
                 }, |production|
-                    county_circuit_intro(production, county.as_ref().map(|county| county.fips))),
+                    county_circuit_intro(production, county.as_ref().map(|county| county.fips), selected.region())),
         };
         text.set_if_neq(Text::new(value));
     }
@@ -2313,25 +2319,6 @@ fn paint_menu_pages(
     }
     for mut text in &mut heading {
         text.set_if_neq(Text::new(presentation.caption));
-    }
-}
-
-fn paint_circuit_navigation(
-    session: Res<ObserverSession>,
-    controls: Query<&Children, With<CircuitNavigation>>,
-    mut labels: Query<&mut Text>,
-) {
-    let caption = if session.organizer_enabled {
-        "Evidence [P]"
-    } else {
-        "Circuit [P]"
-    };
-    for children in &controls {
-        for child in children {
-            if let Ok(mut text) = labels.get_mut(*child) {
-                text.set_if_neq(Text::new(caption));
-            }
-        }
     }
 }
 
@@ -2458,7 +2445,9 @@ fn fit_viewport(
         }
     }
     let world = match scene {
-        Workspace::Classes | Workspace::Circulation => layout.classes_scene(history),
+        Workspace::Classes | Workspace::Circulation | Workspace::Market => {
+            layout.classes_scene(history)
+        }
         _ => layout.world,
     };
     let rect = if scene == Workspace::Organizer {
@@ -2559,7 +2548,6 @@ impl Plugin for ObserverShellPlugin {
                     paint_buttons,
                     paint_view_controls,
                     show_observer_chrome,
-                    paint_circuit_navigation,
                 )
                     .in_set(crate::observer_io::ObserverSet::Paint),
             );
@@ -2571,6 +2559,8 @@ pub(crate) mod tests {
     use super::MenuColumn::{Campaigns, SavedGames, Settings};
     use crate::navigation::support;
     use crate::navigation::{Launch, MapRail, NavigationSnapshot, Place, PopoverKind, TitleMenu};
+    use crate::selection;
+    use babylon_kernel::geography::CountyGeoid;
     use bevy::ecs::system::RunSystemOnce as _;
     use bevy::prelude::Visibility::{Hidden, Visible};
     pub(crate) fn focus_clock(app: &mut App) -> Entity {
@@ -2602,7 +2592,7 @@ pub(crate) mod tests {
             .expect("captured county atlas"),
         )
         .init_resource::<ObserverFrame>()
-        .init_resource::<SelectedCounty>()
+        .init_resource::<Selection>()
         .init_resource::<HoveredCounty>()
         .init_resource::<ObserverViewport>()
         .add_systems(
@@ -2715,7 +2705,7 @@ pub(crate) mod tests {
             "{text}"
         );
         assert!(text.ends_with(
-            "\n• second development\n• third development\n• fourth development\nMore reported developments are available in History."
+            "\n• second development\n• third development\n• fourth development\nMore reported developments are available in Trends."
         ));
         for absent in [
             "fifth development",
@@ -2880,36 +2870,6 @@ pub(crate) mod tests {
         assert_eq!(labels, [crate::classes::OPEN_LABEL]);
     }
 
-    #[test]
-    fn circuit_navigation_names_the_actual_organizer_destination() {
-        let campaign = babylon_persistence::identity::CampaignId::from_uuid(Uuid::nil());
-        let mut app = App::new();
-        app.add_plugins((
-            MinimalPlugins,
-            crate::test_support::HeadlessVisibilityPlugin,
-        ))
-        .insert_resource(ObserverSession::new(campaign))
-        .add_systems(Startup, |mut commands: Commands| spawn_hud(&mut commands))
-        .add_systems(Update, paint_circuit_navigation);
-        app.update();
-        assert!(app
-            .world_mut()
-            .query::<&Text>()
-            .iter(app.world())
-            .any(|text| text.0 == "Circuit [P]"));
-        app.world_mut()
-            .resource_mut::<ObserverSession>()
-            .organizer_enabled = true;
-        app.update();
-        let world = app.world_mut();
-        let labels: Vec<_> = world
-            .query::<&Text>()
-            .iter(world)
-            .filter(|text| text.0 == "Circuit [P]" || text.0 == "Evidence [P]")
-            .map(|text| text.0.clone())
-            .collect();
-        assert_eq!(labels, ["Evidence [P]"]);
-    }
     use crate::navigation::Workspace;
     use crate::observer::SessionPhase;
     use crate::observer_progress::OperationProgress;
@@ -3277,7 +3237,7 @@ pub(crate) mod tests {
         )
         .init_resource::<ObserverUiState>()
         .init_resource::<ObserverFrame>()
-        .init_resource::<SelectedCounty>()
+        .init_resource::<Selection>()
         .add_message::<ObserverCommand>()
         .configure_sets(Update, ObserverSet::Install.run_if(|| false))
         .configure_sets(Update, ObserverSet::Paint.run_if(|| false))
@@ -3667,9 +3627,14 @@ pub(crate) mod tests {
     #[test]
     fn focused_control_arrows_preserve_selected_county() {
         let (mut app, window, _) = focused_shell(false, ObserverCommand::History);
-        app.world_mut().resource_mut::<SelectedCounty>().0 = Some(0);
+        app.world_mut()
+            .resource_mut::<Selection>()
+            .stand_in(Some(selection::support::macomb()));
         focus_key(&mut app, window, KeyCode::ArrowRight);
-        assert_eq!(app.world().resource::<SelectedCounty>().0, Some(0));
+        assert_eq!(
+            app.world().resource::<Selection>().county(),
+            Some(selection::support::macomb())
+        );
     }
 
     #[test]
@@ -3690,13 +3655,9 @@ pub(crate) mod tests {
         app.finish();
         app.cleanup();
         app.world_mut().run_schedule(Startup);
-        let atlas = app.world().resource::<CountyAtlas>();
-        let selected = app.world().resource::<SelectedCounty>().0;
         assert_eq!(
-            selected
-                .and_then(|index| atlas.county(index))
-                .map(|county| county.fips),
-            Some("26163")
+            app.world().resource::<Selection>().county(),
+            Some(read::wayne())
         );
     }
 
@@ -3994,7 +3955,7 @@ pub(crate) mod tests {
             crate::test_support::HeadlessVisibilityPlugin,
         ))
         .insert_resource(atlas)
-        .init_resource::<SelectedCounty>()
+        .init_resource::<Selection>()
         .init_resource::<ObserverKeyboardClaim>()
         .add_message::<ObserverCommand>()
         // Exercise the actual input systems without launching catalog reads or applying
@@ -4095,7 +4056,7 @@ pub(crate) mod tests {
             crate::test_support::HeadlessVisibilityPlugin,
         ))
         .insert_resource(atlas)
-        .init_resource::<SelectedCounty>()
+        .init_resource::<Selection>()
         .init_resource::<ButtonInput<KeyCode>>()
         .init_resource::<ObserverKeyboardClaim>()
         .add_message::<ObserverCommand>()
@@ -4133,15 +4094,13 @@ pub(crate) mod tests {
         }
     }
 
-    fn county_arrow_app() -> (App, usize) {
+    fn county_arrow_app() -> (App, CountyGeoid) {
         let atlas = CountyAtlas::parse(include_bytes!(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../../assets/map/county_atlas.bin"
         )))
         .expect("atlas");
-        let county = (0..atlas.len())
-            .find(|index| atlas.county(*index).is_some_and(|row| row.fips == "26099"))
-            .expect("Macomb");
+        let county = selection::support::macomb();
         let mut app = App::new();
         app.add_plugins((
             MinimalPlugins,
@@ -4149,7 +4108,7 @@ pub(crate) mod tests {
             crate::map::MapPlugin,
         ))
         .insert_resource(atlas)
-        .insert_resource(SelectedCounty(Some(county)))
+        .insert_resource(Selection::of_county(Some(county)))
         .init_resource::<ObserverUiState>()
         .init_resource::<ObserverKeyboardClaim>()
         .add_message::<ObserverCommand>()
@@ -4200,7 +4159,9 @@ pub(crate) mod tests {
                 Place::entering(view.expect("the case names a workspace")),
             );
             for key in [KeyCode::ArrowLeft, KeyCode::ArrowRight] {
-                app.world_mut().resource_mut::<SelectedCounty>().0 = Some(county);
+                app.world_mut()
+                    .resource_mut::<Selection>()
+                    .stand_in(Some(county));
                 app.world_mut()
                     .resource_mut::<Messages<KeyboardInput>>()
                     .write(KeyboardInput {
@@ -4212,7 +4173,7 @@ pub(crate) mod tests {
                         window: Entity::PLACEHOLDER,
                     });
                 app.update();
-                let after = app.world().resource::<SelectedCounty>().0;
+                let after = app.world().resource::<Selection>().county();
                 if view == Some(Workspace::Production) {
                     assert_eq!(after, Some(county));
                 } else {
@@ -4685,7 +4646,7 @@ pub(crate) mod tests {
             crate::test_support::HeadlessVisibilityPlugin,
         ))
         .insert_resource(atlas)
-        .init_resource::<SelectedCounty>()
+        .init_resource::<Selection>()
         .init_resource::<ButtonInput<KeyCode>>()
         .init_resource::<ObserverKeyboardClaim>()
         .add_message::<ObserverCommand>()

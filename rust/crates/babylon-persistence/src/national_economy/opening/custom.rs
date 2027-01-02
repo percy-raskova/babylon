@@ -447,7 +447,8 @@ impl Reaches {
     }
 }
 
-/// The products of public provision: those a recipe with no margin makes. Their households keep the one row
+/// The products of public provision: those a recipe with no margin makes. With a table of day-one demand their
+/// households are dealt offices by the persons of each place (`target_public`); without one they keep the one row
 /// the dealing of services gives them.
 fn public_products(builder: &Builder<'_>) -> Result<BTreeSet<(GoodId, UnitId)>> {
     let mut found = BTreeSet::new();
@@ -576,15 +577,79 @@ fn target(
                 .demand = demand.at(place, key);
         }
         for (area, places) in areas {
-            let mut nearest = |own: EconomicLocation, offered: &BTreeSet<EconomicLocation>| {
-                network.nearest(own, CargoClass::General, offered.iter().copied())
-            };
-            found
-                .areas
-                .insert((product, area), targets::deal_area(&places, &mut nearest)?);
+            deal_area(&mut found, (product, area), &places, network)?;
         }
     }
+    target_public(builder, reaches, network, &mut found)?;
     Ok(found)
+}
+
+fn deal_area(
+    found: &mut Targets,
+    key: ((GoodId, UnitId), AreaKey),
+    places: &BTreeMap<EconomicLocation, PlaceInput>,
+    network: &mut Network<'_>,
+) -> Result<()> {
+    let mut nearest = |own: EconomicLocation, offered: &BTreeSet<EconomicLocation>| {
+        network.nearest(own, CargoClass::General, offered.iter().copied())
+    };
+    found
+        .areas
+        .insert(key, targets::deal_area(places, &mut nearest)?);
+    Ok(())
+}
+
+/// Deals public provision over the country: every office is asked the same share of what it can do, by its own
+/// place first and then by the nearest places whose offices are too few, those of its state before the others. The
+/// payroll says where an office stands and not whom it serves: a state capital's serves the state and Washington's
+/// the country. A place's demand is what its households need, so it has no row in the table of day-one demand.
+fn target_public(
+    builder: &Builder<'_>,
+    reaches: &Reaches,
+    network: &mut Network<'_>,
+    found: &mut Targets,
+) -> Result<()> {
+    for recipe in builder.policy.recipes.values() {
+        let key = &recipe.output;
+        if recipe.margin_bps.is_some() {
+            continue;
+        }
+        let good = builder.commodity(key)?;
+        let product = (good.good_id, good.unit_id);
+        found.scope.insert(product, Scope::Country);
+        let mut places = BTreeMap::<EconomicLocation, PlaceInput>::new();
+        for (place, list) in reaches
+            .sellers_of(product)
+            .filter(|(place, _)| dealing::state(*place).is_some())
+        {
+            places.entry(place).or_default().sellers = list.to_vec();
+        }
+        for household in &builder.opening.households {
+            if dealing::state(household.location).is_none() {
+                continue;
+            }
+            for row in markets::purchases(builder, household)? {
+                if row.key == *key {
+                    let demand = &mut places.entry(household.location).or_default().demand;
+                    *demand = demand
+                        .checked_add(row.need)
+                        .and_then(|sum| sum.checked_add(row.want))
+                        .ok_or(NationalOpeningError::Arithmetic)?;
+                }
+            }
+        }
+        let mut areas = BTreeMap::<AreaKey, BTreeMap<EconomicLocation, PlaceInput>>::new();
+        for (place, input) in places {
+            areas
+                .entry(pace::area_of(place, Scope::Country))
+                .or_default()
+                .insert(place, input);
+        }
+        for (area, places) in areas {
+            deal_area(found, (product, area), &places, network)?;
+        }
+    }
+    Ok(())
 }
 
 /// C3: the seller an account of `own` takes a second row at, for a service: of the largest net reach in the
@@ -697,9 +762,10 @@ fn service_rows(
     })
 }
 
-/// Deals every account of the country that is not carved the sellers of its place, for every product but public
-/// provision: one row for each seller of the product in the account's own place with a reach above 0, by the same
-/// weights for every account of the place; where its place holds none, the one seller today's chain gives it.
+/// Deals every account of the country that is not carved the sellers of its place: one row for each seller of the
+/// product in the account's own place with a reach above 0, by the same weights for every account of the place;
+/// where its place holds none, the one seller today's chain gives it. Without a table of day-one demand public
+/// provision is left out.
 /// A service account with one row takes a second (C3). A carved account takes one row, its parent's seller of
 /// the largest weight. Accounts of a dependency or of a region abroad are as today (no entry).
 pub(super) fn deal_shared(
@@ -726,7 +792,7 @@ pub(super) fn deal_shared(
         for row in markets::purchases(builder, household)? {
             let good = builder.commodity(&row.key)?;
             let product = (good.good_id, good.unit_id);
-            if public.contains(&product) {
+            if worked.targeted.is_none() && public.contains(&product) {
                 continue;
             }
             let rows = if matches!(good.kind, CommodityKind::Storable { .. }) {

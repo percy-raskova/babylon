@@ -5,8 +5,8 @@ use crate::model::{LaborBasis, LaborNode, LaborReceiptFamily, ReceiptRef, Record
 use crate::services;
 use crate::view::PeriodView;
 use babylon_material_circuit::{
-    technique, CommodityKind, EquipmentWearReceipt, GoodId, MaintenanceReceipt, MaterialCatalog,
-    MaterialCircuitState, ProcessOutput, ProductionReceipt, ServiceStage, UnitId,
+    technique, CommodityKind, EquipmentWearReceipt, GoneWithout, GoodId, MaintenanceReceipt,
+    MaterialCatalog, MaterialCircuitState, ProcessOutput, ProductionReceipt, ServiceStage, UnitId,
 };
 use std::collections::BTreeMap;
 
@@ -31,7 +31,14 @@ struct Batch<'a> {
     receipt: ReceiptRef,
 }
 
-fn inputs(frame: &mut Frame, catalog: &MaterialCatalog, batch: &Batch<'_>) -> Result<LaborBasis> {
+/// Takes what a process's batches used out of its workplace's stocks: what the recipe asks, less what the batches were
+/// made without. The rows of `without` that were met are taken out of it.
+fn inputs(
+    frame: &mut Frame,
+    catalog: &MaterialCatalog,
+    batch: &Batch<'_>,
+    without: &mut GoneWithout,
+) -> Result<LaborBasis> {
     let process = batch.row.process_id;
     let coefficients = &catalog.input_coefficients;
     let start = coefficients.partition_point(|r| r.process_id < process);
@@ -43,7 +50,13 @@ fn inputs(frame: &mut Frame, catalog: &MaterialCatalog, batch: &Batch<'_>) -> Re
             .row
             .produced_batches
             .checked_mul(row.quantity_per_batch)
-            .ok_or(RecordedLaborError::Arithmetic)?;
+            .ok_or(RecordedLaborError::Arithmetic)?
+            .checked_sub(
+                without
+                    .remove(&(process, batch.row.site_id, row.good_id, row.unit_id))
+                    .unwrap_or(0),
+            )
+            .ok_or(RecordedLaborError::ReceiptMismatch("gone without"))?;
         let basis = frame.take(source, qty)?;
         frame.edge(
             source,
@@ -121,6 +134,8 @@ pub fn execute(frame: &mut Frame, catalog: &MaterialCatalog, view: &PeriodView<'
             receipt: ReceiptRef::new(LaborReceiptFamily::Production, ordinal),
         });
     }
+    let mut without = babylon_material_circuit::gone_without(view.receipts.adjustments)
+        .ok_or(RecordedLaborError::ReceiptMismatch("gone without"))?;
     let mut wear = BTreeMap::new();
     for (ordinal, row) in view.receipts.equipment_wear.iter().enumerate() {
         wear.entry(row.process_id)
@@ -135,7 +150,7 @@ pub fn execute(frame: &mut Frame, catalog: &MaterialCatalog, view: &PeriodView<'
         if let Some(batches) = phases.remove(&phase) {
             let debits = batches
                 .iter()
-                .map(|b| inputs(frame, catalog, b))
+                .map(|b| inputs(frame, catalog, b, &mut without))
                 .collect::<Result<Vec<_>>>()?;
             for (batch, debit) in batches.iter().zip(debits) {
                 // A process that produced nothing keeps its rows for the idle age below (ADR371).
@@ -158,6 +173,10 @@ pub fn execute(frame: &mut Frame, catalog: &MaterialCatalog, view: &PeriodView<'
         if let Some(phase) = phase {
             services::handoff(frame, catalog, phase, view)?;
         }
+    }
+    // A good gone without that no process works with belongs to another period or another recipe.
+    if !without.is_empty() {
+        return Err(RecordedLaborError::ReceiptMismatch("gone without"));
     }
     for cohorts in wear.into_values() {
         auxiliary::idle_equipment(frame, &cohorts)?;

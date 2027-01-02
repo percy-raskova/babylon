@@ -1,4 +1,4 @@
-# THE REBUILT NATIONAL OPENING. Schema 8: twelve trades, observed wages, three earning accounts in
+# THE REBUILT NATIONAL OPENING. Schema 8: twelve trades and those of one material, observed wages, three earning accounts in
 # every place. It is written by tools/make_national_opening_numbers.py from the accounts table, the pay
 # table and the census of the twelve-trade opening, and is counted on the country bench. It is not yet
 # played by the game's own turn: the shipped scenario is content/scenarios/national/defines.toml.
@@ -35,6 +35,40 @@ service_reach = "same_state_or_own_counterpart"
 # The order of paying (ADR312): what a household buys first, and what last.
 #@builder paying_order
 
+# Who sells the country a good abroad, where the real sellers are what the good is in the game for: each region's
+# part of the country's imports, in ten thousandths (the land and raw materials design, step 4). A good left out is
+# taken from every region alike, one region to a buyer. Copper: U.S. imports for consumption in 2024, end-use code
+# 14220 (U.S. Census Bureau): Latin America 70.4 in a hundred (Chile 63.4, Peru 6.1), Canada 19.2, Mexico 5.3,
+# Africa south of the Sahara 3.5 (Congo 3.1). The 1.6 of every other region are spread over these.
+[markets.import_origins]
+copper = { canada = 1951, latin_america_caribbean = 7154, mexico = 539, sub_saharan_africa = 356 }
+# Chips: the same table, code 21320: rest of Asia and the Pacific 73.5 (Malaysia 19.8, Taiwan 19.1, South Korea 10.5, Vietnam
+# 10.4), West Asia 6.3 (Israel), European Union 6.0, Mexico 3.4, China 3.2, Japan 3.0, India 2.0, Latin America 1.7. The 0.9
+# of every other region are spread over these.
+chips = { china = 325, european_union = 601, india = 204, japan = 305, latin_america_caribbean = 168, mexico = 343, remaining_asia_pacific = 7421, west_asia_north_africa = 633 }
+# Iron ore: import sources of 2021 to 2024 (U.S. Geological Survey, Mineral Commodity Summaries 2026): Brazil 58 and Chile 4,
+# Canada 21, Sweden 10. The 7 of all others are spread over these.
+iron_ore = { canada = 2258, european_union = 1075, latin_america_caribbean = 6667 }
+# Steel: the customs table of 2024 again, code 14100, mill products: Canada 24.2, European Union 21.0, rest of Asia and the
+# Pacific 17.4 (South Korea 7.1), Latin America 15.0 (Brazil 11.8), Mexico 10.7, Japan 4.4, West Asia 2.7, the rest of Europe
+# 1.8, China 1.3. The 1.5 of every other region are spread over these.
+steel = { canada = 2461, china = 127, european_union = 2134, japan = 448, latin_america_caribbean = 1524, mexico = 1083, remaining_asia_pacific = 1765, remaining_europe = 184, west_asia_north_africa = 274 }
+# Lithium: import sources of 2021 to 2024 (the same Survey): Chile 54, Argentina 43. The 3 of all others go with them.
+lithium = { latin_america_caribbean = 10000 }
+# Cobalt: metal, oxides and salts, imports of 2023 by country (Minerals Yearbook 2023, Cobalt): of 9,500 tonnes Norway 2,380,
+# Canada 1,680, Japan 1,680, Finland 1,470, Madagascar 925, Morocco 222. It is mined in Congo and comes here refined. The
+# 1,143 of all others are spread over these.
+cobalt = { canada = 2010, european_union = 1759, japan = 2010, remaining_europe = 2848, sub_saharan_africa = 1107, west_asia_north_africa = 266 }
+# Cars: codes 30000 and 30100, cars, trucks and buses: Mexico 35.7, European Union 16.6, Japan 14.7, rest of Asia and the
+# Pacific 13.7 (South Korea), Canada 13.5, the rest of Europe 3.5, China 1.4. The 0.9 of every other region are spread over
+# these. Parts are not read: the car plants' trade with one another is left out of the accounts.
+cars = { canada = 1363, china = 138, european_union = 1672, japan = 1486, mexico = 3598, remaining_asia_pacific = 1386, remaining_europe = 357 }
+# Consumer goods: codes 40000 to 40050 and 41000, 41030, 41040, 41120, 41140, 41200, 41210, 41310 and 21610, what the trade
+# makes (clothes, shoes, furniture, appliances, toys, medical and office supplies; medicine and phones are other trades'): China
+# 30.2, rest of Asia and the Pacific 29.6, Mexico 12.1, European Union 9.8, Latin America 4.7, India 3.9, the rest of Europe 3.0.
+# The 6.7 of every other region are spread over these.
+consumer_goods = { china = 3236, european_union = 1053, india = 419, latin_america_caribbean = 498, mexico = 1299, remaining_asia_pacific = 3175, remaining_europe = 320 }
+
 [financial]
 #@builder financial
 cross_border_ownership_bps = 2000
@@ -50,14 +84,13 @@ evidence_class = "Designed"
 #@builder place_grants
 
 # Designed time accounting. Domestic eligibility uses ACS age 16+ controls;
-# external eligibility is a fixed approximation, never a new workforce source.
+# a region abroad's uses its own published ages (`lives`), never a new workforce source.
 [household_time]
 hours_per_eligible_person = 224
 ordinary_protected_hours_per_household = 32
 ordinary_provisioning_hours_per_household = 64
 collective_protected_hours_per_person = 32
 collective_provisioning_hours_per_person = 64
-external_eligible_persons_bps = 8000
 #@builder unmet_hours
 
 [equipment]
@@ -81,9 +114,24 @@ business_services = { asset_class = "57.0", class_life_years = 9 }
 capital_goods = { asset_class = "35.0", class_life_years = 10 }
 # 15.0 Construction. Real estate (NAICS 531) has no class of its own.
 construction_housing = { asset_class = "15.0", class_life_years = 6 }
-# 37.11 Manufacture of Motor Vehicles, the trade's largest part (NAICS 3361-3363). 39.0 Athletic, Jewelry
-# and Other Goods and 24.4 Wood Products and Furniture are also 12 and 10 years.
-consumer_goods = { asset_class = "37.11", class_life_years = 12 }
+# 39.0 Manufacture of Athletic, Jewelry, and Other Goods. 24.4 Wood Products and Furniture is 10 years.
+consumer_goods = { asset_class = "39.0", class_life_years = 12 }
+# 37.11 Manufacture of Motor Vehicles.
+cars = { asset_class = "37.11", class_life_years = 12 }
+# 33.2 Manufacture of Primary Nonferrous Metals: smelters and mills, four in five of the trade's jobs. Mining (10.0) is
+# 10 years.
+copper = { asset_class = "33.2", class_life_years = 14 }
+# 36.0 Manufacture of Electronic Components, Products, and Systems. The machines that make the chips themselves (36.1)
+# are 5 years.
+chips = { asset_class = "36.0", class_life_years = 6 }
+# 10.0 Mining.
+iron_ore = { asset_class = "10.0", class_life_years = 10 }
+# 33.4 Manufacture of Primary Steel Mill Products.
+steel = { asset_class = "33.4", class_life_years = 15 }
+# 10.0 Mining: brine wells, ponds and the plant beside them.
+lithium = { asset_class = "10.0", class_life_years = 10 }
+# 33.2 Manufacture of Primary Nonferrous Metals.
+cobalt = { asset_class = "33.2", class_life_years = 14 }
 # 49.12 Electric Utility Steam Production Plant. Transmission and distribution (49.14) is 30 years, gas
 # distribution (49.21) 35, combustion turbines (49.15) 20 and petroleum refining (13.3) 16.
 energy_utilities = { asset_class = "49.12", class_life_years = 28 }
@@ -125,6 +173,20 @@ public_provisioning = { asset_class = "00.11", class_life_years = 10 }
 #@fact consumer_goods | Consumer goods | consumer goods bundle | 5000 | 240000000
 #@cargo consumer_goods | general
 #@fact leisure | Leisure and hospitality | person-period leisure | 0 | 300000000
+#@fact copper | Copper | copper bundle | 5000 | 120000000
+#@cargo copper | general
+#@fact chips | Chips | chip bundle | 10 | 120000000
+#@cargo chips | general
+#@fact iron_ore | Iron ore | iron ore bundle | 1200000 | 120000000
+#@cargo iron_ore | dry_bulk
+#@fact steel | Steel | steel bundle | 62000 | 120000000
+#@cargo steel | general
+#@fact lithium | Lithium | lithium bundle | 10000 | 120000000
+#@cargo lithium | general
+#@fact cobalt | Cobalt | cobalt bundle | 3200 | 120000000
+#@cargo cobalt | general
+#@fact cars | Cars | car bundle | 9000 | 240000000
+#@cargo cars | general
 #@fact resource_deposit | Finite extractable reserve | feedstock bundle | 10000 | 0
 
 #@builder commodities
@@ -136,14 +198,15 @@ public_provisioning = { asset_class = "00.11", class_life_years = 10 }
 #@builder household_wants
 
 # Counterpart shares are game allocations, not measured class or sector shares.
-# Function order (Ord of the twelve trades): business, capital, housing, consumer
-# goods, distribution, energy, extraction, food, household services, leisure,
-# manufacturing, public. Membership lives separately.
+# Function order (Ord of the trades): business, capital, cars, chips, cobalt, housing,
+# consumer goods, copper, distribution, energy, extraction, food, household services, iron
+# ore, leisure, lithium, manufacturing, public, steel. Membership lives separately.
 
 [counterpart."canada"]
 participation_bps = 4500
 opening_employment_bps = 9000
 persons_per_household = 3
+lives = { ages_bps = [1600, 200, 6200, 2000], births_per_million_working_age = 1104, deaths_per_million = [21, 137, 137, 2583] }
 wage_fraction_bps = 8333
 #@builder region:canada
 
@@ -151,6 +214,7 @@ wage_fraction_bps = 8333
 participation_bps = 4500
 opening_employment_bps = 9000
 persons_per_household = 3
+lives = { ages_bps = [2560, 320, 6220, 900], births_per_million_working_age = 1912, deaths_per_million = [60, 299, 299, 2970] }
 wage_fraction_bps = 2916
 #@builder region:mexico
 
@@ -158,6 +222,7 @@ wage_fraction_bps = 2916
 participation_bps = 4500
 opening_employment_bps = 9000
 persons_per_household = 3
+lives = { ages_bps = [1600, 200, 6700, 1500], births_per_million_working_age = 777, deaths_per_million = [20, 145, 145, 3290] }
 wage_fraction_bps = 4166
 #@builder region:china
 
@@ -165,6 +230,7 @@ wage_fraction_bps = 4166
 participation_bps = 4500
 opening_employment_bps = 9000
 persons_per_household = 3
+lives = { ages_bps = [1813, 227, 6160, 1800], births_per_million_working_age = 1049, deaths_per_million = [18, 372, 372, 3962] }
 wage_fraction_bps = 4583
 #@builder region:russia
 
@@ -172,6 +238,7 @@ wage_fraction_bps = 4583
 participation_bps = 4500
 opening_employment_bps = 9000
 persons_per_household = 3
+lives = { ages_bps = [2560, 320, 6420, 700], births_per_million_working_age = 1915, deaths_per_million = [134, 285, 285, 4004] }
 wage_fraction_bps = 2083
 #@builder region:india
 
@@ -179,6 +246,7 @@ wage_fraction_bps = 2083
 participation_bps = 4500
 opening_employment_bps = 9000
 persons_per_household = 3
+lives = { ages_bps = [1173, 147, 5680, 3000], births_per_million_working_age = 772, deaths_per_million = [7, 89, 89, 3234] }
 wage_fraction_bps = 9166
 #@builder region:japan
 
@@ -186,6 +254,7 @@ wage_fraction_bps = 9166
 participation_bps = 4500
 opening_employment_bps = 9000
 persons_per_household = 3
+lives = { ages_bps = [1522, 190, 6029, 2259], births_per_million_working_age = 1008, deaths_per_million = [15, 132, 132, 3275] }
 wage_fraction_bps = 9166
 #@builder region:european_union
 
@@ -193,6 +262,7 @@ wage_fraction_bps = 9166
 participation_bps = 4500
 opening_employment_bps = 9000
 persons_per_household = 3
+lives = { ages_bps = [1691, 211, 6131, 1967], births_per_million_working_age = 1058, deaths_per_million = [21, 212, 212, 3652] }
 wage_fraction_bps = 5833
 #@builder region:remaining_europe
 
@@ -200,6 +270,7 @@ wage_fraction_bps = 5833
 participation_bps = 4500
 opening_employment_bps = 9000
 persons_per_household = 3
+lives = { ages_bps = [2301, 288, 6378, 1033], births_per_million_working_age = 1654, deaths_per_million = [74, 249, 249, 3225] }
 wage_fraction_bps = 2916
 #@builder region:latin_america_caribbean
 
@@ -207,6 +278,7 @@ wage_fraction_bps = 2916
 participation_bps = 4500
 opening_employment_bps = 9000
 persons_per_household = 3
+lives = { ages_bps = [3028, 379, 5950, 643], births_per_million_working_age = 2473, deaths_per_million = [128, 206, 206, 3351] }
 wage_fraction_bps = 3333
 #@builder region:west_asia_north_africa
 
@@ -214,6 +286,7 @@ wage_fraction_bps = 3333
 participation_bps = 4500
 opening_employment_bps = 9000
 persons_per_household = 3
+lives = { ages_bps = [4314, 539, 4827, 320], births_per_million_working_age = 5229, deaths_per_million = [432, 559, 559, 4174] }
 wage_fraction_bps = 1666
 #@builder region:sub_saharan_africa
 
@@ -221,6 +294,7 @@ wage_fraction_bps = 1666
 participation_bps = 4500
 opening_employment_bps = 9000
 persons_per_household = 3
+lives = { ages_bps = [2832, 354, 6010, 804], births_per_million_working_age = 2329, deaths_per_million = [165, 286, 286, 3656] }
 wage_fraction_bps = 3750
 #@builder region:remaining_asia_pacific
 
@@ -230,6 +304,7 @@ wage_fraction_bps = 3750
 participation_bps = 4500
 opening_employment_bps = 9000
 persons_per_household = 3
+lives = { ages_bps = [1295, 162, 6142, 2401], births_per_million_working_age = 823, deaths_per_million = [27, 213, 213, 2633] }
 wage_fraction_bps = 10000
 #@builder region:dependency
 
@@ -294,11 +369,15 @@ participation_time = true
 
 [grain]
 evidence_class = "Designed"
-generation = "state_faf_reserve_positions"
+generation = "state_faf_regions"
 protected_counties = ["17031", "26163"]
 hub_selection = "largest_observed_population_then_geoid"
 access_capacity = "captured_hub_lane"
 capacity_refinement = "essential_food_lower_bound_first_fit"
+
+# How many commutes between two regions are kept, the largest first (ADR550). The people of the others work at home.
+[grain.commutes]
+kept = 1000
 
 # The food figures that fold the counties into places (O15): the shipped food recipe, need and grams.
 [grain.basis]
@@ -312,10 +391,8 @@ food_grams_per_unit = 14000
 opening_employment_bps = [3500, 3500, 3000]
 # Designed share of each subsidiary's spendable cash above its captured operating floor.
 opening_treasury_bps = 0
-portfolio_weights = [[70, 30, 0, 0], [10, 70, 15, 5], [60, 25, 15, 0], [10, 10, 60, 20]]
-high_utilization_bps = 8000
-history_periods = 3
-modest_expansion_bps = 5000
+# What money costs a company for one period, in millionths. No bank lends to one yet, so its own money costs nothing.
+money_cost_ppm = 0
 # Existing national-world-v7 physical geography namespace. Company policy retains its own full source digest.
 inherited_grain_policy_sha256 = [0xa4, 0x33, 0x05, 0xed, 0x1d, 0x0e, 0x95, 0xf9, 0xd7, 0xdf, 0x6b, 0x8a, 0xac, 0xe5, 0xa8, 0xf9, 0x79, 0x08, 0x26, 0xf8, 0xc4, 0xc0, 0xb3, 0xb0, 0x6d, 0x1d, 0x54, 0x67, 0x51, 0xdc, 0x4f, 0x03]
 
@@ -323,14 +400,13 @@ inherited_grain_policy_sha256 = [0xa4, 0x33, 0x05, 0xed, 0x1d, 0x0e, 0x95, 0xf9,
 # Designed initial birthdays fill the remaining four-week periods of each age band.
 # Survivors finish the band within its full width. Subsequent entrants keep their due period.
 initial_age_distribution = "uniform_remaining_birthdays"
-# Designed common four-week gameplay rates, per million residents in the specified
+# The country's own births and deaths a four-week period, per million residents in the specified
 # opening band. Birth exposure is residents age 18–64. Death exposures follow
-# under 16, 16–17, 18–64 and 65+. These terms are shared across all markets.
-births_per_million_working_age_per_period = 1350
-deaths_per_million_per_period = [15, 20, 340, 3250]
-# Designed foreign/dependency mix within the pre-existing 16+ control, in the
-# order 16–17, 18–64 and 65+. Domestic county ages use the captured ACS margins.
-external_eligible_age_bps = [400, 8000, 1600]
+# under 16, 16–17, 18–64 and 65+. They are the World Bank's figures for 2024 (ADR475), written by
+# tools/make_world_lives.py; each region abroad and the dependencies have their own `lives` row.
+births_per_million_working_age_per_period = 1324
+deaths_per_million_per_period = [31, 228, 228, 3005]
+# Domestic county ages use the captured ACS margins.
 
 # Separate no-earner nonowner households drawn from Wayne's reserve residents.
 [household_support_claimant]

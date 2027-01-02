@@ -5,8 +5,9 @@
 //! drift apart.
 use babylon_material_circuit::{AdjustmentRule, MarketClearingPolicy};
 
-/// The seven adjustment rules of ADR314, in the order of `AdjustmentRule`.
-pub const ADJUSTMENT_RULES: [AdjustmentRule; 7] = [
+/// The seven adjustment rules of ADR314 and the one on a service's price
+/// (D261231-a-service-steps-down-when-its-crew-had-time), in the order of `AdjustmentRule`.
+pub const ADJUSTMENT_RULES: [AdjustmentRule; 8] = [
     AdjustmentRule::HiringWithinMeans,
     AdjustmentRule::SeekingInPlace,
     AdjustmentRule::StopWithoutPay,
@@ -14,6 +15,7 @@ pub const ADJUSTMENT_RULES: [AdjustmentRule; 7] = [
     AdjustmentRule::OwnerRestart { outlay_periods: 2 },
     AdjustmentRule::GoodsStepDown,
     AdjustmentRule::CompaniesPassOn,
+    AdjustmentRule::ServiceStepDownWithSpareCrew,
 ];
 
 /// The makers of machines a home process gets a way to where the scenario names no number of its own: any
@@ -25,7 +27,7 @@ pub const ADJUSTED_EQUIPMENT_MAKERS: u8 = 8;
 /// (ADR392 B13). It is the count that ADR466 gives the makers of machines.
 pub const ADJUSTED_GOODS_MAKERS: u8 = 8;
 
-/// Turn the adjusted economy on in a market policy: the seven rules, plans from spare money, and the mends
+/// Turn the adjusted economy on in a market policy: the eight rules, plans from spare money, and the mends
 /// of PER-370, PER-378 and PER-379, public accounts that spend their idle cash (PER-380), the restart rules of PER-370,
 /// owners who put in the wages of a workplace without cash (PER-370), machines on order at the opening (PER-370),
 /// merchants who plan with room and with the hours their offer holds back (PER-370), machines ordered ahead of

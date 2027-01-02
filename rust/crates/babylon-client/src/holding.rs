@@ -9,14 +9,13 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
 use super::ObserverFontRole;
-use crate::atlas::CountyAtlas;
 use crate::human_numbers;
-use crate::map::SelectedCounty;
 use crate::navigation::{Navigation, Workspace};
 use crate::observer::ObserverSession;
 use crate::observer_theme as theme;
 use crate::observer_ui::ObserverCommand;
 use crate::organizer::{self, OrganizerClient};
+use crate::selection::Selection;
 
 /// The days of a period, which a person eats a day's food in each of.
 const DAYS: i128 = 28;
@@ -122,28 +121,52 @@ fn whole(value: i128) -> String {
 
 const NOT_YET: &str = "We learn this when a period closes.";
 
+/// Who kept people alive: the food, and the care beside it where our members have a program.
+fn fed(food: HoldingCount, care: Option<HoldingCount>) -> String {
+    let fed = format!(
+        "Shops and programs fed {} people. We fed {}.",
+        whole(food.order / DAYS),
+        whole(food.movement / DAYS)
+    );
+    care.map_or_else(
+        || fed.clone(),
+        |care| {
+            format!(
+                "{fed} Paid providers looked after {} people. We looked after {}. Only the food is in the bar.",
+                whole(care.order / DAYS),
+                whole(care.movement / DAYS)
+            )
+        },
+    )
+}
+
 fn counted(page: &HoldingPage) -> Words {
     let hours = (
-        format!(
-            "The county pays for {} hours of police. Our members gave {} hours: talks at work, tasks from our meetings \
-             and anti-imperialist strikes.",
-            whole(page.hours.order),
-            whole(page.hours.movement)
+        page.all_hours.map_or_else(
+            || {
+                format!(
+                    "The county pays for {} hours of police. Our members gave {} hours: talks at work, tasks from our \
+                     meetings and anti-imperialist strikes.",
+                    whole(page.hours.order),
+                    whole(page.hours.movement)
+                )
+            },
+            |all| {
+                format!(
+                    "The county pays for {} hours of police. Our members gave {} hours: talks at work, tasks from our \
+                     meetings and anti-imperialist strikes. {} of those count here, from members who are with the \
+                     movement. A raise we won doesn't bring anyone over by itself.",
+                    whole(page.hours.order),
+                    human_numbers::grouped(all.into()),
+                    whole(page.hours.movement)
+                )
+            },
         ),
         order_part(page.hours),
     );
     let food = page.food.map_or_else(
         || (NOT_YET.to_owned(), None),
-        |food| {
-            (
-                format!(
-                    "Shops and programs fed {} people. We fed {}.",
-                    whole(food.order / DAYS),
-                    whole(food.movement / DAYS)
-                ),
-                order_part(food),
-            )
-        },
+        |food| (fed(food, page.care), order_part(food)),
     );
     let money = page.money.map_or_else(
         || (NOT_YET.to_owned(), None),
@@ -168,10 +191,16 @@ fn counted(page: &HoldingPage) -> Words {
             Some(Hold::Split) => "This county is split".into(),
         },
         counts: Some([hours, food, money]),
-        missing: "The first two counts settle who holds a county. For now they only show: nothing follows from them. \
-                  The game doesn't say how many hours State Police and federal agents spend here, what companies here \
-                  pay in taxes, or who houses and cares for people."
-            .into(),
+        missing: format!(
+            "The first two counts settle who holds a county. For now they only show: nothing follows from them. \
+             The game doesn't say how many hours State Police and federal agents spend here, what companies here pay \
+             in taxes, or who {} people.",
+            if page.care.is_some() {
+                "houses"
+            } else {
+                "houses and cares for"
+            }
+        ),
     }
 }
 
@@ -188,8 +217,7 @@ pub(super) struct HoldingView<'w> {
     position: Navigation<'w>,
     session: Res<'w, ObserverSession>,
     organizer: Option<Res<'w, OrganizerClient>>,
-    atlas: Res<'w, CountyAtlas>,
-    selected: Res<'w, SelectedCounty>,
+    selected: Res<'w, Selection>,
 }
 
 impl HoldingView<'_> {
@@ -208,9 +236,9 @@ impl HoldingView<'_> {
         if self.position.workspace() != Some(Workspace::Map) {
             return None;
         }
-        let county = self.atlas.county(self.selected.0?)?;
+        let county = self.selected.county()?;
         let page = organizer::holding_page(self.organizer.as_deref()?, &self.session)?;
-        Some(if page.county == county.fips {
+        Some(if page.county == county.as_str() {
             counted(page)
         } else {
             uncounted()
@@ -277,10 +305,13 @@ mod tests {
             period: 3,
             county: String::new(),
             hours: count(hours),
+            all_hours: None,
             food: match food {
                 Some(food) => Some(count(food)),
                 None => None,
             },
+            care: None,
+            short_of_care: None,
             money: match food {
                 Some(_) => Some(count((3_000_000, 1_000_000))),
                 None => None,
@@ -307,6 +338,21 @@ mod tests {
     }
 
     #[test]
+    fn the_first_count_tells_the_hours_everyone_gave_from_those_that_count() {
+        let mut page = page((900, 100), None);
+        page.all_hours = Some(16_000);
+        let words = counted(&page);
+        assert_eq!(words.verdict, "The order holds this county");
+        let [hours, ..] = words.counts.expect("three counts");
+        assert_eq!(
+            hours.0,
+            "The county pays for 900 hours of police. Our members gave 16,000 hours: talks at work, tasks from our \
+             meetings and anti-imperialist strikes. 100 of those count here, from members who are with the movement. A \
+             raise we won doesn't bring anyone over by itself."
+        );
+    }
+
+    #[test]
     fn each_count_gives_both_sides_and_says_what_is_not_known_yet() {
         let words = counted(&page((900, 100), Some((2_800, 56))));
         let [hours, food, money] = words.counts.expect("three counts");
@@ -318,6 +364,19 @@ mod tests {
         assert_eq!(hours.1, Some(900));
         assert_eq!(food.0, "Shops and programs fed 100 people. We fed 2.");
         assert_eq!(money.1, Some(750));
+        let mut with_care = page((900, 100), Some((2_800, 56)));
+        with_care.care = Some(HoldingCount {
+            order: 1_400,
+            movement: 84,
+        });
+        let words = counted(&with_care);
+        let [_, food, _] = words.counts.expect("three counts");
+        assert_eq!(
+            food.0,
+            "Shops and programs fed 100 people. We fed 2. Paid providers looked after 50 people. We looked after 3. Only \
+             the food is in the bar."
+        );
+        assert!(words.missing.ends_with("or who houses people."));
         let [_, food, money] = counted(&page((900, 0), None)).counts.expect("three counts");
         assert_eq!((food.0.as_str(), food.1), (NOT_YET, None));
         assert_eq!((money.0.as_str(), money.1), (NOT_YET, None));

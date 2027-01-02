@@ -1,8 +1,8 @@
 name: Weekly — Model Copies
 
-# Babylon's own copy of City PD's model and of the program that runs it
+# Babylon keeps copies of both optional models and their shared server
 # (ADR402), as files of this repository's `model-copies` release. Every week,
-# and whenever a pin changes on dev, this fetches both from there as a player's
+# and whenever a pin changes on dev, this fetches all three files as a player's
 # computer would and checks their digests. What is missing or wrong comes from
 # its publisher, is checked and goes up with both licences. Then it checks the
 # release again. A red run means that players would lose the model if the
@@ -19,6 +19,7 @@ on:
       - tools/decision_model.py
       - tools/release/distribution/model-copies-NOTICE.md
       - tools/release/model_copies.py
+      - tools/release/narrator_model.py
   schedule:
     - cron: "0 8 * * 1"  # Monday 08:00 UTC
   workflow_dispatch:
@@ -53,7 +54,7 @@ jobs:
           TAG: model-copies
         run: |
           notice="$RUNNER_TEMP/copies/model-copies-NOTICE.md"
-          title="Not a game download: a copy of City PD's AI model"
+          title="Babylon optional models and shared runtime"
           if ! gh release view "$TAG" > /dev/null; then
             gh release create "$TAG" --target dev --draft --prerelease --latest=false \
               --title "$title" --notes-file "$notice"

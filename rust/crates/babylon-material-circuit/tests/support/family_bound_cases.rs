@@ -23,7 +23,7 @@ use crate::StaffingState;
 use crate::StaffingWorkSource;
 use babylon_material_circuit::MaterialCatalogDefinition;
 use babylon_material_circuit::{
-    MerchantHandling, MerchantHandlingCoefficient, MerchantRole, MAX_INPUT_COEFFICIENTS,
+    InputStop, MerchantHandling, MerchantHandlingCoefficient, MerchantRole, MAX_INPUT_COEFFICIENTS,
     MAX_INVENTORY_ROWS, MAX_MATERIAL_CIRCUIT_ROWS, MAX_STAFFING_WORK_SOURCES,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -75,6 +75,7 @@ fn append_process(
             good_id: *input,
             unit_id: crate::unit(2),
             quantity_per_batch: 1,
+            stops: InputStop::All,
         });
     }
     catalog.labor_coefficients.push(LaborCoefficient {

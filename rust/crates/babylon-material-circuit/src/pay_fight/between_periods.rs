@@ -18,9 +18,9 @@ use super::weighings::{self, GoesWithout, HouseholdWeighing, PayFightError, Stoc
 use crate::{
     AccountId, CircuitAccounting, CompanyId, FinalDemandPrincipalId, FundPaymentOrder,
     FundPaymentReceipt, IncomeReceipt, LaborCompensation, MaterialCircuitState,
-    MemberLaborUseReceipt, MonetaryCircuit, OrganizationAccountId, OrganizationPaymentOrder,
-    PeriodOrders, RateOrder, ShareDuesOrder, SiteId, StaffingMemberId, UnitId, WageShareOrder,
-    WithheldHoursOrder, WithheldOrder, WithheldReceipt,
+    MemberLaborUseReceipt, MonetaryCircuit, OffTheJobOrder, OrganizationAccountId,
+    OrganizationPaymentOrder, PeriodOrders, RateOrder, ShareDuesOrder, SiteId, StaffingMemberId,
+    UnitId, WageShareOrder, WithheldHoursOrder, WithheldOrder, WithheldReceipt,
 };
 use babylon_kernel::currency::Currency;
 use std::collections::{BTreeMap, BTreeSet};
@@ -128,6 +128,9 @@ pub struct PayFightAsked<'a> {
     pub payments: &'a [OrganizationPaymentOrder],
     /// The member shares, in increasing order of household, workplace and unit.
     pub shares: &'a [MemberShare],
+    /// Those organizations feed off the job next period (ADR505), in increasing order of organization and member:
+    /// their keep is paid at the opening, before strike pay, and their hours are nobody's to withhold.
+    pub off_the_job: &'a [OffTheJobOrder],
 }
 
 /// Who answers for a workplace (PF7): the company that owns it or, where none does, its own owners.
@@ -151,6 +154,20 @@ pub struct Ask {
     pub hours_before: u64,
     /// The first period the call stands for.
     pub since: u64,
+}
+
+impl Ask {
+    /// A year of what is asked: the rise on the hours the ask is priced on (PF7).
+    ///
+    /// # Errors
+    /// `Arithmetic` on overflow.
+    pub fn year(&self) -> Result<Currency, PayFightError> {
+        let rise = self
+            .asked_rate
+            .checked_sub(self.rate_before)
+            .map_err(overflow)?;
+        weighings::year_of_ask(rise, self.hours_before)
+    }
 }
 
 /// An amount of one period.
@@ -219,6 +236,20 @@ impl PayFightBook {
     #[must_use]
     pub const fn asks(&self) -> &BTreeMap<(SiteId, UnitId), Ask> {
         &self.asks
+    }
+
+    /// Whether the last close's weighings sent the member share of `household` at `site` and `unit` out in the period
+    /// that opens: its own hours, told apart from the rest of its group's (ADR348 R6).
+    #[must_use]
+    pub fn share_is_out(
+        &self,
+        household: FinalDemandPrincipalId,
+        site: SiteId,
+        unit: UnitId,
+    ) -> bool {
+        self.shares
+            .get(&(household, site, unit))
+            .is_some_and(|share| share.out_hours > 0)
     }
 
     /// The hours a call put at `site` and `unit` fixes its ask on (PF7 as ADR349 R11 amends it, the Director's
@@ -353,6 +384,23 @@ pub struct GaveWay {
     pub rate: Currency,
 }
 
+/// An employer refused what is asked (PF7): stoppages there cost it no more than a year of it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Refused {
+    /// The closed period it refused at.
+    pub period: u64,
+    /// Who refused.
+    pub employer: Employer,
+    /// The workplace.
+    pub site_id: SiteId,
+    /// Its unit.
+    pub unit_id: UnitId,
+    /// What stoppages there cost it within the year.
+    pub count: Currency,
+    /// A year of what is asked.
+    pub year_of_ask: Currency,
+}
+
 /// A household's decision for the next period at one workplace where something is asked (PF5).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HouseholdDecision {
@@ -386,6 +434,8 @@ pub struct Weighed {
     pub orders: Option<PeriodOrders>,
     /// Each employer that gave way, in workplace order.
     pub gave_way: Vec<GaveWay>,
+    /// Each employer that refused, in workplace order.
+    pub refused: Vec<Refused>,
     /// Each household's decision, in workplace and household order.
     pub decisions: Vec<HouseholdDecision>,
 }
@@ -421,6 +471,33 @@ const fn in_year(dated: u64, period: u64) -> bool {
     dated.saturating_add(weighings::YEAR_PERIODS) > period
 }
 
+/// Who answers for each workplace of an economy, read from its register of shares.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Employers {
+    /// The company with the most shares of each workplace a company claims, the smaller id on a tie.
+    companies: BTreeMap<SiteId, CompanyId>,
+}
+
+impl Employers {
+    /// The employers of `economy`.
+    #[must_use]
+    pub fn of(economy: &MonetaryCircuit) -> Self {
+        Self {
+            companies: companies(economy),
+        }
+    }
+
+    /// Who answers for `site`.
+    #[must_use]
+    pub fn at(&self, site: SiteId) -> Employer {
+        self.companies
+            .get(&site)
+            .map_or(Employer::Owners(site), |company| {
+                Employer::Company(*company)
+            })
+    }
+}
+
 /// The employer of each workplace a company claims: the company with the most shares, the smaller id on a tie.
 fn companies(economy: &MonetaryCircuit) -> BTreeMap<SiteId, CompanyId> {
     let mut best: BTreeMap<SiteId, (u64, CompanyId)> = BTreeMap::new();
@@ -442,12 +519,16 @@ fn companies(economy: &MonetaryCircuit) -> BTreeMap<SiteId, CompanyId> {
         .collect()
 }
 
-fn employer_of(companies: &BTreeMap<SiteId, CompanyId>, site: SiteId) -> Employer {
-    companies
-        .get(&site)
-        .map_or(Employer::Owners(site), |company| {
-            Employer::Company(*company)
-        })
+/// Refuse calls out of the order of their workplace and unit, two at one place, or a call that asks nothing.
+fn validate_calls(calls: &[StrikeCall]) -> Result<(), PayFightError> {
+    if calls
+        .windows(2)
+        .any(|pair| (pair[0].site_id, pair[0].unit_id) >= (pair[1].site_id, pair[1].unit_id))
+        || calls.iter().any(|call| call.asked_steps == 0)
+    {
+        return Err(PayFightError::Calls);
+    }
+    Ok(())
 }
 
 /// The weighings of one close: PF7 for each workplace with hours withheld in the closed period, then PF5 for each
@@ -457,7 +538,8 @@ fn employer_of(companies: &BTreeMap<SiteId, CompanyId>, site: SiteId) -> Employe
 /// increasing order of organization) has its member households, and its member shares that work, pay it their
 /// share of the next period's pay, as shares of wages among the orders. `asked.payments` are written among the
 /// next period's orders; the close makes them before any payment from a fund, and each fund's strike pay has only
-/// what its organization holds after them. `Off` returns the book as it was and no order.
+/// what its organization holds after them. The hours of those in `asked.off_the_job` are nobody's to withhold, and the
+/// keep they are fed is paid with those payments. `Off` returns the book as it was and no order.
 ///
 /// # Errors
 /// `Period` for a state that is not the one after the period closed; `NotMonetary` for a state without money;
@@ -479,17 +561,12 @@ pub fn weigh(
             book,
             orders: None,
             gave_way: Vec::new(),
+            refused: Vec::new(),
             decisions: Vec::new(),
         });
     }
     let calls = asked.calls;
-    if calls
-        .windows(2)
-        .any(|pair| (pair[0].site_id, pair[0].unit_id) >= (pair[1].site_id, pair[1].unit_id))
-        || calls.iter().any(|call| call.asked_steps == 0)
-    {
-        return Err(PayFightError::Calls);
-    }
+    validate_calls(calls)?;
     if closed.period.checked_add(1) != Some(closed.state.period) {
         return Err(PayFightError::Period);
     }
@@ -497,7 +574,7 @@ pub fn weigh(
         return Err(PayFightError::NotMonetary);
     };
     let mut fund_money = fund_money(economy, calls, asked.funds)?;
-    spend_payments(economy, asked.payments, &mut fund_money)?;
+    spend_payments(economy, asked.payments, asked.off_the_job, &mut fund_money)?;
     let mut wage_shares = wage_shares(closed.state, economy, asked.dues)?;
     let shares = member_shares(economy, asked)?;
     let rates: BTreeMap<StaffingMemberId, (UnitId, Currency)> = closed
@@ -508,7 +585,11 @@ pub fn weigh(
     count_households(&mut book, closed, &rates)?;
     let struck = count_sites(&mut book, closed)?;
     count_worked(&mut book, closed, &struck)?;
-    let (rate_orders, gave_way) = give_way(&mut book, closed.period, &companies(economy), &struck)?;
+    let Answers {
+        orders: rate_orders,
+        gave_way,
+        refused,
+    } = answer_calls(&mut book, closed.period, &Employers::of(economy), &struck)?;
     let won: BTreeSet<(SiteId, UnitId)> = gave_way
         .iter()
         .map(|row| (row.site_id, row.unit_id))
@@ -524,7 +605,7 @@ pub fn weigh(
     } = decide_households(
         &mut book,
         economy,
-        &hours_on_the_rolls(economy, next),
+        &hours_on_the_job(economy, next, asked.off_the_job)?,
         next,
         &StrikeFunds {
             funds: asked.funds,
@@ -552,7 +633,8 @@ pub fn weigh(
         || !withheld_hours.is_empty()
         || !wage_shares.is_empty()
         || !share_dues.is_empty()
-        || !asked.payments.is_empty();
+        || !asked.payments.is_empty()
+        || !asked.off_the_job.is_empty();
     let orders = ordered.then(|| PeriodOrders {
         rates: rate_orders,
         withheld,
@@ -561,12 +643,14 @@ pub fn weigh(
         organization_payments: asked.payments.to_vec(),
         withheld_hours,
         share_dues,
+        off_the_job: asked.off_the_job.to_vec(),
         ..PeriodOrders::none(next)
     });
     Ok(Weighed {
         book,
         orders,
         gave_way,
+        refused,
         decisions,
     })
 }
@@ -657,29 +741,39 @@ fn wage_shares(
     Ok(orders)
 }
 
-/// Take each organization's own payments of the next period out of what its fund has for strike pay: they are made
-/// first.
+/// Take each organization's own payments of the next period, and the keep of those it feeds off the job (ADR505), out
+/// of what its fund has for strike pay: they are made first.
 ///
 /// # Errors
-/// `Funds` for payments out of order of organization and payee, not positive, from an organization with no account
-/// in the book, or summing past its cash.
+/// `Funds` for payments out of order of organization and payee, or of organization and member, not positive, from an
+/// organization with no account in the book, or summing past its cash.
 fn spend_payments(
     economy: &MonetaryCircuit,
     payments: &[OrganizationPaymentOrder],
+    off_the_job: &[OffTheJobOrder],
     fund_money: &mut BTreeMap<OrganizationAccountId, Currency>,
 ) -> Result<(), PayFightError> {
     let ordered = payments
         .windows(2)
-        .all(|pair| (pair[0].organization, pair[0].payee) < (pair[1].organization, pair[1].payee));
-    if !ordered || payments.iter().any(|row| row.amount.micro_units() <= 0) {
+        .all(|pair| (pair[0].organization, pair[0].payee) < (pair[1].organization, pair[1].payee))
+        && off_the_job.windows(2).all(|pair| {
+            (pair[0].organization, pair[0].person) < (pair[1].organization, pair[1].person)
+        });
+    let refused = payments.iter().any(|row| row.amount.micro_units() <= 0)
+        || off_the_job.iter().any(|row| row.keep.micro_units() < 0);
+    if !ordered || refused {
         return Err(PayFightError::Funds);
     }
+    let paid = payments
+        .iter()
+        .map(|row| (row.organization, row.amount))
+        .chain(off_the_job.iter().map(|row| (row.organization, row.keep)));
     let mut spent: BTreeMap<OrganizationAccountId, Currency> = BTreeMap::new();
-    for row in payments {
+    for (organization, amount) in paid {
         let sum = spent
-            .entry(row.organization)
+            .entry(organization)
             .or_insert(Currency::from_micro_units(0));
-        *sum = add(*sum, row.amount)?;
+        *sum = add(*sum, amount)?;
     }
     for (organization, sum) in spent {
         let cash = economy
@@ -1008,39 +1102,51 @@ fn count_worked(
     Ok(())
 }
 
+/// What the employers answered at one close, each list in workplace order.
+#[derive(Default)]
+struct Answers {
+    orders: Vec<RateOrder>,
+    gave_way: Vec<GaveWay>,
+    refused: Vec<Refused>,
+}
+
 /// PF7's answer: at each workplace struck in the closed period where a call stands, its employer gives way when
 /// what stoppages there cost it within the year, the workplace's own lost profit, is more than a year of what is
 /// asked, the rise on the hours the workplace worked in the period before the stoppage. Giving way is the rate
-/// asked from the next period; both counts start again and the ask is closed.
-fn give_way(
+/// asked from the next period; both counts start again and the ask is closed. Otherwise the employer refuses, and
+/// the ask stands.
+fn answer_calls(
     book: &mut PayFightBook,
     period: u64,
-    companies: &BTreeMap<SiteId, CompanyId>,
+    employers: &Employers,
     struck: &BTreeSet<SiteId>,
-) -> Result<(Vec<RateOrder>, Vec<GaveWay>), PayFightError> {
-    let mut orders = Vec::new();
-    let mut gave_way = Vec::new();
+) -> Result<Answers, PayFightError> {
+    let mut answers = Answers::default();
     let asks: Vec<((SiteId, UnitId), Ask)> = book.asks.iter().map(|(k, v)| (*k, *v)).collect();
     for ((site, unit), ask) in asks {
         if !struck.contains(&site) {
             continue;
         }
-        let employer = employer_of(companies, site);
+        let employer = employers.at(site);
         let count = book.employer_count(site, period)?;
-        let rise = ask
-            .asked_rate
-            .checked_sub(ask.rate_before)
-            .map_err(overflow)?;
-        let year_of_ask = weighings::year_of_ask(rise, ask.hours_before)?;
+        let year_of_ask = ask.year()?;
         if !weighings::employer_gives_way(count, year_of_ask) {
+            answers.refused.push(Refused {
+                period,
+                employer,
+                site_id: site,
+                unit_id: unit,
+                count,
+                year_of_ask,
+            });
             continue;
         }
-        orders.push(RateOrder {
+        answers.orders.push(RateOrder {
             site_id: site,
             unit_id: unit,
             rate: ask.asked_rate,
         });
-        gave_way.push(GaveWay {
+        answers.gave_way.push(GaveWay {
             period,
             employer,
             site_id: site,
@@ -1058,7 +1164,7 @@ fn give_way(
         book.shares
             .retain(|(_, held_site, held_unit), _| (*held_site, *held_unit) != (site, unit));
     }
-    Ok((orders, gave_way))
+    Ok(answers)
 }
 
 /// The calls for the next period: a call withdrawn closes its ask; a new call fixes what is asked, its steps on the
@@ -1156,6 +1262,26 @@ pub(super) fn hours_on_the_rolls(
         .filter(|row| row.period == period)
         .map(|row| (row.member_id, row.available_hours))
         .collect()
+}
+
+/// Each member's hours in `period` of its people on the job: those on the rolls, less those of people an organization
+/// feeds (ADR505), who have none to withhold.
+///
+/// # Errors
+/// `Shares` for somebody fed whose member has no hours, or fewer than theirs, on the rolls.
+pub(super) fn hours_on_the_job(
+    economy: &MonetaryCircuit,
+    period: u64,
+    off_the_job: &[OffTheJobOrder],
+) -> Result<BTreeMap<StaffingMemberId, u64>, PayFightError> {
+    let mut hours = hours_on_the_rolls(economy, period);
+    for order in off_the_job {
+        let left = hours
+            .get_mut(&order.member_id)
+            .ok_or(PayFightError::Shares)?;
+        *left = left.checked_sub(order.hours).ok_or(PayFightError::Shares)?;
+    }
+    Ok(hours)
 }
 
 /// The households with people paid a wage at a workplace and unit, each with its rate and its members there.

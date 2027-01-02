@@ -1150,7 +1150,7 @@ pub(crate) fn assert_known_material_absence(snapshot: &mut ObserverEconomySnapsh
 }
 
 pub(crate) fn assert_material_accounts(snapshot: &ObserverEconomySnapshot) {
-    use babylon_persistence::production_observation::ProductionDeliveryStage;
+    use babylon_persistence::production_observation::{ProductionDeliveryStage, SharedText};
     use std::collections::{BTreeMap, BTreeSet};
 
     let rows = snapshot
@@ -1207,12 +1207,13 @@ pub(crate) fn assert_material_accounts(snapshot: &ObserverEconomySnapshot) {
             identity_hex(source.order_id().as_bytes())
         );
         if event.period == balance.period && evidence.stage == ProductionDeliveryStage::Arrival {
-            let key = (&route.buyer_site_id, &evidence.good_id, &evidence.unit_id);
+            let key = [&route.buyer_site_id, &evidence.good_id, &evidence.unit_id]
+                .map(SharedText::as_str);
             *arrivals.entry(key).or_insert(0_u128) += u128::from(evidence.quantity);
         }
     }
     for row in &balance.rows {
-        let principal = (&row.site_id, &row.good_id, &row.unit_id);
+        let principal = [&row.site_id, &row.good_id, &row.unit_id].map(String::as_str);
         assert!(principals.insert(principal));
         assert_eq!(
             u128::from(row.opening)

@@ -33,6 +33,9 @@ pub const FIRST_LAUNCH_FLAG: &str = "--first-launch";
 pub const EARLIER_GAME_FLAG: &str = "--earlier-game";
 /// Scenario preset, valid only alongside [`NEW_CAMPAIGN_FLAG`].
 pub const PRESET_FLAG: &str = "--preset";
+/// The number the new campaign's dice are rolled from, valid only alongside [`NEW_CAMPAIGN_FLAG`]. Without it the
+/// campaign has the fixed one, so a test or a comparison that names none keeps its game.
+pub const SEED_FLAG: &str = "--seed";
 /// Explicit local control socket for automated windowed qualification only.
 pub const QUALIFICATION_CONTROL_FLAG: &str = "--qualification-control";
 /// Environment fallback for the campaign identity when `--campaign` is
@@ -69,7 +72,7 @@ babylon-client — the Babylon viewer and headless dossier CLI
 
 usage:
   babylon-client --campaign <uuid>
-  babylon-client --new-campaign <uuid> [--preset <scenario>]
+  babylon-client --new-campaign <uuid> [--preset <scenario>] [--seed <number>]
   babylon-client --headless [--campaign <uuid>] <command>
 
 commands:
@@ -98,6 +101,8 @@ options:
   --small-world  open a test economy in this window; not Wayne, not saved.
   --campaign    open an existing canonical campaign UUID; falls back to BABYLON_CAMPAIGN_ID.
   --new-campaign create an absent campaign with this canonical UUID.
+  --seed        the whole number the new campaign's dice are rolled from; the
+                fixed one of the tests without it.
   --first-launch the player has no saved game: Continue stays closed until one starts.
   --earlier-game the version that holds the player's earlier game; needs --first-launch.
   --god-mode    on or off; falls back to BABYLON_GOD_MODE, then to [debug]
@@ -360,6 +365,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<CliRequest, Cli
     let mut campaign: Option<String> = None;
     let mut new_campaign: Option<String> = None;
     let mut preset: Option<String> = None;
+    let mut seed: Option<String> = None;
     let mut first_launch = false;
     let mut earlier_version: Option<String> = None;
     let mut qualification_control: Option<String> = None;
@@ -380,6 +386,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<CliRequest, Cli
             CAMPAIGN_FLAG => read_flag_value(&mut campaign, &word, &mut iter)?,
             NEW_CAMPAIGN_FLAG => read_flag_value(&mut new_campaign, &word, &mut iter)?,
             PRESET_FLAG => read_flag_value(&mut preset, &word, &mut iter)?,
+            SEED_FLAG => read_flag_value(&mut seed, &word, &mut iter)?,
             QUALIFICATION_CONTROL_FLAG => {
                 read_flag_value(&mut qualification_control, &word, &mut iter)?;
             }
@@ -404,7 +411,13 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<CliRequest, Cli
             small_world,
             small_world_script,
             headless,
-            [&campaign, &new_campaign, &preset, &qualification_control],
+            [
+                &campaign,
+                &new_campaign,
+                &preset,
+                &seed,
+                &qualification_control,
+            ],
             &rest,
         );
     }
@@ -418,7 +431,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<CliRequest, Cli
             ));
         }
         return Ok(CliRequest::Windowed {
-            initial_target: windowed_target(campaign, new_campaign, preset)?,
+            initial_target: windowed_target(campaign, new_campaign, preset, seed)?,
             first_launch,
             qualification_control: qualification_control
                 .map(|raw| control_path(raw, "qualification control socket"))
@@ -426,18 +439,10 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<CliRequest, Cli
             god_mode: resolve_god_mode(god_mode, std::env::var_os(GOD_MODE_ENV))?,
         });
     }
-    if qualification_control.is_some() {
-        return Err(CliError::at(
-            concat!(file!(), ":", line!()),
-            "qualification controls require the actual windowed client".into(),
-        ));
-    }
-    if new_campaign.is_some() || preset.is_some() {
-        return Err(CliError::at(
-            concat!(file!(), ":", line!()),
-            "New campaign and preset flags require windowed mode".into(),
-        ));
-    }
+    refuse_windowed_flags(
+        qualification_control.as_ref(),
+        [&new_campaign, &preset, &seed],
+    )?;
     if rest.iter().any(|word| word == STORY_FLAG) {
         return Err(CliError::at(
             concat!(file!(), ":", line!()),
@@ -455,12 +460,32 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<CliRequest, Cli
     })
 }
 
+/// Refuses a headless command that names what only a window takes.
+fn refuse_windowed_flags(
+    qualification_control: Option<&String>,
+    new_campaign_flags: [&Option<String>; 3],
+) -> Result<(), CliError> {
+    if qualification_control.is_some() {
+        return Err(CliError::at(
+            concat!(file!(), ":", line!()),
+            "qualification controls require the actual windowed client".into(),
+        ));
+    }
+    if new_campaign_flags.iter().any(|flag| flag.is_some()) {
+        return Err(CliError::at(
+            concat!(file!(), ":", line!()),
+            "New campaign, preset and seed flags require windowed mode".into(),
+        ));
+    }
+    Ok(())
+}
+
 /// The small world's request, refused with every flag that belongs to a campaign or a command.
 fn small_world_request(
     small_world: bool,
     script: Option<String>,
     headless: bool,
-    campaign_flags: [&Option<String>; 4],
+    campaign_flags: [&Option<String>; 5],
     rest: &[String],
 ) -> Result<CliRequest, CliError> {
     if !small_world {
@@ -628,10 +653,20 @@ fn read_flag_value(
     Ok(())
 }
 
+fn seed_number(raw: &str) -> Result<i64, CliError> {
+    raw.parse().map_err(|_| {
+        CliError::at(
+            concat!(file!(), ":", line!()),
+            format!("{SEED_FLAG} needs a whole number, not {raw:?}"),
+        )
+    })
+}
+
 fn windowed_target(
     campaign: Option<String>,
     new_campaign: Option<String>,
     preset: Option<String>,
+    seed: Option<String>,
 ) -> Result<RuntimeSessionTarget, CliError> {
     if let Some(raw) = new_campaign {
         if campaign.is_some() {
@@ -667,7 +702,14 @@ fn windowed_target(
         return Ok(RuntimeSessionTarget::New {
             campaign_id: resolve_campaign(Some(raw))?.as_uuid().to_string(),
             preset,
+            seed: seed.map(|raw| seed_number(&raw)).transpose()?,
         });
+    }
+    if seed.is_some() {
+        return Err(CliError::at(
+            concat!(file!(), ":", line!()),
+            "--seed applies only to --new-campaign".into(),
+        ));
     }
     if preset.is_some() {
         return Err(CliError::at(
@@ -1001,9 +1043,34 @@ mod tests {
         ] {
             let request = parse(os(&flags)).expect("explicit New target admits");
             assert!(matches!(request,
-                CliRequest::Windowed { initial_target: RuntimeSessionTarget::New { campaign_id, preset }, qualification_control: None, .. }
+                CliRequest::Windowed { initial_target: RuntimeSessionTarget::New { campaign_id, preset, seed: None }, qualification_control: None, .. }
                 if campaign_id == CAMPAIGN && preset == expected
             ));
+        }
+    }
+
+    #[test]
+    fn a_seed_goes_with_the_new_campaign_that_it_is_for() {
+        let request = parse(os(&[NEW_CAMPAIGN_FLAG, CAMPAIGN, SEED_FLAG, "482913"]));
+        assert!(matches!(
+            request,
+            Ok(CliRequest::Windowed {
+                initial_target: RuntimeSessionTarget::New {
+                    seed: Some(482_913),
+                    ..
+                },
+                ..
+            })
+        ));
+        for refused in [
+            vec![SEED_FLAG, "482913"],
+            vec![CAMPAIGN_FLAG, CAMPAIGN, SEED_FLAG, "482913"],
+            vec![NEW_CAMPAIGN_FLAG, CAMPAIGN, SEED_FLAG],
+            vec![NEW_CAMPAIGN_FLAG, CAMPAIGN, SEED_FLAG, "lucky"],
+            vec![HEADLESS_FLAG, SEED_FLAG, "482913", "tick", "status"],
+            vec![SMALL_WORLD_FLAG, SEED_FLAG, "482913"],
+        ] {
+            assert!(parse(os(&refused)).is_err(), "{refused:?}");
         }
     }
 
@@ -1076,7 +1143,7 @@ mod tests {
                 qualification_control: None,
                 initial_target: RuntimeSessionTarget::New {
                     campaign_id,
-                    preset: RuntimeSessionPreset::OrganizeInWayne,
+                    preset: RuntimeSessionPreset::OrganizeInWayne, seed: None,
                 },
                 ..
             } if campaign_id == CAMPAIGN

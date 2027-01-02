@@ -151,6 +151,8 @@ def copy_rust_notices(root: Path, destination: Path) -> None:
                 "metadata",
                 "--locked",
                 "--offline",
+                "--features",
+                "babylon-client/local-narration",
                 "--format-version",
                 "1",
                 "--filter-platform",
@@ -219,6 +221,11 @@ def assemble(
     for path in (
         "tools/run_observer_session.py",
         "tools/decision_model.py",
+        "assets/setup/wizard.ogg",
+        "assets/setup/forward.ogg",
+        "assets/setup/back.ogg",
+        "assets/setup/disk.ogg",
+        "assets/setup/complete.ogg",
         "content/scenarios/michigan/defines.toml",
         "content/scenarios/michigan/statewide-sources.json",
         "content/scenarios/michigan/statewide-qualification.json.gz",
@@ -228,6 +235,13 @@ def assemble(
         "docker/postgres/initdb/01-babylon-init.sql",
     ):
         copy_file(root / path, destination / path)
+    for name in (
+        "babylon_setup.py",
+        "setup_preferences.py",
+        "narrator_model.py",
+        "narrator_server.json",
+    ):
+        copy_file(root / "tools/release" / name, destination / "tools" / name)
     distribution = root / "tools/release/distribution"
     copy_file(distribution / "postgresql.conf", destination / "distribution" / "postgresql.conf")
     image_name = database_image_name(database_image / "database-image.tar.gz")
@@ -261,6 +275,7 @@ def assemble(
         "assets/fonts/manifest.toml",
         "assets/licenses/FluidR3-GM.txt",
         "assets/audio-renders.json",
+        "assets/setup/audio-renders.json",
         "assets/licenses/d1-2B-LFM-Open-License-1.0.txt",
         "assets/licenses/llama.cpp-MIT.txt",
         "docker/postgres/SOURCES.md",
@@ -347,6 +362,8 @@ def main() -> int:
                     "build",
                     "--locked",
                     "--release",
+                    "--features",
+                    "babylon-client/local-narration",
                     "-p",
                     "babylon-persistence",
                     "--bin",

@@ -4,6 +4,7 @@
 use super::board;
 use super::ui::{self, OrganizerAction};
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
+use crate::glance::named::{self, Names};
 use crate::observer_theme as theme;
 use crate::observer_ui::ObserverFontRole;
 use babylon_interface::kit::card_table as lay_out;
@@ -31,6 +32,8 @@ pub(super) struct Sheet {
     pub(super) light: SheetLight,
     pub(super) ink: Ink,
     pub(super) name: String,
+    /// What a press on the name picks, where it stands for a thing in the game.
+    pub(super) names: Option<Names>,
     pub(super) lines: Vec<(Glyph, String)>,
     /// The buttons under the card, each with its words.
     pub(super) acts: Vec<(String, OrganizerAction)>,
@@ -44,6 +47,7 @@ impl Sheet {
             light: SheetLight::Lit,
             ink: Ink::Black,
             name: name.into(),
+            names: None,
             lines: Vec::new(),
             acts: Vec::new(),
         }
@@ -92,9 +96,11 @@ fn lay_one(place: &mut ChildSpawnerCommands, sheet: &Sheet) {
                 Ink::Black => theme::PRINT,
                 Ink::Red => theme::play(ColorToken::PrintRed),
             };
-            paper
-                .spawn(ui::text(&sheet.name, 17.0, ink))
-                .insert(ObserverFontRole::Display);
+            let mut name = paper.spawn(ui::text(&sheet.name, 17.0, ink));
+            name.insert(ObserverFontRole::Display);
+            if let Some(names) = &sheet.names {
+                name.insert(named::on_paper(names.clone()));
+            }
             for (glyph, line) in &sheet.lines {
                 paper.spawn(lay_out::rank(6.0)).with_children(|row| {
                     row.spawn(board::glyph(*glyph, 20.0));

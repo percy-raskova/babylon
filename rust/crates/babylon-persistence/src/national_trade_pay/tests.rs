@@ -156,7 +156,7 @@ fn a_table_with_one_row_removed_is_refused_as_coverage() {
     let rows = parse::parse_csv(
         &super::artifact::decode_gzip(super::artifact::ARTIFACT).expect("the table inflates"),
         counties,
-        65_065,
+        super::artifact::ROW_COUNT,
     )
     .expect("the committed rows parse");
     assert_eq!(super::artifact::check_coverage(&rows, cohorts), Ok(()));

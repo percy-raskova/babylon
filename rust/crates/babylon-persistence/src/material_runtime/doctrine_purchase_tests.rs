@@ -169,8 +169,7 @@ fn with_class_ledger(
         return opening;
     }
     let catalog = &foundation.catalog;
-    let ledger =
-        ClassHoursRegister::open(catalog, opening.state()).expect("the opening's ledger opens");
+    let ledger = ClassHoursRegister::default();
     opening
         .with_class_hours(catalog, ledger, Some(foundation.graph.stable_resolver()))
         .expect("the opening ledger fits")

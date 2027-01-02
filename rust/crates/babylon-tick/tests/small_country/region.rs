@@ -304,9 +304,27 @@ fn a_region_that_breaks_away_sends_nothing_and_the_country_goes_short() {
             country.reads_home_as_its_receipts_have_it();
             *without += country.read(labour_access::WENT_WITHOUT);
         }
+        // The region needs the transfer even though this world has no class ledger.
+        // Before the break both countries account for the same paid work and work at home.
+        if period == 1 {
+            for field in [labour_access::HOURS_GIVEN, labour_access::HOURS_BACK] {
+                assert!(calm.read(field) > 0, "{field} was not measured");
+                assert_eq!(broken.read(field), calm.read(field));
+            }
+        }
         assert_eq!(calm.read(labour_access::HOLDER), 2);
         // The engine measures the region's hours in the first period, and the rule weighs them in the second.
         let left = period > 1;
+        if left {
+            assert_eq!(
+                (
+                    broken.read(labour_access::HOURS_BACK),
+                    broken.read(labour_access::HOURS_BEYOND)
+                ),
+                (broken.read(labour_access::HOURS_GIVEN), 0),
+                "its people get back what they give, and nobody there lives off anybody"
+            );
+        }
         assert_eq!(
             [
                 labour_access::HOLDER,

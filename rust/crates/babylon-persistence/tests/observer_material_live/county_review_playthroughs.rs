@@ -904,6 +904,7 @@ fn drive(spec: &Spec<'_>, writer: &Config, observer_config: Option<Config>) -> P
         RuntimeSessionTarget::New {
             campaign_id: campaign().as_uuid().to_string(),
             preset: RuntimeSessionPreset::NationalWorld,
+            seed: None,
         },
     );
     eprintln!(
@@ -1677,6 +1678,7 @@ fn wage_county() -> (CountyReviewConfig, CountyPeriodFacts) {
         opening_seeking: 0,
         left_at_work: 0,
         left_seeking: 0,
+        came_home: 0,
         hires: 0,
         separations: 0,
         closing_at_work: 1,

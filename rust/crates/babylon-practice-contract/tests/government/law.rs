@@ -8,7 +8,7 @@ use babylon_practice_contract as practice_contract;
 use babylon_practice_contract::{
     CountyDebtOrder, EnactingAct, EventId, FloorInForce, FloorStep, GovernmentError, LawEffective,
     LawJurisdiction, LawRegister, LawRow, LawRowId, LawScope, LawStatus, LawValue, Lever, RateBand,
-    ReliefStep, MICHIGAN, WAYNE_COUNTY,
+    ReliefStep, StreetPolicing, MICHIGAN, WAYNE_COUNTY,
 };
 
 const ROW_DOMAIN: &[u8] = b"babylon.government-law-row.v1\0";
@@ -726,4 +726,25 @@ fn county_relief_is_the_countys_own_lever_and_composes_by_the_higher() {
         r#""lever":"county_relief","scope":"relief_roll","value":{"relief_unit":[{"from_period":55,"unit_micros":"400000000"}]}"#
     ));
     assert_eq!(practice_contract::decode_law_row(&bytes), Ok(relief));
+}
+
+/// How the police go after the street (ADR492) is a county's own lever, of its police, and takes no other's value.
+#[test]
+fn a_county_says_how_its_police_go_after_the_street() {
+    let mut row = relief_row(WAYNE, 55, 400_000_000, 7);
+    row.lever = Lever::StreetPolicing;
+    row.scope = LawScope::PlacePolice;
+    assert_eq!(row.validate(), Err(GovernmentError::ValueNotOfLever));
+    row.value = LawValue::Policing(StreetPolicing::ReportedThefts);
+    row.validate().expect("a county writes its own policy");
+    assert_eq!(
+        "street_policing".parse::<Lever>(),
+        Ok(Lever::StreetPolicing)
+    );
+    row.jurisdiction = LawJurisdiction::State(MICHIGAN);
+    assert_eq!(
+        row.validate(),
+        Err(GovernmentError::LeverOutsideJurisdiction),
+        "a state does not run the county's police"
+    );
 }

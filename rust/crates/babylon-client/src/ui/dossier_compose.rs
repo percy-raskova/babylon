@@ -15,6 +15,8 @@
 //! (`~~[Detroit](subject:…)~~`) render as DIM text plus a "· pending" suffix
 //! (decision 2) — no combining-glyph tricks, testable headless.
 
+use babylon_kernel::geography::CountyGeoid;
+use babylon_material_circuit::{CompanyId, SiteId};
 use babylon_persistence::archive_revision::{ArchiveAtomChange, ArchiveDossierState};
 use babylon_persistence::ArchiveSignal;
 use babylon_persistence::{ArchiveAtom, ArchiveAtomValue};
@@ -56,6 +58,18 @@ pub enum DossierTone {
     Crimson,
     /// Inert chrome and citations (DIM).
     Dim,
+    /// The name of something that the player can pick from here.
+    Name(Named),
+}
+
+/// What a line of a page names, by its game identity (ADR570).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Named {
+    County(CountyGeoid),
+    Workplace(SiteId),
+    /// The organization's own workplace, which its records name without an identity.
+    OurWorkplace,
+    Company(CompanyId),
 }
 
 /// One piece of a rendered line with its tone.

@@ -6,10 +6,11 @@ use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
     AccountId, AdjustmentReceipt, AdvanceReturnReceipt, BillEvent, BillReceipt,
     DeliveryPaymentReceipt, FinalDemandPrincipalId, GoodId, GoodsOfferReceipt, HiringBoundReceipt,
-    HiringLimit, OrderId, OwnerSpareReceipt, PlaceMoveReceipt, PublicAccountId, PublicDebtEvent,
-    PublicDebtReceipt, RestartReceipt, RestartTest, RestingPriceReceipt, RestingPriceToCostReceipt,
+    HiringLimit, JailReceipt, MoneyUse, MoneyUseReceipt, OrderId, OwnerSpareReceipt,
+    PlaceMoveReceipt, ProcessId, PublicAccountId, PublicDebtEvent, PublicDebtReceipt,
+    RestartReceipt, RestartTest, RestingPriceReceipt, RestingPriceToCostReceipt,
     RestockSizingReceipt, SiteId, StaffingMemberId, StaffingMemberReceipt, StaffingPoolId,
-    StopHold, StopReceipt, UnitId,
+    StopHold, StopReceipt, UnitId, WentWithoutReceipt,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::result::Result as StdResult;
@@ -40,6 +41,9 @@ fn period_of(row: &AdjustmentReceipt) -> u64 {
         AdjustmentReceipt::RestockSizing(r) => r.period,
         AdjustmentReceipt::Bill(r) => r.period,
         AdjustmentReceipt::PublicDebt(r) => r.period,
+        AdjustmentReceipt::MoneyUse(r) => r.period,
+        AdjustmentReceipt::Jail(r) => r.period,
+        AdjustmentReceipt::WentWithout(r) => r.period,
     }
 }
 
@@ -80,6 +84,11 @@ fn rule(row: &AdjustmentReceipt, tick: u64) -> Result<()> {
         }
         AdjustmentReceipt::Bill(r) => r.amount.micro_units() > 0 && r.creditor != r.debtor,
         AdjustmentReceipt::PublicDebt(r) => r.amount.micro_units() > 0,
+        AdjustmentReceipt::MoneyUse(r) => r.valid(),
+        AdjustmentReceipt::Jail(r) => {
+            r.taken.max(r.home) > 0 && r.looking.saturating_add(r.idle) <= r.taken
+        }
+        AdjustmentReceipt::WentWithout(r) => r.units > 0,
     };
     if lawful && Some(period_of(row)) == period {
         Ok(())
@@ -128,6 +137,39 @@ fn put_product(out: &mut Vec<u8>, site: SiteId, good: GoodId, unit: UnitId) {
     out.extend_from_slice(&site.as_bytes());
     out.extend_from_slice(&good.as_bytes());
     out.extend_from_slice(&unit.as_bytes());
+}
+
+/// What a business did with its money: its process and workplace, the use, the rates it compared and its sizes.
+fn put_money_use(out: &mut Vec<u8>, r: &MoneyUseReceipt) {
+    out.extend_from_slice(&r.process_id.as_bytes());
+    out.extend_from_slice(&r.site_id.as_bytes());
+    out.push(r.chosen.tag());
+    out.extend_from_slice(&r.machine_yearly_bps.to_be_bytes());
+    out.push(u8::from(r.step_yearly_bps.is_some()));
+    out.extend_from_slice(&r.step_yearly_bps.unwrap_or(0).to_be_bytes());
+    out.extend_from_slice(&r.least_yearly_bps.to_be_bytes());
+    out.extend_from_slice(&r.size_before.to_be_bytes());
+    out.extend_from_slice(&r.size_after.to_be_bytes());
+}
+
+fn put_jail(out: &mut Vec<u8>, row: &JailReceipt) {
+    out.extend_from_slice(&row.principal_id.as_bytes());
+    for persons in [row.taken, row.looking, row.idle, row.home] {
+        out.extend_from_slice(&persons.to_be_bytes());
+    }
+}
+
+fn put_went_without(out: &mut Vec<u8>, r: &WentWithoutReceipt) {
+    out.extend_from_slice(&r.process_id.as_bytes());
+    put_product(out, r.site_id, r.good_id, r.unit_id);
+    out.extend_from_slice(&r.units.to_be_bytes());
+}
+
+fn put_restock_sizing(out: &mut Vec<u8>, r: &RestockSizingReceipt) {
+    out.extend_from_slice(&r.order_id.as_bytes());
+    for quantity in [r.target_stock, r.maximum_purchase, r.moved_ask] {
+        out.extend_from_slice(&quantity.to_be_bytes());
+    }
 }
 
 fn put_fields(row: &AdjustmentReceipt, out: &mut Vec<u8>) {
@@ -221,14 +263,12 @@ fn put_fields(row: &AdjustmentReceipt, out: &mut Vec<u8>) {
             put_money(out, r.unit_price);
             put_money(out, r.advance_per_unit);
         }
-        AdjustmentReceipt::RestockSizing(r) => {
-            out.extend_from_slice(&r.order_id.as_bytes());
-            for quantity in [r.target_stock, r.maximum_purchase, r.moved_ask] {
-                out.extend_from_slice(&quantity.to_be_bytes());
-            }
-        }
+        AdjustmentReceipt::RestockSizing(r) => put_restock_sizing(out, r),
+        AdjustmentReceipt::MoneyUse(r) => put_money_use(out, r),
+        AdjustmentReceipt::WentWithout(r) => put_went_without(out, r),
         // Written by `claim_fields` before the match.
         AdjustmentReceipt::Bill(_) | AdjustmentReceipt::PublicDebt(_) => {}
+        AdjustmentReceipt::Jail(r) => put_jail(out, r),
     }
 }
 
@@ -247,6 +287,9 @@ const fn kind(row: &AdjustmentReceipt) -> u8 {
         AdjustmentReceipt::RestockSizing(_) => 11,
         AdjustmentReceipt::Bill(_) => 12,
         AdjustmentReceipt::PublicDebt(_) => 13,
+        AdjustmentReceipt::MoneyUse(_) => 14,
+        AdjustmentReceipt::Jail(_) => 15,
+        AdjustmentReceipt::WentWithout(_) => 16,
     }
 }
 
@@ -424,6 +467,48 @@ fn priced(cursor: &mut ReceiptCursor<'_>, period: u64, tag: u8) -> Result<Adjust
     })
 }
 
+fn money_use(cursor: &mut ReceiptCursor<'_>, period: u64) -> Result<AdjustmentReceipt> {
+    Ok(AdjustmentReceipt::MoneyUse(MoneyUseReceipt {
+        period,
+        process_id: ProcessId::from_bytes(cursor.take()?),
+        site_id: SiteId::from_bytes(cursor.take()?),
+        chosen: {
+            let [tag] = cursor.take()?;
+            MoneyUse::of_tag(tag).ok_or(MaterialWorldError::Wire)?
+        },
+        machine_yearly_bps: i64::from_be_bytes(cursor.take()?),
+        step_yearly_bps: {
+            let present = flag(cursor)?;
+            optional(present, i64::from_be_bytes(cursor.take()?))?
+        },
+        least_yearly_bps: u32::from_be_bytes(cursor.take()?),
+        size_before: cursor.u64()?,
+        size_after: cursor.u64()?,
+    }))
+}
+
+fn jail(cursor: &mut ReceiptCursor<'_>, period: u64) -> Result<AdjustmentReceipt> {
+    Ok(AdjustmentReceipt::Jail(JailReceipt {
+        period,
+        principal_id: FinalDemandPrincipalId::from_bytes(cursor.take()?),
+        taken: cursor.u64()?,
+        looking: cursor.u64()?,
+        idle: cursor.u64()?,
+        home: cursor.u64()?,
+    }))
+}
+
+fn went_without(cursor: &mut ReceiptCursor<'_>, period: u64) -> Result<AdjustmentReceipt> {
+    Ok(AdjustmentReceipt::WentWithout(WentWithoutReceipt {
+        period,
+        process_id: ProcessId::from_bytes(cursor.take()?),
+        site_id: SiteId::from_bytes(cursor.take()?),
+        good_id: GoodId::from_bytes(cursor.take()?),
+        unit_id: UnitId::from_bytes(cursor.take()?),
+        units: cursor.u64()?,
+    }))
+}
+
 /// Read one adjustment row.
 ///
 /// # Errors
@@ -492,6 +577,9 @@ pub(super) fn decode(cursor: &mut ReceiptCursor<'_>, tick: u64) -> Result<Adjust
             },
             amount: money(cursor)?,
         }),
+        14 => money_use(cursor, period)?,
+        15 => jail(cursor, period)?,
+        16 => went_without(cursor, period)?,
         _ => return Err(MaterialWorldError::Wire),
     };
     let pad = cursor
@@ -752,16 +840,34 @@ mod tests {
                 kept: 10,
                 planned_gain: 4,
             }),
-            AdjustmentReceipt::AdvanceReturn(AdvanceReturnReceipt {
-                period: 5,
-                order_id: OrderId::from_bytes([10; 32]),
-                maker_site_id: site_id,
-                buyer_site_id: SiteId::from_bytes([11; 32]),
-                units: 3,
-                advance_per_unit: Currency::from_micro_units(50),
-            }),
+            advance_return_row(site_id),
             public_debt_row(),
+            money_use_row(),
+            jail_row(),
+            went_without_row(3),
         ]
+    }
+
+    fn advance_return_row(site_id: SiteId) -> AdjustmentReceipt {
+        AdjustmentReceipt::AdvanceReturn(AdvanceReturnReceipt {
+            period: 5,
+            order_id: OrderId::from_bytes([10; 32]),
+            maker_site_id: site_id,
+            buyer_site_id: SiteId::from_bytes([11; 32]),
+            units: 3,
+            advance_per_unit: Currency::from_micro_units(50),
+        })
+    }
+
+    fn jail_row() -> AdjustmentReceipt {
+        AdjustmentReceipt::Jail(JailReceipt {
+            period: 5,
+            principal_id: FinalDemandPrincipalId::from_bytes([15; 32]),
+            taken: 7,
+            looking: 2,
+            idle: 1,
+            home: 3,
+        })
     }
 
     fn public_debt_row() -> AdjustmentReceipt {
@@ -771,6 +877,44 @@ mod tests {
             holder: SiteId::from_bytes([13; 32]),
             event: PublicDebtEvent::Overdue,
             amount: Currency::from_micro_units(77),
+        })
+    }
+
+    fn went_without_row(units: u64) -> AdjustmentReceipt {
+        AdjustmentReceipt::WentWithout(WentWithoutReceipt {
+            period: 5,
+            process_id: ProcessId::from_bytes([12; 32]),
+            site_id: SiteId::from_bytes([1; 32]),
+            good_id: GoodId::from_bytes([14; 32]),
+            unit_id: UnitId::from_bytes([15; 32]),
+            units,
+        })
+    }
+
+    #[test]
+    fn a_workplace_that_went_without_nothing_has_no_row() {
+        assert_eq!(
+            encode(&[went_without_row(0)], 5, &mut Vec::new()),
+            Err(MaterialWorldError::Wire)
+        );
+        assert_eq!(encode(&[went_without_row(1)], 5, &mut Vec::new()), Ok(()));
+        assert_eq!(
+            encode(&[went_without_row(1)], 6, &mut Vec::new()),
+            Err(MaterialWorldError::Wire)
+        );
+    }
+
+    fn money_use_row() -> AdjustmentReceipt {
+        AdjustmentReceipt::MoneyUse(MoneyUseReceipt {
+            period: 5,
+            process_id: ProcessId::from_bytes([12; 32]),
+            site_id: SiteId::from_bytes([1; 32]),
+            chosen: MoneyUse::Grow,
+            machine_yearly_bps: 1_400,
+            step_yearly_bps: Some(-900),
+            least_yearly_bps: 1_000,
+            size_before: 200,
+            size_after: 202,
         })
     }
 
@@ -924,6 +1068,69 @@ mod tests {
             validate(&rows, &[member(4, 5, 10, 0), member(6, 7, 2, 3)]),
             Err(MaterialWorldError::Wire)
         );
+    }
+}
+
+#[cfg(test)]
+mod money_use_tests {
+    use super::*;
+
+    /// A business that adds a machine because another earns 14% a year where its owners ask 10%.
+    const LAWFUL: MoneyUseReceipt = MoneyUseReceipt {
+        period: 5,
+        process_id: ProcessId::from_bytes([12; 32]),
+        site_id: SiteId::from_bytes([1; 32]),
+        chosen: MoneyUse::Grow,
+        machine_yearly_bps: 1_400,
+        step_yearly_bps: None,
+        least_yearly_bps: 1_000,
+        size_before: 200,
+        size_after: 202,
+    };
+
+    #[test]
+    fn a_use_its_own_figures_do_not_allow_is_refused() {
+        let encoded =
+            |row: MoneyUseReceipt| encode(&[AdjustmentReceipt::MoneyUse(row)], 5, &mut Vec::new());
+        assert_eq!(encoded(LAWFUL), Ok(()));
+        for row in [
+            // It grows though a machine earns less than its owners ask, or shrinks as it grows.
+            MoneyUseReceipt {
+                machine_yearly_bps: 999,
+                ..LAWFUL
+            },
+            MoneyUseReceipt {
+                size_after: 199,
+                ..LAWFUL
+            },
+            // It keeps its size and changes it.
+            MoneyUseReceipt {
+                chosen: MoneyUse::Keep,
+                ..LAWFUL
+            },
+            // It takes a step it did not weigh.
+            MoneyUseReceipt {
+                chosen: MoneyUse::SaveLabor,
+                ..LAWFUL
+            },
+            // It lets machines go though another pays, or lets idle ones go and keeps them.
+            MoneyUseReceipt {
+                chosen: MoneyUse::LetGo,
+                size_after: 198,
+                ..LAWFUL
+            },
+            MoneyUseReceipt {
+                chosen: MoneyUse::LetIdleGo,
+                size_after: 200,
+                ..LAWFUL
+            },
+            MoneyUseReceipt {
+                period: 6,
+                ..LAWFUL
+            },
+        ] {
+            assert_eq!(encoded(row), Err(MaterialWorldError::Wire), "{row:?}");
+        }
     }
 }
 

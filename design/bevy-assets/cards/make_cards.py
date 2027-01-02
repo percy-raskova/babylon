@@ -12,6 +12,7 @@ import io
 import subprocess
 
 import card_glyphs
+import card_head
 import card_prints
 import card_sheets
 import card_sounds
@@ -77,6 +78,24 @@ def prints() -> Image.Image:
     return sheet.quantize(palette=inks(), dither=Image.Dither.NONE)
 
 
+def strikes() -> Image.Image:
+    """The two ends of a strike, one under the other."""
+    width, height = card_prints.STRIKE
+    sheet = Image.new("RGB", (width, height * len(card_prints.STRIKES)))
+    for at, name in enumerate(card_prints.STRIKES):
+        sheet.paste(card_prints.strike_print(name), (0, at * height))
+    return sheet.quantize(palette=inks(), dither=Image.Dither.NONE)
+
+
+def votes() -> Image.Image:
+    """The ends of a count and of a bill, one under the other."""
+    width, height = card_prints.VOTE
+    sheet = Image.new("RGB", (width, height * len(card_prints.VOTES)))
+    for at, name in enumerate(card_prints.VOTES):
+        sheet.paste(card_prints.vote_print(name), (0, at * height))
+    return sheet.quantize(palette=inks(), dither=Image.Dither.NONE)
+
+
 def glyphs() -> Image.Image:
     png = subprocess.run(  # noqa: S603
         ["rsvg-convert", "--width", "576", "--height", "480"],  # noqa: S607
@@ -88,8 +107,14 @@ def glyphs() -> Image.Image:
 
 
 MADE_FROM = {
+    "disc.png": "design/bevy-assets/cards/card_head.py",
     "glyphs.png": "design/bevy-assets/cards/card_glyphs.py",
+    "head.png": "design/bevy-assets/cards/card_head.py",
+    "head-lit.png": "design/bevy-assets/cards/card_head.py",
     "prints.png": "design/bevy-assets/cards/card_prints.py",
+    "strikes.png": "design/bevy-assets/cards/card_prints.py",
+    "votes.png": "design/bevy-assets/cards/card_prints.py",
+    "teeth.png": "design/bevy-assets/cards/card_head.py",
 }
 
 
@@ -124,6 +149,22 @@ def record() -> str:
             f"place = {at}",
             f'cut_from = "assets/visual/{card_prints.CARDS[name][0]}"',
         ]
+    for at, name in enumerate(card_prints.STRIKES):
+        lines += [
+            "",
+            "[[strike]]",
+            f'ended = "{name}"',
+            f"place = {at}",
+            f'cut_from = "assets/visual/{card_prints.STRIKES[name][0]}"',
+        ]
+    for at, name in enumerate(card_prints.VOTES):
+        lines += [
+            "",
+            "[[vote]]",
+            f'ended = "{name}"',
+            f"place = {at}",
+            f'cut_from = "assets/visual/{card_prints.VOTES[name][0]}"',
+        ]
     return "\n".join(lines) + "\n"
 
 
@@ -132,6 +173,8 @@ def main() -> None:
     atlas = glyphs()
     write(atlas, "glyphs.png", 16)
     prints().save(RUNTIME / "prints.png", optimize=True)
+    strikes().save(RUNTIME / "strikes.png", optimize=True)
+    votes().save(RUNTIME / "votes.png", optimize=True)
     bodies = {
         "handbill": card_sheets.handbill(),
         "form": card_sheets.form(),
@@ -156,6 +199,10 @@ def main() -> None:
     card_sheets.plate().quantize(48, dither=Image.Dither.NONE).save(
         RUNTIME / "plate.png", optimize=True
     )
+    card_head.disc().save(RUNTIME / "disc.png", optimize=True)
+    card_head.engraving().save(RUNTIME / "head.png", optimize=True)
+    card_head.firelight().save(RUNTIME / "head-lit.png", optimize=True)
+    write(card_head.teeth(), "teeth.png", 64)
     card_sounds.main()
     (card_prints.REPOSITORY / "design/bevy-assets/cards/cards.toml").write_text(record())
 

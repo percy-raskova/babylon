@@ -1,11 +1,11 @@
 //! The seller plans from what was wanted: a buyer that was priced out raises the seller's next
 //! plan and steps its posted price up, and a short market closes its gap within a few periods.
 
-use super::service_support::{Funded, ServiceFixture, UTILITY};
+use super::service_support::{Funded, ServiceFixture, LOCAL, UTILITY};
 use super::support::{self, Fixture};
 use babylon_material_circuit::{
-    MaterialCircuitState, MaterialCircuitTransition, PriceDecision, PricePolicy,
-    ServicePriceDecision,
+    AdjustmentRule, CircuitAccounting, MaterialCircuitState, MaterialCircuitTransition,
+    PriceDecision, PricePolicy, ServicePriceDecision,
 };
 
 fn advance(fixture: &Fixture, state: &MaterialCircuitState) -> MaterialCircuitTransition {
@@ -155,6 +155,73 @@ fn a_priced_out_service_buyer_steps_the_utility_up_even_with_spare_capacity() {
         utility_market(&closed),
         (ServicePriceDecision::SpareCapacity, 4_000_000, 3_000_000)
     );
+}
+
+/// A local service is asked for 200 units and serves them all, with machines for 400 and a crew for `crew`: its price
+/// before and after the close, and what it plans next.
+fn local_step(
+    crew: u64,
+    adjustments: Vec<AdjustmentRule>,
+) -> (ServicePriceDecision, i128, i128, u64) {
+    let mut fixture = ServiceFixture::new(&[support::dollars(100_000)], &[vec![(LOCAL, 200)]]);
+    fixture.local_capacity = crew;
+    fixture.adjustments = adjustments;
+    let (catalog, mut state) = fixture.build();
+    let site = support::site(LOCAL);
+    for row in state
+        .capacities
+        .iter_mut()
+        .filter(|row| row.site_id == site)
+    {
+        row.available_batches = 400;
+    }
+    let CircuitAccounting::Monetary(economy) = &mut state.accounting else {
+        panic!("the fixture keeps books")
+    };
+    let recurring = economy.recurring.as_mut().expect("the fixture recurs");
+    for offer in recurring
+        .offers
+        .iter_mut()
+        .filter(|row| row.site_id == site)
+    {
+        offer.pricing = PricePolicy::ServiceResponsive {
+            minimum: support::dollars(1),
+            maximum: support::dollars(10),
+            step: support::dollars(1),
+        };
+    }
+    let closed = babylon_material_circuit::advance_material_circuit(&catalog, &state)
+        .expect("the fixture period closes");
+    let row = closed
+        .service_markets
+        .iter()
+        .find(|row| row.site_id == site)
+        .expect("the local service has a market receipt");
+    assert_eq!((row.performed_quantity, row.available_capacity), (200, 400));
+    (
+        row.reason,
+        row.old_price.micro_units(),
+        row.next_price.micro_units(),
+        row.planned_quantity,
+    )
+}
+
+/// D261231-a-service-steps-down-when-its-crew-had-time: a local service hires one hand in a hundred more than it was asked for,
+/// and machines that stand still are no reason for a lower price while no more of its crew than that stood idle.
+#[test]
+fn a_local_service_steps_down_only_when_its_crew_had_time() {
+    let asks = || vec![AdjustmentRule::ServiceStepDownWithSpareCrew];
+    let step = |(reason, old, new, plan): (ServicePriceDecision, i128, i128, u64)| {
+        (reason, new - old, plan)
+    };
+    // The crew it had, the hand in a hundred on top, and more than that.
+    let hold = (ServicePriceDecision::Hold, 0, 202);
+    let down = |plan| (ServicePriceDecision::SpareCapacity, -1_000_000, plan);
+    assert_eq!(step(local_step(200, asks())), hold);
+    assert_eq!(step(local_step(202, asks())), hold);
+    assert_eq!(step(local_step(204, asks())), down(202));
+    // A world that doesn't ask reads its machines and hires for what it was asked, as before.
+    assert_eq!(step(local_step(200, vec![])), down(200));
 }
 
 #[test]

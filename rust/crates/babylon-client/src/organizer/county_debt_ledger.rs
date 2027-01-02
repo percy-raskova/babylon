@@ -6,7 +6,7 @@
 
 use std::fmt::Write as _;
 
-use babylon_practice_contract::CountyDebtLedger;
+use babylon_practice_contract::{CountyDebtLedger, CountyPayments};
 
 use super::county_debt_panel;
 use crate::human_numbers;
@@ -16,13 +16,35 @@ fn per_cent(bps: u32) -> String {
     format!("{}.{:02} per cent a year", bps / 100, bps % 100)
 }
 
+/// State payments have already been reduced by the share each budget keeps.
+fn grant_lines(text: &mut String, paid: &CountyPayments) {
+    for (label, amount) in [
+        (
+            "Unused federal grants returned",
+            paid.federal_returned_micros,
+        ),
+        (
+            "Unused state grants sent to other budgets",
+            paid.state_returned_micros,
+        ),
+        (
+            "Share of unused state grants received",
+            paid.state_received_micros,
+        ),
+    ] {
+        if amount > 0 {
+            let _ = write!(text, "\n{label} · {}", human_numbers::money(amount));
+        }
+    }
+}
+
 /// The ledger's lines.
 pub(super) fn lines(ledger: &CountyDebtLedger) -> String {
     let money = human_numbers::money;
     let mut text = String::from("COUNTY DEBT");
     let _ = write!(
         text,
-        "\nReceipts of the period that closed · {}",
+        "\nTaxes and ownership payouts · {}",
         money(ledger.receipts_micros)
     );
     let _ = write!(
@@ -63,12 +85,39 @@ pub(super) fn lines(ledger: &CountyDebtLedger) -> String {
     if ledger.room_micros == 0 {
         text.push_str(" · at its bound");
     }
-    let _ = write!(
-        text,
-        "\nCity PD's force · paid {} of {}",
-        money(ledger.force_paid_micros),
-        money(ledger.force_asked_micros)
-    );
+    if let Some(paid) = ledger.payments {
+        let _ = write!(
+            text,
+            "\nPeriod {} · priority spending · paid {} · cut {}\nRelief paid · {}",
+            paid.period,
+            money(paid.first_paid_micros),
+            money(paid.first_cut_micros),
+            money(paid.relief_paid_micros)
+        );
+        grant_lines(&mut text, &paid);
+        if paid.force_asked_micros > 0 {
+            let _ = write!(
+                text,
+                "\nCity PD payroll · paid {} of {}",
+                money(paid.force_paid_micros),
+                money(paid.force_asked_micros)
+            );
+            if let Some(hours) = paid.force_hours {
+                let _ = write!(
+                    text,
+                    " · {} of {} hours available",
+                    human_numbers::grouped(u128::from(hours.paid)),
+                    human_numbers::grouped(u128::from(hours.full))
+                );
+                if hours.paid < hours.full {
+                    text.push_str("\nVisits use a separate budget.");
+                }
+                if hours.office_limited {
+                    text.push_str("\nThe workplace covered fewer hours than the county funded.");
+                }
+            }
+        }
+    }
     let _ = write!(
         text,
         "\nNext period, when short, it pays first · {}\nBecause · {}",

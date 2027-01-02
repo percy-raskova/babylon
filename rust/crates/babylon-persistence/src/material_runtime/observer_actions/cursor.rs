@@ -1,10 +1,12 @@
 //! Leaf implementation for the parent module; public paths stay on the parent.
 
 use super::super::MaterialRuntimeError;
-use babylon_practice_contract::OrganizerMeetingOrder;
 use babylon_practice_contract::{
-    OrganizerAllocation, OrganizerPeriodJournalEntries, OrganizerReceipt,
+    OffTheJob, OrganizationMemberId, OrganizerAllocation, OrganizerDetentionAnswerBasis,
+    OrganizerMeetingChoiceBasis, OrganizerMeetingOrder, OrganizerPeriodJournalEntries,
+    OrganizerReceipt,
 };
+use std::collections::BTreeSet;
 
 use babylon_kernel::replay::ReplaySessionId;
 
@@ -51,13 +53,14 @@ pub(in crate::material_runtime) fn reconstruct(
         return Err(MaterialRuntimeError::InvalidCheckpoint);
     }
     let allocation = retained_allocation(config, entries, receipt, tick)?;
+    let meeting = ordered_meeting(entries, current, tick);
     let mut accepted = None;
     for intent in parse(session, tick, bytes)? {
         if intent.actor_org_id.to_bytes() != config.controlled_actor_id.to_be_bytes() {
             continue;
         }
         let command = OrganizerCommand {
-            meeting: OrganizerMeetingOrder::default(),
+            meeting: meeting.clone(),
             allocation,
             campaign_id: config.campaign_id,
             actor_id: config.controlled_actor_id,
@@ -91,6 +94,60 @@ pub(in crate::material_runtime) fn reconstruct(
         return Err(MaterialRuntimeError::InvalidCheckpoint);
     }
     Ok(expected)
+}
+
+/// What the accepted command ordered for the period's meeting, which is part of the commitment's identity: read back
+/// from the meeting's own receipt and from the roster it left. The commitment proves it, so an order that left no trace,
+/// such as one for a member who then left, is refused and never guessed.
+fn ordered_meeting(
+    entries: &OrganizerPeriodJournalEntries,
+    current: &OrganizerState,
+    tick: u64,
+) -> OrganizerMeetingOrder {
+    let Some(receipt) = &entries.meeting else {
+        return OrganizerMeetingOrder::default();
+    };
+    let next = tick.saturating_add(1);
+    let off_the_job = |now: OffTheJob| -> BTreeSet<OrganizationMemberId> {
+        current
+            .organization
+            .iter()
+            .flat_map(|book| book.roster.members())
+            .filter(|member| member.off_the_job == Some(now))
+            .map(|member| member.id)
+            .collect()
+    };
+    OrganizerMeetingOrder {
+        struggle: receipt
+            .choices
+            .iter()
+            .filter(|row| row.basis != OrganizerMeetingChoiceBasis::NotOrdered)
+            .map(|row| row.item)
+            .collect(),
+        support: receipt
+            .detentions
+            .iter()
+            .filter(|row| row.basis != OrganizerDetentionAnswerBasis::NotOrdered)
+            .map(|row| OrganizationMemberId::from_bytes(row.item.detention.participant_id))
+            .collect(),
+        // Someone named out of a crew learns as a member of their own, and the order named the crew.
+        train: current
+            .organization
+            .iter()
+            .flat_map(|book| book.roster.members())
+            .find(|member| member.training.is_some_and(|year| year.began == tick))
+            .map(|member| {
+                receipt
+                    .learners
+                    .iter()
+                    .find(|row| row.member == member.id)
+                    .and_then(|row| row.came_out_of)
+                    .unwrap_or(member.id)
+            }),
+        full_time: off_the_job(OffTheJob::FullTime { since: next }),
+        back_to_work: off_the_job(OffTheJob::Looking { since: next }),
+        members_give: receipt.members_give.clone(),
+    }
 }
 
 fn retained_allocation(

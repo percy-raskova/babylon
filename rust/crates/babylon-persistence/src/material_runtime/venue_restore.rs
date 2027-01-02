@@ -132,6 +132,13 @@ fn committed_proof<'a>(
             closed,
             record,
         },
+        PublicVenueRecordKind::StreetFight { .. } => PublicVenueSourceProof::CommittedStreetFight {
+            config,
+            organizer,
+            entries,
+            closed,
+            record,
+        },
         PublicVenueRecordKind::AuthoredInitialNotice | PublicVenueRecordKind::PaidVisit { .. } => {
             return Err(invalid())
         }

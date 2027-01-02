@@ -73,6 +73,7 @@ fn catalog(sites: &[SiteId]) -> MaterialCatalog {
             .collect(),
         process_outputs: vec![],
         input_coefficients: vec![],
+        trades: vec![],
         labor_coefficients: vec![],
         commodities: vec![CommodityDefinition {
             good_id: good(),
@@ -180,7 +181,9 @@ fn policy() -> MarketClearingPolicy {
         households_limit_each_unit: false,
         hands_go_where_they_pay: false,
         equipment_soonest_maker_first: false,
+        growth_out_of_surplus: None,
         public_debt: None,
+        share_market: None,
         household_shares: Vec::new(),
         seller_reaches: Vec::new(),
         adjustments: vec![AdjustmentRule::RestingPrice, AdjustmentRule::GoodsStepDown],

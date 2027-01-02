@@ -24,10 +24,14 @@ LIVE_TEST_SHARDS = {
     f"{_PERSISTENCE}tests/observer_material_live/money_journal": "money_journal",
     f"{_PERSISTENCE}tests/observer_material_live/payment_flows.rs": "money_journal",
     f"{_PERSISTENCE}tests/observer_material_live/recorded_labor.rs": "money_journal",
+    f"{_PERSISTENCE}tests/observer_material_live/share_prices.rs": "money_journal",
     f"{_PERSISTENCE}tests/reader_role_live": "reader",
     "rust/crates/babylon-client/tests/dossier_cli_live": "client",
 }
 
+
+# A shard whose tests take longer than one job's limit runs as these jobs, each with that limit.
+SPLIT_SHARDS = {"money_journal": ("money_journal", "money_journal_shipped")}
 
 # Finished plans, specifications and reports, whatever their file type.
 HISTORY = ("reports/", "project/", "specs/", "openwiki/", "design/mockups/", ".design-sync/", "ai/")
@@ -36,9 +40,10 @@ HISTORY = ("reports/", "project/", "specs/", "openwiki/", "design/mockups/", ".d
 def live_shards(paths: list[str]) -> list[str]:
     """The shards whose own tests these paths edit, each once, in the table's order."""
     edited = (
-        shard
+        job
         for source, shard in LIVE_TEST_SHARDS.items()
         if any(path.startswith(source) for path in paths)
+        for job in SPLIT_SHARDS.get(shard, (shard,))
     )
     return list(dict.fromkeys(edited))
 
@@ -163,7 +168,7 @@ def main() -> None:
             "city_pd_atomic",
             "city_pd_history",
             "city_pd_nonwitness",
-            "money_journal",
+            "money_journal_shipped",
         ]
     # A merge has its pull request's tree, which ran every test but the slow ones: here those run too.
     every_rust_test = full or event_name == "push"

@@ -3,6 +3,7 @@ use super::rail;
 use super::state::{Action, Measure, MoneyView, Scope};
 use crate::atlas::CountyAtlas;
 use crate::observer_theme as theme;
+use crate::trade_family::TradeFamily;
 use babylon_kernel::economic_identity::EconomicFunction;
 use babylon_persistence::money_journal::FlowGroup;
 use bevy::prelude::*;
@@ -41,7 +42,7 @@ pub(super) fn peer_label(
     };
     let label = label.filter(|&name| name != key);
     if let Some((place, what)) = label.and_then(|words| words.split_once('|')) {
-        return account_words(key, place, what, atlas);
+        return account_words(key, place, what, Some(atlas));
     }
     if let Some(name) = label {
         return name.into();
@@ -52,7 +53,7 @@ pub(super) fn peer_label(
         }
     }
     if key.contains(':') {
-        return account_words(key, "", "", atlas);
+        return account_words(key, "", "", Some(atlas));
     }
     key.into()
 }
@@ -60,7 +61,12 @@ pub(super) fn peer_label(
 /// What an account is: whose money it holds, and where. The journal tells an account's kind in its
 /// key and gives its place and its trade or company, and no other name, so households of one
 /// county read alike, as they are.
-fn account_words(key: &str, place: &str, what: &str, atlas: &CountyAtlas) -> String {
+pub(crate) fn account_words(
+    key: &str,
+    place: &str,
+    what: &str,
+    atlas: Option<&CountyAtlas>,
+) -> String {
     let holder = match key.split_once(':').map(|(kind, _)| kind) {
         Some("household_cash") => "Households".to_owned(),
         Some("site_cash" | "company_cash") if !what.is_empty() => what.to_owned(),
@@ -73,7 +79,7 @@ fn account_words(key: &str, place: &str, what: &str, atlas: &CountyAtlas) -> Str
     if place.is_empty() {
         holder
     } else {
-        format!("{holder}, {}", rail::location(Some(place), atlas))
+        format!("{holder}, {}", rail::place_name(place, atlas))
     }
 }
 
@@ -117,40 +123,29 @@ pub(super) fn controls(rail: &mut ChildSpawnerCommands, view: &MoneyView, scope:
 }
 
 pub(super) fn industry_color(key: Option<&str>) -> Color {
-    match key.and_then(EconomicFunction::from_source_key) {
-        Some(EconomicFunction::BusinessServices) => Color::srgb_u8(193, 168, 226),
-        Some(EconomicFunction::CapitalGoods) => theme::COPPER,
-        Some(EconomicFunction::ConstructionHousing) => Color::srgb_u8(208, 145, 117),
-        Some(EconomicFunction::ConsumerGoods) => Color::srgb_u8(214, 112, 92),
-        Some(EconomicFunction::DistributionTransport) => theme::BLUE,
-        Some(EconomicFunction::EnergyUtilities) => theme::YELLOW,
-        Some(EconomicFunction::Extraction) => Color::srgb_u8(178, 160, 134),
-        Some(EconomicFunction::Food) => Color::srgb_u8(132, 194, 130),
-        Some(EconomicFunction::HouseholdServices) => Color::srgb_u8(225, 154, 189),
-        Some(EconomicFunction::LeisureHospitality) => Color::srgb_u8(236, 192, 98),
-        Some(EconomicFunction::Manufacturing) => Color::srgb_u8(132, 159, 225),
-        Some(EconomicFunction::PublicProvisioning) => Color::srgb_u8(118, 191, 172),
-        None => theme::GRAY,
-    }
+    key.and_then(TradeFamily::of_key)
+        .map_or(theme::GRAY, TradeFamily::color)
 }
 
 #[cfg(test)]
 mod tests {
     use super::industry_color;
     use crate::observer_theme as theme;
-    use babylon_kernel::economic_identity::TradeSet;
+    use crate::trade_family::TradeFamily;
 
     #[test]
-    fn industry_colors_are_distinct_for_twelve_trades() {
-        let colors: Vec<_> = TradeSet::Twelve
-            .functions()
-            .iter()
-            .map(|function| industry_color(Some(function.source_key())))
-            .collect();
-        assert_eq!(colors.len(), 12);
-        for (index, color) in colors.iter().enumerate() {
-            assert_ne!(*color, theme::GRAY);
-            assert!(colors[..index].iter().all(|other| other != color));
+    fn a_trade_is_drawn_in_its_familys_color_and_nothing_else_is() {
+        assert_eq!(industry_color(Some("cars")), TradeFamily::Factories.color());
+        assert_eq!(
+            industry_color(Some("chips")),
+            TradeFamily::Factories.color()
+        );
+        assert_eq!(
+            industry_color(Some("copper")),
+            TradeFamily::Materials.color()
+        );
+        for key in [None, Some("a company")] {
+            assert_eq!(industry_color(key), theme::GRAY);
         }
     }
 }

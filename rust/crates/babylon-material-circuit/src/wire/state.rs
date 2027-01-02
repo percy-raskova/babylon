@@ -6,6 +6,8 @@ use super::services;
 use crate::CircuitAccounting;
 use crate::MaterialCatalogDefinition;
 
+#[cfg(test)]
+use crate::InputStop;
 use crate::{
     FinalDemandOrder, FinalDemandPrincipal, FinalDemandPrincipalId, MerchantHandling,
     MerchantHandlingCoefficient,
@@ -19,10 +21,11 @@ use crate::MaterialCatalog;
 use crate::{
     CapacityRow, CorridorCapacity, CorridorId, EquipmentDefinitionId, EquipmentPosition,
     FreightLotId, GoodId, IndustryFrontier, InputOutputCoefficient, InventoryRow, LaborCapacityRow,
-    LaborCoefficient, MaterialCircuitError, MaterialCircuitState, OrderAccessMode, OrderId,
-    OrderRow, ProcessGround, ProcessId, ProcessOutput, ProcessTechnique, ProductionCommitment,
-    RouteId, RouteStage, RouteStageCapacity, RoutedFreightLot, SiteId, SiteLogisticsNode,
-    SupplierRoute, UnitId, MAX_MATERIAL_CIRCUIT_ROWS,
+    LaborCoefficient, MachineSize, MaterialCircuitError, MaterialCircuitState, OrderAccessMode,
+    OrderId, OrderRow, ProcessGround, ProcessId, ProcessOutput, ProcessTechnique,
+    ProductionCommitment, RouteId, RouteStage, RouteStageCapacity, RoutedFreightLot, SiteId,
+    SiteLogisticsNode, SupplierRoute, UnitId, YearOfPlans, MAX_MATERIAL_CIRCUIT_ROWS,
+    TURNS_OF_A_YEAR,
 };
 use babylon_kernel::content_digest;
 
@@ -31,8 +34,8 @@ pub const MATERIAL_CIRCUIT_STATE_DOMAIN_BYTES: &[u8] = b"babylon.material-circui
 
 /// SHA-256 of the current language-neutral material circuit contract source.
 pub const MATERIAL_CIRCUIT_SOURCE_SHA256: [u8; 32] = [
-    103, 137, 185, 188, 29, 60, 7, 192, 178, 215, 93, 3, 222, 183, 35, 114, 174, 123, 178, 171,
-    218, 104, 34, 224, 76, 245, 39, 235, 252, 21, 193, 169,
+    167, 169, 170, 48, 52, 79, 251, 87, 245, 160, 32, 44, 62, 203, 38, 238, 50, 216, 191, 14, 213,
+    88, 51, 226, 182, 186, 144, 89, 203, 76, 249, 0,
 ];
 
 /// Published schema version of one canonical material-circuit state frame.
@@ -63,6 +66,19 @@ pub const MATERIAL_CIRCUIT_LIFECYCLE_BILLS_TECHNIQUES_STATE_SCHEMA_VERSION: u16 
 /// Each version from 22 to 34 with the public debt books (ADR362) as the frame's last tail, after the
 /// techniques' rows: the versions without the books in rising order become 35 to 46.
 pub const MATERIAL_CIRCUIT_FIRST_DEBT_STATE_SCHEMA_VERSION: u16 = 35;
+/// Each version from 22 to 46 with the sizes the businesses mean to have (ADR463) as the frame's last tail, after the
+/// debt books: 25 more, so 22 becomes 47 and 46 becomes 71.
+pub const MATERIAL_CIRCUIT_SIZES_STATE_SCHEMA_VERSIONS: u16 = 25;
+/// Each version from 22 to 46 with those sizes, none where there are none, and after them the rooms of the processes
+/// that have begun a site (D261230-a-new-site-takes-time): 50 more, so 22 becomes 72 and 46 becomes 96.
+pub const MATERIAL_CIRCUIT_ROOMS_STATE_SCHEMA_VERSIONS: u16 = 50;
+/// Each version from 22 to 46 with those sizes and rooms, none where there are none, and after them the last year's
+/// plans of the processes a machine is reckoned over a year for (D261230-a-machine-is-reckoned-over-a-year): 75 more,
+/// so 22 becomes 97 and 46 becomes 121.
+pub const MATERIAL_CIRCUIT_YEARS_STATE_SCHEMA_VERSIONS: u16 = 75;
+/// Added to a version that carries the share market as the frame's last tail, after every other: 22 becomes 322. It
+/// stands far past the other versions, so that a later tail may take the next ones.
+pub const MATERIAL_CIRCUIT_SHARE_MARKET_STATE_SCHEMA_VERSIONS: u16 = 300;
 /// The versions without debt books, in the order their versions with the books follow 34.
 const VERSIONS_WITHOUT_DEBT: [u16; 12] = [22, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34];
 fn state_version(state: &MaterialCircuitState) -> u16 {
@@ -79,10 +95,84 @@ fn state_version(state: &MaterialCircuitState) -> u16 {
                 || !position.grounds.is_empty()
         },
     });
-    if debt {
-        with_debt(version)
+    let version = if debt { with_debt(version) } else { version };
+    let position = &state.capacity_reservations.equipment;
+    let version = if !position.years.is_empty() {
+        version + MATERIAL_CIRCUIT_YEARS_STATE_SCHEMA_VERSIONS
+    } else if !position.rooms.is_empty() {
+        version + MATERIAL_CIRCUIT_ROOMS_STATE_SCHEMA_VERSIONS
+    } else if !position.sizes.is_empty() {
+        version + MATERIAL_CIRCUIT_SIZES_STATE_SCHEMA_VERSIONS
     } else {
         version
+    };
+    if state.share_market().is_some() {
+        with_market(version)
+    } else {
+        version
+    }
+}
+
+/// The tails a version has after the debt books: each has those before it, with no rows where there are none.
+#[derive(Clone, Copy)]
+struct Tails {
+    sizes: bool,
+    rooms: bool,
+    years: bool,
+}
+
+impl Tails {
+    /// The version without the tails of a version, and its tails.
+    fn of(version: u16) -> (u16, Self) {
+        let last = MATERIAL_CIRCUIT_FIRST_DEBT_STATE_SCHEMA_VERSION + 11;
+        let added = [
+            MATERIAL_CIRCUIT_YEARS_STATE_SCHEMA_VERSIONS,
+            MATERIAL_CIRCUIT_ROOMS_STATE_SCHEMA_VERSIONS,
+            MATERIAL_CIRCUIT_SIZES_STATE_SCHEMA_VERSIONS,
+        ]
+        .into_iter()
+        .find(|added| version > last + added - MATERIAL_CIRCUIT_SIZES_STATE_SCHEMA_VERSIONS)
+        .unwrap_or(0);
+        (
+            version - added,
+            Self {
+                sizes: added >= MATERIAL_CIRCUIT_SIZES_STATE_SCHEMA_VERSIONS,
+                rooms: added >= MATERIAL_CIRCUIT_ROOMS_STATE_SCHEMA_VERSIONS,
+                years: added >= MATERIAL_CIRCUIT_YEARS_STATE_SCHEMA_VERSIONS,
+            },
+        )
+    }
+}
+
+fn append_machine_sizes(
+    output: &mut Vec<u8>,
+    rows: &[MachineSize],
+) -> Result<(), MaterialCircuitError> {
+    append_rows(output, rows, |b, row| {
+        b.extend_from_slice(&row.process_id.as_bytes());
+        b.extend_from_slice(&row.units.to_be_bytes());
+    })
+}
+
+fn decode_machine_sizes(cursor: &mut Cursor<'_>) -> Result<Vec<MachineSize>, MaterialCircuitError> {
+    decode_rows(cursor, |bytes| {
+        Ok(MachineSize {
+            process_id: ProcessId::from_bytes(bytes.array()?),
+            units: bytes.u64()?,
+        })
+    })
+}
+
+/// The version of a frame with the share market whose other extensions write `version`.
+const fn with_market(version: u16) -> u16 {
+    version + MATERIAL_CIRCUIT_SHARE_MARKET_STATE_SCHEMA_VERSIONS
+}
+
+/// The version without the share market of a version, and whether it has it.
+const fn split_market(version: u16) -> (u16, bool) {
+    match version.checked_sub(MATERIAL_CIRCUIT_SHARE_MARKET_STATE_SCHEMA_VERSIONS) {
+        Some(without) => (without, true),
+        None => (version, false),
     }
 }
 
@@ -680,6 +770,41 @@ pub fn admit_material_circuit_state(
     Ok((canonical, bytes))
 }
 
+/// As [`admit_material_circuit_state`], for a state that stays where it is.
+///
+/// # Errors
+/// As [`encode_material_circuit_state`].
+pub fn admit_in_place(
+    catalog: &MaterialCatalog,
+    state: &mut MaterialCircuitState,
+) -> Result<Vec<u8>, MaterialCircuitError> {
+    transition::admit_rows(catalog, state)?;
+    let bytes = encode_canonical_state(catalog.catalog_digest(), state)?;
+    debug_assert_eq!(
+        decode_material_circuit_state(catalog, &bytes).as_ref(),
+        Ok(&*state),
+        "an admitted state reads back from its bytes"
+    );
+    Ok(bytes)
+}
+
+/// Put the rows of `state` in their canonical order, for whoever looks them up before the state is admitted again.
+pub fn sort_circuit_state(state: &mut MaterialCircuitState) {
+    transition::canonicalize_rows(state);
+}
+
+/// Write again the bytes of a state that [`admit_material_circuit_state`] answered under the catalog of
+/// `catalog_digest`. The admission isn't repeated.
+///
+/// # Errors
+/// Returns the first wire-bound refusal.
+pub fn encode_admitted_circuit_state(
+    catalog_digest: [u8; 32],
+    admitted: &MaterialCircuitState,
+) -> Result<Vec<u8>, MaterialCircuitError> {
+    encode_canonical_state(catalog_digest, admitted)
+}
+
 fn encode_canonical_state(
     catalog_digest: [u8; 32],
     canonical: &MaterialCircuitState,
@@ -710,6 +835,26 @@ fn encode_canonical_state(
         if economy.financial.has_debt() {
             super::debt::append(&mut output, &economy.financial.debt_books)?;
         }
+    }
+    let position = &canonical.capacity_reservations.equipment;
+    let tails = Tails::of(split_market(state_version(canonical)).0).1;
+    if tails.sizes {
+        append_machine_sizes(&mut output, &position.sizes)?;
+    }
+    if tails.rooms {
+        append_machine_sizes(&mut output, &position.rooms)?;
+    }
+    if tails.years {
+        append_rows(&mut output, &position.years, |b, row| {
+            b.extend_from_slice(&row.process_id.as_bytes());
+            for batches in row.batches {
+                b.extend_from_slice(&batches.to_be_bytes());
+            }
+        })?;
+    }
+    // The share market is the frame's last tail, after every other.
+    if let Some(market) = canonical.share_market() {
+        super::share_market::append(&mut output, market)?;
     }
     Ok(output)
 }
@@ -855,7 +1000,9 @@ pub fn decode_material_circuit_state_for_encoding(
         return Err(MaterialCircuitError::WireDomain);
     }
     let version = cursor.u16()?;
-    let (without_debt, debt) = split_debt(version);
+    let (without_market, market) = split_market(version);
+    let (without_sizes, tails) = Tails::of(without_market);
+    let (without_debt, debt) = split_debt(without_sizes);
     let Extensions {
         programs,
         bills,
@@ -892,6 +1039,34 @@ pub fn decode_material_circuit_state_for_encoding(
         let books = super::debt::decode(&mut cursor)?;
         match &mut state.accounting {
             CircuitAccounting::Monetary(economy) => economy.financial.debt_books = books,
+            CircuitAccounting::PhysicalControl => {
+                return Err(MaterialCircuitError::WireNoncanonical)
+            }
+        }
+    }
+    if tails.sizes {
+        state.capacity_reservations.equipment.sizes = decode_machine_sizes(&mut cursor)?;
+    }
+    if tails.rooms {
+        state.capacity_reservations.equipment.rooms = decode_machine_sizes(&mut cursor)?;
+    }
+    if tails.years {
+        state.capacity_reservations.equipment.years = decode_rows(&mut cursor, |bytes| {
+            let process_id = ProcessId::from_bytes(bytes.array()?);
+            let mut batches = [0; TURNS_OF_A_YEAR];
+            for turn in &mut batches {
+                *turn = bytes.u64()?;
+            }
+            Ok(YearOfPlans {
+                process_id,
+                batches,
+            })
+        })?;
+    }
+    if market {
+        let market = super::share_market::decode(&mut cursor)?;
+        match &mut state.accounting {
+            CircuitAccounting::Monetary(economy) => economy.financial.share_market = Some(market),
             CircuitAccounting::PhysicalControl => {
                 return Err(MaterialCircuitError::WireNoncanonical)
             }
@@ -944,6 +1119,7 @@ pub(crate) fn decode_input_coefficients(
             good_id: GoodId::from_bytes(bytes.array()?),
             unit_id: UnitId::from_bytes(bytes.array()?),
             quantity_per_batch: bytes.u64()?,
+            stops: InputStop::All,
         })
     })
 }
@@ -1029,7 +1205,10 @@ impl<'a> Cursor<'a> {
 
 #[cfg(test)]
 mod version_tests {
-    use super::{extensions_of, version_of, Extensions};
+    use super::{
+        extensions_of, split_debt, split_market, version_of, with_debt, with_market, Extensions,
+        VERSIONS_WITHOUT_DEBT,
+    };
 
     /// The extensions of `[lifecycle, programs, bills, techniques]`.
     const fn extensions([lifecycle, programs, bills, techniques]: [bool; 4]) -> Extensions {
@@ -1068,5 +1247,23 @@ mod version_tests {
         seen.sort_unstable();
         seen.dedup();
         assert_eq!(seen.len(), 12);
+    }
+
+    #[test]
+    fn the_debt_books_and_the_share_market_each_give_every_version_one_of_its_own() {
+        let mut seen = Vec::new();
+        for base in VERSIONS_WITHOUT_DEBT {
+            for version in [base, with_debt(base)] {
+                let listed = with_market(version);
+                assert_eq!(split_market(version), (version, false));
+                assert_eq!(split_market(listed), (version, true));
+                assert_eq!(split_debt(version), (base, version != base));
+                seen.extend([version, listed]);
+            }
+        }
+        seen.sort_unstable();
+        seen.dedup();
+        assert_eq!(seen.len(), 48);
+        assert_eq!(split_market(299), (299, false));
     }
 }

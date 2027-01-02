@@ -236,7 +236,7 @@ fn leave_the_shops(
 mod tests {
     use super::{leave_the_shops, needs, scaled, size_to};
     use crate::{
-        GoodId, InputOutputCoefficient, LaborCoefficient, ProcessId, ProcessOutput,
+        GoodId, InputOutputCoefficient, InputStop, LaborCoefficient, ProcessId, ProcessOutput,
         ReplenishmentPolicy, SiteId, UnitId,
     };
     use babylon_kernel::currency::Currency;
@@ -278,6 +278,7 @@ mod tests {
                 good_id: good(2),
                 unit_id: unit(),
                 quantity_per_batch: 3,
+                stops: InputStop::All,
             }],
             |_| batches,
         )
@@ -317,6 +318,7 @@ mod tests {
                 good_id: good(2),
                 unit_id: unit(),
                 quantity_per_batch: 3,
+                stops: InputStop::All,
             }],
             |_| 10,
         )

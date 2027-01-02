@@ -2,17 +2,20 @@
 //! PER-385): the State adopts the node, City PD decides, the length is drawn when the decision
 //! resolves, the events are filed, and the register reads the detention back.
 
+use std::collections::BTreeMap;
+
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_material_circuit::MaterialCatalog;
 use babylon_practice_contract::{
     CausalEvent, CityPdDecision, CityPdDetentionRecord, ColdContacts, DecisionKind, Detention,
     DetentionDecisionBody, DetentionSupportBar, DetentionTerms, DocumentableLead, DocumentedLead,
-    DocumentedRecord, EventActor, EventCause, EventCost, EventKind, EventPractice, ForceKind,
-    HeldDetention, LiberalActKind, MemberRole, OrganizationMember, OrganizationMemberId,
-    OrganizerChoice, OrganizerStateNodeUse, OrganizerTimeBindingMode, OrganizerView,
-    PendingDetention, PeriodEvents, TreeNodeId, COLD_CONTACT_PERIODS, DETAIN_KNOWN_ORGANIZERS,
-    DETENTION_LENGTH_SLOT, DETENTION_LONGEST_PERIODS, DETENTION_WATCH_PERIODS, FEDERAL_CHARGES,
-    FUSION_CENTER, INFORMANT, OBSERVE_PUBLIC_ACTIVITY, WATCH_THE_WORKPLACE,
+    DocumentedRecord, EventActor, EventCause, EventCost, EventKind, EventPractice, EventTarget,
+    ForceKind, HeldDetention, LiberalActKind, MemberRole, OrganizationBook, OrganizationMember,
+    OrganizationMemberId, OrganizationRoster, OrganizerChoice, OrganizerStateNodeUse,
+    OrganizerTimeBindingMode, OrganizerView, PendingDetention, PeriodEvents, TreeNodeId,
+    COLD_CONTACT_PERIODS, DETAIN_KNOWN_ORGANIZERS, DETENTION_LENGTH_SLOT,
+    DETENTION_LONGEST_PERIODS, DETENTION_WATCH_PERIODS, FEDERAL_CHARGES, FUSION_CENTER, INFORMANT,
+    OBSERVE_PUBLIC_ACTIVITY, WATCH_THE_WORKPLACE,
 };
 use babylon_tick::material_world::{CityPdRegister, MaterialWorldRegister};
 use babylon_tick::replay_session::ReplayCommitDisposition;
@@ -20,6 +23,7 @@ use babylon_tick::replay_session::ReplayCommitDisposition;
 use super::city_pd_witness_tests as fixture;
 use super::city_pd_witness_tests::Session;
 use super::MaterialRuntimeFoundation;
+use crate::runtime_session::{ContradictionsPage, SheetAct, SheetActor};
 use crate::state_storage::OpeningRegister;
 
 /// Designed for this fixture only, and unlike the shipped terms, so a test that sets them sees
@@ -37,8 +41,8 @@ fn member(foundation: &MaterialRuntimeFoundation, household: u8) -> Organization
     OrganizationMemberId::derive(organizer.controlled_actor_id, [household; 32])
 }
 
-/// The national opening's City PD, playing the detention act with two members on file: the
-/// member of household 5 named by two leads and the member of household 3 by one.
+/// Household 3 ranks first with two leads. Only household 5 acted without giving City PD
+/// a new tie, so the detention skips the first member (ADR422 M2).
 fn filed_city_pd(foundation: &MaterialRuntimeFoundation) -> CityPdRegister {
     let pd = foundation
         .register
@@ -59,7 +63,7 @@ fn filed(foundation: &MaterialRuntimeFoundation, mut pd: CityPdRegister) -> City
     let record = pd.detention.as_mut().expect("the record just opened");
     record.file = [
         (3, LiberalActKind::LooseTalk, 1),
-        (5, LiberalActKind::LooseTalk, 2),
+        (3, LiberalActKind::LooseTalk, 2),
         (5, LiberalActKind::ActedWithoutDecision, 3),
     ]
     .into_iter()
@@ -224,7 +228,7 @@ fn an_opening_register_with_a_detention_in_force_reads_back_and_is_stored() {
 /// detention at the same close. Returns the decision's ranking digest.
 fn assert_adoption_and_detain_decision(
     session: &mut Session,
-    best: [u8; 32],
+    target: [u8; 32],
     pd_actor: u64,
     price: EventCost,
 ) -> [u8; 32] {
@@ -254,7 +258,7 @@ fn assert_adoption_and_detain_decision(
     let CityPdDecision::Detain(intent) = &pending.decision.decision else {
         panic!("a detention decision");
     };
-    assert_eq!(intent.target_member_id, best);
+    assert_eq!(intent.target_member_id, target);
     assert_eq!((intent.source_period, intent.resolve_period), (1, 2));
     assert_eq!(intent.price_hours, price.hours);
     assert_eq!(intent.price_micros, price.money_micros);
@@ -263,6 +267,7 @@ fn assert_adoption_and_detain_decision(
         2,
         "both filed members could be picked"
     );
+    assert_eq!(pending.ranking[1].participant_id, intent.target_member_id);
     assert!(record.held.is_empty(), "the length is not drawn yet");
     intent.ranking_digest
 }
@@ -270,7 +275,7 @@ fn assert_adoption_and_detain_decision(
 /// Period 2: the decision resolves and the length is drawn. Returns the held row and the events.
 fn assert_length_drawn_at_resolve(
     session: &mut Session,
-    best: [u8; 32],
+    target: [u8; 32],
 ) -> (HeldDetention, PeriodEvents) {
     // Period 2: the decision resolves and the length is drawn.
     let second = advance(session);
@@ -280,8 +285,21 @@ fn assert_length_drawn_at_resolve(
         panic!("one detention in force: {:?}", record.held);
     };
     let held = *held;
-    assert_eq!(held.detention.participant_id, best);
+    assert_eq!(held.detention.participant_id, target);
     assert_eq!(held.detention.from_period, 2);
+    let graph = session.graph_session();
+    let draw = babylon_practice_contract::draw_force_detention_length(
+        ForceKind::CityPd,
+        graph.session_identity(),
+        graph.rng_seed(),
+        2,
+        target,
+    )
+    .expect("the draw for the chosen member");
+    assert_eq!(
+        (held.drawn, held.detention.periods),
+        (draw.drawn, draw.periods)
+    );
     assert!((1..=DETENTION_LONGEST_PERIODS).contains(&held.detention.periods));
     assert!(held.detention.holds(2).expect("a small period"));
 
@@ -310,6 +328,13 @@ fn assert_act_and_outcome_filed(
     assert_eq!(act.period, 2);
     assert_eq!(act.actor, Some(EventActor::StateApparatus(pd_actor)));
     assert_eq!(act.practice, Some(EventPractice::TreeNode(detain_node())));
+    assert_eq!(
+        act.target,
+        Some(EventTarget::Member {
+            organization: held.detention.organization_id,
+            member: held.detention.participant_id,
+        })
+    );
     assert_eq!(act.cost, price);
     let outcome = second
         .events()
@@ -362,7 +387,7 @@ fn assert_act_and_outcome_filed(
 fn assert_register_round_trip_and_release(
     session: &mut Session,
     catalog: &MaterialCatalog,
-    best: [u8; 32],
+    target: [u8; 32],
     held: &HeldDetention,
 ) {
     // The register with the detention in force reads back to the same value and bytes.
@@ -385,7 +410,7 @@ fn assert_register_round_trip_and_release(
             record
                 .held
                 .iter()
-                .any(|row| row.detention.participant_id == best && row.detention.from_period == 2)
+                .any(|row| row.detention.participant_id == target && row.detention.from_period == 2)
         })
     {
         held_until = session.material().completed_tick();
@@ -397,17 +422,17 @@ fn assert_register_round_trip_and_release(
 #[test]
 fn the_state_adopts_the_node_then_city_pd_detains_and_the_length_is_drawn_at_resolve() {
     let foundation = fixture::national_foundation("national-city-pd-detention");
-    let best = member(&foundation, 5).to_bytes();
+    let target = member(&foundation, 5).to_bytes();
     let pd_actor = foundation.register.city_pd().expect("PD").config.actor_id;
     let register = register_with(&foundation, filed_city_pd(&foundation));
     let catalog = foundation.catalog.clone();
     let mut session = fixture::controlled_session(foundation, register, None);
 
     let ranking_digest =
-        assert_adoption_and_detain_decision(&mut session, best, pd_actor, TERMS.price);
-    let (held, second) = assert_length_drawn_at_resolve(&mut session, best);
+        assert_adoption_and_detain_decision(&mut session, target, pd_actor, TERMS.price);
+    let (held, second) = assert_length_drawn_at_resolve(&mut session, target);
     assert_act_and_outcome_filed(&second, &held, ranking_digest, pd_actor, TERMS.price);
-    assert_register_round_trip_and_release(&mut session, &catalog, best, &held);
+    assert_register_round_trip_and_release(&mut session, &catalog, target, &held);
 }
 
 /// The terms the Director approved by card on 2026-12-10 07:27Z, at the shipped ten-trade
@@ -466,7 +491,7 @@ fn the_shipped_campaign_opens_with_the_authored_detention_terms() {
 #[test]
 fn an_absorbed_detention_plays_to_its_release_under_the_shipped_terms() {
     let foundation = fixture::national_foundation("national-city-pd-shipped-detention");
-    let best = member(&foundation, 5).to_bytes();
+    let target = member(&foundation, 5).to_bytes();
     let shipped = foundation.register.city_pd().expect("PD").clone();
     let pd_actor = shipped.config.actor_id;
     let register = register_with(&foundation, filed(&foundation, shipped));
@@ -474,12 +499,12 @@ fn an_absorbed_detention_plays_to_its_release_under_the_shipped_terms() {
     let mut session = fixture::controlled_session(foundation, register, None);
 
     let price = SHIPPED_TERMS.price;
-    let ranking_digest = assert_adoption_and_detain_decision(&mut session, best, pd_actor, price);
-    let (held, second) = assert_length_drawn_at_resolve(&mut session, best);
+    let ranking_digest = assert_adoption_and_detain_decision(&mut session, target, pd_actor, price);
+    let (held, second) = assert_length_drawn_at_resolve(&mut session, target);
     assert_eq!(held.detention.supported_at, None);
     assert_act_and_outcome_filed(&second, &held, ranking_digest, pd_actor, price);
     // The release at the full drawn length is the absorbed detention: support ends one early.
-    assert_register_round_trip_and_release(&mut session, &catalog, best, &held);
+    assert_register_round_trip_and_release(&mut session, &catalog, target, &held);
 }
 
 #[test]
@@ -540,26 +565,67 @@ pub(super) fn join_named_supporter(session: &mut Session, household: [u8; 32], r
 
 /// Put `member` on the roster of the session's organization, and restore the session on that register.
 pub(super) fn join(session: &mut Session, member: OrganizationMember) {
-    let household = member.household;
+    restore_with_book(session, |_, _, book| {
+        let household = member.household;
+        book.roster = book
+            .roster
+            .with_member(member)
+            .expect("the household joins the roster");
+        book.pending_invitations
+            .retain(|row| row.household != household);
+    });
+}
+
+/// The contradictions page as the session's period closed.
+pub(super) fn contradictions_of(session: &Session) -> ContradictionsPage {
+    crate::organizer_runtime::contradictions::read(session, None).expect("the page reads")
+}
+
+/// Name a supporter of the roster in one more public record, as an act beside the organizer would.
+pub(super) fn name_supporter(
+    session: &mut Session,
+    supporter: OrganizationMemberId,
+    record: [u8; 32],
+) {
+    restore_with_book(session, |organization, _, book| {
+        let mut members: BTreeMap<_, _> = book
+            .roster
+            .members()
+            .map(|member| (member.id, member.clone()))
+            .collect();
+        members
+            .get_mut(&supporter)
+            .expect("the supporter is on the roster")
+            .named_by
+            .insert(record);
+        book.roster = OrganizationRoster::new(organization, book.roster.hours_cap(), members)
+            .expect("the same roster with one more record");
+    });
+}
+
+/// Change the organization's book at the period just closed, and restore the session on that register.
+pub(super) fn restore_with_book(
+    session: &mut Session,
+    change: impl FnOnce(u64, u64, &mut OrganizationBook),
+) {
     let register = session.material().clone();
     let config = register.organizer_config().expect("organizer").clone();
     let mut state = register.organizer_state().expect("state").clone();
-    let book = state
-        .organization
-        .as_mut()
-        .expect("the national campaign keeps a book");
-    book.roster = book
-        .roster
-        .with_member(member)
-        .expect("the household joins the roster");
-    book.pending_invitations
-        .retain(|row| row.household != household);
+    let period = state.period;
+    change(
+        config.controlled_actor_id,
+        period,
+        state
+            .organization
+            .as_mut()
+            .expect("the national campaign keeps a book"),
+    );
     let resolver = session.graph_session().stable_resolver().clone();
     let catalog = session.catalog().clone();
     let journal = register.organizer_journal().expect("journal").clone();
     let patched = register
         .with_organizer_resolved(&catalog, config, state, journal, &resolver)
-        .expect("the organizer with its new member");
+        .expect("the organizer with the changed book");
     let graph = babylon_graph::stable_state::encode_stable_graph_state(
         session.graph_session().graph(),
         &resolver,
@@ -711,12 +777,50 @@ fn the_opening_view_names_no_node_though_the_state_holds_its_root() {
         .contains("state_nodes_used"));
 }
 
+/// The second act gives City PD a reason to detain. Its file and its decision page agree.
+fn assert_detention_choice(
+    session: &Session,
+    record: &CityPdDetentionRecord,
+    supporter: OrganizationMemberId,
+) {
+    assert_eq!(record.watch, None);
+    let pending = record
+        .pending
+        .as_ref()
+        .expect("City PD decides the detention once the acts outrun the yield");
+    let row = pending.ranking[0];
+    assert_eq!(row.participant_id, supporter.to_bytes());
+    assert_eq!((row.new_ties, row.new_acts), (1, 2));
+    let page = contradictions_of(session);
+    assert_eq!(page.documented, pending.ranking);
+    assert!(page.owners.is_empty(), "no call stands");
+    let city = &page.sheets[0];
+    assert_eq!(city.actor, SheetActor::Force(ForceKind::CityPd));
+    assert_eq!(city.options[0].act, SheetAct::Wait);
+    let chosen: Vec<_> = city.options.iter().filter(|row| row.chosen).collect();
+    let [chosen] = chosen.as_slice() else {
+        panic!("one act is chosen: {city:?}");
+    };
+    assert_eq!(
+        (chosen.act, chosen.price, chosen.barred),
+        (
+            SheetAct::Detain {
+                member: supporter.to_bytes()
+            },
+            Some(record.terms.price),
+            None
+        )
+    );
+    assert_eq!(page.police, None, "this campaign keeps no class bodies");
+}
+
 #[test]
 #[allow(
     clippy::too_many_lines,
     reason = "one session walks the contact, the capture, the watch, the detention and the cold ties in causal order"
 )]
-fn city_pd_watches_a_member_a_captured_record_names_then_detains_and_the_ties_go_cold() {
+fn city_pd_watches_a_member_a_captured_record_names_then_detains_after_a_second_act_and_the_ties_go_cold(
+) {
     let foundation = fixture::national_foundation("national-city-pd-watch");
     let household = other_household(&foundation);
     let supporter = OrganizationMemberId::derive(
@@ -826,37 +930,31 @@ fn city_pd_watches_a_member_a_captured_record_names_then_detains_and_the_ties_go
             "the act opens in time"
         );
     }
-    let last_watch = 2 + DETENTION_WATCH_PERIODS - 1;
-    loop {
-        let record = record_of(&session);
-        let watch = record
-            .watch
-            .as_ref()
-            .unwrap_or_else(|| panic!("City PD watches in period {period}: {record:?}"));
-        assert_eq!(record.pending, None, "a watching City PD detains no one");
-        assert_eq!(watch.period, period);
-        assert_eq!(watch.ranking[0].participant_id, supporter.to_bytes());
-        assert_eq!(
-            watch.ranking[0].recent_records, 1,
-            "the record is still yield in period {period}"
-        );
-        if period == last_watch {
-            break;
-        }
-        contact(&mut session);
-        period += 1;
-    }
+    // One act beside the organizer led City PD to one person it had not linked to the member.
+    let last_watch = period;
+    let watched = record_of(&session);
+    let watch = watched
+        .watch
+        .as_ref()
+        .unwrap_or_else(|| panic!("City PD watches in period {period}: {watched:?}"));
+    assert_eq!(watched.pending, None, "a watching City PD detains no one");
+    assert_eq!(watch.period, period);
+    let row = watch.ranking[0];
+    assert_eq!(row.participant_id, supporter.to_bytes());
+    assert_eq!((row.new_ties, row.new_acts), (1, 1));
+    assert_eq!(
+        contradictions_of(&session).documented,
+        watch.ranking,
+        "the full view reads what City PD weighed as it watched"
+    );
 
-    // The record is three periods old: nothing new named the member, so City PD detains.
+    // The member stands beside the organizer again, and City PD's next visit captures that record: a second act
+    // and nobody new.
+    let second_record = fixture::contact_source(session.material(), period);
+    name_supporter(&mut session, supporter, second_record);
     contact(&mut session);
     let record = record_of(&session);
-    assert_eq!(record.watch, None);
-    let pending = record
-        .pending
-        .as_ref()
-        .expect("City PD decides the detention once the member yields nothing");
-    assert_eq!(pending.ranking[0].participant_id, supporter.to_bytes());
-    assert_eq!(pending.ranking[0].recent_records, 0);
+    assert_detention_choice(&session, &record, supporter);
 
     // The detention begins the period after, and the member's ties go cold from that period.
     let began = last_watch + 2;
@@ -891,9 +989,11 @@ fn city_pd_watches_a_member_a_captured_record_names_then_detains_and_the_ties_go
     contact(&mut session);
     assert_eq!(cold(&session), vec![row], "cold in the second period");
     contact(&mut session);
+    // City PD may hold the member again for an act still in its window, which closes their ties anew.
     assert!(
-        cold(&session).is_empty(),
-        "after the third period the ties are open again"
+        !cold(&session).contains(&row),
+        "after the third period this detention's ties are open again: {:?}",
+        cold(&session)
     );
 }
 
@@ -1120,7 +1220,7 @@ fn three_force_city_pd(foundation: &MaterialRuntimeFoundation) -> CityPdRegister
         .map(|(household, lead)| DocumentedLead {
             lead: DocumentableLead {
                 member: member(foundation, household),
-                kind: LiberalActKind::LooseTalk,
+                kind: LiberalActKind::ActedWithoutDecision,
                 evidence: [household * 10 + lead; 32],
             },
             organization_id: organization,

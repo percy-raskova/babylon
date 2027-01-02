@@ -271,6 +271,8 @@ pub enum ClosedRoadKind {
     Legislature(LawJurisdiction),
     /// A new party of the organization's own.
     NewParty,
+    /// A statewide ballot initiative, closed until the campaign counts the state's electorate.
+    StatewideBallotInitiative,
 }
 
 /// A closed road and its reason.
@@ -293,10 +295,39 @@ pub struct CountyLedgerPage {
     /// Its spending limit.
     #[serde(with = "decimal_i128")]
     pub spending_limit_micros: i128,
-    /// What its rows ask, in pay order.
+    /// What this period actually paid. The opening has no closed period.
+    pub spending: Option<CountySpending>,
+    /// Standing amounts in pay order for the next opening.
     pub lines: Vec<LedgerLine>,
     /// Its debt: what it owes, its rate, its skips and which claim it protects (ADR362 R8).
     pub debt: Option<CountyDebtLedger>,
+}
+
+/// The requests made against this county at one committed close (ADR364 G.3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CountySpending {
+    /// The period these payments settled.
+    pub period: u64,
+    /// One line per request, in receipt order. An empty list means no requests.
+    pub rows: Vec<CountyPaymentLine>,
+}
+
+/// A recipient's request and the part the county could meet.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CountyPaymentLine {
+    /// The workplace, office, agency purpose or household group.
+    pub label: String,
+    /// The request after any cap on a grant.
+    #[serde(with = "decimal_i128")]
+    pub asked_micros: i128,
+    /// What reached the recipient.
+    #[serde(with = "decimal_i128")]
+    pub paid_micros: i128,
+    /// The part of this request that went unfunded.
+    #[serde(with = "decimal_i128")]
+    pub cut_micros: i128,
 }
 
 /// The county's government page.
@@ -344,6 +375,9 @@ pub struct CountyGovernmentPage {
     /// The organization's own election book: its campaign, its candidacies, its reach and its
     /// seats. None where the game has no organizer campaigning in the county.
     pub campaign: Option<OrganizerElectionBook>,
+    /// The seat of the district the organization's neighbourhood votes in, where its doors land. None where the game
+    /// has no organizer campaigning in the county.
+    pub home_seat: Option<u16>,
     /// The county's ledger.
     pub ledger: Known<CountyLedgerPage>,
 }
@@ -383,6 +417,8 @@ pub struct GovernmentSources<'a> {
     pub ledger: CountyLedgerPage,
     /// The organizer's election book, where it campaigns in the county.
     pub book: Option<OrganizerElectionBook>,
+    /// The seat of its home district, where it campaigns in the county.
+    pub home_seat: Option<u16>,
 }
 
 /// Why a page cannot be read.
@@ -479,6 +515,7 @@ pub fn county_government_page(
             .collect(),
         closed_roads: closed_roads(),
         campaign: sources.book.clone(),
+        home_seat: sources.home_seat,
         ledger: Known::held_if(
             known.is_none() || seated,
             sources.ledger.clone(),
@@ -510,6 +547,7 @@ pub(crate) fn read_page(
     let ledger = CountyLedgerPage {
         cash_micros: named.cash_micros,
         spending_limit_micros: named.spending_limit_micros,
+        spending: None,
         lines: named.ledger,
         debt: crate::organizer_runtime::county_debt::ledger(catalog, register, county.config())
             .map_err(|_| GovernmentPageError::Ledger)?,
@@ -524,6 +562,10 @@ pub(crate) fn read_page(
             book: register
                 .organizer_state()
                 .and_then(|state| state.election.clone()),
+            home_seat: register
+                .organizer_config()
+                .and_then(|config| config.election.as_ref())
+                .map(|election| election.home_seat),
         },
         reader,
     )
@@ -705,7 +747,8 @@ const fn read_by_economy(lever: Lever) -> bool {
         Lever::CountyPayFloor
         | Lever::OrderWhenShort
         | Lever::LocalLabourPreemption
-        | Lever::CountyRelief => true,
+        | Lever::CountyRelief
+        | Lever::StreetPolicing => true,
         Lever::PrivatePayFloor | Lever::MinimumWage | Lever::PublicStrikeBan => false,
     }
 }
@@ -748,6 +791,11 @@ fn closed_roads() -> Vec<ClosedRoad> {
         ClosedRoad {
             road: ClosedRoadKind::NewParty,
             reason: new_party,
+        },
+        // The legislative route, ruling 4. Winning a county seat cannot open a statewide vote.
+        ClosedRoad {
+            road: ClosedRoadKind::StatewideBallotInitiative,
+            reason: "The campaign counts votes only in Wayne County. An initiative needs a count across Michigan.".to_owned(),
         },
     ]
 }

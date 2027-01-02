@@ -3,10 +3,10 @@ use babylon_material_circuit::CapacitySupply;
 use babylon_material_circuit::CircuitAccounting;
 use babylon_material_circuit::{
     material_circuit_state_digest, CapacityRow, CommodityDefinition, GoodId,
-    InputOutputCoefficient, InventoryRow, LaborCapacityRow, LaborCoefficient, LogisticsNodeId,
-    MaterialCatalog, MaterialCircuitState, OrderAccessMode, OrderId, OrderRow, ProcessId,
-    ProcessOutput, ProductionCommitment, RouteId, SiteId, SiteLogisticsNode, SupplierRoute,
-    SupplierTransport, UnitId,
+    InputOutputCoefficient, InputStop, InventoryRow, LaborCapacityRow, LaborCoefficient,
+    LogisticsNodeId, MaterialCatalog, MaterialCircuitState, OrderAccessMode, OrderId, OrderRow,
+    ProcessId, ProcessOutput, ProductionCommitment, RouteId, SiteId, SiteLogisticsNode,
+    SupplierRoute, SupplierTransport, UnitId,
 };
 
 fn id<const BYTE: u8>() -> [u8; 32] {
@@ -98,6 +98,7 @@ fn allocation_catalog(
         route_stages: vec![],
         process_outputs: Vec::new(),
         input_coefficients: Vec::new(),
+        trades: vec![],
         labor_coefficients: Vec::new(),
         supplier_routes: vec![SupplierRoute {
             buyer_site_id: buyer,
@@ -276,7 +277,9 @@ fn production_catalog(
             good_id: input_good,
             unit_id: goods_unit,
             quantity_per_batch: 2,
+            stops: InputStop::All,
         }],
+        trades: vec![],
         labor_coefficients: vec![LaborCoefficient {
             process_id: process,
             unit_id: labor_unit,
@@ -331,6 +334,7 @@ fn shared_inputs_and_labor_allocate_without_process_order_priority() {
         good_id: GoodId::from_bytes(id::<2>()),
         unit_id: UnitId::from_bytes(id::<4>()),
         quantity_per_batch: 2,
+        stops: InputStop::All,
     });
     catalog.labor_coefficients.push(LaborCoefficient {
         process_id: second_process,

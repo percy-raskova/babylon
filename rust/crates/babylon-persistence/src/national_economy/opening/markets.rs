@@ -1,6 +1,7 @@
 //! Finite supplier preferences, recurring household purchases and funded offers.
 use super::custom::{self, SharedDealt};
 use super::dealing::{self, Dealt, Exports, Need};
+use super::pace::Demand;
 use super::routes::Network;
 use super::{
     actors, pace, technique, templates, ActorContext, Builder, NationalOpeningError, Result,
@@ -19,6 +20,7 @@ use babylon_kernel::economic_location::EconomicLocation;
 
 use crate::national_economy::{
     GameCommodity, GameHandling, GamePrice, GameProcurement, GameRecipe, NationalGamePolicy,
+    DEMAND_PRODUCTS,
 };
 use babylon_kernel::content_digest;
 use babylon_material_circuit::HouseholdKind;
@@ -138,6 +140,8 @@ pub(super) fn wire(builder: &mut Builder<'_>) -> Result<()> {
     // reads them, and the offers are posted at the pace.
     let mut counted = custom::count(builder, &sellers, &mut network, &mut preferences)?;
     pace::wire(builder, counted.as_mut())?;
+    // Asked again now that each crew has its pace: a trade priced at the country's recipe earns only what it serves.
+    refuse_under_cost(builder)?;
     post_offers(builder)?;
     let shared = custom::deal(builder, &sellers, &mut network, counted)?;
     let retail = households(
@@ -239,9 +243,9 @@ fn post_offers(builder: &mut Builder<'_>) -> Result<()> {
                     minimum: price.minimum,
                     maximum: price.maximum,
                     step: price.step,
-                    target_stock: super::quantity(
-                        actor.planned_batches,
-                        pace::site_units(builder, &actor)?,
+                    target_stock: super::stock_for(
+                        super::quantity(actor.planned_batches, pace::site_units(builder, &actor)?)?,
+                        builder.policy.finished_stock_bps(actor.function),
                     )?,
                 },
                 CommodityKind::PeriodService { .. } => PricePolicy::ServiceResponsive {
@@ -385,7 +389,10 @@ fn reserve_retail_labor(builder: &mut Builder<'_>, site: SiteId, retail_hours: u
                 .kind,
             CommodityKind::Storable { .. }
         ) {
-            super::quantity(actor.planned_batches, recipe.output_units_per_batch)?
+            super::stock_for(
+                super::quantity(actor.planned_batches, recipe.output_units_per_batch)?,
+                builder.policy.finished_stock_bps(actor.function),
+            )?
         } else {
             0
         };
@@ -471,8 +478,8 @@ fn retail_hours(builder: &Builder<'_>, accounts: &[usize]) -> Result<u64> {
 /// What an account buys of one good in a period: its need and its wants.
 pub(super) struct Purchase {
     pub(super) key: String,
-    need: u64,
-    want: u64,
+    pub(super) need: u64,
+    pub(super) want: u64,
 }
 
 /// An account's purchases, needs first in their order and then the goods only wanted; a want of
@@ -713,6 +720,42 @@ fn households(
     )
 }
 
+/// What each shop is asked for of each good in period 1: its place's row of the table of day-one demand, by its part of
+/// what the place's shops may sell. Without a table, or for a good the table lacks, all it may sell.
+fn shops_on_day_one(
+    builder: &Builder<'_>,
+    requirements: &BTreeMap<(SiteId, String), u64>,
+) -> Result<BTreeMap<(SiteId, String), u64>> {
+    let Some(demand) = Demand::read(builder)? else {
+        return Ok(requirements.clone());
+    };
+    let place = |shop: &SiteId| {
+        builder
+            .actors
+            .get(shop)
+            .map(|actor| actor.location)
+            .ok_or(NationalOpeningError::Identity)
+    };
+    let mut totals = BTreeMap::<(EconomicLocation, &str), u128>::new();
+    for ((shop, key), required) in requirements {
+        *totals.entry((place(shop)?, key.as_str())).or_default() += u128::from(*required);
+    }
+    let mut asked = BTreeMap::new();
+    for ((shop, key), required) in requirements {
+        let units = if DEMAND_PRODUCTS.contains(&key.as_str()) {
+            let at = place(shop)?;
+            let part = u128::from(demand.at(at, key)) * u128::from(*required);
+            let total = totals[&(at, key.as_str())];
+            u64::try_from(part.checked_div(total).unwrap_or(0))
+                .map_err(|_| NationalOpeningError::Arithmetic)?
+        } else {
+            *required
+        };
+        asked.insert((*shop, key.clone()), units);
+    }
+    Ok(asked)
+}
+
 /// The shops' restocking, from the location totals: each (shop, good) is sourced once. Before schema 8 the
 /// shop's offer is set here; under schema 8 it waits for its rows and is handed back (`shop_offers`).
 fn restock(
@@ -723,7 +766,11 @@ fn restock(
     requirements: BTreeMap<(SiteId, String), u64>,
 ) -> Result<BTreeMap<(SiteId, String), u64>> {
     let schema_8 = builder.policy.trades == TradeSet::Twelve;
+    let day_one = shops_on_day_one(builder, &requirements)?;
     for ((retailer, key), required) in &requirements {
+        let on_day_one = *day_one
+            .get(&(*retailer, key.clone()))
+            .ok_or(NationalOpeningError::Identity)?;
         let (retailer, key, required) = (*retailer, key.as_str(), *required);
         if !schema_8 {
             retail_stock(builder, retailer, key, required, None)?;
@@ -737,7 +784,8 @@ fn restock(
                 buyer: retailer,
                 key,
                 required,
-                buffer_periods: builder.policy.retailer_buffer_periods,
+                on_day_one,
+                target_bps: builder.policy.shop_target_bps(),
             },
         )?;
     }
@@ -874,7 +922,8 @@ fn producers(
                         buyer: actor.site_id,
                         key,
                         required,
-                        buffer_periods: builder.policy.opening_input_periods,
+                        on_day_one: super::quantity(actor.planned_batches, recipe.inputs[key])?,
+                        target_bps: builder.policy.supplies_target_bps(actor.function, key),
                     },
                 )?,
                 CommodityKind::PeriodService { .. } => {
@@ -1042,7 +1091,10 @@ pub(super) struct ProcurementNeed<'a> {
     pub(super) buyer: SiteId,
     pub(super) key: &'a str,
     pub(super) required: u64,
-    pub(super) buffer_periods: u64,
+    /// What it asks for in period 1, of `required`.
+    pub(super) on_day_one: u64,
+    /// What the buyer holds and has on its way, in basis points of a period's use.
+    pub(super) target_bps: u64,
 }
 
 pub(super) fn primary_supplier(
@@ -1168,7 +1220,7 @@ pub(super) fn foreign_share_bps(
             .and_then(|good| good.cargo)
             .map(|_| *bps)
             .ok_or(NationalOpeningError::Policy),
-        GameProcurement::ByProduct { import_bps } => {
+        GameProcurement::ByProduct { import_bps, .. } => {
             let export = match location {
                 EconomicLocation::County(_) => None,
                 EconomicLocation::Foreign(counterpart) => Some(
@@ -1203,7 +1255,8 @@ pub(super) fn procure(
         buyer,
         key,
         required,
-        buffer_periods,
+        on_day_one,
+        target_bps,
     } = need;
     let actor = builder
         .actors
@@ -1215,7 +1268,8 @@ pub(super) fn procure(
             buyer,
             key: key.to_owned(),
             required,
-            buffer_periods,
+            on_day_one,
+            target_bps,
         });
         return Ok(());
     }
@@ -1238,7 +1292,7 @@ pub(super) fn procure(
     let domestic_cap = required
         .checked_sub(foreign_cap)
         .ok_or(NationalOpeningError::Arithmetic)?;
-    let target = super::quantity(required, buffer_periods)?;
+    let target = super::stock_for(required, target_bps)?;
     let floor = payroll(builder, buyer)?;
     for (supplier, cap) in [(primary, domestic_cap), (secondary, foreign_cap)] {
         if let Some(supplier) = supplier.filter(|_| cap > 0) {
@@ -1383,9 +1437,33 @@ fn batch_cost(
         .ok_or(NationalOpeningError::Arithmetic)
 }
 
+/// The units a trade's crews at home are sure to sell of every batch its price is worked over: the recipe's own `n`,
+/// or where the opening paces a crew and its price does not follow (utility, business services and leisure), the
+/// fewest any of them serves.
+///
+/// # Errors
+/// `Policy` for a trade with no recipe.
+fn units_served(
+    builder: &Builder<'_>,
+    function: EconomicFunction,
+    recipe: &GameRecipe,
+) -> Result<u64> {
+    let mut fewest = recipe.output_units_per_batch;
+    for actor in builder.actors.values().filter(|actor| {
+        actor.function == function && matches!(actor.location, EconomicLocation::County(_))
+    }) {
+        let served = pace::site_units(builder, actor)?;
+        if served < pace::price_units(builder, actor)? {
+            fewest = fewest.min(served);
+        }
+    }
+    Ok(fewest)
+}
+
 /// O5's refusal: every private trade with a recipe prices a batch at or above its cost at the nation's wage,
-/// `national price x n >= L x national wage + sum(inputs x national prices) + wear per batch`. Public
-/// provision is left out (its fee is not its cost) and distribution has no recipe.
+/// `national price x n >= L x national wage + sum(inputs x national prices) + wear per batch`, `n` the units its
+/// crews serve at the opening (`units_served`). Public provision is left out (its fee is not its cost) and
+/// distribution has no recipe. It is asked twice: at the recipes before any price is read, and at the paces.
 ///
 /// # Errors
 /// `UnderCost(trade)` for the first trade under its cost.
@@ -1400,7 +1478,8 @@ pub(super) fn refuse_under_cost(builder: &Builder<'_>) -> Result<()> {
             .as_ref()
             .ok_or(NationalOpeningError::Policy)?
             .opening;
-        let revenue = super::amount(recipe.output_units_per_batch, price)?.micro_units();
+        let units = units_served(builder, *function, recipe)?;
+        let revenue = super::amount(units, price)?.micro_units();
         if revenue < batch_cost(builder, *function, recipe)? {
             return Err(NationalOpeningError::UnderCost(*function));
         }
@@ -1973,13 +2052,13 @@ mod foreign_share_controls {
         let policy = NationalGamePolicy::parse(FIXTURE).expect("the text admits");
         assert_eq!(
             foreign_share_bps(&policy, wayne(), "business_services"),
-            Ok(347)
+            Ok(357)
         );
         assert_eq!(
             foreign_share_bps(&policy, canada, "business_services"),
-            Ok(1_561)
+            Ok(1_492)
         );
-        assert_eq!(foreign_share_bps(&policy, wayne(), "food"), Ok(1_191));
+        assert_eq!(foreign_share_bps(&policy, wayne(), "food"), Ok(1_193));
         let fixture = NationalGamePolicy::parse(&uncrossed_text()).expect("the text admits");
         assert_eq!(
             foreign_share_bps(&fixture, wayne(), "business_services"),

@@ -49,6 +49,8 @@ fn pending() -> PendingDetention {
             organization_id: 90,
             documented_ties: 5,
             recent_records: 0,
+            new_ties: 0,
+            new_acts: 1,
             former_member: false,
         }],
         available: EventCost {

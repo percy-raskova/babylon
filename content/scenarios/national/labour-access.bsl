@@ -7,7 +7,8 @@
 ;
 ; Each region is one actor here, and it is weighed as a class is at home: it goes over to its movement once it
 ; survives better with the movement than by going along. With the movement, that is the Director's "Keep O/R":
-; the hours the movement fields over the hours of police its government pays for. Going along, it is the part of
+; the hours its own members give over the hours of police its government pays for. Other revolutions can help win
+; people over, and it's those people who face the police (the Director, 2026-12-29: "Slow it down"). Going along, it is the part of
 ; its working hours that its wages bring back; the rest feeds the rent of others. No rule here reads the
 ; calendar, and no period is named anywhere.
 ;
@@ -42,12 +43,13 @@
     (update-node self region/sent-hours (set (if (= holder 3) (* members member-hours) 0)))
     (update-node self region/needs-aid (set (if (= holder 2) 1 0)))))
 
-; The movement's period. Its hours win people over: each takes recruit-hours, and only those join whom the
+; The movement's period. Its hours, and those that movements abroad send, win people over: each takes recruit-hours, and only those join whom the
 ; order shorts, so of every person met the part that joins is the part of their hours that wages do not bring
 ; back, less the part already in the movement. The police find members only among everyone they meet, so an
 ; arrest lands on the movement as often as its members stand among the people. Both are counts of meetings; no
 ; curve is imposed. How the period's organizing goes is a draw: nothing comes of it, it goes as counted, or
-; twice as well.
+; twice as well. `region/members-by-help` keeps how many of the members the hours from abroad have brought, over all
+; the periods they came: today's movement less the one the same draws would have left without them.
 (rule imperial-rent/abroad-p2-movement
   :role mechanic
   :evidence designed
@@ -60,6 +62,7 @@
     (binding back :field region/hours-back)
     (binding state-hours :field region/state-hours)
     (binding members :field region/members)
+    (binding by-help :field region/members-by-help)
     (binding police-before :field region/police-hours)
     (binding needs-aid :field region/needs-aid)
     (binding member-hours :field region/member-hours)
@@ -80,7 +83,16 @@
     (binding left :expr (if (> members arrested) (- members arrested) 0))
     (binding quiet :expr left)
     (binding steady :expr (+ left won))
-    (binding surge :expr (+ left (* won 2))))
+    (binding surge :expr (+ left (* won 2)))
+    (binding own :expr (if (> members by-help) (- members by-help) 0))
+    (binding own-joined :expr (if acts (/ own persons) (- 0 0c)))
+    (binding own-open :expr (if (> shorted own-joined) (- shorted own-joined) (- 0 0c)))
+    (binding own-fielded :expr (* own member-hours))
+    (binding own-won :expr (if acts (floor (* own-fielded (/ own-open recruit-hours))) 0))
+    (binding own-arrested :expr (if acts (floor (* police (/ own-joined arrest-hours))) 0))
+    (binding own-left :expr (if (> own own-arrested) (- own own-arrested) 0))
+    (binding own-steady :expr (+ own-left own-won))
+    (binding own-surge :expr (+ own-left (* own-won 2))))
   (when acts)
   (effects
     (update-node self region/aid-hours (set aid))
@@ -91,20 +103,24 @@
         :mass 0.25m
         (effects
           (update-node self region/members (set quiet))
-          (update-node self region/movement-hours (set (+ (* quiet member-hours) aid)))))
+          (update-node self region/members-by-help (set (if (> quiet own-left) (- quiet own-left) 0)))
+          (update-node self region/movement-hours (set (* quiet member-hours)))))
       (branch OrganizingAbroad/STEADY
         :mass 0.5m
         (effects
           (update-node self region/members (set steady))
-          (update-node self region/movement-hours (set (+ (* steady member-hours) aid)))))
+          (update-node self region/members-by-help (set (if (> steady own-steady) (- steady own-steady) 0)))
+          (update-node self region/movement-hours (set (* steady member-hours)))))
       (branch OrganizingAbroad/SURGE
         :mass 0.25m
         (effects
           (update-node self region/members (set surge))
-          (update-node self region/movement-hours (set (+ (* surge member-hours) aid))))))))
+          (update-node self region/members-by-help (set (if (> surge own-surge) (- surge own-surge) 0)))
+          (update-node self region/movement-hours (set (* surge member-hours))))))))
 
-; The break. Taking power is no draw: it is settled by what each side fields. The region's cause is what tipped
-; it: without the hours from abroad, or against the police of the period before, would it have held?
+; The break. Taking power is no draw: it is settled by what each side fields, and the region's own members are all
+; its movement fields. The region's cause is what tipped it: without the members that hours from abroad ever brought,
+; or against the police of the period before, would it have held?
 (rule imperial-rent/labour-access
   :role mechanic
   :evidence designed
@@ -115,14 +131,16 @@
     (binding given :field region/hours-given)
     (binding back :field region/hours-back)
     (binding fielded :field region/movement-hours)
-    (binding aid :field region/aid-hours)
+    (binding members :field region/members)
+    (binding by-help :field region/members-by-help)
+    (binding member-hours :field region/member-hours)
     (binding police :field region/police-hours)
     (binding police-before :field region/police-hours-before)
     (binding stands :expr (and (= holder 2) (> given 0) (> fielded 0)))
     (binding going-along :expr (if (and stands (< back given)) (/ back given) (- 1 0c)))
     (binding order-hours :expr (* police going-along))
     (binding order-hours-before :expr (* police-before going-along))
-    (binding alone :expr (- fielded aid)))
+    (binding alone :expr (if (> members by-help) (* (- members by-help) member-hours) 0)))
   (when (and stands (> fielded order-hours)))
   (effects
     (update-node self region/holder (set 3))

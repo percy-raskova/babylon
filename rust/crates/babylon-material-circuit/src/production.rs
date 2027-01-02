@@ -1,5 +1,6 @@
 //! The single private production reducer shared by current material transitions.
 
+use crate::adjustment::HiringBound;
 use crate::valuation::CostClose;
 use crate::CompanyBasisAsset;
 use babylon_kernel::currency::Currency;
@@ -14,6 +15,7 @@ use crate::transition::MaterialContext;
 use crate::AccountId;
 use crate::CircuitAccounting;
 use crate::InputOutputCoefficient;
+use crate::InputStop;
 use crate::LaborCoefficient;
 use crate::MaterialCatalog;
 use crate::MaterialCircuitState;
@@ -21,6 +23,7 @@ use crate::MoneyTransferReceipt;
 use crate::ProcessOutput;
 use crate::ProductionCommitment;
 use crate::ServiceStage;
+use crate::WentWithoutReceipt;
 use crate::{
     MaterialCircuitError, ProcessId, ProductionReceipt, SiteId, UnitId, MAX_MATERIAL_CIRCUIT_ROWS,
     MAX_PRODUCTION_RESOURCE_GROUPS,
@@ -37,12 +40,27 @@ struct ProductionResourceRequest {
     commitment_index: usize,
     quantity_per_batch: u64,
     requested: u128,
+    /// The batches `requested` was reckoned for.
+    batches: u64,
+    /// What a shortage of this resource stops.
+    stops: InputStop,
 }
 
 #[derive(Clone, Copy)]
 enum ProductionResources {
     InputsOnly,
     InputsAndLabor,
+}
+
+/// What a workplace set out to make, for the inputs that stop only a part of its work.
+#[derive(Clone, Copy)]
+enum SetOut<'a> {
+    /// A plan is being made: each process wants the batches its custom and its machines allow, whatever hands and
+    /// money cut them to afterwards. A stock of zero then costs the part of that plan the input stops, once.
+    Planning(&'a [ProductionCommitment]),
+    /// The plan is being carried out. It already counts the stocks it was made on, and it took every service it
+    /// asked for as given, so only a service that didn't come cuts it further.
+    Working,
 }
 
 /// Complete process demand before labor capacity constrains next-period planning.
@@ -248,7 +266,7 @@ fn add_production_request(
     groups: &mut BTreeMap<ProductionResourceKey, Vec<ProductionResourceRequest>>,
     key: ProductionResourceKey,
     commitment_index: usize,
-    quantity_per_batch: u64,
+    (quantity_per_batch, stops): (u64, InputStop),
     batches: u64,
 ) -> Result<(), MaterialCircuitError> {
     let requested = u128::from(quantity_per_batch)
@@ -261,6 +279,8 @@ fn add_production_request(
             commitment_index,
             quantity_per_batch,
             requested,
+            batches,
+            stops,
         });
     Ok(())
 }
@@ -270,7 +290,7 @@ fn production_resource_groups(
     state: &MaterialCircuitState,
     commitments: &[ProductionCommitment],
     allocations: &[u64],
-    resources: ProductionResources,
+    (resources, set_out): (ProductionResources, SetOut<'_>),
 ) -> Result<BTreeMap<ProductionResourceKey, Vec<ProductionResourceRequest>>, MaterialCircuitError> {
     let mut groups = BTreeMap::new();
     let bounded_commitments = commitments
@@ -284,17 +304,29 @@ fn production_resource_groups(
                 &mut groups,
                 ProductionResourceKey::Labor(commitment.site_id, labor.unit_id),
                 index,
-                labor.quantity_per_batch,
+                (labor.quantity_per_batch, InputStop::All),
                 allocations[index],
             )?;
         }
         for input in input_coefficients(catalog, commitment.process_id) {
+            let batches = match (input.stops, set_out) {
+                (InputStop::All, _) => allocations[index],
+                (InputStop::Half, SetOut::Planning(wanted)) => {
+                    wanted[index].planned_batches.max(allocations[index])
+                }
+                (InputStop::Half, SetOut::Working)
+                    if crate::services::is_service(catalog, input.good_id, input.unit_id) =>
+                {
+                    allocations[index]
+                }
+                (InputStop::Half, SetOut::Working) | (InputStop::None, _) => continue,
+            };
             add_production_request(
                 &mut groups,
                 ProductionResourceKey::Input((commitment.site_id, input.good_id, input.unit_id)),
                 index,
-                input.quantity_per_batch,
-                allocations[index],
+                (input.quantity_per_batch, input.stops),
+                batches,
             )?;
         }
     }
@@ -378,6 +410,7 @@ fn apply_production_resource_limits(
             let granted_batches = granted_units / u128::from(request.quantity_per_batch);
             let granted_batches =
                 u64::try_from(granted_batches).map_err(|_| MaterialCircuitError::Arithmetic)?;
+            let granted_batches = request.stops.batches(request.batches, granted_batches);
             allocations[request.commitment_index] =
                 allocations[request.commitment_index].min(granted_batches);
         }
@@ -391,12 +424,18 @@ fn allocate_production_batches(
     inventory: &InventoryLedger,
     commitments: &[ProductionCommitment],
     period: u64,
-    resources: ProductionResources,
+    (resources, set_out): (ProductionResources, SetOut<'_>),
     funded: Option<&InventoryLedger>,
 ) -> Result<Vec<u64>, MaterialCircuitError> {
     let mut allocations =
         initial_production_allocations(catalog, state, commitments, period, resources, funded)?;
-    let groups = production_resource_groups(catalog, state, commitments, &allocations, resources)?;
+    let groups = production_resource_groups(
+        catalog,
+        state,
+        commitments,
+        &allocations,
+        (resources, set_out),
+    )?;
     apply_production_resource_limits(state, inventory, period, &groups, &mut allocations)?;
     Ok(allocations)
 }
@@ -406,6 +445,8 @@ pub(crate) struct ServiceStageBooks<'a> {
     pub(crate) services: &'a mut ServiceClose,
     pub(crate) movements: &'a mut Vec<MoneyTransferReceipt>,
     pub(crate) markets: &'a mut MarketTable,
+    /// What the batches were made without.
+    pub(crate) missing: &'a mut Vec<WentWithoutReceipt>,
 }
 
 fn execute_production(
@@ -421,6 +462,7 @@ fn execute_production(
         services,
         movements,
         markets,
+        missing,
     } = books;
     let mut commitments = Vec::new();
     let mut later = Vec::new();
@@ -460,7 +502,7 @@ fn execute_production(
         inventory,
         &commitments,
         state.period,
-        ProductionResources::InputsAndLabor,
+        (ProductionResources::InputsAndLabor, SetOut::Working),
         funded.as_ref(),
     )?;
     // Only a market policy admits orders in their stage; without one `allocate` shares the output.
@@ -477,8 +519,15 @@ fn execute_production(
     if phase.is_some() {
         services.allocate(catalog, state, &commitments, &mut allocations)?;
     }
-    let inputs =
-        debit_production_allocations(catalog, state, inventory, &commitments, &allocations, costs)?;
+    let inputs = debit_production_allocations(
+        catalog,
+        state,
+        inventory,
+        &commitments,
+        &allocations,
+        costs,
+        missing,
+    )?;
     credit_production_allocations(
         MaterialContext {
             catalog,
@@ -515,6 +564,8 @@ pub(crate) fn execute_shared_production(
     Ok(receipts)
 }
 
+/// Takes what the batches use out of the stocks and says what they cost. What stops all of the work goes first, since
+/// the batches were cut to it; what stops half or none of it takes what is left, and the rest is gone without.
 fn debit_production_allocations(
     catalog: &MaterialCatalog,
     state: &mut MaterialCircuitState,
@@ -522,22 +573,33 @@ fn debit_production_allocations(
     commitments: &[ProductionCommitment],
     allocations: &[u64],
     costs: &mut CostClose,
+    missing: &mut Vec<WentWithoutReceipt>,
 ) -> Result<Vec<Currency>, MaterialCircuitError> {
-    let mut inputs = Vec::with_capacity(commitments.len());
-    let bounded_commitments = commitments
+    let worked: Vec<_> = commitments
         .iter()
+        .zip(allocations.iter().copied())
         .enumerate()
-        .take(MAX_MATERIAL_CIRCUIT_ROWS + 1);
-    for (index, commitment) in bounded_commitments {
-        inputs.push(consume_production_inputs(
-            catalog,
-            state,
-            inventory,
-            commitment.process_id,
-            commitment.site_id,
-            allocations[index],
-            costs,
-        )?);
+        .take(MAX_MATERIAL_CIRCUIT_ROWS + 1)
+        .filter(|(_, (_, batches))| *batches > 0)
+        .collect();
+    let mut inputs = vec![Currency::from_micro_units(0); commitments.len()];
+    for stops_all in [true, false] {
+        for &(index, (commitment, batches)) in &worked {
+            let cost = consume_production_inputs(
+                (catalog, state.period),
+                inventory,
+                (commitment.process_id, commitment.site_id, batches),
+                stops_all,
+                costs,
+                missing,
+            )?;
+            inputs[index] = inputs[index]
+                .checked_add(cost)
+                .map_err(|_| MaterialCircuitError::Arithmetic)?;
+        }
+    }
+    for (_, (commitment, batches)) in worked {
+        use_labor(catalog, state, commitment, batches)?;
     }
     Ok(inputs)
 }
@@ -586,28 +648,44 @@ fn credit_production_allocations(
     Ok(())
 }
 
+/// The inputs of one process's batches that stop all of its work, or those that don't.
 fn consume_production_inputs(
-    catalog: &MaterialCatalog,
-    state: &mut MaterialCircuitState,
+    (catalog, period): (&MaterialCatalog, u64),
     inventory: &mut InventoryLedger,
-    process: ProcessId,
-    site: SiteId,
-    batches: u64,
+    (process, site, batches): (ProcessId, SiteId, u64),
+    stops_all: bool,
     costs: &mut CostClose,
+    missing: &mut Vec<WentWithoutReceipt>,
 ) -> Result<Currency, MaterialCircuitError> {
     let mut input_cost = Currency::from_micro_units(0);
-    if batches == 0 {
-        return Ok(input_cost);
-    }
-    let inputs: Vec<_> = input_coefficients(catalog, process)
+    for row in input_coefficients(catalog, process)
         .iter()
-        .map(|row| (row.good_id, row.unit_id, row.quantity_per_batch))
-        .collect();
-    for (good, unit, quantity_per_batch) in inputs {
-        let quantity = quantity_per_batch
+        .filter(|row| (row.stops == InputStop::All) == stops_all)
+    {
+        let (good, unit) = (row.good_id, row.unit_id);
+        let needed = row
+            .quantity_per_batch
             .checked_mul(batches)
             .ok_or(MaterialCircuitError::Arithmetic)?;
         let available = inventory.get(&(site, good, unit)).copied().unwrap_or(0);
+        let quantity = if stops_all {
+            needed
+        } else {
+            needed.min(available)
+        };
+        if quantity < needed {
+            missing.push(WentWithoutReceipt {
+                period,
+                process_id: process,
+                site_id: site,
+                good_id: good,
+                unit_id: unit,
+                units: needed - quantity,
+            });
+        }
+        if quantity == 0 {
+            continue;
+        }
         let withdrawn = costs.input(
             (AccountId::Site(site), good, unit),
             available,
@@ -624,18 +702,28 @@ fn consume_production_inputs(
             MaterialCircuitError::ProcessInvariant,
         )?;
     }
-    let labor = labor_coefficient(catalog, state, process)?;
+    Ok(input_cost)
+}
+
+/// Takes the hours of a process's batches off its workplace's clock.
+fn use_labor(
+    catalog: &MaterialCatalog,
+    state: &mut MaterialCircuitState,
+    commitment: &ProductionCommitment,
+    batches: u64,
+) -> Result<(), MaterialCircuitError> {
+    let labor = labor_coefficient(catalog, state, commitment.process_id)?;
     let labor_used = labor
         .quantity_per_batch
         .checked_mul(batches)
         .ok_or(MaterialCircuitError::Arithmetic)?;
-    let index = labor_capacity_index(state, site, labor.unit_id, state.period)
+    let index = labor_capacity_index(state, commitment.site_id, labor.unit_id, state.period)
         .ok_or(MaterialCircuitError::ProcessInvariant)?;
     state.labor[index].available = state.labor[index]
         .available
         .checked_sub(labor_used)
         .ok_or(MaterialCircuitError::Arithmetic)?;
-    Ok(input_cost)
+    Ok(())
 }
 
 fn recurring_demand_cap(state: &MaterialCircuitState, process: ProcessId) -> u64 {
@@ -672,13 +760,11 @@ pub(crate) fn planning_inventory(
     for lot in &state.freight {
         let mut arrival = lot.stage_arrival_period;
         let mut quantity = lot.quantity;
-        let start = catalog.route_stages.partition_point(|row| {
-            (row.route_id, row.stage_index) < (lot.route_id, lot.current_stage_index)
-        });
-        let end = catalog
-            .route_stages
-            .partition_point(|row| row.route_id <= lot.route_id);
-        for stage in &catalog.route_stages[start..end] {
+        let ahead = catalog
+            .stages_of(lot.route_id)
+            .iter()
+            .skip_while(|row| row.stage_index < lot.current_stage_index);
+        for stage in ahead {
             if stage.stage_index > lot.current_stage_index {
                 arrival = arrival
                     .checked_add(u64::from(stage.travel_periods))
@@ -731,15 +817,32 @@ fn derive_next_period_production(
     state: &mut MaterialCircuitState,
     inventory: &InventoryLedger,
     next_period: u64,
+    bound: Option<&HiringBound>,
 ) -> Result<(), MaterialCircuitError> {
-    let candidates = next_period_candidates(catalog, state, next_period)?;
+    let wanted = next_period_candidates(catalog, state, next_period)?;
+    let mut candidates = wanted.clone();
+    // A crew stays on the rolls one period longer than its hours are paid. Batches nobody is paid for would still
+    // ask for their services and pay for them, so a workplace that hires for less plans for less too
+    // (`hiring_reads_refused_services`).
+    let reads_refusals = catalog
+        .market_clearing
+        .as_ref()
+        .is_some_and(|policy| policy.hiring_reads_refused_services);
+    if let Some(bound) = bound.filter(|_| reads_refusals) {
+        for row in &mut candidates {
+            row.planned_batches = bound.capped_batches(row.process_id, row.planned_batches);
+        }
+    }
     let allocations = allocate_production_batches(
         catalog,
         state,
         inventory,
         &candidates,
         next_period,
-        ProductionResources::InputsAndLabor,
+        (
+            ProductionResources::InputsAndLabor,
+            SetOut::Planning(&wanted),
+        ),
         None,
     )?;
     let bounded_candidates = candidates
@@ -775,7 +878,10 @@ pub(crate) fn derive_shared_labor_requests(
         &inventory,
         &candidates,
         next_period,
-        ProductionResources::InputsOnly,
+        (
+            ProductionResources::InputsOnly,
+            SetOut::Planning(&candidates),
+        ),
         None,
     )?;
     candidates
@@ -810,7 +916,10 @@ pub(crate) fn prospective_batches(
         &inventory,
         &candidates,
         period,
-        ProductionResources::InputsOnly,
+        (
+            ProductionResources::InputsOnly,
+            SetOut::Planning(&candidates),
+        ),
         None,
     )?;
     candidates
@@ -825,9 +934,10 @@ pub(crate) fn derive_shared_production(
     catalog: &MaterialCatalog,
     state: &mut MaterialCircuitState,
     next_period: u64,
+    bound: Option<&HiringBound>,
 ) -> Result<(), MaterialCircuitError> {
     let inventory = planning_inventory(catalog, state, next_period)?;
-    derive_next_period_production(catalog, state, &inventory, next_period)?;
+    derive_next_period_production(catalog, state, &inventory, next_period, bound)?;
     prune_consumed_capacity(state, next_period);
     Ok(())
 }
@@ -905,6 +1015,8 @@ mod tests {
                 commitment_index: 0,
                 quantity_per_batch: 1,
                 requested: 1,
+                batches: 1,
+                stops: InputStop::All,
             }],
         );
         let mut allocations = [1];

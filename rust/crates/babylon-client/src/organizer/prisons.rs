@@ -138,9 +138,9 @@ pub(super) fn refusal(view: &OrganizerView, choice: OrganizerChoice) -> Option<O
 /// The line on the review of an order for the members' hours that names the order it ends, since the hours go one way
 /// at a time. Empty where it ends none.
 pub(super) fn order_ended(view: &OrganizerView, choice: OrganizerChoice) -> String {
-    let (to_land, to_prison) = match choice {
-        OrganizerChoice::SendMembers { to } => (to == OrganizerMemberHours::CommonLand, None),
-        OrganizerChoice::SendToPrison { work: Some(work) } => (false, Some(work)),
+    let (to, to_prison) = match choice {
+        OrganizerChoice::SendMembers { to } => (Some(to), None),
+        OrganizerChoice::SendToPrison { work: Some(work) } => (None, Some(work)),
         // Bringing them back says already which order it ends.
         _ => return String::new(),
     };
@@ -159,7 +159,22 @@ pub(super) fn order_ended(view: &OrganizerView, choice: OrganizerChoice) -> Stri
         })
     } else {
         let tending = view.common_land.is_some_and(|land| land.ordered);
-        (tending && !to_land).then(|| "on common land".into())
+        let striking = view.strike_help.as_ref().and_then(|help| help.sent_to);
+        if tending {
+            (to != Some(OrganizerMemberHours::CommonLand)).then(|| "on common land".into())
+        } else if view.care.is_some_and(|care| care.ordered) {
+            (to != Some(OrganizerMemberHours::Care))
+                .then(|| "for people who go without care".into())
+        } else {
+            striking
+                .filter(|place| to != Some(OrganizerMemberHours::Strike(*place)))
+                .map(|place| {
+                    format!(
+                        "for the strike at {}",
+                        super::strike_sites::place_name(view, place)
+                    )
+                })
+        }
     };
     ended.map_or_else(String::new, |work| {
         format!("\nThis order ends their work {work}")
@@ -180,14 +195,6 @@ pub(super) fn name(notice: Option<&OrganizerPrisonNotice>, prison: u16) -> Strin
 
 fn count(value: u64) -> String {
     human_numbers::grouped(value.into())
-}
-
-fn people(value: u64) -> String {
-    format!(
-        "{} {}",
-        count(value),
-        if value == 1 { "person" } else { "people" }
-    )
 }
 
 /// The people held for each officer at work, to one decimal.
@@ -242,11 +249,11 @@ fn uprising(period: u64, row: &PrisonRow, place: &str) -> Option<String> {
         )),
         PrisonStanding::Settled if began => Some(format!(
             "The State has settled with the people held at {place}, and {} went home.",
-            people(row.freed)
+            human_numbers::people(row.freed)
         )),
         PrisonStanding::Retaken if began => Some(format!(
             "The State has taken {place} back by force and killed {}.",
-            people(row.dead)
+            human_numbers::people(row.dead)
         )),
         _ => None,
     }
@@ -292,7 +299,10 @@ pub(super) fn news(page: &PrisonsPage, notice: Option<&OrganizerPrisonNotice>) -
             (places(PrisonStanding::Settled), "settled".to_owned()),
             (
                 places(PrisonStanding::Retaken),
-                format!("taken back by force with {} killed", people(dead)),
+                format!(
+                    "taken back by force with {} killed",
+                    human_numbers::people(dead)
+                ),
             ),
         ]
         .into_iter()

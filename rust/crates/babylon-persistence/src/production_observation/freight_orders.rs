@@ -1,5 +1,8 @@
 //! Exact shared order definitions and checked borrowed reservation joins.
-use super::{ProductionFreightCapacityOrder, ProductionFreightOrderDefinition, ProductionSnapshot};
+use super::{
+    ProductionFreightCapacityOrder, ProductionFreightOrderDefinition, ProductionSnapshot,
+    SharedText,
+};
 use std::collections::{BTreeMap, BTreeSet};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FreightOrderError {
@@ -25,14 +28,14 @@ pub fn freight_order_identity(
 }
 #[derive(Default)]
 pub(crate) struct FreightOrderRegistry {
-    definitions: BTreeMap<String, ProductionFreightCapacityOrder>,
+    definitions: BTreeMap<SharedText, ProductionFreightCapacityOrder>,
 }
 impl FreightOrderRegistry {
     pub(crate) fn intern(
         &mut self,
         order: ProductionFreightCapacityOrder,
-    ) -> Result<String, FreightOrderError> {
-        let id = freight_order_identity(&order)?;
+    ) -> Result<SharedText, FreightOrderError> {
+        let id = SharedText::from(freight_order_identity(&order)?);
         if let Some(prior) = self.definitions.get(&id) {
             if prior != &order {
                 return Err(FreightOrderError::Identity);

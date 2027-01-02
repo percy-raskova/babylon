@@ -104,7 +104,7 @@ impl<'a> Landlords<'a> {
         let mut executor = EffectExecutor::new(&self.prepared.types, &self.prepared.enums);
         let rows = book.landlords.iter().zip(&self.homes.places);
         for ((landlord, place), node) in rows.zip(&self.nodes) {
-            for write in place.writes(landlord, *node)? {
+            for write in place.writes(landlord, self.homes.offer(landlord)?, *node)? {
                 executor
                     .apply_pending_write(&write, &mut self.graph)
                     .map_err(refused)?;

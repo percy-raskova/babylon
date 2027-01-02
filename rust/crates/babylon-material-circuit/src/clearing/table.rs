@@ -75,11 +75,20 @@ struct MarketRow {
     quote: Currency,
     /// What the market sold.
     sold: u64,
+    /// What its buyers paid for that: a market that serves workplaces first sells to them at the posted price.
+    paid: i128,
     /// The bids, as rungs, so that what they could pay for at another price can be read; empty for a
     /// market no rule reads that way.
     bids: Vec<LadderBid>,
     /// What struck workplaces asked and did not bid for, which the seller plans for all the same (PER-395).
     held: u64,
+}
+
+/// What `quantity` units come to at `price`.
+fn worth(quantity: u64, price: Currency) -> Result<i128, MaterialCircuitError> {
+    i128::from(quantity)
+        .checked_mul(price.micro_units())
+        .ok_or(MaterialCircuitError::Arithmetic)
 }
 
 /// What a market's workplaces asked at the posted price and were served before its bidders (PER-395).
@@ -183,6 +192,7 @@ impl MarketTable {
             supply,
             quote,
             sold,
+            paid: worth(sold, outcome.price)?,
             bids: bid_rows,
             held: 0,
         });
@@ -238,6 +248,10 @@ impl MarketTable {
         let add = |a: u64, b: u64| a.checked_add(b).ok_or(MaterialCircuitError::Arithmetic);
         row.supply = add(row.supply, first.served)?;
         row.sold = add(row.sold, first.served)?;
+        row.paid = row
+            .paid
+            .checked_add(worth(first.served, row.quote)?)
+            .ok_or(MaterialCircuitError::Arithmetic)?;
         row.priced_out = add(row.priced_out, short)?;
         if first.bidders > 0 || row.demand.is_some() {
             row.demand = Some(add(row.demand.unwrap_or(0), first.asked)?);
@@ -311,7 +325,34 @@ impl MarketTable {
             .checked_add(quantity)
             .filter(|&sold| sold <= row.supply)
             .ok_or(MaterialCircuitError::MarketClearingInvariant)?;
+        row.paid = row
+            .paid
+            .checked_add(worth(quantity, row.price)?)
+            .ok_or(MaterialCircuitError::Arithmetic)?;
         Ok(())
+    }
+
+    /// What a unit of each seller's product really sold for in the period, over all its markets: what they paid over
+    /// what they bought. A product nobody bought has none.
+    ///
+    /// # Errors
+    /// `Arithmetic` on overflow.
+    pub(crate) fn sold_for(&self) -> Result<BTreeMap<Product, Currency>, MaterialCircuitError> {
+        let mut sums = BTreeMap::<Product, (i128, i128)>::new();
+        for row in self.rows.iter().filter(|row| row.sold > 0) {
+            let (_, site, good, unit) = row.key;
+            let (paid, sold) = sums.entry((site, good, unit)).or_default();
+            *paid = paid
+                .checked_add(row.paid)
+                .ok_or(MaterialCircuitError::Arithmetic)?;
+            *sold = sold
+                .checked_add(i128::from(row.sold))
+                .ok_or(MaterialCircuitError::Arithmetic)?;
+        }
+        Ok(sums
+            .into_iter()
+            .map(|(key, (paid, sold))| (key, Currency::from_micro_units(paid / sold)))
+            .collect())
     }
 
     /// The goods markets of one seller's product (`HouseholdGoods` and `Restocking` rows).
@@ -487,5 +528,59 @@ impl MarketTable {
             .collect();
         receipts.sort_by_key(|row| (row.moment, row.site_id, row.good_id, row.unit_id));
         receipts
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{FirstRow, MarketMoment, MarketOutcome, MarketTable};
+    use crate::{GoodId, SiteId, UnitId};
+    use babylon_kernel::currency::Currency;
+
+    fn product(site: u8) -> (SiteId, GoodId, UnitId) {
+        (
+            SiteId::from_bytes([site; 32]),
+            GoodId::from_bytes([1; 32]),
+            UnitId::from_bytes([7; 32]),
+        )
+    }
+
+    /// A market of `site` that posted 10 and sold `sold` of `sold` units at `price`.
+    fn record(table: &mut MarketTable, moment: MarketMoment, site: u8, (sold, price): (u64, i128)) {
+        let outcome = MarketOutcome {
+            price: Currency::from_micro_units(price),
+            quantities: vec![sold],
+            demand_at_quote: sold + 1,
+        };
+        let quote = Currency::from_micro_units(10);
+        let seller = product(site);
+        table
+            .record(1, moment, seller, quote, sold, 1, &outcome, Vec::new())
+            .expect("a market");
+    }
+
+    #[test]
+    fn a_unit_sold_for_what_its_buyers_paid_over_what_they_bought_in_all_the_markets_of_its_seller()
+    {
+        let mut table = MarketTable::default();
+        record(&mut table, MarketMoment::HouseholdGoods, 1, (3, 40));
+        record(&mut table, MarketMoment::Restocking, 1, (1, 20));
+        // Workplaces that are served first pay the posted price: four at 10 beside the two at 40.
+        record(&mut table, MarketMoment::HouseholdGoods, 2, (2, 40));
+        let first = FirstRow {
+            asked: 4,
+            served: 4,
+            bidders: 1,
+            served_bidders: 1,
+        };
+        table
+            .add_first(1, MarketMoment::HouseholdGoods, product(2), first)
+            .expect("served first");
+        // Nobody bought of the third.
+        record(&mut table, MarketMoment::HouseholdGoods, 3, (0, 10));
+        let sold_for = table.sold_for().expect("whole");
+        assert_eq!(sold_for[&product(1)].micro_units(), (3 * 40 + 20) / 4);
+        assert_eq!(sold_for[&product(2)].micro_units(), (2 * 40 + 4 * 10) / 6);
+        assert!(!sold_for.contains_key(&product(3)));
     }
 }

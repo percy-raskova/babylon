@@ -18,7 +18,7 @@ use crate::ObserverVisibility;
 use crate::PlaceDossierProducer;
 use crate::SemanticArchiveReader;
 use babylon_bsl::structural_verbs::CollectingSink;
-use babylon_persistence::archive_revision::ArchiveReadScope;
+use babylon_persistence::archive_revision::{ArchiveLinkedPageState, ArchiveReadScope};
 use babylon_persistence::michigan_material::MichiganMaterialCatalog;
 use babylon_persistence::runtime_session::OrganizerSnapshot;
 use babylon_persistence::runtime_session::{
@@ -33,6 +33,7 @@ use babylon_practice_contract::OrganizerAllocation;
 use babylon_practice_contract::OrganizerMeetingOrder;
 use babylon_practice_contract::OrganizerPartnerPolicy;
 use babylon_practice_contract::OrganizerPeriodJournalEntries;
+use babylon_practice_contract::OrganizerView;
 use postgres::{Config, NoTls};
 use std::path::Path;
 use uuid::Uuid;
@@ -227,7 +228,7 @@ fn qualify_earned_observation(
     runtime: &DurableMaterialRuntime,
     known: &ObserverEconomyReader,
     inquiry: &OrganizerCommand,
-) -> u64 {
+) -> OrganizerView {
     let campaign = runtime.campaign_id();
     assert_eq!(
         runtime
@@ -253,14 +254,14 @@ fn qualify_earned_observation(
         .expect("the fixture captures a consistent snapshot")
         .production
         .is_none());
-    after.view.workplace_id
+    after.view
 }
 
 fn qualify_archive_history(
     config: &Config,
     reader: &SemanticArchiveReader,
     campaign: CampaignId,
-    workplace_id: u64,
+    organizer: &OrganizerView,
     held_scope: &ArchiveReadScope,
 ) {
     let mut worker = ArchiveWorker::new(config);
@@ -295,6 +296,7 @@ fn qualify_archive_history(
             .processed_tick(),
         3
     );
+    let workplace_id = organizer.workplace_id;
     let page_ref = ArchivePageRef::try_new(ArchiveSubjectKind::Workplace, workplace_id.to_string())
         .expect("the authored fixture satisfies the constructor invariants");
     let scope = support::current_archive_scope(reader, campaign);
@@ -331,6 +333,31 @@ fn qualify_archive_history(
     };
     assert!(!historical.markdown.contains("it reached us in period 3"));
     assert!(historical.markdown.contains(" hours, down from "));
+
+    assert_eq!(historical.links, page.links);
+    let [group] = historical.links.as_slice() else {
+        panic!("expected the organizing group at the home workplace")
+    };
+    assert_eq!(group.target.kind(), ArchiveSubjectKind::Organization);
+    assert_eq!(group.target.id(), organizer.actor_id.to_string());
+    assert_eq!(group.target_state, ArchiveLinkedPageState::KnownReady);
+    let article = reader
+        .dossier_as_of(held_scope, &group.target, &ArchiveDossierBounds::default())
+        .expect("open the organization at the same earlier period");
+    let ArchiveDossierState::Ready { page: own, .. } = article.state else {
+        panic!("expected the organization article")
+    };
+    let [home] = own.links.as_slice() else {
+        panic!("expected the home workplace")
+    };
+    assert_eq!(home.target, page_ref);
+    assert_eq!(home.target_state, ArchiveLinkedPageState::KnownReady);
+    assert_eq!(
+        home.retained_label,
+        Some(format!("Home workplace · {}", organizer.workplace_label))
+    );
+    assert!(own.atoms.iter().any(|atom| atom.signal_key() == "link"
+        && atom.evidence_class() == ArchiveEvidenceClass::Designed));
 }
 
 fn qualify_contact_and_pause(runtime: &mut DurableMaterialRuntime) {
@@ -663,11 +690,11 @@ fn organizer_durable_ruling_failure_retry_earned_history_and_contact_recovery() 
     runtime = DurableMaterialRuntime::open(&target.writer, campaign, digest)
         .expect("the fixture opens the authored source");
     support::advance_material_period(&mut runtime);
-    let workplace_id = qualify_earned_observation(&runtime, &known, &inquiry);
+    let organizer = qualify_earned_observation(&runtime, &known, &inquiry);
     qualify_observation_metadata(&mut runtime, &target.writer, digest);
     qualify_receipt_metadata(&mut runtime, &target.writer, digest);
     qualify_subject_metadata(&mut runtime, &target.writer, digest);
-    qualify_archive_history(&target.writer, &reader, campaign, workplace_id, &held_scope);
+    qualify_archive_history(&target.writer, &reader, campaign, &organizer, &held_scope);
     qualify_contact_and_pause(&mut runtime);
     let saved = runtime.session().material().canonical_bytes().to_vec();
     drop(runtime);

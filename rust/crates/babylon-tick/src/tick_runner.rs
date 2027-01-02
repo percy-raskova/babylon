@@ -13,7 +13,9 @@ use super::world_hash;
 use crate::material_replay::MaterialBaseError;
 use crate::material_world::organization_meeting::PeriodDetentions;
 use crate::rent_strike_count;
+use crate::strike_reading::StrikeRoom;
 use babylon_practice_contract::CountyGovernmentTerms;
+use babylon_practice_contract::FactionGround;
 use babylon_practice_contract::OrganizerChoice;
 use babylon_practice_contract::OrganizerCommitment;
 use babylon_practice_contract::OrganizerConfig;
@@ -35,6 +37,8 @@ use babylon_bsl::evaluator::Value;
 use babylon_bsl::fuel::{CardinalityCeilings, IntrinsicCosts};
 
 use babylon_bsl::intrinsic_host::KernelIntrinsicHost;
+
+use babylon_bsl::manifest::Manifest;
 
 use babylon_bsl::probability::{KernelInstanceIdentity, ProbabilityError};
 
@@ -73,6 +77,7 @@ use std::collections::{HashMap, HashSet};
 
 use babylon_bsl::causal_contract;
 use babylon_bsl::declarations;
+use babylon_bsl::manifest;
 use babylon_bsl::probability::ContentSetAnalysis;
 use babylon_bsl::probability::EventLikelihood;
 use babylon_bsl::rule_pipeline;
@@ -281,6 +286,8 @@ pub(crate) struct PreparedRules {
     /// scenario declaring no `defvocabulary` at all, exactly the
     /// load-side `LoadContext::vocabulary_registry` convention.
     pub vocabulary: Option<ClosedVocabulary>,
+    /// How far each type a rule may mint can grow.
+    pub room: Manifest,
 }
 
 /// Why `prepare_rules` (or [`diagnose_content_set_sources`]) refused a content set —
@@ -650,41 +657,101 @@ pub(crate) fn build_shared_load_inputs(
     // `max_members_seen`, Task 1) — derived from the population the
     // scenario actually built, never an invented constant (the D200
     // record).
-    let ceilings = CardinalityCeilings::new(
-        scenario
-            .node_types
-            .iter()
-            .map(|(member, count)| (format!("NodeType/{member}"), *count))
-            .chain(
-                scenario
-                    .edge_types
-                    .iter()
-                    .map(|(member, count)| (format!("EdgeType/{member}"), *count)),
-            )
-            .chain(
-                scenario
-                    .hyperedge_types
-                    .iter()
-                    .map(|(member, count)| (format!("HyperedgeType/{member}"), *count)),
-            )
-            .collect(),
-        // `max_members_seen` is member-keyed at the census
-        // (`scenario.rs`'s Task-1 maps mirror `node_types`' shape); the
-        // checker queries `HyperedgeType/<member>` (`enum_ref_key`) — the
-        // prefix lands at THIS seam, the same place the count map gets
-        // its own.
-        scenario
-            .max_members_seen
-            .iter()
-            .map(|(member, longest)| (format!("HyperedgeType/{member}"), *longest))
-            .collect(),
-    );
+    //
+    // A type the scenario's manifest gives room to grow is bounded by that room instead: a rule that reads it
+    // must fit its fuel when the world is as large as it may get.
+    let grown = |kind: &str, member: &str, count: u64| {
+        let key = format!("{kind}/{member}");
+        let ceiling = scenario
+            .room
+            .row(&key)
+            .map_or(count, |row| row.ceiling.max(count));
+        (key, ceiling)
+    };
+    let opened = scenario
+        .node_types
+        .iter()
+        .map(|(member, count)| grown("NodeType", member, *count))
+        .chain(
+            scenario
+                .edge_types
+                .iter()
+                .map(|(member, count)| grown("EdgeType", member, *count)),
+        )
+        .chain(
+            scenario
+                .hyperedge_types
+                .iter()
+                .map(|(member, count)| grown("HyperedgeType", member, *count)),
+        );
+    let mut counts = scenario
+        .room
+        .rows()
+        .map(|(key, row)| (key.to_owned(), row.ceiling))
+        .collect::<HashMap<_, _>>();
+    counts.extend(opened);
+    let mut longest = scenario
+        .room
+        .rows()
+        .filter_map(|(key, row)| Some((key.to_owned(), row.max_members?)))
+        .collect::<HashMap<_, _>>();
+    for (member, seen) in &scenario.max_members_seen {
+        let ceiling = longest
+            .entry(format!("HyperedgeType/{member}"))
+            .or_insert(0);
+        *ceiling = (*ceiling).max(*seen);
+    }
+    // `max_members_seen` is keyed by member and the checker asks for `HyperedgeType/<member>`, so the prefix lands
+    // here, as the counts' own does.
+    let ceilings = CardinalityCeilings::new(counts, longest);
     Ok(SharedLoadInputs {
         types,
         vocabulary,
         ceilings,
         systems: registered_systems(),
     })
+}
+
+/// Refuse a rule that mints a type the scenario's manifest gives no room, or changes an invariant one.
+fn refuse_unroomed_mints(rule_id: &str, form: &SExpr, room: &Manifest) -> Result<(), PrepareError> {
+    manifest::check_rule_room(form, room).map_err(|error| PrepareError::Composition {
+        code: error.spec_code(),
+        identity: Some(ErrorIdentity::RuleId(rule_id.to_owned())),
+        message: format!("rule {rule_id} rejected: {error}"),
+    })
+}
+
+/// Refuse a graph that has outgrown the room its scenario's manifest gives.
+fn check_room<G: CanonicalState>(graph: &G, room: &Manifest) -> Result<(), String> {
+    let mut counts = HashMap::<String, u64>::new();
+    let nodes = graph
+        .all_nodes()
+        .into_iter()
+        .map(|(_, kind)| ("NodeType", kind));
+    let edges = graph
+        .all_edges()
+        .into_iter()
+        .map(|(kind, ..)| ("EdgeType", kind));
+    let hyperedges = graph
+        .all_hyperedges()
+        .into_iter()
+        .map(|(_, kind, _)| ("HyperedgeType", kind));
+    for (kind, member) in nodes.chain(edges).chain(hyperedges) {
+        *counts.entry(format!("{kind}/{member}")).or_default() += 1;
+    }
+    let mut full = room
+        .rows()
+        .filter_map(|(key, row)| {
+            let count = *counts.get(key)?;
+            (count > row.ceiling)
+                .then(|| format!("{count} of {key}, past the {} it has room for", row.ceiling))
+        })
+        .collect::<Vec<_>>();
+    full.sort_unstable();
+    match full.first() {
+        Some(first) => Err(format!("the world grew to {first}")),
+        None => Ok(()),
+    }
 }
 
 pub(crate) fn probability_prepare_error(
@@ -1167,6 +1234,7 @@ pub(crate) fn analyze_content_set_sources_before_kernel_slots(
             vocabulary_registry: scenario.vocabulary.as_ref(),
             rule_file: &source_id,
         };
+        refuse_unroomed_mints(&rule_id, &form, &scenario.room)?;
         let rule = rule_pipeline::load_rule_form(form, root_path, &context).map_err(|error| {
             PrepareError::Rule {
                 rule_id: Some(rule_id.clone()),
@@ -1711,6 +1779,7 @@ pub(crate) fn prepare_rules_with_instances<G: GraphSubstrate + CanonicalState>(
         .sort_unstable_by(|left, right| left.rule_id.as_bytes().cmp(right.rule_id.as_bytes()));
     let mut rules = Vec::with_capacity(rule_forms.len());
     for rule in validation_order {
+        refuse_unroomed_mints(&rule.rule_id, &rule.form, &validation_scenario.room)?;
         let loaded = rule_pipeline::load_rule_form(rule.form.clone(), rule.root_path.clone(), &ctx)
             .map_err(|error| PrepareError::Rule {
                 rule_id: Some(rule.rule_id.clone()),
@@ -1761,6 +1830,7 @@ pub(crate) fn prepare_rules_with_instances<G: GraphSubstrate + CanonicalState>(
         scenario_scope: scenario.id,
         hyperedge_content_ids: scenario.hyperedge_content_ids,
         vocabulary: scenario.vocabulary,
+        room: scenario.room,
     })
 }
 
@@ -1856,6 +1926,7 @@ pub(crate) fn run_prepared_tick<
         tick,
         |_boundary, candidate| candidate.state_hash(),
     )
+    .map(|(report, _)| report)
 }
 
 pub(crate) fn checked_fired_total(per_rule_fired: &[(String, usize)]) -> Result<usize, String> {
@@ -1906,6 +1977,14 @@ impl<C> ExecutionIdentity<'_, C> {
         }
     }
 
+    /// The identities a later rule of the tick reads: those of the shape an earlier one left, else the opening's.
+    fn resolver_after<'r>(
+        &'r self,
+        shape: Option<&'r StableElementResolver>,
+    ) -> &'r StableElementResolver {
+        shape.unwrap_or_else(|| self.stable_resolver())
+    }
+
     const fn is_replay(&self) -> bool {
         matches!(self, Self::Replay(_))
     }
@@ -1915,6 +1994,8 @@ pub(crate) struct TickTransactionResult {
     report: TickReport,
     replay: Option<ReplayIdentityArtifacts>,
     material: Option<PreparedMaterialWorld>,
+    /// The identities of the published graph, where the tick changed its shape.
+    shape: Option<StableElementResolver>,
 }
 
 pub(crate) struct TransactionPrelude {
@@ -1935,6 +2016,7 @@ pub(crate) struct ExecutedRules<G> {
     choice_receipts: Vec<ChoiceReceipt>,
     committed_events: Vec<CommittedEvent>,
     material: Option<PreparedMaterialWorld>,
+    shape: Option<StableElementResolver>,
 }
 
 pub(crate) enum TickTransactionError {
@@ -1961,7 +2043,7 @@ pub(crate) fn run_prepared_tick_with<G, B, H>(
     stable_resolver: &StableElementResolver,
     tick: i64,
     state_hash: H,
-) -> Result<TickReport, String>
+) -> Result<(TickReport, Option<StableElementResolver>), String>
 where
     G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy,
     B: PreparedEventBatchSink,
@@ -1973,11 +2055,20 @@ where
             stable_resolver,
         };
     run_prepared_tick_transaction(prepared, graph, sink, &identity, tick, state_hash, None)
-        .map(|result| result.report)
+        .map(|result| (result.report, result.shape))
         .map_err(|error| match error {
             TickTransactionError::Diagnostic(message) => message,
             TickTransactionError::Replay(replay) => replay.to_string(),
         })
+}
+
+/// What one replayed tick leaves beside its graph.
+#[derive(Debug)]
+pub(crate) struct ReplayedTick {
+    pub(crate) report: IdentifiedTickReport,
+    pub(crate) material: Option<PreparedMaterialWorld>,
+    /// The identities of the graph it left, where the tick changed its shape.
+    pub(crate) shape: Option<StableElementResolver>,
 }
 
 pub(crate) fn run_prepared_replay_tick<G, C>(
@@ -1987,7 +2078,7 @@ pub(crate) fn run_prepared_replay_tick<G, C>(
     tick: i64,
     execution: ReplayExecutionInputs<'_, C>,
     material_base: Option<MaterialBaseInputs<'_>>,
-) -> Result<(IdentifiedTickReport, Option<PreparedMaterialWorld>), ReplayTickError>
+) -> Result<ReplayedTick, ReplayTickError>
 where
     G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy,
     C: replay_session::ReplayIdentityComposer,
@@ -2009,10 +2100,11 @@ where
     let artifacts = result.replay.ok_or_else(|| ReplayTickError::Composer {
         message: "replay transaction returned no identity artifacts".to_owned(),
     })?;
-    Ok((
-        replay_session::identified_report(result.report, artifacts),
-        result.material,
-    ))
+    Ok(ReplayedTick {
+        report: replay_session::identified_report(result.report, artifacts),
+        material: result.material,
+        shape: result.shape,
+    })
 }
 
 pub(crate) fn run_prepared_tick_transaction<G, B, H, C>(
@@ -2166,6 +2258,39 @@ fn fight_engagement(
     Ok(())
 }
 
+/// Close the period of the county's faction (ADR481), after the organization's own: fight whom it finds alone, and keep
+/// what it did and what it does next. Nothing in a campaign without one.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the faction's close reads the engagement's inputs and the county by name"
+)]
+fn close_faction(
+    candidate: &crate::material_world::PreparedMaterialWorld,
+    rng: babylon_kernel::replay::RngSeedContext<'_>,
+    config: &babylon_practice_contract::OrganizerConfig,
+    opening: &OrganizerState,
+    detentions: &PeriodDetentions,
+    ground: &FactionGround,
+    next: &mut OrganizerState,
+    journal: &mut OrganizerPeriodJournal,
+) -> Result<(), String> {
+    let Some(entry) = journal.periods.last_mut() else {
+        return Ok(());
+    };
+    let site = config
+        .agitation
+        .as_ref()
+        .map(|agitation| agitation.workplace_cell)
+        .filter(|_| babylon_practice_contract::faction_finds_organizer(opening, entry));
+    let alone = site
+        .map(|site| candidate.organizer_found_alone(rng, config, opening, detentions, site))
+        .transpose()
+        .map_err(|error| format!("engagement refused: {error}"))?
+        .flatten();
+    babylon_practice_contract::close_faction(config, next, entry, ground, alone.as_ref());
+    Ok(())
+}
+
 /// The organizer's acts the public venue publishes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum PublicAct {
@@ -2178,6 +2303,8 @@ enum PublicAct {
     Candidacy,
     /// A canvass of the neighbourhood's doors.
     Canvass,
+    /// A fight with the State's forces in the street (ADR504 R3).
+    StreetFight,
 }
 
 impl PublicAct {
@@ -2200,6 +2327,7 @@ impl PublicAct {
                 Some((Self::Candidacy, OrganizerOutcome::CandidacyFiled))
             }
             OrganizerChoice::Canvass { .. } => Some((Self::Canvass, OrganizerOutcome::CanvassMade)),
+            OrganizerChoice::Engage(_) => Some((Self::StreetFight, OrganizerOutcome::Engaged)),
             OrganizerChoice::Inquiry(_)
             | OrganizerChoice::Collect
             | OrganizerChoice::LocalAid
@@ -2212,16 +2340,16 @@ impl PublicAct {
             | OrganizerChoice::WithdrawStrike
             // Acts at a landlord's homes leave no record at the workplace's venue (ADR430).
             | OrganizerChoice::MeetTenants { .. }
+            | OrganizerChoice::MeetOwners { .. }
+            | OrganizerChoice::StandAtDoors { .. }
+            | OrganizerChoice::TakeIn
             | OrganizerChoice::CallRentStrike { .. }
             | OrganizerChoice::EndRentStrike { .. }
             | OrganizerChoice::DeclareDoctrine { .. }
             | OrganizerChoice::DeclareCampaign { .. }
             | OrganizerChoice::SendMembers { .. }
             | OrganizerChoice::SendToPrison { .. }
-            | OrganizerChoice::MoveBill { .. }
-            // An engagement is fought, not published: City PD learns of it from the captives it
-            // takes, not from the venue.
-            | OrganizerChoice::Engage(_) => None,
+            | OrganizerChoice::MoveBill { .. } => None,
         }
     }
 
@@ -2233,6 +2361,7 @@ impl PublicAct {
             Self::WorkplaceContact => "workplace contact",
             Self::Candidacy => "candidacy",
             Self::Canvass => "canvass",
+            Self::StreetFight => "street fight",
         }
     }
 
@@ -2289,6 +2418,13 @@ impl PublicAct {
                 entries,
                 closed,
             },
+            Self::StreetFight => PublicVenueSourceProof::StreetFight {
+                config,
+                commitment,
+                organizer,
+                entries,
+                closed,
+            },
         }
     }
 }
@@ -2297,8 +2433,8 @@ impl PublicAct {
 /// admit the record as a source City PD may read from the next period on.
 ///
 /// The venue publishes a completed workplace contact, a held agitation, a called strike, a
-/// contact made at another workplace of the county (ADR360 R8), a filed candidacy and a canvass
-/// (elections and government design C.2): each is public from the period it happens, whatever the
+/// contact made at another workplace of the county (ADR360 R8), a filed candidacy, a canvass
+/// (elections and government design C.2) and a street fight that was not called off (ADR504 R3): each is public from the period it happens, whatever the
 /// State holds (ADR344 R4). Every other act, and one of these that did not happen, leaves the
 /// venue as it was.
 fn publish_organizer_act(
@@ -2324,7 +2460,9 @@ fn publish_organizer_act(
         .iter()
         .find(|receipt| receipt.commitment_id == Some(commitment.commitment_id))
         .ok_or_else(|| format!("public venue lacks the resolved {} receipt", act.name()))?;
-    if receipt.outcome != published {
+    if receipt.outcome != published
+        || (act == PublicAct::StreetFight && !entries.fought_in_the_street())
+    {
         return Ok(());
     }
     let organizer = register
@@ -2337,6 +2475,7 @@ fn publish_organizer_act(
         PublicAct::WorkplaceContact => crate::public_venue::publish_public_workplace_contact,
         PublicAct::Candidacy => crate::public_venue::publish_public_candidacy,
         PublicAct::Canvass => crate::public_venue::publish_public_canvass,
+        PublicAct::StreetFight => crate::public_venue::publish_public_street_fight,
     };
     let record = publish(
         &history.policy,
@@ -2470,12 +2609,20 @@ where
     let mut committed_events = Vec::new();
     let mut choice_by_sample_subject = HashMap::new();
     let mut material = None;
+    // The identities of the working graph, once a rule of this tick has changed its shape.
+    let mut shape = None;
     // The household pools standing with the movement as this tick's material period closed, kept
     // for the next period's Contact fights (ADR368), and those who would inform for City PD
     // (ADR369).
     let mut sanctuary = Vec::new();
     let mut informants = Vec::new();
+    // The county as its faction finds it when the period closes (ADR481).
+    let mut ground = FactionGround::default();
     let organizer_catalog = material_base.as_ref().map(|inputs| inputs.catalog);
+    let strike_room = material_base
+        .as_ref()
+        .and_then(|_| StrikeRoom::declared(&prepared.room));
+    let mut strikes = strike_room.map(|_| crate::strike_reading::strike_ids(&working_graph));
     // The material cycle takes the inputs; the county's period after it still reads the
     // Commission's terms (ADR364).
     let county_government = material_base
@@ -2517,14 +2664,14 @@ where
                     format!("material-cycle rule {id} requires one bound material host"),
                 )
             })?;
-            let resolver = identity.stable_resolver();
+            let resolver = identity.resolver_after(shape.as_ref());
             let context = material_staffing::StaffingEffectContext {
                 types: &prepared.types,
                 enums: &prepared.enums,
                 resolver,
             };
             let mut close = inputs
-                .prepare(&mut working_graph, context, tick)
+                .prepare(&mut working_graph, context, strike_room, tick)
                 .map_err(|error| {
                     TickTransactionError::Replay(ReplayTickError::MaterialBase(error))
                 })?;
@@ -2556,9 +2703,17 @@ where
             audit_receipts.extend(close.land_writes);
             audit_receipts.extend(close.need_writes);
             audit_receipts.extend(close.prison_writes);
+            audit_receipts.extend(close.roster_writes);
+            if let Some(minted) = close.strikes {
+                shape = Some(resolver.advance(&working_graph, &minted).map_err(|error| {
+                    transaction_error(identity, format!("the period's strikes: {error:?}"))
+                })?);
+                strikes = Some(crate::strike_reading::strike_ids(&working_graph));
+            }
             audit_receipts.extend(close.class_writes);
             sanctuary = close.sanctuary;
             informants = close.informants;
+            ground = close.ground;
             material = Some(close.world);
             per_rule_considered.push((id.clone(), 1));
             per_rule_fired.push((id.clone(), 1));
@@ -2740,6 +2895,18 @@ where
                         &mut journal,
                     )
                     .map_err(|message| transaction_error(identity, message))?;
+                    // The county's faction does what it had picked and picks its next act (ADR481).
+                    close_faction(
+                        candidate,
+                        identity.rng_seed(),
+                        config,
+                        opening,
+                        &detentions,
+                        &ground,
+                        &mut next,
+                        &mut journal,
+                    )
+                    .map_err(|message| transaction_error(identity, message))?;
                     // The household pools the next period's fights are dealt: those of the
                     // county the organization fights in (ADR368 and ADR369 as amended 2026-12-18).
                     let county = candidate.organizer_engagement_county(config);
@@ -2763,7 +2930,7 @@ where
                             config.clone(),
                             next,
                             journal,
-                            identity.stable_resolver(),
+                            identity.resolver_after(shape.as_ref()),
                         )
                     } else {
                         candidate.set_organizer(
@@ -2771,7 +2938,7 @@ where
                             config.clone(),
                             next,
                             journal,
-                            identity.stable_resolver(),
+                            identity.resolver_after(shape.as_ref()),
                         )
                     };
                     sealed.map_err(|error| {
@@ -2783,12 +2950,17 @@ where
                             catalog,
                             config,
                             commitment,
-                            identity.stable_resolver(),
+                            identity.resolver_after(shape.as_ref()),
                         )
                         .map_err(|message| transaction_error(identity, message))?;
                     }
-                    publish_member_contacts(candidate, catalog, config, identity.stable_resolver())
-                        .map_err(|message| transaction_error(identity, message))?;
+                    publish_member_contacts(
+                        candidate,
+                        catalog,
+                        config,
+                        identity.resolver_after(shape.as_ref()),
+                    )
+                    .map_err(|message| transaction_error(identity, message))?;
                     organizer_completed = true;
                     babylon_bsl::causal_contract::EffectSignature::OrganizerPractice
                 }
@@ -2835,7 +3007,7 @@ where
                         "City PD observation requires a material catalog".to_owned(),
                     )
                 })?,
-                identity.stable_resolver(),
+                identity.resolver_after(shape.as_ref()),
                 opening_venue_sources.ok_or_else(|| {
                     transaction_error(
                         identity,
@@ -2911,13 +3083,43 @@ where
             // not pin and are refused by name at `run_tick` entry.
             tick,
             identity.rng_seed(),
-            identity.stable_resolver(),
+            identity.resolver_after(shape.as_ref()),
             prepared.vocabulary.as_ref(),
             &mut write_log,
         )
         .map_err(|error| {
             transaction_error(identity, format!("tick failed in rule {id}: {error}"))
         })?;
+        if outcome.shape.is_some() {
+            // A remove-hyperedge target can come from a query. Only the material close
+            // may change the set of strike IDs, even if a rule replaces a cut tie.
+            if strikes
+                .as_ref()
+                .is_some_and(|ids| *ids != crate::strike_reading::strike_ids(&working_graph))
+            {
+                return Err(TickTransactionError::Replay(ReplayTickError::MaterialBase(
+                    crate::material_replay::MaterialBaseError::StrikeOwner {
+                        rule_id: id.clone(),
+                    },
+                )));
+            }
+            check_room(&working_graph, &prepared.room).map_err(|error| {
+                transaction_error(identity, format!("tick failed in rule {id}: {error}"))
+            })?;
+            // No rule may remove an opening element. Check only this rule's advance:
+            // the material close can already have replaced an opening strike as people joined.
+            let gone = outcome
+                .shape
+                .as_ref()
+                .filter(|_| organizer_catalog.is_some());
+            if let Some(name) = gone.and_then(StableElementResolver::opening_element_removed) {
+                return Err(transaction_error(
+                    identity,
+                    format!("tick failed in rule {id}: {name} opened with the world, so no rule may remove it"),
+                ));
+            }
+            shape = outcome.shape;
+        }
         for realization in outcome.kernel_realizations {
             let RngSeedContext { session, seed } = identity.rng_seed();
             let encounter_ordinal = u32::try_from(choice_receipts.len()).map_err(|_| {
@@ -3030,7 +3232,7 @@ where
         let context = material_staffing::StaffingEffectContext {
             types: &prepared.types,
             enums: &prepared.enums,
-            resolver: identity.stable_resolver(),
+            resolver: identity.resolver_after(shape.as_ref()),
         };
         crate::material_replay::portfolios::selections(&working_graph, context, register).map_err(
             |error| {
@@ -3067,6 +3269,7 @@ where
         choice_receipts,
         committed_events,
         material,
+        shape,
     })
 }
 
@@ -3134,6 +3337,7 @@ where
                     prepared,
                     prior,
                     result_graph: &executed.graph,
+                    result_resolver: identity.resolver_after(executed.shape.as_ref()),
                     report: &report,
                     events: &executed.sink.events,
                     action_outcomes: &action_outcomes,
@@ -3157,6 +3361,7 @@ where
         report,
         replay,
         material: executed.material,
+        shape: executed.shape.map(StableElementResolver::settled),
     })
 }
 

@@ -25,6 +25,14 @@ use super::types::{
 pub enum LedgerLineKind {
     /// A grant to a public workplace.
     PublicWorkplace,
+    /// County funding of the municipal office. Its own spendable balance
+    /// and limit are distinct from the county's standing grant.
+    CityOffice {
+        #[serde(with = "super::decimal")]
+        available_micros: i128,
+        #[serde(with = "super::decimal")]
+        limit_micros: i128,
+    },
     /// The City PD's payroll, named inside its workplace's grant.
     CityPdPayroll,
     /// The City PD's visits.
@@ -205,6 +213,9 @@ pub struct CountyReviewProjection {
     /// The county's debt ledger, where its account keeps a debt book (ADR362 R8).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub debt: Option<CountyDebtLedger>,
+    /// The turn at whose end the county votes its offices' budgets again, in a game whose places vote (ADR331 G8).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_budget_vote: Option<u64>,
 }
 
 fn checked_total(mut amounts: impl Iterator<Item = i128>) -> Result<i128, CountyReviewError> {
@@ -552,5 +563,6 @@ pub fn project(
         contact: session.and_then(|s| s.contact),
         positions,
         debt: None,
+        next_budget_vote: None,
     })
 }

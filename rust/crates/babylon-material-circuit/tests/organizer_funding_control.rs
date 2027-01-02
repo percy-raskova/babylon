@@ -25,7 +25,10 @@ use babylon_material_circuit::CircuitAccounting;
 use babylon_material_circuit::CollectionOutcome;
 use babylon_material_circuit::CollectionReceipt;
 use babylon_material_circuit::CollectionResolveInput;
+use babylon_material_circuit::CommodityKind;
 use babylon_material_circuit::HouseholdCohort;
+use babylon_material_circuit::HouseholdNeed;
+use babylon_material_circuit::HouseholdNeedBasis;
 use babylon_material_circuit::IncomeReceipt;
 use babylon_material_circuit::MaterialCircuitError;
 use babylon_material_circuit::MaterialCircuitState;
@@ -1211,6 +1214,16 @@ fn fully_satisfied_need_releases_the_expired_surplus_unit_refund() {
     assert_eq!(control::cash(&closed.state, donor), floor);
 }
 
+/// The donor needs one unit of utility per household, half what the provider can give, so the want has supply
+/// left to buy.
+fn leave_utility_to_spare(needs: &mut [HouseholdNeed]) {
+    for need in needs {
+        if need.principal_id == control::donor() && need.good_id == control::good(3) {
+            need.basis = HouseholdNeedBasis::Households;
+        }
+    }
+}
+
 /// The worked control under a market policy with the given wants, each seller posting its price
 /// through bounds that both equal it.
 fn market_policy_opening(
@@ -1262,7 +1275,9 @@ fn market_policy_opening(
         households_limit_each_unit: false,
         hands_go_where_they_pay: false,
         equipment_soonest_maker_first: false,
+        growth_out_of_surplus: None,
         public_debt: None,
+        share_market: None,
         household_shares: Vec::new(),
         seller_reaches: Vec::new(),
         adjustments: Vec::new(),
@@ -1276,12 +1291,7 @@ fn market_policy_opening(
     let services: Vec<_> = definition
         .commodities
         .iter()
-        .filter(|c| {
-            matches!(
-                c.kind,
-                babylon_material_circuit::CommodityKind::PeriodService { .. }
-            )
-        })
+        .filter(|c| matches!(c.kind, CommodityKind::PeriodService { .. }))
         .map(|c| (c.good_id, c.unit_id))
         .collect();
     let CircuitAccounting::Monetary(economy) = &mut state.accounting else {
@@ -1309,13 +1319,7 @@ fn market_policy_opening(
         };
     }
     if spare_utility {
-        // The donor needs one unit of utility per household, half what the provider can give, so
-        // the want has supply left to buy.
-        for need in &mut definition.household_needs {
-            if need.principal_id == control::donor() && need.good_id == control::good(3) {
-                need.basis = babylon_material_circuit::HouseholdNeedBasis::Households;
-            }
-        }
+        leave_utility_to_spare(&mut definition.household_needs);
     }
     (
         MaterialCatalog::try_new(definition).expect("the policy catalog is valid"),

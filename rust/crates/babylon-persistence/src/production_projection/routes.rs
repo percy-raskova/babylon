@@ -4,10 +4,10 @@ use super::metadata::{Metadata, RelationKey};
 use super::{outbound, ProductionProjectionError};
 
 use crate::production_observation::{
-    PhysicalRouteDefinition, ProductionRoute, ProductionRouteStage, ProductionRouteTransport,
+    Names, PhysicalRouteDefinition, ProductionRoute, ProductionRouteStage,
+    ProductionRouteTransport, SharedText,
 };
 
-use crate::michigan_economy;
 use babylon_kernel::content_digest;
 use babylon_material_circuit::{
     CircuitAccounting, MaterialCatalog, MaterialCircuitState, RouteId, SupplierRoute,
@@ -17,7 +17,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::result::Result as StdResult;
 type Result<T> = StdResult<T, ProductionProjectionError>;
 
-pub(super) fn relation_id(key: RelationKey) -> String {
+/// Hashed for each row that names the relation, so [`Names`] can hold its text once.
+pub(super) fn relation_digest(key: RelationKey) -> [u8; 32] {
     let mut bytes = b"babylon.production-supplier-relation.v1\0".to_vec();
     for id in [
         key.0.as_bytes(),
@@ -27,7 +28,7 @@ pub(super) fn relation_id(key: RelationKey) -> String {
     ] {
         bytes.extend_from_slice(&id);
     }
-    michigan_economy::digest_hex(&content_digest::sha256_of(&bytes))
+    content_digest::sha256_of(&bytes)
 }
 fn key(row: &SupplierRoute) -> RelationKey {
     (
@@ -44,7 +45,8 @@ pub(super) fn project(
     state: &MaterialCircuitState,
     history: &OrderHistory,
 ) -> Result<(Vec<ProductionRoute>, Vec<PhysicalRouteDefinition>)> {
-    let stages = stage_index(catalog, state)?;
+    let mut names = Names::default();
+    let stages = stage_index(catalog, state, &mut names)?;
     let totals = relation_totals(history)?;
     let unused = beside_the_rows(state);
     let mut left_out = 0;
@@ -79,7 +81,7 @@ pub(super) fn project(
             };
             let (physical_edge_ids, distance_mm) = geometry(metadata, relation.route_id);
             entry.insert(PhysicalRouteDefinition {
-                id: michigan_economy::digest_hex(&relation.route_id.as_bytes()),
+                id: names.id(relation.route_id.as_bytes()),
                 travel_periods,
                 stages: route_stages,
                 transport_kind,
@@ -99,14 +101,14 @@ pub(super) fn project(
         }
         let total = total.unwrap_or([0; 5]);
         result.push(ProductionRoute {
-            id: relation_id(key(relation)),
-            physical_route_id: michigan_economy::digest_hex(&relation.route_id.as_bytes()),
-            supplier_site_id: michigan_economy::digest_hex(&relation.supplier_site_id.as_bytes()),
-            buyer_site_id: michigan_economy::digest_hex(&relation.buyer_site_id.as_bytes()),
-            good_id: michigan_economy::digest_hex(&relation.good_id.as_bytes()),
-            unit_id: michigan_economy::digest_hex(&relation.unit_id.as_bytes()),
-            good: good.label.clone(),
-            unit: good.unit_label.clone(),
+            id: names.id(relation_digest(key(relation))),
+            physical_route_id: names.id(relation.route_id.as_bytes()),
+            supplier_site_id: names.id(relation.supplier_site_id.as_bytes()),
+            buyer_site_id: names.id(relation.buyer_site_id.as_bytes()),
+            good_id: names.id(relation.good_id.as_bytes()),
+            unit_id: names.id(relation.unit_id.as_bytes()),
+            good: names.text(&good.label),
+            unit: names.text(&good.unit_label),
             grams_per_unit: outbound::mass(catalog, relation.good_id, relation.unit_id)?,
             ordered: total[0],
             shipped: total[1],
@@ -188,7 +190,7 @@ fn relation_totals(history: &OrderHistory) -> Result<BTreeMap<(RouteId, Relation
     }
     Ok(totals)
 }
-fn geometry(metadata: &Metadata<'_>, route: RouteId) -> (Vec<String>, Option<u64>) {
+fn geometry(metadata: &Metadata<'_>, route: RouteId) -> (Vec<SharedText>, Option<u64>) {
     use crate::michigan_material::MichiganMaterialPath;
     metadata
         .michigan()
@@ -201,20 +203,24 @@ fn geometry(metadata: &Metadata<'_>, route: RouteId) -> (Vec<String>, Option<u64
                     physical_edge_keys,
                     distance_mm,
                     ..
-                } => (physical_edge_keys.clone(), *distance_mm),
+                } => (
+                    physical_edge_keys.iter().map(SharedText::from).collect(),
+                    *distance_mm,
+                ),
             },
         )
 }
 pub(super) fn stage_index(
     catalog: &MaterialCatalog,
     state: &MaterialCircuitState,
+    names: &mut Names,
 ) -> Result<BTreeMap<RouteId, Vec<ProductionRouteStage>>> {
-    let mut memberships = BTreeMap::<_, Vec<String>>::new();
+    let mut memberships = BTreeMap::<_, Vec<SharedText>>::new();
     for row in &state.route_stage_capacities {
         memberships
             .entry((row.route_id, row.stage_index))
             .or_default()
-            .push(michigan_economy::digest_hex(&row.corridor_id.as_bytes()));
+            .push(names.id(row.corridor_id.as_bytes()));
     }
     let mut result = BTreeMap::<_, Vec<ProductionRouteStage>>::new();
     for row in &catalog.route_stages {

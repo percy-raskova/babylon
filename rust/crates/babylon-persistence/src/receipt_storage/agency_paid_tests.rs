@@ -12,8 +12,10 @@ use crate::state_storage::TypedLookup;
 use babylon_material_circuit::AccountId;
 use babylon_material_circuit::AgencyAttendanceInput;
 use babylon_material_circuit::AgencyAttendanceOutcome;
+use babylon_material_circuit::MaterialCatalog;
+use babylon_material_circuit::MaterialCircuitState;
 use babylon_material_circuit::MoneyTransferPurpose;
-use babylon_tick::material_world;
+use babylon_tick::material_world::{self, MaterialTickReceipts};
 
 #[test]
 fn actual_paid_close_survives_persistence_admission_and_roundtrip() {
@@ -206,4 +208,132 @@ fn round2_storage_refuses_payment_before_reservation() {
         .and_then(|admitted| storage::encode(&admitted, &mut lookup))
         .is_err());
     assert_eq!(lookup.entries().len(), 0);
+}
+
+/// Last two families of format 24. A period with both kinds of order must survive typed
+/// admission as well as the byte-level storage controls.
+#[test]
+fn common_harvest_and_cadre_survive_typed_storage_together() {
+    use babylon_material_circuit::{
+        CircuitAccounting, CommonHarvestOrder, OffTheJobOrder, PeriodOrders, PublicBudget,
+        PublicSpendingRule, RateOrder, StaffingMemberId, WithheldOrder,
+    };
+
+    let (catalog, mut opening) = control::opening_with_cash(20_000_000_000, 0);
+    let AccountId::Organization(organization) = control::organization() else {
+        unreachable!()
+    };
+    let AccountId::Public(public_account) = control::public() else {
+        unreachable!()
+    };
+    let CircuitAccounting::Monetary(economy) = &mut opening.accounting else {
+        unreachable!()
+    };
+    // The paid world needs a public budget to carry orders in its canonical receipts.
+    economy.financial.public_budgets.push(PublicBudget {
+        public_account,
+        period_cap: control::money(0),
+        cash_floor: control::money(0),
+        rule: PublicSpendingRule::CashInProportion,
+    });
+    let site_id = control::site(control::EMPLOYER);
+    let member_id = StaffingMemberId::from_bytes(site_id.as_bytes());
+    let orders = PeriodOrders {
+        rates: vec![RateOrder {
+            site_id,
+            unit_id: control::unit(90),
+            rate: control::money(26_000_000),
+        }],
+        withheld: vec![WithheldOrder {
+            member_id,
+            share_bps: 5_000,
+        }],
+        common_harvests: vec![CommonHarvestOrder {
+            location: opening.final_demand_principals[0].location,
+            good_id: control::good(control::FOOD),
+            unit_id: control::unit(control::FOOD),
+            quantity: 4,
+            hours: 12,
+        }],
+        off_the_job: [(1, 3_840_000_000), (2, 0)]
+            .map(|(person, amount)| OffTheJobOrder {
+                organization,
+                person: [person; 32],
+                member_id,
+                hours: 160,
+                keep: control::money(amount),
+            })
+            .to_vec(),
+        ..PeriodOrders::none(1)
+    };
+    let result = babylon_material_circuit::close_material_period_with_orders(
+        &catalog, &opening, None, &orders,
+    )
+    .expect("the ordered period closes")
+    .finish_with_workforce(&catalog, control::labor(2), control::members(2))
+    .expect("the next workforce opens");
+    let canonical = material_world::encode_material_receipts(&catalog, 1, &result)
+        .expect("the real close has canonical receipts");
+    let admitted = AdmittedReceipts::new(&canonical, None).expect("typed admission");
+    let mut lookup = TypedLookup::default();
+    let stored = storage::encode(&admitted, &mut lookup).expect("order receipts are stored");
+    let (restored, decoded) = storage::decode_admitted(&stored, &lookup).expect("typed recovery");
+    assert_eq!(restored, canonical);
+    assert_eq!(
+        decoded
+            .common_harvests
+            .iter()
+            .map(|row| row.quantity)
+            .sum::<u64>(),
+        4
+    );
+    assert_eq!(
+        decoded
+            .common_harvests
+            .iter()
+            .map(|row| row.hours)
+            .sum::<u64>(),
+        12
+    );
+    assert_eq!(
+        decoded.common_harvests,
+        babylon_material_circuit::common_harvests_of(&result.orders)
+    );
+    assert_eq!(
+        decoded.off_the_job,
+        babylon_material_circuit::off_the_job_of(&result.orders)
+    );
+    let [paid, looking] = decoded.off_the_job.as_slice() else {
+        panic!("both roster entries must survive the close");
+    };
+    assert!(paid.transfer_ordinal.is_some());
+    assert!(looking.transfer_ordinal.is_none());
+    check_cadre_attendance(&catalog, &opening, &result.state, decoded);
+}
+
+fn check_cadre_attendance(
+    catalog: &MaterialCatalog,
+    opening: &MaterialCircuitState,
+    state: &MaterialCircuitState,
+    mut decoded: MaterialTickReceipts,
+) {
+    // Two people work full time for the organization. The strike covers half the remaining shift.
+    let [strike] = decoded.withheld.as_slice() else {
+        panic!("one group withholds its hours");
+    };
+    assert_eq!((strike.rolls_hours, strike.withheld_hours), (320, 160));
+    let reconcile = |receipt: &MaterialTickReceipts| {
+        crate::production_projection::validate_completed_labor(catalog, opening, state, receipt)
+    };
+    reconcile(&decoded).expect("the saved wage, cadre time and strike reconcile together");
+    decoded.off_the_job[0].hours -= 1;
+    assert!(
+        reconcile(&decoded).is_err(),
+        "a missing hour changes the shift"
+    );
+    decoded.off_the_job[0] = decoded.off_the_job[1];
+    assert!(
+        reconcile(&decoded).is_err(),
+        "one person cannot account for both absences"
+    );
 }

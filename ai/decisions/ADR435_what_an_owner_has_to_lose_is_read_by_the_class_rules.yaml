@@ -1,0 +1,74 @@
+ADR435_what_an_owner_has_to_lose_is_read_by_the_class_rules:
+  status: accepted
+  date: '2026-12-30'
+  title: The class rules read what a group owns in its homes, from one place, as part of what going along pays it
+  issue: PER-426
+  evidence_class: Derived (from the books of ADR431 and the sum of ADR425; nothing is tuned)
+  authority:
+    - >-
+      Director, 2026-12-24, on the design's four calls: "Take all four". (1) A
+      paid-off home whose people are not paid counts as labour aristocracy. (2)
+      When the order falls an owner loses the price and the debt and keeps the
+      roof.
+    - >-
+      Director, 2026-12-24: "foreclosures and shit can affect that. People can
+      be downwardly mobile."
+    - >-
+      Director, 2026-12-24, on the lumpen: it is "defined by exclusion from the
+      labor market", and "has zero net worth".
+  context: |
+    ADR431 gave owners loans and a price they can lose, and wrote what each
+    group has in its homes. It wrote no leaning and left that to the class
+    rules. ADR425 came with one sum of what going along pays a person and one
+    reading of how much of it is gone, and left "what people own and how far
+    they can fall" open until homes had prices. Until this record a group whose
+    homes lost a third of their price leaned as if nothing had happened.
+  decision: |
+    R1. ONE PLACE. The class rules read a home from `HomeStanding`, which the
+    homes of the period make from their own book as it closes: who has no home,
+    who owns one outright, what the group's homes are worth less what is owed on
+    them, and the interest it paid. It takes the place of the count of those
+    without a home that the class rules read before. No class rule reads a
+    field of a loan, a price or a tenancy.
+
+    R2. WHAT OWNING PAYS. What a group owns in its homes spread over a year of
+    thirteen periods, less the interest it paid this period, and nothing where
+    the interest is more. That is what its owners lose when the order falls: the
+    price goes and the debt with it, and the roof stays. It joins the sum of C5
+    of ADR425 beside pay, profit, the State's money and a won raise. Paying a
+    loan down is wages, counted when they were paid, so it is never a gain here.
+
+    R3. LOSING IT is the fall of C6 of ADR425 and has no rule of its own. Prices
+    that fall, and homes that are sold, take from the sum. The part that is gone
+    against the best year of the last two is the part of those people who are
+    threatened. Someone who owes more than the home is worth has nothing in it.
+
+    R4. WHERE NOBODY OF A GROUP IS PAID, the part of its people looking for work
+    who have something to lose is the part of its households whose homes are paid
+    off. Where some are paid, pay decides it as before. The lumpen have nothing
+    to lose either way.
+
+    R5. WHAT IT TAKES TO WIN AN OWNER. The movement has to give an owner at least
+    what the home pays, as it has to for pay.
+
+    R6. The class screen says it beside the rent share and the social wage.
+  consequences: |
+    Class membership does not change: pay still decides who is labour
+    aristocracy among those who are paid. Outside Wayne no home has a price, and
+    everything reads as it did. A saved game from before this record does not
+    open.
+  left_for_later: |
+    A home kept by people at the door as something the movement brought its
+    household; owners outside Wayne; the wealth ladder the Director sketched on
+    2026-12-24, which needs what people own beside their homes.
+  alternatives_rejected:
+    - >-
+      Count the rent an owner does not pay. The roof stays when the order falls,
+      so it is not at stake.
+    - >-
+      Read each owner's loan in the class rules. It would be a second book of
+      the same homes.
+  related:
+    - ADR425_class_from_the_transfer_read_person_by_person
+    - ADR430_wayne_has_landlords_tenants_and_evictions
+    - ADR431_wayne_owners_have_loans_and_can_lose_their_homes

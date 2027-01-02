@@ -1,0 +1,55 @@
+ADR571_a_closed_turn_is_one_graph:
+  status: accepted
+  date: '2026-12-30'
+  title: A closed turn is one graph of whole amounts between things, and every screen is a map out of it
+  issue: PER-425
+  evidence_class: Derived (arithmetic on the receipts of a closed turn; no rule of the game changes)
+  authority:
+    - >-
+      Director, 2026-12-30: the market and the topology "as really rigorous play
+      surfaces and visualizations in a coherent algebra and like show how
+      everything is connected".
+    - >-
+      F. William Lawvere, "Categories of Space and of Quantity" (1992): an
+      extensive quantity goes forward along a map, an intensive one comes back.
+  context: |
+    Four screens each add up the payments of a turn for themselves, with kinds
+    of their own, and one of them files rent, mortgages and aid under trade.
+    Nothing says that two of them show the same turn.
+  decision: |
+    G1. THE GRAPH. A vertex is a thing by its game identity. An arrow carries a
+    whole amount of one kind from one thing to another: money in millionths of a
+    dollar, hours in hours. `turn_graph::Flows` is that graph.
+
+    G2. A SCREEN IS A MAP. A screen says where each thing stands, and shows what
+    the graph becomes there (`Flows::along`): amounts add. Only amounts go this
+    way. A price or a rate comes back along the map, and a rate on a screen is
+    one sum over another.
+
+    G3. LAWS, AS TESTS. Adding turns up and then drawing them is drawing them
+    and then adding up. Zooming in steps is zooming at once. What leaves one
+    thing arrives at another, and each screen's balance is the balance of what
+    stands there. A change of the graph has one image on each screen. The tests
+    hold these on made-up graphs, and one reads turns of a played game.
+
+    G4. NO TOLERANCE. Every check is an equality of whole numbers. A sum that
+    does not fit is refused and never cut down.
+  alternatives_rejected:
+    - >-
+      Floating-point amounts, as a drawing uses: two orders of adding give two
+      sums, and no check could be an equality.
+    - >-
+      A graph of the ties between groups as the source: a tie is worked out from
+      who gives hours to what, and it does not add up when workplaces merge.
+  consequences: |
+    The hours a police shift is paid for belong to no workplace. They go from
+    the household group to the agency, or the group's day is short of them.
+    What an account holds is its cash and what it has set aside for goods and
+    shifts it has not paid yet. A turn's wages are paid in the turn they are
+    earned, so there is one wage to show.
+  verification: |
+    `turn_graph::tests` on made-up graphs. `the_laws_hold_in_a_played_game`,
+    ignored by default because it reads a saved game, on turns 2 to 10 of a
+    newcomer's game: every account balances, every household group's hours add
+    up, counties and states agree, and the pages of the money map are the same
+    graph.

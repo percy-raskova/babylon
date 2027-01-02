@@ -89,7 +89,8 @@ impl SceneRule {
     }
 
     /// The kind of a rule (`OwnerRestart` with any `outlay_periods`), or `None` for a rule the small world on
-    /// the screen has no switch for: `CompaniesPassOn`, since that world has no company.
+    /// the screen has no switch for: `CompaniesPassOn`, since that world has no company, and
+    /// `ServiceStepDownWithSpareCrew`, which came after its switches.
     #[must_use]
     pub const fn of(rule: AdjustmentRule) -> Option<SceneRule> {
         match rule {
@@ -99,7 +100,7 @@ impl SceneRule {
             AdjustmentRule::RestingPrice => Some(Self::RestingPrice),
             AdjustmentRule::OwnerRestart { .. } => Some(Self::OwnerRestart),
             AdjustmentRule::GoodsStepDown => Some(Self::GoodsStepDown),
-            AdjustmentRule::CompaniesPassOn => None,
+            AdjustmentRule::CompaniesPassOn | AdjustmentRule::ServiceStepDownWithSpareCrew => None,
         }
     }
 }

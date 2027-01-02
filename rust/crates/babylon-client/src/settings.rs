@@ -3,7 +3,7 @@
 //! One page serves the title's settings and the in-game settings (PER-414). The file is
 //! presentation and preference only: no campaign request, tick input, save or hash reads it.
 
-mod disk;
+pub(crate) mod disk;
 pub(crate) mod file;
 pub(crate) mod lane_status;
 mod page;

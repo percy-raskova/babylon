@@ -8,13 +8,14 @@
 //! organization has investigated or where it already has members (R7); god mode's full view shows
 //! it at every one. A figure the view does not carry is stated as not known, with what is missing,
 //! and is never shown as zero (UI-07). The cards of `organize_cards` lead the reading and hold the acts.
+use super::pay_cuts;
 use super::strike_cards::{self, Chance};
 use super::ui::OrganizerAction;
 use super::{OrganizerClient, OrganizerInspector};
 use crate::human_numbers;
 use crate::navigation::{GodMode, Perspective};
 use crate::observer::ObserverSession;
-use babylon_persistence::runtime_session::OrganizerView;
+use babylon_persistence::runtime_session::{OrganizerView, PeopleThere};
 use babylon_practice_contract::{
     OrganizerChoice, OrganizerCountyWorkplace, OrganizerInquiry, OrganizerRefusal,
     OrganizerStrikeForecast, OrganizerStrikeTerms,
@@ -40,7 +41,7 @@ pub(super) fn has_entry(client: &OrganizerClient, session: &ObserverSession) -> 
 }
 
 /// Whether the view lists `workplace` as one of the county's where we may organize.
-fn listed(view: &OrganizerView, workplace: OrganizerStrikeTerms) -> bool {
+pub(super) fn listed(view: &OrganizerView, workplace: OrganizerStrikeTerms) -> bool {
     view.county_workplaces
         .iter()
         .any(|row| row.workplace == workplace)
@@ -80,21 +81,23 @@ pub(super) fn control_visible(
     }
 }
 
-/// The words for a workplace of the county: its label as the economy's source writes it, or its
-/// site where the view lists no label for it.
+/// The words for a workplace of the county: our own by its label, another by its label as the economy's source writes
+/// it, or by its site where the view lists it without one.
 pub(super) fn workplace_name(view: &OrganizerView, workplace: OrganizerStrikeTerms) -> String {
-    view.county_workplaces
-        .iter()
-        .find(|row| row.workplace == workplace)
-        .map_or_else(
-            || {
-                format!(
-                    "A workplace of the county (site {})",
-                    super::strike_sites::site_words(workplace)
-                )
-            },
-            |row| row.label.clone(),
+    if super::membership::lives_there(workplace) {
+        return super::membership::AT_HOME.into();
+    }
+    let mut listed = view.county_workplaces.iter();
+    if let Some(row) = listed.find(|row| row.workplace == workplace) {
+        row.label.clone()
+    } else if pay_cuts::is_own(view, workplace) {
+        view.workplace_label.clone()
+    } else {
+        format!(
+            "A workplace of the county (site {})",
+            super::strike_sites::site_words(workplace)
         )
+    }
 }
 
 /// How much a reading shows (R7): what the organization knows, or in god mode's full view the
@@ -108,7 +111,7 @@ enum Shown {
 }
 
 /// The last period the organization investigated `workplace`, if it has.
-fn investigated(view: &OrganizerView, workplace: OrganizerStrikeTerms) -> Option<u64> {
+pub(super) fn investigated(view: &OrganizerView, workplace: OrganizerStrikeTerms) -> Option<u64> {
     view.investigated_workplaces
         .iter()
         .find(|row| row.workplace == workplace)
@@ -139,7 +142,7 @@ pub(super) fn members_at(view: &OrganizerView, workplace: OrganizerStrikeTerms) 
 }
 
 /// Whether we have members at `workplace` or have investigated it.
-fn known_to_us(view: &OrganizerView, workplace: OrganizerStrikeTerms) -> bool {
+pub(super) fn known_to_us(view: &OrganizerView, workplace: OrganizerStrikeTerms) -> bool {
     investigated(view, workplace).is_some() || members_at(view, workplace).is_some()
 }
 
@@ -229,6 +232,15 @@ fn forecast_is_known(view: &OrganizerView, workplace: OrganizerStrikeTerms) -> b
     investigated(view, workplace).is_some() || view.other_strike_workplaces.contains(&workplace)
 }
 
+/// What `workplace` pays an hour, where we know it: by the forecast there, or by a cut in the papers.
+pub(super) fn pays(view: &OrganizerView, workplace: OrganizerStrikeTerms) -> Option<i128> {
+    let known = super::pay_cuts::is_own(view, workplace) || forecast_is_known(view, workplace);
+    forecast_at(view, workplace)
+        .filter(|_| known)
+        .map(|row| row.rate_micros_per_hour)
+        .or_else(|| super::pay_cuts::cut_to(view, workplace))
+}
+
 /// How many of our member households work at a place, in one sentence.
 pub(super) fn with_us(households: u128) -> String {
     if households == 1 {
@@ -241,12 +253,100 @@ pub(super) fn with_us(households: u128) -> String {
     }
 }
 
+/// The people at `workplace`, where a period has closed.
+fn people_at(people: &[PeopleThere], workplace: OrganizerStrikeTerms) -> Option<PeopleThere> {
+    people
+        .iter()
+        .find(|row| row.workplace == workplace)
+        .copied()
+}
+
+/// A workplace can have nobody on the payroll or a full crew with nobody missed (ADR425 C10).
+pub(super) fn left_out(there: &PeopleThere) -> String {
+    let count = human_numbers::grouped;
+    match (there.at_work, there.left_out) {
+        (0, _) => "Nobody was employed here at the last close.".into(),
+        (1, 0) => {
+            "1 person works here, and nobody on a wage is left out of the benefits of imperialism."
+                .into()
+        }
+        (1, _) => "The 1 person who works here is left out of the benefits of imperialism.".into(),
+        (workers, 0) => format!(
+            "{} people work here, and nobody on a wage is left out of the benefits of imperialism.",
+            count(workers.into())
+        ),
+        (workers, missed) => format!(
+            "{} of the {} people there {} left out of the benefits of imperialism.",
+            count(missed.into()),
+            count(workers.into()),
+            if missed == 1 { "is" } else { "are" }
+        ),
+    }
+}
+
+/// Meetings cover the last year. The people won are those who still qualify at the close. They "come over", as the
+/// board's rules say, because the households that joined us are counted apart.
+pub(super) fn met(there: &PeopleThere) -> Option<String> {
+    let count = human_numbers::grouped;
+    let mut lines = Vec::new();
+    if there.met > 0 {
+        let people = if there.met == 1 { "person" } else { "people" };
+        lines.push(format!(
+            "We met {} {people} there in the last year.",
+            count(there.met.into())
+        ));
+    }
+    if there.came_over > 0 || (there.met > 0 && there.left_out > 0) {
+        lines.push(match there.came_over {
+            0 => "None of the people left out has come over yet.".into(),
+            1 => "1 of the people left out has come over.".into(),
+            many => format!(
+                "{} of the people left out have come over.",
+                count(many.into())
+            ),
+        });
+    }
+    (!lines.is_empty()).then(|| lines.join(" "))
+}
+
+/// Our workplace is a reading only. The cards below it offer acts at other workplaces (ADR360 R2).
+pub(super) fn our_crew(view: &OrganizerView, people: &[PeopleThere]) -> Option<String> {
+    let there = people
+        .iter()
+        .find(|row| super::pay_cuts::is_own(view, row.workplace))?;
+    let mut line = format!(
+        "Our workplace · {} · {}",
+        view.workplace_label,
+        left_out(there)
+    );
+    if let Some(meetings) = met(there) {
+        let _ = write!(line, " {meetings}");
+    }
+    Some(line)
+}
+
+/// Name one largest group among the measured workplaces, including our own.
+pub(super) fn most_left_out(view: &OrganizerView, people: &[PeopleThere]) -> Option<String> {
+    let row = people
+        .iter()
+        .filter(|row| row.left_out > 0)
+        .max_by_key(|row| row.left_out)?;
+    let place = (!super::pay_cuts::is_own(view, row.workplace)).then_some(row.workplace);
+    Some(format!(
+        "Largest group left out of the benefits of imperialism · {} at {}.",
+        human_numbers::grouped(row.left_out.into()),
+        super::strike_sites::workplace_name(view, place)
+    ))
+}
+
 /// What we know of a workplace of the county, for its card.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Place {
     pub(super) workplace: OrganizerStrikeTerms,
     pub(super) name: String,
     pub(super) members: Option<u128>,
+    /// The people there and who is left out of the benefits of imperialism, where a period has closed.
+    pub(super) people: Option<PeopleThere>,
     /// Whether we may know the forecast there; `known` is absent then only where the world disclosed none.
     pub(super) disclosed: bool,
     /// What a strike there would do, where we know it.
@@ -256,7 +356,7 @@ pub(super) struct Place {
 }
 
 /// The county's workplaces in the reading's order, each with what we know of it.
-pub(super) fn places(view: &OrganizerView) -> Vec<Place> {
+pub(super) fn places(view: &OrganizerView, people: &[PeopleThere]) -> Vec<Place> {
     known_first(view)
         .into_iter()
         .map(|row| {
@@ -267,6 +367,7 @@ pub(super) fn places(view: &OrganizerView) -> Vec<Place> {
                 workplace: row.workplace,
                 name: row.label.clone(),
                 members: members_at(view, row.workplace),
+                people: people_at(people, row.workplace),
                 disclosed,
                 why_not: known
                     .filter(|_| matches!(verdict, Some((Chance::Loses, _))))
@@ -292,7 +393,7 @@ fn append_forecast(
         return;
     }
     let Some(row) = forecast_at(view, workplace) else {
-        text.push_str("\nThere's no forecast of a call there: nobody there was paid a wage in the period that closed.");
+        let _ = write!(text, "\n{}", super::strike_sites::no_forecast(view));
         return;
     };
     let _ = write!(text, "\n{}", super::strike_sites::figures(row));
@@ -311,6 +412,7 @@ fn append_forecast(
 fn append_workplace(
     text: &mut String,
     view: &OrganizerView,
+    people: &[PeopleThere],
     workplace: OrganizerStrikeTerms,
     shown: Shown,
 ) {
@@ -335,12 +437,20 @@ fn append_workplace(
         "\n\n{}\nOur members there · {members}\nInvestigated · {investigation}",
         workplace_name(view, workplace)
     );
-    let _ = write!(
-        text,
-        "\n{}",
-        super::organizing_demand::line(view, workplace)
-    );
+    if let Some(there) = people_at(people, workplace) {
+        let _ = write!(text, "\n{}", left_out(&there));
+        if let Some(met) = met(&there) {
+            let _ = write!(text, "\n{met}");
+        }
+    }
+    let demand = super::strike_sites::contract_at(view, workplace)
+        .and_then(|contract| super::strike_sites::bargaining_line(view, contract))
+        .unwrap_or_else(|| super::organizing_demand::line(view, workplace));
+    let _ = write!(text, "\n{demand}");
     if let Some(line) = super::pay_cuts::board_line(view, Some(workplace)) {
+        let _ = write!(text, "\n{line}");
+    }
+    if let Some(line) = super::militia::line(view, workplace) {
         let _ = write!(text, "\n{line}");
     }
     append_forecast(text, view, workplace, shown);
@@ -380,19 +490,23 @@ pub(super) fn reading(
         .into_iter()
         .filter(|row| shown == Shown::Full || known(row.workplace))
         .collect();
+    let our_crew = our_crew(view, &client.people_there);
     let mut text = if shown == Shown::Full {
         format!(
             "FULL VIEW · period {} · the forecast is shown at every workplace, investigated or not.",
             view.period
         )
     } else if rows.is_empty() {
-        return "A place's figures stand here once we've looked into it or have members there."
-            .into();
+        let hint = "A place's figures stand here once we've looked into it or have members there.";
+        return our_crew.map_or_else(|| hint.into(), |crew| format!("{crew}\n\n{hint}"));
     } else {
         format!("WHAT WE KNOW · period {}", view.period)
     };
+    if let Some(crew) = our_crew {
+        let _ = write!(text, "\n\n{crew}");
+    }
     for row in rows {
-        append_workplace(&mut text, view, row.workplace, shown);
+        append_workplace(&mut text, view, &client.people_there, row.workplace, shown);
     }
     if shown == Shown::Full {
         let _ = write!(text, "\n\n{ACTS}\n{}", super::organizing_demand::MEMBERS);

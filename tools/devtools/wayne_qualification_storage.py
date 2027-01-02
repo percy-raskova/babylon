@@ -25,6 +25,7 @@ from uuid import UUID, uuid4
 import psycopg
 from psycopg import sql
 from pydantic import BaseModel, ConfigDict, Field
+from tools.devtools import postgres_provenance as pg
 from tools.devtools.national_storage_qualification import (
     MeasurementMode,
     Sha256,
@@ -645,7 +646,7 @@ def admitted_sql_evidence(
 
 LINEAGE = (
     "babylon-postgres-lineage-v1|postgres=17|locale-provider=builtin|locale=C.UTF-8|"
-    "encoding=UTF8|postgis=3.5.7|h3=4.5.0|h3_postgis=4.5.0|vector=0.8.5"
+    f"encoding=UTF8|postgis={pg.POSTGIS}|h3={pg.H3}|h3_postgis={pg.H3}|vector={pg.VECTOR}"
 )
 MEDIA_CHECKOUT = RUN_PARENT.parent / "babylon"
 
@@ -1377,7 +1378,7 @@ def physical_observation(
             """).fetchone()
             if (
                 row is None
-                or row[:6] != ("test", "test", "template1", canary, PGDATA, "170011")
+                or row[:6] != ("test", "test", "template1", canary, PGDATA, pg.SERVER)
                 or row[7:] != ("UTF8", "b", "C.UTF-8")
             ):
                 raise StorageRefusal(
@@ -1388,7 +1389,12 @@ def physical_observation(
                 SELECT name,default_version,installed_version FROM pg_catalog.pg_available_extensions
                 WHERE name IN ('postgis','vector','h3','h3_postgis') ORDER BY name
             """).fetchall()
-            expected = {"postgis": "3.5.7", "vector": "0.8.5", "h3": "4.5.0", "h3_postgis": "4.5.0"}
+            expected = {
+                "postgis": pg.POSTGIS,
+                "vector": pg.VECTOR,
+                "h3": pg.H3,
+                "h3_postgis": pg.H3,
+            }
             if {name: default for name, default, _ in extensions} != expected or any(
                 actual != expected[name]
                 for name, _, actual in extensions

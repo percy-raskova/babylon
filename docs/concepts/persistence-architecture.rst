@@ -159,7 +159,7 @@ Operational Consequences
 - ``sim:archive`` installs the additive semantic Archive schema or checks its
   marker and relations. It reports the Archive estate.
 - ``qa:michigan-rollover-smoke`` proves a 60-tick restart boundary.
-- The live adopter suite uses disposable pinned Postgres 17 and PostGIS 3.5.
+- The live adopter suite uses disposable pinned Postgres 17 and PostGIS 3.7.
 - The suite verifies rollback, lock refusal, ambiguous commit, installed
   mutations, and cleanup.
 

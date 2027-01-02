@@ -34,6 +34,8 @@ else:
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_DEFINES = ROOT / "content" / "scenarios" / "michigan" / "defines.toml"
 DEFAULT_MODS = ROOT / "content" / "mods"
+# Match the packaged database volume lineage, including builds with the same game version.
+PREVIEW_STORAGE = "v2"
 DEFAULT_RUNTIME_DSN = "host=127.0.0.1 port=5433 dbname=babylon_test user=test password=test"
 OBSERVER_CAPTURE_FILTER = "session=debug,babylon_client=debug"
 # The runtime's database statement timeout is 120 seconds. EOF/Stop gets time
@@ -76,7 +78,7 @@ def distribution_identity(root: Path) -> tuple[str, str]:
             raise ValueError("unsupported release manifest")
     except (OSError, ValueError, TypeError, KeyError) as error:
         raise ObserverLaunchError("cannot read this distribution's release identity") from error
-    return version, f"babylon-preview-{os.getuid()}-{version.replace('.', '-')}"
+    return version, f"babylon-preview-{PREVIEW_STORAGE}-{os.getuid()}-{version.replace('.', '-')}"
 
 
 def distribution_compose(root: Path) -> list[str]:
@@ -303,7 +305,7 @@ def distribution_environment(root: Path, environment: Mapping[str, str]) -> dict
         base = Path(environment.get(variable, str(Path.home() / default)))
         if not base.is_absolute():
             raise ObserverLaunchError(f"{variable} must be absolute")
-        common[variable] = str(base / "babylon-preview" / version)
+        common[variable] = str(base / "babylon-preview" / PREVIEW_STORAGE / version)
     try:
         compose = distribution_compose(root)
         load_database_image(root, common)

@@ -217,11 +217,11 @@ The check runs without models by default. To test the City PD model,
 add `--decision-model`. The model must give an answer for this check to pass.
 
 Saves live in the `saves` Docker volume belonging to the isolated Compose project
-`babylon-preview-<uid>-<version-with-hyphens>`. The database binds an automatically
+`babylon-preview-v2-<uid>-<version-with-hyphens>`. The database binds an automatically
 selected **loopback-only** port. Logs and the continuation pointer live under
-`babylon-preview/<version>/` in your usual XDG state/data directories. Different
-versions have independent saves; reinstall the old version to revisit its
-campaigns. There is no old-save migration.
+`babylon-preview/v2/<version>/` in your usual XDG state and data directories.
+The PostgreSQL 17.12 build starts with a fresh database even if an earlier
+preview used the same game version. Setup leaves earlier saves alone.
 
 Quitting allows the runtime to finish its transaction. Stop the database while
 retaining saves with `babylon --stop-database`; the next launch starts it again.
@@ -230,7 +230,7 @@ WAL durability stays enabled.
 ## Remove the game or its saves
 
 `sudo apt remove babylon` removes the game and its stopped database, and keeps
-every save. Install the same version again to continue them.
+every save. Reinstall the same build to continue them.
 
 To delete the saves for good, remove the game first, then list its volumes and
 remove the ones you no longer want:

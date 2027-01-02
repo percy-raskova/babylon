@@ -116,8 +116,9 @@ def test_the_package_changes_no_account_and_removing_it_keeps_saves(
         "#!/bin/sh\n"
         f'echo "$*" >> {commands}\n'
         'if [ "$1" = ps ]; then\n'
-        "    echo 'aaa babylon-preview-1000-0-4-0'\n"
-        "    echo 'bbb babylon-preview-1000-0-5-0'\n"
+        "    echo 'aaa babylon-preview-v2-1000-0-4-0'\n"
+        "    echo 'bbb babylon-preview-v2-1000-0-5-0'\n"
+        "    echo 'ddd babylon-preview-1000-0-4-0'\n"
         "    echo 'ccc someone-elses-project'\n"
         "fi\n"
     )

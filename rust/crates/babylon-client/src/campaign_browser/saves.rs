@@ -8,6 +8,7 @@ use std::time::{Duration, SystemTime};
 use babylon_interface::kit::card_table;
 use babylon_interface::theme::ColorToken;
 use babylon_persistence::michigan_content::MichiganContentPreset;
+use babylon_persistence::michigan_material::MichiganDeliveryPreset;
 use babylon_persistence::observer_reader::CampaignSummary;
 use bevy::input_focus::{FocusCause, InputFocus};
 use bevy::prelude::*;
@@ -38,6 +39,15 @@ pub(super) fn name(save: &CampaignSummary) -> String {
     } else {
         save.label.clone()
     }
+}
+
+/// The games that a player started. The launcher opens a small world behind the title when there is no game yet. It
+/// stays saved at its opening, and nobody ever chose it.
+pub(super) fn started_by_a_player(mut saves: Vec<CampaignSummary>) -> Vec<CampaignSummary> {
+    let behind_the_title =
+        MichiganContentPreset::new_campaign(MichiganDeliveryPreset::Standard).id();
+    saves.retain(|save| save.durable_tick > 0 || save.preset != behind_the_title);
+    saves
 }
 
 /// How far the game got.
@@ -205,6 +215,22 @@ mod tests {
             ..save("standard")
         };
         assert_eq!(row_words(&begun, None, now), "Shared freight · just begun");
+    }
+
+    /// A clean install listed a Michigan game "just begun" that its player had never started.
+    #[test]
+    fn the_world_behind_the_title_is_no_saved_game() {
+        let standard = MichiganContentPreset::new_campaign(MichiganDeliveryPreset::Standard).id();
+        let at = |preset: &str, durable_tick| CampaignSummary {
+            durable_tick,
+            ..save(preset)
+        };
+        let played = [at(standard, 1), at("national-world", 0)];
+        let all = [at(standard, 0)]
+            .into_iter()
+            .chain(played.clone())
+            .collect();
+        assert_eq!(started_by_a_player(all), played);
     }
 
     #[test]

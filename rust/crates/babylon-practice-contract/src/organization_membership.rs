@@ -110,14 +110,16 @@ impl OrganizationDues {
         whole.checked_add(tail).ok_or(MembershipError::Overflow)
     }
 
-    /// A year of the dues `standing` owes: [`TICKS_PER_YEAR`] periods of the dues its pay of the
-    /// period owes; zero for a household with no pay.
+    /// A year of what membership takes from `standing`: [`TICKS_PER_YEAR`] periods of the dues its pay of the
+    /// period owes and of the hours it gives, at its own pay (R261231); zero for a household with no pay.
     ///
     /// # Errors
     ///
     /// `NegativeMoney` for negative pay; `Overflow` when a year of dues passes `i128`.
     pub fn year_owed_by(self, standing: &HouseholdStanding) -> Result<i128, MembershipError> {
         self.owed_on(standing.pay_per_period_micros)?
+            .checked_add(standing.hours_given_micros)
+            .ok_or(MembershipError::Overflow)?
             .checked_mul(i128::from(TICKS_PER_YEAR))
             .ok_or(MembershipError::Overflow)
     }
@@ -159,6 +161,8 @@ pub enum BenefitKind {
     /// any call, at a workplace the organization has investigated and is organizing at (the
     /// Director's ruling of 2026-12-15, ADR363 R1).
     DemandedRise,
+    /// The care the organization's program gave it, or stands to give it, at a paid provider's price (ADR190).
+    CareGiven,
 }
 
 /// One receipt's amount of what the organization brought, or offers to bring, a household.
@@ -183,6 +187,8 @@ pub struct HouseholdStanding {
     /// The household's own pay of the period, net of the wage tax to come, in micros, as its
     /// receipts show it; never negative.
     pub pay_per_period_micros: i128,
+    /// What the hours it gives the organization a period come to at its own pay after tax, in micros; never negative.
+    pub hours_given_micros: i128,
     /// The receipt digest of work the organization's people have stopped that the household
     /// took, if it took any.
     pub struck_work_taken: Option<[u8; 32]>,
@@ -416,7 +422,7 @@ fn validate_standing(standing: &HouseholdStanding) -> Result<(), MembershipError
     if standing.household == [0; 32] {
         return Err(MembershipError::ZeroHousehold);
     }
-    if standing.pay_per_period_micros < 0 {
+    if standing.pay_per_period_micros < 0 || standing.hours_given_micros < 0 {
         return Err(MembershipError::NegativeMoney);
     }
     if standing.struck_work_taken == Some([0; 32]) {

@@ -2,12 +2,14 @@
 
 use super::standing::StopHold;
 use crate::BillReceipt;
+use crate::MoneyUseReceipt;
 use crate::PublicDebtReceipt;
 use babylon_kernel::currency::Currency;
+use std::collections::BTreeMap;
 
 use crate::{
-    AccountId, FinalDemandPrincipalId, GoodId, OrderId, SiteId, StaffingMemberId, StaffingPoolId,
-    UnitId,
+    AccountId, FinalDemandPrincipalId, GoodId, OrderId, ProcessId, SiteId, StaffingMemberId,
+    StaffingPoolId, UnitId,
 };
 
 /// What the rules of ADR314 did at one close, in the order they acted.
@@ -42,6 +44,67 @@ pub enum AdjustmentReceipt {
     /// What happened to one holder's claim on a public account at the opening: bonds sold, interest paid or
     /// overdue, principal repaid, interest charged (ADR362).
     PublicDebt(PublicDebtReceipt),
+    /// What a business did with the money one of its processes could take, and the yearly profit rates it weighed
+    /// (ADR463).
+    MoneyUse(MoneyUseReceipt),
+    /// The adults of one household account who were taken to jail, and those who came home (ADR493).
+    Jail(JailReceipt),
+    /// What a workplace's batches of the period were made without: an input whose lack stops half or none of the
+    /// work (`InputStop`).
+    WentWithout(WentWithoutReceipt),
+}
+
+/// The adults of one household account who were taken to jail at one close, and those who came home from jail or
+/// prison. They are the difference `from_jail` of the account's `HouseholdLifecycleReceipt` of the period.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct JailReceipt {
+    /// The period that closed.
+    pub period: u64,
+    /// The household account.
+    pub principal_id: FinalDemandPrincipalId,
+    pub taken: u64,
+    /// Those of the taken who were looking for work, and those in no work at all, who were held already and counted
+    /// where they were held (ADR493 J8). The others were at work.
+    pub looking: u64,
+    pub idle: u64,
+    pub home: u64,
+}
+
+/// The units of one good or service that a process's batches needed and didn't have. The batches were made all the
+/// same, so the period used `quantity_per_batch` times its batches less these units.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WentWithoutReceipt {
+    /// The period that closed.
+    pub period: u64,
+    /// The process that worked.
+    pub process_id: ProcessId,
+    /// Its workplace.
+    pub site_id: SiteId,
+    /// The good it lacked.
+    pub good_id: GoodId,
+    /// The good's unit.
+    pub unit_id: UnitId,
+    /// The units it lacked, more than zero.
+    pub units: u64,
+}
+
+/// Units by process, workplace and good.
+pub type GoneWithout = BTreeMap<(ProcessId, SiteId, GoodId, UnitId), u64>;
+
+/// The units each process's batches were made without in one period: whoever works out what a recipe used takes them
+/// off. `None` where two rows name one good of one process.
+#[must_use]
+pub fn gone_without(adjustments: &[AdjustmentReceipt]) -> Option<GoneWithout> {
+    let mut without = GoneWithout::new();
+    for row in adjustments {
+        if let AdjustmentReceipt::WentWithout(row) = row {
+            let key = (row.process_id, row.site_id, row.good_id, row.unit_id);
+            if without.insert(key, row.units).is_some() {
+                return None;
+            }
+        }
+    }
+    Some(without)
 }
 
 /// What one restocking row's decision used in place of its stored policy at one close. Written only where the

@@ -8,17 +8,18 @@ use babylon_material_circuit::{
     CorridorId, DistributionPolicy, EmploymentTerms, EquipmentAssetId, EquipmentBinding,
     EquipmentCarryingValue, EquipmentCohortId, EquipmentDefinition, EquipmentDefinitionId,
     EquipmentPosition, EquityCarryingValue, FinalDemandPrincipal, FinalDemandPrincipalId,
-    FinancialInstitutions, GoodId, HistoricalCostBook, HouseholdTimeAccounting, InstallationPolicy,
-    InstallationTarget, InstalledEquipmentCohort, InstitutionLocation, InventoryRow,
-    InvestmentPolicy, LaborCapacityRow, LaborCoefficient, LaborCompensation, LogisticsNodeId,
-    MarketClearingPolicy, MaterialCatalog, MaterialCatalogDefinition, MaterialCircuitState,
-    MechanizationIndustry, MechanizationRange, MemberLaborCapacityRow, MonetaryBook,
-    MonetaryCircuit, OwnershipClaim, PricePolicy, ProcessId, ProcessOutput, ProductionDemandPolicy,
+    FinancialInstitutions, GoodId, GrowthTerms, HistoricalCostBook, HouseholdTimeAccounting,
+    InstallationPolicy, InstallationTarget, InstalledEquipmentCohort, InstitutionLocation,
+    InventoryRow, InvestmentPolicy, LaborCapacityRow, LaborCoefficient, LaborCompensation,
+    LogisticsNodeId, MarketClearingPolicy, MaterialCatalog, MaterialCatalogDefinition,
+    MaterialCircuitState, MechanizationIndustry, MechanizationRange, MemberLaborCapacityRow,
+    MerchantHandling, MerchantHandlingCoefficient, MerchantRole, MonetaryBook, MonetaryCircuit,
+    OwnershipClaim, PricePolicy, ProcessId, ProcessOutput, ProductionDemandPolicy,
     ProductiveEquipment, PublicAccountId, PublicAllocation, PublicBudget, PublicSpendingRule,
-    PublicTransferTreatment, RecurringEconomy, RollingCapacitySupply, RollingProcessSupply,
-    RouteId, RouteStage, RouteStageCapacity, SellerOffer, SharedCapacitySupply, SiteId,
-    SiteLogisticsNode, StaffingMemberId, StockCarryingValue, SupplierRoute, SupplierTransport,
-    UnitId,
+    PublicTransferTreatment, RecurringEconomy, ReplenishmentPolicy, RollingCapacitySupply,
+    RollingProcessSupply, RouteId, RouteStage, RouteStageCapacity, SellerOffer,
+    SharedCapacitySupply, SiteId, SiteLogisticsNode, SiteTurns, StaffingMemberId,
+    StockCarryingValue, SupplierRoute, SupplierTransport, UnitId,
 };
 
 pub fn money(micros: i128) -> Currency {
@@ -33,6 +34,11 @@ pub fn buyer() -> SiteId {
 /// The site of maker `index`, in the order of `World::makers`.
 pub fn maker(index: usize) -> SiteId {
     SiteId::from_bytes([10 + u8::try_from(index).expect("few makers"); 32])
+}
+
+/// The site of shop `index`, in the order of `World::shops`.
+pub fn shop(index: usize) -> SiteId {
+    SiteId::from_bytes([50 + u8::try_from(index).expect("few shops"); 32])
 }
 
 pub fn process() -> ProcessId {
@@ -66,7 +72,7 @@ fn treasury() -> PublicAccountId {
     PublicAccountId::from_bytes([9; 32])
 }
 
-fn owner() -> AccountId {
+pub fn owner() -> AccountId {
     AccountId::Household(household())
 }
 
@@ -111,6 +117,8 @@ pub struct Rules {
     pub uncapped: bool,
     /// Mechanization on reinvestment (PER-388), with `mechanization_range` for the buyer's process.
     pub mechanize: bool,
+    /// Growth out of surplus (ADR463).
+    pub growth: Option<GrowthTerms>,
 }
 
 /// The buyer's process's mechanization range where `Rules::mechanize` is set: steps of a tenth of the hours, each
@@ -163,6 +171,8 @@ pub struct World {
     pub output_buffer: u64,
     /// The installed cohorts as (units, service left) where not empty, in place of the one of `installed`.
     pub cohorts: Vec<(u64, u64)>,
+    /// The price the buyer posts for a unit of its output, one a batch; `None` where it posts none.
+    pub output_price: Option<i128>,
     /// The machines the buyer holds uninstalled.
     pub machines_on_hand: u64,
     /// What the buyer's installation policy aims at, and the hours a machine takes to install.
@@ -171,6 +181,18 @@ pub struct World {
     /// The machines of the buyer's industry at the opening, where it mechanizes: it opens a step each time it has
     /// built a tenth of them, rounded up.
     pub opening_units: u64,
+    /// The turns the buyer's process builds a site for before it has more machines than it opened with; `None` where
+    /// its machines are no big things.
+    pub site_turns: Option<u16>,
+    /// The periods the buyer's member has hours in.
+    pub periods: u64,
+    /// The product the buyer has on hand to sell at the open.
+    pub output_on_hand: u64,
+    /// The shops that restock the buyer's product beside it, each with its cash and the units it wants. They sell a unit
+    /// on for 50, so they can pay up to that.
+    pub shops: Vec<(i128, u64)>,
+    /// The place the shops stand in.
+    pub place: &'static str,
 }
 
 impl World {
@@ -198,10 +220,16 @@ impl World {
             batch_hours: 1,
             output_buffer: 0,
             cohorts: Vec::new(),
+            output_price: None,
             machines_on_hand: 0,
             installation: InstallationTarget::FixedUnits(0),
             installation_hours: 3,
             opening_units: 10,
+            site_turns: None,
+            periods: 4,
+            output_on_hand: 0,
+            shops: Vec::new(),
+            place: "county:26163",
         }
     }
 
@@ -238,6 +266,14 @@ impl World {
                 cash_floor: money(self.equipment_floor),
                 others_only_while_shut: self.rules.others_only_while_shut,
             }],
+            site_turns: self
+                .site_turns
+                .map(|turns| SiteTurns {
+                    process_id: process(),
+                    turns,
+                })
+                .into_iter()
+                .collect(),
         }
     }
 
@@ -312,7 +348,9 @@ impl World {
             households_limit_each_unit: false,
             hands_go_where_they_pay: false,
             equipment_soonest_maker_first: self.rules.soonest,
+            growth_out_of_surplus: self.rules.growth,
             public_debt: None,
+            share_market: None,
             adjustments: Vec::new(),
             household_shares: Vec::new(),
             seller_reaches: Vec::new(),
@@ -359,6 +397,25 @@ impl World {
                 });
             }
         }
+        for index in 0..self.shops.len() {
+            nodes.push(SiteLogisticsNode {
+                site_id: shop(index),
+                node_id: Self::node(buyer()),
+            });
+            routes.push(SupplierRoute {
+                buyer_site_id: shop(index),
+                supplier_site_id: buyer(),
+                good_id: output(),
+                unit_id: unit(),
+                route_id: Self::route(100 + index),
+                transport_kind: SupplierTransport::Local,
+            });
+            shared.push(SharedCapacitySupply {
+                corridor_id: Self::corridor(100 + index),
+                grams_per_period: 100,
+            });
+        }
+        let (merchants, handling_coefficients) = self.shopkeepers();
         let definition = MaterialCatalogDefinition {
             market_clearing: Some(self.market_policy()),
             capacity_policy: CapacitySupply::Rolling(Box::new(RollingCapacitySupply {
@@ -374,6 +431,7 @@ impl World {
                 quantity_per_batch: 1,
             }],
             input_coefficients: vec![],
+            trades: vec![],
             labor_coefficients: vec![LaborCoefficient {
                 process_id: process(),
                 unit_id: hours(),
@@ -389,8 +447,8 @@ impl World {
                 .collect(),
             supplier_routes: routes,
             route_stages: stages,
-            merchants: vec![],
-            handling_coefficients: vec![],
+            merchants,
+            handling_coefficients,
             company_portfolios: None,
             company_payouts: vec![],
             maintenance_binding: None,
@@ -400,6 +458,30 @@ impl World {
             household_needs: vec![],
         };
         MaterialCatalog::try_new(definition).expect("the world's catalog is valid")
+    }
+
+    /// The shops' handling: a retailer each, an hour a unit of the buyer's product.
+    fn shopkeepers(&self) -> (Vec<MerchantHandling>, Vec<MerchantHandlingCoefficient>) {
+        (0..self.shops.len())
+            .map(|index| {
+                (
+                    MerchantHandling {
+                        site_id: shop(index),
+                        location: self.place.parse().expect("a place"),
+                        role: MerchantRole::Retail,
+                        capacity_id: Self::corridor(100 + index),
+                        labor_unit_id: hours(),
+                    },
+                    MerchantHandlingCoefficient {
+                        site_id: shop(index),
+                        good_id: output(),
+                        unit_id: unit(),
+                        hours_per_unit: 1,
+                        units: 1,
+                    },
+                )
+            })
+            .unzip()
     }
 
     fn book(&self) -> MonetaryBook {
@@ -417,6 +499,12 @@ impl World {
             id: AccountId::Site(maker(index)),
             cash: money(0),
         }));
+        for (index, &(cash, _)) in self.shops.iter().enumerate() {
+            accounts.push(CashAccount {
+                id: AccountId::Site(shop(index)),
+                cash: money(cash),
+            });
+        }
         if self.grant > 0 {
             accounts.push(CashAccount {
                 id: AccountId::Public(treasury()),
@@ -506,18 +594,59 @@ impl World {
             household_stocks: vec![],
             household_purchases: vec![],
             offers: self
-                .makers
+                .output_price
+                .map(|price| SellerOffer {
+                    site_id: buyer(),
+                    good_id: output(),
+                    unit_id: unit(),
+                    unit_price: money(price),
+                    pricing: PricePolicy::Responsive {
+                        minimum: money(1),
+                        maximum: money(price.max(1) * 10),
+                        step: money(1),
+                        target_stock: 1,
+                    },
+                })
+                .into_iter()
+                .chain(
+                    self.makers
+                        .iter()
+                        .enumerate()
+                        .map(|(index, row)| SellerOffer {
+                            site_id: maker(index),
+                            good_id: machine(),
+                            unit_id: unit(),
+                            unit_price: money(row.price),
+                            pricing: PricePolicy::Fixed,
+                        }),
+                )
+                .chain((0..self.shops.len()).map(|index| SellerOffer {
+                    site_id: shop(index),
+                    good_id: output(),
+                    unit_id: unit(),
+                    unit_price: money(50),
+                    pricing: PricePolicy::Responsive {
+                        minimum: money(1),
+                        maximum: money(500),
+                        step: money(1),
+                        target_stock: 1,
+                    },
+                }))
+                .collect(),
+            replenishment: self
+                .shops
                 .iter()
                 .enumerate()
-                .map(|(index, row)| SellerOffer {
-                    site_id: maker(index),
-                    good_id: machine(),
+                .map(|(index, &(_, wants))| ReplenishmentPolicy {
+                    buyer_site_id: shop(index),
+                    supplier_site_id: buyer(),
+                    good_id: output(),
                     unit_id: unit(),
-                    unit_price: money(row.price),
-                    pricing: PricePolicy::Fixed,
+                    target_stock: wants,
+                    maximum_purchase: wants,
+                    cash_floor: money(0),
                 })
                 .collect(),
-            replenishment: vec![],
             production: vec![ProductionDemandPolicy {
                 process_id: process(),
                 site_id: buyer(),
@@ -547,7 +676,7 @@ impl World {
             site_id: buyer(),
             good_id: output(),
             unit_id: unit(),
-            quantity: 0,
+            quantity: self.output_on_hand,
         }];
         if self.machines_on_hand > 0 {
             stocks.insert(
@@ -583,6 +712,20 @@ impl World {
                 quantity: row.stock,
             });
         }
+        for index in 0..self.shops.len() {
+            stocks.push(StockCarryingValue {
+                owner: AccountId::Site(shop(index)),
+                good_id: output(),
+                unit_id: unit(),
+                amount: money(0),
+            });
+            inventory.push(InventoryRow {
+                site_id: shop(index),
+                good_id: output(),
+                unit_id: unit(),
+                quantity: 0,
+            });
+        }
         (stocks, inventory)
     }
 
@@ -609,6 +752,11 @@ impl World {
                 period: 1,
                 available_grams: 100,
             })
+            .chain((0..self.shops.len()).map(|index| CorridorCapacity {
+                corridor_id: Self::corridor(100 + index),
+                period: 1,
+                available_grams: 100,
+            }))
             .collect()
     }
 
@@ -646,7 +794,7 @@ impl World {
             .collect();
         let costs = self.costs(&book, stocks, carried);
         let member = StaffingMemberId::from_bytes([1; 32]);
-        let labor: Vec<LaborCapacityRow> = (1..=4)
+        let labor: Vec<LaborCapacityRow> = (1..=self.periods)
             .map(|period| LaborCapacityRow {
                 site_id: buyer(),
                 unit_id: hours(),

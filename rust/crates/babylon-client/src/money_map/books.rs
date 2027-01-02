@@ -2,6 +2,7 @@
 use super::rail;
 use super::state::{Action, Measure, MoneyView, Observation, Scope};
 use crate::dossier;
+use crate::errand::Errand;
 use crate::observer_theme as theme;
 use crate::observer_ui::ObserverFontRole;
 use crate::production::{self, ProductionCommand, ProductionReadingSection};
@@ -9,7 +10,6 @@ use babylon_material_circuit::SiteId;
 use babylon_persistence::money_journal::{CountySiteAccounts, CountySitePage, JournalError};
 use babylon_persistence::observer_reader::ObserverEconomyReader;
 use bevy::prelude::*;
-use bevy::tasks::{self, IoTaskPool, Task};
 
 #[derive(Default)]
 pub(super) struct Books {
@@ -69,7 +69,7 @@ impl Books {
         }
         commands.write_message(ProductionCommand::Select {
             site_id,
-            context: scope.context.clone(),
+            context: scope.turn.context.clone(),
         });
         commands.write_message(ProductionCommand::Reading(
             ProductionReadingSection::Accounts,
@@ -78,61 +78,46 @@ impl Books {
     }
 }
 
-struct Pending {
-    scope: Scope,
-    offset: u64,
-    read: Task<Result<CountySiteAccounts, JournalError>>,
-}
-
 #[derive(Resource, Default)]
-pub(super) struct Worker(Option<Pending>);
+pub(super) struct Worker(Errand<(Scope, u64), Result<CountySiteAccounts, JournalError>>);
 
-fn read(scope: &Scope, offset: u64) -> Result<CountySiteAccounts, JournalError> {
+fn read((scope, offset): &(Scope, u64)) -> Result<CountySiteAccounts, JournalError> {
     let reader = ObserverEconomyReader::from_observer_env().map_err(JournalError::Observer)?;
     let county = scope
         .county
         .as_str()
         .try_into()
         .map_err(|_| JournalError::Projection)?;
-    let hash = scope
-        .tick_hash
-        .as_deref()
-        .ok_or(JournalError::SourceChanged)?;
+    let (foundation, hash) = scope.turn.closed().ok_or(JournalError::SourceChanged)?;
     reader.county_site_accounts_for_frame(
-        scope.context.campaign,
-        scope.context.tick,
+        scope.turn.context.campaign,
+        scope.turn.context.tick,
         county,
-        &scope.foundation,
+        foundation,
         hash,
-        offset,
+        *offset,
     )
 }
 
 pub(super) fn update(mut view: ResMut<MoneyView>, mut worker: ResMut<Worker>) {
-    if let Some(pending) = &mut worker.0 {
-        let Some(result) =
-            tasks::block_on(tasks::futures_lite::future::poll_once(&mut pending.read))
-        else {
-            return;
-        };
-        if view.scope.as_ref() == Some(&pending.scope) && view.books.offset == Some(pending.offset)
-        {
+    if let Some(((scope, offset), result)) = worker.0.back() {
+        if view.scope.as_ref() == Some(&scope) && view.books.offset == Some(offset) {
             view.books.result = Some(result);
         }
-        worker.0 = None;
+    }
+    if worker.0.is_out() {
+        return;
     }
     let (Some(scope), Some(offset)) = (&view.scope, view.books.offset) else {
         return;
     };
-    if view.books.result.is_some() || scope.measure != Measure::Money || scope.context.tick == 0 {
+    if view.books.result.is_some()
+        || scope.measure != Measure::Money
+        || scope.turn.context.tick == 0
+    {
         return;
     }
-    let requested = scope.clone();
-    worker.0 = Some(Pending {
-        scope: scope.clone(),
-        offset,
-        read: IoTaskPool::get().spawn(async move { read(&requested, offset) }),
-    });
+    worker.0.send(&(scope.clone(), offset), read);
 }
 
 pub(super) fn panel(
@@ -141,7 +126,7 @@ pub(super) fn panel(
     obs: &Observation,
     scope: &Scope,
 ) -> bool {
-    if scope.measure != Measure::Money || scope.context.tick == 0 {
+    if scope.measure != Measure::Money || scope.turn.context.tick == 0 {
         return false;
     }
     let from = view.books.offset;
@@ -163,7 +148,7 @@ pub(super) fn panel(
         "Back to payments".into(),
     );
     rail.spawn(rail::label(
-        format!("Operating sites · period {}", scope.context.tick),
+        format!("Operating sites · period {}", scope.turn.context.tick),
         18.0,
         theme::PAPER,
         ObserverFontRole::Display,

@@ -28,6 +28,10 @@ pub enum AdjustmentRule {
     /// Not a rule of ADR314: the lead's ruling of 29 November (R25), listed here because this list is the
     /// engine's switchboard, so that a catalog that does not name it keeps every byte.
     CompaniesPassOn,
+    /// A local service hires one hand in a hundred more than it was asked for, and steps its price down only where
+    /// more of its crew than that stood idle (D261231-a-service-steps-down-when-its-crew-had-time). Without it, it
+    /// hires for what it was asked, and spare machines are enough.
+    ServiceStepDownWithSpareCrew,
 }
 
 const NEEDS_NONE: &[AdjustmentRule] = &[];
@@ -39,7 +43,7 @@ const NEEDS_RESTART: &[AdjustmentRule] = &[
 ];
 
 impl AdjustmentRule {
-    /// The rule's tag in the catalog bytes: 1 to 7 in the order above.
+    /// The rule's tag in the catalog bytes: 1 to 8 in the order above.
     pub(crate) const fn tag(self) -> u8 {
         match self {
             Self::HiringWithinMeans => 1,
@@ -49,6 +53,7 @@ impl AdjustmentRule {
             Self::OwnerRestart { .. } => 5,
             Self::GoodsStepDown => 6,
             Self::CompaniesPassOn => 7,
+            Self::ServiceStepDownWithSpareCrew => 8,
         }
     }
 
@@ -66,7 +71,8 @@ impl AdjustmentRule {
             | Self::SeekingInPlace
             | Self::RestingPrice
             | Self::GoodsStepDown
-            | Self::CompaniesPassOn => NEEDS_NONE,
+            | Self::CompaniesPassOn
+            | Self::ServiceStepDownWithSpareCrew => NEEDS_NONE,
         }
     }
 }
@@ -162,6 +168,7 @@ pub(in crate::adjustment) mod fixture {
             site_logistics_nodes: vec![],
             process_outputs: vec![],
             input_coefficients: vec![],
+            trades: vec![],
             labor_coefficients: vec![],
             commodities: vec![storable(1), storable(2), service(3), service(4)],
             supplier_routes: vec![],
@@ -224,7 +231,9 @@ pub(in crate::adjustment) mod fixture {
                 households_limit_each_unit: false,
                 hands_go_where_they_pay: false,
                 equipment_soonest_maker_first: false,
+                growth_out_of_surplus: None,
                 public_debt: None,
+                share_market: None,
                 household_shares: Vec::new(),
                 seller_reaches: Vec::new(),
                 adjustments: vec![AdjustmentRule::RestingPrice],

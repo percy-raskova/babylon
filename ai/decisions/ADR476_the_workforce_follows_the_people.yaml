@@ -1,0 +1,107 @@
+ADR476_the_workforce_follows_the_people:
+  status: proposed
+  date: '2026-12-30'
+  title: People who come of working age look for work, and those who retire or die leave it
+  issue: PER-385
+  evidence_class: Derived
+  authority:
+    - >-
+      Director, 2026-11-15, chose births, ageing and deaths alongside household
+      reproduction (ADR298).
+    - >-
+      The Director has not ruled on this record. It waits for her word like any
+      other merge.
+  amends:
+    - >-
+      ADR298, only its last sentence, by which a household's workforce could
+      shrink and never grow. A change in eligibility still creates no paid
+      position.
+  context: |
+    The number of people at work or looking for work was fixed when a game
+    opened. In play it stayed at 559,354,279 in Africa south of the Sahara in
+    every period, while people were born, grew up, retired and died around it. A
+    household gave up a worker only to jail (ADR493), or once it had more of
+    them than living people aged 16 or over, which almost never happened. So
+    nobody who grew up could look for a job, and nobody who retired or died left
+    one.
+  decision: |
+    W1. THE COUNT FOLLOWS THE PEOPLE. A place, which is a county or a region
+    abroad, opens with a number of people at work or looking for work, and a
+    number aged 18 to 64. From then on, at each close, the first is the opening
+    number times the people aged 18 to 64 now, over those at the opening, to the
+    nearest person. The opening share is the game's own count of work and
+    people, so the rule adds no number.
+
+    W2. WHY THAT AGE GROUP. The game counts people under 16, aged 16 and 17,
+    aged 18 to 64, and 65 or over. A share of all aged 16 and over would hold
+    the workforce of an ageing region up while its people retire. Those at work
+    at 16, 17 or past 65 are inside the opening number and move with the people
+    aged 18 to 64.
+
+    W3. WHO LEAVES. Of those who turn 65 or die in a household group, the part
+    that its people at work or looking are of its adults leaves the workforce,
+    out of work and out of the search for it in proportion. Every death counts,
+    whatever its cause, because every death comes out of the household's people
+    first.
+
+    W4. WHO JOINS. As many join as bring the place back to its share. They are
+    shared over its household groups by the people who turned 18 in each, so
+    someone who grows up in a home without a wage looks for work as often as
+    anybody else in the place. They look for work, like anyone else there, and
+    the fair hiring of the place takes it from there (ADR494). Nobody starts
+    hired. Within a group they are shared among the workplaces its people belong
+    to, by the people each has there, so where people commute they commute
+    alike.
+
+    W5. JAIL STAYS AS IT IS. Whoever is taken or comes home moves one by one, as
+    ADR493 J2 has it. The share is taken over the people the place would have if
+    nobody were ever taken, so an arrest is never counted twice.
+
+    W6. NATION AND RECORD. In the count of who looks for work by nation and
+    record (ADR482), newcomers are of each nation as the household's people are.
+    They have no record, and they have looked at no close before their first. So
+    nobody is shut out of work on the day they come of age (ADR485 counts a year
+    of looking).
+
+    W7. WHERE. In a world whose people look for work in their place. An older
+    world keeps its count as it was, because its workplaces hold no more people
+    than they opened with.
+  limits: |
+    The share of adults who work or look for work stays at its opening value for
+    the whole game. It does not move with schooling, with pay or with the
+    pension age. Nobody moves between places, and nobody comes into the country,
+    so with the births and deaths of ADR475 its workforce shrinks a little.
+
+    Leaving immigration out is near today's count for the country as a whole.
+    The Census Bureau put net international migration at a loss of 28,344 people
+    in the year to July 2026, after gains of 1.3 million and 2.7 million in the
+    two years before (release CB26-206 of 2026-12-17). A year like those two
+    would need a rule of its own.
+  verification: |
+    Unit tests hold the count over 120 periods, the sharing, the jail apart and
+    the refusals. A small country plays twelve periods through the real tick,
+    where the count equals the people's in every one, and the national game's
+    first period holds it in every county and region. The national scenario is played twice from
+    the same start for 75 periods, with and without this record and ADR475.
+  alternatives_rejected:
+    - >-
+      Each household group's own share. Children live more often in homes
+      without an earner, where few adults work or look for work. Played for 41
+      periods, most of them never looked for work as they grew up, and the
+      country lost workers at twice the pace of its adults.
+    - >-
+      One share of everyone aged 16 and over: it hides retirement.
+    - >-
+      Published participation rates by age and region: they would open the game
+      on other counts than its own jobs were built from, and belong to a change
+      of the opening.
+    - >-
+      A share of the people at home now, jail included: whoever is taken would
+      leave the workforce twice, once by name and once by the share.
+  related:
+    - ADR267_resident_workplace_staffing
+    - ADR298_national_household_lifecycle
+    - ADR482_hiring_counts_nation_and_a_prison_record
+    - ADR485_the_lumpen_by_nation
+    - ADR493_jail_costs_the_household
+    - ADR494_people_looking_for_work_are_one_list

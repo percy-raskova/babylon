@@ -6,6 +6,8 @@
 //! reference. Tick-level world hashing therefore consumes this sibling
 //! contract without changing the established graph-state byte layout.
 
+use crate::substrate::{HyperedgeId, NodeId};
+
 /// The cursor state of each monotonic graph identity allocator.
 ///
 /// `u64::MAX` is the reserved exhausted-cursor sentinel for either lane. It
@@ -20,6 +22,30 @@ pub struct AllocatorCursors {
     /// The next [`crate::substrate::HyperedgeId`] value, or `u64::MAX` when
     /// the hyperedge allocator is exhausted.
     pub next_hyperedge: u64,
+}
+
+impl AllocatorCursors {
+    /// The cursors of allocators that gave exactly the live elements and no later one: one past the highest live
+    /// identity in each lane. An opening's cursors are these, and so are those of a world that lost nothing it
+    /// minted last.
+    #[must_use]
+    pub fn after(
+        nodes: &[(NodeId, String)],
+        hyperedges: &[(HyperedgeId, String, Vec<NodeId>)],
+    ) -> Self {
+        Self {
+            next_node: nodes
+                .iter()
+                .map(|(node, _)| node.0.saturating_add(1))
+                .max()
+                .unwrap_or(0),
+            next_hyperedge: hyperedges
+                .iter()
+                .map(|(hyperedge, _, _)| hyperedge.0.saturating_add(1))
+                .max()
+                .unwrap_or(0),
+        }
+    }
 }
 
 /// Read-only access to identity allocator state for transaction and hash

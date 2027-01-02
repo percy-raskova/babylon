@@ -1,9 +1,9 @@
 //! Private nested observations for a successful material Advance publication.
 //!
 //! Durations never enter canonical bytes, state, errors, or the runtime protocol.
-//! Preparation children nest inside `preparation_us`; schema children nest inside
-//! `schema_verify_us`. Publication children nest inside `write_publish_us`. Optional
-//! commit durations distinguish tail reconciliation from an attempted COMMIT.
+//! Preparation children nest inside `preparation_us`, and so do the schema's and
+//! `typed_families`, because the graph's rows are stored beside the preparation. The other
+//! publication children nest inside `write_publish_us`. Optional commit durations distinguish tail reconciliation from an attempted COMMIT.
 //! Graph/event/choice, material state, second checkpoint and Archive receipt nest
 //! inside `report_families`; `second_checkpoint_source` and `second_checkpoint_rows`
 //! nest inside `second_checkpoint`. The publication `full_checkpoint` duration nests

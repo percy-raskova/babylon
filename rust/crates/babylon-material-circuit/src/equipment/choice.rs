@@ -4,6 +4,7 @@ use super::InstallationPolicy;
 use super::InstallationTarget;
 use super::ProductiveEquipment;
 use super::Result;
+use super::Room;
 use crate::inventory::InventoryLedger;
 use crate::ProcessId;
 use crate::{
@@ -46,6 +47,19 @@ pub(super) fn planned_batches(state: &MaterialCircuitState, process: ProcessId) 
         .map(|i| rows[i].planned_batches)
 }
 
+/// The room of the process an installation policy is of, where it builds sites.
+pub(super) fn room(
+    content: &ProductiveEquipment,
+    position: &EquipmentPosition,
+    p: &InstallationPolicy,
+) -> Result<Option<Room>> {
+    let opening = match p.target {
+        InstallationTarget::FixedUnits(units) => units,
+        InstallationTarget::ProductionPlan { replacement_units } => replacement_units,
+    };
+    Room::of(content, position, p.process_id, opening)
+}
+
 pub(super) fn decision(
     catalog: &MaterialCatalog,
     state: &MaterialCircuitState,
@@ -82,6 +96,8 @@ pub(super) fn decision(
         n.checked_add(r.units)
             .ok_or(MaterialCircuitError::Arithmetic)
     })?;
+    // While a site is built, what wears out in the room of today is replaced beside it.
+    let target = super::site::held_for(room(content, position, p)?, target)?;
     let position = installed
         .checked_add(pending)
         .ok_or(MaterialCircuitError::Arithmetic)?;

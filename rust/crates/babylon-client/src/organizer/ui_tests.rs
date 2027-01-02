@@ -3,6 +3,7 @@
 use super::super::aid_cards;
 use super::super::draft::OrganizerDraft;
 use super::super::editor::NoteEditor;
+use crate::market::Current;
 use crate::navigation::support;
 use crate::observer_ui::ObserverUiState;
 use crate::visit_history::{NavigationAction, NavigationButton};
@@ -24,15 +25,18 @@ use super::{
     Workspace,
 };
 use crate::atlas::CountyAtlas;
-use crate::map::SelectedCounty;
+use crate::class_graph::read;
 use crate::observer::ObservationContext;
 use crate::observer::SessionPhase;
 use crate::observer_focus::ObserverFocusKind;
 use crate::observer_focus::ObserverKeyboardClaim;
 use crate::observer_ui::ObserverCommand;
 use crate::observer_ui::ObserverFrame;
+use crate::selection;
+use crate::selection::Selection;
 use crate::ui::{Block, Interaction, Stand};
 use crate::visit_history::position::ReadingRegion;
+use crate::wiki::card::CardRequest;
 use babylon_interface::kit::card_motion::{CardMotion, Pose};
 use babylon_interface::theme::Rise;
 use babylon_persistence::identity::CampaignId;
@@ -65,6 +69,12 @@ fn observe_commands(
 }
 
 pub(in crate::organizer) fn admitted_scene_fixture() -> (App, Option<OrganizerDraft>) {
+    admitted_scene_with(|_, _| {})
+}
+
+fn admitted_scene_with(
+    prepare: impl FnOnce(&mut ObserverSession, &mut OrganizerSnapshot),
+) -> (App, Option<OrganizerDraft>) {
     use babylon_persistence::runtime_session::{
         OrganizerBodySource, OrganizerObservation, OrganizerReport,
     };
@@ -94,6 +104,7 @@ pub(in crate::organizer) fn admitted_scene_fixture() -> (App, Option<OrganizerDr
             },
         });
     }
+    prepare(&mut session, &mut snapshot);
     client.queue(&mut session, RequestKind::Status, None);
     let RuntimeSessionRequest::OrganizerStatus { request_id, .. } =
         client.outbox.take().expect("status request")
@@ -111,6 +122,271 @@ pub(in crate::organizer) fn admitted_scene_fixture() -> (App, Option<OrganizerDr
     app.update();
     app.update();
     (app, draft)
+}
+
+fn with_closing_act(
+    session: &mut ObserverSession,
+    snapshot: &mut OrganizerSnapshot,
+    choice: OrganizerChoice,
+    outcome: babylon_practice_contract::OrganizerOutcome,
+) {
+    use crate::navigation::Perspective;
+    use babylon_practice_contract::{OrganizerPartnerResponse, OrganizerReceipt};
+
+    session.set_perspective(Perspective::PlayerKnowledge);
+    session.foundation_digest = Some("03".repeat(32));
+    assert!(session.installed(&session.context()));
+    let view = &mut snapshot.view;
+    let commitment = [6; 32];
+    let receipt = OrganizerReceipt {
+        receipt_id: babylon_practice_contract::organizer_receipt_id(
+            *session.campaign.canonical_bytes(),
+            view.actor_id,
+            view.period,
+            commitment,
+        )
+        .expect("receipt identity"),
+        commitment_id: Some(commitment),
+        actor_id: view.actor_id,
+        period: view.period,
+        choice,
+        outcome,
+        hours_spent: 0,
+        standing_work: false,
+        partner_actor_id: None,
+        partner_response: OrganizerPartnerResponse::NotRequested,
+        observation_ids: Vec::new(),
+        contact_product_id: None,
+        time_use: Vec::new(),
+    };
+    babylon_practice_contract::validate_organizer_receipt(&receipt).expect("resolved act");
+    view.receipts.push(receipt);
+    view.total_receipt_count = 1;
+}
+
+#[test]
+fn a_committed_dispatch_reaches_the_board_receipts_and_only_the_matching_archive_grant() {
+    use babylon_practice_contract::OrganizerOutcome;
+
+    check_dispatch(
+        OrganizerChoice::WithdrawStrike,
+        OrganizerOutcome::StrikeWithdrawn,
+        "Stoppage call withdrawn\nOrganizers withdrew the stoppage call.",
+        "Stoppage receipt and history",
+        "PERIOD 3 · Withdraw the call",
+    );
+    check_dispatch(
+        OrganizerChoice::EndRentStrike { landlord: 17 },
+        OrganizerOutcome::RentStrikeEnded,
+        "Rent strike ended\nOrganizers ended a rent strike.",
+        "Rent strike receipt and history",
+        "PERIOD 3 · End the rent strike",
+    );
+}
+
+fn dispatch_scene(
+    choice: OrganizerChoice,
+    outcome: babylon_practice_contract::OrganizerOutcome,
+) -> (App, CardRequest, String, String) {
+    use crate::dispatch::{self, Dispatch};
+    use crate::wiki::nav::WikiPageTarget;
+    use babylon_persistence::observer_reader::ObserverVisibility;
+    use babylon_persistence::ArchiveSubjectKind;
+
+    let (mut app, _) =
+        admitted_scene_with(|session, view| with_closing_act(session, view, choice, outcome));
+    let session = app.world().resource::<ObserverSession>();
+    let client = app.world().resource::<OrganizerClient>();
+    let view = client.story_view(session).expect("committed known status");
+    let id = crate::dossier::hex_bytes(view.receipts[0].receipt_id);
+    let grant = format!("practice-{id}");
+    let target = WikiPageTarget::new(
+        ArchiveSubjectKind::Organization,
+        view.actor_id.to_string(),
+        None,
+    )
+    .expect("our organization");
+    let snapshot = ObserverEconomySnapshot {
+        campaign_id: session.campaign.as_uuid().to_string(),
+        resolve_tick: session.viewed_tick,
+        foundation_digest: "03".repeat(32),
+        nominal_world_hash: None,
+        tick_content_hash: session.content_hash.clone(),
+        envelope_digest: None,
+        visibility: ObserverVisibility::KnownPreview,
+        counties: Vec::new(),
+        production: None,
+    };
+    let page = crate::wiki::page::page_request(&target, session.campaign, session, &snapshot)
+        .expect("committed page");
+    app.insert_resource(ObserverFrame(Some(snapshot), None))
+        .init_resource::<Dispatch>()
+        .add_systems(
+            Update,
+            dispatch::refresh
+                .after(ObserverSet::Install)
+                .before(ObserverSet::Paint),
+        );
+    app.update();
+    (app, page, grant, id)
+}
+
+#[cfg(feature = "local-narration")]
+#[test]
+#[ignore = "requires the verified local LFM3, Vulkan and a dedicated BABYLON_NARRATOR_DATA_HOME"]
+fn published_copy_reaches_the_board_and_reopens_from_the_saved_edition() {
+    use crate::dispatch::Dispatch;
+    use crate::test_support::EnvVarGuard;
+    use babylon_practice_contract::OrganizerOutcome;
+    use std::time::{Duration, Instant};
+
+    assert!(crate::dispatch::enabled());
+    assert!(std::env::var_os("BABYLON_NARRATOR_DATA_HOME").is_some());
+    let data = EnvVarGuard::lock("XDG_DATA_HOME");
+    let root = std::env::temp_dir().join(format!("babylon-edition-{}", Uuid::new_v4()));
+    data.set(root.to_str().expect("scratch path"));
+    let mut edition = None;
+    for attempt in 0..2 {
+        let (mut app, page, grant, id) = dispatch_scene(
+            OrganizerChoice::WithdrawStrike,
+            OrganizerOutcome::StrikeWithdrawn,
+        );
+        let deadline = Instant::now() + Duration::from_secs(180);
+        let text = loop {
+            app.update();
+            let text = app
+                .world()
+                .resource::<Dispatch>()
+                .for_article(&page, &grant)
+                .expect("matching article");
+            if text.ends_with('?') && panel_has_visible_text(&mut app, false, &text) {
+                break text;
+            }
+            assert!(Instant::now() < deadline, "no visible GPU dispatch");
+            std::thread::sleep(Duration::from_millis(25));
+        };
+        assert_eq!(text.lines().count(), 3);
+        assert_archived_edition(&app, &page, &id, &text);
+        press_named(&mut app, "Stoppage receipt and history");
+        app.update();
+        let body = painted_text(&mut app, true);
+        assert!(body.starts_with(&format!("{text}\nPeriod 3 · Organizer receipt {id}\n")));
+        assert!(body.contains("PERIOD 3 · Withdraw the call"));
+        let dir = root.join("babylon/dispatches");
+        let entries: Vec<_> = std::fs::read_dir(&dir)
+            .expect("published before display")
+            .collect();
+        assert_eq!(entries.len(), 1);
+        let file = entries[0].as_ref().expect("one file").path();
+        let written = std::fs::metadata(file)
+            .expect("retained")
+            .modified()
+            .expect("time");
+        if let Some(previous) = &edition {
+            assert_eq!(
+                previous,
+                &(text.clone(), written),
+                "the cache hit must not rewrite the edition"
+            );
+        }
+        println!("Edition {attempt} · {grant} · {text}");
+        edition = Some((text, written));
+    }
+}
+
+#[cfg(feature = "local-narration")]
+fn assert_archived_edition(app: &App, page: &CardRequest, id: &str, original: &str) {
+    use crate::dispatch::{Reprint, Source};
+    use crate::turn_on_screen::TurnOnScreen;
+    use babylon_persistence::{ArchiveCitation, OrganizerStoppage, OrganizerStoppageEvidence};
+    use std::time::{Duration, Instant};
+
+    let session = app.world().resource::<ObserverSession>();
+    let frame = app.world().resource::<ObserverFrame>();
+    let client = app.world().resource::<OrganizerClient>();
+    let view = client.story_view(session).expect("authorized status");
+    let actor = view.actor_id;
+    let mut turn = TurnOnScreen::of(session, frame).expect("verified close");
+    turn.context.generation += 1;
+    let event = OrganizerStoppageEvidence {
+        action: OrganizerStoppage::Withdrawn,
+        observed_period: 3,
+        acquired_period: 3,
+        published_period: 3,
+        grant_key: format!("practice-{id}"),
+        citation: ArchiveCitation::try_new(
+            "committed-organizer-report-v1".into(),
+            format!("source-actor/{actor}/observed-period/3/acquired-period/3/receipt/{id}"),
+        )
+        .expect("receipt citation"),
+    };
+    let source = Source::from_archive(turn, page, actor, view.authority_id, &event)
+        .expect("the original authorized receipt");
+    let mut reader = Reprint::default();
+    assert!(reader.select(Some(source.clone())).is_none());
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !reader.collect() {
+        assert!(Instant::now() < deadline, "no archived edition");
+        std::thread::yield_now();
+    }
+    let report = reader.select(Some(source));
+    let article = crate::wiki::page::stoppage_history(page, &[event], report)
+        .expect("article")
+        .into_iter()
+        .flatten()
+        .map(|segment| segment.text)
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(article.contains(original));
+    assert!(article.contains("Period 3 · Organizers withdrew the stoppage call."));
+    assert!(article.contains(id));
+    println!("{article}");
+}
+
+fn check_dispatch(
+    choice: OrganizerChoice,
+    outcome: babylon_practice_contract::OrganizerOutcome,
+    story: &str,
+    button: &str,
+    row: &str,
+) {
+    use crate::dispatch::Dispatch;
+    use crate::test_support::EnvVarGuard;
+
+    let models = EnvVarGuard::lock("BABYLON_NO_MODELS");
+    models.set("1");
+    let (mut app, mut page, grant, id) = dispatch_scene(choice, outcome);
+    assert!(panel_has_visible_text(&mut app, false, "Period 3 dispatch"));
+    assert!(panel_has_visible_text(&mut app, false, story));
+    let report = app.world().resource::<Dispatch>();
+    assert_eq!(report.for_article(&page, &grant).as_deref(), Some(story));
+    let other = format!("practice-{}", "aa".repeat(32));
+    assert!(report.for_article(&page, &other).is_none());
+    page.tick_hash = Some([8; 32]);
+    assert!(report.for_article(&page, &grant).is_none());
+
+    press_named(&mut app, button);
+    app.update();
+    assert_eq!(
+        support::inspector_in(app.world()),
+        OrganizerInspector::Receipts
+    );
+    let body = painted_text(&mut app, true);
+    assert!(body.starts_with(&format!("{story}\nPeriod 3 · Organizer receipt {id}\n")));
+    assert!(body.contains(row));
+
+    // A frame change alone must repaint the inspector and keep the ordinary receipt.
+    let old = app.world_mut().resource_mut::<ObserverFrame>().0.take();
+    app.update();
+    let body = painted_text(&mut app, true);
+    assert!(!body.contains(story));
+    assert!(body.contains(row));
+
+    // Returning to the same close requires the new observation's status.
+    inspect_period(&mut app, 3);
+    app.world_mut().resource_mut::<ObserverFrame>().0 = old;
+    app.update();
+    assert!(!painted_text(&mut app, true).contains(story));
 }
 
 #[test]
@@ -479,8 +755,8 @@ fn scene_selection_and_privacy() {
         Some(subject)
     );
     assert_eq!(
-        app.world().resource::<SelectedCounty>().0,
-        app.world().resource::<CountyAtlas>().index_of_fips("26163")
+        app.world().resource::<Selection>().county(),
+        Some(read::wayne())
     );
     app.world_mut().write_message(OrganizerAction::SetSceneMode(
         OrganizerSceneMode::Relationships,
@@ -1917,6 +2193,8 @@ fn every_board_of_the_dispatch_panel_scrolls_into_reach() {
         OrganizerInspector::Hearing,
         OrganizerInspector::Meeting,
         OrganizerInspector::StrikeFund,
+        OrganizerInspector::StrikeOver,
+        OrganizerInspector::CountyVote,
         OrganizerInspector::StrikeSites,
         OrganizerInspector::OrganizeSites,
         OrganizerInspector::Contact,
@@ -1927,6 +2205,8 @@ fn every_board_of_the_dispatch_panel_scrolls_into_reach() {
         OrganizerInspector::Abroad,
         OrganizerInspector::Prisons,
         OrganizerInspector::Land,
+        OrganizerInspector::Contradictions,
+        OrganizerInspector::Nations,
         OrganizerInspector::CountyLedger,
         OrganizerInspector::CountyRoster,
         OrganizerInspector::CountySession,
@@ -2075,6 +2355,45 @@ fn native_workspace_opening_dispatch_uses_its_content_height() {
         overlay.is_some(),
         "compact dispatch keeps its actual overlay input boundary"
     );
+}
+
+/// The way to the share market stands on the shelf of the wider world from the first period that has share prices. The
+/// opening panel has none, so it stays as low as its copy; a later one scrolls to it and ends inside the window.
+#[test]
+fn the_way_to_the_share_market_opens_with_the_first_share_price() {
+    let viewport = UVec2::new(1366, 768);
+    let mut app = measured_board(viewport, 1.0, false, false);
+    let shown = |app: &mut App| {
+        let world = app.world_mut();
+        world
+            .query::<(Entity, &Text, &ComputedNode)>()
+            .iter(world)
+            .filter(|(_, text, node)| text.0 == crate::market::OPEN_LABEL && node.size().x > 0.0)
+            .map(|(entity, _, _)| entity)
+            .collect::<Vec<_>>()
+    };
+    assert!(shown(&mut app).is_empty(), "no price yet");
+    app.insert_resource(Current::already_read(crate::market::support::market()));
+    app.update();
+    app.update();
+    let [words] = shown(&mut app)[..] else {
+        panic!("one way in shows on the home");
+    };
+    let world = app.world_mut();
+    let mut ancestors = world.query::<&ChildOf>();
+    let over: Vec<Entity> = ancestors.query(world).iter_ancestors(words).collect();
+    let reading = over
+        .iter()
+        .copied()
+        .find(|entity| {
+            world.get::<ReadingRegion>(*entity) == Some(&ReadingRegion::OrganizerDispatch)
+        })
+        .expect("the button scrolls with the boards");
+    let panel = world.get::<ChildOf>(reading).expect("the panel").parent();
+    #[expect(clippy::cast_precision_loss, reason = "a window's height is small")]
+    let foot = viewport.y as f32;
+    assert!(workspace_rect(&app, panel).max.y <= foot);
+    assert!(workspace_rect(&app, reading).height() >= 60.0);
 }
 
 enum ReceiptOrder {
@@ -2730,6 +3049,9 @@ fn record_archive_request(
 
 fn navigation_draft() -> OrganizerDraft {
     OrganizerDraft {
+        meeting_full_time: BTreeSet::new(),
+        meeting_back_to_work: BTreeSet::new(),
+        meeting_members_give: None,
         aid_allocation: OrganizerAllocation::None,
         collection_allocation: OrganizerAllocation::None,
         workplace_id: 91,
@@ -2740,11 +3062,13 @@ fn navigation_draft() -> OrganizerDraft {
         selected_reference: None,
         meeting_struggle: BTreeSet::new(),
         meeting_support: BTreeSet::new(),
+        meeting_train: None,
     }
 }
 
 fn navigation_view() -> OrganizerView {
     OrganizerView {
+        cadre_jobs: vec![],
         doctrine: None,
         meeting: None,
         agitation: None,
@@ -2785,15 +3109,25 @@ fn navigation_view() -> OrganizerView {
         strike: None,
         aid_options: Vec::new(),
         other_strike_workplaces: Vec::new(),
+        strike_spread: Vec::new(),
+        strike_help: None,
+        members_hours: None,
         strike_forecast: Vec::new(),
         county_workplaces: Vec::new(),
         county_landlords: Vec::new(),
+        faction: None,
+        county_lender: None,
+        county_doors: None,
         landlords: Vec::new(),
+        street: None,
+        lender: None,
+        without_homes: None,
         investigated_workplaces: Vec::new(),
         organizing_demands: Vec::new(),
         county_forecast: Vec::new(),
         won_contracts: Vec::new(),
         common_land: None,
+        care: None,
         pay_cuts: None,
         prison_work: None,
     }
@@ -2834,7 +3168,9 @@ pub(super) fn organizer_navigation() -> (App, Entity, OrganizerDraft) {
         )))
         .expect("the authored literal parses as the declared type"),
     )
-    .insert_resource(SelectedCounty(Some(0)))
+    .insert_resource(Selection::of_county(Some(selection::support::county(
+        "01001",
+    ))))
     .init_resource::<InputFocus>()
     .init_resource::<ButtonInput<KeyCode>>()
     .init_resource::<ObserverKeyboardClaim>()
@@ -3587,8 +3923,8 @@ fn organizer_archive_shortcut_opens_workplace_and_returns_to_unchanged_draft() {
         "the shortcut must request the lawful workplace dossier"
     );
     assert_eq!(
-        app.world().resource::<SelectedCounty>().0,
-        app.world().resource::<CountyAtlas>().index_of_fips("26163")
+        app.world().resource::<Selection>().county(),
+        Some(read::wayne())
     );
     assert!(
         app.world()
@@ -3613,12 +3949,9 @@ fn pending_advance_paints_request_and_keeps_committed_navigation_and_notes_live(
     let (requests, replies) = crate::observer_io::tests::install_pending_command_fixture(&mut app);
     let (status, reading, measures) =
         crate::observer_ui::tests::install_pending_paint_fixture(&mut app);
-    let county = app
-        .world()
-        .resource::<CountyAtlas>()
-        .index_of_fips("26163")
-        .expect("the fixture call `index_of_fips` succeeds for the authored inputs");
-    app.world_mut().resource_mut::<SelectedCounty>().0 = Some(county);
+    app.world_mut()
+        .resource_mut::<Selection>()
+        .stand_in(Some(read::wayne()));
     app.world_mut()
         .resource_mut::<ObserverSession>()
         .foundation_digest = Some("foundation".into());
@@ -3768,6 +4101,7 @@ fn assert_pending_frame(
 
 fn exercise_pending_committed_panels(app: &mut App, reading: Entity, measures: Entity) {
     use crate::observer_ui::{NetworkSector, RoadLayer};
+    use crate::trade_family::TradeFamily;
     for inspector in [
         OrganizerInspector::Relationships,
         OrganizerInspector::Receipts,
@@ -3811,7 +4145,7 @@ fn exercise_pending_committed_panels(app: &mut App, reading: Entity, measures: E
         ObserverCommand::EconomicDetails,
         ObserverCommand::Relationships,
         ObserverCommand::RoadLayer(RoadLayer::EconomyNetwork),
-        ObserverCommand::NetworkSector(NetworkSector::Manufacturing),
+        ObserverCommand::NetworkSector(NetworkSector::Family(TradeFamily::Factories)),
     ] {
         app.world_mut().write_message(command);
         app.update();
@@ -3899,10 +4233,12 @@ fn typing_key(app: &mut App, window: Entity, key_code: KeyCode, text: &str) {
 }
 
 #[test]
-fn focused_organizer_circuit_shortcut_opens_earned_evidence_and_restores_draft_focus() {
-    let (mut app, window, focus, draft) = focused_organizer(false);
+fn the_reports_open_over_a_card_in_focus_and_give_it_back_its_focus() {
+    let (mut app, _, focus, draft) = focused_organizer(false);
     app.world_mut().resource_mut::<ObserverSession>().playing = true;
-    typing_key(&mut app, window, KeyCode::KeyP, "p");
+    app.world_mut()
+        .write_message(OrganizerAction::Inspect(OrganizerInspector::Evidence));
+    app.update();
     assert!(!app.world().resource::<ObserverSession>().playing);
     let client = app.world().resource::<OrganizerClient>();
     assert_eq!(

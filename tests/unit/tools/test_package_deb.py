@@ -79,14 +79,17 @@ def test_the_same_download_builds_the_same_package(tmp_path: Path, download: Pat
 def test_the_package_asks_apt_for_docker_and_the_desktop_libraries(
     tmp_path: Path, download: Path
 ) -> None:
-    depends = field(package.build(download, tmp_path / "out"), "Depends").split(", ")
+    deb = package.build(download, tmp_path / "out")
+    depends = field(deb, "Depends").split(", ")
     assert depends[0] == "libc6 (>= 2.39)"
     # The first name of each is Debian 13's: apt takes it where it exists.
+    assert "python3-tk" in depends
+    assert field(deb, "Recommends") == "pulseaudio-utils"
     names = {dependency.split(" ")[0] for dependency in depends}
     assert {"docker.io", "docker-cli", "docker-compose", "python3", "libpq5"} <= names
     # Debian 13's docker.io 26 has no `docker` command, so it must not stand in for docker-cli.
     assert "docker-cli | docker-ce-cli | docker.io (>= 27)" in depends
-    # A bare Debian has no certificates, and the first launch fetches the model over https.
+    # A bare Debian has no certificates. Optional downloads use HTTPS.
     assert {"ca-certificates", "libstdc++6", "libgcc-s1", "libgomp1", "libvulkan1"} <= names
     assert {"libasound2t64", "libvulkan1", "mesa-vulkan-drivers"} <= names
 
@@ -113,8 +116,9 @@ def test_the_package_changes_no_account_and_removing_it_keeps_saves(
         "#!/bin/sh\n"
         f'echo "$*" >> {commands}\n'
         'if [ "$1" = ps ]; then\n'
-        "    echo 'aaa babylon-preview-1000-0-4-0'\n"
-        "    echo 'bbb babylon-preview-1000-0-5-0'\n"
+        "    echo 'aaa babylon-preview-v2-1000-0-4-0'\n"
+        "    echo 'bbb babylon-preview-v2-1000-0-5-0'\n"
+        "    echo 'ddd babylon-preview-1000-0-4-0'\n"
         "    echo 'ccc someone-elses-project'\n"
         "fi\n"
     )
@@ -139,7 +143,7 @@ def test_the_c_library_requirement_is_read_from_the_programs(
         newest = "GLIBC_2.39" if command[-1].endswith("client") else "GLIBC_2.4"
         return subprocess.CompletedProcess(command, 0, f"Name: GLIBC_2.34\n  Name: {newest}\n", "")
 
-    monkeypatch.setattr(package.subprocess, "run", listing)
+    monkeypatch.setattr(subprocess, "run", listing)
     assert (
         package.required_libc([tmp_path / "babylon-client", tmp_path / "babylon-runtime"])
         == "libc6 (>= 2.39)"

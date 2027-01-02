@@ -6,13 +6,15 @@
 #[path = "company_portfolio_bridge.rs"]
 pub(crate) mod portfolios;
 use crate::causal_events::ClosedPay;
-use crate::class_orientation::{self, ClassOrientationError, Movement, OrientationReceipts};
+use crate::class_orientation::{
+    self, ClassOrientationError, HomeStanding, Movement, NationSides, OfferMade,
+    OrientationReceipts,
+};
 use crate::class_reading::{self, ClassReadingError, ClassReceipts};
-use crate::class_wage_hours::{self, HouseholdWageHours};
 use crate::farmland::{self, Farmland, FarmlandError, Harvest};
 use crate::food_stamps::{self, FoodStampsError};
 use crate::homes::{Homes, HomesError};
-use crate::labour_access::{self, Closed, Home, LabourAccessError, RegionLife};
+use crate::labour_access::{self, Closed, Home, LabourAccess, LabourAccessError, RegionLife};
 use crate::material_staffing::{
     MaterialStaffingError, StaffingComposition, StaffingEffectContext, StaffingEffects,
 };
@@ -21,20 +23,31 @@ use crate::material_world::{
     ClassHoursRegister, CountyReviewRegister, EngagementOffer, MaterialWorldError,
     MaterialWorldRegister, PayFightAsks, PayFightRegister, PreparedMaterialWorld,
 };
+use crate::nations::{self, Nations, NationsClose, NationsError};
+use crate::owners_council::{self, ForcePay};
+use crate::places::Places;
 use crate::prisons::{self, PrisonError};
 use crate::public_venue::AdmittedPublicVenueSource;
 use crate::replay_session::{
     IdentifiedTickReport, PreparedReplayCommitError, PreparedReplayTick, ReplayCommitDisposition,
     ReplayTickError, ReplayTickSession,
 };
+use crate::roster_graph::{self, RosterGraphError};
+use crate::shared::Shared;
+use crate::street::StreetError;
+use crate::strike_reading::{self, HoursByHome, StrikeBooks, StrikeReadingError, StrikeRoom};
+use crate::transfer::{self, TransferReading, TransferReceipts};
+use crate::workplace_events::WorkplaceChanges;
 use babylon_bsl::causal_contract::AuditReceipt;
-use babylon_graph::stable_element::StableElementResolver;
+use babylon_graph::stable_element::{MintedStems, StableElementResolver};
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_practice_contract::CountyGovernmentTerms;
+use babylon_practice_contract::EventError;
 use babylon_practice_contract::PublicVenueHistory;
 use babylon_practice_contract::StateForces;
-use babylon_practice_contract::{EngagementInformant, EngagementSanctuary};
+use babylon_practice_contract::{EngagementInformant, EngagementSanctuary, OrganizerState};
+use babylon_practice_contract::{FactionGround, FactionPlace};
 pub use portfolios::CompanyGraphError;
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -46,6 +59,7 @@ use babylon_graph::state_hash::CanonicalState;
 use babylon_graph::substrate::GraphSubstrate;
 use babylon_graph::working_copy::DetachedCopy;
 
+use babylon_kernel::replay::ReplaySeed;
 use babylon_kernel::tick_content_hash::TickContentHash;
 
 use crate::material_staffing;
@@ -56,10 +70,10 @@ use babylon_kernel::clock::CampaignDuration;
 use babylon_kernel::content_digest;
 use babylon_material_circuit::{
     AgencyAttendanceInput, AidResolveInput, AidTransport, CircuitAccounting, ClosedMaterialPeriod,
-    CollectionResolveInput, CompanyPortfolioSelection, FinalDemandPrincipalId, GoodId,
-    MaterialCatalog, MaterialCircuitError, MaterialCircuitTransition, OrderReceipt,
-    OrganizationAccountId, PayStepReceipt, PeriodCloseInputs, PeriodOrderError, PeriodOrders,
-    UnitId, WithheldReceipt,
+    CollectionResolveInput, CommonHarvestOrder, CompanyPortfolioSelection, FinalDemandPrincipalId,
+    GoodId, GrantOpening, MaterialCatalog, MaterialCircuitError, MaterialCircuitTransition,
+    OrderReceipt, OrganizationAccountId, PayStepReceipt, PeriodCloseInputs, PeriodOrderError,
+    PeriodOrders, SetAsideClaim, SiteId, UnitId, WithheldReceipt,
 };
 use babylon_practice_contract::{
     CityPdRecordedOdds, OrderedPracticeActionBatch, OrganizerCommitment, PeriodEvents,
@@ -83,7 +97,18 @@ pub enum MaterialBaseError {
     ClassOrientation(ClassOrientationError),
     /// The homes of the period (ADR430) do not add up, or the graph does not hold them whole.
     Homes(HomesError),
+    /// The strike ledger disagrees with the receipts or cannot hold the strike.
+    Strikes(StrikeReadingError),
+    /// Only the material close can make, update or cut a strike.
+    StrikeOwner {
+        rule_id: String,
+    },
+    /// The nations of the period (ADR480) do not add up, or the graph does not hold them whole.
+    Nations(NationsError),
+    Street(StreetError),
     Company(CompanyGraphError),
+    /// The close's staffing could not be read for the workplaces it closed (ADR420).
+    Workplaces(EventError),
     /// The regions abroad and their lanes (ADR392).
     LabourAccess(LabourAccessError),
     Farmland(FarmlandError),
@@ -96,6 +121,8 @@ pub enum MaterialBaseError {
     },
     /// The jails and prisons (ADR450).
     Prisons(PrisonError),
+    /// The organization's roster on its node and its members' workplaces (ADR423).
+    Roster(RosterGraphError),
     CompanyFieldOwner {
         rule_id: String,
         field: String,
@@ -104,6 +131,12 @@ pub enum MaterialBaseError {
     StaffingFieldOwner {
         rule_id: String,
         field: String,
+    },
+    /// A BSL rule could take out of the graph what the engine opened and still reads (ADR423): no rule brings in a node
+    /// of this type, so none may remove one.
+    OpeningElementRemoval {
+        rule_id: String,
+        node_type: String,
     },
     /// The existing bounded effect analyzer refused the retained rule AST.
     StaffingEffectAnalysis {
@@ -160,9 +193,25 @@ impl From<MaterialStaffingError> for MaterialBaseError {
     }
 }
 
+impl From<NationsError> for MaterialBaseError {
+    fn from(error: NationsError) -> Self {
+        Self::Nations(error)
+    }
+}
+
+impl From<StreetError> for MaterialBaseError {
+    fn from(error: StreetError) -> Self {
+        Self::Street(error)
+    }
+}
 impl From<HomesError> for MaterialBaseError {
     fn from(error: HomesError) -> Self {
         Self::Homes(error)
+    }
+}
+impl From<EventError> for MaterialBaseError {
+    fn from(error: EventError) -> Self {
+        Self::Workplaces(error)
     }
 }
 impl From<LabourAccessError> for MaterialBaseError {
@@ -181,6 +230,8 @@ pub(crate) struct MaterialBaseClose {
     pub(crate) need_writes: Vec<AuditReceipt>,
     /// The writes on the jails and prisons; empty unless the graph has them (ADR450).
     pub(crate) prison_writes: Vec<AuditReceipt>,
+    /// The roster's counts as the period opened; empty in a world that keeps no locals.
+    pub(crate) roster_writes: Vec<AuditReceipt>,
     /// The class reading's audit receipts and the homes'; empty unless the graph carries either layer.
     pub(crate) class_writes: Vec<AuditReceipt>,
     /// The household pools with persons at the revolutionary corner this period (ADR368); empty
@@ -189,8 +240,12 @@ pub(crate) struct MaterialBaseClose {
     /// The household pools with persons who would inform for City PD this period (ADR369); empty
     /// unless the graph carries the class layer.
     pub(crate) informants: Vec<EngagementInformant>,
+    /// The new names after adding or retiring strikes. None when only their fields changed.
+    pub(crate) strikes: Option<MintedStems>,
     /// The county's homes as the period closed, where the graph holds any.
     pub(crate) homes: Option<Homes>,
+    /// The county as its faction finds it (ADR481); no workplace unless the graph counts nations.
+    pub(crate) ground: FactionGround,
 }
 
 pub(crate) struct MaterialBaseInputs<'a> {
@@ -209,6 +264,8 @@ pub(crate) struct MaterialBaseInputs<'a> {
     pub(crate) city_pd_odds: Option<&'a CityPdRecordedOdds>,
     /// The good that is food; only a graph with food stamps reads it (ADR404).
     pub(crate) food: Option<GoodId>,
+    /// Immutable grant origins and resident bindings from the admitted campaign.
+    pub(crate) grant_opening: Option<&'a GrantOpening>,
 }
 impl MaterialBaseInputs<'_> {
     fn agency_inputs(
@@ -389,6 +446,8 @@ impl MaterialBaseInputs<'_> {
         inputs: PeriodCloseInputs<'_>,
         orders: Option<&PeriodOrders>,
     ) -> Result<ClosedMaterialPeriod, MaterialBaseError> {
+        // The opening register admitted its state when it was built or read, and the period seals its own once the
+        // city, the county and the organizer have written theirs. So the close itself checks neither.
         if self.catalog.seeks_in_place() != self.labor.seeks_in_place() {
             return Err(MaterialStaffingError::NodeBinding.into());
         }
@@ -399,21 +458,29 @@ impl MaterialBaseInputs<'_> {
                     PeriodOrderError::StaffingWithoutSeekers,
                 ));
             }
-            return Ok(
-                babylon_material_circuit::close_material_period_with_portfolios(
-                    self.catalog,
-                    self.opening.state(),
-                    inputs.aid,
-                    inputs.collections,
-                    inputs.agency,
-                    inputs.previous,
-                    inputs.selections,
-                )?,
-            );
+            // Keep the portfolio close's inputs in worlds without workplace search.
+            let support = PeriodCloseInputs {
+                aid: inputs.aid,
+                collections: inputs.collections,
+                agency: inputs.agency,
+                previous: inputs.previous,
+                selections: inputs.selections,
+                grant_opening: inputs.grant_opening,
+                opening_admitted: true,
+                admitted_after: true,
+                ..PeriodCloseInputs::none()
+            };
+            return Ok(babylon_material_circuit::close_material_period_with_inputs(
+                self.catalog,
+                self.opening.state(),
+                &support,
+            )?);
         }
         let standing = material_staffing::read_standing(graph, context, self.labor)?;
         let inputs = PeriodCloseInputs {
             standing: Some(&standing),
+            opening_admitted: true,
+            admitted_after: true,
             ..inputs
         };
         match orders {
@@ -437,13 +504,38 @@ impl MaterialBaseInputs<'_> {
         }
     }
 
-    /// The staffing and the finish of a closed period, and the steps of pay its employers took: by place for a
-    /// catalog that seeks in place, else pool by pool, where no employer moves its pay.
+    /// The staffed period, with its members at work and those who left the workforce on its transition.
     fn staff(
         &self,
         graph: &mut impl GraphSubstrate,
         context: StaffingEffectContext<'_>,
         closed: ClosedMaterialPeriod,
+        nations: Option<&mut Nations>,
+    ) -> Result<
+        (
+            StaffingEffects,
+            MaterialCircuitTransition,
+            Vec<PayStepReceipt>,
+        ),
+        MaterialBaseError,
+    > {
+        let (effects, mut transition, pay_steps) =
+            self.staff_pools(graph, context, closed, nations)?;
+        transition.staffing_members = effects.member_receipts().to_vec();
+        transition
+            .resident_workforce_attrition
+            .clone_from(&effects.attrition);
+        Ok((effects, transition, pay_steps))
+    }
+
+    /// The staffing and the finish of a closed period, and the steps of pay its employers took: by place for a
+    /// catalog that seeks in place, else pool by pool, where no employer moves its pay.
+    fn staff_pools(
+        &self,
+        graph: &mut impl GraphSubstrate,
+        context: StaffingEffectContext<'_>,
+        closed: ClosedMaterialPeriod,
+        nations: Option<&mut Nations>,
     ) -> Result<
         (
             StaffingEffects,
@@ -462,6 +554,7 @@ impl MaterialBaseInputs<'_> {
                 self.catalog,
                 &closed,
                 &contracted,
+                nations.map(Nations::work),
             )?;
             let transition = closed.finish_with_place_staffing(self.catalog, &placed)?;
             return Ok((effects, transition, placed.pay_steps().to_vec()));
@@ -480,6 +573,7 @@ impl MaterialBaseInputs<'_> {
             closed.closing_period(),
             &requests,
             closed.household_lifecycle(),
+            &closed.jail(),
         )?;
         let transition = closed.finish_with_workforce(
             self.catalog,
@@ -523,6 +617,70 @@ impl MaterialBaseInputs<'_> {
         }
     }
 
+    /// The homes and the nations after the period. The law's steps move before the classes are read: a household put
+    /// out of its home goes without. The nations' counts move with the people, with what they did and what the settler
+    /// program took and paid.
+    fn close_layers(
+        &self,
+        (places, nations): (&mut Places, &mut Option<Nations>),
+        graph: &mut impl GraphSubstrate,
+        context: StaffingEffectContext<'_>,
+        transition: &MaterialCircuitTransition,
+    ) -> Result<Vec<AuditReceipt>, MaterialBaseError> {
+        let mut writes = places.close_homes(graph, context, transition)?;
+        let Some(nations) = nations else {
+            return Ok(writes);
+        };
+        let hours = nations::hours_against(
+            self.opening.organizer_state(),
+            self.opening.organizer_journal(),
+            transition,
+        );
+        let rent = labour_access::stored_rent(graph)?;
+        let lost_rent = labour_access::lost_rent(graph)?;
+        writes.extend(nations.close(
+            graph,
+            context,
+            NationsClose {
+                period: self.opening.completed_tick() + 1,
+                transition,
+                hours: &hours,
+                rent,
+                lost_rent,
+                force_hours: self.force_pay().map_or(0, |force| force.hours),
+            },
+        )?);
+        Ok(writes)
+    }
+
+    /// The pay of the county's police, where the campaign has City PD.
+    fn force_pay(&self) -> Option<ForcePay> {
+        let pd = &self.opening.city_pd()?.config;
+        let hours = pd.payroll_positions * pd.payroll_hours_per_position;
+        Some(ForcePay {
+            site: SiteId::from_bytes(pd.payroll_site_account_id),
+            micros: pd.payroll_micros,
+            hours,
+        })
+    }
+
+    /// The nations as the period opens: whom the settler program takes from and pays, by the counts and the cut of last
+    /// period (ADR480), and the contracts the county buys the owners' council off with, out of its police's pay (ADR484).
+    fn open_nations(
+        &self,
+        graph: &impl GraphSubstrate,
+        context: StaffingEffectContext<'_>,
+    ) -> Result<(Option<Nations>, Option<SetAsideClaim>), MaterialBaseError> {
+        let remembered = self.opening.class_hours().map(|memory| &memory.work);
+        let owners = owners_council::owners(self.opening.state());
+        let nations = Nations::open(graph, context, self.labor, remembered, owners)?;
+        let contracts = match nations.as_ref().zip(self.force_pay()) {
+            Some((nations, force)) => nations.contracts(force)?,
+            None => None,
+        };
+        Ok((nations, contracts))
+    }
+
     /// What the movement fielded in the closed period, where the campaign has one.
     fn movement(&self, transition: &MaterialCircuitTransition) -> Option<Movement> {
         Movement::read(
@@ -540,21 +698,38 @@ impl MaterialBaseInputs<'_> {
         Some((self.opening.organized_county()?, hours)).filter(|(_, hours)| *hours > 0)
     }
 
-    /// The orders of the period with the food that common land grew, where it grew any (ADR441).
-    fn orders_with_harvest(&self, farmland: &Farmland) -> Option<Cow<'_, PeriodOrders>> {
+    /// The care that the members' hours of the last resolved period come to, for the people of the organization's
+    /// county; none where they gave none.
+    fn care(&self) -> Option<CommonHarvestOrder> {
+        let hours = self.opening.organizer_journal()?.care_hours();
+        let care = self.opening.organizer_config()?.organization?.care?;
+        let quantity = care.units_in(hours).filter(|units| *units > 0)?;
+        Some(CommonHarvestOrder {
+            location: self.opening.organized_county()?,
+            good_id: GoodId::from_bytes(care.good_id),
+            unit_id: UnitId::from_bytes(care.unit_id),
+            quantity,
+            hours,
+        })
+    }
+
+    /// The orders of the period with what the members' programs give: the food that common land grew (ADR441) and care.
+    fn orders_with_programs(&self, farmland: &Farmland) -> Option<Cow<'_, PeriodOrders>> {
         let orders = self.orders.map(Cow::Borrowed);
         let harvest = self
             .opening
             .organized_county()
             .and_then(|county| farmland.common_harvest(self.catalog, county));
-        let Some(harvest) = harvest else {
+        let mut given: Vec<_> = harvest.into_iter().chain(self.care()).collect();
+        if given.is_empty() {
             return orders;
-        };
+        }
+        given.sort_by_key(|row| (row.location, row.good_id, row.unit_id));
         let mut orders = orders.map_or_else(
             || PeriodOrders::none(self.opening.state().period),
             Cow::into_owned,
         );
-        orders.common_harvests = vec![harvest];
+        orders.common_harvests = given;
         Some(Cow::Owned(orders))
     }
 
@@ -578,8 +753,8 @@ impl MaterialBaseInputs<'_> {
         farmland::publish(graph, context, farmland, &harvests)
     }
 
-    /// The period to play is the one after the opening's, and the graph's staffing matches the opening's.
-    fn check_opening(
+    /// Refuses a period other than the next, and an opening whose labor the graph does not hold.
+    fn admit(
         &self,
         graph: &impl GraphSubstrate,
         context: StaffingEffectContext<'_>,
@@ -593,23 +768,98 @@ impl MaterialBaseInputs<'_> {
         Ok(())
     }
 
+    /// Prepare the closed world and record the landlords that households can see at this close.
+    fn prepare_world(
+        &self,
+        transition: MaterialCircuitTransition,
+        orders: Option<&PeriodOrders>,
+        class_hours: Option<ClassHoursRegister>,
+    ) -> Result<PreparedMaterialWorld, MaterialWorldError> {
+        self.opening.prepare_transition(
+            self.catalog,
+            transition,
+            self.commitment,
+            self.venue_sources,
+            self.forces,
+            orders,
+            class_hours,
+        )
+    }
+
+    /// The classes as the period closes, with what stands around them.
+    fn classes(
+        &self,
+        graph: &mut impl GraphSubstrate,
+        context: StaffingEffectContext<'_>,
+        transition: &MaterialCircuitTransition,
+        access: &LabourAccess,
+        movement: Option<&Movement>,
+        (homes, offer): (
+            &BTreeMap<FinalDemandPrincipalId, HomeStanding>,
+            Option<&OfferMade>,
+        ),
+    ) -> Result<ClassReadingClose, MaterialBaseError> {
+        read_classes(
+            graph,
+            context,
+            self.labor,
+            self.catalog,
+            self.opening,
+            transition,
+            Around {
+                movement,
+                homes,
+                access,
+                offer,
+            },
+        )
+    }
+
+    /// What the households needed and could pay for as the period closed, and what those who went short did on the
+    /// street, for the rules of the next.
+    fn close_needs(
+        &self,
+        places: &mut Places,
+        graph: &mut impl GraphSubstrate,
+        context: StaffingEffectContext<'_>,
+        transition: &MaterialCircuitTransition,
+    ) -> Result<Vec<AuditReceipt>, MaterialBaseError> {
+        let mut writes = food_stamps::publish(
+            graph,
+            context,
+            self.labor,
+            self.catalog,
+            transition,
+            self.food,
+        )?;
+        writes.extend(places.close_street(graph, context, self.labor, transition)?);
+        Ok(writes)
+    }
+
     pub(crate) fn prepare(
         self,
         graph: &mut impl GraphSubstrate,
         context: StaffingEffectContext<'_>,
+        strike_room: Option<StrikeRoom>,
         tick: i64,
     ) -> Result<MaterialBaseClose, MaterialBaseError> {
-        self.check_opening(graph, context, tick)?;
+        self.admit(graph, context, tick)?;
         let composition = self.labor;
         let aid_inputs = self.aid_inputs()?;
         let agency_inputs = self.agency_inputs(context.resolver)?;
         let collection_inputs = self.collection_inputs()?;
         let selections = self.selections(graph, context)?;
-        // The homes with the landlords' decisions of last period; the close collects this one's rent (ADR430).
-        let mut homes = Homes::open(graph, context, composition, self.opening)?;
+        // The homes and the street economy as the rules of last period left them (ADR430, ADR490).
+        let mut places = Places::open(graph, context, composition, self.catalog, self.opening)?;
+        let (mut nations, contracts) = self.open_nations(graph, context)?;
+        if let Some(nations) = &mut nations {
+            nations.work().come_home(places.new_records());
+            nations.jail(places.doors())?;
+        }
+        let (homes, street) = places.books();
         let access = labour_access::read(graph, context, self.catalog)?;
         let farmland = farmland::read(graph, context, composition, self.catalog)?;
-        let orders = self.orders_with_harvest(&farmland);
+        let orders = self.orders_with_programs(&farmland);
         let food_aid = food_stamps::claims(graph, context, composition, self.opening.state())?;
         let closed = self.close(
             &*graph,
@@ -620,108 +870,205 @@ impl MaterialBaseInputs<'_> {
                 agency: &agency_inputs,
                 previous: self.opening.company_portfolios(),
                 selections: &selections,
-                homes: homes.as_ref().map(|homes| &homes.book),
+                homes,
+                street,
                 standing: None,
                 limits: access.limits(),
                 grounds: farmland.grounds(),
                 kept_at: access.kept_at(),
                 food_aid: &food_aid,
+                grant_opening: self.grant_opening,
+                preference: nations.as_ref().map_or(&[], Nations::claims),
+                set_aside: contracts.as_ref(),
+                ..PeriodCloseInputs::none()
             },
             orders.as_deref(),
         )?;
-        if let Some((homes, after)) = homes.as_mut().zip(closed.homes()) {
-            homes.book.clone_from(after);
-        }
+        places.follow(&closed);
         let shipped = labour_access::shipped(&access, self.opening.state(), &closed)?;
-        let (effects, mut transition, pay_steps) = self.staff(graph, context, closed)?;
-        transition.staffing_members = effects.member_receipts().to_vec();
-        transition
-            .resident_workforce_attrition
-            .clone_from(&effects.attrition);
-        // The law's steps move before the classes are read: a household put out of its home goes without.
-        let home_writes = match &mut homes {
-            Some(homes) => homes.close(graph, context, &transition.household_lifecycle)?,
-            None => Vec::new(),
-        };
-        let need_writes = food_stamps::publish(
-            graph,
-            context,
-            composition,
-            self.catalog,
-            &transition,
-            self.food,
-        )?;
+        let (effects, transition, pay_steps) =
+            self.staff(graph, context, closed, nations.as_mut())?;
+        let layer_writes =
+            self.close_layers((&mut places, &mut nations), graph, context, &transition)?;
+        let need_writes = self.close_needs(&mut places, graph, context, &transition)?;
         // After payments and staffing close, the period's relations are read into the
-        // class hypergraph (ADR342). Without the class layer this reads and writes nothing.
+        // class hypergraph (ADR342). Regions also use the transfer without a class layer.
         let home = Home::read(&access, self.opening.state(), &transition)?;
-        let unhoused = homes.as_ref().map(Homes::unhoused).unwrap_or_default();
-        let (mut class_writes, class_hours, sanctuary, informants, wage_hours) = read_classes(
+        let homes = places.standings()?;
+        let movement = self.movement(&transition);
+        let offer = self.offer(nations.as_ref(), &transition)?;
+        let (mut class_writes, mut class_hours, sanctuary, informants, transfer, landings, sides) =
+            self.classes(
+                graph,
+                context,
+                &transition,
+                &access,
+                movement.as_ref(),
+                (&homes, offer.as_ref()),
+            )?;
+        class_writes.extend(layer_writes);
+        class_writes.extend(follow_classes(
             graph,
             context,
-            composition,
-            self.catalog,
-            self.opening,
-            &transition,
-            (self.movement(&transition).as_ref(), &unhoused),
-        )?;
-        class_writes.extend(home_writes);
-        let lives = RegionLife::read(&access, self.opening.state(), &transition, &wage_hours)?;
+            class_hours.as_mut(),
+            nations.as_mut(),
+            (&homes, &sides),
+        )?);
+        class_writes.extend(places.count_shut_out(graph, context)?);
+        let strikes =
+            self.read_strikes(graph, context, strike_room, &transition, &mut class_writes)?;
+        let lives = RegionLife::read(&access, self.opening.state(), &transition, &transfer)?;
         let prison_writes = prisons::publish(graph, context, self.opening, &transition)?;
         let land_writes = self.record_harvests(graph, context, &farmland, &transition)?;
-        let mut world = self.opening.prepare_transition(
-            self.catalog,
-            transition,
-            self.commitment,
-            self.venue_sources,
-            self.forces,
-            orders.as_deref(),
-            class_hours,
-        )?;
-        world.read_landlords(Homes::disclosed(homes.as_ref(), self.opening));
-        let company_writes = publish_companies(graph, context, &world)?;
-        let region_writes = labour_access::publish(
-            graph,
-            context,
-            &access,
-            &Closed {
-                shipped: &shipped,
-                lives: &lives,
-                home,
-            },
-            world.register().completed_tick(),
-        )?;
+        let workplaces = WorkplaceChanges::read(self.catalog, self.opening.state(), &transition)?;
+        let mut world = self.prepare_world(transition, orders.as_deref(), class_hours)?;
+        let homes = places.disclose(&mut world, self.opening)?;
+        let company_writes = publish_companies(graph, context, self.catalog, world.register())?;
+        let region_writes =
+            publish_regions(graph, context, &access, (&shipped, &lives, home), &world)?;
+        let roster_writes =
+            publish_roster(graph, context, composition, self.opening, movement.as_ref())?;
         Ok(MaterialBaseClose {
-            world: world.with_pay_steps(pay_steps),
+            world: world
+                .with_pay_steps(pay_steps)
+                .with_workplace_changes(workplaces),
             staffing: effects,
             company_writes,
             region_writes,
             land_writes,
             need_writes,
             prison_writes,
+            roster_writes,
             class_writes,
             sanctuary,
             informants,
+            strikes,
             homes,
+            ground: OfferMade::ground(offer.as_ref(), landings),
         })
+    }
+
+    /// Publish the strike from the closed period, with the ending read from its opening book.
+    fn read_strikes(
+        &self,
+        graph: &mut impl GraphSubstrate,
+        context: StaffingEffectContext<'_>,
+        room: Option<StrikeRoom>,
+        transition: &MaterialCircuitTransition,
+        writes: &mut Vec<AuditReceipt>,
+    ) -> Result<Option<MintedStems>, MaterialBaseError> {
+        let Some(room) = room else {
+            return Ok(None);
+        };
+        let period = self.opening.completed_tick().saturating_add(1);
+        let books = StrikeBooks {
+            period,
+            withheld: &withheld_of(transition),
+            ended: &|site| strike_reading::how_it_ended(self.opening, site, period),
+            called: &|site| strike_reading::first_called(self.opening, site),
+            worked: &|site| worked_at(transition, site),
+            helped: &|site| strike_reading::helped(self.opening, site),
+        };
+        let (receipts, shape) =
+            strike_reading::apply_strike_reading(graph, context, self.labor, Some(room), books)
+                .map_err(MaterialBaseError::Strikes)?
+                .into_parts();
+        writes.extend(receipts);
+        Ok(shape)
+    }
+
+    /// What the settler program offers a person, against a member's dues, where nations are counted (ADR481).
+    fn offer(
+        &self,
+        nations: Option<&Nations>,
+        transition: &MaterialCircuitTransition,
+    ) -> Result<Option<OfferMade>, MaterialBaseError> {
+        let dues = self
+            .opening
+            .organizer_config()
+            .and_then(|config| config.dues)
+            .map_or(0, |dues| dues.share_bps);
+        let mut offer = nations
+            .map(|nations| nations.offer(transition, dues))
+            .transpose()?;
+        if let Some(offer) = &mut offer {
+            offer.police = self
+                .opening
+                .city_pd()
+                .map(|pd| SiteId::from_bytes(pd.config.payroll_site_account_id));
+        }
+        Ok(offer)
     }
 }
 
-/// Writes the companies' portfolios of the closed period to the graph; nothing without a register of them.
+/// Write what each company's script reads of the closed period. A world without companies writes nothing.
 fn publish_companies(
     graph: &mut impl GraphSubstrate,
     context: StaffingEffectContext<'_>,
+    catalog: &MaterialCatalog,
+    closed: &MaterialWorldRegister,
+) -> Result<Vec<AuditReceipt>, MaterialBaseError> {
+    closed
+        .company_portfolios()
+        .zip(catalog.company_portfolios)
+        .map_or(Ok(Vec::new()), |(register, policy)| {
+            portfolios::publish(graph, context, policy, register)
+        })
+        .map_err(MaterialBaseError::Company)
+}
+
+/// Write what the organization's roster and its fight with the forces were as the period opened. A world with no
+/// organization book writes nothing.
+fn publish_roster(
+    graph: &mut impl GraphSubstrate,
+    context: StaffingEffectContext<'_>,
+    composition: &StaffingComposition,
+    opening: &MaterialWorldRegister,
+    movement: Option<&Movement>,
+) -> Result<Vec<AuditReceipt>, MaterialBaseError> {
+    opening
+        .organizer_config()
+        .zip(opening.organizer_state())
+        .zip(movement)
+        .map_or(Ok(Vec::new()), |(organizer, movement)| {
+            roster_graph::publish(graph, context, composition, organizer, movement)
+        })
+        .map_err(MaterialBaseError::Roster)
+}
+
+/// Writes what the closed period left on the regions' and the country's nodes: what each region sent, how its people
+/// lived, and life at home.
+fn publish_regions(
+    graph: &mut impl GraphSubstrate,
+    context: StaffingEffectContext<'_>,
+    access: &LabourAccess,
+    (shipped, lives, home): (&[u64], &[RegionLife], Home),
     world: &PreparedMaterialWorld,
 ) -> Result<Vec<AuditReceipt>, MaterialBaseError> {
-    Ok(world
-        .register()
-        .company_portfolios()
-        .map(|register| portfolios::publish(graph, context, register))
-        .transpose()
-        .map_err(MaterialBaseError::Company)?
-        .unwrap_or_default())
+    let closed = Closed {
+        shipped,
+        lives,
+        home,
+    };
+    let period = world.register().completed_tick();
+    Ok(labour_access::publish(
+        graph, context, access, &closed, period,
+    )?)
 }
 
 /// The hours withheld by order in one closed period (ADR323), in member order.
+/// The hours each group attended at `site`.
+fn worked_at(transition: &MaterialCircuitTransition, site: SiteId) -> HoursByHome {
+    let mut worked = HoursByHome::new();
+    for row in &transition.member_labor_use {
+        if row.site_id == site && row.attended_hours > 0 {
+            let hours = worked.entry(row.payee).or_default();
+            *hours = hours.saturating_add(row.attended_hours);
+        }
+    }
+    worked
+}
+
 fn withheld_of(transition: &MaterialCircuitTransition) -> Vec<WithheldReceipt> {
     transition
         .orders
@@ -733,20 +1080,46 @@ fn withheld_of(transition: &MaterialCircuitTransition) -> Vec<WithheldReceipt> {
         .collect()
 }
 
-/// What the class reading of one closed period leaves: its audit receipts, the carried hours ledger,
-/// the household pools standing with the movement (ADR368), those who would inform (ADR369) and the hours each
-/// household's wages brought back.
+/// The class reading leaves audit receipts, the memory of meetings, household pools standing
+/// with the movement (ADR368), those who would inform (ADR369) and the transfer reading.
 type ClassReadingClose = (
     Vec<AuditReceipt>,
     Option<ClassHoursRegister>,
     Vec<EngagementSanctuary>,
     Vec<EngagementInformant>,
-    HouseholdWageHours,
+    TransferReading,
+    Vec<FactionPlace>,
+    NationSides,
 );
 
-/// The class reading of one closed period, read from the transition's receipts and, for the
-/// hours back through wages, from the class layer's ledger as the period opened. Returns the
-/// reading's audit receipts and the ledger as the period closed.
+/// What stands around the classes as the period closes.
+#[derive(Clone, Copy)]
+struct Around<'a> {
+    movement: Option<&'a Movement>,
+    /// How each household group stands with its homes.
+    homes: &'a BTreeMap<FinalDemandPrincipalId, HomeStanding>,
+    /// The regions that need a reading and the lanes they have closed.
+    access: &'a LabourAccess,
+    /// The settler program's offer, where nations are counted.
+    offer: Option<&'a OfferMade>,
+}
+
+/// The household needs that no market orders by price: what only the State's offices provide.
+fn public_offices(catalog: &MaterialCatalog) -> BTreeSet<(GoodId, UnitId)> {
+    let Some(policy) = &catalog.market_clearing else {
+        return BTreeSet::new();
+    };
+    catalog
+        .household_needs
+        .iter()
+        .map(|need| (need.good_id, need.unit_id))
+        .filter(|need| !policy.paying_order.contains(need))
+        .collect()
+}
+
+/// The class reading of one closed period, read from the transition's receipts, and how each household group leans
+/// after it, read with what the class layer remembers. Returns the audit receipts of both and the memory as the period
+/// closed.
 fn read_classes(
     graph: &mut impl GraphSubstrate,
     context: StaffingEffectContext<'_>,
@@ -754,30 +1127,42 @@ fn read_classes(
     catalog: &MaterialCatalog,
     opening: &MaterialWorldRegister,
     transition: &MaterialCircuitTransition,
-    (movement, unhoused): (
-        Option<&Movement>,
-        &BTreeMap<FinalDemandPrincipalId, (u64, u64)>,
-    ),
+    around: Around<'_>,
 ) -> Result<ClassReadingClose, MaterialBaseError> {
     let refused = |error| MaterialBaseError::ClassReading(error);
-    // The ledger stands in the register exactly where the graph carries the class layer; without
-    // either nothing is folded, read or oriented, so the period's bytes are unchanged.
-    let ledger = match (class_reading::has_class_layer(graph), opening.class_hours()) {
-        (false, None) => {
-            return Ok((
-                Vec::new(),
-                None,
-                Vec::new(),
-                Vec::new(),
-                HouseholdWageHours::new(),
-            ));
-        }
-        (true, Some(ledger)) => ledger,
-        _ => return Err(refused(ClassReadingError::Ledger)),
+    let ledger = opening.class_hours();
+    if class_reading::has_class_layer(graph) != ledger.is_some() {
+        return Err(refused(ClassReadingError::Ledger));
+    }
+    // Both class orientation and the politics of a region need the hours given and returned.
+    // Read the transfer once, even when a scenario carries just one of the two layers.
+    let reading = if ledger.is_some() || around.access.has_regions() {
+        transfer::read(
+            &TransferReceipts {
+                labor_use: &transition.member_labor_use,
+                wages: &transition.wage_accruals,
+                household_time: &transition.household_time,
+                staffing: &transition.staffing_members,
+                households: &transition.household_lifecycle,
+                broken_away: &around.access.broken_away(opening.state()),
+            },
+            &catalog.trades,
+        )
+        .map_err(|error| refused(ClassReadingError::Transfer(error)))?
+    } else {
+        TransferReading::default()
     };
-    let (reading, next) =
-        class_wage_hours::read_carried(catalog, ledger, opening.state(), transition)
-            .map_err(|error| refused(ClassReadingError::WageHours(error)))?;
+    let Some(ledger) = ledger else {
+        return Ok((
+            Vec::new(),
+            None,
+            Vec::new(),
+            Vec::new(),
+            reading,
+            Vec::new(),
+            NationSides::new(),
+        ));
+    };
     let read = class_reading::apply_class_reading(
         graph,
         context,
@@ -790,12 +1175,12 @@ fn read_classes(
             public_budgets: &transition.public_budgets,
             adjustments: &transition.adjustments,
             household_lifecycle: &transition.household_lifecycle,
-            wage_hours: &reading.households,
-            windows: &reading.windows,
+            transfer: &reading,
         },
     )
     .map_err(refused)?;
     let harvests = babylon_material_circuit::common_harvests_of(&transition.orders);
+    let mut memory = ledger.clone();
     // Where each household survives, read from the same period after its classes (ledger 1.2).
     let oriented = class_orientation::apply_class_orientation(
         graph,
@@ -810,23 +1195,30 @@ fn read_classes(
             tiers: &transition.household_tiers,
             programs: &transition.public_programs,
             harvests: &harvests,
+            public_offices: &public_offices(catalog),
             labor_use: &transition.member_labor_use,
-            movement,
+            movement: around.movement,
             residents: &opening.state().final_demand_principals,
-            unhoused,
+            homes: around.homes,
+            offer: around.offer,
         },
+        &mut memory,
     )
     .map_err(MaterialBaseError::ClassOrientation)?;
     let sanctuary = oriented.sanctuary().to_vec();
     let informants = oriented.informants().to_vec();
+    let found = oriented.found();
+    let sides = oriented.sides().clone();
     let mut receipts = read.into_audit_receipts();
     receipts.extend(oriented.into_audit_receipts());
     Ok((
         receipts,
-        Some(next),
+        Some(memory),
         sanctuary,
         informants,
-        reading.households,
+        reading,
+        found,
+        sides,
     ))
 }
 
@@ -1011,14 +1403,14 @@ impl IdentifiedMaterialTick {
 /// Sole active owner; no mutable access to either graph or circuit component.
 pub struct MaterialReplaySession<G> {
     graph: ReplayTickSession<G>,
-    material: MaterialWorldRegister,
-    catalog: MaterialCatalog,
+    material: Shared<MaterialWorldRegister>,
+    catalog: Shared<MaterialCatalog>,
     foundation_digest: [u8; 32],
     duration: CampaignDuration,
     /// The player chose to keep playing past the finite campaign's final period, which stays
     /// its verdict period. Never part of the foundation, so the foundation digest is unchanged.
     continued: bool,
-    labor: StaffingComposition,
+    labor: Shared<StaffingComposition>,
     venue_sources: Vec<AdmittedPublicVenueSource>,
     /// The state and federal forces, recomputed from the captured content at admission and
     /// never stored; a restore keeps them (ADR347 E.2). Boxed, so the session stays the size it
@@ -1030,6 +1422,20 @@ pub struct MaterialReplaySession<G> {
     /// The good that is food (ADR404): captured content, held beside the register as the catalog is, never in
     /// its bytes.
     food: Option<GoodId>,
+    /// Derived from the campaign's captured content. A checkpoint restore keeps the same roster.
+    grant_opening: Option<Box<GrantOpening>>,
+}
+/// A period that is committed, for whoever still reads it while play goes on from it: the worlds on both sides of it,
+/// and what it reported.
+pub struct CommittedPeriod {
+    pub identity: IdentifiedMaterialTick,
+    pub opening: Shared<MaterialWorldRegister>,
+    pub closing: Shared<MaterialWorldRegister>,
+    pub report: IdentifiedTickReport,
+    pub catalog: Shared<MaterialCatalog>,
+    pub labor: Shared<StaffingComposition>,
+    /// Whether the player had chosen to keep playing past the final period.
+    pub continued: bool,
 }
 /// Fully prepared candidate; dropping it publishes nothing.
 pub struct PreparedMaterialTick<G> {
@@ -1052,6 +1458,20 @@ impl<G> PreparedMaterialTick<G> {
     #[must_use]
     pub const fn material(&self) -> &PreparedMaterialWorld {
         &self.material
+    }
+    /// Give back the encoded receipts, once the period's storage and its digest are made from them. Taking the period
+    /// into the session reads none of them.
+    pub fn let_go_of_receipt_bytes(&mut self) {
+        self.material.let_go_of_receipt_bytes();
+    }
+    /// Give back the closing register's bytes, once the period is stored from them. Whoever asks for them later gets
+    /// them written again.
+    ///
+    /// # Errors
+    /// Refuses canonical bytes that do not walk.
+    pub fn let_go_of_register_bytes(&mut self) -> Result<(), MaterialReplayError> {
+        self.material.let_go_of_register_bytes()?;
+        Ok(())
     }
     #[must_use]
     pub const fn identity(&self) -> &IdentifiedMaterialTick {
@@ -1104,22 +1524,31 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
         validate_venue_sources(material.public_venue(), &venue_sources)?;
         Ok(Self {
             graph,
-            material,
-            catalog,
+            material: Shared::of(material),
+            catalog: Shared::of(catalog),
             foundation_digest,
             duration,
             continued: false,
-            labor,
+            labor: Shared::of(labor),
             venue_sources,
             forces: Box::default(),
             county_government: None,
             food: None,
+            grant_opening: None,
         })
     }
     /// The session told which good is food, which a graph with food stamps needs (ADR404).
     #[must_use]
     pub const fn with_food(mut self, food: GoodId) -> Self {
         self.food = Some(food);
+        self
+    }
+
+    /// Bind the grant origins and resident cohorts derived from the admitted campaign.
+    /// The financial close reads the current populations from each period's opening.
+    #[must_use]
+    pub fn with_grant_opening(mut self, grant_opening: GrantOpening) -> Self {
+        self.grant_opening = Some(Box::new(grant_opening));
         self
     }
 
@@ -1174,11 +1603,11 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
     }
     /// The staffing composition the session was bound with: the nodes that hold its people.
     #[must_use]
-    pub const fn labor(&self) -> &StaffingComposition {
+    pub fn labor(&self) -> &StaffingComposition {
         &self.labor
     }
     #[must_use]
-    pub const fn material(&self) -> &MaterialWorldRegister {
+    pub fn material(&self) -> &MaterialWorldRegister {
         &self.material
     }
     /// What an engagement at `site` would be dealt in the next period (Contact), under this
@@ -1205,8 +1634,13 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
     pub fn catalog(&self) -> &MaterialCatalog {
         &self.catalog
     }
+    /// The same definitions, for a reader beside play.
     #[must_use]
-    pub const fn completed_tick(&self) -> u64 {
+    pub fn shared_catalog(&self) -> Shared<MaterialCatalog> {
+        self.catalog.clone()
+    }
+    #[must_use]
+    pub fn completed_tick(&self) -> u64 {
         self.material.completed_tick()
     }
     #[must_use]
@@ -1223,6 +1657,11 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
     #[must_use]
     pub const fn horizon(&self) -> CampaignDuration {
         self.duration.horizon(self.continued)
+    }
+    /// The number this campaign's dice are rolled from.
+    #[must_use]
+    pub const fn rng_seed(&self) -> ReplaySeed {
+        self.graph.rng_seed()
     }
     /// Whether the player chose to keep playing past the final period.
     #[must_use]
@@ -1337,24 +1776,10 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
                 county_government: self.county_government.as_ref(),
                 city_pd_odds,
                 food: self.food,
+                grant_opening: self.grant_opening.as_deref(),
             },
         )?;
-        if self.material.city_pd().map(|pd| &pd.config)
-            != material.register().city_pd().map(|pd| &pd.config)
-            || self
-                .material
-                .county_review()
-                .map(CountyReviewRegister::config)
-                != material
-                    .register()
-                    .county_review()
-                    .map(CountyReviewRegister::config)
-            || self.material.public_venue().map(|venue| &venue.policy)
-                != material
-                    .register()
-                    .public_venue()
-                    .map(|venue| &venue.policy)
-        {
+        if !keeps_its_terms(&self.material, material.register()) {
             return Err(MaterialReplayError::Material(MaterialWorldError::Wire));
         }
         validate_venue_sources(material.register().public_venue(), material.venue_sources())?;
@@ -1364,23 +1789,26 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
                 (Some(config), Some(state)) => PayFightAsks::of(config, state),
                 _ => PayFightAsks::default(),
             };
-            // The call as the period opened: one withdrawn in it still stood through its stoppage.
-            let stood = self
+            // The calls as the period opened: one withdrawn in it still stood through its stoppage.
+            let stood: Vec<_> = self
                 .material
                 .organizer_state()
-                .and_then(|state| state.strike_call);
+                .into_iter()
+                .flat_map(OrganizerState::standing_calls)
+                .collect();
             // The contracts' dates of this close, read as the period opened, as the close's staffing read them.
             let renewing = self.material.contract_dates(commitment).renewing;
             Some(material.weigh_pay_fight(
                 &self.catalog,
                 &asks,
-                stood,
+                &stood,
                 &renewing,
                 self.graph.stable_resolver(),
             )?)
         } else {
             None
         };
+        material.seal(&self.catalog, self.graph.stable_resolver())?;
         let identity = IdentifiedMaterialTick::compose(
             self.foundation_digest,
             graph.report(),
@@ -1395,6 +1823,8 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
             ClosedPay {
                 fight: pay_fight.as_ref(),
                 steps: material.pay_steps(),
+                workplaces: Some(material.workplace_changes()),
+                scope: self.graph.stable_resolver().scenario_scope(),
             },
             self.catalog
                 .market_clearing
@@ -1425,6 +1855,22 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
     where
         F: FnOnce(&IdentifiedMaterialTick, &MaterialCatalog) -> Result<ReplayCommitDisposition, E>,
     {
+        self.commit_prepared_and_keep(sink, prepared, commit)
+            .map(|(period, disposition)| (period.identity, disposition))
+    }
+
+    /// As [`Self::commit_prepared_and_publish`], and the period for whoever reads it beside play.
+    /// # Errors
+    /// The same refusals.
+    pub fn commit_prepared_and_keep<E, F>(
+        &mut self,
+        sink: &mut CollectingSink,
+        prepared: PreparedMaterialTick<G>,
+        commit: F,
+    ) -> Result<(CommittedPeriod, ReplayCommitDisposition), MaterialCommitError<E>>
+    where
+        F: FnOnce(&IdentifiedMaterialTick, &MaterialCatalog) -> Result<ReplayCommitDisposition, E>,
+    {
         if prepared.material.prior_digest() != self.material.digest()
             || prepared.identity.foundation_digest != self.foundation_digest
             || prepared.identity.resolve_tick != self.completed_tick().saturating_add(1)
@@ -1433,7 +1879,7 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
                 MaterialReplayError::StaleCandidate,
             ));
         }
-        let (_, disposition) = self
+        let (report, disposition) = self
             .graph
             .commit_prepared_and_publish(sink, prepared.graph, |_| {
                 commit(&prepared.identity, &self.catalog)
@@ -1445,9 +1891,20 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
                 PreparedReplayCommitError::Commit(error) => MaterialCommitError::Commit(error),
             })?;
         let (material, venue_sources) = prepared.material.into_parts();
-        self.material = material;
+        let opening = std::mem::replace(&mut self.material, Shared::of(material));
         self.venue_sources = venue_sources;
-        Ok((prepared.identity, disposition))
+        Ok((
+            CommittedPeriod {
+                identity: prepared.identity,
+                opening,
+                closing: self.material.clone(),
+                report,
+                catalog: self.catalog.clone(),
+                labor: self.labor.clone(),
+                continued: self.continued,
+            },
+            disposition,
+        ))
     }
 }
 
@@ -1512,10 +1969,19 @@ impl MaterialReplaySession<HypergraphStore> {
         let tick = i64::try_from(tick).map_err(|_| MaterialReplayError::Identity)?;
         self.graph
             .restore_full_checkpoint(tick, graph_state, graph_material, graph_registers)?;
-        self.material = material;
+        self.material = Shared::of(material);
         self.venue_sources = venue_sources;
         Ok(())
     }
+}
+
+/// Whether a period kept the terms its game was founded on: City PD's, the county review's and the public venue's.
+fn keeps_its_terms(before: &MaterialWorldRegister, after: &MaterialWorldRegister) -> bool {
+    before.city_pd().map(|pd| &pd.config) == after.city_pd().map(|pd| &pd.config)
+        && before.county_review().map(CountyReviewRegister::config)
+            == after.county_review().map(CountyReviewRegister::config)
+        && before.public_venue().map(|venue| &venue.policy)
+            == after.public_venue().map(|venue| &venue.policy)
 }
 
 fn validate_venue_sources(
@@ -1552,4 +2018,28 @@ fn validate_venue_sources(
         return Err(MaterialReplayError::Material(MaterialWorldError::Wire));
     }
     Ok(())
+}
+
+/// Keep who works and who looks for work, by nation and record, for the next period (ADR482), and deal the lumpen that
+/// the classes hold over the nations (ADR485). A world without classes does neither. Their homes follow the county's
+/// (ADR436).
+fn follow_classes(
+    graph: &mut impl GraphSubstrate,
+    context: StaffingEffectContext<'_>,
+    memory: Option<&mut ClassHoursRegister>,
+    nations: Option<&mut Nations>,
+    (homes, sides): (
+        &BTreeMap<FinalDemandPrincipalId, HomeStanding>,
+        &NationSides,
+    ),
+) -> Result<Vec<AuditReceipt>, NationsError> {
+    let Some(nations) = nations else {
+        return Ok(Vec::new());
+    };
+    let mut writes = nations.follow_homes(graph, context, homes)?;
+    if let Some(memory) = memory {
+        memory.work = nations.remembered();
+        writes.extend(nations.follow_classes(graph, context, sides)?);
+    }
+    Ok(writes)
 }

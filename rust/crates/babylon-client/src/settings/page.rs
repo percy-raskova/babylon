@@ -6,11 +6,17 @@
 //! row; Enter, Space and a click step it forward. The shell's hotkeys keep working: they change
 //! the same resources, and the file follows whichever way a setting changed.
 
+#[cfg(feature = "local-narration")]
+use crate::dispatch::{self, Dispatch};
 use bevy::ecs::system::SystemParam;
+use bevy::input::keyboard::{Key, KeyboardInput};
+use bevy::input::ButtonState;
 use bevy::input_focus::InputFocus;
 use bevy::picking::hover::Hovered;
 use bevy::picking::pointer::PointerButton;
 use bevy::prelude::*;
+#[cfg(feature = "local-narration")]
+use bevy::tasks::{self, IoTaskPool, Task};
 
 use babylon_interface::kit::setting_row;
 use babylon_interface::theme::{text, ColorToken, InterfaceFonts, Theme, TypeStyle};
@@ -19,6 +25,7 @@ use super::file::{InterfaceSize, ModelDevice, Percent, PlayerSettings};
 use super::lane_status::{self, LaneReading};
 use super::store::{self, SettingsStore};
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
+use crate::game_dice::NextDice;
 use crate::navigation::{GodMode, Navigate, Navigation, Perspective};
 use crate::observer::ObserverSession;
 use crate::observer_audio::ObserverAudioSettings;
@@ -58,6 +65,8 @@ pub(crate) enum SettingKey {
     DecisionModel,
     /// Where the engine runs the decision model.
     ModelDevice,
+    /// The number the next new game's dice are rolled from. Typed, and never written to the file.
+    NextDice,
     /// God mode.
     GodMode,
     /// Every setting back to its default.
@@ -77,6 +86,7 @@ impl SettingKey {
             Self::MusicTrack => "Next in-game track [J]",
             Self::DecisionModel => "City PD uses the decision model",
             Self::ModelDevice => "Run the model on",
+            Self::NextDice => "Dice number of the next new game",
             Self::GodMode => "God mode",
             Self::RestoreDefaults => "Restore defaults",
         }
@@ -84,7 +94,7 @@ impl SettingKey {
 }
 
 /// The page's sections in order, each with its rows. "Restore defaults" follows them.
-pub(crate) const SECTIONS: [(&str, &[SettingKey]); 4] = [
+pub(crate) const SECTIONS: [(&str, &[SettingKey]); 5] = [
     (
         "Display",
         &[
@@ -105,6 +115,7 @@ pub(crate) const SECTIONS: [(&str, &[SettingKey]); 4] = [
         "Decision model",
         &[SettingKey::DecisionModel, SettingKey::ModelDevice],
     ),
+    ("New game", &[SettingKey::NextDice]),
     ("Debug", &[SettingKey::GodMode]),
 ];
 
@@ -140,9 +151,13 @@ pub(crate) struct SettingControl(pub(crate) SettingKey);
 #[derive(Component, Clone, Copy, Debug)]
 pub(crate) struct SettingValueOf(pub(crate) SettingKey);
 
-/// The decision-model lane's status line.
+/// Separate facts about the two independent optional models.
 #[derive(Component, Clone, Copy, Debug)]
-pub(crate) struct LaneStatusLine;
+pub(crate) enum LaneStatusLine {
+    City,
+    #[cfg(feature = "local-narration")]
+    Narrator,
+}
 
 /// The one line about the settings file: a file not used, or a write that failed.
 #[derive(Component, Clone, Copy, Debug)]
@@ -152,8 +167,24 @@ pub(crate) struct SettingsNotice;
 #[derive(Resource, Debug, Default)]
 pub(crate) struct LanePoll {
     reading: LaneReading,
+    #[cfg(feature = "local-narration")]
+    narrator: String,
     read_at: Option<f64>,
     showing: bool,
+}
+
+impl LanePoll {
+    pub(super) fn for_launch(city_pd_allowed: bool) -> Self {
+        let reading = if city_pd_allowed {
+            LaneReading::Unread
+        } else {
+            LaneReading::Disabled
+        };
+        Self {
+            reading,
+            ..Self::default()
+        }
+    }
 }
 
 /// The list the menu's settings column holds. The page fills it once the kit is ready.
@@ -198,12 +229,17 @@ fn spawn_page(commands: &mut Commands, theme: Theme, fonts: &InterfaceFonts, slo
             spawn_row(commands, theme, fonts, slot, *key);
         }
         if keys.contains(&SettingKey::DecisionModel) {
-            commands.spawn((
-                text::text(&theme, fonts, TypeStyle::Caption, ColorToken::InkMuted, ""),
-                LaneStatusLine,
-                surface,
-                ChildOf(slot),
-            ));
+            let mut status_line = |line: LaneStatusLine| {
+                commands.spawn((
+                    text::text(&theme, fonts, TypeStyle::Caption, ColorToken::InkMuted, ""),
+                    line,
+                    surface,
+                    ChildOf(slot),
+                ));
+            };
+            status_line(LaneStatusLine::City);
+            #[cfg(feature = "local-narration")]
+            status_line(LaneStatusLine::Narrator);
         }
     }
     spawn_row(commands, theme, fonts, slot, SettingKey::RestoreDefaults);
@@ -244,6 +280,8 @@ pub(crate) struct PageFacts {
     pub track_title: &'static str,
     /// The in-game track's place in the soundtrack, from 0.
     pub track: usize,
+    /// The number typed for the next new game's dice.
+    pub dice: NextDice,
 }
 
 /// The value a row shows.
@@ -275,6 +313,7 @@ pub(crate) fn value_text(key: SettingKey, facts: &PageFacts) -> String {
             ModelDevice::Cpu => "CPU".to_owned(),
             ModelDevice::Gpu => "GPU".to_owned(),
         },
+        SettingKey::NextDice => facts.dice.words(),
         SettingKey::GodMode => on_off(settings.debug.god_mode == GodMode::On),
         SettingKey::RestoreDefaults => String::new(),
     }
@@ -304,6 +343,7 @@ pub(super) struct SettingTargets<'w> {
     audio: ResMut<'w, ObserverAudioSettings>,
     god_mode: ResMut<'w, GodMode>,
     store: ResMut<'w, SettingsStore>,
+    dice: ResMut<'w, NextDice>,
     session: Res<'w, ObserverSession>,
     view: Res<'w, State<Perspective>>,
     commands: MessageWriter<'w, ObserverCommand>,
@@ -340,9 +380,12 @@ impl SettingTargets<'_> {
                     store::apply_display_and_sound(defaults, &mut self.ui, &mut self.audio);
                     self.store.set_decision_model(defaults.decision_model);
                     self.set_god_mode(defaults.debug.god_mode);
+                    self.dice.clear();
                 }
                 return;
             }
+            // A number is typed: a press only puts the keyboard on the row.
+            SettingKey::NextDice => return,
             SettingKey::InterfaceSize => {
                 settings.display.ui_scale = match settings.display.ui_scale {
                     InterfaceSize::Automatic => InterfaceSize::Larger,
@@ -451,6 +494,35 @@ pub(super) fn arrow_keys(
     }
 }
 
+/// Digits typed on the focused dice row make the number of the next new game, and Backspace or Delete takes one off.
+pub(super) fn type_dice(
+    mut typed: MessageReader<KeyboardInput>,
+    focus: Res<InputFocus>,
+    rows: Query<(&SettingControl, &ObserverFocusTarget)>,
+    mut claim: ResMut<ObserverKeyboardClaim>,
+    mut dice: ResMut<NextDice>,
+) {
+    let focused = focus.get().and_then(|entity| rows.get(entity).ok());
+    let here = focused
+        .is_some_and(|(control, target)| control.0 == SettingKey::NextDice && target.available);
+    for input in typed.read() {
+        if !here || input.state != ButtonState::Pressed || claim.claimed(input.key_code) {
+            continue;
+        }
+        let took = match (&input.logical_key, input.key_code) {
+            (_, KeyCode::Backspace | KeyCode::Delete) => {
+                dice.rub_out();
+                true
+            }
+            (Key::Character(text), _) => dice.type_digits(text),
+            _ => false,
+        };
+        if took {
+            claim.claim(input.key_code);
+        }
+    }
+}
+
 /// Enter or Space on a focused row steps it forward.
 pub(super) fn keyboard_activate(
     event: On<ObserverKeyboardActivate>,
@@ -494,12 +566,21 @@ pub(super) fn poll_lane_status(
     position: Navigation,
     store: Res<SettingsStore>,
     mut poll: ResMut<LanePoll>,
+    #[cfg(feature = "local-narration")] report: Option<Res<Dispatch>>,
+    #[cfg(feature = "local-narration")] mut pending: Local<Option<Task<String>>>,
 ) {
     if !observer_ui::settings_page_shows(position.snapshot()) {
         if poll.showing {
             poll.showing = false;
         }
         return;
+    }
+    #[cfg(feature = "local-narration")]
+    if let Some(task) = pending.as_mut() {
+        if let Some(status) = tasks::block_on(tasks::futures_lite::future::poll_once(task)) {
+            poll.narrator = status;
+            *pending = None;
+        }
     }
     let now = time.elapsed_secs_f64();
     if poll.showing
@@ -509,9 +590,18 @@ pub(super) fn poll_lane_status(
     {
         return;
     }
-    poll.reading = store
-        .lane_status_path()
-        .map_or(LaneReading::Missing, lane_status::read);
+    if !matches!(poll.reading, LaneReading::Disabled) {
+        poll.reading = store
+            .lane_status_path()
+            .map_or(LaneReading::Missing, lane_status::read);
+    }
+    #[cfg(feature = "local-narration")]
+    if let Some(status) = dispatch::narration_status(report.as_deref()) {
+        *pending = None;
+        poll.narrator = status;
+    } else if pending.is_none() {
+        *pending = Some(IoTaskPool::get().spawn(async { crate::local_narrator::progress() }));
+    }
     poll.read_at = Some(now);
     poll.showing = true;
 }
@@ -522,13 +612,14 @@ pub(super) struct PageSources<'w> {
     ui: Res<'w, ObserverUiState>,
     audio: Res<'w, ObserverAudioSettings>,
     store: Res<'w, SettingsStore>,
+    dice: Res<'w, NextDice>,
     poll: Res<'w, LanePoll>,
     position: Navigation<'w>,
 }
 
 type ValueTexts<'w, 's> = Query<'w, 's, (&'static SettingValueOf, &'static mut Text)>;
 type StatusTexts<'w, 's> =
-    Query<'w, 's, &'static mut Text, (With<LaneStatusLine>, Without<SettingValueOf>)>;
+    Query<'w, 's, (&'static LaneStatusLine, &'static mut Text), Without<SettingValueOf>>;
 type NoticeTexts<'w, 's> = Query<
     'w,
     's,
@@ -559,13 +650,19 @@ pub(super) fn paint(
         settings,
         track_title: sources.audio.track_title(),
         track: sources.audio.track,
+        dice: *sources.dice,
     };
     for (key, mut text) in &mut values {
         text.set_if_neq(Text::new(value_text(key.0, &facts)));
     }
     let status = lane_status::status_line(settings.decision_model, &sources.poll.reading);
-    for mut text in &mut statuses {
-        text.set_if_neq(Text::new(status.clone()));
+    for (line, mut text) in &mut statuses {
+        let reading = match line {
+            LaneStatusLine::City => &status,
+            #[cfg(feature = "local-narration")]
+            LaneStatusLine::Narrator => &sources.poll.narrator,
+        };
+        text.set_if_neq(Text::new(reading.clone()));
     }
     let notice = sources.store.notice();
     for (mut text, mut node) in &mut notices {
@@ -590,7 +687,7 @@ pub(super) fn paint(
 
 #[cfg(test)]
 mod tests {
-    use super::{PageFacts, SettingKey, Step, EFFECTS_LEVELS, MUSIC_LEVELS};
+    use super::{NextDice, PageFacts, SettingKey, Step, EFFECTS_LEVELS, MUSIC_LEVELS};
     use crate::navigation::{GodMode, Perspective};
     use crate::settings::file::{InterfaceSize, ModelDevice, Percent, PlayerSettings};
 
@@ -634,6 +731,7 @@ mod tests {
             settings,
             track_title: "Ashes",
             track: 1,
+            dice: NextDice::default(),
         };
         let shown = |key, settings| super::value_text(key, &facts(settings));
         assert_eq!(shown(SettingKey::InterfaceSize, settings), "Automatic");

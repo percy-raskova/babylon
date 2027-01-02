@@ -24,7 +24,7 @@ ReferenceBuildError = county.ReferenceBuildError
 F = Fraction
 M = 10**6
 ECONOMY_DIR = ROOT / "src/babylon/data/reference/economy"
-ACCOUNTS = ECONOMY_DIR / "national_trade_accounts_2024.csv.gz"
+ACCOUNTS = ECONOMY_DIR / "national_carved_accounts_2024.csv.gz"
 CENSUS = ECONOMY_DIR / "national_opening_census_v13.json.gz"
 
 KEY: r.HouseholdKey = "earning_lower_paid_half"
@@ -115,8 +115,11 @@ NEEDS_ECONOMY = r.Economy(
     household_needs=("materials", "housing"),
     place_services=frozenset(),
 )
-SHAPE = t.shape_of(r.Settings(), NEEDS_ECONOMY)
+# The scenario's order of paying without cars, which this small world doesn't sell: nine unknowns.
+ORDER = tuple(p for p in r.Settings().paying_order if p != "cars")
+SHAPE = t.shape_of(replace(r.Settings(), paying_order=ORDER), NEEDS_ECONOMY)
 POSTED = {p: F((i + 1) * M) for i, p in enumerate(PRODUCTS)}
+OWN = {p: (i + 1) * M for i, p in enumerate(PRODUCTS)}
 # Contents on the grid chosen so that the first start (`z0`, half of tier 1) is dearer in tier 2 than the
 # nine unknowns' own size and the accounts reach leisure at it: the solve from `z0` is then regular.
 ZSTAR = [F(20), F(8), F(6), F(18), F(8), F(4), F(20), F(5, 4), F(40)]
@@ -137,18 +140,10 @@ def hand_problem() -> tuple[t.TierProblem, dict[str, F]]:
     ones = t._Evaluator(empty).ones[KEY]
     tier_one = t._cost(account("P", 3, 1, 0, {}), ones, POSTED)
     accts = [
-        account(f"P{k}", 3, 1, int(tier_one + 3 * (c2 + c3) * F(k, 36)), {}) for k in range(48)
+        account(f"P{k}", 3, 1, int(tier_one + 3 * (c2 + c3) * F(k, 36)), OWN) for k in range(48)
     ]
     blank = replace(empty, accounts=accts)
-    ev = t._Evaluator(blank)
-    rows = t.want_rows(SHAPE, comfort, luxury, drop_zero=False)
-    t2 = [x for x in rows if x.tier == 2]
-    t3 = [x for x in rows if x.tier == 3]
-    demand: dict[str, F] = {}
-    for a, scale in zip(accts, ev.scale, strict=True):
-        got = t._buy_tiers(a, (list(ev.ones[a.key]), t2, t3), POSTED, scale)
-        for good, units in got.units.items():
-            demand[good] = demand.get(good, F(0)) + units
+    demand = t._units_at(blank, comfort, luxury)
     problem = replace(blank, demand={p: demand[p] for p in SHAPE.tier2})
     return problem, {p: POSTED[p] * demand[p] for p in SHAPE.tier2}
 
@@ -181,7 +176,7 @@ def test_rounding_alone_does_not_break_a_tier(monkeypatch: pytest.MonkeyPatch) -
     problem = replace(problem, cbar_micros=cbar, sizes=(problem.sizes[0], c3 / cbar))
     demand = t._units_at(problem, comfort, luxury)
     after = t.whole_contents(problem, z, demand)
-    monkeypatch.setattr(t, "_swap_one_product", lambda _p, _exact, whole, _demand: whole)
+    monkeypatch.setattr(t, "_swap_one_product", lambda _p, _exact, whole, *_: whole)
     before = t.whole_contents(problem, z, demand)
     assert t._tiers_out(problem, *before)
     assert not t._tiers_out(problem, *after)
@@ -193,13 +188,88 @@ def test_rounding_alone_does_not_break_a_tier(monkeypatch: pytest.MonkeyPatch) -
     assert len(moved) == 1
 
 
+def test_a_good_the_nearest_units_leave_over_one_percent_off_goes_one_unit_further(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # 6.9 of consumer goods in both tiers: 7 and 7 is 1.44% over what is bought at 6.9, and no other
+    # pair of 6 and 7 is nearer. 6 in tier 2 and 8 in tier 3 is within the 1%.
+    problem, _ = hand_problem()
+    z = [F(204, 10), F(8), F(69, 10), F(18), F(84, 10), F(4), F(207, 10), F(1), F(40)]
+    comfort, luxury = t.contents_of(SHAPE, z)
+    c2 = sum((comfort[g] * POSTED[g] for g in SHAPE.tier2), F(0))
+    c3 = sum((luxury[g] * POSTED[g] for g in SHAPE.tier3), F(0))
+    cbar = c2 / problem.sizes[0]
+    problem = replace(problem, cbar_micros=cbar, sizes=(problem.sizes[0], c3 / cbar))
+    demand = t._units_at(problem, comfort, luxury)
+
+    def worst(whole: tuple[dict[str, int], dict[str, int]]) -> F:
+        units = [{p: F(v) for p, v in tier.items()} for tier in whole]
+        return max(t._off_demand(problem, units[0], units[1], demand).values())
+
+    after = t.whole_contents(problem, z, demand)
+    swap = t._swap_one_product
+    monkeypatch.setattr(t, "_swap_one_product", lambda *row: swap(*row[:4]))
+    nearest = t.whole_contents(problem, z, demand)
+    assert worst(nearest) > F(1, 100) >= worst(after)
+    assert (nearest[0]["consumer_goods"], nearest[1]["consumer_goods"]) == (7, 7)
+    assert (after[0]["consumer_goods"], after[1]["consumer_goods"]) == (6, 8)
+    assert not t._tiers_out(problem, *after)
+
+
 def test_the_held_patterns_give_the_true_residual() -> None:
     problem, spending = hand_problem()
     evaluator = t._Evaluator(problem)
     start = [v * F(9, 10) for v in ZSTAR]
     residual, patterns = evaluator.numeric(start)
-    polys = evaluator.held(patterns)
+    polys = evaluator.held(patterns, start)
     assert [t._value(poly, start) for poly in polys] == residual
+
+
+def dear_and_cheap(problem: t.TierProblem) -> t.TierProblem:
+    """The same accounts, every other one of a place where care costs a third more and housing half
+    more, the rest of a place where care costs a third less."""
+    dear = OWN | {
+        "household_services": OWN["household_services"] * 4 // 3,
+        "housing": OWN["housing"] * 3 // 2,
+    }
+    cheap = OWN | {"household_services": OWN["household_services"] * 2 // 3}
+    return replace(
+        problem,
+        accounts=[
+            replace(a, own_prices=dear if k % 2 else cheap) for k, a in enumerate(problem.accounts)
+        ],
+    )
+
+
+def test_a_scaled_account_s_tangent_is_its_slope() -> None:
+    problem = dear_and_cheap(hand_problem()[0])
+    evaluator = t._Evaluator(problem)
+    at = [v * F(9, 10) for v in ZSTAR]
+    residual, patterns = evaluator.numeric(at)
+    assert any(p[2] for p in patterns)
+    polys = evaluator.held(patterns, at)
+    assert [t._value(poly, at) for poly in polys] == residual
+    step = F(1, 10**9)
+    for k in range(len(at)):
+        moved = [v + (step if j == k else 0) for j, v in enumerate(at)]
+        after, same = evaluator.numeric(moved)
+        assert same == patterns
+        for i, poly in enumerate(polys):
+            slope = (after[i] - residual[i]) / step
+            assert abs(slope - t._derivative(poly, k, at)) < F(1, 10**6)
+
+
+def test_the_tiers_are_solved_at_what_each_account_pays() -> None:
+    """What homes buy adds up to the demand at their own sellers' prices. Solved at one national
+    price, the dearer care of the dear place came out of leisure, the last thing bought."""
+    problem = dear_and_cheap(hand_problem()[0])
+    comfort, luxury = t.contents_of(SHAPE, ZSTAR)
+    demand = t._units_at(problem, comfort, luxury)
+    problem = replace(problem, demand={p: demand[p] for p in SHAPE.tier2})
+    z, _ = t.solve_contents(problem, [v * F(9, 10) for v in ZSTAR])
+    assert all(abs(a - b) <= F(1, 2**30) for a, b in zip(z, ZSTAR, strict=True))
+    bought = t._units_at(problem, *t.contents_of(SHAPE, z))
+    assert all(abs(bought[g] / demand[g] - 1) < F(1, 10**8) for g in demand)
 
 
 def test_a_singular_system_is_refused() -> None:
@@ -533,7 +603,7 @@ def two_places() -> tuple[r.Census, s.Opening, u.Written]:
 
 def test_a_part_s_account_pays_its_own_sellers_prices() -> None:
     census, o, w = two_places()
-    accts = {(a.place, a.key): a for a in t.accounts(o, census, w, ECON)}
+    accts = {(a.place, a.key): a for a in t.accounts(o, census, w, r.Settings(), ECON)}
     assert accts[("01001", KEY)].own_prices["household_services"] == 3_000_000
     assert accts[("01003", KEY)].own_prices["household_services"] == 4_500_000
     assert accts[("01001", "no_earner_owner")].own_prices["food"] == 1_000_000
@@ -560,7 +630,7 @@ def test_place_money_sums_to_the_nation() -> None:
     plain = F(100) * 60 / 100 + F(60) * 10 / 40  # place 01001's share of OI with no margin term
     first = incomes["01001"]
     assert first.private + first.public_owned != plain
-    accts = t.accounts(o, census, w, ECON)
+    accts = t.accounts(o, census, w, r.Settings(), ECON)
     support = t.support_micros(w)
     by_key: dict[r.HouseholdKey, F] = dict.fromkeys(r.HOUSEHOLD_KEYS, F(0))
     for a in accts:
@@ -901,7 +971,11 @@ def test_nothing_is_kept(committed: Any) -> None:
 def test_the_tiers_buy_what_households_must(committed: Any) -> None:
     _, _, _, _, tiers = committed
     print("demand_gap:", {k: decimal(v) for k, v in tiers.demand_gap.items()})  # noqa: T201
-    assert all(abs(v) <= F(1, 100) for v in tiers.demand_gap.values())
+    # Counted at what each account pays. The money lies where prices are above the nation's, and leisure
+    # is bought last, so it alone goes without what the dearer places take: 1.6% before any rounding.
+    bound = {"leisure": F(2, 100)}
+    for good, gap in tiers.demand_gap.items():
+        assert abs(gap) <= bound.get(good, F(1, 100)), (good, decimal(gap))
 
 
 @pytest.mark.slow

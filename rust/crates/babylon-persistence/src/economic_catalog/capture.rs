@@ -28,7 +28,7 @@ use crate::spatial_reference_products::SpatialReferenceProducts;
 use babylon_kernel::content_digest;
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_identity::TradeSet;
-use babylon_material_circuit::{CompanyConditionOrder, FinalDemandPrincipalId, SiteId};
+use babylon_material_circuit::{FinalDemandPrincipalId, SiteId};
 use babylon_tick::h3_runtime::MichiganDynamicHexFoundation;
 use std::collections::BTreeSet;
 use std::fmt::Formatter;
@@ -104,7 +104,7 @@ impl CapturedEconomicCatalog {
         drop(codec::encode(&input, compiler)?);
         let local_detail = local_detail(&input)?;
         let spatial_detail = spatial_detail(&input, local_detail.as_ref())?;
-        let (sources, mut opening) = match input.geography {
+        let (mut sources, mut opening) = match input.geography {
             CatalogGeography::NationalCounties
             | CatalogGeography::NationalCountiesWithMichiganDetail => {
                 let (sources, opening) = NationalSources::admit(&input, graph)?;
@@ -119,7 +119,7 @@ impl CapturedEconomicCatalog {
             check_organizer(config, &input, national, &opening, (graph, compiler))?;
         }
         if let Some(config) = &input.city_pd {
-            let CapturedSources::National(national) = &sources else {
+            let CapturedSources::National(national) = &mut sources else {
                 return Err(EconomicCatalogError::Identity);
             };
             if input.organizer.is_none()
@@ -133,7 +133,7 @@ impl CapturedEconomicCatalog {
             {
                 return Err(EconomicCatalogError::Identity);
             }
-            crate::national_economy::city_pd::add_opening(&mut opening, config)?;
+            national.add_city_pd(&mut opening, config)?;
         }
         let county_review = match &input.county_review {
             None => None,
@@ -189,8 +189,9 @@ impl CapturedEconomicCatalog {
     }
 
     /// Capture a playable national campaign whose rule pack adds a modder's rules after the
-    /// shipped ones. The captured catalog holds the composed bytes, so reopening and replay run
-    /// these rules whatever the mods folder holds later.
+    /// shipped ones, and whose defines add a modder's figures after the game's (ADR460). The captured
+    /// catalog holds the composed bytes, so reopening and replay run these whatever the mods folder
+    /// holds later.
     /// # Errors
     /// As [`Self::capture_national_campaign`], and [`EconomicCatalogError::RulePack`] when an added
     /// rule invokes a native operation or the BSL checker or governance tables refuse it.
@@ -203,7 +204,7 @@ impl CapturedEconomicCatalog {
     }
 
     fn capture_national(
-        input: EconomicCatalogInput,
+        mut input: EconomicCatalogInput,
         campaign: CampaignId,
         opponent: NationalOpponent,
         mods: &ModRules,
@@ -211,8 +212,9 @@ impl CapturedEconomicCatalog {
         if input.organizer.is_some() || input.city_pd.is_some() || input.county_review.is_some() {
             return Err(EconomicCatalogError::Identity);
         }
+        add_mod_figures(&mut input, mods)?;
         let mut catalog = Self::capture(input, None)?;
-        let CapturedSources::National(national) = &catalog.sources else {
+        let CapturedSources::National(national) = &mut catalog.sources else {
             return Err(EconomicCatalogError::Identity);
         };
         let graph = NationalGraph::from_compiler(catalog.compiler);
@@ -224,7 +226,7 @@ impl CapturedEconomicCatalog {
             .ok_or(EconomicCatalogError::Source(SourceArtifactKind::Rules))?;
         catalog.input.sources[index] = SourceArtifact::capture(
             SourceArtifactKind::Rules,
-            super::preset::national_organizer_rules(graph, national.class_theory()),
+            super::preset::national_organizer_rules(graph, national.roster()),
         );
         let source_basis =
             content_digest::sha256_of(&codec::encode(&catalog.input, catalog.compiler)?);
@@ -244,7 +246,7 @@ impl CapturedEconomicCatalog {
                 &catalog.opening,
                 &national.aid,
             )?;
-            crate::national_economy::city_pd::add_opening(&mut catalog.opening, &city_pd)?;
+            national.add_city_pd(&mut catalog.opening, &city_pd)?;
             catalog.input.city_pd = Some(city_pd);
             let county = assemble_county_review(
                 *campaign.canonical_bytes(),
@@ -262,14 +264,14 @@ impl CapturedEconomicCatalog {
             catalog.county_review = Some(county);
             catalog.input.sources[index] = SourceArtifact::capture(
                 SourceArtifactKind::Rules,
-                super::preset::national_county_review_rules(graph, national.class_theory()),
+                super::preset::national_county_review_rules(graph, national.roster()),
             );
         }
-        if !mods.is_empty() {
+        if !mods.files().is_empty() {
             let pack = mods.compose(catalog.input.sources[index].bytes());
             catalog.input.sources[index] = SourceArtifact::capture(SourceArtifactKind::Rules, pack);
-            super::national::admit_rule_pack(&catalog.input, graph, national.class_theory())
-                .map_err(|error| match error {
+            super::national::admit_rule_pack(&catalog.input, graph, national.roster()).map_err(
+                |error| match error {
                     EconomicCatalogError::RulePack(mut refusal) => {
                         refusal.mod_file = refusal
                             .rule_id
@@ -279,17 +281,19 @@ impl CapturedEconomicCatalog {
                         EconomicCatalogError::RulePack(refusal)
                     }
                     other => other,
-                })?;
+                },
+            )?;
         }
         catalog.bytes = codec::encode(&catalog.input, catalog.compiler)?;
         catalog.digest = content_digest::sha256_of(&catalog.bytes);
         Ok(catalog)
     }
-    /// Give back the raw sources and their encoding. What was read from them stays, and with it every view of the
-    /// opening; the catalog can't be stored or compared any more.
-    pub(crate) fn let_go_of_bytes(&mut self) {
+    /// Keep what the views of a campaign's periods ask of its founding. The raw sources, their encoding and what only a
+    /// new game is founded from are given back, so the catalog can't be stored, compared or founded from any more.
+    pub(crate) fn keep_for_readers(&mut self) {
         self.bytes = Vec::new();
         self.input.sources = Vec::new();
+        self.opening.keep_for_readers();
     }
     /// Captured national gift bindings, regenerated only from admitted source bytes.
     #[must_use]
@@ -465,7 +469,7 @@ fn check_organizer(
         .ok_or(EconomicCatalogError::Source(SourceArtifactKind::Rules))?;
     *rules = SourceArtifact::capture(
         SourceArtifactKind::Rules,
-        super::preset::national_organizer_rules(graph, national.class_theory()),
+        super::preset::national_organizer_rules(graph, national.roster()),
     );
     let source_basis = content_digest::sha256_of(&codec::encode(&source_only, compiler)?);
     let expected_config = crate::national_economy::organizer::assemble(
@@ -577,22 +581,14 @@ fn compiler_for(input: &EconomicCatalogInput) -> Result<&'static str> {
                     Ok("national-world-v13")
                 }
                 ("national-world", Some(terms)) if terms.experiment.is_none() => {
-                    Ok(match terms.portfolio.condition_order {
-                        CompanyConditionOrder::FirstApplicable if policy.city_pd.is_some() => {
-                            "national-world-v12"
-                        }
-                        CompanyConditionOrder::FirstApplicable
-                            if policy.household_support_claimant.is_some() =>
-                        {
-                            "national-world-v11"
-                        }
-                        CompanyConditionOrder::HighDemandBeforeSpare => "national-world-v8",
-                        CompanyConditionOrder::FirstApplicable
-                            if policy.household_lifecycle.is_some() =>
-                        {
-                            "national-world-v10"
-                        }
-                        CompanyConditionOrder::FirstApplicable => "national-world-v9",
+                    Ok(if policy.city_pd.is_some() {
+                        "national-world-v12"
+                    } else if policy.household_support_claimant.is_some() {
+                        "national-world-v11"
+                    } else if policy.household_lifecycle.is_some() {
+                        "national-world-v10"
+                    } else {
+                        "national-world-v9"
                     })
                 }
                 ("national-company-scale-experiment", Some(terms))
@@ -607,19 +603,12 @@ fn compiler_for(input: &EconomicCatalogInput) -> Result<&'static str> {
                         && input.city_pd.is_none()
                         && input.county_review.is_none() =>
                 {
-                    Ok(match terms.portfolio.condition_order {
-                        CompanyConditionOrder::FirstApplicable
-                            if policy.household_support_claimant.is_some() =>
-                        {
-                            "national-company-scale-v4"
-                        }
-                        CompanyConditionOrder::HighDemandBeforeSpare => "national-company-scale-v1",
-                        CompanyConditionOrder::FirstApplicable
-                            if policy.household_lifecycle.is_some() =>
-                        {
-                            "national-company-scale-v3"
-                        }
-                        CompanyConditionOrder::FirstApplicable => "national-company-scale-v2",
+                    Ok(if policy.household_support_claimant.is_some() {
+                        "national-company-scale-v4"
+                    } else if policy.household_lifecycle.is_some() {
+                        "national-company-scale-v3"
+                    } else {
+                        "national-company-scale-v2"
                     })
                 }
                 _ => Err(EconomicCatalogError::Identity),
@@ -771,6 +760,25 @@ impl CapturedEconomicCatalog {
     }
 }
 
+/// Put a modder's figures after the game's defines, before anything is read from them.
+fn add_mod_figures(input: &mut EconomicCatalogInput, mods: &ModRules) -> Result<()> {
+    const POLICY: SourceArtifactKind = SourceArtifactKind::NationalGamePolicy;
+    if mods.figures().is_empty() {
+        return Ok(());
+    }
+    let refused = || EconomicCatalogError::Source(POLICY);
+    let source = input
+        .sources
+        .iter_mut()
+        .find(|row| row.kind() == POLICY)
+        .ok_or_else(refused)?;
+    let defines = mods
+        .compose_figures(source.bytes())
+        .map_err(|_| refused())?;
+    *source = SourceArtifact::capture(POLICY, defines);
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -882,6 +890,27 @@ mod tests {
             .expect("the defines by hand parse");
         country.duration = CampaignDuration::Finite { final_period: 260 };
         assert_eq!(game, country);
+    }
+    /// ADR463 R10: growth out of surplus takes the place of the companies' ranking of their workplaces (ADR421), so the
+    /// game holds the first and not the script of the second. The ten-trade world keeps the ranking.
+    #[test]
+    fn one_rule_decides_who_buys_machines_in_the_game() {
+        let ranks = |input: &EconomicCatalogInput| {
+            std::str::from_utf8(source(input, SourceArtifactKind::Rules).expect("the rules"))
+                .expect("the rules are text")
+                .contains("(rule company/portfolio-investment")
+        };
+        let grows = |input: &EconomicCatalogInput| {
+            let defines = source(input, SourceArtifactKind::NationalGamePolicy).expect("defines");
+            NationalGamePolicy::from_captured_bytes(defines)
+                .expect("the defines parse")
+                .growth
+                .is_some()
+        };
+        let game = super::super::preset::national_game_catalog_input();
+        assert_eq!((grows(&game), ranks(&game)), (true, false));
+        let ten = super::super::preset::national_catalog_input();
+        assert_eq!((grows(&ten), ranks(&ten)), (false, true));
     }
     /// ADR341 D3 (ruled 2026-12-03): a national game runs 260 periods from founding, then ends.
     /// Period 260 can close and no period 261 runs. The observer-only national economy stays
@@ -1229,12 +1258,12 @@ mod tests {
         for row in &organizer.county_workplaces {
             assert_eq!(row.label, site_of(row.workplace.site_id).label);
         }
-        // Wayne's, as the shipped source writes it: 25 workplaces besides the organization's food store, among
-        // them the business-services and energy sites the strike forecast reads (ADR349), and the
-        // household-services enterprise whose owner and family do its work: its wage rows employ no one at the
-        // opening and take on helpers in play.
+        // Wayne's, as the shipped source writes it: 29 workplaces besides the organization's food store, among
+        // them its car plants, steel mills, copper maker and chip plants, the business-services and energy
+        // sites the strike forecast reads (ADR349), and the household-services enterprise whose owner and
+        // family do its work: its wage rows employ no one at the opening and take on helpers in play.
         assert_eq!(own.label, "Wayne County: Food (private)");
-        assert_eq!(organizer.county_workplaces.len(), 25);
+        assert_eq!(organizer.county_workplaces.len(), 29);
         let named = |prefix: [u8; 4]| {
             organizer
                 .county_workplaces

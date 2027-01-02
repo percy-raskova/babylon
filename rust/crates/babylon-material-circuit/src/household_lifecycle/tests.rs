@@ -1,7 +1,10 @@
+use super::JailedHousehold;
 use crate::{
-    FinalDemandPrincipalId, HouseholdLifecycleBook, HouseholdLifecycleRates, MarketClearingPolicy,
-    ResidentAges,
+    FinalDemandPrincipalId, HouseholdLifecycleBook, HouseholdLifecycleRates,
+    HouseholdLifecycleReceipt, MarketClearingPolicy, ResidentAges,
 };
+use babylon_kernel::economic_location::EconomicLocation;
+
 #[test]
 fn whole_people_and_carried_fraction_have_distinct_openings() {
     let h = FinalDemandPrincipalId::from_bytes([1; 32]);
@@ -144,7 +147,7 @@ fn ending_a_household_exhausts_actual_members_and_an_elder_can_still_work() {
         .next(no_death, 1, 1)
         .expect("valid four-week population close");
     assert_eq!(
-        crate::reconcile_resident_workforce(&[r], &[(pool, live.clone())])
+        crate::reconcile_resident_workforce(&[r], &[], &[(pool, live.clone())])
             .expect("receipted force fits its opening residents"),
         []
     );
@@ -153,7 +156,7 @@ fn ending_a_household_exhausts_actual_members_and_an_elder_can_still_work() {
         .expect("valid four-week population close");
     assert_eq!(r.closing_households, 0);
     assert_eq!(r.closing.eligible().expect("living eligible count fits"), 0);
-    let loss = crate::reconcile_resident_workforce(&[r], &[(pool, live)])
+    let loss = crate::reconcile_resident_workforce(&[r], &[], &[(pool, live)])
         .expect("receipted force fits its opening residents");
     assert_eq!((loss[0].employed_removed, loss[0].reserve_removed), (1, 0));
     assert!(StaffingMemberState::try_new(
@@ -334,7 +337,9 @@ fn a_want_of_good_two(principal: FinalDemandPrincipalId) -> MarketClearingPolicy
         households_limit_each_unit: false,
         hands_go_where_they_pay: false,
         equipment_soonest_maker_first: false,
+        growth_out_of_surplus: None,
         public_debt: None,
+        share_market: None,
         household_shares: Vec::new(),
         seller_reaches: Vec::new(),
         adjustments: Vec::new(),
@@ -373,6 +378,7 @@ fn a_purchase_row_for_a_want_alone_survives_the_rebase() {
         site_logistics_nodes: vec![],
         process_outputs: vec![],
         input_coefficients: vec![],
+        trades: vec![],
         labor_coefficients: vec![],
         commodities: vec![storable(1), storable(2)],
         supplier_routes: vec![],
@@ -453,6 +459,7 @@ fn rebase_gives_every_row_of_a_shared_need_the_same_cap() {
         site_logistics_nodes: vec![],
         process_outputs: vec![],
         input_coefficients: vec![],
+        trades: vec![],
         labor_coefficients: vec![],
         commodities: vec![CommodityDefinition {
             good_id: good,
@@ -520,4 +527,319 @@ fn rebase_gives_every_row_of_a_shared_need_the_same_cap() {
         .map(|row| (row.target_closing_stock, row.maximum_purchase))
         .collect();
     assert_eq!(caps, vec![(8, 24), (8, 24)]);
+}
+
+const HOME: FinalDemandPrincipalId = FinalDemandPrincipalId::from_bytes([7; 32]);
+
+fn jailed(taken: u64, looking: u64, home: u64) -> JailedHousehold {
+    JailedHousehold {
+        principal_id: HOME,
+        taken,
+        looking,
+        idle: 0,
+        home,
+    }
+}
+
+/// People taken to jail leave their account, and those who come home are its people again; the account still holds as
+/// the years pass and each group turns 65.
+#[test]
+fn people_go_to_jail_and_come_home_as_the_years_pass() {
+    let rates = HouseholdLifecycleRates {
+        births_per_million_working_age_per_period: 1_000,
+        deaths_per_million_per_period: [10, 20, 300, 4_000],
+    };
+    let ages = ResidentAges {
+        under_16: 900,
+        age_16_17: 100,
+        age_18_64: 3_000,
+        age_65_plus: 800,
+    };
+    let mut book = HouseholdLifecycleBook::new(rates, vec![(HOME, ages)]).expect("an account");
+    let position = &mut book.positions[0];
+    for period in 1..=800 {
+        let mut row = position.next(rates, period, 1_000).expect("a close");
+        let before = row.closing;
+        // More are taken than come home at first, then more come home.
+        let (taken, home) = if period % 200 < 100 { (6, 2) } else { (2, 6) };
+        let moved = super::close::move_jailed(position, &mut row, &jailed(taken, 1, home))
+            .unwrap_or_else(|error| panic!("period {period}: {error:?}"));
+        assert_eq!((moved.taken, moved.home), (taken, home));
+        assert_eq!(row.closing.age_18_64 + taken, before.age_18_64 + home);
+        assert_eq!(row.before_jail().expect("people before jail"), before);
+        assert_eq!(row.closing_households, 1_000, "their homes stay");
+    }
+}
+
+/// Of ten taken, the three who looked for work leave the people looking and seven leave their jobs; the four who come
+/// home look for work.
+#[test]
+fn jail_takes_people_out_of_their_jobs_and_brings_them_home_without() {
+    use crate::{StaffingMemberBinding, StaffingMemberId, StaffingMemberState, StaffingPoolId};
+    let binding = |id| {
+        StaffingMemberBinding::from_living_force(
+            StaffingMemberId::from_bytes([id; 32]),
+            HOME,
+            "county:26163".parse().expect("a county"),
+            60,
+        )
+    };
+    let pool = StaffingPoolId::from_bytes([4; 32]);
+    let members = [
+        (
+            pool,
+            StaffingMemberState::try_new(binding(1), 50, 10).expect("a member"),
+        ),
+        (
+            pool,
+            StaffingMemberState::try_new(binding(2), 40, 20).expect("a member"),
+        ),
+    ];
+    let rates = HouseholdLifecycleRates {
+        births_per_million_working_age_per_period: 0,
+        deaths_per_million_per_period: [0; 4],
+    };
+    let ages = ResidentAges {
+        age_18_64: 120,
+        ..ResidentAges::default()
+    };
+    let close = |moved| {
+        let mut book = HouseholdLifecycleBook::new(rates, vec![(HOME, ages)]).expect("an account");
+        let mut row = book.positions[0].next(rates, 1, 50).expect("a close");
+        let jail = super::close::move_jailed(&mut book.positions[0], &mut row, &moved)
+            .expect("they are moved");
+        let rows = crate::reconcile_resident_workforce(&[row], &[jail], &members)
+            .expect("the workforce follows");
+        rows.iter().fold((0, 0), |sum, row| {
+            row.validate().expect("a sound row");
+            let count = |people| i64::try_from(people).expect("a few people");
+            (
+                sum.0 + row.employed_removed,
+                sum.1 + count(row.reserve_removed) - count(row.reserve_returned),
+            )
+        })
+    };
+    assert_eq!(close(jailed(10, 3, 4)), (7, 3 - 4));
+    // Where fewer look for work than were taken without work, the others are taken from their jobs.
+    assert_eq!(close(jailed(60, 40, 0)), (30, 30));
+    // Those who were held already had no place in the workforce to leave.
+    let held = super::JailedHousehold {
+        idle: 8,
+        ..jailed(10, 1, 0)
+    };
+    assert_eq!(close(held), (1, 1));
+}
+
+/// A home of the same place where few have work, and many children grow up.
+const WITHOUT_WAGES: FinalDemandPrincipalId = FinalDemandPrincipalId::from_bytes([8; 32]);
+
+fn wayne() -> EconomicLocation {
+    "county:26163".parse().expect("a county")
+}
+
+/// 1,000 people aged 18 to 64 and 26 aged 16 or 17 with 900 at work or looking for work, and in the same place 1,000
+/// aged 18 to 64 and 520 aged 16 or 17 with 100, as the first close leaves them.
+fn grown(follows: bool, deaths: [u32; 4]) -> [HouseholdLifecycleReceipt; 2] {
+    let rates = HouseholdLifecycleRates {
+        births_per_million_working_age_per_period: 0,
+        deaths_per_million_per_period: deaths,
+    };
+    let ages = |age_16_17| ResidentAges {
+        under_16: 300,
+        age_16_17,
+        age_18_64: 1_000,
+        age_65_plus: 0,
+    };
+    let people = vec![(HOME, ages(26)), (WITHOUT_WAGES, ages(520))];
+    let mut book = HouseholdLifecycleBook::new(rates, people).expect("two accounts");
+    if follows {
+        let workforce = [(HOME, wayne(), 900), (WITHOUT_WAGES, wayne(), 100)];
+        book = book.with_workforce(workforce).expect("their workforce");
+    }
+    let mut rows = [0, 1].map(|at| book.positions[at].next(rates, 1, 400).expect("a close"));
+    book.workforce.follow(&mut rows).expect("a count of people");
+    for row in &rows {
+        if let Some(account) = book.workforce.account(row.principal_id) {
+            assert!(account.follows(row));
+        }
+    }
+    rows
+}
+
+fn pair(
+    id: u8,
+    home: FinalDemandPrincipalId,
+    employed: u64,
+    reserve: u64,
+) -> (crate::StaffingPoolId, crate::StaffingMemberState) {
+    let binding = crate::StaffingMemberBinding::from_living_force(
+        crate::StaffingMemberId::from_bytes([id; 32]),
+        home,
+        wayne(),
+        employed + reserve,
+    );
+    (
+        crate::StaffingPoolId::from_bytes([id; 32]),
+        crate::StaffingMemberState::try_new(binding, employed, reserve).expect("a member"),
+    )
+}
+
+/// Each member's people who left work, who left the search for it and who joined it.
+fn changes(
+    rows: &[crate::HouseholdLifecycleReceipt],
+    members: &[(crate::StaffingPoolId, crate::StaffingMemberState)],
+) -> Vec<(u64, u64, u64)> {
+    crate::reconcile_resident_workforce(rows, &[], members)
+        .expect("the workforce follows")
+        .iter()
+        .map(|row| {
+            row.validate().expect("a sound row");
+            (
+                row.employed_removed,
+                row.reserve_removed,
+                row.reserve_returned,
+            )
+        })
+        .collect()
+}
+
+/// ADR476: half of the place's adults work or look for work. So half of all who turn 18 there do, whichever home they
+/// grew up in, and nobody starts hired.
+#[test]
+fn people_who_come_of_age_look_for_work_as_often_as_anyone_in_their_place() {
+    let rows = grown(true, [0; 4]);
+    let reached = rows.each_ref().map(|row| row.reached_18);
+    assert_eq!(reached, [1, 20]);
+    let left = rows.each_ref().map(|row| row.workforce_left);
+    // Two in a thousand turn 65 in each home, nine in ten of them with work in one and one in ten in the other.
+    assert_eq!(
+        (rows.each_ref().map(|row| row.reached_65), left),
+        ([2, 2], [2, 0])
+    );
+    let adults: u64 = rows.iter().map(|row| row.closing.age_18_64).sum();
+    let joined = rows.each_ref().map(|row| row.workforce_joined);
+    assert_eq!(1_000 - 2 + joined[0] + joined[1], adults.div_ceil(2));
+    assert_eq!(joined, [1, 10]);
+
+    let members = [pair(1, HOME, 900, 0), pair(2, WITHOUT_WAGES, 20, 80)];
+    assert_eq!(changes(&rows, &members), [(2, 0, 1), (0, 0, 10)]);
+}
+
+/// Everyone who dies counts, and they leave work and the search for it in proportion.
+#[test]
+fn the_dead_leave_work_and_the_search_for_it() {
+    let rows = grown(true, [0, 0, 500_000, 0]);
+    let died = rows[0].deaths.age_18_64 + rows[0].reached_65;
+    assert!(died >= 500);
+    assert_eq!(rows[0].workforce_left, (900 * died + 500) / 1_000);
+    let members = [pair(1, HOME, 600, 300)];
+    let [(at_work, looking, 0)] = changes(&rows[..1], &members)[..] else {
+        panic!("one member loses people");
+    };
+    let joined = rows[0].workforce_joined;
+    assert_eq!(at_work + looking + joined, rows[0].workforce_left);
+    assert!(
+        at_work.abs_diff(2 * (looking + joined)) <= 2,
+        "two in three had work"
+    );
+}
+
+/// Whoever goes to jail or comes home is moved one by one, and the share doesn't count them a second time.
+#[test]
+fn the_share_leaves_those_in_jail_out() {
+    let [_, mut row] = grown(true, [0; 4]);
+    let joined = row.workforce_joined;
+    row.closing.age_18_64 -= 10;
+    row.from_jail = -10;
+    let jail = crate::JailReceipt {
+        period: 1,
+        principal_id: WITHOUT_WAGES,
+        taken: 10,
+        looking: 0,
+        idle: 0,
+        home: 0,
+    };
+    let members = [pair(1, WITHOUT_WAGES, 50, 50)];
+    let rows = crate::reconcile_resident_workforce(&[row], &[jail], &members)
+        .expect("the workforce follows");
+    assert_eq!(
+        (rows[0].employed_removed, rows[0].reserve_returned),
+        (10, joined)
+    );
+}
+
+/// Close by close the place keeps the opening's share of its adults to the person, however its homes change.
+#[test]
+fn the_share_of_a_place_never_drifts() {
+    let rates = HouseholdLifecycleRates {
+        births_per_million_working_age_per_period: 1_000,
+        deaths_per_million_per_period: [100, 200, 2_000, 9_000],
+    };
+    let ages = |under_16, age_18_64| ResidentAges {
+        under_16,
+        age_16_17: under_16 / 8,
+        age_18_64,
+        age_65_plus: 90,
+    };
+    let people = vec![(HOME, ages(80, 700)), (WITHOUT_WAGES, ages(900, 400))];
+    let workforce = [(HOME, wayne(), 640), (WITHOUT_WAGES, wayne(), 60)];
+    let mut book = HouseholdLifecycleBook::new(rates, people)
+        .and_then(|book| book.with_workforce(workforce))
+        .expect("two accounts");
+    for period in 1..=120 {
+        let mut rows = [0, 1].map(|at| {
+            book.positions[at]
+                .next(rates, period, 400)
+                .expect("a close")
+        });
+        book.workforce.follow(&mut rows).expect("a count of people");
+        let adults: u64 = book.positions.iter().map(|home| home.ages.age_18_64).sum();
+        let people: u64 = book
+            .workforce
+            .accounts
+            .values()
+            .map(|home| home.people)
+            .sum();
+        assert_eq!(people, (700 * adults + 550) / 1_100, "period {period}");
+        for home in book.workforce.accounts.values() {
+            assert!(home.people <= home.adults + 300, "{home:?}");
+        }
+    }
+}
+
+#[test]
+fn an_account_the_book_does_not_name_only_loses_people() {
+    let rows = grown(false, [0; 4]);
+    assert!(rows
+        .iter()
+        .all(|row| (row.workforce_left, row.workforce_joined) == (0, 0)));
+    assert_eq!(changes(&rows, &[pair(1, HOME, 500, 200)]), []);
+}
+
+#[test]
+fn a_workforce_of_strangers_or_of_too_many_is_refused() {
+    let book = || {
+        let rates = HouseholdLifecycleRates {
+            births_per_million_working_age_per_period: 0,
+            deaths_per_million_per_period: [0; 4],
+        };
+        let ages = ResidentAges {
+            under_16: 5,
+            age_18_64: 10,
+            ..ResidentAges::default()
+        };
+        HouseholdLifecycleBook::new(rates, vec![(HOME, ages)]).expect("an account")
+    };
+    let with = |rows: &[(FinalDemandPrincipalId, u64)]| {
+        let rows = rows.iter().map(|(id, people)| (*id, wayne(), *people));
+        book().with_workforce(rows.collect::<Vec<_>>())
+    };
+    let home = |location| crate::FinalDemandPrincipal { id: HOME, location };
+    let sound = with(&[(HOME, 10)]).expect("ten of ten");
+    assert_eq!(sound.validate_workforce(&[home(wayne())]), Ok(()));
+    let elsewhere = "county:26099".parse().expect("a county");
+    assert!(sound.validate_workforce(&[home(elsewhere)]).is_err());
+    assert!(with(&[(HOME, 11)]).is_err());
+    assert!(with(&[(HOME, 5), (HOME, 5)]).is_err());
+    assert!(with(&[(FinalDemandPrincipalId::from_bytes([250; 32]), 1)]).is_err());
 }

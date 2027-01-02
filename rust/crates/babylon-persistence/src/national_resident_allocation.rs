@@ -12,6 +12,7 @@ mod allocation;
 
 pub(crate) use allocation::apportion;
 pub(crate) use allocation::member;
+pub(crate) use allocation::member_from;
 pub use allocation::{
     allocate_home_county, AllocationError, AssignedResidentMember, AssignedResidentWorkplace,
     ResidentAttendanceMode, ResidentCountyAllocation, ResidentWorkplaceAllocation,

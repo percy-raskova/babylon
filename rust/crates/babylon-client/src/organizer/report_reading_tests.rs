@@ -2,11 +2,11 @@
 use super::OrganizerInspectorRoot;
 use super::Scope;
 use super::{
-    county_tests, tests, ActionButton, Destination, DispatchDestination, OrganizerAction,
-    OrganizerEvidenceRequested, TextPart, WikiWayIn,
+    county_tests, tests, ActionButton, Destination, DispatchDestination, OrganizerAction, TextPart,
+    WikiWayIn,
 };
 use crate::atlas::CountyAtlas;
-use crate::map::SelectedCounty;
+use crate::class_graph::read;
 use crate::navigation::support;
 use crate::navigation::Navigate;
 use crate::navigation::NavigationSnapshot;
@@ -18,6 +18,7 @@ use crate::observer_io::ObserverSet;
 use crate::observer_ui::{ObserverCommand, ObserverFrame};
 use crate::organizer::tests as organizer_fixtures;
 use crate::organizer::{OrganizerClient, OrganizerInspector};
+use crate::selection::Selection;
 use crate::visit_history::position::ReadingRegion;
 use crate::visit_history::NavigationAction;
 use crate::visit_history::NavigationButton;
@@ -315,11 +316,14 @@ fn each_board_opens_at_its_first_line() {
 fn world_earned_report_summary_opens_the_ordinary_evidence_reader_and_hides_stale_facts() {
     let mut app = tests::measured_board(UVec2::new(1366, 768), 1.0, false, false);
     crate::observer_ui::tests::install_world_report_fixture(&mut app, UVec2::new(1366, 768));
-    app.add_observer(super::open_evidence);
+    app.add_message::<OrganizerAction>()
+        .add_message::<ObserverCommand>()
+        .add_systems(Update, super::actions.in_set(ObserverSet::Input));
     reports(&mut app.world_mut().resource_mut::<OrganizerClient>());
     support::show(&mut app, Place::entering(Workspace::Map));
-    let county = app.world().resource::<CountyAtlas>().index_of_fips("26163");
-    app.world_mut().resource_mut::<SelectedCounty>().0 = county;
+    app.world_mut()
+        .resource_mut::<Selection>()
+        .stand_in(Some(read::wayne()));
     settle(&mut app);
     let summary = {
         let world = app.world_mut();
@@ -344,13 +348,18 @@ fn world_earned_report_summary_opens_the_ordinary_evidence_reader_and_hides_stal
     );
     let draft = app.world().resource::<OrganizerClient>().draft.clone();
     app.world_mut().resource_mut::<ObserverSession>().playing = true;
-    // The reader closes the lens picker: the real reducer takes the intent at the picker's position.
+    // Organize closes the lens picker, and the reports open from there.
     crate::navigation::support::put_at_keeping_place(
         &mut app,
         NavigationSnapshot::in_game_with_popover(PopoverKind::LensPicker),
     );
-    app.world_mut().trigger(OrganizerEvidenceRequested);
-    settle(&mut app);
+    for action in [
+        OrganizerAction::Open,
+        OrganizerAction::Inspect(OrganizerInspector::Evidence),
+    ] {
+        app.world_mut().write_message(action);
+        settle(&mut app);
+    }
     assert_eq!(
         crate::navigation::support::position(&app),
         NavigationSnapshot::in_game_at(Place::Organizer(OrganizerInspector::Evidence))

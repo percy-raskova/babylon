@@ -87,6 +87,7 @@ fn service_opening(cash: [i128; 5]) -> (MaterialCatalog, MaterialCircuitState) {
         good_id: input,
         unit_id: native,
         quantity_per_batch: 1,
+        stops: babylon_material_circuit::InputStop::All,
     }];
     catalog.labor_coefficients = vec![LaborCoefficient {
         process_id: process,

@@ -75,12 +75,8 @@ pub(super) fn serve<'a>(
     let mut can = Vec::with_capacity(workplaces.len());
     for request in &workplaces {
         let wanted = request.capped(admission::asked(custom, request)?);
-        let usable = economy
-            .book
-            .cash(request.buyer)?
-            .micro_units()
-            .saturating_sub(request.floor.micro_units())
-            .max(0);
+        let usable = economy.book.cash(request.buyer)?.micro_units();
+        let usable = request.purse(usable);
         let affordable = u64::try_from(usable / posted.micro_units()).unwrap_or(u64::MAX);
         can.push(wanted.min(affordable));
     }

@@ -47,6 +47,7 @@ use babylon_material_circuit::StockCarryingValue;
 use babylon_material_circuit::SupplierRoute;
 use babylon_material_circuit::SupplierTransport;
 use babylon_material_circuit::UnitId;
+use babylon_material_circuit::MAX_MATERIAL_CIRCUIT_ROWS;
 
 fn money(value: i128) -> Currency {
     Currency::from_micro_units(value)
@@ -204,6 +205,7 @@ fn opening() -> (MaterialCatalog, MaterialCircuitState) {
                 ],
                 process_outputs: vec![],
                 input_coefficients: vec![],
+                trades: vec![],
                 labor_coefficients: vec![],
                 commodities: vec![CommodityDefinition {
                     good_id: good(),
@@ -768,3 +770,63 @@ fn historical_cost_partial_dispatch_and_loss_leave_exact_remainders_without_cash
 
 #[path = "support/resident_attendance.rs"]
 mod resident_attendance;
+
+/// A shift is reserved, worked, paid and gone before the next one is written, so the book never holds more than one of
+/// them, however many people work. What bounds a turn is the staffing rows' own limit, on the wages' receipts.
+#[test]
+fn more_rows_than_an_ordinary_family_holds_are_all_paid_in_one_period() {
+    let rows = MAX_MATERIAL_CIRCUIT_ROWS + 1;
+    let wages = i128::try_from(rows).expect("the wages fit");
+    let (catalog, mut state) = opening();
+    state.labor[0].available = u64::try_from(rows).expect("an hour a row");
+    let CircuitAccounting::Monetary(economy) = &mut state.accounting else {
+        unreachable!()
+    };
+    let mut snapshot = economy.book.snapshot();
+    for account in &mut snapshot.accounts {
+        if account.id == AccountId::Site(store()) {
+            account.cash = money(wages);
+        }
+    }
+    economy.book = MonetaryBook::from_snapshot(snapshot).expect("the store can pay everybody");
+    let stocks = [source(), store()].map(|owner| StockCarryingValue {
+        owner: AccountId::Site(owner),
+        good_id: good(),
+        unit_id: unit(),
+        amount: money(0),
+    });
+    economy.costs =
+        HistoricalCostBook::open(&economy.book, stocks.to_vec(), vec![], vec![], vec![])
+            .expect("the costs open on the store's cash");
+    let ids: Vec<_> = (0..u64::try_from(rows).expect("a count"))
+        .map(|index| {
+            let mut bytes = [0; 32];
+            bytes[..8].copy_from_slice(&index.to_be_bytes());
+            StaffingMemberId::from_bytes(bytes)
+        })
+        .collect();
+    economy.member_labor = ids
+        .iter()
+        .map(|id| MemberLaborCapacityRow {
+            member_id: *id,
+            period: 1,
+            available_hours: 1,
+        })
+        .collect();
+    let terms = economy.employment[0].clone();
+    economy.employment = ids
+        .iter()
+        .map(|id| EmploymentTerms {
+            member_id: *id,
+            ..terms.clone()
+        })
+        .collect();
+    let close = babylon_material_circuit::advance_material_circuit(&catalog, &state)
+        .expect("everybody is paid");
+    assert_eq!(close.wage_accruals.len(), rows);
+    assert_eq!(book(&close.state).snapshot().shifts, []);
+    let paid = book(&close.state)
+        .cash(AccountId::Household(household()))
+        .expect("the household has an account");
+    assert_eq!(paid, money(16 + wages));
+}

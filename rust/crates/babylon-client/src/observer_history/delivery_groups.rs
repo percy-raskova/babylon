@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use babylon_persistence::production_observation::{
     ProductionDeliveryEvidence, ProductionDeliveryStage, ProductionEvent, ProductionRoute,
-    ProductionSite, ProductionSnapshot,
+    ProductionSite, ProductionSnapshot, SharedText,
 };
 use std::fmt::Formatter;
 use std::fmt::Result as FmtResult;
@@ -16,11 +16,11 @@ use std::fmt::Result as FmtResult;
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) struct DeliveryGroupKey {
     pub period: u64,
-    pub receipt_digest: String,
-    pub order_id: String,
-    pub route_id: String,
-    pub good_id: String,
-    pub unit_id: String,
+    pub receipt_digest: SharedText,
+    pub order_id: SharedText,
+    pub route_id: SharedText,
+    pub good_id: SharedText,
+    pub unit_id: SharedText,
 }
 
 impl DeliveryGroupKey {
@@ -289,7 +289,7 @@ impl<'a> DisclosedRoutes<'a> {
         let mut subjects = event
             .subject_site_ids
             .iter()
-            .map(String::as_str)
+            .map(SharedText::as_str)
             .collect::<Vec<_>>();
         subjects.sort_unstable();
         let mut endpoints = [supplier.id.as_str(), buyer.id.as_str()];
@@ -430,6 +430,7 @@ freight_order_definitions: Vec::new(),
             national_observed_contexts: vec![],
             process_attributions: vec![],
             workplace_causes: Vec::new(),
+            value_against_price: None,
             provenance: vec![],
         }
     }
@@ -447,7 +448,7 @@ freight_order_definitions: Vec::new(),
             subject_site_ids: vec!["supplier".into(), "buyer".into()],
             kind: "Display text is not an identity".into(),
             description: "Preserve this original committed description.".into(),
-            receipt_digest: format!("receipt-{period}"),
+            receipt_digest: format!("receipt-{period}").into(),
             delivery_evidence: Some(ProductionDeliveryEvidence {
                 supplier_relation_id: "route".into(),
                 stage,

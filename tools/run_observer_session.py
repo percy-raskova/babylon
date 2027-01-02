@@ -25,7 +25,7 @@ from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
 # The launcher runs as a script, so its own folder is on the path in a checkout and in the package.
-if TYPE_CHECKING:
+if TYPE_CHECKING or __package__:
     from tools import decision_model
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -34,6 +34,8 @@ else:
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_DEFINES = ROOT / "content" / "scenarios" / "michigan" / "defines.toml"
 DEFAULT_MODS = ROOT / "content" / "mods"
+# Match the packaged database volume lineage, including builds with the same game version.
+PREVIEW_STORAGE = "v2"
 DEFAULT_RUNTIME_DSN = "host=127.0.0.1 port=5433 dbname=babylon_test user=test password=test"
 OBSERVER_CAPTURE_FILTER = "session=debug,babylon_client=debug"
 # The runtime's database statement timeout is 120 seconds. EOF/Stop gets time
@@ -41,7 +43,7 @@ OBSERVER_CAPTURE_FILTER = "session=debug,babylon_client=debug"
 RUNTIME_SHUTDOWN_GRACE_SECONDS = 150
 # The name that tools/release/package_linux.py gives the image: the start of its own digest.
 DATABASE_IMAGE = re.compile(r"babylon-postgres:[0-9a-f]{16}")
-RUNTIME_SESSION_PROTOCOL_VERSION: int = 24
+RUNTIME_SESSION_PROTOCOL_VERSION: int = 30
 ADVANCE_STAGES = (
     "preparing_commitments",
     "resolving_economy",
@@ -76,7 +78,7 @@ def distribution_identity(root: Path) -> tuple[str, str]:
             raise ValueError("unsupported release manifest")
     except (OSError, ValueError, TypeError, KeyError) as error:
         raise ObserverLaunchError("cannot read this distribution's release identity") from error
-    return version, f"babylon-preview-{os.getuid()}-{version.replace('.', '-')}"
+    return version, f"babylon-preview-{PREVIEW_STORAGE}-{os.getuid()}-{version.replace('.', '-')}"
 
 
 def distribution_compose(root: Path) -> list[str]:
@@ -150,13 +152,65 @@ def distribution_mods(root: Path, environment: Mapping[str, str]) -> Path:
     return folder
 
 
-def prepare_decision_model(environment: Mapping[str, str], *, required: bool) -> None:
+def start_narrator_download(
+    root: Path, environment: Mapping[str, str]
+) -> subprocess.Popen[bytes] | None:
+    """The optional helper receives the player's directories and no database credentials."""
+    if (
+        environment.get("BABYLON_LOCAL_NARRATION") != "1"
+        or environment.get("BABYLON_NO_MODELS") == "1"
+        or decision_model.offline(environment)
+    ):
+        return None
+    child = {
+        key: environment[key]
+        for key in ("HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "BABYLON_OFFLINE", "HF_HUB_OFFLINE")
+        if key in environment
+    }
+    child["BABYLON_DOWNLOAD_PARENT"] = str(os.getpid())
+    try:
+        return subprocess.Popen(
+            [sys.executable, "-I", "-B", str(root / "tools/narrator_model.py")],
+            cwd=root,
+            env=child,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            close_fds=True,
+        )
+    except OSError as error:
+        print(
+            f"Narration download unavailable ({error}). Factual reports remain available.",
+            file=sys.stderr,
+        )
+        return None
+
+
+def prepare_decision_model(environment: Mapping[str, str], *, required: bool) -> bool:
     """Bring City PD's model before the game opens, unless the player named their own files."""
-    if environment.get("BABYLON_LLAMA_SERVER") or environment.get("BABYLON_D1_WEIGHTS"):
-        return
-    ready = decision_model.prepare(player_data(environment) / "models", environment, sys.stderr)
+    if (
+        environment.get("BABYLON_NO_MODELS") == "1"
+        or environment.get("BABYLON_DECISION_MODEL") == "0"
+    ):
+        if required:
+            raise ObserverLaunchError("the required decision model was disabled")
+        return False
+    server = environment.get("BABYLON_LLAMA_SERVER")
+    weights = environment.get("BABYLON_D1_WEIGHTS")
+    folder = player_data(environment) / "models"
+    if server or weights or decision_model.offline(environment):
+        # Custom paths suppress downloads. Each remaining managed file still needs its pin.
+        managed = decision_model.DecisionModel.under(folder)
+        ready = managed.installed(
+            check_server=not server or Path(server) == managed.server,
+            check_weights=not weights or Path(weights) == managed.weights,
+        )
+    else:
+        ready = decision_model.prepare(folder, environment, sys.stderr)
     if required and not ready:
-        raise ObserverLaunchError("City PD's decision model is not ready; the lines above say why")
+        raise ObserverLaunchError(
+            "City PD's decision model is not ready. Check its server and weights."
+        )
+    return ready
 
 
 DOCKER_ACCESS_HELP = """your account cannot use Docker yet.
@@ -242,8 +296,8 @@ def distribution_environment(root: Path, environment: Mapping[str, str]) -> dict
     # City PD's model is one download for every version, so it stays out of the version's folder.
     model = decision_model.DecisionModel.under(player_data(environment) / "models")
     common["BABYLON_GAME_VERSION"] = version
-    common.setdefault("BABYLON_LLAMA_SERVER", str(model.server))
-    common.setdefault("BABYLON_D1_WEIGHTS", str(model.weights))
+    common["BABYLON_LLAMA_SERVER"] = common.get("BABYLON_LLAMA_SERVER") or str(model.server)
+    common["BABYLON_D1_WEIGHTS"] = common.get("BABYLON_D1_WEIGHTS") or str(model.weights)
     for variable, default in (
         ("XDG_STATE_HOME", ".local/state"),
         ("XDG_DATA_HOME", ".local/share"),
@@ -251,7 +305,7 @@ def distribution_environment(root: Path, environment: Mapping[str, str]) -> dict
         base = Path(environment.get(variable, str(Path.home() / default)))
         if not base.is_absolute():
             raise ObserverLaunchError(f"{variable} must be absolute")
-        common[variable] = str(base / "babylon-preview" / version)
+        common[variable] = str(base / "babylon-preview" / PREVIEW_STORAGE / version)
     try:
         compose = distribution_compose(root)
         load_database_image(root, common)
@@ -385,6 +439,7 @@ class NewCampaignTarget:
     first_launch: bool = False
     # The version that holds the player's earlier game, where this one has none.
     earlier_version: str | None = None
+    seed: int | None = None
 
 
 @dataclass(frozen=True)
@@ -437,12 +492,15 @@ def select_initial_target(
     explicit: str | None = None,
     new: bool = False,
     preset: str | None = None,
+    seed: int | None = None,
 ) -> NewCampaignTarget | OpenCampaignTarget:
     """Choose New or Open without writing the saved continuation pointer."""
     if new:
         if explicit is not None:
             raise ObserverLaunchError("new and existing campaign targets are mutually exclusive")
-        return _new_target(uuid4(), preset)
+        return replace(_new_target(uuid4(), preset), seed=seed)
+    if seed is not None:
+        raise ObserverLaunchError("--seed applies only to a new campaign; use --new")
     selected = explicit if explicit is not None else environment.get("BABYLON_CAMPAIGN_ID")
     if selected is None:
         try:
@@ -502,6 +560,12 @@ def child_environments(
         "BABYLON_OBSERVER_DSN": credentials.observer_dsn,
         "BABYLON_READER_DSN": credentials.known_dsn,
     }
+    for name in ("BABYLON_LOCAL_NARRATION", "BABYLON_NARRATOR_DATA_HOME"):
+        runtime.pop(name, None)
+    for name in ("BABYLON_LLAMA_SERVER", "BABYLON_D1_WEIGHTS"):
+        client.pop(name, None)
+        if runtime.get("BABYLON_DECISION_MODEL") == "0" or runtime.get("BABYLON_NO_MODELS") == "1":
+            runtime.pop(name, None)
     return runtime, client
 
 
@@ -1244,6 +1308,8 @@ def run_pair(
                 "--preset",
                 initial_target.preset,
             ]
+            if initial_target.seed is not None:
+                client_args += ["--seed", str(initial_target.seed)]
             if initial_target.first_launch:
                 client_args.append("--first-launch")
                 if initial_target.earlier_version is not None:
@@ -1374,6 +1440,11 @@ def main(argv: list[str] | None = None) -> int:
         ),
         help="choose a new world's material preset; requires New rather than Open",
     )
+    parser.add_argument(
+        "--seed",
+        type=int,
+        help="the whole number a new campaign's dice are rolled from; without it, the tests' own",
+    )
     args = parser.parse_args(argv)
     try:
         environment = dict(os.environ)
@@ -1391,13 +1462,18 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.mods is None:
             args.mods = distribution_mods(ROOT, environment) if args.distribution else DEFAULT_MODS
+        user_environment = environment
         if args.distribution:
+            environment = distribution_environment(ROOT, user_environment)
             if args.decision_model or not args.smoke:
-                prepare_decision_model(environment, required=args.decision_model)
-            environment = distribution_environment(ROOT, environment)
+                if not prepare_decision_model(user_environment, required=args.decision_model):
+                    # Fail closed even if a damaged managed file remains on disk.
+                    environment["BABYLON_DECISION_MODEL"] = "0"
         initial_target = None
         if args.smoke and args.campaign is not None:
             raise ObserverLaunchError("--smoke creates a new campaign and cannot use --campaign")
+        if args.smoke and args.seed is not None:
+            raise ObserverLaunchError("--smoke keeps the fixed dice and cannot use --seed")
         if not args.smoke:
             initial_target = select_initial_target(
                 environment,
@@ -1405,6 +1481,7 @@ def main(argv: list[str] | None = None) -> int:
                 explicit=args.campaign,
                 new=args.new,
                 preset=args.preset,
+                seed=args.seed,
             )
             if (
                 args.distribution
@@ -1434,17 +1511,27 @@ def main(argv: list[str] | None = None) -> int:
         assert initial_target is not None
         # Never echo the ambient filter: field selectors may contain private values.
         print(f"Observer log targets enabled: {OBSERVER_CAPTURE_FILTER}", file=sys.stderr)
-        return run_pair(
-            runtime,
-            client,
-            ROOT,
-            writer_environment,
-            reader_environment,
-            defines_path=args.defines.expanduser().resolve(),
-            initial_target=initial_target,
-            mods_path=args.mods.expanduser().resolve(),
-            analytics_binary=runtime.with_name("babylon-economic-projections"),
-        )
+        download = None
+        if args.distribution and environment.get("BABYLON_LOCAL_NARRATION") == "1":
+            reader_environment["BABYLON_NARRATOR_DATA_HOME"] = str(
+                player_data(user_environment).parent
+            )
+            download = start_narrator_download(ROOT, user_environment)
+        try:
+            return run_pair(
+                runtime,
+                client,
+                ROOT,
+                writer_environment,
+                reader_environment,
+                defines_path=args.defines.expanduser().resolve(),
+                initial_target=initial_target,
+                mods_path=args.mods.expanduser().resolve(),
+                analytics_binary=runtime.with_name("babylon-economic-projections"),
+            )
+        finally:
+            if download is not None:
+                _stop(download)
     except (ObserverLaunchError, OSError, ValueError, subprocess.SubprocessError) as error:
         print(f"Observer launch refused: {error}", file=sys.stderr)
         return 1

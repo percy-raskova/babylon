@@ -1,0 +1,261 @@
+{
+  "contract": "NationalQcewFunctionMappingV3",
+  "issue": "PER-405",
+  "supersedes": "contracts/national_qcew_function_mapping_v2.json",
+  "evidence_class": "Designed",
+  "source_vintage": 2024,
+  "selection": "version 2's disjoint NAICS cut, with the carved codes taken out of the wider code each one lies in; the wider code then holds the rest of it, so every total stays the source's",
+  "ownership_codes": {
+    "1": "federal government",
+    "2": "state government",
+    "3": "local government",
+    "5": "private"
+  },
+  "ownership_semantics": "ownership is a separate source axis; public hospitals, utilities and transportation retain their technical functions",
+  "functions": [
+    {
+      "id": "food",
+      "label": "Food",
+      "naics_codes": [
+        "111",
+        "112",
+        "114",
+        "1151",
+        "1152",
+        "311",
+        "3121"
+      ],
+      "qualification": "Agriculture, fishing and food/beverage proxy; includes non-food crops and mixed agricultural support."
+    },
+    {
+      "id": "extraction",
+      "label": "Extraction",
+      "naics_codes": [
+        "113",
+        "1153",
+        "21"
+      ],
+      "qualification": "Forestry and mining proxy without iron mines or copper, nickel, lead and zinc mines; no physical resource stocks or extraction yields observed."
+    },
+    {
+      "id": "copper",
+      "label": "Copper",
+      "naics_codes": [
+        "212230",
+        "331410",
+        "331420"
+      ],
+      "qualification": "Mines of copper with nickel, lead and zinc, smelting and refining of nonferrous metals but aluminum, and copper mills. The source has no code of copper alone: gold, silver, zinc and lead refining sit in 331410."
+    },
+    {
+      "id": "chips",
+      "label": "Chips",
+      "naics_codes": [
+        "334413"
+      ],
+      "qualification": "Makers of semiconductors and related devices. The code also holds solar cells and light-emitting diodes, which the source does not tell apart."
+    },
+    {
+      "id": "iron_ore",
+      "label": "Iron ore",
+      "naics_codes": [
+        "212210"
+      ],
+      "qualification": "Iron ore mines with their pellet plants."
+    },
+    {
+      "id": "steel",
+      "label": "Steel",
+      "naics_codes": [
+        "331110",
+        "331210",
+        "331221",
+        "331222"
+      ],
+      "qualification": "Iron and steel mills, and makers of pipe, bars and wire out of bought steel. Foundries that cast iron and steel stay with manufacturing."
+    },
+    {
+      "id": "lithium",
+      "label": "Lithium",
+      "naics_codes": [
+        "212390"
+      ],
+      "qualification": "The brine works at Silver Peak, Nevada, the country's only lithium maker (Geological Survey). The code holds other quarries too, so it is read in Esmeralda County alone."
+    },
+    {
+      "id": "cobalt",
+      "label": "Cobalt",
+      "naics_codes": [
+        "331492"
+      ],
+      "qualification": "Cobalt recovered from scrap. The code holds every recycler of metals but aluminum and copper, so it is read in Bradford County, Pennsylvania, alone, where the recycler of tungsten and cobalt stands at Towanda. Designed: that one plant stands for all of the country's recovery."
+    },
+    {
+      "id": "energy_utilities",
+      "label": "Energy/utilities",
+      "naics_codes": [
+        "22",
+        "324"
+      ],
+      "qualification": "Utilities and petroleum/coal products proxy; electricity, fuel and water outputs remain distinct runtime quantities."
+    },
+    {
+      "id": "manufacturing",
+      "label": "Manufacturing",
+      "naics_codes": [
+        "3122",
+        "313",
+        "321",
+        "322",
+        "323",
+        "325",
+        "326",
+        "327",
+        "331",
+        "332"
+      ],
+      "qualification": "Mixed intermediate, consumer and capital uses, without copper smelters and mills or steel mills; this is not an observed consumption-goods department."
+    },
+    {
+      "id": "consumer_goods",
+      "label": "Consumer goods",
+      "naics_codes": [
+        "314",
+        "315",
+        "316",
+        "337",
+        "339",
+        "3343",
+        "3352"
+      ],
+      "qualification": "Apparel, footwear, textile products, furniture, miscellaneous goods, audio and video equipment and household appliances; QCEW does not observe product end-use."
+    },
+    {
+      "id": "capital_goods",
+      "label": "Capital goods",
+      "naics_codes": [
+        "333",
+        "3341",
+        "3342",
+        "3344",
+        "3345",
+        "3346",
+        "3351",
+        "3353",
+        "3359",
+        "3364",
+        "3365",
+        "3366",
+        "3369"
+      ],
+      "qualification": "Designed machinery, computer, electrical equipment, aerospace, rail and ship proxy, without chip plants. Other sectors also produce capital goods; QCEW does not observe product end-use."
+    },
+    {
+      "id": "cars",
+      "label": "Cars",
+      "naics_codes": [
+        "3361",
+        "3362",
+        "3363"
+      ],
+      "qualification": "Plants that assemble cars and trucks, build bodies and trailers, and make parts for them. The source does not say who buys them: households, businesses or governments."
+    },
+    {
+      "id": "construction_housing",
+      "label": "Construction/housing",
+      "naics_codes": [
+        "23",
+        "531"
+      ],
+      "qualification": "Construction and real-estate employment do not measure housing stock, dwellings or completed construction."
+    },
+    {
+      "id": "distribution_transport",
+      "label": "Distribution/transport",
+      "naics_codes": [
+        "42",
+        "44-45",
+        "48-49"
+      ],
+      "qualification": "Wholesale, retail and transportation/storage remain distinct source cells; no freight tonnage or route capacity is inferred."
+    },
+    {
+      "id": "household_services",
+      "label": "Household services",
+      "naics_codes": [
+        "61",
+        "62",
+        "81"
+      ],
+      "qualification": "Education, health care and other services are a broad service proxy, not measured household consumption."
+    },
+    {
+      "id": "leisure_hospitality",
+      "label": "Leisure and hospitality",
+      "naics_codes": [
+        "71",
+        "72"
+      ],
+      "qualification": "Arts, entertainment, recreation, accommodation and food services; a luxury service proxy, not measured household consumption."
+    },
+    {
+      "id": "business_services",
+      "label": "Business services",
+      "naics_codes": [
+        "51",
+        "52",
+        "532",
+        "533",
+        "54",
+        "55",
+        "56"
+      ],
+      "qualification": "Information, finance, rental, professional and support activities have mixed final uses; no productive/unproductive class judgment is encoded."
+    },
+    {
+      "id": "public_provisioning",
+      "label": "Public provisioning",
+      "naics_codes": [
+        "92"
+      ],
+      "qualification": "Public administration is a technical function, not all publicly owned activity. Public budgets can fund other functions without counting those jobs again."
+    }
+  ],
+  "residual_naics_codes": [
+    "99"
+  ],
+  "carved_naics_codes": {
+    "212210": "21",
+    "212230": "21",
+    "212390": "21",
+    "331110": "331",
+    "331210": "331",
+    "331221": "331",
+    "331222": "331",
+    "331410": "331",
+    "331420": "331",
+    "331492": "331",
+    "334413": "3344"
+  },
+  "carved_counties": {
+    "212390": [
+      "32009"
+    ],
+    "331492": [
+      "42015"
+    ]
+  },
+  "residual_disposition": "unclassified; no invented function assignment",
+  "unsupported_needs": [
+    "physical output, commodity composition and input recipes",
+    "product end-use: capital, intermediate and consumer allocation",
+    "named employers, workplaces and ownership chains",
+    "distinct persons, resident workforce, commuting and worker allocation",
+    "unpaid household work, informal activity and self-employment outside QCEW coverage",
+    "inventories, equipment, natural resource stocks and usable capacities",
+    "service quantity units, access, demand and capacity",
+    "prices, bank balances, payments, profits and funding decisions",
+    "within-county placement and domestic unallocated xx999 job placement"
+  ],
+  "runtime_authority": "source evidence and Designed classification only; runtime recipes, allocation and approximations require separate captured provenance"
+}

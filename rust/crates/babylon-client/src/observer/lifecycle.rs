@@ -86,15 +86,12 @@ impl ObserverSession {
             return Err("Runtime connection unavailable; close and relaunch Babylon.".into());
         }
         self.pause_playback();
-        if self
-            .lifecycle
-            .switching
-            .as_ref()
-            .is_some_and(|pending| !pending.sent)
-        {
-            self.lifecycle.switching = None;
-        }
-        self.lifecycle.queued = Some(target);
+        self.lifecycle.switching.take_if(|pending| !pending.sent);
+        // A game asked for again while it opens goes on opening. Queued once more, it would start over once it's open, and
+        // the wait with it.
+        let opens = self.lifecycle.switching.as_ref();
+        self.lifecycle.queued =
+            (!opens.is_some_and(|pending| pending.target == target)).then_some(target);
         Ok(())
     }
 
@@ -229,6 +226,7 @@ impl ObserverSession {
         self.content_hash = None;
         self.world_hash = None;
         self.foundation_digest = None;
+        self.seed = None;
         self.error = None;
         self.lifecycle.last_error = None;
         self.pause_playback();
@@ -301,6 +299,9 @@ impl ObserverSession {
             }
             Some(RuntimeSessionErrorCode::CampaignAlreadyExists) => {
                 Some("That campaign already exists. Choose Open to continue it.")
+            }
+            Some(RuntimeSessionErrorCode::ArchiveRefused) => {
+                Some("The game stopped. Every period up to the last one is saved: open it again from Load game.")
             }
             _ => None,
         }
@@ -441,6 +442,32 @@ mod tests {
             assert_eq!(state.context(), original);
             assert_eq!(state.runtime_scope(), Some(&scope));
         }
+    }
+
+    /// Open pressed again while the game opens, and pressed for another game first.
+    #[test]
+    fn a_game_that_is_opening_does_not_start_over() {
+        let open = |id| RuntimeSessionTarget::Open {
+            campaign_id: Uuid::from_u128(id).to_string(),
+        };
+        let mut state = ObserverSession::new(CampaignId::from_uuid(Uuid::from_u128(1)));
+        state.connected_fixture();
+        state.queue_campaign(open(2)).expect("a game to open");
+        assert!(state.pending_switch_request().is_some());
+        state
+            .queue_campaign(open(2))
+            .expect("asked before it was sent");
+        assert!(state.pending_switch_request().is_some());
+        state.switch_sent();
+        state.queue_campaign(open(2)).expect("asked while it opens");
+        assert_eq!(state.lifecycle.queued, None);
+        state.queue_campaign(open(3)).expect("another game");
+        assert_eq!(state.lifecycle.queued, Some(open(3)));
+        state
+            .queue_campaign(open(2))
+            .expect("the first one after all");
+        assert_eq!(state.lifecycle.queued, None);
+        assert!(state.lifecycle_pending());
     }
 
     #[test]

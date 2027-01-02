@@ -2,15 +2,24 @@
 
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_graph::hypergraph_store::HypergraphStore;
+use babylon_kernel::currency::Currency;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
+use babylon_material_circuit::{
+    AccountId, FinalDemandPrincipalId, PublicAccountId, PublicBudgetReceipt,
+    PublicTransferTreatment, SiteId,
+};
 use babylon_practice_contract::OrganizerMeetingOrder;
 use babylon_practice_contract::{
-    Band, ContactOutcome, CountyReviewConfig, CountyReviewCrew, CountyReviewGroup, GroupKind,
-    OrganizerAllocation, OrganizerChoice, OrganizerCommand, OrganizerOutcome,
+    Band, ContactOutcome, CountyGovernment, CountyLaw, CountyReviewConfig, CountyReviewCrew,
+    CountyReviewGroup, EnactingAct, EventId, GroupKind, LawEffective, LawJurisdiction, LawRow,
+    LawValue, Lever, OrganizerAllocation, OrganizerChoice, OrganizerCommand, OrganizerOutcome,
     OrganizerPartnerResponse, OrganizerPeriodJournal, OrganizerPeriodJournalEntries,
-    OrganizerReceipt, PayMode, PositionKey, SessionRecord, SessionRow,
+    OrganizerReceipt, PayMode, PositionKey, ReliefStep, SessionRecord, SessionRow,
 };
 use babylon_tick::material_replay::MaterialReplaySession;
+use babylon_tick::material_world::{
+    CountyReviewRegister, CountyReviewRegisterError, MaterialWorldError, MaterialWorldRegister,
+};
 use babylon_tick::replay_session::ReplayCommitDisposition;
 use uuid::Uuid;
 
@@ -144,6 +153,107 @@ fn review_preview_before_any_close_has_nothing_to_say() {
         ),
         Ok(None)
     );
+}
+
+/// The register of `session` with a law of its county that pays `unit_micros` a unit of relief from `from`.
+fn with_relief_law(session: &Session, unit_micros: i128, from: u64) -> MaterialWorldRegister {
+    let register = session.material().clone();
+    let county = register.county_review().expect("the county section");
+    let mut state = county.state().clone();
+    let body = super::government_tests::terms()
+        .opening_body()
+        .expect("the Commission opens");
+    state.government = Some(CountyGovernment {
+        law: CountyLaw {
+            enacted: vec![LawRow {
+                jurisdiction: LawJurisdiction::Place(county.config().county),
+                lever: Lever::CountyRelief,
+                scope: Lever::CountyRelief.scope(),
+                value: LawValue::ReliefUnit(vec![ReliefStep {
+                    from_period: from,
+                    unit_micros,
+                }]),
+                band: None,
+                effective: LawEffective { from, until: None },
+                enacting_act: EnactingAct::Event(EventId([7; 32])),
+            }],
+            ..CountyLaw::default()
+        },
+        ..CountyGovernment::standing(body)
+    });
+    let county = CountyReviewRegister::try_new(county.config().clone(), state)
+        .expect("the county holds its law");
+    register
+        .with_county_review(
+            session.catalog(),
+            county,
+            Some(session.graph_session().stable_resolver()),
+        )
+        .expect("the county binds")
+}
+
+/// A game that passed our relief bill paid $97.09 a unit while the County ledger still read $48.55, and Campaign, which
+/// pledges twice what a unit pays now, offered the law's own price again: a pledge that wins nobody.
+#[test]
+fn the_county_reads_a_unit_of_relief_at_the_price_its_law_pays() {
+    let mut session = session("county-relief-law", NationalOpponent::CityPd);
+    close_one_period(&mut session);
+    let captured = session
+        .material()
+        .county_review()
+        .expect("the county section")
+        .config()
+        .unit_price_micros;
+    let price = |register: &MaterialWorldRegister| {
+        county_review::projection(
+            session.catalog(),
+            register,
+            register.organizer_journal().expect("the journal"),
+        )
+        .expect("the county projects")
+        .expect("the county's section")
+        .unit_price_micros
+    };
+    assert_eq!(price(session.material()), captured, "without a law");
+    assert_eq!(
+        price(&with_relief_law(&session, captured * 2, 1)),
+        captured * 2,
+        "the law is in force"
+    );
+    assert_eq!(
+        price(&with_relief_law(&session, captured * 2, 2)),
+        captured,
+        "the law starts next period"
+    );
+}
+
+/// The preview answers for the county's next session, so it pays a unit at the price the law sets then: at a price the
+/// money for relief can't meet once, no household we reach is paid.
+#[test]
+fn a_review_preview_pays_a_unit_at_the_price_the_next_sessions_law_sets() {
+    let mut session = session("county-relief-preview", NationalOpponent::CityPd);
+    close_one_period(&mut session);
+    let preview = |register: &MaterialWorldRegister, key: PositionKey| {
+        county_review::review_preview(
+            register,
+            &command(&session, OrganizerChoice::ReviewContact(key)),
+        )
+        .expect("a contact previews")
+        .expect("and a close has been seen")
+    };
+    let paid = session
+        .material()
+        .county_review()
+        .expect("the county section")
+        .state()
+        .roster
+        .rows
+        .iter()
+        .map(|row| row.key)
+        .find(|key| preview(session.material(), *key).place_open)
+        .expect("the county would pay somebody we reach");
+    let beyond_the_money = 1_000_000_000_000_000_000;
+    assert!(!preview(&with_relief_law(&session, beyond_the_money, 2), paid).place_open);
 }
 
 fn receipt(
@@ -325,6 +435,55 @@ pub(crate) fn sample_config() -> CountyReviewConfig {
         content_digest: [6; 32],
         policy_source_digest: [7; 32],
     }
+}
+
+#[test]
+fn the_ledger_names_the_recipient_of_each_request_at_the_close() {
+    let config = sample_config();
+    let grant = PublicBudgetReceipt {
+        period: 2,
+        public_account: PublicAccountId::from_bytes(config.public_account_id),
+        recipient: AccountId::Site(SiteId::from_bytes([4; 32])),
+        treatment: PublicTransferTreatment::ProviderOperatingGrant,
+        priority: 0,
+        requested: Currency::from_micro_units(50),
+        paid: Currency::from_micro_units(30),
+        unfunded: Currency::from_micro_units(20),
+    };
+    let relief = PublicBudgetReceipt {
+        recipient: AccountId::Household(FinalDemandPrincipalId::from_bytes([2; 32])),
+        treatment: PublicTransferTreatment::HouseholdIncomeSupport,
+        priority: 1,
+        paid: Currency::from_micro_units(0),
+        unfunded: grant.requested,
+        ..grant
+    };
+    let other = PublicBudgetReceipt {
+        public_account: PublicAccountId::from_bytes([9; 32]),
+        ..grant
+    };
+    let rows = [other, grant.clone(), relief];
+    let spent = county_review::spending_rows(&config, 2, &rows).expect("close");
+    assert_eq!(spent.rows.len(), 2);
+    assert_eq!(spent.rows[0].label, "Wayne General");
+    assert_eq!(spent.rows[0].paid_micros, 30);
+    assert_eq!(spent.rows[1].label, "Hospital families (relief)");
+    assert_eq!(spent.rows[1].cut_micros, 50);
+    let empty = county_review::spending_rows(&config, 2, &[]).expect("no requests");
+    assert_eq!(empty.period, 2);
+    assert_eq!(empty.rows, []);
+    assert_eq!(
+        county_review::spending_rows(&config, 1, &rows),
+        Err(MaterialWorldError::PeriodMismatch)
+    );
+    let wrong = PublicBudgetReceipt {
+        treatment: PublicTransferTreatment::HouseholdIncomeSupport,
+        ..grant
+    };
+    assert_eq!(
+        county_review::spending_rows(&config, 2, &[wrong]),
+        Err(CountyReviewRegisterError::Receipt.into())
+    );
 }
 
 fn at_crew(mut row: SessionRow, crew: u32) -> SessionRow {

@@ -36,6 +36,7 @@ fn household(byte: u8) -> [u8; 32] {
 fn working(byte: u8) -> HouseholdStanding {
     HouseholdStanding {
         household: household(byte),
+        hours_given_micros: 0,
         pay_per_period_micros: PAY,
         struck_work_taken: None,
     }

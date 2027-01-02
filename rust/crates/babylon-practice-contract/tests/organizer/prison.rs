@@ -42,6 +42,8 @@ fn the_members_hours_go_to_a_prison_until_they_are_called_back() {
         pools: &growth::POOLS,
         slices: &facts,
         strike_pay: &[],
+        walked_out: &[],
+        care: &[],
     };
     let next = |state: &OrganizerState,
                 journal: &mut OrganizerPeriodJournal,
@@ -119,6 +121,8 @@ fn an_order_to_a_prison_and_one_to_common_land_end_each_other() {
         pools: &growth::POOLS,
         slices: &facts,
         strike_pay: &[],
+        walked_out: &[],
+        care: &[],
     };
     let next = |state: &OrganizerState, journal: &mut OrganizerPeriodJournal, choice| {
         let choice = slices::choose(&config, state, choice);

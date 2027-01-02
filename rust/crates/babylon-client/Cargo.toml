@@ -19,6 +19,8 @@ name = "babylon-client"
 path = "src/main.rs"
 
 [features]
+# Only the presentation client can ask the local prose model. No provider in normal builds.
+local-narration = []
 # R1.4 (Director ruling 2026-08-18, "bevy/dynamic_linking — RULED: APPROVED
 # WITH FENCE"): opt-in, LOCAL ITERATION ONLY — faster incremental rebuilds
 # via libbevy_dylib.so. Enable it with `mise run rust:client-dev-dylib`,

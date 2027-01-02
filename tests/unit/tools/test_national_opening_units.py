@@ -24,7 +24,7 @@ import national_opening_units as u  # type: ignore[import-not-found]  # noqa: E4
 ReferenceBuildError = county.ReferenceBuildError
 F = Fraction
 ECONOMY_DIR = ROOT / "src/babylon/data/reference/economy"
-ACCOUNTS = ECONOMY_DIR / "national_trade_accounts_2024.csv.gz"
+ACCOUNTS = ECONOMY_DIR / "national_carved_accounts_2024.csv.gz"
 CENSUS = ECONOMY_DIR / "national_opening_census_v13.json.gz"
 
 
@@ -678,8 +678,15 @@ def test_the_import_shares_written_meet_the_accounts(committed: Any) -> None:
     assert set(w.import_bps) == {
         "food",
         "resources",
+        "copper",
+        "iron_ore",
+        "lithium",
         "materials",
+        "steel",
+        "cobalt",
         "consumer_goods",
+        "cars",
+        "chips",
         "equipment",
         "business_services",
     }

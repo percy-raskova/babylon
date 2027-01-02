@@ -2,17 +2,18 @@
 
 use bevy::prelude::*;
 
-use super::ties_read::WebCounty;
-use super::{drawn, labels, mapping, scene, tooltip, web, wells};
-use crate::atlas::CountyAtlas;
+use super::{day_sheet, drawn, labels, mapping, scene, tooltip, web, wells};
 use crate::class_graph;
+use crate::class_graph::read;
 use crate::class_graph::read::WAYNE_FIPS;
 use crate::class_layout::HypergraphLayoutPlugin;
-use crate::map::SelectedCounty;
-use crate::navigation::{MapRail, Navigate, Navigation, NavigationSet, Place, Reach, Workspace};
+use crate::navigation::{
+    ClassesPlate, MapRail, Navigate, Navigation, NavigationSet, Place, Reach, Workspace,
+};
 use crate::observer_focus::ObserverKeyboardClaim;
 use crate::observer_io::ObserverSet;
 use crate::observer_ui::ObserverCommand;
+use crate::selection::Selection;
 use crate::wiki::nav::{WikiPageRequested, WikiPageTarget};
 use babylon_kernel::geography::CountyGeoid;
 use babylon_persistence::observer_reader::ClassRelation;
@@ -33,6 +34,8 @@ pub enum ClassesCommand {
     /// Turn its plate to the next side: the county's body, where its people stand, or what ties it to
     /// other places.
     Turn,
+    /// Enter the workspace on this side of its plate, or turn the plate to it.
+    Show(ClassesPlate),
     /// Show what ties this county to other places.
     Web(CountyGeoid),
     /// Open the wiki page of this class of the county the workspace shows (ADR354).
@@ -72,6 +75,7 @@ impl Plugin for ClassesPlugin {
         tooltip::install(app);
         wells::install(app);
         web::install(app);
+        day_sheet::install(app);
     }
 }
 
@@ -111,18 +115,13 @@ pub(super) fn navigate(
     position: Navigation,
     mut intents: MessageWriter<Navigate>,
     mut pages: MessageWriter<WikiPageRequested>,
-    (atlas, mut selected): (Option<Res<CountyAtlas>>, Option<ResMut<SelectedCounty>>),
-    mut web: ResMut<WebCounty>,
+    mut selected: ResMut<Selection>,
 ) {
     // The reducer applies an intent after this system, so the commands of one frame follow
     // the place in this value, and the last one is asked for once. The shell's button sends
     // `ObserverCommand::Classes` through the shell's own handlers; it asks what `Open` asks.
     let mut reach = Reach::from(&position);
-    let county = atlas
-        .as_ref()
-        .zip(selected.as_ref())
-        .and_then(|(atlas, selected)| atlas.county(selected.0?))
-        .and_then(|county| CountyGeoid::try_from(county.fips).ok());
+    let county = selected.county();
     let pressed: Vec<ClassesCommand> = shell
         .read()
         .filter_map(|command| match command {
@@ -143,24 +142,21 @@ pub(super) fn navigate(
             ClassesCommand::Turn => {
                 intents.write(Navigate::TurnPlate);
             }
-            ClassesCommand::Web(county) => {
-                web.set_if_neq(WebCounty(county));
+            ClassesCommand::Show(side) => {
                 intents.write(Navigate::ClosePopover);
-                intents.write(Navigate::ShowTies);
+                intents.write(Navigate::ShowPlate(side));
+            }
+            ClassesCommand::Web(county) => {
+                selected.stand_in(Some(county));
+                intents.write(Navigate::ClosePopover);
+                intents.write(Navigate::ShowPlate(ClassesPlate::Ties));
             }
             // The wiki page is a panel of the map's dossier rail, so the reducer is asked
             // for that place and the page for the class. The dossier behind the panel is the
             // county's own, where the map holds the county.
             ClassesCommand::OpenPage(relation) => {
                 if let Some(target) = class_page(relation) {
-                    if let (Some(atlas), Some(selected)) = (atlas.as_ref(), selected.as_mut()) {
-                        let county = std::str::from_utf8(&WAYNE_FIPS)
-                            .ok()
-                            .and_then(|fips| atlas.index_of_fips(fips));
-                        if county.is_some() {
-                            selected.0 = county;
-                        }
-                    }
+                    selected.stand_in(Some(read::wayne()));
                     pages.write(WikiPageRequested { target });
                     reach.show(Place::Map(MapRail::Dossier));
                 }
@@ -191,7 +187,7 @@ pub(crate) mod support {
 
     use super::ClassesPlugin;
     use crate::kit_surface::KitClientPlugin;
-    use crate::navigation::NavigationPlugin;
+    use crate::navigation::{ClassesPlate, NavigationPlugin};
     use crate::observer_io::ObserverSet;
 
     /// The state tree, the kit and the Classes plugin on a headless base, before the first
@@ -218,6 +214,14 @@ pub(crate) mod support {
         .init_resource::<Assets<StandardMaterial>>()
         .add_plugins((NavigationPlugin, KitClientPlugin::headless(), ClassesPlugin));
         app
+    }
+
+    /// Turns the open plate from the topology to the county's body.
+    pub(crate) fn turn_to_the_body(app: &mut App) {
+        app.world_mut()
+            .resource_mut::<NextState<ClassesPlate>>()
+            .set(ClassesPlate::Economy);
+        app.update();
     }
 }
 

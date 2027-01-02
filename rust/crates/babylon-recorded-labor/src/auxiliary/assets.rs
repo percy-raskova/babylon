@@ -294,7 +294,14 @@ pub fn installation(
         return Err(mismatch);
     }
     let materials = if row.started {
-        if row.id != babylon_material_circuit::equipment_installation_id(row.period, row.process_id)
+        // What fills the room of today, or what waits for a new site.
+        if (row.id
+            != babylon_material_circuit::equipment_installation_id(row.period, row.process_id)
+            && row.id
+                != babylon_material_circuit::equipment_site_installation_id(
+                    row.period,
+                    row.process_id,
+                ))
             || row
                 .units
                 .checked_mul(definition.installation_hours_per_unit)

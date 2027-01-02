@@ -33,7 +33,8 @@ pub(crate) fn canonical(orders: &PeriodOrders) -> Result<(), PeriodOrderError> {
         })
         && increasing(&orders.common_harvests, |r| {
             (r.location, r.good_id, r.unit_id)
-        });
+        })
+        && increasing(&orders.off_the_job, |r| (r.organization, r.person));
     // A member withholds a share of its hours or exact hours, never both; a household pays an organization
     // dues on its whole pay or on a member share's, never both (ADR348).
     let apart = orders.withheld_hours.iter().all(|row| {
@@ -159,6 +160,7 @@ pub(crate) fn validate(
         }
     }
     validate_organization_payments(economy, orders)?;
+    validate_off_the_job(economy, orders)?;
     check_funds(economy, orders)?;
     for share in &orders.wage_shares {
         if !household_known(share.payer) {
@@ -239,7 +241,8 @@ fn validate_share_dues(
     Ok(())
 }
 
-/// Each harvest from common land (ADR441): at least one unit, of a good that a household of the place needs.
+/// Each harvest from common land (ADR441) and each service members give: at least one unit, of a good or service that a
+/// household of the place needs.
 ///
 /// # Errors
 /// `NoHarvest`.
@@ -260,6 +263,36 @@ fn validate_common_harvests(
             return Err(PeriodOrderError::NoHarvest {
                 good_id: harvest.good_id,
             });
+        }
+    }
+    Ok(())
+}
+
+/// An organization's people off the job (ADR505): each through a member paid a wage, at least one hour, a keep of
+/// nothing or more, from an organization the book holds.
+///
+/// # Errors
+/// `UnknownOrganization`, `UnknownMember`, `NotAWage`, `NoHours`, `PaymentNotPositive`.
+fn validate_off_the_job(
+    economy: &MonetaryCircuit,
+    orders: &PeriodOrders,
+) -> Result<(), PeriodOrderError> {
+    for order in &orders.off_the_job {
+        if economy
+            .book
+            .cash(AccountId::Organization(order.organization))
+            .is_err()
+        {
+            return Err(PeriodOrderError::UnknownOrganization(order.organization));
+        }
+        waged_member(economy, order.member_id)?;
+        if order.hours == 0 {
+            return Err(PeriodOrderError::NoHours {
+                member_id: order.member_id,
+            });
+        }
+        if order.keep.micro_units() < 0 {
+            return Err(PeriodOrderError::PaymentNotPositive);
         }
     }
     Ok(())
@@ -297,7 +330,8 @@ fn validate_organization_payments(
     Ok(())
 }
 
-/// What each organization is ordered to pay at the opening, its own payments and its payments from a fund together,
+/// What each organization is ordered to pay at the opening, its own payments, the keep of those it feeds and its
+/// payments from a fund together,
 /// is no more than its cash.
 ///
 /// # Errors
@@ -313,6 +347,12 @@ fn check_funds(economy: &MonetaryCircuit, orders: &PeriodOrders) -> Result<(), P
                 .fund_payments
                 .iter()
                 .map(|payment| (payment.organization, payment.amount)),
+        )
+        .chain(
+            orders
+                .off_the_job
+                .iter()
+                .map(|order| (order.organization, order.keep)),
         );
     for (organization, amount) in payments {
         let sum = ordered.entry(organization).or_insert(0);

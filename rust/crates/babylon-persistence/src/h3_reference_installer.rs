@@ -20,7 +20,7 @@ use crate::h3_reference_cohort::{
     H3ReferenceOrigin,
 };
 use crate::postgres_catalog;
-use crate::postgres_catalog::CatalogError;
+use crate::postgres_catalog::{CatalogError, CATALOG_SESSION_LIMITS};
 use crate::postgres_diagnostic::PostgresDiagnostic;
 use babylon_kernel::content_digest;
 use postgres::Error as PostgresError;
@@ -812,7 +812,17 @@ fn prepare_installer_session(client: &mut Client) -> Result<(), H3ReferenceInsta
     let row = client
         .query_one(H3_REFERENCE_SESSION_SETTINGS_QUERY, &[])
         .map_err(|error| postgres_database_error(operation, &error))?;
-    let expected = ["on", "pg_catalog", "30s", "5s", "5s", "off", "off", "off"];
+    let [statement, lock, idle] = CATALOG_SESSION_LIMITS;
+    let expected = [
+        "on",
+        "pg_catalog",
+        statement,
+        lock,
+        idle,
+        "off",
+        "off",
+        "off",
+    ];
     for (index, wanted) in expected.iter().enumerate().take(8) {
         let actual: String = decode_value(&row, index, operation)?;
         if actual != *wanted {
@@ -1466,14 +1476,15 @@ fn prepare_transaction(transaction: &mut Transaction<'_>) -> Result<(), H3Refere
     let row = transaction
         .query_one(WRITE_SETTINGS_SQL, &[])
         .map_err(|error| postgres_database_error(operation, &error))?;
+    let [statement, lock, idle] = CATALOG_SESSION_LIMITS;
     let expected = [
         "serializable",
         "off",
         "pg_catalog",
         "on",
-        "30s",
-        "5s",
-        "5s",
+        statement,
+        lock,
+        idle,
         "off",
         "off",
         "off",

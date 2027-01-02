@@ -9,5 +9,5 @@ pub(crate) use scope::CountyMapScope;
 mod layer;
 
 pub(crate) use layer::MapScopeSet;
-pub use layer::{load_county_atlas, HoveredCounty, MapPlugin, SelectedCounty};
+pub use layer::{load_county_atlas, HoveredCounty, MapPlugin};
 pub use us_state::UsState;

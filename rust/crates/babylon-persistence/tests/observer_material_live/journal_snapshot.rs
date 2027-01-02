@@ -1,10 +1,11 @@
-//! A concurrent owner commit cannot give one journal period two material snapshots.
+//! A concurrent owner commit cannot give one journal period two material snapshots, and a turn that is saved beside
+//! a publication never waits for its checks.
 use crate::{
-    CampaignId, DisposableTarget, DurableMaterialRuntime, MichiganContentPreset, NoTls,
-    ObserverEconomyError, ObserverEconomyReader, ObserverVisibility, Uuid,
+    CampaignId, CollectingSink, DisposableTarget, DurableMaterialRuntime, MichiganContentPreset,
+    NoTls, ObserverEconomyError, ObserverEconomyReader, ObserverVisibility, Uuid,
 };
 use babylon_persistence::money_journal::{JournalError, MoneyJournalWriter};
-use postgres::Transaction;
+use postgres::{Client, Transaction};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -134,4 +135,84 @@ fn set_receipt(tx: &mut Transaction<'_>, campaign: CampaignId, bytes: &[u8]) {
         .expect("replace one disposable receipt package"),
         1
     );
+}
+
+/// A turn or an order waits no more than five seconds for its campaign's row, and the checks at the end of a
+/// publication can take longer, because they read every period that keeps its detail. The records held that row
+/// meanwhile, so a turn played straight on was refused.
+#[test]
+#[ignore = "requires the task-owned disposable PostgreSQL runtime"]
+fn a_turn_is_saved_while_the_records_of_the_last_one_are_still_held_up() {
+    let mut target = DisposableTarget::create();
+    let campaign = CampaignId::from_uuid(Uuid::from_u128(0x739b));
+    let foundation = MichiganContentPreset::FourWeekStandard
+        .create_foundation(&crate::test_support::catalog())
+        .expect("authored Michigan foundation");
+    let mut runtime = DurableMaterialRuntime::create(&target.writer, campaign, foundation)
+        .expect("create isolated campaign");
+    crate::provision_observer_role(&target.writer).expect("full observer role");
+    let observer = ObserverEconomyReader::connect(
+        &target.login("babylon_observer", "held"),
+        ObserverVisibility::FullObserver,
+    )
+    .expect("bounded observer");
+    let writer = MoneyJournalWriter::connect(&target.writer).expect("bounded journal writer");
+    crate::advance_material_period(&mut runtime);
+    let next = runtime
+        .next_action_batch()
+        .expect("the second period's actions");
+    let mut owner = target.writer.connect(NoTls).expect("disposable owner");
+    let mut guard = owner.transaction().expect("the test's own hold");
+    // The publication comes for the turn's row after all its writing, once it has asked for the campaign's.
+    guard
+        .query_one(
+            "SELECT 1 FROM babylon_state.tick_commit WHERE campaign_id=$1 AND resolve_tick=1 FOR UPDATE",
+            &[campaign.as_uuid()],
+        )
+        .expect("hold the publication up");
+    let mut order = target.writer.connect(NoTls).expect("an order's connection");
+    let (reached, ordered, saved, held, published) = thread::scope(|scope| {
+        let publication = scope.spawn(|| writer.publish(&observer, campaign, 1));
+        // Nothing here may panic: the publication waits until the test lets it go.
+        let reached = publication_waits(&mut order, || publication.is_finished());
+        let ordered = order.query_one(
+            "SELECT campaign_id FROM babylon_state.material_campaign_foundation_v3
+             WHERE campaign_id=$1::uuid FOR NO KEY UPDATE NOWAIT",
+            &[campaign.as_uuid()],
+        );
+        let saved = runtime.advance_and_commit(&mut CollectingSink::default(), &next);
+        let held = !publication.is_finished();
+        drop(guard);
+        let published = publication.join().expect("publisher completes");
+        (reached, ordered, saved, held, published)
+    });
+    assert!(reached, "the publication waits: {published:?}");
+    assert!(ordered.is_ok(), "an order has the row: {:?}", ordered.err());
+    assert!(saved.is_ok(), "the turn is saved: {:?}", saved.err());
+    assert!(held, "the records were still held up");
+    assert!(published.expect("the first period").changed);
+    assert!(
+        writer
+            .publish(&observer, campaign, 2)
+            .expect("the turn that was saved meanwhile")
+            .changed
+    );
+}
+
+fn publication_waits(client: &mut Client, finished: impl Fn() -> bool) -> bool {
+    let until = Instant::now() + Duration::from_secs(25);
+    loop {
+        let waits: bool = client
+            .query_one(
+                "SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_stat_activity
+                 WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%FOR SHARE OF%')",
+                &[],
+            )
+            .expect("read what the backends wait for")
+            .get(0);
+        if waits || finished() || Instant::now() >= until {
+            return waits;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
 }

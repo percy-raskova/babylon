@@ -6,6 +6,7 @@
 use crate::valuation::CostClose;
 use crate::AccountId;
 use crate::CashTransferPurpose;
+use crate::HomesBook;
 use crate::HouseholdContributionUse;
 use crate::HouseholdServiceReceipt;
 use crate::MaterialCatalog;
@@ -379,7 +380,7 @@ pub(crate) fn prepare(
     state: &mut MaterialCircuitState,
     inputs: &[AidResolveInput],
     costs: &mut CostClose,
-    services: &[HouseholdServiceReceipt],
+    (services, homes): (&[HouseholdServiceReceipt], Option<&HomesBook>),
     transfers: &mut Vec<MoneyTransferReceipt>,
     receipts: &mut Vec<AidReceipt>,
 ) -> Result<PreparedAid> {
@@ -405,6 +406,7 @@ pub(crate) fn prepare(
         costs.attendance_members(),
         &consumption,
         services,
+        homes,
     )?;
     let mut prepared = PreparedAid {
         orders: Vec::new(),

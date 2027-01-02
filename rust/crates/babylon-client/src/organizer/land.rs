@@ -69,7 +69,8 @@ pub(super) const fn drafts(choice: OrganizerChoice) -> bool {
     )
 }
 
-/// Whether the contract would admit an order that sends the members to common land, or brings them back from it.
+/// Whether the contract would admit an order that sends the members to common land, to a care program or to a strike, or brings them back
+/// from one.
 /// `None` for any other choice, and for one that a campaign's order decides.
 pub(super) fn admits(
     view: &OrganizerView,
@@ -86,7 +87,15 @@ pub(super) fn admits(
             Err(OrganizerRefusal::NoMemberToName)
         }),
         (OrganizerMemberHours::Workplaces, Some(land)) if land.ordered => Some(Ok(())),
-        _ => None,
+        (OrganizerMemberHours::Care, _) => Some(match view.care {
+            None => Err(OrganizerRefusal::InvalidCommand),
+            Some(care) if care.members => Ok(()),
+            Some(_) => Err(OrganizerRefusal::NoMemberToName),
+        }),
+        (OrganizerMemberHours::Workplaces, _) if view.care.is_some_and(|care| care.ordered) => {
+            Some(Ok(()))
+        }
+        _ => super::strike_sites::admits_help(view, to),
     }
 }
 
@@ -96,8 +105,14 @@ pub(super) const fn order_words(to: OrganizerMemberHours) -> &'static str {
         OrganizerMemberHours::CommonLand => {
             "Their hours save soil and grow food for neighbors who go without · they invite nobody at work meanwhile"
         }
+        OrganizerMemberHours::Care => {
+            "Their hours look after people who go without care, one period later · whoever gets all they were short of has proof of us · they invite nobody at work meanwhile"
+        }
         OrganizerMemberHours::Doors => {
             "Their hours carry our programme door to door · they invite nobody at work meanwhile"
+        }
+        OrganizerMemberHours::Strike(_) => {
+            "Members who work elsewhere give their hours to the strike there: they talk with the strikers and invite whoever hasn't joined · they invite nobody at their own workplaces meanwhile"
         }
         OrganizerMemberHours::Workplaces => "Their hours go to their fellow workers again",
     }
@@ -211,7 +226,7 @@ pub(super) struct Side {
     /// What forms in a period.
     pub(super) returns: u128,
     /// The hours a batch takes against the opening's, weighted by the food made.
-    hours_factor: u64,
+    pub(super) hours_factor: u64,
 }
 
 fn side<'a>(places: impl Iterator<Item = &'a LandPlace> + Clone) -> Side {
@@ -233,7 +248,7 @@ fn side<'a>(places: impl Iterator<Item = &'a LandPlace> + Clone) -> Side {
 }
 
 /// What worn soil does to the work of a harvest.
-fn more_work(hours_factor: u64) -> String {
+pub(super) fn more_work(hours_factor: u64) -> String {
     let more = hours_factor.saturating_sub(ONE);
     if more < ONE / 2_000 {
         "The same food takes the work it took on the day we began.".to_owned()
@@ -282,18 +297,22 @@ pub(super) fn news(page: &LandPage) -> Option<String> {
     ))
 }
 
-/// The body of the reading.
+/// The body of the reading: why the board lays no cards, and nothing where it does.
 pub(super) fn reading(client: &OrganizerClient, session: &ObserverSession) -> String {
     if strike_fund::live_view(client, session).is_none() {
         return "The land is read at the live period. Return Live to read it.".into();
     }
-    let Some(page) = page_at(client, session.viewed_tick) else {
+    if page_at(client, session.viewed_tick).is_none() {
         return "This campaign's farms stand on no land that wears.".into();
-    };
+    }
+    String::new()
+}
+
+/// What feeding this country cost the soil of the places abroad.
+pub(super) fn cost_abroad(page: &LandPage) -> String {
     let abroad = side(page.places.iter().filter(|place| place.abroad()));
     format!(
-        "{}\nThe food this country bought abroad cost other people {} of their soil.",
-        more_work(home(page).hours_factor),
+        "The food it bought abroad cost other people {} of their soil.",
         if abroad.for_others == 0 {
             "none".into()
         } else {

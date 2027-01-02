@@ -131,7 +131,7 @@ if [ "${BABYLON_POSTGRES_IMAGE_ID+x}" = x ] &&
 fi
 
 case "$LIVE_FOCUS" in
-  runtime_smoke | session_progress | reference_integrity | runtime | runtime_open | territory | archive | archive_publication | reader | money_journal | reader_recovery | production_history | statewide_synthetic | statewide_qualified | organizer | city_pd | city_pd_witness | city_pd_pair | city_pd_atomic | city_pd_history | city_pd_nonwitness | county_review | adjusted_country | county_debt | class_graph | client | national_storage | organizer_allocation_atomic) ;;
+  runtime_smoke | session_progress | reference_integrity | runtime | runtime_open | territory | archive | archive_publication | reader | money_journal | money_journal_shipped | reader_recovery | production_history | statewide_synthetic | statewide_qualified | organizer | city_pd | city_pd_witness | city_pd_pair | city_pd_atomic | city_pd_history | city_pd_nonwitness | county_review | adjusted_country | county_debt | class_graph | client | national_storage | organizer_allocation_atomic) ;;
   *) die "unsupported live focus: $LIVE_FOCUS" ;;
 esac
 
@@ -703,7 +703,9 @@ if [ "$status" -eq 0 ]; then
       ;;
     money_journal)
       run_phase money_journal 1800 cargo test -p babylon-persistence \
-        --test observer_material_live money_journal:: --locked -- --nocapture --ignored --test-threads=1 || status=$?
+        --test observer_material_live money_journal:: --locked -- --nocapture --ignored --test-threads=1 \
+        --skip money_journal::the_shipped_game_keeps_the_view_of_work_done_without_a_good \
+        --skip money_journal::the_shipped_game_keeps_the_records_of_work_done_without_a_good || status=$?
       if [ "$status" -eq 0 ]; then
         run_phase inspection_copy 600 cargo test -p babylon-persistence \
           --test observer_material_live inspection_copy:: --locked -- --nocapture --ignored --test-threads=1 || status=$?
@@ -714,6 +716,17 @@ if [ "$status" -eq 0 ]; then
           --test observer_material_live organizer::organizer_durable_ruling_failure_retry_earned_history_and_contact_recovery \
           --locked -- --nocapture --ignored --exact --test-threads=1 || status=$?
       fi
+      ;;
+    money_journal_shipped)
+      # The shipped game's own view and records, two periods of a country of ten thousand workplaces: longer than the
+      # group's other six tests together, so they run in a job of their own, each under the group's limit.
+      for shipped_test in the_shipped_game_keeps_the_view_of_work_done_without_a_good \
+          the_shipped_game_keeps_the_records_of_work_done_without_a_good; do
+        [ "$status" -eq 0 ] || break
+        run_phase "money_journal_$shipped_test" 1800 cargo test -p babylon-persistence \
+          --test observer_material_live "money_journal::$shipped_test" --locked -- --nocapture --ignored --exact \
+          --test-threads=1 || status=$?
+      done
       ;;
     reader_recovery)
       # Bounded repairs and receipt authentication use the same owned roles,
@@ -774,7 +787,8 @@ if [ "$status" -eq 0 ]; then
         statewide_qualified:: --locked -- --nocapture --ignored --test-threads=1 || status=$?
       ;;
     organizer)
-      run_phase organizer 900 cargo test -p babylon-persistence --test observer_material_live \
+      # Five whole games one after another: 752 to 828 seconds on a quiet machine, so 900 ended it on a busy one.
+      run_phase organizer 1500 cargo test -p babylon-persistence --test observer_material_live \
         organizer:: --locked -- --nocapture --ignored --test-threads=1 || status=$?
       ;;
     city_pd_pair)

@@ -9,6 +9,7 @@
 pub mod background;
 pub mod card;
 pub mod cards;
+mod names;
 pub mod nav;
 pub mod page;
 pub mod registry;

@@ -1,26 +1,27 @@
-//! The Election notice (ADR364; elections and government design G.3, L.3): it opens once when a
-//! count is news, the primary's or the general's, and pauses play as a detention notice does.
+//! The Election reading (ADR364; elections and government design G.3, L.3): it opens once when a
+//! count is news, the primary's or the general's (`ending`), and pauses play as a detention notice
+//! does. Its head says how we did and what it changes (`election_page`).
 //!
-//! It answers what the count said, and why: each seat's count by row, who voted to keep what they
+//! Under the head it says what the count held, and why: each seat's count by row, who voted to keep what they
 //! have, who switched, who stayed home and whom no slate reached; after a primary, each line's
 //! nominee. It has no action. The known-only notice opens the rows the organization knows; god
 //! mode's full view opens every row.
+use super::election_page;
 use super::government_read;
 use super::government_words::{self as words, Names};
 use super::ui::OrganizerAction;
 use super::{OrganizerClient, OrganizerInspector};
-use crate::navigation::{GodMode, Navigation, Perspective, Workspace};
+use crate::navigation::{GodMode, Perspective};
 use crate::observer::ObserverSession;
 use babylon_persistence::national_economy::government::CountyGovernmentPage;
-use bevy::prelude::*;
 use std::fmt::Write as _;
-use uuid::Uuid;
 
 /// The title of the notice, and the label of the board's control that reopens it.
-pub(super) const TITLE: &str = "Election notice";
+pub(super) const TITLE: &str = "How the county voted";
 
 /// The decision question the notice answers (UI-10).
-pub(super) const QUESTION: &str = "What did the count say, and why?";
+pub(super) const QUESTION: &str =
+    "Did the voters choose us, what can we do now, and what comes next?";
 
 /// The counts of `page` that are news by its period: the primary from its news, the general count
 /// from its news to its seating. Each is `(the election's year, the period it is news)`.
@@ -46,6 +47,17 @@ pub(super) fn has_entry(client: &OrganizerClient, session: &ObserverSession) -> 
             .as_ref()
             .filter(|page| page.period == session.viewed_tick)
             .is_some_and(|page| !news(page).is_empty())
+}
+
+/// Whether a count became news in the live period.
+pub(super) fn is_news_now(client: &OrganizerClient, session: &ObserverSession) -> bool {
+    let period = session.durable_tick;
+    session.viewed_tick == period
+        && has_entry(client, session)
+        && client
+            .government
+            .as_ref()
+            .is_some_and(|page| news(page).iter().any(|count| count.1 == period))
 }
 
 /// Whether the board's control for the notice is shown now, or `None` for any other control.
@@ -75,9 +87,43 @@ pub(super) fn is_new(
         .any(|count| count.1 == period && !seen.contains(&count))
 }
 
-/// What the message line says when a count's news pauses play.
-pub(super) fn pause_message(period: u64) -> String {
-    format!("Play paused: the county's count is news in period {period}. Read the election notice.")
+/// What the message line says when a count's news pauses play: how we did, where `page` says it.
+pub(super) fn pause_message(page: Option<&CountyGovernmentPage>) -> String {
+    page.and_then(election_page::pause_message)
+        .unwrap_or_else(|| "Play paused: the county's count is news.".into())
+}
+
+/// How our own races came out in the counts that are news, and what each win brings.
+fn results(page: &CountyGovernmentPage, names: Names<'_>) -> String {
+    let ballot = "We stand for it in the general election.";
+    let counted = page
+        .primary
+        .iter()
+        .filter(|primary| page.period >= primary.news_period);
+    let primary = counted.flat_map(|primary| {
+        primary
+            .contests
+            .iter()
+            .filter_map(|contest| words::our_result(contest, ballot, names))
+            .chain(words::unopposed_result(primary, ballot, names))
+    });
+    let general = page
+        .general
+        .iter()
+        .filter(|general| page.period >= general.news_period)
+        .flat_map(|general| {
+            let seated = format!("We take it in period {}.", general.seated_period);
+            general
+                .contests
+                .iter()
+                .filter_map(move |contest| words::our_result(contest, &seated, names))
+        });
+    let lines: Vec<String> = primary.chain(general).collect();
+    if lines.is_empty() {
+        String::new()
+    } else {
+        format!("{}\n\n", lines.join("\n"))
+    }
 }
 
 /// The body of the notice.
@@ -99,8 +145,14 @@ pub(super) fn reading(
     }
     let ours = client.view_in(session).map(|view| view.actor_id);
     let names = Names::of(page, ours, client.county_review.as_ref());
+    // The page's head says it all in the live period; a period of the past has none.
+    let opening = if election_page::shown(client, session).is_some() {
+        String::new()
+    } else {
+        format!("{QUESTION}\n\n{}", results(page, names))
+    };
     let mut text = format!(
-        "{QUESTION}\n\n{TITLE} · read at period {} · {}\nEach row counts the district's households in one position: who kept what they have, who switched to the slate that reached them, who had no hour left, who stayed home, and whom no slate reached.",
+        "{opening}The count, row by row · read at period {} · {}\nEach row counts the district's households in one position: who kept what they have, who switched to the slate that reached them, who had no hour left, who stayed home, and whom no slate reached.",
         page.period,
         shown.badge()
     );
@@ -138,45 +190,4 @@ pub(super) fn reading(
     }
     text.push_str("\n\nThe count has no dice: each figure is what the households' own books decided. The notice has no action.");
     text
-}
-
-/// Opens the notice once for a live period in which a count is news, through the board's own
-/// action.
-///
-/// The campaign and period it opened for are remembered when the notice shows, so a notice the
-/// player closes stays closed.
-pub(super) fn open_when_news(
-    client: Res<OrganizerClient>,
-    session: Res<ObserverSession>,
-    position: Navigation,
-    mut opened_for: Local<Option<(Uuid, u64)>>,
-    mut actions: MessageWriter<OrganizerAction>,
-) {
-    let period = session.durable_tick;
-    if session.viewed_tick != period || client.campaign != Some(*session.campaign.as_uuid()) {
-        return;
-    }
-    let Some(page) = client
-        .government
-        .as_ref()
-        .filter(|page| page.period == period)
-    else {
-        return;
-    };
-    if !news(page).iter().any(|count| count.1 == period) {
-        return;
-    }
-    let key = (*session.campaign.as_uuid(), period);
-    if *opened_for == Some(key) {
-        return;
-    }
-    if position.inspector() == OrganizerInspector::Election {
-        *opened_for = Some(key);
-    } else if position.world_live()
-        && !position.touring()
-        && position.workspace() == Some(Workspace::Organizer)
-        && position.inspector() == OrganizerInspector::Closed
-    {
-        actions.write(OrganizerAction::Inspect(OrganizerInspector::Election));
-    }
 }

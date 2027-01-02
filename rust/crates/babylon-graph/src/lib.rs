@@ -42,6 +42,7 @@ pub mod exposure;
 pub mod hypergraph_store;
 pub mod induced;
 pub mod memory;
+pub mod shape_mark;
 pub mod stable_element;
 pub mod stable_state;
 mod stable_stored_form;

@@ -65,6 +65,7 @@ fn hours_end_where_the_money_map_says(
         .map(|row| (row.id, row.location))
         .collect();
     let mut met = BTreeSet::new();
+    let mut saw_unstored_production = false;
     for edge in &read.edges {
         let LaborNode::Sink { purpose } = edge.destination else {
             continue;
@@ -75,6 +76,10 @@ fn hours_end_where_the_money_map_says(
             place.is_some(),
             "period {period}: {edge:?} ends nowhere the map knows"
         );
+        if purpose == LaborDisposition::StoresNothing {
+            assert_eq!(place, Some(babylon_recorded_labor::LossPlace::AtSource));
+            saw_unstored_production |= edge.receipt.family == LaborReceiptFamily::Production;
+        }
         if purpose == LaborDisposition::HouseholdConsumption
             && edge.receipt.family == LaborReceiptFamily::LocalFulfillments
         {
@@ -86,6 +91,10 @@ fn hours_end_where_the_money_map_says(
         }
         met.insert((edge.source.kind(), edge.receipt.family));
     }
+    assert!(
+        saw_unstored_production,
+        "period {period}: no workplace released the hours that enter no good"
+    );
     for loss in [
         ("site_stock", LaborReceiptFamily::LocalFulfillments),
         ("work", LaborReceiptFamily::Handling),

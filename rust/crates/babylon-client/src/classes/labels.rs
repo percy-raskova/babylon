@@ -59,7 +59,7 @@ use crate::observer_ui::ObserverViewport;
 /// The name of the plate.
 const PLATE_TITLE: &str = "The body of Wayne County";
 /// The words of the key that turns the plate to its next side.
-const TURN_LABEL: &str = "Where they stand [G]";
+const TURN_LABEL: &str = "Where the hours went [G]";
 /// The line over the words that stand in place of the graph.
 pub(super) const MISSING_KIND: &str = "The classes of Wayne County";
 /// The gap between the foot of a node and the top of its label, in window pixels.
@@ -330,6 +330,9 @@ fn spawn_note(
             OverlayPart,
             SceneNote,
             card_table::cornered(card_table::file(SPACE_4), PLATE_MARGIN),
+            // The camera draws above the note, so the plate's paper isn't behind it. It brings a slip of its own.
+            BackgroundColor(theme.color(ColorToken::Paper)),
+            ThemedBackground(ColorToken::Paper),
             Pickable::IGNORE,
             ChildOf(root),
         ))
@@ -363,7 +366,7 @@ fn spawn_note(
 
 /// The words that stand in place of what the plate would show, on a dark plate of their own: the
 /// sheet behind them is as pale as they are.
-pub(super) fn stand_in(
+pub(crate) fn stand_in(
     commands: &mut Commands,
     root: Entity,
     theme: Theme,

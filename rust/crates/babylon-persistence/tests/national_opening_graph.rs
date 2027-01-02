@@ -168,6 +168,13 @@ fn whole(value: f64) -> i128 {
 fn the_regions_abroad_open_with_the_politics_the_settings_give_them() {
     let settings: Table = ABROAD.parse().expect("the settings of the world abroad");
     let politics = settings["abroad"]["politics"].as_table().expect("politics");
+    let tuned: Table = GAME.parse().expect("the game's settings");
+    let pace = |key: &str| {
+        number(
+            tuned["pace"][key].as_table().expect("a tuned number"),
+            "value",
+        )
+    };
     let lists = |key: &str, region: ForeignCounterpart| {
         let named = politics[key].as_array().expect("a list of regions");
         named
@@ -198,7 +205,7 @@ fn the_regions_abroad_open_with_the_politics_the_settings_give_them() {
         let people = abroad[&region];
         let members = if lists("movements_open", region) {
             movements += 1;
-            i128::from(people) * number(politics, "opening_members_per_million") / 1_000_000
+            i128::from(people) * pace("movements_abroad") / 1_000_000
         } else {
             0
         };
@@ -208,10 +215,10 @@ fn the_regions_abroad_open_with_the_politics_the_settings_give_them() {
             (labour_access::MEMBER_HOURS, "member_hours"),
             (labour_access::RECRUIT_HOURS, "recruit_hours"),
             (labour_access::ARREST_HOURS, "arrest_hours"),
-            (labour_access::POLICE_BPS, "police_bps"),
         ] {
             assert_eq!(read(field), number(politics, setting), "{field}");
         }
+        assert_eq!(read(labour_access::POLICE_BPS), pace("police_abroad"));
     }
     assert!(movements > 0);
 }

@@ -16,7 +16,7 @@ use babylon_persistence::economic_catalog::{
     SourceArtifactKind as Kind,
 };
 use babylon_persistence::economic_catalog::{
-    CatalogCapacity, EconomicHouseholdSeed, EconomicSiteSeed,
+    CatalogCapacity, EconomicHouseholdSeed, EconomicSiteSeed, EconomicSiteSource,
 };
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::national_cohorts::CohortKey;
@@ -82,7 +82,7 @@ fn the_shipped_input_keeps_its_sources() {
 #[test]
 fn the_fixture_input_carries_the_v2_sources() {
     let input = economic_catalog::national_catalog_input_for(FIXTURE).expect("the fixture parses");
-    assert_eq!(input.sources.len(), 17);
+    assert_eq!(input.sources.len(), 18);
     let cohorts = national_cohorts::national_cohort_reference_v2().expect("v2 cohorts");
     let pay = national_trade_pay::national_trade_pay_reference().expect("pay table");
     let digest = |kind| row(&input, kind).expect("the row exists").digest();
@@ -98,9 +98,10 @@ fn the_fixture_input_carries_the_v2_sources() {
             .bytes(),
         FIXTURE
     );
+    let kinds: Vec<Kind> = input.sources.iter().map(SourceArtifact::kind).collect();
     assert_eq!(
-        input.sources.last().map(SourceArtifact::kind),
-        Some(Kind::NationalTradePay)
+        kinds[16..],
+        [Kind::NationalTradePay, Kind::NationalCommuting]
     );
 }
 
@@ -199,8 +200,8 @@ fn the_twelve_trade_source_allocation_fits_its_bounds() {
     let members: usize = allocation.workplaces.iter().map(|w| w.members.len()).sum();
     assert!(allocation.workplaces.len() < 131_072);
     assert!(members < 262_144);
-    assert_eq!(allocation.workplaces.len(), 68_281);
-    assert_eq!(members, 111_544);
+    assert_eq!(allocation.workplaces.len(), 71_317);
+    assert_eq!(members, 115_601);
 }
 
 /// The fixture, captured once: every test below reads this one catalog.
@@ -261,10 +262,7 @@ fn twelve_trades_open() {
             "{function:?} has a domestic site"
         );
     }
-    for function in [
-        EconomicFunction::ConsumerGoods,
-        EconomicFunction::LeisureHospitality,
-    ] {
+    for function in [EconomicFunction::Cars, EconomicFunction::LeisureHospitality] {
         assert!(
             opening
                 .sites
@@ -273,23 +271,23 @@ fn twelve_trades_open() {
             "{function:?} has a site in Wayne"
         );
     }
-    assert_eq!(opening.recipes.len(), 11);
-    assert_eq!(opening.commodities.len(), 12);
+    assert_eq!(opening.recipes.len(), 18);
+    assert_eq!(opening.commodities.len(), 19);
     assert_eq!(catalog.compiler_version(), "national-world-v13");
 }
 
 #[test]
 fn wayne_car_plants_pay_their_observed_wage() {
     let catalog = captured();
-    let site = site_named(catalog, "site-26163-consumer-goods-5");
+    let site = site_named(catalog, "site-26163-cars-5");
     let pay = national_trade_pay::national_trade_pay_reference().expect("pay table");
     let row = pay
         .row(CohortKey {
             county: CountyGeoid::try_from("26163").expect("county"),
-            function: Some(EconomicFunction::ConsumerGoods),
+            function: Some(EconomicFunction::Cars),
             ownership: QcewOwnership::Private,
         })
-        .expect("Wayne's private consumer goods row");
+        .expect("the row of Wayne's private car plants");
     let terms: Vec<_> = catalog
         .opening()
         .employment
@@ -354,6 +352,59 @@ fn all_shares(catalog: &CapturedEconomicCatalog, site: SiteId) -> u64 {
         .sum()
 }
 
+/// What a public workplace can't use goes back to the government whose money it was: its owners are who it pays its
+/// payout to (R261225-police-cuts-and-unused-grants).
+#[test]
+fn what_an_office_hands_back_goes_to_its_government() {
+    let catalog = captured();
+    let fund = AccountId::Public(national_economy::fund_account());
+    let offices: Vec<_> = catalog
+        .opening()
+        .sites
+        .iter()
+        .filter(|site| site.function == EconomicFunction::PublicProvisioning)
+        .filter_map(|site| match &site.source {
+            EconomicSiteSource::Qcew(key) => Some((key.ownership, site)),
+            EconomicSiteSource::Designed {
+                source_ownership, ..
+            } => source_ownership.map(|owner| (owner, site)),
+            EconomicSiteSource::MichiganSector { .. } => None,
+        })
+        .filter(|(_, site)| matches!(site.location, EconomicLocation::County(_)))
+        .collect();
+    let of = |kind| offices.iter().filter(|(own, _)| *own == kind).count();
+    assert!(of(QcewOwnership::FederalGovernment) > 100);
+    assert!(of(QcewOwnership::StateGovernment) > 100);
+    for (government, site) in &offices {
+        assert_eq!(all_shares(catalog, site.site_id), 10_000, "held whole");
+        let from_fund = claim_shares(catalog, site.site_id, fund);
+        let federal = *government == QcewOwnership::FederalGovernment;
+        assert_eq!(from_fund, if federal { 10_000 } else { 0 });
+    }
+    // Wayne's own office pays its own place back, and a state office pays Michigan's places.
+    let wayne = |government| {
+        let (_, site) = offices
+            .iter()
+            .find(|(own, site)| *own == government && site.location == county("26163"))
+            .expect("Wayne has the office");
+        claims(catalog, site.site_id)
+    };
+    let own = wayne(QcewOwnership::LocalGovernment);
+    let [(city, 10_000)] = own[..] else {
+        panic!("Wayne's own office pays its own place back: {own:?}")
+    };
+    assert_ne!(city, fund);
+    let state = wayne(QcewOwnership::StateGovernment);
+    assert!(state.len() > 1, "a state is more than one place");
+    assert!(state.iter().all(|(owner, _)| *owner != fund));
+    // Wayne holds about 1.75 of Michigan's 10 million people.
+    let (_, waynes) = state
+        .iter()
+        .find(|(owner, _)| *owner == city)
+        .expect("Wayne is one of Michigan's places");
+    assert!((1_500..2_000).contains(waynes), "Wayne's part: {waynes}");
+}
+
 /// Wayne's owner households: the principals of the budget keys that carry owner exposure.
 fn wayne_owners() -> Vec<AccountId> {
     [
@@ -379,7 +430,7 @@ fn wayne_car_plants_carry_the_two_claims() {
     let catalog = captured();
     let japan = pooled(EconomicLocation::Foreign(ForeignCounterpart::Japan));
     let canada = pooled(EconomicLocation::Foreign(ForeignCounterpart::Canada));
-    let wayne = site_named(catalog, "site-26163-consumer-goods-5");
+    let wayne = site_named(catalog, "site-26163-cars-5");
     assert_eq!(claim_shares(catalog, wayne.site_id, japan), 2_000);
     assert_eq!(owners_shares(catalog, wayne.site_id), 8_000);
     assert_eq!(all_shares(catalog, wayne.site_id), 10_000);
@@ -388,10 +439,10 @@ fn wayne_car_plants_carry_the_two_claims() {
         .sites
         .iter()
         .find(|s| {
-            s.function == EconomicFunction::ConsumerGoods
+            s.function == EconomicFunction::Cars
                 && s.location == EconomicLocation::Foreign(ForeignCounterpart::Canada)
         })
-        .expect("Canada's consumer goods site");
+        .expect("Canada's car plants");
     assert_eq!(claim_shares(catalog, canadian.site_id, canada), 8_000);
     assert_eq!(owners_shares(catalog, canadian.site_id), 2_000);
     assert_eq!(all_shares(catalog, canadian.site_id), 10_000);
@@ -618,6 +669,17 @@ fn the_city_pd_pays_its_payroll_site() {
         positions * i128::from(config.payroll_hours_per_position) * rate.micro_units()
     );
     assert_eq!(config.payroll_hours_per_position, 160);
+    // Its officers are counted by the hours the office pays, against these: its whole crew's first period.
+    let crew: u64 = catalog
+        .opening()
+        .staffing
+        .iter()
+        .filter(|pool| pool.workplace == site.subject)
+        .flat_map(|pool| &pool.members)
+        .map(|member| member.employed)
+        .sum();
+    assert!(crew > config.payroll_positions);
+    assert_eq!(config.payroll_site_hours, Some(crew * 160));
 }
 
 const BAND_KEYS: [HouseholdBudgetKey; 3] = [
@@ -627,7 +689,7 @@ const BAND_KEYS: [HouseholdBudgetKey; 3] = [
 ];
 
 /// The domains that carry the three earning accounts, pinned once from a run.
-const PLACES: u64 = 316;
+const PLACES: u64 = 187;
 
 #[test]
 fn every_place_has_three_earning_accounts() {
@@ -1080,7 +1142,7 @@ fn every_workplace_can_pay_for_its_first_period() {
     assert_eq!(
         unplanned,
         BTreeMap::from([
-            ("CapitalGoods".to_owned(), (1, 49)),
+            ("Food".to_owned(), (1, 1)),
             ("LeisureHospitality".to_owned(), (1, 1))
         ])
     );
@@ -1145,7 +1207,7 @@ fn the_fixture_without_wants_keeps_its_rows() {
         .get_or_init(|| captured_text(&without_wants(std::str::from_utf8(FIXTURE).expect("utf8"))));
     let counts = want_sensitive_counts(catalog);
     println!("purchase rows, handling rows, offers: {counts:?}");
-    assert_eq!(counts, (10_870, 2_018, 8_980));
+    assert_eq!(counts, (6_484, 1_206, 6_117));
 }
 
 /// The text with `old` replaced by `new`; `old` must be in it exactly once.
@@ -1203,11 +1265,24 @@ fn without_wants(text: &str) -> String {
     while out.contains("[[household_wants]]\n") {
         out = remove_block(&out, "[[household_wants]]\n");
     }
-    replace_once(
-        &out,
-        "[commodity.consumer_goods]\ncargo_class = \"general\"\ngrams_per_unit = 36\nhandling_hours = 2\nhandling_units = 21\n",
-        "[commodity.consumer_goods]\ncargo_class = \"general\"\ngrams_per_unit = 36\n",
-    )
+    for good in ["consumer_goods", "cars"] {
+        out = without_handling(&out, good);
+    }
+    out
+}
+
+/// The text without the two handling lines of one good.
+fn without_handling(text: &str, good: &str) -> String {
+    let start = text
+        .find(&format!("[commodity.{good}]\n"))
+        .expect("the good's block");
+    let end = start + text[start..].find("\n\n").expect("the block ends");
+    let kept: Vec<&str> = text[start..end]
+        .lines()
+        .filter(|line| !line.starts_with("handling_"))
+        .collect();
+    assert_eq!(kept.len() + 2, text[start..end].lines().count(), "{good}");
+    format!("{}{}{}", &text[..start], kept.join("\n"), &text[end..])
 }
 
 /// The text with every share of a service that crosses the border taken out, and no crossing service.
@@ -1548,7 +1623,7 @@ fn fixture_text() -> &'static str {
 fn fund_text(table: &str) -> String {
     let text = replace_once(
         fixture_text(),
-        "operating_income_tax_share_bps = 2661\nreserve_periods = 2\nwage_tax_share_bps = 2661\n",
+        "operating_income_tax_share_bps = 2654\nreserve_periods = 2\nwage_tax_share_bps = 2654\n",
         "operating_income_tax_share_bps = 2530\nreserve_periods = 2\nwage_tax_share_bps = 2530\n",
     );
     without_grants(&replace_line(&text, "share_by_part = ", table))
@@ -1592,7 +1667,7 @@ fn programmed() -> &'static CapturedEconomicCatalog {
 /// A part's label as the scenario writes it: the hub's geoid, then `/<position>` for a part with one.
 fn part_label(hub: CountyGeoid, position: Option<ReservePosition>) -> String {
     match position {
-        None => hub.as_str().to_owned(),
+        None | Some(ReservePosition::WholeCell) => hub.as_str().to_owned(),
         Some(position) => format!(
             "{}/{}",
             hub.as_str(),
@@ -1601,6 +1676,7 @@ fn part_label(hub: CountyGeoid, position: Option<ReservePosition>) -> String {
                 ReservePosition::BelowCellReserveRate => "below",
                 ReservePosition::AtCellReserveRate => "at",
                 ReservePosition::AboveCellReserveRate => "above",
+                ReservePosition::WholeCell => unreachable!("a whole region has no position"),
             }
         ),
     }
@@ -1743,7 +1819,7 @@ fn share_table(
 fn a_part_s_own_share_sets_its_rows() {
     let parts = parts(funded());
     let labels: BTreeSet<String> = parts.keys().cloned().collect();
-    assert_eq!(labels.len(), 316);
+    assert_eq!(labels.len(), 187);
     let special = labels
         .iter()
         .find(|label| !label.contains('/') && !label.starts_with(WAYNE))
@@ -1908,35 +1984,39 @@ fn a_place_grant_is_paid_by_the_fund() {
     let granted =
         capture_text(&programmed_text("", &grant_row(&label, row))).expect("the grant admits");
     let fund = national_economy::fund_account();
-    let from_fund = grants_at(&granted, Some(fund), PLACE_GRANT_PRIORITY);
-    let from_body = grants_at(&granted, Some(body), 0);
+    let national: Vec<_> = granted
+        .opening()
+        .institutions
+        .public_allocations
+        .iter()
+        .filter(|r| r.public_account == fund)
+        .collect();
+    let [transfer] = national.as_slice() else {
+        panic!("one grant goes to the place's budget, not to its individual providers");
+    };
+    assert_eq!(transfer.recipient, AccountId::Public(body));
+    assert_eq!(transfer.treatment, PublicTransferTreatment::PlaceGrant);
+    assert_eq!(transfer.priority, PLACE_GRANT_PRIORITY);
+    assert_eq!(transfer.amount_per_period.micro_units(), row);
     assert_eq!(
-        from_fund.values().map(|(_, part)| *part).sum::<i128>(),
-        row,
-        "the fund's parts sum to the row"
+        grants_at(&granted, Some(body), 0),
+        grants_at(base, Some(body), 0),
+        "the local body still owes every workplace its full grant, including City PD"
     );
-    let own_before = grants_at(base, None, 0);
-    for (site, (_, grant)) in own_before.iter().filter(|(_, (b, _))| *b == body) {
-        let paid_by_fund = from_fund.get(site).map_or(0, |(_, part)| *part);
-        let paid_by_body = from_body.get(site).map_or(0, |(_, part)| *part);
-        assert_eq!(
-            paid_by_fund + paid_by_body,
-            *grant,
-            "{site:?} keeps its grant"
-        );
-        if *site == payroll_site() {
-            assert_eq!(paid_by_fund, 0, "the City PD's payroll site is its body's");
-        }
-    }
-    assert!(from_fund
-        .keys()
-        .all(|site| funded_grants.contains_key(site)));
     let (cap_before, cash_before) = public_cap_and_cash(base, body);
     let (cap_after, cash_after) = public_cap_and_cash(&granted, body);
-    assert_eq!(cap_after, cap_before - row);
+    assert_eq!(cap_after, cap_before);
     assert_eq!(
         cash_after,
-        cash_before - i128::from(policy.working_capital_periods) * row
+        cash_before - i128::from(policy.working_capital_periods) * row + row,
+        "the first grant is already in the local treasury"
+    );
+    let national_before = public_cap_and_cash(base, fund).1;
+    let national_after = public_cap_and_cash(&granted, fund).1;
+    assert_eq!(
+        cash_before + national_before,
+        cash_after + national_after,
+        "the two treasuries use the same reserve periods here"
     );
     // No other part's rows move.
     for (other, domain) in &parts {
@@ -2257,7 +2337,10 @@ fn dues_of(catalog: &CapturedEconomicCatalog) -> i128 {
                     })
                     .sum::<i128>();
             }
-            PublicProgramTerms::AfterLayoff { .. } | PublicProgramTerms::FoodAid { .. } => {}
+            PublicProgramTerms::AfterLayoff { .. }
+            | PublicProgramTerms::FoodAid { .. }
+            | PublicProgramTerms::Preference
+            | PublicProgramTerms::SetAside => {}
         }
     }
     dues
@@ -2300,17 +2383,57 @@ fn fund_cash_and_budget(catalog: &CapturedEconomicCatalog) -> (i128, i128) {
         .filter(|row| row.public_account == fund)
         .map(|row| row.amount_per_period.micro_units())
         .sum();
-    (cash, 2 * (dues_of(catalog) + grants))
+    // Two program periods remain at the fund. The first grant period
+    // already sits in the recipient treasuries.
+    (cash, 2 * dues_of(catalog) + grants)
 }
 
 #[test]
-fn the_fund_opens_with_two_periods_of_its_payments() {
+fn the_fund_opens_with_two_periods_less_the_grants_already_advanced() {
     for (name, catalog) in [("rebuilt", captured()), ("programmed", programmed())] {
         let (cash, expected) = fund_cash_and_budget(catalog);
         println!("{name}: the fund opens with {cash} micros");
         assert_eq!(cash, expected, "{name}");
         assert!(cash > 0, "{name}");
     }
+}
+
+#[test]
+fn the_campaign_credits_each_grant_to_its_own_public_budget_once() {
+    let catalog = campaign_catalog();
+    let policy = NationalGamePolicy::parse(fixture_text()).expect("the text admits");
+    let parts = parts(catalog);
+    let fund = national_economy::fund_account();
+    let mut expected: BTreeMap<_, _> = policy
+        .place_grants
+        .iter()
+        .map(|grant| (parts[&grant.part].public_account(), grant.amount_per_period))
+        .collect();
+    assert!(!expected.is_empty());
+    assert_eq!(expected.len(), policy.place_grants.len());
+    let rows = &catalog.opening().institutions.public_allocations;
+    for transfer in rows.iter().filter(|r| r.public_account == fund) {
+        let AccountId::Public(body) = transfer.recipient else {
+            panic!("the fund must pay a place");
+        };
+        let grant = expected.remove(&body).expect("one grant per named part");
+        assert_eq!(transfer.treatment, PublicTransferTreatment::PlaceGrant);
+        assert_eq!(transfer.priority, PLACE_GRANT_PRIORITY);
+        assert_eq!(transfer.amount_per_period, grant);
+        let local_obligations: i128 = rows
+            .iter()
+            .filter(|r| r.public_account == body)
+            .map(|r| r.amount_per_period.micro_units())
+            .sum();
+        let (cap, cash) = public_cap_and_cash(catalog, body);
+        assert_eq!(cap, local_obligations);
+        let advanced = grant.micro_units();
+        assert_eq!(
+            cash,
+            (cap - advanced) * i128::from(policy.working_capital_periods) + advanced
+        );
+    }
+    assert!(expected.is_empty());
 }
 
 #[test]
@@ -2429,15 +2552,8 @@ fn a_public_provider_s_grant_covers_its_wear() {
     for pool in &opening.staffing {
         *force.entry(pool.pool.site_id()).or_default() += pool.pool.labor_force();
     }
-    // A site's grant is its body's part at priority 0 and, where the scenario has a place grant for the
-    // part, the fund's part at the place grants' priority.
-    let mut grants = grants_at(catalog, None, 0);
-    for (site, (_, part)) in grants_at(catalog, None, PLACE_GRANT_PRIORITY) {
-        grants
-            .entry(site)
-            .or_insert((national_economy::fund_account(), 0))
-            .1 += part;
-    }
+    let grants = grants_at(catalog, None, 0);
+    assert!(grants_at(catalog, None, PLACE_GRANT_PRIORITY).is_empty());
     let (mut checked, mut machines) = (0_u64, 0_i128);
     for site in opening.sites.iter().filter(|site| {
         site.function == EconomicFunction::PublicProvisioning
@@ -2777,11 +2893,11 @@ fn workers_per_machine() -> BTreeMap<EconomicFunction, u64> {
 fn the_engine_admits_a_definition_per_trade() {
     let catalog = captured();
     let equipment = productive_equipment(catalog);
-    // One definition a trade, and a twelfth: the machine of a place's only maker of machines (Task 14c),
+    // One definition a trade, and one more: the machine of a place's only maker of machines (Task 14c),
     // which has no installation input.
     assert_eq!(
         equipment.definitions.len(),
-        12,
+        19,
         "a definition a trade and the sole maker's"
     );
     let good = equipment.definitions[0].equipment_good_id;
@@ -2789,7 +2905,7 @@ fn the_engine_admits_a_definition_per_trade() {
         .definitions
         .iter()
         .all(|d| d.equipment_good_id == good));
-    assert_eq!(equipment.installation_inputs.len(), 11);
+    assert_eq!(equipment.installation_inputs.len(), 18);
     let mut without_inputs = 0;
     for definition in &equipment.definitions {
         let rows: Vec<_> = equipment
@@ -2871,8 +2987,8 @@ fn coarsened_sites_have_machines_for_their_force() {
 }
 
 /// Pinned once from the first run: the domestic processes with machines and the cohorts they open with.
-const PROCESSES_WITH_MACHINES: u64 = 7_462;
-const OPENING_COHORTS: u64 = 54_049;
+const PROCESSES_WITH_MACHINES: u64 = 5_017;
+const OPENING_COHORTS: u64 = 74_889;
 /// Thirteen four-week periods to the year (ADR257).
 const PERIODS_PER_YEAR: u64 = 13;
 
@@ -2984,7 +3100,7 @@ fn about_one_machine_in_a_hundred_is_due() {
     );
     // The machines worn between 5 and 15 in 1,000 of the machines.
     assert!(worn * 1_000 >= machines * 1_000_000 * 5 && worn * 1_000 <= machines * 1_000_000 * 15);
-    // Due in the first year, 5 to 15 in 1,000 a period: one period alone is lumpy (8 cohorts an eighth of a life apart).
+    // Due in the first year, 5 to 15 in 1,000 a period: one period alone is lumpy, because a cohort's age is a whole percent of its life.
     let year = u128::from(PERIODS_PER_YEAR);
     assert!(due * 1_000 >= machines * 5 * year && due * 1_000 <= machines * 15 * year);
     assert_eq!(processes.len() as u64, PROCESSES_WITH_MACHINES);
@@ -2994,15 +3110,15 @@ fn about_one_machine_in_a_hundred_is_due() {
 // ---- Task 5: trade by product ----
 
 /// The scenario with its wants replaced by two (so that the shop buys consumer goods), and Canada's
-/// consumer goods at 1,000 in its export shares. The imports are the text's own: food 1,190, consumer goods
-/// 4,626 and equipment 2,960.
+/// consumer goods at 1,000 in its export shares. The imports are the text's own: food 1,193, consumer goods
+/// 5,000 and equipment 3,124.
 fn trade_text() -> String {
     let text = wants_text(2, "");
     let start = text.find("[counterpart.\"canada\"]").expect("canada");
     let end = start + text[start..].find("\n\n").expect("its blank line");
     let block = replace_once(
         &text[start..end],
-        "consumer_goods = 790,",
+        "consumer_goods = 339,",
         "consumer_goods = 1000,",
     );
     let changed = format!("{}{block}{}", &text[..start], &text[end..]);
@@ -3052,7 +3168,7 @@ fn imports_follow_each_product() {
         .iter()
         .map(|s| (s.site_id, s.location))
         .collect();
-    for (good, share, pinned_under) in [("food", 1_191_u64, 0_u32), ("consumer_goods", 4_627, 0)] {
+    for (good, share, pinned_under) in [("food", 1_193_u64, 1_u32), ("consumer_goods", 5_000, 0)] {
         // A workplace that sells the good for want of a shop in its place, and whose recipe takes it, has two needs
         // of it whose shares abroad are one row, each rounded down: its row abroad may be one unit under.
         let commodity = &policy.commodities[good];
@@ -3162,7 +3278,7 @@ fn equipment_abroad_follows_its_share() {
             largest = largest.max(policy.replacement_target_units);
         }
     }
-    let bound = total * 2_960 / 10_000;
+    let bound = total * 3_124 / 10_000;
     println!(
         "replacement machines {total}, bought abroad {abroad}, bound {bound}, largest {largest}"
     );
@@ -3175,13 +3291,13 @@ fn equipment_abroad_follows_its_share() {
 
 #[test]
 fn the_fixture_sends_no_equipment_abroad_by_share() {
-    // The scenario with equipment out of its import shares (the text's own is 2,960).
+    // The scenario with equipment out of its import shares (the text's own is 3,124).
     static CATALOG: OnceLock<CapturedEconomicCatalog> = OnceLock::new();
     let catalog = CATALOG.get_or_init(|| {
         captured_text(&replace_once(
             fixture_text(),
-            "equipment = 2960, food = 1191,",
-            "equipment = 0, food = 1191,",
+            "equipment = 3124, food = 1193,",
+            "equipment = 0, food = 1193,",
         ))
     });
     let equipment = productive_equipment(catalog);
@@ -3254,9 +3370,9 @@ fn places_and_digest(catalog: &CapturedEconomicCatalog) -> (usize, usize, String
 }
 
 const FIXTURE_PLACES: usize = 187;
-const FIXTURE_PARTS: usize = 316;
+const FIXTURE_PARTS: usize = 187;
 const FIXTURE_PARTS_DIGEST: &str =
-    "29cccf2e041bd684378f06673c413cbfffed5674bf299c7eb1e37881c2b52738";
+    "da5754911be533f71c201f1be0ab511dadbc0532918ff58219cf10bfa0514d73";
 
 #[test]
 fn the_fixture_keeps_its_places() {
@@ -3270,16 +3386,16 @@ fn the_fixture_keeps_its_places() {
 #[test]
 fn the_map_does_not_follow_the_food_recipe() {
     let text = std::str::from_utf8(FIXTURE).expect("the fixture is text");
-    // The food recipe's batch (5,000 units in 124 hours) and the food need (28 a person) as the text has
-    // them, each replaced by another. The new batch is made far more productive (12 hours for 5,000 units, about
+    // The food recipe's batch (10,000 units in 251 hours) and the food need (28 a person) as the text has
+    // them, each replaced by another. The new batch is made far more productive (25 hours for 10,000 units, about
     // ten times the units an hour), because a less productive one is now UnderCost at the nation's wage (O5, Task 14b).
-    let recipe = "labor_hours_per_batch = 124\nmargin_bps = 1755\noutput = \"food\"\noutput_units_per_batch = 5000\n";
+    let recipe = "labor_hours_per_batch = 251\nmargin_bps = 1791\noutput = \"food\"\noutput_units_per_batch = 10000\n";
     let need = "[[household_needs]]\nbasis = \"persons\"\ngood = \"food\"\nunits_per_basis = 28\n";
     let changed = replace_once(
         &replace_once(
             text,
             recipe,
-            "labor_hours_per_batch = 12\nmargin_bps = 1755\noutput = \"food\"\noutput_units_per_batch = 5000\n",
+            "labor_hours_per_batch = 25\nmargin_bps = 1791\noutput = \"food\"\noutput_units_per_batch = 10000\n",
         ),
         need,
         "[[household_needs]]\nbasis = \"persons\"\ngood = \"food\"\nunits_per_basis = 1\n",
@@ -3504,13 +3620,13 @@ fn country_services_are_bought_across_the_country() {
     // Units of each service dealt out of state, units dealt to a provider at home, and units whose provider is
     // abroad (set aside from both sums; `crossing_rows_fit_their_bounds` holds those rows). They follow the numbers.
     for (key, pinned_out, pinned_dealt, pinned_abroad) in [
-        ("utility", 2_394_330_260_u64, 21_492_507_856_u64, 0_u64),
-        ("leisure", 57_088_005, 1_011_960_494, 0),
+        ("utility", 2_037_592_855_u64, 21_297_551_000_u64, 0u64),
+        ("leisure", 49_993_861, 998_397_961, 0),
         (
             "business_services",
-            16_252_783_882,
-            118_147_835_893,
-            4_247_101_810,
+            7_361_089_373,
+            118_962_400_788,
+            4_404_185_324,
         ),
     ] {
         let (with, providers, without, all) = custom_of(catalog, &policy, key);
@@ -3848,8 +3964,8 @@ fn no_household_crosses() {
     println!("{checked} household rows of {CROSSING_KEY}");
 }
 
-const CROSSING_SERVICE_INPUTS: usize = 25_198;
-const CROSSING_CONNECTIONS: usize = 34_467;
+const CROSSING_SERVICE_INPUTS: usize = 18_764;
+const CROSSING_CONNECTIONS: usize = 24_292;
 
 #[test]
 fn crossing_rows_fit_their_bounds() {
@@ -4264,7 +4380,7 @@ fn the_dealing_of_goods_fits_its_bounds() {
     println!("restocking rows, supplier routes, route stages, memberships: {counts:?}; {pools} hundredths of a pool a stage on mean");
     assert!(counts.0 <= 262_144 && counts.1 <= 262_144);
     assert!(counts.2 <= 65_536 && counts.3 <= 262_144);
-    assert_eq!(counts, (57_410, 65_042, 9_694, 55_062));
+    assert_eq!(counts, (84_102, 89_408, 10_400, 59_114));
 }
 
 // ---- Task 14b: own prices, the shop's paid price and the refusal under cost ----
@@ -4362,7 +4478,7 @@ fn the_builder_s_wage_is_the_compiler_s() {
         assert_eq!(builder, compiler, "{function:?}");
         checked += 1;
     }
-    assert_eq!(checked, 10);
+    assert_eq!(checked, 17);
 }
 
 /// The offer a seller posts for a good.
@@ -4426,7 +4542,7 @@ fn every_private_workplace_posts_its_own_price() {
         by_trade.insert(format!("{function:?}"), (sites, moved));
     }
     println!("private trades: (workplaces with a wage, of them at a price other than the national): {by_trade:?}");
-    assert_eq!(by_trade.len(), 10);
+    assert_eq!(by_trade.len(), 17);
     assert!(by_trade
         .values()
         .all(|(sites, moved)| *sites > 0 && *moved > 0));
@@ -4507,7 +4623,7 @@ fn a_public_provider_posts_the_scenario_s_fee() {
 fn a_product_under_cost_is_refused() {
     let text = replace_once(
         fixture_text(),
-        "label = \"Food for one person for a day\"\nmaximum_price_micros = 6935144\nminimum_price_micros = 433446\nopening_price_micros = 1733786\nprice_step_micros = 43344\n",
+        "label = \"Food for one person for a day\"\nmaximum_price_micros = 7199808\nminimum_price_micros = 449988\nopening_price_micros = 1799952\nprice_step_micros = 44998\n",
         "label = \"Food for one person for a day\"\nmaximum_price_micros = 1\nminimum_price_micros = 1\nopening_price_micros = 1\nprice_step_micros = 1\n",
     );
     match capture_text(&text) {

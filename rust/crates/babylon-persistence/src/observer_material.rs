@@ -11,8 +11,8 @@ mod snapshot;
 use snapshot::MaterialObservationRow;
 pub(crate) use snapshot::{
     committed_observation, committed_receipts, household_contributions, material_observation,
-    production_history, read_material_header, site_financial_statements, ClosedFrame,
-    MaterialHeader, MaterialObservation,
+    production_history, read_material_header, site_financial_statements, visit_graph_window,
+    ClosedFrame, MaterialHeader, MaterialObservation,
 };
 pub use snapshot::{ObserverMaterialCursor, ObserverOpeningFoundations};
 

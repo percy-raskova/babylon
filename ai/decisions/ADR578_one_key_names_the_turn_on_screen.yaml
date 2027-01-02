@@ -1,0 +1,38 @@
+ADR578_one_key_names_the_turn_on_screen:
+  status: accepted
+  date: '2026-12-30'
+  title: One key names the closed turn on screen, and every loader asks and answers by it
+  issue: PER-425
+  evidence_class: Designed (interface structure; no rule and no number of the game changes)
+  authority:
+    - >-
+      Director, 2026-12-30: "I'd really like to focus in on the Bevy UI making
+      it all unified, connected, well architecdted".
+    - ADR350, whose UI-07 keys every read by one committed observation.
+  context: |
+    UI-07 says what a read is keyed by, and each loader wrote that key down for
+    itself. Money, the classes, the money map, a household's receipt and the
+    share market each had a type with the same fields: the game, the view, the
+    period, the digest of the opening and the digest of the close. Each built it
+    from the installed frame with the same lines, and each had its own way to
+    say that the founding has no close.
+  decision: |
+    K1. ONE KEY. `TurnOnScreen` names the closed turn that shows, and
+    `TurnOnScreen::of` alone builds it from the session and the installed frame.
+
+    K2. WHAT ELSE A READ IS OF STANDS BESIDE IT: a county, a household, a line
+    of the market. A loader's key is the turn and that.
+
+    K3. AN ANSWER FOR ANOTHER TURN IS THROWN AWAY, as UI-07 asks. A turn that
+    the session asked for again is the same turn, so a reading of it is kept.
+  alternatives_rejected:
+    - >-
+      One resource that every loader reads instead of a key it holds: a loader
+      has to know which turn its answer was of, after the screen has moved on.
+  consequences: |
+    A new screen of the turn takes the key and adds nothing to it. The pages of
+    the wiki keep their own request, which names its subject and is built before
+    a frame is installed.
+  verification: |
+    The tests of `turn_on_screen.rs`, and the tests of the five loaders, whose
+    checks are unchanged.

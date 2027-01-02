@@ -1,5 +1,6 @@
 //! The board of tenants and landlords (ADR430, ADR434): a sentence on whose tenants to meet, or on the strike that
-//! stands, and a card for each landlord the player can organize against, nearest to a win first.
+//! stands, and a card for each landlord the player can organize against, nearest to a win first. The whole county and
+//! the landlords who are too many to meet stand on cards of their own below.
 //!
 //! Everything on a card is what the public can see. How many homes make a landlord give way is the engine's own count.
 
@@ -9,7 +10,9 @@ use super::rule_boxes::{self, Rules};
 use super::sheets::{self, Ink, Sheet, FOUR_IN_A_ROW};
 use super::tenants;
 use super::ui::{self, DetailControls, OrganizerAction};
-use super::{presentation, strike_fund, OrganizerClient, OrganizerInspector};
+use super::{
+    owners, presentation, strike_fund, without_homes, OrganizerClient, OrganizerInspector,
+};
 use crate::human_numbers;
 use crate::observer::ObserverSession;
 use crate::observer_io::ObserverSet;
@@ -32,7 +35,7 @@ const RULES: &Rules = &[
         "How a rent strike wins",
         &[
             "The homes in the tenants' committee put their rent aside instead of paying it.",
-            "A landlord keeps some money in hand and pays its lender out of the rent. Once it can't, it gives way and cuts the rent.",
+            "A landlord keeps some money in hand and pays its lender out of the rent. Once it can't, it gives way: it cuts the rent, and from then on it rents to people with an eviction on record.",
             "One that owes nobody can wait for the court, which in the end orders the rent paid over.",
         ],
     ),
@@ -43,6 +46,21 @@ const RULES: &Rules = &[
             "The count is the fewest homes that win. It says how things stand now, and it moves as homes fill and empty.",
         ],
     ),
+    (
+        "How an owner loses a home",
+        &[
+            "An owner with a loan has four or five periods after a missed payment, a notice, and then the sale.",
+            "After it they have six months or a year to buy the home back before the officers come.",
+        ],
+    ),
+    (
+        "How people find a home again",
+        &[
+            "Whoever is put out finds money again, saves two periods' rent and then looks for a home. Until then each household loses hours it has for nothing else.",
+            "Landlords read an eviction off the record for seven years, and many rent to nobody who has one.",
+            "The count opens with everyone found without a home. Only evictions and foreclosures add to it here, so it falls at first.",
+        ],
+    ),
 ];
 
 /// What the board shows.
@@ -50,7 +68,12 @@ const RULES: &Rules = &[
 pub(super) struct Shown {
     pub(super) lead: String,
     pub(super) cards: Vec<Sheet>,
+    /// The county as a whole, and each kind of landlord that is too many to meet one by one.
+    pub(super) rest: Vec<Sheet>,
 }
+
+/// What stands over the landlords nobody can meet one by one.
+const REST: &str = "The county's other landlords, too many to organize against one by one";
 
 /// Whether the tenants' committee there is as large as the count that wins.
 fn ready(row: &OrganizerLandlord) -> bool {
@@ -74,10 +97,13 @@ fn lead(view: &OrganizerView) -> String {
     }
     if let Some(strike) = view.landlords.iter().find_map(|row| {
         (row.striking > 0)
-            .then(|| tenants::strike_news(&tenants::landlord_name(view, row.landlord), row))
+            .then(|| tenants::strike_news(&tenants::homes_name(view, row.landlord), row))
             .flatten()
     }) {
         return strike;
+    }
+    if tenants::just_called(view).is_some() {
+        return tenants::our_strike(view).unwrap_or_default();
     }
     tenants::ready_committee(view)
         .or_else(|| tenants::whom_to_meet(view))
@@ -86,13 +112,16 @@ fn lead(view: &OrganizerView) -> String {
         })
 }
 
+/// What the card says of a strike that was just called, before any of its homes has put rent aside.
+const CALLED: &str = "A rent strike is called. Its homes put their rent aside from this period on.";
+
 /// How a strike there stands or ended.
 fn strike(row: &OrganizerLandlord) -> Option<(Glyph, String)> {
     if let Some(end) = row.strike_end {
         return Some(match end {
             OrganizerRentStrikeEnd::Won => (
                 Glyph::Flag,
-                "The tenants won. The landlord gave way and cut the rent.".into(),
+                "The tenants won. The landlord gave way, cut the rent and rents to anyone.".into(),
             ),
             OrganizerRentStrikeEnd::Lost => (
                 Glyph::Scroll,
@@ -140,15 +169,7 @@ fn lines(row: &OrganizerLandlord) -> Vec<(Glyph, String)> {
             many => format!("{} are in the tenants' committee.", tenants::homes(many)),
         },
     ));
-    lines.push((
-        Glyph::House,
-        format!(
-            "{} of its {} are let, at {} a period.",
-            human_numbers::grouped(row.let_homes.into()),
-            tenants::homes(row.homes),
-            human_numbers::currency_to_dollar(row.sitting_rent_micros)
-        ),
-    ));
+    lines.push(let_at(row, "its"));
     lines.push((
         Glyph::Coin,
         if row.receiver {
@@ -159,21 +180,48 @@ fn lines(row: &OrganizerLandlord) -> Vec<(Glyph, String)> {
             "It owes no lender, so it can wait for the court.".into()
         },
     ));
-    lines.push((Glyph::Door, behind(row)));
+    lines.push((Glyph::Door, behind(row, "It")));
+    if row.closed_to_a_record > 0 {
+        lines.push((
+            Glyph::Lock,
+            format!(
+                "It lets {} to nobody with an eviction on record.",
+                tenants::homes(row.closed_to_a_record)
+            ),
+        ));
+    }
     lines
 }
 
-/// Who is behind on rent there, and whom the landlord put out in the period.
-fn behind(row: &OrganizerLandlord) -> String {
-    let mut words = match row.behind {
-        0 => "No home is behind on rent.".to_owned(),
-        1 => "1 home is behind on rent.".to_owned(),
+/// How many homes the landlord lets, and at what rent.
+fn let_at(row: &OrganizerLandlord, whose: &str) -> (Glyph, String) {
+    (
+        Glyph::House,
+        format!(
+            "{} of {whose} {} are let, at {} a period.",
+            human_numbers::grouped(row.let_homes.into()),
+            tenants::homes(row.homes),
+            human_numbers::currency_to_dollar(row.sitting_rent_micros)
+        ),
+    )
+}
+
+/// How many homes are behind on rent.
+fn owing(count: u64) -> String {
+    match count {
+        0 => "No home is behind on rent.".into(),
+        1 => "1 home is behind on rent.".into(),
         many => format!("{} are behind on rent.", tenants::homes(many)),
-    };
+    }
+}
+
+/// Who is behind on rent there, and whom the landlord put out in the period.
+fn behind(row: &OrganizerLandlord, who: &str) -> String {
+    let mut words = owing(row.behind);
     if row.filed > 0 {
         let _ = write!(
             words,
-            " It filed to evict from {}.",
+            " {who} filed to evict from {}.",
             tenants::homes(row.filed)
         );
     }
@@ -184,7 +232,22 @@ fn behind(row: &OrganizerLandlord) -> String {
             tenants::households(row.evicted)
         );
     }
+    if row.stopped > 0 {
+        let _ = write!(
+            words,
+            " People stood at the doors, and they left {} alone.",
+            tenants::homes(row.stopped)
+        );
+    }
     words
+}
+
+/// The act that stands at the doors the court's officers come to.
+fn doors(view: &OrganizerView, landlord: u64) -> (String, OrganizerChoice) {
+    (
+        format!("Stand at the doors · {} hours", view.contact_hours),
+        OrganizerChoice::StandAtDoors { at: landlord },
+    )
 }
 
 /// One landlord: what is known of it, and what we can do at its homes now.
@@ -194,12 +257,16 @@ fn card(
     row: Option<&OrganizerLandlord>,
 ) -> Sheet {
     let mut card = Sheet::named(CardStock::Bill, &landlord.label);
+    let called = tenants::just_called(view) == Some(landlord.landlord);
     if let Some(row) = row {
         let won = row.strike_end == Some(OrganizerRentStrikeEnd::Won);
         if row.striking > 0 || won || ready(row) {
             card.ink = Ink::Red;
         }
         card.lines = lines(row);
+        if called {
+            card.lines.insert(0, (Glyph::Barricade, CALLED.into()));
+        }
     } else {
         card.lines.push((
             Glyph::Hourglass,
@@ -221,7 +288,11 @@ fn card(
             "End the rent strike".to_owned(),
             OrganizerChoice::EndRentStrike { landlord: id },
         ),
+        doors(view, id),
     ] {
+        if called && matches!(choice, OrganizerChoice::CallRentStrike { .. }) {
+            continue;
+        }
         match tenants::refusal(view, choice) {
             None => card.acts.push((label, OrganizerAction::Choose(choice))),
             // The committee's line says already that no strike can be called, and where none stands none can be ended.
@@ -232,6 +303,50 @@ fn card(
         }
     }
     card
+}
+
+/// The whole county's homes and evictions, and then the landlords who are too many to organize against one by one.
+fn rest(view: &OrganizerView) -> Vec<Sheet> {
+    if view.landlords.is_empty() {
+        return Vec::new();
+    }
+    let sum = |field: fn(&OrganizerLandlord) -> u64| view.landlords.iter().map(field).sum::<u64>();
+    let mut county = Sheet::named(CardStock::Index, "The whole county");
+    county.lines = vec![
+        (
+            Glyph::House,
+            format!("{} are let.", tenants::homes(sum(|row| row.let_homes))),
+        ),
+        (Glyph::Coin, owing(sum(|row| row.behind))),
+        (
+            Glyph::Scroll,
+            format!(
+                "Landlords filed to evict from {} in period {}.",
+                tenants::homes(sum(|row| row.filed)),
+                view.period
+            ),
+        ),
+        (
+            Glyph::Door,
+            format!(
+                "The court's officers put {} out.",
+                tenants::put_out(sum(|row| row.evicted))
+            ),
+        ),
+    ];
+    let many = view.county_landlords.iter().filter(|row| row.many);
+    std::iter::once(county)
+        .chain(many.filter_map(|landlord| {
+            let row = tenants::known(view, landlord.landlord)?;
+            let mut card = Sheet::named(CardStock::Bill, &landlord.label);
+            card.lines = vec![let_at(row, "their"), (Glyph::Door, behind(row, "They"))];
+            let (label, choice) = doors(view, landlord.landlord);
+            if tenants::refusal(view, choice).is_none() {
+                card.acts.push((label, OrganizerAction::Choose(choice)));
+            }
+            Some(card)
+        }))
+        .collect()
 }
 
 pub(super) fn shown_of(client: &OrganizerClient, session: &ObserverSession) -> Option<Shown> {
@@ -251,7 +366,10 @@ pub(super) fn shown_of(client: &OrganizerClient, session: &ObserverSession) -> O
         cards: landlords
             .into_iter()
             .map(|(landlord, row)| card(view, landlord, row))
+            .chain(owners::card(view))
+            .chain(without_homes::card(view))
             .collect(),
+        rest: rest(view),
     })
 }
 
@@ -292,6 +410,12 @@ fn lay(
                     .insert(ObserverFontRole::Display);
                 rule_boxes::headings(board, RULE, RULES);
                 sheets::lay(board, FOUR_IN_A_ROW, &shown.cards);
+                if !shown.rest.is_empty() {
+                    board
+                        .spawn(ui::text(REST, 20.0, theme::PAPER))
+                        .insert(ObserverFontRole::Display);
+                    sheets::lay(board, FOUR_IN_A_ROW, &shown.rest);
+                }
             });
         board.laid.clone_from(&shown);
     }

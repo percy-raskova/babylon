@@ -535,7 +535,7 @@ fn next_resources(config: &OrganizerConfig, period: u64) -> OrganizerPeriodTimeR
     resources
 }
 
-fn remote_pending() -> (
+pub(super) fn remote_pending() -> (
     OrganizerConfig,
     OrganizerCommitment,
     ResolvedOrganizerPeriod,

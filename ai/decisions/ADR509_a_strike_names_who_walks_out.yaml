@@ -1,0 +1,80 @@
+ADR509_a_strike_names_who_walks_out:
+  status: accepted
+  date: '2026-12-29'
+  title: City PD learns who struck from the walkout, and a strike call no longer tells it who belongs to the organization
+  issue: PER-425
+  evidence_class: >-
+    Designed (the Director's rule on what City PD can know; that a walkout is
+    public is Claude's reading of it)
+  authority:
+    - >-
+      Director, 2026-12-29 13:15Z: "Internal cadre work stays private. City PD
+      identifies members only through their public contacts."
+    - >-
+      Director, 2026-12-27 10:40Z: "Keep internal work private. Name the member
+      only for public contacts." The ruling R261227 is about meetings alone. That
+      a walkout is a public contact is Claude's reading, told to the Director on
+      2026-12-29, and not part of either answer.
+    - ADR323 (a call commands nobody; each household decides).
+    - ADR348 R6 (a crew's hours are withheld and paid apart from the rest of its group's).
+  context: |
+    Every way City PD's file can gain a name was read in the code. A meeting
+    names whoever gave hours to meeting people, and no cadre or learner for the
+    hours the organization assigns them. Training, pay for full-time cadre and
+    their time looking for work write no name. A candidacy names who stands. A
+    fight names the organizer, and those the police take are taken on the
+    street. The acts a meeting lets slide leave no lead under any rule in play.
+
+    A strike call broke the rule. It named every member who worked at the
+    workplace the moment it was put: a cadre who did nothing but inside work,
+    a crew that would vote to stay at work, and a member sitting in a cell.
+    Nobody had seen them do anything. The police read the organization's roster.
+  decision: |
+    R1. The call names whoever gave it time, which is the organizer.
+
+    R2. The walkout names the rest. When a period's receipts show a member's
+    hours withheld where the call stands, the record of that call names them,
+    once for the whole strike. City PD files the name when it holds the record,
+    as before. A member who joins and walks out later in the strike is named
+    then.
+
+    R3. Nobody else is named. A crew that goes on working beside people who
+    walked out is not, nor is a member a force holds, nor a cadre who is off
+    the job (ADR505), who has no hours there to withhold.
+
+    R4. A strike counts toward a learner's year as before (ADR503 R5). The
+    organization knows who was in it, and City PD's file does not read that.
+  alternatives_rejected:
+    - >-
+      Name nobody for a walkout: stopping work in front of the employer is as
+      public as an act gets, and a strike would then cost cadre nothing.
+    - >-
+      Name everyone the call is put to once anyone walks out: it still tells
+      the police who belongs from the roster.
+  consequences:
+    - >-
+      Those who walk out are filed no later than before. City PD reads the
+      record of a call from the next period on, and that is the first period in
+      which anyone can walk out.
+    - >-
+      This corrects ADR505's second consequence. A meeting names a full-time
+      cadre for the hours they spend meeting people, once a meeting, and never
+      a cadre for the two hours the organization assigns. City PD watches
+      whoever keeps being named and takes them when the names stop, so a
+      full-timer can be taken where a cadre on the job is not.
+    - >-
+      A saved game keeps the names already written in it. A recorded game plays
+      differently from the turn a strike is called, because the call no longer
+      writes those names.
+  amends:
+    - ADR348_an_invitation_reaches_a_slice_of_a_pool R7, only its second sentence, that a strike call names every member at the struck workplace.
+    - ADR349_a_call_where_the_organization_has_members R4 and R10, only what they say a call names.
+    - ADR505_cadre_who_live_off_the_organization, its second consequence.
+  evidence: |
+    babylon-practice-contract tests/organizer: slices.rs plays the call, a
+    walkout of one crew of two and a call taken back in the period of the
+    walkout; full_time.rs plays a learner in a cell and a full-timer through
+    the same walkout, reopened from its saved books. Both failed before the
+    change. babylon-tick cadre_strike_tests.rs reads who walked out from a real
+    close, and a crew that works beside strikers as not out. period_orders/
+    shares.rs holds that the weighings' book says which share is out.

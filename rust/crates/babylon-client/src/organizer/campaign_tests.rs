@@ -8,8 +8,8 @@ use crate::observer::ObserverSession;
 use crate::organizer::government_read::GovernmentRead;
 use crate::organizer::{campaign, campaign_cards, workspace, OrganizerClient, OrganizerInspector};
 use babylon_persistence::national_economy::government::{
-    self, CountyGovernmentPage, CountyLedgerPage, GovernmentReader, GovernmentSources,
-    OrganizationKnowledge,
+    self, CountyGovernmentPage, CountyLedgerPage, CountyPaymentLine, CountySpending,
+    GovernmentReader, GovernmentSources, OrganizationKnowledge,
 };
 use babylon_practice_contract::{
     Band, BodyCount, Candidacy, CountyDebtOrder, CountyElectionCalendar, CountyGovernment,
@@ -28,6 +28,8 @@ pub(crate) const OURS: u64 = 90;
 pub(crate) const INCUMBENTS: u64 = 900_900;
 /// The live period of the admitted fixture.
 pub(crate) const LIVE: u64 = 3;
+/// The district our neighbourhood votes in.
+pub(crate) const HOME: u16 = 1;
 /// The neighbourhood's hex, where a canvass knocks.
 pub(crate) const NEIGHBOURHOOD: u64 = 0x0872_a100_1fff_ffff;
 
@@ -150,6 +152,7 @@ pub(crate) fn our_campaign(filed: &[u16], doors: u64) -> OrganizerCampaign {
             county_pay_floor: None,
             order_when_short: Some(CountyDebtOrder::Creditors),
             private_pay_floor: None,
+            street_policing: None,
             county_relief: None,
         },
         candidacies: filed
@@ -196,15 +199,36 @@ pub(crate) fn page(
             ledger: CountyLedgerPage {
                 cash_micros: 5_000_000_000,
                 spending_limit_micros: 9_000_000_000,
-                lines: vec![LedgerLine {
-                    kind: LedgerLineKind::PublicWorkplace,
-                    label: "Wayne General".to_owned(),
-                    amount_micros: 2_000_000_000,
-                    first_class: true,
-                }],
+                spending: Some(CountySpending {
+                    period: LIVE,
+                    rows: vec![CountyPaymentLine {
+                        label: "Wayne General".to_owned(),
+                        asked_micros: 1_800_000_000,
+                        paid_micros: 1_200_000_000,
+                        cut_micros: 600_000_000,
+                    }],
+                }),
+                lines: vec![
+                    LedgerLine {
+                        kind: LedgerLineKind::PublicWorkplace,
+                        label: "Wayne General".to_owned(),
+                        amount_micros: 2_000_000_000,
+                        first_class: true,
+                    },
+                    LedgerLine {
+                        kind: LedgerLineKind::CityOffice {
+                            available_micros: 600_000_000,
+                            limit_micros: 700_000_000,
+                        },
+                        label: "Municipal offices".to_owned(),
+                        amount_micros: 1_000_000_000,
+                        first_class: true,
+                    },
+                ],
                 debt: None,
             },
             book: Some(book),
+            home_seat: Some(HOME),
         },
         reader,
     )
@@ -254,6 +278,11 @@ pub(crate) fn fixture(page: Option<CountyGovernmentPage>) -> App {
                 joined_period: 1,
             }],
             left: Vec::new(),
+            cadre: Vec::new(),
+            learners: Vec::new(),
+            can_learn: Vec::new(),
+            full_time: Vec::new(),
+            can_go_full_time: Vec::new(),
         });
     }
     app.update();
@@ -372,7 +401,7 @@ fn the_board_opens_the_campaign_with_each_seat_the_cycle_s_dates_and_the_periods
                 cycle.qualifying_closes,
                 cycle.qualifying_closes - LIVE
             ),
-            "Seat 1: Held by the incumbents on the larger party's line.",
+            "Seat 1: Held by the incumbents on the larger party's line. Our home district: every door we knock on is here.",
             "Seat 9: Held by the incumbents on the smaller party's line.",
         ],
     );
@@ -484,6 +513,32 @@ fn without_a_campaign_the_controls_declare_and_refuse_the_acts_that_need_one() {
     );
 }
 
+/// Whom a pledge of relief wins, on its card before we declare it and after. A game that reached 307,165 households at
+/// Wayne's three largest workplaces lost nine seats, and no screen had said whose votes it had to win.
+const WHOM_RELIEF_WINS: &str = "It wins the households on county relief that we reach. The county's own staff gain nothing by it, and those we reach stay home.";
+
+#[test]
+fn a_pledge_of_relief_and_the_voting_rule_say_whose_votes_to_win() {
+    let mut campaign = our_campaign(&[1], 0);
+    campaign.programme = OrganizerProgramme {
+        county_pay_floor: None,
+        order_when_short: None,
+        private_pay_floor: None,
+        county_relief: Some(OrganizerReliefUnit {
+            unit_micros: 90_000_000,
+        }),
+        street_policing: None,
+    };
+    let app = as_player(fixture(Some(page(None, book(Some(campaign)), &known()))));
+    let cards = board(&app);
+    assert!(cards.contains(WHOM_RELIEF_WINS), "{cards}");
+    let rules = campaign_cards::rule("How people vote").expect("the board has the rule");
+    assert!(
+        rules.contains(&"The county's own staff and the households on its relief vote for the incumbents when no campaign reaches them."),
+        "{rules:?}"
+    );
+}
+
 /// The Director's ruling of 19 December 2026 ("Yes, winnable"): a county race is won through
 /// county relief, so where the county's unit of relief is known the reading offers a programme of
 /// county relief at twice what a unit pays now, and the campaign may declare it.
@@ -502,6 +557,7 @@ fn with_the_countys_relief_known_the_controls_offer_a_programme_of_county_relief
             county_pay_floor: None,
             order_when_short: None,
             private_pay_floor: None,
+            street_policing: None,
             county_relief: Some(OrganizerReliefUnit {
                 unit_micros: unit * campaign::RELIEF_PLEDGE_TIMES,
             }),
@@ -516,10 +572,11 @@ fn with_the_countys_relief_known_the_controls_offer_a_programme_of_county_relief
             && cards.contains(" a period for each person on it."),
         "{cards}"
     );
+    assert!(cards.contains(WHOM_RELIEF_WINS), "{cards}");
     assert_eq!(
         campaign::programmes(None).len(),
-        2,
-        "without the county's relief the reading offers the two orders when short"
+        4,
+        "without the county's relief the reading offers the two orders when short and two ways to police"
     );
 }
 
@@ -597,7 +654,7 @@ fn a_standing_campaign_offers_each_seat_on_each_road_and_refuses_by_name() {
         &[
             "We filed for seat 1 in 2028. The primary is counted in period 47.",
             &format!("To file for a seat, we name {name}. A party's primary costs $100.00. Without a party, it takes a petition of 900 names."),
-            &format!("Seat 1: Held by the incumbents on the larger party's line. We filed {name}, in the larger party's primary."),
+            &format!("Seat 1: Held by the incumbents on the larger party's line. Our home district: every door we knock on is here. We filed {name}, in the larger party's primary."),
             "Seat 2: Held by the incumbents on the larger party's line. 0 of the 900 names for a petition, too few.",
         ],
     );
@@ -608,13 +665,21 @@ fn a_petition_holds_its_signatures_against_the_minimum_and_filing_closes_by_its_
     let mut page = page(None, book(Some(our_campaign(&[], 900))), &known());
     let mut app = as_player(fixture(Some(page.clone())));
     assert_eq!(
-        refusal(&app, file(2, Road::WithoutAffiliation)),
+        refusal(&app, file(HOME, Road::WithoutAffiliation)),
         None,
-        "900 doors may all be in seat 2's district: the review counts it exactly"
+        "our 900 doors are all in our home district"
+    );
+    assert_eq!(
+        refusal(&app, file(2, Road::WithoutAffiliation)),
+        Some(OrganizerRefusal::PetitionShort),
+        "no door of ours is in seat 2's district"
     );
     assert_lines(
         &board(&app),
-        &["Seat 2: Held by the incumbents on the larger party's line. 0 to 900 of the 900 names for a petition, enough only if it's our home district."],
+        &[
+            "Seat 1: Held by the incumbents on the larger party's line. Our home district: every door we knock on is here. 900 of the 900 names for a petition, enough.",
+            "Seat 2: Held by the incumbents on the larger party's line. 0 of the 900 names for a petition, too few.",
+        ],
     );
     let cycle = page.cycle.as_mut().expect("the cycle");
     cycle.filing_closes = LIVE;
@@ -624,7 +689,70 @@ fn a_petition_holds_its_signatures_against_the_minimum_and_filing_closes_by_its_
         Some(OrganizerRefusal::PastFilingPeriod),
         "an act drafted now resolves after the filing period"
     );
-    assert_eq!(refusal(&app, file(2, Road::WithoutAffiliation)), None);
+    assert_eq!(refusal(&app, file(HOME, Road::WithoutAffiliation)), None);
+}
+
+/// A number of doors says nothing alone: the card reads it against the district's homes, a public county total. The
+/// members can knock more doors than the district has homes, and the count reaches no household twice.
+#[test]
+fn the_doors_are_read_against_the_homes_of_our_home_district() {
+    let review = crate::organizer::ui::county_tests::fixture();
+    let homes: u64 = review.bands.iter().map(|band| band.households).sum();
+    let district = babylon_practice_contract::district_share(homes, 15, HOME).expect("seat 1");
+    assert!(district > 12, "the fixture's county has homes");
+    let grouped = crate::human_numbers::grouped(u128::from(district));
+    let all = format!(
+        "All {grouped} households in our home district reached at doors. More doors win no more votes."
+    );
+    for (doors, line) in [
+        (
+            12,
+            format!("12 of the {grouped} households in our home district reached at doors."),
+        ),
+        (district, all.clone()),
+        (district * 3, all),
+    ] {
+        let mut app = as_player(fixture(Some(page(
+            None,
+            book(Some(our_campaign(&[], doors))),
+            &known(),
+        ))));
+        app.world_mut()
+            .resource_mut::<OrganizerClient>()
+            .county_review = Some(review.clone());
+        let board = board(&app);
+        assert!(board.contains(&line), "{line} is missing: {board}");
+    }
+}
+
+/// A petition needs 900 names, and one door more is no more of a petition.
+#[test]
+fn a_full_petition_reads_as_full_however_many_doors_we_knock_on() {
+    let app = as_player(fixture(Some(page(
+        None,
+        book(Some(our_campaign(&[], 148_563))),
+        &known(),
+    ))));
+    let board = board(&app);
+    assert!(
+        board.contains("900 of the 900 names for a petition, enough."),
+        "{board}"
+    );
+}
+
+/// Our doors count in one district only, so a player has to know which seat it is before filing.
+#[test]
+fn the_campaign_names_our_home_district_before_we_file() {
+    let app = as_player(fixture(Some(page(
+        None,
+        book(Some(our_campaign(&[], 0))),
+        &known(),
+    ))));
+    let board = board(&app);
+    assert!(
+        board.contains("Our doors count only in our home district, seat 1."),
+        "{board}"
+    );
 }
 
 #[test]

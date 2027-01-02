@@ -28,8 +28,8 @@ use bevy::window::PrimaryWindow;
 use super::labels;
 use super::scene::{self, ClassesCamera};
 use super::standing::{self, FRONT, PLATE_REACH};
-use super::ties::{BothWays, Gate, People, Ties, Use};
-use super::ties_read::{self, TiesReading, WebCounty};
+use super::ties::{BothWays, Gate, People, Ties};
+use super::ties_read::{self, TiesReading};
 use super::{mapping, wells, ClassesCommand, ClassesScene};
 use crate::atlas::CountyAtlas;
 use crate::class_graph::read;
@@ -42,7 +42,9 @@ use crate::observer_map3d::money_map::rail;
 use crate::observer_map3d::CLASSES_LAYER;
 use crate::observer_theme as theme;
 use crate::observer_ui::ObserverViewport;
+use crate::selection::{self, Selection};
 use crate::tooltip::{self, Composed, Span};
+use crate::turn_money::PaidFor;
 
 /// The words of the key that turns the plate to its next side.
 const TURN_LABEL: &str = "The county's body [G]";
@@ -174,13 +176,7 @@ fn gate_label(ties: &Ties, gate: &Gate, atlas: &CountyAtlas) -> (String, Option<
     let Some(EconomicLocation::County(county)) = gate.end else {
         return (gate_name(ties, gate, atlas), None);
     };
-    let name = atlas
-        .index_of_fips(county.geoid().as_str())
-        .and_then(|index| atlas.county(index))
-        .map_or_else(
-            || gate_name(ties, gate, atlas),
-            |county| county.name.to_owned(),
-        );
+    let name = selection::name(Some(atlas), county.geoid());
     let more = ties.behind(gate).len().saturating_sub(1);
     let shared = (more > 0).then(|| match more {
         1 => "and 1 more county".to_owned(),
@@ -197,13 +193,6 @@ fn gate_name(ties: &Ties, gate: &Gate, atlas: &CountyAtlas) -> String {
         Some(elsewhere) => rail::location(Some(&elsewhere.to_string()), atlas),
         None => "Companies in many places".to_owned(),
     }
-}
-
-fn dollars(micros: u128) -> String {
-    i128::try_from(micros).map_or_else(
-        |_| "more than can be told".into(),
-        human_numbers::currency_at_a_glance,
-    )
 }
 
 /// An amount of goods by its weight.
@@ -225,7 +214,7 @@ fn glance(gate: &Gate) -> Vec<String> {
     .into_iter()
     .filter(|(_, of)| of(gate.money) != 0)
     .map(|(side, of)| {
-        let amount = dollars(of(gate.money));
+        let amount = human_numbers::payments_at_a_glance(of(gate.money));
         match gate.mostly(of) {
             Some((name, true)) => format!("Money {side} {amount}, {name}"),
             Some((name, false)) => format!("Money {side} {amount}, mostly {name}"),
@@ -251,13 +240,15 @@ fn uses(gate: &Gate) -> Vec<String> {
         .iter()
         .map(|(what, amount)| {
             let name = match what {
-                Use::Services(Some(trade)) => format!("services ({})", trade.to_lowercase()),
+                PaidFor::Services(Some(trade)) => format!("services ({})", trade.to_lowercase()),
                 other => other.name().to_owned(),
             };
             let sides: Vec<String> = [(amount.out, "out"), (amount.into, "in")]
                 .into_iter()
                 .filter(|(moved, _)| *moved != 0)
-                .map(|(moved, side)| format!("{} {side}", dollars(moved)))
+                .map(|(moved, side)| {
+                    format!("{} {side}", human_numbers::payments_at_a_glance(moved))
+                })
                 .collect();
             format!("For {name}: {}", sides.join(", "))
         })
@@ -411,7 +402,7 @@ fn compose(tip: &WebTip, ties: Option<&Ties>, atlas: &CountyAtlas) -> Composed {
                 lines.push(format!(
                     "And {} more, with {} both ways together.",
                     more.len(),
-                    dollars(money)
+                    human_numbers::payments_at_a_glance(money)
                 ));
             }
             written("The other places", lines)
@@ -435,8 +426,8 @@ fn compose(tip: &WebTip, ties: Option<&Ties>, atlas: &CountyAtlas) -> Composed {
             }
             lines.push(format!(
                 "{} changed hands inside, and {} went in or out.",
-                dollars(ties.inside),
-                dollars(ties.crossing())
+                human_numbers::payments_at_a_glance(ties.inside),
+                human_numbers::payments_at_a_glance(ties.crossing())
             ));
             lines.extend(shared(ties.counties(), atlas));
             written(&place_name(ties.place, ties.counties().len(), atlas), lines)
@@ -900,7 +891,7 @@ fn fill(
     mut commands: Commands,
     (reading, atlas): (Res<TiesReading>, Res<CountyAtlas>),
     look: Look,
-    county: Res<WebCounty>,
+    selected: Res<Selection>,
     mut overlays: Query<(Entity, &mut Shown), With<WebOverlay>>,
     parts: Query<Entity, With<OverlayPart>>,
 ) {
@@ -922,12 +913,13 @@ fn fill(
             low: false,
         },
     ));
-    if county.0 != read::wayne() {
+    let county = selected.place();
+    if county != read::wayne() {
         let home = web_key(&mut commands, &look, HOME_LABEL, read::wayne());
         commands.entity(corner).insert_children(0, &[home]);
     }
     if let Some(words) = reading.words() {
-        let kind = format!("What ties {} to others", place_name(county.0, 1, &atlas));
+        let kind = format!("What ties {} to others", place_name(county, 1, &atlas));
         let frame = labels::stand_in(
             &mut commands,
             root,
@@ -949,7 +941,7 @@ fn fill(
             ColorToken::Print,
             &format!(
                 "{} changed hands inside{}",
-                dollars(ties.inside),
+                human_numbers::payments_at_a_glance(ties.inside),
                 match ties.people {
                     People::Awaited => "\nReading who lives here…",
                     People::Here(_) => "",
@@ -1132,17 +1124,11 @@ fn fill_bodies(
     }
 }
 
-/// The plate comes back to the player's own county when this side of it leaves the screen.
-fn forget_the_place(mut county: ResMut<WebCounty>) {
-    county.set_if_neq(WebCounty::default());
-}
-
 /// Registers this side of the plate and its reading.
 pub(super) fn install(app: &mut App) {
     ties_read::install(app);
     app.add_systems(Startup, setup)
         .add_systems(OnEnter(ClassesPlate::Ties), open)
-        .add_systems(OnExit(ClassesPlate::Ties), forget_the_place)
         .add_systems(
             Update,
             (hang, rebuild, show, fill)

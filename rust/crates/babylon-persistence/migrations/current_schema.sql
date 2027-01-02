@@ -1927,7 +1927,8 @@ RETURNS boolean LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE SET search_path = pg
                         'trade_credit_payment','organization_payment','public_debt_sale',
                         'public_debt_interest','public_debt_repayment',
                         'rent','rent_withheld','rent_released','rent_returned',
-                        'mortgage_payment','rent_take') THEN
+                        'mortgage_payment','rent_take','street_sale','theft',
+                        'home_loan_interest','home_loan_principal','home_purchase') THEN
                     r.reference_kind IS NULL AND r.reference_id IS NULL
                 ELSE false END
             AND CASE
@@ -1958,7 +1959,8 @@ CREATE TABLE babylon_state.money_movement_total_v1 (
         'household_transfer','ownership_distribution','capital_contribution','transport_service','mutual_aid',
         'trade_credit','trade_credit_payment','organization_payment','public_debt_sale',
         'public_debt_interest','public_debt_repayment','rent','rent_withheld',
-        'rent_released','rent_returned','mortgage_payment','rent_take')),
+        'rent_released','rent_returned','mortgage_payment','rent_take','street_sale','theft',
+        'home_loan_interest','home_loan_principal','home_purchase')),
     movement_count bigint NOT NULL CHECK (movement_count > 0),
     amount_micros numeric NOT NULL CHECK (scale(amount_micros) = 0 AND amount_micros > 0
         AND amount_micros <= movement_count::numeric * 170141183460469231731687303715884105727),
@@ -2476,10 +2478,10 @@ CREATE TABLE babylon_state.labor_node_identity_v1 (
     campaign_id uuid NOT NULL REFERENCES babylon_state.material_campaign_foundation_v3(campaign_id),
     descriptor_key bigint NOT NULL CHECK(descriptor_key>0),
     descriptor_sha256 bytea NOT NULL CHECK(octet_length(descriptor_sha256)=32),
-    kind text NOT NULL CHECK(kind IN ('site_stock','household_stock','work','household_work','maintenance','process','sink','commercial_freight','aid_freight','equipment','installation')),
+    kind text NOT NULL CHECK(kind IN ('site_stock','household_stock','work','household_work','common_land','maintenance','process','sink','commercial_freight','aid_freight','equipment','installation')),
     entity_id bytea CHECK(octet_length(entity_id)=32),
     product_key integer,
-    purpose text CHECK(purpose IN ('agency_observation','aid_freight_loss','final_demand_outlay','freight_loss','household_consumption','household_service_use','maintenance_expiry','unallocated_service_expiry','unused_service_expiry','organizer_cash_collection')),
+    purpose text CHECK(purpose IN ('agency_observation','aid_freight_loss','final_demand_outlay','freight_loss','household_consumption','household_service_use','maintenance_expiry','unallocated_service_expiry','unused_service_expiry','organizer_cash_collection','stores_nothing')),
     scope_key integer,scope_revision integer,location_key text,point_revision integer,
     physical_scope babylon_state.labor_physical_scope_v1,
     process_id bytea CHECK(octet_length(process_id)=32),route_id bytea CHECK(octet_length(route_id)=32),
@@ -2498,7 +2500,7 @@ CREATE TABLE babylon_state.labor_node_identity_v1 (
          AND ((physical_scope).industry_key IS NULL)=((physical_scope).industry_label IS NULL)
          AND ((physical_scope).longitude IS NULL)=((physical_scope).latitude IS NULL)
          AND ((physical_scope).longitude IS NULL OR ((physical_scope).longitude BETWEEN -180 AND 180 AND (physical_scope).latitude BETWEEN -90 AND 90)))),
-    CHECK((kind IN ('site_stock','household_stock','commercial_freight','aid_freight','equipment','installation','work','household_work'))=(product_key IS NOT NULL)),
+    CHECK((kind IN ('site_stock','household_stock','commercial_freight','aid_freight','equipment','installation','work','household_work','common_land'))=(product_key IS NOT NULL)),
     CHECK((kind IN ('maintenance','process','equipment','installation'))=(process_id IS NOT NULL)),
     PRIMARY KEY(campaign_id,descriptor_key),
     -- The hash index rechecks equality of the complete fixed-width campaign and SHA bytes.
@@ -2547,7 +2549,7 @@ BEGIN
         WHERE s.descriptor_sha256<>babylon_state.labor_node_fingerprint_v1(d)
            OR s.location_key IS DISTINCT FROM coalesce(a.location_key,(s.physical_scope).location_key)
            OR (d.scope_kind IS NOT NULL AND d.scope_kind NOT IN ('site_cash','household_cash'))
-           OR ((d.kind IN ('site_stock','household_stock','commercial_freight','aid_freight','equipment','installation'))<>(d.good_id IS NOT NULL))
+           OR ((d.kind IN ('site_stock','household_stock','commercial_freight','aid_freight','equipment','installation','common_land'))<>(d.good_id IS NOT NULL))
     ) THEN
         RAISE EXCEPTION 'labor descriptor differs from its complete typed content' USING ERRCODE='23514';
     END IF;
@@ -2638,7 +2640,7 @@ RETURNS boolean LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE SET search_path = pg
             AND r.receipt_family IN ('production','maintenance','installation','equipment_wear','handling',
                 'aid','dispatches','arrivals','losses','local_fulfillments','local_transfers','service_outputs',
                 'service_performance','household_consumption','household_services','household_time',
-                'member_labor_use','agency_paid','collections')
+                'member_labor_use','agency_paid','collections','common_harvests')
             AND scale(r.quantity)=0 AND r.quantity BETWEEN 1 AND 18446744073709551615
             AND scale(r.recorded_micro_hours)=0
             AND r.recorded_micro_hours BETWEEN 0 AND 340282366920938463463374607431768211455
@@ -2967,3 +2969,62 @@ REVOKE ALL ON babylon_state.company_accounting_period_v1,
     babylon_state.company_statement_cash_flow_v1,
     babylon_state.company_elimination_v1,
     babylon_state.company_realization_entry_v1 FROM PUBLIC;
+
+-- The share market of every closed period, kept for good (D261225-every-company-has-a-share-price): its index, what
+-- each line cost, what it earned and what moved its price, and what those shares cost over the places where the
+-- plants stand. A world without a share market stores no row here.
+CREATE TABLE babylon_state.share_market_period_v1 (
+    campaign_id uuid NOT NULL, resolve_tick bigint NOT NULL CHECK(resolve_tick>0),
+    index_micropoints bigint NOT NULL CHECK(index_micropoints>=0),
+    loan_rate_ppm integer NOT NULL CHECK(loan_rate_ppm>=0),
+    index_members bigint NOT NULL CHECK(index_members>0),
+    line_count bigint NOT NULL CHECK(line_count>=0),
+    place_count bigint NOT NULL CHECK(place_count>=0),
+    PRIMARY KEY(campaign_id,resolve_tick),
+    FOREIGN KEY(campaign_id,resolve_tick) REFERENCES babylon_state.money_journal_period_v1 ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED
+);
+CREATE TABLE babylon_state.share_line_v1 (
+    campaign_id uuid NOT NULL, resolve_tick bigint NOT NULL CHECK(resolve_tick>0),
+    kind text NOT NULL CHECK(kind IN ('company','plants_abroad')),
+    line_id bytea NOT NULL CHECK(octet_length(line_id)=32),
+    books_micros numeric(39,0) NOT NULL,
+    yearly_sales_micros numeric(39,0) NOT NULL,
+    yearly_costs_micros numeric(39,0) NOT NULL,
+    yearly_other_micros numeric(39,0) NOT NULL,
+    price_micros numeric(39,0) NOT NULL CHECK(price_micros>=0),
+    price_before_micros numeric(39,0) NOT NULL CHECK(price_before_micros>=0),
+    -- What its plants made in the period, each by the line's shares in it.
+    profit_micros numeric(39,0) NOT NULL,
+    in_index boolean NOT NULL,
+    index_points_micros bigint NOT NULL,
+    -- What moved the price, part by part. The parts sum to the change; a first price has none.
+    moved_sales_micros numeric(39,0) NOT NULL,
+    moved_costs_micros numeric(39,0) NOT NULL,
+    moved_other_micros numeric(39,0) NOT NULL,
+    moved_sold_off_micros numeric(39,0) NOT NULL,
+    moved_hope_micros numeric(39,0) NOT NULL,
+    moved_region_micros numeric(39,0) NOT NULL,
+    moved_by text CHECK(moved_by IN ('strike','sold_more','sold_less','costs_down','costs_up','other_gains',
+        'other_losses','price_rising','price_falling','broke_away','came_back')),
+    crew_hours bigint NOT NULL CHECK(crew_hours>=0),
+    withheld_hours bigint NOT NULL CHECK(withheld_hours BETWEEN 0 AND crew_hours),
+    walkouts bigint NOT NULL CHECK(walkouts>=0),
+    walkout_location text,
+    CHECK(in_index OR index_points_micros=0),
+    CHECK(moved_sales_micros+moved_costs_micros+moved_other_micros+moved_sold_off_micros+moved_hope_micros+moved_region_micros
+        IN (price_micros-price_before_micros, CASE WHEN price_before_micros=0 THEN 0 END)),
+    CHECK((walkouts=0)=(withheld_hours=0) AND (walkouts=0)=(walkout_location IS NULL)),
+    PRIMARY KEY(campaign_id,resolve_tick,kind,line_id),
+    FOREIGN KEY(campaign_id,resolve_tick) REFERENCES babylon_state.share_market_period_v1 ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED
+);
+CREATE TABLE babylon_state.share_place_v1 (
+    campaign_id uuid NOT NULL, resolve_tick bigint NOT NULL CHECK(resolve_tick>0),
+    location_key text NOT NULL,
+    books_micros numeric(39,0) NOT NULL,
+    price_micros numeric(39,0) NOT NULL CHECK(price_micros>=0),
+    PRIMARY KEY(campaign_id,resolve_tick,location_key),
+    FOREIGN KEY(campaign_id,resolve_tick) REFERENCES babylon_state.share_market_period_v1 ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED
+);
+REVOKE ALL ON babylon_state.share_market_period_v1,
+    babylon_state.share_line_v1,
+    babylon_state.share_place_v1 FROM PUBLIC;

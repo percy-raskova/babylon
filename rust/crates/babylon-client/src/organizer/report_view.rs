@@ -21,6 +21,22 @@ pub(super) fn install(app: &mut App) {
     );
 }
 
+/// The empty boards of the readings laid as cards, each shown while its reading is open.
+fn spawn_boards(body: &mut ChildSpawnerCommands) {
+    crate::organizer::strike_cards::spawn(body);
+    crate::organizer::organize_cards::spawn(body);
+    crate::organizer::abroad_cards::spawn(body);
+    crate::organizer::region_names::spawn(body);
+    crate::organizer::prisons::spawn(body);
+    crate::organizer::tenant_cards::spawn(body);
+    crate::organizer::land_cards::spawn(body);
+    crate::organizer::meeting_cards::spawn(body);
+    crate::organizer::campaign_cards::spawn(body);
+    crate::organizer::government_cards::spawn(body);
+    crate::organizer::fund_cards::spawn(body);
+    crate::organizer::ending::spawn(body);
+}
+
 pub(super) fn spawn(commands: &mut Commands) {
     commands
         .spawn((
@@ -29,7 +45,7 @@ pub(super) fn spawn(commands: &mut Commands) {
                 left: percent(14),
                 right: percent(14),
                 top: px(106),
-                bottom: px(16),
+                bottom: px(16.0 + crate::glance::RISE),
                 padding: UiRect::all(px(20)),
                 display: Display::None,
                 ..ui::column()
@@ -57,6 +73,7 @@ pub(super) fn spawn(commands: &mut Commands) {
                 });
             crate::organizer::contact_table::spawn(panel);
             crate::organizer::doctrine_table::spawn(panel);
+            crate::organizer::empire::spawn(panel);
             ui::spawn_scrolling_reading(panel, ReadingRegion::OrganizerInspector, |body| {
                 board::all_practices(body);
                 crate::organizer::aid_cards::spawn(body);
@@ -69,15 +86,7 @@ pub(super) fn spawn(commands: &mut Commands) {
                     .with_children(board::history_links);
                 ui::spawn_notes(body);
                 crate::organizer::closing_report::spawn_head(body);
-                crate::organizer::strike_cards::spawn(body);
-                crate::organizer::organize_cards::spawn(body);
-                crate::organizer::abroad_cards::spawn(body);
-                crate::organizer::prisons::spawn(body);
-                crate::organizer::tenant_cards::spawn(body);
-                crate::organizer::land_cards::spawn(body);
-                crate::organizer::meeting_cards::spawn(body);
-                crate::organizer::campaign_cards::spawn(body);
-                crate::organizer::fund_cards::spawn(body);
+                spawn_boards(body);
                 body.spawn((
                     lay_out::upright(lay_out::file(0.0), 0.0),
                     ImageNode::default(),
@@ -91,7 +100,6 @@ pub(super) fn spawn(commands: &mut Commands) {
                 ));
                 crate::organizer::hearing::spawn_choices(body);
                 crate::organizer::county::spawn_roster(body);
-                crate::organizer::government::spawn_rows(body);
                 body.spawn((ui::column(), DetailControls(OrganizerInspector::Evidence)))
                     .with_children(|controls| {
                         controls.spawn(ui::row()).with_children(|sides| {

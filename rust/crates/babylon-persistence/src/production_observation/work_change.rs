@@ -4,12 +4,13 @@
 
 use super::{ProductionSite, ProductionSnapshot, ProductionStaffingAccount};
 use crate::{
-    ProductionHiringLimit, ProductionHouseholdAccount, ProductionRestartOutcome,
-    ProductionWorkplaceCause,
+    ProductionHiringLimit, ProductionHouseholdAccount, ProductionRestartCause,
+    ProductionRestartOutcome, ProductionWentWithout, ProductionWorkplaceCause,
 };
 use babylon_kernel::economic_identity::EconomicFunction;
 use babylon_kernel::economic_location::EconomicLocation;
 use std::collections::BTreeMap;
+use std::fmt::{Display, Formatter, Result as FmtResult};
 
 /// The workplaces that let the most people go, at most this many.
 const WORKPLACES: usize = 8;
@@ -56,11 +57,17 @@ struct People {
     close: u64,
     /// Taken on from the people looking for work at the workplace itself.
     hired: u64,
-    /// Taken on from the people looking for work at other workplaces of the place, once those had no work for them.
+    /// Taken on from the people looking for work at other workplaces, here or where they live (ADR550).
     arrived: u64,
     let_go: u64,
-    /// At work at the open and gone from the living before the staffing decision.
+    /// At work at the open and gone from the workforce, dead, retired or taken to jail, before the staffing decision.
     died: u64,
+    previous_hours: u64,
+    requested_hours: u64,
+    retained_hours: u64,
+    target: u64,
+    pools: u64,
+    schedule: u64,
 }
 
 impl People {
@@ -72,16 +79,50 @@ impl People {
             self.arrived = self.arrived.saturating_add(done.arrived);
             self.let_go = self.let_go.saturating_add(done.separations);
             self.died = self.died.saturating_add(done.employed_removed);
+            self.previous_hours = self
+                .previous_hours
+                .saturating_add(done.previous_unretained_hours);
+            self.requested_hours = self
+                .requested_hours
+                .saturating_add(done.current_unretained_hours);
+            // Sum the recorded maxima. Different pools can peak on different turns.
+            self.retained_hours = self.retained_hours.saturating_add(done.retained_hours);
+            self.target = self.target.saturating_add(done.target_employed);
+            self.pools += 1;
+            self.schedule = account.hours_per_person;
         }
     }
 
-    fn fell(self) -> u64 {
+    fn staffing(&self) -> String {
+        let kept = if self.pools == 1 {
+            format!(
+                "It keeps people for the higher of the two, {} hours at {} a person: {} people, before any changed workplaces.",
+                grouped(self.retained_hours),
+                grouped(self.schedule),
+                grouped(self.target)
+            )
+        } else {
+            format!(
+                "Each of its {} crews keeps people for its own higher request, {} hours in all: {} people, before any changed workplaces.",
+                grouped(self.pools),
+                grouped(self.retained_hours),
+                grouped(self.target)
+            )
+        };
+        format!(
+            "It asked for {} hours of work last turn and {} this turn. {kept}",
+            grouped(self.previous_hours),
+            grouped(self.requested_hours)
+        )
+    }
+
+    fn fell(&self) -> u64 {
         self.open.saturating_sub(self.close)
     }
 }
 
 /// A count with thousands set apart.
-fn grouped(value: u64) -> String {
+pub(crate) fn grouped(value: u64) -> String {
     let digits = value.to_string();
     let mut out = String::with_capacity(digits.len() + digits.len() / 3);
     for (index, digit) in digits.chars().enumerate() {
@@ -110,10 +151,10 @@ fn flows(people: People) -> String {
         (people.hired, "hired where they were looking for work"),
         (
             people.arrived,
-            "hired by another workplace in the same county",
+            "hired from those looking at other workplaces",
         ),
         (people.let_go, "let go"),
-        (people.died, "died"),
+        (people.died, "died, retired or were taken to jail"),
     ]
     .into_iter()
     .filter(|(count, _)| *count > 0)
@@ -127,6 +168,12 @@ fn flows(people: People) -> String {
 }
 
 fn moved(people: People) -> String {
+    if people.open == people.close {
+        return match people.open {
+            0 => "nobody at work at the open or the close".to_owned(),
+            same => format!("{} at work at the open and at the close", grouped(same)),
+        };
+    }
     let change = change(people.open, people.close).map_or_else(String::new, |c| format!(" ({c})"));
     format!(
         "{} at work at the open, {} at the close{change}",
@@ -145,19 +192,45 @@ fn kind_of(site: &ProductionSite) -> String {
 const fn limit_name(limit: ProductionHiringLimit) -> &'static str {
     match limit {
         ProductionHiringLimit::Capacity => "capacity",
-        ProductionHiringLimit::Inputs => "inputs",
+        ProductionHiringLimit::Inputs => "available inputs or stock",
         ProductionHiringLimit::Money => "money",
         ProductionHiringLimit::Other => "another rule",
     }
 }
 
-const fn outcome_name(outcome: ProductionRestartOutcome) -> &'static str {
-    match outcome {
-        ProductionRestartOutcome::Failed => "failed its restart",
-        ProductionRestartOutcome::NoBuyer => "passed its restart with no owner's money",
-        ProductionRestartOutcome::Restarted => "was restarted by its owner",
-        ProductionRestartOutcome::WithoutCash => "asked its owner for wages",
+fn outcome_name(restart: &ProductionRestartCause) -> &'static str {
+    match restart.outcome {
+        ProductionRestartOutcome::Failed if restart.inputs_short => {
+            "It failed its restart for want of a batch's inputs"
+        }
+        ProductionRestartOutcome::Failed => "It failed its restart",
+        ProductionRestartOutcome::NoBuyer => {
+            "It passed its restart but the owner lacked spare money"
+        }
+        ProductionRestartOutcome::Restarted => "Its owner funded a restart",
+        ProductionRestartOutcome::WithoutCash if restart.owner_money_micro_units > 0 => {
+            "It asked its owner for wages and received funds"
+        }
+        ProductionRestartOutcome::WithoutCash => {
+            "It asked its owner for wages and received nothing"
+        }
     }
+}
+
+/// What one missing good did to the work: how much of it was there, and the part of the work that stopped.
+fn without_words(row: &ProductionWentWithout) -> String {
+    let had = format!(
+        "{}: it had {} of the {} its work needed",
+        row.good,
+        grouped(row.had),
+        grouped(row.needed)
+    );
+    let whole = u128::from(row.made) + u128::from(row.left_out);
+    if row.left_out == 0 || whole == 0 {
+        return format!("{had}, and went on without the rest");
+    }
+    let lost = u128::from(row.left_out) * 100 / whole;
+    format!("{had}, and left {lost}% of its work undone for want of the rest")
 }
 
 /// What acted on one workplace, in words; empty when nothing did.
@@ -165,34 +238,30 @@ fn cause_words(cause: &ProductionWorkplaceCause) -> Vec<String> {
     let mut words = Vec::new();
     if let Some(stop) = &cause.stop {
         if stop.could_not_pay {
-            words.push("could not pay all its people".to_owned());
+            words.push("Could not pay all its people".to_owned());
         }
         if stop.held {
-            words.push("is held back from hiring until it pays everyone".to_owned());
+            words.push("Hiring blocked until it pays everyone".to_owned());
         }
         if let Some(limit) = stop.limit {
-            words.push(format!("may employ at most {}", grouped(limit)));
+            words.push(format!("May employ at most {}", grouped(limit)));
         }
     }
     if let Some(restart) = &cause.restart {
-        let inputs = if restart.inputs_short {
-            " for want of a batch's inputs"
-        } else {
-            ""
-        };
-        words.push(format!("{}{inputs}", outcome_name(restart.outcome)));
+        words.push(outcome_name(restart).to_owned());
     }
     for cut in &cause.hiring_cuts {
         words.push(format!(
-            "hiring cut by {} from {} to {} hours",
+            "Next turn's hiring plan is held by {} to {} of {} hours",
             limit_name(cut.limit),
-            grouped(cut.asked_hours),
-            grouped(cut.bound_hours)
+            grouped(cut.bound_hours),
+            grouped(cut.asked_hours)
         ));
     }
+    words.extend(cause.went_without.iter().map(without_words));
     for plan in &cause.plans_fell {
         words.push(format!(
-            "plans {} batches after making {}: sold {}, holds {} against a buffer of {}",
+            "Plans {} batches after making {}. Sold {}, holds {} against a buffer of {}",
             grouped(plan.planned_batches),
             grouped(plan.produced_batches),
             grouped(plan.sold),
@@ -202,36 +271,44 @@ fn cause_words(cause: &ProductionWorkplaceCause) -> Vec<String> {
     }
     for service in &cause.services_fell {
         let could = service.could.map_or_else(String::new, |could| {
-            format!("its people at the open could make {}; ", grouped(could))
+            if could > service.asked {
+                format!(
+                    ", {} less than its people at the open could supply ({})",
+                    grouped(could - service.asked),
+                    grouped(could)
+                )
+            } else {
+                format!(
+                    ", and its people at the open could supply {}",
+                    grouped(could)
+                )
+            }
         });
         words.push(format!(
-            "{could}made {} {} of {}, its buyers asked {}, and it plans {} for the next period",
-            grouped(service.made),
-            service.unit,
+            "{}: buyers asked for {}{could}. It made {}, and next turn's plan is {}",
             service.good,
             grouped(service.asked),
+            grouped(service.made),
             grouped(service.planned)
         ));
     }
     let mut shorts: BTreeMap<&str, Short> = BTreeMap::new();
     for short in &cause.inputs_short {
         let row = shorts.entry(short.good.as_str()).or_default();
-        row.unit.clone_from(&short.unit);
         row.wanted = row.wanted.saturating_add(short.wanted);
         row.had = row.had.saturating_add(short.had);
         row.by += 1;
     }
     for (good, short) in shorts {
         let suppliers = if short.by == 1 {
-            String::new()
+            "a supplier".to_owned()
         } else {
-            format!(" from {} suppliers", short.by)
+            format!("{} suppliers", short.by)
         };
         words.push(format!(
-            "short of {good}: had {} of {} {} wanted{suppliers}",
+            "{good}: {} approved of the {} it asked {suppliers} for",
             grouped(short.had),
-            grouped(short.wanted),
-            short.unit
+            grouped(short.wanted)
         ));
     }
     words
@@ -244,10 +321,14 @@ struct Rules {
     held: u64,
     restarts: BTreeMap<ProductionRestartOutcome, u64>,
     for_inputs: u64,
+    wage_requests: u64,
+    funded_requests: u64,
     cut: [u64; 4],
     plans_fell: u64,
     services: u64,
     short: u64,
+    /// Workplaces that made their batches without some good.
+    without: u64,
 }
 
 impl Rules {
@@ -257,8 +338,14 @@ impl Rules {
             self.held += u64::from(stop.held);
         }
         if let Some(restart) = &cause.restart {
-            *self.restarts.entry(restart.outcome).or_default() += 1;
-            self.for_inputs += u64::from(restart.inputs_short);
+            // The owner can put in wages even at a staffed site. This is separate from a restart test.
+            if restart.outcome == ProductionRestartOutcome::WithoutCash {
+                self.wage_requests += 1;
+                self.funded_requests += u64::from(restart.owner_money_micro_units > 0);
+            } else {
+                *self.restarts.entry(restart.outcome).or_default() += 1;
+                self.for_inputs += u64::from(restart.inputs_short);
+            }
         }
         for cut in &cut_rows(cause) {
             self.cut[cut.0] = self.cut[cut.0].saturating_add(cut.1);
@@ -266,29 +353,90 @@ impl Rules {
         self.plans_fell += u64::from(!cause.plans_fell.is_empty());
         self.services += u64::from(!cause.services_fell.is_empty());
         self.short += u64::from(!cause.inputs_short.is_empty());
+        self.without += u64::from(!cause.went_without.is_empty());
     }
 
-    fn line(&self) -> String {
+    /// What the rules did, a line for each kind.
+    fn lines(&self) -> Vec<String> {
         let restarts = self.restarts.values().sum::<u64>();
         let count = |outcome| self.restarts.get(&outcome).copied().unwrap_or(0);
-        format!(
-            "The rules: {} workplaces could not pay all their people and {} are held back; {} quiet workplaces were tested for a restart: {} restarted, {} failed ({} for want of inputs), {} passed with no owner's money; bounds on hiring cut {} hours by capacity, {} by inputs, {} by money and {} by another rule; {} workplaces plan to make less than they made, or nothing while they employ people; {} service workplaces let people go or plan nothing while they employ people; {} could not get an input in full.",
-            grouped(self.could_not_pay),
-            grouped(self.held),
-            grouped(restarts),
-            grouped(count(ProductionRestartOutcome::Restarted)),
-            grouped(count(ProductionRestartOutcome::Failed)),
-            grouped(self.for_inputs),
-            grouped(count(ProductionRestartOutcome::NoBuyer)),
-            grouped(self.cut[0]),
-            grouped(self.cut[1]),
-            grouped(self.cut[2]),
-            grouped(self.cut[3]),
-            grouped(self.plans_fell),
-            grouped(self.services),
-            grouped(self.short),
-        )
+        let mut details = Vec::new();
+        if self.could_not_pay + self.held > 0 {
+            details.push(format!(
+                "{} couldn't pay everyone, and {} can't hire before paying everyone.",
+                workplaces(self.could_not_pay),
+                grouped(self.held)
+            ));
+        }
+        if restarts > 0 {
+            details.push(format!(
+                "Of {} that stood idle and got a test for a restart, {} restarted, {} failed the test ({} for want of inputs) and {} passed it but got no money from the owner.",
+                workplaces(restarts),
+                grouped(count(ProductionRestartOutcome::Restarted)),
+                grouped(count(ProductionRestartOutcome::Failed)),
+                grouped(self.for_inputs),
+                grouped(count(ProductionRestartOutcome::NoBuyer)),
+            ));
+        }
+        if self.wage_requests > 0 {
+            details.push(format!(
+                "{} asked the owner for money to pay wages, and {} got some.",
+                workplaces(self.wage_requests),
+                grouped(self.funded_requests),
+            ));
+        }
+        let cuts = self
+            .cut
+            .iter()
+            .zip([
+                "capacity",
+                "inputs or stock",
+                "the money to pay them",
+                "another rule",
+            ])
+            .filter(|(hours, _)| **hours > 0)
+            .map(|(hours, reason)| format!("{} for want of {reason}", grouped(*hours)))
+            .collect::<Vec<_>>();
+        if !cuts.is_empty() {
+            details.push(format!(
+                "Hours cut from next turn's hiring plans: {}.",
+                cuts.join(", ")
+            ));
+        }
+        for (count, reason) in [
+            (
+                self.plans_fell,
+                "planned to make less, or nothing, with people on hand",
+            ),
+            (
+                self.services,
+                "gave services with fewer people, or planned none with people on hand",
+            ),
+            (self.short, "had at least one order for supplies cut"),
+            (self.without, "worked without some of the goods it needs"),
+        ] {
+            if count > 0 {
+                details.push(format!("{} {reason}.", workplaces(count)));
+            }
+        }
+        if details.is_empty() {
+            details.push("No additional limits or cuts were recorded.".to_owned());
+        }
+        details
     }
+}
+
+/// A count of workplaces with its noun.
+fn workplaces(count: u64) -> String {
+    format!(
+        "{} {}",
+        grouped(count),
+        if count == 1 {
+            "workplace"
+        } else {
+            "workplaces"
+        }
+    )
 }
 
 fn cut_rows(cause: &ProductionWorkplaceCause) -> Vec<(usize, u64)> {
@@ -307,16 +455,21 @@ fn cut_rows(cause: &ProductionWorkplaceCause) -> Vec<(usize, u64)> {
         .collect()
 }
 
-/// A good some went short of: what was wanted and had, and by how many.
+/// A good some went short of: what was wanted and had, and by how many. Its name says what one of it is.
 #[derive(Default)]
 struct Short {
-    unit: String,
     wanted: u64,
     had: u64,
     by: u64,
 }
 
-fn short_line(title: &str, whom: &str, goods: BTreeMap<String, Short>) -> String {
+#[derive(Clone, Copy)]
+enum Shortage {
+    Household,
+    Order,
+}
+
+fn short_line(kind: Shortage, goods: BTreeMap<String, Short>) -> String {
     let mut rows: Vec<(String, Short)> = goods
         .into_iter()
         .filter(|(_, s)| s.had < s.wanted)
@@ -331,22 +484,33 @@ fn short_line(title: &str, whom: &str, goods: BTreeMap<String, Short>) -> String
             .then(a_name.cmp(b_name))
     });
     if rows.is_empty() {
-        return format!("{title}: nothing.");
+        return match kind {
+            Shortage::Household => "No recorded household shortages.",
+            Shortage::Order => "No recorded cuts to orders for supplies.",
+        }
+        .to_owned();
     }
     let listed: Vec<String> = rows
         .iter()
         .take(LISTED)
         .map(|(good, s)| {
+            let plural = if s.by == 1 { "" } else { "s" };
+            let (verb, unit) = match kind {
+                Shortage::Household => ("had", "household group"),
+                Shortage::Order => ("approved", "order"),
+            };
             format!(
-                "{good}, had {} of {} {} wanted ({} {whom})",
+                "{good}: {verb} {} of {} wanted ({} {unit}{plural} short)",
                 grouped(s.had),
                 grouped(s.wanted),
-                s.unit,
                 grouped(s.by)
             )
         })
         .collect();
-    format!("{title}: {}.", listed.join("; "))
+    match kind {
+        Shortage::Household => format!("What households went short of. {}.", listed.join(". ")),
+        Shortage::Order => format!("Orders for supplies that were cut. {}.", listed.join(". ")),
+    }
 }
 
 /// The kinds of work that fell most, by the people they let go.
@@ -370,32 +534,41 @@ fn kinds_line(sites: &BTreeMap<&str, &ProductionSite>, by_site: &BTreeMap<&str, 
     format!("Where work fell most: {}.", listed.join("; "))
 }
 
-/// The workplaces that let the most go, each with what acted on it; nothing when none fell.
+/// Rank by net employment loss. A selected workplace can also explain why it stayed idle.
 fn workplace_lines(
+    scope: WorkChangeScope<'_>,
     sites: &BTreeMap<&str, &ProductionSite>,
     by_site: &BTreeMap<&str, People>,
     causes: &BTreeMap<&str, &ProductionWorkplaceCause>,
-) -> Vec<String> {
-    let mut losers: Vec<(&str, People)> = by_site
+) -> Vec<WorkChangeLine> {
+    let mut ranked: Vec<(&str, People)> = by_site
         .iter()
-        .filter(|(_, p)| p.fell() > 0)
+        .filter(|(id, p)| {
+            p.fell() > 0
+                || (matches!(scope, WorkChangeScope::Workplace(_)) && causes.contains_key(**id))
+        })
         .map(|(site, p)| (*site, *p))
         .collect();
-    losers.sort_by(|a, b| b.1.fell().cmp(&a.1.fell()).then(a.0.cmp(b.0)));
+    ranked.sort_by(|a, b| b.1.fell().cmp(&a.1.fell()).then(a.0.cmp(b.0)));
     let mut lines = Vec::new();
-    if !losers.is_empty() {
-        lines.push("The workplaces that let the most go:".to_owned());
+    let one = matches!(scope, WorkChangeScope::Workplace(_));
+    if !one && ranked.first().is_some_and(|(_, p)| p.fell() > 0) {
+        lines.push(
+            "Workplaces with the largest drops in employment:"
+                .to_owned()
+                .into(),
+        );
     }
-    for (id, people) in losers.iter().take(WORKPLACES) {
+    for (id, people) in ranked.iter().take(WORKPLACES) {
         let site = sites[id];
         let words = causes
             .get(id)
             .map(|cause| cause_words(cause))
             .unwrap_or_default();
         let why = if words.is_empty() {
-            "no rule acted on it this close".to_owned()
+            "No further cause was recorded".to_owned()
         } else {
-            words.join("; ")
+            words.join(". ")
         };
         // The game's own names say the trade already: "Wayne County: Food (private)".
         let kind = kind_of(site);
@@ -404,7 +577,13 @@ fn workplace_lines(
         } else {
             format!("{} ({kind})", site.name)
         };
-        lines.push(format!("  {name}: {}; {why}.", moved(*people)));
+        lines.push(WorkChangeLine {
+            workplace: Some(NamedWorkplace {
+                id: site.id.clone(),
+                name,
+            }),
+            words: format!(": {}. {} {why}.", moved(*people), people.staffing()),
+        });
     }
     lines
 }
@@ -419,7 +598,6 @@ fn households_line(production: &ProductionSnapshot, scope: WorkChangeScope<'_>) 
     {
         if let Some(done) = &account.completed {
             let row = households.entry(account.good.clone()).or_default();
-            row.unit.clone_from(&account.unit);
             row.wanted = row.wanted.saturating_add(done.required);
             row.had = row
                 .had
@@ -427,26 +605,56 @@ fn households_line(production: &ProductionSnapshot, scope: WorkChangeScope<'_>) 
             row.by += u64::from(done.unmet > 0);
         }
     }
-    short_line(
-        "Households went short of",
-        "household groups short",
-        households,
-    )
+    short_line(Shortage::Household, households)
 }
 
-/// The inputs the scope's workplaces ordered and could not get in full.
+/// These receipts compare desired quantities with quantities admitted to purchase.
+/// Delivery and the input bound on next period's hiring are separate observations.
 fn inputs_line(causes: &BTreeMap<&str, &ProductionWorkplaceCause>) -> String {
     let mut inputs: BTreeMap<String, Short> = BTreeMap::new();
     for cause in causes.values() {
         for short in &cause.inputs_short {
             let row = inputs.entry(short.good.clone()).or_default();
-            row.unit.clone_from(&short.unit);
             row.wanted = row.wanted.saturating_add(short.wanted);
             row.had = row.had.saturating_add(short.had);
             row.by += 1;
         }
     }
-    short_line("Workplaces went short of inputs", "orders short", inputs)
+    short_line(Shortage::Order, inputs)
+}
+
+/// A workplace that a line is about: whose it is and the name the line gives it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NamedWorkplace {
+    pub id: String,
+    pub name: String,
+}
+
+/// One line of the reading: the workplace it is about, where it is about one, and what it says.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WorkChangeLine {
+    pub workplace: Option<NamedWorkplace>,
+    /// What the line says after the name.
+    pub words: String,
+}
+
+impl From<String> for WorkChangeLine {
+    fn from(words: String) -> Self {
+        Self {
+            workplace: None,
+            words,
+        }
+    }
+}
+
+/// The line as it reads: a workplace's stands in from the margin.
+impl Display for WorkChangeLine {
+    fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
+        if let Some(workplace) = &self.workplace {
+            write!(f, "  {}", workplace.name)?;
+        }
+        f.write_str(&self.words)
+    }
 }
 
 /// The reading's lines for one scope of a snapshot, in the order god mode shows them.
@@ -454,7 +662,7 @@ fn inputs_line(causes: &BTreeMap<&str, &ProductionWorkplaceCause>) -> String {
 pub fn work_change_lines(
     production: &ProductionSnapshot,
     scope: WorkChangeScope<'_>,
-) -> Vec<String> {
+) -> Vec<WorkChangeLine> {
     let sites: BTreeMap<&str, &ProductionSite> = production
         .sites
         .iter()
@@ -475,7 +683,8 @@ pub fn work_change_lines(
     if by_site.is_empty() {
         return vec![
             "No committed staffing in this view: the foundation, or a period that published none here."
-                .to_owned(),
+                .to_owned()
+                .into(),
         ];
     }
     let causes: BTreeMap<&str, &ProductionWorkplaceCause> = production
@@ -488,16 +697,18 @@ pub fn work_change_lines(
     for cause in causes.values() {
         rules.add(cause);
     }
-    let mut lines = vec![
-        format!("{}: {}.", moved(total), flows(total)),
-        kinds_line(&sites, &by_site),
-        rules.line(),
-    ];
-    lines.extend(workplace_lines(&sites, &by_site, &causes));
+    let mut lines: Vec<WorkChangeLine> =
+        vec![format!("{}: {}.", moved(total), flows(total)).into()];
+    // One workplace is told whole below: a count of workplaces and kinds of work says nothing more of it.
     if !matches!(scope, WorkChangeScope::Workplace(_)) {
-        lines.push(households_line(production, scope));
+        lines.push(kinds_line(&sites, &by_site).into());
+        lines.extend(rules.lines().into_iter().map(WorkChangeLine::from));
     }
-    lines.push(inputs_line(&causes));
+    lines.extend(workplace_lines(scope, &sites, &by_site, &causes));
+    if !matches!(scope, WorkChangeScope::Workplace(_)) {
+        lines.push(households_line(production, scope).into());
+    }
+    lines.push(inputs_line(&causes).into());
     lines
 }
 

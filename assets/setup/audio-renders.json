@@ -1,0 +1,64 @@
+{
+  "assets": [
+    {
+      "duration_seconds": 9.125011,
+      "kind": "music",
+      "normalization": "loudnorm=I=-20:TP=-2:LRA=11:linear=true:measured_I=-21.29:measured_TP=-4.93:measured_LRA=6.40:measured_thresh=-32.04:offset=-1.63",
+      "output": "assets/setup/wizard.ogg",
+      "output_sha256": "10eca30106f326febb481aab005b67e61db8709226c3d86bad0843ff8efe5c64",
+      "source": "assets/setup/wizard.mid",
+      "source_sha256": "800344dffa363a04cc6c06fe301f5ec4a493c26ed1f804d8540427223920e73e"
+    },
+    {
+      "duration_seconds": 0.229161,
+      "kind": "sfx",
+      "normalization": "volume=3.700000dB",
+      "output": "assets/setup/forward.ogg",
+      "output_sha256": "efd7f9db473375479948c58c799cdaf283d4cc50c73f413e6c7377dc467ddd3d",
+      "source": "assets/setup/forward.mid",
+      "source_sha256": "543c27dd37cada72f17b63a637b8fc4f3b8a1ae94ee22b0c89a0c22554c12847"
+    },
+    {
+      "duration_seconds": 0.229161,
+      "kind": "sfx",
+      "normalization": "volume=3.700000dB",
+      "output": "assets/setup/back.ogg",
+      "output_sha256": "d6920ece20388e1621c43e9bc30f936a972fec69b4d9f6275f74c301e8718b9e",
+      "source": "assets/setup/back.mid",
+      "source_sha256": "23e23318b801bddab4981fc99091f90e16c70b392a152feff0b7780850c784a7"
+    },
+    {
+      "duration_seconds": 0.529161,
+      "kind": "sfx",
+      "normalization": "volume=11.000000dB",
+      "output": "assets/setup/disk.ogg",
+      "output_sha256": "01276eb4bc7560e04fe349b8603a57c9a44cc592cdd0ad42c67d6eba75b58a37",
+      "source": "assets/setup/disk.mid",
+      "source_sha256": "bfe24e69328ceee44fcff3e381fb22a2d609138064e653614f394ce3323bee64"
+    },
+    {
+      "duration_seconds": 0.939592,
+      "kind": "sfx",
+      "normalization": "volume=6.300000dB",
+      "output": "assets/setup/complete.ogg",
+      "output_sha256": "a945e25e2793bbb24642b88a69ef74dbc903acc8541910d7a54b9682e170e19b",
+      "source": "assets/setup/complete.mid",
+      "source_sha256": "7721767e277355a40fa40a79468d91f62c25789c70652388682be1aacc6a8c39"
+    }
+  ],
+  "generator": "tools/audio/generate_setup.py",
+  "origin": "Original General MIDI for the Babylon setup wizard",
+  "renderer": "tools/audio/render_observer_audio.py",
+  "soundfont": {
+    "license": "MIT",
+    "name": "FluidR3_GM.sf2",
+    "notice": "assets/licenses/FluidR3-GM.txt",
+    "sha256": "74594e8f4250680adf590507a306655a299935343583256f3b722c48a1bc1cb0"
+  },
+  "tool_sha256": {
+    "ffmpeg": "51ed6e2755d9e0a99607670e0783784be02bde417c933e7fc41ec5693b450983",
+    "ffprobe": "026397cbb06826b42acfaf121526b77b4b08645ef4dd394a43ac0d0b8233f5b1",
+    "fluidsynth": "aa402f82ed97435e293114be4f09da56ba94b499d06c63b3870b81e313811ad0"
+  },
+  "version": 1
+}

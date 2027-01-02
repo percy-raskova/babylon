@@ -33,7 +33,7 @@ use crate::material_storage::AdmittedReceiptWitness;
 use crate::material_storage::LookupAnchor;
 use crate::material_storage::OpeningRegister;
 use crate::michigan_economy;
-use crate::observer_reader::{CommittedMaterialReceipts, CompanyDraws};
+use crate::observer_reader::{CommittedMaterialReceipts, CompanyOrders};
 use crate::observer_reader::{
     ObserverEconomyError, ObserverVisibility, ProductionHistoryTarget, ProductionOutputPoint,
 };
@@ -214,7 +214,7 @@ pub struct ObserverMaterialCursor {
 pub(crate) struct ObserverFrameClose {
     pub(crate) register: PeriodRegister,
     pub(crate) identity: IdentifiedMaterialTick,
-    pub(crate) draws: CompanyDraws,
+    pub(crate) orders: CompanyOrders,
     pub(crate) receipts: MaterialReceiptHandle,
     opening: MaterialRegisterBoundary,
 }
@@ -227,7 +227,7 @@ pub(crate) struct ClosedFrame<'a> {
     pub(crate) opening: &'a MaterialWorldRegister,
     pub(crate) register: &'a MaterialWorldRegister,
     pub(crate) receipts: &'a MaterialTickReceipts,
-    pub(crate) draws: &'a CompanyDraws,
+    pub(crate) orders: &'a CompanyOrders,
 }
 
 impl ObserverFrameClose {
@@ -237,7 +237,7 @@ impl ObserverFrameClose {
             opening: self.opening.resolve(admission),
             register: &self.register,
             receipts: &self.receipts,
-            draws: &self.draws,
+            orders: &self.orders,
         }
     }
 }
@@ -1301,21 +1301,21 @@ fn production_resume(
     };
     let history = resume_history(transaction, campaign, expected, stored, &bytes)?;
     drop(bytes);
-    let bound = authenticate_history_period(transaction, campaign, expected, &history)?;
+    let bound =
+        authenticate_history_period(transaction, campaign, expected, &history)?.history_checkpoint;
     if history.anchor.map(|anchor| anchor.digest) != bound {
         return Err(ObserverEconomyError::InvalidProjection);
     }
     Ok(Some(history))
 }
 
-/// Authenticate the history's current period through the complete single-period reader and
-/// return the history checkpoint digest its envelope binds.
-fn authenticate_history_period(
+/// Authenticate the history's current period through the complete single-period reader.
+fn authenticate_history_period<'w>(
     transaction: &mut impl GenericClient,
     campaign: CampaignId,
-    expected: &EconomicContentAdmission,
-    history: &MaterialHistory,
-) -> Result<Option<[u8; 32]>, ObserverEconomyError> {
+    expected: &'w EconomicContentAdmission,
+    history: &'w MaterialHistory,
+) -> Result<StoredMaterialTick<'w>, ObserverEconomyError> {
     let stored = material_runtime::read_observer_material_tick(
         transaction,
         campaign,
@@ -1339,7 +1339,39 @@ fn authenticate_history_period(
     {
         return Err(ObserverEconomyError::InvalidProjection);
     }
-    Ok(stored.history_checkpoint)
+    Ok(stored)
+}
+
+/// Visit consecutive committed graphs once, releasing each graph after its projection.
+/// A cold read can resume at the first requested close. Its bound checkpoint and
+/// adjacent period are checked by the same reader that authenticates staffing.
+pub(crate) fn visit_graph_window(
+    transaction: &mut impl GenericClient,
+    campaign: CampaignId,
+    expected: &EconomicContentAdmission,
+    first: u64,
+    last: u64,
+    mut project: impl FnMut(&StoredMaterialTick<'_>) -> Result<(), ObserverEconomyError>,
+) -> Result<(), ObserverEconomyError> {
+    if first == 0 || first > last {
+        return Err(ObserverEconomyError::TickAbsent);
+    }
+    let mut history = history_for_read(transaction, campaign, first, expected, &mut None)?;
+    {
+        let (current, _) =
+            authenticated_history_endpoints(transaction, campaign, expected, &history, None)?;
+        project(&current)?;
+    }
+    let mut period = first;
+    while period < last {
+        for row in material_rows(transaction, campaign, period + 1, last)? {
+            period += 1;
+            history.append(campaign, expected, period, row)?;
+            let current = authenticate_history_period(transaction, campaign, expected, &history)?;
+            project(&current)?;
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn authenticated_history_endpoints<'w>(
@@ -1433,7 +1465,7 @@ pub(crate) fn committed_receipts(
         journal_connection,
     )?;
     let identity = current.identity;
-    let displayed_close = Some(frame_close(&history, current)?);
+    let displayed_close = Some(frame_close(&history, &current)?);
     let result = read_committed_receipts(campaign, tick, expected, &history, &identity)?;
     *cursor = Some(ObserverMaterialCursor {
         campaign,
@@ -1505,7 +1537,7 @@ pub(crate) fn committed_observation(
     let identity = current.identity;
     let staffing = project_authenticated_staffing(expected, &history, &current, previous.as_ref())?;
     drop(previous);
-    let displayed_close = Some(frame_close(&history, current)?);
+    let displayed_close = Some(frame_close(&history, &current)?);
     drop(staffing_timing);
     let projection_timing = Timing::start(Stage::CurrentProjection, tick);
     let mut production = production_projection::project_economic_current(
@@ -1544,7 +1576,7 @@ pub(crate) fn committed_observation(
 
 fn frame_close(
     history: &MaterialHistory,
-    current: StoredMaterialTick<'_>,
+    current: &StoredMaterialTick<'_>,
 ) -> Result<ObserverFrameClose, ObserverEconomyError> {
     let MaterialRegisterBoundary::Period(register) = &history.register else {
         return Err(ObserverEconomyError::InvalidProjection);
@@ -1552,7 +1584,7 @@ fn frame_close(
     Ok(ObserverFrameClose {
         register: register.clone(),
         identity: current.identity,
-        draws: current.company_draws,
+        orders: CompanyOrders::read(current.graph.node_view().node_f64)?,
         opening: history
             .opening
             .clone()
@@ -1592,7 +1624,7 @@ fn authenticated_staffing(
     let (current, previous) =
         authenticated_history_endpoints(transaction, campaign, expected, history, None)?;
     let staffing = project_authenticated_staffing(expected, history, &current, previous.as_ref())?;
-    Ok((staffing, Some(frame_close(history, current)?)))
+    Ok((staffing, Some(frame_close(history, &current)?)))
 }
 
 pub(crate) fn project_authenticated_staffing(

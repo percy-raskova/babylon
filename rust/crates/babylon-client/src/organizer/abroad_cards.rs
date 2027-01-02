@@ -2,11 +2,12 @@
 //! rules of it in boxes. The reading under them holds the figures of life at home.
 
 use super::abroad::{self, Hold, RegionCard, Shown};
-use super::rule_boxes;
 use super::ui::{self, DetailControls};
 use super::{board, OrganizerClient, OrganizerInspector};
+use super::{region_names, rule_boxes};
 use crate::class_graph::read::ClassGraphReading;
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
+use crate::glance::named;
 use crate::navigation::Navigation;
 use crate::observer::ObserverSession;
 use crate::observer_io::ObserverSet;
@@ -24,6 +25,9 @@ use bevy::prelude::*;
 
 /// The width of a card: three stand in a row.
 const WIDTH: f32 = 300.0;
+
+/// What leads the names of the other regions.
+const OTHERS: &str = "Held by their own owners, so none of them breaks away:";
 
 const REGION: &str = "abroad/region/";
 const RULE: &str = "abroad/rule/";
@@ -80,7 +84,9 @@ fn lay_head(head: &mut ChildSpawnerCommands, shown: &Shown) {
             ticket(cards, at, card);
         }
     });
-    head.spawn(ui::text(&shown.others, 14.0, theme::GRAY));
+    if !shown.others.is_empty() {
+        region_names::lay(head, OTHERS, &shown.others);
+    }
 }
 
 /// A region as the ticket of its freight: whole while it is held, stamped once it is away.
@@ -118,8 +124,11 @@ fn ticket(cards: &mut ChildSpawnerCommands, at: usize, card: &RegionCard) {
                     },
                     24.0,
                 ));
-                top.spawn(ui::text(&card.name, 18.0, theme::PRINT))
-                    .insert(ObserverFontRole::Display);
+                let mut name = top.spawn(ui::text(&card.name, 18.0, theme::PRINT));
+                name.insert(ObserverFontRole::Display);
+                if let Some(names) = region_names::names(card.region) {
+                    name.insert(named::on_paper(names));
+                }
             });
             for line in &card.lines {
                 sheet.spawn(ui::text(line, 14.0, theme::PRINT));

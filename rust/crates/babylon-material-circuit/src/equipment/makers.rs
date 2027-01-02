@@ -143,7 +143,7 @@ impl Makers {
             };
             let mut periods = 0_u32;
             if soonest_first && way.transport_kind != SupplierTransport::Local {
-                for stage in catalog.route_stages(way.route_id) {
+                for stage in catalog.stages_of(way.route_id) {
                     periods += u32::from(stage.travel_periods);
                 }
             }

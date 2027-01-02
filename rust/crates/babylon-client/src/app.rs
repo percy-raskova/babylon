@@ -15,7 +15,9 @@ use crate::circulation::CirculationPlugin;
 use crate::classes::ClassesPlugin;
 use crate::cli::CliCommand;
 use crate::dossier::HeadlessInvocation;
+use crate::glance::GlancePlugin;
 use crate::kit_surface::KitClientPlugin;
+use crate::market::MarketPlugin;
 use crate::navigation::GodMode;
 use crate::observer::{FirstLaunch, ObserverSession};
 use crate::observer_focus::ObserverFocusPlugin;
@@ -128,7 +130,7 @@ pub fn build_app(mode: AppMode) -> Result<App, String> {
                 .add_plugins(crate::observer_map3d::ObserverMap3dPlugin)
                 .add_plugins(ObserverIoPlugin)
                 .add_plugins(crate::production::ProductionPlugin)
-                .add_plugins((ClassesPlugin, CirculationPlugin))
+                .add_plugins((ClassesPlugin, CirculationPlugin, MarketPlugin, GlancePlugin))
                 .add_plugins(crate::observer_audio::ObserverAudioPlugin)
                 .add_plugins(crate::campaign_browser::CampaignBrowserPlugin)
                 .add_plugins(crate::observer_history::ObserverHistoryPlugin)

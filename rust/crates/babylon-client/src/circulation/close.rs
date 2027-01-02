@@ -7,6 +7,7 @@ use bevy::prelude::*;
 use super::ink::{Paint, Pen};
 use super::picture::{self, Lean, Name, Picture, Ribbon, Size};
 use super::reading::{self, Far, Reading, Standing, Stream};
+use crate::human_numbers;
 use crate::observer_theme as theme;
 
 /// The width of the place on both sheets, and how far the sheet of the money hangs over the other.
@@ -67,7 +68,10 @@ pub(super) fn place(
         });
     };
     let under = Vec3::new(0.0, up, POOL + 0.1);
-    let words = format!("{} standing still", picture::dollars(standing.cash.closing));
+    let words = format!(
+        "{} in hand",
+        human_numbers::payments_at_a_glance(standing.cash.closing)
+    );
     say(
         under,
         words,
@@ -78,9 +82,21 @@ pub(super) fn place(
     );
     let words = format!(
         "The ring is what it opened with: {}",
-        picture::dollars(standing.cash.opening)
+        human_numbers::payments_at_a_glance(standing.cash.opening)
     );
     say(under, words, Size::Small, theme::PAPER, Lean::Under, 1.0);
+    // They stand in no one place, so no river goes there. Their money is in the sum that the bar at the foot tells.
+    let firms = reading.companies.iter();
+    let firms = firms
+        .filter(|(end, _)| matches!(end, EconomicLocation::County(at) if at.geoid() == county));
+    for (_, (took_in, paid_out)) in firms {
+        let words = format!(
+            "With companies in many places: {} in, {} out",
+            human_numbers::payments_at_a_glance(*paid_out),
+            human_numbers::payments_at_a_glance(*took_in)
+        );
+        say(under, words, Size::Small, theme::PAPER, Lean::Under, 2.0);
+    }
     let left = Vec3::new(-2.6, 0.2, 0.5);
     let teal = theme::FLOW_COMMODITIES.mix(&theme::PAPER, 0.35);
     say(
@@ -179,7 +195,11 @@ fn side(
                 opens: None,
             });
         };
-        let words = format!("{} {}", picture::dollars(amount), stream.name());
+        let words = format!(
+            "{} {}",
+            human_numbers::payments_at_a_glance(amount),
+            stream.name()
+        );
         say(words, Size::Plain, picture::colour(stream), -0.4);
         if let Some(mostly) = mostly {
             say(
@@ -266,6 +286,19 @@ mod tests {
         assert!(words.contains(&"$5 billion in trade"));
         assert!(words.contains(&"most from foreign:canada"));
         assert!(words.contains(&"most to county:17031"));
+    }
+
+    #[test]
+    fn what_companies_in_many_places_took_and_paid_is_told_under_the_pool() {
+        let told = |county: &str| {
+            let reading = support::reading();
+            let picture = place(support::county(county), &reading, |end| end.to_string());
+            let mut names = picture.names.into_iter().map(|name| name.words);
+            names.find(|words| words.starts_with("With companies in many places"))
+        };
+        let words = "With companies in many places: $0 in, $7 billion out";
+        assert_eq!(told("17031").as_deref(), Some(words));
+        assert_eq!(told("26163"), None);
     }
 
     #[test]

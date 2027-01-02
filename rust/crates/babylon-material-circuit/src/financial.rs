@@ -5,19 +5,31 @@ mod company;
 mod cut;
 mod debt;
 pub(crate) mod follow;
+mod grant_opening;
+mod grant_returns;
+#[cfg(test)]
+mod grant_returns_tests;
 mod kept;
 pub use company::validate_company_distributions;
 pub(crate) use company::{validate_company_accounts, validate_company_policy};
+pub use grant_opening::{GrantOpening, GrantOrigin, GrantPopulation};
+mod office_costs;
+pub use office_costs::{office_costs, OfficeCost};
 
 mod layoffs;
 
 mod model;
 
+mod preference;
 mod programs;
 
 mod receipts;
+mod set_aside;
 
 mod validation;
+
+mod vote;
+pub use vote::{is_budget_period, next_budget_period};
 
 pub(crate) use close::FinancialClose;
 
@@ -27,6 +39,9 @@ pub(crate) use layoffs::{
 };
 
 pub use model::*;
+pub use preference::{PreferenceClaim, PreferenceTaking};
+pub(crate) use programs::ProgramClaims;
+pub use set_aside::SetAsideClaim;
 
 pub(crate) use bills::Drawn as BillsDrawn;
 pub use bills::{Bill, BillEvent, BillReceipt};
@@ -48,5 +63,6 @@ pub(crate) use validation::{canonicalize, validate};
 #[path = "financial/arithmetic.rs"]
 mod arithmetic;
 
+use arithmetic::available;
 pub(crate) use arithmetic::fraction;
-use arithmetic::{add, available, sub, zero, Result};
+pub(crate) use arithmetic::{add, sub, zero, Result};

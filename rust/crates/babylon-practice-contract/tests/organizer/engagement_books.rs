@@ -2,10 +2,11 @@
 
 use babylon_kernel::H3CellId;
 use babylon_practice_contract::{
-    AgitationBook, EngagementCard, EngagementCardKind, EngagementLoss, EngagementOutcome,
-    EngagementProgress, EngagementResult, EngagementStatus, EngagementStrength, EngagementWord,
-    ForceJurisdiction, ForceKind, ForcePayroll, OrganizerConfig, OrganizerEngagementRecord,
-    OrganizerState, StateForces, AGITATION_SITE_UNITS, ENGAGEMENT_READINESS_UNITS,
+    AgitationBook, EngagementAct, EngagementCard, EngagementCardKind, EngagementLoss,
+    EngagementOutcome, EngagementProgress, EngagementResult, EngagementRound, EngagementSide,
+    EngagementStatus, EngagementStrength, EngagementTurn, EngagementWord, ForceJurisdiction,
+    ForceKind, ForcePayroll, OrganizerConfig, OrganizerEngagementRecord, OrganizerState,
+    StateForces, AGITATION_SITE_UNITS, ENGAGEMENT_PAID_WHOLE_BPS, ENGAGEMENT_READINESS_UNITS,
 };
 
 use super::agitation::{self, HEXAGON};
@@ -34,7 +35,23 @@ fn clean() -> EngagementResult {
     }
 }
 
+/// The card of officers a force from outside the city played.
+fn sent(force: ForceKind) -> EngagementTurn {
+    let tag = [u8::from(force == ForceKind::Federal)];
+    let mut card =
+        EngagementCard::derive(EngagementCardKind::Qrf, &tag, EngagementStrength::Heavy, 12);
+    card.force = Some(force);
+    EngagementTurn {
+        round: EngagementRound::Contact,
+        side: EngagementSide::State,
+        act: EngagementAct::Play(0),
+        card: Some(card),
+        draw: None,
+    }
+}
+
 fn fought(period: u64, result: EngagementResult) -> OrganizerEngagementRecord {
+    let turns = result.reserves_spent.iter().copied().map(sent).collect();
     OrganizerEngagementRecord {
         period,
         site: HEXAGON,
@@ -42,11 +59,16 @@ fn fought(period: u64, result: EngagementResult) -> OrganizerEngagementRecord {
         auto: true,
         progress: Some(EngagementProgress {
             state_hand: vec![],
-            turns: vec![],
-            rounds: vec![],
+            turns,
+            // The street is held where the officers are beaten.
+            rounds: vec![(
+                EngagementRound::Contact,
+                result.outcome != EngagementOutcome::Blown,
+            )],
             status: EngagementStatus::Finished(result),
         }),
         refusal: None,
+        faction: None,
     }
 }
 
@@ -192,15 +214,16 @@ fn captured_materiel_stays_until_it_is_lost_again() {
     assert_eq!(cards(&state), vec![held(2).id]);
 }
 
-/// A reserve sent in one period is away the next and back the one after.
+/// Officers beaten in one period are off the street the next and back the one after; those who beat us are back at once.
 #[test]
-fn a_reserve_the_state_spent_is_away_until_it_recovers() {
+fn officers_we_beat_are_away_for_a_period_and_officers_who_beat_us_are_not() {
     let (config, mut state) = campaign();
     let forces = forces();
     let ready = |state: &OrganizerState, period| {
-        babylon_practice_contract::engagement_reserves(state, &forces, period)
+        // Two acts on file: one card of officers from each force.
+        babylon_practice_contract::engagement_outside_forces(state, &forces, period, 2)
             .into_iter()
-            .map(|(kind, _)| kind)
+            .map(|sent| sent.force)
             .collect::<Vec<_>>()
     };
     let all = vec![ForceKind::StatePolice, ForceKind::Federal];
@@ -209,9 +232,64 @@ fn a_reserve_the_state_spent_is_away_until_it_recovers() {
         reserves_spent: vec![ForceKind::StatePolice],
         ..clean()
     };
-    post(&config, &mut state, 4, spent);
+    let mut lost = state.clone();
+    post(&config, &mut state, 4, spent.clone());
     assert_eq!(ready(&state, 5), vec![ForceKind::Federal]);
     assert_eq!(ready(&state, 6), all);
+    let blown = EngagementResult {
+        outcome: EngagementOutcome::Blown,
+        ..spent
+    };
+    post(&config, &mut lost, 4, blown);
+    assert_eq!(ready(&lost, 5), all);
+}
+
+/// City PD's own patrols too: two we beat are two fewer on the street next period, and none are missing if they beat us.
+#[test]
+fn patrols_we_beat_are_off_the_street_for_a_period() {
+    let (config, opening) = campaign();
+    let patrols = |state: &OrganizerState, period| {
+        let side = babylon_practice_contract::engagement_state_side(
+            None,
+            ENGAGEMENT_PAID_WHOLE_BPS,
+            state,
+            &forces(),
+            period,
+            false,
+            None,
+        );
+        babylon_practice_contract::state_deck(&side)
+            .iter()
+            .filter(|card| card.kind == EngagementCardKind::Patrol)
+            .count()
+    };
+    let after = |won| {
+        let mut record = fought(4, clean());
+        let progress = record.progress.as_mut().expect("a fight");
+        progress.rounds = vec![(EngagementRound::Contact, won)];
+        progress.turns = (0..2_u8)
+            .map(|tag| {
+                let mut patrol = EngagementCard::derive(
+                    EngagementCardKind::Patrol,
+                    &[tag],
+                    EngagementStrength::Solid,
+                    2,
+                );
+                patrol.force = Some(ForceKind::CityPd);
+                EngagementTurn {
+                    card: Some(patrol),
+                    ..sent(ForceKind::StatePolice)
+                }
+            })
+            .collect();
+        let mut state = opening.clone();
+        babylon_practice_contract::apply_engagement(&config, &mut state, &record)
+            .expect("the fight is posted");
+        [5, 6].map(|period| patrols(&state, period))
+    };
+    assert_eq!(patrols(&opening, 5), 3);
+    assert_eq!(after(true), [1, 3]);
+    assert_eq!(after(false), [3, 3]);
 }
 
 #[test]

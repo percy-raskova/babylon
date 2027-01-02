@@ -55,6 +55,27 @@ pub const LOSSES: &[(Loss, LossPlace)] = &[
         ),
         LossPlace::AtSource,
     ),
+    // The part of a workplace's hours that enters no good ends where the work was done.
+    (
+        (End::StoresNothing, "work", Receipt::Production),
+        LossPlace::AtSource,
+    ),
+    (
+        (End::StoresNothing, "work", Receipt::Handling),
+        LossPlace::AtSource,
+    ),
+    (
+        (End::StoresNothing, "work", Receipt::Maintenance),
+        LossPlace::AtSource,
+    ),
+    (
+        (End::StoresNothing, "work", Receipt::Installation),
+        LossPlace::AtSource,
+    ),
+    (
+        (End::StoresNothing, "work", Receipt::Aid),
+        LossPlace::AtSource,
+    ),
     (
         (
             End::UnallocatedServiceExpiry,

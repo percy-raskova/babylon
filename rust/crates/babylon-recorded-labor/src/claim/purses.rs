@@ -95,14 +95,19 @@ fn household_of(location: MoneyLocation) -> Option<FinalDemandPrincipalId> {
 
 fn kind_of(purpose: CashTransferPurpose) -> Option<Claim> {
     match purpose {
-        CashTransferPurpose::OwnershipDistribution | CashTransferPurpose::RentTake => {
-            Some(Claim::Owning)
-        }
+        CashTransferPurpose::OwnershipDistribution
+        | CashTransferPurpose::RentTake
+        // What an owner keeps of the price of a home a lender took (ADR431).
+        | CashTransferPurpose::HomePurchase => Some(Claim::Owning),
         CashTransferPurpose::PublicTransfer
         | CashTransferPurpose::HouseholdTransfer
         | CashTransferPurpose::MutualAid
         // Tenants on strike hold their rent in common; what they take back is mutual aid (ADR430).
-        | CashTransferPurpose::RentReturned => Some(Claim::Support),
+        | CashTransferPurpose::RentReturned
+        // Money made or taken on the street is neither wage nor profit, so it brings no hours back through
+        // wages (ADR490).
+        | CashTransferPurpose::StreetSale
+        | CashTransferPurpose::Theft => Some(Claim::Support),
         _ => None,
     }
 }

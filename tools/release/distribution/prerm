@@ -8,7 +8,7 @@ stop_databases() {
     docker ps --all --format '{{.ID}} {{.Label "com.docker.compose.project"}}' 2>/dev/null |
         while read -r container project; do
             case "$project" in
-                babylon-preview-*-@PROJECT_VERSION@)
+                babylon-preview-v2-*-@PROJECT_VERSION@)
                     docker stop --time 60 "$container" >/dev/null 2>&1 || true
                     docker rm "$container" >/dev/null 2>&1 || true
                     ;;

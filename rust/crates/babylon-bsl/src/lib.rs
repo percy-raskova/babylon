@@ -32,6 +32,7 @@ pub use scenario::seed as scenario_seed;
 pub mod scope;
 pub mod score_class;
 pub mod sfs_profile;
+pub mod shape_verbs;
 pub mod structural_verbs;
 pub mod tick;
 pub mod typecheck;

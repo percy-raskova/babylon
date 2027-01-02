@@ -6,7 +6,7 @@
 //! reads nothing of the agency's own file, so no case, no member the file knows and no method
 //! the agency holds and has not used appears here.
 
-use crate::ui::dossier_compose::{DossierSegment, DossierTone};
+use crate::ui::dossier_compose::{DossierSegment, DossierTone, Named};
 use crate::wiki::card::{
     AgencyFacts, CardKindId, CardOutcome, CardRequest, CardSpec, OrganizerKnowledge,
 };
@@ -91,10 +91,9 @@ pub(crate) fn compose(facts: &AgencyFacts) -> Vec<Vec<DossierSegment>> {
                 text: format!("Period {}", visit.period),
                 tone: DossierTone::Bone,
             },
-            DossierSegment {
-                text: format!(" | {}", visit.place),
-                tone: DossierTone::BoneDim,
-            },
+            access::segment(" | ".to_owned(), DossierTone::BoneDim),
+            // A visit on the organization's record is at its own workplace.
+            access::name(visit.place.clone(), Named::OurWorkplace),
         ]);
     }
     rows.push(heading("Members detained"));

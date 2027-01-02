@@ -214,10 +214,11 @@ pub fn gunzip_text(bytes: &[u8]) -> std::result::Result<Vec<u8>, String> {
 }
 
 /// The scenario's text with the three edits of the census scenario (E3): `country_services` as the Director
-/// ruled it; its `[[household_wants]]` rows replaced by one luxury row each of consumer goods, leisure and
-/// business services (a person a unit); and a handling row on consumer goods where the text has none. The
-/// dealing reads persons and force, never a want's amount or a handling figure, so the census is the same from
-/// the fixture and from the rebuilt scenario.
+/// ruled it; its `[[household_wants]]` rows replaced by one luxury row each of consumer goods, cars, leisure and
+/// business services (a person a unit); and a handling row on consumer goods where the text has none. It leaves out
+/// what the text says region by region (the fund's shares, the grants and the luxury scale), which names the regions
+/// of the census before it. The dealing reads persons and force, never a want's amount, a handling figure or money, so
+/// the census is the same from the fixture and from the rebuilt scenario.
 #[must_use]
 pub fn census_scenario(text: &str) -> String {
     const SERVICES: &str = r#"country_services = ["business_services", "leisure", "utility"]"#;
@@ -226,7 +227,7 @@ pub fn census_scenario(text: &str) -> String {
     let has_markets = text.lines().any(|line| line.trim() == "[markets]");
     let mut out = String::with_capacity(text.len() + 512);
     let mut section = String::new();
-    let mut in_wants = false;
+    let mut left_out = false;
     let mut in_array = false;
     for line in text.lines() {
         let trimmed = line.trim();
@@ -235,9 +236,11 @@ pub fn census_scenario(text: &str) -> String {
             continue;
         }
         if is_header(trimmed) {
-            in_wants = trimmed == "[[household_wants]]";
+            left_out = trimmed == "[[household_wants]]"
+                || trimmed == "[[place_grants]]"
+                || trimmed.starts_with("[luxury_scale");
             trimmed.clone_into(&mut section);
-            if in_wants {
+            if left_out {
                 continue;
             }
             out.push_str(line);
@@ -256,7 +259,7 @@ pub fn census_scenario(text: &str) -> String {
             }
             continue;
         }
-        if in_wants {
+        if left_out || (section == "[fund]" && is_key(trimmed, "share_by_part")) {
             continue;
         }
         if section == "[markets]" && is_key(trimmed, "country_services") {
@@ -271,7 +274,7 @@ pub fn census_scenario(text: &str) -> String {
         out.push_str(SERVICES);
         out.push('\n');
     }
-    for good in ["consumer_goods", "leisure", "business_services"] {
+    for good in ["consumer_goods", "cars", "leisure", "business_services"] {
         let _ = write!(
             out,
             "\n[[household_wants]]\ngood = \"{good}\"\ntier = \"luxury\"\nbasis = \"persons\"\nunits_per_basis = 1\n"
@@ -359,7 +362,7 @@ struct Frame<'a> {
 
 fn part_label(hub: &str, position: Option<ReservePosition>) -> String {
     match position {
-        None => hub.to_owned(),
+        None | Some(ReservePosition::WholeCell) => hub.to_owned(),
         Some(position) => format!(
             "{hub}/{}",
             match position {
@@ -367,6 +370,7 @@ fn part_label(hub: &str, position: Option<ReservePosition>) -> String {
                 ReservePosition::BelowCellReserveRate => "below",
                 ReservePosition::AtCellReserveRate => "at",
                 ReservePosition::AboveCellReserveRate => "above",
+                ReservePosition::WholeCell => unreachable!("a whole region has no position"),
             }
         ),
     }
@@ -569,7 +573,9 @@ fn frame<'a>(
         .collect();
     let mut goods = Vec::new();
     for (key, good) in &policy.commodities {
-        if matches!(good.kind, CommodityKind::Storable { .. }) && good.cargo.is_some() {
+        // A good whose real sellers are named has no rotation: the builder reads its regions from the scenario.
+        let rotates = policy.import_origins(key).is_none();
+        if rotates && matches!(good.kind, CommodityKind::Storable { .. }) && good.cargo.is_some() {
             goods.push(Good {
                 key: key.clone(),
                 id: good.good_id,
@@ -902,7 +908,8 @@ fn purchases(frame: &Frame<'_>, doc: &mut Doc) -> Result<()> {
             &["places", &account.part, "sellers", key, product],
             Value::from(u64::try_from(wage).map_err(|_| CensusError::Overflow("a wage"))?),
         )?;
-        if *storable {
+        // A good whose real sellers are named comes from each of them, so its shops have no one region to record.
+        if *storable && frame.policy.import_origins(product).is_none() {
             let good = regions
                 .get(&(row.good_id, row.unit_id))
                 .ok_or(CensusError::Absent("storable good"))?;

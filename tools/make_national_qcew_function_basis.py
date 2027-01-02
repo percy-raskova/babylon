@@ -109,6 +109,10 @@ class FunctionMapping:
             raise ReferenceBuildError(f"unsupported_naics: {code}")
         return self.code_to_function.get(code)
 
+    def level(self, code: str) -> int:
+        """The county aggregation level of a code of this cut."""
+        return aggregation_level(code)
+
 
 def aggregation_level(code: str) -> int:
     if code in SECTORS:

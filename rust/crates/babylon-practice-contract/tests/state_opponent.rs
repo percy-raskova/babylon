@@ -25,6 +25,7 @@ fn config_fixture() -> CityPdConfig {
         payroll_site_account_id: [10; 32],
         payroll_positions: 3_529,
         payroll_hours_per_position: 160,
+        payroll_site_hours: None,
         payroll_micros: 13_551_360_000_000,
         visits_per_period: 1,
         content_digest: [8; 32],

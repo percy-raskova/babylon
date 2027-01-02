@@ -37,7 +37,8 @@ INSTALL_ROOT = Path("usr/lib/babylon")
 # alternatives. `docker-compose` is Compose 2 on Debian 13; Ubuntu's package of that name is the old one.
 DEPENDS = (
     "python3 (>= 3.12)",
-    # The first launch fetches City PD's model over https, and the model's program is C++.
+    "python3-tk",
+    # The optional models download over HTTPS and share a C++ runtime.
     "ca-certificates",
     "libstdc++6",
     "libgcc-s1",
@@ -107,6 +108,7 @@ def control(version: str, libc: str, installed_kib: int) -> str:
             "Homepage: https://github.com/percy-raskova/babylon",
             f"Installed-Size: {installed_kib}",
             f"Depends: {', '.join((libc, *DEPENDS))}",
+            "Recommends: pulseaudio-utils",
             "Description: strategy game of organizing in a working national economy",
             " You lead an organization in Wayne County, Michigan. Each turn is a four-week",
             " period: organize workplaces, call strikes, stand candidates and meet the police.",

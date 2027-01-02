@@ -361,8 +361,8 @@ fn with_no_campaign_the_countys_frame_is_byte_identical_to_todays() {
         county_review_execution::resolve(&mut governed, &catalog, &resolver, Some(&terms))
             .expect("the county's period resolves with the Commission");
         assert_eq!(
-            governed.register().canonical_bytes(),
-            today.register().canonical_bytes()
+            governed.sealed(&catalog, &resolver).canonical_bytes(),
+            today.sealed(&catalog, &resolver).canonical_bytes()
         );
     }
     let (catalog, mut governed) = county_review_tests::organized_candidate();
@@ -501,7 +501,10 @@ fn replay_gives_the_same_bytes() {
         .expect("a section with a count waiting is written");
     let decoded = MaterialWorldRegister::decode_external(
         &catalog,
-        prepared.register().canonical_bytes().to_vec(),
+        prepared
+            .sealed(&catalog, &resolver)
+            .canonical_bytes()
+            .to_vec(),
     )
     .expect("the register decodes");
     assert_eq!(
@@ -530,7 +533,7 @@ fn the_votes_are_charged_to_the_groups_time_as_a_session_hour_is() {
     prepared
         .set_county_review(&catalog, section.state().clone(), None, &votes, &resolver)
         .expect("the votes are charged");
-    let digest = prepared.register().digest();
+    let digest = prepared.sealed(&catalog, &resolver).digest();
     let CircuitAccounting::Monetary(economy) = &prepared.register().state().accounting else {
         panic!("the paid world is monetary");
     };
@@ -558,7 +561,7 @@ fn the_votes_are_charged_to_the_groups_time_as_a_session_hour_is() {
         .set_county_review(&catalog, section.state().clone(), None, &votes, &resolver)
         .expect("the same votes are charged again");
     assert_eq!(
-        prepared.register().digest(),
+        prepared.sealed(&catalog, &resolver).digest(),
         digest,
         "charging twice is one use"
     );
@@ -763,12 +766,51 @@ fn government_at(held: &[(u64, HeldGovernment)], at: u64) -> CountyGovernment {
         .expect("a government is kept")
 }
 
+/// The general at 51 and the seating at 53, for a nominee who stands alone on seat 1's ballot.
+fn the_nominee_alone_is_elected_and_seated(held: &[(u64, HeldGovernment)]) {
+    let at_51 = government_at(held, 51);
+    let waiting = at_51
+        .waiting
+        .clone()
+        .expect("the general waits for its seating");
+    assert_eq!(
+        waiting.count.seats,
+        vec![],
+        "no seat's general has two slates"
+    );
+    assert_eq!(
+        waiting.unopposed,
+        vec![Elected {
+            seat: 1,
+            organization: CHALLENGER,
+            line: Some(PartyLine::LargerParty),
+        }],
+        "the nominee alone takes seat 1; the incumbents keep the others uncounted"
+    );
+    assert_eq!((at_51.candidacies.len(), at_51.nominees.len()), (0, 0));
+
+    let at_53 = government_at(held, 53);
+    assert_eq!(at_53.waiting, None);
+    let seat = at_53.body.seats[0];
+    assert_eq!(
+        (
+            seat.organization,
+            seat.line,
+            seat.seated_period,
+            seat.term_ends_period
+        ),
+        (CHALLENGER, Some(PartyLine::LargerParty), 53, 105)
+    );
+    assert_eq!(at_53.body.seats[8].line, Some(PartyLine::SmallerParty));
+    assert_eq!(at_53.body.held_by(), Ok(Some(INCUMBENTS)));
+}
+
 /// F.3 step 13, on the road through the larger party's primary (design B.9.6): the primary is
 /// counted at 47, its nominees are news at 48, the general at 51 has the nominee alone on seat 1's
 /// ballot, and the nominee is seated at 53 on the larger party's line.
 #[test]
 fn the_primary_at_47_names_its_nominees_at_48_and_the_general_at_51_seats_them_at_53() {
-    let held = cycle(LARGER, 40, &[44, 46, 47, 48, 51, 52, 53]);
+    let held = cycle(LARGER, 40, &[44, 46, 47, 48, 49, 51, 52, 53]);
     let at_44 = government_at(&held, 44);
     assert_eq!(
         at_44.candidacies,
@@ -822,7 +864,11 @@ fn the_primary_at_47_names_its_nominees_at_48_and_the_general_at_51_seats_them_a
     );
 
     let at_48 = government_at(&held, 48);
-    assert_eq!(at_48.primary, None, "the primary is news");
+    assert_eq!(
+        at_48.primary,
+        Some(primary),
+        "the primary is news, so its count can be read in its news period"
+    );
     assert_eq!(at_48.nominees.len(), 15, "a nominee on each seat's line");
     assert_eq!(
         at_48.nominees[0],
@@ -836,41 +882,11 @@ fn the_primary_at_47_names_its_nominees_at_48_and_the_general_at_51_seats_them_a
         .iter()
         .all(|nominee| nominee.organization == INCUMBENTS));
 
-    let at_51 = government_at(&held, 51);
-    let waiting = at_51
-        .waiting
-        .clone()
-        .expect("the general waits for its seating");
-    assert_eq!(
-        waiting.count.seats,
-        vec![],
-        "no seat's general has two slates"
-    );
-    assert_eq!(
-        waiting.unopposed,
-        vec![Elected {
-            seat: 1,
-            organization: CHALLENGER,
-            line: Some(PartyLine::LargerParty),
-        }],
-        "the nominee alone takes seat 1; the incumbents keep the others uncounted"
-    );
-    assert_eq!((at_51.candidacies.len(), at_51.nominees.len()), (0, 0));
+    let at_49 = government_at(&held, 49);
+    assert_eq!(at_49.primary, None, "the news is over");
+    assert_eq!(at_49.nominees, at_48.nominees, "the nominees still stand");
 
-    let at_53 = government_at(&held, 53);
-    assert_eq!(at_53.waiting, None);
-    let seat = at_53.body.seats[0];
-    assert_eq!(
-        (
-            seat.organization,
-            seat.line,
-            seat.seated_period,
-            seat.term_ends_period
-        ),
-        (CHALLENGER, Some(PartyLine::LargerParty), 53, 105)
-    );
-    assert_eq!(at_53.body.seats[8].line, Some(PartyLine::SmallerParty));
-    assert_eq!(at_53.body.held_by(), Ok(Some(INCUMBENTS)));
+    the_nominee_alone_is_elected_and_seated(&held);
 }
 
 /// The roads decided in November (design B.9.6): in the smaller party's primary the challenger is
@@ -1313,6 +1329,7 @@ fn a_campaign_ends_at_the_general_count_and_the_next_cycles_reach_starts_from_me
             }),
             order_when_short: None,
             private_pay_floor: None,
+            street_policing: None,
             county_relief: None,
         },
         candidacies: vec![OrganizerCandidacy {

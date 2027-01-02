@@ -198,3 +198,50 @@ def test_the_settled_melt_comes_back_in_her_words() -> None:
 def test_every_topic_a_record_uses_is_listed() -> None:
     topics = tomllib.loads((ROOT / "ai/decisions/topics.toml").read_text(encoding="utf-8"))
     assert all(isinstance(words, list) for words in topics.values())
+
+
+def tuned(repo: Path, value: int, names: str) -> None:
+    path = repo / "content/scenarios/country/game.toml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f'[pace.police]\nvalue = {value}\nrecord = "{names}"\n', encoding="utf-8")
+
+
+def test_a_tuned_number_changes_only_with_a_record_that_sets_it(repo: Path) -> None:
+    first, second = "R261202-police-stand-at-four", "R261203-police-stand-at-two"
+    ruling(
+        repo,
+        first,
+        "Police stand at four",
+        'said = ["Four, so that the first region leaves later"]',
+        'sets = ["country pace.police = 400"]',
+    )
+    tuned(repo, 400, first)
+    assert ask(repo, "check").returncode == 0
+
+    # The number moves alone.
+    tuned(repo, 200, first)
+    moved = ask(repo, "check")
+    assert moved.returncode == 1
+    assert "pace.police is 200" in moved.stdout and first in moved.stdout
+
+    # It moves with its record.
+    ruling(
+        repo,
+        second,
+        "Police stand at two",
+        'said = ["Two, and let the first region leave sooner"]',
+        'sets = ["country pace.police = 200"]',
+    )
+    tuned(repo, 200, second)
+    assert ask(repo, "check").returncode == 0
+
+    # A join brings the old file back whole, its old record's name included.
+    tuned(repo, 400, first)
+    joined = ask(repo, "check")
+    assert joined.returncode == 1
+    assert "pace.police is 400" in joined.stdout and second in joined.stdout
+
+
+def test_a_tuned_number_that_no_record_sets_is_refused(repo: Path) -> None:
+    tuned(repo, 400, "R261201-tenants-may-strike")
+    assert "no record sets it" in ask(repo, "check").stdout

@@ -30,7 +30,7 @@ pub(crate) const ARTIFACT_V2: &[u8] = include_bytes!(concat!(
 ));
 
 /// The twelve-trade mapping of stage 1, embedded.
-pub(crate) const MAPPING_V2: &[u8] = mapping::DOCUMENT_V2;
+pub(crate) const MAPPING_V3: &[u8] = mapping::DOCUMENT_V3;
 
 pub(crate) const MAX_COMPRESSED_BYTES: usize = 2_097_152;
 
@@ -49,8 +49,8 @@ pub(crate) const ARTIFACT_SHA256: [u8; 32] = [
 ];
 
 const ARTIFACT_V2_SHA256: [u8; 32] = [
-    9, 255, 137, 9, 116, 52, 40, 120, 169, 137, 41, 173, 204, 165, 222, 118, 111, 204, 122, 165,
-    74, 174, 134, 157, 153, 152, 39, 148, 14, 179, 77, 18,
+    25, 206, 120, 206, 48, 132, 53, 184, 227, 5, 248, 47, 227, 12, 232, 78, 6, 65, 21, 78, 117,
+    169, 18, 75, 203, 106, 15, 222, 26, 28, 250, 76,
 ];
 
 /// Version 2's source Parquet basis digest: leaves, parents, states and nation, before grouping.
@@ -80,9 +80,9 @@ pub(super) const fn table_pins(set: TradeSet) -> TablePins {
         TradeSet::Twelve => TablePins {
             trades: TradeSet::Twelve,
             sha256: ARTIFACT_V2_SHA256,
-            groups: 66_920,
-            members: 151_199,
-            admitted: 65_065,
+            groups: 69_981,
+            members: 152_712,
+            admitted: 68_101,
         },
     }
 }
@@ -199,7 +199,7 @@ impl NationalCohortReference {
     pub const fn function_mapping_sha256(&self) -> [u8; 32] {
         match self.set {
             TradeSet::Ten => mapping::MAPPING_SHA256,
-            TradeSet::Twelve => mapping::MAPPING_V2_SHA256,
+            TradeSet::Twelve => mapping::MAPPING_V3_SHA256,
         }
     }
     /// The trade list this table and its mapping were decoded for.
@@ -286,7 +286,7 @@ pub fn national_cohort_reference_v2(
                 .map_err(NationalCohortReferenceError::CountyReference)?;
             NationalCohortReference::decode_captured_for(
                 ARTIFACT_V2,
-                MAPPING_V2,
+                MAPPING_V3,
                 counties,
                 TradeSet::Twelve,
             )

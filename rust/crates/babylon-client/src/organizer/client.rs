@@ -13,18 +13,20 @@ use babylon_persistence::runtime_session::OrganizerAllocation;
 use babylon_persistence::ArchiveEvidenceClass;
 
 use babylon_persistence::runtime_session::{
-    AbroadPage, CityPdEncounter, CountyReviewProjection, HoldingPage, LandPage,
-    OrganizerAidPending, OrganizerAidResolution, OrganizerBodyDisclosure, OrganizerBodyScope,
-    OrganizerBodySource, OrganizerChoice, OrganizerCollectionPreview,
-    OrganizerCollectionResolution, OrganizerCommand, OrganizerCommitment, OrganizerEngagementOffer,
-    OrganizerFight, OrganizerKnownAidPartner, OrganizerMaterialAidPreview, OrganizerPreview,
-    OrganizerRefusal, OrganizerSnapshot, OrganizerView, PrisonsPage, RuntimeSessionRequest,
-    RuntimeSessionScope, CITY_PD_ENCOUNTER_SCHEMA_VERSION, RUNTIME_SESSION_PROTOCOL_VERSION,
+    AbroadPage, CityPdEncounter, CompanyThere, ContradictionsPage, CountyReviewProjection,
+    HoldingPage, LandPage, MeetingDone, NationsPage, OrganizationLocal, OrganizerAidPending,
+    OrganizerAidResolution, OrganizerBodyDisclosure, OrganizerBodyScope, OrganizerBodySource,
+    OrganizerChoice, OrganizerCollectionPreview, OrganizerCollectionResolution, OrganizerCommand,
+    OrganizerCommitment, OrganizerEngagementOffer, OrganizerFight, OrganizerKnownAidPartner,
+    OrganizerMaterialAidPreview, OrganizerPreview, OrganizerRefusal, OrganizerSnapshot,
+    OrganizerView, PaidStriker, PeopleThere, PrisonsPage, RuntimeSessionRequest,
+    RuntimeSessionScope, StruckWorkplace, WorkplaceWalkout, CITY_PD_ENCOUNTER_SCHEMA_VERSION,
+    RUNTIME_SESSION_PROTOCOL_VERSION,
 };
 
 use bevy::prelude::*;
 
-use crate::observer::{ObservationContext, ObserverSession, SessionPhase};
+use crate::observer::{ObservationContext, ObserverSession, Perspective, SessionPhase};
 
 use crate::observer_io::{ObserverSet, RuntimePipe, RuntimeSendError};
 
@@ -317,6 +319,28 @@ pub(crate) struct OrganizerClient {
     pub(super) land: Option<LandPage>,
     /// Who holds the organization's county at the viewed period, by three counts (ADR521).
     pub(super) holding: Option<HoldingPage>,
+    /// The organization's own contradictions as the game measured them at the viewed period (ADR422).
+    pub(super) contradictions: Option<ContradictionsPage>,
+    /// The locals the organization held as the viewed period closed (ADR423).
+    pub(super) locals: Vec<OrganizationLocal>,
+    /// The partners in one coalition with the organization, as the viewed period closed (ADR423).
+    pub(super) allies: Vec<u64>,
+    /// The people at each workplace of the county at the viewed period, and whom the transfer misses there (ADR425).
+    pub(super) people_there: Vec<PeopleThere>,
+    /// Whose the workplaces are that we know from the inside (ADR570 S8).
+    pub(super) companies_there: Vec<CompanyThere>,
+    /// The last walkout at each workplace where we can call a stoppage.
+    pub(super) walkouts: Vec<WorkplaceWalkout>,
+    /// What our standing strike asks for in a year against what stoppages have cost, at each workplace it stands at, as the
+    /// rule weighs them.
+    pub(super) standing_asks: Vec<StruckWorkplace>,
+    /// What our meeting of the viewed period did: whom it invited, and what became of the support we ordered.
+    pub(super) meeting_done: Option<MeetingDone>,
+    /// The members our strike fund paid within the year.
+    pub(super) paid_strikers: Vec<PaidStriker>,
+    /// The county's nations and the settler program at the viewed period (ADR480), absent for a world that counts
+    /// none.
+    pub(super) nations: Option<NationsPage>,
     /// God mode's full read of the county's government, for the readings of the government.
     pub(super) government_read: GovernmentRead,
 }
@@ -353,6 +377,27 @@ impl OrganizerClient {
         self.view
             .as_ref()
             .filter(|_| self.campaign == Some(*session.campaign.as_uuid()))
+    }
+
+    /// A story needs this exact view, even while the board may retain the previous one.
+    /// On a historical page only the actor identifies the reader. The Archive supplies the acts.
+    pub(crate) fn story_view(&self, session: &ObserverSession) -> Option<&OrganizerView> {
+        let read = self.body_context.as_ref()?;
+        if !session.organizer_enabled
+            || !matches!(session.phase, SessionPhase::Ready | SessionPhase::Complete)
+            || read.perspective != Perspective::PlayerKnowledge
+            || !session.accepts(read)
+        {
+            return None;
+        }
+        let view = self.view_in(session)?;
+        let (_, scope) = self.body_for(session)?;
+        (scope.actor_id == view.actor_id
+            && scope.campaign_id == *session.campaign.canonical_bytes()
+            && scope.period == session.viewed_tick
+            && view.period == session.durable_tick
+            && scope.content_digest == view.content_digest)
+            .then_some(view)
     }
 
     /// Derive a scene only from the authenticated view for this period.
@@ -456,14 +501,14 @@ impl OrganizerClient {
         }
     }
 
-    /// A plan to take up a line that we hold by now is over, and so are a plan to call while a call stands and
+    /// A plan to take up a line that we hold by now is over, and so are a plan to call where our strike stands and
     /// an investigation that the period since `last` carried out, so the routine is the plan again.
     fn drop_a_plan_that_is_over(&mut self, last: Option<u64>) {
         let choice = self.choice();
         let over = self.view.as_ref().is_some_and(|view| {
             super::doctrine::refusal(view, choice) == Some(OrganizerRefusal::DoctrineAlreadyHeld)
-                || super::strike_sites::call_stands(view)
-                    && matches!(choice, OrganizerChoice::CallStrike { .. })
+                || matches!(choice, OrganizerChoice::CallStrike { workplace, .. }
+                    if super::strike_sites::call_stands_at(view, workplace))
                 || last.is_some_and(|last| last < view.period)
                     && (super::organize_sites::just_investigated(view, choice)
                         || super::tenants::just_ordered(view, choice))
@@ -509,6 +554,14 @@ impl OrganizerClient {
         self.draft
             .as_ref()
             .map_or(OrganizerChoice::Hold, |draft| draft.choice)
+    }
+
+    /// Our plan for the next period: the order that is set, or the draft where none is. A reopened game holds a set
+    /// order and no draft of it.
+    pub(super) fn plan(&self) -> OrganizerChoice {
+        self.commitment
+            .as_ref()
+            .map_or_else(|| self.choice(), |order| order.command.choice)
     }
 
     pub(super) fn available(&self, session: &ObserverSession) -> bool {
@@ -829,6 +882,18 @@ impl OrganizerClient {
         Ok(())
     }
 
+    fn apply_campaign_duration(session: &mut ObserverSession, snapshot: &OrganizerSnapshot) {
+        session.duration = Some(snapshot.duration);
+        if session.phase == SessionPhase::Ready
+            && snapshot
+                .duration
+                .horizon(snapshot.continued)
+                .complete(session.viewed_tick)
+        {
+            session.complete();
+        }
+    }
+
     pub(crate) fn status(
         &mut self,
         request_id: u64,
@@ -856,15 +921,7 @@ impl OrganizerClient {
             self.initialize_draft(*session.campaign.as_uuid(), &snapshot);
         }
         self.clear_review();
-        session.duration = Some(snapshot.duration);
-        if session.phase == SessionPhase::Ready
-            && snapshot
-                .duration
-                .horizon(snapshot.continued)
-                .complete(session.viewed_tick)
-        {
-            session.complete();
-        }
+        Self::apply_campaign_duration(session, &snapshot);
         let new_city_pd_notice = self.new_city_pd_notice(&snapshot, &context);
         let new_detention = context.observation.tick == context.durable_tick
             && super::detention::is_new(self.view.as_ref(), &snapshot.view, context.durable_tick);
@@ -874,27 +931,33 @@ impl OrganizerClient {
                 snapshot.government.as_ref(),
                 context.durable_tick,
             );
+        let strike_end = self.strike_end(&snapshot, &context);
         let hearing_notice = (context.observation.tick == context.durable_tick)
             .then(|| self.period_notice(&snapshot))
             .flatten();
-        let development = if context.observation.tick == context.durable_tick {
-            self.developments.install(
-                &snapshot.view,
-                &snapshot.collection_resolutions,
-                &snapshot.aid_resolutions,
-            )
-        } else {
-            None
-        };
+        let development = (context.observation.tick == context.durable_tick)
+            .then(|| self.install_developments(&snapshot))
+            .flatten();
         self.install_county(snapshot.county_review);
         self.government = snapshot.government;
         self.abroad = snapshot.abroad;
         self.prisons = snapshot.prisons;
         self.land = snapshot.land;
         self.holding = snapshot.holding;
+        self.contradictions =
+            super::contradictions::held(snapshot.contradictions, context.observation.perspective);
+        self.locals = snapshot.locals;
+        self.allies = snapshot.allies;
+        self.people_there = snapshot.people_there;
+        self.companies_there = snapshot.companies_there;
+        self.walkouts = snapshot.walkouts;
+        self.standing_asks = snapshot.standing_asks;
+        self.meeting_done = snapshot.meeting_done;
+        self.paid_strikers = snapshot.paid_strikers;
+        self.nations = snapshot.nations;
         if context.observation.tick == context.durable_tick {
-            self.contact.follow(snapshot.engagement.as_ref());
             self.engagement = snapshot.engagement;
+            self.contact.follow(self.engagement.as_mut());
         }
         self.collection = snapshot.collection;
         self.city_pd_encounters = snapshot.city_pd_encounters;
@@ -915,7 +978,7 @@ impl OrganizerClient {
             self.pause_for_city_pd_notice(session);
             if new_detention {
                 // A detention of a member is the notice the organizer must read first.
-                self.message = super::detention::pause_message(session.durable_tick);
+                self.message = self.detained(session.durable_tick);
             }
             if let Some(hearing_notice) = hearing_notice {
                 let _ = write!(self.message, " · {hearing_notice}");
@@ -929,7 +992,7 @@ impl OrganizerClient {
         } else if count_news {
             // A count that is news is the notice the organizer reads next (design G.3).
             session.pause_playback();
-            self.message = super::election_notice::pause_message(session.durable_tick);
+            self.message = super::election_notice::pause_message(self.government.as_ref());
         } else if let Some(hearing_notice) = hearing_notice {
             session.pause_playback();
             self.message = hearing_notice;
@@ -939,7 +1002,48 @@ impl OrganizerClient {
         } else if self.draft_writable {
             self.message.clear();
         }
+        self.lead_with_strike(strike_end, new_detention, session);
         Ok(StatusDisposition::Installed)
+    }
+
+    /// How a strike ended or the commission voted on our bill, where the snapshot is the first of the live period in which we learn it.
+    fn strike_end(&self, snapshot: &OrganizerSnapshot, context: &StatusContext) -> Option<String> {
+        let last = self.view.as_ref().map(|view| view.period);
+        (context.observation.tick == context.durable_tick && last != Some(snapshot.view.period))
+            .then(|| {
+                super::strike_over::pause_message(&snapshot.view, &snapshot.walkouts)
+                    .or_else(|| super::county_vote::pause_message(snapshot.government.as_ref()))
+                    .or_else(|| super::tenants::pause_message(&snapshot.view))
+            })
+            .flatten()
+    }
+
+    /// The message line of a new detention in `period`.
+    fn detained(&self, period: u64) -> String {
+        super::detention::pause_message(self.view.as_ref(), period)
+    }
+
+    /// The end of a strike pauses play and leads the message line, with a detention of the same turn after it.
+    fn lead_with_strike(
+        &mut self,
+        strike_end: Option<String>,
+        new_detention: bool,
+        session: &mut ObserverSession,
+    ) {
+        use std::fmt::Write as _;
+
+        let Some(words) = strike_end else {
+            return;
+        };
+        session.pause_playback();
+        self.message = words;
+        if new_detention {
+            let taken = super::detention::taken_in(self.view.as_ref(), session.durable_tick);
+            let _ = write!(
+                self.message,
+                " City PD detained {taken} in the same period."
+            );
+        }
     }
 
     /// What a new snapshot announces: the hearing's records first, then the county's session.
@@ -947,6 +1051,14 @@ impl OrganizerClient {
         hearing_update(self.view.as_ref(), &snapshot.view)
             .map(str::to_owned)
             .or_else(|| county_update(self.county_review.as_ref(), snapshot.county_review.as_ref()))
+    }
+
+    fn install_developments(&mut self, snapshot: &OrganizerSnapshot) -> Option<String> {
+        self.developments.install(
+            &snapshot.view,
+            &snapshot.collection_resolutions,
+            &snapshot.aid_resolutions,
+        )
     }
 
     fn install_county(&mut self, county: Option<CountyReviewProjection>) {
@@ -1207,12 +1319,15 @@ impl Plugin for OrganizerPlugin {
         super::meeting_cards::install_tips(app);
         super::campaign_cards::install_tips(app);
         super::fund_cards::install_tips(app);
+        super::ending::install_tips(app);
+        super::empire::install_tips(app);
         super::abroad_cards::install_tips(app);
         super::contact_tips::install(app);
         super::doctrine_tips::install(app);
         super::prisons::install_tips(app);
         super::tenant_cards::install_tips(app);
         super::land_cards::install_tips(app);
+        super::government_cards::install_tips(app);
     }
 }
 

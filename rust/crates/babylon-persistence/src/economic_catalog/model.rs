@@ -9,8 +9,11 @@ use crate::national_cohorts::CohortKey;
 use babylon_material_circuit::CompanyPayoutPolicy;
 use babylon_material_circuit::CompanyPortfolioPolicy;
 use babylon_material_circuit::HouseholdTimePolicy;
+use babylon_material_circuit::InputStop;
+use babylon_material_circuit::TradeTerms;
 use babylon_practice_contract::CityPdConfig;
 use babylon_practice_contract::CountyReviewConfig;
+use std::collections::BTreeMap;
 
 use babylon_graph::stable_element::StableElementKey;
 use babylon_kernel::currency::Currency;
@@ -76,6 +79,8 @@ pub struct RecipeTemplate {
     pub id: RecipeTemplateId,
     pub output: CommodityAmount,
     pub inputs: Vec<CommodityAmount>,
+    /// The inputs whose lack stops half or none of the work; an input with no row here stops all of it.
+    pub stops: BTreeMap<(GoodId, UnitId), InputStop>,
     pub labor: Option<LaborRequirement>,
 }
 
@@ -193,6 +198,8 @@ pub enum CatalogAccounting {
 pub struct CatalogPolicies {
     pub company_portfolios: Option<CompanyPortfolioPolicy>,
     pub company_payouts: Vec<CompanyPayoutPolicy>,
+    /// Each trade's terms and workplaces (ADR322 H2, ADR461, ADR425).
+    pub trades: Vec<TradeTerms>,
     pub aid_mandates: Vec<AidMandate>,
     pub household_time: HouseholdTimeAccounting,
     pub household_time_policy: Vec<HouseholdTimePolicy>,
@@ -289,6 +296,34 @@ pub struct EconomicOpening {
     pub maintenance: Option<CatalogMaintenance>,
     /// The products that clear by price. Never encoded: the national opening sets it from its policy.
     pub market_clearing: Option<MarketClearingPolicy>,
+}
+
+impl EconomicOpening {
+    /// Give back what only a new game is founded from: who was hired on what terms, what everybody opened with and the
+    /// rules they buy by. A reader of the periods that follow asks who is where, what they make and how goods reach
+    /// them, and those stay.
+    pub(super) fn keep_for_readers(&mut self) {
+        self.staffing = Vec::new();
+        self.employment = Vec::new();
+        self.institutional_cash = Vec::new();
+        self.equity = Vec::new();
+        self.equipment = Vec::new();
+        self.equipment_position = EquipmentPosition::default();
+        let policies = &mut self.policies;
+        policies.company_payouts = Vec::new();
+        policies.offers = Vec::new();
+        policies.replenishment = Vec::new();
+        policies.household_purchases = Vec::new();
+        policies.service_inputs = Vec::new();
+        policies.service_connections = Vec::new();
+        self.logistics.route_stages = Vec::new();
+        self.logistics.memberships = Vec::new();
+        // These lists grew as the opening was worked out, and hold room for more rows than they have.
+        self.logistics.supplier_routes.shrink_to_fit();
+        self.logistics.shared_capacity.shrink_to_fit();
+        self.sites.shrink_to_fit();
+        self.households.shrink_to_fit();
+    }
 }
 
 /// Fixed geographic coverage, separate from mutable economic stocks.

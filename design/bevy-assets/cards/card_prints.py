@@ -147,6 +147,37 @@ CARDS = {
     "informant": (N, (0.52, 0.38, 1.0, 0.98), "state", {"spot": "none"}),
 }
 
+# How a strike ended, across the top of its page: a crowd in the street under the red beam for a win, and people going
+# back through the gate, in the State's ink, for a loss.
+STRIKE = (1410, 300)
+STRIKES = {
+    "won": (R, (0.0, 0.615, 1.0, 0.993), "ours", {"pitch": 7.0, "seed": 3}),
+    "lost": (K, (0.0, 0.24, 1.0, 0.4528), "state", {"spot": "none", "seed": 4}),
+}
+
+# How the county voted, and how its commission did: the people round the county's map, and the courthouse, for a count;
+# a meeting under the window that looks out on the homes, and the chamber, for a bill. They are lower than a strike's,
+# because the seats of the commission stand under them.
+VOTE = (1410, 220)
+VOTES = {
+    "seats-won": (G, (0.0, 0.195, 1.0, 0.351), "ours", {"pitch": 7.0, "seed": 5}),
+    "seats-lost": (C, (0.02, 0.03, 0.60, 0.1205), "state", {"spot": "none", "seed": 10}),
+    "bill-won": (N, (0.0, 0.25, 1.0, 0.406), "ours", {"pitch": 7.0, "seed": 6}),
+    "bill-lost": (E, (0.27, 0.115, 0.55, 0.1927), "state", {"spot": "none", "seed": 9}),
+}
+
+
+def vote_print(name: str) -> Image.Image:
+    """The picture of a vote that ended so, 1410 by 220 pixels."""
+    source, box, inks, options = VOTES[name]
+    return cut(crop(source, box, VOTE), INKS[inks], **options)
+
+
+def strike_print(name: str) -> Image.Image:
+    """The picture of a strike that ended so, 1410 by 300 pixels."""
+    source, box, inks, options = STRIKES[name]
+    return cut(crop(source, box, STRIKE), INKS[inks], **options)
+
 
 def print_card(name: str) -> Image.Image:
     """The picture of the card `name`, 440 by 300 pixels."""

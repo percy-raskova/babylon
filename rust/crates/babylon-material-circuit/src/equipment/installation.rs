@@ -64,9 +64,12 @@ fn start_projects(
         .iter()
         .map(|p| super::choice::decision(catalog, state, content, position, p))
         .collect::<Result<Vec<_>>>()?;
+    super::growth::install_to_size(content, position, &mut decisions)?;
     if super::surplus::asked_for(catalog) {
         super::surplus::install_held(catalog, state, content, position, eligible, &mut decisions)?;
     }
+    // Kept apart until every process has chosen: the pending rows are searched by process, so they stay in order.
+    let mut begun = Vec::new();
     for (policy, decision) in content.installation_policies.iter().zip(&mut decisions) {
         let (binding, d) = content.definition(policy.process_id)?;
         let materials = material_requirements(content, d);
@@ -89,56 +92,97 @@ fn start_projects(
         if units == 0 {
             continue;
         }
-        if position.pending.len() >= crate::MAX_MATERIAL_CIRCUIT_ROWS {
-            return Err(MaterialCircuitError::RowLimit);
-        }
-        let hours = units
-            .checked_mul(d.installation_hours_per_unit)
-            .ok_or(MaterialCircuitError::Arithmetic)?;
-        let id = equipment_installation_id(period, policy.process_id);
-        let mut value = Currency::from_micro_units(0);
-        for (good, unit, coefficient) in materials {
-            let quantity = units
-                .checked_mul(coefficient)
+        // What the room of today does not hold needs a site first (D261230-a-new-site-takes-time).
+        let past = match super::choice::room(content, position, policy)? {
+            Some(room) => {
+                let standing = decision
+                    .installed_units
+                    .checked_add(decision.pending_units)
+                    .and_then(|held| held.checked_sub(room.building))
+                    .ok_or(MaterialCircuitError::EquipmentInvariant)?;
+                let past = room.past(standing, units);
+                if past > 0 {
+                    super::site::begin(position, policy.process_id, room, past)?;
+                }
+                past
+            }
+            None => 0,
+        };
+        for (id, units) in [
+            (
+                equipment_installation_id(period, policy.process_id),
+                units - past,
+            ),
+            (
+                super::equipment_site_installation_id(period, policy.process_id),
+                past,
+            ),
+        ] {
+            if units == 0 {
+                continue;
+            }
+            let hours = units
+                .checked_mul(d.installation_hours_per_unit)
                 .ok_or(MaterialCircuitError::Arithmetic)?;
-            let key = (binding.site_id, good, unit);
-            let available = inventory.get(&key).copied().unwrap_or(0);
-            let cost = costs.input(
-                (AccountId::Site(binding.site_id), good, unit),
-                available,
-                quantity,
-                CompanyBasisAsset::Installation(binding.site_id, id),
+            let value = bring_in(
+                (id, binding.site_id, units),
+                &materials,
+                (&mut *inventory, &mut *eligible),
+                costs,
             )?;
-            inventory::debit_inventory(
-                eligible,
-                key,
-                quantity,
-                MaterialCircuitError::EquipmentInvariant,
-            )?;
-            inventory::debit_inventory(
-                inventory,
-                key,
-                quantity,
-                MaterialCircuitError::EquipmentInvariant,
-            )?;
-            value = value
-                .checked_add(cost)
-                .map_err(|_| MaterialCircuitError::Arithmetic)?;
+            starts.insert(id, value);
+            if position.pending.len() + begun.len() >= crate::MAX_MATERIAL_CIRCUIT_ROWS {
+                return Err(MaterialCircuitError::RowLimit);
+            }
+            begun.push(PendingInstallation {
+                id,
+                process_id: policy.process_id,
+                units,
+                started_period: period,
+                remaining_hours: hours,
+            });
         }
-        costs.installation_start(id, binding.site_id, value)?;
-        starts.insert(id, value);
-        position.pending.push(PendingInstallation {
-            id,
-            process_id: policy.process_id,
-            units,
-            started_period: period,
-            remaining_hours: hours,
-        });
     }
+    position.pending.extend(begun);
     Ok(InstallationStarts {
         costs: starts,
         decisions,
     })
+}
+/// Takes an installation's machines and what is put in with them out of the site's stock, at their cost.
+fn bring_in(
+    (id, site, units): (InstallationId, SiteId, u64),
+    materials: &[(GoodId, UnitId, u64)],
+    (inventory, eligible): (&mut InventoryLedger, &mut InventoryLedger),
+    costs: &mut CostClose,
+) -> Result<Currency> {
+    let mut value = Currency::from_micro_units(0);
+    for &(good, unit, coefficient) in materials {
+        let quantity = units
+            .checked_mul(coefficient)
+            .ok_or(MaterialCircuitError::Arithmetic)?;
+        let key = (site, good, unit);
+        let available = inventory.get(&key).copied().unwrap_or(0);
+        let cost = costs.input(
+            (AccountId::Site(site), good, unit),
+            available,
+            quantity,
+            CompanyBasisAsset::Installation(site, id),
+        )?;
+        for stock in [&mut *eligible, &mut *inventory] {
+            inventory::debit_inventory(
+                stock,
+                key,
+                quantity,
+                MaterialCircuitError::EquipmentInvariant,
+            )?;
+        }
+        value = value
+            .checked_add(cost)
+            .map_err(|_| MaterialCircuitError::Arithmetic)?;
+    }
+    costs.installation_start(id, site, value)?;
+    Ok(value)
 }
 struct InstallationStarts {
     costs: BTreeMap<InstallationId, Currency>,
@@ -196,10 +240,14 @@ pub(crate) fn install(
         let budget = budgets
             .get_mut(&p.process_id)
             .ok_or(MaterialCircuitError::EquipmentInvariant)?;
-        let used = p
-            .remaining_hours
-            .min(*budget)
-            .min(state.labor[labor].available);
+        // Nobody works on machines whose site is not finished.
+        let used = if content.waits_for_its_site(&p, period) {
+            0
+        } else {
+            p.remaining_hours
+                .min(*budget)
+                .min(state.labor[labor].available)
+        };
         let opening = costs.installation_carrying(p.id)?;
         let opening_hours = p.remaining_hours;
         let (wages, closing) = costs.installation_work(p.id, site, unit, used)?;
@@ -295,10 +343,11 @@ pub(crate) fn work_requests(
         let hi = position
             .pending
             .partition_point(|r| r.process_id <= p.process_id);
-        let mut hours = position.pending[lo..hi].iter().try_fold(0_u64, |n, r| {
-            n.checked_add(r.remaining_hours)
-                .ok_or(MaterialCircuitError::Arithmetic)
-        })?;
+        let mut hours = position.pending[lo..hi]
+            .iter()
+            .filter(|r| !content.waits_for_its_site(r, state.period))
+            .try_fold(0_u64, |n, r| n.checked_add(r.remaining_hours))
+            .ok_or(MaterialCircuitError::Arithmetic)?;
         let materials = material_requirements(content, d);
         let decision = super::choice::decision(catalog, state, content, position, p)?;
         let possible = materials.iter().fold(

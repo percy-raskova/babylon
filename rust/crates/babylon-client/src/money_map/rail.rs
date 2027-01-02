@@ -14,10 +14,12 @@ use crate::observer_focus::ObserverFocusTarget;
 use crate::observer_performance::RenderMode;
 use crate::observer_theme as theme;
 use crate::observer_ui::ObserverFontRole;
+use crate::selection;
 use crate::ui::{self, Block, Stand};
 use crate::wiki::background;
 use babylon_interface::theme::ColorToken;
 use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart, UsDependency};
+use babylon_kernel::geography::CountyGeoid;
 use babylon_material_circuit::CompanyId;
 use babylon_persistence::money_journal::{
     FlowAmounts, FlowGroup, FlowRow, LaborAmount, LaborDirections, LaborFlowRow,
@@ -34,7 +36,7 @@ pub(super) fn amount(micros: &str) -> String {
         .map_or_else(|_| format!("{micros} micros"), crate::human_numbers::money)
 }
 
-/// A region abroad in words.
+/// A region abroad by the one name it has on every screen.
 pub(crate) const fn region_name(region: ForeignCounterpart) -> &'static str {
     match region {
         ForeignCounterpart::Canada => "Canada",
@@ -43,24 +45,31 @@ pub(crate) const fn region_name(region: ForeignCounterpart) -> &'static str {
         ForeignCounterpart::Russia => "Russia",
         ForeignCounterpart::India => "India",
         ForeignCounterpart::Japan => "Japan",
-        ForeignCounterpart::EuropeanUnion => "European Union",
-        ForeignCounterpart::RemainingEurope => "Remaining Europe",
+        ForeignCounterpart::EuropeanUnion => "The European Union",
+        ForeignCounterpart::RemainingEurope => "The rest of Europe",
         ForeignCounterpart::LatinAmericaCaribbean => "Latin America and the Caribbean",
         ForeignCounterpart::WestAsiaNorthAfrica => "West Asia and North Africa",
         ForeignCounterpart::SubSaharanAfrica => "Sub-Saharan Africa",
-        ForeignCounterpart::RemainingAsiaPacific => "Remaining Asia-Pacific",
+        ForeignCounterpart::RemainingAsiaPacific => "The rest of Asia and the Pacific",
     }
+}
+
+/// That name inside a sentence.
+pub(crate) fn region_in_words(region: ForeignCounterpart) -> String {
+    let name = region_name(region);
+    name.strip_prefix("The ")
+        .map_or_else(|| name.to_owned(), |rest| format!("the {rest}"))
 }
 
 /// A county by name and state, since thirty states have a Washington County. The background
 /// set holds every county of the map; one it lacked would go by the map's own name.
-fn county_name(geoid: &str, atlas: &CountyAtlas) -> String {
+fn county_name(geoid: &str, atlas: Option<&CountyAtlas>) -> String {
     background::county(geoid).map_or_else(
         || {
-            atlas
-                .index_of_fips(geoid)
-                .and_then(|index| atlas.county(index))
-                .map_or_else(|| format!("County {geoid}"), |row| row.name.to_owned())
+            CountyGeoid::try_from(geoid).map_or_else(
+                |_| format!("County {geoid}"),
+                |county| selection::name(atlas, county),
+            )
         },
         |article| article.title.clone(),
     )
@@ -70,6 +79,11 @@ pub(crate) fn location(key: Option<&str>, atlas: &CountyAtlas) -> String {
     let Some(key) = key else {
         return "Location unreported".into();
     };
+    place_name(key, Some(atlas))
+}
+
+/// The workplace cards share the map's names but have no atlas resource.
+pub(super) fn place_name(key: &str, atlas: Option<&CountyAtlas>) -> String {
     match key.parse::<EconomicLocation>() {
         Ok(EconomicLocation::County(_)) => {
             let geoid = &key["county:".len()..];
@@ -173,7 +187,7 @@ pub(super) fn control(
     action: Action,
     text: String,
 ) {
-    let mut focus = ObserverFocusTarget::action(Some(scope.context.clone()));
+    let mut focus = ObserverFocusTarget::action(Some(scope.turn.context.clone()));
     focus.available = true;
     let paired_control = matches!(
         action,
@@ -247,11 +261,13 @@ pub(super) fn paint(
         || obs.ui.is_changed()
         || obs.primary.is_changed()
         || obs.session.is_changed()
+        || obs.selected.is_changed()
         || node.is_added())
     {
         return;
     }
-    let active = obs.active();
+    // These are the payments of one county, and a region abroad is in none. Money shows what it paid and was paid.
+    let active = obs.active() && obs.selected.region().is_none();
     let key = RailKey {
         scope: view.scope.clone(),
         offset: view.offset,
@@ -353,7 +369,7 @@ fn populate(rail: &mut ChildSpawnerCommands, view: &MoneyView, obs: &Observation
             .to_owned(),
         ),
         Status::Waiting | Status::Loading => {
-            Some(format!("Reading period {}…", scope.context.tick))
+            Some(format!("Reading period {}…", scope.turn.context.tick))
         }
         Status::Publishing(written) => Some(being_written(scope, written)),
         Status::Failed(error) => Some(format!("The flow report could not be read ({error}).")),
@@ -379,7 +395,7 @@ pub(super) fn being_written(scope: &Scope, written: Option<u64>) -> String {
     };
     let missing = format!(
         "Period {} has closed, and its {records} are being written.",
-        scope.context.tick
+        scope.turn.context.tick
     );
     match written {
         Some(period) => format!("{missing} They are written up to period {period}."),
@@ -388,7 +404,7 @@ pub(super) fn being_written(scope: &Scope, written: Option<u64>) -> String {
 }
 
 fn comparison_control(rail: &mut ChildSpawnerCommands, view: &MoneyView, scope: &Scope) {
-    let tick = scope.context.tick;
+    let tick = scope.turn.context.tick;
     if tick == 1 {
         rail.spawn(label(
             "Period 1 is the first completed period.",
@@ -440,7 +456,7 @@ fn ranked_page(
                 } else {
                     "settled payments"
                 },
-                scope.context.tick
+                scope.turn.context.tick
             ),
             15.0,
             theme::PAPER,
@@ -451,19 +467,19 @@ fn ranked_page(
     let (visible, total, remaining_groups, remainder) = match page {
         Page::Money(p) => (
             p.groups.len(),
-            money_figures(&p.total, scope.context.tick),
+            money_figures(&p.total, scope.turn.context.tick),
             p.remainder.groups,
-            money_figures(&p.remainder, scope.context.tick),
+            money_figures(&p.remainder, scope.turn.context.tick),
         ),
         Page::Labor(p) => (
             p.groups.len(),
-            recorded_figures(&p.total, scope.context.tick),
+            recorded_figures(&p.total, scope.turn.context.tick),
             p.remainder.groups,
-            recorded_figures(&p.remainder, scope.context.tick),
+            recorded_figures(&p.remainder, scope.turn.context.tick),
         ),
     };
     rail.spawn(label(
-        format!("Period {}\n{total}", scope.context.tick),
+        format!("Period {}\n{total}", scope.turn.context.tick),
         17.0,
         theme::PAPER,
         ObserverFontRole::Exact,
@@ -707,7 +723,7 @@ fn selection_label(view: &MoneyView, atlas: &CountyAtlas) -> String {
                 write!(text, "\n{code_label} {key}").expect("String write");
             }
             if let Some(page) = &view.page {
-                if let Some(net) = compare::group_net(page, &row.key, scope.context.tick) {
+                if let Some(net) = compare::group_net(page, &row.key, scope.turn.context.tick) {
                     let (singular, _) = grouping::group_names(group);
                     write!(text, "\nCounty net with this {singular}\n{net}").expect("String write");
                 }

@@ -43,6 +43,7 @@ use history::OrderHistory;
 
 fn delivery_receipts(order_id: OrderId) -> MaterialTickReceipts {
     MaterialTickReceipts {
+        off_the_job: vec![],
         agency_paid: vec![],
         collections: vec![],
         aid: vec![],
@@ -166,17 +167,18 @@ fn typed_delivery_preserves_original_rows_identifiers_sequence_and_descriptions(
         assert_eq!(
             event.delivery_evidence,
             Some(ProductionDeliveryEvidence {
-                supplier_relation_id: routes::relation_id((
+                supplier_relation_id: michigan_economy::digest_hex(&routes::relation_digest((
                     buyer.id(),
                     supplier.id(),
                     good.id(),
                     good.unit_id()
-                )),
+                )))
+                .into(),
                 stage,
-                order_id: michigan_economy::digest_hex(&route.order_id().as_bytes()),
-                route_id: michigan_economy::digest_hex(&route.id().as_bytes()),
-                good_id: michigan_economy::digest_hex(&good.id().as_bytes()),
-                unit_id: michigan_economy::digest_hex(&good.unit_id().as_bytes()),
+                order_id: michigan_economy::digest_hex(&route.order_id().as_bytes()).into(),
+                route_id: michigan_economy::digest_hex(&route.id().as_bytes()).into(),
+                good_id: michigan_economy::digest_hex(&good.id().as_bytes()).into(),
+                unit_id: michigan_economy::digest_hex(&good.unit_id().as_bytes()).into(),
                 quantity,
             })
         );

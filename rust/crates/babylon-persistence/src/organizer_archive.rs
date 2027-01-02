@@ -1,14 +1,15 @@
 //! Period-specific organizer knowledge, inserted before the material tick marker.
 
+use crate::archive_revision::{ArchiveDossierRead, ArchiveDossierState, ArchiveReadScope};
 use crate::economic_content::{EconomicAdmissionOwner, EconomicContentHandle};
 use crate::identity::CampaignId;
 use crate::material_runtime::MaterialRuntimeError;
 use crate::organizer_runtime::CityPdEncounter;
 use crate::organizer_runtime::OrganizerFoodDelivery;
 use crate::{
-    ArchiveCitation, ArchiveDirtyBatch, ArchiveDossierProducer, ArchiveKnowledge, ArchivePageInput,
-    ArchiveProducerOutcome, ArchiveSignal, ArchiveSubject, ArchiveSubjectKind,
-    PendingArchiveReceipt, SemanticArchiveError,
+    ArchiveCitation, ArchiveDirtyBatch, ArchiveDossierProducer, ArchiveKnowledge, ArchiveLink,
+    ArchivePageInput, ArchivePageRef, ArchiveProducerOutcome, ArchiveSignal, ArchiveSubject,
+    ArchiveSubjectKind, PendingArchiveReceipt, SemanticArchiveError,
 };
 use babylon_practice_contract::OrganizerPeriodJournalEntries;
 use babylon_practice_contract::{CountyReviewConfig, SessionRecord};
@@ -32,7 +33,7 @@ use postgres::Config;
 use postgres::IsolationLevel;
 use postgres::Row;
 use postgres::{GenericClient, NoTls};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::sync::{Mutex, PoisonError};
 use uuid::Uuid;
@@ -46,11 +47,19 @@ fn citation(
     acquired: u64,
     id: &[u8; 32],
 ) -> Result<ArchiveCitation, SemanticArchiveError> {
+    receipt_citation(actor, observed, acquired, &hex(id))
+}
+
+fn receipt_citation(
+    actor: u64,
+    observed: u64,
+    acquired: u64,
+    id: &str,
+) -> Result<ArchiveCitation, SemanticArchiveError> {
     ArchiveCitation::try_new(
         "committed-organizer-report-v1".into(),
         format!(
-            "source-actor/{actor}/observed-period/{observed}/acquired-period/{acquired}/receipt/{}",
-            hex(id)
+            "source-actor/{actor}/observed-period/{observed}/acquired-period/{acquired}/receipt/{id}"
         ),
     )
 }
@@ -516,6 +525,16 @@ fn report_text(observation: &OrganizerObservation) -> String {
         observation.observed_period, observation.acquired_period
     )
 }
+
+const CALL_STRIKE: &str = "Called a strike";
+const WITHDRAW_STRIKE: &str = "Took back the strike call";
+const STRIKE_CALLED: &str = "The call was put to everyone who works there";
+const STRIKE_WITHDRAWN: &str = "The call was withdrawn";
+const CALL_RENT_STRIKE: &str = "Called a rent strike";
+const END_RENT_STRIKE: &str = "Ended the rent strike";
+const RENT_STRIKE_CALLED: &str = "The committee holds back its rent from the next rent day on";
+const RENT_STRIKE_ENDED: &str = "The rent put aside goes to the landlord";
+
 /// What the receipt's practice was, in words.
 const fn practice_text(choice: OrganizerChoice) -> &'static str {
     match choice {
@@ -536,11 +555,14 @@ const fn practice_text(choice: OrganizerChoice) -> &'static str {
         OrganizerChoice::Hold => "Kept our routine",
         OrganizerChoice::PauseStanding => "Paused our neighborhood visits",
         OrganizerChoice::ResumeStanding => "Took up our neighborhood visits again",
-        OrganizerChoice::CallStrike { .. } => "Called a strike",
-        OrganizerChoice::WithdrawStrike => "Took back the strike call",
+        OrganizerChoice::CallStrike { .. } => CALL_STRIKE,
+        OrganizerChoice::WithdrawStrike => WITHDRAW_STRIKE,
         OrganizerChoice::MeetTenants { .. } => "Met a landlord's tenants",
-        OrganizerChoice::CallRentStrike { .. } => "Called a rent strike",
-        OrganizerChoice::EndRentStrike { .. } => "Ended the rent strike",
+        OrganizerChoice::MeetOwners { .. } => "Met owners behind on their loans",
+        OrganizerChoice::StandAtDoors { .. } => "Stood at the doors",
+        OrganizerChoice::TakeIn => "Took in people without a home",
+        OrganizerChoice::CallRentStrike { .. } => CALL_RENT_STRIKE,
+        OrganizerChoice::EndRentStrike { .. } => END_RENT_STRIKE,
         OrganizerChoice::Agitate { .. } => "Agitated",
         OrganizerChoice::DeclareDoctrine { .. } => "Took up a line of doctrine",
         OrganizerChoice::DeclareCampaign { .. } => "Declared a campaign for the county's seats",
@@ -554,7 +576,7 @@ const fn practice_text(choice: OrganizerChoice) -> &'static str {
             "Brought our members' hours back from the prison"
         }
         OrganizerChoice::MoveBill { .. } => "Moved a bill from our seat",
-        OrganizerChoice::Engage(_) => "Met the State in the street",
+        OrganizerChoice::Engage(_) => "Met them in the street",
     }
 }
 
@@ -583,13 +605,16 @@ fn receipt_text(receipt: &OrganizerReceipt) -> String {
         OrganizerOutcome::InsufficientTime => "We had too few hours for it",
         OrganizerOutcome::StandingPaused => "Our visits are paused",
         OrganizerOutcome::StandingResumed => "Our visits go on again",
-        OrganizerOutcome::StrikeCalled => "The call was put to everyone who works there",
-        OrganizerOutcome::StrikeWithdrawn => "The call was withdrawn",
+        OrganizerOutcome::StrikeCalled => STRIKE_CALLED,
+        OrganizerOutcome::StrikeWithdrawn => STRIKE_WITHDRAWN,
         OrganizerOutcome::TenantsMet => "The tenants met; homes joined their committee",
-        OrganizerOutcome::RentStrikeCalled => {
-            "The committee holds back its rent from the next rent day on"
+        OrganizerOutcome::OwnersMet => {
+            "Owners behind on their loans met; homes joined their committee"
         }
-        OrganizerOutcome::RentStrikeEnded => "The rent put aside goes to the landlord",
+        OrganizerOutcome::DoorsHeld => "People gathered to stand at the doors",
+        OrganizerOutcome::TakenIn => "Members made room for people without a home",
+        OrganizerOutcome::RentStrikeCalled => RENT_STRIKE_CALLED,
+        OrganizerOutcome::RentStrikeEnded => RENT_STRIKE_ENDED,
         OrganizerOutcome::AgitationHeld => "People there and around it are readier to act",
         OrganizerOutcome::DoctrineDeclared => "We hold it now",
         OrganizerOutcome::DoctrineStudied => "We studied it, and don't hold it yet",
@@ -1076,11 +1101,9 @@ impl CapturedOrganizerPages {
                 }
             }
             let kind = crate::archive::decode_subject_kind(&kind)?;
-            pages.push(organizer_page(
-                ArchiveSubject::try_new(kind, id, title)?,
-                &receipt,
-                signals,
-            )?);
+            let subject = ArchiveSubject::try_new(kind, id, title)?;
+            let links = home_links(config, subject.page_ref())?;
+            pages.push(organizer_page(subject, &receipt, signals, links)?);
         }
         let remaining = total.saturating_sub(pages.len());
         Ok(ArchiveProducerOutcome::new(
@@ -1215,10 +1238,37 @@ impl PageEvidence<'_> {
     }
 }
 
+/// Link only the two founding subjects, independently of where any strike was called.
+fn home_links(
+    config: &OrganizerConfig,
+    subject: &ArchivePageRef,
+) -> Result<Vec<ArchiveLink>, SemanticArchiveError> {
+    let (kind, id, label) = match subject.kind() {
+        ArchiveSubjectKind::Organization
+            if subject.id() == config.controlled_actor_id.to_string() =>
+        {
+            (
+                ArchiveSubjectKind::Workplace,
+                config.workplace_id,
+                format!("Home workplace · {}", config.workplace_label),
+            )
+        }
+        ArchiveSubjectKind::Workplace if subject.id() == config.workplace_id.to_string() => (
+            ArchiveSubjectKind::Organization,
+            config.controlled_actor_id,
+            format!("Organizing group · {}", config.organization_label),
+        ),
+        _ => return Ok(Vec::new()),
+    };
+    let target = ArchivePageRef::try_new(kind, id.to_string())?;
+    Ok(vec![ArchiveLink::try_new(target, label)?])
+}
+
 fn organizer_page(
     subject: ArchiveSubject,
     receipt: &PendingArchiveReceipt,
     mut evidence: Vec<PageEvidence<'_>>,
+    links: Vec<ArchiveLink>,
 ) -> Result<ArchivePageInput, SemanticArchiveError> {
     evidence.retain(|e| e.period() <= receipt.resolve_tick());
     // Each earlier receipt keeps its own revision. Select this receipt's newest
@@ -1232,7 +1282,16 @@ fn organizer_page(
         .skip(skip)
         .map(PageEvidence::signal)
         .collect::<Result<Vec<_>, _>>()?;
-    ArchivePageInput::try_new(subject,receipt.resolve_tick(),*receipt.tick_content_hash(),"What have we learned and done here, and what do we look at next? The game made up these organizations and this workplace.".into(),signals,Vec::new())
+    ArchivePageInput::try_new(
+        subject,
+        receipt.resolve_tick(),
+        *receipt.tick_content_hash(),
+        "What have we learned and done here, and what do we look at next? The game made up these \
+         organizations and this workplace."
+            .into(),
+        signals,
+        links,
+    )
 }
 
 fn observation_signal(
@@ -1369,6 +1428,134 @@ fn practice_signal(receipt: &OrganizerReceipt) -> Result<ArchiveSignal, Semantic
             &receipt.receipt_id,
         )?,
     )
+}
+
+/// A resolved act on the organization's page. It establishes neither turnout nor a settlement.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OrganizerStoppage {
+    /// The organization put a call to the workplace.
+    Called,
+    /// The organization took a workplace call back.
+    Withdrawn,
+    /// The organization called a rent strike (ADR430 R6).
+    RentCalled,
+    /// The organization ended a rent strike. This does not identify a particular prior call.
+    RentEnded,
+}
+
+impl OrganizerStoppage {
+    /// Rent and workplace actions have separate histories, even in the same period.
+    #[must_use]
+    pub const fn is_rent(self) -> bool {
+        matches!(self, Self::RentCalled | Self::RentEnded)
+    }
+}
+
+/// One retained practice receipt, without the private ledger or the rest of the page.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OrganizerStoppageEvidence {
+    /// The recorded outcome, independent of any other receipt.
+    pub action: OrganizerStoppage,
+    /// When the actor performed the practice.
+    pub observed_period: u64,
+    /// When the actor learned of the outcome, the same period for its own actions.
+    pub acquired_period: u64,
+    /// When the retained page revision took effect.
+    pub published_period: u64,
+    /// The original practice grant, including its receipt identity.
+    pub grant_key: String,
+    /// The actor, observation, acquisition and receipt locator granted to the page.
+    pub citation: ArchiveCitation,
+}
+
+impl ArchiveDossierRead {
+    /// Read only the verified page already granted to this organization at the requested close.
+    ///
+    /// Return `None` on an absent or stale page, mismatched identity or invalid practice provenance.
+    /// The page is bounded. An empty list says nothing about older revisions. Separate calls and
+    /// withdrawals stay separate even when one follows the other.
+    #[must_use]
+    pub fn organizer_stoppages(
+        &self,
+        expected: &ArchiveReadScope,
+        actor: u64,
+    ) -> Option<Vec<OrganizerStoppageEvidence>> {
+        let ArchiveDossierState::Ready {
+            page,
+            verified_through_tick,
+        } = &self.state
+        else {
+            return None;
+        };
+        let source = &page.content_source;
+        if self.scope != *expected
+            || expected.tick_content_hash().is_none()
+            || self.subject.kind() != ArchiveSubjectKind::Organization
+            || self.subject.id() != actor.to_string()
+            || *verified_through_tick != expected.tick()
+            || self.processed_tick < expected.tick()
+            || self.processed_tick > self.durable_tick
+            || source.campaign_id() != expected.campaign_id()
+            || source.tick_content_hash().is_none()
+            || source.tick() > page.effective_tick
+            || page.effective_tick > expected.tick()
+            || (source.tick() == expected.tick() && source != expected)
+        {
+            return None;
+        }
+        let mut events = Vec::new();
+        let mut seen = BTreeSet::new();
+        for signal in &page.signals {
+            let Some((action, period)) = stoppage_outcome(signal) else {
+                continue;
+            };
+            let key = signal.grant_key();
+            let id = key.strip_prefix("practice-")?;
+            if period == 0
+                || period > source.tick()
+                || id.len() != 64
+                || !id
+                    .bytes()
+                    .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+                || !seen.insert(key)
+                || signal.label() != format!("What we did in period {period}")
+                || signal.citation() != &receipt_citation(actor, period, period, id).ok()?
+                || !page.citations.contains(signal.citation())
+            {
+                return None;
+            }
+            events.push(OrganizerStoppageEvidence {
+                action,
+                observed_period: period,
+                acquired_period: period,
+                published_period: page.effective_tick,
+                grant_key: key.to_owned(),
+                citation: signal.citation().clone(),
+            });
+        }
+        events.sort_by(|a, b| {
+            (a.observed_period, &a.grant_key).cmp(&(b.observed_period, &b.grant_key))
+        });
+        Some(events)
+    }
+}
+
+// Only a resolved action can qualify. A planned call with insufficient time has the same first line.
+fn stoppage_outcome(signal: &ArchiveSignal) -> Option<(OrganizerStoppage, u64)> {
+    let mut lines = signal.value().lines();
+    let (period, practice) = lines.next()?.strip_prefix("Period ")?.split_once(": ")?;
+    if lines.next()? != "Where it came from: a plan of ours" {
+        return None;
+    }
+    let outcome = lines.next()?.strip_prefix("What came of it: ")?;
+    let action = match (practice, outcome) {
+        (CALL_STRIKE, STRIKE_CALLED) => OrganizerStoppage::Called,
+        (WITHDRAW_STRIKE, STRIKE_WITHDRAWN) => OrganizerStoppage::Withdrawn,
+        (CALL_RENT_STRIKE, RENT_STRIKE_CALLED) => OrganizerStoppage::RentCalled,
+        (END_RENT_STRIKE, RENT_STRIKE_ENDED) => OrganizerStoppage::RentEnded,
+        _ => return None,
+    };
+    Some((action, period.parse().ok()?))
 }
 
 // Only public support facts are selected from the authenticated full row.
@@ -1690,6 +1877,10 @@ fn collection_signal(
 }
 
 #[cfg(test)]
+#[path = "organizer_stoppages_tests.rs"]
+mod stoppages_tests;
+
+#[cfg(test)]
 mod projection_tests {
     use super::*;
     use crate::{ArchiveKnowledgeGrant, FogSafeArchiveRenderer};
@@ -1766,6 +1957,7 @@ mod projection_tests {
                 hearing_evidence(&journal, period)
                     .map(|evidence| PageEvidence::Hearing(actor, evidence))
                     .collect(),
+                Vec::new(),
             )
             .expect("valid Archive page")
         };
@@ -1845,6 +2037,7 @@ mod projection_tests {
             .expect("known organization"),
             &PendingArchiveReceipt::try_new(4, [1; 32]).expect("committed period"),
             vec![PageEvidence::CountySession(actor, &config, &record)],
+            Vec::new(),
         )
         .expect("valid Archive page");
         let [signal] = page.signals() else {
@@ -1934,6 +2127,7 @@ mod projection_tests {
                 subject,
                 &receipt,
                 rows.iter().map(PageEvidence::Report).collect(),
+                Vec::new(),
             )
             .expect("bounded partner publication")
         };

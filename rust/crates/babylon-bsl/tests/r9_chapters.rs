@@ -1478,10 +1478,10 @@ mod c5_element_selection {
         // does — the apply half must not depend on any state the
         // collecting executor accumulated (Copilot harvest, #520).
         let mut apply_executor = EffectExecutor::new(&types, &enum_registry);
-        for write in &pending {
+        for effect in &pending {
             apply_executor
-                .apply_pending_write(write, &mut graph)
-                .expect("the fixture call `apply_pending_write` succeeds for the authored inputs");
+                .apply_pending_effect(effect, &mut graph)
+                .expect("the fixture call `apply_pending_effect` succeeds for the authored inputs");
         }
         let selected = graph
             .node_attribute(high, "organization/claim-strength")
@@ -1659,8 +1659,8 @@ mod c6_effect_position_iteration {
             collector.collect_effects(&items[1..], &env, &EmptyIntrinsicHost, &mut sink, fuel)?
         };
         let mut applier = EffectExecutor::new(&types, &enum_registry);
-        for write in &pending {
-            applier.apply_pending_write(write, &mut *graph)?;
+        for effect in &pending {
+            applier.apply_pending_effect(effect, &mut *graph)?;
         }
         Ok(sink.events)
     }

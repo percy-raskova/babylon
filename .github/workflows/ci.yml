@@ -18,6 +18,11 @@ on:
 permissions:
   contents: read
 
+# The live model and package qualifications have dedicated workflows.
+env:
+  BABYLON_NO_MODELS: "1"
+  BABYLON_OFFLINE: "1"
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -193,6 +198,16 @@ jobs:
               (cd rust && RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps --locked)
             fi
           fi
+
+      # Exercise the optional presentation code on CPU-only runners. The hardware
+      # smoke test remains opt-in and the normal workspace build stays model-free.
+      - name: Local narration without model files or services
+        if: matrix.part == 'crates'
+        working-directory: rust
+        run: |
+          cargo test --locked -p babylon-client --lib --features local-narration -- \
+            dispatch:: local_narrator:: settings::page_tests:: \
+            a_committed_dispatch_reaches wiki::page::tests::
 
       - name: Upload Rust test reports
         if: always()

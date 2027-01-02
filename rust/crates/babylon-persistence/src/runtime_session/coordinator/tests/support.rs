@@ -141,6 +141,9 @@ impl SessionBackend for Backend {
         self.continued = true;
         Ok(self.tail())
     }
+    fn seed(&self) -> i64 {
+        482_913
+    }
     fn tail(&self) -> RuntimeSessionTail {
         RuntimeSessionTail {
             resolve_tick: self.tick,
@@ -343,6 +346,9 @@ impl SessionBackend for &mut Backend {
         expected: &RuntimeSessionTail,
     ) -> Result<RuntimeSessionTail, RuntimeSessionErrorCode> {
         (**self).continue_campaign(expected)
+    }
+    fn seed(&self) -> i64 {
+        (**self).seed()
     }
     fn tail(&self) -> RuntimeSessionTail {
         (**self).tail()
@@ -894,6 +900,42 @@ pub(in crate::runtime_session::coordinator) fn retrying_manual_failure_keeps_cor
         ]
     ));
     assert_eq!(backend.tick, 0);
+}
+
+/// The window told a player "reopen" after such a refusal, and reopening ended the runtime.
+#[test]
+pub(in crate::runtime_session::coordinator) fn a_refusal_the_client_knows_of_lets_the_next_campaign_open(
+) {
+    for told in [true, false] {
+        let mut backend = backend();
+        let mut archive = driver(&backend.state);
+        archive.join_fails = true;
+        let mut output = Vec::new();
+        let mut coordinator = active_coordinator(&mut output, &mut backend, archive);
+        if told {
+            coordinator
+                .archive_event(
+                    &scope(1, A),
+                    &ArchiveDriverEvent::Failure {
+                        request_id: None,
+                        failure: ArchiveDriverFailure::Disconnected,
+                        retrying: false,
+                    },
+                )
+                .expect("the refusal reaches the client");
+        }
+        let (_sender, events) = mpsc::sync_channel(1);
+        let left = coordinator.retire(&events, false, Some(3), Duration::from_secs(1));
+        assert_eq!(
+            left,
+            if told {
+                Ok(())
+            } else {
+                Err(RuntimeSessionErrorCode::ArchiveRefused)
+            },
+            "told: {told}"
+        );
+    }
 }
 
 pub(in crate::runtime_session::coordinator) struct OpenInput {

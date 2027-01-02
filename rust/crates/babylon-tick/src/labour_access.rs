@@ -14,13 +14,14 @@
 //! the period in which the limit began and the imperial rent of the period before it.
 //!
 //! So that a region can break away over what happens inside it, the engine also writes how its people lived in the
-//! last closed period: how many there are, the hours they gave and the hours their
-//! wages brought back, and the hours that the taxes its government collected would hire at the region's own wage.
+//! last closed period: how many there are, the hours they gave, at home included, what their
+//! wages brought back of them, and the hours that the taxes its government collected would hire at the region's own wage.
 //! What those come to is the rules' to say (`content/scenarios/national/world-abroad.bsl`).
 use crate::class_orientation;
-use crate::class_wage_hours::HouseholdWageHours;
+use crate::company_graph;
 use crate::material_staffing::{self, MaterialStaffingError, StaffingEffectContext};
 use crate::material_world::PlaceMoves;
+use crate::transfer::TransferReading;
 use babylon_bsl::causal_contract::{
     self, AuditReceipt, ContractError, EvidenceClass, RuleContract, RuleRole,
 };
@@ -62,7 +63,7 @@ pub const OPEN_AT_WORK: &str = "region/open-at-work";
 pub const OPEN_NEEDS_PAID: &str = "region/open-needs-paid";
 /// The counties' people who went without a needed good in the region's last open period.
 pub const OPEN_WENT_WITHOUT: &str = "region/open-went-without";
-/// The classes' imperial rent in the region's last open period, in millionths of an hour.
+/// The classes' imperial rent in the region's last open period, in hours.
 pub const OPEN_RENT: &str = "region/open-rent";
 /// The node type of the country's own measures.
 pub const COUNTRY: &str = "COUNTRY";
@@ -74,19 +75,23 @@ pub const NEEDS_PAID: &str = "country/needs-paid";
 pub const WENT_WITHOUT: &str = "country/went-without";
 /// The region's people as the last period closed.
 pub const PERSONS: &str = "region/persons";
-/// The hours they gave on the clock in it.
+/// The hours that its people who were on the clock gave in it, at home included.
 pub const HOURS_GIVEN: &str = "region/hours-given";
-/// The hours their wages brought back in it.
+/// The hours that their wages brought back in it, nobody counted for more than they gave.
 pub const HOURS_BACK: &str = "region/hours-back";
+/// The hours that the pay of those of them who are paid past what they gave commands beyond it, at the world's
+/// average pay (ADR414 S5). It is measured for the screen, and no rule reads it.
+pub const HOURS_BEYOND: &str = "region/hours-beyond";
 /// The hours that the taxes the region's government collected in it would hire at the region's own wage.
 pub const STATE_HOURS: &str = "region/state-hours";
 /// Of the goods its people needed in it, at the prices shops posted, the part they went without, in basis points.
 pub const NEEDS_UNMET_BPS: &str = "region/needs-unmet-bps";
 /// The fields that only the engine writes.
-pub const ENGINE_FIELDS: [&str; 15] = [
+pub const ENGINE_FIELDS: [&str; 16] = [
     PERSONS,
     HOURS_GIVEN,
     HOURS_BACK,
+    HOURS_BEYOND,
     STATE_HOURS,
     NEEDS_UNMET_BPS,
     SHIPPED_GRAMS,
@@ -104,10 +109,12 @@ pub const ENGINE_FIELDS: [&str; 15] = [
 pub const HOLDER: &str = "region/holder";
 /// The people in the region's movement.
 pub const MEMBERS: &str = "region/members";
-/// The hours the movement fielded in the last period, those that movements abroad sent it included.
+/// The hours the movement's own members gave in the last period, which face the police there.
 pub const MOVEMENT_HOURS: &str = "region/movement-hours";
-/// Those of them that movements holding other regions sent.
+/// The hours that movements holding other regions sent it in the last period. They win people over, and face no police.
 pub const AID_HOURS: &str = "region/aid-hours";
+/// Those of its members whom such hours have brought, over all the periods they came.
+pub const MEMBERS_BY_HELP: &str = "region/members-by-help";
 /// The hours of police that the government's taxes paid for in the last period.
 pub const POLICE_HOURS: &str = "region/police-hours";
 /// Those of the period before it.
@@ -326,6 +333,7 @@ pub(crate) struct RegionLife {
     persons: u64,
     given: u64,
     back: u64,
+    beyond: u64,
     state: u64,
     unmet_bps: u64,
 }
@@ -336,7 +344,7 @@ impl RegionLife {
         access: &LabourAccess,
         opening: &MaterialCircuitState,
         transition: &MaterialCircuitTransition,
-        wage_hours: &HouseholdWageHours,
+        transfer: &TransferReading,
     ) -> Result<Vec<Self>, LabourAccessError> {
         if access.regions.is_empty() {
             return Ok(Vec::new());
@@ -364,13 +372,16 @@ impl RegionLife {
             };
             if let Some(region) = homes.get(&principal) {
                 let totals = totals.entry(*region).or_default();
-                totals.given += u128::from(row.obligated_hours);
+                totals.clock += u128::from(row.obligated_hours);
                 totals.wages += u128::try_from(row.amount.micro_units()).map_err(|_| bad())?;
             }
         }
-        for (principal, hours) in wage_hours {
+        for (principal, read) in &transfer.households {
             if let Some(region) = homes.get(principal) {
-                totals.entry(*region).or_default().back += hours.commanded;
+                let totals = totals.entry(*region).or_default();
+                totals.given += read.given;
+                totals.back += read.returned;
+                totals.beyond += read.beyond;
             }
         }
         needs_of_regions(&homes, transition, &mut totals)?;
@@ -401,11 +412,12 @@ impl RegionLife {
     }
 
     /// The measures by field.
-    const fn fields(self) -> [(&'static str, u64); 5] {
+    const fn fields(self) -> [(&'static str, u64); 6] {
         [
             (PERSONS, self.persons),
             (HOURS_GIVEN, self.given),
             (HOURS_BACK, self.back),
+            (HOURS_BEYOND, self.beyond),
             (STATE_HOURS, self.state),
             (NEEDS_UNMET_BPS, self.unmet_bps),
         ]
@@ -455,9 +467,14 @@ fn needs_of_regions(
 #[derive(Default)]
 struct Totals {
     persons: u128,
+    /// Hours on the clock.
+    clock: u128,
+    /// In micro-hours, at home included.
     given: u128,
-    /// In micro-hours.
+    /// In micro-hours, nobody counted for more than they gave.
     back: u128,
+    /// In micro-hours, what those paid past what they gave got beyond it.
+    beyond: u128,
     wages: u128,
     taxes: u128,
     /// The goods needed and those gone without, in money at posted prices.
@@ -469,11 +486,12 @@ impl Totals {
     fn life(&self) -> Option<RegionLife> {
         Some(RegionLife {
             persons: u64::try_from(self.persons).ok()?,
-            given: u64::try_from(self.given).ok()?,
+            given: u64::try_from(self.given / MICROS_PER_HOUR).ok()?,
             back: u64::try_from(self.back / MICROS_PER_HOUR).ok()?,
+            beyond: u64::try_from(self.beyond / MICROS_PER_HOUR).ok()?,
             state: u64::try_from(
                 self.taxes
-                    .checked_mul(self.given)?
+                    .checked_mul(self.clock)?
                     .checked_div(self.wages)
                     .unwrap_or(0),
             )
@@ -499,6 +517,39 @@ pub(crate) struct Closed<'a> {
 }
 
 impl LabourAccess {
+    /// A region needs the transfer reading even in a world without a class ledger.
+    pub(crate) fn has_regions(&self) -> bool {
+        !self.regions.is_empty()
+    }
+
+    /// The workplaces and households of the regions that no goods come from any more.
+    pub(crate) fn broken_away(&self, opening: &MaterialCircuitState) -> BTreeSet<AccountId> {
+        let shut: BTreeSet<_> = self
+            .limits
+            .iter()
+            .filter(|limit| limit.grams_per_period == 0)
+            .map(|limit| limit.corridor_id)
+            .collect();
+        let apart = |location| match location {
+            EconomicLocation::Foreign(region) => shut.contains(&region_lane(region)),
+            EconomicLocation::County(_) | EconomicLocation::Dependency(_) => false,
+        };
+        let CircuitAccounting::Monetary(economy) = &opening.accounting else {
+            return BTreeSet::new();
+        };
+        let accounts = economy.financial.locations.iter();
+        let homes = opening.final_demand_principals.iter();
+        accounts
+            .filter(|row| apart(row.location))
+            .map(|row| row.account)
+            .chain(
+                homes
+                    .filter(|row| apart(row.location))
+                    .map(|row| AccountId::Household(row.id)),
+            )
+            .collect()
+    }
+
     /// The limited regions' lanes, for the period's dispatch.
     pub(crate) fn limits(&self) -> &[SharedCapacitySupply] {
         &self.limits
@@ -564,7 +615,7 @@ pub(crate) fn read(
 
 /// The classes' imperial rent as the rule stored it on their bodies, in millionths of an hour. The rule runs after
 /// the material period, so during the period's own close this is the rent of the period before.
-fn stored_rent(graph: &impl GraphSubstrate) -> Result<u64, LabourAccessError> {
+pub(crate) fn stored_rent(graph: &impl GraphSubstrate) -> Result<u64, LabourAccessError> {
     let fail = |cause| LabourAccessError::Country(cause);
     let mut total = 0_u64;
     for body in graph.nodes("CLASS_BODY") {
@@ -576,11 +627,31 @@ fn stored_rent(graph: &impl GraphSubstrate) -> Result<u64, LabourAccessError> {
                     source,
                 })
             })?;
-        total = whole(rent)
+        total = company_graph::whole_number(rent)
             .and_then(|rent| total.checked_add(rent))
             .ok_or(LabourAccessError::Measure)?;
     }
     Ok(total)
+}
+
+/// The most imperial rent the classes drew in the last open period of a region that has broken away, in the same
+/// unit; 0 while none has.
+pub(crate) fn lost_rent(graph: &impl GraphSubstrate) -> Result<u64, LabourAccessError> {
+    let read = |region, field| {
+        graph
+            .node_attribute(region, field)
+            .map_err(|source| {
+                LabourAccessError::Country(MaterialStaffingError::FieldRead { field, source })
+            })
+            .and_then(|value| whole(value).ok_or(LabourAccessError::Measure))
+    };
+    let mut most = 0;
+    for region in graph.nodes(REGION) {
+        if read(region, LIMITED)? > 0 {
+            most = most.max(read(region, OPEN_RENT)?);
+        }
+    }
+    Ok(most)
 }
 
 /// A stored whole number, if it is one that a real holds exactly.
@@ -595,7 +666,6 @@ fn whole(value: f64) -> Option<u64> {
         whole
     })
 }
-
 /// Every write of one close, read before the first of them is applied: the country's measures, how each region's
 /// people lived and what it sent, the last open measures of a region still open, and the start of a limit that this period began.
 fn writes(

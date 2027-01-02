@@ -66,6 +66,9 @@ mod public_staff;
 #[path = "market_clearing/follow_labour.rs"]
 mod follow_labour;
 
+#[path = "market_clearing/every_service.rs"]
+mod every_service;
+
 #[path = "market_clearing/market_inputs.rs"]
 mod market_inputs;
 
@@ -73,3 +76,8 @@ mod market_inputs;
 mod hands_where_they_pay;
 #[path = "market_clearing/need_budget.rs"]
 mod need_budget;
+
+#[path = "market_clearing/budget_vote.rs"]
+mod budget_vote;
+#[path = "market_clearing/grant_returns.rs"]
+mod grant_returns;

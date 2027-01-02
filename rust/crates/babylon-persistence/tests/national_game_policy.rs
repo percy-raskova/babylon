@@ -82,7 +82,7 @@ fn household_time_policy_is_captured_separately_from_wages_and_population() {
     assert_eq!(time.ordinary_provisioning_hours_per_household, 64);
     assert_eq!(time.collective_protected_hours_per_person, 32);
     assert_eq!(time.collective_provisioning_hours_per_person, 64);
-    assert_eq!(time.external_eligible_persons_bps, 8_000);
+    assert_eq!(time.external_eligible_persons_bps, Some(8_000));
     assert_eq!(time.unmet_hours_per_unit["food"], 20);
     assert_eq!(time.unmet_hours_per_unit.len(), 1);
     let captured = NationalGamePolicy::from_captured_bytes(SOURCE.as_bytes())
@@ -568,18 +568,31 @@ fn remove_block(text: &str, start: &str) -> String {
     out
 }
 
-/// The text without any `[[household_wants]]` row, and without the handling row that only a want
-/// gives consumer goods: a scenario with the needs alone.
+/// The text without any `[[household_wants]]` row, and without the handling rows that only a want
+/// gives consumer goods and cars: a scenario with the needs alone.
 fn without_wants(text: &str) -> String {
     let mut out = text.to_owned();
     while out.contains("[[household_wants]]\n") {
         out = remove_block(&out, "[[household_wants]]\n");
     }
-    replace_once(
-        &out,
-        "[commodity.consumer_goods]\ncargo_class = \"general\"\ngrams_per_unit = 36\nhandling_hours = 2\nhandling_units = 21\n",
-        "[commodity.consumer_goods]\ncargo_class = \"general\"\ngrams_per_unit = 36\n",
-    )
+    for good in ["consumer_goods", "cars"] {
+        out = without_handling(&out, good);
+    }
+    out
+}
+
+/// The text without the two handling lines of one good.
+fn without_handling(text: &str, good: &str) -> String {
+    let start = text
+        .find(&format!("[commodity.{good}]\n"))
+        .expect("the good's block");
+    let end = start + text[start..].find("\n\n").expect("the block ends");
+    let kept: Vec<&str> = text[start..end]
+        .lines()
+        .filter(|line| !line.starts_with("handling_"))
+        .collect();
+    assert_eq!(kept.len() + 2, text[start..end].lines().count(), "{good}");
+    format!("{}{}{}", &text[..start], kept.join("\n"), &text[end..])
 }
 
 /// The text without any `[[place_grants]]` row.
@@ -608,8 +621,8 @@ fn without_luxury_scales(text: &str) -> String {
 fn the_rebuilt_scenario_parses() {
     let policy = NationalGamePolicy::parse(TWELVE).expect("the rebuilt scenario parses");
     assert_eq!(policy.trades, TradeSet::Twelve);
-    assert_eq!(policy.commodities.len(), 12);
-    assert_eq!(policy.recipes.len(), 11);
+    assert_eq!(policy.commodities.len(), 19);
+    assert_eq!(policy.recipes.len(), 18);
     assert_eq!(policy.household_needs.len(), 6);
     assert_eq!(policy.wages, GameWages::Observed);
     assert_eq!(policy.wages.single(), None);
@@ -621,12 +634,19 @@ fn the_rebuilt_scenario_parses() {
             "food",
             "materials",
             "consumer_goods",
+            "cars",
             "utility",
             "housing",
             "business_services",
             "household_services",
             "leisure",
-            "resources"
+            "resources",
+            "copper",
+            "chips",
+            "iron_ore",
+            "steel",
+            "lithium",
+            "cobalt"
         ]
     );
     let canada = &policy.counterparts[&ForeignCounterpart::Canada];
@@ -634,7 +654,7 @@ fn the_rebuilt_scenario_parses() {
         canada.wage,
         GameProfileWage::FractionOfUnitedStates { bps: 8333 }
     );
-    assert_eq!(canada.function_weights_bps.len(), 12);
+    assert_eq!(canada.function_weights_bps.len(), 19);
     assert_eq!(
         canada
             .function_weights_bps
@@ -743,7 +763,7 @@ fn schema_8_needs_all_its_keys() {
         "work_hours_per_person = 160\ndefault_wage_micros_per_hour = 24000000\n",
     ));
     shape_or_profile(&TWELVE.replace(
-        "function_weights_bps = [1506, 320, 674, 280, 1907, 70, 54, 228, 3830, 10, 436, 685]",
+        "function_weights_bps = [1546, 299, 120, 19, 1, 657, 135, 12, 1937, 71, 53, 237, 3782, 1, 10, 1, 409, 685, 25]",
         "function_weights_bps = [1200, 300, 1000, 1200, 800, 1800, 800, 2000, 600, 300]",
     ));
     // A schema 7 wage key under schema 8 is a shape fault, not a profile fault.
@@ -765,24 +785,24 @@ fn schema_8_needs_all_its_keys() {
 
 #[test]
 fn an_order_of_paying_is_refused_when_wrong() {
-    let original = "paying_order = [\"food\", \"materials\", \"consumer_goods\", \"utility\", \"housing\", \"business_services\", \"household_services\", \"leisure\", \"resources\"]";
+    let original = "paying_order = [\"food\", \"materials\", \"consumer_goods\", \"cars\", \"utility\", \"housing\", \"business_services\", \"household_services\", \"leisure\", \"resources\", \"copper\", \"chips\", \"iron_ore\", \"steel\", \"lithium\", \"cobalt\"]";
     assert!(TWELVE.contains(original));
     let with = |order: &str| TWELVE.replace(original, &format!("paying_order = [{order}]"));
     let cases = [
         // an unknown product
-        with("\"food\", \"materials\", \"consumer_goods\", \"utility\", \"housing\", \"business_services\", \"household_services\", \"leisure\", \"resources\", \"nothing\""),
+        with("\"food\", \"materials\", \"consumer_goods\", \"cars\", \"utility\", \"housing\", \"business_services\", \"household_services\", \"leisure\", \"resources\", \"copper\", \"chips\", \"iron_ore\", \"steel\", \"lithium\", \"cobalt\", \"nothing\""),
         // a product twice
-        with("\"food\", \"materials\", \"consumer_goods\", \"utility\", \"housing\", \"business_services\", \"household_services\", \"leisure\", \"resources\", \"food\""),
+        with("\"food\", \"materials\", \"consumer_goods\", \"cars\", \"utility\", \"housing\", \"business_services\", \"household_services\", \"leisure\", \"resources\", \"copper\", \"chips\", \"iron_ore\", \"steel\", \"lithium\", \"cobalt\", \"food\""),
         // a storable household need after a service
-        with("\"food\", \"utility\", \"housing\", \"materials\", \"consumer_goods\", \"business_services\", \"household_services\", \"leisure\", \"resources\""),
+        with("\"food\", \"utility\", \"housing\", \"materials\", \"consumer_goods\", \"cars\", \"business_services\", \"household_services\", \"leisure\", \"resources\", \"copper\", \"chips\", \"iron_ore\", \"steel\", \"lithium\", \"cobalt\""),
         // a storable household need left out (the wants name materials and are refused first, so
         // this case runs on the text without them)
-        without_wants(TWELVE).replace(original, "paying_order = [\"food\", \"consumer_goods\", \"utility\", \"housing\", \"business_services\", \"household_services\", \"leisure\", \"resources\"]"),
+        without_wants(TWELVE).replace(original, "paying_order = [\"food\", \"consumer_goods\", \"cars\", \"utility\", \"housing\", \"business_services\", \"household_services\", \"leisure\", \"resources\", \"copper\", \"chips\", \"iron_ore\", \"steel\", \"lithium\", \"cobalt\"]"),
         // utility after a local service (household services is one; housing and business services
         // are of the utility stage)
-        with("\"food\", \"materials\", \"consumer_goods\", \"housing\", \"business_services\", \"household_services\", \"utility\", \"leisure\", \"resources\""),
+        with("\"food\", \"materials\", \"consumer_goods\", \"cars\", \"housing\", \"business_services\", \"household_services\", \"utility\", \"leisure\", \"resources\", \"copper\", \"chips\", \"iron_ore\", \"steel\", \"lithium\", \"cobalt\""),
         // a product with no price
-        with("\"food\", \"materials\", \"consumer_goods\", \"utility\", \"housing\", \"business_services\", \"household_services\", \"leisure\", \"resources\", \"resource_deposit\""),
+        with("\"food\", \"materials\", \"consumer_goods\", \"cars\", \"utility\", \"housing\", \"business_services\", \"household_services\", \"leisure\", \"resources\", \"copper\", \"chips\", \"iron_ore\", \"steel\", \"lithium\", \"cobalt\", \"resource_deposit\""),
     ];
     for (index, changed) in cases.into_iter().enumerate() {
         assert_ne!(changed, TWELVE);
@@ -816,71 +836,90 @@ fn schema_8_weights_split_consumer_goods_from_capital_and_leisure_from_services(
     let shipped = NationalGamePolicy::parse(SOURCE).expect("the shipped policy parses");
     // The fixture's weights were the shipped ten split by a rule. The rebuilt scenario's weights are
     // the builder's own (Task 12), so the rule no longer holds; what stays is the shape: the same
-    // counterparts, twelve weights each (consumer goods at place 3, leisure at place 9, apart from
+    // counterparts, a weight for each trade (consumer goods at place 3, leisure at place 9, apart from
     // capital and household services), summing to 10,000.
     assert_eq!(policy.counterparts.len(), shipped.counterparts.len());
     for (counterpart, profile) in &policy.counterparts {
         assert!(shipped.counterparts.contains_key(counterpart));
-        assert_eq!(profile.function_weights_bps.len(), 12, "{counterpart:?}");
-        assert_eq!(
-            profile
-                .function_weights_bps
-                .iter()
-                .map(|w| u64::from(*w))
-                .sum::<u64>(),
-            10_000,
-            "{counterpart:?}"
-        );
+        assert_eq!(profile.function_weights_bps.len(), 19, "{counterpart:?}");
+        let weights = profile.function_weights_bps.iter();
+        let sum: u64 = weights.map(|weight| u64::from(*weight)).sum();
+        assert_eq!(sum, 10_000, "{counterpart:?}");
     }
     // Every counterpart's weights, as the text has them.
-    let pinned: [(ForeignCounterpart, [u16; 12]); 12] = [
+    let pinned: [(ForeignCounterpart, [u16; 19]); 12] = [
         (
             ForeignCounterpart::Canada,
-            [1506, 320, 674, 280, 1907, 70, 54, 228, 3830, 10, 436, 685],
+            [
+                1546, 299, 120, 19, 1, 657, 135, 12, 1937, 71, 53, 237, 3782, 1, 10, 1, 409, 685,
+                25,
+            ],
         ),
         (
             ForeignCounterpart::Mexico,
-            [1611, 275, 670, 239, 1907, 69, 51, 227, 3842, 9, 415, 685],
+            [
+                1619, 266, 117, 21, 1, 654, 162, 8, 1937, 70, 50, 232, 3757, 1, 9, 1, 391, 685, 19,
+            ],
         ),
         (
             ForeignCounterpart::China,
-            [1624, 256, 669, 220, 1907, 69, 50, 224, 3889, 9, 398, 685],
+            [
+                1650, 242, 83, 19, 1, 652, 143, 6, 1937, 69, 49, 230, 3835, 1, 9, 1, 373, 685, 15,
+            ],
         ),
         (
             ForeignCounterpart::Russia,
-            [1606, 275, 670, 238, 1907, 69, 50, 226, 3853, 9, 412, 685],
+            [
+                1639, 260, 81, 19, 1, 653, 137, 6, 1937, 70, 51, 234, 3812, 1, 9, 1, 388, 685, 16,
+            ],
         ),
         (
             ForeignCounterpart::India,
-            [1625, 256, 669, 220, 1907, 69, 50, 224, 3887, 9, 399, 685],
+            [
+                1652, 242, 83, 19, 1, 652, 138, 6, 1937, 69, 49, 230, 3838, 1, 9, 1, 373, 685, 15,
+            ],
         ),
         (
             ForeignCounterpart::Japan,
-            [1581, 276, 671, 241, 1907, 69, 50, 225, 3876, 9, 410, 685],
+            [
+                1611, 268, 96, 20, 1, 654, 136, 7, 1937, 70, 51, 227, 3829, 1, 9, 1, 380, 685, 17,
+            ],
         ),
         (
             ForeignCounterpart::EuropeanUnion,
-            [1614, 260, 669, 224, 1907, 69, 50, 224, 3889, 9, 400, 685],
+            [
+                1638, 247, 87, 19, 1, 652, 142, 6, 1937, 70, 50, 229, 3836, 1, 9, 1, 374, 685, 16,
+            ],
         ),
         (
             ForeignCounterpart::RemainingEurope,
-            [1602, 274, 670, 236, 1908, 69, 50, 225, 3862, 9, 410, 685],
+            [
+                1634, 259, 84, 19, 1, 653, 142, 6, 1937, 70, 51, 233, 3814, 1, 9, 1, 385, 685, 16,
+            ],
         ),
         (
             ForeignCounterpart::LatinAmericaCaribbean,
-            [1623, 259, 669, 223, 1907, 69, 50, 224, 3881, 9, 401, 685],
+            [
+                1650, 246, 82, 19, 1, 652, 139, 7, 1937, 69, 50, 230, 3830, 1, 9, 1, 376, 685, 16,
+            ],
         ),
         (
             ForeignCounterpart::WestAsiaNorthAfrica,
-            [1622, 259, 669, 222, 1907, 69, 50, 224, 3883, 9, 401, 685],
+            [
+                1650, 244, 83, 19, 1, 652, 137, 6, 1937, 70, 50, 230, 3834, 1, 9, 1, 375, 685, 16,
+            ],
         ),
         (
             ForeignCounterpart::SubSaharanAfrica,
-            [1624, 256, 669, 222, 1907, 69, 50, 224, 3885, 9, 400, 685],
+            [
+                1652, 242, 83, 19, 1, 652, 137, 6, 1937, 69, 50, 230, 3837, 1, 9, 1, 374, 685, 15,
+            ],
         ),
         (
             ForeignCounterpart::RemainingAsiaPacific,
-            [1624, 256, 669, 220, 1907, 69, 50, 224, 3888, 9, 399, 685],
+            [
+                1649, 243, 84, 20, 1, 652, 142, 6, 1937, 69, 49, 230, 3833, 1, 9, 1, 373, 685, 16,
+            ],
         ),
     ];
     for (counterpart, weights) in pinned {
@@ -891,13 +930,13 @@ fn schema_8_weights_split_consumer_goods_from_capital_and_leisure_from_services(
     }
     assert_eq!(
         policy.dependency.function_weights_bps,
-        [1626, 254, 669, 219, 1907, 69, 50, 223, 3892, 9, 397, 685]
+        [1653, 240, 83, 19, 1, 652, 137, 6, 1937, 70, 49, 229, 3841, 1, 9, 1, 372, 685, 15,]
     );
 }
 
 #[test]
 fn consumer_goods_must_be_a_storable_good_and_leisure_a_period_service() {
-    let goods = "[commodity.consumer_goods]\ncargo_class = \"general\"\ngrams_per_unit = 36\nhandling_hours = 2\nhandling_units = 21\nkind = \"storable\"\n";
+    let goods = "[commodity.consumer_goods]\ncargo_class = \"general\"\ngrams_per_unit = 4\nhandling_hours = 1\nhandling_units = 104\nkind = \"storable\"\n";
     let as_service = replace_once(
         TWELVE,
         goods,
@@ -929,13 +968,13 @@ fn expect_error(changed: &str, expected: NationalGamePolicyError) {
 #[test]
 fn the_rebuilt_scenario_takes_the_fund_and_the_programs() {
     let policy = NationalGamePolicy::parse(TWELVE).expect("the schema 8 scenario");
-    assert_eq!(policy.household_wants.len(), 15);
+    assert_eq!(policy.household_wants.len(), 17);
     let fund = policy.fund.as_ref().expect("a fund");
-    assert_eq!(fund.wage_tax_share_bps, 2_661);
-    assert_eq!(fund.operating_income_tax_share_bps, 2_661);
+    assert_eq!(fund.wage_tax_share_bps, 2_654);
+    assert_eq!(fund.operating_income_tax_share_bps, 2_654);
     assert_eq!(fund.reserve_periods, 2);
-    assert_eq!(fund.share_by_part.len(), 316);
-    assert_eq!(fund.share_by_part["01073/above"], 4_356);
+    assert_eq!(fund.share_by_part.len(), 187);
+    assert_eq!(fund.share_by_part["01073"], 4_138);
     let keys: Vec<_> = policy.programs.iter().map(|p| p.key.as_str()).collect();
     assert_eq!(keys, ["laid_off", "no_earner", "residence"]);
     assert!(policy.programs.iter().all(|p| p.rank == 0));
@@ -966,8 +1005,8 @@ fn the_rebuilt_scenario_takes_the_fund_and_the_programs() {
         policy.programs[2].recipients,
         GameProgramRecipients::CollectiveResidenceAtOpening
     );
-    assert_eq!(policy.luxury_scales.len(), 110);
-    assert_eq!(policy.place_grants.len(), 114);
+    assert_eq!(policy.luxury_scales.len(), 70);
+    assert_eq!(policy.place_grants.len(), 73);
     assert_eq!(policy.crossing_services, ["business_services"]);
     assert_eq!(
         policy.country_services,
@@ -991,22 +1030,29 @@ fn the_rebuilt_scenario_takes_the_places_and_the_markets() {
             food_grams_per_unit: 14_000,
         })
     );
-    let GameProcurement::ByProduct { import_bps } = &policy.markets.procurement else {
+    let GameProcurement::ByProduct { import_bps, .. } = &policy.markets.procurement else {
         panic!("schema 8 procurement is by product");
     };
-    // Six products: five goods and the crossing service. The shares follow the builder's numbers.
+    // Each product that crosses a border: the goods and the crossing service. The shares follow the builder's numbers.
     assert_eq!(
         import_bps
             .iter()
             .map(|(k, v)| (k.as_str(), *v))
             .collect::<Vec<_>>(),
         [
-            ("business_services", 347),
-            ("consumer_goods", 4_627),
-            ("equipment", 2_960),
-            ("food", 1_191),
-            ("materials", 2_539),
-            ("resources", 2_733),
+            ("business_services", 357),
+            ("cars", 4_305),
+            ("chips", 4_392),
+            ("cobalt", 7_428),
+            ("consumer_goods", 5_000),
+            ("copper", 4_500),
+            ("equipment", 3_124),
+            ("food", 1_193),
+            ("iron_ore", 842),
+            ("lithium", 5_213),
+            ("materials", 2_556),
+            ("resources", 2_746),
+            ("steel", 2_061),
         ]
     );
     let canada = &policy.counterparts[&ForeignCounterpart::Canada];
@@ -1017,19 +1063,80 @@ fn the_rebuilt_scenario_takes_the_places_and_the_markets() {
             .map(|(k, v)| (k.as_str(), *v))
             .collect::<Vec<_>>(),
         [
-            ("business_services", 1_561),
-            ("consumer_goods", 790),
+            ("business_services", 1_492),
+            ("cars", 1_281),
+            ("chips", 1_948),
+            ("cobalt", 0),
+            ("consumer_goods", 339),
+            ("copper", 0),
             ("equipment", 0),
-            ("food", 777),
-            ("materials", 1_194),
-            ("resources", 1_692),
+            ("food", 697),
+            ("iron_ore", 1_475),
+            ("lithium", 0),
+            ("materials", 1_125),
+            ("resources", 1_507),
+            ("steel", 561),
         ]
     );
     assert!(policy
         .dependency
         .export_bps
         .as_ref()
-        .is_some_and(|rows| rows.len() == 6 && rows.values().all(|bps| *bps == 0)));
+        .is_some_and(|rows| rows.len() == 13 && rows.values().all(|bps| *bps == 0)));
+}
+
+/// ADR475: each region's people by age, births and deaths are its own, from the World Bank's figures;
+/// `tools/make_world_lives.py` holds the numbers to them.
+#[test]
+fn every_region_abroad_has_its_own_ages_births_and_deaths() {
+    let policy = NationalGamePolicy::parse(TWELVE).expect("the schema 8 fixture");
+    let lives = |region: ForeignCounterpart| {
+        policy
+            .lives(EconomicLocation::Foreign(region))
+            .expect("a region's own lives")
+    };
+    let africa = lives(ForeignCounterpart::SubSaharanAfrica);
+    let japan = lives(ForeignCounterpart::Japan);
+    assert_eq!(africa.ages_bps, [4_314, 539, 4_827, 320]);
+    assert_eq!(
+        africa.rates.births_per_million_working_age_per_period,
+        5_229
+    );
+    assert_eq!(japan.ages_bps, [1_173, 147, 5_680, 3_000]);
+    assert_eq!(japan.rates.births_per_million_working_age_per_period, 772);
+    for profile in policy.counterparts.values().chain([&policy.dependency]) {
+        let lives = profile.lives.expect("every region has a row");
+        assert_eq!(
+            lives.ages_bps.into_iter().map(u32::from).sum::<u32>(),
+            10_000
+        );
+    }
+    assert_eq!(policy.household_time.external_eligible_persons_bps, None);
+
+    let row = TWELVE
+        .lines()
+        .find(|line| line.starts_with("lives = "))
+        .expect("a region's lives");
+    let without = TWELVE.replacen(&format!("{row}\n"), "", 1);
+    assert_eq!(
+        NationalGamePolicy::parse(&without).expect_err("a region without its lives"),
+        NationalGamePolicyError::Shape
+    );
+    let short = TWELVE.replacen("ages_bps = [1600, ", "ages_bps = [1599, ", 1);
+    assert_ne!(short, TWELVE);
+    assert!(matches!(
+        NationalGamePolicy::parse(&short).expect_err("ages that miss a person"),
+        NationalGamePolicyError::Profile(_)
+    ));
+    let one_mix = TWELVE.replacen(
+        "[household_time]\n",
+        "[household_time]\nexternal_eligible_persons_bps = 8000\n",
+        1,
+    );
+    assert_eq!(
+        NationalGamePolicy::parse(&one_mix).expect_err("one mix for every region"),
+        NationalGamePolicyError::Shape
+    );
 }
 
 #[test]
@@ -1042,7 +1149,7 @@ fn the_rebuilt_scenario_takes_the_machines_and_the_handling() {
     else {
         panic!("schema 8 machines are by workers");
     };
-    assert_eq!(workers_per_machine.len(), 11);
+    assert_eq!(workers_per_machine.len(), 18);
     // Each trade's class life (ADR371) at 13 periods a year: food's 12 years, energy's 28.
     assert!(life_periods.keys().eq(workers_per_machine.keys()));
     assert_eq!(life_periods[&EconomicFunction::Food], 156);
@@ -1057,27 +1164,41 @@ fn the_rebuilt_scenario_takes_the_machines_and_the_handling() {
     for (key, commodity) in &policy.commodities {
         // The goods a need or a want names take a handling row; its figures follow the builder.
         let expected = match key.as_str() {
-            "food" | "consumer_goods" => Some(GameHandling {
-                hours: 2,
-                units: 21,
+            "food" | "cars" => Some(GameHandling {
+                hours: 5,
+                units: 52,
             }),
-            "materials" => Some(GameHandling { hours: 2, units: 9 }),
+            "consumer_goods" => Some(GameHandling {
+                hours: 1,
+                units: 104,
+            }),
+            "materials" => Some(GameHandling {
+                hours: 6,
+                units: 29,
+            }),
             _ => None,
         };
         assert_eq!(commodity.handling, expected, "{key}");
     }
     // Every recipe carries the margin the builder observed, but public provision, which has none.
     let margins = [
-        (EconomicFunction::Food, 1_755),
-        (EconomicFunction::Extraction, 751),
-        (EconomicFunction::EnergyUtilities, 2_812),
-        (EconomicFunction::Manufacturing, 1_455),
-        (EconomicFunction::CapitalGoods, 1_503),
-        (EconomicFunction::ConstructionHousing, 4_630),
-        (EconomicFunction::HouseholdServices, 322),
-        (EconomicFunction::BusinessServices, 2_484),
-        (EconomicFunction::ConsumerGoods, 1_460),
-        (EconomicFunction::LeisureHospitality, 467),
+        (EconomicFunction::Food, 1_791),
+        (EconomicFunction::Extraction, 753),
+        (EconomicFunction::EnergyUtilities, 2_733),
+        (EconomicFunction::Manufacturing, 1_503),
+        (EconomicFunction::CapitalGoods, 1_411),
+        (EconomicFunction::ConstructionHousing, 4_556),
+        (EconomicFunction::HouseholdServices, 330),
+        (EconomicFunction::BusinessServices, 2_422),
+        (EconomicFunction::ConsumerGoods, 1_884),
+        (EconomicFunction::Copper, 1_281),
+        (EconomicFunction::Chips, 1_515),
+        (EconomicFunction::IronOre, 723),
+        (EconomicFunction::Steel, 997),
+        (EconomicFunction::Cars, 1_256),
+        (EconomicFunction::Lithium, 976),
+        (EconomicFunction::Cobalt, 1_092),
+        (EconomicFunction::LeisureHospitality, 473),
     ];
     for (function, margin) in margins {
         assert_eq!(
@@ -1204,8 +1325,8 @@ fn schema_8_needs_the_builder_keys() {
         "[equipment]\nbatches_per_unit_per_period = 40\n",
         1,
     );
-    let no_handling = TWELVE.replacen("handling_hours = 2\nhandling_units = 21\n", "", 1);
-    let no_margin = TWELVE.replacen("margin_bps = 1755\n", "", 1);
+    let no_handling = TWELVE.replacen("handling_hours = 5\nhandling_units = 52\n", "", 1);
+    let no_margin = TWELVE.replacen("margin_bps = 1791\n", "", 1);
     for changed in [
         no_fund,
         no_programs,
@@ -1247,11 +1368,11 @@ fn bad_builder_values_are_refused() {
     let no_earner_with =
         |old: &str, new: &str| replace_once(TWELVE, no_earner, &no_earner.replace(old, new));
     let cases: Vec<(String, NationalGamePolicyError)> = vec![
-        (TWELVE.replacen("handling_hours = 2", "handling_hours = 0", 1), profile("handling")),
-        (TWELVE.replacen("handling_units = 21", "handling_units = 0", 1), profile("handling")),
-        (TWELVE.replacen("import_bps = { business_services = 347", "import_bps = { business_services = 10001", 1), profile("import_bps")),
-        (TWELVE.replacen("export_bps = { business_services = 1561", "export_bps = { business_services = 10001", 1), profile("export_bps")),
-        (TWELVE.replacen("margin_bps = 1755", "margin_bps = 100001", 1), profile("margin_bps")),
+        (TWELVE.replacen("handling_hours = 5", "handling_hours = 0", 1), profile("handling")),
+        (TWELVE.replacen("handling_units = 52", "handling_units = 0", 1), profile("handling")),
+        (TWELVE.replacen("import_bps = { business_services = 357", "import_bps = { business_services = 10001", 1), profile("import_bps")),
+        (TWELVE.replacen("export_bps = { business_services = 1492", "export_bps = { business_services = 10001", 1), profile("export_bps")),
+        (TWELVE.replacen("margin_bps = 1791", "margin_bps = 100001", 1), profile("margin_bps")),
         (TWELVE.replacen("food = 4,", "food = 0,", 1), profile("workers_per_machine")),
         (TWELVE.replacen("life_periods_per_year = 13\n", "", 1), profile("life_periods_per_year")),
         (TWELVE.replacen("life_periods_per_year = 13", "life_periods_per_year = 12", 1), profile("life_periods_per_year")),
@@ -1260,7 +1381,7 @@ fn bad_builder_values_are_refused() {
         (TWELVE.replacen("food = { asset_class = \"20.4\", class_life_years = 12 }", "food = { asset_class = \"food\", class_life_years = 12 }", 1), profile("class_lives")),
         (TWELVE.replacen("food = { asset_class = \"20.4\", class_life_years = 12 }\n", "", 1), profile("class_lives")),
         (TWELVE.replacen("food = { asset_class = \"20.4\", class_life_years = 12 }", "food = { asset_class = \"20.4\", class_life_years = 12 }\ndistribution_transport = { asset_class = \"40.0\", class_life_years = 7 }", 1), profile("class_lives")),
-        (TWELVE.replace("wage_tax_share_bps = 2661", "wage_tax_share_bps = 10001"), profile("fund")),
+        (TWELVE.replace("wage_tax_share_bps = 2654", "wage_tax_share_bps = 10001"), profile("fund")),
         (TWELVE.replace("reserve_periods = 2", "reserve_periods = 0"), profile("fund")),
         (TWELVE.replace("reserve_periods = 2", "reserve_periods = 17"), profile("fund")),
         (TWELVE.replace("key = \"no_earner\"", "key = \"other\""), profile("program")),
@@ -1292,7 +1413,7 @@ fn bad_builder_values_are_refused() {
         (TWELVE.replace("food_grams_per_unit = 14000", "food_grams_per_unit = 0"), profile("grain basis")),
         (TWELVE.replace("food_output_units_per_batch = 16", "food_output_units_per_batch = 0"), profile("grain basis")),
         (TWELVE.replace("food_units_per_person = 1", "food_units_per_person = 0"), profile("grain basis")),
-        (TWELVE.replace("operating_income_tax_share_bps = 2661", "operating_income_tax_share_bps = 10001"), profile("fund")),
+        (TWELVE.replace("operating_income_tax_share_bps = 2654", "operating_income_tax_share_bps = 10001"), profile("fund")),
         (TWELVE.replacen("food = 4, ", "", 1), profile("workers_per_machine")),
     ];
     for (index, (changed, expected)) in cases.into_iter().enumerate() {
@@ -1456,25 +1577,64 @@ fn the_keys_of_26_november_are_refused_under_schema_7() {
     }
 }
 
+/// A good whose real sellers are named: each region's part of what comes from abroad, the whole of it and no more.
+#[test]
+fn a_named_goods_origins_add_up_to_the_whole() {
+    use ForeignCounterpart::{Canada, LatinAmericaCaribbean, Mexico, SubSaharanAfrica};
+    let row = "copper = { canada = 1951, latin_america_caribbean = 7154, mexico = 539, sub_saharan_africa = 356 }";
+    let policy = NationalGamePolicy::parse(TWELVE).expect("the rebuilt scenario");
+    let origins = policy.import_origins("copper").expect("copper's sellers");
+    assert_eq!(
+        origins
+            .iter()
+            .map(|(at, bps)| (*at, *bps))
+            .collect::<Vec<_>>(),
+        [
+            (Canada, 1_951),
+            (Mexico, 539),
+            (LatinAmericaCaribbean, 7_154),
+            (SubSaharanAfrica, 356),
+        ]
+    );
+    assert_eq!(policy.import_origins("food"), None);
+    let refused = NationalGamePolicyError::Profile("import_origins".to_owned());
+    for new in [
+        "copper = { canada = 1951, latin_america_caribbean = 7154 }",
+        "copper = { canada = 0, latin_america_caribbean = 10000 }",
+        "copper = { chile = 10000 }",
+        "housing = { canada = 10000 }",
+    ] {
+        assert_eq!(
+            NationalGamePolicy::parse(&replace_once(TWELVE, row, new)).err(),
+            Some(refused.clone()),
+            "{new}"
+        );
+    }
+    // Without the table no good names its sellers.
+    let bare = remove_block(TWELVE, "[markets.import_origins]");
+    let policy = NationalGamePolicy::parse(&bare).expect("the table is not required");
+    assert_eq!(policy.import_origins("copper"), None);
+}
+
 #[test]
 fn a_crossing_service_has_its_shares() {
     let policy = NationalGamePolicy::parse(&with_crossing("[\"business_services\"]"))
         .expect("a crossing service with its shares");
     assert_eq!(policy.crossing_services, ["business_services"]);
-    let GameProcurement::ByProduct { import_bps } = &policy.markets.procurement else {
+    let GameProcurement::ByProduct { import_bps, .. } = &policy.markets.procurement else {
         panic!("schema 8 procurement is by product");
     };
-    assert_eq!(import_bps.len(), 6);
-    assert_eq!(import_bps["business_services"], 347);
+    assert_eq!(import_bps.len(), 13);
+    assert_eq!(import_bps["business_services"], 357);
     let canada = &policy.counterparts[&ForeignCounterpart::Canada];
     let export = canada.export_bps.as_ref().expect("export shares");
-    assert_eq!(export.len(), 6);
-    assert_eq!(export["business_services"], 1_561);
+    assert_eq!(export.len(), 13);
+    assert_eq!(export["business_services"], 1_492);
 
     let ok = with_crossing("[\"business_services\"]");
     expect_error_on(
         &ok.replacen(
-            "import_bps = { business_services = 347, ",
+            "import_bps = { business_services = 357, ",
             "import_bps = { ",
             1,
         ),
@@ -1482,7 +1642,7 @@ fn a_crossing_service_has_its_shares() {
     );
     expect_error_on(
         &ok.replacen(
-            "export_bps = { business_services = 1561, ",
+            "export_bps = { business_services = 1492, ",
             "export_bps = { ",
             1,
         ),
@@ -1780,19 +1940,19 @@ fn the_side_file_switches_shared_custom_on() {
     assert!(table.shared);
     assert_eq!(
         (table.room_ppm, table.country_pace),
-        (Some(3000), Some(true))
+        (Some(3000), Some(false))
     );
     // Merchants that plan with room (PER-370) plan with the room the opening paces its shops with.
     assert_eq!(
         table.room_ppm.map(u64::from),
         Some(babylon_material_circuit::MERCHANTS_PLAN_ROOM_PPM)
     );
-    // The recorder's table: eight products for each place, each pair once, rows sorted by place then product.
+    // The recorder's table: nine products for each place, each pair once, rows sorted by place then product.
     assert!(
         !table.demand.is_empty(),
         "the side file holds no demand row"
     );
-    assert_eq!(table.demand.len() % 8, 0);
+    assert_eq!(table.demand.len() % 9, 0);
     let pairs: Vec<(&str, &str)> = table
         .demand
         .iter()
@@ -1803,7 +1963,7 @@ fn the_side_file_switches_shared_custom_on() {
         "rows are not sorted or repeat a pair"
     );
     let places: BTreeSet<&str> = pairs.iter().map(|pair| pair.0).collect();
-    assert_eq!(table.demand.len(), places.len() * 8);
+    assert_eq!(table.demand.len(), places.len() * 9);
     // The recorder's cash rows: one a household, sorted by household, no name twice.
     assert!(!table.cash.is_empty(), "the side file holds no cash row");
     assert!(
@@ -1827,11 +1987,97 @@ const ABROAD: &str = include_str!(concat!(
     "/../../../content/scenarios/national-rebuilt/abroad.toml"
 ));
 
+/// The tuned numbers of `[pace]`, which the politics abroad read.
+const PACE: &str = r#"
+[pace.police_abroad]
+value = 230
+unit = "a unit"
+target = "a target"
+reason = "a reason"
+record = "a record"
+
+[pace.movements_abroad]
+value = 12
+unit = "a unit"
+target = "a target"
+reason = "a reason"
+record = "a record"
+"#;
+
+/// The police abroad and the size a movement opens with are read from `[pace]`, each with its reason beside it; the
+/// politics abroad are refused without the table, and a number without its reason is refused.
+#[test]
+fn the_politics_abroad_read_their_tuned_numbers_from_the_pace_table() {
+    let read = |pace: &str| NationalGamePolicy::parse(&format!("{TWELVE}\n{ABROAD}\n{pace}"));
+    let politics = read(PACE)
+        .expect("the defines and the tables admit")
+        .abroad_politics
+        .expect("the politics abroad");
+    assert_eq!(
+        (politics.police_bps, politics.opening_members_per_million),
+        (230, 12)
+    );
+    assert!(read("").is_err());
+    assert!(read(&PACE.replacen("\"a reason\"", "\" \"", 1)).is_err());
+    assert!(read(&PACE.replacen("value = 230", "value = 10001", 1)).is_err());
+}
+
+/// One row of `[pace]` on how long the sites of some trades take, as text.
+fn site_row(name: &str, trades: &str, value: u32) -> String {
+    format!(
+        "[pace.{name}]\ntrades = [{trades}]\nvalue = {value}\nunit = \"turns\"\ntarget = \"a target\"\n\
+         reason = \"a reason\"\nrecord = \"a record\"\n"
+    )
+}
+
+/// D261230-a-new-site-takes-time: a row named `site_...` gives its trades the turns of a new site, and 0 is none:
+/// such a trade is still reckoned over a year (D261230-a-machine-is-reckoned-over-a-year). A scenario without such a row builds no site.
+#[test]
+fn the_turns_of_a_new_site_are_read_by_trade_from_the_pace_table() {
+    let text = |rows: &str| format!("{TWELVE}\n{ABROAD}\n{PACE}\n{rows}");
+    let turns = |rows: &str| {
+        NationalGamePolicy::parse(&text(rows))
+            .expect("the rows admit")
+            .site_turns
+    };
+    assert!(turns("").is_empty());
+    let mines = site_row("site_mines", "\"extraction\"", 16);
+    let both = format!(
+        "{mines}{}",
+        site_row("site_factories", "\"manufacturing\", \"food\"", 6)
+    );
+    assert_eq!(
+        turns(&both),
+        BTreeMap::from([
+            (EconomicFunction::Extraction, 16),
+            (EconomicFunction::Manufacturing, 6),
+            (EconomicFunction::Food, 6),
+        ])
+    );
+    assert_eq!(
+        turns(&site_row("site_mines", "\"extraction\"", 0)),
+        BTreeMap::from([(EconomicFunction::Extraction, 0)])
+    );
+    for (row, rows) in [
+        ("mines", site_row("mines", "\"extraction\"", 16)),
+        ("site_mines", site_row("site_mines", "", 16)),
+        ("site_mines", site_row("site_mines", "\"moons\"", 16)),
+        ("site_mines", site_row("site_mines", "\"extraction\"", 261)),
+        ("site_mines", mines.replacen("\"a reason\"", "\" \"", 1)),
+        (
+            "site_wells",
+            format!("{mines}{}", site_row("site_wells", "\"extraction\"", 6)),
+        ),
+    ] {
+        expect_error_on(&text(&rows), profile(&format!("pace.{row}")));
+    }
+}
+
 /// ADR471: a region's own rate on operating income comes with the share of its output that it is solved for and
 /// where that share is published, one row a region. The scenario without the table has none.
 #[test]
 fn a_region_s_own_tax_rate_is_read_with_its_source() {
-    let joined = format!("{TWELVE}\n{ABROAD}");
+    let joined = format!("{TWELVE}\n{ABROAD}\n{PACE}");
     let policy = NationalGamePolicy::parse(&joined).expect("the defines and the table admit");
     let rates = &policy.abroad_operating_income_tax_bps;
     assert_eq!(
@@ -2293,6 +2539,29 @@ fn members_contact_hours_are_designed_written_together_and_within_the_household_
     }
 }
 
+/// R261231: a member household can be asked for up to so many hours a turn, and only where the game says so.
+#[test]
+fn the_most_hours_of_a_member_household_are_read_from_the_pace_table() {
+    let row = |value| {
+        format!(
+            "[pace.member_hours_most]\nvalue = {value}\nunit = \"hours\"\ntarget = \"a target\"\n\
+             reason = \"a reason\"\nrecord = \"a record\"\n"
+        )
+    };
+    let text = |rows: &str| format!("{TWELVE}\n{ABROAD}\n{PACE}\n{rows}");
+    let most = |rows: &str| {
+        NationalGamePolicy::parse(&text(rows))
+            .expect("the row admits")
+            .member_hours
+            .most
+    };
+    assert_eq!(most(""), 0, "nobody is asked for others");
+    assert_eq!(most(&row(3)), 3);
+    for wrong in [0, 673] {
+        expect_error_on(&text(&row(wrong)), profile("pace.member_hours_most"));
+    }
+}
+
 #[test]
 fn agitation_terms_are_designed_two_hexes_of_detroit_and_absent_from_an_earlier_text() {
     let policy = NationalGamePolicy::parse(SOURCE).expect("the shipped policy parses");
@@ -2740,4 +3009,317 @@ fn the_neighbourhoods_district_is_one_of_the_commissions_seats() {
         Ok(None),
         "a game may write no district: its organizer then does not campaign"
     );
+}
+
+/// ADR461: an adult's unpaid hours at home are what the surveys find, by place, and a game without the table keeps
+/// one figure for every household.
+#[test]
+fn unpaid_work_at_home_is_what_the_surveys_find_in_each_place() {
+    let defines = game_defines();
+    let policy = NationalGamePolicy::parse(&defines).expect("the game's policy");
+    let work = policy
+        .household_time
+        .unpaid_work
+        .expect("the game's surveys");
+    let hours = |region| work.hours_at(EconomicLocation::Foreign(region));
+    // 191 minutes a day over 28 days, whole hours.
+    assert_eq!(work.at_home, 89);
+    // 168 minutes, given by the 59 in 100 who are 15 or older and counted over the 57 in 100 whom the region's own
+    // ages have at 16 or older (ADR475).
+    assert_eq!(hours(ForeignCounterpart::SubSaharanAfrica), Some(81));
+    assert_eq!(hours(ForeignCounterpart::India), Some(91));
+    assert_eq!(hours(ForeignCounterpart::Mexico), Some(112));
+    for region in ForeignCounterpart::ALL {
+        assert!(hours(region).is_some_and(|hours| (60..=112).contains(&hours)));
+    }
+
+    let start = defines.find("[unpaid_work]\n").expect("the table");
+    let end = start
+        + defines[start..]
+            .find("\n[value_accounts]")
+            .expect("the next table");
+    let without = format!("{}{}", &defines[..start], &defines[end..]);
+    let policy = NationalGamePolicy::parse(&without).expect("the table is not required");
+    assert_eq!(policy.household_time.unpaid_work, None);
+}
+
+#[test]
+fn unpaid_work_refuses_a_place_twice_or_missing_a_figure_out_of_bounds_and_a_survey_not_named() {
+    let defines = game_defines();
+    let refused = NationalGamePolicyError::Profile("unpaid_work".to_owned());
+    for (old, new) in [
+        ("place = \"japan\"\nminutes", "place = \"china\"\nminutes"),
+        (
+            "place = \"japan\"\nminutes",
+            "place = \"atlantis\"\nminutes",
+        ),
+        ("minutes_per_day = 130\n", "minutes_per_day = 0\n"),
+        ("minutes_per_day = 130\n", "minutes_per_day = 1440\n"),
+        ("adults_bps = 8880\n", "adults_bps = 10001\n"),
+        ("adults_bps = 8880\n", ""),
+        (
+            "minutes_per_day = 191\n",
+            "minutes_per_day = 191\nadults_bps = 8000\n",
+        ),
+        ("years = \"2021\"", "years = \" \""),
+    ] {
+        assert_eq!(
+            NationalGamePolicy::parse(&replace_once(&defines, old, new)),
+            Err(refused.clone()),
+            "{old:?} became {new:?}"
+        );
+    }
+}
+
+/// ADR461: every trade that sells says how much of its hours makes value, and public provision, which sells nothing,
+/// has no row.
+#[test]
+fn every_trade_that_sells_says_how_much_of_its_hours_makes_value() {
+    let defines = game_defines();
+    let policy = NationalGamePolicy::parse(&defines).expect("the game's policy");
+    let accounts = policy.value_accounts.expect("the game's accounts");
+    assert_eq!(
+        accounts.making_bps[&EconomicFunction::BusinessServices],
+        7_586
+    );
+    assert_eq!(
+        accounts.making_bps[&EconomicFunction::DistributionTransport],
+        10_000
+    );
+    assert!(!accounts
+        .making_bps
+        .contains_key(&EconomicFunction::PublicProvisioning));
+    let refused = NationalGamePolicyError::Profile("value_accounts".to_owned());
+    for (old, new) in [
+        (
+            "making_bps = { business_services = 7586, ",
+            "making_bps = { ",
+        ),
+        (
+            "making_bps = { business_services = 7586, ",
+            "making_bps = { business_services = 10001, ",
+        ),
+        (
+            "making_bps = { business_services = 7586, ",
+            "making_bps = { public_provisioning = 0, business_services = 7586, ",
+        ),
+    ] {
+        assert_eq!(
+            NationalGamePolicy::parse(&replace_once(&defines, old, new)),
+            Err(refused.clone()),
+            "{old:?} became {new:?}"
+        );
+    }
+}
+
+/// The game's defines, and its `[stocks_by_trade]` table (ADR460) from its header to the end of its block.
+fn defines_with_stocks_table() -> (String, String) {
+    let defines = game_defines();
+    let start = defines
+        .find("[stocks_by_trade]\n")
+        .expect("the game gives its stocks");
+    let end = defines[start..]
+        .find("\n\n")
+        .expect("another table follows the stocks")
+        + 1;
+    let table = defines[start..start + end].to_owned();
+    (defines, table)
+}
+
+/// ADR460: a trade orders up to the period a delivery takes and what it holds at a close, never less than the
+/// two periods every trade had, and keeps of its own product what its trade does.
+#[test]
+fn each_trade_keeps_the_stocks_its_trade_keeps_and_no_less_than_two_periods_of_supplies() {
+    let (defines, table) = defines_with_stocks_table();
+    let policy = NationalGamePolicy::parse(&defines).expect("the game's policy");
+    for trade in TradeSet::Twelve.functions() {
+        assert!(
+            policy.supplies_target_bps(*trade, "materials") >= 20_000,
+            "{trade:?} would run dry in a period when nothing has gone wrong"
+        );
+    }
+    let supplies = |trade| policy.supplies_target_bps(trade, "materials");
+    assert_eq!(supplies(EconomicFunction::Food), 20_000);
+    assert_eq!(supplies(EconomicFunction::Manufacturing), 23_557);
+    assert_eq!(supplies(EconomicFunction::CapitalGoods), 34_079);
+    // Copper's own stocks are published, and they stand in place of the trade's: the least a trade may keep.
+    assert_eq!(
+        policy.supplies_target_bps(EconomicFunction::CapitalGoods, "copper"),
+        20_000
+    );
+    let finished = |trade| policy.finished_stock_bps(trade);
+    assert_eq!(finished(EconomicFunction::ConsumerGoods), 4_737);
+    assert_eq!(finished(EconomicFunction::Manufacturing), 6_338);
+    assert_eq!(policy.shop_target_bps(), 20_000);
+
+    // Without the table every trade keeps what it did: two periods of supplies and one of its product.
+    let without = replace_once(&defines, &table, "");
+    let policy = NationalGamePolicy::parse(&without).expect("the table is not required");
+    assert_eq!(policy.stocks_by_trade, None);
+    for trade in TradeSet::Twelve.functions() {
+        assert_eq!(policy.supplies_target_bps(*trade, "copper"), 20_000);
+        assert_eq!(policy.finished_stock_bps(*trade), 10_000);
+    }
+}
+
+#[test]
+fn the_stocks_by_trade_refuse_a_trade_out_of_place_and_a_figure_out_of_bounds() {
+    let (defines, table) = defines_with_stocks_table();
+    let refused = NationalGamePolicyError::Profile("stocks_by_trade".to_owned());
+    for (old, new) in [
+        // Under a period on hand a trade would stop with nothing wrong; over a year is no stock.
+        (
+            "supplies_bps = { business_services = 20366",
+            "supplies_bps = { business_services = 9999",
+        ),
+        (
+            "supplies_bps = { business_services = 20366",
+            "supplies_bps = { business_services = 130001",
+        ),
+        // A trade missing, one that keeps no table of its own, and one no country has.
+        (
+            "supplies_bps = { business_services = 20366, ",
+            "supplies_bps = { ",
+        ),
+        (
+            "supplies_bps = { ",
+            "supplies_bps = { distribution_transport = 10000, ",
+        ),
+        ("supplies_bps = { ", "supplies_bps = { smuggling = 10000, "),
+        // Finished goods are for makers of a stored good.
+        (
+            "finished_bps = { ",
+            "finished_bps = { business_services = 10000, ",
+        ),
+        (
+            "finished_bps = { capital_goods = 5764",
+            "finished_bps = { capital_goods = 0",
+        ),
+    ] {
+        expect_error_on(&replace_once(&defines, old, new), refused.clone());
+    }
+    let undated = replace_once(
+        &table,
+        "evidence_class = \"Derived\"",
+        "evidence_class = \"Observed\"",
+    );
+    expect_error_on(
+        &replace_once(&defines, &table, &undated),
+        NationalGamePolicyError::Evidence,
+    );
+    // The older country's defines keep one pace for every trade.
+    expect_error_on(&format!("{SOURCE}\n{table}"), refused);
+}
+
+/// Growth out of surplus (ADR463): the game writes its four Designed numbers, and a text without the table lets a
+/// business grow only where its plan asks. The table is refused with a number out of its bounds, with a key it does
+/// not know, without the adjusted economy, or where it does not say that its numbers are Designed.
+#[test]
+fn growth_out_of_surplus_is_designed_bounded_and_absent_from_an_earlier_text() {
+    for shipped in [SOURCE, TWELVE] {
+        let policy = NationalGamePolicy::parse(shipped).expect("national policy");
+        assert_eq!(policy.growth, None);
+    }
+    let game = game_defines();
+    let terms = NationalGamePolicy::parse(&game)
+        .expect("the game's policy")
+        .growth
+        .expect("the game writes the terms");
+    assert_eq!(
+        (
+            terms.least_yearly_return_bps,
+            terms.most_let_go_bps,
+            terms.most_added_bps,
+            terms.usual_use_bps
+        ),
+        (1_000, 25, 100, 8_000)
+    );
+    let start = game.find("[growth_out_of_surplus]\n").expect("the table");
+    let end = start + game[start..].find("\n\n").expect("a table follows");
+    let table = &game[start..end];
+    let with = |from: &str, to: &str| {
+        assert_eq!(table.matches(from).count(), 1, "{from}");
+        [&game[..start], &table.replace(from, to), &game[end..]].concat()
+    };
+    for (from, to) in [
+        ("most_let_go_bps = 25", "most_let_go_bps = 10001"),
+        ("most_added_bps = 100", "most_added_bps = 10001"),
+        ("usual_use_bps = 8000", "usual_use_bps = 0"),
+        ("usual_use_bps = 8000", "usual_use_bps = 10001"),
+        ("usual_use_bps = 8000", "usual_use_bps = 8000\nmore = 1"),
+        ("usual_use_bps = 8000", ""),
+        ("\"Designed\"", "\"Observed\""),
+    ] {
+        assert!(
+            NationalGamePolicy::parse(&with(from, to)).is_err(),
+            "{from} to {to:?}"
+        );
+    }
+    let bounds = with("usual_use_bps = 8000", "usual_use_bps = 10000");
+    assert!(NationalGamePolicy::parse(&bounds).is_ok());
+    let alone = [SOURCE, "\n\n", table, "\n"].concat();
+    assert!(
+        NationalGamePolicy::parse(&alone).is_err(),
+        "without the adjusted economy"
+    );
+}
+
+/// What a missing good stops: the game's table, and what each pair it doesn't name keeps.
+#[test]
+fn a_missing_good_stops_all_half_or_none_of_a_trades_work_as_the_table_says() {
+    use babylon_material_circuit::InputStop;
+    let policy = NationalGamePolicy::parse(&game_defines()).expect("the game's defines");
+    let stops = |trade: EconomicFunction, good: &str| {
+        assert!(
+            policy.recipes[&trade].inputs.contains_key(good),
+            "{trade:?} buys no {good}"
+        );
+        policy
+            .missing_goods
+            .get(&(trade, good.to_owned()))
+            .copied()
+            .unwrap_or(InputStop::All)
+    };
+    assert_eq!(stops(EconomicFunction::Cars, "lithium"), InputStop::All);
+    assert_eq!(stops(EconomicFunction::Steel, "iron_ore"), InputStop::All);
+    for trade in [
+        EconomicFunction::PublicProvisioning,
+        EconomicFunction::HouseholdServices,
+    ] {
+        assert_eq!(stops(trade, "consumer_goods"), InputStop::Half);
+        assert_eq!(stops(trade, "utility"), InputStop::All);
+        assert_eq!(stops(trade, "business_services"), InputStop::None);
+    }
+    assert_eq!(
+        stops(EconomicFunction::BusinessServices, "consumer_goods"),
+        InputStop::None
+    );
+    // A pair no row names stops all of the work, as before.
+    assert_eq!(
+        stops(EconomicFunction::BusinessServices, "food"),
+        InputStop::All
+    );
+}
+
+#[test]
+fn a_row_on_missing_goods_names_what_its_trades_buy_once_and_gives_its_source() {
+    let defines = game_defines();
+    let refused = NationalGamePolicyError::Profile("missing_goods".to_owned());
+    let row = |goods: &str, trades: &str, source: &str| {
+        format!("{defines}\n[[missing_goods]]\ngoods = [{goods}]\ntrades = [{trades}]\nstops = \"none\"\nours = true\nsource = \"{source}\"\n")
+    };
+    for (goods, trades, source) in [
+        // A pair another row names, a trade nobody has, a good the trade doesn't buy, no good and no source.
+        ("\"lithium\"", "\"cars\"", "x"),
+        ("\"lithium\"", "", "x"),
+        ("\"food\"", "\"smuggling\"", "x"),
+        ("\"lithium\"", "\"food\"", "x"),
+        ("\"gold\"", "", "x"),
+        ("", "\"food\"", "x"),
+        ("\"food\"", "\"leisure_hospitality\"", " "),
+    ] {
+        expect_error_on(&row(goods, trades, source), refused.clone());
+    }
+    let admitted = row("\"food\"", "\"leisure_hospitality\"", "a test's");
+    assert!(NationalGamePolicy::parse(&admitted).is_ok());
 }

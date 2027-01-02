@@ -102,6 +102,7 @@ fn admitted(app: &mut App, responses: &Replies, switch: &Switch, period: u64) {
         .send(Ok(RuntimeSessionResponse::Ready {
             duration: babylon_kernel::clock::CampaignDuration::Finite { final_period: 16 },
             continued: false,
+            seed: 482_913,
             organizer: false,
             request_id: switch.request_id,
             scope: switch.scope.clone(),
@@ -121,6 +122,7 @@ fn admitted_organizer(app: &mut App, responses: &Replies, switch: &Switch, perio
         .send(Ok(RuntimeSessionResponse::Ready {
             duration: babylon_kernel::clock::CampaignDuration::Finite { final_period: 16 },
             continued: false,
+            seed: 482_913,
             organizer: true,
             request_id: switch.request_id,
             scope: switch.scope.clone(),
@@ -490,6 +492,7 @@ fn return_to_a_rejects_stale_results(failed_b: bool) {
         RuntimeSessionResponse::Ready {
             duration: babylon_kernel::clock::CampaignDuration::Finite { final_period: 16 },
             continued: false,
+            seed: 482_913,
             organizer: false,
             request_id: 0,
             scope: old_scope.clone(),
@@ -659,6 +662,7 @@ fn lifecycle_pipe_death_retains_sent_new_identity_without_resend_or_fact_adoptio
         RuntimeSessionTarget::New {
             campaign_id: target.clone(),
             preset: RuntimeSessionPreset::Standard,
+            seed: None,
         },
     );
     let switch = take_switch(&requests);
@@ -746,6 +750,7 @@ fn national_economy_admission_leaves_the_old_wayne_workspace_and_waits_for_its_o
                 .queue_campaign(RuntimeSessionTarget::New {
                     campaign_id: campaign(2).as_uuid().to_string(),
                     preset: RuntimeSessionPreset::NationalEconomy,
+                    seed: None,
                 })
                 .expect("the fixture call `queue_campaign` succeeds for the authored inputs");
         }
@@ -885,6 +890,7 @@ fn the_perspective_state_holds_the_sessions_view_after_each_change_of_the_view()
         RuntimeSessionTarget::New {
             campaign_id: campaign(4).as_uuid().to_string(),
             preset: RuntimeSessionPreset::NationalEconomy,
+            seed: None,
         },
     );
     let switch = take_switch(&requests);

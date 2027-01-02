@@ -334,6 +334,7 @@ fn relief_race(
         county_pay_floor: None,
         order_when_short: None,
         private_pay_floor: None,
+        street_policing: None,
         county_relief: Some(OrganizerReliefUnit {
             unit_micros: config.unit_price_micros * 2,
         }),
@@ -422,4 +423,78 @@ fn county_relief_wins_the_home_seat_on_waynes_opening_once_its_doors_reach_enoug
     );
     assert_eq!(at_won.winner, CHALLENGER);
     assert_eq!(at_lost.winner, INCUMBENTS);
+}
+
+/// `bps` in 10,000 of the households of every workplace's crew, in each district: how the count spreads the members'
+/// contacts at work (`babylon-tick` `county_government::campaign_slate`). Our doors land in the home district alone.
+fn reached_at_work(roster: &Roster, bps: u64) -> (Reach, u64) {
+    let seats = practice_contract::wayne_county_commission_terms().seats;
+    let wide: Vec<(PositionKey, u64)> = roster
+        .rows
+        .iter()
+        .filter(|row| row.key.crew.is_some())
+        .map(|row| (row.key, row.households * bps / 10_000))
+        .collect();
+    let households = wide.iter().map(|row| row.1).sum();
+    let reach = Reach::county_wide(seats, &wide).expect("a reach over the county");
+    (reach, households)
+}
+
+/// A bill needs 8 of the 15 seats, and 10 against the Executive's veto, because no owners' seat votes for any bill of
+/// the game (`Lever::pays_ownership_income`). A campaign wins a seat away from home only with whom it reaches at work.
+/// This finds the least such reach that wins the seats a relief bill needs on Wayne's opening, and prints it.
+#[test]
+fn a_relief_bill_needs_ten_seats_and_the_reach_at_work_that_wins_them_is_found() {
+    let (county, economy) = opening();
+    let (config, roster) = (county.config(), &county.state().roster);
+    let funded = funded_sites(config, &economy);
+    let pay = county_pay(config, roster, &economy, &funded);
+    let terms = practice_contract::wayne_county_commission_terms();
+    let needed = usize::from(terms.votes_to_override().expect("two thirds"));
+    let programme = OrganizerProgramme {
+        county_pay_floor: None,
+        order_when_short: None,
+        private_pay_floor: None,
+        county_relief: Some(OrganizerReliefUnit {
+            unit_micros: config.unit_price_micros * 2,
+        }),
+        street_policing: None,
+    };
+    let race = |bps: u64| {
+        let (reach, households) = reached_at_work(roster, bps);
+        let programme = programme
+            .programme(WAYNE_COUNTY, 55, EventId([7; 32]))
+            .expect("a programme of county relief");
+        let challenger = Slate::new(CHALLENGER, programme, (1..=terms.seats).collect(), reach)
+            .expect("the slate is well formed");
+        let count = count_of(config, roster, &pay, challenger);
+        let won = count
+            .seats
+            .iter()
+            .filter(|seat| seat.winner == CHALLENGER)
+            .count();
+        (won, households)
+    };
+    let (everybody, at_work) = race(10_000);
+    assert!(
+        everybody >= needed,
+        "a relief bill can pass where everybody at work is reached"
+    );
+    let (mut lost, mut won) = (0_u64, 10_000_u64);
+    while won - lost > 1 {
+        let middle = lost + (won - lost) / 2;
+        if race(middle).0 >= needed {
+            won = middle;
+        } else {
+            lost = middle;
+        }
+    }
+    let (seats, households) = race(won);
+    println!(
+        "a relief bill needs {needed} seats: the least reach at work that wins them is {households} of the county's \
+         {at_work} households at work ({}.{}%), and it wins {seats}",
+        won / 100,
+        won % 100 / 10
+    );
+    assert!(race(lost).0 < needed);
 }

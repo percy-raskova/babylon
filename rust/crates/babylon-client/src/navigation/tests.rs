@@ -6,7 +6,7 @@ use super::intent::{Navigate, PopoverKind, TitlePage};
 use super::place::Place;
 use super::reducer::NavigationRefusals;
 use super::snapshot::NavigationSnapshot as At;
-use super::state::{Launch, MapLevel, Popover, TitleMenu};
+use super::state::{ClassesPlate, Launch, MapLevel, Popover, TitleMenu};
 use super::support;
 use crate::map::UsState;
 use crate::observer::ObserverSession;
@@ -392,8 +392,13 @@ fn refused_cases() -> Vec<(Navigate, At)> {
         (Navigate::TurnPlate, At::in_game()),
         (Navigate::TurnPlate, At::pause_menu()),
         (Navigate::TurnPlate, At::title_home()),
-        (Navigate::ShowTies, At::pause_menu()),
-        (Navigate::ShowTies, At::title_home()),
+        (Navigate::ShowPlate(ClassesPlate::Ties), At::pause_menu()),
+        (Navigate::ShowPlate(ClassesPlate::Ties), At::title_home()),
+        (Navigate::ShowPlate(ClassesPlate::Day), At::pause_menu()),
+        (Navigate::ShowCompany, At::pause_menu()),
+        (Navigate::ShowCompany, At::title_home()),
+        (Navigate::ShowEveryCompany, At::in_game()),
+        (Navigate::ShowEveryCompany, At::title_home()),
     ]
 }
 

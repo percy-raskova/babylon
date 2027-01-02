@@ -15,11 +15,14 @@ use super::{part_walkout, OrganizerClient, OrganizerInspector};
 use crate::human_numbers;
 use crate::navigation::{GodMode, Perspective};
 use crate::observer::ObserverSession;
-use babylon_persistence::runtime_session::OrganizerView;
+use babylon_persistence::runtime_session::{
+    OrganizerView, StrikeEnd, StruckWorkplace, WorkplaceWalkout,
+};
 use babylon_practice_contract::{
-    OrganizationContract, OrganizerChoice, OrganizerStrikeAskForecast,
-    OrganizerStrikeDeciderForecast, OrganizerStrikeForecast, OrganizerStrikePeriodForecast,
-    OrganizerStrikeTerms, ORGANIZER_MAX_ASKED_STEPS,
+    OrganizationContract, OrganizerChoice, OrganizerMemberHours, OrganizerRefusal,
+    OrganizerStrikeAskForecast, OrganizerStrikeCall, OrganizerStrikeDeciderForecast,
+    OrganizerStrikeForecast, OrganizerStrikePeriodForecast, OrganizerStrikeTerms,
+    ORGANIZER_MAX_ASKED_STEPS,
 };
 use std::fmt::Write as _;
 
@@ -46,6 +49,16 @@ const RULES: &str = "RULES · FULL VIEW\nA household stops, or stays out, while 
 /// strike fund.
 pub(super) fn has_entry(client: &OrganizerClient, session: &ObserverSession) -> bool {
     super::strike_fund::has_entry(client, session)
+}
+
+/// A workplace of the county by the name its record gives it.
+pub(super) fn place(view: &OrganizerView, terms: OrganizerStrikeTerms) -> String {
+    let named = view
+        .county_workplaces
+        .iter()
+        .any(|row| row.workplace == terms)
+        || view.other_strike_workplaces.contains(&terms);
+    workplace_name(view, named.then_some(terms))
 }
 
 /// Whether `workplace` is a place the view lets us call: our own (`None`), or another where the
@@ -75,15 +88,108 @@ pub(super) fn control_visible(
                     .is_some_and(|view| offered(view, workplace)),
             )
         }
+        OrganizerAction::Choose(OrganizerChoice::SendMembers {
+            to: OrganizerMemberHours::Strike(_) | OrganizerMemberHours::Workplaces,
+        }) if open == OrganizerInspector::StrikeSites => Some(
+            super::strike_fund::live_view(client, session)
+                .is_some_and(|view| view.strike_help.is_some()),
+        ),
         _ => None,
     }
 }
 
-/// Whether a call of ours stands: we hold one demand at a time.
-pub(super) fn call_stands(view: &OrganizerView) -> bool {
+/// The calls of our standing strike, the first one first: it can stand at several workplaces (ADR506).
+pub(super) fn standing_calls(
+    view: &OrganizerView,
+) -> impl Iterator<Item = OrganizerStrikeCall> + '_ {
     view.strike
-        .as_ref()
-        .is_some_and(|strike| strike.call.is_some())
+        .and_then(|strike| strike.call)
+        .into_iter()
+        .chain(view.strike_spread.iter().copied())
+}
+
+/// Whether a strike of ours stands anywhere.
+pub(super) fn call_stands(view: &OrganizerView) -> bool {
+    standing_calls(view).next().is_some()
+}
+
+/// Whether our strike stands at `workplace`: no second call is put there.
+pub(super) fn call_stands_at(
+    view: &OrganizerView,
+    workplace: Option<OrganizerStrikeTerms>,
+) -> bool {
+    standing_calls(view).any(|call| call.workplace == workplace)
+}
+
+/// What the organization's hours can do for the strike at one workplace (ADR506).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Help {
+    /// Members who work where the strike doesn't stand could give their hours there.
+    CanGo(OrganizerStrikeTerms),
+    /// They give their hours there now.
+    Sent,
+}
+
+/// What members who work elsewhere can do for our strike at `workplace`, or none where it doesn't stand there or
+/// nobody works elsewhere.
+pub(super) fn help_at(
+    view: &OrganizerView,
+    workplace: Option<OrganizerStrikeTerms>,
+) -> Option<Help> {
+    let help = view.strike_help.as_ref()?;
+    let place = help.stands_at.iter().copied().find(|place| {
+        workplace.map_or_else(
+            || !view.other_strike_workplaces.contains(place),
+            |here| here == *place,
+        )
+    })?;
+    if help.sent_to == Some(place) {
+        return Some(Help::Sent);
+    }
+    help.someone_to_send.then_some(Help::CanGo(place))
+}
+
+/// Whether the contract would admit an order that sends the members to a strike, or brings them back from one. `None`
+/// for an order that is about neither.
+pub(super) fn admits_help(
+    view: &OrganizerView,
+    to: OrganizerMemberHours,
+) -> Option<Result<(), OrganizerRefusal>> {
+    let help = view.strike_help.as_ref();
+    match to {
+        OrganizerMemberHours::Strike(place) => {
+            Some(match help.filter(|help| help.stands_at.contains(&place)) {
+                None => Err(OrganizerRefusal::NoStrikeCalled),
+                Some(help) if help.someone_to_send => Ok(()),
+                Some(_) => Err(OrganizerRefusal::NoMemberToName),
+            })
+        }
+        OrganizerMemberHours::Workplaces if help.is_some_and(|help| help.sent_to.is_some()) => {
+            Some(Ok(()))
+        }
+        _ => None,
+    }
+}
+
+/// The name of a workplace of our strike, given by its site and unit.
+pub(super) fn place_name(view: &OrganizerView, place: OrganizerStrikeTerms) -> String {
+    let named = view
+        .other_strike_workplaces
+        .contains(&place)
+        .then_some(place);
+    workplace_name(view, named)
+}
+
+/// The names of the workplaces our strike stands at, the first one first, joined as a sentence does.
+pub(super) fn standing_places(view: &OrganizerView) -> String {
+    let names: Vec<String> = standing_calls(view)
+        .map(|call| workplace_name(view, call.workplace))
+        .collect();
+    match names.split_last() {
+        None => String::new(),
+        Some((last, [])) => last.clone(),
+        Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
+    }
 }
 
 /// The first bytes of a workplace's site, in hex: the view names no workplace but our own.
@@ -132,6 +238,16 @@ fn call_workplace(
         .then_some(row.workplace)
 }
 
+/// Missing figures alone do not tell us who earned a wage. Even a paid workforce
+/// can lack a period of unstruck hours on which to price an ask (ADR349 R11).
+pub(super) fn no_forecast(view: &OrganizerView) -> &'static str {
+    if view.period == 0 {
+        "The first forecast comes when a period closes."
+    } else {
+        "There's no forecast for this period. A forecast needs wage records and hours from a period without a strike."
+    }
+}
+
 /// The forecast of the place a call names, where the view carries one.
 pub(super) fn forecast_at(
     view: &OrganizerView,
@@ -142,7 +258,8 @@ pub(super) fn forecast_at(
         .find(|row| call_workplace(view, row) == workplace)
 }
 
-pub(super) fn periods(count: u32) -> String {
+pub(super) fn periods(count: impl Into<u64>) -> String {
+    let count = count.into();
     format!(
         "{} {}",
         human_numbers::grouped(u128::from(count)),
@@ -418,21 +535,18 @@ pub(super) fn contract_at(
         .find(|contract| contract.workplace() == workplace && contract.covers(next))
 }
 
-/// Whether a contract we won covers, in the next period, the workplace a call names: `None` for our own.
-pub(super) fn call_under_contract(
+/// Coverage follows the contract even when no one earned a wage and the forecast is absent.
+pub(super) fn contract_for_call(
     view: &OrganizerView,
     workplace: Option<OrganizerStrikeTerms>,
-) -> bool {
-    match workplace {
-        Some(terms) => contract_at(view, terms).is_some(),
-        None => view
-            .won_contracts
-            .iter()
-            .map(OrganizationContract::workplace)
-            .any(|terms| {
-                super::pay_cuts::is_own(view, terms) && contract_at(view, terms).is_some()
-            }),
+) -> Option<&OrganizationContract> {
+    if let Some(terms) = workplace {
+        return contract_at(view, terms);
     }
+    let next = view.period.checked_add(1)?;
+    view.won_contracts.iter().find(|contract| {
+        contract.covers(next) && super::pay_cuts::is_own(view, contract.workplace())
+    })
 }
 
 /// Whether the view forecasts a call where our members work, and shows none that could win at any of them where we
@@ -465,7 +579,7 @@ fn verdict(row: &OrganizerStrikeForecast) -> String {
 /// What a stoppage at the workplace of `row` costs both sides a period, and what the employer holds to sell.
 pub(super) fn figures(row: &OrganizerStrikeForecast) -> String {
     format!(
-        "The strikers' pay · {} a period: {} hours on the rolls at {} an hour\nThe employer's loss · {} a period with everyone paid there out{}; {}\nIts finished goods on hand · {}",
+        "The strikers' pay at today's rate · {} a period: {} hours on the rolls at {} an hour\nThe employer's loss · {} a period with everyone paid there out{}; {}\nIts finished goods on hand · {}",
         human_numbers::money(row.strikers_pay_micros),
         human_numbers::grouped(u128::from(row.hours)),
         human_numbers::money(row.rate_micros_per_hour),
@@ -486,8 +600,9 @@ fn append_workplace(
     let Some(row) = forecast_at(view, workplace) else {
         let _ = write!(
             text,
-            "\n\n{}\nThere's no forecast here: nobody there was paid a wage in the period that closed.",
-            workplace_name(view, workplace)
+            "\n\n{}\n{}",
+            workplace_name(view, workplace),
+            no_forecast(view)
         );
         return;
     };
@@ -500,7 +615,13 @@ fn append_workplace(
         } else {
             ""
         },
-        verdict(row),
+        contract_at(view, row.workplace).map_or_else(
+            || verdict(row),
+            |contract| format!(
+                "No call through period {}. The figures below are a forecast only.",
+                contract.last_period
+            ),
+        ),
         super::pay_cuts::board_line(view, workplace)
             .map_or_else(String::new, |line| format!("\n{line}")),
         figures(row),
@@ -528,19 +649,107 @@ fn append_workplace(
 
 /// What a won call pays, and for how long.
 fn contract_words(view: &OrganizerView, contract: &OrganizationContract) -> String {
-    let place = view
-        .county_workplaces
-        .iter()
-        .find(|row| {
-            (row.workplace.site_id, row.workplace.unit_id) == (contract.site_id, contract.unit_id)
-        })
-        .map_or(&view.workplace_label, |row| &row.label);
+    let place = place(view, contract.workplace());
     format!(
         "{place}: {} more an hour, from period {} through {}",
         human_numbers::money(contract.rise_micros_per_hour),
         contract.from_period,
         contract.last_period
     )
+}
+
+/// Only a contact made in this term's bargaining window counts against renewal.
+fn demanded(view: &OrganizerView, contract: &OrganizationContract) -> bool {
+    view.organizing_demands.iter().any(|demand| {
+        demand.workplace == contract.workplace()
+            && demand.period >= contract.bargaining_opens()
+            && demand.period <= view.period
+    })
+}
+
+/// The decision is made one period before the order resolves. At a county workplace
+/// the investigation must precede the contact (ADR363 R1).
+pub(super) fn bargaining_contact(
+    view: &OrganizerView,
+    contract: &OrganizationContract,
+) -> Option<&'static str> {
+    let next = view.period.checked_add(1)?;
+    let at = contract.workplace();
+    // A county inquiry or contact needs a dues agreement (ADR360 R2).
+    view.strike?.fund?.dues_share_bps?;
+    if !(contract.bargaining_opens()..=contract.last_period).contains(&next)
+        || !super::organize_sites::listed(view, at)
+        || demanded(view, contract)
+    {
+        return None;
+    }
+    if view
+        .investigated_workplaces
+        .iter()
+        .any(|row| row.workplace == at && row.period <= view.period)
+    {
+        if view.organizing_demands.iter().any(|demand| {
+            demand.workplace == at
+                && demand.period < contract.bargaining_opens()
+                && demand.stands_after(view.period)
+        }) {
+            return Some("Our earlier demand won't prevent renewal. Choose Organize here to make contact again.");
+        }
+        Some("Choose Organize here. A successful contact puts our demand on record.")
+    } else if next < contract.last_period {
+        Some("Choose Investigate now, then Organize here. A successful contact puts our demand on record.")
+    } else {
+        None
+    }
+}
+
+/// A new demand in the bargaining window, or a call for the period after the contract, prevents renewal (PF11).
+pub(super) const RENEWS: &str = "Unless we ask again, the raise we have renews.";
+
+/// The current contract can still bar a call after bargaining has opened.
+pub(super) fn bargaining_line(
+    view: &OrganizerView,
+    contract: &OrganizationContract,
+) -> Option<String> {
+    let next = view.period.checked_add(1)?;
+    if !(contract.bargaining_opens()..=contract.last_period).contains(&next) {
+        return None;
+    }
+    let action = if demanded(view, contract) {
+        "Our demand is on record. The contract won't renew automatically.".to_owned()
+    } else if let Some(contact) = bargaining_contact(view, contract) {
+        format!("{contact} {RENEWS}")
+    } else {
+        format!("A new strike call must wait until the contract ends. {RENEWS}")
+    };
+    Some(format!(
+        "Bargaining through period {}. {action}",
+        contract.last_period
+    ))
+}
+
+/// Tell the player before choosing the first order that can prevent renewal (PF11).
+pub(super) fn bargaining_news(view: &OrganizerView, contract: &OrganizationContract) -> String {
+    let mut news = format!(
+        "BARGAINING OPENS at {} in period {}. We won {} more an hour through period {}.",
+        place(view, contract.workplace()),
+        contract.bargaining_opens(),
+        human_numbers::money(contract.rise_micros_per_hour),
+        contract.last_period
+    );
+    let condition = if let Some(action) = bargaining_contact(view, contract) {
+        let _ = write!(news, " {action}");
+        "a new demand or "
+    } else {
+        ""
+    };
+    if let Some(after) = contract.last_period.checked_add(1) {
+        let _ = write!(
+            news,
+            " Without {condition}a strike call for period {after}, the contract renews."
+        );
+    }
+    news
 }
 
 /// The calls the employer gave way to in the period the view is of, for the period's news: a won raise holds from
@@ -568,32 +777,44 @@ pub(super) fn contract_ended(view: &OrganizerView, workplace: OrganizerStrikeTer
     there.peek().is_some() && there.all(|contract| contract.last_period < view.period)
 }
 
-/// How the standing call goes, for the period's news: what is asked, and what stoppages there have cost the
-/// employer of what makes it give way, where the view carries a forecast there.
-pub(super) fn standing_news(view: &OrganizerView) -> Option<String> {
-    let call = view.strike.and_then(|notice| notice.call)?;
+/// How our standing strike goes, for the period's news: at each workplace what is asked, and what stoppages there have
+/// cost the employer of what makes it give way. Both amounts are the ones the rule weighs: the forecast prices a new
+/// call on today's hours, and a standing one keeps the hours it was put on (ADR349 R11).
+pub(super) fn standing_news(view: &OrganizerView, weighed: &[StruckWorkplace]) -> Option<String> {
+    let news: Vec<String> = standing_calls(view)
+        .map(|call| {
+            let row = weighed.iter().find(|row| {
+                call.workplace.map_or_else(
+                    || !view.other_strike_workplaces.contains(&row.workplace),
+                    |there| there == row.workplace,
+                )
+            });
+            call_news(view, call, row)
+        })
+        .collect();
+    (!news.is_empty()).then(|| news.join("\n"))
+}
+
+fn call_news(
+    view: &OrganizerView,
+    call: OrganizerStrikeCall,
+    weighed: Option<&StruckWorkplace>,
+) -> String {
     let mut news = format!(
         "OUR CALL STANDS at {} since period {}: {} more an hour.",
         workplace_name(view, call.workplace),
         call.called_period,
         super::presentation::asked_percent(call.asked_steps)
     );
-    let figures = forecast_at(view, call.workplace).and_then(|row| {
-        let ask = row
-            .asks
-            .iter()
-            .find(|ask| ask.asked_steps == call.asked_steps)?;
-        Some((row.employer_count_micros, ask.year_of_ask_micros))
-    });
-    if let Some((lost, gives_way)) = figures {
+    if let Some(weighed) = weighed {
         let _ = write!(
             news,
             " Stoppages there have cost the employer {} within the year; it gives way past {}.",
-            human_numbers::money(lost),
-            human_numbers::money(gives_way)
+            human_numbers::money(weighed.stoppages_micros.into()),
+            human_numbers::money(weighed.year_of_ask_micros.into())
         );
     }
-    Some(news)
+    news
 }
 
 /// The contracts we have won and the raise each holds.
@@ -604,17 +825,50 @@ fn append_won(text: &mut String, view: &OrganizerView) {
     text.push_str("\n\nWhat our calls have won:");
     for contract in &view.won_contracts {
         let _ = write!(text, "\n{}", contract_words(view, contract));
+        if let Some(line) = bargaining_line(view, contract) {
+            let _ = write!(text, "\n{line}");
+        }
     }
 }
 
-/// The standing call, where one stands: a call elsewhere waits until it is withdrawn.
+/// Where our strike stands, and what a call at another workplace does to it (ADR506).
 fn append_standing(text: &mut String, view: &OrganizerView) {
-    if let Some(call) = view.strike.and_then(|notice| notice.call) {
+    if !call_stands(view) {
+        return;
+    }
+    text.push_str("\n\nOur strike stands:");
+    for call in standing_calls(view) {
         let _ = write!(
             text,
-            "\n\nA call stands at {} since period {}. Withdraw it before calling anywhere else: one call stands at a time.",
+            "\n{} since period {}",
             workplace_name(view, call.workplace),
             call.called_period
+        );
+    }
+    text.push_str("\nA call at another workplace takes the same strike there. One fund pays everyone out, so each figure above for another workplace is what the fund would do for it alone.");
+}
+
+fn append_walkouts(text: &mut String, view: &OrganizerView, reports: &[WorkplaceWalkout]) {
+    for report in reports.iter().filter(|row| offered(view, row.workplace)) {
+        let walkout = report.walkout;
+        let outcome = match walkout.end {
+            // The tie of a walkout learns that the employer gave way a period after the contract does.
+            StrikeEnd::Standing if super::strike_over::won_now(view, report.workplace) => {
+                "The employer gave way"
+            }
+            StrikeEnd::Standing => "Workers were out last period",
+            StrikeEnd::Won => "The employer gave way",
+            StrikeEnd::CalledOff => "We withdrew the call",
+            StrikeEnd::WentBack => "Workers returned to work",
+        };
+        let _ = write!(
+            text,
+            "Last walkout at {} · {outcome}\n{} {} withheld over {} starting in period {}\n\n",
+            workplace_name(view, report.workplace),
+            human_numbers::grouped(u128::from(walkout.hours)),
+            if walkout.hours == 1 { "hour" } else { "hours" },
+            periods(walkout.turns),
+            walkout.began,
         );
     }
 }
@@ -645,6 +899,7 @@ pub(super) fn reading(
         Shown::Known
     };
     let mut text = String::new();
+    append_walkouts(&mut text, view, &client.walkouts);
     // With no forecast yet, the card on the page says so and says when it comes.
     if !view.strike_forecast.is_empty() {
         let _ = write!(
@@ -665,7 +920,7 @@ pub(super) fn reading(
             part_walkout::PREMISE
         );
     }
-    text.trim_start().to_owned()
+    text.trim().to_owned()
 }
 
 /// The places a call may be put, our own first, as the view lists them.

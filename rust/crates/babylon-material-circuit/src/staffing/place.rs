@@ -1,7 +1,12 @@
-//! People looking for work in a place are one list, whichever workplace let them go (A14 of ADR314, ADR494).
+//! People looking for work in a place are one list, whichever workplace let them go (A14 of ADR314, ADR494) and
+//! whether they live there or come in from elsewhere (ADR550).
 
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
+use babylon_kernel::economic_location::EconomicLocation;
+
+use super::members::MemberChances;
 use super::{
     StaffingError, StaffingMemberBinding, StaffingMemberState, StaffingPoolBinding, StaffingPoolId,
     StaffingPoolState, StaffingReceipt, StaffingState, StaffingTransition,
@@ -98,6 +103,34 @@ impl From<StaffingError> for PlaceStaffingError {
     }
 }
 
+/// The parts of `HouseholdChances`: this many are the chance of anyone whose household has none.
+pub const ORDINARY_CHANCE: u64 = 10_000;
+
+/// How often a household's people are taken on and let go beside anyone else's, in ten-thousandths of theirs: the average
+/// over its people (ADR482). The circuit knows no reason for it. Whoever staffs the period says what it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HouseholdChances {
+    /// For those who looked for work as the period opened.
+    pub taken_on: u64,
+    /// For those let go in it, who look for work from then on.
+    pub taken_on_again: u64,
+    /// Of being let go.
+    pub let_go: u64,
+}
+
+impl Default for HouseholdChances {
+    fn default() -> Self {
+        Self {
+            taken_on: ORDINARY_CHANCE,
+            taken_on_again: ORDINARY_CHANCE,
+            let_go: ORDINARY_CHANCE,
+        }
+    }
+}
+
+/// The households whose people have not the same chance as everyone else.
+pub type ChancesByHousehold = BTreeMap<FinalDemandPrincipalId, HouseholdChances>;
+
 /// What the closed state says about pay and layoffs.
 pub(crate) struct PlaceRules<'a> {
     /// The households that a program pays after a layoff.
@@ -113,6 +146,14 @@ pub(crate) struct PlaceRules<'a> {
     pub(crate) wages: &'a BTreeMap<SiteId, i128>,
     /// The most persons each limited workplace may employ after the close (the stop rule).
     pub(crate) limits: &'a BTreeMap<SiteId, u64>,
+    /// The households whose people have not the same chance of work as everyone else.
+    pub(crate) chances: &'a ChancesByHousehold,
+}
+
+impl PlaceRules<'_> {
+    fn chances_of(&self, household: FinalDemandPrincipalId) -> HouseholdChances {
+        self.chances.get(&household).copied().unwrap_or_default()
+    }
 }
 
 /// One member of one pool, through the engine's decision and the moves.
@@ -177,8 +218,13 @@ fn slots_of(
     members: &[StaffingMemberState],
     rules: &PlaceRules<'_>,
     records: &BTreeMap<StaffingMemberId, &LayoffRecord>,
+    hires: Option<&[u64]>,
 ) -> Result<Vec<Slot>, PlaceStaffingError> {
-    let rows = super::distribute_staffing_members(receipt, members)?;
+    let chances = MemberChances {
+        let_go: &|household| rules.chances_of(household).let_go,
+        hires,
+    };
+    let rows = super::members::distribute_by_chances(receipt, members, &chances)?;
     let mut slots = Vec::with_capacity(rows.len());
     for engine in rows {
         let covered = if rules.window > 0 && rules.holders.contains(&engine.member.member_id()) {
@@ -213,6 +259,7 @@ fn pools_decided(
     members: &[PoolMembers],
     at: &BTreeMap<StaffingPoolId, (usize, usize)>,
     rules: &PlaceRules<'_>,
+    hires: &BTreeMap<StaffingPoolId, Vec<u64>>,
 ) -> Result<Vec<PoolWork>, PlaceStaffingError> {
     if members.len() != decided.len() {
         return Err(refuse(StaffingError::PopulationInvariant));
@@ -243,7 +290,8 @@ fn pools_decided(
         if let Some(limit) = rules.limits.get(&binding.site_id()) {
             people = people.min(limit.saturating_sub(receipt.closing_employed()));
         }
-        let slots = slots_of(receipt, &row.members, rules, &records)?;
+        let hires = hires.get(&binding.pool_id()).map(Vec::as_slice);
+        let slots = slots_of(receipt, &row.members, rules, &records, hires)?;
         let mut by_household = BTreeMap::new();
         for (at, slot) in slots.iter().enumerate() {
             by_household
@@ -274,67 +322,415 @@ fn place_pools(pools: &[PoolWork]) -> BTreeMap<usize, Vec<usize>> {
     rows
 }
 
-/// The people of one household who look for work anywhere in a place and have a part in its openings.
-struct Seekers {
-    household: FinalDemandPrincipalId,
-    /// How many of them are still to be taken on.
-    left: u64,
-    /// The lists they stand on, as pool, slot and how many of them leave it, in the order of the place.
-    from: VecDeque<ListRow>,
-}
-
-/// A row of one list: its pool, its slot there and how many persons.
+/// One row of a list of seekers: pool, slot in it, persons.
 type ListRow = (usize, usize, u64);
 
 fn total(rows: impl IntoIterator<Item = u64>) -> Result<u64, StaffingError> {
-    rows.into_iter()
-        .try_fold(0_u64, u64::checked_add)
-        .ok_or(StaffingError::Arithmetic)
+    rows.into_iter().try_fold(0_u64, |n, persons| {
+        n.checked_add(persons).ok_or(StaffingError::Arithmetic)
+    })
 }
 
-/// Everyone who looks for work in a place is one list (A14 of ADR314, ADR494): of the openings of the place each
-/// household has the part that it has of the people looking, whichever workplace let them go, and so has each list
-/// a household stands on. `wanted` is what each workplace would take on from its own list, and what it would still
-/// lack. The rows are the persons of each slot of `pools` who find work.
-fn openings_shared(
-    wanted: &[PoolWork],
-    pools: &[usize],
-) -> Result<BTreeMap<FinalDemandPrincipalId, Vec<ListRow>>, StaffingError> {
-    let mut looking: BTreeMap<_, Vec<ListRow>> = BTreeMap::new();
-    for &pool in pools {
-        for (slot, row) in wanted[pool].slots.iter().enumerate() {
-            let persons = row
-                .engine
-                .closing_reserve
-                .checked_add(row.engine.hires)
+/// The people of one household who look for work, and the places they can look in.
+struct Looking {
+    household: FinalDemandPrincipalId,
+    /// The lists they stand on, in the order of the places.
+    rows: Vec<ListRow>,
+    /// How many of them have found nothing yet.
+    left: u64,
+    /// What all of them count for where a place's openings are shared: each for their chance of being taken on
+    /// (ADR482). The household's people have it alike.
+    chance: u64,
+    /// How many people `chance` is for.
+    of: u64,
+    reach: Vec<Reach>,
+}
+
+impl Looking {
+    /// What this many of the household's people count for.
+    fn weight(&self, persons: u64) -> Result<u64, StaffingError> {
+        if persons == self.of {
+            return Ok(self.chance);
+        }
+        let weight = u128::from(self.chance) * u128::from(persons) / u128::from(self.of.max(1));
+        u64::try_from(weight).map_err(|_| StaffingError::Arithmetic)
+    }
+}
+
+/// One place a household can look in.
+struct Reach {
+    place: usize,
+    /// How many people of the household's home work there or last worked there, and never less than one.
+    weight: u64,
+    /// How many of the household's people have a part in its openings.
+    found: u64,
+}
+
+/// The people of one household who have a part in the openings of a place, and the lists they stand on.
+struct Seekers {
+    household: FinalDemandPrincipalId,
+    left: u64,
+    from: VecDeque<ListRow>,
+}
+
+/// Who finds work where: how many persons each pool still lacks, how many of each slot still look, whom each pool
+/// takes on from its own list, and who goes from one list to another workplace.
+struct Matching {
+    needs: Vec<u64>,
+    waiting: Vec<Vec<u64>>,
+    own: Vec<Vec<u64>>,
+    moves: Vec<(usize, (usize, usize), u64)>,
+}
+
+/// The people drawn from each home to each place: those who work there or last worked there (ADR550).
+fn drawn(wanted: &[PoolWork]) -> Result<BTreeMap<(EconomicLocation, usize), u64>, StaffingError> {
+    let mut drawn = BTreeMap::new();
+    for pool in wanted {
+        for slot in &pool.slots {
+            let member = &slot.engine.member;
+            let here: &mut u64 = drawn.entry((member.residence(), pool.place)).or_default();
+            *here = here
+                .checked_add(member.labor_force())
                 .ok_or(StaffingError::Arithmetic)?;
-            if persons > 0 {
-                looking
-                    .entry(row.engine.member.household_id())
-                    .or_default()
-                    .push((pool, slot, persons));
+        }
+    }
+    Ok(drawn)
+}
+
+/// What `persons` of a list's row count for beside anyone else, by their household's chances: those let go in the period
+/// have a chance of their own (ADR482). Once some of the row have found work, the rest keep its average.
+fn chance_of(
+    row: &StaffingMemberReceipt,
+    persons: u64,
+    chances: HouseholdChances,
+) -> Result<u64, StaffingError> {
+    let looking = total([row.closing_reserve, row.hires])?;
+    let since = row.separations;
+    let weight = u128::from(looking - since) * u128::from(chances.taken_on)
+        + u128::from(since) * u128::from(chances.taken_on_again);
+    let weight = weight * u128::from(persons) / u128::from(looking.max(1));
+    u64::try_from(weight).map_err(|_| StaffingError::Arithmetic)
+}
+
+impl Matching {
+    fn new(wanted: &[PoolWork]) -> Result<Self, StaffingError> {
+        let mut needs = Vec::with_capacity(wanted.len());
+        let mut waiting = Vec::with_capacity(wanted.len());
+        for pool in wanted {
+            needs.push(total([pool.receipt.hires(), pool.need])?);
+            waiting.push(
+                pool.slots
+                    .iter()
+                    .map(|slot| total([slot.engine.closing_reserve, slot.engine.hires]))
+                    .collect::<Result<Vec<_>, _>>()?,
+            );
+        }
+        Ok(Self {
+            own: waiting.iter().map(|slots| vec![0; slots.len()]).collect(),
+            needs,
+            waiting,
+            moves: Vec::new(),
+        })
+    }
+
+    /// Those who still look, household by household, with the places where a workplace that lacks people has a row
+    /// for them. What draws them to a place is how many people of their home work there or last worked there, so
+    /// nobody's reach is a number of our own.
+    fn looking(
+        &self,
+        wanted: &[PoolWork],
+        drawn: &BTreeMap<(EconomicLocation, usize), u64>,
+        rules: &PlaceRules<'_>,
+    ) -> Result<Vec<Looking>, StaffingError> {
+        let mut households: BTreeMap<_, (EconomicLocation, Vec<ListRow>, BTreeSet<usize>)> =
+            BTreeMap::new();
+        for (at, pool) in wanted.iter().enumerate() {
+            for (slot, row) in pool.slots.iter().enumerate() {
+                let member = &row.engine.member;
+                let persons = self.waiting[at][slot];
+                if persons == 0 && self.needs[at] == 0 {
+                    continue;
+                }
+                let household = households
+                    .entry(member.household_id())
+                    .or_insert_with(|| (member.residence(), Vec::new(), BTreeSet::new()));
+                if persons > 0 {
+                    household.1.push((at, slot, persons));
+                }
+                if self.needs[at] > 0 {
+                    household.2.insert(pool.place);
+                }
+            }
+        }
+        households
+            .into_iter()
+            .filter(|(_, (_, rows, reach))| !rows.is_empty() && !reach.is_empty())
+            .map(|(household, (residence, mut rows, reach))| {
+                rows.sort_by_key(|row| (wanted[row.0].place, wanted[row.0].position, row.1));
+                let left = total(rows.iter().map(|row| row.2))?;
+                let chances = rules.chances_of(household);
+                let chance = rows.iter().map(|&(pool, slot, persons)| {
+                    chance_of(&wanted[pool].slots[slot].engine, persons, chances)
+                });
+                Ok(Looking {
+                    household,
+                    left,
+                    chance: total(chance.collect::<Result<Vec<_>, _>>()?)?,
+                    of: left,
+                    rows,
+                    reach: reach
+                        .into_iter()
+                        .map(|place| Reach {
+                            place,
+                            weight: drawn.get(&(residence, place)).copied().unwrap_or(0).max(1),
+                            found: 0,
+                        })
+                        .collect(),
+                })
+            })
+            .collect()
+    }
+
+    /// One round: the openings are shared over everyone who looks, each workplace takes on those of its own list who
+    /// have a part, and one that still lacks hands takes the rest from the other lists. Whether anybody found work.
+    fn round(
+        &mut self,
+        wanted: &[PoolWork],
+        places: &BTreeMap<usize, Vec<usize>>,
+        drawn: &BTreeMap<(EconomicLocation, usize), u64>,
+        rules: &PlaceRules<'_>,
+    ) -> Result<bool, StaffingError> {
+        let mut people = self.looking(wanted, drawn, rules)?;
+        if people.is_empty() {
+            return Ok(false);
+        }
+        let mut openings = BTreeMap::new();
+        for (&place, pools) in places {
+            openings.insert(place, total(pools.iter().map(|&pool| self.needs[pool]))?);
+        }
+        find_openings(&mut people, openings)?;
+        for (place, mut lists) in listed(wanted, people)? {
+            self.own_hires(wanted, place, &mut lists)?;
+            let mut seekers: Vec<Seekers> = lists
+                .into_iter()
+                .map(|(household, rows)| {
+                    let from: VecDeque<_> = rows.into_iter().filter(|row| row.2 > 0).collect();
+                    Seekers {
+                        household,
+                        left: from.iter().map(|row| row.2).sum(),
+                        from,
+                    }
+                })
+                .collect();
+            let hosts = places
+                .get(&place)
+                .ok_or(StaffingError::PopulationInvariant)?;
+            for host in self.hosts_of(wanted, hosts, rules) {
+                self.fill(wanted, host, &mut seekers)?;
+            }
+        }
+        Ok(true)
+    }
+
+    /// Each workplace of a place that lacks people takes on those of its own list who have a part in the openings,
+    /// as far as it wants them. They leave `lists`, which then holds whom the other workplaces can take.
+    fn own_hires(
+        &mut self,
+        wanted: &[PoolWork],
+        place: usize,
+        lists: &mut SeekerRows,
+    ) -> Result<(), StaffingError> {
+        let mut parts: BTreeMap<usize, Vec<u64>> = BTreeMap::new();
+        for &(pool, slot, persons) in lists.values().flatten() {
+            if wanted[pool].place == place && self.needs[pool] > 0 {
+                parts
+                    .entry(pool)
+                    .or_insert_with(|| vec![0; wanted[pool].slots.len()])[slot] += persons;
+            }
+        }
+        for (&pool, parts) in &mut parts {
+            let hired = self.needs[pool].min(total(parts.iter().copied())?);
+            *parts = super::proportional_shares(hired, parts)?;
+            self.needs[pool] -= hired;
+            for (slot, persons) in parts.iter().enumerate() {
+                self.own[pool][slot] += persons;
+                self.waiting[pool][slot] -= persons;
+            }
+        }
+        for (pool, slot, persons) in lists.values_mut().flatten() {
+            if let Some(parts) = parts.get(pool) {
+                *persons -= parts[*slot];
+            }
+        }
+        Ok(())
+    }
+
+    /// The workplaces of a place that lack people, the best-paying first, then the one that lacks most, then by
+    /// site.
+    fn hosts_of(&self, wanted: &[PoolWork], place: &[usize], rules: &PlaceRules<'_>) -> Vec<usize> {
+        let mut hosts: Vec<usize> = place
+            .iter()
+            .copied()
+            .filter(|&pool| self.needs[pool] > 0)
+            .collect();
+        hosts.sort_by_key(|&pool| {
+            let wage = rules
+                .wages
+                .get(&wanted[pool].receipt.binding().site_id())
+                .copied()
+                .unwrap_or(0);
+            (
+                Reverse(wage),
+                Reverse(self.needs[pool]),
+                wanted[pool].position,
+            )
+        });
+        hosts
+    }
+
+    /// Fill the host's lack from the people of its place's lists who still have a part in its openings, each
+    /// household by what it has left. A household with no row at the host cannot work there.
+    fn fill(
+        &mut self,
+        wanted: &[PoolWork],
+        host: usize,
+        seekers: &mut [Seekers],
+    ) -> Result<(), StaffingError> {
+        let left: Vec<u64> = seekers
+            .iter()
+            .map(|row| {
+                if wanted[host].by_household.contains_key(&row.household) {
+                    row.left
+                } else {
+                    0
+                }
+            })
+            .collect();
+        let persons = self.needs[host].min(total(left.iter().copied())?);
+        let shares = super::proportional_shares(persons, &left)?;
+        self.needs[host] -= persons;
+        for (row, mut share) in seekers.iter_mut().zip(shares) {
+            row.left -= share;
+            while share > 0 {
+                let (pool, slot, waiting) = row
+                    .from
+                    .front_mut()
+                    .ok_or(StaffingError::PopulationInvariant)?;
+                let persons = share.min(*waiting);
+                if *pool == host {
+                    self.own[host][*slot] += persons;
+                } else {
+                    self.moves.push((host, (*pool, *slot), persons));
+                }
+                self.waiting[*pool][*slot] -= persons;
+                share -= persons;
+                *waiting -= persons;
+                if *waiting == 0 {
+                    row.from.pop_front();
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Everyone who looks for work in a place is one list (A14 of ADR314, ADR494), with those who live elsewhere and can
+/// reach it (ADR550). Each household's people are divided over the places they can look in that still have openings,
+/// by what draws them there. Of the openings of a place each household has the part that it has of the people on its
+/// list. Where the people of some households are taken on less often, each person on the list counts for their chance,
+/// and no household gets more openings than it has people there (ADR482). Those who found nothing look again where
+/// openings are left, until nobody can.
+fn find_openings(
+    people: &mut [Looking],
+    mut openings: BTreeMap<usize, u64>,
+) -> Result<(), StaffingError> {
+    loop {
+        openings.retain(|_, left| *left > 0);
+        // The people on each place's list, as the household's place in `people`, the place's in its reach, persons.
+        let mut lists: BTreeMap<usize, Vec<ListRow>> = BTreeMap::new();
+        for (at, household) in people.iter().enumerate().filter(|(_, row)| row.left > 0) {
+            let open: Vec<usize> = (0..household.reach.len())
+                .filter(|&to| openings.contains_key(&household.reach[to].place))
+                .collect();
+            if open.is_empty() {
+                continue;
+            }
+            let weights: Vec<u64> = open.iter().map(|&to| household.reach[to].weight).collect();
+            for (to, persons) in open
+                .into_iter()
+                .zip(super::members::parts(household.left, &weights)?)
+                .filter(|(_, persons)| *persons > 0)
+            {
+                let place = household.reach[to].place;
+                lists.entry(place).or_default().push((at, to, persons));
+            }
+        }
+        if lists.is_empty() {
+            return Ok(());
+        }
+        for (place, list) in lists {
+            let here: Vec<u64> = list.iter().map(|row| row.2).collect();
+            let left = openings
+                .get_mut(&place)
+                .ok_or(StaffingError::PopulationInvariant)?;
+            let weights = list
+                .iter()
+                .map(|&(at, _, persons)| people[at].weight(persons))
+                .collect::<Result<Vec<_>, _>>()?;
+            let hired = total(here.iter().copied())?.min(*left);
+            *left -= hired;
+            for ((at, to, _), persons) in list
+                .into_iter()
+                .zip(super::members::capped_shares(hired, &weights, &here)?)
+            {
+                people[at].left -= persons;
+                people[at].reach[to].found += persons;
             }
         }
     }
-    let households = looking
-        .values()
-        .map(|rows| total(rows.iter().map(|row| row.2)))
-        .collect::<Result<Vec<_>, _>>()?;
-    let asked = pools
-        .iter()
-        .flat_map(|&pool| [wanted[pool].receipt.hires(), wanted[pool].need]);
-    let openings = total(asked)?.min(total(households.iter().copied())?);
-    let shares = super::proportional_shares(openings, &households)?;
-    for (rows, share) in looking.values_mut().zip(shares) {
-        let lists: Vec<u64> = rows.iter().map(|row| row.2).collect();
-        for (row, persons) in rows
-            .iter_mut()
-            .zip(super::proportional_shares(share, &lists)?)
-        {
-            row.2 = persons;
+}
+
+/// The rows of a place's list who have a part in its openings, household by household.
+type SeekerRows = BTreeMap<FinalDemandPrincipalId, Vec<ListRow>>;
+
+/// Which rows of the lists have a part in each place's openings. Of a household's people each list it stands on has
+/// the part that it has of them, and those of a workplace's list who find work in its own place are counted there
+/// first.
+fn listed(
+    wanted: &[PoolWork],
+    people: Vec<Looking>,
+) -> Result<BTreeMap<usize, SeekerRows>, StaffingError> {
+    let mut shared: BTreeMap<usize, SeekerRows> = BTreeMap::new();
+    for household in people {
+        let lists: Vec<u64> = household.rows.iter().map(|row| row.2).collect();
+        let found = total(household.reach.iter().map(|to| to.found))?;
+        let mut leaving = super::proportional_shares(found, &lists)?;
+        let mut reach = household.reach;
+        let mut placed: BTreeMap<(usize, usize), u64> = BTreeMap::new();
+        for own_place in [true, false] {
+            for (row, left) in leaving.iter_mut().enumerate() {
+                let home = wanted[household.rows[row].0].place;
+                for to in reach.iter_mut().filter(|to| !own_place || to.place == home) {
+                    let persons = (*left).min(to.found);
+                    if persons > 0 {
+                        *left -= persons;
+                        to.found -= persons;
+                        *placed.entry((to.place, row)).or_default() += persons;
+                    }
+                }
+            }
+        }
+        for ((place, row), persons) in placed {
+            let (pool, slot, _) = household.rows[row];
+            shared
+                .entry(place)
+                .or_default()
+                .entry(household.household)
+                .or_default()
+                .push((pool, slot, persons));
         }
     }
-    Ok(looking)
+    Ok(shared)
 }
 
 /// Move `persons` of slot `(from, slot)` to the host's member of their household. Whether a record of layoffs
@@ -385,42 +781,6 @@ fn take(
     Ok(())
 }
 
-/// Fill the host's lack from the people of its place who still have a part in its openings, each household by what
-/// it has left.
-fn fill(
-    pools: &mut [PoolWork],
-    period: u64,
-    host: usize,
-    seekers: &mut [Seekers],
-    moves: &mut Vec<PlaceMoveReceipt>,
-) -> Result<(), PlaceStaffingError> {
-    let left: Vec<u64> = seekers.iter().map(|row| row.left).collect();
-    let persons = pools[host].need.min(left.iter().sum());
-    let shares = super::proportional_shares(persons, &left).map_err(refuse)?;
-    pools[host].need -= persons;
-    for (row, mut share) in seekers.iter_mut().zip(shares) {
-        row.left -= share;
-        while share > 0 {
-            let (pool, slot, waiting) = row
-                .from
-                .front_mut()
-                .ok_or_else(|| refuse(StaffingError::PopulationInvariant))?;
-            debug_assert_eq!(
-                pools[*pool].slots[*slot].engine.member.household_id(),
-                row.household
-            );
-            let persons = share.min(*waiting);
-            take(pools, period, host, (*pool, *slot), persons, moves)?;
-            share -= persons;
-            *waiting -= persons;
-            if *waiting == 0 {
-                row.from.pop_front();
-            }
-        }
-    }
-    Ok(())
-}
-
 /// A member's persons after the period, with the moves.
 fn member_after(slot: &Slot) -> Result<StaffingMemberState, StaffingError> {
     let e = &slot.engine;
@@ -441,12 +801,12 @@ fn member_after(slot: &Slot) -> Result<StaffingMemberState, StaffingError> {
     StaffingMemberState::try_new(binding, employed, reserve)
 }
 
-/// Staff a closed period whose people look for work in their place.
+/// Staff a closed period whose people look for work in the places they can reach.
 ///
 /// The engine first says how many persons each workplace wants, from its own list and beyond it. The openings are then
-/// shared over everyone who looks for work in the place (`openings_shared`). A workplace takes on those of its own
-/// list who have a part in them, and where it wants more it takes the rest from the other lists, the best-paying
-/// workplace first.
+/// shared over everyone who looks for work. A workplace takes on those of its own list who have a part in its place's
+/// openings, and where it wants more it takes the rest from the other lists, the best-paying workplace first. While a
+/// workplace lacks people and somebody who can work there looks, there is another round.
 ///
 /// # Errors
 /// `Staffing(..)` for a pool in no place or in two, members that are not the pool's people, or arithmetic;
@@ -461,88 +821,48 @@ pub(crate) fn staff_places(
     let at = positions(opening, places)?;
     let stop = |binding: &StaffingPoolBinding| rules.limits.get(&binding.site_id()).copied();
     let decided = super::advance_staffing_limited(opening, requests, stop)?;
-    let wanted = pools_decided(decided.receipts(), members, &at, rules)?;
-    let mut shared = Vec::new();
-    // What each hiring pool employs once it has taken on those of its own list who have a part in the openings.
-    let mut own: BTreeMap<StaffingPoolId, u64> = BTreeMap::new();
-    for place in place_pools(&wanted).into_values() {
-        let rows = openings_shared(&wanted, &place).map_err(refuse)?;
-        for &(pool, _, persons) in rows.values().flatten() {
-            *own.entry(wanted[pool].receipt.binding().pool_id())
-                .or_default() += persons;
+    let wanted = pools_decided(decided.receipts(), members, &at, rules, &BTreeMap::new())?;
+    let mut matching = Matching::new(&wanted).map_err(refuse)?;
+    let drawn = drawn(&wanted).map_err(refuse)?;
+    let by_place = place_pools(&wanted);
+    while matching
+        .round(&wanted, &by_place, &drawn, rules)
+        .map_err(refuse)?
+    {}
+    let mut limits = BTreeMap::new();
+    let mut taken_on = BTreeMap::new();
+    for (pool, own) in wanted.iter().zip(matching.own) {
+        let hired = total(own.iter().copied()).map_err(refuse)?;
+        if pool.receipt.hires() > 0 {
+            let most = total([pool.receipt.opening_employed(), hired]).map_err(refuse)?;
+            limits.insert(pool.receipt.binding().pool_id(), most);
         }
-        shared.push((place, rows));
+        if hired > 0 {
+            taken_on.insert(pool.receipt.binding().pool_id(), own);
+        }
     }
-    let limits: BTreeMap<StaffingPoolId, u64> = decided
-        .receipts()
-        .iter()
-        .filter(|receipt| receipt.hires() > 0)
-        .map(|receipt| {
-            let pool = receipt.binding().pool_id();
-            let part = own.get(&pool).copied().unwrap_or(0);
-            (pool, receipt.opening_employed() + part.min(receipt.hires()))
-        })
-        .collect();
     let decided = super::advance_staffing_limited(opening, requests, |binding| {
         limits
             .get(&binding.pool_id())
             .copied()
             .or_else(|| stop(binding))
     })?;
-    let mut pools = pools_decided(decided.receipts(), members, &at, rules)?;
-    for (pool, wanted) in pools.iter_mut().zip(&wanted) {
-        pool.need = (wanted.receipt.closing_employed() + wanted.need)
-            .saturating_sub(pool.receipt.closing_employed());
+    let mut pools = pools_decided(decided.receipts(), members, &at, rules, &taken_on)?;
+    for (pool, need) in pools.iter_mut().zip(matching.needs) {
+        pool.need = need;
     }
     let mut moves = Vec::new();
-    for (place, rows) in shared {
-        // A list whose own workplace still lacks people has given it everyone with a part in the openings.
-        let mut seekers: Vec<Seekers> = rows
-            .into_iter()
-            .map(|(household, rows)| {
-                let from: VecDeque<_> = rows
-                    .into_iter()
-                    .filter(|row| pools[row.0].need == 0)
-                    .map(|(pool, slot, persons)| {
-                        let hired = pools[pool].slots[slot].engine.hires;
-                        (pool, slot, persons.saturating_sub(hired))
-                    })
-                    .filter(|row| row.2 > 0)
-                    .collect();
-                Seekers {
-                    household,
-                    left: from.iter().map(|row| row.2).sum(),
-                    from,
-                }
-            })
-            .collect();
-        for host in hosts_of(&pools, &place, rules) {
-            fill(&mut pools, opening.period(), host, &mut seekers, &mut moves)?;
-        }
+    for (host, from, persons) in matching.moves {
+        take(
+            &mut pools,
+            opening.period(),
+            host,
+            from,
+            persons,
+            &mut moves,
+        )?;
     }
     conclude(&decided, members, &pools, moves, rules)
-}
-
-/// The workplaces of a place that lack people, the best-paying first, then the one that lacks most, then by site.
-fn hosts_of(pools: &[PoolWork], place: &[usize], rules: &PlaceRules<'_>) -> Vec<usize> {
-    let mut hosts: Vec<usize> = place
-        .iter()
-        .copied()
-        .filter(|&pool| pools[pool].need > 0)
-        .collect();
-    hosts.sort_by_key(|&i| {
-        let wage = rules
-            .wages
-            .get(&pools[i].receipt.binding().site_id())
-            .copied()
-            .unwrap_or(0);
-        (
-            std::cmp::Reverse(wage),
-            std::cmp::Reverse(pools[i].need),
-            pools[i].position,
-        )
-    });
-    hosts
 }
 
 /// The next period's staffing, hours and receipts, after the moves.
@@ -645,7 +965,8 @@ fn conclude(
 #[cfg(test)]
 mod tests {
     use super::{
-        staff_places, PlaceRules, PlaceStaffing, PlaceStaffingError, PoolMembers, StaffingPlace,
+        staff_places, ChancesByHousehold, HouseholdChances, PlaceRules, PlaceStaffing,
+        PlaceStaffingError, PoolMembers, StaffingPlace,
     };
     use crate::adjustment::{self, SiteTest, StopHold};
     use crate::financial::LayoffRecord;
@@ -654,6 +975,7 @@ mod tests {
         StaffingMemberState, StaffingPolicy, StaffingPoolBinding, StaffingPoolId,
         StaffingPoolState, StaffingState, StaffingWorkRequest, StaffingWorkSource, UnitId,
     };
+    use babylon_kernel::economic_location::EconomicLocation;
     use std::collections::{BTreeMap, BTreeSet};
 
     const PERIOD: u64 = 5;
@@ -673,12 +995,22 @@ mod tests {
         StaffingMemberId::from_bytes([if pool == h { pool } else { 50 + 8 * h + pool }; 32])
     }
 
+    /// Where a household lives: 1 to 5 in Wayne County, 6 and up in Oakland County.
+    fn home(h: u8) -> EconomicLocation {
+        let county = if h <= 5 {
+            "county:26163"
+        } else {
+            "county:26125"
+        };
+        county.parse().expect("a county")
+    }
+
     /// One person-holding member: `employed` at work and `reserve` looking.
     fn member(pool: u8, h: u8, employed: u64, reserve: u64) -> StaffingMemberState {
         let binding = StaffingMemberBinding::from_living_force(
             member_id(pool, h),
             household(h),
-            "county:26163".parse().expect("a county"),
+            home(h),
             employed + reserve,
         );
         StaffingMemberState::try_new(binding, employed, reserve).expect("a member")
@@ -739,6 +1071,7 @@ mod tests {
         wages: BTreeMap<SiteId, i128>,
         limits: BTreeMap<SiteId, u64>,
         records: Vec<LayoffRecord>,
+        chances: ChancesByHousehold,
     }
 
     /// `pools` as `(number, members as (household, employed, reserve), hours asked, hours asked before)`.
@@ -766,6 +1099,7 @@ mod tests {
             wages: BTreeMap::new(),
             limits: BTreeMap::new(),
             records: Vec::new(),
+            chances: ChancesByHousehold::new(),
         }
     }
 
@@ -785,6 +1119,7 @@ mod tests {
             records: &case.records,
             wages: &case.wages,
             limits: &case.limits,
+            chances: &case.chances,
         };
         staff_places(
             &case.state,
@@ -874,6 +1209,86 @@ mod tests {
         let source = &placed.state.pools()[1];
         assert_eq!((source.employed(), source.reserve()), (0, 3));
         assert_kept(&case, &placed);
+    }
+
+    /// Household 1's people at work and looking after a close, then household 2's.
+    fn after(placed: &PlaceStaffing) -> [(u64, u64); 2] {
+        [1, 2].map(|h| {
+            let rows = placed.members.iter().flat_map(|pool| &pool.members);
+            rows.filter(|row| row.binding().household_id() == household(h))
+                .fold((0, 0), |(at_work, looking), row| {
+                    (at_work + row.employed(), looking + row.reserve())
+                })
+        })
+    }
+
+    /// ADR482: a hundred of each household look for work. Those of the first are called back 74 times where the others
+    /// are called back a hundred times.
+    #[test]
+    fn people_called_back_less_often_get_fewer_of_the_openings_and_never_change_how_many_there_are()
+    {
+        let play = |openings: u64, chances: HouseholdChances| {
+            let mut case = case(
+                &[
+                    (1, &[(1, 0, 60), (2, 0, 30)], 0, 0),
+                    (2, &[(1, 0, 40), (2, 0, 70)], openings * HPP, openings * HPP),
+                ],
+                &[&[1, 2]],
+            );
+            case.chances.insert(household(1), chances);
+            let placed = run(&case).expect("the place staffs");
+            assert_kept(&case, &placed);
+            after(&placed).map(|row| row.0)
+        };
+        let seldom = HouseholdChances {
+            taken_on: 7_400,
+            ..HouseholdChances::default()
+        };
+        assert_eq!(play(40, HouseholdChances::default()), [20, 20]);
+        assert_eq!(play(40, seldom), [17, 23]);
+        assert_eq!(
+            play(190, seldom),
+            [90, 100],
+            "where hands are short everybody works"
+        );
+        assert_eq!(play(250, seldom), [100, 100]);
+    }
+
+    #[test]
+    fn people_let_go_more_often_lose_more_of_the_jobs_that_go() {
+        let mut case = case(
+            &[(1, &[(1, 100, 0), (2, 100, 0)], 172 * HPP, 172 * HPP)],
+            &[&[1]],
+        );
+        let lost = |case: &Case| after(&run(case).expect("the place staffs")).map(|row| row.1);
+        assert_eq!(lost(&case), [14, 14]);
+        let often = HouseholdChances {
+            let_go: 18_000,
+            ..HouseholdChances::default()
+        };
+        case.chances.insert(household(1), often);
+        assert_eq!(lost(&case), [18, 10]);
+    }
+
+    /// Workplace 1 lets twenty go. Workplace 2 has ten openings, and those just let go of household 1 are never called.
+    #[test]
+    fn those_just_let_go_have_a_chance_of_their_own() {
+        let mut case = case(
+            &[
+                (1, &[(1, 20, 10), (2, 0, 0)], 0, 0),
+                (2, &[(1, 0, 0), (2, 0, 10)], 10 * HPP, 10 * HPP),
+            ],
+            &[&[1, 2]],
+        );
+        let hired = |case: &Case| after(&run(case).expect("the place staffs")).map(|row| row.0);
+        // Thirty and ten look: seven and a half against two and a half.
+        assert_eq!(hired(&case), [8, 2]);
+        let not_again = HouseholdChances {
+            taken_on_again: 0,
+            ..HouseholdChances::default()
+        };
+        case.chances.insert(household(1), not_again);
+        assert_eq!(hired(&case), [5, 5]);
     }
 
     /// ADR494: the people looking for work in a place are one list. A workplace with openings and people of its own
@@ -1002,6 +1417,161 @@ mod tests {
                 "round {round}: {rows:?} {asked:?}"
             );
             assert_kept(&case, &placed);
+        }
+    }
+
+    /// Persons at work at each pool, in the order the case gives them.
+    fn at_work(placed: &PlaceStaffing) -> Vec<u64> {
+        let pools = placed.state.pools();
+        pools.iter().map(StaffingPoolState::employed).collect()
+    }
+
+    /// ADR550: a household looks where it has a row. Here household 6 lives in Oakland, where pool 2 has let 30 of
+    /// it go, and 60 of its home's people work at pool 1 in Wayne, against 20 at pool 2.
+    #[test]
+    fn people_look_for_work_where_their_neighbors_work() {
+        let mut case = case(
+            &[
+                (1, &[(1, 100, 0), (6, 60, 0)], 200 * HPP, 160 * HPP),
+                (2, &[(6, 20, 30)], 60 * HPP, 20 * HPP),
+            ],
+            &[&[1], &[2]],
+        );
+        // 110 of 170 of the home's people are at pool 2 or on its list, 60 at pool 1: of the 30 who look, 19 or so
+        // look at home and 11 in Wayne, and both places have openings enough.
+        let placed = run(&case).expect("the places staff");
+        assert_eq!(at_work(&placed), vec![176, 34]);
+        assert_eq!(placed.moves.len(), 1);
+        assert_kept(&case, &placed);
+        // Where home has no openings, those who found nothing there look in Wayne too.
+        case.requests[1] = request(2, 20 * HPP);
+        let placed = run(&case).expect("the places staff");
+        assert_eq!(at_work(&placed), vec![190, 20]);
+        assert_kept(&case, &placed);
+    }
+
+    /// ADR550: those who come in stand on the same list as those who live there, each household with the part that
+    /// it has of the people looking.
+    #[test]
+    fn those_who_come_in_and_those_who_live_there_are_one_list() {
+        let case = case(
+            &[(1, &[(1, 100, 60), (6, 100, 20)], 240 * HPP, 200 * HPP)],
+            &[&[1]],
+        );
+        let placed = run(&case).expect("the place staffs");
+        let rows: Vec<(u64, u64)> = placed.members[0]
+            .members
+            .iter()
+            .map(|row| (row.employed(), row.reserve()))
+            .collect();
+        assert_eq!(rows, vec![(130, 30), (110, 10)]);
+        assert_kept(&case, &placed);
+    }
+
+    /// ADR482 and ADR550: a chance of work goes with the people who have it. Sixty of household 1 look in Wayne, and sixty
+    /// of household 6, whose home has no openings, look there too. They are called back 74 times where the others are
+    /// called back a hundred times.
+    #[test]
+    fn a_commuter_s_chance_of_work_is_the_same_in_every_place() {
+        let hired = |openings: u64, chances: HouseholdChances| {
+            let mut case = case(
+                &[
+                    (
+                        1,
+                        &[(1, 100, 60), (6, 100, 0)],
+                        (200 + openings) * HPP,
+                        200 * HPP,
+                    ),
+                    (2, &[(6, 50, 60)], 50 * HPP, 50 * HPP),
+                ],
+                &[&[1], &[2]],
+            );
+            case.chances.insert(household(6), chances);
+            let placed = run(&case).expect("the places staff");
+            assert_kept(&case, &placed);
+            let rows = &placed.members[0].members;
+            [rows[0].employed() - 100, rows[1].employed() - 100]
+        };
+        let seldom = HouseholdChances {
+            taken_on: 7_400,
+            ..HouseholdChances::default()
+        };
+        assert_eq!(hired(40, HouseholdChances::default()), [20, 20]);
+        assert_eq!(hired(40, seldom), [23, 17]);
+        assert_eq!(
+            hired(130, seldom),
+            [60, 60],
+            "where hands are short everybody works"
+        );
+    }
+
+    /// ADR550: a commute that has emptied is found again once home has no openings and the other place does.
+    #[test]
+    fn an_empty_commute_is_found_again() {
+        let case = case(
+            &[
+                (1, &[(1, 100, 0), (6, 0, 0)], 110 * HPP, 100 * HPP),
+                (2, &[(6, 50, 40)], 50 * HPP, 50 * HPP),
+            ],
+            &[&[1], &[2]],
+        );
+        let placed = run(&case).expect("the places staff");
+        assert_eq!(at_work(&placed), vec![110, 50]);
+        assert_kept(&case, &placed);
+    }
+
+    /// ADR550: with commuters in some workplaces and not in others, no workplace lacks people while somebody who can
+    /// work there looks, and nobody is made or lost.
+    #[test]
+    fn no_workplace_lacks_people_while_somebody_who_can_work_there_looks() {
+        let mut draw = 11_u64;
+        let mut next = |below: u64| {
+            draw = draw
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (draw >> 33) % below
+        };
+        for round in 0..300 {
+            // Pools 1 to 3 are in Wayne and 4 to 6 in Oakland; every household has a row at each pool of its home
+            // and at some of the other place.
+            let mut rows: Vec<Vec<(u8, u64, u64)>> = Vec::new();
+            for pool in 1..=6 {
+                let mut row = Vec::new();
+                for h in [1, 2, 6, 7] {
+                    if (pool <= 3) == (h <= 5) || next(3) == 0 {
+                        row.push((h, next(9), next(9)));
+                    }
+                }
+                rows.push(row);
+            }
+            let asked: Vec<u64> = rows.iter().map(|_| next(40) * HPP).collect();
+            let pools: Vec<PoolRow<'_>> = (1_u8..)
+                .zip(rows.iter().zip(&asked))
+                .map(|(pool, (rows, &asked))| (pool, rows.as_slice(), asked, asked))
+                .collect();
+            let mut case = case(&pools, &[&[1, 2, 3], &[4, 5, 6]]);
+            for pool in 1..=6 {
+                case.wages.insert(site(pool), i128::from(next(4)));
+            }
+            let placed = run(&case).expect("the places staff");
+            assert_kept(&case, &placed);
+            let looks = |h: FinalDemandPrincipalId| {
+                placed
+                    .members
+                    .iter()
+                    .flat_map(|pool| &pool.members)
+                    .any(|row| row.binding().household_id() == h && row.reserve() > 0)
+            };
+            for pool in &placed.members {
+                if placed.short[&pool.pool_id] > 0 {
+                    assert!(
+                        pool.members
+                            .iter()
+                            .all(|row| !looks(row.binding().household_id())),
+                        "round {round}: {rows:?} {asked:?}"
+                    );
+                }
+            }
         }
     }
 
@@ -1284,6 +1854,15 @@ mod tests {
         assert!(adjustment::judge_struck(StopHold::Free, &test(4, 0, 0, 0), 5).is_err());
     }
 
+    #[test]
+    fn a_whole_crew_strikes_and_one_of_it_retires_within_the_period() {
+        // Five people withheld ten hours each, and at the close four of them still work there.
+        assert_eq!(adjustment::people_out(50, 10, 4), Ok(4));
+        assert_eq!(adjustment::people_out(50, 10, 6), Ok(5));
+        assert_eq!(adjustment::people_out(19, 10, 6), Ok(1));
+        assert!(adjustment::people_out(50, 0, 4).is_err());
+    }
+
     /// The size test of the staffing in places. Its pools and members are numbered from a `u32`.
     mod size {
         use super::*;
@@ -1406,6 +1985,7 @@ mod tests {
                 wages: BTreeMap::new(),
                 limits: BTreeMap::new(),
                 records,
+                chances: ChancesByHousehold::new(),
             };
             let placed = run(&case).expect("the place staffs");
             let taken: u64 = placed.moves.iter().map(|m| m.persons).sum();

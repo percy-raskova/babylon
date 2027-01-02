@@ -3,12 +3,14 @@
 use babylon_material_circuit::AccountId;
 use babylon_material_circuit::AttendancePlan;
 use babylon_material_circuit::CircuitAccounting;
+use babylon_material_circuit::FinalDemandPrincipalId;
 use babylon_material_circuit::HouseholdCohort;
 use babylon_material_circuit::HouseholdKind;
 use babylon_material_circuit::HouseholdNeed;
 use babylon_material_circuit::HouseholdNeedBasis;
 use babylon_material_circuit::HouseholdPurchasePolicy;
 use babylon_material_circuit::HouseholdTimeAccounting;
+use babylon_material_circuit::HouseholdTimeBasis;
 use babylon_material_circuit::HouseholdTimeBook;
 use babylon_material_circuit::HouseholdTimeCommitment;
 use babylon_material_circuit::HouseholdTimePolicy;
@@ -101,11 +103,11 @@ fn time_service_opening(input: u64) -> (MaterialCatalog, MaterialCircuitState) {
         eligible_persons: 4,
         hours_per_eligible_person: 8,
         protected: HouseholdTimeCommitment {
-            basis: HouseholdNeedBasis::Households,
+            basis: HouseholdTimeBasis::Households,
             hours_per_basis: 2,
         },
         routine_provisioning: HouseholdTimeCommitment {
-            basis: HouseholdNeedBasis::Households,
+            basis: HouseholdTimeBasis::Households,
             hours_per_basis: 3,
         },
         unmet_burdens: vec![HouseholdUnmetTimeBurden {
@@ -113,6 +115,7 @@ fn time_service_opening(input: u64) -> (MaterialCatalog, MaterialCircuitState) {
             unit_id: crate::unit(2),
             hours_per_unmet_unit: 5,
         }],
+        hours_without_a_home: 0,
     };
     economy.household_time = HouseholdTimeAccounting::Modeled(HouseholdTimeBook::default());
     let mut catalog = catalog.into_definition();
@@ -210,6 +213,7 @@ fn national_service_purchase_envelope_uses_the_next_resident_count() {
     let mut definition = catalog.into_definition();
     definition.household_needs[0].basis = HouseholdNeedBasis::Persons;
     let catalog = MaterialCatalog::try_new(definition).expect("admitted material policy");
+    let home = state.final_demand_principals[0].location;
     let CircuitAccounting::Monetary(e) = &mut state.accounting else {
         panic!("monetary")
     };
@@ -233,7 +237,16 @@ fn national_service_purchase_envelope_uses_the_next_resident_count() {
     )
     .expect("valid captured age exposure");
     life.purchase_buffer_periods = Some(1);
-    time.lifecycle = Some(life);
+    time.lifecycle = Some(
+        life.with_workforce([(crate::household(), home, 3)])
+            .expect("three of its four people work"),
+    );
+    let saved = babylon_material_circuit::encode_material_circuit_state(&catalog, &state)
+        .expect("a book that names its workforce saves");
+    assert_eq!(
+        babylon_material_circuit::decode_material_circuit_state(&catalog, &saved),
+        Ok(state.clone())
+    );
     let first = babylon_material_circuit::advance_material_circuit(&catalog, &state)
         .expect("valid recurring economic close");
     let next = babylon_material_circuit::advance_material_circuit(&catalog, &first.state)
@@ -253,4 +266,55 @@ fn national_service_purchase_envelope_uses_the_next_resident_count() {
     let delivered = &next.household_services[0];
     assert_eq!(delivered.required_quantity, 8);
     assert_eq!(delivered.satisfied_quantity + delivered.unmet_quantity, 8);
+}
+
+/// ADR475: a principal with births of its own has them, a save keeps them, and the book's common rate still
+/// holds for everyone else.
+#[test]
+fn a_region_has_its_own_births_and_a_save_keeps_them() {
+    use babylon_material_circuit::{HouseholdLifecycleBook, HouseholdLifecycleRates, ResidentAges};
+    let (catalog, mut state) = time_service_opening(1);
+    let rates = |births| HouseholdLifecycleRates {
+        births_per_million_working_age_per_period: births,
+        deaths_per_million_per_period: [0; 4],
+    };
+    let ages = ResidentAges {
+        age_18_64: 4,
+        ..ResidentAges::default()
+    };
+    let mut life = HouseholdLifecycleBook::new(rates(0), vec![(crate::household(), ages)])
+        .expect("valid captured age exposure");
+    assert_eq!(life.rates_of(crate::household()), rates(0));
+    life.purchase_buffer_periods = Some(1);
+    life.own_rates.insert(crate::household(), rates(500_000));
+    assert_eq!(life.rates_of(crate::household()), rates(500_000));
+    let CircuitAccounting::Monetary(e) = &mut state.accounting else {
+        panic!("monetary")
+    };
+    let HouseholdTimeAccounting::Modeled(time) = &mut e.household_time else {
+        panic!("time")
+    };
+    time.lifecycle = Some(life);
+    let bytes = babylon_material_circuit::encode_material_circuit_state(&catalog, &state)
+        .expect("a state with a region's own births");
+    let restored = babylon_material_circuit::decode_material_circuit_state(&catalog, &bytes)
+        .expect("the same state");
+    assert_eq!(restored, state);
+    let next = babylon_material_circuit::advance_material_circuit(&catalog, &restored)
+        .expect("valid recurring economic close");
+    assert_eq!(next.household_lifecycle[0].births, 2);
+
+    let CircuitAccounting::Monetary(e) = &mut state.accounting else {
+        panic!("monetary")
+    };
+    let HouseholdTimeAccounting::Modeled(time) = &mut e.household_time else {
+        panic!("time")
+    };
+    let nobody = FinalDemandPrincipalId::from_bytes([250; 32]);
+    let life = time.lifecycle.as_mut().expect("the book above");
+    life.own_rates.insert(nobody, rates(1));
+    assert!(
+        babylon_material_circuit::encode_material_circuit_state(&catalog, &state).is_err(),
+        "births of people the book does not hold"
+    );
 }

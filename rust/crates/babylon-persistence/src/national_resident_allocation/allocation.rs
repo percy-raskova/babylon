@@ -461,6 +461,18 @@ pub(crate) fn member(
     employed: u64,
     reserve: u64,
 ) -> Result<AssignedResidentMember> {
+    member_from(target, target.location, mode, principal, employed, reserve)
+}
+
+/// The people of a household who work at `target` and live at `residence`, which need not be the same place.
+pub(crate) fn member_from(
+    target: &ResidentWorkplaceTarget,
+    residence: EconomicLocation,
+    mode: ResidentAttendanceMode,
+    principal: FinalDemandPrincipalId,
+    employed: u64,
+    reserve: u64,
+) -> Result<AssignedResidentMember> {
     let mut bytes = b"NationalResidentMemberV2\0".to_vec();
     bytes.extend_from_slice(&target.site_id.as_bytes());
     bytes.extend_from_slice(&target.location.canonical_bytes());
@@ -470,7 +482,7 @@ pub(crate) fn member(
     let member = StaffingMemberBinding::try_new(
         StaffingMemberId::from_bytes(identity),
         principal,
-        target.location,
+        residence,
         employed
             .checked_add(reserve)
             .ok_or(AllocationError::Arithmetic)?,

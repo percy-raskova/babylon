@@ -1,0 +1,141 @@
+{
+  "archive_sha256": "40233e459624654c2d05cc4e43df51c3072be4ac255e3d83e69380fe1a2708b0",
+  "files": {
+    "LICENSE": [
+      1078,
+      "94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d"
+    ],
+    "libggml-base.so.1.2.0": [
+      951976,
+      "64d9c42e8fa017b300ac9477bbd53fbe67c41c636937b6db213080052e32a73d"
+    ],
+    "libggml-cpu-alderlake.so": [
+      1494440,
+      "62d1a09859d16a9a59244e552ff676432768c027440410364bb2709e625d0a6f"
+    ],
+    "libggml-cpu-cannonlake.so": [
+      1649272,
+      "59cfd0f39291da58268b3aaf435cacbf5c5c1bba4b656d2c29843c67811882de"
+    ],
+    "libggml-cpu-cascadelake.so": [
+      1669456,
+      "60e44834bf7072935480502731b090bd332d0df3734edbee380d0e4e310e0aed"
+    ],
+    "libggml-cpu-cooperlake.so": [
+      1669528,
+      "ce10d11839b417b78e94903bbb0737a599ab9bfd3191c266aede7393a30a786f"
+    ],
+    "libggml-cpu-haswell.so": [
+      1498536,
+      "5c8feb7105c4296df4d367a71e61e41ec56cb2a6d73f51bf6501bdefb4968ee6"
+    ],
+    "libggml-cpu-icelake.so": [
+      1669456,
+      "3116df8589e83d111b30e374608563b1379683724ae8c93da464a3f18b34fbe6"
+    ],
+    "libggml-cpu-ivybridge.so": [
+      1430040,
+      "54a5f778790836b45243d3906befc5635d6f3c2c148ab6e8288398b123492596"
+    ],
+    "libggml-cpu-piledriver.so": [
+      1425968,
+      "aa458729170d2c02c7c501a091dc9c2308baa4d4e2f0951751849443266bc270"
+    ],
+    "libggml-cpu-sandybridge.so": [
+      1399320,
+      "db819bc16aa6bc9270f6837e4675b33461fb02500f6dd6db7b4c3297805f0313"
+    ],
+    "libggml-cpu-sapphirerapids.so": [
+      1931728,
+      "48e6e1a4ffcdd801c4a0bca09e1b2ad289129564f5147644c009cab629284635"
+    ],
+    "libggml-cpu-skylakex.so": [
+      1649272,
+      "78d93657664444bf949cf5f86c4accebe61614ffd9f0e71fe896e07b49d88499"
+    ],
+    "libggml-cpu-sse42.so": [
+      1011056,
+      "c17999f928b9650dc5a915463489abeae2c4d041be620509b178a3e16582c785"
+    ],
+    "libggml-cpu-x64.so": [
+      1011176,
+      "177a198f639eb6506705c645669e1c2ee6da937bc7ebc35216b559b1d502243c"
+    ],
+    "libggml-cpu-zen4.so": [
+      1669528,
+      "c91d5a788759563f1e8cd25add88c9a16b86480d86d789edb68df8faf60df501"
+    ],
+    "libggml-rpc.so": [
+      339344,
+      "7537cefcf169de127ae4cbda4461b3fd03ac52d344639d4c10ffcff61cf4ca1f"
+    ],
+    "libggml-vulkan.so": [
+      43116368,
+      "37d26f118ffcbc0187a29841b167064beb759f6302c1b626ebab8a3902c2c4a3"
+    ],
+    "libggml.so.1.2.0": [
+      51040,
+      "cfe565e41d23150d9ca766e40f915d1d6e0d8c45bce154ca53a2028dd39c8583"
+    ],
+    "libllama-batched-bench-impl.so": [
+      48904,
+      "4de8720c16926f7455c2eb3cc81b6b136d755beaacc319078a048fd2289ec0be"
+    ],
+    "libllama-bench-impl.so": [
+      491032,
+      "60cda1b4f1a9e482892f7bb3ed5bb69366ebc637b80e00da9e8df3873df416c3"
+    ],
+    "libllama-cli-impl.so": [
+      285744,
+      "d661ad8929e6bedd6385ae368e1ff6fb3cd1eb3b7188e07c00fc6d1baa15c0c3"
+    ],
+    "libllama-common.so.1.1.1": [
+      7402256,
+      "bf6b27c7effc6ec507c437656ad1a000d3490148e9ccce8330a1e44e3b84c914"
+    ],
+    "libllama-completion-impl.so": [
+      150832,
+      "1cda9abc15fd309437721c8630d1d4aa43046e95bfdd063647682b443de7680c"
+    ],
+    "libllama-fit-params-impl.so": [
+      44304,
+      "88232ea0681e2eae265552e0d1f5d4ae68843543a0fbee9182efdc577e23d3ea"
+    ],
+    "libllama-perplexity-impl.so": [
+      171912,
+      "7cececa2c55c197aeca045d50d4a0c61eb95f772966d3d5df3e7b9d8e602274c"
+    ],
+    "libllama-quantize-impl.so": [
+      107608,
+      "bd7b395d47baa66f75f260ce6da831ff784e718e6752c0a1c7510077989f0e45"
+    ],
+    "libllama-server-impl.so": [
+      8344944,
+      "17696f2b49a138cc03a8a13e6d662373aaf3edc42c24304513fef31dfe3261e8"
+    ],
+    "libllama.so.1.1.1": [
+      6138392,
+      "060f96f1356ad8ac76da8772dce581a18ea74bb622d4b6561419de6dbc97012d"
+    ],
+    "libmtmd.so.1.1.1": [
+      3081360,
+      "f01b9aab8501902f027cebb6cc910c9f081910f831095f3d16c128d58f358034"
+    ],
+    "llama-server": [
+      30840,
+      "cadf98b72412985bf5504a512f158d7e422a14db81c07c1d14e0b55b8de81527"
+    ]
+  },
+  "links": {
+    "libggml-base.so": "libggml-base.so.1",
+    "libggml-base.so.1": "libggml-base.so.1.2.0",
+    "libggml.so": "libggml.so.1",
+    "libggml.so.1": "libggml.so.1.2.0",
+    "libllama-common.so": "libllama-common.so.1",
+    "libllama-common.so.1": "libllama-common.so.1.1.1",
+    "libllama.so": "libllama.so.1",
+    "libllama.so.1": "libllama.so.1.1.1",
+    "libmtmd.so": "libmtmd.so.1",
+    "libmtmd.so.1": "libmtmd.so.1.1.1"
+  }
+}

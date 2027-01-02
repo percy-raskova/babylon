@@ -128,6 +128,12 @@ impl ReplaySeed {
         Self(value)
     }
 
+    /// Return the seed as the number it was given.
+    #[must_use]
+    pub const fn get(self) -> i64 {
+        self.0
+    }
+
     /// Return the seed's canonical signed big-endian bytes.
     #[must_use]
     pub const fn to_be_bytes(self) -> [u8; 8] {

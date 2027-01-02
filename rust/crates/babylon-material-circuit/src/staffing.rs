@@ -10,8 +10,8 @@ mod transition;
 
 pub(crate) use members::proportional_shares;
 pub use members::{
-    distribute_staffing_members, MemberLaborCapacityRow, StaffingMemberBinding, StaffingMemberId,
-    StaffingMemberReceipt, StaffingMemberState, MAX_STAFFING_MEMBERS,
+    capped_shares, distribute_staffing_members, MemberLaborCapacityRow, StaffingMemberBinding,
+    StaffingMemberId, StaffingMemberReceipt, StaffingMemberState, MAX_STAFFING_MEMBERS,
 };
 
 pub use model::{
@@ -19,7 +19,10 @@ pub use model::{
     StaffingReceipt, StaffingState, StaffingTransition, StaffingWorkRequest, StaffingWorkSource,
 };
 pub(crate) use place::{staff_places, PlaceRules};
-pub use place::{PlaceStaffing, PlaceStaffingError, PoolMembers, StaffingPlace};
+pub use place::{
+    ChancesByHousehold, HouseholdChances, PlaceStaffing, PlaceStaffingError, PoolMembers,
+    StaffingPlace, ORDINARY_CHANCE,
+};
 pub use transition::advance_staffing;
 pub(crate) use transition::advance_staffing_limited;
 

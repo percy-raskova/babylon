@@ -32,11 +32,20 @@ pub mod city_pd_period_events;
 mod city_pd_period_events_tests;
 pub mod class_orientation;
 pub mod class_reading;
-pub mod class_wage_hours;
+pub mod common_hours;
 pub mod company_graph;
+pub mod county_budget_period_events;
 pub mod county_debt_period_events;
 pub mod homes;
 mod homes_period_events;
+/// The hours members gave by who gave them, and those that hold a county.
+pub mod members_gave;
+pub mod nation_homes;
+pub mod nation_jail;
+pub mod nation_sides;
+pub mod nation_work;
+pub mod nations;
+pub mod owners_council;
 
 pub mod committed_event;
 
@@ -50,6 +59,7 @@ pub mod kernel_slot;
 
 pub mod farmland;
 pub mod labour_access;
+pub mod leaning;
 pub mod material_replay;
 
 pub mod material_staffing;
@@ -59,9 +69,14 @@ pub mod material_state;
 pub mod material_world;
 
 pub mod pay_step_events;
+pub mod police_reading;
+pub mod workplace_events;
 
+mod places;
 pub mod prisons;
 pub mod profit_rate;
+
+pub mod roster_graph;
 
 mod phase_order;
 
@@ -69,7 +84,14 @@ mod rent_strike_count;
 pub mod replay_identity;
 
 pub mod replay_session;
+pub mod shared;
 pub mod state_opponent;
+pub mod street;
+pub mod street_away;
+pub mod strike_reading;
+pub mod transfer;
+pub mod value_accounts;
+pub mod value_price;
 
 mod world_hash;
 

@@ -30,7 +30,7 @@ pub use register::{
     DecodedPeriodLookup, EncodedMaterial, Error, LookupAnchor, MaterialProvenance,
 };
 pub(crate) use register::{
-    decode_typed, decode_typed_with_witness, follow_period_lookup, PeriodPackages,
+    decode_typed, decode_typed_with_witness, encode_admitted, follow_period_lookup, PeriodPackages,
     LOOKUP_LINK_BYTES, MAX_LOOKUP_BYTES,
 };
 

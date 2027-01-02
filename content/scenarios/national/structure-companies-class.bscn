@@ -1,28 +1,50 @@
 (scenario economy/national-world
-  (defvocabulary NodeType (TERRITORY BUSINESS HOUSEHOLD SOCIAL_CLASS ORGANIZATION PARTICIPANT_BODY COMPANY CLASS_BODY REGION COUNTRY LANDLORD HOUSING_COURT LAND PRISON))
-  (defvocabulary HyperedgeType (ORGANIZATION_BODY WORKFORCE OWNERS CLASS TENANCY HOLDERS MORTGAGE HOLDING))
-  (defvocabulary EdgeType (CONTACT))
+  (defvocabulary NodeType (TERRITORY BUSINESS HOUSEHOLD SOCIAL_CLASS ORGANIZATION PARTICIPANT_BODY CLASS_BODY REGION COUNTRY LANDLORD HOUSING_COURT LAND PRISON NATION_BODY SETTLER_PROGRAM OWNERS_COUNCIL STREET HOME_MARKET))
+  (defvocabulary HyperedgeType (ORGANIZATION_BODY COALITION WORKFORCE OWNERS CLASS TENANCY HOLDERS MORTGAGE HOLDING STRIKE NATION STREET_TRADE HOME_LOAN))
+  (defvocabulary EdgeType (CONTACT HOLDS ORGANIZES))
+  ; The most organizations, and ties of each kind, that a campaign may hold as its rules found locals: room for one
+  ; at every workplace of the county where people can organize. No rule makes a workplace or a contact; their
+  ; rows bound what a rule reads, so that a mod can be checked before a campaign opens.
+  (manifest founding
+    (ceiling HyperedgeType/STRIKE :ceiling 260 :max-members 80)
+    (ceiling NodeType/ORGANIZATION :ceiling 512)
+    (ceiling NodeType/BUSINESS :ceiling 16384)
+    (ceiling EdgeType/CONTACT :ceiling 8)
+    (ceiling EdgeType/HOLDS :ceiling 64)
+    (ceiling EdgeType/ORGANIZES :ceiling 64)
+    (ceiling HyperedgeType/COALITION :ceiling 1 :max-members 3))
   (defenum OrgKind (STATE_APPARATUS BUSINESS POLITICAL_FACTION CIVIL_SOCIETY))
   (deffield organization/kind enum OrgKind)
+  ; 0 on a company, which works in many counties.
   (deffield organization/county-fips int extensive)
+  ; The people on an organization's roster, 0 where the game keeps none; and the organization's members who work
+  ; at a workplace.
+  (deffield organization/members int extensive)
+  (deffield business/organized-members int extensive)
+  ; 1 on an organization whose agreement with ours held as the period opened, else 0.
+  (deffield organization/in-agreement int extensive)
+  ; The hours an organization's members gave in the last period, and the paid hours that the police spent against
+  ; it; on a local, its own part of both.
+  (deffield organization/member-hours int extensive)
+  (deffield organization/police-hours int extensive)
   (deffield territory/county-fips int extensive)
   (deffield business/previous-unretained-labor-hours int extensive)
   (deffield household/persons int extensive)
   (deffield household/households int extensive)
   (deffield social-class/employed-population int extensive)
   (deffield social-class/reserve-population int extensive)
-  (defenum CompanyPortfolio (DEFER REPLACEMENT_ONLY MODEST_EXPANSION LARGER_EXPANSION))
-  (deffield company/defer-weight int extensive)
-  (deffield company/replacement-weight int extensive)
-  (deffield company/modest-weight int extensive)
-  (deffield company/larger-weight int extensive)
-  (deffield company/evidence-period int extensive)
-  (deffield company/selected-portfolio int extensive)
-  (deffield company/selection-period int extensive)
+  ; What money costs a company for a period, and the least rate of profit at which its script puts money in,
+  ; both in millionths.
+  (deffield organization/money-cost int extensive)
+  (deffield organization/evidence-period int extensive)
+  (deffield organization/least-rate int extensive)
+  (deffield organization/order-period int extensive)
   ; Money on a membership is a currency field: its exact lane holds amounts past 2^53 micro-units.
   (defenum ClassRelation (PROLETARIAT LABOUR_ARISTOCRACY LABOUR_RESERVE LUMPEN OWNERSHIP PUBLIC_REVENUE))
   (deffield workforce/employed int extensive :member NodeType/HOUSEHOLD)
-  (deffield workforce/reserve int extensive :member NodeType/HOUSEHOLD)
+  ; Of the people at work there, those whom the transfer misses: paid at or below the pay that brings back all the
+  ; hours they give, at home included (ADR425).
+  (deffield workforce/left-out int extensive :member NodeType/HOUSEHOLD)
   (deffield workforce/hours real extensive :member NodeType/HOUSEHOLD)
   (deffield workforce/wages currency extensive :member NodeType/HOUSEHOLD)
   (deffield owners/distributions currency extensive :member NodeType/HOUSEHOLD)
@@ -33,38 +55,36 @@
   (deffield class/persons int extensive :member NodeType/HOUSEHOLD)
   (deffield class/hours real extensive :member NodeType/HOUSEHOLD)
   (deffield class/income currency extensive :member NodeType/HOUSEHOLD)
-  ; The hours a household's wages brought back this period, in micro-hours, read fresh from the
-  ; period's opening (ADR322 H1): measured through wages, through money of no recorded kind, and the
-  ; micro-units of opening stock whose hours were never measured.
+  ; The hours that the wages of a household's people in the class command over the world, in whole hours (ADR425).
   (deffield class/hours-commanded real extensive :member NodeType/HOUSEHOLD)
-  (deffield class/hours-unknown real extensive :member NodeType/HOUSEHOLD)
-  (deffield class/units-unmeasured real extensive :member NodeType/HOUSEHOLD)
-  ; The class orientation (ADR366): where the membership's persons survive this period. A pooled
-  ; household's persons who went without are class/without, at class/corner-without; the rest are at
-  ; class/corner. 0 not yet read, 1 liberal, 2 revolutionary, 3 fascist, 4 stranded (it went without
-  ; and no proven provision covers it). A class's shares are its persons by corner.
-  (deffield class/corner int intensive :member NodeType/HOUSEHOLD)
-  (deffield class/corner-without int intensive :member NodeType/HOUSEHOLD)
+  ; The class orientation (ADR366, ADR425): the membership's persons by how they survive this period. They go along;
+  ; they stand with the movement; they lost ground and took the fascist offer; or they went without or lost ground
+  ; and nobody who can keep them has reached them. The four come to all of the membership's persons.
+  (deffield class/liberal int extensive :member NodeType/HOUSEHOLD)
+  (deffield class/revolutionary int extensive :member NodeType/HOUSEHOLD)
+  (deffield class/fascist int extensive :member NodeType/HOUSEHOLD)
+  (deffield class/stranded int extensive :member NodeType/HOUSEHOLD)
+  ; The fewest of them who went without something they need.
   (deffield class/without int extensive :member NodeType/HOUSEHOLD)
-  ; What the order pays the household beyond its own labour, which revolution would strip: the share
-  ; of its wages that commands hours beyond those it works, and its ownership distributions.
+  ; What the order pays the household beyond its own labour, which revolution would strip: what its people who live off
+  ; the transfer are paid beyond their own hours, and its ownership distributions.
   (deffield class/rent-share currency extensive :member NodeType/HOUSEHOLD)
   ; Each CLASS hyperedge's own node, named class-body-<place>-<relation>: the subject the theory rules
   ; read, since a rule cannot take a hyperedge as its subject. The class reading writes its sums each
-  ; period, fresh: its members' persons, and in micro-hours the hours they gave (on the clock and on
-  ; agencies' paid visits) and the hours their wages brought back (ADR322 H1 and H4).
+  ; period, fresh: its members' persons, and in whole hours the hours they gave (on the clock and
+  ; at home with it) and the hours their wages command over the world (ADR425).
   (deffield class-body/relation enum ClassRelation)
   (deffield class-body/county-fips int extensive)
   (deffield class-body/persons int extensive)
   (deffield class-body/hours-given real extensive)
   (deffield class-body/hours-commanded real extensive)
-  ; The fundamental theorem on the class (economics/class-fundamental-theorem): the micro-hours its
-  ; wages brought back beyond the hours it gave, zero when they brought back no more.
+  ; The fundamental theorem on the class (economics/class-fundamental-theorem): the hours its
+  ; wages command beyond the hours it gave, zero when they command no more.
   (deffield class-body/imperial-rent real extensive)
   ; What the households whose persons stand in the class weighed this period, as the class
   ; orientation compares them (ADR366): each household's figures whole, summed over the class's
-  ; households, in micro-units. Going along keeps the rent share, the social wage and the part of a
-  ; won raise beyond the rent share; the movement offers its strike pay after repression, and the
+  ; households, in micro-units. Going along keeps the rent share, the social wage, what owning a home pays (home-share, ADR435) and the
+  ; part of a won raise beyond the rent share; the movement offers its strike pay after repression, and the
   ; comforts a household keeps. won-raise is the raise a won strike brought, whole; its part
   ; already in the rent share (won-raise-in-rent) is paid out of imperial rent. Written by
   ; class/orientation from the first period on; the opening seeds none.
@@ -74,6 +94,7 @@
   (deffield class-body/won-raise-in-rent currency extensive)
   (deffield class-body/comforts currency extensive)
   (deffield class-body/strike-pay currency extensive)
+  (deffield class-body/home-share currency extensive)
   ; The movement as the period opened, the same on every body: 0 no organization, 1 its provision
   ; not yet proven, 2 proven; O, the hours its members gave, and R, the paid hours spent against
   ; it, both last period.
@@ -86,6 +107,7 @@
   (deffield class-body/won-raise-before currency extensive)
   (deffield class-body/comforts-before currency extensive)
   (deffield class-body/strike-pay-before currency extensive)
+  (deffield class-body/home-share-before currency extensive)
   (deffield class-body/movement-hours-before real extensive)
   (deffield class-body/repression-hours-before real extensive)
   ; A region abroad and the goods its labour sends the country (ADR392). Its code is its place in the order
@@ -101,11 +123,14 @@
   ; 1 while the region's workplaces pay no owner outside it: that part goes to the households that work in them.
   (deffield region/profits-stay int intensive)
   ; How the region's people lived in the last closed period, as the engine reads the receipts: the people, the
-  ; hours they gave on the clock, the hours their wages brought back (ADR322 H1), and the hours that the taxes
+  ; hours they gave, at home included, what their wages brought back of them (ADR425), and the hours that the taxes
   ; their government collected would hire at the region's own wage.
   (deffield region/persons int extensive)
   (deffield region/hours-given int extensive)
   (deffield region/hours-back int extensive)
+  ; The hours that those of them who are paid past what they gave got beyond it, at the world's average pay
+  ; (ADR414 S5). No rule reads it.
+  (deffield region/hours-beyond int extensive)
   (deffield region/state-hours int extensive)
   ; Of the goods the region's people needed in that period, at the prices shops posted, the part they went without,
   ; in basis points. No rule reads it.
@@ -113,12 +138,13 @@
   ; Who holds the region's government (ADR333 W4, ADR334 V1): 1 its own owners, 2 rulers on a cut of what
   ; leaves, 3 its working people, through their movement. The scenario opens it and a break changes it.
   (deffield region/holder int intensive)
-  ; The region's movement, one organization (ADR333 W3): its members, the hours it fielded in the last period,
-  ; those among them that revolutions abroad sent, and the hours of police that the government's taxes paid for
-  ; in the last period and in the one before.
+  ; The region's movement, one organization (ADR333 W3): its members, the hours they gave in the last period,
+  ; the hours that revolutions abroad sent to win people over, those of its members whom such hours ever brought, and
+  ; the hours of police that the government's taxes paid for in the last period and in the one before.
   (deffield region/members int extensive)
   (deffield region/movement-hours int extensive)
   (deffield region/aid-hours int extensive)
+  (deffield region/members-by-help int extensive)
   (deffield region/police-hours int extensive)
   (deffield region/police-hours-before int extensive)
   ; What a movement that holds its region sends abroad a period, and 1 where a movement still fights, so that a
@@ -136,7 +162,7 @@
   (deffield region/police-bps int intensive)
   ; What the engine keeps of a region's last open period, so that the player can see what the loss does at home:
   ; what the region sent, the counties' people at work, what a person paid for needed goods (in millionths of a
-  ; dollar), the people who went without one and the classes' imperial rent (in millionths of an hour), with the
+  ; dollar), the people who went without one and the classes' imperial rent (in hours), with the
   ; period in which the limit began, 0 while the region is open.
   (deffield region/limited-since int intensive)
   (deffield region/open-grams int extensive)
@@ -228,6 +254,8 @@
   ; other counties' courts and from parole, arrived here, and gone home. A retaken prison's people are on their way for
   ; a period.
   (deffield prison/taken int extensive)
+  ; Those of them for selling or taking (ADR491).
+  (deffield prison/taken-street int extensive)
   (deffield prison/leaving int extensive)
   (deffield prison/sent int extensive)
   (deffield prison/elsewhere int extensive)
@@ -249,13 +277,41 @@
   (deffield prison/freed int extensive)
   (deffield prison/dead int extensive)
   (deffield prison/deaths int extensive)
-  ; What the engine measures at each close: the hours of public work paid for in the prison's county or state and the
-  ; people out of work there, now and at the first close, and the hours the organization sent here, for study and for
-  ; families.
+  ; What it comes to for the households outside (ADR493): those held here for selling or taking, those who went home from
+  ; here and those the State killed here, in the last period. A jail also carries how many of its county's people are in
+  ; state prison, how many of them and of its own came home, and how many were killed.
+  (deffield prison/held-street int extensive)
+  (deffield prison/out int extensive)
+  (deffield prison/lost int extensive)
+  ; The same of the State's prisons alone, with everyone they had or had on the way.
+  (deffield prison/state-had int extensive)
+  (deffield prison/state-out int extensive)
+  (deffield prison/state-lost int extensive)
+  (deffield prison/away int extensive)
+  (deffield prison/home int extensive)
+  (deffield prison/home-lost int extensive)
+  ; Those who were held as the game opened: the Census counted them where they were held, so they leave that count as
+  ; they leave. Here, and of a jail's county's people in state prison; those left, and those gone in the last period.
+  (deffield household/held-county int extensive)
+  (deffield household/held-state int extensive)
+  (deffield prison/first-held int extensive)
+  (deffield prison/first-gone int extensive)
+  (deffield prison/first-away int extensive)
+  (deffield prison/first-back int extensive)
+  ; Of a jail's county's people sent to prison in play, those home again since the game opened, and those among the last
+  ; period's who had no felony record before (ADR495).
+  (deffield prison/ended int extensive)
+  (deffield prison/new-record int extensive)
+  ; What the engine measures at each close: the hours of public work paid for in the prison's county or state, now and at
+  ; the first close; the hours people there put into the street, now and those that go with the arrests of the opening;
+  ; and the hours the organization sent here, for study and for families.
   (deffield prison/public-hours int extensive)
   (deffield prison/public-hours-open int extensive)
-  (deffield prison/workless int extensive)
-  (deffield prison/workless-open int extensive)
+  (deffield prison/street-hours int extensive)
+  (deffield prison/street-hours-open int extensive)
+  ; How the police of the jail's county go after the street (ADR492): 0 where no law says, so as at the opening; 1 by
+  ; sweeps; 2 only for reported thefts; 3 not to jail.
+  (deffield prison/policing int extensive)
   (deffield prison/study-hours int extensive)
   (deffield prison/family-hours int extensive)
   ; Counts at the opening, from public records (`prisons.toml`), in parts of 10,000 where they are shares.
@@ -263,7 +319,11 @@
   (deffield prison/leave-bps int intensive)
   (deffield prison/sent-bps int intensive)
   (deffield prison/elsewhere-bps int intensive)
-  (deffield prison/workless-bps int intensive)
+  (deffield prison/drug-bps int intensive)
+  (deffield prison/theft-bps int intensive)
+  (deffield prison/looking-bps int intensive)
+  (deffield prison/had-record-bps int intensive)
+  (deffield prison/month-hours int intensive)
   (deffield prison/share-from int intensive)
   (deffield prison/share-to int intensive)
   (deffield prison/visited-bps int intensive)
@@ -280,4 +340,16 @@
   (deffield prison/organized-bps int intensive)
   (deffield prison/hold-bps int intensive)
   (deffield prison/hold-periods int intensive)
-  (deffield prison/terms-periods int intensive))
+  (deffield prison/terms-periods int intensive)
+  ; The engine reads withheld hours and takes the outcome from the next opening.
+  ; The manifest allows one new walkout per period for 260 periods. Each tie includes
+  ; the workplace and its household groups. Admission checks every workforce.
+  (defenum StrikeEnd (STANDING WON CALLED_OFF WENT_BACK))
+  (deffield strike/began int extensive)
+  (deffield strike/called int extensive)
+  (deffield strike/turns int extensive)
+  (deffield strike/end enum StrikeEnd)
+  (deffield strike/hours int extensive :member NodeType/HOUSEHOLD)
+  (deffield strike/turns-out int extensive :member NodeType/HOUSEHOLD)
+  (deffield strike/helped int extensive :member NodeType/HOUSEHOLD)
+  (deffield strike/through int extensive :member NodeType/HOUSEHOLD))

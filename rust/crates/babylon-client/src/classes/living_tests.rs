@@ -2,15 +2,13 @@
 
 use std::time::Duration;
 
-use babylon_persistence::observer_reader::{
-    ClassRelation, CountyClassGraph, ObserverEconomyReader,
-};
+use babylon_persistence::observer_reader::{ClassRelation, CountyClassGraph};
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
 
 use super::{FlowParticle, FlowPaths, TendrilSegment, WebThread};
 use crate::class_graph::read::support as reading;
-use crate::class_graph::read::{Answer, ClassGraph, ClassGraphKey, Source};
+use crate::class_graph::read::{Access, Answer, ClassGraph, ClassGraphKey, Source};
 use crate::class_layout::LayoutPositions;
 use crate::classes::mapping::{fixture, ClassScene, FlowAmount};
 use crate::classes::scene::{self, ClassPulses, NodeBall};
@@ -31,8 +29,8 @@ fn with_rent() -> CountyClassGraph {
     clippy::unnecessary_wraps,
     reason = "the function stands in for the read, which can refuse"
 )]
-fn rented(_: Option<ObserverEconomyReader>, _: &ClassGraphKey) -> Answer {
-    Ok(ClassGraph::Full(Box::new(with_rent())))
+fn rented(_: Access, _: &ClassGraphKey) -> Answer {
+    Ok(ClassGraph::Full(Box::new(with_rent())).into())
 }
 
 /// A graph whose proletariat grows by a tenth each period and whose aristocracy holds still.
@@ -43,11 +41,11 @@ fn rented(_: Option<ObserverEconomyReader>, _: &ClassGraphKey) -> Answer {
     clippy::cast_precision_loss,
     reason = "the function stands in for the read; the test figures are small"
 )]
-fn growing(_: Option<ObserverEconomyReader>, key: &ClassGraphKey) -> Answer {
+fn growing(_: Access, key: &ClassGraphKey) -> Answer {
     let mut graph = with_rent();
-    let persons = graph.classes[0].persons as f64 * 1.1_f64.powi(key.context.tick as i32);
+    let persons = graph.classes[0].persons as f64 * 1.1_f64.powi(key.turn.context.tick as i32);
     graph.classes[0].persons = persons as u64;
-    Ok(ClassGraph::Full(Box::new(graph)))
+    Ok(ClassGraph::Full(Box::new(graph)).into())
 }
 
 fn app_at(source: Source, period: u64) -> App {
@@ -56,6 +54,7 @@ fn app_at(source: Source, period: u64) -> App {
     reading::observe(&mut app, period);
     app.update();
     navigation::put_at(&mut app, At::in_game_at(Place::CLASSES));
+    support::turn_to_the_body(&mut app);
     draw(&mut app);
     app
 }
@@ -150,8 +149,8 @@ fn imperial_rent_is_a_tendril_rooted_beyond_the_edge_and_as_wide_as_the_rent_at_
 #[test]
 fn a_scene_with_no_rent_has_no_tendril() {
     #[expect(clippy::unnecessary_wraps, reason = "stands in for the read")]
-    fn bare(_: Option<ObserverEconomyReader>, _: &ClassGraphKey) -> Answer {
-        Ok(ClassGraph::Full(Box::new(fixture::wayne_graph())))
+    fn bare(_: Access, _: &ClassGraphKey) -> Answer {
+        Ok(ClassGraph::Full(Box::new(fixture::wayne_graph())).into())
     }
     let mut app = app_at(bare, 1);
     let world = app.world_mut();

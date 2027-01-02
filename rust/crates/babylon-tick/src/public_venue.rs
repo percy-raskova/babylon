@@ -4,7 +4,7 @@ use babylon_kernel::content_digest;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::{
     AgencyObservationFundingReceipt, CircuitAccounting, HouseholdTimeAccounting,
-    MaterialCircuitState,
+    MaterialCircuitState, MoneyTransferReceipt, WageAccrualReceipt,
 };
 use babylon_practice_contract::{
     CityPdCase, CityPdConfig, CityPdIntent, OrganizerChoice, OrganizerCommitment, OrganizerConfig,
@@ -14,6 +14,8 @@ use babylon_practice_contract::{
 };
 use std::collections::BTreeSet;
 use std::fmt::{Display, Formatter, Result as FmtResult};
+
+use crate::material_world::AgencyPaidReceipt;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PublicVenueEvidenceError {
@@ -403,6 +405,72 @@ fn strike_call_record(
     .map_err(|_| PublicVenueEvidenceError::InvalidPolicy)
 }
 
+/// Publish the fight the organization had with the State's forces in the street (ADR504 R3), after the organizer
+/// and time close.
+///
+/// A fight happens in the open, so the venue's record of it carries the organizer's receipt and nothing else; who
+/// fought and how it ended stay the organization's own record. Inputs must come from the same admitted committed
+/// period, as for [`publish_public_contact`].
+///
+/// # Errors
+/// Refuses foreign policy, a fight that was refused or called off, or any missing/mismatched debit.
+pub fn publish_public_street_fight(
+    policy: &PublicVenuePolicy,
+    config: &OrganizerConfig,
+    commitment: &OrganizerCommitment,
+    organizer: &OrganizerState,
+    entries: &OrganizerPeriodJournalEntries,
+    closed: &MaterialCircuitState,
+) -> Result<PublicVenueRecord, PublicVenueEvidenceError> {
+    let receipt_id = committed_receipt_id(config, commitment, entries, |choice| {
+        matches!(choice, OrganizerChoice::Engage(_))
+    })?;
+    committed_street_fight_record(policy, config, organizer, entries, closed, receipt_id)
+}
+
+// As `committed_contact_record`: the caller supplies the authority that these are the
+// authenticated original records.
+fn committed_street_fight_record(
+    policy: &PublicVenuePolicy,
+    config: &OrganizerConfig,
+    organizer: &OrganizerState,
+    entries: &OrganizerPeriodJournalEntries,
+    closed: &MaterialCircuitState,
+    receipt_id: [u8; 32],
+) -> Result<PublicVenueRecord, PublicVenueEvidenceError> {
+    use PublicVenueEvidenceError::InvalidOrganizerEvidence as Invalid;
+    let receipt = committed_receipt(policy, config, organizer, entries, closed, receipt_id)?;
+    let terms = config.agitation.as_ref().ok_or(Invalid)?;
+    if !matches!(receipt.choice, OrganizerChoice::Engage(_))
+        || receipt.outcome != OrganizerOutcome::Engaged
+        || !entries.fought_in_the_street()
+        || receipt.partner_actor_id.is_some()
+        || receipt.partner_response != OrganizerPartnerResponse::NotRequested
+        || receipt.contact_product_id.is_some()
+        || receipt.hours_spent != terms.agitation_hours
+    {
+        return Err(Invalid);
+    }
+    validate_debits(
+        config,
+        organizer,
+        receipt,
+        closed,
+        DebitedHours {
+            actor: terms.agitation_hours,
+            partner: 0,
+        },
+    )?;
+    PublicVenueRecord::from_policy(
+        policy,
+        entries.period,
+        PublicVenueRecordKind::StreetFight {
+            organizer_receipt_id: receipt.receipt_id,
+        },
+    )
+    .map_err(|_| PublicVenueEvidenceError::InvalidPolicy)
+}
+
 /// Publish the contact the organizer made at another workplace of its county (ADR360 R8), after
 /// the organizer and time close.
 ///
@@ -756,6 +824,43 @@ fn validate_debits(
     Ok(())
 }
 
+/// The rows of one period's receipts that speak of its agency visits: what [`publish_paid_visit`] reads of them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct AgencyVisitRows {
+    period: u64,
+    paid: Vec<AgencyPaidReceipt>,
+    wages: Vec<WageAccrualReceipt>,
+    payments: Vec<MoneyTransferReceipt>,
+}
+
+impl AgencyVisitRows {
+    pub(crate) fn of(
+        period: u64,
+        paid: Vec<AgencyPaidReceipt>,
+        wages: &[WageAccrualReceipt],
+        transfers: &[MoneyTransferReceipt],
+    ) -> Self {
+        use babylon_material_circuit::MoneyTransferPurpose::WagePayment;
+        let of_a_visit = |shift| paid.iter().any(|visit| visit.shift_id == shift);
+        Self {
+            period,
+            wages: wages
+                .iter()
+                .filter(|wage| of_a_visit(wage.shift))
+                .cloned()
+                .collect(),
+            payments: transfers
+                .iter()
+                .filter(
+                    |transfer| matches!(transfer.purpose, WagePayment(shift) if of_a_visit(shift)),
+                )
+                .cloned()
+                .collect(),
+            paid,
+        }
+    }
+}
+
 /// A public check-in and acyclic identities of its matched material evidence.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PaidVisitPublication {
@@ -810,17 +915,36 @@ pub fn publish_paid_visit(
     funding: &AgencyObservationFundingReceipt,
     receipt_bytes: &[u8],
 ) -> Result<PaidVisitPublication, PublicVenueEvidenceError> {
+    validate_paid_selection(policy, config, intent, case, funding)?;
+    let decoded = crate::material_world::decode_material_receipts(receipt_bytes)
+        .map_err(|_| PublicVenueEvidenceError::InvalidPaidEvidence)?;
+    let rows = AgencyVisitRows::of(
+        decoded.resolve_tick,
+        decoded.agency_paid,
+        &decoded.wage_accruals,
+        &decoded.money_transfers,
+    );
+    publish_visit_of_rows(policy, config, intent, case, funding, &rows)
+}
+
+/// [`publish_paid_visit`] in the period that wrote the receipts: it has the rows at hand and has checked their joins.
+pub(crate) fn publish_visit_of_rows(
+    policy: &PublicVenuePolicy,
+    config: &CityPdConfig,
+    intent: &CityPdIntent,
+    case: &CityPdCase,
+    funding: &AgencyObservationFundingReceipt,
+    rows: &AgencyVisitRows,
+) -> Result<PaidVisitPublication, PublicVenueEvidenceError> {
     use babylon_material_circuit::{AccountId, MoneyLocation, MoneyTransferPurpose};
     use PublicVenueEvidenceError::{InvalidPaidEvidence as Invalid, InvalidPolicy};
     validate_paid_selection(policy, config, intent, case, funding)?;
     let input = &funding.input;
-    let decoded =
-        crate::material_world::decode_material_receipts(receipt_bytes).map_err(|_| Invalid)?;
-    if decoded.resolve_tick != intent.resolve_period {
+    if rows.period != intent.resolve_period {
         return Err(Invalid);
     }
-    let paid: Vec<_> = decoded
-        .agency_paid
+    let paid: Vec<_> = rows
+        .paid
         .iter()
         .filter(|r| r.intent_id == intent.intent_id)
         .collect();
@@ -837,13 +961,13 @@ pub fn publish_paid_visit(
     {
         return Err(Invalid);
     }
-    let wages: Vec<_> = decoded
-        .wage_accruals
+    let wages: Vec<_> = rows
+        .wages
         .iter()
         .filter(|w| w.shift == input.shift_id)
         .collect();
-    let payments: Vec<_> = decoded
-        .money_transfers
+    let payments: Vec<_> = rows
+        .payments
         .iter()
         .filter(|t| t.purpose == MoneyTransferPurpose::WagePayment(input.shift_id))
         .collect();
@@ -1106,6 +1230,22 @@ pub enum PublicVenueSourceProof<'a> {
         closed: &'a MaterialCircuitState,
         record: &'a PublicVenueRecord,
     },
+    /// The fight the organizer's accepted commitment opened in the period just closed (ADR504 R3).
+    StreetFight {
+        config: &'a OrganizerConfig,
+        commitment: &'a OrganizerCommitment,
+        organizer: &'a OrganizerState,
+        entries: &'a OrganizerPeriodJournalEntries,
+        closed: &'a MaterialCircuitState,
+    },
+    /// Original committed fight, under the same host duty as `CommittedContact`.
+    CommittedStreetFight {
+        config: &'a OrganizerConfig,
+        organizer: &'a OrganizerState,
+        entries: &'a OrganizerPeriodJournalEntries,
+        closed: &'a MaterialCircuitState,
+        record: &'a PublicVenueRecord,
+    },
     /// The contacts the organization's members made at their own workplaces (ADR363 R2), from the
     /// period's own committed evidence: no command orders them, so the proof of the period just
     /// closed and of an original committed period is the same, under the same host duty as
@@ -1141,7 +1281,7 @@ impl AdmittedPublicVenueSource {
 /// The caller must authenticate the original committed envelope, marker and
 /// foundation; these joins alone cannot establish durable authority. The cold
 /// `CommittedContact`, `CommittedAgitation`, `CommittedStrikeCall`, `CommittedWorkplaceContact`,
-/// `CommittedCandidacy` and `CommittedCanvass` proofs do not re-admit or reconstruct a private
+/// `CommittedCandidacy`, `CommittedCanvass` and `CommittedStreetFight` proofs do not re-admit or reconstruct a private
 /// command.
 ///
 /// # Errors
@@ -1259,6 +1399,28 @@ fn proven_record(
             |kind| matches!(kind, PublicVenueRecordKind::WorkplaceContactMade { .. }),
             |receipt_id| {
                 committed_workplace_contact_record(
+                    policy, config, organizer, entries, closed, receipt_id,
+                )
+            },
+        )?,
+        PublicVenueSourceProof::StreetFight {
+            config,
+            commitment,
+            organizer,
+            entries,
+            closed,
+        } => publish_public_street_fight(policy, config, commitment, organizer, entries, closed)?,
+        PublicVenueSourceProof::CommittedStreetFight {
+            config,
+            organizer,
+            entries,
+            closed,
+            record,
+        } => reconstructed(
+            record,
+            |kind| matches!(kind, PublicVenueRecordKind::StreetFight { .. }),
+            |receipt_id| {
+                committed_street_fight_record(
                     policy, config, organizer, entries, closed, receipt_id,
                 )
             },

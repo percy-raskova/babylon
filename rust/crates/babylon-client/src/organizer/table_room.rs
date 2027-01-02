@@ -4,6 +4,7 @@
 use super::ui::{DetailControls, OrganizerInspectorRoot, ScrollHint};
 use super::OrganizerInspector;
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
+use crate::glance;
 use crate::navigation::Navigation;
 use crate::observer_io::ObserverSet;
 use crate::observer_ui::ObserverUiState;
@@ -52,6 +53,21 @@ pub(super) fn boards(panel: &mut ChildSpawnerCommands, inspector: OrganizerInspe
 type Inspector = (With<OrganizerInspectorRoot>, Without<ReadingRegion>);
 type Hint = (Without<OrganizerInspectorRoot>, Without<ReadingRegion>);
 
+/// The widest pages end where the bar at the foot begins, so a name pressed on one still shows there.
+const FOOT: Val = Val::Px(glance::HIGH);
+
+/// Where the panel stands for one page: from each side, from the top and the foot, and the room within its edge.
+fn place(inspector: OrganizerInspector) -> [Val; 4] {
+    match inspector {
+        OrganizerInspector::Contact | OrganizerInspector::Doctrine => {
+            [percent(1.5), px(106), FOOT, px(20)]
+        }
+        // The head of the empire is one picture, seen whole, so it takes the masthead's room too.
+        OrganizerInspector::Empire => [percent(1), px(8), FOOT, px(12)],
+        _ => [percent(14), px(106), px(48), px(20)],
+    }
+}
+
 /// The table takes the whole window under the masthead, and stands where the reading of the other boards does.
 fn make_room(
     position: Navigation,
@@ -59,23 +75,18 @@ fn make_room(
     mut readings: Query<(Entity, &ReadingRegion, &mut Node), Without<OrganizerInspectorRoot>>,
     mut hints: Query<(&ScrollHint, &mut Node), Hint>,
 ) {
-    let at_table = matches!(
+    let no_reading = matches!(
         position.inspector(),
-        OrganizerInspector::Contact | OrganizerInspector::Doctrine
+        OrganizerInspector::Contact | OrganizerInspector::Doctrine | OrganizerInspector::Empire
     );
-    let (side, foot) = if at_table {
-        (percent(1.5), px(12))
-    } else {
-        (percent(14), px(48))
-    };
+    let [side, top, foot, within] = place(position.inspector());
     for mut node in &mut inspectors {
         if node.left != side {
-            node.left = side;
-            node.right = side;
-            node.bottom = foot;
+            (node.left, node.right, node.top, node.bottom) = (side, side, top, foot);
+            node.padding = UiRect::all(within);
         }
     }
-    let display = if at_table {
+    let display = if no_reading {
         Display::None
     } else {
         Display::Flex
@@ -111,4 +122,26 @@ pub(super) fn install(app: &mut App) {
             .in_set(TableRoom)
             .in_set(ObserverSet::Paint),
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_page_stands_over_the_bar_at_the_foot() {
+        // A page of each size.
+        for page in [
+            OrganizerInspector::Contact,
+            OrganizerInspector::Doctrine,
+            OrganizerInspector::Empire,
+            OrganizerInspector::Evidence,
+        ] {
+            let [_, _, foot, _] = place(page);
+            assert!(
+                matches!(foot, Val::Px(foot) if foot >= glance::HIGH),
+                "{page:?}: {foot:?}"
+            );
+        }
+    }
 }

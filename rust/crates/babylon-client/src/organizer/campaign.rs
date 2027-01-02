@@ -24,7 +24,7 @@ use babylon_persistence::national_economy::government::{CountyGovernmentPage, Cy
 use babylon_persistence::runtime_session::OrganizerView;
 use babylon_practice_contract::{
     CountyDebtOrder, OrganizationMemberId, OrganizerBill, OrganizerCampaign, OrganizerChoice,
-    OrganizerProgramme, OrganizerRefusal, OrganizerReliefUnit, Road,
+    OrganizerProgramme, OrganizerRefusal, OrganizerReliefUnit, Road, StreetPolicing,
     MICHIGAN_QUALIFYING_PETITION_MINIMUM,
 };
 use std::cmp::Ordering;
@@ -104,22 +104,39 @@ pub(super) const fn closes(cycle: &CyclePage, road: Road, parties: bool) -> u64 
     }
 }
 
-/// The signatures a petition for `seat` holds at least and at most (design B.9.2). Households the
-/// members reached at work fall one part in each district; those reached at doors sign only in
-/// our home district, which the organizer's view does not name. So a seat holds at least its
-/// share of the workplace reach, and at most that and every door.
+/// The signatures a petition for `seat` holds, as the contract counts them (design B.9.2): the seat's share of the
+/// households the members reached at work, and, in our home district, every door.
 pub(super) fn signatures(
     page: &CountyGovernmentPage,
     campaign: &OrganizerCampaign,
     seat: u16,
-) -> (u64, u64) {
+) -> u64 {
     let at_work = campaign
         .workplaces
         .iter()
         .fold(0_u64, |sum, row| sum.saturating_add(row.households));
     let seats = u16::try_from(page.body.seats.len()).unwrap_or(u16::MAX);
     let share = babylon_practice_contract::district_share(at_work, seats, seat).unwrap_or(0);
-    (share, share.saturating_add(campaign.doors))
+    if page.home_seat == Some(seat) {
+        share.saturating_add(campaign.doors)
+    } else {
+        share
+    }
+}
+
+/// The households of our home district, where the client holds the county's review: the district's part of the county's
+/// public total, as the count draws it.
+pub(super) fn home_households(
+    client: &OrganizerClient,
+    page: &CountyGovernmentPage,
+) -> Option<u64> {
+    let county = client.county_review.as_ref()?;
+    let households = county
+        .bands
+        .iter()
+        .fold(0_u64, |sum, band| sum.saturating_add(band.households));
+    let seats = u16::try_from(page.body.seats.len()).ok()?;
+    babylon_practice_contract::district_share(households, seats, page.home_seat?).ok()
 }
 
 /// Why the contract would refuse an act of the campaign resolving next period, as far as the page
@@ -199,7 +216,7 @@ fn act_refusal(
                 Some(OrganizerRefusal::CandidacyStands)
             } else if parties
                 && road == Road::WithoutAffiliation
-                && signatures(page, campaign, seat).1 < MICHIGAN_QUALIFYING_PETITION_MINIMUM
+                && signatures(page, campaign, seat) < MICHIGAN_QUALIFYING_PETITION_MINIMUM
             {
                 Some(OrganizerRefusal::PetitionShort)
             } else {
@@ -251,14 +268,15 @@ pub(super) fn members(view: &OrganizerView) -> Vec<OrganizationMemberId> {
 pub(super) const RELIEF_PLEDGE_TIMES: i128 = 2;
 
 /// The programmes the reading offers to declare. A pay floor needs a rate, and the client has no
-/// rate editor for it yet, so the programmes offered are the order when short, which takes none,
-/// and, where the county's unit of relief is known, county relief at [`RELIEF_PLEDGE_TIMES`] what
+/// rate editor for it yet, so the programmes offered are the order when short and how the police go
+/// after the street, which take none, and, where the county's unit of relief is known, county relief at [`RELIEF_PLEDGE_TIMES`] what
 /// a unit pays now.
 pub(super) fn programmes(unit_price_micros: Option<i128>) -> Vec<OrganizerProgramme> {
     let none = OrganizerProgramme {
         county_pay_floor: None,
         order_when_short: None,
         private_pay_floor: None,
+        street_policing: None,
         county_relief: None,
     };
     let mut offered: Vec<OrganizerProgramme> = [CountyDebtOrder::Creditors, CountyDebtOrder::Force]
@@ -267,6 +285,12 @@ pub(super) fn programmes(unit_price_micros: Option<i128>) -> Vec<OrganizerProgra
             ..none
         })
         .into();
+    offered.extend(
+        [StreetPolicing::ReportedThefts, StreetPolicing::NoJail].map(|policy| OrganizerProgramme {
+            street_policing: Some(policy),
+            ..none
+        }),
+    );
     if let Some(unit_micros) = unit_price_micros
         .filter(|price| *price > 0)
         .and_then(|price| price.checked_mul(RELIEF_PLEDGE_TIMES))

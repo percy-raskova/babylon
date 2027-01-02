@@ -103,7 +103,7 @@ pub(super) fn validate(
         )?;
     }
     validate_outputs(catalog, prior, receipt, &production, &kinds, performed)?;
-    let mut expected_use = recipe_use(catalog, &production, &kinds)?;
+    let mut expected_use = recipe_use(catalog, receipt, &production, &kinds)?;
     for (&key, &want) in &wants {
         add(&mut expected_use, key, want)?;
     }
@@ -155,8 +155,10 @@ fn validate_outputs(
     }
     Ok(())
 }
+/// The services each workplace's batches used: what their recipes take, less what they were made without.
 fn recipe_use(
     catalog: &MaterialCatalog,
+    receipt: &MaterialTickReceipts,
     production: &BTreeMap<ProcessId, &ProductionReceipt>,
     kinds: &BTreeSet<(GoodId, UnitId)>,
 ) -> Result<BTreeMap<GrantKey, u64>> {
@@ -165,6 +167,8 @@ fn recipe_use(
         .iter()
         .map(|r| (r.process_id, r.site_id))
         .collect();
+    let without = babylon_material_circuit::gone_without(&receipt.adjustments)
+        .ok_or(ProductionProjectionError::State)?;
     let mut result = BTreeMap::new();
     for input in &catalog.input_coefficients {
         if !kinds.contains(&(input.good_id, input.unit_id)) {
@@ -177,7 +181,14 @@ fn recipe_use(
             .get(&input.process_id)
             .map_or(0, |r| r.produced_batches)
             .checked_mul(input.quantity_per_batch)
-            .ok_or(ProductionProjectionError::Arithmetic)?;
+            .ok_or(ProductionProjectionError::Arithmetic)?
+            .checked_sub(
+                without
+                    .get(&(input.process_id, site, input.good_id, input.unit_id))
+                    .copied()
+                    .unwrap_or(0),
+            )
+            .ok_or(ProductionProjectionError::State)?;
         add(
             &mut result,
             (AccountId::Site(site), input.good_id, input.unit_id),

@@ -79,7 +79,7 @@ pub(super) fn paint(
 
 fn heading(scope: &Scope, obs: &Observation) -> String {
     let home = rail::location(Some(&format!("county:{}", scope.county)), &obs.atlas);
-    let tick = scope.context.tick;
+    let tick = scope.turn.context.tick;
     match scope.periods.window(tick) {
         Some(prior) => format!("{home} · Period {tick} · comparing period {}", prior.first),
         None => format!("{home} · Period {tick}"),
@@ -181,7 +181,7 @@ fn spawn_diagram(
         if let Some((carry, widths)) = boundaries {
             boundary(panel, "Opening carry", &carry.opening, widths[0]);
             panel.spawn(rail::label(
-                format!("Transfers during period {}", key.scope.context.tick),
+                format!("Transfers during period {}", key.scope.turn.context.tick),
                 17.0,
                 theme::PAPER,
                 ObserverFontRole::Display,

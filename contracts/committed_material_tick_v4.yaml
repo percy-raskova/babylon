@@ -50,34 +50,33 @@ graph_storage:
 class_hours_storage:
   principle: Store what reproducibility and save files need; recompute what is derivable from it.
   scope: >-
-    A register of version 11 (material_world_register_v7, class_hours_section) ends with the class layer's
-    ledger, which grows with the households' wage windows: about 2.8 to 3.0 MB a period in the national class
-    game, about 0.9 MB after zstd. A world without the class layer stores exactly the rows and envelope it
-    stored before; none of this applies to it.
+    A version 11 register ends with the class-hours v2 frame of household group and workplace memory
+    (material_world_register_v7, class_hours_section, ADR425). Worlds without the class layer retain
+    their existing rows and envelope.
   every_period: >-
-    The register package's state storage section 79 names the ledger frame, its u64 length prefix included,
-    by its raw length and SHA-256 with storage mode 6 (by reference) and an empty body; section 73 ends
-    before it. Envelope family 7 binds the register's stored form, which ends with the same length and
+    State storage section 80 of the register package names the class-hours frame by its raw length and
+    SHA-256, both covering the u64 length prefix and the frame. Storage mode 6 holds a reference with an
+    empty body. Section 73 ends before this frame. Envelope family 7 binds the stored form with the same length and
     SHA-256 under babylon.material-world-register.class-hours-reference.v1. The register digest and the
     world hash are those of the canonical bytes, unchanged.
   keyframe:
     relation: babylon_state.class_hours_keyframe_v1
     codec: {1: zstd_level_3_single_frame}
-    decoded: exact_framed_class_hours_ledger_bytes_as_the_canonical_register_ends_with_them
+    decoded: exact_framed_class_hours_v2_bytes_as_the_canonical_register_ends_with_them
     decoded_maximum_bytes: 1000000000 # The register bound.
     kept: The committed tail and the period before it; committing period T deletes keyframes before T-1.
     delete_guard: Refuse deleting the keyframe of the committed tail or any later period.
     mutation: Insert once before the marker; updates are refused.
-    rows: One per period whose register has the ledger; none for a world without the class layer.
+    rows: One per retained period with class memory, including empty memory. None without the class layer.
   authentication:
     kept_period: >-
-      Decompress the keyframe; its length and SHA-256 equal the row's and section 79's. The package then
+      The decompressed length and SHA-256 must match both the row and section 80. The package then
       restores the canonical register, whose SHA-256 is the register digest the world hash binds.
     older_period: >-
       The package restores the stored form; the register carries the digest the package header names,
       which the period's world hash and envelope bind. It is read and inspected but cannot be followed.
   reader: The full observer reads every period from its stored form and is not granted the keyframe.
-  restart: Reopen requires the tail's keyframe; a tail without its ledger is refused as an invalid checkpoint.
+  restart: Refuse a version 11 tail without its class-hours keyframe as an invalid checkpoint.
   inspection_copy: No predecessor period crosses, as for the graph keyframe.
 event_storage:
   physical_rows: Private campaign lookups, parent and closed typed field arrays, and one period manifest.
@@ -112,10 +111,10 @@ envelope:
       name: complete_material_register
       count: 1
       key: empty
-      # Version 11 names its ledger by reference; see class_hours_storage.
+      # Version 11 names its class memory by reference as specified in class_hours_storage.
       payload: stored_form_of_the_captured_material_world_register_v7_to_v11
     - {tag: 8, name: material_receipts, count: 1, key: empty,
-       payload: captured_material_tick_receipts_v20_v21_or_v22_bytes}
+       payload: captured_material_tick_receipts_v20_to_v24_bytes}
     - {tag: 9, name: observer_history_checkpoint, count: zero_or_one, key: empty,
        payload: sha256_of_the_period_history_checkpoint_v1_bytes, present: only_when_the_period_stores_one}
   family_frame: u8_tag_then_u64_big_endian_count
@@ -190,6 +189,11 @@ receipts:
       rent_returned: 17
       mortgage_payment: 18
       rent_take: 19
+      street_sale: 20
+      theft: 21
+      home_loan_interest: 22
+      home_loan_principal: 23
+      home_purchase: 24
     unused_identity: Cash purposes require exactly 32 zero bytes.
   rows:
     - {tag: 1, fields: [process_id, site_id, planned_batches, produced_batches], width: 80}
@@ -368,7 +372,7 @@ receipts:
     - tag: 24
       fields: [period, public_account, recipient, treatment_u8, priority_u32, requested, paid, unfunded]
       width: 126
-      meaning: funded_current_public_allocation_and_explicit_shortfall
+      meaning: public_allocation_with_explicit_shortfall_or_fully_paid_grant_return
     - tag: 25
       fields: [period, payer, public_recipient, tax_basis_u8, rate_bps_u16, taxable_amount, assessed, collected,
                uncollected]
@@ -503,9 +507,18 @@ receipts:
                     cash_granted: 7, cash_unfunded: 8, cash_receiving_refused: 9, food_receiving_refused: 10}
   aid_row_limit: 458752
   aid_row_limit_basis: Five fresh independent leg rows per mandate plus two arrival/loss rows per due lot.
-  complete_receipt_maximum_bytes: 925434745
-  complete_receipt_maximum_basis: Derived existing family bounds, Income521 times 327680, Aid387 times 458752,
-    Collection317 times one, AgencyPaid192 times one, plus complete framing.
+  complete_receipt_maximum_bytes: 1006175097
+  complete_receipt_maximum_basis: Sum the 37 row widths times their limits and add 380 bytes of framing.
+    The budget counts 262144 procurement rows even though that family can hold up to 524288 rows.
+  public_transfer_treatment_tag:
+    household_income_support: 1
+    provider_operating_grant: 2
+    agency_appropriation: 3
+    agency_payroll: 4
+    federal_grant_return: 5
+    state_grant_return: 6
+    place_grant: 7
+    city_office_grant: 8
   compensation_tag: {wage: 1, working_owner: 2, unpaid_family: 3}
   ordering:
     families: Tags 1 through 37 appear exactly once in declared order, including empty families.
@@ -534,6 +547,8 @@ receipts:
     household_services: Strict increasing unique principal_good_unit.
     service_markets: Strict increasing unique site_good_unit.
     service_outputs: Strict increasing unique site_good_unit.
+    public_budgets: Strictly increasing by public_account, priority, recipient and treatment.
+      Each public_account, recipient and treatment combination occurs once at most.
 
   validation:
     - Aid commitment identity matches mandate ID and dispatch period; receipts retain explicit payer and goods owners.
@@ -627,6 +642,11 @@ receipts:
     - Closing retained earnings equal opening retained earnings plus net income less distributions paid.
     - Closing contributed capital equals opening contributed capital plus contributions received.
     - Financial receipts use exact current periods, closed tags, nonnegative partitions and canonical unique keys.
+    - Public budget treatment tags 5 and 6 are receipt-only. A return must go to a different public account
+      at priority 4294967295 with requested equal to paid, paid positive and unfunded zero. It uses the same
+      public_transfer cash purpose as a standing allocation. Standing allocations accept tags 1 through 4, 7 and 8.
+    - A place grant (tag 7) and a city office grant (tag 8) pay a different public account. A place grant has
+      priority below 4294967295. A city office grant has priority zero.
     - Tax assessment equals floor of captured taxable amount times the rate; collected plus uncollected equals
       assessment.
     - Each distribution issuer group proves share totals, common declared amount and exact stable remainder allocation.
@@ -643,6 +663,14 @@ receipts:
       declared direction.
   service_price_decision_tag: {fixed: 1, hold: 2, funded_unmet: 3, cost_pressure: 4, spare_capacity: 5, priced_out: 6}
   interpretation:
+    public_budgets: >-
+      In family 24 the national fund pays place grants and a county pays its municipal office grant.
+      Each public body funds its own rows before intergovernmental grants and returns settle.
+      A federal grant return sends unused federal grant money to the national fund.
+      A state grant return moves a county's excess contribution to another public account in the same
+      state according to resident shares. The close keeps any share due to the payer in its own account.
+      Verifying the grant origin and destination requires replay against the authenticated campaign.
+      A public cash posting alone cannot distinguish the two return treatments.
     native_quantity: Identified good-unit quantity; gram reservations use the captured mass coefficient.
     handling_need: Resource-feasible work before opening labor limits actual outbound movement.
     final_fulfillment: A finite demand-account credit, without a freight lot or claim of actual consumption.
@@ -681,6 +709,7 @@ receipts:
   maximum_member_and_wage_accrual_rows: 131072
   maximum_procurement_rows: 524288
   maximum_income_account_rows: 131072
+  maximum_equipment_wear_rows: 524288
   maximum_aid_rows: 458752 # Five fresh leg rows plus two due-lot rows times 65536.
   maximum_collection_rows: 1 # One original authenticated collection ruling per period.
   maximum_agency_paid_rows: 1 # One selected agency shift per period.
@@ -692,8 +721,8 @@ receipts:
     Independent Designed close ceiling retained at 3M + 16N. The original sum does not cover
     every simultaneously maximal admitted family after named policy limits grow. A valid
     opening does not promise that every possible close fits this or the complete-byte ceiling.
-  maximum_complete_bytes: 925434745
-  maximum_complete_basis: closed_37_family_row_limits_times_codec_widths_plus_framing_380
+  maximum_complete_bytes: 1006175097
+  maximum_complete_basis: As calculated in complete_receipt_maximum_basis.
 company_receipts:
   version: 21
   activation: The captured material catalog has company payout policies.
@@ -704,10 +733,10 @@ company_receipts:
   families:
     - {tag: 38, name: company_distributions, width: 169, maximum_rows: 131072}
     - {tag: 39, name: company_basis_movements, width: 308, maximum_rows: 1769472}
-  maximum_complete_bytes: 947585922
+  maximum_complete_bytes: 1028326274
   maximum_complete_basis: V20 capacity plus the payout count times 169 and nine framing bytes.
     Both company families share this aggregate budget. Each retains its independent row limit.
-  maximum_stored_bytes: 947588276
+  maximum_stored_bytes: 1028328628
 household_lifecycle_receipts:
   version: 22
   activation: The closing material state carries household lifecycle positions.
@@ -720,7 +749,7 @@ household_lifecycle_receipts:
   population: Each row reconciles the opening, births, deaths and transfers in four age bands against the closing
     register. Age 16 establishes household time eligibility. Paid attendance is backed by a workforce member.
   workforce: Record unavoidable reductions in employed or reserve counts against the same opening member and pool.
-  maximum_complete_bytes: 947585922
+  maximum_complete_bytes: 1028326274
 opening_records_receipts:
   version: 23
   activation: The captured material catalog has a market policy, or the closing material state carries the
@@ -736,6 +765,8 @@ opening_records_receipts:
     - {tag: 44, name: household_tiers, width: 73, maximum_rows: 131072}
     - {tag: 45, name: public_programs, width: 165, maximum_rows: 65536}
     - {tag: 46, name: adjustments, width: 179, maximum_rows: 262144}
+  freight_row_limit: 262144
+  freight_row_limit_basis: In formats 23 and 24 each family from tag 2 through tag 6 can hold one row per freight lot.
   local_fulfillment_row_limit: 393216
   local_fulfillment_row_limit_basis: Formats 23 and 24 hold one local fulfillment (tag 8) for each household need
     row and each want row, MAX_HOUSEHOLD_NEEDS 131072 plus MAX_HOUSEHOLD_WANTS 262144 (ADR376). Formats 20 to 22
@@ -756,6 +787,27 @@ opening_records_receipts:
       9: advance_return
       10: delivery_payment
       11: restock_sizing
+      12: bill
+      13: public_debt
+      14: money_use
+      15: jail
+      16: went_without
+    money_use: Process 32, site 32, use u8 (0 keep, 1 grow, 2 save labor, 3 let go, 4 let idle go), machine's
+      yearly return i64, step flag u8, step's yearly return i64, least yearly return u32, size before u64, size
+      after u64; returns in basis points (ADR463). Written only where the market policy names growth out of
+      surplus, one row a judged process at most. Grow, keep and let idle go need a machine that earns the least
+      return or more, let go one that earns less, and save labor a step that earns the least return or more. Keep
+      leaves the size as it was, grow never lowers it, let idle go lowers it.
+    jail: Household 32, taken u64, looking u64, idle u64, home u64. The adults of one household account who were taken
+      to jail or prison at the close, those of them who were looking for work, those in no work at all, and those who
+      came home (ADR493). Its home less its taken is exactly what the account's household_lifecycle row leaves of its
+      adults once births, deaths and birthdays are counted, and an account without such a row leaves nothing. The
+      fourth count of a resident_workforce_attrition row is signed: the people who left those looking for work, or,
+      below zero, the people come home who joined them.
+    went_without: Process 32, site 32, good 32, good's unit 32, units u64. The units of a stocked good that the
+      process's batches of the period needed and did not have (D261230-what-a-missing-good-stops). Written only for an
+      input the catalog says stops half or none of the work, one row a process and good at most, never for zero units.
+      The process used its units a batch times its produced batches, less these.
     advance_return: Order 32, maker 32, buyer 32, units u64, advance per unit i128. The money under the
       identity of the order's return in the period, reserved from the maker's cash and settled to the buyer,
       is each exactly the units at the advance of one.
@@ -783,18 +835,20 @@ opening_records_receipts:
   maximum_stored_bytes: 1028328628
 order_receipts:
   version: 24
-  activation: The close had the orders of its period (ADR323) and the world writes format 23. A period without
-    orders writes its earlier format, byte for byte. Only hours withheld, rates set, payments from a fund, shares
-    of wages and organization payments are carried; a close with any other kind of order is refused.
+  activation: A period with orders (ADR323) requires a world that carries opening records. A close with an
+    order outside the seven families below is refused. A period without orders keeps its earlier format.
   domain: "babylon.material-tick-receipts.v24\0"
-  family_count: 51
-  layout: The 46 families of format 23 in their order and widths, followed by the five families below.
+  family_count: 53
+  layout: The 46 families of format 23 in their order and widths, followed by the seven families below.
+    Each tag appears once, including when its count is zero.
   families:
     - {tag: 47, name: withheld, width: 112, maximum_rows: 131072}
     - {tag: 48, name: rates, width: 100, maximum_rows: 65536}
     - {tag: 49, name: fund_payments, width: 84, maximum_rows: 65536}
     - {tag: 50, name: wage_shares, width: 102, maximum_rows: 65536}
     - {tag: 51, name: organization_payments, width: 85, maximum_rows: 65536}
+    - {tag: 52, name: common_harvests, width: 112, maximum_rows: 65536}
+    - {tag: 53, name: off_the_job, width: 188, maximum_rows: 65536}
   withheld:
     row: Member 32, workplace 32, payee 32, the member's hours on the rolls u64, the hours withheld u64. The
       period is the register's. Rows are in member order, no member twice, and no more withheld than on the
@@ -826,9 +880,22 @@ order_receipts:
       is a household or an organization.
     join: The transfer at the row's index among the period's money transfers is an organization payment that
       took the amount from the organization's cash and gave it to the payee's.
-  maximum_complete_bytes: 1028325774
-  maximum_complete_basis: The format 22 maximum less 500 bytes, as format 23 gives up the room of its new
-    families' longer stored headers.
+  common_harvests:
+    row: Household 32, good 32, unit 32, quantity u64, hours u64 (ADR441). The period is the register's.
+      Rows are in household, good and unit order, with no repeated key. Each quantity is positive.
+    join: The household's consumption row for the same good and unit shows at least the harvested quantity
+      available to use.
+  off_the_job:
+    row: Organization 32, person on its roster 32, staffing member 32, workplace 32, household 32, hours u64,
+      keep i128 micro-units, transfer index u32 (ADR505). The period is the register's. Rows are in organization
+      and person order, with no repeated pair. Hours are positive and keep is nonnegative. The index is
+      4294967295 exactly when keep is zero and no transfer was made.
+    join: The member's labor use names the same workplace and household. Hours off the job count toward the
+      member's total hours withheld from the rolls. For positive keep, the indexed mutual aid transfer moves
+      that amount from the organization's cash to the household's cash.
+  maximum_complete_bytes: 1028325674
+  maximum_complete_basis: The format 22 maximum less 600 bytes. Each of the twelve additional families uses
+    a 59-byte stored header in place of its 9-byte canonical header.
   maximum_stored_bytes: 1028328628
 persistence:
   material_rows: babylon_state.material_tick_v3
@@ -836,7 +903,7 @@ persistence:
     Variable seller offers retain ordinal pricing tags, literal numeric bytes and typed Site/Good/Unit references;
     normalization reuses the existing lookup prefix, falling back to literal storage for absent identities.
     The normalized candidate is retained only when its compressed frame is smaller than the literal frame.
-    Section 79 names a version 11 register's class-hours ledger by reference (class_hours_storage).
+    Section 80 names a version 11 register's class-hours frame by reference (class_hours_storage).
   receipt_storage: All families from the captured receipt version, exact columns and checked redundant numeric factors.
   lookup_storage: One current period table shares the immutable opening seed and exact ordered recipe-or-literal
     state/receipt additions in the same transaction.
@@ -877,11 +944,11 @@ persistence:
   storage_admission: Refuse unsupported schemas, versions, prefixes, kinds, frames, lengths or trailing bytes.
   marker: babylon_state.tick_commit_with_envelope_layout_version_4
   marker_order: Final durable statement, after full checkpoint, graph digests and keyframe, material rows, the
-    class-hours keyframe where the register has the ledger, and Archive outbox.
+    class-hours keyframe for a version 11 register, and Archive outbox.
   marker_completeness: A deferred constraint trigger requires nine digest rows and a keyframe for the new marker.
   success: Acknowledgement only after COMMIT or exact reconciliation of the same committed candidate.
   restart: Verify contiguous V4 markers, full eight-family envelope, the tail keyframe, the tail's class-hours
-    keyframe where its register has the ledger, captured foundation and combined world hash.
+    keyframe for a version 11 register, captured foundation and combined world hash.
   incompatible_campaign: Refuse reopening without changing stored data; no implicit material or content upgrade.
   material_campaign: Cannot receive a graph-only V2 marker.
 related_contracts:

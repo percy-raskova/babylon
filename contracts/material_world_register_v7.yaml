@@ -61,27 +61,33 @@ encoding:
       hours withheld, payments from a fund and shares of wages, each in key order and once.
   class_hours_section:
     activation: >-
-      A register that binds the class layer's ledger is register version 11; a campaign binds it at its
-      opening exactly where its graph carries the class hypergraph (ADR342; PER-412). Its frame follows the company, county and pay fight frames, each present exactly when its domain
-      leads the next frame, and ends the register. A world without the class layer keeps its version 7 to
-      10 bytes.
+      A campaign opens with empty class memory exactly when its graph carries the class hypergraph
+      (ADR342, ADR425, PER-412). Its version 11 register ends with this frame after the optional company,
+      county and pay fight frames in that order. Each optional frame begins with its own domain.
+      Worlds without the class layer keep their version 7 to 10 bytes.
     domain: "babylon.material-world-register.ch\0"
-    frame_domain: "babylon.material-world-register.class-hours.v1\0"
+    frame_domain: "babylon.material-world-register.class-hours.v2\0"
     field: >-
-      u64_big_endian_length_then_frame: frame_domain; u64_big_endian_count_of_the_state's_stock_positions
-      then per position a u128_big_endian_recorded_micro_hours and a u8_unknown_opening_flag; u64 count then
-      per household its 32-byte principal and four i128_big_endian kind amounts; u64 count then per open
-      order a u8 kind tag (1 delivery, 2 local final demand, 3 service), the 32-byte order id, the 32-byte
-      principal and four i128 amounts; u64 count then per household its 32-byte principal, a u8 slice count
-      of at most 13 and per slice a u128 back_work and a u128 wages
-    positions: >-
-      The book carries no node keys. Its positions are the register's own state's stock positions in their
-      order; a reader rebuilds the keys from the state and refuses a count that differs.
+      A u64 byte length precedes the frame. The frame starts with frame_domain, then a u64 group count
+      and the group rows, then a u64 workplace count and the workplace rows. All integers are big-endian.
+    group: >-
+      A 32-byte household principal, a u8 period count, one u64 paid amount per period in micro-units
+      per person, then two u64 counts of people, looking_down and turned.
+    workplace: >-
+      A 32-byte site, a u8 period count, one u64 count of people first met per period, then a u64
+      count of groups won over. Each such group has a 32-byte household principal and a u64 won amount
+      in ten-thousandths of a person.
+    admission: >-
+      Each list of groups is in strictly increasing principal order and workplaces are in strictly
+      increasing site order. Periods run oldest first. Each group records 1 to 26 paid amounts.
+      Each workplace records 0 to 13 met counts, the first positive if present. Every won amount is
+      positive. A workplace must have at least one met count or one group won over. Both top-level
+      counts may be zero. Refuse the previous frame domain, truncation, trailing bytes and any encoding
+      that differs from the canonical encoding of the decoded memory.
     stored_form:
       purpose: >-
-        Persistence stores the ledger of the committed tail and the period before it only
-        (committed_material_tick_v4, class_hours_storage). Every other period keeps the register's stored
-        form.
+        Every period names the frame by reference. Only the committed tail and the preceding period
+        retain its bytes in a separate keyframe (committed_material_tick_v4, class_hours_storage).
       reference_domain: "babylon.material-world-register.class-hours-reference.v1\0"
       bytes: >-
         The canonical bytes with the trailing class-hours frame, its u64 length prefix included, replaced by

@@ -68,7 +68,10 @@ def test_preferences_are_strict_private_and_do_not_touch_saves(tmp_path: Path) -
 def deb(tmp_path: Path) -> Path:
     # Exercise dpkg-deb against a tiny real package. No test invokes apt or privileged helpers.
     tree = tmp_path / "staging"
-    (tree / "DEBIAN").mkdir(parents=True)
+    control = tree / "DEBIAN"
+    control.mkdir(parents=True)
+    # dpkg-deb requires 0755–0775 even when the runner creates private files by default.
+    control.chmod(0o755)
     (tree / "DEBIAN/control").write_text(
         "Package: babylon\nVersion: 0.6.0\nArchitecture: amd64\n"
         "Description: setup fixture\nMaintainer: Babylon <test@example.org>\n"

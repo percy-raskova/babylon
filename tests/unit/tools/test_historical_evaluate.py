@@ -1,5 +1,6 @@
 """Evidence contracts for retrospective comparisons, not empirical-fit thresholds."""
 
+import gzip
 from datetime import date
 from fractions import Fraction
 
@@ -63,7 +64,7 @@ def _verified_setup(trajectory):
     """Synthetic captured wiring for pure evaluator tests; runtime validation is separate."""
     subjects = (
         sorted(
-            "workforce-" + key
+            "workplace-" + key
             for key in (
                 "sheet-rolling",
                 "panel-forming",
@@ -101,8 +102,8 @@ def _verified_setup(trajectory):
                     "evidence": "designed",
                     "effects": [
                         "event:EventType/WORKFORCE_STAFFING",
+                        "node-field:business/previous-unretained-labor-hours",
                         "node-field:social-class/employed-population",
-                        "node-field:social-class/previous-unretained-labor-hours",
                         "node-field:social-class/reserve-population",
                     ],
                 }
@@ -289,11 +290,11 @@ def _capture(tmp_path, *, postgres: bool = False, kind: str = "employment"):
     data = trajectory.model_dump()
     data["experiment"]["resolved_inputs_sha256"] = hashlib.sha256(defines).hexdigest()
     trajectory = HistoricalTrajectory.model_validate(data)
-    (tmp_path / "captured_defines.bin").write_bytes(defines)
+    (tmp_path / "captured_defines.bin.gz").write_bytes(gzip.compress(defines))
     (tmp_path / "canonical_experiment.json").write_bytes(canonical_bytes(spec))
     (tmp_path / "trajectory.json").write_text(trajectory.model_dump_json())
     foundation = b"captured foundation"
-    (tmp_path / "foundation.bin").write_bytes(foundation)
+    (tmp_path / "foundation.bin.gz").write_bytes(gzip.compress(foundation))
     initial_jobs = {
         row["series_id"]: row["jobs"] for row in spec["starting_snapshot"].get("series", [])
     }
@@ -313,6 +314,7 @@ def _capture(tmp_path, *, postgres: bool = False, kind: str = "employment"):
             "processes": [
                 {
                     "process_key": key,
+                    "staffing_subject": "workplace-" + key,
                     "series_id": series,
                     "initial_jobs": initial_jobs[series],
                     "initial_reserve": 0,
@@ -373,7 +375,7 @@ def _capture(tmp_path, *, postgres: bool = False, kind: str = "employment"):
     for period in range(1, spec["horizon"] + 1):
         staffing = (
             [
-                {"subject": "workforce-" + key, "employed": initial_jobs[series], "reserve": 0}
+                {"subject": "workplace-" + key, "employed": initial_jobs[series], "reserve": 0}
                 for key, series in process_series.items()
             ]
             if kind == "employment"
@@ -477,7 +479,7 @@ def test_failed_or_corrupt_required_capture_never_qualifies(tmp_path, failure: s
     if failure == "failure_artifact":
         (tmp_path / "failure.json").write_text("{}")
     elif failure == "checksum":
-        (tmp_path / "captured_defines.bin").write_bytes(b"changed")
+        (tmp_path / "captured_defines.bin.gz").write_bytes(b"changed")
     elif failure in {"input", "restart"}:
         path = tmp_path / "captured_setup.json"
         setup = json.loads(path.read_text())

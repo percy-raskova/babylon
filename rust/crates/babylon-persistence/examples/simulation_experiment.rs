@@ -5,6 +5,8 @@ use babylon_persistence::material_runtime::DurableMaterialRuntime;
 use babylon_persistence::simulation_experiment::{report, SimulationExperimentV1};
 
 use babylon_practice_contract::OrderedPracticeActionBatch;
+use flate2::write::GzEncoder;
+use flate2::Compression;
 use postgres::Config;
 use report::ExperimentRun;
 use serde::Serialize;
@@ -31,6 +33,13 @@ fn write(path: &Path, bytes: &[u8]) -> Result<()> {
     let mut f = OpenOptions::new().write(true).create_new(true).open(path)?;
     f.write_all(bytes)?;
     f.sync_all()?;
+    Ok(())
+}
+fn write_capture(path: &Path, bytes: &[u8]) -> Result<()> {
+    let file = OpenOptions::new().write(true).create_new(true).open(path)?;
+    let mut encoder = GzEncoder::new(file, Compression::default());
+    encoder.write_all(bytes)?;
+    encoder.finish()?.sync_all()?;
     Ok(())
 }
 fn json_file(path: &Path, value: &impl Serialize) -> Result<()> {
@@ -75,15 +84,19 @@ fn run() -> Result<()> {
     json_file(&output.join("trajectory.json"), &run.trajectory)?;
     json_file(&output.join("periods.json"), &run.periods)?;
     json_file(&output.join("captured_setup.json"), &run.captured_setup)?;
-    write(&output.join("captured_defines.bin"), &run.captured_defines)?;
-    write(&output.join("foundation.bin"), &run.foundation_bytes)?;
+    // The manifest binds stored bytes. The setup binds both original replay inputs.
+    write_capture(
+        &output.join("captured_defines.bin.gz"),
+        &run.captured_defines,
+    )?;
+    write_capture(&output.join("foundation.bin.gz"), &run.foundation_bytes)?;
     let mut artifact_names = vec![
         "canonical_experiment.json",
         "trajectory.json",
         "captured_setup.json",
         "periods.json",
-        "captured_defines.bin",
-        "foundation.bin",
+        "captured_defines.bin.gz",
+        "foundation.bin.gz",
     ];
     if let Some(dsn) = dsn {
         persisted_parity(&spec, &run, &dsn, &output)?;

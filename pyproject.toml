@@ -42,7 +42,7 @@ dependencies = [
   "python-dotenv>=1.2.4",
   "scipy>=1.18.1",
   "psycopg>=3.3.10,<4.0.0",
-  "pyarrow==25.0.0",
+  "pyarrow==26.0.1",
   "osmium>=4.4.0,<5",
 ]
 

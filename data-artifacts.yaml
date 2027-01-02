@@ -1662,13 +1662,14 @@ artifacts:
     source_table: null
     generator: tools/make_national_cohort_reference_v2.py
     mode: register
-    rows: 66920
-    sha256: 09ff890974342878a98929adcca5de766fcc7aa54aae869d999827940eb34d12
+    rows: 69981
+    sha256: 19ce78ce308435b8e305f82fe30ce84e0641154e75a9124bcb6a0fde1a1cfa4c
     home: src/babylon/data/reference/economy/national_cohort_reference_v2_2024.csv.gz
     material_relation: >-
-      Part of PER-371: the twelve-trade county cohort groups that stage 2's
-      native reader parses, in version 1's twelve columns. Members are the
-      151199 county leaf cells of the version 2 jobs basis, grouped by county,
+      Part of PER-371: the county cohort groups that stage 2's native reader
+      parses, in version 1's twelve columns. Members are the county leaf cells
+      of the version 2 jobs basis with the carved industries taken out of their
+      wider codes (152711 cells), grouped by county,
       trade and ownership; consumer goods and leisure and hospitality are
       groups of their own. Suppressed measures stay unknown, never zero.
       Admission allocates no workers, sites, recipes or money, and nothing
@@ -1678,8 +1679,8 @@ artifacts:
     source_table: null
     generator: tools/make_national_trade_pay.py
     mode: register
-    rows: 65065
-    sha256: c88289b106d37a723ab0756e5127b1f71fa665e2b92ba50873d3bc5ed0f03267
+    rows: 68101
+    sha256: ae8980f46b1d1996813576da5b4fbb90c611f9e04e4292b2dbd7a3da1cca3eb1
     home: src/babylon/data/reference/economy/national_trade_pay_2024.csv.gz
     material_relation: >-
       Part of PER-371: rule O2 of the national opening. One row for each
@@ -1689,6 +1690,36 @@ artifacts:
       the county, its state, the nation, or the nation over all ownerships.
       Placed values are derived shares, never observations. Nothing hydrates a
       campaign, and the reader is babylon-persistence::national_trade_pay.
+  - name: national_carved_industries_2024
+    format: csv.gz
+    source_table: null
+    generator: tools/national_carved_industries.py
+    mode: register
+    rows: 2030
+    sha256: b2cb745a647b20be140ffe3a35b63ce40d6712997a785ca5a3facba4f016fdb7
+    home: src/babylon/data/reference/economy/national_carved_industries_2024.csv.gz
+    material_relation: >-
+      Part of PER-405 (the land and raw materials design): the six-digit 2024
+      QCEW rows of the industries the version 3 function mapping carves out of
+      a wider code, one row for each county and code: copper, nickel, lead and
+      zinc mines, smelters of nonferrous metals but aluminum, and copper mills.
+      Counts the bureau withholds are the reference release's fills and are
+      marked. The cohort and pay tables take these out of the version 2 basis,
+      so every county keeps its totals. Nothing hydrates a campaign.
+  - name: national_carved_accounts_2024
+    format: csv.gz
+    source_table: null
+    generator: tools/national_carved_accounts.py
+    mode: register
+    rows: 1054
+    sha256: 4f72e6b14195c6201b48c881b86db9d08e6d7c0f2c370dc68b8ed01bdbf33615
+    home: src/babylon/data/reference/economy/national_carved_accounts_2024.csv.gz
+    material_relation: >-
+      Part of PER-405: the use, supply, industry and jobs blocks of the
+      twelve-trade accounts with copper as a trade of its own, by the shares of
+      the 2017 detail use table and the Geological Survey's 2024 figures
+      (contracts/national_carved_accounts_v1.json). Every block keeps its
+      total. The opening's builder reads it.
   - name: county_land_cover_2024
     format: csv.gz
     source_table: null
@@ -1721,6 +1752,22 @@ artifacts:
       and nothing published bounds them. Built from the reference release's
       six-digit QCEW rows and the version 2 jobs basis. Nothing hydrates a
       campaign, and the reader is babylon-persistence::county_industries.
+  - name: county_commuting_reference_2020
+    format: csv.gz
+    source_table: null
+    generator: tools/make_county_commuting_reference.py
+    mode: register
+    rows: 119161
+    sha256: 39f78457b399ec8c975de5731e774d273091f360ff05e64404b1540350abbafd
+    home: src/babylon/data/reference/economy/county_commuting_reference_2020.csv.gz
+    material_relation: >-
+      Where the people of each county work (ADR550), for the commutes between
+      regions of a new game's opening. Workers and the margin of error are the
+      Census Bureau's own, from the American Community Survey's county-to-county
+      table of 2016 to 2020. The share of a pair's jobs that pay over $3,333 a
+      month is derived from the bureau's payroll record, whose counts are not
+      used, because it places a job at the employer's address. The reader is
+      babylon-persistence::national_commuting.
   - name: national_trade_accounts_2024
     format: csv.gz
     source_table: null
@@ -1743,13 +1790,13 @@ artifacts:
     source_table: null
     generator: rust/crates/babylon-persistence/tests/national_opening_census.rs
     mode: register
-    rows: 316
-    sha256: 3ee00ad10431be3be13da1a2c6205e85566e9340e0910c2cc9294ecdd7a6b33a
+    rows: 187
+    sha256: e56c337ffb3fdb4f180e351ac772d02f494813c10cdae0e1f88f77595d8a6715
     home: src/babylon/data/reference/economy/national_opening_census_v13.json.gz
     material_relation: >-
       Part of PER-371: the persons, jobs and wages of the twelve-trade opening,
       read by the stage 5 builder. Gzipped JSON text, one row for each of the
-      316 parts of the 187 places: its people and workplaces by trade and
+      187 places, one set of books each: its people and workplaces by trade and
       budget key, the seller each account is dealt, the foreign rows of every
       domestic buyer and the crossing force. Written by the ignored test
       record_national_opening_census; the test the_committed_census_is_the_opening_s

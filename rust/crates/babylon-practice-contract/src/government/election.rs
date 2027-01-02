@@ -614,7 +614,8 @@ fn pledged(programme: &Programme, register: &LawRegister) -> Result<Pledge, Gove
             | Lever::PrivatePayFloor
             | Lever::MinimumWage
             | Lever::LocalLabourPreemption
-            | Lever::PublicStrikeBan => {}
+            | Lever::PublicStrikeBan
+            | Lever::StreetPolicing => {}
         }
     }
     Ok(pledge)

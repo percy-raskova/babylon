@@ -13,13 +13,14 @@ use babylon_practice_contract as practice_contract;
 use practice_contract::{
     CountyDebtOrder, EventActor, EventCost, EventPractice, GridCell, LawJurisdiction, LawValue,
     Lever, MembershipDecision, OrganizationDetentions, OrganizationMemberId, OrganizationWorkplace,
-    OrganizerActParties, OrganizerBill, OrganizerCampaignPayment, OrganizerChoice, OrganizerConfig,
-    OrganizerDoctrineTerms, OrganizerElectionBook, OrganizerElectionCycle, OrganizerElectionTerms,
-    OrganizerError, OrganizerMaterialSupport, OrganizerMemberHours, OrganizerOutcome,
-    OrganizerPartyTerms, OrganizerPeriodJournal, OrganizerProgramme, OrganizerRate,
-    OrganizerRefusal, OrganizerState, OrganizerWorkplaceReach, PartyLine, PracticeId,
-    PublicVenuePolicy, PublicVenueRecord, PublicVenueRecordKind, ResolvedOrganizerPeriod, Road,
-    MICHIGAN_COUNTY_FILING_FEE_MICROS, MICHIGAN_QUALIFYING_PETITION_MINIMUM, SOCIAL_INVESTIGATION,
+    OrganizerActParties, OrganizerBill, OrganizerCampaignPayment, OrganizerCareTerms,
+    OrganizerChoice, OrganizerConfig, OrganizerDoctrineTerms, OrganizerElectionBook,
+    OrganizerElectionCycle, OrganizerElectionTerms, OrganizerError, OrganizerMaterialSupport,
+    OrganizerMemberHours, OrganizerOutcome, OrganizerPartyTerms, OrganizerPeriodJournal,
+    OrganizerProgramme, OrganizerRate, OrganizerRefusal, OrganizerState, OrganizerWorkplaceReach,
+    PartyLine, PracticeId, PublicVenuePolicy, PublicVenueRecord, PublicVenueRecordKind,
+    ResolvedOrganizerPeriod, Road, MICHIGAN_COUNTY_FILING_FEE_MICROS,
+    MICHIGAN_QUALIFYING_PETITION_MINIMUM, SOCIAL_INVESTIGATION,
 };
 
 use super::{agitation, aid, doctrine, growth, organization, slices, support};
@@ -88,6 +89,7 @@ pub(super) fn programme() -> OrganizerProgramme {
         }),
         order_when_short: None,
         private_pay_floor: None,
+        street_policing: None,
         county_relief: None,
     }
 }
@@ -380,6 +382,7 @@ fn a_declaration_keeps_its_programme_for_the_next_election() {
         county_pay_floor: None,
         order_when_short: None,
         private_pay_floor: None,
+        street_policing: None,
         county_relief: None,
     };
     assert_eq!(
@@ -961,6 +964,8 @@ fn members_hours_go_to_doors_or_to_workplaces_and_never_both() {
         pools: &growth::POOLS,
         slices: &facts,
         strike_pay: &[],
+        walked_out: &[],
+        care: &[],
     };
     let next = |state: &OrganizerState, journal: &mut OrganizerPeriodJournal, choice| {
         slices::period_at(
@@ -1100,6 +1105,8 @@ fn members_tend_common_land_by_a_standing_order_until_they_are_brought_back() {
         pools: &growth::POOLS,
         slices: &facts,
         strike_pay: &[],
+        walked_out: &[],
+        care: &[],
     };
     let next = |state: &OrganizerState, journal: &mut OrganizerPeriodJournal, choice| {
         slices::period_at(
@@ -1183,6 +1190,8 @@ fn a_campaigns_order_to_its_doors_takes_the_members_off_the_land() {
         pools: &growth::POOLS,
         slices: &facts,
         strike_pay: &[],
+        walked_out: &[],
+        care: &[],
     };
     let mut state = five.state;
     let mut went = Vec::new();
@@ -1214,6 +1223,79 @@ fn a_campaigns_order_to_its_doors_takes_the_members_off_the_land() {
         went,
         [(false, false, 0), (true, false, 0), (false, true, 3)]
     );
+}
+
+/// The members' hours go to a care program by the same standing order, and to one program at a time.
+#[test]
+fn members_leave_the_land_for_a_care_program_and_invite_nobody_there() {
+    let mut config = growth::config(1);
+    let send = |to| OrganizerChoice::SendMembers { to };
+    let (five, _) = growth::joined(&config);
+    assert_eq!(
+        agitation::refusal(&config, &five.state, send(OrganizerMemberHours::Care)),
+        Some(OrganizerRefusal::InvalidCommand),
+        "this campaign offers no care program"
+    );
+    let terms = config.organization.as_mut().expect("the terms");
+    terms.common_land_hours = 20;
+    terms.care = Some(OrganizerCareTerms {
+        good_id: [8; 32],
+        unit_id: [9; 32],
+        hours_per_household: 10,
+        units: 500,
+        units_take_hours: 250,
+    });
+    practice_contract::validate_organizer_config(&config).expect("a campaign with both");
+    let (five, mut journal) = growth::joined(&config);
+    let facts = growth::both(40);
+    let workplace = OrganizationWorkplace {
+        pools: &growth::POOLS,
+        slices: &facts,
+        strike_pay: &[],
+        walked_out: &[],
+        care: &[],
+    };
+    let mut state = five.state;
+    let mut went = Vec::new();
+    for to in [
+        OrganizerMemberHours::CommonLand,
+        OrganizerMemberHours::Care,
+        OrganizerMemberHours::Workplaces,
+    ] {
+        let command = slices::choose(&config, &state, send(to));
+        let closed = slices::period_at(&config, &state, &mut journal, Some(&command), &workplace);
+        let met = closed.journal.meeting.as_ref().expect("met");
+        let made = &met.member_contacts[0];
+        let view = practice_contract::organizer_view(
+            &config,
+            &closed.state,
+            &journal,
+            config.controlled_actor_id,
+        )
+        .expect("the view");
+        let care = view.care.expect("the campaign offers one");
+        assert_eq!(care.ordered, to == OrganizerMemberHours::Care);
+        let invites = met.invitations.iter().any(|row| row.slice.is_some());
+        went.push((
+            made.on_common_land,
+            made.giving_care,
+            made.at_work(),
+            invites,
+            care.hours,
+        ));
+        state = closed.state;
+    }
+    assert_eq!(
+        went,
+        [
+            (true, false, false, false, 0),
+            // Four of five households of one group, whose 40 free hours hold no fifth, and the one of another: 10 hours each.
+            (false, true, false, false, 50),
+            (false, false, true, true, 0),
+        ]
+    );
+    let terms = config.organization.expect("the terms").care.expect("care");
+    assert_eq!(terms.units_in(60), Some(120));
 }
 
 /// The two public record kinds of the campaign. Each names the organizer's receipt and nothing

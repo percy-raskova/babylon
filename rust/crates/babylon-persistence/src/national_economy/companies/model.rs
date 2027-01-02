@@ -179,7 +179,7 @@ impl CompanyPolicy {
         treasury_bps: u16,
         portfolio: CompanyPortfolioPolicy,
     ) -> Result<Self, CompanyCaptureError> {
-        if treasury_bps > 10_000 || portfolio.validate().is_err() {
+        if treasury_bps > 10_000 {
             return Err(CompanyCaptureError::InvalidTargets);
         }
         Ok(Self {
@@ -197,10 +197,6 @@ pub enum CompanyCaptureError {
     UnknownDivision(CountyGeoid),
     InvalidSource(SiteId),
     DuplicateSite(SiteId),
-    NoOperatingSite {
-        function: EconomicFunction,
-        division: CensusDivision,
-    },
     TooFewOperatingSites(EconomicFunction),
     ControllerCapacity {
         requested: u16,

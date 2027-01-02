@@ -40,12 +40,16 @@ pub const MAX_CATALOG_SEQUENCE_OWNERSHIP: usize = 1;
 pub const CATALOG_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 /// Bounded TCP acknowledgement timeout for local game-managed `PostgreSQL`.
 pub const CATALOG_TCP_USER_TIMEOUT: Duration = Duration::from_secs(5);
-/// Hardened startup settings which replace any caller-supplied options.
+/// Hardened startup settings which replace any caller-supplied options. The check of every table takes a few seconds on a
+/// busy computer. Its limit was five, and a save that was whole then read as one from an older version.
 pub const CATALOG_STARTUP_OPTIONS: &str =
-    "-c default_transaction_read_only=on -c statement_timeout=5000ms \
-     -c lock_timeout=5000ms -c idle_in_transaction_session_timeout=5000ms \
+    "-c default_transaction_read_only=on -c statement_timeout=30000ms \
+     -c lock_timeout=5000ms -c idle_in_transaction_session_timeout=30000ms \
      -c quote_all_identifiers=off -c search_path=pg_catalog -c jit=off \
      -c event_triggers=off";
+/// How `PostgreSQL` writes the three limits of [`CATALOG_STARTUP_OPTIONS`]: a statement, a lock and an idle transaction.
+/// Every check of a session's settings compares with these.
+pub(crate) const CATALOG_SESSION_LIMITS: [&str; 3] = ["30s", "5s", "30s"];
 
 const MAX_ERROR_SOURCE_DEPTH: usize = 8;
 
@@ -230,6 +234,24 @@ pub enum CatalogError {
         operation: CatalogOperation,
         diagnostic: Option<PostgresDiagnostic>,
     },
+}
+
+impl CatalogError {
+    /// What the database said, where a database operation failed.
+    #[must_use]
+    pub const fn diagnostic(&self) -> Option<&PostgresDiagnostic> {
+        match self {
+            Self::Timeout { diagnostic, .. } | Self::Query { diagnostic, .. } => Some(diagnostic),
+            Self::Cleanup { diagnostic, .. } => diagnostic.as_ref(),
+            Self::UnsupportedConnectionTarget { .. }
+            | Self::LockUnavailable
+            | Self::DuplicateCensusObject { .. }
+            | Self::CensusMismatch { .. }
+            | Self::UnsupportedCatalogExtras { .. }
+            | Self::Decode { .. }
+            | Self::Bounds { .. } => None,
+        }
+    }
 }
 
 impl CatalogObjectKey {
@@ -892,6 +914,22 @@ mod tests {
                 max: MAX_CATALOG_EXTENSION_DEPENDENCY_ADDRESSES,
             })
         );
+    }
+
+    #[test]
+    fn the_checked_limits_are_the_ones_a_session_starts_with() {
+        let set = [
+            "statement_timeout",
+            "lock_timeout",
+            "idle_in_transaction_session_timeout",
+        ]
+        .map(|name| {
+            super::CATALOG_STARTUP_OPTIONS
+                .split_whitespace()
+                .find_map(|part| part.strip_prefix(name)?.strip_prefix('='))
+        });
+        let checked = super::CATALOG_SESSION_LIMITS.map(|limit| limit.replace('s', "000ms"));
+        assert_eq!(set, [0, 1, 2].map(|index| Some(checked[index].as_str())));
     }
 
     #[test]

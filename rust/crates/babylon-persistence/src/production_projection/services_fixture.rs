@@ -16,10 +16,11 @@ use babylon_material_circuit::{
     AccountId, AttendancePlan, CapacityReservations, CapacityRow, CapacitySupply, CashAccount,
     CircuitAccounting, CommodityDefinition, CommodityKind, EmploymentTerms, FinalDemandPrincipal,
     HistoricalCostBook, HouseholdCohort, HouseholdNeed, HouseholdPurchasePolicy,
-    InputOutputCoefficient, InventoryRow, LaborCapacityRow, LaborCoefficient, MaterialCircuitState,
-    MaterialPurchase, MonetaryBook, MonetaryCircuit, PricePolicy, ProcessOutput,
-    ProductionCommitment, ProductionDemandPolicy, RecurringEconomy, SellerOffer, ServiceConnection,
-    ServiceInputPolicy, ServiceOrder, ServiceStage, SiteLogisticsNode, StockCarryingValue,
+    InputOutputCoefficient, InputStop, InventoryRow, LaborCapacityRow, LaborCoefficient,
+    MaterialCircuitState, MaterialPurchase, MonetaryBook, MonetaryCircuit, PricePolicy,
+    ProcessOutput, ProductionCommitment, ProductionDemandPolicy, RecurringEconomy, SellerOffer,
+    ServiceConnection, ServiceInputPolicy, ServiceOrder, ServiceStage, SiteLogisticsNode,
+    StockCarryingValue,
 };
 
 fn site(n: u8) -> SiteId {
@@ -150,46 +151,74 @@ fn service_connections() -> Vec<ServiceConnection> {
         },
     ]
 }
-fn input_coefficients() -> Vec<InputOutputCoefficient> {
+/// `fuel` and `care`: what a lack of the first workplace's fuel and of the second one's service stops.
+fn input_coefficients(fuel: InputStop, care: InputStop) -> Vec<InputOutputCoefficient> {
     vec![
         InputOutputCoefficient {
             process_id: process(1),
             good_id: good(4),
             unit_id: unit(4),
             quantity_per_batch: 1,
+            stops: fuel,
         },
         InputOutputCoefficient {
             process_id: process(2),
             good_id: good(1),
             unit_id: unit(1),
             quantity_per_batch: 1,
+            stops: InputStop::All,
         },
         InputOutputCoefficient {
             process_id: process(3),
             good_id: good(1),
             unit_id: unit(1),
             quantity_per_batch: 1,
+            stops: InputStop::All,
         },
         InputOutputCoefficient {
             process_id: process(3),
             good_id: good(2),
             unit_id: unit(2),
             quantity_per_batch: 1,
+            stops: care,
         },
     ]
+}
+
+pub(super) fn materials() -> (MaterialCatalog, MaterialCircuitState) {
+    holding(2, InputStop::All, InputStop::All)
+}
+
+/// The same world, whose first workplace holds one unit of the two that its work takes and whose second has no
+/// room to work in, so its service never comes. Neither lack stops any work.
+pub(super) fn lacking() -> (MaterialCatalog, MaterialCircuitState) {
+    let (catalog, mut state) = holding(1, InputStop::None, InputStop::None);
+    for row in &mut state.capacities {
+        if row.site_id == site(2) {
+            row.available_batches = 0;
+        }
+    }
+    state
+        .production_commitments
+        .retain(|row| row.site_id != site(2));
+    (catalog, state)
 }
 
 #[allow(
     clippy::too_many_lines,
     reason = "a conformance fixture builds its whole catalog and state in one place"
 )]
-pub(super) fn materials() -> (MaterialCatalog, MaterialCircuitState) {
+fn holding(
+    fuel_on_hand: u64,
+    fuel: InputStop,
+    care: InputStop,
+) -> (MaterialCatalog, MaterialCircuitState) {
     let inventory = vec![
         InventoryRow {
             site_id: site(1),
             good_id: good(4),
             unit_id: unit(4),
-            quantity: 2,
+            quantity: fuel_on_hand,
         },
         InventoryRow {
             site_id: site(3),
@@ -217,7 +246,8 @@ pub(super) fn materials() -> (MaterialCatalog, MaterialCircuitState) {
                 quantity_per_batch: 1,
             })
             .collect(),
-        input_coefficients: input_coefficients(),
+        input_coefficients: input_coefficients(fuel, care),
+        trades: vec![],
         labor_coefficients: (1..=3)
             .map(|n| LaborCoefficient {
                 process_id: process(n),

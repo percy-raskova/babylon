@@ -48,12 +48,8 @@ fn aid_map_frames_the_disclosed_counties_and_opens_the_selected_recipients_offer
         Destination::Subject(OrganizerSubject::AidPartner(recipient)),
     ));
     ordinary(&mut app, marker);
-    let cook = app
-        .world()
-        .resource::<CountyAtlas>()
-        .index_of_fips("17031")
-        .expect("Cook County in atlas");
-    assert_eq!(app.world().resource::<SelectedCounty>().0, Some(cook));
+    let cook = selection::support::county("17031");
+    assert_eq!(app.world().resource::<Selection>().county(), Some(cook));
     assert_eq!(app.world().resource::<Framed>().0[1], ["17031"]);
     assert_eq!(
         app.world().resource::<OrganizerClient>().choice(),
@@ -99,6 +95,34 @@ fn aid_map_frames_the_disclosed_counties_and_opens_the_selected_recipients_offer
         3,
         "stale disclosure cannot frame partner locations"
     );
+}
+
+#[test]
+fn our_own_workplace_in_the_list_is_picked_like_any_other() {
+    use babylon_persistence::runtime_session::PeopleThere;
+    use babylon_practice_contract::OrganizerStrikeTerms;
+
+    let (mut app, _) = allocation_opening();
+    let site_id = [0x11; 32];
+    let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+    client.people_there = vec![PeopleThere {
+        workplace: OrganizerStrikeTerms {
+            site_id,
+            unit_id: [12; 32],
+        },
+        at_work: 40,
+        left_out: 0,
+        met: 0,
+        came_over: 0,
+    }];
+    let workplace = client.view.as_ref().expect("admitted view").workplace_id;
+    ordinary(
+        &mut app,
+        OrganizerAction::SelectSubject(OrganizerSubject::Workplace(workplace)),
+    );
+    let picked = app.world().resource::<Selection>();
+    assert!(picked.is_site(&crate::dossier::hex_bytes(site_id)));
+    assert!(picked.is_in(read::wayne()));
 }
 
 #[test]

@@ -18,7 +18,8 @@ use babylon_material_circuit::{
 use babylon_persistence::economic_catalog;
 use babylon_persistence::economic_catalog::{
     CapturedEconomicCatalog, CatalogCapacity, CommodityLabel, CompiledEconomicOpening,
-    EconomicCatalogInput, EconomicOpening, SourceArtifact, SourceArtifactKind,
+    EconomicCatalogInput, EconomicOpening, EconomicSourceView, ModRules, SourceArtifact,
+    SourceArtifactKind,
 };
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::national_economy;
@@ -67,6 +68,8 @@ mod first_periods;
 mod household_accounts;
 #[path = "support/household_services.rs"]
 mod household_services;
+#[path = "support/machine_orders.rs"]
+mod machine_orders;
 #[path = "support/money_by_holder.rs"]
 mod money_by_holder;
 #[path = "support/money_circuit.rs"]
@@ -77,8 +80,14 @@ mod plan_terms;
 mod provider_plans;
 #[path = "support/public_accounts.rs"]
 mod public_accounts;
+#[path = "support/region_politics.rs"]
+mod region_politics;
+#[path = "support/region_trades.rs"]
+mod region_trades;
 #[path = "support/reproduction.rs"]
 mod reproduction;
+#[path = "support/share_prices.rs"]
+mod share_prices;
 #[path = "support/shared_custom_count.rs"]
 mod shared_custom_count;
 #[path = "support/shared_custom_rows.rs"]
@@ -91,6 +100,10 @@ mod strike_reading;
 mod supply_chain;
 #[path = "support/tick_reading.rs"]
 mod tick_reading;
+#[path = "support/value_basket.rs"]
+mod value_basket;
+#[path = "support/value_lines.rs"]
+mod value_lines;
 #[path = "support/where_it_stops.rs"]
 mod where_it_stops;
 #[path = "support/work_limits.rs"]
@@ -111,8 +124,11 @@ use money_by_holder::{HolderCarried, HolderFacts, HolderOpen};
 use money_circuit::{Carried, CircuitFacts, CircuitOpen, Made};
 use plan_terms::{PlanFacts, PlanOpen, PriceBase};
 use reproduction::ReproductionRun;
+use share_prices::SharePrices;
 use supply_chain::{ChainSite, Names};
 use tick_reading::TickReaders;
+use value_basket::Basket;
+use value_lines::ValueFacts;
 use where_it_stops::{StopsCarried, StopsOpen};
 use work_limits::{Customers, LimitFacts, RunOpen};
 
@@ -1227,10 +1243,10 @@ fn the_three_checks_refuse_a_difference_of_one() {
             Err(BenchError::PersonsNotExplained { period: 7, expected: 101, closing: c }) if c == closing
         ));
     }
-    assert!(country_bench::check_labor_force(7, 50, 4, 46).is_ok());
+    assert!(country_bench::check_labor_force(7, 50, (5, 1), 46).is_ok());
     for closing in [47, 45] {
         assert!(matches!(
-            country_bench::check_labor_force(7, 50, 4, closing),
+            country_bench::check_labor_force(7, 50, (5, 1), closing),
             Err(BenchError::LaborForceNotExplained { period: 7, expected: 46, closing: c }) if c == closing
         ));
     }
@@ -1669,7 +1685,10 @@ fn counted(period: &BenchPeriod) -> [u64; 8] {
             | AdjustmentReceipt::DeliveryPayment(_)
             | AdjustmentReceipt::RestockSizing(_)
             | AdjustmentReceipt::Bill(_)
-            | AdjustmentReceipt::PublicDebt(_) => continue,
+            | AdjustmentReceipt::PublicDebt(_)
+            | AdjustmentReceipt::MoneyUse(_)
+            | AdjustmentReceipt::Jail(_)
+            | AdjustmentReceipt::WentWithout(_) => continue,
         };
         counts[at] += 1;
     }
@@ -2563,22 +2582,22 @@ fn the_twelve_trades_sizes() {
     assert_eq!(sizes.places_with_households, 187);
     assert_eq!(
         sizes.workplaces_by_scope,
-        BTreeMap::from([("dependency", 60), ("domestic", 8475), ("foreign", 144)])
+        BTreeMap::from([("dependency", 95), ("domestic", 5619), ("foreign", 228)])
     );
     assert_eq!(
         sizes.household_accounts_by_scope,
-        BTreeMap::from([("dependency", 5), ("domestic", 1900), ("foreign", 12)])
+        BTreeMap::from([("dependency", 5), ("domestic", 1126), ("foreign", 12)])
     );
-    assert_eq!(sizes.pools, 8679);
-    assert_eq!(sizes.members, 23271);
-    assert_eq!(sizes.employment_terms, 23271);
-    assert_eq!(sizes.member_labor_rows, 23271);
-    assert_eq!(sizes.offers_goods, 4784);
-    assert_eq!(sizes.offers_services, 5908);
-    assert_eq!(sizes.market_rows_at_most, 15476);
-    assert_eq!(sizes.members_outside_their_place, 0);
-    assert_eq!(sizes.seeker_rows, 94404);
-    assert_eq!(sizes.members_with_seekers, 94404);
+    assert_eq!(sizes.pools, 5942);
+    assert_eq!(sizes.members, 48698);
+    assert_eq!(sizes.employment_terms, 48698);
+    assert_eq!(sizes.member_labor_rows, 48698);
+    assert_eq!(sizes.offers_goods, 4192);
+    assert_eq!(sizes.offers_services, 3556);
+    assert_eq!(sizes.market_rows_at_most, 11940);
+    assert_eq!(sizes.members_outside_their_place, 32168);
+    assert_eq!(sizes.seeker_rows, 34039);
+    assert_eq!(sizes.members_with_seekers, 66207);
 }
 
 /// The twelve trades open on the bench: the baseline closes one period under the scenario's own policy,
@@ -2629,7 +2648,7 @@ fn the_opening_names_every_band() {
     assert!(!labels.contains("earning-nonowner"));
     let domestic = economy_health::opening_counts(catalog.opening())["domestic"];
     let total = |pick: fn(&Held) -> u64| -> u64 { read.nation.values().map(pick).sum() };
-    assert_eq!(total(|held| held.accounts), 1900);
+    assert_eq!(total(|held| held.accounts), 1126);
     assert_eq!(total(|held| held.households), domestic[0]);
     assert_eq!(total(|held| held.persons), domestic[1]);
     let sites: BTreeSet<_> = catalog
@@ -2673,7 +2692,7 @@ fn the_opening_names_every_band() {
     );
     // Wayne's average hourly pay by band, in millionths of a dollar: the wage bill over the band's waged
     // persons and hours a person, rounded down.
-    assert_eq!((owners, forty, half), (52_532_633, 44_911_830, 28_988_253));
+    assert_eq!((owners, forty, half), (51_962_116, 43_981_542, 28_104_521));
     assert!(
         owners >= forty,
         "owners {owners} under the better-paid forty {forty}"
@@ -3369,7 +3388,9 @@ fn captured_with_ways(makers: u8) -> (CapturedEconomicCatalog, Census) {
 }
 
 /// The adjusted country on the real tick for `BABYLON_TICK_PERIODS` periods (thirteen unless set), with the
-/// bench's tables printed of each close (PER-370). Nothing is asserted but that no period is refused.
+/// bench's tables printed of each close (PER-370), the share market's prices and a digest of everything else in the
+/// state. `BABYLON_TICK_SHARES=off` plays the same game without the market: the digests of the two are the same.
+/// Nothing is asserted but that no period is refused.
 #[test]
 #[ignore = "PER-370: the adjusted country on the tick with the bench's readers, about a minute a period"]
 fn the_adjusted_country_is_read_on_the_tick() {
@@ -3383,14 +3404,26 @@ fn the_adjusted_country_is_read_on_the_tick() {
     let name = std::env::var("BABYLON_TICK_SESSION")
         .unwrap_or_else(|_| "adjusted/national-tick".to_owned());
     let mut live = opened_session(captured_game(), &name);
-    let mut readers = TickReaders::read(opening.opening(), live.catalog());
+    let EconomicSourceView::National { value, .. } = opening.view().sources else {
+        panic!("the tick readers need the national opening");
+    };
+    let basket = value.map(|accounts| Basket::read(opening.opening(), accounts));
+    let value = value
+        .cloned()
+        .map(|accounts| ValueFacts::read(opening.opening(), accounts));
+    let mut readers =
+        TickReaders::read(opening.opening(), live.catalog()).with_value(value, basket);
     drop(opening);
     readers.open(&live);
+    let mut shares = SharePrices::read();
     for period in 1..=periods {
-        if let Err(error) = readers.close(&mut live, period) {
+        let closed =
+            readers.close_with_orders(&mut live, period, None, |receipts| shares.hear(receipts));
+        if let Err(error) = closed {
             println!("TICK REFUSED period {period} {error}");
             std::process::exit(1);
         }
+        shares.say(&live, period);
     }
 }
 
@@ -3398,8 +3431,8 @@ fn the_adjusted_country_is_read_on_the_tick() {
 /// workplace's people withhold every hour from `BABYLON_STRIKE_FROM` (period 6 unless set) for
 /// `BABYLON_STRIKE_PERIODS` periods (six unless set, to outlast the maker's stock: ADR343 G8); `BABYLON_STRIKE=off` runs the same periods without it,
 /// for the paired run. The run is `BABYLON_TICK_PERIODS` long (twenty unless set) under `BABYLON_TICK_SESSION`.
-/// Each period prints the tick readers' tables and a `STRIKE-READ` line of the workplace, its suppliers and its
-/// buyers. Nothing is asserted but that no period is refused and a workplace is found. The game's own weighings
+/// Each period prints the tick readers' tables, a `STRIKE-READ` line of the workplace, its suppliers and its buyers,
+/// and the share market's prices. Nothing is asserted but that no period is refused and a workplace is found. The game's own weighings
 /// are off in both runs: they write each period's orders, members' dues among them, and a period takes its
 /// orders from one hand alone.
 #[test]
@@ -3423,6 +3456,7 @@ fn a_strike_moves_its_suppliers_and_buyers_on_the_tick() {
     drop(opening);
     readers.open(&live);
     let mut strike = StrikeReading::default();
+    let mut shares = SharePrices::read();
     for period in 1..=periods {
         strike.open(&live);
         if period == from {
@@ -3436,17 +3470,52 @@ fn a_strike_moves_its_suppliers_and_buyers_on_the_tick() {
         if let Err(error) =
             readers.close_with_orders(&mut live, period, orders.as_ref(), |receipts| {
                 strike.read(period, receipts, struck_now);
+                shares.hear(receipts);
             })
         {
             println!("TICK REFUSED period {period} {error}");
             std::process::exit(1);
         }
         strike.cash(period, &live);
+        shares.say(&live, period);
     }
 }
 
+/// Every account that a payout of profit in the played country leaves or reaches has a country in the accounts of
+/// value against price (ADR461), so that no period's reading is refused for one.
+#[test]
+fn every_payer_and_owner_of_profit_has_a_country() {
+    let game = captured_game();
+    let opening = game.opening();
+    let EconomicSourceView::National {
+        value: Some(value), ..
+    } = game.view().sources
+    else {
+        panic!("the game keeps the accounts");
+    };
+    let owned = opening
+        .institutions
+        .ownership
+        .iter()
+        .flat_map(|row| [AccountId::Site(row.issuer_site_id), row.beneficiary]);
+    let paid = opening.policies.company_payouts.iter().flat_map(|row| {
+        let owners = row.claims.iter().map(|(owner, _)| *owner);
+        owners.chain([AccountId::Company(row.company)])
+    });
+    let accounts: BTreeSet<_> = owned.chain(paid).collect();
+    assert!(accounts
+        .iter()
+        .any(|account| matches!(account, AccountId::Company(_))));
+    let unplaced: Vec<_> = accounts
+        .iter()
+        .filter(|account| !value.countries.contains_key(account))
+        .collect();
+    assert_eq!(unplaced, Vec::<&AccountId>::new());
+}
+
 /// The country a new national game plays, as the runs on the tick read it. `BABYLON_TICK_BILLS` (`on` or `off`)
-/// sets bills between businesses (PER-393) for a measuring run; unset, the game's own setting stands.
+/// sets bills between businesses (PER-393) for a measuring run; unset, the game's own setting stands. `BABYLON_TICK_MODS`
+/// names a mods folder whose figures the game takes (ADR460).
 fn captured_game() -> CapturedEconomicCatalog {
     captured_from(&game_defines())
 }
@@ -3463,12 +3532,53 @@ fn captured_game_with_orders_given() -> CapturedEconomicCatalog {
     )
 }
 
+/// The game's defines without the share market's table where `BABYLON_TICK_SHARES` is `off`.
+fn with_or_without_shares(defines: String) -> String {
+    const TABLE: &str = "\n[credit.share_market]\n";
+    match std::env::var("BABYLON_TICK_SHARES").as_deref() {
+        Err(_) | Ok("on") => defines,
+        Ok("off") => {
+            let (head, rest) = defines.split_once(TABLE).expect("the market's table");
+            let end = rest.find("\n[").expect("a table after the market's");
+            format!("{head}{}", &rest[end..])
+        }
+        Ok(other) => panic!("BABYLON_TICK_SHARES is on or off, not {other}"),
+    }
+}
+
+/// The game's defines with what a run asks to change: `BABYLON_TICK_BILLS` is `on` or `off`; `BABYLON_TICK_GROWTH` is
+/// `off`, or the least return, the most let go and the most added of growth out of surplus (ADR463), in basis points,
+/// as `1000,25,100`; `BABYLON_TICK_SITE_TURNS` is the turns of a new mine and of a new
+/// factory (D261230-a-new-site-takes-time), as `16,6`, or `off` for none and no reckoning over a year.
 fn game_defines() -> Vec<u8> {
     let defines = String::from_utf8(RecordedWorld::Game.defines(OPENING_GAME))
         .expect("the game's defines are text");
-    let Ok(asked) = std::env::var("BABYLON_TICK_BILLS") else {
-        return defines.into_bytes();
+    let defines = with_bills_asked(with_or_without_shares(defines).into_bytes());
+    let defines = with_sites_asked(with_growth_asked(defines));
+    let defines = match std::env::var("BABYLON_TICK_STOCKS").as_deref() {
+        Ok("off") => without_stocks_by_trade(&defines),
+        Ok("supplies") => with_supplies_alone(&defines),
+        _ => defines,
     };
+    let defines = if std::env::var("BABYLON_TICK_SURVEYS").is_ok_and(|text| text == "off") {
+        without_surveys(&defines)
+    } else {
+        defines
+    };
+    let Some(folder) = std::env::var_os("BABYLON_TICK_MODS") else {
+        return defines;
+    };
+    ModRules::read_folder(Path::new(&folder))
+        .and_then(|mods| mods.compose_figures(&defines))
+        .expect("the folder's figures")
+}
+
+/// The defines with bills between businesses as `BABYLON_TICK_BILLS` asks.
+fn with_bills_asked(defines: Vec<u8>) -> Vec<u8> {
+    let Ok(asked) = std::env::var("BABYLON_TICK_BILLS") else {
+        return defines;
+    };
+    let defines = String::from_utf8(defines).expect("the game's defines are text");
     let (on, off) = ("\nbills = true\n", "\nbills = false\n");
     assert_eq!(
         defines.matches(on).count() + defines.matches(off).count(),
@@ -3481,6 +3591,128 @@ fn game_defines() -> Vec<u8> {
         other => panic!("BABYLON_TICK_BILLS is on or off, not {other}"),
     }
     .into_bytes()
+}
+
+/// The defines whose makers keep a whole period of what they make, as every maker did (ADR460): the trades still
+/// differ in their supplies.
+fn with_supplies_alone(defines: &[u8]) -> Vec<u8> {
+    let text = std::str::from_utf8(defines).expect("the game's defines are text");
+    let (before, rest) = text
+        .split_once("finished_bps = {")
+        .expect("the game writes the finished goods");
+    let (_, after) = rest.split_once('}').expect("the row ends");
+    let row = "capital_goods = 10000, consumer_goods = 10000, extraction = 10000, food = 10000, manufacturing = 10000";
+    format!("{before}finished_bps = {{ {row} }}{after}").into_bytes()
+}
+
+/// The defines without `[unpaid_work]` (ADR461): every household works the same hours at home, as before.
+fn without_surveys(defines: &[u8]) -> Vec<u8> {
+    let text = std::str::from_utf8(defines).expect("the game's defines are text");
+    let (lead, rest) = text
+        .split_once("[unpaid_work]\n")
+        .expect("the game writes the surveys");
+    let (before, _) = lead
+        .rsplit_once("\n\n")
+        .expect("the survey notes start a paragraph");
+    let (surveys, after) = rest
+        .split_once("[value_accounts]\n")
+        .expect("the accounts follow the surveys");
+    let (_, notes) = surveys
+        .rsplit_once("\n\n")
+        .expect("the last survey ends a paragraph");
+    format!("{before}\n\n{notes}[value_accounts]\n{after}").into_bytes()
+}
+
+#[test]
+fn removing_surveys_keeps_the_value_account_notes() {
+    let before = "[homes]\n\n";
+    let surveys =
+        "# Time use\n[unpaid_work]\n\n[[unpaid_work.survey]]\n\n[[unpaid_work.survey]]\n\n";
+    let after = "# Trade shares\n[value_accounts]\n";
+    let source = format!("{before}{surveys}{after}");
+    assert_eq!(
+        without_surveys(source.as_bytes()),
+        format!("{before}{after}").into_bytes()
+    );
+}
+
+/// The defines without `[stocks_by_trade]` (ADR460): every trade keeps the same periods of stock.
+fn without_stocks_by_trade(defines: &[u8]) -> Vec<u8> {
+    let text = std::str::from_utf8(defines).expect("the game's defines are text");
+    let (lead, table) = text
+        .split_once("[stocks_by_trade]\n")
+        .expect("the game writes the table");
+    // The catalog captures the source bytes. Take the stock notes with the table and keep the next table's notes.
+    let (before, _) = lead
+        .rsplit_once("\n\n")
+        .expect("the stock notes start a paragraph");
+    let (_, after) = table
+        .split_once("\n\n")
+        .expect("the stock table ends a paragraph");
+    format!("{before}\n\n{after}").into_bytes()
+}
+
+#[test]
+fn removing_trade_stocks_keeps_the_other_tables_and_their_notes_byte_for_byte() {
+    let before = "[homes]\n\n";
+    let stocks = "# Stock notes\n[stocks_by_trade]\nevidence_class = \"Derived\"\n\n";
+    let after = "# Freight notes\n[freight.cargo.dry_bulk]\n";
+    let source = format!("{before}{stocks}{after}");
+    assert_eq!(
+        without_stocks_by_trade(source.as_bytes()),
+        format!("{before}{after}").into_bytes()
+    );
+}
+
+/// The defines with the turns of new sites that `BABYLON_TICK_SITE_TURNS` asks for, or without the rows for `off`.
+fn with_sites_asked(defines: Vec<u8>) -> Vec<u8> {
+    let Ok(asked) = std::env::var("BABYLON_TICK_SITE_TURNS") else {
+        return defines;
+    };
+    let mut defines = String::from_utf8(defines).expect("the game's defines are text");
+    let rows = ["site_mines", "site_chips", "site_factories"];
+    let turns: Vec<&str> = asked.split(',').collect();
+    for (at, row) in rows.into_iter().enumerate() {
+        let header = format!("[pace.{row}]\n");
+        let start = defines
+            .find(&header)
+            .expect("the game gives the turns of its sites");
+        let end = start + defines[start..].find("\nrecord = ").expect("the last line") + 1;
+        let end = end + defines[end..].find('\n').expect("its end") + 1;
+        if asked == "off" {
+            defines.replace_range(start..end, "");
+            continue;
+        }
+        let value = start + defines[start..end].find("\nvalue = ").expect("its value") + 9;
+        let stop = value + defines[value..].find('\n').expect("the line's end");
+        defines.replace_range(value..stop, turns[at]);
+    }
+    defines.into_bytes()
+}
+
+/// The defines with the terms of growth out of surplus that `BABYLON_TICK_GROWTH` asks for, or without its table.
+fn with_growth_asked(defines: Vec<u8>) -> Vec<u8> {
+    let Ok(asked) = std::env::var("BABYLON_TICK_GROWTH") else {
+        return defines;
+    };
+    let defines = String::from_utf8(defines).expect("the game's defines are text");
+    let start = defines
+        .find("[growth_out_of_surplus]\n")
+        .expect("the game gives the terms of growth");
+    let end = start + defines[start..].find("\n\n").expect("a table follows") + 1;
+    let table = if asked == "off" {
+        String::new()
+    } else {
+        let terms: Vec<&str> = asked.split(',').collect();
+        let [least, let_go, added] = terms[..] else {
+            panic!("BABYLON_TICK_GROWTH is off or three numbers, not {asked}");
+        };
+        format!(
+            "[growth_out_of_surplus]\nevidence_class = \"Designed\"\nleast_yearly_return_bps = {least}\n\
+             most_let_go_bps = {let_go}\nmost_added_bps = {added}\nusual_use_bps = 8000\n"
+        )
+    };
+    format!("{}{table}{}", &defines[..start], &defines[end..]).into_bytes()
 }
 
 fn captured_from(defines: &[u8]) -> CapturedEconomicCatalog {
@@ -3572,7 +3804,11 @@ fn the_setting_asks_what_the_mended_bench_asks() {
         !bench.equipment_from_realized_surplus && !bench.public_budgets_follow_receipts,
         "parts 6 and 7 are not asked for"
     );
-    assert_eq!(bench.adjustments.len(), 7, "the seven rules of ADR314");
+    assert_eq!(
+        bench.adjustments.len(),
+        8,
+        "the seven rules of ADR314 and the one on a service's price"
+    );
     assert!(
         adjusted.market_clearing.as_ref() == Some(&bench),
         "the setting's policy is the bench's"
@@ -3764,10 +4000,10 @@ fn a_buyer_at_home_has_ways_to_its_nearest_makers() {
     );
     assert_eq!(
         buyers.len(),
-        4,
-        "materials, resources, food and consumer goods"
+        11,
+        "materials, resources, food, consumer goods, cars and the six goods of one material"
     );
-    assert!(of_shops > 2_500, "{of_shops} goods of shops");
+    assert!(of_shops > 1_700, "{of_shops} goods of shops");
     assert!(full * 100 > count(&buyers) * 95, "{full} have eight makers");
 }
 
@@ -4219,7 +4455,7 @@ fn the_setting_writes_the_seekers_the_bench_makes() {
         .map(|pool| pool.members.len())
         .sum();
     println!("SEEKERS members without {without}, with {with}");
-    assert_eq!((without, with), (23_271, 94_404));
+    assert_eq!((without, with), (48_698, 66_207));
     assert_eq!(members_of(own.members()), with);
     assert_eq!(
         adjusted.employment.len(),
@@ -4957,8 +5193,8 @@ fn with_table(table: &str) -> Result<CapturedEconomicCatalog, String> {
         .map_err(|error| format!("{error:?}"))
 }
 
-/// The twelve trades' recipe ids run from 1 to this; a template above it is a paced site's own.
-const TRADES: u16 = 12;
+/// The trades' recipe ids run from 1 to this; a template above it is a paced site's own.
+const TRADES: u16 = 19;
 
 /// Task 13: the country compiled with a table made up from its own opening. The opening compiles and validates,
 /// every key's weights sum to 1,000,000,000,000, every reach row equals the engine's `seller_reach` (at the
@@ -5151,10 +5387,46 @@ fn a_table_that_does_not_fit_the_opening_is_refused() {
 /// Budgets of public workplaces abroad at their own region's prices (ADR471 G1) then moved the foundation's alone.
 /// The Minor Outlying Islands, whose residents nobody has counted, opening with nobody (ADR473) then moved both.
 /// Offices, care and leisure taking their fuel through the power supplier (ADR510) then moved both.
+/// The company's cost of money replaces its old portfolio settings (ADR421), which moves both digests.
+/// The new ages of machines at the largest businesses change the foundation too (D261225-machine-ages).
+/// The national fund's grants, paid to each place's own account and no longer to its workplaces (ADR331 G9, commit
+/// efc6fe3e4), then moved the foundation's alone. The fund's 345 rows to workplaces became 114 rows to places, and
+/// each workplace is still owed what it was. The first grant opens at its place, so the fund opens with exactly that
+/// much less and each of the 114 places with exactly its grant more. The other 342 balances and the public money of
+/// all 457 accounts together are the same to the micro, and so is every other part of the opening. Commit e940736b7,
+/// just before, still gives the digest that stood here.
+/// The hours that City PD's office pays its first crew, kept with City PD's books
+/// (D261229-police-are-paid-for-their-offices-first-crew), then moved both. The opening itself, read part by part, is
+/// the same to the byte. City PD's terms gain that one count, and with it their own digest.
+/// What a federal or state office hands back, going to its government
+/// (D261230-what-an-office-hands-back-goes-to-its-government), then moved the foundation's alone. The 316 federal
+/// offices at home are held by the national fund, and 327 of the 328 state offices by their state's places. The other
+/// one is the District of Columbia's, which has one place. Each office is still held whole and for the same sum, and
+/// every other part of the opening is the same to the byte.
+/// People who live in one region and work in another, and one set of books for each region (ADR550), then moved both.
+/// The offices' counts just above are of the world before it, with 316 places. On the joined line the same tree without
+/// the two rulings about the offices still gives the commutes' own values, ec80b0fa... and 71236ca4..., so the first
+/// crew's hours and what the offices hand back account for all that these two moved by.
+/// Each region's own published births, deaths and ages (ADR475) then moved both. Both openings were written out and
+/// compared line by line. The state differs in the country's rates, in the 17 rates of the regions abroad and US
+/// territories, and in the ages of those 17 populations. The catalog differs in the adults who share the unpaid work of
+/// those 17, and in the ids of the two aid mandates, which are made from the settings file's hash, so the two change
+/// places. Nothing else moved: staffing is the same to the byte. The commit before still gives the digests that
+/// stood here in its own branch.
+/// On the joined line these ages and rates came in together with the homes that can be lost (ADR431, ADR432). Both
+/// openings were written out again and compared part by part. The money, the places, the people at work, the machines,
+/// the goods and who owns what are the same to the byte. What moved is what the paragraph above names, and two parts
+/// that hold nothing yet: the hours a household without a home loses, 0 for each of the 1,143 household groups, and an
+/// empty record of who came to look for work and who left it. The line without the two still gives 6f66cb6c... and
+/// 43efab54....
+/// Copper and then chips as trades of their own (D261229-copper-is-a-trade-of-its-own,
+/// D261229-chips-are-a-trade-of-their-own), and iron, steel, cars, lithium and cobalt beside them
+/// (D261230-iron-steel-and-car-plants-stand-apart, D261230-lithium-and-cobalt-stand-apart), then moved both.
+/// Who buys from whom at the opening (D261231-orders-follow-what-a-workplace-asks) then moved the foundation alone.
 const DEALT_OPENING_CATALOG_DIGEST: &str =
-    "b26f2d6daf29e21c8f172254378869803d26939ed2cb8b1239c390c760e96d15";
+    "ca81ec8dd69991727d683eb71178b0286761b37a583296be1179d45590ee7d15";
 const DEALT_OPENING_FOUNDATION_DIGEST: &str =
-    "7beee36537761e4481b5b74eea2608b349a43055548687ed2bfb7967e7613c0b";
+    "867252054e8c5ebe13f0180a2b5adbc3386a74b0328deb4e75cb6a1142493dd6";
 
 /// Task 13, step 1: a side file with no demand row compiles every byte of Task 12's opening, catalog and state.
 #[test]
@@ -5291,6 +5563,53 @@ fn a_cash_row_sets_what_a_household_opens_with_and_moves_nothing_else() {
     );
 }
 
+/// What an ordinary period's budget pays its households in support moves from the place's budget to them, and nothing
+/// is added: the country opens with the same money. A budget that holds less than that is refused.
+#[test]
+fn support_a_household_opens_with_is_its_budget_s() {
+    let (base, _compiled) = dealt_country();
+    let base = base.opening();
+    let (parent, _child, _claimant) = three_of_wayne(base);
+    let whole = cash_table(base, &BTreeMap::new());
+    let with_support = |micros: u64| {
+        let row = whole
+            .lines()
+            .find(|line| line.contains(&format!("\"{parent}\"")))
+            .expect("the parent's row");
+        let given = row.replace("},", &format!(",support={micros}}},"));
+        with_table(&whole.replacen(row, &given, 1))
+    };
+    let set = with_support(1_000).expect("the support admits");
+    let held = |opening: &EconomicOpening| {
+        let homes: BTreeMap<_, _> = opening
+            .households
+            .iter()
+            .map(|h| (household_name(&h.subject), h.opening_cash.micro_units()))
+            .collect();
+        let budgets: BTreeMap<_, _> = opening
+            .institutional_cash
+            .iter()
+            .map(|row| (row.id, row.cash.micro_units()))
+            .collect();
+        (homes, budgets)
+    };
+    let ((homes, budgets), (homes_set, budgets_set)) = (held(base), held(set.opening()));
+    assert_eq!(homes_set[&parent], homes[&parent] + 1_000);
+    let less: Vec<i128> = budgets
+        .iter()
+        .map(|(account, cash)| cash - budgets_set[account])
+        .filter(|moved| *moved != 0)
+        .collect();
+    assert_eq!(less, [1_000], "one budget holds what the household does");
+    let moved = homes
+        .iter()
+        .filter(|(name, cash)| homes_set[*name] != **cash);
+    assert_eq!(moved.count(), 1, "one household holds more");
+    let error =
+        with_support(i64::MAX.unsigned_abs()).expect_err("more than the budget holds is refused");
+    assert!(error.contains("SupportOverBudget"), "{error}");
+}
+
 /// Task 20: a household with no row, a row for no household and a name twice are each refused by name.
 #[test]
 fn a_cash_table_that_does_not_fit_the_opening_is_refused_by_name() {
@@ -5338,11 +5657,11 @@ fn a_cash_table_that_does_not_fit_the_opening_is_refused_by_name() {
 
 /// The sha256 of the committed side file's text, as the census pins its text (`national_opening_census.rs`). The
 /// recorder writes the file; record it again, and this pin with it, whenever the numbers change.
-const DEMAND_TEXT_SHA256: &str = "20ba5e1e5222dcbae296ee6b85af719080833375e65ee2329f840b6303cc782f";
+const DEMAND_TEXT_SHA256: &str = "be58f99f250880f0d4711c8f39f5477deab6d977e7154ad68fd97cb4f9466014";
 
 /// The sha256 of the game's own side file's text, pinned as the rebuilt country's is.
 const GAME_DEMAND_TEXT_SHA256: &str =
-    "61d080fa6855e5e78d877e220c6fe9a507c9e5cc55bd16e7c0594d0000749d5d";
+    "cf10c67b0a72181e0eb7db4d90a0979acf714dcc59140a83f9096c48306741bd";
 
 /// The side file of the country a new national game plays (ADR373).
 const OPENING_GAME: &[u8] =
@@ -5385,6 +5704,103 @@ fn the_game_opens_from_the_demand_of_its_own_world() {
     assert_eq!(game.sources, written.sources);
 }
 
+/// D261230-offices-serve-the-country: the country's offices are asked for no more than their people can do, so nobody
+/// opens without public provision because of where an office stands. When each place used only its own offices, and
+/// each account one of them, 50.5 million people opened short of it.
+#[test]
+fn the_country_s_offices_can_serve_everybody_at_the_opening() {
+    let catalog = CapturedEconomicCatalog::capture_national_campaign(
+        economic_catalog::national_game_catalog_input(),
+        campaign(),
+    )
+    .expect("the game captures");
+    let opening = catalog.opening();
+    let public = public_products(opening);
+    let clearing = opening.market_clearing.as_ref().expect("a market policy");
+    // A person needs one unit a period.
+    let persons: BTreeMap<_, _> = opening
+        .households
+        .iter()
+        .filter(|h| economy_health::scope(&h.location.to_string()) == "domestic")
+        .map(|h| (h.principal_id, u128::from(h.persons)))
+        .collect();
+    let mut asked = BTreeMap::<SiteId, u128>::new();
+    let mut read = BTreeSet::new();
+    for row in &opening.policies.household_purchases {
+        let key = (row.principal_id, row.good_id, row.unit_id);
+        let Some(&ask) = persons.get(&row.principal_id) else {
+            continue;
+        };
+        if !public.contains(&(row.good_id, row.unit_id)) || !read.insert(key) {
+            continue;
+        }
+        let shares = clearing.shares_of(row.principal_id, row.good_id, row.unit_id);
+        if shares.is_empty() {
+            *asked.entry(row.retailer_site_id).or_default() += ask;
+        }
+        for share in shares {
+            *asked.entry(share.seller_site_id).or_default() +=
+                ask * u128::from(share.weight) / 1_000_000_000_000;
+        }
+    }
+    let can: BTreeMap<_, _> = clearing
+        .seller_reaches
+        .iter()
+        .filter(|row| public.contains(&(row.good_id, row.unit_id)))
+        .map(|row| (row.site_id, u128::from(row.opening_reach)))
+        .collect();
+    let all: u128 = asked.values().sum();
+    let short: u128 = asked
+        .iter()
+        .map(|(office, units)| units.saturating_sub(can.get(office).copied().unwrap_or(0)))
+        .sum();
+    println!(
+        "OFFICES {} asked for {all} units, {short} more than they can do",
+        asked.len()
+    );
+    assert!(all > 330_000_000, "every person needs a unit: {all}");
+    assert!(
+        short * 200 < all,
+        "{short} of {all} units have no office to do them"
+    );
+}
+
+/// O5 counts the units a crew serves at the opening: slow the country's crews to a day one on which restaurants and
+/// hotels are asked for a fifth less, with the price left at their recipe's units, and the opening is refused. The game
+/// opened that way, 18% under what leisure costs.
+#[test]
+fn a_crew_slowed_under_its_cost_is_refused() {
+    let side = std::str::from_utf8(OPENING_GAME).expect("the side file is text");
+    let mut leisure = false;
+    let slowed: String = side
+        .replace("country_pace = false", "country_pace = true")
+        .lines()
+        .map(|line| {
+            let units = line.strip_prefix("units = ").filter(|_| leisure);
+            leisure = line == "product = \"leisure\"";
+            units.map_or_else(
+                || format!("{line}\n"),
+                |units| {
+                    let units: u64 = units.parse().expect("a row holds its units");
+                    format!("units = {}\n", units / 5 * 4)
+                },
+            )
+        })
+        .collect();
+    assert!(slowed.contains("country_pace = true"));
+    let input = economic_catalog::national_catalog_input_for(
+        &RecordedWorld::Game.defines(slowed.as_bytes()),
+    )
+    .expect("the defines and the side file parse");
+    let error = CapturedEconomicCatalog::capture_national_campaign(input, campaign())
+        .err()
+        .map(|error| format!("{error:?}"));
+    assert_eq!(
+        error.as_deref(),
+        Some("NationalOpening(UnderCost(LeisureHospitality))")
+    );
+}
+
 /// The world a recorder fits its table to.
 #[derive(Clone, Copy)]
 enum RecordedWorld {
@@ -5411,11 +5827,13 @@ impl RecordedWorld {
         }
     }
 
-    /// The side file the first round compiles with. The game's opens from its last record: with no table, so many
-    /// of its markets are short that a period's receipts pass their byte limit.
+    /// The side file the first round compiles with: the world's last record. With no table, so many markets of the
+    /// game are short that a period's receipts pass their byte limit; and the rebuilt country's places abroad then
+    /// open with six times the money they rest with, ask for services that nobody there can pay for once it is
+    /// gone, and those asks fade too slowly, round by round, for the record to rest.
     fn first_side(self) -> &'static [u8] {
         match self {
-            Self::Rebuilt => SHARED_ONLY_SIDE,
+            Self::Rebuilt => OPENING_CUSTOM,
             Self::Game => OPENING_GAME,
         }
     }
@@ -5458,6 +5876,37 @@ impl RecordedWorld {
     }
 }
 
+/// The first period whose public budgets pay what an ordinary one does. The first is paid the opening's own grants,
+/// and the second pays out at once the reserves the budgets opened with.
+const ORDINARY_PERIOD: u64 = 3;
+
+/// What each household of the counties is paid in support in an ordinary period of the world that `side` opens.
+fn ordinary_support(world: RecordedWorld, side: &[u8]) -> BTreeMap<String, u64> {
+    let input = economic_catalog::national_catalog_input_for(&world.defines(side))
+        .expect("the defines and the side text parse");
+    let catalog = CapturedEconomicCatalog::capture_national_campaign(input, campaign())
+        .unwrap_or_else(|error| panic!("the country is refused: {error:?}"));
+    let opening = catalog.opening().clone();
+    let stepped = match world {
+        RecordedWorld::Rebuilt => {
+            let mut bench =
+                CountryBench::open_with(&opening, RuleSet::Country, Scenario::TwelveTrades.wages())
+                    .expect("the bench opens");
+            let mut last = None;
+            for _ in 0..ORDINARY_PERIOD {
+                last = Some(bench.step().expect("a period of the bench"));
+            }
+            last.expect("a period was played")
+        }
+        RecordedWorld::Game => tick_reading::later_period(
+            opened_session(catalog, "adjusted/national-tick"),
+            ORDINARY_PERIOD,
+        )
+        .unwrap_or_else(|error| panic!("an ordinary period is refused: {error}")),
+    };
+    demand_record::support_paid(&opening, &stepped)
+}
+
 /// One round of the recorder: the country compiled with `side`, one period played, read.
 struct Round {
     opening: EconomicOpening,
@@ -5495,11 +5944,116 @@ fn play_round(world: RecordedWorld, side: &[u8]) -> Round {
 /// moves is under `STILL_PPM`, so a table it has just written is within twice that.
 const COMMITTED_DEMAND_PPM: u128 = 2 * demand_record::STILL_PPM;
 
+/// The first period of the game a new player opens, played once for the tests that read it.
+fn first_period() -> &'static Round {
+    static PLAYED: OnceLock<Round> = OnceLock::new();
+    PLAYED.get_or_init(|| play_round(RecordedWorld::Game, OPENING_GAME))
+}
+
+/// What the counties' workplaces of each product are asked for in the first period, each with its persons at work:
+/// a service's as its market has it, a stored good's as its buyers order it.
+fn asked_on_day_one(round: &Round, product: &str) -> Vec<(u128, u128)> {
+    let opening = &round.opening;
+    let good = opening
+        .commodity_labels
+        .iter()
+        .find(|row| row.key == product)
+        .map(|row| row.good_id)
+        .expect("the product has a label");
+    let mut persons = BTreeMap::<SiteId, u128>::new();
+    for pool in &opening.staffing {
+        *persons.entry(pool.pool.site_id()).or_default() += pool
+            .members
+            .iter()
+            .map(|member| u128::from(member.employed))
+            .sum::<u128>();
+    }
+    let recipes: BTreeSet<_> = opening
+        .recipes
+        .iter()
+        .filter(|recipe| recipe.output.good_id == good)
+        .map(|recipe| recipe.id)
+        .collect();
+    let mut asked: BTreeMap<SiteId, u128> = opening
+        .sites
+        .iter()
+        .filter(|site| matches!(site.location, EconomicLocation::County(_)))
+        .filter(|site| {
+            site.processes
+                .iter()
+                .any(|row| recipes.contains(&row.recipe))
+        })
+        .map(|site| (site.site_id, 0))
+        .collect();
+    let receipts = &round.stepped.receipts;
+    let services = receipts
+        .service_markets
+        .iter()
+        .filter(|row| row.good_id == good)
+        .map(|row| (row.site_id, row.requested_quantity));
+    let goods = receipts
+        .procurement
+        .iter()
+        .filter(|row| row.good_id == good)
+        .map(|row| (row.supplier_site_id, row.desired_quantity));
+    for (site, units) in services.chain(goods) {
+        if let Some(sum) = asked.get_mut(&site) {
+            *sum += u128::from(units);
+        }
+    }
+    asked
+        .into_iter()
+        .map(|(site, units)| (units, persons.get(&site).copied().unwrap_or(0)))
+        .filter(|(_, persons)| *persons > 0)
+        .collect()
+}
+
+/// The jobs stand where the published counts have them, so the orders have to follow them: a workplace dealt too few
+/// lets its people go in the second period, and a place loses them that did nothing
+/// (D261231-orders-follow-what-a-workplace-asks).
+#[test]
+fn every_crew_opens_with_its_share_of_the_orders() {
+    let round = first_period();
+    let mut refused = Vec::new();
+    // Of each trade, the persons that its short workplaces have no orders for, in parts of ten thousand of all.
+    for (product, most) in [
+        ("business_services", 50),
+        ("cars", 50),
+        ("food", 50),
+        ("materials", 50),
+        ("consumer_goods", 150),
+    ] {
+        let rows = asked_on_day_one(round, product);
+        let units: u128 = rows.iter().map(|row| row.0).sum();
+        let persons: u128 = rows.iter().map(|row| row.1).sum();
+        let mut idle = 0;
+        for (asked, at_work) in &rows {
+            // Parts of ten thousand of what its people would have at the trade's own ratio.
+            let part = asked * persons * 10_000 / (at_work * units);
+            if part < 9_500 {
+                idle += at_work * (10_000 - part) / 10_000;
+            }
+            if product == "business_services" && *at_work >= 10_000 {
+                println!("ORDERS {product} {at_work} persons: {part}");
+                if !(9_500..=10_500).contains(&part) {
+                    refused.push(format!("{product}: {at_work} persons with {part}"));
+                }
+            }
+        }
+        let share = idle * 10_000 / persons;
+        println!("ORDERS {product}: {idle} of {persons} persons without, {share} in 10,000");
+        if share > most {
+            refused.push(format!("{product}: {share} in 10,000 without orders"));
+        }
+    }
+    assert!(refused.is_empty(), "{refused:#?}");
+}
+
 /// The game's table of day-one demand is what its own first period buys. A change to the rules, the numbers or the
 /// programs that moves what people buy moves this too: then record the table again (`record_game_opening_demand`).
 #[test]
 fn the_committed_demand_is_what_the_game_s_first_period_buys() {
-    let played = play_round(RecordedWorld::Game, OPENING_GAME);
+    let played = first_period();
     let text = std::str::from_utf8(OPENING_GAME).expect("the side file is text");
     let (table, cash) = demand_record::read_side(text);
     let bought = demand_record::table(&played.opening, &played.reading);
@@ -5516,11 +6070,56 @@ fn the_committed_demand_is_what_the_game_s_first_period_buys() {
             }
         }
     }
+    let under = demand_record::under_the_need(&table, &demand_record::needs(&played.opening));
+    for ((place, product), row, need) in &under {
+        println!("DEMAND under the need {place} {product}: {row} of {need}");
+    }
     assert!(
         stale.is_empty(),
         "the committed table is stale, record it again: {}",
         stale.join(", ")
     );
+    let raised = demand_record::NEVER_UNDER_THE_NEED;
+    assert!(
+        !under.iter().any(|(pair, ..)| raised.contains(&pair.1)),
+        "a place opens with less than its people need, record the table again: {under:?}"
+    );
+}
+
+/// A row recorded where few could pay is raised to what the people of the place need, a row above its need stays,
+/// and food stays as it was read.
+#[test]
+fn a_recorded_row_is_never_under_the_need_but_food_s() {
+    let row = |product, units| (("somewhere".to_owned(), product), units);
+    let needs: Table = [
+        row("food", 100),
+        row("household_services", 100),
+        row("housing", 40),
+    ]
+    .into();
+    let mut table: Table = [
+        row("food", 3),
+        row("household_services", 3),
+        row("housing", 90),
+        row("leisure", 7),
+    ]
+    .into();
+    assert_eq!(
+        demand_record::under_the_need(&table, &needs),
+        vec![
+            (("somewhere".to_owned(), "food"), 3, 100),
+            (("somewhere".to_owned(), "household_services"), 3, 100)
+        ]
+    );
+    demand_record::raise_to_need(&mut table, &needs);
+    let expected: Table = [
+        row("food", 3),
+        row("household_services", 100),
+        row("housing", 90),
+        row("leisure", 7),
+    ]
+    .into();
+    assert_eq!(table, expected);
 }
 
 /// What one round brought to the rest: the table and the money it compiled, what it recorded, the next table and
@@ -5567,6 +6166,17 @@ fn print_round(
             was[product], next[product]
         );
     }
+    // The places abroad must rest too: what of theirs still moves is named.
+    let abroad = Counties::abroad(opening);
+    let paid = cash_rows_of(opening, &played.paid);
+    if let (Some(compiled), Some(cash)) = (rest.compiled, rest.cash) {
+        println!(
+            "RECORD round {round} abroad, parts of a million from the table: {:?}; money compiled {}, paid {}",
+            abroad.drift((compiled, rest.next), (cash, rest.next_cash)),
+            abroad.money(cash),
+            abroad.money(&paid)
+        );
+    }
     let at_open: u128 = opening
         .households
         .iter()
@@ -5576,7 +6186,7 @@ fn print_round(
     println!(
         "RECORD round {round} counties households' money: at the open {at_open} micros (compiled rows {:?}), paid at the close {} micros, next rows {} micros",
         rest.cash.map(|c| rest.counties.money(c)),
-        rest.counties.money(&cash_rows_of(opening, &played.paid)),
+        rest.counties.money(&paid),
         rest.counties.money(rest.next_cash)
     );
     let mut worst: Vec<&Moving> = moving.iter().collect();
@@ -5667,10 +6277,10 @@ fn cash_rows_of(
 }
 
 /// Task 21, P4, R23 and R27: plays the opening's first period under the country's rule set, again and again. Round 0
-/// compiles the switch alone. Round `k` compiles the mean of the tables so far and the mean of the money each
+/// compiles the last record. Round `k` compiles the mean of the tables so far and the mean of the money each
 /// household opened with and was paid at the last close; a round is still when the counties' totals of each product
 /// and the counties' households' money, and those of the places abroad, move less than 5,000 parts in a million. It
-/// rests after two still rounds in a row, at most 40 rounds after the first, and writes the second still round's
+/// rests after two still rounds in a row, at most 120 rounds after the first, and writes the second still round's
 /// text. Run it once, by name, in the background.
 #[test]
 #[ignore = "writes content/scenarios/national-rebuilt/opening-custom.toml; run once, by name"]
@@ -5702,6 +6312,22 @@ fn record_game_opening_demand() {
 
 fn record_opening_demand(world: RecordedWorld) {
     let mut played = play_round(world, world.first_side());
+    // The support is a figure of the world and not of the table, so every round opens with the same: what an
+    // ordinary period pays above what the first pays by itself.
+    let first = demand_record::support_paid(&played.opening, &played.stepped);
+    let support: BTreeMap<String, u64> = ordinary_support(world, world.first_side())
+        .into_iter()
+        .map(|(name, paid)| {
+            let by_itself = first.get(&name).copied().unwrap_or(0);
+            (name, paid.saturating_sub(by_itself))
+        })
+        .filter(|(_, more)| *more > 0)
+        .collect();
+    println!(
+        "RECORD support of an ordinary period above the first's: {} micros to {} households",
+        support.values().map(|paid| u128::from(*paid)).sum::<u128>(),
+        support.len()
+    );
     let base = played.opening.clone();
     let counties = Counties::domestic(&base);
     let abroad = Counties::abroad(&base);
@@ -5712,7 +6338,7 @@ fn record_opening_demand(world: RecordedWorld) {
     let mut written: Option<String> = None;
     for round in 0..=demand_record::MAX_ROUNDS {
         let text = match (&table, &cash) {
-            (Some(t), Some(c)) => demand_record::side_text(world.note(), t, c),
+            (Some(t), Some(c)) => demand_record::side_text(world.note(), t, c, &support),
             _ => String::new(),
         };
         if round > 0 {
@@ -5784,7 +6410,8 @@ fn the_side_text_carries_the_cash_rows() {
     ]
     .into();
     let cash: BTreeMap<String, u64> = [("alpha".to_owned(), 5_u64), ("beta".to_owned(), 0)].into();
-    let text = demand_record::side_text(demand_record::REBUILT_NOTE, &table, &cash);
+    let support: BTreeMap<String, u64> = [("beta".to_owned(), 3)].into();
+    let text = demand_record::side_text(demand_record::REBUILT_NOTE, &table, &cash, &support);
     let joined = format!(
         "{}\n{text}",
         std::str::from_utf8(TWELVE_TRADES_DEFINES).expect("text")
@@ -5803,10 +6430,13 @@ fn the_side_text_carries_the_cash_rows() {
             ("26163".to_owned(), "housing".to_owned(), 9)
         ]
     );
-    let rows: Vec<(String, u64)> = custom
+    let rows: Vec<(String, u64, u64)> = custom
         .cash
         .iter()
-        .map(|r| (r.household.clone(), r.micros))
+        .map(|r| (r.household.clone(), r.micros, r.support))
         .collect();
-    assert_eq!(rows, vec![("alpha".to_owned(), 5), ("beta".to_owned(), 0)]);
+    assert_eq!(
+        rows,
+        vec![("alpha".to_owned(), 5, 0), ("beta".to_owned(), 0, 3)]
+    );
 }

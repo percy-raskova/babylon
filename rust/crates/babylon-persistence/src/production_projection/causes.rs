@@ -6,8 +6,8 @@
 use super::ProductionProjectionError;
 use crate::michigan_economy;
 use babylon_material_circuit::{
-    AdjustmentReceipt, GoodId, HiringLimit, MaterialCatalog, MaterialCircuitState, ProcessId,
-    RestartTest, SiteId, StopHold, UnitId,
+    AdjustmentReceipt, GoodId, HiringLimit, InputStop, MaterialCatalog, MaterialCircuitState,
+    ProcessId, RestartTest, SiteId, StopHold, UnitId,
 };
 use babylon_tick::material_world::MaterialTickReceipts;
 use serde::{Deserialize, Serialize};
@@ -30,6 +30,9 @@ pub struct ProductionWorkplaceCause {
     /// Inputs it ordered and could not get in full, one a supplier and good.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub inputs_short: Vec<ProductionInputShort>,
+    /// Goods it made this period's batches without, one a process and good (`InputStop`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub went_without: Vec<ProductionWentWithout>,
     /// Processes whose plan for the next period is below what they made in this one, or nothing at a workplace
     /// that employed people as the period opened.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -115,6 +118,26 @@ pub struct ProductionInputShort {
     pub on_hand: u64,
     pub wanted: u64,
     pub had: u64,
+}
+
+/// A good that a process worked without, wholly or in part.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProductionWentWithout {
+    pub process_id: String,
+    pub good_id: String,
+    pub unit_id: String,
+    pub good: String,
+    pub unit: String,
+    /// What the batches it made would have used.
+    pub needed: u64,
+    /// What of it they used.
+    pub had: u64,
+    /// The batches it made.
+    pub made: u64,
+    /// The batches its plan left out for want of the good: as many as it made without it where the good stops half of
+    /// the work, and none where it stops none.
+    pub left_out: u64,
 }
 
 /// A process whose plan for the next period is below what it made in this one, with what it sold and holds.
@@ -218,11 +241,13 @@ fn row(
 }
 
 /// The causes of one closed period, one row a workplace that something acted on, in site order.
-/// A good without a label is named by its identity; `batch` gives a process's labour hours and output a batch.
+/// A good without a label is named by its identity; `batch` gives a process's labour hours and output a batch, and
+/// `input` the units of a good its batch uses and what the good stops.
 pub(super) fn project(
     receipts: &MaterialTickReceipts,
     labels: impl Fn(GoodId, UnitId) -> Option<(String, String)>,
     batch: impl Fn(ProcessId) -> Option<(u64, u64)>,
+    input: impl Fn(ProcessId, GoodId, UnitId) -> Option<(u64, InputStop)>,
 ) -> Vec<ProductionWorkplaceCause> {
     let labels = |good: GoodId, unit: UnitId| {
         labels(good, unit).unwrap_or_else(|| {
@@ -236,12 +261,14 @@ pub(super) fn project(
     let mut rows: BTreeMap<SiteId, ProductionWorkplaceCause> = BTreeMap::new();
     adjustments(&mut rows, receipts);
     inputs_short(&mut rows, receipts, &labels);
+    went_without(&mut rows, receipts, (&labels, &input));
     plans_fell(&mut rows, receipts, &people);
     services_fell(&mut rows, receipts, &people, (&labels, &batch));
     rows.into_values()
         .map(|mut cause| {
             cause.hiring_cuts.sort_unstable();
             cause.inputs_short.sort_unstable();
+            cause.went_without.sort_unstable();
             cause.plans_fell.sort_unstable();
             cause.services_fell.sort_unstable();
             cause
@@ -350,6 +377,49 @@ fn inputs_short(
                     had: order.admitted_quantity,
                 });
         }
+    }
+}
+
+/// The goods a workplace made its batches without.
+fn went_without(
+    rows: &mut BTreeMap<SiteId, ProductionWorkplaceCause>,
+    receipts: &MaterialTickReceipts,
+    (labels, input): (
+        &impl Fn(GoodId, UnitId) -> (String, String),
+        &impl Fn(ProcessId, GoodId, UnitId) -> Option<(u64, InputStop)>,
+    ),
+) {
+    let made: BTreeMap<ProcessId, u64> = receipts
+        .production
+        .iter()
+        .map(|row| (row.process_id, row.produced_batches))
+        .collect();
+    for receipt in &receipts.adjustments {
+        let AdjustmentReceipt::WentWithout(short) = receipt else {
+            continue;
+        };
+        let Some((per_batch, stops)) = input(short.process_id, short.good_id, short.unit_id) else {
+            continue;
+        };
+        let made = made.get(&short.process_id).copied().unwrap_or(0);
+        let needed = made.saturating_mul(per_batch);
+        let (good, unit) = labels(short.good_id, short.unit_id);
+        row(rows, short.site_id)
+            .went_without
+            .push(ProductionWentWithout {
+                process_id: michigan_economy::digest_hex(&short.process_id.as_bytes()),
+                good_id: michigan_economy::digest_hex(&short.good_id.as_bytes()),
+                unit_id: michigan_economy::digest_hex(&short.unit_id.as_bytes()),
+                good,
+                unit,
+                needed,
+                had: needed.saturating_sub(short.units),
+                made,
+                left_out: match stops {
+                    InputStop::Half => short.units / per_batch.max(1),
+                    InputStop::All | InputStop::None => 0,
+                },
+            });
     }
 }
 

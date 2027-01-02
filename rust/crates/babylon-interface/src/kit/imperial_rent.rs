@@ -59,7 +59,7 @@ const CUTS: [u16; 4] = [64, 128, 256, 512];
 const WIDEST: f64 = 4.0;
 
 /// The least a light burns at while anything is paid.
-const EMBER: f64 = 0.16;
+const EMBER: f32 = 0.16;
 
 /// How long the light takes to come most of the way to a new reading, in seconds.
 const SETTLES: f32 = 0.45;
@@ -71,19 +71,14 @@ pub struct ImperialRent {
     pub worked: u64,
     /// W: what the pay is worth, in hours at the world's average pay. The class rules give it.
     pub worth: u64,
-    /// The Φ that burns brightest: in the county, what the campaign opened with.
-    pub brightest: u64,
-    /// The share of Φ lost against the best of its last two years, from 0 to 1.
+    /// How brightly the light burns, from 0 to 1: Φ against the Φ it is measured by. The screen takes Φ from the class
+    /// rules, because W less V counts those who are paid less than they give against those who are paid more.
+    pub bright: f32,
+    /// The share of Φ lost against what it is measured by, from 0 to 1.
     pub lost: f32,
 }
 
 impl ImperialRent {
-    /// Φ: what the pay is worth less every hour worked. It is less than nothing where the order takes.
-    #[must_use]
-    pub fn phi(&self) -> i128 {
-        i128::from(self.worth) - i128::from(self.worked)
-    }
-
     /// The light of the reading. With no hours there is nothing to scale it by, so the iron stands
     /// cold. Where the hours are not known, the screen draws no sign at all.
     fn light(&self) -> Light {
@@ -91,18 +86,17 @@ impl ImperialRent {
             return Light::OUT;
         }
         let area = share(self.worth, self.worked).min(WIDEST);
-        let bright = match u64::try_from(self.phi()) {
-            Ok(phi) if self.brightest > 0 => share(phi, self.brightest).clamp(EMBER, 1.0),
-            _ => EMBER,
+        let whole = |part: f32| {
+            if part.is_finite() {
+                part.clamp(0.0, 1.0)
+            } else {
+                0.0
+            }
         };
         Light {
             area: narrow(area),
-            bright: narrow(bright),
-            lost: if self.lost.is_finite() {
-                self.lost.clamp(0.0, 1.0)
-            } else {
-                0.0
-            },
+            bright: whole(self.bright).max(EMBER),
+            lost: whole(self.lost),
         }
     }
 }
@@ -348,7 +342,7 @@ mod tests {
         ImperialRent {
             worked: worked * MILLION,
             worth: worth * MILLION,
-            brightest: 220 * MILLION,
+            bright: 1.0 - lost,
             lost,
         }
     }
@@ -364,9 +358,9 @@ mod tests {
     }
 
     #[test]
-    fn it_dims_with_the_hours_of_rent_and_cracks_with_the_share_lost() {
+    fn it_dims_and_cracks_with_the_share_of_rent_lost() {
         let light = county(180, 240, 0.73).light();
-        assert!((light.bright - 60.0 / 220.0).abs() < 1e-6, "{light:?}");
+        assert!((light.bright - 0.27).abs() < 1e-6, "{light:?}");
         assert!((light.lost - 0.73).abs() < 1e-6, "{light:?}");
     }
 

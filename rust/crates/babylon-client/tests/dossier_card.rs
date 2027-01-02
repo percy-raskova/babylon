@@ -3,17 +3,17 @@
 
 mod support;
 
-use babylon_client::atlas::CountyAtlas;
 use babylon_client::decision_surface::{DeclaredSurface, SurfaceId};
-use babylon_client::map::SelectedCounty;
 use babylon_client::navigation::{MapRail, Navigate, Place};
 use babylon_client::palette;
+use babylon_client::selection::Selection;
 use babylon_client::ui::dossier_card::{
     ActiveCountyDossier, DossierCampaignId, DossierCardPlugin, DossierCardRoot, DossierFetchError,
     DossierFetchState, DossierPageView, DossierRefresh, DossierRequestScope, DossierZone,
     InstalledDossier,
 };
 use babylon_client::ui::dossier_compose::{DOSSIER_DECISION_QUESTION, INVESTIGATE_SEALED_CHIP};
+use babylon_kernel::geography::CountyGeoid;
 use babylon_persistence::archive_revision::{
     ArchiveAtomChange, ArchiveChangePage, ArchiveDossierLink, ArchiveDossierPage,
     ArchiveDossierPending, ArchiveDossierRead, ArchiveDossierState, ArchiveDossierUnavailable,
@@ -296,22 +296,21 @@ fn install_observer_frame(app: &mut App) {
     assert!(session.installed(&context));
 }
 
+/// The first county of the atlas.
+fn autauga() -> CountyGeoid {
+    "01001".parse().expect("the authored code names a county")
+}
+
 fn installed_fixture(app: &App, read: ArchiveDossierRead) -> InstalledDossier {
-    let selected = app
-        .world()
-        .resource::<SelectedCounty>()
-        .0
-        .expect("the fixture value `0` is present before this read");
     let county = app
         .world()
-        .resource::<CountyAtlas>()
-        .county(selected)
-        .expect("the fixture catalog holds the addressed county")
-        .fips;
+        .resource::<Selection>()
+        .county()
+        .expect("the fixture stands in a county before this read");
     InstalledDossier {
         scope: DossierRequestScope {
             campaign: app.world().resource::<DossierCampaignId>().0,
-            county_geoid: county.into(),
+            county_geoid: county.to_string(),
             refresh_generation: app.world().resource::<DossierRefresh>().0,
             observer: app
                 .world()
@@ -434,12 +433,14 @@ fn find_entity_with_text(app: &mut App, root: Entity, wanted: &str) -> Option<En
 /// never overwrite the seeded projection, and one update repaints every
 /// zone from it.
 fn seize_card(app: &mut App, projection: ArchiveDossierRead) {
-    let county = app
-        .world()
-        .resource::<CountyAtlas>()
-        .index_of_fips(projection.subject.id())
-        .expect("the fixture county belongs to the committed atlas");
-    app.world_mut().resource_mut::<SelectedCounty>().0 = Some(county);
+    let county = projection
+        .subject
+        .id()
+        .parse()
+        .expect("the fixture is a county's own dossier");
+    app.world_mut()
+        .resource_mut::<Selection>()
+        .stand_in(Some(county));
     app.update();
     assert!(
         matches!(
@@ -545,7 +546,9 @@ fn selection_reveals_the_card_and_paints_an_honest_fetch_line() {
         Some(&Visibility::Hidden)
     );
 
-    app.world_mut().resource_mut::<SelectedCounty>().0 = Some(0);
+    app.world_mut()
+        .resource_mut::<Selection>()
+        .stand_in(Some(autauga()));
     app.update();
 
     assert_eq!(
@@ -578,7 +581,9 @@ fn selection_reveals_the_card_and_paints_an_honest_fetch_line() {
 #[test]
 fn reader_absent_is_the_terminal_honest_line_never_a_panic() {
     let (_dsn_guard, mut app) = new_app();
-    app.world_mut().resource_mut::<SelectedCounty>().0 = Some(0);
+    app.world_mut()
+        .resource_mut::<Selection>()
+        .stand_in(Some(autauga()));
     for _ in 0..100 {
         app.update();
         if !matches!(
@@ -829,10 +834,10 @@ fn clearing_selection_invalidates_the_card() {
     seize_card(&mut app, fixture_projection());
     assert_eq!(zone_text(&mut app, DossierZone::Title), "Autauga County");
 
-    app.world_mut().resource_mut::<SelectedCounty>().0 = None;
+    app.world_mut().resource_mut::<Selection>().stand_in(None);
     app.update();
 
-    assert_eq!(app.world().resource::<SelectedCounty>().0, None);
+    assert_eq!(app.world().resource::<Selection>().county(), None);
     assert!(
         app.world().resource::<ActiveCountyDossier>().0.is_none(),
         "clearing selection must drop the projection"
@@ -864,12 +869,12 @@ fn sealed_actions_footer_survives_every_page_view() {
 fn held_selection_refresh_clears_previous_card_and_starts_a_new_read() {
     let (_dsn_guard, mut app) = new_app();
     seize_card(&mut app, fixture_projection());
-    let selected = app.world().resource::<SelectedCounty>().0;
+    let selected = app.world().resource::<Selection>().county();
     app.world_mut()
         .resource_mut::<babylon_client::ui::dossier_card::DossierRefresh>()
         .bump();
     app.update();
-    assert_eq!(app.world().resource::<SelectedCounty>().0, selected);
+    assert_eq!(app.world().resource::<Selection>().county(), selected);
     assert!(app.world().resource::<ActiveCountyDossier>().0.is_none());
     assert!(matches!(
         app.world().resource::<DossierFetchState>(),
@@ -1217,14 +1222,14 @@ fn assert_observer_archive_geometry(app: &mut App, root: Entity) {
         .expect("the real shell must calculate a world viewport");
     let world = Rect::from_corners(world.min / scale, world.max / scale);
     let context_entity = root_containing_text(app, "Read the cited Archive [I]");
-    // The unique Trends [H] control paints its current History caption.
+    // The one control of the trends says whether they stand open.
     let rail = map_rail(app);
-    let history_caption = if rail == Some(MapRail::History) {
-        "History - [H]"
+    let trends_caption = if rail == Some(MapRail::History) {
+        "Close trends [H]"
     } else {
-        "History + [H]"
+        "Trends [H]"
     };
-    let footer = root_containing_text(app, history_caption);
+    let footer = root_containing_text(app, trends_caption);
     assert!(find_entity_with_text(app, footer, "Return Live").is_some());
     let archive = laid_out_rect(app, root);
     let context = laid_out_rect(app, context_entity);

@@ -238,6 +238,7 @@ fn full_disclosure() -> ObserverEconomySnapshot {
             capacity_id: "handling-capacity".to_owned(),
             labor_unit_id: "labor".to_owned(),
             coefficients: vec![ProductionHandlingCoefficient {
+                supplier_site_ids: vec!["nearby".to_owned(), "reserve".to_owned()],
                 good_id: stock.good_id.clone(),
                 unit_id: stock.unit_id.clone(),
                 grams_per_unit: 10,
@@ -320,11 +321,8 @@ fn road_disclosure(production: &mut ProductionSnapshot) {
             distance_mm: 33_000,
         },
     ];
-    production.physical_routes[0].physical_edge_ids = vec![
-        "edge-a".to_owned(),
-        "edge-b".to_owned(),
-        "edge-a".to_owned(),
-    ];
+    production.physical_routes[0].physical_edge_ids =
+        vec!["edge-a".into(), "edge-b".into(), "edge-a".into()];
     production.physical_routes[0].distance_mm = Some(67_000);
     production.road_source = Some(ProductionRoadSource {
         pbf_sha256: "pbf-sha".to_owned(),
@@ -395,7 +393,7 @@ fn support_disclosure(production: &mut ProductionSnapshot) {
             mandate_id: format!("support-mandate-{quantity}"),
             donor_principal_id: household.demand_principal_id.clone(),
             recipient_principal_id: "independent-recipient".into(),
-            route_id: route.clone(),
+            route_id: route.to_string(),
             good_id: household.good_id.clone(),
             unit_id: household.unit_id.clone(),
             dispatched: quantity,
@@ -613,6 +611,11 @@ fn presentation_multisets_permute_without_changing_evidence_identity() {
             for input in &mut process.inputs {
                 input.supplier_site_ids.reverse();
             }
+        }
+    }
+    for merchant in &mut rows.merchant_handling_accounts {
+        for good in &mut merchant.coefficients {
+            good.supplier_site_ids.reverse();
         }
     }
     rows.routes.reverse();
@@ -844,6 +847,11 @@ fn duplicate_principals_and_row_bounds_refuse_instead_of_acquiring_a_digest() {
                 .push(rows.merchant_handling_accounts[0].clone());
         },
         |rows: &mut ProductionSnapshot| {
+            let suppliers =
+                &mut rows.merchant_handling_accounts[0].coefficients[0].supplier_site_ids;
+            suppliers.push(suppliers[0].clone());
+        },
+        |rows: &mut ProductionSnapshot| {
             rows.final_demand_accounts
                 .push(rows.final_demand_accounts[0].clone());
         },
@@ -897,7 +905,8 @@ fn native_requests_larger_than_u64_grams_are_hashed_without_narrowing() {
     definition.order.reserved_grams = 0;
     definition.order.requested_grams = u128::from(u64::MAX) * u128::from(u64::MAX);
     definition.id = crate::production_observation::freight_order_identity(&definition.order)
-        .expect("the fixture freight order has an identity");
+        .expect("the fixture freight order has an identity")
+        .into();
     for account in &mut production.freight_capacity_accounts {
         if let Some(completed) = &mut account.completed {
             for reservation in &mut completed.reservations {
@@ -1166,7 +1175,7 @@ fn supplier_route_disclosure_exceeds_generic_rows_without_truncation() {
     rows.routes = (0..=MAX_ROWS)
         .map(|index| {
             let mut route = template.clone();
-            route.id = format!("supplier-route-{index:06}");
+            route.id = format!("supplier-route-{index:06}").into();
             route
         })
         .collect();
@@ -1243,7 +1252,7 @@ fn supplier_route_disclosure_refuses_above_admitted_source_capacity() {
     rows.routes = (0..=babylon_material_circuit::MAX_SUPPLIER_ROUTES)
         .map(|index| {
             let mut route = template.clone();
-            route.id = format!("supplier-route-{index:06}");
+            route.id = format!("supplier-route-{index:06}").into();
             route
         })
         .collect();
@@ -1385,9 +1394,9 @@ fn physical_definition_corruption_and_missing_references_refuse_full_evidence() 
 }
 
 #[test]
-fn evidence_v17_census_covers_every_normalized_production_field() {
-    assert_eq!(VERSION, 17);
-    assert_eq!(DOMAIN, b"babylon.production-observation-evidence.v17\0");
+fn evidence_v18_census_covers_every_normalized_production_field() {
+    assert_eq!(VERSION, 18);
+    assert_eq!(DOMAIN, b"babylon.production-observation-evidence.v18\0");
     let mut observation = committed();
     evidence::canonicalize_production(
         observation
@@ -1455,9 +1464,10 @@ fn shared_freight_definitions_refuse_forged_missing_unused_and_duplicate_facts()
     ));
     let mut changed = original.clone();
     let mut unused = changed.freight_order_definitions[0].clone();
-    unused.order.order_id.push_str("-unused");
+    unused.order.order_id = format!("{}-unused", unused.order.order_id).into();
     unused.id = crate::production_observation::freight_order_identity(&unused.order)
-        .expect("the fixture freight order has an identity");
+        .expect("the fixture freight order has an identity")
+        .into();
     changed.freight_order_definitions.push(unused);
     assert!(matches!(
         FreightOrderIndex::try_new(&changed),
@@ -1498,7 +1508,7 @@ fn shared_freight_tuple_identity_covers_all_exact_fields() {
         let mut changed = original.clone();
         match field {
             0 => changed.supplier_relation_id = Some("different".into()),
-            1 => changed.order_id.push_str("different"),
+            1 => changed.order_id = "different".into(),
             2 => changed.route_id = Some("different".into()),
             3 => {
                 changed.kind = match changed.kind {
@@ -1510,9 +1520,9 @@ fn shared_freight_tuple_identity_covers_all_exact_fields() {
                     }
                 }
             }
-            4 => changed.supplier_site_id.push_str("different"),
-            5 => changed.good_id.push_str("different"),
-            6 => changed.unit_id.push_str("different"),
+            4 => changed.supplier_site_id = "different".into(),
+            5 => changed.good_id = "different".into(),
+            6 => changed.unit_id = "different".into(),
             7 => changed.requested ^= 1,
             8 => changed.dispatched ^= 1,
             9 => changed.withdrawn ^= 1,
@@ -1631,7 +1641,8 @@ fn rekeyed_freight_tuple_with_invalid_arithmetic_refuses_admission() {
             }
         }
         definition.id = crate::production_observation::freight_order_identity(&definition.order)
-            .expect("the fixture freight order has an identity");
+            .expect("the fixture freight order has an identity")
+            .into();
         for account in &mut production.freight_capacity_accounts {
             if let Some(completed) = &mut account.completed {
                 for reservation in &mut completed.reservations {
@@ -1660,7 +1671,8 @@ fn rekey_freight_order(production: &mut ProductionSnapshot, index: usize) {
     let prior = std::mem::replace(
         &mut definition.id,
         crate::production_observation::freight_order_identity(&definition.order)
-            .expect("the fixture freight order has an identity"),
+            .expect("the fixture freight order has an identity")
+            .into(),
     );
     let id = definition.id.clone();
     for account in &mut production.freight_capacity_accounts {

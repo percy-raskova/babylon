@@ -123,6 +123,11 @@ assets/audio/
 !assets/sfx/state/tick_advance.ogg
 !assets/sfx/state/state_fault.ogg
 !assets/sfx/stinger/production_fanfare.ogg
+!assets/setup/wizard.ogg
+!assets/setup/forward.ogg
+!assets/setup/back.ogg
+!assets/setup/disk.ogg
+!assets/setup/complete.ogg
 !assets/cards/*.ogg
 
 # Large image assets stay out of git: keep them on the babylon-data drive or ship

@@ -101,14 +101,24 @@ fn households(count: u32) -> String {
     )
 }
 
+fn called_at(facts: &StoppageFacts) -> Vec<DossierSegment> {
+    let mut row = known("Called at", String::new());
+    row.pop();
+    row.extend([
+        access::name(facts.workplace.clone(), facts.at),
+        access::segment(
+            format!(" in period {}", facts.called_period),
+            DossierTone::Bone,
+        ),
+    ]);
+    row
+}
+
 /// Pure composition: the call, the ask, the pay, the fund, then the forecast.
 #[must_use]
 pub(crate) fn compose(facts: &StoppageFacts) -> Vec<Vec<DossierSegment>> {
     let mut rows = vec![
-        known(
-            "Called at",
-            format!("{} in period {}", facts.workplace, facts.called_period),
-        ),
+        called_at(facts),
         known(
             "Asked",
             format!(
@@ -208,6 +218,7 @@ fn forecast_rows(rows: &mut Vec<Vec<DossierSegment>>, forecast: Option<&Stoppage
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui::dossier_compose::Named;
     use crate::wiki::card::AskForecast;
     use crate::wiki::cards::fixtures;
     use babylon_persistence::observer_reader::ObserverVisibility;
@@ -216,6 +227,7 @@ mod tests {
     fn facts() -> StoppageFacts {
         StoppageFacts {
             workplace: "Fixture workplace".into(),
+            at: Named::OurWorkplace,
             called_period: 3,
             asked_steps: 2,
             asked_share: "5%".into(),

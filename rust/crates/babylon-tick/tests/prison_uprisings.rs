@@ -46,7 +46,12 @@ struct Prison {
     /// Of those who come in from outside, the organized, in 10,000.
     organized_bps: u64,
     /// The people out of work, of 500 in the first period.
-    workless: u64,
+    street: u64,
+    /// How the police go after the street (ADR492).
+    policing: u64,
+    /// Those held for selling or taking, and the county's people in state prison (ADR493).
+    held_street: u64,
+    away: u64,
 }
 
 const QUIET: Prison = Prison {
@@ -64,8 +69,44 @@ const QUIET: Prison = Prison {
     intake: 0,
     share: (0, 0),
     organized_bps: 0,
-    workless: 500,
+    street: 500,
+    policing: 0,
+    held_street: 0,
+    away: 0,
 };
+
+/// What a period leaves, nothing yet.
+const NOTHING_YET: [&str; 29] = [
+    "taken",
+    "taken-street",
+    "leaving",
+    "sent",
+    "elsewhere",
+    "arrived",
+    "released",
+    "moved",
+    "moved-members",
+    "in-transit",
+    "in-transit-members",
+    "rises-from",
+    "rose-with",
+    "outside-hours",
+    "force-hours",
+    "freed",
+    "dead",
+    "deaths",
+    "out",
+    "lost",
+    "state-had",
+    "state-out",
+    "state-lost",
+    "home",
+    "home-lost",
+    "first-gone",
+    "first-back",
+    "ended",
+    "new-record",
+];
 
 struct World(ReplayTickSession<HypergraphStore>, ReplaySessionId);
 
@@ -95,29 +136,17 @@ impl World {
                 ("officers-open", row.officers),
                 ("held-open", 1_200),
                 ("year-dollars", 0),
-                ("taken", 0),
-                ("leaving", 0),
-                ("sent", 0),
-                ("elsewhere", 0),
-                ("arrived", 0),
-                ("released", 0),
-                ("moved", 0),
-                ("moved-members", 0),
-                ("in-transit", 0),
-                ("in-transit-members", 0),
                 ("standing", row.standing),
                 ("since", row.since),
-                ("rises-from", 0),
-                ("rose-with", 0),
-                ("outside-hours", 0),
-                ("force-hours", 0),
-                ("freed", 0),
-                ("dead", 0),
-                ("deaths", 0),
+                ("held-street", row.held_street),
+                ("away", row.away),
+                ("first-held", if row.kind == JAIL { row.held } else { 0 }),
+                ("first-away", row.away),
                 ("public-hours", row.paid),
                 ("public-hours-open", 100),
-                ("workless", row.workless),
-                ("workless-open", 500),
+                ("street-hours", row.street),
+                ("street-hours-open", 500),
+                ("policing", row.policing),
                 ("study-hours", row.study_hours),
                 ("family-hours", row.family_hours),
                 ("intake-open", row.intake),
@@ -127,7 +156,11 @@ impl World {
                 ("share-from", row.share.0),
                 ("share-to", row.share.1),
                 ("organized-bps", row.organized_bps),
-                ("workless-bps", 2_900),
+                ("drug-bps", 2_500),
+                ("theft-bps", 2_400),
+                ("looking-bps", 2_900),
+                ("had-record-bps", 4_300),
+                ("month-hours", 160),
                 ("visited-bps", 3_100),
                 ("death-bps", 226),
                 ("post-hours", 160),
@@ -141,7 +174,10 @@ impl World {
                 ("hold-bps", 5_000),
                 ("hold-periods", 1),
                 ("terms-periods", 13),
-            ] {
+            ]
+            .into_iter()
+            .chain(NOTHING_YET.map(|field| (field, 0)))
+            {
                 write!(scenario, " (prison/{field} {value})").expect("a string");
             }
             scenario.push(')');
@@ -287,19 +323,37 @@ fn less_public_money_leaves_fewer_officers_and_fewer_arrests() {
     assert_eq!(world.read("taken"), [80]);
 }
 
-/// The part of the people arrested who were out of work follows the number who are; the rest does not.
+/// The part of the people arrested for selling or taking follows the hours put into the street; the rest does not.
 #[test]
-fn arrests_rise_and_fall_with_the_people_out_of_work_for_their_part_alone() {
-    for (workless, taken) in [(0, 71), (500, 100), (1_500, 158)] {
+fn arrests_rise_and_fall_with_the_street_for_its_part_alone() {
+    for (street, taken) in [(0, 51), (500, 100), (1_500, 198)] {
         let jail = Prison {
             kind: JAIL,
             intake: 100,
-            workless,
+            street,
             ..QUIET
         };
-        let mut world = World::open("prison/workless", &[jail]);
+        let mut world = World::open("prison/street", &[jail]);
         world.close(1);
-        assert_eq!(world.read("taken"), [taken], "{workless} out of work");
+        assert_eq!(world.read("taken"), [taken], "{street} hours");
+    }
+}
+
+/// The policy the county votes in says whom the police still jail (ADR492): sweeps as at the opening, only the people
+/// who take where they answer reported thefts, and nobody of the street where there is no jail for it.
+#[test]
+fn the_countys_policy_says_which_of_the_street_goes_to_jail() {
+    for (policing, taken, street) in [(0, 100, 49), (1, 100, 49), (2, 75, 24), (3, 51, 0)] {
+        let jail = Prison {
+            kind: JAIL,
+            intake: 100,
+            policing,
+            ..QUIET
+        };
+        let mut world = World::open("prison/policing", &[jail]);
+        world.close(1);
+        assert_eq!(world.read("taken"), [taken], "policy {policing}");
+        assert_eq!(world.read("taken-street"), [street], "policy {policing}");
     }
 }
 
@@ -370,6 +424,61 @@ fn a_line_to_the_outside_lets_people_wait_until_they_can_hold_the_prison() {
     assert_eq!(world.read("rises-from"), [361, 600, 600, 600]);
 }
 
+/// The people a county has in jail and in prison are its own stock (ADR493): everyone taken joins it, everyone who comes
+/// home leaves it, and in the end as large a part of them goes home as of everyone the State holds.
+#[test]
+fn a_countys_people_away_are_counted_until_they_come_home() {
+    let jail = Prison {
+        kind: JAIL,
+        held: 1_480,
+        held_street: 725,
+        away: 300,
+        leave_bps: 1_033,
+        intake: 153,
+        officers: 160,
+        ..QUIET
+    };
+    let prison = Prison {
+        held: 2_400,
+        leave_bps: 1_000,
+        share: (0, 10_000),
+        ..QUIET
+    };
+    let mut world = World::open("prison/away", &[jail, prison]);
+    let mut records = 0;
+    for period in 1..=20 {
+        let before = world.read("held")[0] + world.read("away")[0];
+        let first = world.read("first-held")[0] + world.read("first-away")[0];
+        world.close(period);
+        let one = |field| world.read(field)[0];
+        assert_eq!(
+            one("held") + one("away"),
+            before + one("taken") - one("home") - one("home-lost"),
+            "period {period}"
+        );
+        assert!(one("home") > one("released"), "some come home from prison");
+        assert_eq!(
+            one("first-held") + one("first-away"),
+            first - one("first-gone") - one("first-back"),
+            "those of the opening leave once"
+        );
+        assert!(one("first-held") <= one("held") && one("first-away") <= one("away"));
+        assert!(one("held-street") <= one("held"));
+        // 57 of every 100 home from a term begun in play are new to a record, whatever the periods' own rounding (ADR495).
+        records += one("new-record");
+        assert_eq!(records, one("ended") * 57 / 100);
+        assert!(
+            one("ended") <= one("home") * period,
+            "only people who came home"
+        );
+    }
+    assert!(records > 0, "somebody came home from a term begun in play");
+    assert_eq!(world.read("home-lost"), [0, 0]);
+    // 49 in 100 of those taken are taken for the street, so about that part of the jail stays theirs.
+    let part = world.read("held-street")[0] * 100 / world.read("held")[0];
+    assert!((46..=50).contains(&part), "{part}");
+}
+
 /// Fewer than half organized cannot hold the prison: the State retakes it in the next period, people die, and those
 /// who were organized are moved, which carries what they know to the other prisons.
 #[test]
@@ -391,10 +500,12 @@ fn a_prison_that_cannot_be_held_is_retaken() {
     let dead = world.read("deaths")[0];
     let moved = world.read("moved")[0];
     assert!((3..=13).contains(&dead), "{dead}");
+    assert_eq!(world.read("lost"), [dead, 0]);
     assert_eq!(world.read("held")[0], 1_200 - dead - moved);
     assert_eq!(world.read("members")[0], 0);
     world.close(2);
     assert_eq!(world.sum("held") + world.sum("deaths"), 2_400);
+    assert_eq!(world.sum("lost"), 0, "they are dead once");
     assert_eq!(world.sum("moved"), 0);
     let arrived = world.read("arrived");
     assert_eq!(arrived, [moved / 10, moved - moved / 10]);
@@ -532,4 +643,52 @@ fn a_mod_organizes_a_prison() {
     assert_eq!(world.read("standing"), [0, 0]);
     world.close(2);
     assert_eq!(world.read("standing"), [1, 0]);
+}
+
+/// A late change to the public hours paid for, using the two pairs of Michigan averages from
+/// #1448 (tenths of a million, with 42 million at opening). This tests the prison rules given
+/// those hours. It does not exercise the supplier search that produced the averages.
+/// Each pair puts the eight nearest suppliers first, the longer reach second.
+#[test]
+fn the_hours_paid_for_at_the_fiftieth_close_set_the_next_shifts_and_rising_thresholds() {
+    const MOD: &str = r#"(rule mod-test/late-hours
+  :role mechanic
+  :evidence designed
+  :material-basis "After 50 full shifts the same number organize at four places, and the offices can pay for different hours."
+  :fuel 128
+  (anchor :after metabolism)
+  (bindings
+    (binding period :tick)
+    (binding code :field prison/code))
+  (when (= period 50))
+  (effects
+    (update-node self prison/members (set 250))
+    (update-node self prison/public-hours-open (set 420))
+    (update-node self prison/public-hours
+      (set (if (= code 1) 323 (if (= code 2) 384 (if (= code 3) 332 386)))))))
+"#;
+    let mut world = World::with_mod("prison/late-hours", &[QUIET; 4], MOD);
+    for period in 1..=50 {
+        world.close(period);
+        assert_eq!(world.read("officers"), [120; 4]);
+        assert_eq!(world.read("standing"), [0; 4]);
+    }
+    assert_eq!(world.read("members"), [250; 4]);
+    assert_eq!(world.read("public-hours"), [323, 384, 332, 386]);
+    // Each place gets its own organizing draw. At each rising, compare the number
+    // actually organized there with BOTH thresholds in its pair.
+    for (period, since) in [(51, [0, 0, 51, 0]), (52, [52, 0, 51, 0])] {
+        world.close(period);
+        assert_eq!(world.read("officers"), [92, 109, 94, 110]);
+        let threshold = world.read("rises-from");
+        assert_eq!(threshold, [212, 298, 221, 303]);
+        assert_eq!(world.read("since"), since);
+        assert_eq!(
+            world.read("standing"),
+            since.map(|start| u64::from(start > 0))
+        );
+        let place = if period == 51 { 2 } else { 0 };
+        let organized = world.read("rose-with")[place];
+        assert!((threshold[place]..threshold[place + 1]).contains(&organized));
+    }
 }

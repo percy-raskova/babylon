@@ -2,8 +2,8 @@
 use super::Bill;
 use super::DebtBook;
 use crate::{
-    AccountId, CompanyId, FinalDemandPrincipalId, MaterialCircuitError, PublicAccountId, SiteId,
-    StaffingMemberId,
+    AccountId, CompanyId, FinalDemandPrincipalId, MaterialCircuitError, PublicAccountId,
+    ShareMarket, SiteId, StaffingMemberId,
 };
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_location::EconomicLocation;
@@ -91,6 +91,33 @@ pub enum PublicTransferTreatment {
     AgencyAppropriation = 3,
     /// The payroll of a public agency's force, paid to the site that employs it (ADR362 R7).
     AgencyPayroll = 4,
+    /// Receipt only. A county returns unused federal office money to the national fund.
+    FederalGrantReturn = 5,
+    /// Receipt only. A county's contribution to a state pool exceeds its resident share.
+    StateGrantReturn = 6,
+    /// A ranked grant from the national fund to a place's next budget (ADR331 G9).
+    PlaceGrant = 7,
+    /// County funding of the municipal operating budget beside the force payroll (ADR331 G1, G9).
+    CityOfficeGrant = 8,
+}
+
+impl PublicTransferTreatment {
+    /// Returns arise from the close alone and cannot be standing allocations.
+    pub(super) fn allows_row(
+        self,
+        payer: PublicAccountId,
+        recipient: AccountId,
+        priority: u32,
+    ) -> bool {
+        match (self, recipient) {
+            (Self::HouseholdIncomeSupport, AccountId::Household(_))
+            | (Self::ProviderOperatingGrant | Self::AgencyPayroll, AccountId::Site(_))
+            | (Self::AgencyAppropriation, AccountId::Organization(_)) => true,
+            (Self::CityOfficeGrant, AccountId::Public(body)) => payer != body && priority == 0,
+            (Self::PlaceGrant, AccountId::Public(body)) => payer != body && priority != u32::MAX,
+            _ => false,
+        }
+    }
 }
 /// Lower captured priority numbers are funded first. Identity breaks ties.
 /// Capital support instead uses a finite `CapitalContributionOrder`; spending a
@@ -102,6 +129,14 @@ pub struct PublicAllocation {
     pub treatment: PublicTransferTreatment,
     pub priority: u32,
     pub amount_per_period: Currency,
+}
+impl PublicAllocation {
+    pub(super) fn municipal_recipient(&self) -> Option<PublicAccountId> {
+        match (self.treatment, self.recipient) {
+            (PublicTransferTreatment::CityOfficeGrant, AccountId::Public(office)) => Some(office),
+            _ => None,
+        }
+    }
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CapitalContributionOrder {
@@ -132,6 +167,9 @@ pub struct FinancialInstitutions {
     /// Public debt books (ADR362), one for each borrower the market policy names, in account order. Empty unless
     /// the market policy carries `public_debt`.
     pub debt_books: Vec<DebtBook>,
+    /// The share market as the last close left it. `None` until the first close, and unless the market policy
+    /// carries `share_market`.
+    pub share_market: Option<ShareMarket>,
 }
 /// The most half periods an after-layoff program may pay for.
 pub const MAX_LAYOFF_HALF_PERIODS: u16 = 26;
@@ -148,6 +186,16 @@ pub struct LayoffRecord {
     pub cohorts: Vec<u64>,
 }
 impl FinancialInstitutions {
+    /// The separate municipal budget whose office the county funds. Admission
+    /// binds its sole operating grant to the workplace employing the force.
+    #[must_use]
+    pub fn city_office(&self, county: PublicAccountId) -> Option<PublicAccountId> {
+        self.public_allocations
+            .iter()
+            .filter(|r| r.public_account == county)
+            .find_map(PublicAllocation::municipal_recipient)
+    }
+
     /// Whether the state needs the tail of the financial rows (version 25 or 26): a budget in
     /// proportion, or a payer with more than one tax row.
     #[must_use]
@@ -175,6 +223,7 @@ impl FinancialInstitutions {
             layoffs: vec![],
             bills: vec![],
             debt_books: vec![],
+            share_market: None,
         }
     }
     /// Whether the state carries bills (state version 27 or 28).
@@ -225,6 +274,14 @@ pub enum PublicProgramTerms {
     /// (`FoodAidClaim`), so the program names no recipients. A person jobless for more than `jobless_periods`
     /// periods is one the rule may leave out (ADR404).
     FoodAid { jobless_periods: u16 },
+    /// Part of what the payer's other programs owe one people, paid to another instead (tag 5, ADR480): each
+    /// close is given whom it takes from and pays (`PreferenceClaim`), so the program names no recipients and
+    /// adds no money.
+    Preference,
+    /// Part of what the payer's payroll for a force is paid, paid to households instead (tag 6, ADR484): each close is
+    /// given the workplace, how much and whom it pays (`SetAsideClaim`), so the program names no recipients and adds
+    /// no money.
+    SetAside,
 }
 /// The food aid a rule decided that one household account is owed this period (ADR404).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

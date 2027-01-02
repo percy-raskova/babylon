@@ -12,6 +12,7 @@ mod campaign_slates_tests;
 mod city_pd;
 pub mod city_pd_detention;
 pub(crate) mod city_pd_execution;
+mod city_pd_hours;
 pub mod city_pd_stoppage;
 #[cfg(test)]
 mod county_debt_bind_tests;
@@ -74,9 +75,11 @@ mod class_hours;
 #[cfg(test)]
 mod class_hours_tests;
 pub use class_hours::{
-    age_windows, ClassHoursError, ClassHoursRegister, WageSlice, WageWindow, WageWindows,
-    WINDOW_PERIODS,
+    ClassHoursError, ClassHoursRegister, GroupMemory, WorkplaceMemory, PERSON, REMEMBERED_PERIODS,
+    YEAR_PERIODS,
 };
+#[cfg(test)]
+pub(crate) mod cadre_strike_tests;
 #[cfg(test)]
 mod organize_at_tests;
 mod pay_fight;
@@ -94,7 +97,7 @@ pub use pay_cuts::{opening_pay, pay_cuts, pay_cuts_answer, OpeningPay, PayCutRec
 mod recurring_receipt;
 
 mod strike_forecast;
-pub use strike_forecast::{county_forecasts, strike_forecasts, StrikeForecastReceipts};
+pub use strike_forecast::{cadre_jobs, county_forecasts, strike_forecasts, StrikeForecastReceipts};
 
 mod service_receipt;
 
@@ -108,12 +111,13 @@ pub use receipt_format::MaterialReceiptFormat;
 mod engagement;
 pub use engagement::EngagementOffer;
 mod register;
+mod register_bytes;
 
 pub use adjustment_receipt::{PlaceMoves, ADJUSTMENT_BYTES, MAX_ADJUSTMENTS_PER_PERIOD};
 pub use agency_paid_receipt::AgencyPaidReceipt;
 pub use city_pd::{CityPdAttempt, CityPdRegister, CityPdRegisterError};
 pub use county_government::county_body_as_it_stands;
-pub use county_law::register_of as county_law_register;
+pub use county_law::{register_of as county_law_register, relief_config as county_relief_config};
 pub use county_review::{
     CountyGroupLabor, CountyLaborFacts, CountyReviewRegister, CountyReviewRegisterError,
 };

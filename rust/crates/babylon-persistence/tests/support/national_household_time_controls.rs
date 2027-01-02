@@ -1,7 +1,7 @@
 //! Source age controls reach the admitted material account, not only authoring text.
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::HouseholdTimePolicy;
-use babylon_material_circuit::{CircuitAccounting, HouseholdNeedBasis, HouseholdTimeAccounting};
+use babylon_material_circuit::{CircuitAccounting, HouseholdTimeAccounting, HouseholdTimeBasis};
 use babylon_persistence::economic_catalog::EconomicHouseholdSeed;
 use babylon_persistence::economic_catalog::EconomicOpening;
 use babylon_persistence::national_economy::NationalGamePolicy;
@@ -60,12 +60,14 @@ pub(super) fn assert_time(
             domestic_locations.insert(household.location);
         } else {
             external += 1;
-            let designed = u64::try_from(
-                u128::from(household.persons)
-                    * u128::from(policy.household_time.external_eligible_persons_bps)
-                    / 10_000,
-            )
-            .expect("the fixture value fits the target range");
+            let share = policy
+                .lives(household.location)
+                .map(|lives| 10_000 - lives.ages_bps[0])
+                .or(policy.household_time.external_eligible_persons_bps)
+                .expect("a region's own ages, or the one mix");
+            let designed =
+                u64::try_from(u128::from(household.persons) * u128::from(share) / 10_000)
+                    .expect("the fixture value fits the target range");
             assert_eq!(time.eligible_persons, designed.max(counted_force));
         }
     }
@@ -103,9 +105,9 @@ fn assert_household_time(
     assert_eq!(
         time.protected.basis,
         if collective {
-            HouseholdNeedBasis::Persons
+            HouseholdTimeBasis::Persons
         } else {
-            HouseholdNeedBasis::Households
+            HouseholdTimeBasis::Households
         }
     );
     assert_eq!(time.routine_provisioning.basis, time.protected.basis);

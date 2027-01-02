@@ -3,6 +3,7 @@
 //! it drafts a declaration that is reviewed and confirmed, and it names a node of the State's
 //! tree only once City PD has used it on the organization.
 use super::super::super::{self as ui, tests, ActionButton, OrganizerAction, TextPart};
+use super::organize_sites_tests;
 use crate::navigation::{support, GodMode, Perspective};
 use crate::observer::ObserverSession;
 use crate::organizer::doctrine_table::{Pamphlet, StateSide};
@@ -755,6 +756,51 @@ fn agitation_comes_before_the_call_and_the_call_needs_its_own_line() {
     );
 }
 
+/// A call put in this period has nobody out yet; one put in an earlier period has a close behind it to read.
+#[test]
+fn a_standing_call_says_people_decide_only_until_its_first_close() {
+    let told = |periods_ago| {
+        let mut app = playing(&[(LABOUR_ARISTOCRACY_THESIS, 1)], 1);
+        let period = app
+            .world()
+            .resource::<OrganizerClient>()
+            .view
+            .as_ref()
+            .expect("fixture status")
+            .period;
+        let call = OrganizerStrikeCall {
+            asked_steps: 4,
+            called_period: period - periods_ago,
+            workplace: None,
+            line: None,
+        };
+        next(&mut app, 0, Some(call))
+    };
+    let (new, older) = (told(0), told(1));
+    for told in [&new, &older] {
+        assert!(
+            told.words.starts_with("Our strike call stands.")
+                && told
+                    .words
+                    .ends_with("look into the workplace it could spread to next."),
+            "{}",
+            told.words
+        );
+        assert_eq!(told.step, Some(Step::Organize));
+    }
+    assert!(
+        new.words.contains("decides whether to stop") && !new.words.contains("who stopped work"),
+        "{}",
+        new.words
+    );
+    assert!(
+        older.words.contains("who stopped work")
+            && !older.words.contains("decides whether to stop"),
+        "{}",
+        older.words
+    );
+}
+
 /// A forecast at the workplace numbered `site` of an ask of one step, which wins after `wins_after` periods if it
 /// wins.
 fn forecast(site: u8, wins_after: Option<u32>) -> OrganizerStrikeForecast {
@@ -853,7 +899,14 @@ fn a_call_that_cannot_win_at_our_workplace_sends_us_to_the_countys_others() {
         "with nobody ready, we still look for a strike that wins before we agitate"
     );
     assert_eq!(told(Some(3), false, 0).step, Some(Step::Agitate));
-    assert_eq!(told(None, true, 0).step, Some(Step::Agitate));
+    let unready = told(None, true, 0);
+    assert_eq!(
+        unready.step,
+        Some(Step::Agitate),
+        "with nobody ready we would invite nobody there: {}",
+        unready.words
+    );
+    assert!(unready.words.contains("A strike would win at The mill"));
     assert_eq!(unknown.step, Some(Step::Organize));
     assert!(
         unknown
@@ -884,6 +937,8 @@ fn at_linwood(app: &mut App, organized: u64, striking: u64, acts: &[OrganizerCho
         filed: 0,
         ordered: 0,
         evicted: 0,
+        stopped: 0,
+        closed_to_a_record: 23,
         organized,
         striking,
         strike_periods: u64::from(striking > 0),
@@ -931,7 +986,7 @@ fn after_acts(
     organized: u64,
     striking: u64,
     acts: &[OrganizerChoice],
-) -> (NextMove, Option<String>, App) {
+) -> (NextMove, Option<NextMove>, App) {
     let mut app = playing(&[], 0);
     at_linwood(&mut app, organized, striking, acts);
     let told = next(&mut app, 0, None);
@@ -946,7 +1001,7 @@ const MET: OrganizerChoice = OrganizerChoice::MeetTenants { landlord: 7 };
 const CALLED: OrganizerChoice = OrganizerChoice::CallRentStrike { landlord: 7 };
 
 /// The same with the tenants of the first just met.
-fn among_tenants(organized: u64, striking: u64) -> (NextMove, Option<String>, App) {
+fn among_tenants(organized: u64, striking: u64) -> (NextMove, Option<NextMove>, App) {
     after_acts(organized, striking, &[MET])
 }
 
@@ -955,7 +1010,12 @@ fn a_tenants_committee_is_the_next_move_at_the_count_the_engine_gives() {
     // Its lender's need alone would call seven homes enough; the count that comes with the view asks for 22.
     for organized in [7, 12, 21] {
         let (told, _, _) = among_tenants(organized, 0);
-        assert_eq!(told.step, Some(Step::Line), "{organized} homes win nothing");
+        assert!(
+            told.words
+                .starts_with("Go on meeting the tenants of Linwood"),
+            "{organized} homes win nothing: {}",
+            told.words
+        );
     }
     let (ready, beside, _) = among_tenants(22, 0);
     assert_eq!(ready.step, Some(Step::Tenants));
@@ -971,36 +1031,39 @@ fn a_tenants_committee_is_the_next_move_at_the_count_the_engine_gives() {
 
 #[test]
 fn a_committee_is_named_again_only_once_its_tenants_are_met_again() {
-    let told = |acts: &[OrganizerChoice]| after_acts(22, 0, acts).0.step;
-    assert_eq!(
-        told(&[MET, CALLED]),
-        Some(Step::Line),
+    let told = |acts: &[OrganizerChoice]| after_acts(22, 0, acts).0.words;
+    let next_landlord = "Meet the tenants of the owner of the Seven Mile flats.";
+    assert!(
+        told(&[MET, CALLED]).contains(next_landlord),
         "a strike already called is not named again"
     );
-    assert_eq!(
-        told(&[]),
-        Some(Step::Line),
+    assert!(
+        told(&[]).starts_with(next_landlord),
         "an old committee hides nothing once its meetings are long past"
     );
-    assert_eq!(
-        told(&[CALLED, MET]),
-        Some(Step::Tenants),
+    assert!(
+        told(&[CALLED, MET]).starts_with("22 of 45 homes at Linwood"),
         "tenants met again can strike again"
     );
 }
 
 #[test]
-fn the_first_turns_say_whose_tenants_to_meet_beside_the_line_to_take_up() {
+fn the_first_turns_name_the_nearest_win_and_the_line_to_take_up_beside_it() {
     let (told, beside, mut app) = among_tenants(0, 0);
-    assert_eq!(told.step, Some(Step::Line), "the line stays the next move");
+    assert_eq!(told.step, Some(Step::Tenants));
     assert_eq!(
-        beside.as_deref(),
-        Some("Meet the tenants of the owner of the Seven Mile flats. As things stand, if 16 of its 45 homes hold back rent, the landlord has to give way.")
+        told.words,
+        "Meet the tenants of the owner of the Seven Mile flats. As things stand, if 16 of its 45 homes hold back rent, the landlord has to give way."
     );
+    let line = beside.expect("the way at work stands beside it");
+    assert_eq!(line.step, Some(Step::Line));
+    assert!(line
+        .words
+        .contains("Social investigation or Workplace committees"));
     // Once a committee has begun, it is the one to go on with.
-    let (_, begun, _) = among_tenants(12, 0);
+    let (begun, _, _) = among_tenants(12, 0);
     assert_eq!(
-        begun.as_deref(),
+        Some(begun.words.as_str()),
         Some("Go on meeting the tenants of Linwood: 12 homes are in their committee. As things stand, if 22 of its 45 homes hold back rent, the landlord has to give way.")
     );
     // Nothing is known of a landlord before the first period closes, and none is named that no strike would beat.
@@ -1017,7 +1080,75 @@ fn the_first_turns_say_whose_tenants_to_meet_beside_the_line_to_take_up() {
         let client = app.world().resource::<OrganizerClient>();
         let session = app.world().resource::<ObserverSession>();
         assert_eq!(next_move::beside(client, session), None);
+        assert_eq!(
+            next_move::of(client, session).and_then(|next| next.step),
+            Some(Step::Line),
+            "with no landlord to beat, the way at work is the next move"
+        );
     }
+}
+
+/// A strike at work is the nearer win once we can call it where it wins, though people still have to be made ready. Until
+/// then the tenants are, and the way at work stands beside them.
+#[test]
+fn a_win_at_work_leads_only_once_we_can_call_it() {
+    let lines = [
+        (SOCIAL_INVESTIGATION, 1),
+        (FROM_THE_MASSES_TO_THE_MASSES, 2),
+        (LABOUR_ARISTOCRACY_THESIS, 3),
+    ];
+    let told = |lines: &[_], wins: Option<u32>| {
+        let mut app = playing(lines, 2);
+        at_linwood(&mut app, 0, 0, &[]);
+        app.world_mut()
+            .resource_mut::<OrganizerClient>()
+            .view
+            .as_mut()
+            .expect("fixture status")
+            .strike_forecast = vec![forecast(1, wins)];
+        let next = next(&mut app, 0, None);
+        let beside = next_move::beside(
+            app.world().resource::<OrganizerClient>(),
+            app.world().resource::<ObserverSession>(),
+        );
+        [Some(next), beside].map(|told| told.and_then(|told| told.step))
+    };
+    let tenants = Some(Step::Tenants);
+    assert_eq!(told(&lines, Some(1)), [Some(Step::Agitate), tenants]);
+    assert_eq!(told(&lines, None), [tenants, Some(Step::Agitate)]);
+    assert_eq!(
+        told(&lines[..2], Some(1)),
+        [tenants, Some(Step::Agitate)],
+        "a strike we can't call is no win yet"
+    );
+}
+
+/// In the period of a win the advice starts from the result, and what to do next follows it (ADR410 L11).
+#[test]
+fn the_advice_of_the_period_a_strike_is_won_starts_from_the_result() {
+    let lines = [(SOCIAL_INVESTIGATION, 1)];
+    let without = next(&mut playing(&lines, 2), 0, None);
+    let mut app = playing(&lines, 2);
+    {
+        let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+        let view = client.view.as_mut().expect("fixture status");
+        let next_period = view.period + 1;
+        view.won_contracts = vec![babylon_practice_contract::OrganizationContract::won(
+            [21; 32],
+            [12; 32],
+            next_period,
+            1_250_000,
+        )
+        .expect("a term")];
+    }
+    let told = next(&mut app, 0, None);
+    assert!(
+        told.words.starts_with("We won the strike at "),
+        "{}",
+        told.words
+    );
+    assert!(told.words.ends_with(&without.words), "{}", told.words);
+    assert_eq!(told.step, without.step);
 }
 
 #[test]
@@ -1069,8 +1200,18 @@ fn the_home_screens_control_drafts_the_agitation_it_names() {
     );
     let told = next(&mut app, 0, None);
     assert_eq!(told.step, None, "a picked plan is looked over next");
+    // Agitation stays picked from period to period, and no line of ours calls a strike yet: the plan names the two
+    // that do.
     let told = next(&mut app, 2, None);
-    assert_eq!(told.step, None, "no line of ours calls a strike yet");
+    assert_eq!(told.step, Some(Step::Line));
+    for words in [
+        "People at the workplace are ready to act.",
+        "Labour aristocracy thesis",
+        "Workplace committees",
+        "The plan picked now is to agitate again",
+    ] {
+        assert!(told.words.contains(words), "{words:?} in {}", told.words);
+    }
 }
 
 #[test]
@@ -1143,4 +1284,75 @@ fn a_landlords_name_goes_on_in_lower_case_inside_a_sentence() {
         "the owner of the Seven Mile flats"
     );
     assert_eq!(tenants::landlord_name(view, 7), "Linwood");
+}
+
+/// The owner is named where we are first sent to its tenants, and after that its homes go by their own name.
+#[test]
+fn once_the_owner_is_named_its_homes_go_by_their_own_name() {
+    let met = OrganizerChoice::MeetTenants { landlord: 8 };
+    let (told, _, mut app) = after_acts(0, 0, &[met]);
+    assert!(told
+        .words
+        .starts_with("Meet the tenants of the owner of the Seven Mile flats."));
+    let mut say = |organized, striking| {
+        let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+        let view = client.view.as_mut().expect("fixture status");
+        view.landlords[1].organized = organized;
+        view.landlords[1].striking = striking;
+        let news = tenants::our_strike(view);
+        let next = tenants::ready_committee(view).or_else(|| tenants::whom_to_meet(view));
+        news.or(next).expect("words on the home screen")
+    };
+    assert!(say(12, 0).starts_with(
+        "Go on meeting the tenants of the Seven Mile flats: 12 homes are in their committee."
+    ));
+    assert!(say(16, 0)
+        .starts_with("16 of 45 homes at the Seven Mile flats are in the tenants' committee."));
+    assert!(say(16, 16).starts_with("RENT STRIKE at the Seven Mile flats: 16 homes"));
+}
+
+/// The crew that leaves unless we go back this period leads the home screen, except where a strike can be called. Then it
+/// stands beside the call, and it never stands there twice.
+#[test]
+fn a_crew_about_to_leave_leads_the_home_screen_at_the_last_chance() {
+    let lines = [
+        (SOCIAL_INVESTIGATION, 1),
+        (FROM_THE_MASSES_TO_THE_MASSES, 2),
+        (LABOUR_ARISTOCRACY_THESIS, 3),
+    ];
+    let told = |talked: u64, readiness: u32| {
+        let mut app = playing(&lines, 2);
+        let crew = organize_sites_tests::crew_talked_with_in(talked);
+        {
+            let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+            let view = client.view.as_mut().expect("fixture status");
+            view.strike_forecast = vec![forecast(1, Some(3))];
+            view.period = crew.period;
+            view.meeting = crew.meeting;
+            view.organizing_demands = crew.organizing_demands;
+        }
+        {
+            let mut session = app.world_mut().resource_mut::<ObserverSession>();
+            session.viewed_tick = crew.period;
+            session.durable_tick = crew.period;
+        }
+        let next = next(&mut app, readiness, None);
+        let beside = next_move::about_to_leave(
+            app.world().resource::<OrganizerClient>(),
+            app.world().resource::<ObserverSession>(),
+        );
+        (next, beside)
+    };
+    let (next, beside) = told(8, 0);
+    assert!(next.words.contains("leave in period 22"), "{}", next.words);
+    assert_eq!(next.step, Some(Step::Organize));
+    assert_eq!(beside, None, "the next move says it");
+    let (next, beside) = told(8, 2);
+    assert_eq!(next.step, Some(Step::Call), "{}", next.words);
+    assert!(beside
+        .is_some_and(|beside| beside.words.contains("leave in period 22")
+            && beside.step == Some(Step::Organize)));
+    let (next, beside) = told(10, 0);
+    assert_eq!(next.step, Some(Step::Agitate), "{}", next.words);
+    assert!(beside.is_some_and(|beside| beside.words.contains("leave in period 24")));
 }

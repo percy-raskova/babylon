@@ -102,7 +102,8 @@ pub(super) fn validate_state(
         Some(work)
             if !names_a_prison(config, work)
                 || state.period == 0
-                || state.members_on_common_land =>
+                || state.members_on_common_land
+                || state.members_giving_care =>
         {
             Err(OrganizerError::InvalidState)
         }

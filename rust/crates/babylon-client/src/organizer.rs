@@ -12,6 +12,8 @@ mod action_style;
 mod aid_cards;
 mod amount_editor;
 mod archive_nav;
+mod cadre;
+mod care_hint;
 mod draft;
 mod prisons;
 
@@ -24,11 +26,14 @@ pub(crate) mod event_page;
 mod events;
 mod evidence;
 mod hearing;
+mod known_workplace;
 pub(crate) mod land;
 mod land_cards;
 mod meeting;
 mod meeting_cards;
+pub(crate) mod members_hours;
 mod membership;
+mod nations;
 pub(crate) mod navigation;
 
 mod part_walkout;
@@ -38,48 +43,71 @@ mod presentation;
 mod scene;
 mod tooltip;
 
+mod act_costs;
 mod board;
 #[cfg(test)]
 mod button_words;
+pub(crate) mod call_there;
 mod campaign;
 mod campaign_cards;
 mod closing_report;
 mod contact;
 mod contact_table;
 mod contact_tips;
+mod contradictions;
+mod county_budget_panel;
 mod county_debt_ledger;
 mod county_debt_panel;
 mod county_government_panel;
+mod county_line;
+mod county_vote;
 mod decision_panel;
 mod detention;
 mod doctrine;
 mod doctrine_table;
 mod doctrine_tips;
 mod election_notice;
+mod election_page;
+mod empire;
+mod ending;
 mod fund_cards;
 mod government;
+mod government_cards;
 mod government_read;
 mod government_words;
+mod meeting_news;
+mod militia;
 mod next_move;
+mod off_the_books;
 mod organize_cards;
 mod organize_sites;
 mod organizing_demand;
+mod owners;
 mod pay_cuts;
 pub(crate) mod processing_feedback;
 mod reading_entry;
+mod region_names;
 pub(crate) mod resource_hud;
 mod rule_boxes;
 mod sheets;
 mod strike_cards;
 mod strike_fund;
+mod strike_over;
 mod strike_sites;
 mod table_room;
 mod tenant_cards;
 mod tenants;
 pub(crate) mod wiki_facts;
 mod withdraw;
+mod without_homes;
 mod workspace;
 pub(crate) use board::Overlay as OrganizerOverlay;
+pub(crate) use known_workplace::{KnownWorkplace, OnTheRoll, OurCounty, OurHomes};
+pub(crate) use presentation::asked_percent;
+/// Test support: an organization that has done nothing yet.
+#[cfg(test)]
+pub(crate) use scene::tests::view as new_organization;
+pub(crate) use ui::OrganizerAction;
 pub(crate) use ui::SceneRoot as OrganizerSceneRegion;
 pub(crate) mod workspace_copy;
 
@@ -209,15 +237,26 @@ pub(crate) mod tests {
             strike: None,
             aid_options: Vec::new(),
             other_strike_workplaces: Vec::new(),
+            strike_spread: Vec::new(),
+            strike_help: None,
+            members_hours: None,
             strike_forecast: Vec::new(),
             county_workplaces: Vec::new(),
             county_landlords: Vec::new(),
+            faction: None,
+            county_lender: None,
+            county_doors: None,
             landlords: Vec::new(),
+            street: None,
+            lender: None,
+            without_homes: None,
             investigated_workplaces: Vec::new(),
             organizing_demands: Vec::new(),
             county_forecast: Vec::new(),
+            cadre_jobs: Vec::new(),
             won_contracts: Vec::new(),
             common_land: None,
+            care: None,
             pay_cuts: None,
             prison_work: None,
         };
@@ -558,6 +597,16 @@ pub(crate) mod tests {
             prisons: None,
             land: None,
             holding: None,
+            contradictions: None,
+            locals: Vec::new(),
+            allies: Vec::new(),
+            people_there: Vec::new(),
+            companies_there: Vec::new(),
+            walkouts: Vec::new(),
+            standing_asks: Vec::new(),
+            meeting_done: None,
+            paid_strikers: Vec::new(),
+            nations: None,
             engagement: None,
             body: OrganizerBodyDisclosure::Unavailable,
             body_scope: body_scope(),
@@ -592,6 +641,50 @@ pub(crate) mod tests {
             visit_core_id: [6; 32],
             access_evidence_id: [7; 32],
         }
+    }
+
+    #[test]
+    fn a_story_waits_for_its_own_status_on_live_and_historical_pages() {
+        let (mut client, mut session) = ready();
+        session.set_perspective(Perspective::PlayerKnowledge);
+        for period in [3, 2, 3] {
+            session.inspect_tick(period);
+            assert!(session.installed(&session.context()));
+            assert!(client.story_view(&session).is_none());
+            client.queue(&mut session, RequestKind::Status, None);
+            let RuntimeSessionRequest::OrganizerStatus { request_id, .. } =
+                client.outbox.take().expect("status queued")
+            else {
+                panic!("status request")
+            };
+            let (_, _, _, snapshot) = status_fixture();
+            assert_eq!(
+                client.status(request_id, snapshot, &mut session),
+                Ok(StatusDisposition::Installed)
+            );
+            assert_eq!(
+                client.story_view(&session).map(|view| view.actor_id),
+                Some(90)
+            );
+        }
+    }
+
+    #[test]
+    fn a_still_visible_body_does_not_authorize_a_story_after_a_view_switch() {
+        let (mut client, mut session, request, snapshot) = status_fixture();
+        let RuntimeSessionRequest::OrganizerStatus { request_id, .. } = request else {
+            panic!("status request")
+        };
+        assert_eq!(
+            client.status(request_id, snapshot, &mut session),
+            Ok(StatusDisposition::Installed)
+        );
+        assert!(client.story_view(&session).is_none());
+        session.begin_advance().expect("the turn begins");
+        session.set_perspective(Perspective::PlayerKnowledge);
+        assert!(session.installed(&session.context()));
+        assert!(client.body_for(&session).is_some());
+        assert!(client.story_view(&session).is_none());
     }
 
     #[test]
@@ -1117,6 +1210,16 @@ pub(crate) mod tests {
                     prisons: None,
                     land: None,
                     holding: None,
+                    contradictions: None,
+                    locals: Vec::new(),
+                    allies: Vec::new(),
+                    people_there: Vec::new(),
+                    companies_there: Vec::new(),
+                    walkouts: Vec::new(),
+                    standing_asks: Vec::new(),
+                    meeting_done: None,
+                    paid_strikers: Vec::new(),
+                    nations: None,
                     engagement: None,
                     body: OrganizerBodyDisclosure::Unavailable,
                     body_scope: body_scope(),
@@ -1253,6 +1356,16 @@ pub(crate) mod tests {
                         prisons: None,
                         land: None,
                         holding: None,
+                        contradictions: None,
+                        locals: Vec::new(),
+                        allies: Vec::new(),
+                        people_there: Vec::new(),
+                        companies_there: Vec::new(),
+                        walkouts: Vec::new(),
+                        standing_asks: Vec::new(),
+                        meeting_done: None,
+                        paid_strikers: Vec::new(),
+                        nations: None,
                         engagement: None,
                         body: OrganizerBodyDisclosure::Unavailable,
                         body_scope: body_scope(),

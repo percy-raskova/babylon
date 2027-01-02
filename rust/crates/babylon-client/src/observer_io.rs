@@ -19,7 +19,8 @@ mod runtime;
 
 use runtime::PreparedObservation;
 pub(crate) use runtime::{
-    campaign_preset, ObservationCache, RuntimePipe, RuntimeSendError, LAUNCHER_REQUIRED,
+    campaign_preset, saved_readings, view_is_coming, ObservationCache, RuntimePipe,
+    RuntimeSendError, LAUNCHER_REQUIRED,
 };
 #[cfg(test)]
 use runtime::{
@@ -876,6 +877,13 @@ pub(crate) mod tests {
                 panic!("one campaign switch");
             };
             assert_eq!(scope, test_scope(Uuid::from_u128(1).to_string()));
+            if let RuntimeSessionTarget::New { preset, seed, .. } = &target {
+                assert_eq!(
+                    seed.is_some(),
+                    *preset == RuntimeSessionPreset::NationalWorld,
+                    "the game to play rolls its own dice, and the games to watch keep the fixed ones"
+                );
+            }
             match (command, target) {
                 (ObserverCommand::ReopenCampaign, RuntimeSessionTarget::Open { campaign_id }) => {
                     assert_eq!(campaign_id, Uuid::from_u128(1).to_string());
@@ -1472,6 +1480,7 @@ pub(crate) mod tests {
                     national_observed_contexts: Vec::new(),
                     process_attributions: Vec::new(),
                     workplace_causes: Vec::new(),
+                    value_against_price: None,
                     provenance: Vec::new(),
                     events: vec![
                         babylon_persistence::production_observation::ProductionEvent {

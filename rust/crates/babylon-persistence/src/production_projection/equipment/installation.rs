@@ -42,6 +42,17 @@ pub(super) fn reconcile(
             return Err(ProductionProjectionError::State);
         }
         let start = validate_start(prior.period, r, previous.as_ref(), definitions, &mut facts)?;
+        // Nobody works on machines whose site is not finished (D261230-a-new-site-takes-time).
+        let project = PendingInstallation {
+            id: r.id,
+            process_id: r.process_id,
+            units: r.units,
+            started_period: start,
+            remaining_hours: r.opening_hours,
+        };
+        if equipment.waits_for_its_site(&project, prior.period) && r.used_hours > 0 {
+            return Err(ProductionProjectionError::State);
+        }
         // A finished project's machines get a new machine's service at the step their process stood at
         // through the period (PER-388).
         let (_, definition) = definitions.get(r.process_id)?;
@@ -74,7 +85,12 @@ fn validate_start(
     }
     let start = if r.started {
         if previous.is_some()
-            || r.id != babylon_material_circuit::equipment_installation_id(period, r.process_id)
+            || (r.id != babylon_material_circuit::equipment_installation_id(period, r.process_id)
+                && r.id
+                    != babylon_material_circuit::equipment_site_installation_id(
+                        period,
+                        r.process_id,
+                    ))
             || r.units.checked_mul(definition.installation_hours_per_unit) != Some(r.opening_hours)
         {
             return Err(ProductionProjectionError::State);

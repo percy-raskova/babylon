@@ -94,6 +94,7 @@ fn equipment_case(process: ProcessId, site: SiteId) -> ProductiveEquipment {
         }],
         installation_policies: vec![],
         investment_policies: vec![],
+        site_turns: vec![],
     }
 }
 

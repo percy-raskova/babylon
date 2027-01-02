@@ -175,11 +175,13 @@ fn an_added_intrinsic_is_refused() {
     assert_eq!(refusal.reason, RulePackReason::Intrinsic);
 }
 
-/// The game's roster: the class theory with the regions abroad, the soil, the homes and the prisons.
+/// The game's roster: the class theory with the regions abroad, the soil, the homes, the nations and the prisons.
 const GAME: ClassTheory = ClassTheory::Included {
     abroad: true,
     land: true,
     homes: true,
+    nations: true,
+    street: true,
     prisons: true,
 };
 
@@ -262,6 +264,8 @@ fn the_game_keeps_its_class_theory_beside_its_prisons() {
             abroad,
             land: abroad,
             homes: true,
+            nations: true,
+            street: true,
             prisons: held,
         });
         assert!(holds(&pack, theory));

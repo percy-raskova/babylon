@@ -28,9 +28,8 @@ use babylon_persistence::{
     SemanticArchiveStore,
 };
 
-use babylon_client::atlas::CountyAtlas;
 use babylon_client::dossier;
-use babylon_client::map::SelectedCounty;
+use babylon_client::selection::Selection;
 use babylon_persistence::material_runtime::MaterialRuntimeFoundation;
 use babylon_persistence::michigan_content::MichiganContentPreset;
 use babylon_persistence::michigan_material::MichiganDeliveryPreset;
@@ -582,12 +581,10 @@ fn held_county_app(target: &ReaderTarget) -> App {
     app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO));
     app.update();
     support::open_the_live_world(&mut app);
-    let index = app
-        .world()
-        .resource::<CountyAtlas>()
-        .index_of_fips("26163")
-        .expect("Wayne County is in the atlas");
-    app.world_mut().resource_mut::<SelectedCounty>().0 = Some(index);
+    let wayne = "26163".parse().expect("Wayne County's code");
+    app.world_mut()
+        .resource_mut::<Selection>()
+        .stand_in(Some(wayne));
     app
 }
 

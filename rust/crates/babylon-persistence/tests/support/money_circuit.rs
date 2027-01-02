@@ -8,6 +8,7 @@ use super::country_bench::BenchPeriod;
 use super::economy_health;
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_identity::EconomicFunction;
+use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::{
     AccountId, CashTransferPurpose, CircuitAccounting, CommodityKind, FinalDemandPrincipalId,
     GoodId, MaterialCatalog, MaterialCircuitState, MoneyLocation, MoneyTransferPurpose, OrderId,
@@ -110,9 +111,10 @@ enum Flow {
     Transport,
     TradeCredit,
     Rent,
+    Street,
 }
 
-const FLOWS: [Flow; 19] = [
+const FLOWS: [Flow; 20] = [
     Flow::Wages,
     Flow::HouseholdGoods,
     Flow::HouseholdServices,
@@ -132,6 +134,7 @@ const FLOWS: [Flow; 19] = [
     Flow::Transport,
     Flow::TradeCredit,
     Flow::Rent,
+    Flow::Street,
 ];
 
 /// The purchases of the counties' private workplaces that their product needs: not equipment.
@@ -174,6 +177,7 @@ impl Flow {
             Self::Transport => "transport services",
             Self::TradeCredit => "bills between businesses",
             Self::Rent => "rent and what landlords pay out of it",
+            Self::Street => "street sales and thefts",
         }
     }
 }
@@ -214,6 +218,9 @@ fn rows(grid: &Grid, flows: &[Flow], holders: &[Holder]) -> i128 {
 /// What is read of the opening once.
 pub struct CircuitFacts {
     sites: BTreeMap<SiteId, Holder>,
+    /// The workplaces of the United States dependencies, which `sites` counts abroad, by their place and trade.
+    dependencies: BTreeMap<SiteId, String>,
+    goods: BTreeMap<GoodId, String>,
     households: BTreeMap<FinalDemandPrincipalId, Holder>,
     /// The companies, organizations and public accounts the opening places outside the counties.
     abroad: BTreeSet<AccountId>,
@@ -228,6 +235,13 @@ fn site_holder(function: EconomicFunction) -> Holder {
         EconomicFunction::CapitalGoods
         | EconomicFunction::ConstructionHousing
         | EconomicFunction::ConsumerGoods
+        | EconomicFunction::Cars
+        | EconomicFunction::Chips
+        | EconomicFunction::Copper
+        | EconomicFunction::IronOre
+        | EconomicFunction::Steel
+        | EconomicFunction::Lithium
+        | EconomicFunction::Cobalt
         | EconomicFunction::EnergyUtilities
         | EconomicFunction::Extraction
         | EconomicFunction::Food
@@ -267,6 +281,21 @@ impl CircuitFacts {
                 (site.site_id, holder)
             })
             .collect();
+        let dependencies = opening
+            .sites
+            .iter()
+            .filter_map(|site| match site.location {
+                EconomicLocation::Dependency(place) => {
+                    Some((site.site_id, format!("{place:?} {:?}", site.function)))
+                }
+                EconomicLocation::County(_) | EconomicLocation::Foreign(_) => None,
+            })
+            .collect();
+        let goods = opening
+            .commodity_labels
+            .iter()
+            .map(|row| (row.good_id, row.key.clone()))
+            .collect();
         let mut employed: BTreeMap<FinalDemandPrincipalId, u64> = BTreeMap::new();
         for member in opening.staffing.iter().flat_map(|pool| &pool.members) {
             *employed.entry(member.member.household_id()).or_default() += member.employed;
@@ -305,6 +334,8 @@ impl CircuitFacts {
             .collect();
         let mut facts = Self {
             sites,
+            dependencies,
+            goods,
             households,
             abroad,
             storable,
@@ -335,6 +366,25 @@ impl CircuitFacts {
     /// The name of the kind of holder a workplace is.
     pub fn kind(&self, site: SiteId) -> &'static str {
         self.holder(AccountId::Site(site)).name()
+    }
+
+    /// The name of the kind of holder a workplace is, with the dependencies apart from the regions abroad.
+    pub fn place_kind(&self, site: SiteId) -> &'static str {
+        if self.dependencies.contains_key(&site) {
+            "dependencies"
+        } else {
+            self.kind(site)
+        }
+    }
+
+    /// The place and the trade of a workplace in a dependency; `None` elsewhere.
+    pub fn dependency(&self, site: SiteId) -> Option<&str> {
+        self.dependencies.get(&site).map(String::as_str)
+    }
+
+    /// The opening's name for a good.
+    pub fn good(&self, good: GoodId) -> &str {
+        self.goods.get(&good).map_or("unnamed", String::as_str)
     }
 
     /// The workplaces of each kind and those of them holding under one dollar of cash.
@@ -594,7 +644,11 @@ const fn cash_flow(purpose: CashTransferPurpose) -> Flow {
         | CashTransferPurpose::RentReleased
         | CashTransferPurpose::RentReturned
         | CashTransferPurpose::MortgagePayment
+        | CashTransferPurpose::HomeLoanInterest
+        | CashTransferPurpose::HomeLoanPrincipal
+        | CashTransferPurpose::HomePurchase
         | CashTransferPurpose::RentTake => Flow::Rent,
+        CashTransferPurpose::StreetSale | CashTransferPurpose::Theft => Flow::Street,
     }
 }
 

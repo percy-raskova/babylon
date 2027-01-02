@@ -118,7 +118,7 @@ pub(in crate::production_projection) fn validate(
     let mut assets = asset_book(prior)?;
     let mut cohorts =
         wear::reconcile(catalog, prior, position, receipt, &definitions, &mut assets)?;
-    decisions::validate(
+    let rooms = decisions::validate(
         catalog,
         prior,
         position,
@@ -144,6 +144,11 @@ pub(in crate::production_projection) fn validate(
     if closing_cohorts.len() != closing.cohorts.len()
         || closing_pending.len() != closing.pending.len()
         || cohorts != closing_cohorts
+        || !closing
+            .rooms
+            .iter()
+            .map(|r| (r.process_id, r.units))
+            .eq(rooms)
         || pending != closing_pending
         || assets != asset_book(current)?
     {

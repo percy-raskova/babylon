@@ -116,23 +116,21 @@ fn the_game_holds_the_people_the_counts_give_and_loses_none() {
             "period {period}"
         );
         println!(
-            "PRISONS {period}: held {}, taken {}, released {}, organized {}, public hours {:?}, workless {:?}",
+            "PRISONS {period}: held {}, taken {}, released {}, organized {}, public hours {:?}, street hours {:?}",
             sum(&live, "held"),
             sum(&live, "taken"),
             sum(&live, "released"),
             sum(&live, "members"),
             &read(&live, "public-hours")[..2],
-            &read(&live, "workless")[..2],
+            &read(&live, "street-hours")[..2],
         );
     }
     // The county pays for its jail and the State for its prisons, so the State's hours hold the county's.
     let public = read(&live, "public-hours");
     assert!(public[0] > 0 && public[1] > public[0], "{public:?}");
-    let workless = read(&live, "workless");
-    assert!(
-        workless[0] > 0 && workless[1] >= workless[0],
-        "{workless:?}"
-    );
+    // Only Wayne County has a street economy (ADR490), and it stands in the State's hours too.
+    let street = read(&live, "street-hours");
+    assert!(street[0] > 0 && street[1] == street[0], "{street:?}");
     assert_eq!(
         read(&live, "standing"),
         [0; 27],

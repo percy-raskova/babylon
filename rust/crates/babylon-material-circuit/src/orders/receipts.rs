@@ -1,7 +1,8 @@
 //! What each order did, in the order the orders acted (ADR323). Derived: each figure is read from the close.
 
 use super::model::{
-    AboveRollsCause, FundPaymentOrder, OrganizationPaymentOrder, StaffingOrder, WageShareOrder,
+    AboveRollsCause, FundPaymentOrder, OffTheJobOrder, OrganizationPaymentOrder, StaffingOrder,
+    WageShareOrder,
 };
 use crate::{
     FinalDemandPrincipalId, GoodId, MaterialCircuitError, SiteId, StaffingMemberId, StaffingPoolId,
@@ -31,6 +32,8 @@ pub enum OrderReceipt {
     OrganizationPayment(OrganizationPaymentReceipt),
     /// Goods grown on common land that one household took.
     CommonHarvest(CommonHarvestReceipt),
+    /// An organization's people off the job, and their keep.
+    OffTheJob(OffTheJobReceipt),
 }
 
 /// A rate order applied.
@@ -61,7 +64,7 @@ pub struct WithheldReceipt {
     pub site_id: SiteId,
     /// The household that is paid.
     pub payee: FinalDemandPrincipalId,
-    /// The hours the member had on the rolls.
+    /// The hours the member had on the rolls, less those of people an organization took off the job (ADR505).
     pub rolls_hours: u64,
     /// The hours withheld.
     pub withheld_hours: u64,
@@ -183,6 +186,36 @@ pub fn common_harvests_of(orders: &[OrderReceipt]) -> Vec<CommonHarvestReceipt> 
         .collect();
     rows.sort_unstable_by_key(|row| (row.household, row.good_id, row.unit_id));
     rows
+}
+
+/// An organization's people off the job (ADR505), and where their keep stands in the period's money transfers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OffTheJobReceipt {
+    /// The period.
+    pub period: u64,
+    /// The order.
+    pub order: OffTheJobOrder,
+    /// The workplace they are off.
+    pub site_id: SiteId,
+    /// Their household.
+    pub household: FinalDemandPrincipalId,
+    /// The hours of the member's that they were off the job.
+    pub hours: u64,
+    /// The index of the keep's transfer in the period's `money_transfers`; none where there was no keep.
+    pub transfer_ordinal: Option<u32>,
+}
+
+/// Organizations' people off the job among the orders of a close, in the order the close paid their keep
+/// (organization and member).
+#[must_use]
+pub fn off_the_job_of(orders: &[OrderReceipt]) -> Vec<OffTheJobReceipt> {
+    orders
+        .iter()
+        .filter_map(|row| match row {
+            OrderReceipt::OffTheJob(fed) => Some(*fed),
+            _ => None,
+        })
+        .collect()
 }
 
 /// A share of wages taken. `transfer_ordinal` is `None` when nothing was owed (no pay).

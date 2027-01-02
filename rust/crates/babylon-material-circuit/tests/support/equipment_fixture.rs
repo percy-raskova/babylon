@@ -81,6 +81,7 @@ pub(crate) fn opening_capacity() -> (CapacitySupply, EquipmentPosition) {
                 maximum_hours_per_period: 2,
             }],
             investment_policies: vec![],
+site_turns: vec![],
         })),
         shared: vec![],
     }));
@@ -152,7 +153,9 @@ pub(crate) fn opening() -> (MaterialCatalog, MaterialCircuitState) {
             good_id: good(3),
             unit_id: unit(),
             quantity_per_batch: 1,
+            stops: babylon_material_circuit::InputStop::All,
         }],
+        trades: vec![],
         labor_coefficients: vec![LaborCoefficient {
             process_id: process(),
             unit_id: hours(),

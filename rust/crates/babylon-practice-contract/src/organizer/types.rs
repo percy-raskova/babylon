@@ -6,8 +6,8 @@ use super::OrganizerReportBasis;
 use super::StrikeLine;
 use super::{
     OrganizerAidBinding, OrganizerAidOption, OrganizerAidResolutionReceipt, OrganizerAidSupport,
-    OrganizerCollectionFact, OrganizerCollectionMandate, OrganizerCollectionResolution,
-    OrganizerPendingAidPractice,
+    OrganizerCadreJob, OrganizerCollectionFact, OrganizerCollectionMandate,
+    OrganizerCollectionResolution, OrganizerPendingAidPractice,
 };
 use super::{
     OrganizerHearingConfig, OrganizerHearingNotice, OrganizerHearingOffer, OrganizerHearingReceipt,
@@ -20,6 +20,7 @@ use super::{
     DoctrineBook, OrganizerDoctrineNotice, OrganizerDoctrinePayment, OrganizerDoctrineReceipt,
     OrganizerDoctrineStudy, OrganizerDoctrineTerms,
 };
+use super::{FactionBook, FactionRecord, OrganizerFactionNotice, OrganizerFactionTerms};
 use super::{
     OrganizationBook, OrganizationContract, OrganizerMeetingNotice, OrganizerMeetingOrder,
     OrganizerMeetingReceipt, OrganizerMemberContacts, OrganizerOrganizationTerms,
@@ -27,12 +28,16 @@ use super::{
 };
 use super::{
     OrganizerBill, OrganizerCampaignPayment, OrganizerElectionBook, OrganizerElectionTerms,
-    OrganizerMemberHours, OrganizerMotion, OrganizerProgramme,
+    OrganizerMemberHours, OrganizerMotion, OrganizerProgramme, OrganizerStrikeHelp,
 };
-use super::{OrganizerCountyLandlord, OrganizerLandlord, OrganizerTenantAct};
+use super::{
+    OrganizerCountyLandlord, OrganizerCountyLender, OrganizerDoorTerms, OrganizerLandlord,
+    OrganizerLender, OrganizerStreet, OrganizerTenantAct, OrganizerWithoutHomes,
+};
+use super::{OrganizerMembersGive, OrganizerMembersHours};
 use super::{OrganizerPrisonNotice, OrganizerPrisonTerms, OrganizerPrisonWork};
 use crate::county_review::{ContactPreview, PositionKey};
-use crate::{EngagementBook, OrganizerEngagementRecord};
+use crate::{EngagementBook, EngagementOutcome, OrganizerEngagementRecord};
 use crate::{OrganizationMemberId, Road};
 
 use serde::{Deserialize, Serialize};
@@ -155,6 +160,16 @@ pub struct OrganizerConfig {
     /// identity order (ADR430). An empty list is not written.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub county_landlords: Vec<OrganizerCountyLandlord>,
+    /// The faction that acts on the county's people for a program of its own (ADR481). Present only in a campaign
+    /// whose county holds one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub faction: Option<OrganizerFactionTerms>,
+    /// The lenders the county's owners owe their home loans to (ADR431). Not written where there are none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub county_lender: Option<OrganizerCountyLender>,
+    /// What it takes to hold a door in the county (ADR431). Not written where it has no landlords.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub county_doors: Option<OrganizerDoorTerms>,
     pub inquiry_hours: u64,
     pub contact_hours: u64,
     pub partner_response_hours: u64,
@@ -515,8 +530,8 @@ pub enum OrganizerChoice {
     Canvass {
         site: u64,
     },
-    /// Send the members' contact hours to doors in the home district or back to their workplaces:
-    /// a standing order.
+    /// Send the members' contact hours to doors in the home district, to common land, to a strike, or back to their
+    /// workplaces: a standing order.
     SendMembers {
         to: OrganizerMemberHours,
     },
@@ -543,6 +558,19 @@ pub enum OrganizerChoice {
     EndRentStrike {
         landlord: u64,
     },
+    /// Meet the owners who are behind on their home loans, the organizer alone, on the contact hours: homes join
+    /// the owners' committee (ADR431).
+    MeetOwners {
+        lender: u64,
+    },
+    /// Stand at the doors the court's officers come to next, a landlord's or the lenders', with the members' contact
+    /// hours: each removal the officers are outnumbered at is called off (ADR431).
+    StandAtDoors {
+        at: u64,
+    },
+    /// Take in households that sleep outside or in a shelter, with the hours the members have for contacts: they
+    /// stay with members until they find a home of their own (ADR432).
+    TakeIn,
     /// Fight an engagement at the hex `site` with a hand sealed from the movement's deck (Contact,
     /// the combat card duel; the Director's ruling of 2026-12-17).
     Engage(OrganizerEngagement),
@@ -568,6 +596,9 @@ pub struct OrganizerEngagement {
     pub plays: [u8; crate::ENGAGEMENT_PLAY_MAX],
     /// Whether the fight is handed to the engine.
     pub auto: bool,
+    /// Whether the organization goes to the county's faction, and not to the State (ADR507).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub seeks_faction: bool,
 }
 
 /// Exact selected material request, authenticated with its practice kind.
@@ -669,6 +700,12 @@ pub enum OrganizerRefusal {
     /// The campaign has no agitation terms or no organization book, so the organization cannot
     /// fight an engagement (Contact).
     EngagementUnavailable,
+    /// The county's faction broke up this aid last period: the people who come for it stay away for one (ADR481).
+    AidBrokenUp,
+    /// All of the county's faction sits the period out after a fight it lost, or it has nobody: we'd find nobody.
+    FactionOffTheStreet,
+    /// The county's faction beat the organizer up last period, who is laid up for one (ADR481).
+    OrganizerHurt,
     /// The workplace's hex will not hold a unit of readiness for each step the call asks (PER-56).
     ReadinessShort,
     /// The campaign does not play the doctrine tree, so the organization cannot declare a node.
@@ -725,6 +762,12 @@ pub enum OrganizerRefusal {
     TenantsUnavailable,
     /// The landlord named is not one of the county's the campaign captured, or stands for many small ones.
     NotACountyLandlord,
+    /// No owner is behind on a home loan (ADR431).
+    NobodyBehind,
+    /// Nobody there is about to be put out (ADR431).
+    NoDoorsToHold,
+    /// Nobody of the county is outside or in a shelter (ADR432).
+    NobodyToTakeIn,
     /// No home of that landlord is in the tenants' committee, so nobody would withhold rent.
     NoOrganizedTenants,
     /// A rent strike already stands at that landlord.
@@ -775,6 +818,26 @@ pub struct OrganizerAgreement {
     pub valid_from_period: u64,
     pub valid_through_period: u64,
     pub source_product_id: Option<[u8; 32]>,
+}
+
+impl OrganizerAgreement {
+    /// Whether this is an agreement with `partner_actor_id` that holds in `period`.
+    pub(super) const fn holds_with(&self, partner_actor_id: u64, period: u64) -> bool {
+        self.partner_actor_id == partner_actor_id
+            && self.valid_from_period <= period
+            && period <= self.valid_through_period
+    }
+}
+
+impl OrganizerState {
+    /// Whether the organization's agreement with `partner_actor_id` holds in `period`. Every agreement of the state
+    /// is the controlled organization's own.
+    #[must_use]
+    pub fn in_agreement(&self, partner_actor_id: u64, period: u64) -> bool {
+        self.agreements
+            .iter()
+            .any(|row| row.holds_with(partner_actor_id, period))
+    }
 }
 
 /// The entire permitted workplace record surface. No provider-private fields.
@@ -894,6 +957,12 @@ pub enum OrganizerOutcome {
     Engaged,
     /// The organizer met the tenants of a landlord (ADR430).
     TenantsMet,
+    /// The organizer met owners who are behind on their loans: homes joined their committee (ADR431).
+    OwnersMet,
+    /// The organizer stood at the doors with the members who gave hours (ADR431).
+    DoorsHeld,
+    /// The members took in households without a home (ADR432).
+    TakenIn,
     RentStrikeCalled,
     RentStrikeEnded,
 }
@@ -1016,6 +1085,14 @@ pub struct OrganizerState {
     /// The call standing at the workplace, until it is withdrawn or won.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub strike_call: Option<OrganizerStrikeCall>,
+    /// The calls at the other workplaces the standing strike has spread to, in the order they were put (ADR506). An
+    /// empty list is not written.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub strike_spread: Vec<OrganizerStrikeCall>,
+    /// The period the standing strike began, where the call that began it was won and the strike goes on elsewhere
+    /// (ADR506). Not written while the first call stands.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strike_began: Option<u64>,
     /// The organization's roster, slide record, agenda and open invitations, present exactly where the config
     /// has organization terms (PER-401).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1042,6 +1119,16 @@ pub struct OrganizerState {
     /// Whether the members' contact hours go to common land, by the standing order that sent them (ADR441).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub members_on_common_land: bool,
+    /// Whether the members' contact hours go to a care program, by the standing order that sent them.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub members_giving_care: bool,
+    /// The workplace whose strike the members' contact hours go to, by the standing order that sent them (ADR506).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub members_at_strike: Option<OrganizerStrikeTerms>,
+    /// The hours a period each member household gives, as the last order set them (R261231): at most one row while the
+    /// members' hours all go one way. Not written until an order sets them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub members_give: Vec<OrganizerMembersGive>,
     /// What the organization did at a landlord's homes in the period that closed, which the next collection of
     /// rent reads (ADR430).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1049,6 +1136,19 @@ pub struct OrganizerState {
     /// What the public sees of each captured landlord as the period closed, in identity order (ADR430).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub landlords: Vec<OrganizerLandlord>,
+    /// The county's faction: its members, what it does next and what its last fights left (ADR481). Absent until it
+    /// forms.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub faction: Option<FactionBook>,
+    /// What the organization can see of its county's street economy as the period closed (ADR490).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub street: Option<OrganizerStreet>,
+    /// What the public sees of the county's home loans as the period closed (ADR431).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lender: Option<OrganizerLender>,
+    /// The county's households without a home as the period closed (ADR432).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub without_homes: Option<OrganizerWithoutHomes>,
 }
 
 /// Exact evidence produced by one resolved organizer period.
@@ -1090,9 +1190,22 @@ pub struct OrganizerPeriodJournalEntries {
     /// cost (Contact). Present exactly where an engagement resolved.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub engagement: Option<OrganizerEngagementRecord>,
+    /// What the county's faction did this period (ADR481).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub faction: Option<FactionRecord>,
 }
 
 impl OrganizerPeriodJournalEntries {
+    /// Whether the organization fought the State in the street this period: an engagement was fought and not called
+    /// off.
+    #[must_use]
+    pub fn fought_in_the_street(&self) -> bool {
+        self.engagement
+            .as_ref()
+            .and_then(OrganizerEngagementRecord::result)
+            .is_some_and(|result| result.outcome != EngagementOutcome::Aborted)
+    }
+
     /// Empty evidence for the supplied period.
     #[must_use]
     pub const fn new(period: u64) -> Self {
@@ -1111,6 +1224,7 @@ impl OrganizerPeriodJournalEntries {
             campaign_payment: None,
             motion: None,
             engagement: None,
+            faction: None,
         }
     }
 
@@ -1119,6 +1233,15 @@ impl OrganizerPeriodJournalEntries {
         self.receipts
             .iter()
             .chain(self.aid_receipts.iter().map(|row| &row.practice))
+    }
+
+    /// Every hour a body gave so far this period: to its acts, the hearing, the upkeep of the line held and the meeting.
+    pub(super) fn time_uses(&self) -> impl Iterator<Item = &OrganizerTimeUse> {
+        self.receipts()
+            .flat_map(|receipt| &receipt.time_use)
+            .chain(self.hearing.iter().flat_map(|hearing| &hearing.time_use))
+            .chain(self.doctrine.iter().flat_map(|upkeep| &upkeep.time_use))
+            .chain(self.meeting.iter().flat_map(|meeting| &meeting.time_use))
     }
 
     /// Whether this period's evidence is empty.
@@ -1137,6 +1260,7 @@ impl OrganizerPeriodJournalEntries {
             && self.campaign_payment.is_none()
             && self.motion.is_none()
             && self.engagement.is_none()
+            && self.faction.is_none()
     }
 
     /// Merge two evidence sets for the same period in causal execution order.
@@ -1190,11 +1314,21 @@ impl OrganizerPeriodJournal {
     /// The hours the members gave to common land in the latest period (ADR441); none where they gave none there.
     #[must_use]
     pub fn common_land_hours(&self) -> u64 {
+        self.hours_in_the_latest(|made| made.on_common_land)
+    }
+
+    /// The hours the members gave to a care program in the latest period; none where they gave it none.
+    #[must_use]
+    pub fn care_hours(&self) -> u64 {
+        self.hours_in_the_latest(|made| made.giving_care)
+    }
+
+    fn hours_in_the_latest(&self, of: impl Fn(&OrganizerMemberContacts) -> bool) -> u64 {
         let meeting = self.latest().and_then(|last| last.meeting.as_ref());
         meeting
             .iter()
             .flat_map(|meeting| &meeting.member_contacts)
-            .filter(|made| made.on_common_land)
+            .filter(|made| of(made))
             .filter_map(OrganizerMemberContacts::hours_given)
             .sum()
     }
@@ -1297,6 +1431,13 @@ pub struct OrganizerView {
     /// (ADR452).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prison_work: Option<OrganizerPrisonNotice>,
+    /// What members who work elsewhere can do for the standing strike, present exactly while one stands (ADR506).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strike_help: Option<OrganizerStrikeHelp>,
+    /// The hours its members give and what they weigh, present exactly where the organization can ask for others
+    /// (R261231).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub members_hours: Option<OrganizerMembersHours>,
     /// Agitation's terms and readiness, present exactly where the campaign has agitation terms (PER-56).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agitation: Option<OrganizerAgitationNotice>,
@@ -1318,6 +1459,10 @@ pub struct OrganizerView {
     /// (ADR349 R1, R10). An empty list is not written.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub other_strike_workplaces: Vec<OrganizerStrikeTerms>,
+    /// The calls at the workplaces the standing strike has spread to, in the order they were put (ADR506). An empty
+    /// list is not written.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub strike_spread: Vec<OrganizerStrikeCall>,
     /// The forecast of a call at each workplace where the organization may call, its own first (ADR349 R5).
     /// The practice contract holds no money, so the list is empty until the world that weighs the fight
     /// discloses it from the period that closed. An empty list is not written.
@@ -1337,6 +1482,11 @@ pub struct OrganizerView {
     /// written.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub county_forecast: Vec<OrganizerStrikeForecast>,
+    /// What the job of each cadre who came out of a crew gives them in a period, in member order (ADR505). The
+    /// contract leaves it empty; the session fills it from the register and the closed period's receipts, as it does
+    /// the forecasts. An empty list is not written.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cadre_jobs: Vec<OrganizerCadreJob>,
     /// The organizing demands that stand, in site and unit order (ADR363 R1): where a slice weighs a
     /// rise of one step of pay as what membership would bring before any call. An empty list is not
     /// written.
@@ -1352,6 +1502,20 @@ pub struct OrganizerView {
     /// What the public sees of each of them as the last period closed (ADR430). Empty before the first close.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub landlords: Vec<OrganizerLandlord>,
+    /// What it can see of the county's street economy as the last period closed (ADR490). Absent before the first
+    /// close and in a campaign without one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub street: Option<OrganizerStreet>,
+    /// The county's home lenders, and what the public sees of its home loans as the last period closed (ADR431).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub county_lender: Option<OrganizerCountyLender>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub county_doors: Option<OrganizerDoorTerms>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lender: Option<OrganizerLender>,
+    /// The county's households without a home as the last period closed (ADR432).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub without_homes: Option<OrganizerWithoutHomes>,
     /// The cuts of pay at the close (ADR323, PF4). Absent until the world that moves pay discloses them from the
     /// period that closed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1359,12 +1523,31 @@ pub struct OrganizerView {
     /// The members' work on common land, present exactly where the campaign's members can tend some (ADR441).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub common_land: Option<OrganizerCommonLand>,
+    /// The members' care program, present exactly where the campaign's members can run one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub care: Option<OrganizerCare>,
+    /// The county's faction: where it is, what it comes for next and what it last did (ADR481). Absent until it
+    /// forms.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub faction: Option<OrganizerFactionNotice>,
 }
 
 /// The organization's own knowledge of its members' work on common land (ADR441).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OrganizerCommonLand {
+    /// Whether the order that sends the members there stands.
+    pub ordered: bool,
+    /// The hours they gave it in the period that closed.
+    pub hours: u64,
+    /// Whether the roster holds a member who can go.
+    pub members: bool,
+}
+
+/// The organization's own knowledge of its members' care program.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrganizerCare {
     /// Whether the order that sends the members there stands.
     pub ordered: bool,
     /// The hours they gave it in the period that closed.

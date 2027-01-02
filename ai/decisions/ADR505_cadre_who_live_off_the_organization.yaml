@@ -1,0 +1,79 @@
+ADR505_cadre_who_live_off_the_organization:
+  status: accepted
+  date: '2026-12-25'
+  title: A cadre taken off the job gives the organization the job's hours and is paid what the job paid, from the account that pays strikers, while the money lasts
+  issue: PER-210
+  evidence_class: Designed (the Director's pick; the hours, the keep and the period spent looking for work are Claude's)
+  authority:
+    - >-
+      Director, 2026-12-25 04:26Z: "Full-time cadre", picked after the reading
+      of Lenin on professional revolutionaries the Director asked for at 03:09Z.
+    - >-
+      Director, 2026-12-25 04:55Z: "Cadre stay" (ADR503 R7), which holds for
+      them too.
+    - >-
+      V. I. Lenin, What Is to Be Done? (1902), ch. IV: a worker-agitator who is
+      at all gifted "must not be left to work eleven hours a day in a factory.
+      We must arrange that he be maintained by the Party".
+    - ADR323 (orders for the next period, and the fund), ADR348 (a crew's hours and dues), ADR363 (members meet people at work) and ADR503 (cadre).
+  context: |
+    A cadre gave the organization two hours a period, as many as any other
+    member the organization assigns, and worked their job like before. Money
+    went to strikers and bail, and nothing let the organization turn it into
+    hours.
+  decision: |
+    R1. The meeting's order takes a cadre off the job, or sends one back. It
+    can name anyone who is cadre and came out of a crew. It starts with the next
+    period.
+
+    R2. Off the job, their hours leave the workplace: the hours one person of
+    their group has on the rolls there. The workplace owes no wage for them. It
+    is no strike, so no count of a strike reads those hours, and a strike beside
+    them counts only the crew. They pay no dues and draw no strike pay.
+
+    R3. At the opening the organization pays their household what those hours
+    earn at the rate there, after its other payments and before strike pay. It
+    is mutual aid, from the organization's account to the household's.
+
+    R4. They give the organization those same hours. The first two are the ones
+    it assigns any cadre. The rest meet people, two hours a household, where
+    their crew works or wherever the members' hours are sent.
+
+    R5. While a force holds them the organization goes on paying, for no hours.
+    Free again, they work for it again.
+
+    R6. A period in which the account can't cover the keep ends it. In roster
+    order, whoever the money still covers is paid. One it doesn't cover spends
+    that period looking for work, unpaid, and is on the job again from the next.
+    One the organization sends back does the same.
+
+    R7. They stay cadre through all of it. Only a force or a fight takes them.
+  alternatives:
+    - >-
+      Give up the job for good, and hire them again only when the workplace
+      hires: the engine counts a group's places and not whose place each is, so
+      it could not say who got one. The one period of looking stands for it.
+    - >-
+      Pay less than the job paid: the organization would choose how poor its
+      cadre live, a number with no source.
+    - >-
+      Count all the hours as assigned work: then the organization would be
+      stronger and no bigger, and nobody would be met.
+  consequences:
+    - >-
+      About fifty members' dues feed one, because dues are 2% of a wage. In
+      hotels and restaurants the keep is $3,165 a period.
+    - >-
+      What makes someone known to the police is how many acts name them, and a
+      meeting names a cadre once whether they gave 2 hours or 160. A full-timer
+      is taken no sooner, and is a bigger loss.
+    - >-
+      Orders of a period, the period's receipts (format 24, one family more) and
+      the saved section of the pay fight carry them. Each is written as before
+      where nobody is off the job.
+  evidence: |
+    `tests/organizer/full_time.rs` in babylon-practice-contract plays R1 and R4
+    to R7. `tests/period_orders/off_the_job.rs` in babylon-material-circuit
+    holds R2 and R3. `material_world/organize_at_tests.rs` in babylon-tick pays
+    them to the last micro-unit the account covers, and carries a period through
+    its receipts and back to the meeting.

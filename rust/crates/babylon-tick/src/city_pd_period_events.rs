@@ -261,7 +261,7 @@ pub fn city_pd_period_events(
         return Err(EventError::InputMismatch.into());
     }
     stoppage_case_events(before, after, next, ordinal, &mut filed)?;
-    let paid = state_tree_turn::force_share(&after.config, next.state());
+    let paid = after.paid_share(next.state());
     adoption_events(before, after, paid, forces, period, ordinal, &mut filed)?;
     Ok(filed)
 }

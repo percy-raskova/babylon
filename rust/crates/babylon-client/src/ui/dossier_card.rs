@@ -22,7 +22,6 @@ use bevy::tasks::{AsyncComputeTaskPool, Task};
 use crate::atlas::CountyAtlas;
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
 use crate::dossier;
-use crate::map::SelectedCounty;
 use crate::navigation::{Navigation, NavigationSnapshot};
 use crate::observer::{ObservationContext, ObserverSession};
 use crate::observer_focus::{
@@ -37,6 +36,7 @@ use crate::organizer::ui::OrganizerAction;
 use crate::organizer::ui::{OrganizerArchiveRequested, OrganizerArchiveTarget};
 use crate::organizer::OrganizerClient;
 use crate::palette;
+use crate::selection::Selection;
 use crate::ui::dossier_compose;
 use crate::ui::dossier_compose::{
     chronicle_header, DossierSegment, DossierTone, SignalDetailLevel, DOSSIER_DECISION_QUESTION,
@@ -328,7 +328,7 @@ fn faint_words() -> Color {
 
 pub(crate) fn tone_color(tone: DossierTone) -> Color {
     match tone {
-        DossierTone::Bone => palette::BONE,
+        DossierTone::Bone | DossierTone::Name(_) => palette::BONE,
         DossierTone::BoneDim => palette::BONE.with_alpha(0.7),
         DossierTone::Gold => palette::GOLD,
         DossierTone::Crimson => palette::CRIMSON,
@@ -516,7 +516,7 @@ fn spawn_sealed_actions(card: &mut ChildSpawnerCommands) {
 pub(super) struct DossierReadIdentity<'w> {
     pub(super) campaign: Res<'w, DossierCampaignId>,
     pub(super) refresh: Res<'w, DossierRefresh>,
-    pub(super) selected: Res<'w, SelectedCounty>,
+    pub(super) selected: Res<'w, Selection>,
     pub(super) atlas: Option<Res<'w, CountyAtlas>>,
     pub(super) observer: Option<Res<'w, ObserverSession>>,
     pub(super) organizer: Option<Res<'w, OrganizerClient>>,
@@ -568,9 +568,8 @@ impl DossierReadIdentity<'_> {
     }
 
     fn county(&self) -> Option<&str> {
-        self.atlas
-            .as_ref()?
-            .county(self.selected.0?)
+        self.selected
+            .drawn(self.atlas.as_ref()?)
             .map(|county| county.fips)
     }
 
@@ -688,7 +687,7 @@ fn drive_dossier_fetch(
             }
             *presentation = DossierPresentation::default();
         }
-        let next = if identity.selected.0.is_some() {
+        let next = if identity.selected.county().is_some() {
             DossierFetchState::WaitingForObservation
         } else {
             DossierFetchState::Idle
@@ -1048,7 +1047,7 @@ struct DossierReadContext<'w> {
 }
 impl DossierReadContext<'_> {
     fn visible(&self) -> bool {
-        self.identity.selected.0.is_some()
+        self.identity.selected.county().is_some()
             && self.position.world_live()
             && self.position.shows_dossier()
     }
@@ -1072,7 +1071,7 @@ fn admitted_control(
     position: NavigationSnapshot,
     view: &DossierPageView,
 ) -> bool {
-    if identity.selected.0.is_none() || !position.world_live() || !position.shows_dossier() {
+    if identity.selected.county().is_none() || !position.world_live() || !position.shows_dossier() {
         return false;
     }
     if let DossierControl::Back(scope) = control {
@@ -1933,8 +1932,7 @@ fn status_segments(
 fn selected_county_name<'a>(identity: &'a DossierReadIdentity) -> Option<&'a str> {
     identity
         .selected
-        .0
-        .and_then(|index| identity.atlas.as_ref()?.county(index))
+        .drawn(identity.atlas.as_ref()?)
         .map(|county| county.name)
 }
 
@@ -2247,6 +2245,7 @@ impl Plugin for DossierCardPlugin {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::class_graph::read;
     use crate::navigation::Workspace;
     use crate::navigation::{support, MapRail, NavigationSnapshot, Place};
     use crate::observer::Perspective;
@@ -2362,7 +2361,7 @@ pub(crate) mod tests {
             "/../../../assets/map/county_atlas.bin"
         )))
         .expect("the authored literal parses as the declared type");
-        let selected = SelectedCounty(atlas.index_of_fips("26163"));
+        let selected = Selection::of_county(Some(read::wayne()));
         let mut app = App::new();
         app.add_plugins((
             MinimalPlugins,
@@ -2466,12 +2465,10 @@ pub(crate) mod tests {
         let campaign = app.world().resource::<ObserverSession>().campaign;
         let mut snapshot = frame(app.world().resource::<ObserverSession>(), &"a".repeat(64));
         snapshot.0.as_mut().expect("fixture frame").visibility = ObserverVisibility::KnownPreview;
-        let county = app
-            .world()
-            .resource::<CountyAtlas>()
-            .index_of_fips("26163")
-            .expect("fixture county");
-        app.world_mut().resource_mut::<SelectedCounty>().0 = Some(county);
+        let county = read::wayne();
+        app.world_mut()
+            .resource_mut::<Selection>()
+            .stand_in(Some(county));
         app.insert_resource(DossierCampaignId(campaign))
             .insert_resource(snapshot)
             .init_resource::<ActiveCountyDossier>()
@@ -2522,7 +2519,7 @@ pub(crate) mod tests {
             "same-context reentry must retain the admitted dossier or start a replacement read"
         );
         assert_eq!(app.world().resource::<ObserverSession>().context(), context);
-        assert_eq!(app.world().resource::<SelectedCounty>().0, Some(county));
+        assert_eq!(app.world().resource::<Selection>().county(), Some(county));
         app.world_mut().write_message(OrganizerAction::Open);
         app.update();
         assert_eq!(organizer_ui_tests::draft_debug(&app), draft);
@@ -2734,7 +2731,7 @@ pub(crate) mod tests {
                     app.world_mut().resource_mut::<DossierCampaignId>().0 =
                         CampaignId::from_uuid(Uuid::from_u128(9));
                 }
-                1 => app.world_mut().resource_mut::<SelectedCounty>().0 = None,
+                1 => app.world_mut().resource_mut::<Selection>().stand_in(None),
                 2 => app.world_mut().resource_mut::<DossierRefresh>().bump(),
                 3 => app
                     .world_mut()
@@ -3283,7 +3280,7 @@ pub(crate) mod tests {
         let (mut app, _) = evidence_route_app();
         let durable_tick = app.world().resource::<ObserverSession>().durable_tick;
         let (entity, context) = evidence_control(&mut app);
-        let selected = app.world().resource::<SelectedCounty>().0;
+        let selected = app.world().resource::<Selection>().county();
         let session = app.world().resource::<ObserverSession>().context();
         let installed = app.world().resource::<ActiveCountyDossier>().clone();
         app.world_mut()
@@ -3298,7 +3295,7 @@ pub(crate) mod tests {
             app.world().resource::<ArchiveEvidenceReceipt>().result(10),
             Some(Err("ordinary_handler_refused"))
         );
-        assert_eq!(app.world().resource::<SelectedCounty>().0, selected);
+        assert_eq!(app.world().resource::<Selection>().county(), selected);
         assert_eq!(app.world().resource::<ObserverSession>().context(), session);
         assert_eq!(*app.world().resource::<ActiveCountyDossier>(), installed);
         assert_eq!(
@@ -3339,7 +3336,7 @@ pub(crate) mod tests {
     fn private_open_refuses_scope_changed_before_handler_consumption() {
         let (mut app, _) = evidence_route_app();
         let durable_tick = app.world().resource::<ObserverSession>().durable_tick;
-        let selected = app.world().resource::<SelectedCounty>().0;
+        let selected = app.world().resource::<Selection>().county();
         let session = app.world().resource::<ObserverSession>().context();
         let installed = app.world().resource::<ActiveCountyDossier>().clone();
         app.add_systems(
@@ -3357,7 +3354,7 @@ pub(crate) mod tests {
             Some(Err("ordinary_handler_refused"))
         );
         assert!(!app.world().resource::<DossierPresentation>().details_open);
-        assert_eq!(app.world().resource::<SelectedCounty>().0, selected);
+        assert_eq!(app.world().resource::<Selection>().county(), selected);
         assert_eq!(app.world().resource::<ObserverSession>().context(), session);
         assert_eq!(*app.world().resource::<ActiveCountyDossier>(), installed);
         assert_eq!(
@@ -3385,7 +3382,7 @@ pub(crate) mod tests {
             "/../../../assets/map/county_atlas.bin"
         )))
         .expect("fixture atlas");
-        let selected = SelectedCounty(atlas.index_of_fips("26163"));
+        let selected = Selection::of_county(Some(read::wayne()));
         let (mut app, font) = crate::test_support::ui_text_app();
         app.insert_resource(atlas)
             .insert_resource(selected)
@@ -3680,7 +3677,7 @@ pub(crate) mod tests {
             "/../../../assets/map/county_atlas.bin"
         )))
         .expect("fixture atlas");
-        let selected = SelectedCounty(atlas.index_of_fips("26163"));
+        let selected = Selection::of_county(Some(read::wayne()));
         let (mut app, _font) = crate::test_support::ui_text_app();
         app.insert_resource(atlas)
             .insert_resource(selected)

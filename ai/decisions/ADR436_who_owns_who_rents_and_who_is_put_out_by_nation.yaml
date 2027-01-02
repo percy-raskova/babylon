@@ -1,0 +1,77 @@
+ADR436_who_owns_who_rents_and_who_is_put_out_by_nation:
+  status: accepted
+  date: '2026-12-30'
+  title: Who owns opens from the Census by nation, and who is put out afterwards follows who is out of work, so nothing about a home carries a nation of its own
+  issue: PER-426
+  evidence_class: Observed (who owns by nation at the opening); Derived (everything after it)
+  authority:
+    - >-
+      Director, 2026-12-24, on the design's third call: by class first, with
+      nation right after; and the same day: "the things with nation and race
+      are very important. We have to include those as well. But that should
+      really be rooted in, like, the correct ideological theory in the game."
+    - >-
+      Director, 2026-12-24, "Build it as designed", on the design of nation and
+      race: the counts of who owns, who rents and who is behind sit on the parts
+      a household group is already read in, and "foreclosure follows lost jobs".
+    - >-
+      Director, 2026-11-21: nation is a hypergraph, and no money account is
+      split by it.
+  context: |
+    ADR480 counts each nation's people in the household groups of Wayne, and
+    ADR482 who of them is called back and let go. ADR430 to ADR432 count who
+    rents, owns, owes and is put out, by household group. Neither said whose
+    homes they are.
+  decision: |
+    R1. ONE BOOK. The homes of a group stay one book. Each nation's membership
+    carries four counts of the group's households: those that own, that rent,
+    that have no home of their own, and that the court's officers put out this
+    period. They come to the group's own counts, every period.
+
+    R2. AT THE OPENING who owns is the Census's count for Wayne: 77 of 100
+    households of the Settler nation, 47 Black, 63 Chicano, 68 Indigenous and 60
+    Arab. Each share weighs its nation's households inside each household group,
+    so a nation with more people in the groups that own more owns more for both
+    reasons. It is not fitted: dealt so, the county opens at 81, 47, 64, 67 and
+    62 by a side calculation. No count is printed for migrants, and none for
+    people no nation is named for; they own as the county does, 64 of 100.
+
+    R3. WHO IS PUT OUT has no figure of its own. A household misses the rent or
+    the loan when nobody in it is at work (ADR430, ADR431). So those put out of
+    rented homes are dealt by the homes each nation rents and the part of its
+    workforce in the group that is out of work, and those put out of their own by
+    the homes it owns and the same part. Hiring and layoffs by nation (ADR482)
+    are what makes that part differ. A nation is counted there once, and a home
+    adds nothing to it.
+
+    R4. WHO FINDS A HOME AGAIN, and who buys, is dealt by who has none and by
+    who owns. A landlord or a seller asks for no nation yet.
+
+    R5. TWO RECORDS. A felony record (ADR495) weighs in hiring and nowhere in
+    homes. An eviction record (ADR432) closes homes and weighs nowhere in hiring.
+    They are two counts of two things, and each is counted once.
+
+    R6. The page of the nations says all four.
+  check: |
+    Not an input. In the whole country 18.8 per cent of renters are Black, and
+    51.1 per cent of those filed against for eviction (Graetz and others, 2023,
+    as the Eviction Lab gives them). What the rule brings about in Wayne is
+    printed by `national_nations`, to be held against it.
+  left_for_later: |
+    A landlord or a lender that treats nations unlike, for which the Eviction Lab
+    and the lending records give figures; what the settler program takes in homes;
+    homes outside Wayne; an eviction record by nation.
+  alternatives_rejected:
+    - >-
+      Multiply evictions by a nation's published rate. It would put the result
+      into the rule, and count the job that was refused a second time.
+    - >-
+      Fit the opening shares until the county's come out exactly. The five
+      figures would no longer be the Census's.
+  related:
+    - ADR480_waynes_people_have_nations_and_the_fascist_program_takes
+    - ADR482_hiring_counts_nation_and_a_prison_record
+    - ADR431_wayne_owners_have_loans_and_can_lose_their_homes
+    - ADR432_losing_a_home_lasts
+    - ADR435_what_an_owner_has_to_lose_is_read_by_the_class_rules
+    - ADR495_who_has_a_felony_record

@@ -13,11 +13,12 @@ use babylon_material_circuit::PublicSpendingRule;
 use crate::national_economy::grain::FinancialDomainId;
 use babylon_material_circuit::FinalDemandPrincipalId;
 use babylon_material_circuit::{
-    AccountId, CashAccount, DistributionPolicy, EquityCarryingValue, GoodId, InstitutionLocation,
-    OwnershipClaim, PublicAllocation, PublicBudget, PublicDebtBorrower, PublicTransferTreatment,
-    SiteId, TaxBasis, TaxPolicy, UnitId,
+    AccountId, CashAccount, CorridorId, DistributionPolicy, EquityCarryingValue, GoodId,
+    InstitutionLocation, OwnershipClaim, PlantHeldAbroad, PlantsAbroad, PublicAllocation,
+    PublicBudget, PublicDebtBorrower, PublicTransferTreatment, SiteId, TaxBasis, TaxPolicy, UnitId,
 };
-use std::collections::BTreeMap;
+use babylon_tick::labour_access;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) fn wire(builder: &mut Builder<'_>) -> Result<()> {
     fund::check_share_table(builder)?;
@@ -57,11 +58,12 @@ pub(super) fn wire(builder: &mut Builder<'_>) -> Result<()> {
     }
     household_support(builder, &reserve, &mut budgets)?;
     let private_owners = private_owners(builder)?;
+    let served = people_by_state(builder)?;
     let actors: Vec<_> = builder.actors.values().cloned().collect();
     let mut grants = Vec::new();
     let paid = prices_paid_abroad(builder);
     for actor in actors {
-        ownership(builder, &actor, &private_owners)?;
+        ownership(builder, &actor, &private_owners, &served)?;
         push_tax(
             builder,
             AccountId::Site(actor.site_id),
@@ -80,9 +82,70 @@ pub(super) fn wire(builder: &mut Builder<'_>) -> Result<()> {
             }
         }
     }
+    let advances = fund::place_grants(builder, &grants)?;
     provider_grants(builder, &grants, &mut budgets)?;
-    public_accounts(builder, budgets)?;
+    public_accounts(builder, budgets, &advances)?;
     regions_borrow_at_home(builder);
+    list_plants_abroad(builder)?;
+    Ok(())
+}
+
+/// Under the share market, the plants of each region abroad that owners in the counties hold themselves: a line of
+/// their own on the market, named by the lane the region's goods leave by, so that a rule that shuts the lane takes
+/// the line off the market.
+fn list_plants_abroad(builder: &mut Builder<'_>) -> Result<()> {
+    let regions: BTreeMap<SiteId, ForeignCounterpart> = builder
+        .actors
+        .values()
+        .filter_map(|actor| match actor.location {
+            EconomicLocation::Foreign(region) => Some((actor.site_id, region)),
+            _ => None,
+        })
+        .collect();
+    let opening = &mut builder.opening;
+    let Some(terms) = opening
+        .market_clearing
+        .as_mut()
+        .and_then(|policy| policy.share_market.as_mut())
+    else {
+        return Ok(());
+    };
+    let at_home: BTreeSet<AccountId> = opening
+        .households
+        .iter()
+        .filter(|row| matches!(row.location, EconomicLocation::County(_)))
+        .map(|row| AccountId::Household(row.principal_id))
+        .collect();
+    let mut held = BTreeMap::<CorridorId, BTreeMap<SiteId, (u64, u64)>>::new();
+    for claim in &opening.institutions.ownership {
+        let Some(&region) = regions.get(&claim.issuer_site_id) else {
+            continue;
+        };
+        let (at_home_shares, all) = held
+            .entry(labour_access::region_lane(region))
+            .or_default()
+            .entry(claim.issuer_site_id)
+            .or_default();
+        *all = all
+            .checked_add(claim.shares)
+            .ok_or(NationalOpeningError::Arithmetic)?;
+        if at_home.contains(&claim.beneficiary) {
+            // No more than `all`, which fits.
+            *at_home_shares += claim.shares;
+        }
+    }
+    terms.plants_abroad = held
+        .into_iter()
+        .map(|(lane, plants)| PlantsAbroad {
+            lane,
+            plants: plants
+                .into_iter()
+                .filter(|&(_, (shares, _))| shares > 0)
+                .map(|(site, (shares, of))| PlantHeldAbroad { site, shares, of })
+                .collect(),
+        })
+        .filter(|region| !region.plants.is_empty())
+        .collect();
     Ok(())
 }
 
@@ -179,52 +242,25 @@ fn push_tax(
     Ok(())
 }
 
-/// Each funded public provider's grant, from its part's own body at priority 0; where the scenario has a
-/// place grant for the part, the fund pays the provider its part of the row and the body pays that much less.
+/// The place pays each provider's entire operating grant at priority zero.
 fn provider_grants(
     builder: &mut Builder<'_>,
     grants: &[(FinancialDomainId, SiteId, Currency)],
     budgets: &mut BTreeMap<FinancialDomainId, Currency>,
 ) -> Result<()> {
-    let from_fund = fund::place_grant_parts(builder, grants)?;
-    for (domain, site, grant) in grants {
-        let part = from_fund
-            .get(site)
-            .copied()
-            .unwrap_or_else(|| Currency::from_micro_units(0));
-        if part.micro_units() > 0 {
-            builder
-                .opening
-                .institutions
-                .public_allocations
-                .push(PublicAllocation {
-                    public_account: fund::fund_account(),
-                    recipient: AccountId::Site(*site),
-                    treatment: PublicTransferTreatment::ProviderOperatingGrant,
-                    priority: fund::PLACE_GRANT_PRIORITY,
-                    amount_per_period: part,
-                });
-        }
-        let own = Currency::from_micro_units(
-            grant
-                .micro_units()
-                .checked_sub(part.micro_units())
-                .ok_or(NationalOpeningError::Arithmetic)?,
-        );
-        if own.micro_units() > 0 {
-            builder
-                .opening
-                .institutions
-                .public_allocations
-                .push(PublicAllocation {
-                    public_account: domain.public_account(),
-                    recipient: AccountId::Site(*site),
-                    treatment: PublicTransferTreatment::ProviderOperatingGrant,
-                    priority: 0,
-                    amount_per_period: own,
-                });
-            add_budget(budgets, *domain, own)?;
-        }
+    for &(domain, site, amount_per_period) in grants {
+        builder
+            .opening
+            .institutions
+            .public_allocations
+            .push(PublicAllocation {
+                public_account: domain.public_account(),
+                recipient: AccountId::Site(site),
+                treatment: PublicTransferTreatment::ProviderOperatingGrant,
+                priority: 0,
+                amount_per_period,
+            });
+        add_budget(budgets, domain, amount_per_period)?;
     }
     Ok(())
 }
@@ -232,13 +268,48 @@ fn provider_grants(
 fn public_accounts(
     builder: &mut Builder<'_>,
     budgets: BTreeMap<FinancialDomainId, Currency>,
+    advances: &BTreeMap<FinancialDomainId, Currency>,
 ) -> Result<()> {
+    let paid_ahead = super::cash::support_paid(builder)?;
     for (domain, period_cap) in budgets {
         let account = domain.public_account();
+        // The opening precedes any close. Put the first period's grant here
+        // from the fund's reserve. Subsequent payments fund the next period.
+        let advance = advances
+            .get(&domain)
+            .copied()
+            .unwrap_or_else(|| Currency::from_micro_units(0));
+        if advance.micro_units() > 0 {
+            builder
+                .opening
+                .institutions
+                .public_allocations
+                .push(PublicAllocation {
+                    public_account: fund::fund_account(),
+                    recipient: AccountId::Public(account),
+                    treatment: PublicTransferTreatment::PlaceGrant,
+                    priority: fund::PLACE_GRANT_PRIORITY,
+                    amount_per_period: advance,
+                });
+        }
+        let own = period_cap
+            .checked_sub(advance)
+            .map_err(|_| NationalOpeningError::Arithmetic)?;
+        let reserve = super::amount(builder.policy.working_capital_periods, own)?;
         let location = domain.location;
+        let held = super::sum_amount(reserve, advance)?;
+        let ahead = paid_ahead
+            .get(&account)
+            .copied()
+            .unwrap_or_else(|| Currency::from_micro_units(0));
+        let cash = held
+            .checked_sub(ahead)
+            .ok()
+            .filter(|left| left.micro_units() >= 0)
+            .ok_or_else(|| NationalOpeningError::SupportOverBudget(location.to_string()))?;
         builder.opening.institutional_cash.push(CashAccount {
             id: AccountId::Public(account),
-            cash: super::amount(builder.policy.working_capital_periods, period_cap)?,
+            cash,
         });
         builder
             .opening
@@ -345,10 +416,83 @@ const COUNTY_PRICE_SCALE_BPS: u16 = 10_000;
 
 type PrivateOwners = BTreeMap<FinancialDomainId, Vec<(FinalDemandPrincipalId, u64)>>;
 
+/// The people that each public account at home serves, by state.
+type PeopleByState = BTreeMap<[u8; 2], BTreeMap<AccountId, u64>>;
+
+/// Counts [`PeopleByState`] from the households of the opening.
+fn people_by_state(builder: &Builder<'_>) -> Result<PeopleByState> {
+    let mut served = PeopleByState::new();
+    for household in &builder.opening.households {
+        let EconomicLocation::County(county) = household.location else {
+            continue;
+        };
+        let account = builder
+            .domain(
+                AccountId::Household(household.principal_id),
+                household.location,
+            )?
+            .public_account();
+        let persons = served
+            .entry(county.geoid().state_fips())
+            .or_default()
+            .entry(AccountId::Public(account))
+            .or_default();
+        *persons = persons
+            .checked_add(household.persons)
+            .ok_or(NationalOpeningError::Arithmetic)?;
+    }
+    Ok(served)
+}
+
+/// Who holds `shares` of a public workplace, which is who it hands back what it was granted and could not use (the
+/// Director, 2026-12-25: money that came from the federal or a state government goes back to it, and a city's own
+/// stays with the city). In a scenario with a national fund a federal office is the fund's. A state office is held by
+/// the public accounts of its state by the people each serves, since no state has an account of its own yet. Every
+/// other public workplace is held by the account of its place.
+fn public_owners(
+    builder: &Builder<'_>,
+    actor: &ActorContext,
+    shares: u64,
+    served: &PeopleByState,
+) -> Result<Vec<(AccountId, u64)>> {
+    let place = AccountId::Public(
+        builder
+            .domain(AccountId::Site(actor.site_id), actor.location)?
+            .public_account(),
+    );
+    let EconomicLocation::County(county) = actor.location else {
+        return Ok(vec![(place, shares)]);
+    };
+    if builder.policy.fund.is_none() || actor.function != EconomicFunction::PublicProvisioning {
+        return Ok(vec![(place, shares)]);
+    }
+    match actor.source_ownership {
+        Some(QcewOwnership::FederalGovernment) => {
+            Ok(vec![(AccountId::Public(fund::fund_account()), shares)])
+        }
+        Some(QcewOwnership::StateGovernment) => {
+            let state = served
+                .get(&county.geoid().state_fips())
+                .ok_or(NationalOpeningError::Identity)?;
+            let people: Vec<u64> = state.values().copied().collect();
+            let parts = crate::national_resident_allocation::apportion(shares, &people)
+                .map_err(NationalOpeningError::Workforce)?;
+            Ok(state
+                .keys()
+                .copied()
+                .zip(parts)
+                .filter(|(_, part)| *part > 0)
+                .collect())
+        }
+        _ => Ok(vec![(place, shares)]),
+    }
+}
+
 fn ownership(
     builder: &mut Builder<'_>,
     actor: &ActorContext,
     private_owners: &PrivateOwners,
+    served: &PeopleByState,
 ) -> Result<()> {
     let is_public = actor
         .source_ownership
@@ -362,16 +506,9 @@ fn ownership(
     }
     if remote_share < 10_000 {
         if is_public {
-            claim(
-                builder,
-                actor,
-                AccountId::Public(
-                    builder
-                        .domain(AccountId::Site(actor.site_id), actor.location)?
-                        .public_account(),
-                ),
-                10_000 - remote_share,
-            );
+            for (owner, shares) in public_owners(builder, actor, 10_000 - remote_share, served)? {
+                claim(builder, actor, owner, shares);
+            }
         } else {
             private_claims(
                 builder,
@@ -453,7 +590,7 @@ fn claim(builder: &mut Builder<'_>, actor: &ActorContext, beneficiary: AccountId
 pub(super) const fn claimed_plants(trades: TradeSet) -> EconomicFunction {
     match trades {
         TradeSet::Ten => EconomicFunction::CapitalGoods,
-        TradeSet::Twelve => EconomicFunction::ConsumerGoods,
+        TradeSet::Twelve => EconomicFunction::Cars,
     }
 }
 
@@ -741,10 +878,7 @@ mod tests {
             claimed_plants(TradeSet::Ten),
             EconomicFunction::CapitalGoods
         );
-        assert_eq!(
-            claimed_plants(TradeSet::Twelve),
-            EconomicFunction::ConsumerGoods
-        );
+        assert_eq!(claimed_plants(TradeSet::Twelve), EconomicFunction::Cars);
     }
 
     const FIXTURE: &str =

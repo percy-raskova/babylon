@@ -3,9 +3,9 @@
 use super::national::NationalSources;
 use super::{EconomicCatalogError, EconomicHouseholdSeed, EconomicOpening};
 use crate::national_economy::companies::CompanyCapture;
-use crate::national_economy::homes::HomesOpening;
 use crate::national_economy::{
-    self, GameAbroadPolitics, GameLand, NationalAidCapture, NationalSupportClaimant,
+    self, GameAbroadPolitics, GameLand, NationalAidCapture, NationalOpeningError,
+    NationalSupportClaimant,
 };
 use babylon_bsl::scenario_seed::{
     EdgeSeed, GraphSeed, HyperedgeSeed, MemberSeed, NodeSeed, SeedAttribute, SeedValue,
@@ -20,6 +20,7 @@ use babylon_tick::company_graph;
 use babylon_tick::farmland;
 use babylon_tick::labour_access::{self, Holder};
 use babylon_tick::material_staffing::STANDING_FIELDS;
+use babylon_tick::roster_graph;
 use std::collections::{BTreeMap, BTreeSet};
 use std::result::Result as StdResult;
 
@@ -55,14 +56,37 @@ pub(super) fn node(
         attributes,
     })
 }
-fn company_nodes(scope: &str, companies: Option<&CompanyCapture>) -> Result<Vec<NodeSeed>> {
+/// The kind of an organization node, by its `OrgKind` member.
+fn organization_kind(member: &str) -> SeedAttribute {
+    SeedAttribute {
+        field: "organization/kind".into(),
+        value: SeedValue::Enum {
+            enum_type: "OrgKind".into(),
+            member: member.to_owned(),
+        },
+    }
+}
+
+/// One organization of kind business for each company (ADR420 R1).
+fn company_nodes(
+    scope: &str,
+    companies: Option<&CompanyCapture>,
+    opening: &EconomicOpening,
+) -> Result<Vec<NodeSeed>> {
     let Some(companies) = companies else {
         return Ok(Vec::new());
     };
-    let fields = company_graph::FIELDS
-        .iter()
-        .map(|field| attribute(field, 0))
-        .collect::<Result<Vec<_>>>()?;
+    let mut fields = vec![
+        organization_kind("BUSINESS"),
+        attribute("organization/county-fips", 0)?,
+    ];
+    // What a company's script reads and orders, where companies rank their workplaces (ADR421): not beside growth out of
+    // surplus (ADR463).
+    if opening.policies.company_portfolios.is_some() {
+        for field in company_graph::FIELDS {
+            fields.push(attribute(field, 0)?);
+        }
+    }
     companies
         .companies
         .iter()
@@ -70,7 +94,7 @@ fn company_nodes(scope: &str, companies: Option<&CompanyCapture>) -> Result<Vec<
             node(
                 scope,
                 &company_graph::company_key(scope, company.key.id()),
-                "COMPANY",
+                "ORGANIZATION",
                 fields.clone(),
             )
         })
@@ -131,12 +155,14 @@ fn region_nodes(
                     attribute(labour_access::PERSONS, 0)?,
                     attribute(labour_access::HOURS_GIVEN, 0)?,
                     attribute(labour_access::HOURS_BACK, 0)?,
+                    attribute(labour_access::HOURS_BEYOND, 0)?,
                     attribute(labour_access::STATE_HOURS, 0)?,
                     attribute(labour_access::NEEDS_UNMET_BPS, 0)?,
                     attribute(labour_access::HOLDER, holder as u64)?,
                     attribute(labour_access::MEMBERS, members)?,
                     attribute(labour_access::MOVEMENT_HOURS, 0)?,
                     attribute(labour_access::AID_HOURS, 0)?,
+                    attribute(labour_access::MEMBERS_BY_HELP, 0)?,
                     attribute(labour_access::POLICE_HOURS, 0)?,
                     attribute(labour_access::POLICE_HOURS_BEFORE, 0)?,
                     attribute(labour_access::SENT_HOURS, 0)?,
@@ -343,7 +369,7 @@ pub(super) fn national_seed(
     organizer: Option<&OrganizerConfig>,
     city_pd: Option<&CityPdConfig>,
 ) -> Result<GraphSeed> {
-    let mut nodes = company_nodes(scope, sources.companies.as_ref())?;
+    let mut nodes = company_nodes(scope, sources.companies.as_ref(), opening)?;
     nodes.extend(county_nodes(sources)?);
     let seeks_in_place = opening.seeks_in_place();
     let pools: BTreeMap<_, _> = opening.staffing.iter().map(|r| (&r.workplace, r)).collect();
@@ -374,7 +400,7 @@ pub(super) fn national_seed(
         return Err(EconomicCatalogError::Opening("extra workplace memory"));
     }
     for household in &opening.households {
-        let fields = household_fields(household, sources.homes.as_ref())?;
+        let fields = household_fields(household, sources)?;
         nodes.push(node(scope, &household.subject, "HOUSEHOLD", fields)?);
     }
     for pool in &opening.staffing {
@@ -399,6 +425,59 @@ pub(super) fn national_seed(
         edges = organizer.edges;
         hyperedges = organizer.hyperedges;
     }
+    append_layers(scope, opening, sources, &mut nodes, &mut hyperedges)?;
+    if city_pd.is_some() {
+        nodes.push(node(
+            scope,
+            &crate::national_economy::city_pd::actor_key(),
+            "ORGANIZATION",
+            vec![
+                organization_kind("STATE_APPARATUS"),
+                attribute("organization/county-fips", 26163)?,
+            ],
+        )?);
+    }
+    if sources.companies.is_some() {
+        open_rosters(&mut nodes)?;
+    }
+    GraphSeed::try_new(nodes, edges, hyperedges).map_err(EconomicCatalogError::from)
+}
+
+/// A household's opening fields: its persons and households, and where the country has homes, whose they are,
+/// and a street economy, what its rules read.
+fn household_fields(
+    household: &EconomicHouseholdSeed,
+    sources: &NationalSources,
+) -> Result<Vec<SeedAttribute>> {
+    let mut fields = vec![
+        attribute("household/persons", household.persons)?,
+        attribute("household/households", household.households)?,
+    ];
+    if let Some(homes) = &sources.homes {
+        fields.extend(
+            homes
+                .household(household.principal_id)
+                .map_err(EconomicCatalogError::NationalOpening)?,
+        );
+    }
+    if let Some(street) = &sources.street {
+        fields.extend(street.household(household.principal_id));
+    }
+    if sources.class_hypergraph {
+        fields.extend(super::prisons::household(household, sources)?);
+    }
+    Ok(fields)
+}
+
+/// The layers over the households: the class bodies with the regions abroad (ADR342), the homes (ADR430), the
+/// nations (ADR480) and the street economy (ADR490), each where the scenario has it.
+fn append_layers(
+    scope: &str,
+    opening: &EconomicOpening,
+    sources: &NationalSources,
+    nodes: &mut Vec<NodeSeed>,
+    hyperedges: &mut Vec<HyperedgeSeed>,
+) -> Result<()> {
     if sources.class_hypergraph {
         hyperedges.extend(super::class_graph::class_hyperedges(
             scope, opening, sources,
@@ -410,70 +489,56 @@ pub(super) fn national_seed(
         hyperedges.extend(holdings);
         nodes.extend(super::prisons::nodes(scope, sources)?);
     }
-    if let Some(homes) = &sources.homes {
-        append_homes(scope, opening, homes, &mut nodes, &mut hyperedges)?;
-    }
-    if city_pd.is_some() {
-        nodes.push(node(
-            scope,
-            &crate::national_economy::city_pd::actor_key(),
-            "ORGANIZATION",
-            vec![
-                SeedAttribute {
-                    field: "organization/kind".into(),
-                    value: SeedValue::Enum {
-                        enum_type: "OrgKind".into(),
-                        member: "STATE_APPARATUS".into(),
-                    },
-                },
-                attribute("organization/county-fips", 26163)?,
-            ],
-        )?);
-    }
-    GraphSeed::try_new(nodes, edges, hyperedges).map_err(EconomicCatalogError::from)
-}
-
-/// A household's opening fields: its persons and households, and where the country has homes, whose they are.
-fn household_fields(
-    household: &EconomicHouseholdSeed,
-    homes: Option<&HomesOpening>,
-) -> Result<Vec<SeedAttribute>> {
-    let mut fields = vec![
-        attribute("household/persons", household.persons)?,
-        attribute("household/households", household.households)?,
-    ];
-    if let Some(homes) = homes {
-        fields.extend(
-            homes
-                .household(household.principal_id)
-                .map_err(EconomicCatalogError::NationalOpening)?,
-        );
-    }
-    Ok(fields)
-}
-
-/// The landlords, their court, and what joins them to their tenants, owners and lender (ADR430).
-fn append_homes(
-    scope: &str,
-    opening: &EconomicOpening,
-    homes: &HomesOpening,
-    nodes: &mut Vec<NodeSeed>,
-    hyperedges: &mut Vec<HyperedgeSeed>,
-) -> Result<()> {
     let mut names = BTreeMap::new();
     for row in &opening.households {
         names.insert(row.principal_id, local(scope, &row.subject)?.to_owned());
     }
-    nodes.extend(
-        homes
-            .nodes()
-            .map_err(EconomicCatalogError::NationalOpening)?,
-    );
-    hyperedges.extend(
-        homes
-            .hyperedges(|principal| names.get(&principal).cloned())
-            .map_err(EconomicCatalogError::NationalOpening)?,
-    );
+    let home = |principal| names.get(&principal).cloned();
+    if let Some(homes) = &sources.homes {
+        append(nodes, hyperedges, homes.nodes(), homes.hyperedges(home))?;
+    }
+    if let Some(nations) = &sources.nations {
+        append(nodes, hyperedges, nations.nodes(), nations.hyperedges(home))?;
+    }
+    if let Some(street) = &sources.street {
+        let node = street.node().map(|node| vec![node]);
+        let trade = street.hyperedge(home).map(|trade| vec![trade]);
+        append(nodes, hyperedges, node, trade)?;
+    }
+    Ok(())
+}
+
+/// One layer's nodes and what joins them.
+fn append(
+    nodes: &mut Vec<NodeSeed>,
+    hyperedges: &mut Vec<HyperedgeSeed>,
+    added: StdResult<Vec<NodeSeed>, NationalOpeningError>,
+    joined: StdResult<Vec<HyperedgeSeed>, NationalOpeningError>,
+) -> Result<()> {
+    nodes.extend(added.map_err(EconomicCatalogError::NationalOpening)?);
+    hyperedges.extend(joined.map_err(EconomicCatalogError::NationalOpening)?);
+    Ok(())
+}
+
+/// The company graph's declarations hold the rosters and locals (ADR423). The engine counts them each period, so every
+/// organization opens with none.
+fn open_rosters(nodes: &mut [NodeSeed]) -> Result<()> {
+    for node in nodes
+        .iter_mut()
+        .filter(|node| node.node_type == "ORGANIZATION")
+    {
+        node.attributes.push(attribute(roster_graph::MEMBERS, 0)?);
+        // Whether an agreement with a standing partner holds is the engine's to write as each period opens.
+        if [
+            roster_graph::WORKPLACE_COMMITTEE,
+            roster_graph::NEIGHBORHOOD,
+        ]
+        .contains(&node.local_name.as_str())
+        {
+            node.attributes
+                .push(attribute(roster_graph::IN_AGREEMENT, 0)?);
+        }
+    }
     Ok(())
 }
 
@@ -601,19 +666,15 @@ fn validate_organizer_seed(
 }
 fn organizer_actors(config: &OrganizerConfig) -> Vec<OrganizerActor> {
     let mut actors = vec![
-        (
-            config.controlled_actor_id,
-            "wayne-organizing-collective",
-            26163,
-        ),
+        (config.controlled_actor_id, roster_graph::COLLECTIVE, 26163),
         (
             config.workplace_partner.actor_id,
-            "wayne-workplace-committee",
+            roster_graph::WORKPLACE_COMMITTEE,
             26163,
         ),
         (
             config.neighborhood_partner.actor_id,
-            "wayne-neighborhood-contact-group",
+            roster_graph::NEIGHBORHOOD,
             26163,
         ),
         (
@@ -643,13 +704,7 @@ fn organization_nodes(actors: &[OrganizerActor]) -> Result<Vec<NodeSeed>> {
             local_name: (*name).into(),
             node_type: "ORGANIZATION".into(),
             attributes: vec![
-                SeedAttribute {
-                    field: "organization/kind".into(),
-                    value: SeedValue::Enum {
-                        enum_type: "OrgKind".into(),
-                        member: "CIVIL_SOCIETY".into(),
-                    },
-                },
+                organization_kind("CIVIL_SOCIETY"),
                 attribute("organization/county-fips", *county)?,
             ],
         });
@@ -733,13 +788,13 @@ fn ordinary_contacts() -> Vec<EdgeSeed> {
     // Initial ordinary contacts are captured routine relations. Gift consent
     // creates no contact/agreement with an independent aid partner.
     [
-        "wayne-workplace-committee",
-        "wayne-neighborhood-contact-group",
+        roster_graph::WORKPLACE_COMMITTEE,
+        roster_graph::NEIGHBORHOOD,
     ]
     .into_iter()
     .map(|target| EdgeSeed {
         edge_type: "CONTACT".into(),
-        source: "wayne-organizing-collective".into(),
+        source: roster_graph::COLLECTIVE.into(),
         target: target.into(),
         strength: SeedValue::Integer(1),
         attributes: vec![],

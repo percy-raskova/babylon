@@ -3,10 +3,13 @@ use super::driver::{
 };
 use super::run;
 use super::run::HandedPeriods;
+use crate::current_schema::{CurrentSchemaError, CurrentSchemaOperation};
 use crate::identity::CampaignId;
 use crate::organizer_archive::ClosedPeriodPages;
+use crate::postgres_catalog::{CatalogError, CatalogOperation};
 use crate::ArchiveKnowledge;
 use crate::PendingArchiveReceipt;
+use crate::PostgresDiagnostic;
 use crate::{ArchiveWorker, NullArchiveDossierProducer};
 use crate::{ArchiveWorkerCancellation, SemanticArchiveError};
 use run::Outbox;
@@ -134,10 +137,39 @@ fn integrity_refusals_are_not_automatic_transport_retries() {
         SemanticArchiveError::ReceiptConflict,
         SemanticArchiveError::GrantConflict,
         SemanticArchiveError::ArtifactDigest,
+        SemanticArchiveError::CurrentSchema(CurrentSchemaError::CurrentCensusMismatch),
+        schema_check_refused_with("42501", "permission denied for table"),
     ] {
         assert_eq!(
             run::classify(error.clone()),
             ArchiveDriverFailure::Refused(error)
+        );
+    }
+}
+
+/// The worker's check of the schema, refused by the server with `code`.
+fn schema_check_refused_with(code: &str, message: &str) -> SemanticArchiveError {
+    SemanticArchiveError::CurrentSchema(CurrentSchemaError::Census(CatalogError::Query {
+        operation: CatalogOperation::Census,
+        diagnostic: PostgresDiagnostic::refused_by_server(code, message),
+    }))
+}
+
+/// A game stopped for good at period 49 on a busy machine, because the check of the schema ran past its time once.
+#[test]
+fn a_schema_check_that_runs_out_of_time_is_tried_again() {
+    let census = schema_check_refused_with("57014", "canceling statement due to statement timeout");
+    let read = SemanticArchiveError::CurrentSchema(CurrentSchemaError::Database {
+        operation: CurrentSchemaOperation::ReadIdentity,
+        diagnostic: Some(PostgresDiagnostic::refused_by_server(
+            "57014",
+            "canceling statement due to statement timeout",
+        )),
+    });
+    for error in [census, read] {
+        assert_eq!(
+            run::classify(error.clone()),
+            ArchiveDriverFailure::Transient(error)
         );
     }
 }

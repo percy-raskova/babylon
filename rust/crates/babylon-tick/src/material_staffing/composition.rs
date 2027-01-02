@@ -1,6 +1,7 @@
 //! Leaf implementation for the parent module; public paths stay on the parent.
 
 use super::StaffingComposition;
+use crate::nation_work::WorkError;
 
 use std::collections::BTreeMap;
 
@@ -28,10 +29,10 @@ use babylon_graph::substrate::{GraphError, GraphSubstrate, NodeId};
 
 use babylon_material_circuit::FinalDemandPrincipalId;
 use babylon_material_circuit::{
-    HouseholdLifecycleReceipt, LaborCapacityRow, MemberLaborCapacityRow, PlaceStaffingError,
-    ResidentWorkforceAttrition, StaffingError, StaffingMemberBinding, StaffingMemberReceipt,
-    StaffingMemberState, StaffingPoolBinding, StaffingPoolState, StaffingReceipt, StaffingState,
-    StaffingWorkRequest,
+    HouseholdLifecycleReceipt, JailReceipt, LaborCapacityRow, MemberLaborCapacityRow,
+    PlaceStaffingError, ResidentWorkforceAttrition, StaffingError, StaffingMemberBinding,
+    StaffingMemberReceipt, StaffingMemberState, StaffingPoolBinding, StaffingPoolState,
+    StaffingReceipt, StaffingState, StaffingWorkRequest,
 };
 
 use crate::committed_event::CommittedEvent;
@@ -66,6 +67,8 @@ pub const STAFFING_FIELDS: [&str; 3] = [
 /// Closed composition, graph projection and effect refusals.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MaterialStaffingError {
+    /// The people whose nations are counted are not those the pools hold (ADR482).
+    Work(WorkError),
     EmptyBindings,
     InventoryHasLabor,
     NodeBinding,
@@ -569,13 +572,14 @@ pub fn apply_material_staffing(
     period: u64,
     requests: &[StaffingWorkRequest],
     lifecycle: &[HouseholdLifecycleReceipt],
+    jail: &[JailReceipt],
 ) -> Result<StaffingEffects, MaterialStaffingError> {
     let mut opening = read_opening(graph, context, composition, period, |id| {
         lifecycle
             .binary_search_by_key(&id, |r| r.principal_id)
             .is_ok()
     })?;
-    let attrition = opening.apply_resident_attrition(lifecycle)?;
+    let attrition = opening.apply_resident_attrition(lifecycle, jail)?;
     let transition = babylon_material_circuit::advance_staffing(&opening.state, requests)?;
     let prepared = prepare_effects(&opening, transition.receipts())?;
     let pending = prepared.writes;
@@ -629,6 +633,7 @@ impl OpeningStaffing {
     pub(super) fn apply_resident_attrition(
         &mut self,
         lifecycle: &[HouseholdLifecycleReceipt],
+        jail: &[JailReceipt],
     ) -> Result<Vec<ResidentWorkforceAttrition>, MaterialStaffingError> {
         if lifecycle.is_empty() {
             return Ok(Vec::new());
@@ -644,7 +649,8 @@ impl OpeningStaffing {
                     .map(move |member| (pool.binding().pool_id(), member.clone()))
             })
             .collect();
-        let changes = babylon_material_circuit::reconcile_resident_workforce(lifecycle, &members)?;
+        let changes =
+            babylon_material_circuit::reconcile_resident_workforce(lifecycle, jail, &members)?;
         if changes.is_empty() {
             return Ok(changes);
         }
@@ -662,26 +668,32 @@ impl OpeningStaffing {
                     let waiting = member
                         .reserve()
                         .checked_sub(row.reserve_removed)
+                        .and_then(|n| n.checked_add(row.reserve_returned))
                         .ok_or(StaffingError::PopulationInvariant)?;
-                    let binding = member.binding().with_living_force(
+                    let bound = member.binding();
+                    let binding = StaffingMemberBinding::from_living_force(
+                        bound.member_id(),
+                        bound.household_id(),
+                        bound.residence(),
                         working
                             .checked_add(waiting)
                             .ok_or(StaffingError::Arithmetic)?,
-                    )?;
+                    );
                     *member = StaffingMemberState::try_new(binding, working, waiting)?;
                     employed = employed
                         .checked_sub(row.employed_removed)
                         .ok_or(StaffingError::PopulationInvariant)?;
                     reserve = reserve
                         .checked_sub(row.reserve_removed)
+                        .and_then(|n| n.checked_add(row.reserve_returned))
                         .ok_or(StaffingError::PopulationInvariant)?;
                 }
             }
-            let binding = pool.binding().with_living_force(
+            let binding = pool.binding().with_people(
                 employed
                     .checked_add(reserve)
                     .ok_or(StaffingError::Arithmetic)?,
-            )?;
+            );
             pools.push(StaffingPoolState::try_new(
                 binding,
                 employed,

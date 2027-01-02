@@ -11,10 +11,12 @@ use babylon_material_circuit::AidMandate;
 use babylon_material_circuit::{EmploymentTerms, PayFightWeighings, WorkplaceRow};
 use babylon_practice_contract::CountyReviewConfig;
 use babylon_practice_contract::OrganizerAgitationTerms;
+use babylon_practice_contract::OrganizerCareTerms;
 use babylon_practice_contract::OrganizerCountyWorkplace;
 use babylon_practice_contract::OrganizerDoctrineTerms;
 use babylon_practice_contract::OrganizerDuesTerms;
 use babylon_practice_contract::OrganizerElectionTerms;
+use babylon_practice_contract::OrganizerFactionTerms;
 use babylon_practice_contract::OrganizerHearingConfig;
 use babylon_practice_contract::OrganizerObservation;
 use babylon_practice_contract::OrganizerOrganizationTerms;
@@ -24,6 +26,7 @@ use babylon_practice_contract::OrganizerStrikeTerms;
 use super::city_pd;
 use babylon_graph::stable_element::StableElementKey;
 use babylon_kernel::content_digest;
+use babylon_kernel::economic_identity::EconomicFunction;
 use babylon_material_circuit::AidReceiving;
 use babylon_practice_contract::OrganizerCollectionMandate;
 use babylon_practice_contract::OrganizerGiftConsent;
@@ -32,6 +35,7 @@ use babylon_practice_contract::{
     OrganizerHouseholdBinding, OrganizerParticipant, OrganizerPartner, OrganizerPrisonTerms,
     OrganizerTimeBindingMode, ORGANIZER_SCHEMA_VERSION,
 };
+use babylon_tick::roster_graph;
 use std::collections::BTreeSet;
 use std::result::Result as StdResult;
 type Result<T> = StdResult<T, EconomicCatalogError>;
@@ -143,8 +147,31 @@ fn county_workplaces(
         .collect()
 }
 
+/// The care program: the day's care and schooling that households buy, at the hours its paid providers take for it. None
+/// where the game says no hours for one.
+fn care_terms(
+    policy: &NationalGamePolicy,
+    opening: &EconomicOpening,
+) -> Option<OrganizerCareTerms> {
+    let recipe = policy.recipes.get(&EconomicFunction::HouseholdServices)?;
+    let care = opening
+        .commodity_labels
+        .iter()
+        .find(|row| row.key == recipe.output)?;
+    (policy.member_hours.care > 0).then(|| OrganizerCareTerms {
+        good_id: care.good_id.as_bytes(),
+        unit_id: care.unit_id.as_bytes(),
+        hours_per_household: policy.member_hours.care,
+        units: recipe.output_units_per_batch,
+        units_take_hours: recipe.labor_hours_per_batch,
+    })
+}
+
 /// The organization's own terms as its defines write them, or none in a world that writes none.
-fn organization_terms(policy: &NationalGamePolicy) -> Option<OrganizerOrganizationTerms> {
+fn organization_terms(
+    policy: &NationalGamePolicy,
+    opening: &EconomicOpening,
+) -> Option<OrganizerOrganizationTerms> {
     let d = &policy.organizer;
     d.organization
         .as_ref()
@@ -155,10 +182,12 @@ fn organization_terms(policy: &NationalGamePolicy) -> Option<OrganizerOrganizati
             split_threshold: terms.split_threshold,
             member_contact_hours: terms.member_contact_hours,
             member_contact_cost_hours: terms.member_contact_cost_hours,
+            member_hours_most: policy.member_hours.most,
             common_land_hours: policy
                 .land
                 .as_ref()
                 .map_or(0, |land| land.hand_hours_per_household.into()),
+            care: care_terms(policy, opening),
         })
 }
 
@@ -269,8 +298,8 @@ pub(crate) fn assemble(
         .map_err(|_| EconomicCatalogError::Source(SourceArtifactKind::NationalGamePolicy))?;
     let donor = &aid.children[0];
     let (site, term) = donor_workplace(opening, donor)?;
-    let workplace_actor = city_pd::actor_id_of(&key("wayne-workplace-committee"))?;
-    let neighborhood_actor = city_pd::actor_id_of(&key("wayne-neighborhood-contact-group"))?;
+    let workplace_actor = city_pd::actor_id_of(&key(roster_graph::WORKPLACE_COMMITTEE))?;
+    let neighborhood_actor = city_pd::actor_id_of(&key(roster_graph::NEIGHBORHOOD))?;
     let d = &policy.organizer;
     let ordinary_partner = |actor_id, label: String, partner_policy| OrganizerPartner {
         actor_id,
@@ -315,7 +344,7 @@ pub(crate) fn assemble(
         election: None,
         agitation: agitation_terms(&policy)?,
         dues: dues_terms(&policy),
-        organization: organization_terms(&policy),
+        organization: organization_terms(&policy, opening),
         strike,
         schema_version: ORGANIZER_SCHEMA_VERSION,
         campaign_id: campaign,
@@ -335,6 +364,9 @@ pub(crate) fn assemble(
         collection: Some(collection),
         county_workplaces: county_workplaces(opening, site, strike),
         county_landlords: super::homes::county_landlords(policy.homes.as_ref()),
+        faction: faction_terms(&policy),
+        county_lender: super::homes::county_lender(policy.homes.as_ref()),
+        county_doors: super::homes::county_doors(policy.homes.as_ref()),
         inquiry_hours: d.inquiry_hours,
         contact_hours: d.contact_hours,
         partner_response_hours: d.partner_response_hours,
@@ -347,6 +379,11 @@ pub(crate) fn assemble(
     babylon_practice_contract::initial_organizer_state(&config)
         .map_err(|_| EconomicCatalogError::Identity)?;
     Ok(config)
+}
+
+/// The militia that acts for the settler program (ADR481), where the county's nations are counted and it can form.
+fn faction_terms(policy: &NationalGamePolicy) -> Option<OrganizerFactionTerms> {
+    policy.nations.as_ref().and_then(|nations| nations.militia)
 }
 
 fn hearing(

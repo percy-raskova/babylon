@@ -1,17 +1,19 @@
 //! The entry to the money and the work: its key, its button, and what a press on the map opens.
 
+use babylon_kernel::economic_location::ForeignCounterpart;
 use babylon_kernel::geography::CountyGeoid;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
 use super::names::{self, Pressable};
+use super::picture::Opens;
 use super::read::{self, Current};
-use super::scene::{self, View};
-use crate::class_graph::read as class_read;
+use super::scene::{self, Near};
 use crate::navigation::{Navigate, Navigation, NavigationSet, Reach, Workspace};
 use crate::observer_focus::ObserverKeyboardClaim;
 use crate::observer_io::ObserverSet;
 use crate::observer_ui::ObserverCommand;
+use crate::selection::Selection;
 
 /// The key that opens the workspace, and in it turns from the country to a place and back.
 const ENTRY_KEY: KeyCode = KeyCode::KeyY;
@@ -23,21 +25,22 @@ pub(super) const HOME_LABEL: &str = "Closer [Y]";
 
 /// What the player asks of the workspace.
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum CirculationCommand {
+pub(crate) enum CirculationCommand {
     Open,
-    /// From the country to the place shown last, Wayne at first, and back.
+    /// From the country to the place where the player stands, and back.
     Turn,
-    /// Open the place that keeps this county's books.
+    /// Stand in this county, and open the place that keeps its books.
     Show(CountyGeoid),
+    /// Pick this region abroad, on the maps of the whole country.
+    ShowAbroad(ForeignCounterpart),
 }
 
-/// The place shown last.
-#[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
-struct Last(CountyGeoid);
-
-impl Default for Last {
-    fn default() -> Self {
-        Self(class_read::wayne())
+impl From<Opens> for CirculationCommand {
+    fn from(opens: Opens) -> Self {
+        match opens {
+            Opens::Place(county) => Self::Show(county),
+            Opens::Region(region) => Self::ShowAbroad(region),
+        }
     }
 }
 
@@ -46,8 +49,7 @@ pub struct CirculationPlugin;
 
 impl Plugin for CirculationPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Last>()
-            .add_message::<CirculationCommand>()
+        app.add_message::<CirculationCommand>()
             .add_message::<ObserverCommand>()
             .add_systems(Update, inputs.in_set(ObserverSet::Input))
             .add_systems(
@@ -86,21 +88,21 @@ fn inputs(
     }
     if inside && mouse.just_pressed(MouseButton::Left) {
         let pointer = windows.single().ok().and_then(Window::cursor_position);
-        if let Some(county) = pointer.and_then(|pointer| pressable.at(pointer)) {
-            commands.write(CirculationCommand::Show(county));
+        if let Some(opens) = pointer.and_then(|pointer| pressable.at(pointer)) {
+            commands.write(opens.into());
         }
     }
 }
 
 fn obey(
-    In(spot): In<Option<CountyGeoid>>,
+    In(spot): In<Option<Opens>>,
     (mut commands, mut shell): (
         MessageReader<CirculationCommand>,
         MessageReader<ObserverCommand>,
     ),
     position: Navigation,
     current: Res<Current>,
-    (mut view, mut last): (ResMut<View>, ResMut<Last>),
+    (mut near, mut selected): (ResMut<Near>, ResMut<Selection>),
     mut intents: MessageWriter<Navigate>,
 ) {
     let mut reach = Reach::from(&position);
@@ -109,7 +111,7 @@ fn obey(
         .filter(|command| matches!(command, ObserverCommand::Circulation))
         .map(|_| CirculationCommand::Open)
         .collect::<Vec<_>>();
-    let pressed = spot.map(CirculationCommand::Show);
+    let pressed = spot.map(CirculationCommand::from);
     for command in commands.read().copied().chain(opened).chain(pressed) {
         if !position.world_takes_input() {
             continue;
@@ -120,21 +122,30 @@ fn obey(
                 intents.write(Navigate::ClosePopover);
             }
             CirculationCommand::Turn => {
-                let next = match *view {
-                    View::Country => View::Place(last.0),
-                    View::Place(_) => View::Country,
-                };
-                if current.reading().is_some() {
-                    view.set_if_neq(next);
+                if current.reading().is_none() {
+                    continue;
+                }
+                // Nothing of a region abroad stands closer, so the maps leave it for the place of the player.
+                if selected.region().is_some() {
+                    selected.let_go();
+                    near.set_if_neq(Near(true));
+                } else {
+                    near.0 = !near.0;
                 }
             }
+            CirculationCommand::ShowAbroad(region) => {
+                if selected.region() != Some(region) {
+                    selected.pick_region(region);
+                }
+                near.set_if_neq(Near(false));
+            }
             CirculationCommand::Show(county) => {
-                let place = current
+                let kept = current
                     .reading()
                     .and_then(|reading| reading.books.place_of(county));
-                if let Some(place) = place {
-                    last.0 = place;
-                    view.set_if_neq(View::Place(place));
+                if kept.is_some() {
+                    selected.stand_in(Some(county));
+                    near.set_if_neq(Near(true));
                 }
             }
         }
@@ -147,6 +158,7 @@ mod tests {
     use bevy::ui_widgets::Button;
 
     use super::super::reading::support as reading;
+    use super::super::scene::View;
     use super::*;
     use crate::classes::support as base;
     use crate::navigation::{support as navigation, NavigationSnapshot as At, Place};
@@ -168,7 +180,12 @@ mod tests {
     }
 
     fn view(app: &App) -> View {
-        *app.world().resource::<View>()
+        let world = app.world();
+        View::of(
+            *world.resource::<Near>(),
+            world.resource::<Selection>(),
+            world.resource::<Current>(),
+        )
     }
 
     #[test]
@@ -198,6 +215,8 @@ mod tests {
     #[test]
     fn a_place_opens_as_the_one_that_keeps_its_books_and_the_key_leads_back() {
         let mut app = app_at(At::in_game_at(Place::CIRCULATION));
+        // The maps take in what the turn's money has, which is nothing here; then a reading comes.
+        app.update();
         app.insert_resource(Current::of(Ok(reading::reading())));
         // Oakland keeps its books in Wayne's place in this reading.
         tell(&mut app, CirculationCommand::Show(reading::county("26125")));
@@ -208,6 +227,21 @@ mod tests {
         tell(&mut app, CirculationCommand::Turn);
         tell(&mut app, CirculationCommand::Turn);
         assert_eq!(view(&app), View::Place(reading::county("17031")));
+    }
+
+    #[test]
+    fn a_region_abroad_is_picked_on_the_whole_country_and_the_key_leaves_it() {
+        let canada = ForeignCounterpart::Canada;
+        let mut app = app_at(At::in_game_at(Place::CIRCULATION));
+        app.update();
+        app.insert_resource(Current::of(Ok(reading::reading())));
+        tell(&mut app, CirculationCommand::Show(reading::county("17031")));
+        tell(&mut app, Opens::Region(canada).into());
+        let picked = |app: &App| app.world().resource::<Selection>().region();
+        assert_eq!((view(&app), picked(&app)), (View::Country, Some(canada)));
+        tell(&mut app, CirculationCommand::Turn);
+        assert_eq!(picked(&app), None);
+        assert_eq!(view(&app), View::Place(reading::county("26163")));
     }
 
     #[test]
@@ -229,6 +263,7 @@ mod tests {
             found
         }
         let mut app = app_at(At::in_game_at(Place::CIRCULATION));
+        app.update();
         app.insert_resource(Current::of(Ok(reading::reading())));
         app.update();
         let first = buttons(&mut app);

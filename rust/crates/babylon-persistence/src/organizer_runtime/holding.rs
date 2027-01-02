@@ -1,25 +1,30 @@
 //! Who holds the organization's county (ADR521): three counts, each of the order's side against the
 //! movement's in one unit. They are shown and change nothing.
 //!
-//! Every figure is the period's own. The hours of police are those the county's own payment of its
-//! force covered ([`state_tree_turn::force_budget_paid`]), and the organization's hours are the ones
+//! Every figure is the period's own. The hours of police are those its office paid for, which can be
+//! fewer than the county granted ([`babylon_tick::material_world::CityPdRegister::paid_time`]), and the organization's hours are the ones
 //! the class orientation weighs ([`Movement::read`]). The page keeps no holder of its own: until the
 //! counts take effect the county is the order's, and a tie leaves it there.
 
 use crate::runtime_session::RuntimeSessionErrorCode;
+use babylon_graph::hypergraph_store::HypergraphStore;
+use babylon_graph::stable_element::StableElementKey;
 use babylon_graph::substrate::GraphSubstrate;
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::{
-    AccountId, AidOutcome, FinalDemandPrincipalId, HouseholdConsumptionReceipt, WithheldReceipt,
+    AccountId, AidOutcome, FinalDemandPrincipalId, GoodId, HouseholdConsumptionReceipt, UnitId,
+    WithheldReceipt,
 };
-use babylon_practice_contract::{OrganizerConfig, StateForces};
-use babylon_tick::class_orientation::Movement;
+use babylon_practice_contract::{
+    OrganizationCareFacts, OrganizerConfig, OrganizerState, StateForces,
+};
+use babylon_tick::class_orientation::{self, Movement};
 use babylon_tick::homes;
-use babylon_tick::material_world::state_tree_turn;
+use babylon_tick::material_replay::MaterialReplaySession;
 use babylon_tick::material_world::{MaterialTickReceipts, MaterialWorldRegister};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::result::Result as StdResult;
 
 type Result<T> = StdResult<T, RuntimeSessionErrorCode>;
@@ -41,6 +46,19 @@ pub struct HoldingCount {
     pub order: i128,
     #[serde(with = "super::decimal_i128")]
     pub movement: i128,
+}
+
+/// Who went without care in the period, and what follows where our members don't come.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ShortOfCare {
+    /// The person-days of care that the paid providers left unmet, and those of them that the members' program gave.
+    pub unmet: u64,
+    pub given: u64,
+    /// The homes that joined where they live, and how many of them leave where as much is short in a period and nobody of
+    /// ours comes.
+    pub homes: u64,
+    pub homes_let_down: u64,
 }
 
 impl HoldingCount {
@@ -72,13 +90,24 @@ pub struct HoldingPage {
     /// The county, by its five-digit code.
     pub county: String,
     /// Who can walk in: the hours of police the county paid for, against the hours the organization's members
-    /// gave.
+    /// who are with the movement gave.
     pub hours: HoldingCount,
+    /// The hours all its members gave, with the movement or not. Absent where all of them count.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub all_hours: Option<u64>,
     /// Who keeps people alive: the person-days of food people of the county ate that the order's shops and
     /// programs brought, against those the organization brought or grew on common land. Absent before a period has
     /// closed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub food: Option<HoldingCount>,
+    /// The person-days of care people of the county got from the order's providers, against those the members' program
+    /// gave. It belongs to who keeps people alive, and is shown beside the food without settling anything yet. Absent
+    /// where the members have no program.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub care: Option<HoldingCount>,
+    /// Who went without care. Absent where the members have no program, or before a period has closed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub short_of_care: Option<ShortOfCare>,
     /// Who gets paid, in micros: the taxes taken from people of the county and the rent they paid, against the
     /// dues members paid and the rent strikers kept back. Absent before a period has closed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -105,15 +134,31 @@ pub(super) struct HoldingReceipts {
     /// person-days.
     eaten: u64,
     brought: u64,
+    /// The care they got from paid providers and from the members' program, in person-days. None where there is none.
+    care: Option<Care>,
     /// The taxes collected from people of the county, in micros.
     taxes: i128,
     withheld: Vec<WithheldReceipt>,
+}
+
+/// The care of the people of the county in a period, in person-days.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Care {
+    paid: u64,
+    given: u64,
+    /// What each household group needed, and what the paid providers left unmet of it.
+    groups: Vec<OrganizationCareFacts>,
 }
 
 /// The five-digit code of the county the organization works in.
 fn county_of(config: &OrganizerConfig) -> Option<String> {
     let county = config.election.as_ref()?.county()?;
     String::from_utf8(county.to_vec()).ok()
+}
+
+/// The county the organization works in, as a place.
+pub(super) fn county(config: &OrganizerConfig) -> Option<EconomicLocation> {
+    format!("county:{}", county_of(config)?).parse().ok()
 }
 
 impl HoldingReceipts {
@@ -124,7 +169,7 @@ impl HoldingReceipts {
         receipts: &MaterialTickReceipts,
     ) -> Option<Self> {
         let config = register.organizer_config()?;
-        let home: EconomicLocation = format!("county:{}", county_of(config)?).parse().ok()?;
+        let home = county(config)?;
         let people: BTreeSet<FinalDemandPrincipalId> = register
             .state()
             .final_demand_principals
@@ -179,10 +224,76 @@ impl HoldingReceipts {
         Some(Self {
             eaten,
             brought,
+            care: care(config, receipts, &people),
             taxes,
             withheld: receipts.withheld.clone(),
         })
     }
+}
+
+/// The care that `people` got in the period from the paid providers and from the members' program. None where the campaign
+/// has no care program, or a sum does not fit.
+fn care(
+    config: &OrganizerConfig,
+    receipts: &MaterialTickReceipts,
+    people: &BTreeSet<FinalDemandPrincipalId>,
+) -> Option<Care> {
+    let care = config.organization?.care?;
+    let is_care = |good: GoodId, unit: UnitId| {
+        (good.as_bytes(), unit.as_bytes()) == (care.good_id, care.unit_id)
+    };
+    let served: Vec<_> = receipts
+        .household_services
+        .iter()
+        .filter(|row| people.contains(&row.principal_id) && is_care(row.good_id, row.unit_id))
+        .collect();
+    let paid = served
+        .iter()
+        .try_fold(0_u64, |sum, row| sum.checked_add(row.satisfied_quantity))?;
+    let given = receipts
+        .common_harvests
+        .iter()
+        .filter(|row| people.contains(&row.household) && is_care(row.good_id, row.unit_id))
+        .try_fold(0_u64, |sum, row| sum.checked_add(row.quantity))?;
+    let groups = served
+        .iter()
+        .map(|row| OrganizationCareFacts {
+            household: row.principal_id.as_bytes(),
+            homes: 0,
+            unpaid_homes: 0,
+            needed: row.required_quantity,
+            // What the members gave is still in it: this is what is short where they don't come.
+            short: row.unmet_quantity,
+            given: 0,
+            price_micros: 0,
+        })
+        .collect();
+    Some(Care {
+        paid,
+        given,
+        groups,
+    })
+}
+
+/// Who went without care in the period, for the organization whose `state` it closed on.
+fn short_of_care(state: &OrganizerState, care: &Care) -> Result<ShortOfCare> {
+    let refused = RuntimeSessionErrorCode::StorageRefused;
+    let short = care
+        .groups
+        .iter()
+        .try_fold(0_u64, |sum, row| sum.checked_add(row.short))
+        .ok_or(refused)?;
+    let (homes, homes_let_down) = match &state.organization {
+        Some(book) => babylon_practice_contract::homes_let_down(&book.roster, &care.groups)
+            .map_err(|_| refused)?,
+        None => (0, 0),
+    };
+    Ok(ShortOfCare {
+        unmet: short,
+        given: care.given.min(short),
+        homes,
+        homes_let_down,
+    })
 }
 
 /// The rent landlords of `county` collected in the period and the rent strikers kept back, in micros.
@@ -217,6 +328,33 @@ fn rents(graph: &impl GraphSubstrate, county: &str) -> Result<(i128, i128)> {
     Ok((paid, kept))
 }
 
+/// How many people of each household group with a member the class rules count with the movement. None are before a
+/// period has closed.
+fn with_the_movement(
+    session: &MaterialReplaySession<HypergraphStore>,
+    movement: &Movement,
+) -> Result<BTreeMap<FinalDemandPrincipalId, u64>> {
+    let refused = RuntimeSessionErrorCode::StorageRefused;
+    let graph = session.graph_session().graph();
+    let resolver = session.graph_session().stable_resolver();
+    session
+        .labor()
+        .households()
+        .iter()
+        .filter(|row| movement.gave.crews.contains_key(&row.principal()))
+        .map(|row| {
+            let StableElementKey::Node { local_name, .. } = row.subject() else {
+                return Err(refused);
+            };
+            let node = resolver
+                .node_handle_by_local_name(local_name)
+                .map_err(|_| refused)?;
+            let with = class_orientation::with_the_movement(graph, node).map_err(|_| refused)?;
+            Ok((row.principal(), with))
+        })
+        .collect()
+}
+
 /// The page of the organization's county as `register` closed `period`. `closed` holds the figures of that
 /// period's receipts and `dues` what its members paid in it. None where the campaign has no county, no City PD or
 /// no organization book.
@@ -224,13 +362,13 @@ fn rents(graph: &impl GraphSubstrate, county: &str) -> Result<(i128, i128)> {
 /// # Errors
 /// `StorageRefused` for a payment or a landlord that does not read as the engine writes it.
 pub(super) fn read(
-    register: &MaterialWorldRegister,
-    graph: &impl GraphSubstrate,
+    session: &MaterialReplaySession<HypergraphStore>,
     period: u64,
     closed: Option<&HoldingReceipts>,
     dues: i128,
 ) -> Result<Option<HoldingPage>> {
     let refused = RuntimeSessionErrorCode::StorageRefused;
+    let (register, graph) = (session.material(), session.graph_session().graph());
     let (Some(config), Some(state), Some(pd)) = (
         register.organizer_config(),
         register.organizer_state(),
@@ -252,8 +390,7 @@ pub(super) fn read(
     ) else {
         return Ok(None);
     };
-    let share = state_tree_turn::force_share(&pd.config, register.state());
-    let police = state_tree_turn::force_budget_paid(&pd.config, share).map_err(|_| refused)?;
+    let police = pd.paid_time(register.state()).map_err(|_| refused)?;
     let (food, money) = match closed.filter(|_| period > 0) {
         None => (None, None),
         Some(closed) => {
@@ -270,14 +407,34 @@ pub(super) fn read(
             )
         }
     };
+    let most = config
+        .organization
+        .map_or(0, |terms| terms.member_hours_most);
+    let counted = if most > 0 {
+        let with = with_the_movement(session, &movement)?;
+        movement
+            .gave
+            .hold(most, |group| with.get(&group).copied().unwrap_or(0))
+    } else {
+        movement.organization_hours
+    };
+    let care = closed
+        .filter(|_| period > 0)
+        .and_then(|closed| closed.care.as_ref());
     Ok(Some(HoldingPage {
         period,
         county,
         hours: HoldingCount {
             order: i128::from(police.hours),
-            movement: i128::from(movement.organization_hours),
+            movement: i128::from(counted),
         },
+        all_hours: (most > 0).then_some(movement.organization_hours),
         food,
+        care: care.map(|care| HoldingCount {
+            order: care.paid.into(),
+            movement: care.given.into(),
+        }),
+        short_of_care: care.map(|care| short_of_care(state, care)).transpose()?,
         money,
     }))
 }
@@ -296,7 +453,10 @@ mod tests {
             period: 1,
             county: "26163".into(),
             hours,
+            all_hours: None,
             food,
+            care: None,
+            short_of_care: None,
             // The third count never settles the place.
             money: Some(count(0, 1)),
         };

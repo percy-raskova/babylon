@@ -4,8 +4,8 @@
 Withheld county jobs are placed under their published parents, and each admitted
 cohort group is given the wage that its own county publishes, or else its
 state's, its nation's, or the nation's over all ownerships. The table is derived
-only from the version 2 jobs basis and the version 2 cohort table; it reads no
-raw source. Version 1's files are never edited.
+only from the version 2 jobs basis, the carved industries and the version 2 cohort
+table; it reads no raw source. Version 1's files are never edited.
 """
 
 from __future__ import annotations
@@ -25,6 +25,7 @@ from typing import Any, Final
 import make_national_cohort_reference_v2 as cohort_v2
 import make_national_qcew_function_basis as basis
 import make_national_qcew_function_basis_v2 as v2
+import national_carved_industries as v3
 from make_national_cohort_reference import pinned_input
 from make_national_county_reference import (
     ROOT,
@@ -60,7 +61,8 @@ def subtree(parent: str, leaves: Iterable[str]) -> tuple[str, ...]:
         return tuple(leaves)
     if parent in basis.SECTORS:
         return tuple(code for code in leaves if basis.parent_sector(code) == parent)
-    return tuple(code for code in leaves if len(code) == 4 and code.startswith(parent))
+    # A carved industry keeps its six digits (334413 under 334), so every code under the parent counts.
+    return tuple(code for code in leaves if code != parent and code.startswith(parent))
 
 
 def apportion(total: int, weights: Sequence[tuple[str, int]]) -> dict[str, int]:
@@ -84,8 +86,10 @@ def apportion(total: int, weights: Sequence[tuple[str, int]]) -> dict[str, int]:
 
 
 def _published(row: SourceRow) -> bool:
+    """Whether the row has its jobs and payroll: published, or derived when an industry was carved out of
+    its published wider code."""
     return (
-        row.disclosure_code == ""
+        row.disclosure_code in {"", "D"}
         and row.annual_avg_jobs is not None
         and row.annual_payroll_usd is not None
     )
@@ -182,11 +186,12 @@ def pay_rows(rows: Sequence[SourceRow], mapping: basis.FunctionMapping) -> tuple
         if not any(value > 0 for value in known):
             continue
         placed = placements[(county_id, ownership)]
-        jobs = payroll = withheld = unplaced = 0
+        jobs = payroll = withheld = unplaced = derived = 0
         for member in members:
             if _published(member):
                 jobs += member.annual_avg_jobs or 0
                 payroll += member.annual_payroll_usd or 0
+                derived += member.disclosure_code == "D"
                 continue
             withheld += 1
             if member.naics_code in placed:
@@ -194,7 +199,7 @@ def pay_rows(rows: Sequence[SourceRow], mapping: basis.FunctionMapping) -> tuple
                 payroll += placed[member.naics_code][1]
             else:
                 unplaced += 1
-        jobs_rule = "published" if not withheld else ("partial" if unplaced else "placed")
+        jobs_rule = "partial" if unplaced else ("placed" if withheld or derived else "published")
         wage_rule, pair = _wage(county_id, function, ownership, jobs_rule, jobs, payroll, outside)
         result.append(
             TradePay(county_id, function, ownership, jobs, payroll, jobs_rule, wage_rule, *pair)
@@ -265,21 +270,23 @@ def build(
     inputs = (
         v2.ARTIFACT_OUT,
         v2.METADATA_OUT,
-        v2.MAPPING_V2_PATH,
+        v3.ARTIFACT_OUT,
+        v3.METADATA_OUT,
+        v3.MAPPING_V3_PATH,
         cohort_v2.ARTIFACT_OUT,
         cohort_v2.METADATA_OUT,
     )
     ensure_output_paths((artifact_out, metadata_out), inputs)
     sources = {
         "leaf_basis": pinned_input(v2.ARTIFACT_OUT, v2.METADATA_OUT),
+        "carved_industries": pinned_input(v3.ARTIFACT_OUT, v3.METADATA_OUT),
         "cohort_table": pinned_input(cohort_v2.ARTIFACT_OUT, cohort_v2.METADATA_OUT),
         "function_mapping": {
-            "path": provenance_path(v2.MAPPING_V2_PATH),
-            "sha256": sha256(v2.MAPPING_V2_PATH),
+            "path": provenance_path(v3.MAPPING_V3_PATH),
+            "sha256": sha256(v3.MAPPING_V3_PATH),
         },
     }
-    mapping = v2.load_mapping_v2()
-    basis_rows = v2.read_basis_v2()
+    basis_rows, mapping = v3.read_basis_v3()
     rows = pay_rows(basis_rows, mapping)
     admitted = admitted_keys(cohort_v2.ARTIFACT_OUT)
     if admitted != [(r.county_geoid, r.function_id, r.ownership_code) for r in rows]:
@@ -329,7 +336,7 @@ def build(
             "payroll_usd_in_all": sum(r.payroll_usd for r in rows),
         },
         "semantics": {
-            "placement": "Rule O2. At each published parent in the order 115, 312, 334, 335, 336, 11, 31-33, 53, 10, the jobs and payroll the parent holds beyond its published and already placed leaves are shared over its still withheld leaves by establishments, largest remainder, ties by code. A withheld parent is skipped and its leaves move up. The one clamp is zero when a rounded parent falls below its children. Leaves still withheld after the county total stay unplaced.",
+            "placement": "A carved industry and the rest of its wider code open with their derived counts. Rule O2. At each published parent in the order 115, 312, 334, 335, 336, 11, 31-33, 53, 10, the jobs and payroll the parent holds beyond its published and already placed leaves are shared over its still withheld leaves by establishments, largest remainder, ties by code. A withheld parent is skipped and its leaves move up. The one clamp is zero when a rounded parent falls below its children. Leaves still withheld after the county total stay unplaced.",
             "group_totals": "A group's jobs and payroll are its published members plus its placed members. partial groups leave out their unplaced members. The pair sets pay and nothing else; where residents work is decided by the cohort table's weights.",
             "wage": "wage_rule county when the group is not partial and has positive jobs and payroll; else the published state leaf rows of the county's state for the same trade and ownership; else the national rows of the same trade and ownership; else the national rows of the trade over ownerships 1, 2, 3 and 5. The hourly wage is wage_payroll_usd / (wage_jobs x 2080), computed by the reader and not stored.",
             "rows": "One row for each admitted group of the version 2 cohort table, in its order. Suppression stays unknown outside the placed amounts, which are derived shares and never observations.",

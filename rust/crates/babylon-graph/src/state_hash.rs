@@ -146,6 +146,8 @@
 //! Finite values are hashed by `to_bits()`, which is exact — no formatting,
 //! no rounding, no locale.
 
+use crate::allocator_state::AllocatorState;
+use crate::shape_mark::ShapeMark;
 use crate::substrate::{GraphError, HyperedgeId, NodeId};
 use babylon_kernel::content_digest;
 use babylon_kernel::currency::Currency;
@@ -514,7 +516,12 @@ impl StateEncoder {
 /// exactly the "reporting different facts" failure the one-encoder design
 /// exists to surface. A required method makes every implementor answer the
 /// question out loud, at compile time.
-pub trait CanonicalState {
+pub trait CanonicalState: AllocatorState {
+    /// The mark of this graph's shape, where the store keeps one: a store that does draws a new mark before every change
+    /// to its nodes, edges, hyperedges or members.
+    fn shape_mark(&self) -> Option<ShapeMark> {
+        None
+    }
     /// Every node, in any order — [`Self::encode_state`] sorts.
     fn all_nodes(&self) -> Vec<(NodeId, String)>;
     /// Every attribute row, in any order.
@@ -677,6 +684,7 @@ pub trait CanonicalState {
 #[cfg(test)]
 mod tests {
     use super::{CanonicalState, StateEncoder};
+    use crate::allocator_state::{AllocatorCursors, AllocatorState};
     use crate::substrate::{HyperedgeId, NodeId};
     use babylon_kernel::currency::Currency;
     use std::fmt::Write as _;
@@ -694,6 +702,12 @@ mod tests {
         hyperedge_attributes: Vec<(HyperedgeId, String, f64)>,
         membership_attributes: Vec<(HyperedgeId, NodeId, String, f64)>,
         membership_currency_attributes: Vec<(HyperedgeId, NodeId, String, Currency)>,
+    }
+
+    impl AllocatorState for Facts {
+        fn allocator_cursors(&self) -> AllocatorCursors {
+            AllocatorCursors::after(&self.all_nodes(), &self.all_hyperedges())
+        }
     }
 
     impl CanonicalState for Facts {

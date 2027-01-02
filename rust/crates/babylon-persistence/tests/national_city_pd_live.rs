@@ -11,7 +11,7 @@ use babylon_material_circuit::{
 };
 use babylon_material_circuit::{PublicTransferTreatment, SiteId};
 use babylon_persistence::economic_catalog::{
-    CapturedEconomicCatalog, EconomicCatalogInput, EconomicSiteSource, NationalOpponent,
+    self, CapturedEconomicCatalog, EconomicCatalogInput, EconomicSiteSource, NationalOpponent,
     SourceArtifact, SourceArtifactKind,
 };
 use babylon_persistence::identity::CampaignId;
@@ -599,4 +599,109 @@ fn a_city_pd_with_more_positions_than_the_workplace_employs_is_refused() {
         Err(babylon_persistence::economic_catalog::EconomicCatalogError::Opening(reason))
             if reason.contains("fewer persons")
     ));
+}
+
+#[test]
+fn the_municipal_office_has_its_own_budget_and_the_county_still_pays_the_force() {
+    let catalog = CapturedEconomicCatalog::capture_national_campaign(
+        economic_catalog::national_game_catalog_input(),
+        CampaignId::from_uuid(Uuid::from_u128(0x0026_1631_7031)),
+    )
+    .expect("the full national campaign");
+    let decoded = CapturedEconomicCatalog::decode(catalog.canonical_bytes(), catalog.digest())
+        .expect("readmitted");
+    assert_eq!(
+        catalog.opening().institutions,
+        decoded.opening().institutions
+    );
+    assert_eq!(
+        catalog.opening().institutional_cash,
+        decoded.opening().institutional_cash
+    );
+    for campaign in [&catalog, &decoded] {
+        check_municipal_opening(campaign);
+    }
+}
+
+fn check_municipal_opening(catalog: &CapturedEconomicCatalog) {
+    let pd = catalog.city_pd_config().expect("City PD");
+    let county = PublicAccountId::from_bytes(pd.public_account_id);
+    let workplace = AccountId::Site(SiteId::from_bytes(pd.payroll_site_account_id));
+    let opening = catalog.opening();
+    let rows = &opening.institutions.public_allocations;
+    let payment = |kind| {
+        let mut matches = rows
+            .iter()
+            .filter(|r| r.recipient == workplace && r.treatment == kind);
+        let row = matches.next().expect("one payment");
+        assert!(matches.next().is_none(), "no duplicate grant or payroll");
+        row
+    };
+    let payroll = payment(PublicTransferTreatment::AgencyPayroll);
+    assert_eq!(payroll.public_account, county);
+    assert_eq!(payroll.amount_per_period.micro_units(), pd.payroll_micros);
+    let operating = payment(PublicTransferTreatment::ProviderOperatingGrant);
+    let office = operating.public_account;
+    let economic_catalog::EconomicSourceView::National {
+        value: Some(value), ..
+    } = catalog.view().sources
+    else {
+        panic!("national value accounts")
+    };
+    let force = AccountId::Organization(OrganizationAccountId::from_bytes(pd.agency_account_id));
+    for id in [AccountId::Public(office), force] {
+        assert_eq!(
+            value.countries.get(&id),
+            Some(&None),
+            "the institution is domestic"
+        );
+    }
+    assert_ne!(
+        office, county,
+        "municipal operating costs have their own budget"
+    );
+    let grant = rows
+        .iter()
+        .find(|r| r.public_account == county && r.recipient == AccountId::Public(office))
+        .expect("the county finances the municipal office");
+    assert_eq!(grant.treatment, PublicTransferTreatment::CityOfficeGrant);
+    assert_eq!(grant.priority, 0);
+    assert_eq!(grant.amount_per_period, operating.amount_per_period);
+    let cash = |id| {
+        opening
+            .institutional_cash
+            .iter()
+            .find(|r| r.id == AccountId::Public(id))
+            .expect("cash")
+            .cash
+            .micro_units()
+    };
+    let cap = |id| {
+        opening
+            .institutions
+            .public_budgets
+            .iter()
+            .find(|r| r.public_account == id)
+            .expect("budget")
+            .period_cap
+            .micro_units()
+    };
+    assert_eq!(cash(office), cap(office));
+    assert_eq!(cap(office), operating.amount_per_period.micro_units());
+    assert_eq!(
+        cash(office) + cash(county),
+        2 * (cap(county) - pd.appropriation_micros),
+        "the two existing periods of county cash are conserved"
+    );
+    assert!(!opening
+        .institutions
+        .debt_books
+        .iter()
+        .any(|b| b.account == office));
+    println!(
+        "Wayne municipal office {} micros, force {} micros, combined public cash {} micros",
+        cap(office),
+        pd.payroll_micros,
+        cash(office) + cash(county)
+    );
 }

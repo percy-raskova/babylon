@@ -74,6 +74,8 @@ mod aid_projection_tests;
 #[path = "production_projection/projection.rs"]
 mod projection;
 
+pub(crate) mod value_against_price;
+
 pub(crate) use outbound::{complete, CompletedPeriod};
 #[cfg(test)]
 pub(crate) use projection::project_material_observation;

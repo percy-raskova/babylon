@@ -17,7 +17,7 @@ use babylon_kernel::content_digest;
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::{
-    EmploymentTerms, FinalDemandPrincipalId, LaborCompensation, StaffingMemberBinding,
+    EmploymentTerms, FinalDemandPrincipalId, LaborCompensation, SiteId, StaffingMemberBinding,
     StaffingMemberId, StaffingPoolId, MAX_STAFFING_MEMBERS,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -48,12 +48,15 @@ fn wage_terms(opening: &EconomicOpening) -> BTreeMap<StaffingMemberId, i128> {
         .collect()
 }
 
-/// A place's households, each with the residence of its first member in pool and member order.
+/// The households that live in a place, each with that place as its residence. One that only comes in to work holds
+/// the rows it opens with and no more (ADR550).
 fn place_households(
     pools: &[&ResidentStaffingPoolSeed],
+    place: EconomicLocation,
 ) -> BTreeMap<FinalDemandPrincipalId, EconomicLocation> {
     let mut households = BTreeMap::new();
-    for member in pools.iter().flat_map(|seed| &seed.members) {
+    let members = pools.iter().flat_map(|seed| &seed.members);
+    for member in members.filter(|member| member.member.residence() == place) {
         households
             .entry(member.member.household_id())
             .or_insert_with(|| member.member.residence());
@@ -158,6 +161,11 @@ pub(super) fn wire(opening: &mut EconomicOpening) -> Result<()> {
         .enumerate()
         .map(|(index, seed)| (seed.pool.pool_id(), index))
         .collect();
+    let locations: BTreeMap<SiteId, EconomicLocation> = opening
+        .sites
+        .iter()
+        .map(|site| (site.site_id, site.location))
+        .collect();
     let wages = wage_terms(opening);
     let mut gained = Vec::new();
     for place in &places {
@@ -170,7 +178,9 @@ pub(super) fn wire(opening: &mut EconomicOpening) -> Result<()> {
             .iter()
             .map(|&index| &opening.staffing[index])
             .collect();
-        let households = place_households(&pools);
+        let site = pools.first().ok_or(Error::Identity)?.pool.site_id();
+        let here = *locations.get(&site).ok_or(Error::Identity)?;
+        let households = place_households(&pools, here);
         let otherwise = place_offer(&pools, &wages)?;
         for (&index, seed) in indices.iter().zip(&pools) {
             let wage = pool_wage(seed, &wages, otherwise);

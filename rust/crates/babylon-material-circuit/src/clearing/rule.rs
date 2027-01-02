@@ -4,11 +4,12 @@
 //! rises to the first level at which the two are equal, every buyer pays that price, and the seller
 //! keeps the difference. The rule is one pure function over exact integers.
 
+use crate::GrowthTerms;
 use crate::PublicDebtTerms;
 use crate::{
     AdjustmentRule, FinalDemandPrincipalId, GoodId, HouseholdPurchaseShare, HouseholdWant,
-    MaterialCircuitError, MechanizationIndustry, MechanizationRange, SellerOpeningReach, SiteId,
-    UnitId,
+    MaterialCircuitError, MechanizationIndustry, MechanizationRange, SellerOpeningReach,
+    ShareMarketTerms, SiteId, UnitId,
 };
 use babylon_kernel::currency::Currency;
 
@@ -174,8 +175,10 @@ pub struct MarketClearingPolicy {
     /// The bound on hiring reads the services a workplace was refused (D261225-workplace-refused-service-hires-less):
     /// a private maker that asked its providers of a service it uses for more than it got in the closed period hires
     /// for what it got and half of what it was refused, and for one batch at least. A public provider keeps its staff
-    /// as before. Without it a maker counted on what every provider in the country plans, and went on paying a whole
-    /// crew and its other services while it had no space to work in. `false` keeps bytes.
+    /// as before. It plans no more batches than it hires for, so it buys the services of those alone
+    /// (D261229-a-refused-workplace-buys-for-the-hours-it-pays). Without it a maker counted on what every provider in
+    /// the country plans, and went on paying a whole crew and its other services while it had no space to work in.
+    /// `false` keeps bytes.
     pub hiring_reads_refused_services: bool,
     /// Workplaces' standing orders first (PER-395): in a service market whose supply covers less than half of what
     /// its buyers ask, each workplace's request for a service it uses is served at the posted price before anyone
@@ -255,10 +258,20 @@ pub struct MarketClearingPolicy {
     /// soonest makers, whatever they hold, and an order its maker did not send whole turns to a later one when no
     /// sooner one has any stock (ADR466). `false` ranks every maker by its price alone, and keeps bytes.
     pub equipment_soonest_maker_first: bool,
+    /// Growth out of surplus (ADR463): at the close and before its owners are paid, a business reckons what one more
+    /// of its machines would earn a year on the money it ties up, at today's prices and with its own turnover. Where
+    /// that is the terms' least or more and it sold what all its machines made, it saves for and orders more machines
+    /// than its plan needs; where it is less, or machines stand idle, it lets a share of those that wear out go. The
+    /// terms cap both a turn. Needs `equipment_fund_before_payout`. `None` keeps bytes.
+    pub growth_out_of_surplus: Option<GrowthTerms>,
     /// Public debt (ADR362, PER-393 step 2): each account the terms name keeps a debt book, borrows the idle cash
     /// of its place's businesses when short, and pays its creditors or City PD's force first by its order. Needs
     /// budgets that follow receipts or spend idle cash. `None` keeps bytes.
     pub public_debt: Option<PublicDebtTerms>,
+    /// The share market: at every close each company gets the price all its shares would fetch, worked out from the
+    /// profit it makes, and so do the plants that owners in this country hold in each region abroad. It reads the
+    /// period and moves no money. `None` keeps bytes.
+    pub share_market: Option<ShareMarketTerms>,
     /// The rules of ADR314 this policy asks for, in the order of `AdjustmentRule`, each once.
     /// Empty keeps today's behaviour and bytes.
     pub adjustments: Vec<AdjustmentRule>,

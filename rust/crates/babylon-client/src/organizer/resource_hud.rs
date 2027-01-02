@@ -296,7 +296,7 @@ mod tests {
         };
         let (cash, _) = ResourceChip::Cash.reading(Some(means), 3);
         assert_eq!(
-            cash, "-$170,141,183,460,469,231,731,687.3 billion",
+            cash, "-$170,141,183,460,469,231,731.7 trillion",
             "the balance, rounded for reading"
         );
         let (hours, _) = ResourceChip::OrganizerHours.reading(Some(means), 3);

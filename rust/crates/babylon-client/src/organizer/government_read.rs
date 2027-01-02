@@ -12,9 +12,9 @@ use babylon_persistence::identity::CampaignId;
 use babylon_persistence::national_economy::government::CountyGovernmentPage;
 use babylon_persistence::observer_reader::ObserverEconomyReader;
 use bevy::prelude::*;
-use bevy::tasks::{self, AsyncComputeTaskPool, Task, TaskPool};
 
 use super::{OrganizerClient, OrganizerInspector};
+use crate::errand::Errand;
 use crate::navigation::{GodMode, Navigation, Perspective, WorldLive};
 use crate::observer::{ObservationContext, ObserverSession};
 use crate::observer_io::ObserverSet;
@@ -44,7 +44,7 @@ type Answer = Result<Option<CountyGovernmentPage>, String>;
 #[derive(Default)]
 pub(crate) struct GovernmentRead {
     asked: Option<ObservationContext>,
-    pending: Option<Task<Answer>>,
+    errand: Errand<ObservationContext, Answer>,
     answer: Option<Answer>,
 }
 
@@ -54,7 +54,7 @@ impl GovernmentRead {
     pub(crate) fn answered(context: ObservationContext, answer: Answer) -> Self {
         Self {
             asked: Some(context),
-            pending: None,
+            errand: Errand::default(),
             answer: Some(answer),
         }
     }
@@ -132,24 +132,20 @@ fn follow(
         return;
     }
     if client.government_read.asked.as_ref() != Some(&context) {
-        let (campaign, period) = (context.campaign, context.tick);
+        let mut errand = Errand::default();
+        errand.send(&context, |context| read(context.campaign, context.tick));
         client.government_read = GovernmentRead {
             asked: Some(context),
-            pending: Some(
-                AsyncComputeTaskPool::get_or_init(TaskPool::default)
-                    .spawn(async move { read(campaign, period) }),
-            ),
+            errand,
             answer: None,
         };
     }
     let answer = client
         .bypass_change_detection()
         .government_read
-        .pending
-        .as_mut()
-        .and_then(|task| tasks::block_on(tasks::futures_lite::future::poll_once(task)));
-    if let Some(answer) = answer {
-        client.government_read.pending = None;
+        .errand
+        .back();
+    if let Some((_, answer)) = answer {
         client.government_read.answer = Some(answer);
     }
 }

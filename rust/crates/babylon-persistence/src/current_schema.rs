@@ -8,7 +8,7 @@ use postgres::{Client, Config, GenericClient, IsolationLevel, NoTls, Transaction
 use crate::postgres_catalog;
 use crate::postgres_catalog::{
     CatalogCensusEntry, CatalogCensusParseError, CatalogError, CATALOG_CONNECT_TIMEOUT,
-    CATALOG_STARTUP_OPTIONS, CATALOG_TCP_USER_TIMEOUT,
+    CATALOG_SESSION_LIMITS, CATALOG_STARTUP_OPTIONS, CATALOG_TCP_USER_TIMEOUT,
 };
 use crate::PostgresDiagnostic;
 use babylon_kernel::content_digest;
@@ -159,6 +159,33 @@ impl std::fmt::Display for CurrentSchemaError {
     }
 }
 impl std::error::Error for CurrentSchemaError {}
+
+impl CurrentSchemaError {
+    /// What the database said, where reading it failed. None where the schema was read and refused.
+    #[must_use]
+    pub fn diagnostic(&self) -> Option<&PostgresDiagnostic> {
+        match self {
+            Self::ConnectionTarget(error)
+            | Self::Lock(error)
+            | Self::Census(error)
+            | Self::Unlock(error) => error.diagnostic(),
+            Self::Database { diagnostic, .. } => diagnostic.as_ref(),
+            Self::FailureAndCleanup { primary, .. } => primary.diagnostic(),
+            Self::CensusFixture(_)
+            | Self::CurrentUserIsNotDatabaseOwner
+            | Self::UnsupportedServerMajor { .. }
+            | Self::UnsupportedSchema
+            | Self::AnotherVersion
+            | Self::NonCanonicalSession
+            | Self::IdentityMismatch
+            | Self::AuthoritySentinelResidue
+            | Self::FreshCensusMismatch { .. }
+            | Self::CurrentCensusMismatch
+            | Self::AmbiguousCommitUnresolved
+            | Self::AmbiguousCommitAndReconciliation(_) => None,
+        }
+    }
+}
 
 fn database(operation: CurrentSchemaOperation, error: &PostgresError) -> CurrentSchemaError {
     CurrentSchemaError::Database {
@@ -364,9 +391,18 @@ fn begin_install(client: &mut Client) -> Result<Transaction<'_>, CurrentSchemaEr
     let row = tx
         .query_one(WRITE_SETTINGS_SQL, &[])
         .map_err(|error| database(CurrentSchemaOperation::VerifySettings, &error))?;
-    for (index, expected) in ["serializable", "off", "pg_catalog", "on", "5s", "5s", "5s"]
-        .iter()
-        .enumerate()
+    let [statement, lock, idle] = CATALOG_SESSION_LIMITS;
+    for (index, expected) in [
+        "serializable",
+        "off",
+        "pg_catalog",
+        "on",
+        statement,
+        lock,
+        idle,
+    ]
+    .iter()
+    .enumerate()
     {
         let actual: String = row
             .try_get(index)

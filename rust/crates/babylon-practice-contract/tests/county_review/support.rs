@@ -22,6 +22,7 @@ pub type RowTuple = ((u32, Band, Option<u32>, u16, u16, u16), u64, u64);
 pub struct Changes {
     pub left_at_work: u64,
     pub left_seeking: u64,
+    pub came_home: u64,
     pub hires: u64,
     pub separations: u64,
 }
@@ -163,10 +164,12 @@ pub fn facts(
                 opening_seeking: s,
                 left_at_work: c.left_at_work,
                 left_seeking: c.left_seeking,
+                came_home: c.came_home,
                 hires: c.hires,
                 separations: c.separations,
                 closing_at_work: (e + c.hires).saturating_sub(c.left_at_work + c.separations),
-                closing_seeking: (s + c.separations).saturating_sub(c.left_seeking + c.hires),
+                closing_seeking: (s + c.separations + c.came_home)
+                    .saturating_sub(c.left_seeking + c.hires),
             }
         })
         .collect();

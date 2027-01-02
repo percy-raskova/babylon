@@ -7,11 +7,13 @@ use babylon_persistence::observer_reader::ObserverCountyEconomy;
 
 use bevy::prelude::*;
 
-use super::{HoveredCounty, SelectedCounty, UsState};
+use super::{HoveredCounty, UsState};
 use crate::atlas::CountyAtlas;
+use crate::class_graph::read;
 use crate::observer::ObserverSession;
 use crate::observer::SessionPhase;
 use crate::observer_ui::ObserverFrame;
+use crate::selection::{self, Selection};
 use std::fmt::Formatter;
 use std::fmt::Result as FmtResult;
 
@@ -20,7 +22,7 @@ use std::fmt::Result as FmtResult;
 pub(crate) struct CountyMapScope {
     identity: Option<(CampaignId, String)>,
     counties: Vec<usize>,
-    preferred: Option<usize>,
+    preferred: Option<CountyGeoid>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -92,7 +94,7 @@ impl CountyMapScope {
         session: &ObserverSession,
         frame: Option<&ObserverFrame>,
         atlas: &CountyAtlas,
-        selected: &mut SelectedCounty,
+        selected: &mut Selection,
         hovered: &mut HoveredCounty,
     ) -> Result<(), MapScopeError> {
         let identity = session
@@ -102,7 +104,8 @@ impl CountyMapScope {
         if self.identity != identity {
             self.identity = identity;
             self.counties.clear();
-            self.preferred = selected.0.take().or(self.preferred);
+            self.preferred = selected.county().or(self.preferred);
+            selected.stand_in(None);
             hovered.0 = None;
         }
         if self.identity.is_none() {
@@ -117,17 +120,20 @@ impl CountyMapScope {
         }
         if self.counties != admitted {
             self.counties = admitted;
-            selected.0 = self
+            let holds = |county: &CountyGeoid| {
+                atlas
+                    .index_of_fips(county.as_str())
+                    .is_some_and(|row| self.contains(row))
+            };
+            let first = self.counties.first().copied();
+            let county = self
                 .preferred
-                .take()
-                .or(selected.0)
-                .filter(|county| self.contains(*county))
-                .or_else(|| {
-                    atlas
-                        .index_of_fips("26163")
-                        .filter(|county| self.contains(*county))
-                })
-                .or_else(|| self.counties.first().copied());
+                .or(selected.county())
+                .filter(holds)
+                .or_else(|| Some(read::wayne()).filter(holds))
+                .or_else(|| selection::county_at(atlas, first?));
+            self.preferred = None;
+            selected.stand_in(county);
             hovered.0 = None;
         }
         Ok(())
@@ -180,7 +186,7 @@ pub(super) fn sync_county_scope(
     frame: Option<Res<ObserverFrame>>,
     session: Option<ResMut<ObserverSession>>,
     mut scope: ResMut<CountyMapScope>,
-    mut selected: ResMut<SelectedCounty>,
+    mut selected: ResMut<Selection>,
     mut hovered: ResMut<HoveredCounty>,
 ) {
     let Some(mut session) = session else { return };
@@ -201,7 +207,7 @@ pub(super) fn sync_county_scope(
         &mut hovered,
     ) {
         next.counties.clear();
-        selected.0 = None;
+        selected.stand_in(None);
         hovered.0 = None;
         session.fail(error.to_string());
     }

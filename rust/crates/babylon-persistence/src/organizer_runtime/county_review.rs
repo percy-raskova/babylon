@@ -1,23 +1,28 @@
 //! The county review as the organizer's snapshot and previews show it.
 //!
-//! Everything here reads the committed register: the county's section, its account in the engine's
-//! books and the organizer's journal. The player's figures are earned by contact, so the keys the
+//! The committed register holds the county's section, its account and the organizer's journal.
+//! Payments come from the receipts of that same close. The player's figures are earned by contact, so the keys the
 //! organizer has made contact in come from the journal's receipts and from nowhere else.
 
+use std::borrow::Cow;
 use std::fmt::Write as _;
 
 use babylon_material_circuit::{
-    AccountId, CircuitAccounting, FinalDemandPrincipalId, MaterialCatalog, PublicAccountId,
-    PublicTransferTreatment, SiteId,
+    AccountId, CircuitAccounting, FinalDemandPrincipalId, MaterialCatalog, MonetaryCircuit,
+    PublicAccountId, PublicBudgetReceipt, PublicTransferTreatment, SiteId,
 };
 use babylon_practice_contract::{
     ContactPreview, CountyReviewConfig, CountyReviewGroup, CountyReviewProjection, GroupKind,
     LedgerInput, LedgerLine, LedgerLineKind, OrganizerChoice, OrganizerCommand, OrganizerOutcome,
     OrganizerPeriodJournal, PositionKey, SessionRecord,
 };
-use babylon_tick::material_world::{CountyReviewRegister, MaterialWorldRegister};
+use babylon_tick::material_world::{
+    self, CountyReviewRegister, CountyReviewRegisterError, MaterialTickReceipts,
+    MaterialWorldError, MaterialWorldRegister,
+};
 
 use crate::archive::SemanticArchiveError;
+use crate::national_economy::government::{CountyPaymentLine, CountySpending};
 use crate::runtime_session::RuntimeSessionErrorCode;
 
 /// The label of a grant to a site that none of the county's crews works at.
@@ -51,6 +56,43 @@ fn workplace_label(config: &CountyReviewConfig, site: SiteId) -> Option<&str> {
         .iter()
         .find(|crew| crew.site_id == site.as_bytes())
         .map(|crew| crew.workplace_label.as_str())
+}
+
+/// Read the recipient's available cash and limit separately from the county's pledge.
+fn office_line(
+    economy: &MonetaryCircuit,
+    register: &MaterialWorldRegister,
+    config: &CountyReviewConfig,
+    office: PublicAccountId,
+    amount_micros: i128,
+) -> Result<LedgerLine, RuntimeSessionErrorCode> {
+    let refused = RuntimeSessionErrorCode::StorageRefused;
+    let local = economy
+        .financial
+        .public_budgets
+        .iter()
+        .find(|b| b.public_account == office)
+        .ok_or(refused)?;
+    let available_micros = economy
+        .book
+        .cash(AccountId::Public(office))
+        .map_err(|_| refused)?
+        .micro_units()
+        .checked_sub(local.cash_floor.micro_units())
+        .ok_or(refused)?
+        .max(0);
+    let pd = register.city_pd().ok_or(refused)?;
+    let site = SiteId::from_bytes(pd.config.payroll_site_account_id);
+    let workplace = workplace_label(config, site).ok_or(refused)?;
+    Ok(LedgerLine {
+        kind: LedgerLineKind::CityOffice {
+            available_micros,
+            limit_micros: local.period_cap.micro_units(),
+        },
+        label: format!("Municipal offices · {workplace}"),
+        amount_micros,
+        first_class: true,
+    })
 }
 
 /// The county's account in the engine's books: its cash, its cap and its lines in pay order, with
@@ -110,6 +152,9 @@ pub(crate) fn ledger_input(
                 amount_micros,
                 first_class: true,
             },
+            (PublicTransferTreatment::CityOfficeGrant, AccountId::Public(office)) => {
+                office_line(economy, register, config, office, amount_micros)?
+            }
             // Public debt splits City PD's force out of its workplace's grant into a row of its own (ADR362 R7).
             (PublicTransferTreatment::AgencyPayroll, _) => LedgerLine {
                 kind: LedgerLineKind::CityPdPayroll,
@@ -165,6 +210,93 @@ fn group_of(
         .find(|group| group.group_id == principal.as_bytes())
 }
 
+/// A session can replace the relief rolls before the player reads the ledger.
+/// Name each recipient from its receipt, never from the next opening's rows.
+pub(super) fn spending_rows(
+    config: &CountyReviewConfig,
+    period: u64,
+    receipts: &[PublicBudgetReceipt],
+) -> Result<CountySpending, MaterialWorldError> {
+    let account = PublicAccountId::from_bytes(config.public_account_id);
+    let mut rows = Vec::new();
+    for row in receipts.iter().filter(|r| r.public_account == account) {
+        if row.period != period {
+            return Err(MaterialWorldError::PeriodMismatch);
+        }
+        let label = match (row.treatment, row.recipient) {
+            (PublicTransferTreatment::HouseholdIncomeSupport, AccountId::Household(principal)) => {
+                let group =
+                    group_of(config, principal).ok_or(CountyReviewRegisterError::Receipt)?;
+                format!("{} (relief)", group.label)
+            }
+            (PublicTransferTreatment::ProviderOperatingGrant, AccountId::Site(site)) => {
+                workplace_label(config, site)
+                    .unwrap_or(UNNAMED_WORKPLACE)
+                    .to_owned()
+            }
+            (PublicTransferTreatment::CityOfficeGrant, AccountId::Public(_)) => {
+                "Municipal offices".to_owned()
+            }
+            (PublicTransferTreatment::AgencyPayroll, AccountId::Site(_)) => {
+                CITY_PD_PAYROLL.to_owned()
+            }
+            (PublicTransferTreatment::AgencyAppropriation, AccountId::Organization(_)) => {
+                CITY_PD_VISITS.to_owned()
+            }
+            // A return settles unused money between budgets. No recipient requested a grant.
+            (
+                PublicTransferTreatment::FederalGrantReturn
+                | PublicTransferTreatment::StateGrantReturn,
+                AccountId::Public(_),
+            ) => continue,
+            _ => return Err(CountyReviewRegisterError::Receipt.into()),
+        };
+        rows.push(CountyPaymentLine {
+            label,
+            asked_micros: row.requested.micro_units(),
+            paid_micros: row.paid.micro_units(),
+            cut_micros: row.unfunded.micro_units(),
+        });
+    }
+    Ok(CountySpending { period, rows })
+}
+
+/// The ledger's requests, where this campaign has a county.
+///
+/// # Errors
+/// Refuses a different close or a receipt that cannot belong to the county.
+pub(crate) fn spending(
+    register: &MaterialWorldRegister,
+    receipts: &MaterialTickReceipts,
+) -> Result<Option<CountySpending>, MaterialWorldError> {
+    let Some(county) = register.county_review() else {
+        return Ok(None);
+    };
+    if receipts.resolve_tick != register.completed_tick() {
+        return Err(MaterialWorldError::PeriodMismatch);
+    }
+    spending_rows(
+        county.config(),
+        receipts.resolve_tick,
+        &receipts.public_budgets,
+    )
+    .map(Some)
+}
+
+/// The county's configuration with a unit of relief at the price the county pays in `period`, its law's where that is
+/// higher.
+fn priced(
+    county: &CountyReviewRegister,
+    period: u64,
+) -> Result<Cow<'_, CountyReviewConfig>, RuntimeSessionErrorCode> {
+    material_world::county_relief_config(
+        county.config(),
+        county.state().government.as_ref(),
+        period,
+    )
+    .map_err(|_| RuntimeSessionErrorCode::StorageRefused)
+}
+
 /// The county as the player sees it at the register's close, or nothing for a campaign with no
 /// county review.
 ///
@@ -180,14 +312,17 @@ pub(crate) fn projection(
         return Ok(None);
     };
     let ledger = ledger_input(register, county)?;
-    let mut view = babylon_practice_contract::project(
-        county.config(),
-        county.state(),
-        &ledger,
-        &contacted(journal),
-    )
-    .map_err(|_| RuntimeSessionErrorCode::StorageRefused)?;
+    let config = priced(county, register.completed_tick())?;
+    let mut view =
+        babylon_practice_contract::project(&config, county.state(), &ledger, &contacted(journal))
+            .map_err(|_| RuntimeSessionErrorCode::StorageRefused)?;
     view.debt = super::county_debt::ledger(catalog, register, county.config())?;
+    // The places vote where the policy sizes their grants to what the offices need (ADR427 B8).
+    view.next_budget_vote = catalog
+        .market_clearing
+        .as_ref()
+        .filter(|policy| policy.public_grants_cover_shortfalls)
+        .and_then(|_| babylon_material_circuit::next_budget_period(register.completed_tick()));
     Ok(Some(view))
 }
 
@@ -197,7 +332,8 @@ pub(crate) fn projection(
 ///
 /// # Errors
 ///
-/// `OrganizerRefused` when the county's own preview refuses the position or the stored state.
+/// `OrganizerRefused` when the county's own preview refuses the position or the stored state, and `StorageRefused`
+/// when its law can't be read.
 pub(crate) fn review_preview(
     register: &MaterialWorldRegister,
     command: &OrganizerCommand,
@@ -208,7 +344,12 @@ pub(crate) fn review_preview(
     let Some(county) = register.county_review() else {
         return Ok(None);
     };
-    babylon_practice_contract::preview_contact(county.config(), county.state(), key)
+    let next = register
+        .completed_tick()
+        .checked_add(1)
+        .ok_or(RuntimeSessionErrorCode::OrganizerRefused)?;
+    let config = priced(county, next)?;
+    babylon_practice_contract::preview_contact(&config, county.state(), key)
         .map_err(|_| RuntimeSessionErrorCode::OrganizerRefused)
 }
 

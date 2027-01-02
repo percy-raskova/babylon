@@ -58,6 +58,16 @@ pub(crate) fn lacking(
     machines.saturating_sub(saved).max(0)
 }
 
+/// The cash a workplace has saved over what it keeps for its machines, its floor and its need of a period; never under
+/// zero.
+fn idle(machines: i128, (cash, income): (i128, i128), (floor, need): (i128, i128)) -> i128 {
+    cash.saturating_sub(income.max(0))
+        .saturating_sub(floor)
+        .saturating_sub(need)
+        .saturating_sub(machines)
+        .max(0)
+}
+
 /// Every workplace sets its fund aside in the close's costs, where the market policy asks for it; else
 /// nothing happens.
 ///
@@ -85,13 +95,13 @@ pub(crate) fn set_aside(
     };
     // What a workplace owes on bills is its makers' (ADR398): it saves none of it.
     let owing = Owing::of(&economy.financial.bills)?;
-    for (site, plan) in super::investment::plan_needs(catalog, state)? {
+    for (site, plan) in super::investment::plan_needs(catalog, state, &costs.sold_for)? {
         let income = costs.period_surplus(site)?.micro_units();
         let cash = economy.book.cash(AccountId::Site(site))?.micro_units();
         let cash = owing.after_bills(site, cash);
         let floor = plan.floor.micro_units();
+        let need = needs.get(&site).copied().unwrap_or(0);
         let machines = if counts_savings {
-            let need = needs.get(&site).copied().unwrap_or(0);
             lacking(plan.lacked, (cash, income), (floor, need))
         } else {
             plan.expansion
@@ -100,13 +110,20 @@ pub(crate) fn set_aside(
         if fund > 0 {
             costs.set_aside(site, Currency::from_micro_units(fund))?;
         }
+        // The machines it lets go were paid for out of its sales as they wore out. That money goes back to its owners as
+        // far as it would lie idle (ADR463).
+        let kept = plan.lacked.saturating_add(plan.year);
+        let released = idle(kept, (cash, income), (floor, need)).min(plan.let_go);
+        if released > 0 {
+            costs.release(site, Currency::from_micro_units(released))?;
+        }
     }
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{lacking, of};
+    use super::{idle, lacking, of};
 
     #[test]
     fn the_fund_is_the_least_of_income_machines_and_cash_above_the_floor() {
@@ -125,6 +142,14 @@ mod tests {
         assert_eq!(lacking(340, (150, 100), (10, 90)), 340);
         assert_eq!(lacking(340, (500, -20), (10, 90)), 0);
         assert_eq!(lacking(340, (300, -20), (10, 90)), 140);
+    }
+
+    #[test]
+    fn money_is_idle_only_over_the_machines_the_floor_and_the_need() {
+        // 300 was saved before this period's 100.
+        assert_eq!(idle(250, (500, 100), (10, 90)), 50);
+        assert_eq!(idle(340, (500, 100), (10, 90)), 0);
+        assert_eq!(idle(0, (150, 100), (10, 90)), 0);
     }
 
     #[test]

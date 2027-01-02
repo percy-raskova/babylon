@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Capture the twelve-trade county/function/ownership groups for native reading.
+"""Capture the county/function/ownership groups for native reading.
 
 Version 2 of the cohort table: version 1's twelve columns over the version 2 jobs
-basis, keeping only county leaf cells. Admission identifies positive observed
+basis with the carved industries taken out of their wider codes, keeping only county
+leaf cells. Admission identifies positive observed
 activity; it allocates no persons, firms, recipes, capacities or balances.
 Suppression stays unknown. Version 1's builder and table are never edited.
 """
@@ -22,6 +23,7 @@ from typing import Any, Final
 import make_national_cohort_reference as cohort
 import make_national_qcew_function_basis as basis
 import make_national_qcew_function_basis_v2 as v2
+import national_carved_industries as v3
 from make_national_county_reference import (
     ARTIFACT_OUT as COUNTY_PATH,
 )
@@ -103,25 +105,28 @@ def build(
     inputs = (
         v2.ARTIFACT_OUT,
         v2.METADATA_OUT,
-        v2.MAPPING_V2_PATH,
+        v3.ARTIFACT_OUT,
+        v3.METADATA_OUT,
+        v3.MAPPING_V3_PATH,
         COUNTY_PATH,
         COUNTY_METADATA,
     )
     ensure_output_paths((artifact_out, metadata_out), inputs)
     sources = {
         "leaf_basis": cohort.pinned_input(v2.ARTIFACT_OUT, v2.METADATA_OUT),
+        "carved_industries": cohort.pinned_input(v3.ARTIFACT_OUT, v3.METADATA_OUT),
         "county_roster": cohort.pinned_input(COUNTY_PATH, COUNTY_METADATA),
         "function_mapping": {
-            "path": provenance_path(v2.MAPPING_V2_PATH),
-            "sha256": sha256(v2.MAPPING_V2_PATH),
+            "path": provenance_path(v3.MAPPING_V3_PATH),
+            "sha256": sha256(v3.MAPPING_V3_PATH),
         },
     }
     with gzip.open(COUNTY_PATH, "rt", newline="") as stream:
         counties = {row["county_geoid"] for row in csv.DictReader(stream)}
     if len(counties) != COUNTY_COUNT:
         raise ReferenceBuildError("source_schema_or_counties")
-    mapping = v2.load_mapping_v2()
-    cohorts = capture_cohorts_v2(county_observations(v2.read_basis_v2()), counties, mapping)
+    rows, mapping = v3.read_basis_v3()
+    cohorts = capture_cohorts_v2(county_observations(rows), counties, mapping)
     buffer = io.StringIO(newline="")
     writer = csv.writer(buffer, lineterminator="\n")
     writer.writerow(cohort.COLUMNS)
@@ -171,8 +176,8 @@ def build(
         "semantics": {
             "admission": "A mapped group with any positive known establishments, workplace jobs or annual payroll is eligible for a later compiler; admission creates no worksite or person. Every other group remains source context.",
             "completeness": "Each measure independently retains its checked known subtotal and published member count. Complete total exists only when all source members publish that measure; unknown members are never observed zeros.",
-            "suppression": "N preserves published establishments while jobs, payroll and mean weekly wage remain unknown. P means published source row; absent county/group remains absent.",
-            "members": "Exact disjoint county leaf NAICS members of the twelve-trade cut, once each, sorted lexically; tuple naics~P/N~establishments~jobs~payroll~mean_weekly_wage separated by semicolons. Blank quantity is unknown, not zero. Parent, state and nation rows of the version 2 basis are never members.",
+            "suppression": "N preserves published establishments while jobs, payroll and mean weekly wage remain unknown. P means published source row. D means derived: a carved industry's count, filled in within its published wider code, or what is left of that wider code; absent county/group remains absent.",
+            "members": "Exact disjoint county leaf NAICS members of the version 3 cut (the twelve trades and copper), once each, sorted lexically; tuple naics~P/N/D~establishments~jobs~payroll~mean_weekly_wage separated by semicolons. Blank quantity is unknown, not zero. Parent, state and nation rows of the version 2 basis are never members.",
             "wages": "Published mean weekly wage is retained only per source member; means are never added or averaged into cohort wages.",
             "context": "Code 99 has no function and is never admitted. All 3,144 counties remain in the independent county roster; Kalawao's residents do not imply an observed workplace.",
             "limits": "No jobs-to-persons conversion, household allocation, physical recipe, operating capacity, opening stock, current wage payment or game-state hydration follows from this capture.",

@@ -19,10 +19,10 @@ use crate::{
     HouseholdPurchaseShare, HouseholdTimePolicy, InputOutputCoefficient, LaborCoefficient,
     MaintenanceBinding, MaterialCircuitError, MerchantHandling, MerchantHandlingCoefficient,
     ProcessOutput, ProductiveEquipment, RollingProcessSupply, RouteStage, ServiceInputPolicy,
-    SiteLogisticsNode, SupplierRoute, SupplierTransport, MAX_HOUSEHOLD_NEEDS, MAX_HOUSEHOLD_WANTS,
-    MAX_INPUT_COEFFICIENTS, MAX_MATERIAL_CIRCUIT_ROWS, MAX_SUPPLIER_ROUTES,
+    SiteLogisticsNode, SupplierRoute, SupplierTransport, TradeTerms, MAX_HOUSEHOLD_NEEDS,
+    MAX_HOUSEHOLD_WANTS, MAX_INPUT_COEFFICIENTS, MAX_MATERIAL_CIRCUIT_ROWS, MAX_SUPPLIER_ROUTES,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 /// Mutable authored input for admission as a campaign catalog.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -34,6 +34,9 @@ pub struct MaterialCatalogDefinition {
     pub process_outputs: Vec<ProcessOutput>,
     pub input_coefficients: Vec<InputOutputCoefficient>,
     pub labor_coefficients: Vec<LaborCoefficient>,
+    /// Each trade's terms and workplaces. A workplace that none names stores all its hours, stands in no account of
+    /// labour and pays everybody the same.
+    pub trades: Vec<TradeTerms>,
     pub commodities: Vec<CommodityDefinition>,
     pub supplier_routes: Vec<SupplierRoute>,
     pub route_stages: Vec<RouteStage>,
@@ -65,6 +68,9 @@ pub struct MaterialCatalogDefinition {
 pub struct MaterialCatalog {
     definition: MaterialCatalogDefinition,
     catalog_digest: [u8; 32],
+    /// Where each route's stages start and end in the definition's sorted rows. A period asks for the
+    /// stages of a route several million times.
+    stages: HashMap<RouteId, (usize, usize)>,
 }
 
 impl std::ops::Deref for MaterialCatalog {
@@ -86,10 +92,22 @@ impl MaterialCatalog {
         definition.canonicalize();
         definition.validate()?;
         let catalog_digest = digest(&definition)?;
+        let mut stages = HashMap::<_, (usize, usize)>::new();
+        for (at, row) in definition.route_stages.iter().enumerate() {
+            stages.entry(row.route_id).or_insert((at, at)).1 = at + 1;
+        }
         Ok(Self {
             definition,
             catalog_digest,
+            stages,
         })
+    }
+
+    /// The stages of `route` in their order; none for a route without any.
+    pub(crate) fn stages_of(&self, route: RouteId) -> &[RouteStage] {
+        self.stages
+            .get(&route)
+            .map_or(&[], |&(start, end)| &self.route_stages[start..end])
     }
 
     /// Return the construction input, consuming the admitted catalog.
@@ -127,6 +145,22 @@ impl MaterialCatalogDefinition {
         }
     }
 
+    /// The part of a workplace's hours that goes into what it makes, in ten-thousandths (ADR322 H2).
+    #[must_use]
+    pub fn storing_bps(&self, site: SiteId) -> u16 {
+        self.trade_of(site)
+            .and_then(|trade| trade.making_bps)
+            .unwrap_or(TradeTerms::WHOLE_BPS)
+    }
+
+    /// The terms of a workplace's trade, where one names it.
+    #[must_use]
+    pub fn trade_of(&self, site: SiteId) -> Option<&TradeTerms> {
+        self.trades
+            .iter()
+            .find(|trade| trade.sites.binary_search(&site).is_ok())
+    }
+
     /// Exact grams per native unit for one declared commodity.
     ///
     /// # Errors
@@ -145,6 +179,13 @@ impl MaterialCatalogDefinition {
             (self.process_outputs.len(), MAX_MATERIAL_CIRCUIT_ROWS),
             (self.input_coefficients.len(), MAX_INPUT_COEFFICIENTS),
             (self.labor_coefficients.len(), MAX_MATERIAL_CIRCUIT_ROWS),
+            (
+                self.trades
+                    .iter()
+                    .map(|trade| trade.sites.len() + trade.pay.len())
+                    .sum(),
+                MAX_MATERIAL_CIRCUIT_ROWS,
+            ),
             (self.commodities.len(), MAX_MATERIAL_CIRCUIT_ROWS),
             (self.supplier_routes.len(), MAX_SUPPLIER_ROUTES),
             (self.route_stages.len(), MAX_MATERIAL_CIRCUIT_ROWS),
@@ -170,17 +211,22 @@ impl MaterialCatalogDefinition {
             }
         }
         crate::financial::validate_company_policy(&self.company_payouts)?;
-        if let Some(policy) = self.company_portfolios {
-            policy.validate()?;
-            if self.company_payouts.is_empty() {
-                return Err(MaterialCircuitError::FinancialInvariant);
-            }
+        if self.company_portfolios.is_some() && self.company_payouts.is_empty() {
+            return Err(MaterialCircuitError::FinancialInvariant);
         }
         self.validate_unique()?;
         self.validate_routes()?;
         self.validate_processes()?;
         self.validate_definitions()?;
         self.validate_market_clearing()
+    }
+
+    fn names_a_site_in_two_trades(&self) -> bool {
+        let mut seen = std::collections::BTreeSet::new();
+        self.trades
+            .iter()
+            .flat_map(|trade| &trade.sites)
+            .any(|site| !seen.insert(*site))
     }
 
     fn validate_unique(&self) -> Result<(), MaterialCircuitError> {
@@ -191,6 +237,7 @@ impl MaterialCatalogDefinition {
                     (row.process_id, row.good_id, row.unit_id)
                 })
                 || crate::transition::has_duplicate(&self.labor_coefficients, |row| row.process_id)
+                || self.names_a_site_in_two_trades()
                 || crate::transition::has_duplicate(&self.commodities, |row| {
                     (row.good_id, row.unit_id)
                 })
@@ -311,6 +358,16 @@ impl MaterialCatalogDefinition {
         if self.process_outputs.len() != self.labor_coefficients.len() {
             return Err(MaterialCircuitError::ProcessInvariant);
         }
+        if self.trades.iter().any(|trade| {
+            !trade.is_well_formed()
+                || trade.sites.is_empty()
+                || trade
+                    .sites
+                    .iter()
+                    .any(|site| self.site_node(*site).is_none())
+        }) {
+            return Err(MaterialCircuitError::ProcessInvariant);
+        }
         for row in &self.handling_coefficients {
             if row.hours_per_unit == 0
                 || row.units == 0
@@ -403,6 +460,15 @@ impl MaterialCatalogDefinition {
         {
             return Err(MaterialCircuitError::MarketClearingInvariant);
         }
+        // Growth out of surplus (ADR463) is saved for before the owners are paid. It decides who buys machines, so no
+        // company ranks its workplaces for them beside it (ADR421): a catalog holds one such rule.
+        if policy.growth_out_of_surplus.is_some_and(|terms| {
+            !policy.equipment_fund_before_payout
+                || !terms.valid()
+                || self.company_portfolios.is_some()
+        }) {
+            return Err(MaterialCircuitError::MarketClearingInvariant);
+        }
         // Public debt (ADR362) is paid from budgets that follow receipts or spend idle cash.
         if let Some(terms) = &policy.public_debt {
             let funded =
@@ -424,6 +490,9 @@ impl MaterialCatalogDefinition {
             {
                 return Err(MaterialCircuitError::MarketClearingInvariant);
             }
+        }
+        if let Some(terms) = &policy.share_market {
+            crate::share_market::validate_terms(terms)?;
         }
         let declared: BTreeMap<(GoodId, UnitId), bool> = self
             .commodities
@@ -462,7 +531,9 @@ impl MaterialCatalogDefinition {
             return Err(MaterialCircuitError::MarketClearingInvariant);
         }
         crate::technique::validate_ranges(policy, self.equipment_content())?;
-        validate_shares(policy, &named)
+        let services = declared.iter().filter(|(_, storable)| !**storable);
+        let shareable = named.into_iter().chain(services.map(|(&key, _)| key));
+        validate_shares(policy, &shareable.collect())
     }
 
     pub(crate) fn route_stages(&self, route: RouteId) -> &[RouteStage] {
@@ -485,11 +556,12 @@ impl MaterialCatalogDefinition {
 
 /// The two tables of shared custom (C1, C4) stand on their own: bounded, canonical, every weight and every
 /// reach under a share positive, every seller of a share with a reach row, every product one that clears by
-/// price (so that a product's markets are contiguous in the paying order), and no reach without a share (it
+/// price (so that a product's markets are contiguous in the paying order) or a service left out of that order,
+/// which is public provision and is dealt by its weights alone, and no reach without a share (it
 /// would lie outside the digest, which writes the tables only when there are shares).
 fn validate_shares(
     policy: &crate::MarketClearingPolicy,
-    named: &BTreeSet<(GoodId, UnitId)>,
+    shareable: &BTreeSet<(GoodId, UnitId)>,
 ) -> Result<(), MaterialCircuitError> {
     let (shares, reaches) = (&policy.household_shares, &policy.seller_reaches);
     if shares.len() > MAX_HOUSEHOLD_NEEDS || reaches.len() > MAX_HOUSEHOLD_NEEDS {
@@ -507,7 +579,7 @@ fn validate_shares(
         let reach = policy.reach_of(share.seller_site_id, share.good_id, share.unit_id);
         if share.weight == 0
             || reach.is_none_or(|units| units == 0)
-            || !named.contains(&(share.good_id, share.unit_id))
+            || !shareable.contains(&(share.good_id, share.unit_id))
         {
             return Err(MaterialCircuitError::FinalDemandInvariant);
         }
@@ -537,6 +609,11 @@ impl MaterialCatalogDefinition {
         self.process_outputs.sort();
         self.input_coefficients.sort();
         self.labor_coefficients.sort();
+        for trade in &mut self.trades {
+            trade.sites.sort_unstable();
+            trade.pay.sort_unstable();
+        }
+        self.trades.sort();
         self.commodities
             .sort_by_key(|row| (row.good_id, row.unit_id));
         self.supplier_routes.sort();
@@ -584,7 +661,7 @@ impl MaterialCatalogDefinition {
 mod tests {
     use super::*;
     use crate::{
-        adjustment, AdjustmentRule, EquipmentDefinitionId, FinalDemandPrincipalId,
+        adjustment, AccountId, AdjustmentRule, EquipmentDefinitionId, FinalDemandPrincipalId,
         HouseholdNeedBasis, HouseholdWant, MarketClearingPolicy, MechanizationIndustry,
         MechanizationRange, ProcessId, SellerOpeningReach, WantTier,
     };
@@ -632,6 +709,7 @@ mod tests {
             site_logistics_nodes: vec![],
             process_outputs: vec![],
             input_coefficients: vec![],
+            trades: vec![],
             labor_coefficients: vec![],
             commodities: vec![storable(1), storable(2)],
             supplier_routes: vec![],
@@ -699,7 +777,9 @@ mod tests {
             households_limit_each_unit: false,
             hands_go_where_they_pay: false,
             equipment_soonest_maker_first: false,
+            growth_out_of_surplus: None,
             public_debt: None,
+            share_market: None,
             household_shares: Vec::new(),
             seller_reaches: Vec::new(),
             adjustments: Vec::new(),
@@ -1383,7 +1463,7 @@ mod tests {
     fn needs_is_the_table_of_the_refusals() {
         use crate::AdjustmentRule::{
             CompaniesPassOn, GoodsStepDown, HiringWithinMeans, OwnerRestart, RestingPrice,
-            SeekingInPlace, StopWithoutPay,
+            SeekingInPlace, ServiceStepDownWithSpareCrew, StopWithoutPay,
         };
         let all = [
             HiringWithinMeans,
@@ -1393,6 +1473,7 @@ mod tests {
             OwnerRestart { outlay_periods: 1 },
             GoodsStepDown,
             CompaniesPassOn,
+            ServiceStepDownWithSpareCrew,
         ];
         for rule in all {
             assert_eq!(
@@ -1421,10 +1502,10 @@ mod tests {
     }
 
     #[test]
-    fn admission_admits_all_seven_rules_together() {
+    fn admission_admits_all_eight_rules_together() {
         use crate::AdjustmentRule::{
             CompaniesPassOn, GoodsStepDown, HiringWithinMeans, OwnerRestart, RestingPrice,
-            SeekingInPlace, StopWithoutPay,
+            SeekingInPlace, ServiceStepDownWithSpareCrew, StopWithoutPay,
         };
         let all = [
             HiringWithinMeans,
@@ -1434,6 +1515,7 @@ mod tests {
             OwnerRestart { outlay_periods: 1 },
             GoodsStepDown,
             CompaniesPassOn,
+            ServiceStepDownWithSpareCrew,
         ];
         assert!(!refused(asking(&all)), "every rule is built");
         assert!(
@@ -1444,6 +1526,11 @@ mod tests {
             !refused(asking(&[CompaniesPassOn])),
             "paying on asks for no other rule"
         );
+        assert!(
+            !refused(asking(&[ServiceStepDownWithSpareCrew])),
+            "a service's step down asks for no other rule"
+        );
+        assert_eq!(ServiceStepDownWithSpareCrew.tag(), 8);
     }
 
     #[test]
@@ -1777,6 +1864,7 @@ mod tests {
                     installation_inputs: vec![],
                     installation_policies: vec![],
                     investment_policies: vec![],
+                    site_turns: vec![],
                 })),
                 shared: vec![],
             }));
@@ -1787,7 +1875,7 @@ mod tests {
     /// byte between.
     #[test]
     fn keeping_to_one_s_own_maker_writes_version_fifty_three_and_a_tail_of_processes() {
-        let keeping = |others_only_while_shut| {
+        let keeping = |others_only_while_shut, store_less| {
             let mut definition = with_machines();
             let CapacitySupply::Rolling(rows) = &mut definition.capacity_policy else {
                 panic!("the catalog runs on machines");
@@ -1805,9 +1893,17 @@ mod tests {
                 cash_floor: Currency::from_micro_units(0),
                 others_only_while_shut,
             });
+            if store_less {
+                definition.trades.push(TradeTerms {
+                    making_bps: Some(7_586),
+                    sells_a_service: true,
+                    pay: vec![],
+                    sites: vec![SiteId::from_bytes([5; 32])],
+                });
+            }
             crate::wire::catalog_definition_bytes(&definition).expect("bytes")
         };
-        let (plain, kept) = (keeping(false), keeping(true));
+        let (plain, kept) = (keeping(false, false), keeping(true, false));
         let head = crate::wire::MATERIAL_CATALOG_DOMAIN_BYTES.len() + 1;
         let tail = 4 + 32;
         assert_eq!(kept[head..head + 2], 53_u16.to_be_bytes());
@@ -1817,6 +1913,20 @@ mod tests {
             kept[kept.len() - tail..kept.len() - 32],
             1_u32.to_be_bytes()
         );
+
+        // A trade follows every other tail, whether or not any process keeps to its own maker.
+        for (own, mut expected) in [(false, plain), (true, kept)] {
+            let at = head + if own { 2 } else { 0 };
+            expected.splice(at..at, 63_u16.to_be_bytes());
+            expected.extend_from_slice(&1_u32.to_be_bytes());
+            expected.push(1);
+            expected.extend_from_slice(&7_586_u16.to_be_bytes());
+            expected.push(1);
+            expected.extend_from_slice(&0_u32.to_be_bytes());
+            expected.extend_from_slice(&1_u32.to_be_bytes());
+            expected.extend_from_slice(&[5; 32]);
+            assert_eq!(keeping(own, true), expected);
+        }
     }
 
     fn range(n: u8, d: u16, g: u16, max_steps: u16) -> MechanizationRange {
@@ -2190,6 +2300,120 @@ mod tests {
                 .wants_of(FinalDemandPrincipalId::from_bytes([5; 32]))
                 .len(),
             0
+        );
+    }
+
+    /// A trade whose workplaces store `making_bps`, where every third person is paid half as much again.
+    fn trade(sites: &[u8], making_bps: Option<u16>) -> TradeTerms {
+        TradeTerms {
+            making_bps,
+            sells_a_service: false,
+            pay: vec![3, 2, 2],
+            sites: sites
+                .iter()
+                .map(|site| SiteId::from_bytes([*site; 32]))
+                .collect(),
+        }
+    }
+
+    /// `base` with sites 1 and 2 placed, and the trades given.
+    fn trading(trades: Vec<TradeTerms>) -> MaterialCatalogDefinition {
+        MaterialCatalogDefinition {
+            site_logistics_nodes: [1, 2]
+                .map(|n| SiteLogisticsNode {
+                    site_id: SiteId::from_bytes([n; 32]),
+                    node_id: LogisticsNodeId::from_bytes([n; 32]),
+                })
+                .to_vec(),
+            trades,
+            ..base()
+        }
+    }
+
+    #[test]
+    fn trade_rows_have_their_own_version_before_the_company_body() {
+        let catalog = |trades| {
+            let mut definition = trading(trades);
+            let owner = AccountId::Household(FinalDemandPrincipalId::from_bytes([9; 32]));
+            definition.company_payouts = vec![CompanyPayoutPolicy {
+                company: crate::CompanyId::from_bytes([3; 32]),
+                earnings_bps: 10_000,
+                claims: vec![(owner, 1)],
+            }];
+            definition.company_portfolios = Some(CompanyPortfolioPolicy { money_cost_ppm: 0 });
+            let admitted = MaterialCatalog::try_new(definition).expect("valid");
+            crate::wire::catalog_bytes(&admitted).expect("bytes")
+        };
+        let empty = catalog(vec![]);
+        let named = catalog(vec![trade(&[1], Some(0))]);
+        let head = crate::wire::MATERIAL_CATALOG_DOMAIN_BYTES.len() + 1;
+        assert_eq!(empty[head..head + 2], 62_u16.to_be_bytes());
+        // Version 60 belongs to storing shares. A trade carries additional fields.
+        assert_eq!(named[head..head + 2], 63_u16.to_be_bytes());
+        assert!(named[head + 2..].starts_with(&empty[head..]));
+    }
+
+    #[test]
+    fn a_trades_terms_are_read_by_site_and_written_last() {
+        let site = |n| SiteId::from_bytes([n; 32]);
+        let whole = MaterialCatalog::try_new(trading(vec![])).expect("valid");
+        let catalog =
+            MaterialCatalog::try_new(trading(vec![trade(&[2], None), trade(&[1], Some(7_586))]))
+                .expect("valid");
+        assert_eq!(whole.storing_bps(site(1)), TradeTerms::WHOLE_BPS);
+        assert_eq!(catalog.storing_bps(site(1)), 7_586);
+        assert_eq!(
+            catalog.storing_bps(site(2)),
+            TradeTerms::WHOLE_BPS,
+            "public provision keeps its hours"
+        );
+        assert_eq!(catalog.trade_of(site(1)).expect("named").pay, [2, 2, 3]);
+        let (plain, bytes) = (
+            crate::wire::catalog_bytes(&whole).expect("bytes"),
+            crate::wire::catalog_bytes(&catalog).expect("bytes"),
+        );
+        let mut tail = 2_u32.to_be_bytes().to_vec();
+        for (n, making) in [(2_u8, None), (1, Some(7_586_u16))] {
+            tail.push(u8::from(making.is_some()));
+            tail.extend_from_slice(&making.unwrap_or(0).to_be_bytes());
+            tail.push(0);
+            for number in [3_u32, 2, 2, 3] {
+                tail.extend_from_slice(&number.to_be_bytes());
+            }
+            tail.extend_from_slice(&1_u32.to_be_bytes());
+            tail.extend_from_slice(&[n; 32]);
+        }
+        assert!(bytes.ends_with(&tail));
+        assert_eq!(bytes.len(), plain.len() + tail.len() + 2, "and its version");
+        assert_ne!(catalog.catalog_digest(), whole.catalog_digest());
+    }
+
+    #[test]
+    fn a_trade_names_placed_sites_once_and_pays_everybody_something() {
+        let refused = |trades: Vec<TradeTerms>| {
+            MaterialCatalog::try_new(trading(trades)).expect_err("refused")
+        };
+        assert_eq!(
+            refused(vec![trade(&[1], Some(10_001))]),
+            MaterialCircuitError::ProcessInvariant
+        );
+        assert_eq!(
+            refused(vec![trade(&[3], None)]),
+            MaterialCircuitError::ProcessInvariant
+        );
+        assert_eq!(
+            refused(vec![trade(&[], None)]),
+            MaterialCircuitError::ProcessInvariant
+        );
+        let mut unpaid = trade(&[1], None);
+        unpaid.pay[1] = 0;
+        assert_eq!(
+            refused(vec![unpaid]),
+            MaterialCircuitError::ProcessInvariant
+        );
+        assert_eq!(
+            refused(vec![trade(&[1], Some(5_000)), trade(&[1, 2], None)]),
+            MaterialCircuitError::DuplicateRow
         );
     }
 }

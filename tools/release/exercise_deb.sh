@@ -30,11 +30,14 @@ grep -F 'sudo usermod -aG docker "$USER"' /tmp/refused
 # The container's docker group has the number that the host's socket carries.
 groupmod --non-unique --gid "$(stat --format=%g /var/run/docker.sock)" docker
 usermod -aG docker player
-# The first launch fetches City PD's model, and the first period's odds come from it.
-# The database comes out of the package: the runner's Docker holds no copy, and none may be fetched.
+# First prove New, a committed period, restart and Open with no model files.
+# The database comes out of the package. The runner holds no copy.
 test -z "$(docker image ls --quiet babylon-postgres)"
-play --smoke --preset national-world --decision-model
+BABYLON_NO_MODELS=1 BABYLON_OFFLINE=1 play --smoke --preset standard
+test ! -e /home/player/.local/share/babylon/models
 test -n "$(docker image ls --quiet babylon-postgres)"
+# Then require actual City PD odds in a separate national campaign.
+play --smoke --preset national-world --decision-model
 test -f /home/player/.local/share/babylon/mods/README.md
 # Playing wrote nothing under the installed files.
 # (The slim image drops documentation folders, so dpkg reports those files as missing.)

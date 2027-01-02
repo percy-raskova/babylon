@@ -6,6 +6,7 @@
 
 use std::collections::BTreeMap;
 
+use babylon_kernel::geography::CountyGeoid;
 use bevy::prelude::*;
 
 use super::scene::{self, GeographicLabel, NameStyle, Seat};
@@ -13,11 +14,12 @@ use super::{CountySlab, MapGeometry, MapObservation, MapOrbit};
 use super::{BASE_HEIGHT, METRES_TO_SCENE};
 use crate::atlas::{Bbox, CountyAtlas};
 use crate::county_palette;
-use crate::map::{CountyMapScope, SelectedCounty, UsState};
+use crate::map::{CountyMapScope, UsState};
 use crate::navigation::{MapLevel, Navigate, Navigation, Workspace};
 use crate::observer_theme as theme;
 use crate::observer_ui::ObserverFontRole;
 use crate::orbit::OrbitRig;
+use crate::selection::Selection;
 
 /// How far the land of a state that is not open steps back into the dark.
 const STEP_BACK: f32 = 0.7;
@@ -51,35 +53,22 @@ impl Stand {
 /// organizer's scene shows every county as itself.
 pub(super) struct SceneLevel {
     level: Option<MapLevel>,
-    pointed: Option<(usize, Option<UsState>)>,
+    pointed: Option<CountyGeoid>,
     whole_states: bool,
 }
 
 impl SceneLevel {
-    pub(super) fn new<'a>(
-        input: &MapObservation,
-        scene: Workspace,
-        counties: impl IntoIterator<Item = &'a CountySlab>,
-    ) -> Self {
+    pub(super) fn new(input: &MapObservation, scene: Workspace) -> Self {
         let level = (scene == Workspace::Map).then(|| input.view.map_level().unwrap_or_default());
-        let pointed = input.hovered.0.map(|index| {
-            let state = counties
-                .into_iter()
-                .find(|county| county.atlas_index == index)
-                .and_then(|county| UsState::of_county(&county.fips));
-            (index, state)
-        });
         Self {
             level,
-            pointed,
+            pointed: input.hovered.0,
             whole_states: level == Some(MapLevel::Country),
         }
     }
 
     pub(super) fn stand(&self, county: &CountySlab) -> Stand {
-        let itself = self
-            .pointed
-            .is_some_and(|(index, _)| index == county.atlas_index);
+        let itself = self.pointed == Some(county.geoid);
         let Some(level) = self.level else {
             return if itself {
                 Stand::Pointed
@@ -87,7 +76,7 @@ impl SceneLevel {
                 Stand::Within
             };
         };
-        let state = UsState::of_county(&county.fips);
+        let state = UsState::of_county(county.geoid.as_str());
         let open = level.state();
         if open.is_some() && state == open {
             return if itself {
@@ -97,7 +86,9 @@ impl SceneLevel {
             };
         }
         // Off the open state a press opens the state under the pointer, so all of it answers.
-        let pointed = self.pointed.and_then(|(_, state)| state);
+        let pointed = self
+            .pointed
+            .and_then(|county| UsState::of_county(county.as_str()));
         if itself || (pointed.is_some() && pointed == state) {
             Stand::Pointed
         } else if open.is_some() {
@@ -246,20 +237,18 @@ pub(super) fn frame(
 /// A state that opens lets go of a county that is not in it. A county selected elsewhere, by a
 /// link, a trading partner or another workspace, opens its own state.
 pub(super) fn keep_selection_in_the_open_state(
-    atlas: Option<Res<CountyAtlas>>,
     navigation: Navigation,
-    mut selected: ResMut<SelectedCounty>,
+    mut selected: ResMut<Selection>,
     mut navigate: MessageWriter<Navigate>,
     mut settled: Local<Option<UsState>>,
 ) {
-    let (Some(atlas), Some(open)) = (atlas, navigation.open_state()) else {
+    let Some(open) = navigation.open_state() else {
         *settled = None;
         return;
     };
     let elsewhere = selected
-        .0
-        .and_then(|index| atlas.county(index))
-        .and_then(|county| UsState::of_county(county.fips))
+        .county()
+        .and_then(|county| UsState::of_county(county.as_str()))
         .filter(|state| *state != open);
     match elsewhere {
         Some(state) if *settled == Some(open) => {
@@ -268,7 +257,7 @@ pub(super) fn keep_selection_in_the_open_state(
             }
         }
         Some(_) => {
-            selected.0 = None;
+            selected.stand_in(None);
             *settled = Some(open);
         }
         None => *settled = Some(open),

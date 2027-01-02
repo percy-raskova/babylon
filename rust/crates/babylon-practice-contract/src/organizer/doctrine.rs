@@ -68,6 +68,7 @@ use serde::{Deserialize, Serialize};
 
 use super::nonnegative_decimal_i128;
 use super::time_resources::OrganizerPeriodTimeResources;
+use super::time_resources::StandingHours;
 use super::{
     OrganizerChoice, OrganizerConfig, OrganizerError, OrganizerOutcome, OrganizerParticipant,
     OrganizerPeriodJournalEntries, OrganizerReceipt, OrganizerRefusal, OrganizerState,
@@ -555,6 +556,22 @@ pub(super) fn hours_after_upkeep(
         None => 0,
     };
     Ok(body(config)?.available_hours.saturating_sub(upkeep))
+}
+
+/// What each body keeps of its standing hours once the held nodes' upkeep is paid.
+pub(super) fn standing_after_upkeep(
+    config: &OrganizerConfig,
+    state: &OrganizerState,
+) -> Result<StandingHours, OrganizerError> {
+    let Some(book) = &state.doctrine else {
+        return Ok(StandingHours::after(config, []));
+    };
+    let upkeep = OrganizerTimeUse {
+        contributor_id: body(config)?.contributor_id,
+        actor_id: config.controlled_actor_id,
+        hours: upkeep_hours(&lines(config).catalog(), book)?,
+    };
+    Ok(StandingHours::after(config, [&upkeep]))
 }
 
 /// The (practice, target kind) a choice needs the declared line to open, where the campaign offers

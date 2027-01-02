@@ -1,0 +1,52 @@
+ADR572_phi_is_one_number_in_the_window:
+  status: accepted
+  date: '2026-12-30'
+  title: One number in the window has the name Φ, and what the order pays has its own
+  issue: PER-425
+  evidence_class: Designed (names on a screen; no rule and no number of the game changes)
+  authority:
+    - >-
+      ADR425 C1.1: imperial rent is the hours a class commands at the world's
+      average pay less the hours it gave.
+    - >-
+      ADR500 T4, which keeps the shares on the lines apart from the transfer
+      between workers.
+  context: |
+    The plate of where people stand gave the name Φ to the sum of its lines: each
+    group's share in money, counted at the group's own wage, with profit in it.
+    In Wayne at turn 14 that sum was 485,837,362 hours, about four times the hours
+    worked there. The emblem and the map gave the same name to the transfer.
+  decision: |
+    F1. ONE Φ. The name and the sign stand only with the transfer of ADR425.
+
+    F2. THE BODY AND ITS LINES. The mark over the middle of the plate is "What
+    the order pays". It is as large as the sum of its lines, as every other body
+    is. Its box names Φ in a line of its own, with its own number.
+
+    F3. A PART IS NO WHOLE. Where a class or a group is not read, neither number
+    is given.
+
+    F4. A BALANCE IS NOT Φ. Φ adds up the people who are paid past what they
+    give, so it is never below zero. What the pay of a whole country or region
+    is worth less all the hours its people gave can be, and the head of the
+    empire calls it W minus V.
+
+    F5. NO DOLLAR STANDS ON TWO LINES. What the order pays a group past its own
+    labor is pay and profit. The card of a picked group tells the two apart and
+    says neither again in the other's line. Where a sum has both, its words say
+    that profit is in it, and it is never called rent.
+
+    F6. A PAY SAYS WHICH PAY IT IS. "Wages paid" is money that changed hands in
+    the turn. "Wages earned" is what the turn's hours are owed. "Income" is wages
+    earned with profit and public money. What commuters' next turn opens with
+    says so, and the statistics of 2024 have their year beside them.
+  alternatives_rejected:
+    - >-
+      Φ over the middle, with the transfer as its number: its lines would then
+      add up to another number than the body they run from.
+  consequences: |
+    The plate's heading for that body changes, and its box says what each number
+    counts. The social graph's reader (`SocialGraph`) makes the same distinction.
+  verification: |
+    `imperial_rent_is_the_transfer_between_workers_and_never_the_sum_of_the_lines`
+    changes the lines and finds Φ where it was.

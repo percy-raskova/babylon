@@ -18,9 +18,10 @@ pub(crate) use policy::refuse_combinations;
 pub use policy::AdjustmentRule;
 pub(crate) use policy::{admit, asks, is_shared_service};
 pub use receipts::{
-    AdjustmentReceipt, AdvanceReturnReceipt, DeliveryPaymentReceipt, GoodsOfferReceipt,
-    HiringBoundReceipt, HiringLimit, OwnerSpareReceipt, PlaceMoveReceipt, RestartReceipt,
-    RestartTest, RestingPriceReceipt, RestingPriceToCostReceipt, RestockSizingReceipt, StopReceipt,
+    gone_without, AdjustmentReceipt, AdvanceReturnReceipt, DeliveryPaymentReceipt, GoneWithout,
+    GoodsOfferReceipt, HiringBoundReceipt, HiringLimit, JailReceipt, OwnerSpareReceipt,
+    PlaceMoveReceipt, RestartReceipt, RestartTest, RestingPriceReceipt, RestingPriceToCostReceipt,
+    RestockSizingReceipt, StopReceipt, WentWithoutReceipt,
 };
 pub(crate) use rest::resting_among;
 #[cfg(test)]
@@ -28,6 +29,6 @@ pub(crate) use rest::rests;
 pub(crate) use restart::restart_stopped;
 pub use restart::RESTART_QUIET_PERIODS;
 #[cfg(test)]
-pub(crate) use standing::{judge, judge_struck, SiteTest};
+pub(crate) use standing::{judge, judge_struck, people_out, SiteTest};
 pub(crate) use standing::{test_workplaces, StopRound};
 pub use standing::{StopHold, WorkplaceStanding, WorkplaceStandingRow};

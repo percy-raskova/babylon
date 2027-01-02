@@ -31,12 +31,13 @@ struct StartPage(GalleryPage);
 struct TourRunning(bool);
 
 /// The keys that open a page, in the order of `GalleryPage::ALL`.
-const PAGE_KEYS: [KeyCode; 5] = [
+const PAGE_KEYS: [KeyCode; 6] = [
     KeyCode::Digit1,
     KeyCode::Digit2,
     KeyCode::Digit3,
     KeyCode::Digit4,
     KeyCode::Digit5,
+    KeyCode::Digit6,
 ];
 
 /// Adds the camera and the first page.

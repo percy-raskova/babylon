@@ -18,3 +18,24 @@ report-name = "babylon-rust"
 store-success-output = false
 store-failure-output = true
 report-skipped = "ignored"
+
+# A national opening and its replay occupy several GiB in each test process.
+# Eight simultaneous fixtures exhausted the local 16 GiB working set and 2 GiB
+# swap budget. Share that memory among three fixtures. Other tests keep using
+# the runner's available workers, with the same selection and report contract.
+[test-groups.national-campaign]
+max-threads = 3
+
+[[profile.ci.overrides]]
+filter = '''
+package(=babylon-persistence) & (
+    binary(~national_) | binary(=observer_material_live) | binary(=shipped_world_bytes)
+    | (kind(lib) & (
+        test(/^economic_catalog::class_graph::/) | test(/^material_runtime::/)
+        | test(/^national_economy::/) | test(/^production_projection::/)
+        | test(/^organizer_runtime::/) | test(/^observer_material::/)
+        | test(/^economic_flows::/) | test(/^campaign_names/)
+    ))
+)
+'''
+test-group = "national-campaign"

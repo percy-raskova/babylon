@@ -123,7 +123,7 @@ fn spawn_dialog(
     }
     commands
         .entity(slots.status)
-        .insert((PauseStatus, Text::new(status_words(sentence))));
+        .insert((PauseStatus, Text::new(status_words(&standing))));
     // A dialog's root is a UI root. It takes no camera component: a root with none is drawn by
     // the camera that carries `IsDefaultUiCamera`, the client's own UI camera.
     commands.entity(slots.root).insert((
@@ -144,18 +144,31 @@ fn close_requested(
     }
 }
 
-/// The status sentence, or that the finished turns are saved while it is empty.
-fn status_words(sentence: String) -> String {
-    if sentence.is_empty() {
-        SAVED.into()
+/// The status sentence, or that the finished turns are saved while it is empty. The number of the game's dice follows:
+/// typed in the settings, it starts the same game again.
+fn status_words(standing: &Standing) -> String {
+    let sentence = standing.sentence();
+    let first = if sentence.is_empty() {
+        SAVED
     } else {
-        sentence
-    }
+        &sentence
+    };
+    standing.dice().map_or_else(
+        || first.to_owned(),
+        |dice| {
+            let stop = if first.ends_with(['.', '!', '?']) {
+                ""
+            } else {
+                "."
+            };
+            format!("{first}{stop} This game's dice number is {dice}.")
+        },
+    )
 }
 
 /// Writes the status line under the list.
 fn paint_status(standing: Standing, mut status: Query<&mut Text, With<PauseStatus>>) {
-    let sentence = status_words(standing.sentence());
+    let sentence = status_words(&standing);
     for mut text in &mut status {
         text.set_if_neq(Text::new(sentence.as_str()));
     }
@@ -409,6 +422,17 @@ mod tests {
             .map(|(_, text)| text.0.clone())
             .collect();
         assert_eq!(own, [SAVED], "the dialog's own line is painted");
+    }
+
+    #[test]
+    fn the_dialog_tells_the_number_of_the_games_dice() {
+        let mut session = navigation_support::continuable_session();
+        session.seed = Some(482_913);
+        let mut app = app_at(session, NavigationSnapshot::pause_menu());
+        assert_eq!(
+            status(&mut app),
+            format!("{SAVED} This game's dice number is 482913.")
+        );
     }
 
     #[test]

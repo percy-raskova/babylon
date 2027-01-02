@@ -1,5 +1,9 @@
-use super::{self as book, Book, Group, Landlord, StrikeEnd, Tenancy, Terms};
-use crate::{AccountId, CompanyId, FinalDemandPrincipalId, HousingPayment, OrganizationAccountId};
+use super::{self as book, Book, Decided, Group, Landlord, Owners, StrikeEnd, Tenancy, Terms};
+use crate::housing::waiting::{AfterTerms, Waiting};
+use crate::{
+    AccountId, CompanyId, FinalDemandPrincipalId, HousingPayment, HousingPaymentKind,
+    OrganizationAccountId,
+};
 use std::collections::BTreeMap;
 
 const DOLLAR: i128 = 1_000_000;
@@ -21,12 +25,16 @@ fn book() -> Book {
             court_periods: 3,
             lender_periods: 3,
             meeting_homes: 12,
+            officer_hours: 4,
+            neighbor_hours: 2,
+            after: AfterTerms::default(),
         },
         groups: vec![Group {
             principal: TENANTS,
             households: 300,
             owned: 210,
             unhoused: 0,
+            waiting: Waiting::default(),
             out_of_work: (0, 750),
             wages: i128::from(u64::MAX),
             money: 0,
@@ -45,8 +53,7 @@ fn book() -> Book {
             missed: 0,
             receiver: false,
             strike_periods: 0,
-            files: false,
-            gives_way: false,
+            decided: Decided::default(),
             tenants: vec![Tenancy {
                 group: 0,
                 homes: 90,
@@ -60,8 +67,14 @@ fn book() -> Book {
             evicted: 0,
             turned_away: 0,
             stood_empty: 0,
+            bought: 0,
+            closed_bps: 0,
+            open_empty: 0,
             strike_end: StrikeEnd::None,
         }],
+        owners: Owners::default(),
+        door: None,
+        taking_in: 0,
     }
 }
 
@@ -142,18 +155,40 @@ fn a_household_behind_is_filed_on_then_ordered_out_then_cleared() {
     assert_eq!(book.landlords[0].tenants[0].late, 9);
     assert_eq!(book.landlords[0].owed(), 9 * 800 * DOLLAR);
     // The landlord's rule files at the end of the period.
-    book.landlords[0].files = true;
+    book.landlords[0].decided.files = true;
+    money.period(&mut book);
+    let row = book.landlords[0].tenants[0];
+    // Who still owes after the demand has a case.
+    assert_eq!((row.late, row.filed, row.ordered), (0, 9, 0));
+    assert_eq!(row.owed_filed, 9 * 1_600 * DOLLAR);
+    assert_eq!(book.landlords[0].new_filings, 9);
     money.period(&mut book);
     let row = book.landlords[0].tenants[0];
     assert_eq!((row.late, row.filed, row.ordered), (0, 0, 9));
-    assert_eq!(row.owed_ordered, 9 * 1_600 * DOLLAR);
+    assert_eq!(row.owed_ordered, 9 * 2_400 * DOLLAR);
     assert_eq!(book.landlords[0].new_orders, 9);
     money.period(&mut book);
     // The officers clear three homes a period, however many orders wait.
     let row = book.landlords[0].tenants[0];
     assert_eq!((row.evicted, row.ordered, row.homes), (3, 6, 87));
-    assert_eq!(row.owed_ordered, 6 * 2_400 * DOLLAR);
+    assert_eq!(row.owed_ordered, 6 * 3_200 * DOLLAR);
     assert_eq!(book.groups[0].unhoused, 3);
+}
+
+#[test]
+fn a_household_that_pays_on_the_demand_is_never_filed_on() {
+    let (mut book, mut money) = (book(), Money::of(3_000_000));
+    book.groups[0].out_of_work = (75, 750);
+    money.period(&mut book);
+    assert_eq!(book.landlords[0].tenants[0].late, 9);
+    book.landlords[0].decided.files = true;
+    // Half of the nine have money again and pay; the rest have a case, and nobody who fell behind since does.
+    money.period(&mut book);
+    let row = book.landlords[0].tenants[0];
+    let filed = row.filed;
+    assert!((4..=5).contains(&filed), "{filed}");
+    assert_eq!(book.landlords[0].new_filings, filed);
+    assert!(row.late > 0);
 }
 
 #[test]
@@ -189,7 +224,7 @@ fn a_rent_strike_breaks_a_landlord_that_cannot_meet_its_mortgage() {
     // $40,000 came in and $57,600 went out.
     assert_eq!(book.landlords[0].cash, 40_000 * DOLLAR);
     // Its rule sees that it cannot pay its lender again and gives way.
-    book.landlords[0].gives_way = true;
+    book.landlords[0].decided.gives_way = true;
     let before = money.at(AccountId::Household(TENANTS));
     money.period(&mut book);
     let landlord = &book.landlords[0];
@@ -223,6 +258,7 @@ fn a_household_without_a_home_takes_an_empty_one_it_can_pay_for() {
     let (mut book, mut money) = (book(), Money::of(3_000_000));
     book.groups[0].owned = 205;
     book.groups[0].unhoused = 5;
+    book.groups[0].waiting.arrive(5);
     money.period(&mut book);
     assert_eq!(book.groups[0].unhoused, 0);
     assert_eq!(book.landlords[0].tenants[0].homes, 95);
@@ -234,10 +270,49 @@ fn a_household_without_a_home_takes_an_empty_one_it_can_pay_for() {
     // With nothing empty, the next is turned away.
     book.landlords[0].homes = 95;
     book.groups[0].unhoused = 1;
+    book.groups[0].waiting.arrive(1);
     book.groups[0].owned = 204;
     money.period(&mut book);
     assert_eq!(book.landlords[0].turned_away, 1);
     assert_eq!(book.groups[0].unhoused, 1);
+}
+
+/// Two groups live with one landlord, and only the first has people who look for a home.
+#[test]
+fn nobody_s_rent_changes_because_someone_else_moved_in() {
+    let mut book = book();
+    let second = FinalDemandPrincipalId::from_bytes([77; 32]);
+    let mut other = book.groups[0];
+    other.principal = second;
+    book.groups[0].owned = 235;
+    book.groups[0].unhoused = 5;
+    book.groups[0].waiting.arrive(5);
+    other.owned = 270;
+    book.groups.push(other);
+    book.landlords[0].tenants[0].homes = 60;
+    book.landlords[0].tenants.push(Tenancy {
+        group: 1,
+        homes: 30,
+        ..Tenancy::default()
+    });
+    let rows = book
+        .open(|_| Some(3_000_000 * DOLLAR))
+        .expect("the period opens");
+    let paid = |principal| -> i128 {
+        rows.iter()
+            .filter(|row| {
+                row.kind == HousingPaymentKind::Rent && row.payer == AccountId::Household(principal)
+            })
+            .map(|row| row.amount.micro_units())
+            .sum()
+    };
+    assert_eq!(book.landlords[0].tenants[0].moved_in, 5);
+    assert_eq!(paid(TENANTS), (60 * 800 + 5 * 820) * DOLLAR);
+    assert_eq!(paid(second), 30 * 800 * DOLLAR);
+    assert_eq!(
+        book.landlords[0].sitting,
+        (90 * 800 + 5 * 820) * DOLLAR / 95
+    );
 }
 
 #[test]

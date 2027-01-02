@@ -8,6 +8,7 @@
 //!
 //! The news says each thing in a sentence. The board leads with one, and `abroad_cards` lays a card for each region
 //! that can break away; the figures and the rules are told by the boxes over them (ADR410 L8, L10).
+use super::region_names::Named;
 use super::rule_boxes::Rules;
 use super::ui::OrganizerAction;
 use super::{closing_report, strike_fund, OrganizerClient, OrganizerInspector};
@@ -15,7 +16,7 @@ use crate::class_graph::read::{ClassGraph, ClassGraphReading};
 use crate::human_numbers;
 use crate::observer::ObserverSession;
 use crate::observer_map3d::money_map;
-use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
+use babylon_kernel::economic_location::EconomicLocation;
 use babylon_persistence::runtime_session::{
     AbroadPage, BreakCause, HomeMeasures, RegionAbroad, RegionHolder, RegionLoss, RegionStanding,
 };
@@ -33,6 +34,13 @@ const GRAMS_PER_TONNE: u64 = 1_000_000;
 /// The page the client holds, where it is `period`'s.
 pub(super) fn page_at(client: &OrganizerClient, period: u64) -> Option<&AbroadPage> {
     client.abroad.as_ref().filter(|page| page.period == period)
+}
+
+impl OrganizerClient {
+    /// What the country gets from each region abroad in `period`, where the client holds it.
+    pub(crate) fn abroad_at(&self, period: u64) -> Option<&AbroadPage> {
+        page_at(self, period)
+    }
 }
 
 /// Whether the board offers the reading: a page of the live view.
@@ -53,26 +61,18 @@ pub(super) fn control_visible(
 }
 
 /// A region in a sentence.
-fn name(row: &RegionAbroad) -> String {
+pub(super) fn name(row: &RegionAbroad) -> String {
     match row.region {
-        EconomicLocation::Foreign(ForeignCounterpart::EuropeanUnion) => "the European Union".into(),
-        EconomicLocation::Foreign(ForeignCounterpart::RemainingEurope) => {
-            "the rest of Europe".into()
-        }
-        EconomicLocation::Foreign(ForeignCounterpart::RemainingAsiaPacific) => {
-            "the rest of Asia and the Pacific".into()
-        }
-        EconomicLocation::Foreign(region) => money_map::region_name(region).to_owned(),
+        EconomicLocation::Foreign(region) => money_map::region_in_words(region),
         other => other.to_string(),
     }
 }
 
 /// A region at the head of a card or a sentence.
-fn title(row: &RegionAbroad) -> String {
-    let name = name(row);
-    match name.strip_prefix("the ") {
-        Some(rest) => format!("The {rest}"),
-        None => name,
+pub(super) fn title(row: &RegionAbroad) -> String {
+    match row.region {
+        EconomicLocation::Foreign(region) => money_map::region_name(region).to_owned(),
+        other => other.to_string(),
     }
 }
 
@@ -136,8 +136,7 @@ fn home_lines(before: HomeMeasures, now: HomeMeasures) -> [String; 4] {
     let people = |home: HomeMeasures| human_numbers::grouped(home.at_work.into());
     let paid = |home: HomeMeasures| human_numbers::money(home.needs_paid_micros.into());
     let without = |home: HomeMeasures| human_numbers::grouped(home.went_without.into());
-    let rent =
-        |home: HomeMeasures| human_numbers::micro_hours_to_hour(home.rent_micro_hours.into());
+    let rent = |home: HomeMeasures| human_numbers::grouped(home.rent_hours.into());
     [
         format!(
             "People at work in the counties · {}",
@@ -156,15 +155,6 @@ fn home_lines(before: HomeMeasures, now: HomeMeasures) -> [String; 4] {
             moved(rent(before), rent(now))
         ),
     ]
-}
-
-/// The names in a sentence: "India", "India and Mexico", "China, India and Mexico".
-fn listed(names: &[String]) -> String {
-    match names {
-        [] => String::new(),
-        [one] => one.clone(),
-        [first @ .., last] => format!("{} and {last}", first.join(", ")),
-    }
 }
 
 /// Which region is away, or how many of those that can break away are.
@@ -278,10 +268,14 @@ fn figures(row: &RegionAbroad, period: u64, full: bool) -> Vec<String> {
             in_a_hundred(standing.hours_back, standing.hours_given).min(100)
         ));
         if standing.aid_hours > 0 {
-            lines.push(format!(
-                "Of every 100 hours the movement has, {} come from revolutions abroad.",
-                in_a_hundred(standing.aid_hours, standing.movement_hours)
-            ));
+            lines.push(if standing.movement_hours == 0 {
+                "Revolutions abroad send hours to win people over there.".to_owned()
+            } else {
+                format!(
+                    "For every 100 hours its own people give, revolutions abroad send {} to win others over.",
+                    in_a_hundred(standing.aid_hours, standing.movement_hours)
+                )
+            });
         }
     }
     lines
@@ -321,7 +315,7 @@ pub(super) struct RegionCard {
 pub(super) struct Shown {
     pub(super) lead: String,
     pub(super) cards: Vec<RegionCard>,
-    pub(super) others: String,
+    pub(super) others: Vec<Named>,
 }
 
 /// The regions that can break away or have.
@@ -395,21 +389,13 @@ pub(super) fn shown(
         Some(ClassGraph::Full(_))
     );
     let (fighting, others): (Vec<_>, Vec<_>) = page.regions.iter().partition(|row| fights(row));
-    let others: Vec<_> = others.into_iter().map(name).collect();
     Some(Shown {
         lead: lead(page, full),
         cards: fighting
             .into_iter()
             .map(|row| card(row, page.period, full))
             .collect(),
-        others: if others.is_empty() {
-            String::new()
-        } else {
-            format!(
-                "Held by their own owners, so none of them breaks away: {}.",
-                listed(&others)
-            )
-        },
+        others: others.into_iter().map(Named::of).collect(),
     })
 }
 

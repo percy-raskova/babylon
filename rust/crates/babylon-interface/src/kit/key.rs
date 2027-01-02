@@ -121,10 +121,11 @@ fn look_for(kind: KeyKind, state: KeyState) -> Look {
     }
 }
 
-/// Replaces the focus ring and the pressed move of a key with those of `look`.
+/// Replaces the focus ring and the pressed move of a key with those of `look`. A page may lay itself anew in the same
+/// frame, so the key can be gone by the time that they come.
 fn wear_ring_and_move(key: &mut EntityCommands, theme: Theme, look: Look) {
-    key.remove::<(ThemedOutline, Outline)>();
-    key.insert((
+    key.try_remove::<(ThemedOutline, Outline)>();
+    key.try_insert((
         WornLook(look),
         UiTransform::from_translation(if look.pushed {
             Val2::px(SPACE_2, SPACE_2)
@@ -133,7 +134,7 @@ fn wear_ring_and_move(key: &mut EntityCommands, theme: Theme, look: Look) {
         }),
     ));
     if look.outline {
-        key.insert(themed::outline(
+        key.try_insert(themed::outline(
             &theme,
             ColorToken::Gold,
             STROKE_HEAVY,

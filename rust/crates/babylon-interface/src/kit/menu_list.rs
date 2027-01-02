@@ -181,22 +181,22 @@ impl RowLook {
 /// `offset`, and a negative offset of the stroke width moves it exactly inside,
 /// so the row's size and its neighbours do not change.
 fn wear(row: &mut EntityCommands, theme: Theme, look: RowLook) {
-    row.insert(WornRowLook(look));
+    row.try_insert(WornRowLook(look));
     if look.selected {
-        row.insert(themed::background(&theme, ColorToken::Gold));
+        row.try_insert(themed::background(&theme, ColorToken::Gold));
     } else {
-        row.remove::<ThemedBackground>()
-            .insert(BackgroundColor::default());
+        row.try_remove::<ThemedBackground>()
+            .try_insert(BackgroundColor::default());
     }
     if look.outlined {
-        row.insert(themed::outline(
+        row.try_insert(themed::outline(
             &theme,
             ColorToken::Gold,
             STROKE_FRAME,
             -STROKE_FRAME,
         ));
     } else {
-        row.remove::<(ThemedOutline, Outline)>();
+        row.try_remove::<(ThemedOutline, Outline)>();
     }
 }
 

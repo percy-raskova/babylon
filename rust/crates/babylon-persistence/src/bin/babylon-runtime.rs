@@ -1548,6 +1548,7 @@ mod tests {
                     hyperedge_f64: rows.hyperedge_f64().to_vec(),
                     membership_f64: rows.membership_f64().to_vec(),
                     membership_currency: rows.membership_currency().to_vec(),
+                    cursors: None,
                 },
             )
             .expect("the authored rows compose a stable graph state");

@@ -10,23 +10,70 @@ working Vulkan graphics driver. Other distributions are not qualified.
 
 ## Install
 
-1. Download `babylon_<version>_amd64.deb` and its `.sha256` file. Check it with
-   `sha256sum --check babylon_<version>_amd64.deb.sha256`.
-2. Install it. `apt` also installs Docker, Python and the desktop libraries:
+The instructions below describe the new setup. As of January 1, 2027,
+the separate wizard and the extra copy of the narrator model await publication.
 
-   ```sh
-   sudo apt install ./babylon_<version>_amd64.deb
-   ```
+Download `babylon_<version>_amd64.deb` and its `.sha256` from the same
+Babylon release. Open a terminal in the download folder. Set `version` to
+the number on your package. The commands use 0.6.0 as an example.
 
-3. Give your account access to Docker, then sign out and sign in again. Anyone in
-   the `docker` group can control the computer as root, so add only an account
-   you trust with that. The installer does not do this for you:
+```sh
+version=0.6.0
+sha256sum --check "babylon_${version}_amd64.deb.sha256"
+```
 
-   ```sh
-   sudo usermod -aG docker "$USER"
-   ```
+Stop if the check fails. Choose one way to install the game.
 
-4. Start **Babylon** from the applications menu, or run `babylon` in a terminal.
+### Direct install
+
+`apt` installs the game, Docker, Python and the desktop libraries.
+
+```sh
+sudo apt install "./babylon_${version}_amd64.deb"
+```
+
+### Optional setup wizard
+
+When the release includes `babylon-setup-<version>.pyz`, put it and its
+`.sha256` beside the matching Debian package. The wizard needs
+`python3-tk`, `pkexec` and a desktop with a `Polkit` agent.
+`pulseaudio-utils` adds sound. Run the wizard as your regular user.
+
+```sh
+sha256sum --check "babylon-setup-${version}.pyz.sha256" &&
+  /usr/bin/python3 -I "babylon-setup-${version}.pyz"
+```
+
+Add `--preview` to the Python command to try the screens without installation
+or changes to your settings. Clear **Setup sounds** before **Next** for silence.
+**Install** checks the package and asks the system for permission to run `apt`.
+Setup checks the installed files before it saves your choices.
+
+### Start Babylon
+
+Your account needs access to Docker. If you add an account to the `docker`
+group, it can control the computer as root. Setup leaves group membership
+alone. If you trust the account with that access, run the following command,
+then sign out and sign in again.
+
+```sh
+sudo usermod -aG docker "$USER"
+```
+
+The **Babylon** menu entry runs `babylon --from-menu`. With no saved choices,
+it opens Setup first. **Skip both downloads** keeps the factual reports
+and turns off both models. You can also select the two models separately.
+Run `babylon --setup` to change your choices later.
+
+From a terminal, `babylon` starts without models if you have no saved choices.
+It uses your choices on later launches. You can override them for one run.
+
+| Command | What it does |
+| --- | --- |
+| `BABYLON_NO_MODELS=1 babylon` | Runs without either model, even if you have the files. |
+| `BABYLON_OFFLINE=1 babylon` | Allows the models you selected if they are on disk. Stops model downloads. |
+
+### Run from the archive
 
 The game also comes as `babylon-<version>-linux-x86_64.tar.gz`, which needs no
 installation. Extract it and run `./babylon` in its folder. Install what it needs
@@ -36,12 +83,12 @@ libpq5 libasound2t64 libudev1 libwayland-client0 libxkbcommon0 libxkbcommon-x11-
 libx11-6 libxi6 libxrandr2 libxcursor1 libgomp1 libssl3t64 libvulkan1
 mesa-vulkan-drivers`.
 
-The first launch fetches City PD's decision model (1.9 GB), which needs internet
-access and can take several minutes. Then it hands Docker the game's database, which
-came finished inside this download. Leave several GB of disk free. Later launches
-reuse the model and the database. You need no checkout, Rust compiler,
-mise, uv, pip installation, raw datasets, or separate asset download. The small
-Python launcher dependency set is included; Rust owns simulation and persistence.
+For the setup screen with the archive, install `python3-tk` and run
+`./babylon --setup`. The archive and the package use the same choices for
+your account. The first launch gives Docker the database image from the
+download. Keep space free for the image and your saves.
+
+## Start a campaign
 
 Choose **Continue** on the warning, then watch or skip the production card to
 reach the start menu. **New Game** starts the main game: Wayne in the national
@@ -115,25 +162,42 @@ The first launch makes the folder `~/.local/share/babylon/mods` with a guide in
 it. A new national game adds the rules of every `.bsl` file there. A saved game
 keeps the rules that it started with.
 
-## City PD's decision model
+## Optional local models
 
-The first launch fetches two files into `~/.local/share/babylon/models`, checks
-each against its pinned SHA-256 and shows how much has arrived. Press Ctrl+C there
-to play without the model for now; the next launch goes on from where it stopped.
-Every version of the game uses the same two files. Delete the folder to free the
-disk.
+Setup saves your choices in `~/.config/babylon/setup.json`. All versions
+use `~/.local/share/babylon/models`. Absolute values of `XDG_CONFIG_HOME`
+and `XDG_DATA_HOME` replace `~/.config` and `~/.local/share`, respectively.
+Setup downloads no models. The game checks each download against its SHA-256.
 
-- The model is **d1-2B** (`d1-2B-Q8_0.gguf`, 1.85 GB) by Liquid AI, from
-  `huggingface.co/LiquidAI/d1-2B-GGUF`, under the LFM Open License v1.0. The use is
-  free, with one limit: a company that takes in $10 million a year or more may not
-  use the model commercially. The licence is in
-  `notices/assets/licenses/d1-2B-LFM-Open-License-1.0.txt`.
-- The program that runs it is **llama.cpp b13171** (37 MB), from
-  `github.com/ggml-org/llama.cpp`, under the MIT licence.
+For **Local narration and headlines**, the game uses Liquid AI’s LFM3-1.7B
+(`LFM3-1.7B-Q4_K_M.gguf`, about 1.1 GB). The download runs in the
+background. The narrator needs a `Vulkan` GPU with room for the model.
+Factual reports remain available if it cannot start.
 
-If a publisher takes its file down or replaces it, the launch says so and fetches
-an unchanged copy from the `model-copies` release of `github.com/percy-raskova/babylon`,
-held to the same SHA-256.
+The organizing board reports workplace strike calls and withdrawals.
+It also reports when you call or end a rent strike. Open the receipt
+to see what happened.
+**Our organization in the wiki** lists the dated sources. Check the
+original period for a saved headline. Narration never changes your save.
+
+For **City PD decisions**, the game uses Liquid AI’s d1-2B
+(`d1-2B-Q8_0.gguf`, about 1.9 GB). This download runs before play.
+Press Ctrl+C during the download to skip it for now. The next launch
+can resume it. **Settings** controls how City PD uses the model.
+Clear **City PD decisions** in Setup to keep the game from opening
+its model files at all.
+
+The two models share **llama.cpp** (37 MB). Selecting either model
+lets the game download this program once.
+
+The LFM Open License v1.0 covers the two models. Read section 5 of
+`notices/assets/licenses/d1-2B-LFM-Open-License-1.0.txt` for the limits on
+commercial use. The MIT license for llama.cpp is in
+`notices/assets/licenses/llama.cpp-MIT.txt`.
+
+If the narrator publisher returns HTTP 404 or 410, the game tries the
+`model-copies` release at `github.com/percy-raskova/babylon`.
+It requires the same SHA-256. You can play while the model is unavailable.
 
 ## The database
 
@@ -149,7 +213,8 @@ parts, their licences and where their source is, and
 For a check without a window, run `babylon --smoke`. It creates a campaign,
 commits one period, restarts the runtime, reopens that state without reading the
 defines file, and verifies it through the native reader. This does not test your GPU.
-Add `--decision-model` to fetch City PD's model first and require its answer.
+The check runs without models by default. To test the City PD model,
+add `--decision-model`. The model must give an answer for this check to pass.
 
 Saves live in the `saves` Docker volume belonging to the isolated Compose project
 `babylon-preview-<uid>-<version-with-hyphens>`. The database binds an automatically
@@ -175,7 +240,8 @@ docker volume ls --filter name=babylon-preview
 docker volume rm <volume-name>
 ```
 
-Your mods, City PD's model, settings and logs stay in `~/.local/share/babylon`,
+Your setup choices stay in `~/.config/babylon/setup.json`.
+Your mods, models, settings and logs stay in `~/.local/share/babylon`,
 `~/.local/share/babylon-preview` and `~/.local/state/babylon-preview` until you
 delete those folders.
 

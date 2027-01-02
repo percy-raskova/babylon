@@ -2,12 +2,14 @@
 
 use super::accounting::AccountsView;
 use babylon_kernel::economic_identity::EconomicFunction;
+use babylon_kernel::economic_location::EconomicLocation;
 use babylon_persistence::production_observation::{ProductionSite, ProductionSnapshot};
 use babylon_persistence::ProductionHouseholdAccount;
 
 use std::fmt::Write as _;
 
 use super::ProductionReadingSection;
+use crate::observer_map3d::money_map;
 use crate::observer_ui::grouped;
 use crate::production_brief::committed_plan_status;
 use crate::production_freight::format_freight_mass;
@@ -59,9 +61,23 @@ fn national_site_name(name: &str) -> Option<(EconomicFunction, String)> {
     ))
 }
 
+/// The name of a workplace abroad with its region called as every screen calls it, in place of the key that the opening
+/// gave it: "india: Food".
+fn named_abroad(captured: &str) -> Option<String> {
+    let (key, rest) = captured.split_once(": ")?;
+    match format!("foreign:{key}").parse() {
+        Ok(EconomicLocation::Foreign(region)) => {
+            Some(format!("{}: {rest}", money_map::region_name(region)))
+        }
+        _ => None,
+    }
+}
+
 pub(crate) fn retailer_name(captured: &str) -> String {
     national_site_name(captured.trim_end_matches(" cohort"))
-        .map_or_else(|| captured.to_owned(), |(_, label)| label)
+        .map(|(_, label)| label)
+        .or_else(|| named_abroad(captured))
+        .unwrap_or_else(|| captured.to_owned())
 }
 
 /// The name of a business in a sentence: a workplace that stands for the businesses of an area is named by its
@@ -91,8 +107,13 @@ pub(crate) fn site_subject(site: &ProductionSite) -> String {
         return label;
     }
     let label = function.label();
-    // The game's own names say the trade already: "Wayne County: Food (private)".
-    if name == label || name.contains(&format!(": {label} (")) {
+    let abroad = named_abroad(name);
+    let name = abroad.as_deref().unwrap_or(name);
+    // The game's own names say the trade already: "Wayne County: Food (private)", "India: Food".
+    if name == label
+        || name.contains(&format!(": {label} ("))
+        || name.ends_with(&format!(": {label}"))
+    {
         name.to_owned()
     } else {
         format!("{name} · {label}")
@@ -313,7 +334,7 @@ pub(super) fn describe_freight(site: &ProductionSite, snapshot: &ProductionSnaps
             .sites
             .iter()
             .find(|site| site.id == *other)
-            .map_or(other.as_str(), |site| site.name.as_str());
+            .map_or_else(|| other.to_string(), |site| business_name(&site.name));
         let Some(physical) = definitions.get(route) else {
             continue;
         };
@@ -564,7 +585,7 @@ fn describe_sector_context(
             .sites
             .iter()
             .filter(|other| shared_ids.contains(other.id.as_str()))
-            .map(|other| other.name.as_str())
+            .map(|other| business_name(&other.name))
             .collect();
         names.sort_unstable();
         writeln!(

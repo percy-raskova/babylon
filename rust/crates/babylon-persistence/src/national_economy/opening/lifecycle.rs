@@ -2,7 +2,9 @@
 use super::{NationalOpening, NationalOpeningError as Error, Result};
 use crate::national_ages::NationalAgeReference;
 use crate::national_economy::grain::HouseholdIncidence;
-use crate::national_economy::{GameHouseholdLifecyclePolicy, InitialAgeDistribution};
+use crate::national_economy::{
+    GameHouseholdLifecyclePolicy, InitialAgeDistribution, NationalGamePolicy,
+};
 use crate::national_resident_allocation;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::{
@@ -173,9 +175,39 @@ fn external(persons: u64, eligible: u64, shares: [u16; 3]) -> Result<ResidentAge
     })
 }
 
+/// The people of each household at work or looking for it as the game opens, with the place it lives in, where people
+/// look for work in their place: from then on that count follows the place's people (ADR476). In a world without
+/// places it only falls, because a workplace there holds no more people than it was captured with.
+fn workforce(
+    opening: &NationalOpening,
+) -> Result<Vec<(FinalDemandPrincipalId, EconomicLocation, u64)>> {
+    let mut result = BTreeMap::new();
+    if !opening.opening.seeks_in_place() {
+        return Ok(Vec::new());
+    }
+    let pools = opening.opening.staffing.iter();
+    for member in pools.flat_map(|pool| &pool.members) {
+        let people = result.entry(member.member.household_id()).or_insert(0_u64);
+        *people = people
+            .checked_add(member.member.labor_force())
+            .ok_or(Error::Arithmetic)?;
+    }
+    let homes: BTreeMap<_, _> = opening
+        .opening
+        .households
+        .iter()
+        .map(|home| (home.principal_id, home.location))
+        .collect();
+    result
+        .into_iter()
+        .map(|(id, people)| Ok((id, *homes.get(&id).ok_or(Error::Identity)?, people)))
+        .collect()
+}
+
 pub(super) fn wire(
     opening: &mut NationalOpening,
     reference: &NationalAgeReference,
+    policy: &NationalGamePolicy,
     terms: &GameHouseholdLifecyclePolicy,
     retailer_buffer_periods: u64,
 ) -> Result<()> {
@@ -186,6 +218,7 @@ pub(super) fn wire(
         .map(|p| (p.principal_id, p.eligible_persons))
         .collect();
     let mut positions = Vec::with_capacity(opening.opening.households.len());
+    let mut own_rates = BTreeMap::new();
     for h in &opening.opening.households {
         let expected = *eligible.get(&h.principal_id).ok_or(Error::Identity)?;
         let ages = match h.location {
@@ -193,7 +226,15 @@ pub(super) fn wire(
                 domestic.remove(&h.principal_id).ok_or(Error::Identity)?
             }
             EconomicLocation::Foreign(_) | EconomicLocation::Dependency(_) => {
-                external(h.persons, expected, terms.external_eligible_age_bps)?
+                let shares = match policy.lives(h.location) {
+                    Some(lives) => {
+                        own_rates.insert(h.principal_id, lives.rates);
+                        let [_, teens, adults, seniors] = lives.ages_bps;
+                        [teens, adults, seniors]
+                    }
+                    None => terms.external_eligible_age_bps.ok_or(Error::Policy)?,
+                };
+                external(h.persons, expected, shares)?
             }
         };
         if ages.persons().map_err(Error::TimeAccount)? != h.persons
@@ -206,15 +247,19 @@ pub(super) fn wire(
     if !domestic.is_empty() {
         return Err(Error::Identity);
     }
+    let workforce = workforce(opening)?;
     let HouseholdTimeAccounting::Modeled(book) = &mut opening.opening.policies.household_time
     else {
         return Err(Error::Policy);
     };
     let mut lifecycle = match terms.initial_age_distribution {
         InitialAgeDistribution::UniformRemainingBirthdays => {
-            HouseholdLifecycleBook::new(terms.rates, positions).map_err(Error::TimeAccount)?
+            HouseholdLifecycleBook::new(terms.rates, positions)
+                .and_then(|book| book.with_workforce(workforce))
+                .map_err(Error::TimeAccount)?
         }
     };
+    lifecycle.own_rates = own_rates;
     lifecycle.purchase_buffer_periods = Some(retailer_buffer_periods);
     book.lifecycle = Some(lifecycle);
     Ok(())

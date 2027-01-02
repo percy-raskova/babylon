@@ -93,6 +93,16 @@ impl PostgresDiagnostic {
         }
     }
 
+    /// What a server that refused with `code` and `message` leaves, without a server.
+    #[cfg(test)]
+    pub(crate) fn refused_by_server(code: &str, message: &str) -> Self {
+        Self {
+            classification: classify_server(&SqlState::from_code(code), message),
+            sqlstate: Some(code.into()),
+            message: message.into(),
+        }
+    }
+
     /// Return the stable failure classification.
     #[must_use]
     pub const fn classification(&self) -> PostgresFailureClass {

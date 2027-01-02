@@ -14,7 +14,9 @@ on:
       - .github/workflows/main.yml
       - docker-compose.yml
       - docker/postgres/**
+      - assets/setup/**
       - tools/decision_model.py
+      - tools/run_observer_session.py
       - tools/install_ci_apt_packages.sh
       - tools/release/**
 
@@ -64,7 +66,7 @@ jobs:
         run: |
           cargo fetch --locked --target x86_64-unknown-linux-gnu
           cargo build --locked --release \
-            -p babylon-client --bin babylon-client \
+            -p babylon-client --bin babylon-client --features babylon-client/local-narration \
             -p babylon-persistence --bin babylon-runtime --bin babylon-economic-projections
       - name: Take the scanned database image
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -120,8 +122,11 @@ jobs:
         run: |
           python3 tools/release/package_deb.py --output-dir dist/release \
             "dist/release/babylon-${RELEASE_VERSION}-linux-x86_64.tar.gz"
+          python3 tools/release/package_setup.py "dist/release/babylon_${RELEASE_VERSION}_amd64.deb"
           cd dist/release
           sha256sum --check "babylon_${RELEASE_VERSION}_amd64.deb.sha256"
+          sha256sum --check "babylon-setup-${RELEASE_VERSION}.pyz.sha256"
+          python3 -I -B "babylon-setup-${RELEASE_VERSION}.pyz" --help
       # The next step must take the database out of the package, as a new player's computer does.
       - name: Forget the database that the download set up
         run: |
@@ -151,7 +156,9 @@ jobs:
           name: native-linux-x86_64-pr-test
           path: |
             dist/release/*.deb
+            dist/release/*.pyz
             dist/release/*.deb.sha256
+            dist/release/*.pyz.sha256
           if-no-files-found: error
           retention-days: 3
           compression-level: 0

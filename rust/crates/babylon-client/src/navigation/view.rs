@@ -7,9 +7,9 @@ use super::god_mode::GodMode;
 use super::place::Place;
 use super::snapshot::NavigationSnapshot;
 use super::state::{
-    CirculationRail, ClassesPlate, ClassesRail, Comparing, Launch, MapLevel, MapRail,
-    OrganizerInspector, Overlay, Perspective, Popover, ProductionRail, Screen, TitleMenu,
-    Workspace, WorldLive,
+    CirculationRail, ClassesPlate, ClassesRail, Comparing, Launch, MapLevel, MapRail, MarketPlate,
+    MarketRail, OrganizerInspector, Overlay, Perspective, Popover, ProductionRail, Screen,
+    TitleMenu, Workspace, WorldLive,
 };
 use crate::map::UsState;
 
@@ -32,7 +32,9 @@ pub struct Navigation<'w> {
     organizer_inspector: Option<Res<'w, State<OrganizerInspector>>>,
     classes_rail: Option<Res<'w, State<ClassesRail>>>,
     circulation_rail: Option<Res<'w, State<CirculationRail>>>,
+    market_rail: Option<Res<'w, State<MarketRail>>>,
     classes_plate: Option<Res<'w, State<ClassesPlate>>>,
+    market_plate: Option<Res<'w, State<MarketPlate>>>,
     world_live: Option<Res<'w, State<WorldLive>>>,
     comparing: Option<Res<'w, State<Comparing>>>,
     perspective: Res<'w, State<Perspective>>,
@@ -92,6 +94,7 @@ impl Navigation<'_> {
             self.organizer_inspector(),
             self.classes_rail(),
             self.circulation_rail(),
+            self.market_rail(),
         )
     }
 
@@ -149,6 +152,12 @@ impl Navigation<'_> {
         self.classes_plate.as_ref().map(|state| *state.get())
     }
 
+    /// What the share market's page stands on; `None` outside it.
+    #[must_use]
+    pub fn market_plate(&self) -> Option<MarketPlate> {
+        self.market_plate.as_ref().map(|state| *state.get())
+    }
+
     /// The rail of the class hypergraph; `None` outside it.
     #[must_use]
     pub fn classes_rail(&self) -> Option<ClassesRail> {
@@ -159,6 +168,12 @@ impl Navigation<'_> {
     #[must_use]
     pub fn circulation_rail(&self) -> Option<CirculationRail> {
         self.circulation_rail.as_ref().map(|state| *state.get())
+    }
+
+    /// The rail of the share market; `None` outside it.
+    #[must_use]
+    pub fn market_rail(&self) -> Option<MarketRail> {
+        self.market_rail.as_ref().map(|state| *state.get())
     }
 
     /// The inspector open in the organizer's workspace; closed outside that workspace.
@@ -238,6 +253,7 @@ impl Navigation<'_> {
             || state_moved(self.organizer_inspector.as_ref())
             || state_moved(self.classes_rail.as_ref())
             || state_moved(self.circulation_rail.as_ref())
+            || state_moved(self.market_rail.as_ref())
             || self.perspective.is_changed()
     }
 

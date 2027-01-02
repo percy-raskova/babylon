@@ -23,8 +23,15 @@ use crate::ForceKind;
 /// it returns while the mesh stage is unbuilt.
 pub const ENGAGEMENT_HAND_MAX: usize = 6;
 
-/// The most plays a duel's record holds: every card of both hands and a pass a side a round.
+/// The most plays a sealed engagement carries for the movement: more than its hand and a pass a round.
 pub const ENGAGEMENT_PLAY_MAX: usize = 24;
+
+/// The most cards the State holds on top of the six it draws ([`super::deck::state_on_top`]): patrols for the cadre it
+/// meets, investigators, the file's open cases, its one story, the county's turn against us, and informants.
+pub const ENGAGEMENT_ON_TOP_MAX: usize = 2 + 2 + 4 + 1 + 1 + 4;
+
+/// The most turns a duel takes: every card of both sides and a pass a side a round.
+pub const ENGAGEMENT_TURN_MAX: usize = 2 * ENGAGEMENT_HAND_MAX + ENGAGEMENT_ON_TOP_MAX + 6;
 
 /// The play byte that passes. Any other byte names a card of the movement's sealed hand by its
 /// position.
@@ -130,8 +137,12 @@ pub struct EngagementTurn {
 pub struct EngagementSetup {
     /// The cards loaded out and sealed, in the order the player chose them.
     pub movement_hand: Vec<EngagementCard>,
-    /// The State's deck, in card-identity order; its hand is drawn from it.
+    /// The officers the State draws its six cards from, in card-identity order.
     pub state_deck: Vec<EngagementCard>,
+    /// The cards the State holds on top of the six it draws, in card-identity order: what it knows, and the patrols that
+    /// answer the cadre in our hand (ADR504 R1).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub state_on_top: Vec<EngagementCard>,
     /// The period's dice key (`organizer/engagement` stream of the campaign seed).
     pub key: [u8; 32],
 }
@@ -270,7 +281,7 @@ pub enum EngagementStatus {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EngagementProgress {
-    /// The State's hand, drawn from its deck by the dice. Face down to the movement until the
+    /// The State's hand: the cards drawn from its deck by the dice, then those it holds on top. Face down to the movement until the
     /// movement holds Eyes.
     pub state_hand: Vec<EngagementCard>,
     pub turns: Vec<EngagementTurn>,
@@ -287,6 +298,14 @@ impl EngagementProgress {
             EngagementStatus::Finished(result) => Some(result),
             EngagementStatus::AwaitingMovement { .. } => None,
         }
+    }
+
+    /// Whether the movement beat the State's officers on the street: Contact is where the two meet by force.
+    #[must_use]
+    pub fn beat_the_officers(&self) -> bool {
+        self.rounds
+            .iter()
+            .any(|(round, won)| *round == EngagementRound::Contact && *won)
     }
 
     /// The cards on the table, by side and lane, in the order they were played.
@@ -325,7 +344,7 @@ pub enum EngagementError {
     TrailingPlays,
     /// The engine was asked to play for the movement and plays were given too.
     AutoWithPlays,
-    /// The duel ran past [`ENGAGEMENT_PLAY_MAX`] turns.
+    /// The duel ran past [`ENGAGEMENT_TURN_MAX`] turns.
     TooLong,
 }
 
@@ -373,6 +392,18 @@ impl Dice {
             attempt = attempt.saturating_add(1);
         }
     }
+}
+
+/// The slot of the dice that says whether City PD has a shift on duty for the fight: past any slot a duel reaches.
+const SHIFT_SLOT: u32 = u32::MAX;
+
+/// Where the dice of `key` put the shift City PD would send, in `0..bound`.
+pub(super) fn shift_draw(key: [u8; 32], bound: u16) -> u16 {
+    let mut dice = Dice {
+        key,
+        slot: SHIFT_SLOT,
+    };
+    u16::try_from(dice.below(u32::from(bound)).1).unwrap_or(0)
 }
 
 /// The duel in motion.
@@ -565,6 +596,7 @@ pub fn replay_engagement(
         || setup
             .state_deck
             .iter()
+            .chain(&setup.state_on_top)
             .any(|card| card.side() != EngagementSide::State)
     {
         return Err(EngagementError::WrongSide);
@@ -584,6 +616,7 @@ pub fn replay_engagement(
         let (_, index) = dice.below(bound);
         state_hand.push(deck.remove(usize::try_from(index).unwrap_or(0)));
     }
+    state_hand.extend(setup.state_on_top.iter().copied());
     let mut duel = Duel {
         setup,
         dice,
@@ -607,7 +640,7 @@ pub fn replay_engagement(
         let mut state_passed = false;
         let mut movement_turn = movement_first;
         while !(movement_passed && state_passed) {
-            if duel.turns.len() >= ENGAGEMENT_PLAY_MAX {
+            if duel.turns.len() >= ENGAGEMENT_TURN_MAX {
                 return Err(EngagementError::TooLong);
             }
             if movement_turn {

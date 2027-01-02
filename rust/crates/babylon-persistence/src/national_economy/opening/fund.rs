@@ -15,8 +15,8 @@ use babylon_kernel::geography::CountyGeoid;
 use babylon_material_circuit::{
     AccountId, CashAccount, FinalDemandPrincipalId, GoodId, HouseholdKind, HouseholdNeedBasis,
     InstitutionLocation, PublicAccountId, PublicBudget, PublicProgram, PublicProgramKey,
-    PublicProgramTerms, PublicSpendingRule, SiteId, TaxBasis, UnitId, MAX_MATERIAL_CIRCUIT_ROWS,
-    MAX_PUBLIC_PROGRAMS,
+    PublicProgramTerms, PublicSpendingRule, PublicTransferTreatment, SiteId, TaxBasis, UnitId,
+    MAX_MATERIAL_CIRCUIT_ROWS, MAX_PUBLIC_PROGRAMS,
 };
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -127,50 +127,6 @@ pub(super) fn check_share_table(builder: &Builder<'_>) -> Result<()> {
     Ok(())
 }
 
-/// The fund's part of each funded public provider's own grant in one part: `row` dealt over the grants in
-/// proportion to each, rounded down, then the micros left one each by largest remainder (equal remainders to
-/// the lower site id). The parts sum to `row`; each is at most its grant.
-///
-/// # Errors
-/// `Policy` for a row not above 0, above the grants' sum, or over no grant; `Arithmetic` on overflow.
-pub(super) fn grant_parts(
-    row: Currency,
-    grants: &[(SiteId, Currency)],
-) -> Result<Vec<(SiteId, Currency)>> {
-    let row = row.micro_units();
-    let mut total = 0_i128;
-    for (_, grant) in grants {
-        total = total
-            .checked_add(grant.micro_units())
-            .ok_or(NationalOpeningError::Arithmetic)?;
-    }
-    if row <= 0 || grants.is_empty() || row > total || grants.iter().any(|g| g.1.micro_units() < 0)
-    {
-        return Err(NationalOpeningError::Policy);
-    }
-    let mut parts = Vec::with_capacity(grants.len());
-    let mut remainders = Vec::with_capacity(grants.len());
-    let mut dealt = 0_i128;
-    for (index, (site, grant)) in grants.iter().enumerate() {
-        let product = row
-            .checked_mul(grant.micro_units())
-            .ok_or(NationalOpeningError::Arithmetic)?;
-        let part = product / total;
-        dealt += part;
-        parts.push((*site, part));
-        remainders.push((std::cmp::Reverse(product % total), *site, index));
-    }
-    remainders.sort_unstable();
-    let left = usize::try_from(row - dealt).map_err(|_| NationalOpeningError::Arithmetic)?;
-    for (_, _, index) in remainders.into_iter().take(left) {
-        parts[index].1 += 1;
-    }
-    Ok(parts
-        .into_iter()
-        .map(|(site, part)| (site, Currency::from_micro_units(part)))
-        .collect())
-}
-
 /// The City PD's payroll site: the local-government public provider in Wayne with the most employee
 /// persons. Its grant stays wholly its own body's.
 fn payroll_site(builder: &Builder<'_>) -> Result<Option<SiteId>> {
@@ -190,33 +146,40 @@ fn payroll_site(builder: &Builder<'_>) -> Result<Option<SiteId>> {
     Ok(best.map(|(_, site)| site))
 }
 
-/// What the fund pays each funded provider of the parts that have a place grant: `grants` are every domestic
-/// public provider's own grant above 0, with its part's domain.
-///
-/// # Errors
-/// `Policy` for a row over no funded provider or above their grants together; `Arithmetic` on overflow.
-pub(super) fn place_grant_parts(
+/// ADR331 G9. Each national grant funds one place's budget. As before, its
+/// amount cannot exceed that place's provider grants outside City PD's site.
+pub(super) fn place_grants(
     builder: &Builder<'_>,
     grants: &[(FinancialDomainId, SiteId, Currency)],
-) -> Result<BTreeMap<SiteId, Currency>> {
-    let mut parts = BTreeMap::new();
+) -> Result<BTreeMap<FinancialDomainId, Currency>> {
+    let mut amounts = BTreeMap::new();
     if builder.policy.place_grants.is_empty() {
-        return Ok(parts);
+        return Ok(amounts);
     }
     let payroll = payroll_site(builder)?;
-    for row in &builder.policy.place_grants {
-        let funded: Vec<(SiteId, Currency)> = grants
-            .iter()
-            .filter(|(domain, site, _)| {
-                templates::part_label(*domain) == row.part && Some(*site) != payroll
-            })
-            .map(|(_, site, grant)| (*site, *grant))
-            .collect();
-        for (site, part) in grant_parts(row.amount_per_period, &funded)? {
-            parts.insert(site, part);
+    let mut eligible = BTreeMap::new();
+    for &(domain, site, amount) in grants {
+        if Some(site) == payroll || !matches!(domain.location, EconomicLocation::County(_)) {
+            continue;
         }
+        let (owner, total) = eligible
+            .entry(templates::part_label(domain))
+            .or_insert((domain, Currency::from_micro_units(0)));
+        if *owner != domain {
+            return Err(NationalOpeningError::Identity);
+        }
+        *total = super::sum_amount(*total, amount)?;
     }
-    Ok(parts)
+    for row in &builder.policy.place_grants {
+        let (domain, limit) = eligible
+            .remove(&row.part)
+            .ok_or(NationalOpeningError::Policy)?;
+        if row.amount_per_period.micro_units() <= 0 || row.amount_per_period > limit {
+            return Err(NationalOpeningError::Policy);
+        }
+        amounts.insert(domain, row.amount_per_period);
+    }
+    Ok(amounts)
 }
 
 /// The programs' recipients, by the household keys of the opening, in principal order.
@@ -633,6 +596,10 @@ fn compile_program(
         &GameProgramTerms::DecidedByRule { jobless_periods } => {
             (PublicProgramTerms::FoodAid { jobless_periods }, ids, vec![])
         }
+        GameProgramTerms::TakenFromOppressedNations => {
+            (PublicProgramTerms::Preference, ids, vec![])
+        }
+        GameProgramTerms::SetAsideFromThePolice => (PublicProgramTerms::SetAside, ids, vec![]),
         GameProgramTerms::YearlyByDependency { a_year } => {
             let mut kept = Vec::new();
             let mut amounts = Vec::new();
@@ -664,7 +631,7 @@ fn compile_program(
     Ok(Some(Compiled {
         program: PublicProgram {
             key,
-            payer: fund_account(),
+            payer: payer(builder, game)?,
             rank: game.rank,
             terms,
             recipients,
@@ -672,6 +639,20 @@ fn compile_program(
         },
         due,
     }))
+}
+
+/// Who pays a program: the fund, and for the contracts of a county's owners' council the county itself (ADR484).
+fn payer(builder: &Builder<'_>, game: &GameProgram) -> Result<PublicAccountId> {
+    if game.terms != GameProgramTerms::SetAsideFromThePolice {
+        return Ok(fund_account());
+    }
+    let nations = builder.policy.nations.as_ref();
+    let county = nations.ok_or(NationalOpeningError::Policy)?.county;
+    let county =
+        EconomicLocation::domestic_county(county).map_err(|_| NationalOpeningError::Policy)?;
+    Ok(PublicAccountId::from_bytes(
+        crate::national_economy::city_pd::public_account_id(county),
+    ))
 }
 
 /// The fund's account, budget, location, opening cash and programs. Runs after `financial::wire`, so after
@@ -708,16 +689,24 @@ pub(super) fn wire(builder: &mut Builder<'_>) -> Result<()> {
         return Err(NationalOpeningError::Bounds);
     }
     let account = fund_account();
-    let mut payments = dues;
-    for row in &builder.opening.institutions.public_allocations {
-        if row.public_account == account {
-            payments = payments
-                .checked_add(row.amount_per_period.micro_units())
-                .ok_or(NationalOpeningError::Arithmetic)?;
-        }
-    }
-    let cash = payments
-        .checked_mul(i128::from(fund.reserve_periods))
+    // One grant period is already in the recipient's opening cash. Take
+    // it from the fund's reserve once, leaving the program reserve intact.
+    let advances = builder
+        .opening
+        .institutions
+        .public_allocations
+        .iter()
+        .filter(|row| {
+            row.public_account == account && row.treatment == PublicTransferTreatment::PlaceGrant
+        })
+        .try_fold(0_i128, |sum, row| {
+            sum.checked_add(row.amount_per_period.micro_units())
+        })
+        .ok_or(NationalOpeningError::Arithmetic)?;
+    let cash = dues
+        .checked_add(advances)
+        .and_then(|payments| payments.checked_mul(i128::from(fund.reserve_periods)))
+        .and_then(|reserve| reserve.checked_sub(advances))
         .ok_or(NationalOpeningError::Arithmetic)?;
     let opening = &mut builder.opening;
     opening.institutional_cash.push(CashAccount {
@@ -750,10 +739,6 @@ mod tests {
         Currency::from_micro_units(value)
     }
 
-    fn site(id: u8) -> SiteId {
-        SiteId::from_bytes([id; 32])
-    }
-
     #[test]
     fn split_rate_keeps_each_rate() {
         assert_eq!(split_rate(2320, 2530), (1734, 586));
@@ -764,48 +749,6 @@ mod tests {
                 assert_eq!(place + fund, rate, "{rate} at {share}");
             }
         }
-    }
-
-    #[test]
-    fn grant_parts_follow_each_grant() {
-        let dollars = |n: i128| micros(n * 1_000_000);
-        let amounts = |parts: Result<Vec<(SiteId, Currency)>>| -> Vec<i128> {
-            parts
-                .expect("parts")
-                .iter()
-                .map(|(_, part)| part.micro_units())
-                .collect()
-        };
-        let grants = [
-            (site(1), dollars(60)),
-            (site(2), dollars(30)),
-            (site(3), dollars(10)),
-        ];
-        assert_eq!(
-            amounts(grant_parts(dollars(100), &grants)),
-            [60_000_000, 30_000_000, 10_000_000]
-        );
-        let three = [
-            (site(1), micros(3)),
-            (site(2), micros(3)),
-            (site(3), micros(3)),
-        ];
-        assert_eq!(amounts(grant_parts(micros(5), &three)), [2, 2, 1]);
-        assert_eq!(amounts(grant_parts(micros(9), &three)), [3, 3, 3]);
-        assert_eq!(
-            grant_parts(micros(10), &three),
-            Err(NationalOpeningError::Policy)
-        );
-        assert_eq!(
-            grant_parts(micros(0), &three),
-            Err(NationalOpeningError::Policy)
-        );
-        assert_eq!(
-            grant_parts(micros(1), &[]),
-            Err(NationalOpeningError::Policy)
-        );
-        let two = [(site(1), micros(5)), (site(2), micros(2))];
-        assert_eq!(amounts(grant_parts(micros(7), &two)), [5, 2]);
     }
 
     fn fund_policy(table: &[(&str, u16)]) -> GameFundPolicy {

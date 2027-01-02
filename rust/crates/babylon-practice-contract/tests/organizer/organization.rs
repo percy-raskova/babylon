@@ -36,11 +36,13 @@ const YEAR_OF_DUES: i128 =
 
 pub(super) fn terms() -> OrganizerOrganizationTerms {
     OrganizerOrganizationTerms {
+        care: None,
         member_hours_cap: 16,
         member_assignment_hours: ASSIGNED_HOURS,
         struggle_hours_per_item: STRUGGLE_HOURS,
         split_threshold: 2,
         member_contact_hours: 0,
+        member_hours_most: 0,
         member_contact_cost_hours: 0,
         common_land_hours: 0,
     }
@@ -301,6 +303,7 @@ fn the_book_exists_exactly_where_the_config_has_terms() {
     );
     let mut zero = with_terms.clone();
     zero.organization = Some(OrganizerOrganizationTerms {
+        care: None,
         struggle_hours_per_item: 0,
         ..terms()
     });
@@ -311,6 +314,7 @@ fn the_book_exists_exactly_where_the_config_has_terms() {
     );
     let mut over = with_terms.clone();
     over.organization = Some(OrganizerOrganizationTerms {
+        care: None,
         member_hours_cap: 8,
         ..terms()
     });
@@ -1734,7 +1738,7 @@ fn a_hearing_invitation_names_the_members_among_the_households_it_invites() {
 }
 
 #[test]
-fn a_strike_call_names_the_members_at_the_struck_workplace() {
+fn a_strike_call_names_the_organizer_who_made_it_and_no_member_at_the_workplace() {
     let mut config = config();
     config.strike = Some(OrganizerStrikeTerms {
         site_id: [21; 32],
@@ -1755,11 +1759,7 @@ fn a_strike_call_names_the_members_at_the_struck_workplace() {
     assert_eq!(called.outcome, OrganizerOutcome::StrikeCalled);
     assert_eq!(
         named(&resolved),
-        [
-            (201, vec![called.receipt_id]),
-            (202, vec![called.receipt_id]),
-            (204, vec![]),
-        ]
+        [(201, vec![called.receipt_id]), (202, vec![]), (204, vec![]),]
     );
 }
 

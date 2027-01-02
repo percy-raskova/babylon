@@ -12,7 +12,8 @@ use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::HouseholdNeedBasis;
 use babylon_material_circuit::{
     AccountId, CommodityDefinition, CommodityKind, FinalDemandPrincipalId, HouseholdKind,
-    HouseholdWant, MarketClearingPolicy, UnitId, WantTier, MAX_HOUSEHOLD_WANTS, WANT_SCALE_ONE_BPS,
+    HouseholdWant, MarketClearingPolicy, ShareMarketTerms, UnitId, WantTier, MAX_HOUSEHOLD_WANTS,
+    WANT_SCALE_ONE_BPS,
 };
 use std::collections::BTreeMap;
 
@@ -72,6 +73,15 @@ pub(super) fn compile(
                     .iter()
                     .map(|(key, n)| commodity(policy, key, *n))
                     .collect::<Result<Vec<_>>>()?,
+                stops: recipe
+                    .inputs
+                    .keys()
+                    .filter_map(|key| {
+                        let stop = policy.missing_goods.get(&(*function, key.clone()))?;
+                        let good = policy.commodities.get(key)?;
+                        Some(((good.good_id, good.unit_id), *stop))
+                    })
+                    .collect(),
                 labor: Some(LaborRequirement {
                     unit_id: unit,
                     hours_per_batch: recipe.labor_hours_per_batch,
@@ -199,7 +209,9 @@ pub(super) fn market_clearing(policy: &NationalGamePolicy) -> Result<Option<Mark
         households_limit_each_unit: false,
         hands_go_where_they_pay: false,
         equipment_soonest_maker_first: false,
+        growth_out_of_surplus: None,
         public_debt: None,
+        share_market: None,
         household_shares: Vec::new(),
         seller_reaches: Vec::new(),
         adjustments: vec![],
@@ -207,6 +219,7 @@ pub(super) fn market_clearing(policy: &NationalGamePolicy) -> Result<Option<Mark
     if policy.economy_adjustment {
         super::adjusted::adjust_market_clearing(&mut clearing);
     }
+    clearing.growth_out_of_surplus = policy.growth;
     clearing.bills_between_businesses = policy.credit.bills;
     // Public debt (ADR362): the terms; the City PD's capture names the borrower and its lenders.
     clearing.public_debt =
@@ -221,8 +234,22 @@ pub(super) fn market_clearing(policy: &NationalGamePolicy) -> Result<Option<Mark
                 opening_debt: debt.opening_debt,
                 borrowers: Vec::new(),
             });
+    // The share market: the terms; the plants held abroad join them once every claim is dealt.
+    clearing.share_market = policy.credit.share_market.map(|market| ShareMarketTerms {
+        loan_rate_ppm: market.loan_rate_bps * PPM_PER_BPS,
+        opening_years: market.opening_years,
+        trust_in_rise_ppm: market.trust_in_rise_bps * PPM_PER_BPS,
+        most_over_profit_ppm: market.most_over_profit_bps * PPM_PER_BPS,
+        least_of_books_ppm: market.least_of_books_bps * PPM_PER_BPS,
+        opens_at: market.opens_at,
+        index_members: market.index_members,
+        plants_abroad: Vec::new(),
+    });
     Ok(Some(clearing))
 }
+
+/// The parts per million in a basis point.
+const PPM_PER_BPS: u32 = 100;
 
 /// The scale an account's want row carries: a luxury of an account named in the luxury scales has
 /// its scale, every other row (a comfort, an account with no scale) 10,000.
@@ -322,7 +349,7 @@ pub(super) fn part_label(domain: FinancialDomainId) -> String {
         EconomicLocation::County(county) => {
             let hub = county.geoid().as_str().to_owned();
             match domain.representative {
-                None => hub,
+                None | Some((_, ReservePosition::WholeCell)) => hub,
                 Some((_, position)) => format!(
                     "{hub}/{}",
                     match position {
@@ -330,6 +357,8 @@ pub(super) fn part_label(domain: FinancialDomainId) -> String {
                         ReservePosition::BelowCellReserveRate => "below",
                         ReservePosition::AtCellReserveRate => "at",
                         ReservePosition::AboveCellReserveRate => "above",
+                        ReservePosition::WholeCell =>
+                            unreachable!("a whole region has no position"),
                     }
                 ),
             }
@@ -393,7 +422,7 @@ mod tests {
             .paying_order
             .as_ref()
             .expect("schema 8 has an order");
-        assert_eq!(clearing.paying_order.len(), 9);
+        assert_eq!(clearing.paying_order.len(), 16);
         for (key, (good, unit)) in keys.iter().zip(&clearing.paying_order) {
             let commodity = &policy.commodities[key];
             assert_eq!((commodity.good_id, commodity.unit_id), (*good, *unit));
@@ -412,9 +441,9 @@ mod tests {
         let id = |set, function| recipe_id(set, function).map(|id| id.0);
         assert_eq!(id(TradeSet::Ten, DistributionTransport), Ok(4));
         assert_eq!(id(TradeSet::Ten, PublicProvisioning), Ok(10));
-        assert_eq!(id(TradeSet::Twelve, ConsumerGoods), Ok(4));
-        assert_eq!(id(TradeSet::Twelve, DistributionTransport), Ok(5));
-        assert_eq!(id(TradeSet::Twelve, PublicProvisioning), Ok(12));
+        assert_eq!(id(TradeSet::Twelve, ConsumerGoods), Ok(7));
+        assert_eq!(id(TradeSet::Twelve, DistributionTransport), Ok(9));
+        assert_eq!(id(TradeSet::Twelve, PublicProvisioning), Ok(18));
         assert_eq!(
             id(TradeSet::Ten, ConsumerGoods),
             Err(NationalOpeningError::Policy)

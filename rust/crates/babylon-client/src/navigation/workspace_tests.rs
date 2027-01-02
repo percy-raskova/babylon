@@ -9,8 +9,8 @@ use super::place::Place;
 use super::reducer::NavigationSet;
 use super::snapshot::NavigationSnapshot as At;
 use super::state::{
-    CirculationRail, ClassesPlate, ClassesRail, Launch, MapRail, OrganizerInspector,
-    ProductionRail, TitleMenu, Workspace,
+    CirculationRail, ClassesPlate, ClassesRail, Launch, MapRail, MarketPlate, MarketRail,
+    OrganizerInspector, ProductionRail, TitleMenu, Workspace,
 };
 use super::support;
 use super::view::Navigation;
@@ -118,6 +118,16 @@ fn the_circulation_is_a_place_with_a_rail_that_holds_only_history() {
 }
 
 #[test]
+fn the_market_is_a_place_with_a_rail_that_holds_only_history() {
+    assert_eq!(Place::entering(Workspace::Market), Place::MARKET);
+    let market = At::in_game_at(Place::Market(MarketRail::History));
+    assert_eq!(market.workspace(), Some(Workspace::Market));
+    assert_eq!(market.circulation_rail(), None);
+    assert_eq!(market.map_rail(), None);
+    assert!(!Place::MARKET.shows_dossier() && !Place::MARKET.shows_readings());
+}
+
+#[test]
 fn a_place_shows_one_rail_and_history_belongs_to_each_workspace() {
     for place in support::places() {
         let shown = [
@@ -201,12 +211,17 @@ fn the_plate_turns_over_and_back_and_is_forgotten_when_its_workspace_is_left() {
     assert_eq!(plate(&app), None, "no other workspace has the plate");
     let classes = At::in_game_at(Place::Classes(ClassesRail::History));
     support::put_at(&mut app, classes);
-    assert_eq!(plate(&app), Some(ClassesPlate::Economy));
+    assert_eq!(
+        plate(&app),
+        Some(ClassesPlate::Standing),
+        "the workspace opens on the topology"
+    );
     for side in [
-        ClassesPlate::Standing,
+        ClassesPlate::Day,
         ClassesPlate::Ties,
         ClassesPlate::Economy,
         ClassesPlate::Standing,
+        ClassesPlate::Day,
     ] {
         assert_eq!(
             support::navigate(&mut app, Navigate::TurnPlate),
@@ -218,15 +233,15 @@ fn the_plate_turns_over_and_back_and_is_forgotten_when_its_workspace_is_left() {
     assert_eq!(support::refusals(&app), 0);
     support::navigate(&mut app, Navigate::Show(Place::MAP));
     support::navigate(&mut app, Navigate::Show(Place::CLASSES));
-    assert_eq!(plate(&app), Some(ClassesPlate::Economy));
+    assert_eq!(plate(&app), Some(ClassesPlate::Standing));
     assert_eq!(
-        support::navigate(&mut app, Navigate::ShowTies),
+        support::navigate(&mut app, Navigate::ShowPlate(ClassesPlate::Ties)),
         At::in_game_at(Place::CLASSES)
     );
     assert_eq!(plate(&app), Some(ClassesPlate::Ties));
     support::navigate(&mut app, Navigate::Show(Place::MAP));
     assert_eq!(
-        support::navigate(&mut app, Navigate::ShowTies),
+        support::navigate(&mut app, Navigate::ShowPlate(ClassesPlate::Ties)),
         At::in_game_at(Place::CLASSES)
     );
     assert_eq!(
@@ -234,6 +249,36 @@ fn the_plate_turns_over_and_back_and_is_forgotten_when_its_workspace_is_left() {
         Some(ClassesPlate::Ties),
         "the map opens a county's ties at once"
     );
+}
+
+#[test]
+fn a_company_is_opened_from_any_place_and_the_markets_page_forgets_it_when_it_is_left() {
+    let page = |app: &App| {
+        app.world()
+            .get_resource::<State<MarketPlate>>()
+            .map(|plate| *plate.get())
+    };
+    let mut app = support::navigation_app();
+    support::put_at(&mut app, At::in_game());
+    assert_eq!(page(&app), None, "no other workspace has the page");
+    let market = At::in_game_at(Place::MARKET);
+    assert_eq!(support::navigate(&mut app, Navigate::ShowCompany), market);
+    assert_eq!(page(&app), Some(MarketPlate::Company));
+    assert_eq!(
+        support::navigate(&mut app, Navigate::ShowEveryCompany),
+        market
+    );
+    assert_eq!(page(&app), Some(MarketPlate::Everybody));
+    let dated = At::in_game_at(Place::Market(MarketRail::History));
+    support::put_at(&mut app, dated);
+    assert_eq!(
+        support::navigate(&mut app, Navigate::ShowCompany),
+        dated,
+        "turning the page keeps the rail"
+    );
+    support::navigate(&mut app, Navigate::Show(Place::MAP));
+    support::navigate(&mut app, Navigate::Show(Place::MARKET));
+    assert_eq!(page(&app), Some(MarketPlate::Everybody));
 }
 
 #[test]
@@ -407,6 +452,8 @@ fn show_opens_the_meeting_as_a_reading_and_closes_it() {
 fn show_opens_the_strike_fund_the_detention_notice_and_the_trees_as_readings_and_closes_them() {
     for reading in [
         OrganizerInspector::StrikeFund,
+        OrganizerInspector::StrikeOver,
+        OrganizerInspector::CountyVote,
         OrganizerInspector::Detention,
         OrganizerInspector::Doctrine,
     ] {

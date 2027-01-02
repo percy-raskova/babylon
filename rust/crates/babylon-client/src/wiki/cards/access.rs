@@ -10,23 +10,25 @@ use std::fmt::Display;
 #[cfg(test)]
 use babylon_kernel::clock::CampaignDuration;
 use babylon_kernel::geography::CountyGeoid;
-use babylon_material_circuit::CompanyId;
+use babylon_material_circuit::{CompanyId, SiteId};
 use babylon_persistence::company_statements::{CompanyOpeningReport, CompanyStatementsError};
 use babylon_persistence::money_journal::PublishedSitePeriod;
 use babylon_persistence::observer_reader::{
     CountyClassGraph, FrameEvidence, ObserverEconomyError, ObserverEconomyReader,
     ObserverEconomySnapshot, ObserverMaterialCursor, ObserverVisibility, SavedReadings,
 };
+use babylon_persistence::production_observation::{self, WorkChangeLine, WorkChangeScope};
 #[cfg(test)]
-use babylon_persistence::production_observation::ProductionSnapshot;
-use babylon_persistence::production_observation::{self, WorkChangeScope};
+use babylon_persistence::production_observation::{NamedWorkplace, ProductionSnapshot};
 use babylon_persistence::{CampaignNames, CausalEventError};
 use babylon_practice_contract::{CausalEvent, EventCause, EventDecision, EventId};
 
 use crate::class_graph::read::{ClassGraphReading, ClassGraphRefusal, PageObservation};
 use crate::navigation::GodMode;
+use crate::observer_map3d::money_map;
 use crate::organizer::event_page::{self, PeriodRecord};
-use crate::ui::dossier_compose::{DossierSegment, DossierTone};
+use crate::production;
+use crate::ui::dossier_compose::{DossierSegment, DossierTone, Named};
 use crate::wiki::card::{CardOutcome, CardRequest, ClassReading, OrganizerKnowledge};
 
 /// The honest line when the committed observation is not the one requested.
@@ -84,6 +86,31 @@ pub(crate) fn economy_reader(
 /// One segment of a card's row.
 pub(crate) fn segment(text: String, tone: DossierTone) -> DossierSegment {
     DossierSegment { text, tone }
+}
+
+/// The name of something that the player can pick from the page.
+pub(crate) fn name(text: String, named: Named) -> DossierSegment {
+    segment(text, DossierTone::Name(named))
+}
+
+/// Whose the other side of a payment is, by the journal's own key: a company's or a workplace's.
+fn counterparty(key: &str) -> Option<Named> {
+    let (kind, id) = key.split_once(':')?;
+    let id = crate::cli::identity_bytes(id)?;
+    match kind {
+        "company" => Some(Named::Company(CompanyId::from_bytes(id))),
+        "site_cash" => Some(Named::Workplace(SiteId::from_bytes(id))),
+        _ => None,
+    }
+}
+
+/// The name of the other side of a payment, which can be picked where it is a company or a workplace.
+pub(crate) fn counterparty_name(key: Option<&str>, label: Option<&str>) -> DossierSegment {
+    let words = counterparty_words(key, label);
+    match key.and_then(counterparty) {
+        Some(named) => name(words, named),
+        None => segment(words, DossierTone::BoneDim),
+    }
 }
 
 /// The honest line at the foundation, where no period has closed.
@@ -249,19 +276,27 @@ pub(crate) fn with_material_cursor(
     }
 }
 
-/// Who stands on the other side of a payment or of labor passed on. The read names a company in words and any other
-/// account by its kind and code; the page says the kind.
-pub(crate) fn counterparty_words(label: Option<&str>) -> &str {
-    let Some(label) = label else {
-        return "Counterparty unnamed";
+/// The journal supplies either a company name or an account's place and trade.
+/// Use the money map's wording for the latter (ADR412). Unassigned labor has no account.
+pub(crate) fn counterparty_words(key: Option<&str>, label: Option<&str>) -> String {
+    let (Some(key), Some(label)) = (key, label) else {
+        return "Counterparty unnamed".to_owned();
     };
+    if key.starts_with("company:") && key != label {
+        return label.to_owned();
+    }
+    if let Some((place, trade)) = label.split_once('|') {
+        return money_map::account_words(key, place, trade, None);
+    }
     match label.split_once(':') {
         Some(("site_cash", _)) => "A workplace no company owns",
         Some(("household_cash", _)) => "A group of households",
         Some(("public_cash", _)) => "A government",
         Some(("organization_cash", _)) => "An organization",
+        _ if key == label => "Counterparty unnamed",
         _ => label,
     }
+    .to_owned()
 }
 
 /// The published period must be the exact committed observation the page
@@ -329,11 +364,33 @@ pub(crate) fn work_change_outcome(
     snapshot.production.as_ref().map_or_else(
         || CardOutcome::Missing(NO_PRODUCTION.to_owned()),
         |production| {
-            CardOutcome::Rows(work_change_rows(
-                &production_observation::work_change_lines(production, scope),
-            ))
+            CardOutcome::Rows(work_change(&production_observation::work_change_lines(
+                production, scope,
+            )))
         },
     )
+}
+
+/// The reading's rows: a line about a workplace begins with its name, which leads there.
+fn work_change(lines: &[WorkChangeLine]) -> Vec<Vec<DossierSegment>> {
+    let words: Vec<String> = lines.iter().map(|line| line.words.clone()).collect();
+    let mut rows = work_change_rows(&words);
+    for (row, line) in rows.iter_mut().zip(lines) {
+        if let Some(workplace) = &line.workplace {
+            let site = crate::cli::identity_bytes(&workplace.id).map(SiteId::from_bytes);
+            let tone = site.map_or(DossierTone::BoneDim, |site| {
+                DossierTone::Name(Named::Workplace(site))
+            });
+            row.insert(
+                0,
+                DossierSegment {
+                    text: production::business_name(&workplace.name),
+                    tone,
+                },
+            );
+        }
+    }
+    rows
 }
 
 /// One row a line: the opening line and the listing's heading stand out.
@@ -388,6 +445,7 @@ pub(crate) fn empty_production() -> ProductionSnapshot {
         national_observed_contexts: Vec::new(),
         process_attributions: Vec::new(),
         workplace_causes: Vec::new(),
+        value_against_price: None,
         provenance: Vec::new(),
     }
 }
@@ -665,6 +723,7 @@ mod tests {
     use crate::classes::mapping::fixture;
     use crate::observer::{ObservationContext, Perspective};
     use crate::test_support::EnvVarGuard;
+    use crate::turn_on_screen::TurnOnScreen;
     use babylon_material_circuit::SiteId;
     use babylon_persistence::identity::CampaignId;
     use babylon_persistence::{ArchivePageRef, ArchiveSubjectKind};
@@ -702,22 +761,25 @@ mod tests {
     #[test]
     fn an_account_no_company_owns_is_named_by_its_kind_and_never_by_its_code() {
         assert_eq!(
-            counterparty_words(Some("Food · National 1")),
+            counterparty_words(Some("company:1234"), Some("Food · National 1")),
             "Food · National 1"
         );
         assert_eq!(
-            counterparty_words(Some("public_cash:0c9ae50b")),
+            counterparty_words(Some("public_cash:0c9ae50b"), Some("public_cash:0c9ae50b")),
             "A government"
         );
         assert_eq!(
-            counterparty_words(Some("household_cash:85e6cef4")),
+            counterparty_words(
+                Some("household_cash:85e6cef4"),
+                Some("household_cash:85e6cef4")
+            ),
             "A group of households"
         );
         assert_eq!(
-            counterparty_words(Some("site_cash:45879977")),
+            counterparty_words(Some("site_cash:45879977"), Some("site_cash:45879977")),
             "A workplace no company owns"
         );
-        assert_eq!(counterparty_words(None), "Counterparty unnamed");
+        assert_eq!(counterparty_words(None, None), "Counterparty unnamed");
     }
 
     #[test]
@@ -794,6 +856,36 @@ mod tests {
             .starts_with("No committed staffing in this view"));
     }
 
+    /// A line about a workplace begins with its name, and the name leads there.
+    #[test]
+    fn a_workplace_that_let_people_go_leads_there() {
+        let lines = [
+            WorkChangeLine::from("The workplaces that let the most go:".to_owned()),
+            WorkChangeLine {
+                workplace: Some(NamedWorkplace {
+                    id: "ab".repeat(32),
+                    name: "Detroit Bakery".to_owned(),
+                }),
+                words: ": 10 at work at the open, 9 at the close.".to_owned(),
+            },
+        ];
+        let rows = work_change(&lines);
+        assert_eq!(rows[0].len(), 1, "a heading names nobody");
+        assert_eq!(
+            rows[1],
+            [
+                name(
+                    "Detroit Bakery".to_owned(),
+                    Named::Workplace(SiteId::from_bytes([0xab; 32])),
+                ),
+                segment(
+                    ": 10 at work at the open, 9 at the close.".to_owned(),
+                    DossierTone::BoneDim,
+                ),
+            ]
+        );
+    }
+
     #[test]
     fn the_opening_line_and_each_listing_heading_stand_out() {
         let lines = [
@@ -827,15 +919,18 @@ mod tests {
     /// The key of the client's reading of the observation `class_request` names.
     fn key_of_the_request() -> ClassGraphKey {
         ClassGraphKey {
-            context: ObservationContext {
-                campaign: request().campaign,
-                perspective: Perspective::FullObserver,
-                tick: 3,
-                generation: 5,
+            turn: TurnOnScreen {
+                context: ObservationContext {
+                    campaign: request().campaign,
+                    perspective: Perspective::FullObserver,
+                    tick: 3,
+                    generation: 5,
+                },
+                foundation: "ab".repeat(32),
+                tick_hash: Some("cd".repeat(32)),
             },
             county: read::wayne(),
-            foundation: "ab".repeat(32),
-            tick_hash: Some("cd".repeat(32)),
+            inside: BTreeSet::new(),
         }
     }
 
@@ -862,20 +957,20 @@ mod tests {
     fn a_reading_of_another_observation_is_not_the_pages() {
         let changes: [(&str, Change); 7] = [
             ("campaign", |key| {
-                key.context.campaign = CampaignId::from_uuid(Uuid::from_u128(9));
+                key.turn.context.campaign = CampaignId::from_uuid(Uuid::from_u128(9));
             }),
-            ("period", |key| key.context.tick = 4),
+            ("period", |key| key.turn.context.tick = 4),
             ("view", |key| {
-                key.context.perspective = Perspective::PlayerKnowledge;
+                key.turn.context.perspective = Perspective::PlayerKnowledge;
             }),
             ("county", |key| {
                 key.county = CountyGeoid::try_from("26125").expect("five ASCII digits");
             }),
-            ("foundation", |key| key.foundation = "ef".repeat(32)),
+            ("foundation", |key| key.turn.foundation = "ef".repeat(32)),
             ("tick identity", |key| {
-                key.tick_hash = Some("ef".repeat(32));
+                key.turn.tick_hash = Some("ef".repeat(32));
             }),
-            ("no tick identity", |key| key.tick_hash = None),
+            ("no tick identity", |key| key.turn.tick_hash = None),
         ];
         for (what, change) in changes {
             let mut key = key_of_the_request();
@@ -943,7 +1038,7 @@ mod tests {
                 ClassReading::Refused(ObserverEconomyError::Database.to_string()),
             ),
         ] {
-            let held = ClassGraphReading::of(key_of_the_request(), Err(refusal));
+            let held = ClassGraphReading::of::<ClassGraph>(key_of_the_request(), Err(refusal));
             assert_eq!(class_reading(&request, Some(&held)), Some(expected));
         }
     }

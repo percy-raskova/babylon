@@ -3,7 +3,7 @@ use super::{
     CatalogGeography, EconomicCatalogError, EconomicCatalogInput, SourceArtifact,
     SourceArtifactKind as Kind,
 };
-use crate::national_economy::{GameAbroadPolitics, GamePrisons, NationalGamePolicy};
+use crate::national_economy::NationalGamePolicy;
 use babylon_kernel::clock::CampaignDuration;
 use babylon_kernel::economic_identity::TradeSet;
 
@@ -16,13 +16,11 @@ impl NationalGraph {
     pub(super) fn from_compiler(compiler: &str) -> Self {
         if matches!(
             compiler,
-            "national-world-v8"
-                | "national-world-v9"
+            "national-world-v9"
                 | "national-world-v10"
                 | "national-world-v11"
                 | "national-world-v12"
                 | "national-world-v13"
-                | "national-company-scale-v1"
                 | "national-company-scale-v2"
                 | "national-company-scale-v3"
                 | "national-company-scale-v4"
@@ -45,7 +43,7 @@ pub const NATIONAL_GAME_FINAL_PERIOD: u64 = 260;
 /// No live dataset or caller-provided Michigan defines file participates.
 #[must_use]
 pub fn national_catalog_input() -> EconomicCatalogInput {
-    national_input(None, TradeSet::Ten)
+    national_input(None, TradeSet::Ten, false)
 }
 
 /// The national input for these defines: the version 1 or 2 cohort table and mapping as the
@@ -59,7 +57,8 @@ pub fn national_catalog_input_for(
 ) -> Result<EconomicCatalogInput, EconomicCatalogError> {
     let policy = NationalGamePolicy::from_captured_bytes(defines)
         .map_err(|_| EconomicCatalogError::Source(Kind::NationalGamePolicy))?;
-    Ok(national_input(Some(defines), policy.trades))
+    let commutes = policy.grain.commutes.is_some();
+    Ok(national_input(Some(defines), policy.trades, commutes))
 }
 
 /// The country a new national game plays: the rebuilt country's defines, the opening's side file, the economy
@@ -80,7 +79,7 @@ pub fn national_game_catalog_input() -> EconomicCatalogInput {
         include_bytes!("../../../../../content/scenarios/national-rebuilt/prisons.toml"),
         include_bytes!("../../../../../content/scenarios/national-rebuilt/game.toml"),
     ];
-    let mut input = national_input(Some(&rows.join(&b'\n')), TradeSet::Twelve);
+    let mut input = national_input(Some(&rows.join(&b'\n')), TradeSet::Twelve, true);
     input.duration = CampaignDuration::Finite {
         final_period: NATIONAL_GAME_FINAL_PERIOD,
     };
@@ -126,8 +125,12 @@ pub fn national_class_game_catalog_input() -> Result<EconomicCatalogInput, Econo
 
 /// The shipped sources in the catalog's order, with the caller's defines in place of the shipped
 /// ones when it gives any, and for the twelve trades the version 2 cohort table and mapping and,
-/// last, the pay table.
-fn national_input(defines: Option<&[u8]>, trades: TradeSet) -> EconomicCatalogInput {
+/// last, the pay table; after it, where the defines keep commutes between regions, who works where.
+fn national_input(
+    defines: Option<&[u8]>,
+    trades: TradeSet,
+    commutes: bool,
+) -> EconomicCatalogInput {
     // `tools/postgres_national_lifecycle.sh` (`national_input_paths`) reads this block by its
     // shape: the fifteen `include_bytes!` rows of the shipped world, one a line, between
     // `let rows` and its closing line. Keep it. (The game's five are the block above.)
@@ -156,7 +159,7 @@ fn national_input(defines: Option<&[u8]>, trades: TradeSet) -> EconomicCatalogIn
             let bytes = match kind {
                 Kind::NationalGamePolicy => defines.unwrap_or(shipped),
                 Kind::NationalCohorts if twelve => crate::national_cohorts::ARTIFACT_V2,
-                Kind::CohortFunctionMapping if twelve => crate::national_cohorts::MAPPING_V2,
+                Kind::CohortFunctionMapping if twelve => crate::national_cohorts::MAPPING_V3,
                 _ => shipped,
             };
             SourceArtifact::capture(kind, bytes.to_vec())
@@ -166,6 +169,12 @@ fn national_input(defines: Option<&[u8]>, trades: TradeSet) -> EconomicCatalogIn
         sources.push(SourceArtifact::capture(
             Kind::NationalTradePay,
             crate::national_trade_pay::ARTIFACT.to_vec(),
+        ));
+    }
+    if commutes {
+        sources.push(SourceArtifact::capture(
+            Kind::NationalCommuting,
+            crate::national_commuting::ARTIFACT.to_vec(),
         ));
     }
     let mut input = EconomicCatalogInput {
@@ -183,17 +192,23 @@ fn national_input(defines: Option<&[u8]>, trades: TradeSet) -> EconomicCatalogIn
 }
 
 /// Exact authored composition for the playable capture, sharing the economic core.
-pub(super) fn national_organizer_rules(graph: NationalGraph, classes: ClassTheory) -> Vec<u8> {
-    let mut rules = national_material_rules(graph, classes);
+pub(super) fn national_organizer_rules(graph: NationalGraph, roster: impl Into<Roster>) -> Vec<u8> {
+    let mut rules = national_material_rules(graph, roster);
     rules.push(b'\n');
     rules.extend_from_slice(include_bytes!(
         "../../../../../content/scenarios/national/organizer-cycle.bsl"
     ));
+    if graph == NationalGraph::Companies {
+        rules.push(b'\n');
+        rules.extend_from_slice(ORGANIZATION_LOCALS);
+        rules.push(b'\n');
+        rules.extend_from_slice(ORGANIZATION_COALITION);
+    }
     rules
 }
 
-pub(super) fn national_city_pd_rules(graph: NationalGraph, classes: ClassTheory) -> Vec<u8> {
-    let mut rules = national_organizer_rules(graph, classes);
+pub(super) fn national_city_pd_rules(graph: NationalGraph, roster: impl Into<Roster>) -> Vec<u8> {
+    let mut rules = national_organizer_rules(graph, roster);
     rules.push(b'\n');
     rules.extend_from_slice(include_bytes!(
         "../../../../../content/scenarios/national/state-opponent-cycle.bsl"
@@ -202,8 +217,11 @@ pub(super) fn national_city_pd_rules(graph: NationalGraph, classes: ClassTheory)
 }
 
 /// The City PD's rules and the county review's session, which runs after them.
-pub(super) fn national_county_review_rules(graph: NationalGraph, classes: ClassTheory) -> Vec<u8> {
-    let mut rules = national_city_pd_rules(graph, classes);
+pub(super) fn national_county_review_rules(
+    graph: NationalGraph,
+    roster: impl Into<Roster>,
+) -> Vec<u8> {
+    let mut rules = national_city_pd_rules(graph, roster);
     rules.push(b'\n');
     rules.extend_from_slice(include_bytes!(
         "../../../../../content/scenarios/national/county-review-cycle.bsl"
@@ -225,6 +243,13 @@ const ADJUSTMENT_FIELDS: &[u8] =
 /// which only a policy with both other settings may.
 const HOMES_FIELDS: &[u8] =
     include_bytes!("../../../../../content/scenarios/national/structure-homes-fields.bscn");
+/// The fields of a county's nations (ADR480), added the same way where the policy writes `[nations]`.
+const NATIONS_FIELDS: &[u8] =
+    include_bytes!("../../../../../content/scenarios/national/structure-nations-fields.bscn");
+/// The fields of a county's street economy (ADR490), added the same way where the policy writes `[street]`, which only a
+/// policy with homes may.
+const STREET_FIELDS: &[u8] =
+    include_bytes!("../../../../../content/scenarios/national/structure-street-fields.bscn");
 /// The company graph's declarations: with the class hypergraph's exactly when that setting is on, and with
 /// the adjusted economy's fields exactly when that one is. `None` reads as a policy with both off.
 pub(super) fn company_structure(policy: Option<&NationalGamePolicy>) -> Vec<u8> {
@@ -245,6 +270,14 @@ pub(super) fn company_structure(policy: Option<&NationalGamePolicy>) -> Vec<u8> 
         text.push(b'\n');
         text.extend_from_slice(HOMES_FIELDS.trim_ascii_end());
     }
+    if policy.is_some_and(|policy| policy.nations.is_some()) {
+        text.push(b'\n');
+        text.extend_from_slice(NATIONS_FIELDS.trim_ascii_end());
+    }
+    if policy.is_some_and(|policy| policy.street.is_some()) {
+        text.push(b'\n');
+        text.extend_from_slice(STREET_FIELDS.trim_ascii_end());
+    }
     text.extend_from_slice(b")\n");
     text
 }
@@ -256,51 +289,80 @@ const NATIONAL_STRUCTURE: &[u8] =
 pub(super) enum ClassTheory {
     Left,
     /// The theory rules on the class bodies, with the rules by which a region abroad breaks away (ADR392), the
-    /// soil's (ADR440), the landlords' own (ADR430) and those of the jails and prisons (ADR450 to ADR452), each where
-    /// the defines ask for it.
+    /// soil's (ADR440), the landlords' own (ADR430), the nations' (ADR480) and those of the jails and prisons (ADR450
+    /// to ADR452), each where the defines ask for it.
     Included {
         abroad: bool,
         land: bool,
         homes: bool,
+        /// The rules of the street economy (ADR490).
+        street: bool,
         prisons: bool,
+        nations: bool,
     },
 }
 
+/// Which of the shipped rules a campaign's roster holds beside those every campaign has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Roster {
+    pub(super) classes: ClassTheory,
+    /// Whether companies rank their workplaces for machines (ADR421). They don't where growth out of surplus is in
+    /// force (ADR463): then each business judges for itself, and a catalog that asks for both is refused.
+    pub(super) ranking: bool,
+}
+impl Roster {
+    pub(super) fn of_policy(policy: Option<&NationalGamePolicy>) -> Self {
+        Self {
+            classes: ClassTheory::of_policy(policy),
+            ranking: policy.is_none_or(|policy| policy.growth.is_none()),
+        }
+    }
+}
+impl From<ClassTheory> for Roster {
+    fn from(classes: ClassTheory) -> Self {
+        Self {
+            classes,
+            ranking: true,
+        }
+    }
+}
 impl ClassTheory {
     pub(super) fn of_policy(policy: Option<&NationalGamePolicy>) -> Self {
         policy.map_or(Self::Left, |policy| {
-            Self::of(
-                policy.class_hypergraph,
-                policy.abroad_politics.as_ref(),
-                policy.land.is_some(),
-                policy.homes.is_some(),
-                policy.prisons.as_ref(),
-            )
+            Self::Included {
+                abroad: policy.abroad_politics.is_some(),
+                land: policy.land.is_some(),
+                homes: policy.homes.is_some(),
+                street: policy.street.is_some(),
+                prisons: policy.prisons.is_some(),
+                nations: policy.nations.is_some(),
+            }
+            .beside(policy.class_hypergraph)
         })
     }
 
-    /// Included exactly when the class hypergraph of ADR342 is on, since only then the bodies stand; with the
-    /// regions' rules exactly when the defines give the regions a politics (ADR392), since a world without one may
-    /// hold no region; with the soil's when they give the places land too (ADR440): the settings admit land only
-    /// beside a politics; with the landlords' exactly when they write `[homes]`; and with the prisons' exactly when
-    /// they hold any.
-    pub(super) const fn of(
-        class_hypergraph: bool,
-        politics: Option<&GameAbroadPolitics>,
-        land: bool,
-        homes: bool,
-        prisons: Option<&GamePrisons>,
-    ) -> Self {
-        if class_hypergraph {
+    /// These rules exactly beside the class hypergraph of ADR342, since only then the bodies stand; the soil's only
+    /// beside a politics of the regions (ADR392), which the settings ask for it too (ADR440). A world without that
+    /// politics may hold no region, so it has none of the regions' rules.
+    pub(super) const fn beside(self, class_hypergraph: bool) -> Self {
+        match self {
             Self::Included {
-                abroad: politics.is_some(),
-                // The regions' file declares the rounding that the soil's rule uses, and a roster declares it once.
-                land: politics.is_some() && land,
+                abroad,
+                land,
                 homes,
-                prisons: prisons.is_some(),
-            }
-        } else {
-            Self::Left
+                street,
+                prisons,
+                nations,
+            } if class_hypergraph => Self::Included {
+                abroad,
+                // The regions' file declares the rounding that the soil's rule uses, and a roster declares it once.
+                land: abroad && land,
+                homes,
+                street,
+                prisons,
+                nations,
+            },
+            _ => Self::Left,
         }
     }
 }
@@ -309,12 +371,26 @@ impl ClassTheory {
 pub(super) const CLASS_THEORY: &[u8] =
     include_bytes!("../../../../../content/scenarios/national/class-theory.bsl");
 
+/// The rules by which the organization founds and dissolves its locals (ADR423), in the roster with the organizer's
+/// own on the company graph, whose declarations hold their fields and ties.
+pub(super) const ORGANIZATION_LOCALS: &[u8] =
+    include_bytes!("../../../../../content/scenarios/national/organization-locals.bsl");
+
+/// The rule that keeps the organization and the partners whose agreements hold as one coalition (ADR423).
+pub(super) const ORGANIZATION_COALITION: &[u8] =
+    include_bytes!("../../../../../content/scenarios/national/organization-coalition.bsl");
+
 /// The rules by which a region abroad breaks away (ADR392), in the roster where the defines give the regions a
 /// politics.
 pub(super) const LABOUR_ACCESS: &[u8] =
     include_bytes!("../../../../../content/scenarios/national/labour-access.bsl");
 /// The landlords' rules (ADR430), in the roster exactly when the policy writes `[homes]`.
 const HOMES_RULES: &[u8] = include_bytes!("../../../../../content/scenarios/national/homes.bsl");
+/// The nationalism guard and the settler program (ADR480), in the roster exactly when the policy writes `[nations]`.
+const NATIONS_RULES: &[u8] =
+    include_bytes!("../../../../../content/scenarios/national/nations.bsl");
+/// The rules of the street economy (ADR490), in the roster exactly when the policy writes `[street]`.
+const STREET_RULES: &[u8] = include_bytes!("../../../../../content/scenarios/national/street.bsl");
 
 /// The rule by which farming wears the soil (ADR440), in the roster where the defines give the places land.
 pub(super) const SOIL: &[u8] = include_bytes!("../../../../../content/scenarios/national/soil.bsl");
@@ -337,21 +413,27 @@ fn beside_floor(rules: &[u8]) -> Vec<u8> {
         .into_bytes()
 }
 
-/// The material rules: the period, the companies' portfolio choice on the company graph, and the theory
+/// The material rules: the period, the companies' ranking of their workplaces on the company graph where nothing else
+/// decides who buys machines, and the theory
 /// rules on the class bodies and food stamps when `classes` includes them (the class hypergraph of ADR342, declared only on the company
 /// graph).
-pub(super) fn national_material_rules(graph: NationalGraph, classes: ClassTheory) -> Vec<u8> {
+pub(super) fn national_material_rules(graph: NationalGraph, roster: impl Into<Roster>) -> Vec<u8> {
+    let Roster { classes, ranking } = roster.into();
     let mut rules =
         include_bytes!("../../../../../content/scenarios/national/material-cycle.bsl").to_vec();
     if graph == NationalGraph::Companies {
-        rules.push(b'\n');
-        rules.extend_from_slice(include_bytes!(
-            "../../../../../content/scenarios/national/company-portfolio.bsl"
-        ));
+        if ranking {
+            rules.push(b'\n');
+            rules.extend_from_slice(include_bytes!(
+                "../../../../../content/scenarios/national/company-portfolio.bsl"
+            ));
+        }
         if let ClassTheory::Included {
             abroad,
             land,
             homes,
+            nations,
+            street,
             prisons,
         } = classes
         {
@@ -366,7 +448,9 @@ pub(super) fn national_material_rules(graph: NationalGraph, classes: ClassTheory
                 (abroad, LABOUR_ACCESS),
                 (land, SOIL),
                 (homes, HOMES_RULES),
+                (street, STREET_RULES),
                 (prisons, &prison_rules),
+                (nations, NATIONS_RULES),
             ];
             for (_, part) in parts.iter().filter(|(asked, _)| *asked) {
                 rules.push(b'\n');
@@ -414,7 +498,7 @@ pub(super) fn capture_company_graph(input: &mut EconomicCatalogInput) {
                         Kind::Rules,
                         national_material_rules(
                             NationalGraph::Companies,
-                            ClassTheory::of_policy(policy.as_ref()),
+                            Roster::of_policy(policy.as_ref()),
                         ),
                     );
                 }

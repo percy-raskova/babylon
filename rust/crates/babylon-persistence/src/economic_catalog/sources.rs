@@ -53,6 +53,9 @@ pub enum SourceArtifactKind {
     NationalAges = 36,
     /// Observed pay of each trade by place; captured only under national policy schema 8.
     NationalTradePay = 37,
+    /// Observed workers by the county they live in and the county they work in; captured only where the national
+    /// policy keeps commutes between regions.
+    NationalCommuting = 38,
 }
 
 /// One captured blob, independent of its evidence interpretation. Compressed
@@ -130,6 +133,7 @@ impl TryFrom<u8> for SourceArtifactKind {
             35 => Ok(Self::NationalHouseholds),
             36 => Ok(Self::NationalAges),
             37 => Ok(Self::NationalTradePay),
+            38 => Ok(Self::NationalCommuting),
             _ => Err(EconomicCatalogError::WireTag),
         }
     }

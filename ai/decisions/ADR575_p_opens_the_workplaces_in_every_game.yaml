@@ -1,0 +1,45 @@
+ADR575_p_opens_the_workplaces_in_every_game:
+  status: accepted
+  date: '2026-12-30'
+  title: P opens the workplaces in every game, as far as whoever looks knows them
+  issue: PER-425
+  evidence_class: Designed (interface structure and names; no rule and no number of the game changes)
+  authority:
+    - >-
+      Director, 2026-12-30: "I'd really like to focus in on the Bevy UI making
+      it all unified, connected, well architecdted".
+    - docs/agents/client-interface.md, UI-08, one identity and one way to it.
+    - ADR360 for what an organization knows of the workplaces of its county.
+  context: |
+    The production view shows one plant with its suppliers, its buyers and its
+    freight. In a game that is watched, P opened it. In an organizer's own game
+    the same key and the same button opened the reports page, even in the full
+    view, so there was no door to the plants: a player got in only by pressing
+    one somewhere else. The button said "Circuit" in one game and "Evidence" in
+    the other. In the organization's own view the production view is empty,
+    since the organization doesn't have the books.
+  decision: |
+    P1. P AND ITS BUTTON OPEN THE WORKPLACES, from every workspace, and the
+    button says "Work [P]" everywhere. In the full view that is the production
+    view. In the organization's own view it is "Where to organize": the
+    county's workplaces, with what the organization knows of each. Where it
+    knows of none, the production view opens and says so.
+
+    P2. FOUR DOORS, ONE RULE. M, P, G and Y, the keys that open a workspace,
+    work with a button in focus too. A text field keeps its letters.
+
+    P3. THE REPORTS KEEP THEIR OWN DOOR. "Reports we have" stands in the
+    organizer's workspace, as before.
+  alternatives_rejected:
+    - >-
+      The production view in the organization's own view too: it would open on
+      an empty page beside a page that has the answer.
+    - >-
+      A second key for the workplaces in an organizer's game: the player who
+      watches one game and plays another would learn both.
+  consequences: |
+    From the map, the reports are two presses away instead of one: the
+    organizer's workspace, then "Reports we have".
+  verification: |
+    `p_opens_the_workplaces_from_every_place_of_an_organizers_game_in_the_full_view`
+    and `a_request_for_the_workplaces_opens_the_ones_we_know_and_says_so_where_there_are_none`.

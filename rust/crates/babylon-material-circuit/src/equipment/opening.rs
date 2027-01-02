@@ -205,6 +205,7 @@ pub fn order_equipment_at_opening(
         return Err(MaterialCircuitError::EquipmentInvariant);
     };
     let cohorts = &capacity_reservations.equipment.cohorts;
+    let mut named: BTreeSet<_> = orders.iter().map(|order| order.order_id).collect();
     for p in &content.investment_policies {
         let (b, d) = content.definition(p.process_id)?;
         let wanted = opening.wanted(p, cohorts, period, d.batches_per_unit_per_period)?;
@@ -249,14 +250,9 @@ pub fn order_equipment_at_opening(
             )?)?);
         }
         if advanced {
-            super::advance::pay(
-                orders.as_slice(),
-                &mut economy.book,
-                &order,
-                price,
-                &mut transfers,
-            )?;
+            super::advance::pay(&named, &mut economy.book, &order, price, &mut transfers)?;
         }
+        named.insert(order.order_id);
         orders.push(order);
     }
     orders.sort_by_key(|order| order.order_id);

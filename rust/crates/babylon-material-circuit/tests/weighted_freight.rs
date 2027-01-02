@@ -45,6 +45,7 @@ fn competition() -> (MaterialCatalog, MaterialCircuitState) {
                 site_logistics_nodes: Vec::new(),
                 process_outputs: Vec::new(),
                 input_coefficients: Vec::new(),
+                trades: vec![],
                 labor_coefficients: Vec::new(),
                 supplier_routes: Vec::new(),
                 commodities: Vec::new(),
@@ -521,5 +522,17 @@ fn successor_refusal_registry_includes_accounting_and_rejects_unknown_codes() {
         MaterialCircuitError::try_from(40),
         Ok(MaterialCircuitError::HousingInvariant)
     );
-    assert!(MaterialCircuitError::try_from(41).is_err());
+}
+
+#[test]
+fn the_street_and_the_share_market_have_the_last_two_refusals() {
+    assert_eq!(
+        MaterialCircuitError::try_from(41),
+        Ok(MaterialCircuitError::StreetInvariant)
+    );
+    assert_eq!(
+        MaterialCircuitError::try_from(42),
+        Ok(MaterialCircuitError::ShareMarketInvariant)
+    );
+    assert!(MaterialCircuitError::try_from(43).is_err());
 }

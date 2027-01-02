@@ -74,6 +74,10 @@ pub struct CityPdConfig {
     pub payroll_site_account_id: [u8; 32],
     pub payroll_positions: u64,
     pub payroll_hours_per_position: u64,
+    /// The hours that workplace pays its whole crew in the game's first period: the force is paid for the part of
+    /// them it still pays (ADR362 R7). None where they were not counted, and then its crew of the period stands in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payroll_site_hours: Option<u64>,
     #[serde(with = "super::state_opponent_decimal")]
     pub payroll_micros: i128,
     /// Visits allowed in one period; the appropriation pays for exactly these.

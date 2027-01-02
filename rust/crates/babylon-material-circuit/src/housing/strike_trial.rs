@@ -30,6 +30,9 @@ impl Trial {
         }
         landlord.organize(committee);
         landlord.call_strike();
+        // Whoever stands at a door, or takes people in, in the period that closed does so no longer.
+        book.door = None;
+        book.taking_in = 0;
         let held = book
             .landlords
             .iter()

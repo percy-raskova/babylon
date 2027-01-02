@@ -251,13 +251,13 @@ impl OrganizerScene {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use babylon_persistence::runtime_session::{
         OrganizerBodyDisclosure, OrganizerPauseReason, OrganizerStandingWork, OrganizerView,
     };
 
-    fn view() -> OrganizerView {
+    pub(crate) fn view() -> OrganizerView {
         OrganizerView {
             doctrine: None,
             meeting: None,
@@ -299,15 +299,26 @@ mod tests {
             strike: None,
             aid_options: vec![],
             other_strike_workplaces: Vec::new(),
+            strike_spread: Vec::new(),
+            strike_help: None,
+            members_hours: None,
             strike_forecast: Vec::new(),
             county_workplaces: Vec::new(),
             county_landlords: Vec::new(),
+            faction: None,
+            county_lender: None,
+            county_doors: None,
             landlords: Vec::new(),
+            street: None,
+            lender: None,
+            without_homes: None,
             investigated_workplaces: Vec::new(),
             organizing_demands: Vec::new(),
             county_forecast: Vec::new(),
+            cadre_jobs: Vec::new(),
             won_contracts: Vec::new(),
             common_land: None,
+            care: None,
             pay_cuts: None,
             prison_work: None,
         }

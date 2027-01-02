@@ -7,12 +7,16 @@
 use super::ui::closing_report_tests::strike_fund_tests::campaign_tests;
 use super::ui::closing_report_tests::tenant_cards_tests;
 use super::ui::{tests, ActionButton, OrganizerAction};
-use super::{campaign_cards, meeting, presentation, OrganizerClient, OrganizerInspector};
+use super::{
+    campaign_cards, meeting, presentation, workspace, workspace_copy, OrganizerClient,
+    OrganizerDraft, OrganizerInspector,
+};
+use crate::observer::ObserverSession;
 use babylon_practice_contract::{
-    AgendaItemId, DetentionAnswer, MeetingChoice, OrganizationMemberId, OrganizerChoice,
-    OrganizerCountyLandlord, OrganizerElectionBook, OrganizerHearingOffer, OrganizerInquiry,
-    OrganizerLandlord, OrganizerMemberHours, OrganizerPrisonHours, OrganizerPrisonWork,
-    OrganizerStrikeTerms, PartyLine, Road,
+    AgendaItemId, DetentionAnswer, MeetingChoice, OrganizationMemberId, OrganizerCare,
+    OrganizerChoice, OrganizerCountyLandlord, OrganizerElectionBook, OrganizerHearingOffer,
+    OrganizerInquiry, OrganizerLandlord, OrganizerMemberHours, OrganizerPrisonHours,
+    OrganizerPrisonWork, OrganizerStrikeTerms, PartyLine, Road,
 };
 use bevy::prelude::*;
 
@@ -53,13 +57,17 @@ const fn order(choice: OrganizerChoice) -> &'static [&'static str] {
         },
         OrganizerChoice::Canvass { .. } => &["Canvass"],
         OrganizerChoice::SendMembers { to } => match to {
-            OrganizerMemberHours::Doors => &["to doors", "Send the members' hours"],
+            OrganizerMemberHours::Doors => &["to doors"],
             OrganizerMemberHours::Workplaces => &[
                 "to work",
                 "back to their workplaces",
-                "Send the members' hours",
+                "Send the members back to work",
             ],
-            OrganizerMemberHours::CommonLand => &["tend common land", "Send the members' hours"],
+            OrganizerMemberHours::CommonLand => {
+                &["tend common land", "Send the members to common land"]
+            }
+            OrganizerMemberHours::Care => &["look after people"],
+            OrganizerMemberHours::Strike(_) => &["to this strike", "Send the members to a strike"],
         },
         OrganizerChoice::SendToPrison { work: None } => {
             &["Bring them back", "Bring the members back from the prison"]
@@ -72,6 +80,9 @@ const fn order(choice: OrganizerChoice) -> &'static [&'static str] {
         OrganizerChoice::MeetTenants { .. } => &["Meet"],
         OrganizerChoice::CallRentStrike { .. } => &["Call a rent strike"],
         OrganizerChoice::EndRentStrike { .. } => &["End the rent strike"],
+        OrganizerChoice::MeetOwners { .. } => &["Meet owners", "Meet the owners"],
+        OrganizerChoice::StandAtDoors { .. } => &["Stand at the doors"],
+        OrganizerChoice::TakeIn => &["Take in", "Take people in"],
         OrganizerChoice::Engage(_) => &["Meet the State", "Engage"],
     }
 }
@@ -143,6 +154,9 @@ fn acts() -> Vec<OrganizerChoice> {
         OrganizerChoice::MeetTenants { landlord: 1 },
         OrganizerChoice::CallRentStrike { landlord: 1 },
         OrganizerChoice::EndRentStrike { landlord: 1 },
+        OrganizerChoice::MeetOwners { lender: 1 },
+        OrganizerChoice::StandAtDoors { at: 1 },
+        OrganizerChoice::TakeIn,
     ];
     acts.extend([1, 4, 8].map(|asked_steps| OrganizerChoice::CallStrike {
         asked_steps,
@@ -165,6 +179,11 @@ fn acts() -> Vec<OrganizerChoice> {
             OrganizerMemberHours::Doors,
             OrganizerMemberHours::Workplaces,
             OrganizerMemberHours::CommonLand,
+            OrganizerMemberHours::Care,
+            OrganizerMemberHours::Strike(OrganizerStrikeTerms {
+                site_id: [1; 32],
+                unit_id: [2; 32],
+            }),
         ]
         .map(|to| OrganizerChoice::SendMembers { to }),
     );
@@ -296,6 +315,96 @@ fn the_members_card_offers_the_place_they_do_not_go_to() {
             .filter(|act| matches!(act, OrganizerChoice::SendMembers { .. }))
             .collect();
         assert_eq!(sent, [OrganizerChoice::SendMembers { to: other }]);
+    }
+}
+
+/// Where the campaign runs a care program the same card sends the members there, and brings them back.
+#[test]
+fn the_members_card_sends_them_to_look_after_people_and_back() {
+    let sent = |care| {
+        let book = OrganizerElectionBook {
+            campaign: Some(campaign_tests::our_campaign(&[], 0)),
+            seats: Vec::new(),
+        };
+        let page = campaign_tests::page(None, book, &campaign_tests::known());
+        let mut app = campaign_tests::as_player(campaign_tests::fixture(Some(page)));
+        let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+        client.view.as_mut().expect("a view").care = Some(care);
+        campaign_tests::act(
+            &mut app,
+            OrganizerAction::Inspect(OrganizerInspector::Campaign),
+        );
+        campaign_cards::shown_acts(app.world_mut())
+            .into_iter()
+            .filter_map(|act| match act {
+                OrganizerChoice::SendMembers { to } => Some(to),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let care = OrganizerCare {
+        ordered: false,
+        hours: 0,
+        members: true,
+    };
+    let away = sent(care);
+    assert!(away.contains(&OrganizerMemberHours::Care), "{away:?}");
+    let there = OrganizerCare {
+        ordered: true,
+        ..care
+    };
+    assert_eq!(sent(there), [OrganizerMemberHours::Workplaces]);
+    let nobody = OrganizerCare {
+        members: false,
+        ..care
+    };
+    assert!(!sent(nobody).contains(&OrganizerMemberHours::Care));
+}
+
+/// The plan of an order for the members' hours says where they go and what it may bring there. In a game the plan that
+/// sent them to look after people said that households would know our programme when the county counts.
+#[test]
+fn the_plan_says_where_the_members_go_and_what_it_may_bring() {
+    let book = OrganizerElectionBook {
+        campaign: Some(campaign_tests::our_campaign(&[], 0)),
+        seats: Vec::new(),
+    };
+    let page = campaign_tests::page(None, book, &campaign_tests::known());
+    let mut app = campaign_tests::as_player(campaign_tests::fixture(Some(page)));
+    let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+    client.view.as_mut().expect("a view").care = Some(OrganizerCare {
+        ordered: false,
+        hours: 0,
+        members: true,
+    });
+    let (.., snapshot) = super::tests::status_fixture();
+    client.draft = Some(OrganizerDraft::captured(&snapshot));
+    for (to, name, brings) in [
+        (
+            OrganizerMemberHours::Care,
+            "Send the members to look after people",
+            "What it may bring: Whoever gets all the care they were short of has proof of us, and can join us.",
+        ),
+        (
+            OrganizerMemberHours::Doors,
+            "Send the members to doors",
+            "What it may bring: The households they reach at doors know the programme when the county counts.",
+        ),
+    ] {
+        let order = OrganizerChoice::SendMembers { to };
+        let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+        client.draft.as_mut().expect("a draft").choice = order;
+        let client = app.world().resource::<OrganizerClient>();
+        assert_eq!(presentation::choice(order), name);
+        let compared = workspace::comparison(client, app.world().resource::<ObserverSession>())
+            .expect("the plan on the table");
+        let plan = compared
+            .alternatives
+            .iter()
+            .find(|plan| plan.choice == order)
+            .expect("the order is on the table");
+        let terms = workspace_copy::terms(client.view.as_ref().expect("a view"), plan);
+        assert!(terms.ends_with(brings), "{terms}");
     }
 }
 

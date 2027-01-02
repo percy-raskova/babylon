@@ -351,6 +351,21 @@ fn the_people_stop_and_the_employer_gives_way_once_the_stoppage_costs_it_a_year_
             count <= gave_way.year_of_ask,
             "a period earlier the count had not passed it"
         );
+        assert_eq!(
+            before
+                .weighed
+                .refused
+                .iter()
+                .map(|row| (row.site_id, row.employer, row.count, row.year_of_ask))
+                .collect::<Vec<_>>(),
+            vec![(
+                SHOP_A.site_id(),
+                gave_way.employer,
+                count,
+                gave_way.year_of_ask
+            )],
+            "so the same owners refused then, and the refusal says what they weighed"
+        );
     }
     assert!(
         steps[gave]
@@ -361,6 +376,7 @@ fn the_people_stop_and_the_employer_gives_way_once_the_stoppage_costs_it_a_year_
         "the next period has the rate and no stoppage at the shop"
     );
     assert!(steps[gave].weighed.book.asks().is_empty(), "the ask is won");
+    assert!(steps[gave].weighed.refused.is_empty(), "nobody refuses it");
     let after = &steps[gave + 1];
     assert!(!struck(after, SHOP_A), "the people are back");
     assert_eq!(shop_rate(after), support::dollars(20));

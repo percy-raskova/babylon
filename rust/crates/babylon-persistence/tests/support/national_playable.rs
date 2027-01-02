@@ -120,6 +120,7 @@ impl Session {
             RuntimeSessionTarget::New {
                 campaign_id: campaign.as_uuid().to_string(),
                 preset: RuntimeSessionPreset::NationalWorld,
+                seed: None,
             }
         } else {
             RuntimeSessionTarget::Open {

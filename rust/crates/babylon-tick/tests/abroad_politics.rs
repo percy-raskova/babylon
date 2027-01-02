@@ -17,8 +17,8 @@ use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_kernel::tick_content_hash::RefDigest;
 use babylon_practice_contract::OrderedPracticeActionBatch;
 use babylon_tick::labour_access::{
-    AID_HOURS, CAUSE, HOLDER, LIMITED, LIMIT_GRAMS, MEMBERS, MOVEMENT_HOURS, POLICE_HOURS, REGION,
-    SENT_HOURS,
+    AID_HOURS, CAUSE, HOLDER, LIMITED, LIMIT_GRAMS, MEMBERS, MEMBERS_BY_HELP, MOVEMENT_HOURS,
+    POLICE_HOURS, REGION, SENT_HOURS,
 };
 use babylon_tick::material_state::MaterialState;
 use babylon_tick::replay_session::ReplayTickSession;
@@ -68,10 +68,10 @@ impl World {
                 "\n(node r{index} NodeType/REGION (region/code {}) (region/shipped-grams 9) (region/limited 0) \
                  (region/limit-grams 0) (region/profits-stay 0) (region/limited-since 0) (region/persons 1000000) \
                  (region/hours-given 60000000) (region/hours-back {}) (region/state-hours {}) (region/needs-unmet-bps 0) \
-                 (region/holder {}) (region/members {}) (region/movement-hours 0) (region/aid-hours 0) \
+                 (region/holder {}) (region/members {}) (region/movement-hours 0) (region/aid-hours 0) (region/members-by-help 0) \
                  (region/police-hours {}) (region/police-hours-before 0) (region/sent-hours 0) \
                  (region/needs-aid 0) (region/cause 0) (region/member-hours 2) (region/recruit-hours 4) \
-                 (region/arrest-hours 8) (region/police-bps 200))",
+                 (region/arrest-hours 8) (region/police-bps 200) (region/hours-beyond 0))",
                 index + 1,
                 region.back,
                 region.state_hours,
@@ -164,7 +164,8 @@ fn a_region_breaks_away_once_its_movement_outweighs_going_along() {
     assert_eq!(world.read(POLICE_HOURS)[0], 200_000);
 }
 
-/// The hours of a movement that has won go in equal parts to those still fighting, and can carry one.
+/// The hours of a movement that has won go in equal parts to those still fighting. They win people over there, and
+/// the people they brought can carry a region.
 #[test]
 fn a_movement_that_has_won_sends_its_hours_to_the_others() {
     let won = Region {
@@ -177,25 +178,120 @@ fn a_movement_that_has_won_sends_its_hours_to_the_others() {
         ..DRAINED
     };
     let far = Region {
-        state_hours: 100_000_000,
+        state_hours: 100_000_000_000,
         ..DRAINED
     };
     let mut world = World::open("abroad/aid", &[won, near, far]);
-    world.close(1);
-    assert_eq!(world.read(SENT_HOURS), [300_000, 0, 0]);
-    assert_eq!(world.read(AID_HOURS), [0, 150_000, 150_000]);
+    let mut period = 0;
+    while world.read(HOLDER)[1] == 2 {
+        period += 1;
+        assert!(period < 10, "the help brings enough people");
+        world.close(period);
+        assert_eq!(world.read(SENT_HOURS), [300_000, 0, 0]);
+        assert_eq!(world.read(AID_HOURS), [0, 150_000, 150_000]);
+    }
     assert_eq!(world.read(HOLDER), [3, 3, 2]);
     assert_eq!(
         world.read(CAUSE),
         [0, 2, 0],
         "the revolution abroad carried it"
     );
-    world.close(2);
+    world.close(period + 1);
     assert_eq!(
         world.read(AID_HOURS)[2],
         world.read(SENT_HOURS)[0] + world.read(SENT_HOURS)[1],
         "the last one fighting gets all of it"
     );
+}
+
+/// Hours sent from abroad face no police: more of them than would break a region leave it held, until the people
+/// they win over outweigh its police (the Director, 2026-12-29: "Slow it down").
+#[test]
+fn hours_sent_from_abroad_do_not_face_the_police() {
+    let won = Region {
+        holder: 3,
+        members: 160_000,
+        ..DRAINED
+    };
+    // 600,000 hours of police and half the hours come back: it breaks past 300,000 hours. 320,000 are sent, which
+    // win over 80,000 people at the very most, who give 160,000.
+    let empty = Region {
+        state_hours: 30_000_000,
+        ..DRAINED
+    };
+    let mut world = World::open("abroad/faces-no-police", &[won, empty]);
+    world.close(1);
+    assert_eq!(world.read(AID_HOURS), [0, 320_000]);
+    assert_eq!(world.read(HOLDER), [3, 2], "the police there still hold it");
+    let mut period = 1;
+    while world.read(HOLDER)[1] == 2 {
+        assert_eq!(world.read(MOVEMENT_HOURS)[1], world.read(MEMBERS)[1] * 2);
+        assert!(world.read(MEMBERS)[1] <= 150_000);
+        period += 1;
+        assert!(period < 60, "the people it won over win in the end");
+        world.close(period);
+    }
+    assert!(world.read(MEMBERS)[1] > 150_000);
+    assert_eq!(world.read(CAUSE), [0, 2], "help had brought them all");
+}
+
+/// A movement that help from abroad started owes its win to that help, also when the help has stopped by then.
+#[test]
+fn a_movement_that_help_started_was_carried_by_it() {
+    const STOPS: &str = r#"(rule mod-test/help-stops
+  :role mechanic
+  :evidence designed
+  :material-basis "A test mod: the movement that has won sends nothing after the second period."
+  :fuel 128
+  (anchor :after metabolism)
+  (bindings
+    (binding period :tick)
+    (binding code :field region/code)
+    (binding members :field region/members))
+  (when (= period 2))
+  (effects
+    (update-node self region/members (set (if (= code 1) 0 members)))))
+"#;
+    let won = Region {
+        holder: 3,
+        members: 50_000,
+        ..DRAINED
+    };
+    // No member of its own, and 500,000 hours of police: past 250,000 hours it breaks away.
+    let empty = Region {
+        state_hours: 25_000_000,
+        ..DRAINED
+    };
+    let mut world = World::with_mod("abroad/started-by-help", &[won, empty], STOPS);
+    let mut period = 0;
+    while world.read(HOLDER)[1] == 2 {
+        period += 1;
+        assert!(period < 60, "the movement wins in the end");
+        world.close(period);
+        assert_eq!(world.read(MEMBERS_BY_HELP)[1], world.read(MEMBERS)[1]);
+        assert_eq!(world.read(AID_HOURS)[1] > 0, period <= 2);
+    }
+    assert!(period > 2, "it wins with its members' hours alone");
+    assert_eq!(
+        world.read(CAUSE),
+        [0, 2],
+        "the revolution abroad carried it"
+    );
+}
+
+/// Without help from abroad every member is the movement's own.
+#[test]
+fn a_movement_without_help_counts_every_member_as_its_own() {
+    let small = Region {
+        members: 10_000,
+        state_hours: 32_000_000,
+        ..DRAINED
+    };
+    let mut world = World::open("abroad/its-own", &[small; 12]);
+    for period in 1..=6 {
+        world.close(period);
+        assert_eq!(world.read(MEMBERS_BY_HELP), [0; 12]);
+    }
 }
 
 /// A government that cannot pay the police it had falls to a movement those would have held.

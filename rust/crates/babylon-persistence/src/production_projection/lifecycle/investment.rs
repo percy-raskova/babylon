@@ -4,8 +4,8 @@ use super::equipment_pay::Terms;
 use super::{PeriodOrders, ProductionProjectionError, Result};
 use babylon_material_circuit::EquipmentDefinition;
 use babylon_material_circuit::{
-    AccountId, GoodId, InvestmentReceipt, MaterialCatalog, MaterialCircuitState, OrderAccessMode,
-    OrderRow, OutboundOrderId, PurchaseEscrow, SiteId, SupplierRoute, UnitId,
+    AccountId, AdjustmentReceipt, GoodId, InvestmentReceipt, MaterialCatalog, MaterialCircuitState,
+    OrderAccessMode, OrderRow, OutboundOrderId, PurchaseEscrow, SiteId, SupplierRoute, UnitId,
 };
 use babylon_tick::material_world::MaterialTickReceipts;
 use std::collections::{BTreeMap, BTreeSet};
@@ -66,6 +66,35 @@ pub(super) fn admit(
     }
     if !policies.is_empty() {
         return Err(ProductionProjectionError::State);
+    }
+    money_uses(catalog, &definitions, receipt)
+}
+/// What each business did with its money (ADR463) is of a process that buys machines, of its own workplace, once a
+/// process, and weighed against the least return the market policy names; without those terms there is none.
+fn money_uses(
+    catalog: &MaterialCatalog,
+    definitions: &Definitions<'_>,
+    receipt: &MaterialTickReceipts,
+) -> Result<()> {
+    let least = catalog
+        .market_clearing
+        .as_ref()
+        .and_then(|policy| policy.growth_out_of_surplus)
+        .map(|terms| terms.least_yearly_return_bps);
+    let bought: BTreeSet<_> = receipt.investment.iter().map(|r| r.process_id).collect();
+    let mut seen = BTreeSet::new();
+    for row in &receipt.adjustments {
+        let AdjustmentReceipt::MoneyUse(used) = row else {
+            continue;
+        };
+        let (binding, _) = definitions.get(used.process_id)?;
+        if Some(used.least_yearly_bps) != least
+            || used.site_id != binding.site_id
+            || !bought.contains(&used.process_id)
+            || !seen.insert(used.process_id)
+        {
+            return Err(ProductionProjectionError::State);
+        }
     }
     Ok(())
 }

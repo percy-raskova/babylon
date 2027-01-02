@@ -18,9 +18,9 @@ use babylon_material_circuit::{
     AccountId, AttendancePlan, CapacityReservations, CapacityRow, CapacitySupply, CashAccount,
     CircuitAccounting, CommodityDefinition, CorridorCapacity, EmploymentTerms,
     FinalDemandPrincipal, HouseholdCohort, HouseholdNeed, HouseholdPurchasePolicy, HouseholdStock,
-    InputOutputCoefficient, InventoryRow, LaborCapacityRow, LaborCoefficient, MaterialCatalog,
-    MaterialCircuitState, MerchantHandling, MerchantHandlingCoefficient, MerchantRole,
-    MonetaryBook, MonetaryCircuit, PricePolicy, ProcessOutput, ProductionCommitment,
+    InputOutputCoefficient, InputStop, InventoryRow, LaborCapacityRow, LaborCoefficient,
+    MaterialCatalog, MaterialCircuitState, MerchantHandling, MerchantHandlingCoefficient,
+    MerchantRole, MonetaryBook, MonetaryCircuit, PricePolicy, ProcessOutput, ProductionCommitment,
     ProductionDemandPolicy, RecurringEconomy, ReplenishmentPolicy, RouteStage, RouteStageCapacity,
     SellerOffer, SiteLogisticsNode, StockCarryingValue, SupplierRoute, SupplierTransport,
 };
@@ -257,6 +257,7 @@ fn input_coefficients() -> Vec<InputOutputCoefficient> {
             good_id: good(owner - 1),
             unit_id: units(),
             quantity_per_batch: 1,
+            stops: InputStop::All,
         })
         .collect()
 }
@@ -289,6 +290,7 @@ pub(crate) fn materials() -> (MaterialCatalog, MaterialCircuitState) {
             .collect(),
         process_outputs: process_outputs(),
         input_coefficients: input_coefficients(),
+        trades: vec![],
         labor_coefficients: labor_coefficients(),
         commodities: [0, 1, 2]
             .into_iter()

@@ -1,0 +1,85 @@
+ADR475_each_region_abroad_has_its_own_births_and_deaths:
+  status: proposed
+  date: '2026-12-29'
+  title: Each region abroad has its own ages, births and deaths, from published figures
+  issue: PER-385
+  evidence_class: Sourced for the figures; Derived for the split of deaths by age
+  authority:
+    - >-
+      Director, 2026-11-15, chose births, ageing and deaths alongside household
+      reproduction (ADR298). The common rates ADR298 then used for every market
+      were Designed, with no source; no ruling stands behind them.
+    - >-
+      The Director has not ruled on this record. It replaces numbers without a
+      source and changes no rule, and it waits for her word like any other
+      merge.
+  amends:
+    - >-
+      ADR298, only its Designed opening age mixes for foreign and dependency
+      markets and its Designed four-week vital rates. How people are born, age
+      and die, period by period, stands as written there.
+  context: |
+    Every region abroad opened with 20% of its people under 16 and had 11.2
+    births and 8.5 deaths per 1,000 people a year. The World Bank's figures for
+    2024 run from 5.7 births in Japan to about 33 in Africa south of the Sahara,
+    where 40% of the people are under 15. The country itself had 10.7 births
+    against a published 10.6, and 10.1 deaths against 9.0.
+  decision: |
+    L1. EACH REGION'S OWN FIGURES. Each of the twelve regions abroad has a row
+    of its own in the scenario: its people by age at the opening, its births
+    and its deaths a period. The dependencies share one row, as they share one
+    profile. The country keeps its counties' own ages and takes the published
+    births and deaths.
+
+    L2. WHERE THEY COME FROM. World Development Indicators, table 2.1 (ages in
+    2025, births and deaths in 2024) and table 2.18 (under-five deaths in 2023,
+    adult deaths for 2017-22), for 164 countries and territories. A region is
+    the average of its countries, each weighted by its people in the UN's World
+    Population Prospects 2024, which the game already uses for its counts.
+
+    L3. DEATHS BY AGE. The game asks for four bands and the tables do not give
+    them, so they are worked out. Under 16: births times the under-five rate.
+    From 16 to 64: the yearly rate that gives the published chance of dying
+    between 15 and 60. From 65: what is left of the published deaths of all
+    ages, so every region's total is the published one. Deaths at 5 to 15 are
+    in neither table and fall into the oldest band. Single years of age are
+    taken as equal within the published 0 to 14 band.
+
+    L4. FIXED RATES. The rates stay as they are for the whole game. A table
+    that follows the UN's path would change little: with these rates Africa
+    south of the Sahara has 1.94 billion people at period 260, and the UN's
+    medium projection has 1.89 billion in 2044.
+
+    L5. UNPAID WORK KEEPS ITS TOTAL. The surveys' hours of unpaid work (ADR461)
+    are spread over the people a region counts as adults. That was 80 of 100
+    everywhere and is now the region's own count, so its people together still
+    give what its own adults give. In Africa south of the Sahara that is 81
+    hours a period for each of 57 adults in 100, where it was 57 hours for each
+    of 80.
+
+    L6. HELD TO THE SOURCE. `tools/make_world_lives.py` writes the rows from the
+    two tables. A test refuses a scenario that holds any other number.
+  limits: |
+    No under-five rate is published for the dependencies or for Hong Kong. The
+    United States' stands in for the first and China's for the second. Taiwan,
+    Kosovo and a few small places have no row, so their region's average stands
+    for them. The births and deaths to three decimals were read from a public
+    copy of the World Bank's series (agentdatahub.de); each of them rounds to
+    the whole number in the World Bank's own table.
+    Nobody moves between regions, in the game or in these figures.
+    How many of a region's people work or look for work is still one share for
+    every region, 45 of 100. With its real ages, Africa south of the Sahara
+    has 57 of 100 aged 16 or over, so more of its adults work than do in fact.
+    That share is a game allocation, as the scenario says, and is left for a
+    change of its own.
+  alternatives_rejected:
+    - >-
+      Keep one common rate: it gives the poor regions too few births and the
+      rich ones too many, and no source supports it.
+    - >-
+      Follow the UN's projected rates year by year: a table of twenty years for
+      thirteen regions, for a difference of 3% in the region that moves most.
+  related:
+    - ADR461_labour_in_hours_against_labour_in_money
+    - ADR298_national_household_lifecycle
+    - ADR257_four_week_simulation_interval

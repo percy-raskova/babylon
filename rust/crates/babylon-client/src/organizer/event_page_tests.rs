@@ -265,7 +265,7 @@ fn an_act_outside_the_grid_and_the_other_actors_have_words() {
             GodMode::On,
             [
                 "#0 · Act · State apparatus 12 · an act outside the grid · to the households there · site 872a1072bffffff · 4 hours · $2.50",
-                "#1 · Act · Business abababab · adopts tree node cdcdcdcd · 4 hours · $2.50",
+                "#1 · Act · The owners of workplace abababab · adopts tree node cdcdcdcd · 4 hours · $2.50",
             ],
         ),
     ] {
@@ -339,6 +339,51 @@ fn an_act_names_who_acted_and_to_whom_by_the_campaigns_own_names() {
     for words in [
         "#1 · Act · City PD · acts by a line of doctrine · to a member of Wayne Organizing Collective · ",
         "#4 · Act · Wayne Organizing Collective · an act outside the grid · at a workplace · ",
+    ] {
+        assert!(text.contains(words), "{words:?} in {text}");
+    }
+}
+
+#[test]
+fn an_employers_acts_say_what_it_did_and_where() {
+    let shop = OrganizerStrikeTerms {
+        site_id: [0x51; 32],
+        unit_id: [0x52; 32],
+    };
+    let company = EventActor::Organization(70);
+    let owners = EventActor::Business(shop.site_id);
+    let names = CampaignNames {
+        actors: vec![CampaignActor {
+            actor: company,
+            name: "Retail · National 1".into(),
+        }],
+        workplaces: vec![CampaignWorkplace {
+            workplace: shop,
+            name: "Harbor Foods".into(),
+        }],
+    };
+    let done = |ordinal, actor, write: &str| CausalEvent {
+        actor: Some(actor),
+        practice: None,
+        target: Some(shop.into()),
+        writes: vec![write.to_owned()],
+        ..act(ordinal, vec![EventCause::Decision(ORDER)])
+    };
+    let events = vec![
+        done(0, company, "pay-fight/GaveWay/51/52"),
+        done(1, owners, "pay-fight/Refused/51/52/4/5"),
+        done(2, owners, "business/raised-pay"),
+        done(3, company, "business/closed-workplace/12"),
+        done(4, company, "business/reopened-workplace"),
+    ];
+    let period = PeriodEvents::try_new(3, events, vec![]).expect("lawful");
+    let text = event_page::list(&named(&period, &names), GodMode::Off);
+    for words in [
+        "#0 · Act · Retail · National 1 · gives way to the strike · at Harbor Foods · ",
+        "#1 · Act · The owners of Harbor Foods · refuses what the strike asks · at Harbor Foods · ",
+        "#2 · Act · The owners of Harbor Foods · raises pay · at Harbor Foods · ",
+        "#3 · Act · Retail · National 1 · closes the workplace · at Harbor Foods · ",
+        "#4 · Act · Retail · National 1 · opens the workplace again · at Harbor Foods · ",
     ] {
         assert!(text.contains(words), "{words:?} in {text}");
     }

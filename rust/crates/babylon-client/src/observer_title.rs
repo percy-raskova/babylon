@@ -390,6 +390,11 @@ impl Standing<'_> {
             .to_owned()
     }
 
+    /// The number the open game's dice are rolled from, once it is known.
+    pub(crate) fn dice(&self) -> Option<i64> {
+        self.session.seed
+    }
+
     /// Why `action` cannot run now, or `None` when it can: `sentence`, the status sentence of
     /// this frame, when it has words, else a plain refusal.
     pub(crate) fn refusal(&self, action: TitleAction, sentence: &str) -> Option<String> {

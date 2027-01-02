@@ -1,8 +1,8 @@
 //! Public budgets follow receipts (PER-380): what the funding at the open and the close share of the rule.
 //!
 //! A market policy that sets `public_budgets_follow_receipts` gives a public account that spends in order up
-//! to a cap a budget of what it received in the closed period before: the taxes collected for it and the
-//! payouts of the workplaces and companies it owns. The close writes that sum as the budget's `period_cap`, so
+//! to a cap a budget of what it received in the closed period before: taxes, payouts from its workplaces and companies,
+//! and place grants actually paid to it (ADR331 G9). The close writes that sum as the budget's `period_cap`, so
 //! no field is stored beside the ones a state already has. From the second period the funding offers the whole
 //! budget to the account's standing rows, each its share of the rows' amounts, as far as the account's cash
 //! pays. The first period spends the opening's cap as before. Every number is whole.
@@ -315,6 +315,18 @@ pub(super) fn row_offers(
     caps: Option<&[Option<Currency>]>,
     kept_back: Option<KeptBack>,
 ) -> Result<Vec<RowOffer>> {
+    row_offers_after_returns(budget, rows, caps, kept_back, super::zero())
+}
+
+/// Only the part of the capped offers that remains after the return can
+/// augment support. The book's excess is based on its original free cash.
+pub(super) fn row_offers_after_returns(
+    budget: Currency,
+    rows: &[PublicAllocation],
+    caps: Option<&[Option<Currency>]>,
+    kept_back: Option<KeptBack>,
+    reserved: Currency,
+) -> Result<Vec<RowOffer>> {
     let mut sized: Vec<RowOffer> = offers(budget, rows)?
         .into_iter()
         .zip(rows)
@@ -324,6 +336,9 @@ pub(super) fn row_offers(
         })
         .collect();
     let Some(caps) = caps else {
+        if reserved != super::zero() {
+            return Err(MaterialCircuitError::FinancialInvariant);
+        }
         return Ok(sized);
     };
     if caps.len() != rows.len() {
@@ -337,12 +352,16 @@ pub(super) fn row_offers(
             row.requested = row.requested.min(*cap);
         }
     }
+    if reserved < super::zero() || reserved > left {
+        return Err(MaterialCircuitError::FinancialInvariant);
+    }
     if let Some(KeptBack { free, kept }) = kept_back {
         let offered = sized
             .iter()
             .try_fold(kept, |sum, row| super::add(sum, row.offer))?;
         left = super::sub(free, offered)?;
     }
+    left = super::available(left.max(super::zero()), reserved)?;
     let support: Vec<usize> = (0..rows.len())
         .filter(|&i| rows[i].treatment == PublicTransferTreatment::HouseholdIncomeSupport)
         .collect();
@@ -356,6 +375,47 @@ pub(super) fn row_offers(
         row.requested = row.requested.max(row.offer);
     }
     Ok(sized)
+}
+
+/// What an account without a debt book pays its rows from its free cash: each its offer, in the rows' order, as far as
+/// the cash goes. What reaches the offices of the first rank is then shared over what each was offered, so that a
+/// short account cuts them together and none is closed for coming last
+/// (D261230-a-short-budget-cuts-its-offices-together).
+///
+/// # Errors
+/// `Arithmetic` for a sum that does not fit.
+pub(super) fn paid_from_receipts(
+    rows: &[PublicAllocation],
+    offers: &[RowOffer],
+    free: Currency,
+) -> Result<Vec<Currency>> {
+    let mut remaining = free;
+    let mut paid = Vec::with_capacity(rows.len());
+    for offer in offers {
+        let amount = offer.offer.min(remaining);
+        remaining = super::sub(remaining, amount)?;
+        paid.push(amount);
+    }
+    let offices: Vec<usize> = (0..rows.len())
+        .filter(|&i| {
+            rows[i].priority == 0
+                && rows[i].treatment == PublicTransferTreatment::ProviderOperatingGrant
+        })
+        .collect();
+    let reached = offices
+        .iter()
+        .try_fold(super::zero(), |sum, &i| super::add(sum, paid[i]))?;
+    let weights: Vec<i128> = offices
+        .iter()
+        .map(|&i| offers[i].offer.micro_units())
+        .collect();
+    for (&i, share) in offices
+        .iter()
+        .zip(super::debt::split(reached.micro_units(), &weights)?)
+    {
+        paid[i] = Currency::from_micro_units(share);
+    }
+    Ok(paid)
 }
 
 /// What each public account received in the period the receipts close: the taxes collected for it, and what
@@ -408,8 +468,8 @@ pub(super) fn write_budgets(
 #[cfg(test)]
 mod tests {
     use super::{
-        idle_cash_budget, offers, received, row_offers, shortfall, standing, write_budgets,
-        KeptBack, RowOffer,
+        idle_cash_budget, offers, paid_from_receipts, received, row_offers, shortfall, standing,
+        write_budgets, KeptBack, RowOffer,
     };
     use crate::{
         AccountId, CompanyDistributionReceipt, CompanyId, DistributionReceipt,
@@ -438,6 +498,28 @@ mod tests {
 
     fn micros(offered: &[Currency]) -> Vec<i128> {
         offered.iter().map(|c| c.micro_units()).collect()
+    }
+
+    #[test]
+    fn a_short_account_cuts_its_offices_together_and_the_rest_in_order() {
+        let mut rows = vec![row(60), row(30), row(20), row(10)];
+        rows[2].treatment = PublicTransferTreatment::AgencyPayroll;
+        rows[3].treatment = PublicTransferTreatment::HouseholdIncomeSupport;
+        rows[3].priority = 1;
+        let offers: Vec<RowOffer> = rows
+            .iter()
+            .map(|r| RowOffer {
+                offer: r.amount_per_period,
+                requested: r.amount_per_period,
+            })
+            .collect();
+        let paid = |free| {
+            micros(&paid_from_receipts(&rows, &offers, money(free)).expect("the rows are paid"))
+        };
+        assert_eq!(paid(120), [60, 30, 20, 10], "enough for all");
+        assert_eq!(paid(95), [60, 30, 5, 0], "enough for the offices");
+        assert_eq!(paid(60), [40, 20, 0, 0], "each office a third less");
+        assert_eq!(paid(0), [0, 0, 0, 0]);
     }
 
     #[test]

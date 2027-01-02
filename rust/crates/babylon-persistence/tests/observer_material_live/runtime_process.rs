@@ -450,6 +450,7 @@ fn assert_missing_open_and_new_collision(
         RuntimeSessionTarget::New {
             campaign_id: first.as_uuid().to_string(),
             preset: RuntimeSessionPreset::Delayed,
+            seed: None,
         },
         &refused_scope,
     );
@@ -531,6 +532,7 @@ fn live_runtime_child_switch_failure_retry_and_epoch_isolation_preserve_campaign
         RuntimeSessionTarget::New {
             campaign_id: second.as_uuid().to_string(),
             preset: RuntimeSessionPreset::Delayed,
+            seed: None,
         },
         &second_scope,
     );

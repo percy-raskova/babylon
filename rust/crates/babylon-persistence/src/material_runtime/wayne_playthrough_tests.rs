@@ -7,19 +7,25 @@
 //! advanced and committed to PostgreSQL. The shipped runtime founds every national game under the one
 //! session name `national-world`; this run takes the name from `BABYLON_PLAYTHROUGH_SESSION` so the three
 //! names of the economy criteria runs (`adjusted/national-tick`, `adjusted/tick-read`,
-//! `adjusted/tick-third`) can be played. Nothing is asserted beyond the runtime's own refusals: each
-//! period writes one JSON line to `BABYLON_PLAYTHROUGH_OUT`.
+//! `adjusted/tick-third`) can be played. Each period writes one JSON line to `BABYLON_PLAYTHROUGH_OUT`.
+//! With world checks on, `BABYLON_PLAYTHROUGH_PAUSE_BEFORE=N` stops after submitting turn N
+//! and recording its detached result. Unset it and set `BABYLON_PLAYTHROUGH_RESUME=1` in a fresh
+//! process to resolve that same command. Compare the two checkpoints, commitments, actions and tick identities.
 //!
 //! Run, one database per run (bootstrapped with `babylon-runtime bootstrap`):
 //! `BABYLON_RUNTIME_DSN=... BABYLON_PLAYTHROUGH_SESSION=adjusted/national-tick
 //! BABYLON_PLAYTHROUGH_LINE=mass-line BABYLON_PLAYTHROUGH_OUT=/tmp/p.jsonl cargo test --release
 //! -p babylon-persistence --lib wayne_playthrough -- --ignored --nocapture`.
-//! `BABYLON_PLAYTHROUGH_PERIODS` sets the periods (52 by default).
+//! `BABYLON_PLAYTHROUGH_PERIODS` sets the periods (52 by default), and `BABYLON_PLAYTHROUGH_SEED` the number the dice
+//! are rolled from. `BABYLON_PLAYTHROUGH_POLICY=plan` does only what the home screen's plan says.
 //! `BABYLON_PLAYTHROUGH_POLICY=hold` plays nobody: the organizer holds every period, the run ADR343's criteria
 //! 1, 2, 3 and 6 read. `BABYLON_PLAYTHROUGH_WORLD=on` also reads each close's receipts economy by economy (the
 //! hours worked, the wages accrued and the owners' payouts across a border, criterion 6): it prepares each period
 //! once more before the runtime does, so a period takes about twice as long, and records whether the receipts it
-//! read are the ones the runtime committed.
+//! read are the ones the runtime committed. The report compares each
+//! committed period's graph with the strikes reconstructed from the receipts.
+//! `BABYLON_PLAYTHROUGH_POLICY=county-race` runs for the Wayne County Commission with the programmes and the acts the
+//! Campaign and Government screens offer, and no others (`wayne_county_race`).
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
@@ -28,8 +34,10 @@ use std::io::Write as _;
 use std::time::Instant;
 
 use babylon_bsl::structural_verbs::CollectingSink;
+use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_graph::stable_element::StableElementKey;
 use babylon_graph::substrate::GraphSubstrate;
+use babylon_kernel::content_digest;
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
@@ -39,32 +47,39 @@ use babylon_material_circuit::{
     OrganizationAccountId, SiteId, StockCover, UnitId,
 };
 use babylon_practice_contract::{
-    OrderedPracticeActionBatch, OrganizerAidKind, OrganizerAllocation, OrganizerChoice,
-    OrganizerCommand, OrganizerHearingOffer, OrganizerInquiry, OrganizerMeetingOrder,
-    OrganizerPreview, OrganizerStrikeCall, OrganizerStrikeForecast, OrganizerStrikeTerms,
-    OrganizerView, PerceivedThreat, PositionKey, TreeKind, ORGANIZER_MAX_ASKED_STEPS,
+    EngagementCard, EngagementCardKind, EngagementLane, EngagementResult,
+    OrderedPracticeActionBatch, OrganizationMemberId, OrganizerAidKind, OrganizerAllocation,
+    OrganizerChoice, OrganizerCommand, OrganizerEngagement, OrganizerHearingOffer,
+    OrganizerInquiry, OrganizerMeetingOrder, OrganizerPreview, OrganizerStrikeCall,
+    OrganizerStrikeForecast, OrganizerStrikeTerms, OrganizerView, PendingDetention,
+    PerceivedThreat, PositionKey, TreeKind, ENGAGEMENT_HAND_MAX, ENGAGEMENT_PLAY_MAX,
+    ENGAGEMENT_READINESS_UNITS, ENGAGEMENT_UNUSED, ORGANIZER_MAX_ASKED_STEPS,
 };
+use babylon_tick::material_replay::{IdentifiedMaterialTick, MaterialReplaySession};
 use babylon_tick::material_staffing::EMPLOYED_POPULATION;
 use babylon_tick::material_world::{self, CityPdRegister, MaterialTickReceipts};
 use postgres::Config;
 use serde_json::{json, Map, Value};
 use uuid::Uuid;
 
-use super::DurableMaterialRuntime;
+use super::wayne_plan_tests as plan;
+use super::{wayne_county_race, DurableMaterialRuntime};
 use crate::economic_catalog::{self, CapturedEconomicCatalog, EconomicOpening};
 use crate::identity::CampaignId;
-use crate::organizer_runtime::OrganizerSnapshot;
+use crate::organizer_runtime::strike_ledger::{self, StrikeLedger};
+use crate::organizer_runtime::{OrganizerEngagementOffer, OrganizerSnapshot};
+use crate::runtime_session::RuntimeSessionErrorCode;
 
 /// The campaign of every run: each run has its own database.
-const CAMPAIGN: u128 = 0x0026_1631_7036;
-/// The game's seed, as the runtime founds it.
-const SEED: i64 = 319;
+pub(super) const CAMPAIGN: u128 = 0x0026_1631_7036;
+/// The seed the tests and the comparisons play, unless `BABYLON_PLAYTHROUGH_SEED` names another.
+pub(super) const SEED: i64 = 319;
 /// Wayne County, Michigan.
 const WAYNE: &str = "26163";
 /// A call standing this many periods without a win is withdrawn.
 const STRIKE_PATIENCE: u64 = 6;
 /// The county workplaces the player investigates before it picks one to organize at (ADR360 R7).
-const INVESTIGATE: usize = 3;
+pub(super) const INVESTIGATE: usize = 3;
 /// The policy of a newcomer who does what the screens say: it investigates in the order Where to organize lists the
 /// county's workplaces, organizes where an ask is sure to win, and calls that ask.
 const NEWCOMER: &str = "newcomer";
@@ -91,8 +106,13 @@ const ANTI_IMPERIALIST: [&str; 3] = [
     "gender-strand",
 ];
 
-fn env(name: &str) -> Option<String> {
+pub(super) fn env(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|value| !value.is_empty())
+}
+
+/// The number this run's dice are rolled from.
+fn seed() -> i64 {
+    env("BABYLON_PLAYTHROUGH_SEED").map_or(SEED, |text| text.parse().expect("a whole number"))
 }
 
 fn line_nodes(line: &str) -> [&'static str; 3] {
@@ -123,10 +143,10 @@ fn call_label(workplace: Option<OrganizerStrikeTerms>, asked_steps: u16) -> Stri
 }
 
 /// One choice the client offers, its card label, and the allocation the client drafts for it.
-struct Offer {
-    label: String,
-    choice: OrganizerChoice,
-    allocation: OrganizerAllocation,
+pub(super) struct Offer {
+    pub(super) label: String,
+    pub(super) choice: OrganizerChoice,
+    pub(super) allocation: OrganizerAllocation,
 }
 
 /// Every choice the client's board and doctrine reading offer for this snapshot, sited and allocated as the
@@ -276,6 +296,7 @@ fn offers(snapshot: &OrganizerSnapshot, review_key: Option<PositionKey>) -> Vec<
             allocation: none,
         });
     }
+    out.extend(wayne_county_race::offers(snapshot));
     out
 }
 
@@ -424,13 +445,13 @@ fn people_by_economy(runtime: &DurableMaterialRuntime) -> Value {
     )
 }
 
-/// Where the persons who sell labour power stand after the close, by orientation corner (ADR366): the country's,
+/// Where the persons who sell labour power stand after the close, by how they lean (ADR366, ADR425): the country's,
 /// and Wayne's own.
-fn persons_by_corner(runtime: &DurableMaterialRuntime) -> Value {
-    const CORNERS: [&str; 5] = ["unread", "liberal", "revolutionary", "fascist", "stranded"];
+fn persons_by_leaning(runtime: &DurableMaterialRuntime) -> Value {
+    use babylon_tick::class_orientation::LEANINGS;
     let graph = runtime.session().graph_session().graph();
     let wayne: f64 = WAYNE.parse().expect("the county's number");
-    let mut places = [[0.0; CORNERS.len()]; 2];
+    let mut places = [[0.0; LEANINGS.len()]; 2];
     for class in GraphSubstrate::hyperedges(graph, "CLASS") {
         let of_class =
             |field| GraphSubstrate::hyperedge_attribute(graph, class, field).unwrap_or(f64::NAN);
@@ -440,18 +461,9 @@ fn persons_by_corner(runtime: &DurableMaterialRuntime) -> Value {
         }
         let in_wayne = of_class("class/county-fips").total_cmp(&wayne).is_eq();
         for member in GraphSubstrate::members_of(graph, class).unwrap_or_default() {
-            let read = |field| GraphSubstrate::membership_attribute(graph, class, member, field);
-            let (Ok(persons), Ok(without)) = (read("class/persons"), read("class/without")) else {
-                continue;
-            };
-            for (field, count) in [
-                ("class/corner", persons - without),
-                ("class/corner-without", without),
-            ] {
-                let code = read(field).unwrap_or(0.0);
-                let at = (0_u8..5)
-                    .find(|at| f64::from(*at).total_cmp(&code).is_eq())
-                    .map_or(0, usize::from);
+            for (at, field) in LEANINGS.into_iter().enumerate() {
+                let count = GraphSubstrate::membership_attribute(graph, class, member, field)
+                    .unwrap_or(0.0);
                 places[0][at] += count;
                 if in_wayne {
                     places[1][at] += count;
@@ -459,11 +471,67 @@ fn persons_by_corner(runtime: &DurableMaterialRuntime) -> Value {
             }
         }
     }
-    let named = |persons: [f64; CORNERS.len()]| -> Value {
-        CORNERS
+    let named = |persons: [f64; LEANINGS.len()]| -> Value {
+        LEANINGS
             .iter()
             .zip(persons)
-            .map(|(corner, persons)| ((*corner).to_owned(), json!(persons.round())))
+            .map(|(field, persons)| {
+                (
+                    field.trim_start_matches("class/").to_owned(),
+                    json!(persons.round()),
+                )
+            })
+            .collect::<Map<_, _>>()
+            .into()
+    };
+    json!({"country": named(places[0]), "wayne": named(places[1])})
+}
+
+/// Persons in each class relation after the close, in the relations' own order (ADR342): the country's, and Wayne's.
+fn persons_by_class(runtime: &DurableMaterialRuntime) -> Value {
+    const RELATIONS: [&str; 6] = [
+        "proletariat",
+        "labour_aristocracy",
+        "labour_reserve",
+        "lumpen",
+        "ownership",
+        "public_revenue",
+    ];
+    let graph = runtime.session().graph_session().graph();
+    let wayne: f64 = WAYNE.parse().expect("the county's number");
+    let mut places = [[0.0; RELATIONS.len()]; 2];
+    for class in GraphSubstrate::hyperedges(graph, "CLASS") {
+        let of_class =
+            |field| GraphSubstrate::hyperedge_attribute(graph, class, field).unwrap_or(f64::NAN);
+        let Some(relation) = (0_u32..)
+            .zip(0..RELATIONS.len())
+            .find(|(ordinal, _)| {
+                of_class("class/relation")
+                    .total_cmp(&f64::from(*ordinal))
+                    .is_eq()
+            })
+            .map(|(_, at)| at)
+        else {
+            continue;
+        };
+        let persons: f64 = GraphSubstrate::members_of(graph, class)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|member| {
+                GraphSubstrate::membership_attribute(graph, class, member, "class/persons")
+                    .unwrap_or(0.0)
+            })
+            .sum();
+        places[0][relation] += persons;
+        if of_class("class/county-fips").total_cmp(&wayne).is_eq() {
+            places[1][relation] += persons;
+        }
+    }
+    let named = |persons: [f64; RELATIONS.len()]| -> Value {
+        RELATIONS
+            .iter()
+            .zip(persons)
+            .map(|(relation, persons)| ((*relation).to_owned(), json!(persons.round())))
             .collect::<Map<_, _>>()
             .into()
     };
@@ -516,6 +584,116 @@ impl Economies {
     }
 }
 
+/// Keep the individual amounts so the next player view can be checked against the committed receipts.
+fn county_grants(runtime: &DurableMaterialRuntime, receipts: &MaterialTickReceipts) -> Value {
+    use babylon_material_circuit::{PublicAccountId, PublicTransferTreatment};
+
+    let Some(review) = runtime.session().material().county_review() else {
+        return Value::Null;
+    };
+    let county = PublicAccountId::from_bytes(review.config().public_account_id);
+    let mut federal = Vec::new();
+    let mut sent = Vec::new();
+    let mut received = Vec::new();
+    for row in &receipts.public_budgets {
+        match row.treatment {
+            PublicTransferTreatment::FederalGrantReturn if row.public_account == county => {
+                federal.push(row.paid.micro_units().to_string());
+            }
+            PublicTransferTreatment::StateGrantReturn if row.public_account == county => {
+                sent.push(row.paid.micro_units().to_string());
+            }
+            PublicTransferTreatment::StateGrantReturn
+                if row.recipient == AccountId::Public(county) =>
+            {
+                received.push(row.paid.micro_units().to_string());
+            }
+            _ => {}
+        }
+    }
+    json!({"federal": federal, "sent": sent, "received": received})
+}
+
+/// What every office in the country was set and what its plan costs above its fees, at a close: the sums, and how
+/// many offices cost more than they were set (ADR331 G8).
+fn office_budgets(economies: &Economies, runtime: &DurableMaterialRuntime) -> Value {
+    let session = runtime.session();
+    let rows =
+        babylon_material_circuit::office_costs(session.catalog(), session.material().state())
+            .expect("the offices' plans read");
+    let mut offices = Vec::new();
+    for row in rows {
+        if economies.of(AccountId::Public(row.place)) != "counties" {
+            continue;
+        }
+        offices.push([row.set, row.costs, row.fees].map(Currency::micro_units));
+    }
+    let sum = |at: usize| offices.iter().map(|row| row[at]).sum::<i128>().to_string();
+    let over = |bps: i128| {
+        offices
+            .iter()
+            .filter(|[set, costs, fees]| (costs - fees) * 10_000 > set * bps)
+            .count()
+    };
+    json!({
+        "offices": offices.len(),
+        "set": sum(0),
+        "costs": sum(1),
+        "fees": sum(2),
+        "cost_over_90_percent": over(9_000),
+        "cost_more_than_set": over(10_000),
+        "cost_over_110_percent": over(11_000),
+        "cost_under_half": offices.len() - over(5_000),
+    })
+}
+
+/// How the places in the country shared their money out in one close: by
+/// treatment what the rows asked, were paid and went without; how many offices went short, and by how much; and
+/// what the places with a short office paid out in household support in the same turn (ADR331 G8, G10).
+fn public_money(economies: &Economies, receipts: &MaterialTickReceipts) -> Value {
+    use babylon_material_circuit::{PublicAccountId, PublicTransferTreatment as Kind};
+
+    let mut kinds: BTreeMap<String, [i128; 3]> = BTreeMap::new();
+    let mut short: BTreeMap<PublicAccountId, i128> = BTreeMap::new();
+    let mut support: BTreeMap<PublicAccountId, i128> = BTreeMap::new();
+    let mut offices = 0_u64;
+    let home = |account| economies.of(AccountId::Public(account)) == "counties";
+    for row in receipts
+        .public_budgets
+        .iter()
+        .filter(|row| home(row.public_account))
+    {
+        let sums = kinds.entry(format!("{:?}", row.treatment)).or_default();
+        let amounts = [row.requested, row.paid, row.unfunded].map(Currency::micro_units);
+        for (sum, amount) in sums.iter_mut().zip(amounts) {
+            *sum += amount;
+        }
+        match row.treatment {
+            Kind::ProviderOperatingGrant if amounts[2] > 0 => {
+                offices += 1;
+                *short.entry(row.public_account).or_default() += amounts[2];
+            }
+            Kind::HouseholdIncomeSupport => {
+                *support.entry(row.public_account).or_default() += amounts[1];
+            }
+            _ => {}
+        }
+    }
+    let beside: i128 = short.keys().filter_map(|place| support.get(place)).sum();
+    let could_cover: i128 = short
+        .iter()
+        .map(|(place, lack)| support.get(place).copied().unwrap_or(0).min(*lack))
+        .sum();
+    json!({
+        "kinds": kinds.into_iter().map(|(kind, sums)| (kind, sums.map(|sum| sum.to_string())))
+            .collect::<BTreeMap<_, _>>(),
+        "offices_short": offices,
+        "places_short": short.len(),
+        "support_beside_a_short_office": beside.to_string(),
+        "shortfall_that_support_could_cover": could_cover.to_string(),
+    })
+}
+
 /// One close's receipts economy by economy (ADR343 criterion 6): the hours worked at each economy's workplaces,
 /// the wages its employers accrued, and the owners' payouts that crossed a border, from economy to economy.
 /// Whole numbers, written as strings.
@@ -552,6 +730,15 @@ fn world_record(economies: &Economies, receipts: &MaterialTickReceipts) -> Value
         "hours": hours.iter().map(|(economy, hours)| ((*economy).to_owned(), json!(hours.to_string()))).collect::<Map<_, _>>(),
         "wages_micros": wages.iter().map(|(economy, wages)| ((*economy).to_owned(), json!(wages.to_string()))).collect::<Map<_, _>>(),
         "owner_payouts_across": payouts.iter().map(|((from, to), paid)| json!([from, to, paid.to_string()])).collect::<Vec<_>>(),
+        // Orders describe intentions. These are hours withheld at the close,
+        // including whole groups. Keep the full workplace identity for the join.
+        "strike_hours": receipts.withheld.iter()
+            .map(|row| json!({
+                "site": row.site_id.as_bytes(),
+                "hours": row.withheld_hours,
+                "rolls": row.rolls_hours,
+            }))
+            .collect::<Vec<_>>(),
         "shortage_prices": shortage_prices(receipts),
     })
 }
@@ -636,12 +823,35 @@ fn shortage_prices(receipts: &MaterialTickReceipts) -> Value {
     })
 }
 
-/// Prepare the next period as the runtime will (its pending command and the same actions) and read its receipts,
-/// which must carry every workplace's books, with the digest of those receipts, so the record can prove they are the ones the runtime then commits.
+/// These fields must survive a process exit, including a command submitted after the last close.
+fn checkpoint(runtime: &DurableMaterialRuntime, snapshot: &OrganizerSnapshot) -> Value {
+    let session = runtime.session();
+    let world = session
+        .current_world_hash()
+        .expect("the saved world has an identity");
+    if let Some(tick) = runtime.tail() {
+        assert_eq!(tick.resolve_tick(), session.completed_tick());
+        assert_eq!(tick.result_world_hash(), world);
+    } else {
+        assert_eq!(session.completed_tick(), 0);
+    }
+    json!({
+        "world": world,
+        "register": session.material().digest(),
+        "tail": runtime.tail().map(IdentifiedMaterialTick::canonical_bytes),
+        "envelope": runtime.tail_envelope_digest(),
+        "snapshot": content_digest::sha256_of(&serde_json::to_vec(snapshot).expect("the snapshot encodes")),
+        "pending": snapshot.pending,
+        "walkouts": snapshot.walkouts,
+    })
+}
+
+/// Prepare the same actions and command without publishing. Check every workplace's books
+/// and keep the full tick identity for comparison with the durable close.
 fn prepared_receipts(
     runtime: &DurableMaterialRuntime,
     actions: &OrderedPracticeActionBatch,
-) -> Result<(MaterialTickReceipts, [u8; 32]), String> {
+) -> Result<(MaterialTickReceipts, IdentifiedMaterialTick), String> {
     let next = runtime.session().completed_tick() + 1;
     let mut client = runtime
         .organizer_connection()
@@ -670,7 +880,26 @@ fn prepared_receipts(
         &receipts,
     )
     .map_err(|error| format!("the workplaces' hours: {error:?}"))?;
-    Ok((receipts, candidate.identity().receipt_digest()))
+    Ok((receipts, *candidate.identity()))
+}
+
+/// A resumed or incomplete run lacks the full receipt history. Keep the graph reading
+/// and leave the comparison unknown until a complete playthrough verifies it.
+fn strikes_record(
+    ledger: Option<&StrikeLedger>,
+    session: &MaterialReplaySession<HypergraphStore>,
+) -> Value {
+    let told = strike_ledger::on_the_graph(session);
+    let matches = ledger.map(|book| told == book.strikes());
+    assert_ne!(
+        matches,
+        Some(false),
+        "the graph must match every withheld receipt"
+    );
+    json!({
+        "as_the_books_tell": matches,
+        "strikes": strike_ledger::rows(&told),
+    })
 }
 
 fn truncated(text: String, limit: usize) -> String {
@@ -700,6 +929,8 @@ fn view_record(snapshot: &OrganizerSnapshot) -> Value {
     }
     json!({
         "view": view,
+        "walkouts": snapshot.walkouts,
+        "fights": serde_json::to_value(&snapshot.fights).unwrap_or(Value::Null),
         "city_pd_encounters": serde_json::to_value(&snapshot.city_pd_encounters).unwrap_or(Value::Null),
         "pending": snapshot.pending.is_some(),
         "aid": snapshot.aid.len(),
@@ -710,12 +941,13 @@ fn view_record(snapshot: &OrganizerSnapshot) -> Value {
         "county_review": snapshot.county_review.as_ref().map(|review| json!({
             "roster_period": review.roster_period,
             "first_session_period": review.first_session_period,
+            "payments": review.debt.as_ref().and_then(|debt| debt.payments),
         })),
     })
 }
 
 /// The first bytes of a household's principal, in hex, to tell groups apart in the record.
-fn short(household: &[u8; 32]) -> String {
+pub(super) fn short(household: &[u8; 32]) -> String {
     hex8(household)
 }
 
@@ -859,6 +1091,7 @@ fn wayne_ranking(
             stock: StockCover::default(),
             fund: None,
             shares: &[],
+            off_the_job: &[],
         };
         let forecast = match babylon_material_circuit::forecast_strike(
             &reading,
@@ -970,7 +1203,8 @@ fn city_pd_summary(pd: &CityPdRegister) -> Value {
         "last_adoption": record.memory.last_adoption_period,
     }));
     let detention = pd.detention.as_ref().map(|record| json!({
-        "held": record.held.iter().map(|held| truncated(format!("{:?}", held.detention), 200)).collect::<Vec<_>>(),
+        "held": record.held,
+        "pending_target": record.pending.as_ref().and_then(PendingDetention::target),
         "pending": record.pending.as_ref().map(|pending| truncated(format!("{pending:?}"), 200)),
         "watch": record.watch.as_ref().map(|watch| truncated(format!("{watch:?}"), 200)),
         "file_leads": record.file.len(),
@@ -1002,20 +1236,124 @@ fn city_pd_record(runtime: &DurableMaterialRuntime) -> Value {
     })
 }
 
-/// The scripted player: what the run remembers between periods.
-#[derive(Default)]
-struct Player {
-    /// The run's policy: `organize-at` (ADR360's loop: investigate, organize at the best forecast, call where
-    /// members exist) or `own-call` (call at the organizer's own workplace whenever none stands, contact there
-    /// while it stands, organize at the best forecast between calls).
-    policy: String,
-    strike_since: Option<u64>,
-    base_turn: u64,
-    /// Whether the organization has answered the county's hearing.
-    heard: bool,
+/// Rebuild the player's memory from committed choices, even after a process exit.
+struct Player<'a> {
+    policy: &'a str,
+    last_fight: Option<u64>,
+    /// What the player knew when choosing a hand this turn.
+    fight: Option<Value>,
 }
 
-fn open(
+/// The turn of the first fight, and the turns a player leaves between two.
+const FIRST_FIGHT: u64 = 8;
+const FIGHT_EVERY: u64 = 6;
+
+/// The last of the turns a decent player fights in whatever is on file. After it, only with a clean file, or for
+/// somebody whose year is nearly worked and had no strike or fight in it.
+const DECENT_LIES_LOW_AFTER: u64 = 14;
+
+/// How often `hand` comes through this offer, in a hundred, over dice of the player's own: the State's real dice are not
+/// in it.
+fn hand_odds(offer: &OrganizerEngagementOffer, hand: [u8; ENGAGEMENT_HAND_MAX]) -> u32 {
+    const FIGHTS: u32 = 400;
+    let engagement = sealed(offer, hand);
+    let through = (0..FIGHTS)
+        .filter(|fight| {
+            let mut key = [0x5a; 32];
+            key[..4].copy_from_slice(&fight.to_be_bytes());
+            let setup = babylon_practice_contract::engagement_setup(
+                &engagement,
+                &offer.deck,
+                &offer.state,
+                key,
+            )
+            .expect("the sealed hand is legal");
+            babylon_practice_contract::replay_engagement(&setup, &[], true)
+                .expect("a fight the engine plays finishes")
+                .result()
+                .is_some_and(EngagementResult::came_through)
+        })
+        .count();
+    u32::try_from(through).unwrap_or(FIGHTS) * 100 / FIGHTS
+}
+
+fn sealed(
+    offer: &OrganizerEngagementOffer,
+    hand: [u8; ENGAGEMENT_HAND_MAX],
+) -> OrganizerEngagement {
+    OrganizerEngagement {
+        site: offer.site,
+        deck: offer.deck_digest,
+        hand,
+        plays: [ENGAGEMENT_UNUSED; ENGAGEMENT_PLAY_MAX],
+        auto: true,
+        seeks_faction: false,
+    }
+}
+
+/// The hands worth weighing: the organizer, every cadre and learner up to `most`, then cards that see and cards that
+/// speak in every split, the strongest first, and what room is left for the street.
+fn hands_to_weigh(
+    offer: &OrganizerEngagementOffer,
+    learners: &BTreeSet<OrganizationMemberId>,
+) -> BTreeSet<[u8; ENGAGEMENT_HAND_MAX]> {
+    let ranked = |wanted: &dyn Fn(&EngagementCard) -> bool| {
+        let mut rows: Vec<usize> = (0..offer.deck.len())
+            .filter(|&at| wanted(&offer.deck[at]))
+            .collect();
+        rows.sort_by_key(|&at| std::cmp::Reverse(offer.deck[at].strength.weight()));
+        rows
+    };
+    let learns = |card: &EngagementCard| card.member.is_some_and(|id| learners.contains(&id));
+    let organizer = ranked(&|card| card.kind == EngagementCardKind::Organizer);
+    let learning = ranked(&learns);
+    let cadre = ranked(&|card| card.kind == EngagementCardKind::Cadre);
+    let others = |lane| {
+        ranked(&|card| {
+            card.lane() == lane
+                && !learns(card)
+                && !matches!(
+                    card.kind,
+                    EngagementCardKind::Organizer | EngagementCardKind::Cadre
+                )
+        })
+    };
+    let [street, word, eyes] = [
+        others(EngagementLane::Street),
+        others(EngagementLane::Word),
+        others(EngagementLane::Eyes),
+    ];
+    let mut hands = BTreeSet::new();
+    for most in 0..=cadre.len().min(4) {
+        let core: Vec<usize> = organizer
+            .iter()
+            .chain(&learning)
+            .chain(cadre.iter().take(most))
+            .copied()
+            .take(ENGAGEMENT_HAND_MAX)
+            .collect();
+        let room = ENGAGEMENT_HAND_MAX - core.len();
+        for see in 0..=room {
+            for speak in 0..=room - see {
+                let picked: Vec<usize> = core
+                    .iter()
+                    .chain(eyes.iter().take(see))
+                    .chain(word.iter().take(speak))
+                    .chain(street.iter().take(room - see - speak))
+                    .copied()
+                    .collect();
+                let mut hand = [ENGAGEMENT_UNUSED; ENGAGEMENT_HAND_MAX];
+                for (slot, at) in hand.iter_mut().zip(picked) {
+                    *slot = u8::try_from(at).expect("a deck position");
+                }
+                hands.insert(hand);
+            }
+        }
+    }
+    hands
+}
+
+pub(super) fn open(
     previews: &[(
         String,
         OrganizerChoice,
@@ -1155,7 +1493,7 @@ fn best_call(
 
 /// The forecast the view carries at a workplace: as a place to call, or as another workplace of the county. The
 /// view carries every county workplace's; the client's known view shows one only once investigated (R7).
-fn forecast_row(
+pub(super) fn forecast_row(
     view: &OrganizerView,
     workplace: OrganizerStrikeTerms,
 ) -> Option<&OrganizerStrikeForecast> {
@@ -1208,7 +1546,7 @@ fn next_to_investigate(view: &OrganizerView) -> Option<OrganizerStrikeTerms> {
 }
 
 /// Whether the contract we won at `workplace` holds in the next period, so that no call goes there.
-fn already_won(view: &OrganizerView, workplace: OrganizerStrikeTerms) -> bool {
+pub(super) fn already_won(view: &OrganizerView, workplace: OrganizerStrikeTerms) -> bool {
     view.won_contracts
         .iter()
         .any(|contract| contract.workplace() == workplace && contract.covers(view.period + 1))
@@ -1390,7 +1728,31 @@ fn readied_for_a_sure_win(
         })
 }
 
-impl Player {
+impl<'a> Player<'a> {
+    fn at_turn(policy: &'a str, runtime: &DurableMaterialRuntime, actor: u64) -> Self {
+        let journal = runtime
+            .session()
+            .material()
+            .organizer_journal()
+            .expect("organizer journal");
+        let last_fight = journal
+            .periods
+            .iter()
+            .rev()
+            .find(|entry| {
+                entry
+                    .receipts
+                    .iter()
+                    .any(|r| r.actor_id == actor && matches!(r.choice, OrganizerChoice::Engage(_)))
+            })
+            .map(|entry| entry.period);
+        Self {
+            policy,
+            last_fight,
+            fight: None,
+        }
+    }
+
     /// The county workplace the policy investigates next, if any.
     fn investigates_next(&self, view: &OrganizerView) -> Option<OrganizerStrikeTerms> {
         if self.policy == NEWCOMER {
@@ -1426,6 +1788,9 @@ impl Player {
                 "hold: nobody acts",
             );
         }
+        if self.policy == wayne_county_race::POLICY {
+            return wayne_county_race::choose(line, snapshot, previews);
+        }
         let view = &snapshot.view;
         let period = view.period;
         let held: BTreeSet<String> = view
@@ -1434,25 +1799,20 @@ impl Player {
             .map(|notice| notice.held.iter().map(|row| row.node.to_string()).collect())
             .unwrap_or_default();
         // The county hearing comes first while it is open: it meets once.
-        if !self.heard {
-            if let Some((choice, allocation)) = open(previews, "hearing-joint-minutes") {
-                self.heard = true;
-                return (choice, allocation, "answer the county hearing once");
-            }
+        if let Some((choice, allocation)) = open(previews, "hearing-joint-minutes") {
+            return (choice, allocation, "answer the county hearing once");
         }
         if let Some(next) = line.iter().find(|slug| !held.contains(**slug)) {
             if let Some((choice, allocation)) = open(previews, &format!("declare:{next}")) {
                 return (choice, allocation, "declare the line's next node");
             }
         }
-        let standing = view.strike.and_then(|notice| notice.call);
-        match (standing, self.strike_since) {
-            (Some(call), None) => self.strike_since = Some(call.called_period),
-            (None, Some(_)) => self.strike_since = None,
-            _ => {}
+        if let Some(picked) = self.fights(snapshot, previews) {
+            return picked;
         }
-        if let (Some(_), Some(since)) = (standing, self.strike_since) {
-            if period.saturating_sub(since) >= STRIKE_PATIENCE {
+        let standing = view.strike.and_then(|notice| notice.call);
+        if let Some(call) = standing {
+            if period.saturating_sub(call.called_period) >= STRIKE_PATIENCE {
                 if let Some((choice, allocation)) = open(previews, "withdraw-strike") {
                     return (choice, allocation, "withdraw a call that has not won");
                 }
@@ -1541,11 +1901,10 @@ impl Player {
             "inquiry-maintenance",
             "remote-aid",
         ];
+        let turn = usize::try_from(period).expect("the period fits") % rotation.len();
         for offset in 0..rotation.len() {
-            let turn = usize::try_from(self.base_turn).unwrap_or(usize::MAX) % rotation.len();
             let label = rotation[(turn + offset) % rotation.len()];
             if let Some((choice, allocation)) = open(previews, label) {
-                self.base_turn += 1;
                 return (choice, allocation, "base loop");
             }
         }
@@ -1554,6 +1913,114 @@ impl Player {
             OrganizerAllocation::None,
             "nothing else open: hold",
         )
+    }
+
+    /// Whether this turn is one the player fights, and with which hand. A newcomer goes every few turns whatever is on
+    /// file; a decent player fights twice early and then lies low until the file is clean.
+    fn fights(
+        &mut self,
+        snapshot: &OrganizerSnapshot,
+        previews: &[(
+            String,
+            OrganizerChoice,
+            OrganizerAllocation,
+            Result<OrganizerPreview, String>,
+        )],
+    ) -> Option<(OrganizerChoice, OrganizerAllocation, &'static str)> {
+        let offer = snapshot.engagement.as_ref()?;
+        let period = snapshot.view.period;
+        let newcomer = self.policy == NEWCOMER;
+        if period < FIRST_FIGHT
+            || self
+                .last_fight
+                .is_some_and(|last| offer.period.saturating_sub(last) < FIGHT_EVERY)
+        {
+            return None;
+        }
+        let meeting = snapshot.view.meeting.as_ref()?;
+        let learners: BTreeSet<OrganizationMemberId> = meeting
+            .learners
+            .iter()
+            .filter(|row| row.struggle.is_none())
+            .map(|row| row.member)
+            .collect();
+        let acts = offer
+            .state
+            .cases
+            .iter()
+            .filter(|case| case.observed_receipt)
+            .count();
+        let fights = offer
+            .state
+            .cases
+            .iter()
+            .filter(|case| case.brings_officers)
+            .count();
+        let needed = meeting
+            .learners
+            .iter()
+            .any(|row| row.struggle.is_none() && row.turns_left() <= 2);
+        if !newcomer && period > DECENT_LIES_LOW_AFTER && fights > 0 && !needed {
+            return None;
+        }
+        // Without a crowd readied at the place no card speaks for us, and the county hears the police.
+        let ready = snapshot
+            .view
+            .agitation
+            .map_or(0, |notice| notice.workplace_readiness_after_fade);
+        if !newcomer && period > DECENT_LIES_LOW_AFTER && ready < 2 * ENGAGEMENT_READINESS_UNITS {
+            return open(previews, "agitate-workplace")
+                .map(|(choice, allocation)| (choice, allocation, "ready a crowd for the fight"));
+        }
+        let (odds, hand) = hands_to_weigh(offer, &learners)
+            .into_iter()
+            .map(|hand| (hand_odds(offer, hand), hand))
+            .max()?;
+        let cards = |kind| {
+            hand.iter()
+                .filter_map(|at| offer.deck.get(usize::from(*at)))
+                .filter(|card| card.kind == kind)
+                .count()
+        };
+        let note = json!({
+            "period": period + 1,
+            "odds": odds,
+            "cadre": cards(EngagementCardKind::Cadre),
+            "learners": learners.len(),
+            "acts_on_file": acts,
+            "fights_and_strikes_on_file": fights,
+            "informants": offer.state.informants.len(),
+            "paid_bps": offer.state.paid_bps,
+            "hand": hand.iter().filter_map(|at| offer.deck.get(usize::from(*at)))
+                .map(|card| format!("{:?} {:?}", card.kind, card.strength)).collect::<Vec<_>>(),
+        });
+        println!("PLAY fight {note}");
+        self.fight = Some(note);
+        Some((
+            OrganizerChoice::Engage(sealed(offer, hand)),
+            OrganizerAllocation::None,
+            "fight the State at the workplace",
+        ))
+    }
+
+    /// The member the player brings up as cadre: one from a crew where we have one, since a strike there counts.
+    fn learner(view: &OrganizerView) -> Option<OrganizationMemberId> {
+        let meeting = view.meeting.as_ref()?;
+        let called = view
+            .strike
+            .and_then(|notice| notice.call)
+            .map(|call| call.workplace);
+        let mut open = meeting.can_learn.clone();
+        open.sort_by_key(|id| {
+            let row = meeting.slices.iter().find(|row| row.member == *id);
+            let at_the_strike = row.is_some_and(|row| {
+                called
+                    .flatten()
+                    .is_some_and(|called| called.site_id == row.site_id)
+            });
+            (!at_the_strike, row.is_none(), *id)
+        });
+        open.first().copied()
     }
 
     /// The meeting's answers: pay support for every detained member the meeting answers while the account
@@ -1572,6 +2039,17 @@ impl Player {
         }
         if let Some(item) = meeting.items.first() {
             order.struggle.insert(item.id);
+        }
+        order.train = Self::learner(&snapshot.view);
+        // Take a cadre off the job once the account holds three turns of what the job pays.
+        if let Some(job) = meeting.can_go_full_time.iter().find_map(|member| {
+            snapshot
+                .view
+                .cadre_jobs
+                .iter()
+                .find(|job| job.member == *member && job.earns_micros * 3 <= left)
+        }) {
+            order.full_time.insert(job.member);
         }
         order
     }
@@ -1596,6 +2074,14 @@ fn wayne_playthrough() {
     let resume = env("BABYLON_PLAYTHROUGH_RESUME").is_some();
     let policy = env("BABYLON_PLAYTHROUGH_POLICY").unwrap_or_else(|| "organize-at".to_owned());
     let read_world = env("BABYLON_PLAYTHROUGH_WORLD").is_some_and(|value| value == "on");
+    let pause_before: Option<u64> = env("BABYLON_PLAYTHROUGH_PAUSE_BEFORE")
+        .map(|text| text.parse().expect("turn at which to pause"));
+    if let Some(turn) = pause_before {
+        assert!(
+            read_world && (1..=periods).contains(&turn),
+            "pause requires a turn with a world check"
+        );
+    }
     let mut out = OpenOptions::new()
         .create(true)
         .append(resume)
@@ -1618,7 +2104,7 @@ fn wayne_playthrough() {
     let foundation = captured
         .create_foundation(
             ReplaySessionId::try_from(name.as_str()).expect("the session name"),
-            ReplaySeed::new(SEED),
+            ReplaySeed::new(seed()),
         )
         .expect("the national game founds");
     let mut runtime = if resume {
@@ -1640,7 +2126,7 @@ fn wayne_playthrough() {
         "kind": "opening",
         "session": name,
         "line": line_name,
-        "seed": SEED,
+        "seed": seed(),
         "founded_s": founded_s,
         "organization": organizer.organization_label,
         "workplace": organizer.workplace_label,
@@ -1659,7 +2145,10 @@ fn wayne_playthrough() {
     });
     if resume {
         let completed = runtime.session().completed_tick();
-        writeln!(out, "{}", json!({"kind": "resume", "completed": completed, "policy": policy, "founded_s": founded_s}))
+        let snapshot = runtime
+            .organizer_snapshot()
+            .expect("the saved player view reopens");
+        writeln!(out, "{}", json!({"kind": "resume", "completed": completed, "policy": policy, "founded_s": founded_s, "checkpoint": checkpoint(&runtime, &snapshot)}))
             .expect("the resume is written");
         println!("PLAY resume session={name} line={line_name} policy={policy} completed {completed} opened {founded_s:.1}s");
     } else {
@@ -1669,16 +2158,8 @@ fn wayne_playthrough() {
         );
     }
 
-    let review_key = runtime
-        .session()
-        .material()
-        .county_review()
-        .and_then(|review| review.state().roster.rows.first().map(|row| row.key));
-    let mut player = Player {
-        policy: policy.clone(),
-        ..Player::default()
-    };
-    let mut nonce = 1_u64;
+    let mut ledger =
+        (read_world && runtime.session().completed_tick() == 0).then(StrikeLedger::default);
     loop {
         let turn = Instant::now();
         let snapshot = match runtime.organizer_snapshot() {
@@ -1697,13 +2178,18 @@ fn wayne_playthrough() {
         if period >= periods {
             break;
         }
-        if resume && period >= 2 {
-            player.heard = true;
-        }
+        let mut player = Player::at_turn(&policy, &runtime, snapshot.view.actor_id);
+        let review_key = runtime
+            .session()
+            .material()
+            .county_review()
+            .and_then(|review| review.state().roster.rows.first().map(|row| row.key));
         let cash_open = organization_cash(&runtime);
         let snapshot_s = turn.elapsed().as_secs_f64();
+        let planned = plan::plays(&policy);
         let previews: Vec<_> = offers(&snapshot, review_key)
             .into_iter()
+            .filter(|_| !planned)
             .map(|offer| {
                 let cmd = command(
                     &runtime,
@@ -1719,65 +2205,108 @@ fn wayne_playthrough() {
             })
             .collect();
         let offers_s = turn.elapsed().as_secs_f64() - snapshot_s;
-        let (choice, allocation, why) = if snapshot.pending.is_some() {
-            (
-                OrganizerChoice::Hold,
-                OrganizerAllocation::None,
-                "resumed: the period's command was already submitted",
-            )
+        let (commitment, why) = if let Some(saved) = &snapshot.pending {
+            (saved.clone(), "resume the submitted command")
         } else {
-            player.choose(line, &snapshot, &previews)
-        };
-        let meeting = if policy == "hold" {
-            OrganizerMeetingOrder::default()
-        } else {
-            Player::meeting(&snapshot, cash_open)
-        };
-        // Each period's nonces are its own (the command's nonce carries the period), so a resumed run starts high.
-        nonce = nonce.max(if resume { 1_000 } else { 1 });
-        let cmd = command(&runtime, choice, allocation, meeting.clone(), nonce);
-        nonce += 1;
-        let submitted = if snapshot.pending.is_some() {
-            Ok(period + 1)
-        } else {
-            runtime
-                .submit_organizer_command(&cmd)
-                .map(|commitment| commitment.resolves_period)
-                .map_err(|error| format!("{error:?}"))
-        };
-        let (submitted, choice, why) = match submitted {
-            Ok(resolves) => (Ok(resolves), choice, why),
-            Err(error) => {
-                // The chosen command was refused at admission: fall back to holding, as a player would.
-                let hold = command(
-                    &runtime,
-                    OrganizerChoice::Hold,
-                    OrganizerAllocation::None,
-                    meeting.clone(),
-                    nonce,
-                );
-                nonce += 1;
-                let again = runtime
-                    .submit_organizer_command(&hold)
-                    .map(|commitment| commitment.resolves_period)
-                    .map_err(|error| format!("{error:?}"));
-                (
-                    again.map_err(|second| format!("{error}; hold also refused: {second}")),
-                    OrganizerChoice::Hold,
-                    "the chosen command was refused at admission: hold",
+            let (choice, allocation, why) = if planned {
+                plan::pick(&policy, line, &snapshot.view).map_or(
+                    (
+                        OrganizerChoice::Hold,
+                        OrganizerAllocation::None,
+                        "plan: it names no act",
+                    ),
+                    |(choice, why)| (choice, OrganizerAllocation::None, why),
                 )
+            } else {
+                player.choose(line, &snapshot, &previews)
+            };
+            let meeting = if policy == "hold" || planned {
+                OrganizerMeetingOrder::default()
+            } else {
+                Player::meeting(&snapshot, cash_open)
+            };
+            // The second half of the nonce already identifies the period. Reserve zero for previews.
+            let next = period.checked_add(1).expect("the next period");
+            let cmd = command(&runtime, choice, allocation, meeting, next);
+            match runtime.submit_organizer_command(&cmd) {
+                Ok(accepted) => (accepted, why),
+                Err(RuntimeSessionErrorCode::OrganizerRefused) => {
+                    let hold = command(
+                        &runtime,
+                        OrganizerChoice::Hold,
+                        OrganizerAllocation::None,
+                        cmd.meeting,
+                        u64::MAX,
+                    );
+                    let accepted =
+                        runtime
+                            .submit_organizer_command(&hold)
+                            .unwrap_or_else(|second| {
+                                panic!("hold after refusal also failed: {second:?}")
+                            });
+                    player.fight = None;
+                    (
+                        accepted,
+                        "the chosen command was refused at admission: hold",
+                    )
+                }
+                Err(error) => panic!("command submission failed: {error:?}"),
             }
         };
+        assert_eq!(commitment.resolves_period, period + 1);
+        let choice = commitment.command.choice;
         let advance = Instant::now();
         let actions = runtime.next_action_batch().expect("the period's actions");
         let world = read_world.then(|| prepared_receipts(&runtime, &actions));
+        if pause_before == Some(commitment.resolves_period) {
+            let (_, expected) = world
+                .as_ref()
+                .expect("world check")
+                .as_ref()
+                .expect("a valid detached close");
+            let saved = runtime
+                .organizer_snapshot()
+                .expect("the accepted command is visible");
+            assert_eq!(saved.pending.as_ref(), Some(&commitment));
+            let pending = json!({
+                "kind": "pending", "commitment": commitment, "actions": actions.canonical_bytes(),
+                "expected_tick": expected.canonical_bytes(), "checkpoint": checkpoint(&runtime, &saved),
+            });
+            writeln!(out, "{pending}").expect("record the uninterrupted result before quitting");
+            return;
+        }
+        if let Some(Ok((receipts, _))) = &world {
+            if let Some(book) = &mut ledger {
+                book.period(runtime.session().material(), &receipts.withheld);
+            }
+        } else {
+            ledger = None;
+        }
         let advance = if read_world { Instant::now() } else { advance };
         let committed = runtime.advance_and_commit(&mut CollectingSink::default(), &actions);
         let advance_s = advance.elapsed().as_secs_f64();
         let world = world.map(|prepared| match (prepared, &committed) {
-            (Ok((receipts, digest)), Ok(tick)) => {
+            (Ok((receipts, expected)), Ok(tick)) => {
+                assert_eq!(
+                    &expected, tick,
+                    "the committed close differs from the detached one"
+                );
+                assert_eq!(runtime.tail(), Some(tick));
+                assert_eq!(
+                    runtime
+                        .session()
+                        .current_world_hash()
+                        .expect("the closed world"),
+                    tick.result_world_hash()
+                );
                 let mut record = world_record(&economies, &receipts);
-                record["receipts_match"] = json!(digest == tick.receipt_digest());
+                record["receipts_match"] =
+                    json!(expected.receipt_digest() == tick.receipt_digest());
+                record["identity"] = json!(tick.canonical_bytes());
+                record["county_grants"] = county_grants(&runtime, &receipts);
+                record["public_money"] = public_money(&economies, &receipts);
+                record["office_budgets"] = office_budgets(&economies, &runtime);
+                record["strikes"] = strikes_record(ledger.as_ref(), runtime.session());
                 record
             }
             (Ok(_), Err(_)) => json!({"receipts_match": false, "error": "the period was refused"}),
@@ -1798,50 +2327,72 @@ fn wayne_playthrough() {
             "choice": serde_json::to_value(choice).unwrap_or(Value::Null),
             "choice_slug": match choice { OrganizerChoice::DeclareDoctrine { node } => Some(slug_of(node)), _ => None },
             "why": why,
-            "allocation": serde_json::to_value(allocation).unwrap_or(Value::Null),
-            "meeting": serde_json::to_value(&meeting).unwrap_or(Value::Null),
-            "submitted": match &submitted { Ok(r) => json!({"resolves": r}), Err(e) => json!({"error": e}) },
+            "allocation": commitment.command.allocation,
+            "meeting": commitment.command.meeting,
+            "fight": player.fight,
+            "submitted": {"resolves": commitment.resolves_period},
+            "commitment": commitment,
+            "actions": actions.canonical_bytes(),
             "committed": match &committed { Ok(t) => json!({"tick": t}), Err(e) => json!({"error": e}) },
             "snapshot": view_record(&snapshot),
             "organization_cash_open": cash_open,
             "organization_cash_close": organization_cash(&runtime),
             "people_close": people_at_work(&runtime, workplace_site),
             "people_by_economy_close": people_by_economy(&runtime),
-            "corners_close": persons_by_corner(&runtime),
+            "leanings_close": persons_by_leaning(&runtime),
+            "classes_close": persons_by_class(&runtime),
             "abroad": serde_json::to_value(&snapshot.abroad).unwrap_or(Value::Null),
             "land": serde_json::to_value(&snapshot.land).unwrap_or(Value::Null),
+            "contradictions": serde_json::to_value(&snapshot.contradictions).unwrap_or(Value::Null),
+            "locals": serde_json::to_value(&snapshot.locals).unwrap_or(Value::Null),
+            "allies": serde_json::to_value(&snapshot.allies).unwrap_or(Value::Null),
             "world_close": world,
             "money_close": total_money(&runtime),
             "recruit_close": recruit_record(&runtime),
             "county_close": county_record(&runtime, &snapshot),
             "city_pd_close": city_pd_record(&runtime),
+            "race_close": wayne_county_race::record(&runtime),
             "wayne_ranking": wayne_ranking(&runtime, &sites, workplace_site),
             "seconds": {"snapshot": snapshot_s, "previews": offers_s, "advance": advance_s, "turn": turn.elapsed().as_secs_f64()},
         });
         writeln!(out, "{record}").expect("the period is written");
         out.flush().expect("the record is flushed");
+        assert!(!failed, "period {period} could not advance: {committed:?}");
+        if read_world {
+            assert_eq!(
+                record["world_close"]["receipts_match"], true,
+                "period {period}: {}",
+                record["world_close"]["error"]
+            );
+        }
+        let (workplaces, landlords) = plan::wins(&snapshot.view);
+        if planned {
+            for margin in plan::margins(&snapshot.view) {
+                println!("PLAY margin at period {period}: {margin}");
+            }
+        }
+        println!("PLAY wins so far at period {period}: {workplaces} workplaces, {landlords} landlords gave way now");
         println!(
             "PLAY period {period} -> {} choice={} why=\"{why}\" advance {advance_s:.1}s turn {:.1}s",
             period + 1,
             serde_json::to_string(&choice).unwrap_or_default(),
             turn.elapsed().as_secs_f64()
         );
-        assert!(!failed, "the period was refused: {committed:?}");
     }
     // The last close's snapshot, so the record holds what the player sees after the final period.
-    if let Ok(snapshot) = runtime.organizer_snapshot() {
-        let last = json!({
-            "kind": "final",
-            "abroad": serde_json::to_value(&snapshot.abroad).unwrap_or(Value::Null),
-            "land": serde_json::to_value(&snapshot.land).unwrap_or(Value::Null),
-            "snapshot": view_record(&snapshot),
-            "organization_cash": organization_cash(&runtime),
-            "people": people_at_work(&runtime, workplace_site),
-            "city_pd": city_pd_record(&runtime),
-            "seconds_total": started.elapsed().as_secs_f64(),
-        });
-        writeln!(out, "{last}").expect("the final record is written");
-    }
+    let snapshot = runtime.organizer_snapshot().expect("the final player view");
+    let last = json!({
+        "kind": "final",
+        "checkpoint": checkpoint(&runtime, &snapshot),
+        "abroad": serde_json::to_value(&snapshot.abroad).unwrap_or(Value::Null),
+        "land": serde_json::to_value(&snapshot.land).unwrap_or(Value::Null),
+        "snapshot": view_record(&snapshot),
+        "organization_cash": organization_cash(&runtime),
+        "people": people_at_work(&runtime, workplace_site),
+        "city_pd": city_pd_record(&runtime),
+        "seconds_total": started.elapsed().as_secs_f64(),
+    });
+    writeln!(out, "{last}").expect("the final record is written");
 }
 
 /// Scratch diagnosis: reopen a play-through's campaign at its last committed period, prepare the next period
@@ -1861,7 +2412,7 @@ fn wayne_decision_conflict_diagnosis() {
     .expect("the national game captures")
     .create_foundation(
         ReplaySessionId::try_from(name.as_str()).expect("the session name"),
-        ReplaySeed::new(SEED),
+        ReplaySeed::new(seed()),
     )
     .expect("the national game founds");
     let digest = foundation.digest();

@@ -91,6 +91,8 @@ pub enum Workspace {
     Classes,
     /// The money and the work of the whole country, on two maps over each other.
     Circulation,
+    /// What every company's shares sell for, and what moved them.
+    Market,
 }
 
 /// The rail of the map. It exists only in [`Workspace::Map`], and leaving the map forgets it.
@@ -166,17 +168,41 @@ pub enum CirculationRail {
     History,
 }
 
+/// The rail of the share market. It exists only in [`Workspace::Market`].
+#[derive(SubStates, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[source(Workspace = Workspace::Market)]
+pub enum MarketRail {
+    /// No rail.
+    #[default]
+    Closed,
+    /// The history of committed periods.
+    History,
+}
+
+/// What the share market's page stands on. It exists only in [`Workspace::Market`], beside its rail, and leaving the
+/// workspace forgets it.
+#[derive(SubStates, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[source(Workspace = Workspace::Market)]
+pub enum MarketPlate {
+    /// Every company, in a table.
+    #[default]
+    Everybody,
+    /// One company, close: what moved its price, where its people work, and a strike there.
+    Company,
+}
+
 /// The side of the plate the class workspace shows. It exists only in [`Workspace::Classes`],
 /// beside its rail, and leaving the workspace forgets it.
 #[derive(SubStates, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 #[source(Workspace = Workspace::Classes)]
 pub enum ClassesPlate {
     /// The body of the county: who works for whom, and what flows between them.
-    #[default]
     Economy,
-    /// Where the county's people stand: with the order, with fascism, with the movement, or
-    /// with nobody.
+    /// The topology, which the workspace opens on: where the county's people stand, and what they gave their hours to.
+    #[default]
     Standing,
+    /// How everybody spends the hours of a turn, from the Earth down to a household group.
+    Day,
     /// What ties the county to other places: the money and the goods that go in and out.
     Ties,
 }
@@ -187,7 +213,8 @@ impl ClassesPlate {
     pub const fn turned(self) -> Self {
         match self {
             Self::Economy => Self::Standing,
-            Self::Standing => Self::Ties,
+            Self::Standing => Self::Day,
+            Self::Day => Self::Ties,
             Self::Ties => Self::Economy,
         }
     }
@@ -233,6 +260,9 @@ pub enum OrganizerInspector {
     /// The strike fund behind a call of a stoppage: how long it pays the members who stop
     /// (PER-403).
     StrikeFund,
+    /// How a strike of ours ended, in the period in which we learn of it: what it won, what it cost us and what
+    /// comes next.
+    StrikeOver,
     /// Where to call a stoppage: the forecast of a call at each workplace where the
     /// organization has members, and the controls that draft a call there (ADR349).
     StrikeSites,
@@ -242,6 +272,9 @@ pub enum OrganizerInspector {
     /// Tenants and landlords: who owns the county's rented homes, whom they put out, and the controls that meet
     /// their tenants or call a rent strike (ADR430).
     Tenants,
+    /// Living off the books: what employers keep of the pay they owe, and how people who go short make up some of
+    /// what they lack (ADR490).
+    OffTheBooks,
     /// City PD's detention of a member: who was taken, for how long, and whose contacts went
     /// cold (PER-403).
     Detention,
@@ -255,8 +288,13 @@ pub enum OrganizerInspector {
     /// The county's government: who holds the county, what law is in force over us, and what our
     /// seats can do; the controls that move a bill (ADR364, design G.3).
     Government,
+    /// How the commission voted on our bill, in the period of the vote: whether it is law, for whom, and who voted
+    /// which way (ADR364).
+    CountyVote,
     /// The notice of a count that is news: what it said, and why, row by row (ADR364, design G.3).
     Election,
+    /// The head of the empire: imperial rent, who gives the hours of it and who takes them (ADR413, ADR414).
+    Empire,
     /// The regions abroad: what each sends the country, which are cut off, and what the loss does at home
     /// (ADR392).
     Abroad,
@@ -267,6 +305,11 @@ pub enum OrganizerInspector {
     PrisonRoll,
     /// The land: how much soil each place's farming has left, and whose soil the country's food comes from (ADR440).
     Land,
+    /// The contradictions the game measures: which side of each leads, and how far apart the two are; shown in
+    /// god mode's full view alone (ADR422).
+    Contradictions,
+    /// The nations of the county's people, and what the settler program takes and pays (ADR480).
+    Nations,
     /// Contact: the card table of an engagement with the State at the street, where the
     /// organizer loads a hand, plays it out against the State's dice or leaves it to the engine.
     Contact,

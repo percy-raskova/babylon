@@ -1,6 +1,8 @@
 //! The world abroad (ADR392): the news of a region that breaks away, the reading of every region, and the board
 //! that opens it.
 use super::super::{tests, ActionButton, OrganizerAction};
+use crate::glance::named::support as names_there;
+use crate::glance::named::Names;
 use crate::navigation::support;
 use crate::observer::ObserverSession;
 use crate::organizer::abroad::Hold;
@@ -8,6 +10,7 @@ use crate::organizer::{abroad, OrganizerClient, OrganizerInspector};
 use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
 use babylon_persistence::runtime_session::{
     AbroadPage, BreakCause, HomeMeasures, RegionAbroad, RegionHolder, RegionLoss, RegionStanding,
+    WageWork,
 };
 use bevy::prelude::*;
 
@@ -17,13 +20,13 @@ const BEFORE: HomeMeasures = HomeMeasures {
     at_work: 160_000_000,
     needs_paid_micros: 212_100_000,
     went_without: 9_400_000,
-    rent_micro_hours: 780_000_000_000_000,
+    rent_hours: 780_000_000,
 };
 const NOW: HomeMeasures = HomeMeasures {
     at_work: 151_250_000,
     needs_paid_micros: 260_550_000,
     went_without: 31_000_000,
-    rent_micro_hours: 420_000_000_000_000,
+    rent_hours: 420_000_000,
 };
 
 fn region(region: ForeignCounterpart, tonnes: u64, loss: Option<(u64, u64)>) -> RegionAbroad {
@@ -40,8 +43,10 @@ fn region(region: ForeignCounterpart, tonnes: u64, loss: Option<(u64, u64)>) -> 
             holder: RegionHolder::RulersOnACut,
             hours_given: 1_000_000,
             hours_back: 530_000,
+            hours_beyond: 0,
             needs_unmet_bps: 2_340,
             movement_hours: 40_000,
+            helped_hours: 0,
             aid_hours: 10_000,
             police_hours: 200_000,
         },
@@ -68,6 +73,7 @@ fn page(period: u64, regions: Vec<RegionAbroad>) -> AbroadPage {
     AbroadPage {
         period,
         home: NOW,
+        wage_work: WageWork::default(),
         regions,
     }
 }
@@ -228,12 +234,33 @@ fn the_board_opens_the_reading_where_the_world_counts_the_regions() {
         "a movement's strength is told in the full view alone"
     );
     assert_eq!(shown.cards[1].hold, Hold::Shut, "no movement of its own");
-    assert_eq!(
-        shown.others,
-        "Held by their own owners, so none of them breaks away: Canada."
-    );
+    let held_by_owners: Vec<_> = shown.others.iter().map(|row| row.name.as_str()).collect();
+    assert_eq!(held_by_owners, ["Canada"]);
     for told in shown.cards.iter().flat_map(|card| &card.figures) {
         assert!(!told.contains("police"), "{told}");
+    }
+}
+
+#[test]
+fn every_region_on_the_page_can_be_picked_whoever_holds_it() {
+    let mut app = fixture(Some(page(
+        3,
+        vec![
+            owned(region(ForeignCounterpart::Canada, 250_000, None)),
+            region(ForeignCounterpart::Mexico, 230_000, None),
+            region(ForeignCounterpart::India, 0, Some((3, 260_000))),
+        ],
+    )));
+    app.world_mut().write_message(ABROAD);
+    app.update();
+    app.update();
+    let names = names_there::press_each(&mut app);
+    for region in [
+        ForeignCounterpart::Canada,
+        ForeignCounterpart::Mexico,
+        ForeignCounterpart::India,
+    ] {
+        assert!(names.contains(&Names::region(region)), "{region:?}");
     }
 }
 
@@ -266,8 +293,16 @@ fn the_full_view_tells_how_near_a_movement_is_to_winning() {
             "Of every 100 hours people there worked, 47 went to others.",
             "Of every $100 of goods they needed, they went without $23.",
             "For every 100 hours of police, its movement has 20. It wins past 53.",
-            "Of every 100 hours the movement has, 25 come from revolutions abroad.",
+            "For every 100 hours its own people give, revolutions abroad send 25 to win others over.",
         ]
+    );
+    let mut empty = row;
+    empty.standing.movement_hours = 0;
+    let told = abroad::card(&empty, 3, true).figures;
+    assert_eq!(
+        told.last().map(String::as_str),
+        Some("Revolutions abroad send hours to win people over there."),
+        "a region with no movement yet"
     );
     let free = abroad::card(
         &broken(

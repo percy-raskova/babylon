@@ -16,7 +16,9 @@ use std::fmt::Write as _;
 use babylon_persistence::CampaignNames;
 use babylon_practice_contract::{
     CausalEvent, DecisionKind, EventActor, EventCause, EventDecision, EventId, EventKind,
-    EventPractice, EventTarget, COUNTY_DEBT_ORDER, COUNTY_DEBT_PAYMENT, FORCE_UNPAID,
+    EventPractice, EventTarget, COUNTY_BUDGET_VOTED, COUNTY_DEBT_ORDER, COUNTY_DEBT_PAYMENT,
+    EMPLOYER_BOUGHT_MACHINES, EMPLOYER_CLOSED_WORKPLACE, EMPLOYER_GAVE_WAY, EMPLOYER_MECHANIZED,
+    EMPLOYER_RAISED_PAY, EMPLOYER_REFUSED, EMPLOYER_REOPENED_WORKPLACE, FORCE_UNPAID,
     PUBLIC_DEBT_SKIP,
 };
 use serde_json::Value;
@@ -147,6 +149,10 @@ fn append_decision(
     });
     let _ = write!(text, "\n  decided by {words}");
     if god_mode == GodMode::Off {
+        // A voted budget is a public record (ADR330 T6), so its rows open to everybody.
+        if let Some(vote) = decision.and_then(super::county_budget_panel::panel) {
+            text.push_str(&vote);
+        }
         return;
     }
     let _ = write!(text, " · decision {}", short(digest));
@@ -175,6 +181,7 @@ const fn kind_words(kind: DecisionKind) -> &'static str {
             "the state or federal force's decision on whom to watch or detain"
         }
         DecisionKind::LandlordDecision => "the landlord, on its tenants and its own books",
+        DecisionKind::CountyBudgetVote => "the county's vote on its budget for the year",
         DecisionKind::CountyDebtDecision => "the county's decision on its order when short",
         DecisionKind::CountyElection => {
             "the households' votes in the county's election, seat by seat"
@@ -315,20 +322,24 @@ fn county_debt_words(event: &CausalEvent) -> Option<&'static str> {
     } else if wrote(PUBLIC_DEBT_SKIP) {
         Some("the county skipped its debt service")
     } else if wrote(FORCE_UNPAID) {
-        Some("City PD's force went unpaid")
+        Some("City PD's force was paid less than it asked")
     } else {
         None
     }
 }
 
-/// An actor by the name its campaign knows it by, or by its id where the campaign names none. A code is an identity,
-/// so only god mode shows one, here and in the words of a target and an act.
+/// An actor by the name its campaign knows it by, or by its id where the campaign names none. The owners of a workplace
+/// that no company owns go by the workplace's name. A code is an identity, so only god mode shows one, here and in the
+/// words of a target and an act.
 fn actor_words(actor: EventActor, names: &CampaignNames, god_mode: GodMode) -> String {
     names.actor(actor).map_or_else(
         || match actor {
-            EventActor::Business(_) if god_mode == GodMode::Off => "A business".into(),
             EventActor::Organization(id) => format!("Organization {id}"),
-            EventActor::Business(id) => format!("Business {}", short(id)),
+            EventActor::Business(id) => match (names.site(id), god_mode) {
+                (Some(name), _) => format!("The owners of {name}"),
+                (None, GodMode::On) => format!("The owners of workplace {}", short(id)),
+                (None, GodMode::Off) => "A business".into(),
+            },
             EventActor::StateApparatus(id) => format!("State apparatus {id}"),
         },
         Into::into,
@@ -365,7 +376,10 @@ fn target_words(event: &CausalEvent, names: &CampaignNames, god_mode: GodMode) -
 
 /// What an act was, by its practice or by what it wrote.
 fn act_words(event: &CausalEvent, god_mode: GodMode) -> String {
-    if let Some(words) = county_debt_words(event) {
+    if event.writes.iter().any(|name| name == COUNTY_BUDGET_VOTED) {
+        return "votes its budget for the year".into();
+    }
+    if let Some(words) = county_debt_words(event).or_else(|| employer_words(event)) {
         return words.into();
     }
     if let Some(words) = super::tenants::landlord_words(event) {
@@ -382,6 +396,26 @@ fn act_words(event: &CausalEvent, god_mode: GodMode) -> String {
         None if is_visit(event) => "a visit".into(),
         None => "an act outside the grid".into(),
     }
+}
+
+/// What an employer's act did, by what it wrote, or none for any other act and for a cut of pay, which
+/// is a practice of its own.
+fn employer_words(event: &CausalEvent) -> Option<&'static str> {
+    [
+        (EMPLOYER_GAVE_WAY, "gives way to the strike"),
+        (EMPLOYER_REFUSED, "refuses what the strike asks"),
+        (EMPLOYER_RAISED_PAY, "raises pay"),
+        (EMPLOYER_CLOSED_WORKPLACE, "closes the workplace"),
+        (EMPLOYER_REOPENED_WORKPLACE, "opens the workplace again"),
+        (EMPLOYER_BOUGHT_MACHINES, "orders machines"),
+        (
+            EMPLOYER_MECHANIZED,
+            "chooses machines that need fewer hours",
+        ),
+    ]
+    .into_iter()
+    .find(|(write, _)| event.writes.iter().any(|name| name.starts_with(write)))
+    .map(|(_, words)| words)
 }
 
 /// Whether an act is City PD's visit: a State act on a workplace that no tree node opened.

@@ -4,13 +4,16 @@ use super::scene;
 use super::CountySlab;
 use super::{MapGeometry, MapOrbit, ObserverMapCamera};
 use crate::atlas::CountyAtlas;
+use crate::class_graph::read;
 use crate::map::CountyMapScope;
-use crate::map::{HoveredCounty, SelectedCounty, UsState};
+use crate::map::{HoveredCounty, UsState};
 use crate::navigation::{support, MapLevel, Place};
 use crate::observer::ObserverSession;
 use crate::observer::Perspective;
 use crate::observer_io::ObserverSet;
 use crate::observer_ui::ObserverFrame;
+use crate::selection;
+use crate::selection::Selection;
 use babylon_kernel::geography::{CountyGeoid, NationalCountyRoster};
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::observer_reader::{
@@ -100,7 +103,7 @@ fn slabs(app: &mut App) -> BTreeMap<String, Entity> {
     world
         .query::<(Entity, &CountySlab)>()
         .iter(world)
-        .map(|(entity, slab)| (slab.fips.clone(), entity))
+        .map(|(entity, slab)| (slab.geoid.to_string(), entity))
         .collect()
 }
 #[test]
@@ -135,12 +138,8 @@ fn loading_same_campaign_preserves_meshes_but_switch_clears_stale_counties() {
 #[test]
 fn campaign_switch_installs_known_geography_and_preserves_admitted_wayne_selection() {
     let mut app = scene(vec!["26163".into()]);
-    let wayne = app
-        .world()
-        .resource::<CountyAtlas>()
-        .index_of_fips("26163")
-        .expect("the fixture call `index_of_fips` succeeds for the authored inputs");
-    assert_eq!(app.world().resource::<SelectedCounty>().0, Some(wayne));
+    let wayne = read::wayne();
+    assert_eq!(app.world().resource::<Selection>().county(), Some(wayne));
     app.world_mut().resource_mut::<HoveredCounty>().0 = Some(wayne);
     let campaign = CampaignId::from_uuid(Uuid::from_u128(2));
     {
@@ -163,7 +162,7 @@ fn campaign_switch_installs_known_geography_and_preserves_admitted_wayne_selecti
         slabs(&mut app).keys().cloned().collect::<Vec<_>>(),
         ["02013", "15005", "26163"]
     );
-    assert_eq!(app.world().resource::<SelectedCounty>().0, Some(wayne));
+    assert_eq!(app.world().resource::<Selection>().county(), Some(wayne));
     assert_eq!(app.world().resource::<HoveredCounty>().0, None);
     let world = app.world_mut();
     assert_eq!(
@@ -196,7 +195,7 @@ fn changed_geography_in_one_foundation_refuses_and_removes_the_old_scene() {
         crate::observer::SessionPhase::Failed
     );
     assert!(slabs(&mut app).is_empty());
-    assert_eq!(app.world().resource::<SelectedCounty>().0, None);
+    assert_eq!(app.world().resource::<Selection>().county(), None);
     assert!(app
         .world()
         .resource::<ObserverSession>()
@@ -224,19 +223,15 @@ fn organizer_camera_frames_admitted_wayne_and_restores_map_orbit() {
     app.world_mut().spawn((Window::default(), PrimaryWindow));
     app.update();
     let previous = app.world().resource::<MapOrbit>().clone();
-    let other = app
-        .world()
-        .resource::<CountyAtlas>()
-        .index_of_fips("26165")
-        .expect("other admitted county");
-    app.world_mut().resource_mut::<SelectedCounty>().0 = Some(other);
+    app.world_mut()
+        .resource_mut::<Selection>()
+        .stand_in(Some(selection::support::county("26165")));
     support::show(&mut app, Place::entering(Workspace::Organizer));
     app.update();
     let world = app.world();
     let atlas = world.resource::<CountyAtlas>();
-    let wayne = atlas.index_of_fips("26163").expect("Wayne atlas county");
-    assert_eq!(world.resource::<SelectedCounty>().0, Some(wayne));
-    let (target, _, _) = super::wayne_focus(
+    assert_eq!(world.resource::<Selection>().county(), Some(read::wayne()));
+    let (target, _) = super::wayne_focus(
         atlas,
         world.resource::<CountyMapScope>(),
         world.resource::<MapGeometry>(),
@@ -296,6 +291,7 @@ fn the_map_camera_is_off_in_each_workspace_that_has_its_own_scene() {
         (Workspace::Map, true),
         (Workspace::Classes, false),
         (Workspace::Circulation, false),
+        (Workspace::Market, false),
         (Workspace::Organizer, true),
         (Workspace::Production, false),
         (Workspace::Map, true),
@@ -396,7 +392,7 @@ fn an_open_state_fills_the_view_and_the_country_comes_back_whole() {
     open_state(&mut app, "26163");
     let state = app.world().resource::<MapOrbit>().clone();
     assert!(state.fitted_distance < country.fitted_distance * 0.6);
-    let (target, _, _) = super::wayne_focus(
+    let (target, _) = super::wayne_focus(
         app.world().resource::<CountyAtlas>(),
         app.world().resource::<CountyMapScope>(),
         app.world().resource::<MapGeometry>(),
@@ -423,14 +419,17 @@ fn an_open_state_fills_the_view_and_the_country_comes_back_whole() {
 #[test]
 fn the_open_state_and_the_selected_county_keep_together() {
     let mut app = map_scene(&["17031", "26161", "26163", "39095"]);
-    let county = |app: &App, fips| app.world().resource::<CountyAtlas>().index_of_fips(fips);
-    let wayne = county(&app, "26163");
-    app.world_mut().resource_mut::<SelectedCounty>().0 = wayne;
+    let wayne = Some(read::wayne());
+    app.world_mut().resource_mut::<Selection>().stand_in(wayne);
     let michigan = open_state(&mut app, "26163");
-    assert_eq!(app.world().resource::<SelectedCounty>().0, wayne, "inside");
+    assert_eq!(
+        app.world().resource::<Selection>().county(),
+        wayne,
+        "inside"
+    );
     open_state(&mut app, "39095");
-    assert_eq!(app.world().resource::<SelectedCounty>().0, None, "let go");
-    app.world_mut().resource_mut::<SelectedCounty>().0 = wayne;
+    assert_eq!(app.world().resource::<Selection>().county(), None, "let go");
+    app.world_mut().resource_mut::<Selection>().stand_in(wayne);
     app.update();
     app.update();
     assert_eq!(
@@ -438,5 +437,5 @@ fn the_open_state_and_the_selected_county_keep_together() {
         Some(MapLevel::State(michigan)),
         "a county selected elsewhere opens its own state"
     );
-    assert_eq!(app.world().resource::<SelectedCounty>().0, wayne);
+    assert_eq!(app.world().resource::<Selection>().county(), wayne);
 }

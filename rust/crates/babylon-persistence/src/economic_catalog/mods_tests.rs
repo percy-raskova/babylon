@@ -1,7 +1,9 @@
 //! Reading a mods folder and composing its files after the shipped rules.
+use super::mod_figures::ModFigures;
 use super::mods::{ModFolderError, ModRuleFile, ModRules, MAX_MOD_FILE_BYTES};
 use super::rule_pack_tests::MOD_RULE;
 use std::path::PathBuf;
+use toml::Table;
 
 struct Folder(PathBuf);
 impl Folder {
@@ -87,4 +89,88 @@ fn a_file_that_is_not_a_rule_is_refused_by_name() {
     let name = ModRules::from_files(vec![("bad\nname.bsl".into(), MOD_RULE.into())])
         .expect_err("a control character in a name");
     assert!(matches!(name, ModFolderError::Name { .. }));
+}
+
+/// The refusal of one file of figures, as the player reads it.
+fn figures_refused(text: &str) -> String {
+    let refused = ModRules::from_files(vec![("stocks.toml".into(), text.into())])
+        .expect_err("figures a mod may not write");
+    assert!(
+        matches!(&refused, ModFolderError::Content { name, .. } if name == "stocks.toml"),
+        "{refused}"
+    );
+    refused.to_string()
+}
+
+#[test]
+fn the_folder_reads_files_of_figures_beside_the_rules() {
+    let folder = Folder::new("figures");
+    folder.write(
+        "b-food.toml",
+        b"[stocks_by_trade]\nsupplies_bps = { food = 20000 }\n",
+    );
+    folder.write(
+        "a-shelves.toml",
+        b"[stocks_by_trade.finished_bps]\nfood = 9000\n",
+    );
+    folder.write("rule.bsl", MOD_RULE.as_bytes());
+    let mods = ModRules::read_folder(&folder.0).expect("a rule and two files of figures");
+    let names: Vec<&str> = mods.figures().iter().map(ModFigures::name).collect();
+    assert_eq!(names, ["a-shelves.toml", "b-food.toml"]);
+    assert_eq!(mods.files().len(), 1);
+    let defines = mods.compose_figures(b"shipped = 1\n").expect("text");
+    let read: Table =
+        toml::from_str(std::str::from_utf8(&defines).expect("text")).expect("the defines parse");
+    let expected: Table = toml::from_str(
+        "shipped = 1\n\
+         [[mod_figures]]\nfile = 'a-shelves.toml'\n\
+         stocks_by_trade = { supplies_bps = {}, finished_bps = { food = 9000 } }\n\
+         [[mod_figures]]\nfile = 'b-food.toml'\n\
+         stocks_by_trade = { supplies_bps = { food = 20000 }, finished_bps = {} }\n",
+    )
+    .expect("the expected defines");
+    assert_eq!(read, expected);
+}
+
+#[test]
+fn a_file_of_figures_is_refused_in_the_players_words() {
+    for (text, words) in [
+        (
+            "[stocks_by_trade]\nsupplies_bps = { food = 9999 }",
+            "supplies_bps.food is 9999",
+        ),
+        (
+            "[stocks_by_trade]\nfinished_bps = { food = 130001 }",
+            "from 1 to 130000",
+        ),
+        (
+            "[stocks_by_trade]\nsupplies_bps = { fod = 20000 }",
+            "no trade fod",
+        ),
+        // Only a maker of a stored good keeps its own product.
+        (
+            "[stocks_by_trade]\nfinished_bps = { energy_utilities = 9000 }",
+            "finished_bps has no trade energy_utilities",
+        ),
+        ("[stocks_by_trade]\n", "changes no figure"),
+        ("[financial]\nrate = 1", "financial"),
+    ] {
+        let told = figures_refused(text);
+        assert!(told.contains(words), "{text}: {told}");
+    }
+}
+
+#[test]
+fn two_mods_that_change_one_figure_are_refused() {
+    let file = |name: &str, bps: u64| {
+        let text = format!("[stocks_by_trade]\nsupplies_bps = {{ food = {bps} }}\n");
+        (name.to_owned(), text.into_bytes())
+    };
+    let refused = ModRules::from_files(vec![file("b.toml", 20_000), file("a.toml", 30_000)])
+        .expect_err("one figure, two mods");
+    assert!(
+        matches!(&refused, ModFolderError::Content { name, detail }
+            if name == "b.toml" && detail.contains("supplies_bps.food")),
+        "{refused}"
+    );
 }

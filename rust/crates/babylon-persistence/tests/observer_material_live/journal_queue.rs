@@ -227,18 +227,17 @@ pub(super) fn make_own_views(
         );
         thread::sleep(Duration::from_millis(20));
     }
-    super::saved_view::reads_as_the_save_does(&views, observer, campaign, 2);
-    // Nothing is left for the publisher to save, and no other period's view stays.
+    // The view of the period before stays with the newest one, and a turn back opens from it.
+    for period in 1..=2 {
+        super::saved_view::reads_as_the_save_does(&views, observer, campaign, period);
+    }
+    // Nothing is left for the publisher to save.
     let reader = ObserverEconomyReader::connect(observer, ObserverVisibility::FullObserver)
         .expect("confined observer");
     assert_eq!(
         reader.newest_unsaved(&views, campaign).expect("the newest"),
         None
     );
-    assert!(reader
-        .saved_view(&views, campaign, 1)
-        .expect("no file is damaged")
-        .is_none());
     runtime.make_own_views(None);
     std::fs::remove_dir_all(&cache).expect("remove the test's own views");
 }

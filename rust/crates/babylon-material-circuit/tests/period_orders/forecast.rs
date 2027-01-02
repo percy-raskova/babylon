@@ -462,6 +462,7 @@ fn forecast_with_stock(
             stock,
             fund: Some(&held.fund),
             shares: &held.shares,
+            off_the_job: &[],
         },
         1..=8,
     )
@@ -712,6 +713,54 @@ fn where_the_employer_loses_little_against_the_strikers_pay_the_call_loses_as_fo
     assert_eq!(eight.wins_after, None, "{eight:?}");
 }
 
+/// ADR505: whoever the organization feeds off the job is fed before any strike pay, so the forecast's fund is what is
+/// left after their keep.
+#[test]
+fn what_feeds_someone_off_the_job_is_not_in_the_strike_fund() {
+    let pay = strikers_pay(SHOP_A, savings());
+    let held = Held::new(SHOP_A, 0, times(pay, 1, 3), savings());
+    let cash = times(pay, 2, 1);
+    let book = history(&held, cash);
+    let read = |cash: Currency, keep: Currency| {
+        let state = held.state(CALLED, cash);
+        let fed = engine::OffTheJobOrder {
+            organization: held.fund.organization,
+            person: [1; 32],
+            member_id: SHOP_A.member_id(),
+            hours: 1,
+            keep,
+        };
+        engine::forecast_strike(
+            &ForecastReading {
+                book: &book,
+                state: &state,
+                site_id: held.workplace.site_id(),
+                unit_id: ids::hours_unit(),
+                wear: Currency::from_micro_units(0),
+                stock: StockCover::default(),
+                fund: Some(&held.fund),
+                shares: &held.shares,
+                off_the_job: &[fed],
+            },
+            1..=8,
+        )
+        .expect("the forecast")
+        .expect("the workplace pays a wage")
+    };
+    let nothing = Currency::from_micro_units(0);
+    let fed = ask(&read(cash, cash), 8);
+    assert_eq!(
+        fed,
+        ask(&read(nothing, nothing), 8),
+        "nothing is left to strike on"
+    );
+    let full = ask(&read(cash, nothing), 8);
+    assert!(
+        fed.struck_with_fund < full.struck_with_fund,
+        "{fed:?} against {full:?}"
+    );
+}
+
 /// A part stoppage (the play's five-step call stopped 92% of the food plant's hours, its six-step call 79%): one of
 /// the shop's people's four households is a member share, with ten of their forty hours, and the fund pays it
 /// alone. The rest of the group holds no money and works; the share stops on its strike pay. So a quarter of the
@@ -804,6 +853,7 @@ fn reading_the_forecast_changes_nothing_the_weighings_read() {
                 stock: StockCover::default(),
                 fund: None,
                 shares: &[],
+                off_the_job: &[],
             },
             1..=8,
         ),
@@ -888,6 +938,7 @@ fn after_a_part_stoppage_the_forecast_asks_on_the_hours_worked_before_it() {
             stock: StockCover::default(),
             fund: Some(&held.fund),
             shares: &[],
+            off_the_job: &[],
         },
         1..=8,
     )
@@ -979,6 +1030,7 @@ fn the_forecast_asks_on_the_hours_the_call_is_fixed_on() {
     let read = |book: &PayFightBook| {
         engine::forecast_strike(
             &ForecastReading {
+                off_the_job: &[],
                 book,
                 state: &state,
                 site_id: held.workplace.site_id(),

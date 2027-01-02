@@ -90,19 +90,10 @@ fn native_source_view_keeps_foreign_scope_and_suppressed_jobs_without_michigan_l
     let mut view = source.view();
     view.opening = &opening;
     view.sources = EconomicSourceView::National {
-        ages: None,
-        pay: None,
+        value: None,
         counties: crate::national_counties::national_county_reference()
             .expect("the county reference fixture loads"),
         cohorts,
-        households: crate::national_households::national_household_reference()
-            .expect("the household reference fixture loads"),
-        residents: crate::national_resident_workforce::national_resident_workforce_reference()
-            .expect("the workforce reference fixture loads"),
-        world: crate::world_reference::world_reference()
-            .expect("the world reference fixture loads"),
-        transport: crate::national_transport::national_transport_reference()
-            .expect("the transport reference fixture loads"),
     };
     let snapshot =
         super::project_economic_current(view, &compiled.catalog, &register, None, None, &history)

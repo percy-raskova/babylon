@@ -5,6 +5,7 @@
 //! who was taken, for how long, and whose contacts went cold and until when. It reads only the
 //! committed organizer view of the live period, and it gives no sign of whom City PD watches:
 //! the view carries none.
+use super::ending::Opened;
 use super::meeting;
 use super::ui::OrganizerAction;
 use super::{OrganizerClient, OrganizerInspector};
@@ -61,10 +62,24 @@ pub(super) fn is_new(previous: Option<&OrganizerView>, next: &OrganizerView, per
 }
 
 /// What the message line says when a new detention pauses play.
-pub(super) fn pause_message(period: u64) -> String {
+pub(super) fn pause_message(view: Option<&OrganizerView>, period: u64) -> String {
     format!(
-        "Play paused: City PD detained one of our members in period {period}. Read the City PD detention notice."
+        "Play paused: City PD detained {} in period {period}. Read the City PD detention notice.",
+        taken_in(view, period)
     )
+}
+
+/// How many of our members were taken in `period`: "one of our members", "2 of our members".
+pub(super) fn taken_in(view: Option<&OrganizerView>, period: u64) -> String {
+    let count = view
+        .into_iter()
+        .flat_map(detentions)
+        .filter(|taken| taken.from_period == period)
+        .count();
+    match count {
+        0 | 1 => "one of our members".into(),
+        many => format!("{} of our members", human_numbers::grouped(many as u128)),
+    }
 }
 
 fn counted_members(count: usize) -> String {
@@ -112,6 +127,15 @@ pub(super) const NO_SUPPORT: &str =
 /// What support costs for a member who had no hours to give: the price is their hours at the force's rate.
 pub(super) const FREE_SUPPORT: &str = "support costs nothing, because they had no hours to give us";
 
+/// Whether support could still free the member sooner: one free again by the meeting that answers gains nothing.
+pub(super) const fn frees_sooner(taken: &OrganizerDetentionNotice) -> bool {
+    taken.release_period > taken.meeting_period
+}
+
+/// Why support would change nothing.
+pub(super) const FREE_ANYWAY: &str =
+    "They're free again by our next meeting, so there's nothing to pay for.";
+
 /// What support does and what it costs, on the meeting's card.
 pub(super) fn support_offer(taken: &OrganizerDetentionNotice) -> String {
     if taken.support_micros == 0 {
@@ -128,6 +152,7 @@ pub(super) fn answer_words(taken: &OrganizerDetentionNotice) -> String {
     let price = human_numbers::money(taken.support_micros);
     match taken.answer {
         None if taken.no_support.is_some() => NO_SUPPORT.into(),
+        None if !frees_sooner(taken) => FREE_ANYWAY.into(),
         None if taken.support_micros == 0 => format!(
             "The meeting of period {} answers it: {FREE_SUPPORT}, and it frees them one period sooner.",
             taken.meeting_period
@@ -231,9 +256,14 @@ pub(super) fn open_when_detained(
     client: Res<OrganizerClient>,
     session: Res<ObserverSession>,
     position: Navigation,
+    decided: Res<Opened>,
     mut opened_for: Local<Option<(Uuid, u64)>>,
     mut actions: MessageWriter<OrganizerAction>,
 ) {
+    // What was won or lost is read before what the police did in the same turn.
+    if decided.is_due(&client, &session) {
+        return;
+    }
     let Some(notice) = meeting::notice(&client, &session) else {
         return;
     };

@@ -1,10 +1,10 @@
 //! The seekers' member rows of the country bench: so that people looking for work can move to any
-//! workplace of their place, each household holds one member at each pool of its place.
+//! workplace of their place, each household holds one member at each pool of the place it lives in.
 use super::country_bench::{BenchError, BenchStage};
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::{
-    EmploymentTerms, FinalDemandPrincipalId, LaborCompensation, MemberLaborCapacityRow,
+    EmploymentTerms, FinalDemandPrincipalId, LaborCompensation, MemberLaborCapacityRow, SiteId,
     StaffingMemberBinding, StaffingMemberId, StaffingMemberState, StaffingPlace, StaffingPoolId,
 };
 use babylon_persistence::economic_catalog::{
@@ -26,7 +26,7 @@ pub enum Wages {
     PlaceAverage,
 }
 
-/// What the opening gains: for each place, each household of the place at each pool of the place where it
+/// What the opening gains: for each place, each household that lives in it at each pool of the place where it
 /// has no member, one member of nobody, one `EmploymentTerms` and one 0-hour `MemberLaborCapacityRow` of
 /// period 1.
 pub struct SeekerRows {
@@ -100,17 +100,23 @@ fn wage_terms(opening: &EconomicOpening) -> BTreeMap<StaffingMemberId, i128> {
         .collect()
 }
 
-/// A place's households, each with the residence of its first member in pool and member order.
+/// The households that live in a place, each with that place as its residence. One that only comes in to work holds
+/// the rows it opens with and no more (ADR550).
 fn place_households(
     place: &StaffingPlace,
     seeds: &BTreeMap<StaffingPoolId, &ResidentStaffingPoolSeed>,
+    locations: &BTreeMap<SiteId, EconomicLocation>,
 ) -> Result<BTreeMap<FinalDemandPrincipalId, EconomicLocation>, BenchError> {
     let mut households = BTreeMap::new();
     for pool in &place.pools {
         let seed = seeds
             .get(pool)
             .ok_or_else(|| refused("a place names a pool the opening does not hold"))?;
+        let here = locations.get(&seed.pool.site_id());
         for member in &seed.members {
+            if here != Some(&member.member.residence()) {
+                continue;
+            }
             households
                 .entry(member.member.household_id())
                 .or_insert_with(|| member.member.residence());
@@ -178,6 +184,11 @@ pub fn seeker_rows(
         .iter()
         .map(|seed| (seed.pool.pool_id(), seed))
         .collect();
+    let locations: BTreeMap<SiteId, EconomicLocation> = opening
+        .sites
+        .iter()
+        .map(|site| (site.site_id, site.location))
+        .collect();
     let wages = wage_terms(opening);
     let mut rows = SeekerRows {
         members: Vec::new(),
@@ -185,7 +196,7 @@ pub fn seeker_rows(
         hours: Vec::new(),
     };
     for place in places {
-        let households = place_households(place, &seeds)?;
+        let households = place_households(place, &seeds, &locations)?;
         let otherwise = place_offer(offered, place, &seeds, &wages)?;
         for pool in &place.pools {
             let seed = seeds

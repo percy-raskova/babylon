@@ -16,9 +16,9 @@ use babylon_material_circuit::{
     FinalDemandPrincipalId, FinancialInstitutions, GoodId, HistoricalCostBook, HouseholdCohort,
     HouseholdKind, HouseholdNeed, HouseholdNeedBasis, HouseholdPurchasePolicy,
     HouseholdPurchaseShare, HouseholdStandard, HouseholdStock, HouseholdTimeAccounting,
-    HouseholdWant, InputOutputCoefficient, InstitutionLocation, InventoryRow, LaborCapacityRow,
-    LaborCoefficient, LaborCompensation, LogisticsNodeId, MarketClearingPolicy, MaterialCatalog,
-    MaterialCatalogDefinition, MaterialCircuitState, MaterialCircuitTransition,
+    HouseholdWant, InputOutputCoefficient, InputStop, InstitutionLocation, InventoryRow,
+    LaborCapacityRow, LaborCoefficient, LaborCompensation, LogisticsNodeId, MarketClearingPolicy,
+    MaterialCatalog, MaterialCatalogDefinition, MaterialCircuitState, MaterialCircuitTransition,
     MemberLaborCapacityRow, MerchantHandling, MerchantHandlingCoefficient, MerchantRole,
     MonetaryBook, MonetaryCircuit, OwnershipClaim, PricePolicy, ProcessId, ProcessOutput,
     ProductionCommitment, ProductionDemandPolicy, PublicAccountId, PublicAllocation, PublicBudget,
@@ -650,7 +650,9 @@ impl World {
                 households_limit_each_unit: false,
                 hands_go_where_they_pay: false,
                 equipment_soonest_maker_first: false,
+                growth_out_of_surplus: None,
                 public_debt: None,
+                share_market: None,
                 household_shares,
                 seller_reaches,
                 adjustments: Vec::new(),
@@ -685,8 +687,10 @@ impl World {
                     good_id: good(POWER),
                     unit_id: units(),
                     quantity_per_batch,
+                    stops: InputStop::All,
                 })
                 .collect(),
+            trades: vec![],
             labor_coefficients: [(UTILITY, 1), (FARM, FARM_BATCH_INPUT)]
                 .into_iter()
                 .chain(clinics.iter().map(|&clinic| (clinic, 1)))

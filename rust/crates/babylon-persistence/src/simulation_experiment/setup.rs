@@ -26,6 +26,7 @@ pub struct InputSetup {
 #[derive(Debug, Serialize)]
 pub struct ProcessSetup {
     pub process_key: String,
+    pub staffing_subject: String,
     pub series_id: String,
     pub initial_jobs: u64,
     pub initial_reserve: u64,
@@ -77,10 +78,10 @@ pub struct FreightSetup {
     pub inventory_derivation: &'static str,
     pub order_derivation: &'static str,
 }
-fn regional(
+fn regional_processes(
     spec: &SimulationExperimentV1,
     catalog: &MichiganMaterialCatalog,
-) -> Result<ResolvedInputs> {
+) -> Result<Vec<ProcessSetup>> {
     let mut processes = Vec::new();
     for p in catalog.processes() {
         let pool = catalog
@@ -105,6 +106,7 @@ fn regional(
             .collect::<Result<Vec<_>>>()?;
         processes.push(ProcessSetup {
             process_key: p.key.clone(),
+            staffing_subject: pool.workplace_local_name(),
             series_id: format!("{}/{}", site.county_geoid, p.industry_code),
             initial_jobs: pool.employed,
             initial_reserve: pool.reserve,
@@ -121,6 +123,10 @@ fn regional(
             inputs,
         });
     }
+    Ok(processes)
+}
+
+fn regional_routes(catalog: &MichiganMaterialCatalog) -> Result<Vec<RouteSetup>> {
     let mut routes = Vec::new();
     for r in catalog.routes() {
         let (travel_periods, keys) = match &r.path {
@@ -163,6 +169,13 @@ fn regional(
             capacities,
         });
     }
+    Ok(routes)
+}
+
+fn regional(
+    spec: &SimulationExperimentV1,
+    catalog: &MichiganMaterialCatalog,
+) -> Result<ResolvedInputs> {
     Ok(ResolvedInputs::Regional {
         capacity_derivation: if spec.profile == ExperimentProfile::HistoricalEmployment {
             "weekly batches = floor(initial observed jobs * Designed hours per person per week / Designed labor hours per batch); period batches = weekly batches * 4"
@@ -178,8 +191,8 @@ fn regional(
         } else {
             "Current finite endowment and opening commitments, with only the declared delivery and stock interventions."
         },
-        processes,
-        routes,
+        processes: regional_processes(spec, catalog)?,
+        routes: regional_routes(catalog)?,
     })
 }
 pub(super) fn capture(

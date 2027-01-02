@@ -5,7 +5,7 @@
 
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddrV4, TcpStream};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -14,6 +14,10 @@ use crate::settings::{DecisionDevice, DecisionSettings, LaneRunning, LaneStatus}
 
 /// How long a server may take to load its weights and answer `/health`.
 const START_TIMEOUT: Duration = Duration::from_secs(180);
+
+/// Starts a program that the kernel ends together with the thread that started it. It comes with util-linux, which
+/// every Debian has.
+const SETPRIV: &str = "/usr/bin/setpriv";
 
 /// Where the server and weights are, and how to run them.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -130,7 +134,7 @@ impl Lane {
             | LaneRunning::NotInstalled
             | LaneRunning::TooSlow => ("0", "none".to_owned()),
         };
-        let mut command = Command::new(&self.config.server_binary);
+        let mut command = self.server();
         command
             .arg("-m")
             .arg(&self.config.weights)
@@ -179,9 +183,33 @@ impl Lane {
         Ok(())
     }
 
+    /// The server's program. A game that is stopped dead can't stop it, and it would go on holding gigabytes. It would
+    /// also keep the port, so the next game would ask it and load a second one.
+    fn server(&self) -> Command {
+        let setpriv = Path::new(SETPRIV);
+        let mut command = if setpriv.exists() {
+            let mut wrapper = Command::new(setpriv);
+            wrapper
+                .args(["--pdeathsig", "KILL", "--"])
+                .arg(&self.config.server_binary);
+            wrapper
+        } else {
+            Command::new(&self.config.server_binary)
+        };
+        isolate(&mut command);
+        // Packaged paths are absolute. ggml searches this directory for loadable libraries.
+        if self.config.server_binary.is_absolute() && self.config.weights.is_absolute() {
+            if let Some(root) = self.config.server_binary.parent() {
+                command.current_dir(root);
+            }
+        }
+        command
+    }
+
     /// The first GPU the server can see (`--list-devices`), or why there is none.
     fn gpu_device(&self) -> Result<String, String> {
-        let output = Command::new(&self.config.server_binary)
+        let output = self
+            .server()
             .arg("--list-devices")
             .stdin(Stdio::null())
             .output()
@@ -212,6 +240,28 @@ impl Drop for Lane {
     }
 }
 
+/// Neither device discovery nor inference needs the writer's database credentials.
+fn isolate(command: &mut Command) {
+    command
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("LANG", "C.UTF-8")
+        .env("HOME", "/nonexistent")
+        .env("__GL_SHADER_DISK_CACHE", "0");
+    for key in [
+        "VK_DRIVER_FILES",
+        "VK_ICD_FILENAMES",
+        "GGML_VK_VISIBLE_DEVICES",
+        "CUDA_VISIBLE_DEVICES",
+        "DRI_PRIME",
+        "MESA_VK_DEVICE_SELECT",
+    ] {
+        if let Some(value) = std::env::var_os(key) {
+            command.env(key, value);
+        }
+    }
+}
+
 const fn name(device: LaneRunning) -> &'static str {
     match device {
         LaneRunning::Cpu => "CPU",
@@ -234,4 +284,91 @@ fn get(port: u16, path: &str) -> Option<String> {
 
 fn healthy(port: u16) -> bool {
     get(port, "/health").is_some()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs::{self, Permissions};
+    use std::net::TcpListener;
+    use std::os::unix::fs::PermissionsExt;
+
+    use super::*;
+
+    /// Whether process `pid` still runs. One that has ended keeps its number until its parent asks for it.
+    fn runs(pid: &str) -> bool {
+        fs::read_to_string(format!("/proc/{pid}/stat"))
+            .is_ok_and(|stat| !stat.contains(") Z ") && !stat.contains(") X "))
+    }
+
+    #[test]
+    fn a_model_child_receives_only_runtime_and_device_settings() {
+        let mut command = Command::new("/usr/bin/env");
+        command.env("BABYLON_RUNTIME_DSN", "sample-only");
+        isolate(&mut command);
+        let output = command.output().expect("read the child's environment");
+        let text = String::from_utf8(output.stdout).expect("environment");
+        assert!(text.contains("PATH=/usr/bin:/bin"));
+        assert!(!text.contains("BABYLON_"));
+        assert!(!text.contains("PGPASSWORD="));
+        assert!(!text.contains("LD_PRELOAD="));
+    }
+
+    /// A game that is stopped dead can't stop its server, which holds gigabytes.
+    #[test]
+    fn a_server_ends_with_the_thread_that_started_it() {
+        let folder = std::env::temp_dir().join(format!("babylon-lane-{}", std::process::id()));
+        fs::create_dir_all(&folder).expect("the test's folder");
+        let server_binary = folder.join("llama-server");
+        let own_number = folder.join("pid");
+        fs::write(
+            &server_binary,
+            format!(
+                "#!/bin/sh\necho $$ > {}\nexec sleep 60\n",
+                own_number.display()
+            ),
+        )
+        .expect("the stand-in program");
+        fs::set_permissions(&server_binary, Permissions::from_mode(0o755))
+            .expect("a program that runs");
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("a free port");
+        let port = listener.local_addr().expect("the port").port();
+        let answered = own_number.clone();
+        thread::spawn(move || {
+            for mut stream in listener.incoming().flatten() {
+                let mut request = [0_u8; 512];
+                let _ = stream.read(&mut request);
+                let up = fs::read_to_string(&answered).is_ok_and(|pid| pid.ends_with('\n'));
+                let status = if up { "200 OK" } else { "503 Loading" };
+                let _ = write!(stream, "HTTP/1.1 {status}\r\nContent-Length: 0\r\n\r\n");
+            }
+        });
+        let config = LaneConfig {
+            server_binary,
+            weights: folder.join("weights.gguf"),
+            port,
+            cpu_threads: 1,
+            status_file: None,
+        };
+        let pid = thread::spawn(move || {
+            let mut lane = Lane::new(config);
+            let settings = DecisionSettings {
+                device: DecisionDevice::Cpu,
+                ..DecisionSettings::default()
+            };
+            assert_eq!(lane.ensure(&settings).running, LaneRunning::Cpu);
+            let pid = fs::read_to_string(own_number).expect("the server wrote its number");
+            assert!(runs(pid.trim()), "it runs as long as its thread does");
+            // Whoever is stopped dead cleans nothing up.
+            std::mem::forget(lane);
+            pid.trim().to_owned()
+        })
+        .join()
+        .expect("the thread that started the server");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while runs(&pid) {
+            assert!(Instant::now() < deadline, "the server outlived its thread");
+            thread::sleep(Duration::from_millis(20));
+        }
+        fs::remove_dir_all(&folder).expect("the test's folder goes");
+    }
 }

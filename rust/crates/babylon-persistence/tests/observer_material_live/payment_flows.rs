@@ -13,7 +13,7 @@ use babylon_persistence::identity::CampaignId;
 use babylon_persistence::money_journal::{
     FlowAmounts, FlowDirection, FlowGroup, FlowPage, FlowPeer, FlowQuery, FlowViewport,
     JournalError, MoneyEndpoint, MoneyLocationKind, MoneyMovement, MoneyPurpose,
-    MoneyReferenceKind, PaymentSide, PeriodWindow,
+    MoneyReferenceKind, PeriodWindow,
 };
 use babylon_persistence::observer_reader::{
     ObserverEconomyError, ObserverEconomyReader, ObserverMaterialCursor,
@@ -617,6 +617,9 @@ fn check_household_cash(
     let mut mutual_aid = 0;
     let mut rental_homes = 0;
     let mut rent = 0;
+    let mut street = 0;
+    let mut street_purchases = 0;
+    let mut stolen = 0;
     for r in &payments.settlements {
         let m = &moves[usize::try_from(r.ordinal).expect("verified journal ordinal")];
         if r.recipient == endpoint {
@@ -631,6 +634,7 @@ fn check_household_cash(
                 (MoneyPurpose::PublicTransfer, _) => &mut public_support,
                 (MoneyPurpose::MutualAid | MoneyPurpose::RentReturned, _) => &mut mutual_aid,
                 (MoneyPurpose::RentTake, _) => &mut rental_homes,
+                (MoneyPurpose::StreetSale | MoneyPurpose::Theft, _) => &mut street,
                 _ => continue,
             };
             *total += micros(&m.amount_micros);
@@ -639,6 +643,14 @@ fn check_household_cash(
             && r.payer == endpoint
         {
             rent += micros(&m.amount_micros);
+        }
+        // A household that sells to itself, or takes from itself, only received (the pooled account's one side).
+        if r.payer == endpoint && r.recipient != endpoint {
+            match m.purpose {
+                MoneyPurpose::StreetSale => street_purchases += micros(&m.amount_micros),
+                MoneyPurpose::Theft => stolen += micros(&m.amount_micros),
+                _ => {}
+            }
         }
         if m.purpose == MoneyPurpose::DeliverySettlement && r.payer == endpoint {
             if m.reference.as_ref().expect("settled order receipt").kind
@@ -656,6 +668,8 @@ fn check_household_cash(
         ("goods_purchases_settled_micros", goods),
         ("service_purchases_settled_micros", services),
         ("rent_paid_micros", rent),
+        ("street_purchases_micros", street_purchases),
+        ("stolen_micros", stolen),
     ] {
         assert_eq!(report[key], value.to_string());
     }
@@ -665,6 +679,7 @@ fn check_household_cash(
         ("public_support_micros", public_support),
         ("mutual_aid_micros", mutual_aid),
         ("rental_homes_micros", rental_homes),
+        ("street_micros", street),
     ] {
         assert_eq!(report["other_income_received"][key], value.to_string());
     }
@@ -708,41 +723,35 @@ fn check_company_decision(
         String::from_utf8_lossy(&output.stderr)
     );
     let decision: Value = serde_json::from_slice(&output.stdout).expect("one decision report");
-    assert_eq!(decision["version"], 1);
+    assert_eq!(decision["version"], 2);
     assert_eq!(decision["campaign"], campaign.as_uuid().to_string());
     assert_eq!(decision["tick_content_hash"], trade::hex(content_hash));
     assert_eq!(decision["company"], company);
     assert_eq!(decision["resolve_tick"], 1);
-    assert_eq!(
-        decision["evidence"]["operating_income_micros"][0],
-        evidence.history[0].micro_units().to_string()
-    );
-    assert_eq!(
-        decision["evidence"]["processes"]
-            .as_array()
-            .expect("process list")
-            .len(),
-        evidence.processes.len()
-    );
-    let alternatives = decision["alternatives"]
+    let uses = decision["evidence"]["processes"]
         .as_array()
-        .expect("four alternatives");
-    assert_eq!(alternatives.len(), 4);
-    for (i, row) in alternatives.iter().enumerate() {
-        assert_eq!(row["original_weight"], evidence.original_weights[i]);
-        assert_eq!(row["eligible_weight"], evidence.weights[i]);
-        assert_eq!(row["feasible"], evidence.feasible[i]);
+        .expect("process list");
+    assert_eq!(uses.len(), evidence.processes.len());
+    let least_rate: u64 = decision["least_rate_ppm"]
+        .as_str()
+        .expect("the order's rate")
+        .parse()
+        .expect("a whole rate");
+    assert_eq!(
+        least_rate, 0,
+        "money costs a company nothing until a bank lends to it"
+    );
+    for (row, ranked) in uses.iter().zip(evidence.ranked()) {
+        assert_eq!(row["site"], trade::hex(&ranked.site.as_bytes()));
         assert_eq!(
-            row["plan"].as_array().expect("process limits").len(),
-            evidence.plans[i].len()
+            row["income_micros"],
+            ranked.income.micro_units().to_string()
         );
     }
-    let winner = alternatives
-        .iter()
-        .find(|r| r["member"] == decision["selected_outcome"])
-        .expect("receipt selects one enumerated branch");
-    assert_eq!(winner["feasible"], true);
-    assert!(winner["eligible_weight"].as_u64().expect("eligible weight") > 0);
+    assert_eq!(
+        decision["plan"].as_array().expect("the plan").len(),
+        evidence.plan(least_rate).expect("a company's plan").len()
+    );
 }
 
 fn check_selected_company(
@@ -830,22 +839,16 @@ fn historical_site_decision(
         .site_company_decision_for_frame(campaign, 1, site, foundation.digest(), *content_hash)
         .expect("authenticate earlier period")
         .expect("whole-site parent membership");
-    let stored = owner.query_one(
-        "SELECT selected_outcome, draw_ticket::text, stable_carrier
-         FROM babylon_state.tick_choice_receipt_v1
-         WHERE campaign_id=$1 AND resolve_tick=1 AND encounter_ordinal=$2 AND rule_id='company/portfolio-investment'",
-        &[campaign.as_uuid(), &i64::from(report.encounter_ordinal)],
-    ).expect("the original committed draw for this company");
-    assert_eq!(stored.get::<_, String>(0), report.selected_outcome);
-    assert_eq!(stored.get::<_, String>(1), report.draw_ticket.to_string());
-    let carrier = babylon_tick::company_graph::company_key(
-        foundation.foundation_graph().scenario_scope(),
-        shop.company,
-    );
-    assert_eq!(
-        stored.get::<_, Vec<u8>>(2),
-        carrier.canonical_bytes().expect("company carrier")
-    );
+    let drawn: i64 = owner
+        .query_one(
+            "SELECT count(*) FROM babylon_state.tick_choice_receipt_v1
+             WHERE campaign_id=$1 AND rule_id='company/portfolio-investment'",
+            &[campaign.as_uuid()],
+        )
+        .expect("the campaign's draws")
+        .get(0);
+    assert_eq!(drawn, 0, "a company rolls no dice over its investment");
+    assert_eq!(report.least_rate_ppm, 0);
     assert_eq!(report.campaign, campaign);
     assert_eq!(report.foundation_sha256, foundation.digest());
     assert_eq!(&report.tick_content_hash, content_hash);
@@ -1137,62 +1140,7 @@ fn directional_micros(amounts: &FlowAmounts) -> [i128; 3] {
     ]
 }
 
-/// What Wayne paid and was paid, with its uses, comes to what the settlements themselves say, end by end.
-fn check_place_payments(
-    source: &EconomicPaymentPeriod,
-    moves: &[MoneyMovement],
-    observer: &ObserverEconomyReader,
-    campaign: CampaignId,
-    foundation: [u8; 32],
-) {
-    let hash = *source.source.identity.tick_content_hash().as_bytes();
-    let [foundation, hash] = [foundation, hash].map(super::identity_hex);
-    let home = "county:26163";
-    let stands: BTreeMap<_, _> = source
-        .accounts
-        .iter()
-        .map(|a| ((a.account.kind.as_str(), a.account.id), &a.location))
-        .collect();
-    let mut expected = BTreeMap::<(PaymentSide, Option<String>, String), u128>::new();
-    for s in &source.settlements {
-        let from = stands[&(s.payer.kind.as_str(), s.payer.id)];
-        let to = stands[&(s.recipient.kind.as_str(), s.recipient.id)];
-        let (side, end) = match (from.as_deref() == Some(home), to.as_deref() == Some(home)) {
-            (true, true) => (PaymentSide::Inside, None),
-            (true, false) => (PaymentSide::Out, to.clone()),
-            (false, true) => (PaymentSide::In, from.clone()),
-            (false, false) => continue,
-        };
-        let payment = &moves[usize::try_from(s.ordinal).expect("ordinal")];
-        let amount = u128::try_from(micros(&payment.amount_micros)).expect("a payment is positive");
-        *expected
-            .entry((side, end, format!("{:?}", payment.purpose)))
-            .or_default() += amount;
-    }
-    let place = home.parse().expect("Wayne's key");
-    let read = observer
-        .place_payments_for_frame(campaign, 1, place, &foundation, &hash)
-        .expect("Wayne's payments");
-    let mut found = BTreeMap::new();
-    for row in &read {
-        let end = row.end.map(|end| end.to_string());
-        *found
-            .entry((row.side, end, format!("{:?}", row.purpose)))
-            .or_default() += row.amount_micros;
-        assert_eq!(
-            row.trade.is_some(),
-            row.reference == Some(MoneyReferenceKind::Service),
-            "a service names its trade and nothing else does: {row:?}"
-        );
-    }
-    assert_eq!(found, expected);
-    assert_eq!(
-        observer.place_payments_for_frame(campaign, 1, place, &foundation, &"0".repeat(64)),
-        Err(JournalError::SourceChanged)
-    );
-}
-
-/// The payments of one county, of one place and of the whole country.
+/// The payments of one county and of the whole country.
 fn check_places(
     source: &EconomicPaymentPeriod,
     moves: &[MoneyMovement],
@@ -1201,7 +1149,6 @@ fn check_places(
     (campaign, foundation): (CampaignId, [u8; 32]),
 ) {
     check_county_counterparties(source, moves, observer, campaign);
-    check_place_payments(source, moves, observer, campaign, foundation);
     check_country_money(source, moves, sql, observer, campaign, foundation);
 }
 
@@ -1241,6 +1188,11 @@ fn check_country_money(
         *found
             .entry((from, to, format!("{:?}", row.purpose)))
             .or_default() += row.amount_micros;
+        assert_eq!(
+            row.trade.is_some(),
+            row.reference == Some(MoneyReferenceKind::Service),
+            "a service names its trade and nothing else does: {row:?}"
+        );
     }
     assert_eq!(found, expected);
     let all: String = sql
@@ -1387,6 +1339,34 @@ fn alter_original_holding(owner: &mut Client, campaign: CampaignId) -> (i32, Str
         .query_one(sql, &[campaign.as_uuid()])
         .expect("one historical zero-cost holding");
     (row.get(0), row.get(1), row.get(2))
+}
+
+/// The publication that stores a campaign's opening counts its rows in the same transaction, so a second campaign in a
+/// database is planned as the first is. `last_analyze` leaves out what autovacuum does, which comes too late: it can't
+/// see the rows before the publication commits.
+pub(super) fn opening_rows_are_counted(owner: &mut Client, campaign: CampaignId) {
+    for table in [
+        "site_principal_v1",
+        "economic_company_v1",
+        "economic_company_member_key_v1",
+        "economic_company_original_share_v1",
+    ] {
+        let row = owner
+            .query_one(
+                "SELECT t.last_analyze IS NOT NULL,
+                        $2::text = ANY(s.most_common_vals::text::text[])
+                 FROM pg_catalog.pg_stat_user_tables t
+                 JOIN pg_catalog.pg_stats s ON (s.schemaname,s.tablename)=(t.schemaname,t.relname)
+                 WHERE t.schemaname='babylon_state' AND t.relname=$1::text::name AND s.attname='campaign_id'",
+                &[&table, &campaign.as_uuid().to_string()],
+            )
+            .expect("the table's statistics");
+        assert_eq!(
+            (row.get::<_, bool>(0), row.get::<_, Option<bool>>(1)),
+            (true, Some(true)),
+            "the publication counts the rows of {table}, and this campaign's are among them"
+        );
+    }
 }
 
 pub(super) fn check_company_rebuild(

@@ -281,6 +281,7 @@ pub(crate) struct EconomicAdmissionOwner {
     // STYLE-EXCEPTION(EXC-04): cloned session owners share the one admission slot.
     candidate: Arc<Mutex<Option<EconomicAdmissionCandidate>>>,
 }
+#[derive(Clone)]
 struct EconomicAdmissionCandidate {
     campaign: CampaignId,
     admitted: EconomicContentHandle,
@@ -314,6 +315,21 @@ impl EconomicAdmissionOwner {
             .unwrap_or_else(PoisonError::into_inner)
             .take();
         drop(previous);
+    }
+    /// Retain what `other` retains, where this owner retains nothing. Both then point to one admission.
+    pub(crate) fn take_over(&self, other: &Self) {
+        let theirs = other
+            .candidate
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        let mut ours = self
+            .candidate
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if ours.is_none() {
+            *ours = theirs;
+        }
     }
     /// Call only after the complete consuming operation has succeeded.
     pub(crate) fn publish(
@@ -394,6 +410,7 @@ mod tests {
     use super::*;
     use crate::michigan_content::MichiganContentPreset;
     use crate::michigan_material::MichiganDeliveryPreset;
+    use uuid::Uuid;
 
     fn admission() -> EconomicContentAdmission {
         EconomicContentAdmission::from_foundation(
@@ -402,6 +419,36 @@ mod tests {
                 .expect("the shipped numeric fixture founds a campaign"),
         )
         .expect("the admitted foundation carries the economic catalog")
+    }
+
+    #[test]
+    fn an_owner_takes_over_an_admission_only_where_it_has_none() {
+        let campaign = CampaignId::from_uuid(Uuid::from_u128(570));
+        let (first, second) = (
+            EconomicAdmissionOwner::default(),
+            EconomicAdmissionOwner::default(),
+        );
+        let holder = |owner: &EconomicAdmissionOwner| {
+            let retained = owner.candidate(campaign).expect("nothing poisons the lock");
+            retained.map(|held| held.strong_count())
+        };
+        second.take_over(&first);
+        assert!(!second.holds_any(), "there is nothing to take over");
+        let admitted = EconomicContentHandle::new(admission());
+        first
+            .publish(campaign, admitted.clone())
+            .expect("the lock is whole");
+        second.take_over(&first);
+        // The two owners, this test and the copy that is counted.
+        assert_eq!(holder(&second), Some(4), "one admission serves both");
+        let own = EconomicContentHandle::new(admission());
+        second
+            .publish(campaign, own.clone())
+            .expect("the lock is whole");
+        second.take_over(&first);
+        assert_eq!(holder(&second), Some(3), "it keeps the one of its own");
+        first.let_go();
+        assert!(second.holds_any(), "and holds it by itself");
     }
 
     #[test]

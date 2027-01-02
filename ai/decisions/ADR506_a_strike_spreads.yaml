@@ -1,0 +1,85 @@
+ADR506_a_strike_spreads:
+  status: accepted
+  date: '2026-12-25'
+  title: A standing strike spreads when the organization calls out a second workplace, and members of other workplaces can give their hours to it
+  issue: PER-210
+  evidence_class: Designed (the Director's pick that levels decide; that a strike grows one workplace a period, and more than half of a crew, are Claude's, with no source)
+  authority:
+    - >-
+      Director, 2026-12-25 05:09Z and 05:19Z: "Levels decide", then "Yes,
+      levels decide": where a raise was won decides whether it renews by itself.
+      A level above the crew takes two crews in one act.
+    - >-
+      Director, 2026-12-25 05:08Z: "Yes, that's the look", on a picture in which
+      a strike starts at one plant in Wayne, a second plant joins, and it climbs
+      to the county.
+    - ADR349 (a call wherever the organization has members), ADR323 (the weighings, which take any number of calls and funds), ADR348 R5 (a contract won).
+  amends:
+    - 'ADR349 R2: a call at another workplace while one stands was refused; it now takes the standing strike there.'
+  context: |
+    The organization held one call at a time. A strike could not reach a second
+    workplace, so no act held two crews and no fight could rise past one. The
+    weighings already took a call and a fund at each of several workplaces.
+  decision: |
+    R1. While a strike stands, a call at a workplace where it does not stand
+    takes the same strike there. The organization still puts one call a period,
+    so a strike grows by one workplace a period. Each call costs the hours and
+    the readiness it costs today, asks what it asks, and keeps the line held
+    when it was put.
+
+    R2. Each employer weighs what the walkout stops at its own workplace, and no
+    more. One may give way while another holds out. The raise won is a contract
+    there, and the strike goes on where it stands.
+
+    R3. One account pays strike pay at every workplace, in the order of their ids, until
+    it is empty. A strike that spreads runs its fund down sooner.
+
+    R4. Calling it off calls it off everywhere.
+
+    R5. It is one strike from its first call until no call stands, though the
+    first be won. The record keeps the period it began.
+
+    R6. A crew counts in an act it shares with another only when more than half
+    of its members gave hours to it. So one member with one hour raises no
+    fight. The count goes in with the levels that read it.
+
+    R7. The organization may send its members' contact hours to one workplace
+    where the strike stands. The members who work where it does not stand give
+    their hours there, and strikers give theirs at their own workplace. They
+    talk with everyone who works there, first with those who have not joined,
+    and those are invited. The employer weighs none of it: only the walkout
+    costs them. It is a standing order and costs no organizer hours, it goes one
+    way at a time with doors, common land and prisons, and it ends with the
+    strike there.
+  alternatives:
+    - >-
+      One call that names several workplaces at once: a new kind of order, and
+      nobody would see the strike grow, which is what the picture shows.
+    - >-
+      A second strike beside the first: two acts, so no two crews in one.
+    - >-
+      Let the helpers' hours cost the employer something: nobody who works there
+      withheld them.
+  consequences:
+    - >-
+      Members sent to a strike sign nobody up at their own workplaces meanwhile.
+      Where nearly everyone at the strike has joined, their hours bring in few,
+      and they still count as hours given to it.
+    - >-
+      Each call is a public act of its own on the police file, so a strike at
+      three workplaces brings officers as three strikes do (ADR504 R3).
+    - >-
+      The forecast at a workplace the strike has not reached counts the whole
+      fund for it alone, and the page says so.
+    - >-
+      A state in which the strike never spread is written as before.
+  evidence: |
+    `tests/organizer/slices.rs` in babylon-practice-contract spreads a strike,
+    wins it where it began and calls it off. `tests/organizer/strike_help.rs`
+    sends the members of one workplace to the strike at another and back, and
+    gives no hour twice. `material_world/pay_fight_tests.rs`
+    in babylon-tick weighs one at two workplaces, wins it at one and then the
+    other, and counts the hours struck at each by its own line.
+    `strike_sites_tests.rs` in babylon-client names both on each screen that
+    tells of a strike and sends members to it from its card, and `engine_agreement_tests.rs` holds the screens'
+    refusals to the engine's.

@@ -107,7 +107,9 @@ fn opening() -> (MaterialCatalog, MaterialCircuitState) {
                     good_id: good(1),
                     unit_id: unit(2),
                     quantity_per_batch: 2,
+                    stops: babylon_material_circuit::InputStop::All,
                 }],
+                trades: vec![],
                 labor_coefficients: vec![LaborCoefficient {
                     process_id: process(1),
                     unit_id: unit(1),

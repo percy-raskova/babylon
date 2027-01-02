@@ -6,4 +6,6 @@ mod tests;
 #[path = "michigan_content/preset.rs"]
 mod preset;
 
-pub use preset::{MichiganContentError, MichiganContentPreset, MICHIGAN_CONTENT_PRESETS};
+pub use preset::{
+    MichiganContentError, MichiganContentPreset, FIXED_SEED, MICHIGAN_CONTENT_PRESETS,
+};

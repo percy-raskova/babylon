@@ -100,6 +100,7 @@ fn weigh_after(
             dues: &dues,
             payments: &[],
             shares: &[asked.share],
+            off_the_job: &[],
         },
     )
 }
@@ -174,6 +175,13 @@ fn a_member_share_stops_alone_on_its_strike_pay_and_withholds_exactly_its_own_ho
             (None, Stoppage::Works, dollars(0)),
         ]
     );
+    let out = |step: &Step| {
+        let shop = share(1, 10);
+        step.weighed
+            .book
+            .share_is_out(shop.household, shop.site_id, shop.unit_id)
+    };
+    assert_eq!([&steps[1], &steps[2]].map(out), [false, true]);
     let orders = orders_of(&steps[2]);
     assert_eq!(
         orders.withheld_hours,

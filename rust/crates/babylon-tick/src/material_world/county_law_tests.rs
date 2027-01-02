@@ -9,14 +9,15 @@
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
     AccountId, CircuitAccounting, DebtOrder, LaborCompensation, MaterialCatalog,
-    MaterialCircuitState, PayFightBook, PeriodOrders, PublicAccountId, RateOrder, SiteId, UnitId,
+    MaterialCircuitState, PayFightBook, PeriodOrders, PublicAccountId, PublicTransferTreatment,
+    RateOrder, SiteId, UnitId,
 };
 use babylon_practice_contract::{
     Body, CausalEvent, CountyDebtOrder, CountyElectionCalendar, CountyGovernment,
     CountyGovernmentTerms, CountyLapsedMotion, CountyMotion, CountyReviewConfig, CountyReviewState,
     DecisionKind, EnactingAct, EventActor, EventCause, EventId, EventKind, FloorStep, LapseReason,
     LawEffective, LawJurisdiction, LawRow, LawStatus, LawValue, Lever, PerceivedThreat, ReliefStep,
-    StateForces, GOVERNMENT_OPENING,
+    StateForces, StreetPolicing, GOVERNMENT_OPENING,
 };
 
 use super::county_debt_bind_tests as bind;
@@ -436,6 +437,40 @@ fn a_private_pay_floor_passes_and_is_void_at_once_naming_the_row_that_voids_it()
     );
 }
 
+/// How the police go after the street (ADR492) is the county's to vote: in force two periods after the motion, for its
+/// own county alone, and a later row takes its place.
+#[test]
+fn a_policing_policy_in_force_is_the_countys_last() {
+    let row = |policy, moved| bill(Lever::StreetPolicing, LawValue::Policing(policy), moved);
+    let (_, mut voted) = moved_and_voted(10, row(StreetPolicing::ReportedThefts, MOVED));
+    let wayne = LawJurisdiction::Place(*b"26163");
+    let policy = |held: &CountyGovernment, county, period| {
+        county_law::policing_in_force(held, county, period).expect("the register reads")
+    };
+    assert_eq!(policy(&voted, wayne, MOVED + 1), None);
+    assert_eq!(
+        policy(&voted, wayne, MOVED + 2),
+        Some(StreetPolicing::ReportedThefts)
+    );
+    assert_eq!(
+        policy(&voted, LawJurisdiction::Place(*b"26125"), MOVED + 2),
+        None,
+        "another county's police go by their own"
+    );
+    voted
+        .law
+        .enacted
+        .push(row(StreetPolicing::NoJail, MOVED + 5));
+    assert_eq!(
+        policy(&voted, wayne, MOVED + 6),
+        Some(StreetPolicing::ReportedThefts)
+    );
+    assert_eq!(
+        policy(&voted, wayne, MOVED + 7),
+        Some(StreetPolicing::NoJail)
+    );
+}
+
 #[test]
 fn an_order_in_force_sets_what_the_county_protects_and_its_own_rule_is_not_called() {
     let row = bill(
@@ -826,7 +861,7 @@ fn the_county_holds_its_floor_through_its_own_period_and_the_weighings_write_the
         .sum();
     assert_eq!(grant(prepared.register().state()) - before, rise);
     prepared
-        .weigh_pay_fight(&catalog, &PayFightAsks::default(), None, &[], &resolver)
+        .weigh_pay_fight(&catalog, &PayFightAsks::default(), &[], &[], &resolver)
         .expect("the close is weighed");
     let orders = prepared
         .register()
@@ -998,4 +1033,249 @@ fn county_relief_in_force_pays_each_unit_of_the_session_at_its_price() {
             );
         }
     }
+}
+
+/// A slate files for each of the seats it contests on a county pay floor.
+fn floor_campaign(
+    state: &CountyReviewState,
+    seats: u16,
+) -> (
+    babylon_practice_contract::Slate,
+    Vec<babylon_practice_contract::Candidacy>,
+    LawRow,
+) {
+    use babylon_practice_contract::{Candidacy, Filing, Programme, Reach, Road, Slate};
+    let rows: Vec<_> = state
+        .roster
+        .rows
+        .iter()
+        .map(|row| (row.key, row.households))
+        .collect();
+    let bill = floor(Lever::CountyPayFloor, 30_000_000, 54);
+    let campaign = Slate::new(
+        MOVER,
+        Programme::new(vec![bill.clone()]).expect("the county floor"),
+        (1..=seats).collect(),
+        Reach::county_wide(terms().terms.seats, &rows).expect("the workforce knows the slate"),
+    )
+    .expect("file a slate");
+    let filed: Vec<_> = campaign
+        .seats
+        .iter()
+        .map(|&seat| Candidacy {
+            organization: MOVER,
+            seat,
+            road: Road::WithoutAffiliation,
+            filing: Filing::Filed { period: 40 },
+        })
+        .collect();
+    (campaign, filed, bill)
+}
+
+/// Each district knows the floor the slate stands on. Close the
+/// government's steps through the same count and seating, with the electorate and
+/// its wages held fixed. The motion is made from a seat already held at opening.
+fn election_and_motion(seats: u16, reopen: &[u64]) -> CountyGovernment {
+    use babylon_practice_contract::{CountyCrewPay, OpeningCrew};
+    let terms = terms();
+    let (mut config, mut state, mut facts) = county_government_tests::period(1);
+    config.groups[0].opening_households = 30;
+    config.groups[0].roll_units = 0;
+    state.roster = babylon_practice_contract::opening_roster(
+        &config,
+        &[OpeningCrew {
+            crew: 0,
+            at_work: 30,
+            seeking: 0,
+        }],
+        &[],
+    )
+    .expect("a paid workforce across all districts");
+    let (campaign, filed, bill) = floor_campaign(&state, seats);
+    facts.groups[0].free_hours = 30;
+    for at in 1..=56 {
+        facts.period = at;
+        let held = super::county_government::hold_government(
+            Some(&terms),
+            &config,
+            &state,
+            &facts,
+            &[],
+            if at == 40 { &filed } else { &[] },
+            std::slice::from_ref(&campaign),
+            || {
+                Ok(vec![CountyCrewPay {
+                    crew: 0,
+                    hourly_micros: RATE_MICROS,
+                    wages_micros: 30 * 160 * RATE_MICROS,
+                }])
+            },
+        )
+        .expect("the county counts and seats");
+        state.government = county_law::hold_law(
+            Some(&terms),
+            held.government,
+            (at == 54).then(|| motion(bill.clone(), at)),
+            at,
+        )
+        .expect("the county hears the floor");
+        if at < 40 {
+            continue;
+        }
+        let government = state.government.as_ref().expect("the filed slate");
+        assert_eq!(
+            government.body.seats_held_by(MOVER),
+            if at < 53 { 0 } else { usize::from(seats) }
+        );
+        if at == 51 {
+            let pending = government
+                .waiting
+                .as_ref()
+                .expect("await the January seating");
+            assert_eq!((pending.counted_period, pending.seated_period), (51, 53));
+            assert_eq!(pending.count.seats.len(), usize::from(seats));
+            assert!(
+                pending.count.seats.iter().all(|seat| seat.winner == MOVER),
+                "{:?}",
+                pending.count.seats
+            );
+            let votes: u64 = pending
+                .count
+                .seats
+                .iter()
+                .flat_map(|seat| &seat.slates)
+                .map(|line| line.votes)
+                .sum();
+            assert!(votes >= u64::from(seats));
+            assert_eq!(held.votes.iter().map(|row| row.hours).sum::<u64>(), votes);
+        } else {
+            assert_eq!(held.votes, Vec::new());
+        }
+        if at == 54 {
+            assert_eq!(government.law.motion, Some(motion(bill.clone(), at)));
+        }
+        if at == 55 {
+            let record = government.law.roll_call.as_ref().expect("the vote");
+            assert_eq!(record.voted_period, 55);
+            let call = &record.roll_call;
+            assert_eq!((call.ayes, call.nays), (seats, 15 - seats));
+            assert!(call.passed && call.vetoed);
+            assert_eq!(call.overridden, seats >= 10);
+        }
+        if at <= 55 {
+            assert_eq!(
+                county_law::floor_in_force(Some(government), terms.county, at),
+                Ok(None)
+            );
+        }
+        if reopen.contains(&at) {
+            let bytes =
+                babylon_practice_contract::encode_county_review_state(&state).expect("save");
+            state = babylon_practice_contract::decode_county_review_state(&bytes).expect("reopen");
+        }
+    }
+    state.government.expect("the county remains")
+}
+
+#[test]
+fn a_floor_won_at_the_polls_still_needs_ten_seats_to_survive_the_veto() {
+    let eight = election_and_motion(8, &[51, 52, 53, 54, 55]);
+    assert_eq!(
+        county_law::floor_in_force(Some(&eight), terms().county, 56),
+        Ok(None)
+    );
+    assert_eq!(eight.law.enacted, Vec::new());
+    let ten = election_and_motion(10, &[51, 52, 53, 54, 55]);
+    assert_eq!(ten, election_and_motion(10, &[]));
+    let rate = county_law::floor_in_force(Some(&ten), terms().county, 56)
+        .expect("the register")
+        .expect("the law is in force");
+    assert_eq!(rate, 30_000_000);
+    // Apply the elected floor to the existing funded-workplace fixture.
+    let mut workplace = closed_world();
+    let hours: u64 = employer_rows(&workplace).iter().map(|(_, h)| *h).sum();
+    let before = grant(&workplace);
+    let lifts = county_law::floor_lifts(account(), rate, &workplace).expect("the funded workplace");
+    county_law::raise_grants(account(), &lifts, &mut workplace).expect("the grant rises");
+    assert!(hours > 0);
+    assert_eq!(
+        grant(&workplace) - before,
+        i128::from(hours) * (rate - RATE_MICROS)
+    );
+}
+
+#[test]
+fn the_county_floor_lifts_the_municipal_office_and_its_funding_once() {
+    let mut state = closed_world();
+    let before = grant(&state);
+    let office = PublicAccountId::from_bytes([249; 32]);
+    let CircuitAccounting::Monetary(economy) = &mut state.accounting else {
+        panic!("money")
+    };
+    let rows = &mut economy.financial.public_allocations;
+    let row = rows
+        .iter_mut()
+        .find(|r| r.public_account == account() && r.recipient == AccountId::Site(employer()))
+        .expect("the funded workplace");
+    let mut transfer = row.clone();
+    row.public_account = office;
+    transfer.treatment = PublicTransferTreatment::CityOfficeGrant;
+    transfer.recipient = AccountId::Public(office);
+    rows.push(transfer);
+    let lifts = county_law::floor_lifts(account(), 30_000_000, &state).expect("the county's floor");
+    assert_eq!(lifts.len(), 1);
+    let expected = before + lifts[0].grant_rise.micro_units();
+    assert!(expected > before);
+    county_law::raise_grants(account(), &lifts, &mut state).expect("both legs rise");
+    let CircuitAccounting::Monetary(economy) = &state.accounting else {
+        panic!("money")
+    };
+    let amounts: Vec<_> = economy
+        .financial
+        .public_allocations
+        .iter()
+        .filter(|r| r.public_account == office || r.recipient == AccountId::Public(office))
+        .map(|r| r.amount_per_period.micro_units())
+        .collect();
+    assert_eq!(amounts, [expected, expected]);
+}
+
+/// The county's vote is news with every first-class row it pays, changed or not, in a budget period only and only
+/// where a row changed (ADR331 G8).
+#[test]
+fn the_countys_vote_names_each_first_class_row_as_it_was_and_as_it_is_set() {
+    use crate::county_budget_period_events;
+
+    let config = county_review_tests::config(1);
+    let before = closed_world();
+    let was = grant(&before);
+    assert_eq!(
+        county_budget_period_events::vote_of(&config, 13, &before, &before),
+        Ok(None)
+    );
+    let mut after = before.clone();
+    let CircuitAccounting::Monetary(economy) = &mut after.accounting else {
+        panic!("money")
+    };
+    for row in &mut economy.financial.public_allocations {
+        if row.public_account == account() && row.recipient == AccountId::Site(employer()) {
+            row.amount_per_period = Currency::from_micro_units(was + 7);
+        }
+    }
+    assert_eq!(
+        county_budget_period_events::vote_of(&config, 12, &before, &after),
+        Ok(None)
+    );
+    let vote = county_budget_period_events::vote_of(&config, 13, &before, &after)
+        .expect("a year on")
+        .expect("a vote");
+    assert_eq!((vote.period, vote.next_vote), (13, 26));
+    let changed: Vec<_> = vote
+        .rows
+        .iter()
+        .filter(|row| row.before_micros != row.after_micros)
+        .map(|row| (row.before_micros, row.after_micros))
+        .collect();
+    assert_eq!(changed, [(was, was + 7)]);
+    assert!(vote.rows.iter().all(|row| !row.label.is_empty()));
 }

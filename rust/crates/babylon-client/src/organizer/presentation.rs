@@ -8,7 +8,7 @@ use babylon_persistence::runtime_session::{
     OrganizerObservation, OrganizerOutcome, OrganizerPartnerFacts, OrganizerPartnerResponse,
     OrganizerPauseReason, OrganizerPreview, OrganizerRefusal, OrganizerReport, OrganizerView,
 };
-use babylon_practice_contract::OrganizerStrikeTerms;
+use babylon_practice_contract::{OrganizerMemberHours, OrganizerStrikeTerms};
 use std::fmt::Write as _;
 
 use super::evidence::EvidenceMode;
@@ -33,7 +33,7 @@ pub(super) fn choice(value: OrganizerChoice) -> &'static str {
         super::workspace::AGITATE_AT_WORKPLACE => "Agitate at the workplace",
         super::workspace::AGITATE_IN_NEIGHBOURHOOD => "Agitate in the neighborhood",
         OrganizerChoice::Agitate { .. } => "Agitate nearby",
-        OrganizerChoice::Engage(_) => "Meet the State in the street",
+        OrganizerChoice::Engage(_) => "Meet them in the street",
         OrganizerChoice::Collect => "Collect a voluntary contribution",
         OrganizerChoice::LocalAid => "Organize local aid",
         OrganizerChoice::RemoteAid => "Organize remote solidarity",
@@ -49,13 +49,22 @@ pub(super) fn choice(value: OrganizerChoice) -> &'static str {
         OrganizerChoice::CallStrike { .. } => "Call a stoppage",
         OrganizerChoice::WithdrawStrike => "Withdraw the call",
         OrganizerChoice::MeetTenants { .. } => "Meet a landlord's tenants",
+        OrganizerChoice::MeetOwners { .. } => "Meet owners behind on their loans",
+        OrganizerChoice::StandAtDoors { .. } => "Stand at the doors",
+        OrganizerChoice::TakeIn => "Take in people without a home",
         OrganizerChoice::CallRentStrike { .. } => "Call a rent strike",
         OrganizerChoice::EndRentStrike { .. } => "End the rent strike",
         OrganizerChoice::DeclareDoctrine { .. } => super::doctrine::label(value),
         OrganizerChoice::DeclareCampaign { .. } => "Declare a campaign",
         OrganizerChoice::FileCandidacy { .. } => "File for a seat",
         OrganizerChoice::Canvass { .. } => "Canvass the neighborhood",
-        OrganizerChoice::SendMembers { .. } => "Send the members' hours",
+        OrganizerChoice::SendMembers { to } => match to {
+            OrganizerMemberHours::Doors => "Send the members to doors",
+            OrganizerMemberHours::Workplaces => "Send the members back to work",
+            OrganizerMemberHours::CommonLand => "Send the members to common land",
+            OrganizerMemberHours::Care => "Send the members to look after people",
+            OrganizerMemberHours::Strike(_) => "Send the members to a strike",
+        },
         OrganizerChoice::SendToPrison { work: Some(_) } => "Send the members' hours to a prison",
         OrganizerChoice::SendToPrison { work: None } => "Bring the members back from the prison",
         OrganizerChoice::MoveBill { .. } => "Move a bill",
@@ -158,7 +167,7 @@ pub(super) fn flavor(view: &OrganizerView, choice: OrganizerChoice) -> &'static 
             "Talk it up on the street; readiness rises here and next door, and fades if left alone."
         }
         OrganizerChoice::Engage(_) => {
-            "Fight a duel at the street with the cards we have loaded; the State plays its own, at recorded odds."
+            "Fight a duel at the street with the cards we have loaded; the other side plays its own, at recorded odds."
         }
         OrganizerChoice::DeclareDoctrine { .. } => {
             "Take up a line, or study it over periods. It changes what we can do, and takes hours each period."
@@ -173,7 +182,7 @@ pub(super) fn flavor(view: &OrganizerView, choice: OrganizerChoice) -> &'static 
             "Knock on the neighborhood's doors; the readiness agitation left there reaches more."
         }
         OrganizerChoice::SendMembers { .. } => {
-            "Send the members' contact hours to doors in our district, to common land, or back to their workplaces."
+            "Send the members' contact hours to doors in our district, to common land, to a strike at another workplace, or back to their own."
         }
         OrganizerChoice::SendToPrison { work: Some(_) } => {
             "Send the members' contact hours to the people held in one prison, or to their families."
@@ -204,6 +213,15 @@ pub(super) fn flavor(view: &OrganizerView, choice: OrganizerChoice) -> &'static 
         OrganizerChoice::MeetTenants { .. } => {
             "Sit down with the tenants of one landlord; twelve homes or so join their committee."
         }
+        OrganizerChoice::MeetOwners { .. } => {
+            "Sit down with owners who may lose their homes; twelve homes or so join their committee."
+        }
+        OrganizerChoice::StandAtDoors { .. } => {
+            "Go with the members to the homes the court's officers come to; outnumbered, they leave."
+        }
+        OrganizerChoice::TakeIn => {
+            "Members give a room to households that sleep outside or in a shelter, until they find a home."
+        }
         OrganizerChoice::CallRentStrike { .. } => {
             "The committee stops paying rent together until the landlord gives way or the court rules."
         }
@@ -218,12 +236,8 @@ pub(super) fn refusal(value: OrganizerRefusal) -> &'static str {
         OrganizerRefusal::WrongCampaign => {
             "Another game was opened. Look over the plan again."
         }
-        OrganizerRefusal::WrongAuthority => {
-            "This is not ours to decide."
-        }
-        OrganizerRefusal::StalePeriod => {
-            "A period has passed. Look over the plan again."
-        }
+        OrganizerRefusal::WrongAuthority => "This is not ours to decide.",
+        OrganizerRefusal::StalePeriod => "A period has passed. Look over the plan again.",
         OrganizerRefusal::ContentChanged | OrganizerRefusal::ResourceContractChanged => {
             "The rules of this game changed. Open it again, then look over the plan."
         }
@@ -257,14 +271,20 @@ pub(super) fn refusal(value: OrganizerRefusal) -> &'static str {
             "This game has no pay fight, so we can't call a strike."
         }
         OrganizerRefusal::StrikeAlreadyCalled => {
-            "We've already called a strike there. One demand at a time."
+            "Our strike already stands there."
         }
         OrganizerRefusal::StrikeWorkplaceWithoutMembers => {
             "None of our members works there. We can only call a strike where we have members."
         }
+        OrganizerRefusal::AidBrokenUp
+        | OrganizerRefusal::OrganizerHurt
+        | OrganizerRefusal::FactionOffTheStreet => super::militia::refusal_words(value),
         OrganizerRefusal::NoStrikeCalled => "There's no strike to call off.",
         OrganizerRefusal::TenantsUnavailable
         | OrganizerRefusal::NotACountyLandlord
+        | OrganizerRefusal::NobodyBehind
+        | OrganizerRefusal::NoDoorsToHold
+        | OrganizerRefusal::NobodyToTakeIn
         | OrganizerRefusal::NoOrganizedTenants
         | OrganizerRefusal::RentStrikeStands
         | OrganizerRefusal::NoRentStrike => super::tenants::refusal_words(value),
@@ -286,9 +306,30 @@ pub(super) fn refusal(value: OrganizerRefusal) -> &'static str {
         OrganizerRefusal::ReadinessShort => {
             "People there aren't ready. Agitate more before you call this strike."
         }
-        OrganizerRefusal::DoctrineUnavailable => {
-            "This game has no doctrine to take up."
-        }
+        OrganizerRefusal::DoctrineUnavailable
+        | OrganizerRefusal::DoctrineAlreadyHeld
+        | OrganizerRefusal::DoctrineNotOpen
+        | OrganizerRefusal::DoctrineRequirementMissing
+        | OrganizerRefusal::DoctrineExcluded
+        | OrganizerRefusal::DoctrineFundsShort
+        | OrganizerRefusal::DoctrineLineMissing => doctrine_refusal(value),
+        OrganizerRefusal::CampaignUnavailable
+        | OrganizerRefusal::NoCampaign
+        | OrganizerRefusal::CampaignStanding
+        | OrganizerRefusal::PastFilingPeriod
+        | OrganizerRefusal::PetitionShort
+        | OrganizerRefusal::FilingFeeUncovered
+        | OrganizerRefusal::NoMemberToName
+        | OrganizerRefusal::CandidacyStands
+        | OrganizerRefusal::NoSeat
+        | OrganizerRefusal::PrisonWorkUnavailable => election_refusal(value),
+    }
+}
+
+/// Why a line of doctrine cannot be taken up.
+const fn doctrine_refusal(value: OrganizerRefusal) -> &'static str {
+    match value {
+        OrganizerRefusal::DoctrineUnavailable => "This game has no doctrine to take up.",
         OrganizerRefusal::DoctrineAlreadyHeld => "We already hold this line.",
         OrganizerRefusal::DoctrineNotOpen => {
             "This line is not open yet: it changes nothing in the game so far."
@@ -303,16 +344,7 @@ pub(super) fn refusal(value: OrganizerRefusal) -> &'static str {
         OrganizerRefusal::DoctrineLineMissing => {
             "Shut until we take up a line that opens it. Doctrine and the State shows which."
         }
-        OrganizerRefusal::CampaignUnavailable
-        | OrganizerRefusal::NoCampaign
-        | OrganizerRefusal::CampaignStanding
-        | OrganizerRefusal::PastFilingPeriod
-        | OrganizerRefusal::PetitionShort
-        | OrganizerRefusal::FilingFeeUncovered
-        | OrganizerRefusal::NoMemberToName
-        | OrganizerRefusal::CandidacyStands
-        | OrganizerRefusal::NoSeat
-        | OrganizerRefusal::PrisonWorkUnavailable => election_refusal(value),
+        _ => "This line can't be taken up now.",
     }
 }
 
@@ -657,12 +689,15 @@ fn agitation(view: &OrganizerView, site: u64, hours: &str) -> String {
     format!("{hours} organizer-hours\n{place}")
 }
 
-fn practice_hours(view: &OrganizerView, choice: OrganizerChoice) -> u64 {
+pub(super) fn practice_hours(view: &OrganizerView, choice: OrganizerChoice) -> u64 {
     match choice {
         OrganizerChoice::Inquiry(_) => view.inquiry_hours,
         OrganizerChoice::Reinforce
         | OrganizerChoice::OrganizeAt { .. }
         | OrganizerChoice::MeetTenants { .. }
+        | OrganizerChoice::MeetOwners { .. }
+        | OrganizerChoice::StandAtDoors { .. }
+        | OrganizerChoice::TakeIn
         | OrganizerChoice::CallRentStrike { .. }
         | OrganizerChoice::ResumeStanding
         | OrganizerChoice::ReviewContact(_)
@@ -716,7 +751,7 @@ pub(super) fn client_approach(
 }
 
 /// What a call asks as a share of the rate: its steps at the national step of pay, in percent.
-pub(super) fn asked_percent(asked_steps: u16) -> String {
+pub(crate) fn asked_percent(asked_steps: u16) -> String {
     let basis_points = i128::from(asked_steps) * babylon_material_circuit::NATIONAL_PAY_STEP_BPS;
     let (whole, hundredths) = (basis_points / 100, basis_points % 100);
     if hundredths == 0 {
@@ -862,6 +897,11 @@ fn approach_terms(
             approach(view, choice),
             strike_fund(client, view, choice)
         );
+    }
+    if let (OrganizerChoice::OrganizeAt { .. }, Some(uses)) =
+        (choice, super::act_costs::beside_hours(view, choice))
+    {
+        return format!("{}\n{uses}", approach(view, choice));
     }
     if !matches!(
         choice,
@@ -1199,13 +1239,17 @@ pub(super) fn approach(view: &OrganizerView, choice: OrganizerChoice) -> String 
             format!("{hours} organizer-hours\nAt {} · the households paid there\nThose ready to act with us, as readiness stands at our workplace, are invited to join; once members work there, a call may be put there{disclosure}\n{displacement}\nHappens in period {resolves}", super::organize_sites::workplace_name(view, workplace))
         }
         OrganizerChoice::MeetTenants { landlord } => format!("{hours} organizer-hours\nWith the tenants of {} · our organizer alone\nHomes join the tenants' committee; with some in it, a rent strike may be called there\n{displacement}\nHappens in period {resolves}", super::tenants::landlord_name(view, landlord)),
+        OrganizerChoice::MeetOwners { .. } => format!("{hours} organizer-hours\nWith owners who are behind on their loans · our organizer alone\nHomes join the owners' committee, and its people come when we stand at the doors\n{displacement}\nHappens in period {resolves}"),
+        OrganizerChoice::StandAtDoors { at } => format!("{hours} organizer-hours, and the hours our members have for contacts\n{}\nEach home where we outnumber the officers stays with the people in it for now; they can be sent again\n{displacement}\nThe officers come in the period after {resolves}", super::owners::doors_terms(view, at)),
+        OrganizerChoice::TakeIn => format!("{hours} organizer-hours, and the hours our members have for contacts\n{}\nThose outside come first; they stay until they find a home\n{displacement}\nThey move in in the period after {resolves}", super::without_homes::terms(view)),
         OrganizerChoice::CallRentStrike { landlord } => format!("{hours} organizer-hours\nAt {}\n{}\nThe rent is put aside, not lost; the strike stands until the landlord gives way, the court rules or we end it\n{displacement}\nHappens in period {resolves}", super::tenants::landlord_name(view, landlord), super::tenants::strike_terms(view, landlord)),
         OrganizerChoice::EndRentStrike { landlord } => format!("{hours} organizer-hours\nEnd the rent strike at {}\nThe rent put aside goes to the landlord\nHappens in period {resolves}", super::tenants::landlord_name(view, landlord)),
         OrganizerChoice::Agitate { site } => format!("{}\nReadiness rises there and next door, and fades each period\n{displacement}\nHappens in period {resolves}", agitation(view, site, &hours)),
-        OrganizerChoice::Engage(engagement) => format!("{hours} organizer-hours\n{} · against City PD\n{}\n{displacement}\nHappens in period {resolves}", super::contact::site_name(view, engagement.site), super::contact::hand_line(&engagement)),
+        OrganizerChoice::Engage(engagement) => format!("{hours} organizer-hours\n{} · against {}\n{}\n{displacement}\nHappens in period {resolves}", super::contact::site_name(view, engagement.site), super::militia::who_is_met(view, &engagement), super::contact::hand_line(&engagement)),
         OrganizerChoice::DeclareDoctrine { .. } => format!("{}{}\n{displacement}\nHappens in period {resolves}", super::doctrine::declaration_terms(choice), super::doctrine::study_terms(view, choice).map(|terms| format!("\n{terms}")).unwrap_or_default()),
         OrganizerChoice::DeclareCampaign { .. } | OrganizerChoice::FileCandidacy { .. } | OrganizerChoice::Canvass { .. } | OrganizerChoice::MoveBill { .. } => format!("{hours} organizer-hours\n{displacement}\nHappens in period {resolves}"),
         OrganizerChoice::SendToPrison { .. } => format!("A standing order; no organizer-hours{}\nHappens in period {resolves}", super::prisons::order_ended(view, choice)),
+        OrganizerChoice::SendMembers { to: to @ OrganizerMemberHours::Strike(place) } => format!("A standing order; no organizer-hours\nAt {}\n{}{}\nIt ends with the strike there\nHappens in period {resolves}", super::strike_sites::place_name(view, place), super::land::order_words(to), super::prisons::order_ended(view, choice)),
         OrganizerChoice::SendMembers { to } => format!("A standing order; no organizer-hours\n{}{}\nHappens in period {resolves}", super::land::order_words(to), super::prisons::order_ended(view, choice)),
         OrganizerChoice::Hold => {
             let routine = if view.standing.authorized {
@@ -1218,7 +1262,7 @@ pub(super) fn approach(view: &OrganizerView, choice: OrganizerChoice) -> String 
         OrganizerChoice::PauseStanding => format!("{hours} organizer-hours\nStop our neighborhood routine\nIt stays paused until we start it again\nHappens in period {resolves}"),
         OrganizerChoice::ResumeStanding => format!("{hours} organizer-hours · neighborhood group\nStart our routine again\nIt goes on from then\nHappens in period {resolves} · they decide whether to take part"),
         OrganizerChoice::CallStrike { asked_steps, workplace } => format!("{hours} organizer-hours\nAt {} · everyone who works there\n{}\nEach household decides whether to stop; the call stands until withdrawn or won\n{displacement}\nHappens in period {resolves}", super::strike_sites::workplace_name(view, workplace), asked(view, asked_steps, workplace)),
-        OrganizerChoice::WithdrawStrike => format!("{hours} organizer-hours\nWithdraw the call at {}\nWhoever stopped goes back\nHappens in period {resolves}", super::strike_sites::workplace_name(view, view.strike.and_then(|notice| notice.call).and_then(|call| call.workplace))),
+        OrganizerChoice::WithdrawStrike => format!("{hours} organizer-hours\nCall off the strike at {}\nWhoever stopped goes back\nHappens in period {resolves}", super::strike_sites::standing_places(view)),
     }
 }
 
@@ -1303,6 +1347,9 @@ fn aid_stage_order(outcome: OrganizerOutcome) -> u8 {
         | OrganizerOutcome::StrikeCalled
         | OrganizerOutcome::StrikeWithdrawn
         | OrganizerOutcome::TenantsMet
+        | OrganizerOutcome::OwnersMet
+        | OrganizerOutcome::DoorsHeld
+        | OrganizerOutcome::TakenIn
         | OrganizerOutcome::RentStrikeCalled
         | OrganizerOutcome::RentStrikeEnded
         | OrganizerOutcome::AgitationHeld
@@ -1355,6 +1402,9 @@ fn aid_commitment_summary(rows: &[&DispatchPractice]) -> String {
             | OrganizerOutcome::StrikeCalled
             | OrganizerOutcome::StrikeWithdrawn
             | OrganizerOutcome::TenantsMet
+            | OrganizerOutcome::OwnersMet
+            | OrganizerOutcome::DoorsHeld
+            | OrganizerOutcome::TakenIn
             | OrganizerOutcome::RentStrikeCalled
             | OrganizerOutcome::RentStrikeEnded
             | OrganizerOutcome::AgitationHeld
@@ -1462,6 +1512,15 @@ fn practice_summary(row: &DispatchPractice) -> String {
                 || "We asked for money. Our Archive has what they gave.".to_owned(),
                 |row| format!("{did}: {}", collection_result(row)),
             )
+        }
+        OrganizerChoice::OrganizeAt { .. } => {
+            if let Some(invited) = row.invited {
+                return format!(
+                    "{did}: {}. {}",
+                    organizer_hours(receipt.hours_spent),
+                    super::meeting_news::organized(invited)
+                );
+            }
         }
         _ => {}
     }
@@ -1594,8 +1653,10 @@ pub(super) fn review(
     if resolving {
         return resolving_review(client);
     }
+    let at_the_meeting = super::members_hours::plan_line(client)
+        .map_or_else(String::new, |line| format!("\n{line}"));
     if let Some(commitment) = &client.commitment {
-        return accepted_review(client, commitment);
+        return accepted_review(client, commitment) + &at_the_meeting;
     }
     let Some(preview) = &client.preview else {
         let advance = client.view.as_ref().map_or_else(
@@ -1607,11 +1668,11 @@ pub(super) fn review(
             },
         );
         return format!(
-            "{}\nLook over the plan, then confirm it. {advance}",
+            "{}\nLook over the plan, then confirm it. {advance}{at_the_meeting}",
             choice_at(client.view.as_ref(), client.choice())
         );
     };
-    preview_review(client, preview)
+    preview_review(client, preview) + &at_the_meeting
 }
 
 /// The closing report of a campaign that has run its final period (ADR341 D3): the period it
@@ -1680,6 +1741,26 @@ const fn gives_help(choice: OrganizerChoice) -> bool {
     )
 }
 
+/// The hours of an act, with what it uses up beside them and what it leaves out.
+fn review_cost(view: Option<&OrganizerView>, preview: &OrganizerPreview) -> String {
+    let hours = cost(
+        preview.choice,
+        preview.required_hours,
+        preview.available_hours,
+    );
+    let mut text = format!("Cost: {hours}");
+    let Some(view) = view else {
+        return text;
+    };
+    if let Some(uses) = super::act_costs::beside_hours(view, preview.choice) {
+        let _ = write!(text, ". {uses}");
+    }
+    if let Some(lacks) = super::act_costs::without_a_demand(view, preview.choice) {
+        let _ = write!(text, "\n{lacks}");
+    }
+    text
+}
+
 fn preview_review(client: &OrganizerClient, preview: &OrganizerPreview) -> String {
     let mut text = choice_at(client.view.as_ref(), preview.choice);
     if let OrganizerAllocation::Collection { target_cash_micros } = preview.allocation {
@@ -1741,15 +1822,7 @@ fn preview_review(client: &OrganizerClient, preview: &OrganizerPreview) -> Strin
             );
         }
         _ => {
-            let _ = write!(
-                text,
-                "\nCost: {}",
-                cost(
-                    preview.choice,
-                    preview.required_hours,
-                    preview.available_hours
-                )
-            );
+            let _ = write!(text, "\n{}", review_cost(client.view.as_ref(), preview));
         }
     }
     if gift {
@@ -1801,6 +1874,9 @@ fn preview_routine(preview: &OrganizerPreview) -> &'static str {
         | OrganizerChoice::Canvass { .. }
         | OrganizerChoice::MoveBill { .. }
         | OrganizerChoice::MeetTenants { .. }
+        | OrganizerChoice::MeetOwners { .. }
+        | OrganizerChoice::StandAtDoors { .. }
+        | OrganizerChoice::TakeIn
         | OrganizerChoice::CallRentStrike { .. }
         | OrganizerChoice::CallStrike { .. }
             if preview.replaces_standing_work =>
@@ -1823,6 +1899,9 @@ fn preview_routine(preview: &OrganizerPreview) -> &'static str {
         | OrganizerChoice::Canvass { .. }
         | OrganizerChoice::MoveBill { .. }
         | OrganizerChoice::MeetTenants { .. }
+        | OrganizerChoice::MeetOwners { .. }
+        | OrganizerChoice::StandAtDoors { .. }
+        | OrganizerChoice::TakeIn
         | OrganizerChoice::CallRentStrike { .. }
         | OrganizerChoice::CallStrike { .. } => "Our neighborhood routine stays paused.",
         OrganizerChoice::WithdrawStrike
@@ -1862,6 +1941,9 @@ fn append_preview_result(text: &mut String, client: &OrganizerClient, preview: &
                 | OrganizerChoice::DeclareDoctrine { .. }
                 | OrganizerChoice::CallStrike { .. }
                 | OrganizerChoice::MeetTenants { .. }
+                | OrganizerChoice::MeetOwners { .. }
+                | OrganizerChoice::StandAtDoors { .. }
+                | OrganizerChoice::TakeIn
                 | OrganizerChoice::CallRentStrike { .. }
                 | OrganizerChoice::EndRentStrike { .. }
                 | OrganizerChoice::WithdrawStrike
@@ -1977,6 +2059,9 @@ pub(super) fn outcome(value: OrganizerOutcome) -> &'static str {
         }
         OrganizerOutcome::StrikeWithdrawn => "Call withdrawn",
         OrganizerOutcome::TenantsMet => "The tenants met: homes join their committee next period",
+        OrganizerOutcome::OwnersMet => "Owners met: homes join their committee next period",
+        OrganizerOutcome::DoorsHeld => "We stand at the doors when the officers come",
+        OrganizerOutcome::TakenIn => "Members make room: people without a home move in next period",
         OrganizerOutcome::RentStrikeCalled => {
             "Rent strike called: the committee withholds its rent from the next collection"
         }
@@ -2109,13 +2194,19 @@ const fn plain_title(open: OrganizerInspector) -> &'static str {
         OrganizerInspector::Events => super::events::TITLE,
         OrganizerInspector::ClosingReport => super::closing_report::TITLE,
         OrganizerInspector::StrikeFund => super::strike_fund::TITLE,
+        OrganizerInspector::StrikeOver => super::strike_over::TITLE,
+        OrganizerInspector::CountyVote => super::county_vote::TITLE,
         OrganizerInspector::Abroad => super::abroad::TITLE,
+        OrganizerInspector::Empire => super::empire::TITLE,
         OrganizerInspector::Prisons => super::prisons::TITLE,
         OrganizerInspector::PrisonRoll => super::prisons::ROLL_TITLE,
         OrganizerInspector::Land => super::land::TITLE,
+        OrganizerInspector::Contradictions => super::contradictions::TITLE,
+        OrganizerInspector::Nations => super::nations::TITLE,
         OrganizerInspector::StrikeSites => super::strike_sites::TITLE,
         OrganizerInspector::OrganizeSites => super::organize_sites::TITLE,
         OrganizerInspector::Tenants => super::tenants::TITLE,
+        OrganizerInspector::OffTheBooks => super::off_the_books::TITLE,
         OrganizerInspector::Detention => super::detention::TITLE,
         OrganizerInspector::Doctrine => super::doctrine::TITLE,
         OrganizerInspector::Campaign => super::campaign::TITLE,
@@ -2330,6 +2421,98 @@ fn collection_history(client: &OrganizerClient, view: &OrganizerView, period: u6
     text
 }
 
+/// The notice of the hearing of the viewed period.
+fn hearing_text(client: &OrganizerClient, session: &ObserverSession) -> String {
+    let historical = session.viewed_tick != session.durable_tick;
+    client.view.as_ref().map_or_else(String::new, |view| {
+        if super::hearing::has_entry(client, session) {
+            super::hearing::notice(view, session.viewed_tick, !historical)
+        } else {
+            "No hearing record is available for this period.".into()
+        }
+    })
+}
+
+/// The reading of what we do and whom we organize, for an inspector that has one of its own.
+fn own_work_reading(
+    client: &OrganizerClient,
+    open: OrganizerInspector,
+    session: &ObserverSession,
+    (view_shown, god_mode): (Perspective, GodMode),
+    classes: Option<&ClassGraphReading>,
+) -> Option<String> {
+    Some(match open {
+        OrganizerInspector::Meeting => super::meeting::reading(client, session, god_mode),
+        OrganizerInspector::Events => super::events::reading(client, session, god_mode),
+        OrganizerInspector::ClosingReport => {
+            super::closing_report::reading(client, session, classes)
+        }
+        OrganizerInspector::StrikeFund => super::strike_fund::reading(client, session),
+        OrganizerInspector::StrikeOver => super::strike_over::reading(client, session),
+        OrganizerInspector::StrikeSites => {
+            super::strike_sites::reading(client, session, view_shown, god_mode)
+        }
+        OrganizerInspector::Tenants => super::tenants::reading(client, session),
+        OrganizerInspector::OrganizeSites => {
+            super::organize_sites::reading(client, session, view_shown, god_mode)
+        }
+        _ => return None,
+    })
+}
+
+/// The reading of the State, the county and the wider world, for an inspector that has one of its own.
+fn wider_reading(
+    client: &OrganizerClient,
+    open: OrganizerInspector,
+    session: &ObserverSession,
+    (view_shown, god_mode): (Perspective, GodMode),
+    classes: Option<&ClassGraphReading>,
+) -> Option<String> {
+    Some(match open {
+        OrganizerInspector::CountyVote => super::county_vote::reading(client, session),
+        OrganizerInspector::Land => super::land::reading(client, session),
+        OrganizerInspector::OffTheBooks => super::off_the_books::reading(client, session),
+        OrganizerInspector::Abroad => super::abroad::reading(client, session, classes),
+        OrganizerInspector::Empire => super::empire::reading(client, session),
+        OrganizerInspector::Prisons => super::prisons::reading(client, session),
+        OrganizerInspector::PrisonRoll => {
+            super::prisons::roll(client, session, view_shown, god_mode)
+        }
+        OrganizerInspector::Contradictions => {
+            super::contradictions::reading(client, session, view_shown, god_mode)
+        }
+        OrganizerInspector::Nations => super::nations::reading(client, session),
+        OrganizerInspector::Detention => super::detention::reading(client, session),
+        OrganizerInspector::Doctrine => {
+            super::doctrine::reading(client, session, view_shown, god_mode)
+        }
+        OrganizerInspector::Campaign => {
+            super::campaign::reading(client, session, view_shown, god_mode)
+        }
+        OrganizerInspector::Government => {
+            super::government::reading(client, session, view_shown, god_mode)
+        }
+        OrganizerInspector::Election => {
+            super::election_notice::reading(client, session, view_shown, god_mode)
+        }
+        OrganizerInspector::Contact => super::contact::reading(client, session),
+        OrganizerInspector::Hearing => hearing_text(client, session),
+        _ => return None,
+    })
+}
+
+/// Under the map of our ties: that there may be more members, where the period names only some.
+fn more_of_us(client: &OrganizerClient, session: &ObserverSession) -> &'static str {
+    match client.body_for(session) {
+        Some((OrganizerBodyDisclosure::Partial(_), scope))
+            if scope.period == session.viewed_tick =>
+        {
+            "\nWHO WE ARE\nThe map of our ties shows the members we know of. There may be more."
+        }
+        _ => "",
+    }
+}
+
 /// The open inspector's title and body for the viewed period.
 pub(super) fn inspector_text(
     client: &OrganizerClient,
@@ -2339,73 +2522,13 @@ pub(super) fn inspector_text(
     classes: Option<&ClassGraphReading>,
 ) -> (String, String) {
     let (inspector_title, mut inspector_body) = inspector(client, open, session.viewed_tick);
-    if open == OrganizerInspector::Meeting {
-        inspector_body = super::meeting::reading(client, session, god_mode);
-    }
-    if open == OrganizerInspector::Events {
-        inspector_body = super::events::reading(client, session, god_mode);
-    }
-    if open == OrganizerInspector::ClosingReport {
-        inspector_body = super::closing_report::reading(client, session, classes);
-    }
-    if open == OrganizerInspector::StrikeFund {
-        inspector_body = super::strike_fund::reading(client, session);
-    }
-    if open == OrganizerInspector::Land {
-        inspector_body = super::land::reading(client, session);
-    }
-    if open == OrganizerInspector::Abroad {
-        inspector_body = super::abroad::reading(client, session, classes);
-    }
-    if open == OrganizerInspector::Prisons {
-        inspector_body = super::prisons::reading(client, session);
-    }
-    if open == OrganizerInspector::PrisonRoll {
-        inspector_body = super::prisons::roll(client, session, view_shown, god_mode);
-    }
-    if open == OrganizerInspector::StrikeSites {
-        inspector_body = super::strike_sites::reading(client, session, view_shown, god_mode);
-    }
-    if open == OrganizerInspector::Tenants {
-        inspector_body = super::tenants::reading(client, session);
-    }
-    if open == OrganizerInspector::OrganizeSites {
-        inspector_body = super::organize_sites::reading(client, session, view_shown, god_mode);
-    }
-    if open == OrganizerInspector::Detention {
-        inspector_body = super::detention::reading(client, session);
-    }
-    if open == OrganizerInspector::Doctrine {
-        inspector_body = super::doctrine::reading(client, session, view_shown, god_mode);
-    }
-    if open == OrganizerInspector::Campaign {
-        inspector_body = super::campaign::reading(client, session, view_shown, god_mode);
-    }
-    if open == OrganizerInspector::Government {
-        inspector_body = super::government::reading(client, session, view_shown, god_mode);
-    }
-    if open == OrganizerInspector::Election {
-        inspector_body = super::election_notice::reading(client, session, view_shown, god_mode);
-    }
-    if open == OrganizerInspector::Contact {
-        inspector_body = super::contact::reading(client, session);
-    }
-    if open == OrganizerInspector::Hearing {
-        let historical = session.viewed_tick != session.durable_tick;
-        inspector_body = client.view.as_ref().map_or_else(String::new, |view| {
-            if super::hearing::has_entry(client, session) {
-                super::hearing::notice(view, session.viewed_tick, !historical)
-            } else {
-                "No hearing record is available for this period.".into()
-            }
-        });
+    let reading = own_work_reading(client, open, session, (view_shown, god_mode), classes)
+        .or_else(|| wider_reading(client, open, session, (view_shown, god_mode), classes));
+    if let Some(reading) = reading {
+        inspector_body = reading;
     }
     if open == OrganizerInspector::Relationships {
-        if let Some((OrganizerBodyDisclosure::Partial(_), body_scope)) = client.body_for(session) {
-            if body_scope.period == session.viewed_tick {
-                inspector_body.push_str("\nWHO WE ARE\nThe map of our ties shows the members we know of. There may be more.");
-            }
-        }
+        inspector_body.push_str(more_of_us(client, session));
     }
     (inspector_title, inspector_body)
 }
@@ -3814,15 +3937,26 @@ mod tests {
             strike: None,
             aid_options: vec![],
             other_strike_workplaces: Vec::new(),
+            strike_spread: Vec::new(),
+            strike_help: None,
+            members_hours: None,
             strike_forecast: Vec::new(),
             county_workplaces: Vec::new(),
             county_landlords: Vec::new(),
+            faction: None,
+            county_lender: None,
+            county_doors: None,
             landlords: Vec::new(),
+            street: None,
+            lender: None,
+            without_homes: None,
             investigated_workplaces: Vec::new(),
             organizing_demands: Vec::new(),
             county_forecast: Vec::new(),
+            cadre_jobs: Vec::new(),
             won_contracts: Vec::new(),
             common_land: None,
+            care: None,
             pay_cuts: None,
             prison_work: None,
         }

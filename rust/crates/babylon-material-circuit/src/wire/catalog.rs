@@ -1,13 +1,14 @@
 //! Canonical immutable-catalog bytes; the digest travels with every state.
 
 use crate::AdjustmentRule;
+use crate::CapacitySupply;
 use crate::MaintenanceBinding;
+use crate::SiteTurns;
 use crate::{
     AidMandate, AidTransport, HouseholdNeed, HouseholdTimeCommitment, HouseholdTimePolicy,
-    HouseholdWant, MarketClearingPolicy, MaterialCatalogDefinition, MaterialCircuitError,
-    ProcessId, ServiceInputPolicy,
+    HouseholdWant, InputStop, MarketClearingPolicy, MaterialCatalogDefinition,
+    MaterialCircuitError, ProcessId, ServiceInputPolicy,
 };
-use crate::{CapacitySupply, CompanyConditionOrder};
 
 /// Canonical domain for one immutable material catalog.
 pub const MATERIAL_CATALOG_DOMAIN_BYTES: &[u8] = b"babylon.material-catalog.v2";
@@ -217,7 +218,48 @@ const RESTART_ORDERS_CATALOG_SCHEMA_VERSION: u16 = 54;
 /// and ADR380 R4).
 const REFUSED_SERVICES_CATALOG_SCHEMA_VERSION: u16 = 55;
 
-/// The bytes of a market policy's public debt terms, written last where it carries them: the base rate, the step,
+/// `share_market`: a market policy that carries the terms writes this version after 55 where that is written, else
+/// after every version before it, and before every other version, then every byte the same catalog writes without
+/// it, then its terms as a tail after the public debt terms. 56 to 60 are other rules'.
+const SHARE_MARKET_CATALOG_SCHEMA_VERSION: u16 = 61;
+
+/// A catalog naming its trades (ADR322 H2, ADR425) writes this version after the other tail versions.
+/// Trades follow every other tail, including any processes kept to their own maker. Version 60 remains
+/// reserved for the earlier storing-share rows, which held just a site and its share.
+const TRADES_CATALOG_SCHEMA_VERSION: u16 = 63;
+
+/// `growth_out_of_surplus` (ADR463): a market policy that names the terms writes this version after 55 where that is
+/// written, else after every version before it, and before every other version, then every byte the same catalog
+/// writes without them, then the least yearly return as u32 and the two shares and the usual use as u16 each.
+const GROWTH_CATALOG_SCHEMA_VERSION: u16 = 56;
+
+/// `site_turns` (D261230-a-new-site-takes-time): a catalog in which some process builds a site for more machines than it
+/// had room for writes this version after 56 where that is written, else after every version before it, and before every
+/// other version, then every byte the same catalog writes without them, then the count of processes as u32 and each
+/// one's process and turns as u16.
+const SITES_CATALOG_SCHEMA_VERSION: u16 = 57;
+
+/// The turns the sites of a catalog's processes take; empty where none builds one.
+fn site_turns(catalog: &MaterialCatalogDefinition) -> &[SiteTurns] {
+    let CapacitySupply::Rolling(rows) = &catalog.capacity_policy else {
+        return &[];
+    };
+    match &rows.processes {
+        crate::RollingProcessSupply::Equipment(content) => &content.site_turns,
+        crate::RollingProcessSupply::CapturedNameplate(_) => &[],
+    }
+}
+
+/// `company_portfolios`: nothing is drawn for a company's machines (ADR421). The version of the
+/// catalog's own bytes, where it holds the terms companies choose by.
+const COMPANY_RANKING_CATALOG_SCHEMA_VERSION: u16 = 62;
+
+/// A catalog with an input that stops half or none of the work writes this version right after the domain bytes
+/// (after the sites' version, before the handling blocks'), then every byte the same catalog writes without it, then
+/// a tail before the trades' one with what each input row stops: 1 all, 2 half, 3 none.
+const INPUT_STOPS_CATALOG_SCHEMA_VERSION: u16 = 64;
+
+/// The bytes of a market policy's public debt terms, where it carries them: the base rate, the step,
 /// the highest rate and the bound's periods as u32; the opening debt as i128; then the count of borrowers as u32 and each
 /// borrower's account, its lenders, counted as u32, in order, and whether it passes on what it holds, as one byte.
 fn append_public_debt(
@@ -634,12 +676,75 @@ fn flag_versions(policy: &MarketClearingPolicy) -> [(bool, u16); 25] {
     ]
 }
 
+/// The versions of the rules a catalog names after `flag_versions`, each with whether its policy asks for the rule, in
+/// the order they are written.
+fn rule_versions(policy: &MarketClearingPolicy) -> [(bool, u16); 14] {
+    [
+        (
+            policy.mechanize_on_reinvest,
+            MECHANIZATION_CATALOG_SCHEMA_VERSION,
+        ),
+        (
+            policy.employers_move_pay,
+            EMPLOYERS_MOVE_PAY_CATALOG_SCHEMA_VERSION,
+        ),
+        (
+            policy.public_debt.is_some(),
+            PUBLIC_DEBT_CATALOG_SCHEMA_VERSION,
+        ),
+        (
+            policy.public_grants_cover_shortfalls,
+            GRANTS_COVER_SHORTFALLS_CATALOG_SCHEMA_VERSION,
+        ),
+        (
+            policy.payouts_without_period_cap,
+            PAYOUTS_WITHOUT_CAP_CATALOG_SCHEMA_VERSION,
+        ),
+        (
+            policy.equipment_fund_counts_savings,
+            FUND_COUNTS_SAVINGS_CATALOG_SCHEMA_VERSION,
+        ),
+        (
+            policy.households_budget_each_want,
+            WANT_BUDGET_CATALOG_SCHEMA_VERSION,
+        ),
+        (
+            policy.households_limit_each_unit,
+            UNIT_LIMIT_CATALOG_SCHEMA_VERSION,
+        ),
+        (
+            policy.hands_go_where_they_pay,
+            HANDS_PAY_CATALOG_SCHEMA_VERSION,
+        ),
+        (
+            policy.equipment_soonest_maker_first,
+            SOONEST_MAKER_CATALOG_SCHEMA_VERSION,
+        ),
+        (
+            policy.restock_soonest_maker_first,
+            RESTOCK_SOONEST_CATALOG_SCHEMA_VERSION,
+        ),
+        (
+            policy.restart_counts_orders_and_idle_machines,
+            RESTART_ORDERS_CATALOG_SCHEMA_VERSION,
+        ),
+        (
+            policy.hiring_reads_refused_services,
+            REFUSED_SERVICES_CATALOG_SCHEMA_VERSION,
+        ),
+        (
+            policy.share_market.is_some(),
+            SHARE_MARKET_CATALOG_SCHEMA_VERSION,
+        ),
+    ]
+}
+
 /// Canonical bytes for one validated catalog.
 ///
 /// # Errors
 /// Returns the first row-bound refusal.
 /// The versions of the tails written right after the domain bytes: handling blocks (10), want scales (11), then
-/// shares (12). Each says whether its tail follows the body.
+/// shares of custom (12) and trades (63). Each says whether its tail follows the body.
 fn append_tail_versions(
     out: &mut Vec<u8>,
     catalog: &MaterialCatalogDefinition,
@@ -657,48 +762,27 @@ fn append_tail_versions(
                 out.extend_from_slice(&version.to_be_bytes());
             }
         }
-        if policy.mechanize_on_reinvest {
-            out.extend_from_slice(&MECHANIZATION_CATALOG_SCHEMA_VERSION.to_be_bytes());
-        }
-        if policy.employers_move_pay {
-            out.extend_from_slice(&EMPLOYERS_MOVE_PAY_CATALOG_SCHEMA_VERSION.to_be_bytes());
-        }
-        if policy.public_debt.is_some() {
-            out.extend_from_slice(&PUBLIC_DEBT_CATALOG_SCHEMA_VERSION.to_be_bytes());
-        }
-        if policy.public_grants_cover_shortfalls {
-            out.extend_from_slice(&GRANTS_COVER_SHORTFALLS_CATALOG_SCHEMA_VERSION.to_be_bytes());
-        }
-        if policy.payouts_without_period_cap {
-            out.extend_from_slice(&PAYOUTS_WITHOUT_CAP_CATALOG_SCHEMA_VERSION.to_be_bytes());
-        }
-        if policy.equipment_fund_counts_savings {
-            out.extend_from_slice(&FUND_COUNTS_SAVINGS_CATALOG_SCHEMA_VERSION.to_be_bytes());
-        }
-        if policy.households_budget_each_want {
-            out.extend_from_slice(&WANT_BUDGET_CATALOG_SCHEMA_VERSION.to_be_bytes());
-        }
-        if policy.households_limit_each_unit {
-            out.extend_from_slice(&UNIT_LIMIT_CATALOG_SCHEMA_VERSION.to_be_bytes());
-        }
-        if policy.hands_go_where_they_pay {
-            out.extend_from_slice(&HANDS_PAY_CATALOG_SCHEMA_VERSION.to_be_bytes());
-        }
-        if policy.equipment_soonest_maker_first {
-            out.extend_from_slice(&SOONEST_MAKER_CATALOG_SCHEMA_VERSION.to_be_bytes());
-        }
-        if policy.restock_soonest_maker_first {
-            out.extend_from_slice(&RESTOCK_SOONEST_CATALOG_SCHEMA_VERSION.to_be_bytes());
-        }
-        if policy.restart_counts_orders_and_idle_machines {
-            out.extend_from_slice(&RESTART_ORDERS_CATALOG_SCHEMA_VERSION.to_be_bytes());
-        }
-        if policy.hiring_reads_refused_services {
-            out.extend_from_slice(&REFUSED_SERVICES_CATALOG_SCHEMA_VERSION.to_be_bytes());
+        for (asked, version) in rule_versions(policy) {
+            if asked {
+                out.extend_from_slice(&version.to_be_bytes());
+            }
         }
     }
     if !kept_to_own_maker(catalog).is_empty() {
         out.extend_from_slice(&OTHERS_ONLY_WHILE_SHUT_CATALOG_SCHEMA_VERSION.to_be_bytes());
+    }
+    if catalog
+        .market_clearing
+        .as_ref()
+        .is_some_and(|policy| policy.growth_out_of_surplus.is_some())
+    {
+        out.extend_from_slice(&GROWTH_CATALOG_SCHEMA_VERSION.to_be_bytes());
+    }
+    if !site_turns(catalog).is_empty() {
+        out.extend_from_slice(&SITES_CATALOG_SCHEMA_VERSION.to_be_bytes());
+    }
+    if has_soft_inputs(catalog) {
+        out.extend_from_slice(&INPUT_STOPS_CATALOG_SCHEMA_VERSION.to_be_bytes());
     }
     let blocks = catalog
         .handling_coefficients
@@ -714,6 +798,9 @@ fn append_tail_versions(
     let shares = has_shares(catalog);
     if shares {
         out.extend_from_slice(&SHARED_CUSTOM_CATALOG_SCHEMA_VERSION.to_be_bytes());
+    }
+    if !catalog.trades.is_empty() {
+        out.extend_from_slice(&TRADES_CATALOG_SCHEMA_VERSION.to_be_bytes());
     }
     (blocks, scales, shares)
 }
@@ -733,12 +820,8 @@ pub(crate) fn bytes(catalog: &MaterialCatalogDefinition) -> Result<Vec<u8>, Mate
     {
         out.extend_from_slice(&SPARE_MONEY_CATALOG_SCHEMA_VERSION.to_be_bytes());
     }
-    let version = match catalog
-        .company_portfolios
-        .map(|policy| policy.condition_order)
-    {
-        Some(CompanyConditionOrder::FirstApplicable) => 5,
-        Some(CompanyConditionOrder::HighDemandBeforeSpare) => 4,
+    let version = match catalog.company_portfolios {
+        Some(_) => COMPANY_RANKING_CATALOG_SCHEMA_VERSION,
         None if catalog.company_payouts.is_empty() => CATALOG_SCHEMA_VERSION,
         None => 3,
     };
@@ -783,14 +866,7 @@ pub(crate) fn bytes(catalog: &MaterialCatalogDefinition) -> Result<Vec<u8>, Mate
         }
     }
     if let Some(policy) = &catalog.company_portfolios {
-        for row in policy.rows {
-            for weight in row {
-                out.extend_from_slice(&weight.to_be_bytes());
-            }
-        }
-        out.extend_from_slice(&policy.high_utilization_bps.to_be_bytes());
-        out.push(policy.history_periods);
-        out.extend_from_slice(&policy.modest_expansion_bps.to_be_bytes());
+        out.extend_from_slice(&policy.money_cost_ppm.to_be_bytes());
     }
     if let Some(policy) = &catalog.market_clearing {
         let count = u32::try_from(policy.paying_order.len())
@@ -809,8 +885,8 @@ pub(crate) fn bytes(catalog: &MaterialCatalogDefinition) -> Result<Vec<u8>, Mate
 }
 
 /// The tails after the body, in order: handling blocks, want scales and shares where their versions were written,
-/// then the mechanization ranges where the switch is set, the public debt terms, and the processes that keep to
-/// their own maker of machines while the way to it is open.
+/// then mechanization ranges, public debt terms, the share market's terms, processes kept to their own maker and
+/// finally trades.
 fn append_tails(
     out: &mut Vec<u8>,
     catalog: &MaterialCatalogDefinition,
@@ -832,16 +908,107 @@ fn append_tails(
     }
     append_mechanization(out, catalog)?;
     append_public_debt(out, catalog)?;
-    let kept = kept_to_own_maker(catalog);
-    if kept.is_empty() {
-        return Ok(());
+    if let Some(terms) = catalog
+        .market_clearing
+        .as_ref()
+        .and_then(|policy| policy.share_market.as_ref())
+    {
+        super::share_market::append_terms(out, terms)?;
     }
-    super::state::append_bounded_rows(
+    let kept = kept_to_own_maker(catalog);
+    if !kept.is_empty() {
+        super::state::append_bounded_rows(
+            out,
+            &kept,
+            crate::MAX_MATERIAL_CIRCUIT_ROWS,
+            |b, process| {
+                b.extend_from_slice(&process.as_bytes());
+            },
+        )?;
+    }
+    if let Some(terms) = catalog
+        .market_clearing
+        .as_ref()
+        .and_then(|policy| policy.growth_out_of_surplus)
+    {
+        out.extend_from_slice(&terms.least_yearly_return_bps.to_be_bytes());
+        out.extend_from_slice(&terms.most_let_go_bps.to_be_bytes());
+        out.extend_from_slice(&terms.most_added_bps.to_be_bytes());
+        out.extend_from_slice(&terms.usual_use_bps.to_be_bytes());
+    }
+    let sites = site_turns(catalog);
+    if !sites.is_empty() {
+        super::state::append_rows(out, sites, |b, row| {
+            b.extend_from_slice(&row.process_id.as_bytes());
+            b.extend_from_slice(&row.turns.to_be_bytes());
+        })?;
+    }
+    if has_soft_inputs(catalog) {
+        super::state::append_bounded_rows(
+            out,
+            &catalog.input_coefficients,
+            crate::MAX_INPUT_COEFFICIENTS,
+            |b, row| b.push(row.stops as u8),
+        )?;
+    }
+    if !catalog.trades.is_empty() {
+        append_trades(out, catalog)?;
+    }
+    append_hours_without_a_home(out, catalog)
+}
+
+/// Whether some input stops less than all the work of its process.
+fn has_soft_inputs(catalog: &MaterialCatalogDefinition) -> bool {
+    catalog
+        .input_coefficients
+        .iter()
+        .any(|row| row.stops != InputStop::All)
+}
+
+/// The count of trades and, for each trade, whether it makes value in the accounts, its share (zero
+/// if absent), whether it sells a service, its pay by part and its workplaces. Each list starts with
+/// its count as u32.
+fn append_trades(
+    out: &mut Vec<u8>,
+    catalog: &MaterialCatalogDefinition,
+) -> Result<(), MaterialCircuitError> {
+    super::state::try_append_bounded_rows(
         out,
-        &kept,
+        &catalog.trades,
         crate::MAX_MATERIAL_CIRCUIT_ROWS,
-        |b, process| {
-            b.extend_from_slice(&process.as_bytes());
+        |bytes, trade| {
+            bytes.push(u8::from(trade.making_bps.is_some()));
+            bytes.extend_from_slice(&trade.making_bps.unwrap_or(0).to_be_bytes());
+            bytes.push(u8::from(trade.sells_a_service));
+            super::state::append_rows(bytes, &trade.pay, |b, pay| {
+                b.extend_from_slice(&pay.to_be_bytes());
+            })?;
+            super::state::append_rows(bytes, &trade.sites, |b, site| {
+                b.extend_from_slice(&site.as_bytes());
+            })
         },
     )
+}
+
+/// The hours a household without a home loses (ADR432), of the groups that lose any: nothing where none does.
+fn append_hours_without_a_home(
+    out: &mut Vec<u8>,
+    catalog: &MaterialCatalogDefinition,
+) -> Result<(), MaterialCircuitError> {
+    let rows: Vec<_> = catalog
+        .household_time_policy
+        .iter()
+        .filter(|row| row.hours_without_a_home > 0)
+        .collect();
+    if rows.is_empty() {
+        return Ok(());
+    }
+    out.extend_from_slice(b"hours-without-a-home/v1");
+    let count = u32::try_from(rows.len()).map_err(|_| MaterialCircuitError::WireLimit)?;
+    out.extend_from_slice(&count.to_be_bytes());
+    for row in rows {
+        out.extend_from_slice(&row.principal_id.as_bytes());
+        out.extend_from_slice(&row.hours_without_a_home.to_be_bytes());
+    }
+    Ok(())
 }

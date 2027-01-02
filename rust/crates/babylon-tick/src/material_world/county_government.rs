@@ -33,6 +33,7 @@ use babylon_practice_contract::{
 
 use super::county_review::{CountyLaborFacts, CountyReviewRegisterError};
 use super::MaterialWorldError;
+use std::cmp::Ordering;
 use std::collections::BTreeSet;
 
 /// What the government step leaves: the government to keep, and the hours the votes took from
@@ -305,10 +306,14 @@ fn member_reach(
             ),
             Some(slice) => {
                 let crews = crews_at(config, slice.site_id, slice.unit_id);
+                // Homes where nobody is paid are among the group's people with no crew (ADR190).
+                let at_home = slice.is_at_home();
                 reach.extend(spread(
                     slice.households,
                     &roster.rows,
-                    |row| of_group(row) && row.key.crew.is_some_and(|crew| crews.contains(&crew)),
+                    |row| {
+                        of_group(row) && row.key.crew.map_or(at_home, |crew| crews.contains(&crew))
+                    },
                     |row| Ok(row.households),
                 )?);
             }
@@ -511,17 +516,20 @@ fn seat(
 }
 
 /// The primary's nominees, where the primary waiting is news in `period`: from then they stand on
-/// their lines (design B.9.3).
+/// their lines (design B.9.3). The count itself stays through its news period, which reads it out (G.3), and goes with
+/// the next.
 fn nominees_news(government: &mut CountyGovernment, period: u64) -> Result<(), MaterialWorldError> {
     let Some(primary) = &government.primary else {
         return Ok(());
     };
-    if primary.news_period < period {
-        return Err(CountyReviewRegisterError::Government.into());
-    }
-    if primary.news_period == period {
-        government.nominees = primary.count.nominees.clone();
-        government.primary = None;
+    match period.cmp(&primary.news_period) {
+        Ordering::Less => {}
+        Ordering::Equal => government.nominees = primary.count.nominees.clone(),
+        // The nominees stand from the news on, so none standing now is a primary that missed its period.
+        Ordering::Greater if government.nominees.is_empty() => {
+            return Err(CountyReviewRegisterError::Government.into());
+        }
+        Ordering::Greater => government.primary = None,
     }
     Ok(())
 }

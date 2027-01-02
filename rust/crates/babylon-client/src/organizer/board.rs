@@ -9,14 +9,13 @@ use super::workspace::ALL_PRACTICES;
 use super::workspace_copy::{self as copy, Bulletin, DatedLink, Destination};
 use super::{presentation, OrganizerClient, OrganizerInspector};
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
-use crate::navigation::PopoverKind;
+use crate::market::Current;
 use crate::navigation::Workspace;
 use crate::observer::{ObserverSession, SessionPhase};
 use crate::observer_focus::ObserverFocusTarget;
 use crate::observer_io::ObserverSet;
 use crate::observer_theme as theme;
-use crate::observer_ui::{ObserverCommand, ObserverFontRole};
-use crate::production::ProductionCommand;
+use crate::observer_ui::{self, ObserverCommand, ObserverFontRole};
 use crate::ui::{self as widgets, Interaction};
 use crate::visit_history::position::ReadingRegion;
 use crate::visual_assets::{VisualAssetId, VisualAssets};
@@ -30,6 +29,7 @@ use bevy::prelude::*;
 use widgets::Stand;
 use workspace::ChoiceAvailability;
 
+use crate::dispatch::Dispatch;
 use crate::observer_theme::{PRINT, PRINT_RED as RUST};
 
 #[derive(Component)]
@@ -181,22 +181,10 @@ fn masthead(root: &mut ChildSpawnerCommands) {
                     },
                 ));
             super::processing_feedback::spawn(row);
-            crate::production::button(row, "World", ProductionCommand::Map);
-            crate::production::button(row, "Evidence", ProductionCommand::Open);
-            crate::observer_ui::button(row, crate::classes::OPEN_LABEL, ObserverCommand::Classes);
-            crate::observer_ui::button(
-                row,
-                crate::circulation::OPEN_LABEL,
-                ObserverCommand::Circulation,
-            );
+            observer_ui::spawn_screens(row);
             ui::button(row, "Archive", OrganizerAction::ArchiveSelection);
-            crate::observer_ui::button(
-                row,
-                "Time",
-                ObserverCommand::Disclosure(PopoverKind::TimeControls),
-            );
-            crate::observer_ui::button(row, "Menu", ObserverCommand::Menu);
-            let advance = ui::button(row, "Advance one period", OrganizerAction::Advance);
+            observer_ui::spawn_time_and_menu(row);
+            let advance = ui::button(row, observer_ui::ADVANCE_LABEL, OrganizerAction::Advance);
             row.commands()
                 .entity(advance)
                 .insert(Name::new("wayne.advance"));
@@ -213,9 +201,9 @@ fn dossier(root: &mut ChildSpawnerCommands) {
             position_type: PositionType::Absolute,
             right: px(16),
             width: percent(26),
-            top: px(107),
+            top: px(crate::observer_layout::UNDER_THE_BARS),
             // The dispatch panel, its foot and a gap stand below.
-            bottom: px(DISPATCH_HEIGHT + 26.0),
+            bottom: px(FOOT + DISPATCH_HEIGHT + 14.0),
             padding: UiRect::all(px(12)),
             row_gap: px(6),
             ..ui::column()
@@ -273,7 +261,7 @@ fn dossier(root: &mut ChildSpawnerCommands) {
                 ] {
                     ui::button(links, label, OrganizerAction::Inspect(dest));
                 }
-                crate::observer_ui::button(links, "Trends", ObserverCommand::History);
+                observer_ui::button(links, "Trends", ObserverCommand::History);
             });
         });
     });
@@ -324,7 +312,7 @@ pub(super) fn subject_reading(scope: &Scope) -> String {
             |position| {
                 format!(
                     "Our members promise {} hours of their own time a period. What their households need comes first.",
-                    crate::observer_ui::grouped(position.promised_hours)
+                    observer_ui::grouped(position.promised_hours)
                 )
             },
         ),
@@ -340,7 +328,7 @@ fn deck(root: &mut ChildSpawnerCommands) {
             position_type: PositionType::Absolute,
             left: px(16),
             right: percent(28),
-            bottom: px(12),
+            bottom: px(FOOT),
             padding: UiRect::all(px(12)),
             row_gap: px(6),
             ..ui::column()
@@ -510,6 +498,13 @@ fn comparison_cards(pair: &mut ChildSpawnerCommands) {
 /// The boards that belong together, under the heading they stand by.
 type Shelf = (&'static str, &'static [(&'static str, OrganizerInspector)]);
 
+/// The shelf of what lies past the county.
+const THE_WIDER_WORLD: &str = "The wider world";
+
+/// The way to the share market, on the shelf of the wider world. It is shut until shares have prices.
+#[derive(Component)]
+struct MarketDoor;
+
 /// Every board of the organization, sorted by what a player comes for.
 const SHELVES: [Shelf; 4] = [
     (
@@ -528,8 +523,11 @@ const SHELVES: [Shelf; 4] = [
                 OrganizerInspector::OrganizeSites,
             ),
             (super::strike_sites::TITLE, OrganizerInspector::StrikeSites),
+            (super::strike_over::TITLE, OrganizerInspector::StrikeOver),
             (super::tenants::TITLE, OrganizerInspector::Tenants),
             (super::prisons::TITLE, OrganizerInspector::Prisons),
+            (super::nations::TITLE, OrganizerInspector::Nations),
+            (super::off_the_books::TITLE, OrganizerInspector::OffTheBooks),
             ("Food run", OrganizerInspector::FoodRun),
         ],
     ),
@@ -541,14 +539,20 @@ const SHELVES: [Shelf; 4] = [
             ("Wayne hearing", OrganizerInspector::Hearing),
             (super::campaign::TITLE, OrganizerInspector::Campaign),
             (super::election_notice::TITLE, OrganizerInspector::Election),
+            (super::county_vote::TITLE, OrganizerInspector::CountyVote),
             (super::government::TITLE, OrganizerInspector::Government),
         ],
     ),
     (
-        "The wider world",
+        THE_WIDER_WORLD,
         &[
             (super::land::TITLE, OrganizerInspector::Land),
+            (super::empire::TITLE, OrganizerInspector::Empire),
             (super::abroad::TITLE, OrganizerInspector::Abroad),
+            (
+                super::contradictions::TITLE,
+                OrganizerInspector::Contradictions,
+            ),
             ("County ledger", OrganizerInspector::CountyLedger),
             ("Household roster", OrganizerInspector::CountyRoster),
             ("County session", OrganizerInspector::CountySession),
@@ -578,15 +582,45 @@ fn boards(parent: &mut ChildSpawnerCommands) {
                     for (label, board) in boards {
                         ui::button(shelf, label, OrganizerAction::Inspect(*board));
                     }
+                    if heading == THE_WIDER_WORLD {
+                        shelf
+                            .spawn((lay_out::rank(0.0), MarketDoor))
+                            .with_children(|door| {
+                                observer_ui::button(
+                                    door,
+                                    crate::market::OPEN_LABEL,
+                                    ObserverCommand::Market,
+                                );
+                            });
+                    }
                 });
         }
     });
 }
 
+fn open_the_market_door(
+    market: Option<Res<Current>>,
+    mut doors: Query<&mut Node, With<MarketDoor>>,
+) {
+    let wanted = if market.is_some_and(|market| market.has_prices()) {
+        Display::Flex
+    } else {
+        Display::None
+    };
+    for mut door in &mut doors {
+        if door.display != wanted {
+            door.display = wanted;
+        }
+    }
+}
+
+/// Every button that opens a board.
+type OpensABoard = Or<(With<ActionButton>, With<MarketDoor>)>;
+
 /// Puts a heading away while none of its boards has anything to read.
 fn close_shelves(
     shelves: Query<(Entity, &Children), With<ShelfOfBoards>>,
-    buttons: Query<(), With<ActionButton>>,
+    buttons: Query<(), OpensABoard>,
     mut nodes: Query<&mut Node>,
 ) {
     for (shelf, parts) in &shelves {
@@ -607,6 +641,12 @@ fn close_shelves(
     }
 }
 
+/// How far the desk's lowest panels stand from the foot of the window: over the bar that names what is picked.
+const FOOT: f32 = 12.0 + crate::glance::RISE;
+
+/// The gap between the comparison and the map over it. On the smallest window the list on the map needs the rest.
+const OVER_THE_DECK: f32 = 5.0;
+
 /// The dispatch panel's height: the period's news, and the first boards under it.
 const DISPATCH_HEIGHT: f32 = 310.0;
 
@@ -617,7 +657,7 @@ fn dispatch_panel(root: &mut ChildSpawnerCommands) {
         Node {
             position_type: PositionType::Absolute,
             right: px(16),
-            bottom: px(12),
+            bottom: px(FOOT),
             width: percent(26),
             height: px(DISPATCH_HEIGHT),
             max_height: px(DISPATCH_HEIGHT),
@@ -744,9 +784,7 @@ fn paint_cards(
                         let status = if ours { "OUR PLAN" } else { "OR INSTEAD" };
                         let standing = match term.availability {
                             // Only the plan is set; the other card is what it was chosen over.
-                            ChoiceAvailability::Accepted { .. } if !ours => {
-                                "The other is set".to_owned()
-                            }
+                            ChoiceAvailability::OtherSet { .. } => "The other is set".to_owned(),
                             availability if ours => copy::plan_standing(availability, term.choice),
                             availability => copy::availability(availability),
                         };
@@ -929,7 +967,7 @@ fn paint_history_links(
 }
 
 fn paint_bulletin(
-    scope: Scope,
+    (scope, report): (Scope, Option<Res<Dispatch>>),
     mut commands: Commands,
     mut cached: Local<Option<Bulletin>>,
     links: Query<Entity, With<BulletinLinks>>,
@@ -938,11 +976,14 @@ fn paint_bulletin(
     mut text: Query<(&mut Text, Option<&PeriodTitle>, Option<&TextPart>)>,
 ) {
     if scope.view.scene(scope.session.organizer_enabled) != Workspace::Organizer
-        || !(scope.client.is_changed() || scope.session.is_changed() || scope.view.is_changed())
+        || !(scope.client.is_changed()
+            || scope.session.is_changed()
+            || scope.view.is_changed()
+            || report.as_ref().is_some_and(DetectChanges::is_changed))
     {
         return;
     }
-    let next = copy::bulletin(&scope);
+    let next = copy::bulletin(&scope, report.as_deref());
     if cached.as_ref() == Some(&next) {
         return;
     }
@@ -1052,7 +1093,7 @@ fn fit_scene(
         return;
     }
     // Keep the map and its relation reading above the actual comparison text.
-    let bottom = px(deck.size().y * deck.inverse_scale_factor + 26.0);
+    let bottom = px(FOOT + deck.size().y * deck.inverse_scale_factor + OVER_THE_DECK);
     for mut scene in &mut scenes {
         if scene.bottom != bottom {
             scene.bottom = bottom;
@@ -1066,6 +1107,7 @@ pub(super) fn install(app: &mut App) {
     super::contact_table::install(app);
     super::doctrine_table::install(app);
     super::abroad_cards::install(app);
+    super::region_names::install(app);
     super::processing_feedback::install(app);
     super::strike_cards::install(app);
     super::organize_cards::install(app);
@@ -1073,8 +1115,10 @@ pub(super) fn install(app: &mut App) {
     super::meeting_cards::install(app);
     super::campaign_cards::install(app);
     super::fund_cards::install(app);
+    super::ending::install(app);
+    super::empire::install(app);
     super::aid_cards::install(app);
-    super::government::install(app);
+    super::government_cards::install(app);
     super::prisons::install(app);
     super::government_read::install(app);
     super::land_cards::install(app);
@@ -1084,6 +1128,7 @@ pub(super) fn install(app: &mut App) {
             fit_scene,
             (paint_cards, lay_tickets).chain(),
             close_cards,
+            open_the_market_door.before(close_shelves),
             close_shelves,
             paint_bulletin,
             paint_history_links,

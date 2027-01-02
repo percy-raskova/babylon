@@ -100,6 +100,7 @@ fn policy(good: GoodId, unit: UnitId) -> MarketClearingPolicy {
         mechanization_industries: Vec::new(),
         services_follow_hours_worked: false,
         hiring_reads_refused_services: false,
+        share_market: None,
         services_serve_workplaces_first: false,
         bills_between_businesses: false,
         limits_share_the_margin: false,
@@ -114,6 +115,7 @@ fn policy(good: GoodId, unit: UnitId) -> MarketClearingPolicy {
         households_limit_each_unit: false,
         hands_go_where_they_pay: false,
         equipment_soonest_maker_first: false,
+        growth_out_of_surplus: None,
         public_debt: Some(terms()),
         household_shares: Vec::new(),
         seller_reaches: Vec::new(),
@@ -222,6 +224,7 @@ pub(super) fn world() -> (MaterialCatalog, MaterialCircuitState) {
         }],
         public_allocations: rows(),
         debt_books: vec![debt],
+        share_market: None,
         ..FinancialInstitutions::empty()
     };
     let state = MaterialCircuitState {
@@ -270,6 +273,7 @@ fn catalog() -> MaterialCatalog {
         }],
         process_outputs: vec![],
         input_coefficients: vec![],
+        trades: vec![],
         labor_coefficients: vec![],
         commodities: vec![CommodityDefinition {
             good_id: good,
@@ -412,13 +416,12 @@ fn a_county_short_of_its_rows_turns_to_city_pd_as_its_threat_grows_skips_and_pay
     assert_eq!(
         rows_seen,
         vec![
-            // First session: the county remembers its readings and keeps its creditors first. The service is
-            // paid; the force takes the cut (33 = visit 5, service 3, grant 10, force 15). A partly paid force
-            // keeps the State's root and no more.
-            (DebtOrder::Creditors, 400, 0, dollars(15), 1),
-            // Nothing documented yet (the act of period 2 is read in period 3): it waits. The service has grown
-            // to 4 (1,300 at 4 per cent for a thirteenth of a year), so the force is paid 14.
-            (DebtOrder::Creditors, 400, 0, dollars(14), 1),
+            // The visit costs 5 and service costs 3. Of the remaining 25, the force receives its
+            // 20/30 share. The grant takes the rounding micro. Only the State's root is staffed.
+            (DebtOrder::Creditors, 400, 0, dollars(25) * 2 / 3, 1),
+            // The first public act is still unseen. Service rises to 4, leaving 24 for the same
+            // two claims. The grant receives 8 and the force receives 16.
+            (DebtOrder::Creditors, 400, 0, dollars(16), 1),
             // City PD documented the act of period 2: the threat grew and its creditors' pressure did not, so
             // the county protects the force. It pays the force in full and skips its service: one step on the
             // rate. The paid force adopts a node on the grown threat.

@@ -22,7 +22,7 @@ use crate::material_runtime::MaterialRuntimeFoundation;
 use crate::material_runtime::{
     CapturedMaterialFoundation, DurableMaterialRuntime, FoundationReadSource, MaterialRuntimeError,
 };
-use crate::michigan_content::MichiganContentPreset;
+use crate::michigan_content::{MichiganContentPreset, FIXED_SEED};
 use crate::michigan_economy;
 use crate::michigan_material::MichiganMaterialCatalog;
 use crate::observer_reader::SavedViews;
@@ -35,6 +35,7 @@ use babylon_kernel::replay::ReplaySessionId;
 use babylon_tick::material_replay::MaterialReplayError;
 use postgres::Row;
 use std::path::Path;
+use std::thread;
 
 pub(super) struct DurableBackend {
     config: Config,
@@ -49,6 +50,9 @@ impl SessionBackend for DurableBackend {
     }
     fn continued(&self) -> bool {
         self.runtime.session().continued()
+    }
+    fn seed(&self) -> i64 {
+        self.runtime.session().rng_seed().get()
     }
     fn has_organizer(&self) -> bool {
         self.runtime.has_organizer()
@@ -267,11 +271,12 @@ pub(super) fn open(
     let campaign = target.campaign()?;
     crate::postgres_catalog::validate_connection_target(config)
         .map_err(|_| RuntimeSessionErrorCode::StorageRefused)?;
-    crate::runtime::verify_runtime_schema(config)
-        .map_err(|_| RuntimeSessionErrorCode::StorageRefused)?;
+    // It checks the whole layout of the store before it writes a thing, so a check before it would only cost its time.
     crate::install_reader_role(config).map_err(|_| RuntimeSessionErrorCode::StorageRefused)?;
     crate::observer_reader::provision_observer_role(config)
         .map_err(|_| RuntimeSessionErrorCode::StorageRefused)?;
+    // The model's file is 2 GB, and reading it for its digest takes twelve seconds, so it's read beside the game.
+    let decision = thread::spawn(DecisionHost::open);
     let runtime = match target {
         RuntimeSessionTarget::Open { .. } => {
             DurableMaterialRuntime::open_with_foundation_admission(
@@ -281,8 +286,9 @@ pub(super) fn open(
                 |captured, header| admit_runtime_content(captured, &header),
             )
         }
-        RuntimeSessionTarget::New { preset, .. } => {
-            let foundation = new_foundation(*preset, defines_path, mods_path, campaign)?;
+        RuntimeSessionTarget::New { preset, seed, .. } => {
+            let seed = seed.map_or(FIXED_SEED, ReplaySeed::new);
+            let foundation = new_foundation(*preset, defines_path, mods_path, campaign, seed)?;
             DurableMaterialRuntime::create_new(config, campaign, foundation)
         }
     };
@@ -294,7 +300,7 @@ pub(super) fn open(
         }
         _ => RuntimeSessionErrorCode::StorageRefused,
     })?;
-    runtime.set_decision_host(DecisionHost::open());
+    runtime.set_decision_host(decision.join().unwrap_or_default());
     runtime.store_own_records(config);
     runtime.make_own_views(SavedViews::of_player());
     let foundation_digest = michigan_economy::digest_hex(&runtime.session().foundation_digest());
@@ -353,8 +359,8 @@ fn national_catalog(
     }
 }
 
-/// The mod rules a new national game adds: the `.bsl` files of the mods folder, read once here. The
-/// other presets read no mods folder.
+/// The rules and figures a new national game takes from the mods folder, read once here. The other
+/// presets read no mods folder.
 fn new_game_mods(
     preset: RuntimeSessionPreset,
     mods_path: Option<&Path>,
@@ -376,11 +382,18 @@ fn new_foundation(
     defines_path: &Path,
     mods_path: Option<&Path>,
     campaign: CampaignId,
+    seed: ReplaySeed,
 ) -> Result<MaterialRuntimeFoundation, RuntimeSessionErrorCode> {
     let mods = new_game_mods(preset, mods_path)?;
     for file in mods.files() {
         eprintln!(
             "New national game adds the rules of mod file {}",
+            file.name()
+        );
+    }
+    for file in mods.figures() {
+        eprintln!(
+            "New national game takes the figures of mod file {}",
             file.name()
         );
     }
@@ -394,7 +407,7 @@ fn new_foundation(
             .create_foundation(
                 ReplaySessionId::try_from("national-world")
                     .map_err(|_| RuntimeSessionErrorCode::ScenarioMismatch)?,
-                ReplaySeed::new(319),
+                seed,
             )
             .map_err(|error| {
                 eprintln!("National foundation refused: {error}");
@@ -419,7 +432,7 @@ fn new_foundation(
             }
         })?;
     MichiganContentPreset::new_campaign(delivery)
-        .create_foundation_for_campaign(&catalog, campaign)
+        .create_seeded_foundation(&catalog, campaign, seed)
         .map_err(|_| RuntimeSessionErrorCode::ScenarioMismatch)
 }
 
@@ -480,6 +493,7 @@ mod defines_tests {
             Path::new("/unused-michigan-defines"),
             None,
             CampaignId::from_uuid(Uuid::from_u128(31)),
+            FIXED_SEED,
         )
         .expect("national observer sources admit a new economic foundation");
         let graph = foundation.graph_foundation();
@@ -648,12 +662,12 @@ mod defines_tests {
         ] {
             let campaign = CampaignId::from_uuid(Uuid::from_u128(31));
             assert!(matches!(
-                new_foundation(preset, &path, None, campaign),
+                new_foundation(preset, &path, None, campaign, FIXED_SEED),
                 Err(RuntimeSessionErrorCode::DefinesMissing)
             ));
             std::fs::write(&manifest, b"{}").expect("the fixture sink accepts the authored bytes");
             assert!(matches!(
-                new_foundation(preset, &path, None, campaign),
+                new_foundation(preset, &path, None, campaign, FIXED_SEED),
                 Err(RuntimeSessionErrorCode::DefinesInvalid)
             ));
             std::fs::remove_file(&manifest).expect("the fixture file exists before removal");
@@ -668,7 +682,7 @@ mod defines_tests {
         let preset = super::super::RuntimeSessionPreset::Standard;
         let campaign = CampaignId::from_uuid(Uuid::from_u128(17));
         assert!(matches!(
-            new_foundation(preset, &path, None, campaign),
+            new_foundation(preset, &path, None, campaign, FIXED_SEED),
             Err(RuntimeSessionErrorCode::DefinesMissing)
         ));
         let source = include_str!(concat!(
@@ -676,7 +690,7 @@ mod defines_tests {
             "/../../../content/scenarios/michigan/defines.toml"
         ));
         std::fs::write(&path, source).expect("the fixture sink accepts the authored bytes");
-        let first = new_foundation(preset, &path, None, campaign)
+        let first = new_foundation(preset, &path, None, campaign, FIXED_SEED)
             .expect("the fixture call `new_foundation` succeeds for the authored inputs");
         std::fs::write(
             &path,
@@ -686,7 +700,7 @@ mod defines_tests {
             ),
         )
         .expect("the fixture sink accepts the authored bytes");
-        let second = new_foundation(preset, &path, None, campaign)
+        let second = new_foundation(preset, &path, None, campaign, FIXED_SEED)
             .expect("the fixture call `new_foundation` succeeds for the authored inputs");
         assert_ne!(first.digest(), second.digest());
         assert_ne!(
@@ -696,7 +710,7 @@ mod defines_tests {
         std::fs::write(&path, "malformed = [")
             .expect("the fixture sink accepts the authored bytes");
         assert!(matches!(
-            new_foundation(preset, &path, None, campaign),
+            new_foundation(preset, &path, None, campaign, FIXED_SEED),
             Err(RuntimeSessionErrorCode::DefinesMalformed)
         ));
         std::fs::remove_file(path).expect("the fixture file exists before removal");

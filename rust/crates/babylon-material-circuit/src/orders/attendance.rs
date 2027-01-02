@@ -20,7 +20,8 @@ pub(crate) fn withheld_hours(capacity: u64, share_bps: u16) -> Result<u64, Mater
 }
 
 /// The hours each workplace whose people withheld hours had on its rolls as the period opened, and the hours it
-/// kept (PF2): every member it employs counted at its rolls' hours, less the hours its `Withheld` receipts take.
+/// kept (PF2): every member it employs counted at its rolls' hours, but for those of people an organization feeds off
+/// the job (ADR505), less the hours its `Withheld` receipts take.
 /// Only a workplace with hours withheld has a row: `(kept, rolls)`. Read before attendance changes the rows.
 ///
 /// # Errors
@@ -57,6 +58,13 @@ pub(crate) fn kept_hours_by_site(
                 .ok_or(MaterialCircuitError::Arithmetic)?;
         }
     }
+    for receipt in receipts {
+        if let OrderReceipt::OffTheJob(fed) = receipt {
+            if let Some(sum) = rolls.get_mut(&fed.site_id) {
+                *sum = sum.saturating_sub(fed.hours);
+            }
+        }
+    }
     withheld
         .into_iter()
         .filter(|(_, hours)| *hours > 0)
@@ -71,6 +79,8 @@ pub(crate) fn kept_hours_by_site(
 pub(crate) struct OrderedHours {
     withheld_bps: BTreeMap<StaffingMemberId, u16>,
     withheld_exact: BTreeMap<StaffingMemberId, u64>,
+    /// The hours of people an organization took off the job (ADR505).
+    off_the_job: BTreeMap<StaffingMemberId, u64>,
     above: BTreeMap<StaffingMemberId, u64>,
     paid_floor: BTreeMap<(SiteId, UnitId), u64>,
 }
@@ -81,6 +91,7 @@ impl OrderedHours {
         Self {
             withheld_bps: BTreeMap::new(),
             withheld_exact: BTreeMap::new(),
+            off_the_job: BTreeMap::new(),
             above: BTreeMap::new(),
             paid_floor: BTreeMap::new(),
         }
@@ -100,12 +111,26 @@ impl OrderedHours {
                 .iter()
                 .map(|order| (order.member_id, order.hours))
                 .collect(),
+            off_the_job: orders
+                .off_the_job
+                .iter()
+                .fold(BTreeMap::new(), |mut off, order| {
+                    let hours: &mut u64 = off.entry(order.member_id).or_insert(0);
+                    *hours = hours.saturating_add(order.hours);
+                    off
+                }),
             above: BTreeMap::new(),
             paid_floor: BTreeMap::new(),
         }
     }
 
-    /// The hours of `capacity` the member withholds: its share of them, or the hours ordered and never more.
+    /// The hours of `capacity` left to the member's people who are on the job: all but those an organization feeds.
+    pub(crate) fn on_the_job(&self, member: StaffingMemberId, capacity: u64) -> u64 {
+        capacity.saturating_sub(self.off_the_job.get(&member).copied().unwrap_or(0))
+    }
+
+    /// The hours of `capacity` the member withholds: its share of those of its people on the job, or the hours
+    /// ordered and never more.
     ///
     /// # Errors
     /// `Arithmetic` on overflow.
@@ -114,6 +139,7 @@ impl OrderedHours {
         member: StaffingMemberId,
         capacity: u64,
     ) -> Result<u64, MaterialCircuitError> {
+        let capacity = self.on_the_job(member, capacity);
         match (
             self.withheld_bps.get(&member),
             self.withheld_exact.get(&member),
@@ -124,7 +150,7 @@ impl OrderedHours {
         }
     }
 
-    /// `capacity - withheld + above` of the member.
+    /// `capacity - off the job - withheld + above` of the member.
     ///
     /// # Errors
     /// `Arithmetic` on overflow.
@@ -135,7 +161,7 @@ impl OrderedHours {
     ) -> Result<u64, MaterialCircuitError> {
         let withheld = self.withheld(member, capacity)?;
         let above = self.above.get(&member).copied().unwrap_or(0);
-        capacity
+        self.on_the_job(member, capacity)
             .checked_sub(withheld)
             .and_then(|kept| kept.checked_add(above))
             .ok_or(MaterialCircuitError::Arithmetic)
@@ -194,7 +220,7 @@ pub(crate) fn withheld_receipts(
                 member_id,
                 site_id: terms.site_id,
                 payee: terms.payee,
-                rolls_hours,
+                rolls_hours: ordered.on_the_job(member_id, rolls_hours),
                 withheld_hours: ordered.withheld(member_id, rolls_hours)?,
             }))
         })

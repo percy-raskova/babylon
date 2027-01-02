@@ -24,9 +24,10 @@
 
 use crate::{
     AccountId, EmploymentTerms, IncomeReceipt, LaborCompensation, MaterialCircuitError,
-    MonetaryCircuit, PlaceStaffing, PublicAllocation, PublicBudgetReceipt, PublicProgramTerms,
-    PublicTransferTreatment, SiteId, StaffingMemberId, StaffingMemberState, StaffingPlace,
-    StaffingPoolId, StaffingPoolState, UnitId,
+    MonetaryCircuit, PlaceStaffing, PublicAccountId, PublicAllocation, PublicBudgetReceipt,
+    PublicProgram, PublicProgramReceipt, PublicProgramTerms, PublicTransferTreatment, SiteId,
+    StaffingMemberId, StaffingMemberState, StaffingPlace, StaffingPoolId, StaffingPoolState,
+    UnitId,
 };
 use babylon_kernel::currency::Currency;
 use std::collections::{BTreeMap, BTreeSet};
@@ -316,11 +317,13 @@ impl<'a> Reading<'a> {
 /// The workplaces the closed period left short of money, from every account's net income. A business is, where its
 /// net income is under nothing (none where the close kept no income statement for it). A public office, a workplace that some public body grants its
 /// operating money or its agency's payroll, is where a grant asked for more than the body paid (ADR472): what it
-/// spends above its grants is its body's money from an earlier period, and no loss.
+/// spends above its grants is its body's money from an earlier period, and no loss. What the body set aside out of a
+/// force's payroll for its contracts (`set_aside`, ADR484) costs it police, and is no want of money.
 fn short_of_money(
     allocations: &[PublicAllocation],
     income: impl IntoIterator<Item = (AccountId, Currency)>,
     grants: &[PublicBudgetReceipt],
+    set_aside: &BTreeMap<PublicAccountId, i128>,
 ) -> BTreeMap<SiteId, Shortfall> {
     let granted = |recipient, treatment| match (recipient, treatment) {
         (
@@ -344,7 +347,13 @@ fn short_of_money(
         .map(|site| (site, Shortfall::Loss));
     let unpaid = grants
         .iter()
-        .filter(|row| row.unfunded.micro_units() > 0)
+        .filter(|row| {
+            let aside = match row.treatment {
+                PublicTransferTreatment::AgencyPayroll => set_aside.get(&row.public_account),
+                _ => None,
+            };
+            row.unfunded.micro_units() > aside.copied().unwrap_or(0)
+        })
         .filter_map(|row| granted(row.recipient, row.treatment))
         .map(|site| (site, Shortfall::UnpaidGrant));
     lost.chain(unpaid).collect()
@@ -356,6 +365,26 @@ pub(crate) struct ClosedPeriod<'a> {
     pub(crate) period: u64,
     pub(crate) income: &'a [IncomeReceipt],
     pub(crate) public_budgets: &'a [PublicBudgetReceipt],
+    pub(crate) public_programs: &'a [PublicProgramReceipt],
+}
+
+/// What each public body paid under its set-aside this period.
+fn set_aside(
+    programs: &[PublicProgram],
+    receipts: &[PublicProgramReceipt],
+) -> BTreeMap<PublicAccountId, i128> {
+    let mut paid = BTreeMap::new();
+    for program in programs
+        .iter()
+        .filter(|program| program.terms == PublicProgramTerms::SetAside)
+    {
+        let rows = receipts.iter().filter(|row| row.program == program.key);
+        paid.insert(
+            program.payer,
+            rows.map(|row| row.paid.micro_units()).sum::<i128>(),
+        );
+    }
+    paid
 }
 
 /// What the employers of a close staffed in place decide of their pay (PF4), in site and unit order. Each
@@ -382,6 +411,7 @@ pub(crate) fn employers_decide(
             .iter()
             .map(|row| (row.account, row.net_income)),
         closed.public_budgets,
+        &set_aside(&economy.financial.programs, closed.public_programs),
     );
     let mut steps = Vec::new();
     for place in places {
@@ -436,18 +466,20 @@ pub(crate) fn apply_steps(
     steps: &[PayStepReceipt],
 ) -> Result<(), MaterialCircuitError> {
     let rates = workplace_rates(economy);
+    let mut stepped = BTreeMap::new();
     for step in steps {
-        if rates.get(&(step.site_id, step.unit_id)) != Some(&step.old_rate)
-            || step.new_rate.micro_units() <= 0
-        {
+        let workplace = (step.site_id, step.unit_id);
+        if rates.get(&workplace) != Some(&step.old_rate) || step.new_rate.micro_units() <= 0 {
             return Err(MaterialCircuitError::MarketClearingInvariant);
         }
-        for term in &mut economy.employment {
-            if (term.site_id, term.unit_id) == (step.site_id, step.unit_id)
-                && matches!(term.compensation, LaborCompensation::Wage(_))
-            {
-                term.compensation = LaborCompensation::Wage(step.new_rate);
-            }
+        stepped.insert(workplace, step.new_rate);
+    }
+    for term in &mut economy.employment {
+        if let (Some(&rate), LaborCompensation::Wage(_)) = (
+            stepped.get(&(term.site_id, term.unit_id)),
+            &term.compensation,
+        ) {
+            term.compensation = LaborCompensation::Wage(rate);
         }
     }
     Ok(())
@@ -568,7 +600,8 @@ mod tests {
                     receipt(rows[0], 10),
                     receipt(rows[1], 9),
                     receipt(rows[2], 0)
-                ]
+                ],
+                &BTreeMap::from([(body, 9)])
             ),
             BTreeMap::from([
                 (business, Shortfall::Loss),
@@ -577,9 +610,20 @@ mod tests {
             ])
         );
         assert_eq!(
-            short_of_money(&allocations, income, &[]),
+            short_of_money(&allocations, income, &[], &BTreeMap::new()),
             BTreeMap::from([(business, Shortfall::Loss)]),
             "a grant that asked for nothing leaves no receipt"
+        );
+        let bought = short_of_money(
+            &allocations,
+            [],
+            &[receipt(rows[1], 9), receipt(rows[2], 9)],
+            &BTreeMap::from([(body, 1)]),
+        );
+        assert_eq!(
+            bought,
+            BTreeMap::from([(underpaid, Shortfall::UnpaidGrant)]),
+            "what contracts took from a force cuts nobody's pay (ADR484)"
         );
     }
 

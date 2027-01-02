@@ -502,10 +502,16 @@ def _run_pr_merge(
     return result, calls
 
 
-SCOPED_NATIVE_JOB_NAMES = ("Rust Validation", "PostgreSQL Contract (${{ matrix.focus }})")
+SCOPED_NATIVE_JOB_NAMES = (
+    "Rust Validation",
+    "Rust Validation (${{ matrix.part }})",
+    "Rust Validation (crates)",
+    "Rust Validation (programs)",
+    "PostgreSQL Contract (${{ matrix.focus }})",
+)
 
 
-def _scoped_ci_scenario(job_name: str = "Rust Validation") -> dict[str, object]:
+def _scoped_ci_scenario(job_name: str = SCOPED_NATIVE_JOB_NAMES[1]) -> dict[str, object]:
     scenario = _default_scenario()
     base_url = f"https://github.com/percy-raskova/babylon/actions/runs/{SOURCE_RUN_ID}/job"
     gate = scenario["manifest_check_runs"]["check_runs"][0]

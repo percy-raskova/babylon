@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_graph::hypergraph_store::HypergraphStore;
+use babylon_graph::substrate::GraphSubstrate;
 use babylon_kernel::currency::Currency;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_material_circuit::{
@@ -22,11 +23,15 @@ use babylon_tick::material_world::PreparedMaterialWorld;
 use babylon_tick::material_world::{self, MaterialWorldRegister, PayFightRegister};
 
 use super::strike_fund::ClosedFundReceipts;
+use super::strike_ledger::{self, StrikeLedger};
 use babylon_tick::replay_session::ReplayCommitDisposition;
+use babylon_tick::strike_reading::StrikeEnd;
 use uuid::Uuid;
 
 use crate::economic_catalog::{self, CapturedEconomicCatalog, SourceArtifactKind};
 use crate::identity::CampaignId;
+use crate::material_runtime::MaterialRuntimeFoundation;
+use crate::organizer_runtime::{Barred, SheetAct};
 use crate::state_storage::{self, OpeningRegister, TypedLookup};
 
 type Session = MaterialReplaySession<HypergraphStore>;
@@ -369,13 +374,11 @@ fn the_national_close_weighs_the_organizers_call_and_the_register_is_stored_whol
         .expect("the foundation")
         .into_session()
         .expect("the session");
-    assert!(live
-        .material()
-        .canonical_bytes()
-        .starts_with(b"babylon.material-world-register.pf\0"));
+    assert!(live.material().pay_fight().is_some());
     let authority =
         OpeningRegister::from_opening(live.material()).expect("the store walks the opening");
     let call = call_at_the_workplace(1);
+    declare_the_line_that_opens_the_strike(&mut live, call);
     assert_eq!(
         refused(&live, call),
         Some(OrganizerRefusal::ReadinessShort),
@@ -408,6 +411,27 @@ fn the_national_close_weighs_the_organizers_call_and_the_register_is_stored_whol
     let read = stored_and_read_back(&live, &authority, closed);
     assert_eq!(read.canonical_bytes(), closed.canonical_bytes());
     assert_eq!(read.pay_fight(), Some(section));
+    live.commit_prepared_and_publish(&mut CollectingSink::default(), candidate, |_, _| {
+        Ok::<_, &'static str>(ReplayCommitDisposition::Committed)
+    })
+    .expect("the close is kept");
+    let page = super::contradictions::read(&live, None).expect("the contradictions read");
+    let [workplaces] = page.owners.as_slice() else {
+        panic!("one owner faces a call: {:?}", page.owners);
+    };
+    let [struck] = workplaces.as_slice() else {
+        panic!("a call stands at one workplace: {workplaces:?}");
+    };
+    assert_eq!(struck.workplace, terms);
+    assert!(struck.year_of_ask_micros > 0);
+    assert_eq!(struck.stoppages_micros, 0, "nobody has stopped yet");
+    let answer = page
+        .sheets
+        .iter()
+        .flat_map(|sheet| &sheet.options)
+        .find(|option| option.act == SheetAct::GiveWay(terms))
+        .expect("the owner may give way");
+    assert_eq!(answer.barred, Some(Barred::CostsLessThanTheAsk));
 }
 
 /// The game's foundation, closed one period with no choice of the organizer's standing.
@@ -670,6 +694,7 @@ fn close_struck_period(
     key: (SiteId, UnitId),
     organization: OrganizationAccountId,
     members: &BTreeSet<FinalDemandPrincipalId>,
+    ledger: &mut StrikeLedger,
 ) -> StruckClose {
     let commitment = choice.map(|choice| accepted(live, choice));
     let opening = live.material();
@@ -730,11 +755,97 @@ fn close_struck_period(
             .expect("the employer's count"),
         dues_paid: receipts.wage_shares.iter().map(|row| row.amount).collect(),
     };
+    ledger.period(opening, &receipts.withheld);
     live.commit_prepared_and_publish(&mut CollectingSink::default(), candidate, |_, _| {
         Ok::<_, &'static str>(ReplayCommitDisposition::Committed)
     })
     .expect("the close is kept");
+    assert_eq!(strike_ledger::on_the_graph(live), ledger.strikes());
     closed
+}
+
+fn foundation(catalog: CapturedEconomicCatalog) -> MaterialRuntimeFoundation {
+    catalog
+        .create_foundation(
+            ReplaySessionId::try_from("pay-fight/national-largest-call").expect("session identity"),
+            ReplaySeed::new(319),
+        )
+        .expect("the foundation")
+}
+
+/// Every hour withheld at the struck workplace survives the close and the graph checkpoint.
+fn assert_the_strike_is_on_the_graph(live: &Session, site: SiteId, closes: &[StruckClose]) {
+    let told = strike_ledger::on_the_graph(live);
+    let first = &told[0];
+    let out = closes
+        .iter()
+        .filter(|closed| closed.member_withheld > 0)
+        .count();
+    assert_eq!(first.site, site.as_bytes());
+    assert!(first.turns >= out as u64, "{first:?}");
+    assert!(first.parts.len() > 1, "more than one group came out");
+    assert_eq!(
+        told.iter()
+            .flat_map(|strike| strike.parts.values())
+            .map(|(hours, _)| hours)
+            .sum::<u64>(),
+        closes
+            .iter()
+            .map(|closed| closed.member_withheld + closed.other_withheld)
+            .sum::<u64>(),
+        "every hour withheld is in one strike and only one"
+    );
+    let snapshot =
+        super::captured_organizer_snapshot(live.catalog(), live.material(), None, live.duration())
+            .expect("the register discloses the workplaces");
+    let report = super::walkouts::read(live, &snapshot.view).expect("the workplace report");
+    let [last] = report.as_slice() else {
+        panic!("one workplace went out")
+    };
+    assert_eq!(last.workplace, None);
+    let latest = told.iter().max_by_key(|row| row.began).expect("a walkout");
+    assert_eq!(last.walkout.began, latest.began);
+    assert_eq!(last.walkout.turns, latest.turns);
+    assert_eq!(
+        last.walkout.hours,
+        latest.parts.values().map(|(hours, _)| hours).sum::<u64>()
+    );
+    // The call still stands and the employer has conceded nothing. Other groups
+    // can still be out after the organizer's own household has returned.
+    let close = closes.last().expect("the last struck close");
+    let end = if close.member_withheld > 0 || close.other_withheld > 0 {
+        StrikeEnd::Standing
+    } else {
+        StrikeEnd::WentBack
+    };
+    assert_eq!(
+        last.walkout.end, end,
+        "the whole workplace decides the report"
+    );
+    let graph = live.graph_session();
+    let state = graph.stable_graph_state().expect("the graph is saved");
+    let mut opened = foundation(game(PayFightWeighings::On)).graph;
+    opened
+        .restore_full_checkpoint(
+            graph.completed_tick(),
+            &state,
+            &graph
+                .current_material_state_rows()
+                .expect("the rows are saved"),
+            graph
+                .world_registers()
+                .expect("the registers are saved")
+                .canonical_bytes(),
+        )
+        .expect("the saved graph opens");
+    assert_eq!(opened.graph().hyperedges("STRIKE").len(), told.len());
+    assert_eq!(
+        opened
+            .stable_graph_state()
+            .expect("the opened graph is read")
+            .stored_bytes(),
+        state.stored_bytes()
+    );
 }
 
 fn dollars(micros: i128) -> Currency {
@@ -824,9 +935,9 @@ fn assert_the_members_dues_fill_the_fund(closes: &[StruckClose]) {
     }
 }
 
-/// PF7 on the workplace's own profit (the Director's ruling of 2026-12-10): each period out adds to the employer's
-/// count, a period at work adds nothing, and the count stays under a year of what is asked, so it does not give
-/// way.
+/// PF7 on the workplace's own profit (the Director's ruling of 2026-12-10): each period in which anybody there is out
+/// adds to the employer's count, the organization's household or another, a period all work adds nothing, and the count
+/// stays under a year of what is asked, so it does not give way.
 fn assert_the_stoppage_costs_the_workplace_its_profit(
     closes: &[StruckClose],
     year_of_ask: Currency,
@@ -835,8 +946,8 @@ fn assert_the_stoppage_costs_the_workplace_its_profit(
     for closed in closes {
         assert_eq!(
             closed.employer_count > count,
-            closed.member_withheld > 0,
-            "each period out costs the employer, and only a period out"
+            closed.member_withheld + closed.other_withheld > 0,
+            "each period that anybody is out costs the employer, and only such a period"
         );
         count = closed.employer_count;
     }
@@ -876,14 +987,8 @@ fn the_players_largest_call_stops_the_workplace_the_fund_pays_what_it_has_and_th
             .organization_account_id,
     );
     let members = material_world::strike_members(&config);
-    let mut live = catalog
-        .create_foundation(
-            ReplaySessionId::try_from("pay-fight/national-largest-call").expect("session identity"),
-            ReplaySeed::new(319),
-        )
-        .expect("the foundation")
-        .into_session()
-        .expect("the session");
+    let base = foundation(catalog);
+    let mut live = base.into_session().expect("the national session");
     let organizer = live
         .material()
         .organizer_state()
@@ -917,9 +1022,12 @@ fn the_players_largest_call_stops_the_workplace_the_fund_pays_what_it_has_and_th
             .is_some_and(|orders| !orders.wage_shares.is_empty()),
         "the period the call resolves in has its dues ordered already"
     );
+    let mut ledger = StrikeLedger::default();
     let closes: Vec<StruckClose> = std::iter::once(Some(call))
         .chain([None; 4])
-        .map(|choice| close_struck_period(&mut live, choice, key, organization, &members))
+        .map(|choice| {
+            close_struck_period(&mut live, choice, key, organization, &members, &mut ledger)
+        })
         .collect();
     assert!(
         closes[0].fund.micro_units() * 5
@@ -936,8 +1044,13 @@ fn the_players_largest_call_stops_the_workplace_the_fund_pays_what_it_has_and_th
             "no employer gave way in period {period}"
         );
     }
+    assert_the_strike_is_on_the_graph(&live, key.0, &closes);
     assert_out_and_back(&closes, pay.member_hours);
     assert_the_members_dues_fill_the_fund(&closes);
+    assert_the_largest_ask(&live, key, &closes);
+}
+
+fn assert_the_largest_ask(live: &Session, key: (SiteId, UnitId), closes: &[StruckClose]) {
     let asked = live
         .material()
         .pay_fight()
@@ -954,5 +1067,5 @@ fn the_players_largest_call_stops_the_workplace_the_fund_pays_what_it_has_and_th
         (0..5 * i128::from(ORGANIZER_MAX_ASKED_STEPS)).contains(&short),
         "eight steps of 250 basis points on the rate, each rounded down to a micro"
     );
-    assert_the_stoppage_costs_the_workplace_its_profit(&closes, year_of_ask);
+    assert_the_stoppage_costs_the_workplace_its_profit(closes, year_of_ask);
 }

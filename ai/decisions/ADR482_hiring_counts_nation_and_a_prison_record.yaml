@@ -1,0 +1,144 @@
+ADR482_hiring_counts_nation_and_a_prison_record:
+  status: accepted
+  date: '2026-12-25'
+  title: Hiring counts a worker's nation and a prison record, and layoffs count nation
+  issue: PER-371
+  evidence_class: Designed on Observed figures (every weight is a published count, each with its source; using a rate of callbacks as a rate of hiring is ours)
+  authority:
+    - >-
+      Director, 2026-12-25 11:26Z, asked "Should hiring count a worker's nation
+      and prison record?", with "It changes a November ruling, and layoffs count
+      nation too" beside it: "Count both".
+    - >-
+      Director, 2026-12-24, on who the lumpen are: people kept out of the labor
+      market "whether it's criminalization or homelessness or general life
+      instability".
+    - >-
+      ADR494 L5: "A rule that some people are called back less often has to say
+      so and name its source, and belongs with nation and race."
+  context: |
+    H2 of ADR315 said that no rule reads one household's nation. The wording was
+    ours. The Director had approved the design that held it with one word. With
+    it, the game undid the count it opens with. The Census finds 13.7 per cent of
+    Black workers in Wayne out of work and 5.6 per cent of white ones. Where
+    people live explains about a fifth of that. With one list and the same chance
+    for everyone (ADR494) most of the gap was gone in a year of play, and being
+    shut out of work was only luck.
+
+    The rest of what keeps it is measured. Employers call people back by their
+    nation and by a prison record, and people of the Black nation lose their work
+    more often.
+  decision: |
+    W1. HIRING COUNTS NATION. When a place's openings are shared over everyone who
+    looks for work there (ADR494), a hundred Black people count as 74 and a
+    hundred Chicanos as 81. In 28 pooled field experiments in this country white
+    applicants got 36 per cent more calls than Black ones and 24 per cent more
+    than Latino ones (Quillian and others 2017). Everyone else counts in full:
+    13,516 applications found no difference for Indigenous people (Button and
+    Walker 2020), and the one study of Arab applicants here is small and
+    imprecise.
+
+    W2. HIRING COUNTS A PRISON RECORD. A hundred people with one count as 54. In
+    New York City in 2004, 15 of 100 applications by men with a record got a call
+    or an offer and 28 of 100 without (Pager, Western and Sugie 2009). It
+    multiplies with nation, so a hundred Black people with a record count as 40.
+    The studies disagree on whether a record hurts Black applicants more, so one
+    weight serves for all.
+
+    W3. LAYOFFS COUNT NATION. A hundred Black workers count as 180 when a
+    workplace lets people go. Black men went from work to looking for it 1.9
+    times as often as white men and Black women 1.7 times as often as white
+    women, 1994 to 2016 (Cajner, Radler, Ratner and Vidangos, Federal Reserve,
+    2017). It counts people who quit too. A record changes no layoff: no figure
+    was found.
+
+    W4. NOTHING ELSE. A workplace asks for as many people as before, and lets as
+    many go. An opening goes to someone while anybody still looks. Everyone who
+    looks and has the same nation and record has the same chance, however long
+    they have looked. People are whole, dealt by largest remainder, and nothing is
+    drawn by dice. No other rule reads a household's nation outside a public
+    program (R4 of ADR367).
+
+    W5. WHERE NATIONS ARE COUNTED, which is Wayne. Everywhere else everyone counts
+    in full, as before.
+
+    W6. IT IS DATA. The weights stand on each nation's own node, from the
+    scenario's `[nations]` table, and a rule in BSL can change them.
+
+    W7. THE BOOK. For each group of households the engine keeps its people at work
+    and its people looking by nation, by record and by for how many period closes
+    they have looked, up to a year. The staffing gets each group's average and
+    knows no nation. Whom it hired and let go of a group is then dealt over the
+    group's nations by the same weights. So the page can say who has been shut out
+    for a year, and the class rules can read it.
+
+    W8. THE OPENING. Who looks for work is fitted to both counts at once, the
+    game's own by group and the Census's by nation, so neither a poor group nor a
+    nation is counted twice. Nobody has looked for longer than one close. By the
+    national count for 2010, 23.4 per cent of Black people open with a record and
+    5.9 per cent of everyone else (Shannon and others 2017). No count for Wayne by
+    nation was found.
+
+    W9. IT IS SHOWN. The page of Wayne's nations says who works, who looks, who has
+    for a year, whom employers turn away and let go more often, and where the
+    figures come from, with a line that the layoff figure covers women and men and
+    counts people who quit.
+
+    W10. THE PROGRAM TAKES BY WHO IS OUT OF WORK. In a group whose people look for
+    work, the relief is for those who look, so the settler program takes from the
+    oppressed among them and no longer by the nations' shares of the whole group.
+    More of an oppressed nation out of work is then more taken from it. Whom it
+    pays doesn't change.
+  consequences: |
+    Played for 52 periods, four years, from two starts, with the weights and with
+    everyone alike, nobody winning anything (`national_newcomer_play.rs`, seeds
+    319 and 320), on dev 2376333d with the class rules, the militia and one list.
+
+    Jobs do not move: 162.60 and 162.66 million at work on average with it, 162.54
+    and 162.76 without. The worst year loses 2.7 and 2.4 per cent of jobs with it,
+    2.6 and 2.3 without.
+
+    Who works does. Over periods 17 to 52, 7.5 per cent of Wayne's Black workers
+    are out of work and 3.6 per cent of its Settlers, where everyone alike gives
+    4.9 and 5.4. The Census finds 13.7 and 5.6: the gap is right in kind, and the
+    game has too few people out of work.
+
+    As many are shut out for a year: 3,000 and 1,600 on average with it, 3,500 and
+    1,800 without. But 77 of a hundred of them are Black (30 without), and 57 have
+    a record (12 without). Of every thousand workers with a record 14 are shut
+    out, and one of every thousand without. A side calculation on an older game,
+    with 17,000 shut out, gave 65 and 36: where work is easier to find, those left
+    over are more often the ones employers turn away.
+
+    W10 came after these games and has only its tests.
+  left_for_later: |
+    People who come home from the game's own jails and prisons gain a record. The
+    crime work (ADR490 to ADR499) counts them, and this book then takes its count
+    in place of the opening share, which stands still until then.
+
+    Whether a record is cleared: Michigan clears some by itself since April 2023,
+    and no count for Wayne was found.
+
+    Public jobs once the settler program reaches them: an opening it reserves
+    leaves the list first, so each opening passes through one rule.
+  alternatives_rejected:
+    - >-
+      Leave hiring blind to nation and record. The opening still follows the
+      Census, and the gap fades in play.
+    - >-
+      Count one and not the other. Each works alone, and the Director chose both.
+    - >-
+      Split each group of households by nation and record. It would multiply every
+      account and every list by fourteen to change who is on the end of a call.
+    - >-
+      Draw each hire by dice: the shares give the same result on average and leave
+      nothing to luck.
+  amends:
+    - ADR315 H2, for hiring and layoffs only
+    - ADR480 N5, for whom the program takes from in a group that works
+    - ADR494 L1 and L4, for people whose nation or record employers go by
+  related:
+    - ADR315_homes_rent_and_nation
+    - ADR367_the_nationalism_guard_and_the_fascist_offer
+    - ADR480_waynes_people_have_nations_and_the_fascist_program_takes
+    - ADR494_people_looking_for_work_are_one_list

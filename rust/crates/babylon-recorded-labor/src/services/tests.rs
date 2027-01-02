@@ -133,6 +133,7 @@ fn run(
             equipment_wear: &[],
             maintenance: None,
             production: &[],
+            adjustments: &[],
             dispatches: &[],
             losses: &[],
             arrivals: &[],

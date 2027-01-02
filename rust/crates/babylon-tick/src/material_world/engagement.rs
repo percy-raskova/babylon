@@ -14,8 +14,8 @@ use std::collections::BTreeSet;
 use babylon_kernel::replay::RngSeedContext;
 use babylon_material_circuit::MaterialCircuitState;
 use babylon_practice_contract::{
-    EngagementCard, EngagementStateSide, OrganizationMemberId, OrganizerConfig, OrganizerState,
-    StateForces,
+    EngagementCard, EngagementCityPd, EngagementFaction, EngagementStateSide, OrganizationMemberId,
+    OrganizerConfig, OrganizerState, PublicVenueHistory, StateForces, ENGAGEMENT_PAID_WHOLE_BPS,
 };
 
 use super::doctrine_purchase;
@@ -38,6 +38,24 @@ pub(crate) fn engagement_county(
     doctrine_purchase::home_county(state, config).map(|county| county.geoid().as_bytes())
 }
 
+/// City PD's usable share at the last close, in basis points. Its patrols come to that share of its
+/// fights (ADR504 R2). The whole where the campaign plays no City PD, or its county keeps no book of debts or
+/// has not paid the force's row yet.
+#[must_use]
+pub(crate) fn paid_bps(city_pd: Option<&CityPdRegister>, circuit: &MaterialCircuitState) -> u16 {
+    city_pd
+        .and_then(|pd| pd.paid_share(circuit))
+        .filter(|(paid, asked)| *asked > 0 && (0..=*asked).contains(paid))
+        .and_then(|(paid, asked)| {
+            // Rounded up, so a share that pays a whole officer never loses them to the rounding.
+            paid.checked_mul(i128::from(ENGAGEMENT_PAID_WHOLE_BPS))
+                .and_then(|share| share.checked_add(asked - 1))
+                .map(|share| share / asked)
+        })
+        .and_then(|share| u16::try_from(share).ok())
+        .unwrap_or(ENGAGEMENT_PAID_WHOLE_BPS)
+}
+
 /// What an engagement at one site is dealt in one period.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EngagementOffer {
@@ -51,12 +69,16 @@ pub struct EngagementOffer {
     pub deck_digest: [u8; 32],
     /// The State's side of the county, from which the State's deck is dealt.
     pub state: EngagementStateSide,
+    /// The county's faction, where the organization can go to it instead of to the State (ADR507).
+    pub sought: Option<EngagementFaction>,
     /// The dice key of the period's engagement.
     pub key: [u8; 32],
 }
 
 /// The engagement `config`'s organization would be dealt at `site` in `period`, from its
-/// `opening` book with the members of `held` held, City PD's opening register and `forces`; its
+/// `opening` book with the members of `held` held, City PD's opening register, the `venue` whose records say which
+/// acts on its file were fights and called strikes, the share of its payroll the county had
+/// paid as that register closed (`paid_bps`) and `forces`; its
 /// household cards are those of the site's county, read from `circuit` ([`engagement_county`]).
 ///
 /// # Errors
@@ -69,6 +91,8 @@ pub struct EngagementOffer {
 pub(crate) fn offer(
     circuit: &MaterialCircuitState,
     city_pd: Option<&CityPdRegister>,
+    venue: Option<&PublicVenueHistory>,
+    paid_bps: u16,
     forces: &StateForces,
     rng: RngSeedContext<'_>,
     period: u64,
@@ -91,14 +115,31 @@ pub(crate) fn offer(
             .iter()
             .any(|tag| tag.as_str() == babylon_practice_contract::INFORMANT_TAG)
         });
-    let state = babylon_practice_contract::engagement_state_side(
-        city_pd.map(|pd| (&pd.config, pd.state.cases.as_slice())),
+    let answered: BTreeSet<[u8; 32]> = venue
+        .iter()
+        .flat_map(|history| &history.records)
+        .filter(|record| record.kind.brings_officers())
+        .map(|record| record.source_id)
+        .collect();
+    let mut state = babylon_practice_contract::engagement_state_side(
+        city_pd.map(|pd| EngagementCityPd {
+            config: &pd.config,
+            cases: &pd.state.cases,
+            answered: &answered,
+        }),
+        paid_bps,
         opening,
         forces,
         period,
         informant,
         county,
     );
+    // Whoever weighs the fight is told what a win would do to the militia, whichever side goes to the other (ADR507).
+    let mut sought = babylon_practice_contract::sought_side(opening, period);
+    let chance = babylon_practice_contract::faction_chance(config, opening, period);
+    for side in state.faction.iter_mut().chain(&mut sought) {
+        side.chance = chance;
+    }
     let key = babylon_practice_contract::engagement_key(
         rng.session,
         rng.seed,
@@ -111,6 +152,7 @@ pub(crate) fn offer(
         deck_digest: babylon_practice_contract::engagement_deck_digest(&deck),
         deck,
         state,
+        sought,
         key,
     })
 }

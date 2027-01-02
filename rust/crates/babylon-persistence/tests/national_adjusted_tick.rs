@@ -10,8 +10,8 @@ use babylon_graph::stable_element::StableElementKey;
 use babylon_graph::substrate::GraphSubstrate;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_material_circuit::{
-    CircuitAccounting, CommodityKind, GoodId, MaterialCatalog, MaterialCircuitState, ProcessId,
-    SiteId, UnitId, MAX_INSTALLED_EQUIPMENT_COHORTS,
+    CircuitAccounting, CommodityKind, CompanyProcessPlan, GoodId, MaterialCatalog,
+    MaterialCircuitState, ProcessId, SiteId, UnitId, MAX_INSTALLED_EQUIPMENT_COHORTS,
 };
 use babylon_persistence::economic_catalog::{self, CapturedEconomicCatalog};
 use babylon_persistence::identity::CampaignId;
@@ -24,7 +24,7 @@ use babylon_tick::material_replay::MaterialReplaySession;
 use babylon_tick::material_staffing::{
     StaffingNodeBinding, EMPLOYED_POPULATION, RESERVE_POPULATION,
 };
-use babylon_tick::material_world::{self, MaterialTickReceipts, PlaceMoves};
+use babylon_tick::material_world::{self, MaterialTickReceipts, MaterialWorldRegister, PlaceMoves};
 use babylon_tick::replay_session::ReplayCommitDisposition;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write as _;
@@ -543,8 +543,8 @@ fn parted(ours: &MaterialTickReceipts, theirs: &MaterialTickReceipts) -> Vec<Str
     lines
 }
 
-/// Each company's weights of the four portfolios at the last close and the one its node holds as drawn.
-fn portfolios_drawn(live: &MaterialReplaySession<HypergraphStore>) -> Vec<([u16; 4], u64)> {
+/// What each company puts into its workplaces after the last close, by the order its node holds.
+fn company_plans(live: &MaterialReplaySession<HypergraphStore>) -> Vec<Vec<CompanyProcessPlan>> {
     let graph = live.graph_session().graph();
     let resolver = live.graph_session().stable_resolver();
     let Some(register) = live.material().company_portfolios() else {
@@ -561,13 +561,11 @@ fn portfolios_drawn(live: &MaterialReplaySession<HypergraphStore>) -> Vec<([u16;
             let node = resolver
                 .node_handle_by_local_name(local_name)
                 .expect("the company's node");
-            let drawn =
-                GraphSubstrate::node_attribute(graph, node, company_graph::SELECTED_PORTFOLIO)
-                    .expect("the portfolio drawn");
-            (
-                row.weights,
-                format!("{drawn:.0}").parse().expect("a whole portfolio"),
-            )
+            let least_rate = GraphSubstrate::node_attribute(graph, node, company_graph::LEAST_RATE)
+                .ok()
+                .and_then(company_graph::whole_number)
+                .expect("the company's order");
+            row.plan(least_rate).expect("a company's plan")
         })
         .collect()
 }
@@ -597,7 +595,7 @@ fn receipts_of(live: &mut MaterialReplaySession<HypergraphStore>) -> MaterialTic
 }
 
 /// Two sessions of the same country and seed that differ in their names alone open the same, and are read
-/// side by side after it: each close's companies whose drawn portfolio differs, and the first row of each
+/// side by side after it: each close's companies whose plan differs, and the first row of each
 /// family of receipts that differs. A session's name keys every draw (ADR248), so the closes are read and not
 /// asserted. `BABYLON_TICK_PERIODS` sets the periods (three unless set).
 #[test]
@@ -616,11 +614,11 @@ fn two_names_of_one_country_are_read_side_by_side() {
     for period in 1..=periods {
         let (first, second) = (receipts_of(&mut ours), receipts_of(&mut theirs));
         let lines = parted(&first, &second);
-        let (drawn, other) = (portfolios_drawn(&ours), portfolios_drawn(&theirs));
-        let unlike: Vec<_> = drawn.iter().zip(&other).filter(|(a, b)| a != b).collect();
+        let (planned, other) = (company_plans(&ours), company_plans(&theirs));
+        let unlike: Vec<_> = planned.iter().zip(&other).filter(|(a, b)| a != b).collect();
         say(&format!(
-            "NAMES {period}: {} companies with weights; {} hold another portfolio or other weights under the other name; the first: {:?}",
-            drawn.len(),
+            "NAMES {period}: {} companies with a plan; {} plan otherwise under the other name; the first: {:?}",
+            planned.len(),
             unlike.len(),
             unlike.first(),
         ));
@@ -639,8 +637,22 @@ fn two_names_of_one_country_are_read_side_by_side() {
 /// returned advance.
 const STORED_PERIODS: u64 = 3;
 
+/// The class rules' memory, with which a register ends.
+fn class_memory(register: &MaterialWorldRegister) -> &[u8] {
+    let named = register
+        .class_hours_framed()
+        .expect("the register is walked")
+        .expect("the adjusted country keeps the class rules' memory");
+    let bytes = register.canonical_bytes();
+    let length = usize::try_from(named.framed_length).expect("a length in bytes");
+    &bytes[bytes.len() - length..]
+}
+
 /// Each period's register and receipts go through the storage a campaign writes to its database, and come
-/// back as the same bytes. The sizes printed are the three stored columns of a period.
+/// back as the same bytes. The register's package names the class rules' memory by length and digest, and a
+/// campaign keeps that memory itself beside its last two periods (PER-412). So it is handed back here as reopening
+/// a saved game hands it back, and the register comes back whole. Without it, as an older period is read, the
+/// register comes back in its stored form. The sizes printed are the three stored columns of a period.
 #[test]
 #[ignore = "PER-371 step 7: three periods of the adjusted country through record storage, about four minutes"]
 fn the_adjusted_country_s_periods_are_stored_and_read_back() {
@@ -684,26 +696,40 @@ fn the_adjusted_country_s_periods_are_stored_and_read_back() {
         assert!(stored.register_storage_bytes.len() <= MAX_STORED_MATERIAL_REGISTER_BYTES);
         assert!(stored.receipt_storage_bytes.len() <= MAX_STORED_MATERIAL_RECEIPT_BYTES);
         assert!(stored.lookup_delta_bytes.len() <= MAX_STORED_MATERIAL_LOOKUP_DELTA_BYTES);
+        let memory = class_memory(register);
+        let read = |memory| {
+            material_storage::decode(
+                MaterialProvenance {
+                    catalog: live.catalog(),
+                    opening: &opening,
+                    resolver: Some(live.graph_session().stable_resolver()),
+                },
+                period,
+                &stored.register_storage_bytes,
+                &stored.receipt_storage_bytes,
+                &stored.lookup,
+                stored.lookup_chain,
+                memory,
+            )
+            .unwrap_or_else(|error| panic!("period {period} is not read back: {error:?}"))
+        };
         let started = Instant::now();
-        let (read_register, read_receipts) = material_storage::decode(
-            MaterialProvenance {
-                catalog: live.catalog(),
-                opening: &opening,
-                resolver: Some(live.graph_session().stable_resolver()),
-            },
-            period,
-            &stored.register_storage_bytes,
-            &stored.receipt_storage_bytes,
-            &stored.lookup,
-            stored.lookup_chain,
-            None,
-        )
-        .unwrap_or_else(|error| panic!("period {period} is not read back: {error:?}"));
+        let (read_register, read_receipts) = read(Some(memory));
         println!("STORED {period}: read back in {:?}", started.elapsed());
         assert!(
             read_register == register.canonical_bytes(),
-            "the register is the same"
+            "the register is the same, the class rules' memory included"
         );
+        let (without, same_receipts) = read(None);
+        assert!(
+            without == *register.stored_form().expect("the stored form"),
+            "without the memory the register is its stored form"
+        );
+        assert!(
+            without != read_register,
+            "and the memory is missing from it"
+        );
+        assert!(same_receipts == receipts, "the receipts don't need it");
         assert!(read_receipts == receipts, "the receipts are the same");
         live.commit_prepared_and_publish(&mut CollectingSink::default(), tick, |_, _| {
             Ok::<_, &str>(ReplayCommitDisposition::Committed)

@@ -54,6 +54,8 @@ pub enum QcewDisclosure {
     Published,
     /// Source code N; establishments remain published, other measures unknown.
     Suppressed,
+    /// Derived: an industry carved out of a wider code whose measures are published, or what is left of that code.
+    Carved,
 }
 impl QcewDisclosure {
     /// Original QCEW disclosure code, distinct from the compact P marker.
@@ -62,6 +64,7 @@ impl QcewDisclosure {
         match self {
             Self::Published => "",
             Self::Suppressed => "N",
+            Self::Carved => "D",
         }
     }
 }

@@ -65,6 +65,7 @@ fn engagement() -> OrganizerChoice {
         hand: [0; ENGAGEMENT_HAND_MAX],
         plays: [0; ENGAGEMENT_PLAY_MAX],
         auto: true,
+        seeks_faction: false,
     })
 }
 

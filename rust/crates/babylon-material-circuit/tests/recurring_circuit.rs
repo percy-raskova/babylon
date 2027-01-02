@@ -33,6 +33,9 @@ mod goods_cost_prices;
 #[path = "recurring_circuit/integrated_controls.rs"]
 mod integrated_controls;
 
+#[path = "recurring_circuit/missing_goods.rs"]
+mod missing_goods;
+
 #[path = "recurring_circuit/support.rs"]
 mod support;
 

@@ -4,7 +4,7 @@
 //! the forecast says and never that a strike will win.
 
 use super::rule_boxes::{self, Rules};
-use super::strike_sites;
+use super::strike_sites::{self, Help};
 #[cfg(test)]
 use super::ui::ActionButton;
 use super::ui::{self, DetailControls, OrganizerAction};
@@ -12,7 +12,9 @@ use super::{
     board, organize_sites, part_walkout, presentation, strike_fund, OrganizerClient,
     OrganizerInspector,
 };
+use crate::class_graph::read;
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
+use crate::glance::named::{self, Names};
 use crate::human_numbers;
 use crate::observer::ObserverSession;
 use crate::observer_io::ObserverSet;
@@ -26,8 +28,8 @@ use babylon_interface::theme::{
 };
 use babylon_persistence::runtime_session::OrganizerView;
 use babylon_practice_contract::{
-    OrganizationContract, OrganizerChoice, OrganizerStrikeAskForecast, OrganizerStrikeForecast,
-    OrganizerStrikeTerms,
+    OrganizationContract, OrganizerChoice, OrganizerMemberHours, OrganizerStrikeAskForecast,
+    OrganizerStrikeForecast, OrganizerStrikeTerms,
 };
 use bevy::prelude::*;
 use std::cmp::Reverse;
@@ -93,6 +95,8 @@ impl Reach {
 pub(super) struct Prospect {
     pub(super) workplace: Option<OrganizerStrikeTerms>,
     pub(super) name: String,
+    /// What a press on the name picks.
+    names: Option<Names>,
     pub(super) chance: Chance,
     /// The steps of the ask the card tells: the most that wins, or the one that gets furthest.
     steps: u16,
@@ -107,6 +111,8 @@ pub(super) struct Prospect {
     /// Who walks out, how long they hold out, and what the employer can take.
     lines: Vec<(Glyph, String)>,
     asks: Vec<u16>,
+    /// What members who work elsewhere can do for our strike there (ADR506).
+    help: Option<Help>,
 }
 
 #[cfg(test)]
@@ -126,11 +132,13 @@ impl Prospect {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Shown {
     pub(super) lead: String,
+    /// What a call uses up, where one can be put.
+    pub(super) cost: String,
     pub(super) prospects: Vec<Prospect>,
 }
 
 /// The most that strikes at the workplace come to cost the employer, over the year of the forecast.
-fn cost(ask: &OrganizerStrikeAskForecast) -> i128 {
+pub(super) fn cost(ask: &OrganizerStrikeAskForecast) -> i128 {
     ask.periods
         .iter()
         .map(|period| period.count_micros)
@@ -267,7 +275,7 @@ fn employer(ask: &OrganizerStrikeAskForecast) -> String {
 }
 
 /// How long the employer could go on selling from stock (ADR406 R3).
-fn stock_words(bps: u64) -> String {
+pub(super) fn stock_words(bps: u64) -> String {
     // Under a hundredth of a period reads as nothing, as in the reading.
     if bps < 100 {
         return "It has no finished stock to sell from.".into();
@@ -282,25 +290,38 @@ fn stock_words(bps: u64) -> String {
     format!("Its stock covers {covers} of sales.")
 }
 
-fn unknown(view: &OrganizerView) -> &'static str {
-    if view.period == 0 {
-        "The first forecast comes when a period closes."
-    } else if view.strike_forecast.is_empty() {
-        "There's no forecast for this period."
-    } else {
-        "Nobody there was paid a wage last period, so there's no forecast."
-    }
+/// The workplace a card names. A call at our own names no site, and its forecast does.
+fn names(view: &OrganizerView, workplace: Option<OrganizerStrikeTerms>) -> Option<Names> {
+    let terms = strike_sites::forecast_at(view, workplace)
+        .map(|row| row.workplace)
+        .or(workplace)?;
+    Some(Names::workplace(terms.site_id, read::wayne()))
+}
+
+/// What we won at a place, and until when no call goes there.
+pub(super) fn won_words(contract: &OrganizationContract) -> String {
+    format!(
+        "We won {} more an hour there. The contract holds through period {}, and we can't call again before it ends.",
+        human_numbers::money(contract.rise_micros_per_hour),
+        contract.last_period
+    )
 }
 
 /// A place where we won a raise: what it is, and until when no call goes there.
 fn won(
+    view: &OrganizerView,
     workplace: Option<OrganizerStrikeTerms>,
     name: String,
     contract: &OrganizationContract,
 ) -> Prospect {
+    let mut lines = vec![(Glyph::Barricade, won_words(contract))];
+    if let Some(line) = strike_sites::bargaining_line(view, contract) {
+        lines.push((Glyph::Megaphone, line));
+    }
     Prospect {
         workplace,
         name,
+        names: names(view, workplace),
         chance: Chance::Won,
         steps: 0,
         reach: Reach(0),
@@ -308,26 +329,24 @@ fn won(
         waits: false,
         stock: 0,
         verdict: "Already won".into(),
-        lines: vec![(
-            Glyph::Barricade,
-            format!(
-                "We won {} more an hour there. The contract holds through period {}, and we can't call again before it ends.",
-                human_numbers::money(contract.rise_micros_per_hour),
-                contract.last_period
-            ),
-        )],
+        lines,
         asks: Vec::new(),
+        help: None,
     }
 }
 
 fn prospect(view: &OrganizerView, workplace: Option<OrganizerStrikeTerms>) -> Prospect {
-    let row = strike_sites::forecast_at(view, workplace);
     let name = strike_sites::workplace_name(view, workplace);
+    if let Some(contract) = strike_sites::contract_for_call(view, workplace) {
+        return won(view, workplace, name, contract);
+    }
+    let row = strike_sites::forecast_at(view, workplace);
     let asks = strike_sites::offered_asks(row);
     let Some((row, (ask, chance))) = row.and_then(|row| Some((row, told_ask(row)?))) else {
         return Prospect {
             workplace,
             name,
+            names: names(view, workplace),
             chance: Chance::Unknown,
             steps: 0,
             reach: Reach(0),
@@ -335,13 +354,11 @@ fn prospect(view: &OrganizerView, workplace: Option<OrganizerStrikeTerms>) -> Pr
             waits: false,
             stock: 0,
             verdict: "Not known".into(),
-            lines: vec![(Glyph::Lens, unknown(view).into())],
+            lines: vec![(Glyph::Lens, strike_sites::no_forecast(view).into())],
             asks,
+            help: None,
         };
     };
-    if let Some(contract) = strike_sites::contract_at(view, row.workplace) {
-        return won(workplace, name, contract);
-    }
     let wins_after = (chance == Chance::Wins).then_some(ask.wins_after).flatten();
     let out_of_reach = strike_sites::out_of_reach(view, row);
     let mut lines = vec![(
@@ -373,6 +390,7 @@ fn prospect(view: &OrganizerView, workplace: Option<OrganizerStrikeTerms>) -> Pr
     Prospect {
         workplace,
         name,
+        names: names(view, workplace),
         chance,
         steps: ask.asked_steps,
         reach: reach(ask),
@@ -382,7 +400,23 @@ fn prospect(view: &OrganizerView, workplace: Option<OrganizerStrikeTerms>) -> Pr
         verdict: verdict(chance, ask),
         lines,
         asks,
+        help: None,
     }
+}
+
+/// The card of a workplace with what members who work elsewhere can do for our strike there.
+fn helped(mut prospect: Prospect, view: &OrganizerView) -> Prospect {
+    prospect.help = strike_sites::help_at(view, prospect.workplace);
+    if prospect.help == Some(Help::Sent) {
+        prospect.lines.insert(
+            0,
+            (
+                Glyph::Escort,
+                "Members from our other workplaces give their hours to this strike.".into(),
+            ),
+        );
+    }
+    prospect
 }
 
 /// The places a call may be put, best chance first: those where the forecast wins, each
@@ -391,7 +425,7 @@ fn prospect(view: &OrganizerView, workplace: Option<OrganizerStrikeTerms>) -> Pr
 pub(super) fn prospects(view: &OrganizerView) -> Vec<Prospect> {
     let mut rows: Vec<_> = strike_sites::places(view)
         .into_iter()
-        .map(|workplace| prospect(view, workplace))
+        .map(|workplace| helped(prospect(view, workplace), view))
         .collect();
     rows.sort_by_key(|row| {
         let (stock, raise) = if row.chance == Chance::Wins {
@@ -406,11 +440,11 @@ pub(super) fn prospects(view: &OrganizerView) -> Vec<Prospect> {
 
 /// The board in one sentence.
 fn lead(view: &OrganizerView, prospects: &[Prospect]) -> String {
-    if let Some(call) = view.strike.and_then(|notice| notice.call) {
+    if let Some(first) = strike_sites::standing_calls(view).next() {
         return format!(
-            "Our call stands at {} since period {}.",
-            strike_sites::workplace_name(view, call.workplace),
-            call.called_period
+            "Our strike stands at {} since period {}. Call people out anywhere else and it spreads there.",
+            strike_sites::standing_places(view),
+            first.called_period
         );
     }
     let Some(best) = prospects.first() else {
@@ -457,12 +491,38 @@ fn lead(view: &OrganizerView, prospects: &[Prospect]) -> String {
     }
 }
 
+/// What a call uses up: its hours, our readiness and, at the most, all the money we hold by then. Nothing where no call can be
+/// put.
+fn call_cost(view: &OrganizerView, prospects: &[Prospect]) -> String {
+    let Some(ask) = prospects
+        .iter()
+        .find_map(|row| Some((row.workplace, *row.asks.first()?)))
+    else {
+        return String::new();
+    };
+    if strike_sites::call_stands(view) {
+        return String::new();
+    }
+    let hours = presentation::practice_hours(
+        view,
+        OrganizerChoice::CallStrike {
+            workplace: ask.0,
+            asked_steps: ask.1,
+        },
+    );
+    format!(
+        "Calling a strike takes {hours} of our organizer-hours. {}",
+        super::act_costs::call(view, None)
+    )
+}
+
 /// What the board shows of the live period, or `None` where there is nowhere to call.
 pub(super) fn shown(client: &OrganizerClient, session: &ObserverSession) -> Option<Shown> {
     let view = strike_fund::live_view(client, session)?;
     let prospects = prospects(view);
     (!prospects.is_empty()).then(|| Shown {
         lead: lead(view, &prospects),
+        cost: call_cost(view, &prospects),
         prospects,
     })
 }
@@ -511,6 +571,9 @@ fn lay_head(head: &mut ChildSpawnerCommands, theme: Theme, shown: &Shown) {
     head.spawn(ui::text(strike_sites::QUESTION, 14.0, theme::GRAY));
     head.spawn(ui::text(&shown.lead, 25.0, theme::PAPER))
         .insert(ObserverFontRole::Display);
+    if !shown.cost.is_empty() {
+        head.spawn(ui::text(&shown.cost, 15.0, theme::PAPER));
+    }
     rule_boxes::headings(head, RULE, RULES);
     head.spawn(ui::row()).with_children(|cards| {
         for prospect in &shown.prospects {
@@ -550,12 +613,29 @@ fn card(cards: &mut ChildSpawnerCommands, theme: Theme, prospect: &Prospect) {
                         }),
                     );
                 }
+                if let Some(help) = prospect.help {
+                    let (label, to) = match help {
+                        Help::CanGo(place) => (
+                            "Send members to this strike",
+                            OrganizerMemberHours::Strike(place),
+                        ),
+                        Help::Sent => ("Send them back to work", OrganizerMemberHours::Workplaces),
+                    };
+                    ui::button(
+                        calls,
+                        label,
+                        OrganizerAction::Choose(OrganizerChoice::SendMembers { to }),
+                    );
+                }
             });
         });
 }
 
 fn face(sheet: &mut ChildSpawnerCommands, theme: Theme, prospect: &Prospect) {
-    sheet.spawn(ui::text(&prospect.name, 15.0, theme::PRINT));
+    let mut name = sheet.spawn(ui::text(&prospect.name, 15.0, theme::PRINT));
+    if let Some(names) = &prospect.names {
+        name.insert(named::on_paper(names.clone()));
+    }
     let ink = if prospect.chance == Chance::Wins {
         theme::play(ColorToken::PrintRed)
     } else {
@@ -599,7 +679,7 @@ pub(super) fn install_tips(app: &mut App) {
     app.add_systems(Update, fill_bodies.after(TooltipSystems::Step));
 }
 
-/// The calls the board's cards hold, for a test to press.
+/// The calls and the orders for members' hours that the board's cards hold, for a test to press.
 #[cfg(test)]
 pub(super) fn shown_calls(world: &mut World) -> Vec<OrganizerChoice> {
     let mut stack: Vec<Entity> = world
@@ -609,7 +689,7 @@ pub(super) fn shown_calls(world: &mut World) -> Vec<OrganizerChoice> {
     let mut calls = Vec::new();
     while let Some(entity) = stack.pop() {
         if let Some(ActionButton(OrganizerAction::Choose(
-            choice @ OrganizerChoice::CallStrike { .. },
+            choice @ (OrganizerChoice::CallStrike { .. } | OrganizerChoice::SendMembers { .. }),
         ))) = world.get::<ActionButton>(entity)
         {
             calls.push(*choice);

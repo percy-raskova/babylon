@@ -327,13 +327,17 @@ pub fn material_disclosure(
 
 /// Put on a disclosure made from `register` what its strike fund took and paid in the period that closed,
 /// from that period's committed receipts (PER-403). The register keeps no receipt of a closed period, so
-/// [`material_disclosure`] alone carries none of these.
+/// [`material_disclosure`] alone carries neither these figures nor the county's payments.
+///
+/// # Errors
+/// Refuses a county ledger inconsistent with the committed receipts.
 pub fn disclose_closed_fund(
     disclosure: &mut OrganizerSnapshot,
     register: &MaterialWorldRegister,
     admitted: &CommittedMaterialReceipts,
-) {
-    crate::organizer_runtime::disclose_closed_fund(disclosure, register, &admitted.receipts);
+) -> Result<()> {
+    crate::organizer_runtime::disclose_closed_fund(disclosure, register, &admitted.receipts)
+        .map_err(|_| Refusal::Identity)
 }
 
 /// Carry onto a disclosure made from a register alone the closed period's strike fund figures `shown`

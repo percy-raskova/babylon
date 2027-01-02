@@ -1,7 +1,9 @@
 use super::state::{self, Direction, Quantity};
 use crate::ui::Block;
 use babylon_interface::theme::ColorToken;
-use babylon_persistence::money_journal::{FlowAmounts, FlowDirection, FlowGroup, FlowRow};
+use babylon_persistence::money_journal::{
+    FlowAmounts, FlowDirection, FlowGroup, FlowRow, ShareLineKind,
+};
 
 pub(super) fn counterparty(
     key: Option<&str>,
@@ -118,13 +120,16 @@ use super::state::{
     Action, Connection, ConnectionKey, MoneyView, Observation, Page, Scope, Status, Target,
 };
 use crate::atlas::CountyAtlas;
-use crate::map::{CountyMapScope, SelectedCounty};
+use crate::class_graph::read;
+use crate::map::CountyMapScope;
 use crate::map_economy_lens::MapLens;
 use crate::navigation::{support, NavigationPlugin, NavigationSnapshot};
 use crate::observer::{ObserverSession, Perspective};
 use crate::observer_focus::{ObserverFocusTarget, ObserverKeyboardActivate};
 use crate::observer_io::tests as observer_io_tests;
 use crate::observer_ui::{ObserverFrame, ObserverUiState};
+use crate::selection::Selection;
+use crate::turn_on_screen::TurnOnScreen;
 use babylon_persistence::identity::CampaignId;
 use bevy::a11y::AccessibilityNode;
 use bevy::ecs::system::RunSystemOnce as _;
@@ -141,7 +146,6 @@ pub(super) fn interaction_fixture() -> (App, Entity, Scope, Connection) {
         "/../../../assets/map/county_atlas.bin"
     )))
     .expect("installed atlas");
-    let county = atlas.index_of_fips("26163").expect("Wayne");
     let mut session = ObserverSession::new(CampaignId::from_uuid(Uuid::from_u128(71)));
     session.viewed_tick = 1;
     session.durable_tick = 1;
@@ -151,10 +155,12 @@ pub(super) fn interaction_fixture() -> (App, Entity, Scope, Connection) {
         group: FlowGroup::Location,
         periods: super::compare::Periods::Current,
         measure: state::Measure::Money,
-        context: session.context(),
+        turn: TurnOnScreen {
+            context: session.context(),
+            foundation: "foundation".into(),
+            tick_hash: session.content_hash.clone(),
+        },
         county: "26163".into(),
-        foundation: "foundation".into(),
-        tick_hash: session.content_hash.clone(),
     };
     let frame = observer_io_tests::snapshot_with_event(&session, "delivery", 1);
     let rows = state::connections(&[counterparty(Some("county:26099"), "111", "4", "0")]);
@@ -162,7 +168,7 @@ pub(super) fn interaction_fixture() -> (App, Entity, Scope, Connection) {
     app.insert_resource(atlas)
         .insert_resource(session)
         .insert_resource(ObserverFrame(Some(frame), None))
-        .insert_resource(SelectedCounty(Some(county)))
+        .insert_resource(Selection::of_county(Some(read::wayne())))
         .init_resource::<CountyMapScope>()
         .insert_resource(ObserverUiState {
             lens: MapLens::Money,
@@ -193,7 +199,7 @@ pub(super) fn interaction_fixture() -> (App, Entity, Scope, Connection) {
 #[test]
 fn records_that_are_behind_name_the_period_they_reach() {
     let (_, _, mut scope, _) = interaction_fixture();
-    scope.context.tick = 8;
+    scope.turn.context.tick = 8;
     assert_eq!(
         super::rail::being_written(&scope, Some(6)),
         "Period 8 has closed, and its payments are being written. They are written up to period 6."
@@ -255,7 +261,7 @@ fn pointer_and_keyboard_select_the_same_receipt_connection_and_refuse_stale_auth
     };
     let press = || ObserverKeyboardActivate {
         entity,
-        context: Some(scope.context.clone()),
+        context: Some(scope.turn.context.clone()),
     };
     app.world_mut().trigger(click());
     assert_eq!(
@@ -352,7 +358,7 @@ fn money_switch_preserves_the_ranked_page_and_routes_payers_to_distinct_recipien
     world.resource_mut::<MoneyView>().rows = page_rows.clone();
     world.trigger(ObserverKeyboardActivate {
         entity: row,
-        context: Some(scope.context.clone()),
+        context: Some(scope.turn.context.clone()),
     });
     world.resource_mut::<MoneyView>().offset = 20;
     let toggle = world
@@ -365,7 +371,7 @@ fn money_switch_preserves_the_ranked_page_and_routes_payers_to_distinct_recipien
         .id();
     world.trigger(ObserverKeyboardActivate {
         entity: toggle,
-        context: Some(scope.context.clone()),
+        context: Some(scope.turn.context.clone()),
     });
     let view = world.resource::<MoneyView>();
     assert_eq!(view.diagram, Diagram::Sankey);
@@ -436,7 +442,7 @@ fn labor_mode_rejects_old_targets_and_leaves_unknown_basis_out_of_ribbon_width()
         .id();
     world.trigger(ObserverKeyboardActivate {
         entity: switch,
-        context: Some(scope.context.clone()),
+        context: Some(scope.turn.context.clone()),
     });
     let view = world.resource::<MoneyView>();
     assert_eq!(
@@ -494,7 +500,7 @@ fn labor_mode_rejects_old_targets_and_leaves_unknown_basis_out_of_ribbon_width()
     world.resource_mut::<MoneyView>().rows = rows;
     world.trigger(ObserverKeyboardActivate {
         entity: old_row,
-        context: Some(scope.context),
+        context: Some(scope.turn.context),
     });
     assert!(world.resource::<MoneyView>().selected.is_none());
 }
@@ -504,7 +510,7 @@ fn county_accounts_disclosure_accepts_the_current_site_page_and_refuses_stale_co
     let (mut app, entity, scope, _) = interaction_fixture();
     let press = || ObserverKeyboardActivate {
         entity,
-        context: Some(scope.context.clone()),
+        context: Some(scope.turn.context.clone()),
     };
     app.world_mut().entity_mut(entity).insert(Target {
         scope: scope.clone(),
@@ -600,7 +606,7 @@ fn stale_comparison_buttons_cannot_replace_a_new_period_query() {
     let mut session = app.world_mut().resource_mut::<ObserverSession>();
     session.viewed_tick = 2;
     session.durable_tick = 2;
-    scope.context = session.context();
+    scope.turn.context = session.context();
     let frame = observer_io_tests::snapshot_with_event(&session, "delivery", 2);
     app.world_mut()
         .insert_resource(ObserverFrame(Some(frame), None));
@@ -612,7 +618,7 @@ fn stale_comparison_buttons_cannot_replace_a_new_period_query() {
     });
     let press = || ObserverKeyboardActivate {
         entity,
-        context: Some(scope.context.clone()),
+        context: Some(scope.turn.context.clone()),
     };
     app.world_mut().trigger(press());
     let compared = app
@@ -649,13 +655,13 @@ fn grouping_ranks_the_same_county_and_draws_only_the_selected_groups_actual_loca
         .id();
     app.world_mut().trigger(ObserverKeyboardActivate {
         entity: change,
-        context: Some(original.context.clone()),
+        context: Some(original.turn.context.clone()),
     });
     let view = app.world().resource::<MoneyView>();
     let scope = view.scope.as_ref().expect("same geographic workspace");
     assert_eq!(scope.group, FlowGroup::Company);
     assert_eq!(scope.county, original.county);
-    assert_eq!(scope.context, original.context);
+    assert_eq!(scope.turn.context, original.turn.context);
     assert_eq!(scope.periods, original.periods);
     let query = state::flow_query(scope, 0);
     assert_eq!(query.focus_group, Some(FlowGroup::Location));
@@ -714,7 +720,7 @@ fn company_statements_require_a_selected_represented_company_and_a_current_full_
         .id();
     let press = |entity| ObserverKeyboardActivate {
         entity,
-        context: Some(scope.context.clone()),
+        context: Some(scope.turn.context.clone()),
     };
     app.world_mut().trigger(press(open));
     assert!(!app.world().resource::<MoneyView>().company.is_open());
@@ -729,6 +735,12 @@ fn company_statements_require_a_selected_represented_company_and_a_current_full_
         .key_view(Perspective::FullObserver);
     app.world_mut().trigger(press(open));
     assert!(app.world().resource::<MoneyView>().company.is_open());
+    app.world_mut().flush();
+    assert_eq!(
+        app.world().resource::<Selection>().company(),
+        Some(ShareLineKind::Company([0x34; 32])),
+        "every other screen turns to the company whose accounts are open"
+    );
     let investment = app
         .world_mut()
         .spawn(Target {
@@ -805,7 +817,7 @@ fn check_captured_road_fallback(
         distance_version: String::new(),
         routing_profile_version: String::new(),
     });
-    campaign.physical_routes[0].physical_edge_ids = vec!["actual-captured-corridor".to_owned()];
+    campaign.physical_routes[0].physical_edge_ids = vec!["actual-captured-corridor".into()];
     campaign.physical_routes[0].distance_mm = Some(1000);
     campaign.physical_edges.push(ProductionPhysicalEdge {
         id: "actual-captured-corridor".into(),
@@ -922,7 +934,7 @@ fn freight_map_and_network_share_typed_foreign_corridor_without_an_invented_road
             .id();
         world.trigger(ObserverKeyboardActivate {
             entity,
-            context: Some(scope.context.clone()),
+            context: Some(scope.turn.context.clone()),
         });
     };
     let world = app.world_mut();
@@ -1014,6 +1026,31 @@ fn ranked_remainder_reports_all_off_page_groups_and_keeps_paging_directional() {
     }
 }
 
+/// The rail tells the payments of the county the player stands in. With a region abroad picked there is no county to
+/// wait for, so it leaves the panel.
+#[test]
+fn the_rail_leaves_the_panel_while_a_region_abroad_is_picked() {
+    use super::rail;
+    use babylon_kernel::economic_location::ForeignCounterpart;
+
+    let (mut app, _, _, _) = interaction_fixture();
+    let rail = app
+        .world_mut()
+        .spawn((state::MoneyRail, Node::default()))
+        .id();
+    app.add_systems(Update, rail::paint);
+    let shows = |app: &mut App| {
+        app.update();
+        let node = app.world().get::<Node>(rail).expect("the rail");
+        node.display != Display::None
+    };
+    assert!(shows(&mut app));
+    app.world_mut()
+        .resource_mut::<Selection>()
+        .pick_region(ForeignCounterpart::India);
+    assert!(!shows(&mut app));
+}
+
 fn set_industry_page(view: &mut MoneyView, scope: Scope) -> (ConnectionKey, ConnectionKey) {
     use babylon_persistence::money_journal::FlowPage;
 
@@ -1087,7 +1124,7 @@ fn industry_sources_expand_and_collapse_for_the_current_typed_peer_only() {
     let unknown = button(&mut app, Action::Select(unreported.clone()));
     let press = |entity| ObserverKeyboardActivate {
         entity,
-        context: Some(scope.context.clone()),
+        context: Some(scope.turn.context.clone()),
     };
     *app.world_mut()
         .get_mut::<Target>(select)
@@ -1267,7 +1304,7 @@ fn household_receipt_is_bound_to_the_selected_account_and_observer_frame() {
         .id();
     let press = |entity| ObserverKeyboardActivate {
         entity,
-        context: Some(scope.context.clone()),
+        context: Some(scope.turn.context.clone()),
     };
     *app.world_mut()
         .get_mut::<Target>(select)
@@ -1289,7 +1326,10 @@ fn household_receipt_is_bound_to_the_selected_account_and_observer_frame() {
     let id = household::selected(app.world().resource::<MoneyView>())
         .expect("selected household account");
     let stale = Scope {
-        tick_hash: Some("another close".into()),
+        turn: TurnOnScreen {
+            tick_hash: Some("another close".into()),
+            ..scope.turn.clone()
+        },
         ..scope.clone()
     };
     assert_eq!(
@@ -1356,7 +1396,7 @@ fn household_receipt_opens_at_top_and_returns_to_its_scrolled_account() {
     };
     let press = |entity| ObserverKeyboardActivate {
         entity,
-        context: Some(scope.context.clone()),
+        context: Some(scope.turn.context.clone()),
     };
     app.world_mut().trigger(press(select));
     let open = app

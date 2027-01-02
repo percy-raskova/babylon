@@ -188,7 +188,9 @@ fn base_state() -> (MaterialCatalog, MaterialCircuitState) {
                     good_id: good(GRAIN),
                     unit_id: unit(GOODS_UNIT),
                     quantity_per_batch: 3,
+                    stops: babylon_material_circuit::InputStop::All,
                 }],
+                trades: vec![],
                 labor_coefficients: vec![LaborCoefficient {
                     process_id: process(BAKERY),
                     unit_id: unit(LABOR_UNIT),
@@ -463,7 +465,9 @@ fn production_debits_all_inputs_before_crediting_any_output() {
                     good_id: shared_good,
                     unit_id: goods_unit,
                     quantity_per_batch: 1,
+                    stops: babylon_material_circuit::InputStop::All,
                 }],
+                trades: vec![],
                 labor_coefficients: vec![
                     LaborCoefficient {
                         process_id: producer,
@@ -621,7 +625,9 @@ fn numeric_boundary_catalog(
             good_id: input_good,
             unit_id: goods_unit,
             quantity_per_batch: 2,
+            stops: babylon_material_circuit::InputStop::All,
         }],
+        trades: vec![],
         labor_coefficients: vec![LaborCoefficient {
             process_id,
             unit_id: labor_unit,
@@ -710,6 +716,7 @@ fn zero_production_does_not_create_an_empty_inventory_row() {
                     quantity_per_batch: 1,
                 }],
                 input_coefficients: Vec::new(),
+                trades: vec![],
                 labor_coefficients: vec![LaborCoefficient {
                     process_id,
                     unit_id: labor_unit,

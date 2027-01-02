@@ -8,6 +8,8 @@ use babylon_persistence::production_observation::ProductionProcess;
 use babylon_persistence::production_observation::ProductionSiteRole;
 use babylon_persistence::production_observation::{ProductionSite, ProductionSnapshot};
 
+use crate::production;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum DependencyDirection {
     MaintenanceProvider,
@@ -326,7 +328,11 @@ pub(crate) fn describe_brief(site: &ProductionSite, snapshot: &ProductionSnapsho
     } else {
         "Follow a supplier, buyer or service relation below."
     };
-    format!("{}\n{}\n{guidance}", site.name, committed_plan_status(site))
+    format!(
+        "{}\n{}\n{guidance}",
+        production::business_name(&site.name),
+        committed_plan_status(site)
+    )
 }
 
 /// A bounded map of disclosed material relationships, with no cross-good totals.
@@ -339,8 +345,8 @@ pub(crate) fn describe_overview(snapshot: &ProductionSnapshot) -> String {
     for relation in relations.values().take(4) {
         lines.push(format!(
             "{} -> {} / {}: {}",
-            relation.supplier.name,
-            relation.buyer.name,
+            production::business_name(&relation.supplier.name),
+            production::business_name(&relation.buyer.name),
             relation.material(),
             relation.flow()
         ));
@@ -438,6 +444,7 @@ mod tests {
             national_observed_contexts: Vec::new(),
             process_attributions: Vec::new(),
             workplace_causes: Vec::new(),
+            value_against_price: None,
             provenance: Vec::new(),
         }
     }
@@ -503,6 +510,15 @@ mod tests {
         assert!(text.contains("No material relationships disclosed."));
         assert!(!text.contains("withheld-endpoint"));
         assert!(!describe_overview(&snapshot).contains("withheld-endpoint"));
+    }
+
+    /// The opening gives a workplace abroad its region's key for a name.
+    #[test]
+    fn a_workplace_abroad_is_named_by_its_region() {
+        let mut snapshot = chain();
+        snapshot.sites[1].name = "remaining_europe: Food".to_owned();
+        let brief = describe_brief(&snapshot.sites[1], &snapshot);
+        assert!(brief.starts_with("The rest of Europe: Food\n"), "{brief}");
     }
 
     #[test]

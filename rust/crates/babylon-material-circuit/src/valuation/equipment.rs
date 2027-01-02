@@ -311,6 +311,26 @@ impl CostClose {
             .and_then(|a| a.funds.get(&account).copied())
             .unwrap_or_else(super::zero)
     }
+    /// Records the money of machines a workplace lets go at this close (ADR463).
+    ///
+    /// # Errors
+    /// `ValuationInvariant` for money under zero or a second row of one workplace.
+    pub(crate) fn release(&mut self, site: SiteId, money: Currency) -> Result<()> {
+        let Some(a) = &mut self.active else {
+            return Ok(());
+        };
+        if money < super::zero() || a.released.insert(AccountId::Site(site), money).is_some() {
+            return Err(MaterialCircuitError::ValuationInvariant);
+        }
+        Ok(())
+    }
+    /// The money of the machines an account let go at this close; nothing where it let none go.
+    pub(crate) fn released(&self, account: AccountId) -> Currency {
+        self.active
+            .as_ref()
+            .and_then(|a| a.released.get(&account).copied())
+            .unwrap_or_else(super::zero)
+    }
     pub(crate) fn investment_earnings(&self, site: SiteId) -> Result<Currency> {
         let Some(a) = &self.active else {
             return Ok(super::zero());

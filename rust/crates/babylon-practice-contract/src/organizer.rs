@@ -6,6 +6,10 @@
 mod agitation;
 pub use agitation::*;
 
+mod cadre;
+pub use cadre::*;
+mod full_time;
+pub use full_time::*;
 mod engagement;
 pub use engagement::*;
 
@@ -16,6 +20,8 @@ pub use campaign::*;
 pub use prison_work::*;
 mod doctrine;
 pub use doctrine::*;
+mod faction;
+pub use faction::*;
 mod hearing;
 pub use hearing::*;
 
@@ -35,8 +41,16 @@ pub use organization::*;
 mod organization_period;
 pub use organization_period::*;
 
+mod members_hours;
+pub use members_hours::{OrganizerCrewWeighs, OrganizerMembersGive, OrganizerMembersHours};
+mod strike_help;
+mod through_a_program;
+pub use strike_help::OrganizerStrikeHelp;
+pub use through_a_program::{homes_let_down, OrganizationCareFacts};
 mod strike_workplace;
 pub use strike_workplace::*;
+mod street;
+pub use street::*;
 mod tenants;
 pub use tenants::*;
 
@@ -58,7 +72,7 @@ pub use transition::*;
 mod types;
 
 pub use types::{
-    OrganizerAgreement, OrganizerAllocation, OrganizerChoice, OrganizerCommand,
+    OrganizerAgreement, OrganizerAllocation, OrganizerCare, OrganizerChoice, OrganizerCommand,
     OrganizerCommitment, OrganizerCommonLand, OrganizerConfig, OrganizerContactProduct,
     OrganizerContribution, OrganizerCountyWorkplace, OrganizerDuesTerms, OrganizerEngagement,
     OrganizerError, OrganizerHouseholdBinding, OrganizerInquiry, OrganizerInvestigatedWorkplace,

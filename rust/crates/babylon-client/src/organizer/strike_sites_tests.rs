@@ -3,8 +3,14 @@
 //! ours is refused, the full view adds the inputs and rules, and a forecast the view does not
 //! carry is not known and never zero.
 use super::super::super::{tests, ActionButton, OrganizerAction, TextPart};
-use crate::navigation::{support, GodMode, Perspective};
+use crate::class_graph::read;
+use crate::glance::named::support as names_there;
+use crate::glance::named::Names;
+use crate::navigation::{
+    support, GodMode, NavigationSnapshot as At, Perspective, Place as Screen, Workspace,
+};
 use crate::observer::ObserverSession;
+use crate::organizer::call_there::{self, CallThere};
 use crate::organizer::strike_cards::Prospect;
 use crate::organizer::workspace::DispatchDestination;
 use crate::organizer::{
@@ -12,15 +18,18 @@ use crate::organizer::{
     workspace, OrganizerClient, OrganizerInspector,
 };
 use babylon_persistence::runtime_session::{
-    OrganizerChoice, OrganizerStrikeNotice, RuntimeSessionRequest,
+    OrganizerChoice, OrganizerStrikeNotice, RuntimeSessionRequest, StrikeEnd, StruckWorkplace,
+    Walkout, WorkplaceWalkout,
 };
 use babylon_practice_contract::{
     OrganizationContract, OrganizerAgitationNotice, OrganizerCountyLandlord,
-    OrganizerCountyWorkplace, OrganizerLandlord, OrganizerOutcome, OrganizerPartnerResponse,
-    OrganizerPayCut, OrganizerPayCuts, OrganizerReceipt, OrganizerRefusal, OrganizerRentStrikeEnd,
-    OrganizerStrikeAskForecast, OrganizerStrikeCall, OrganizerStrikeDeciderForecast,
-    OrganizerStrikeForecast, OrganizerStrikePeriodForecast, OrganizerStrikeTerms, OrganizerView,
+    OrganizerCountyWorkplace, OrganizerLandlord, OrganizerMemberHours, OrganizerOutcome,
+    OrganizerPartnerResponse, OrganizerPayCut, OrganizerPayCuts, OrganizerReceipt,
+    OrganizerRefusal, OrganizerRentStrikeEnd, OrganizerStrikeAskForecast, OrganizerStrikeCall,
+    OrganizerStrikeDeciderForecast, OrganizerStrikeForecast, OrganizerStrikeHelp,
+    OrganizerStrikePeriodForecast, OrganizerStrikeTerms, OrganizerView,
 };
+use bevy::ecs::system::RunSystemOnce;
 use bevy::prelude::*;
 
 const SITES: OrganizerAction = OrganizerAction::Inspect(OrganizerInspector::StrikeSites);
@@ -171,12 +180,100 @@ fn fixture(
     app
 }
 
+/// Bargaining opens on the view's next order, at a county workplace whose raise we won and may ask for again.
+pub(crate) fn bargaining(view: &mut OrganizerView) {
+    view.strike = Some(notice(None));
+    fund(view, Some(200));
+    view.other_strike_workplaces = vec![ELSEWHERE];
+    view.strike_forecast = vec![losing(), winning()];
+    view.county_workplaces = vec![OrganizerCountyWorkplace {
+        workplace: ELSEWHERE,
+        label: "Wayne County Mills".into(),
+    }];
+    view.won_contracts = vec![OrganizationContract {
+        from_period: 1,
+        last_period: view.period + 2,
+        ..OrganizationContract::won(ELSEWHERE.site_id, ELSEWHERE.unit_id, 1, 1_250_000)
+            .expect("one term")
+    }];
+}
+
+/// The scene that the native capture draws opens bargaining on the next order.
+#[test]
+fn the_bargaining_scene_opens_bargaining_now() {
+    let mut app = both();
+    let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+    bargaining(client.view.as_mut().expect("the campaign"));
+    let news = dispatch_at(&mut app, 3);
+    assert!(
+        news.contains("BARGAINING OPENS at Wayne County Mills in period 4."),
+        "{news}"
+    );
+}
+
 fn both() -> App {
     fixture(
         Some(notice(None)),
         vec![ELSEWHERE],
         vec![losing(), winning()],
     )
+}
+
+#[test]
+fn another_screen_reads_a_call_as_the_cards_do_and_drafts_the_same_one() {
+    let mut app = both();
+    let world = app.world();
+    let calls = call_there::calls(
+        world.resource::<OrganizerClient>(),
+        world.resource::<ObserverSession>(),
+    );
+    let sites: Vec<_> = calls.iter().map(|call| call.site).collect();
+    assert_eq!(sites, [OWN.site_id, ELSEWHERE.site_id]);
+    assert_eq!((calls[0].hours, calls[1].hours), (Some(40), Some(50)));
+    let asks = |call: &CallThere| {
+        let asks = call.asks.iter();
+        asks.map(|ask| (ask.steps, ask.turns_out, ask.wins_after))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(asks(&calls[0]), [(1, 2, None), (4, 4, None)]);
+    assert_eq!(asks(&calls[1]), [(1, 2, Some(1)), (4, 3, Some(2))]);
+    let offers: Vec<_> = calls[1].offers.iter().map(|offer| offer.steps).collect();
+    assert_eq!(offers, [1, 4, 8]);
+    assert!(calls[1].offers.iter().all(|offer| offer.available));
+    // From the market, a press lands on the desk with the call in the plan.
+    support::put_at(
+        &mut app,
+        At::in_game_at(Screen::entering(Workspace::Market)),
+    );
+    let call = calls[1].clone();
+    let draft = move |mut actions: MessageWriter<OrganizerAction>| call.draft(4, &mut actions);
+    app.world_mut()
+        .run_system_once(draft)
+        .expect("the press is taken");
+    app.update();
+    app.update();
+    assert_eq!(
+        support::position(&app),
+        At::in_game_at(Screen::entering(Workspace::Organizer))
+    );
+    assert_eq!(
+        app.world().resource::<OrganizerClient>().choice(),
+        OrganizerChoice::CallStrike {
+            asked_steps: 4,
+            workplace: Some(ELSEWHERE),
+        }
+    );
+}
+
+#[test]
+fn every_name_on_the_strike_page_picks_its_workplace_ours_too() {
+    let mut app = both();
+    act(&mut app, SITES);
+    let picked = names_there::press_each(&mut app);
+    assert_eq!(picked.len(), 2);
+    for workplace in [OWN, ELSEWHERE] {
+        assert!(picked.contains(&Names::workplace(workplace.site_id, read::wayne())));
+    }
 }
 
 /// The app showing only what the player knows. The scene fixture leaves a request in flight
@@ -270,7 +367,7 @@ fn the_board_opens_where_to_strike_with_the_forecast_at_each_workplace_of_our_me
         &[
             "Fixture workplace · our workplace",
             "No ask wins here now. Where to organize lists the county's other workplaces.",
-            "The strikers' pay · $1,000 a period: 40 hours on the rolls at $25.00 an hour",
+            "The strikers' pay at today's rate · $1,000 a period: 40 hours on the rolls at $25.00 an hour",
             "The employer's loss · $380.00 a period with everyone paid there out; the employer loses $0.38 for each $1 of pay the strikers give up",
             "Ask 2.5% · the employer gives way past $1,040 of losses: 3 periods with everyone out · the strikers hold out 2 periods with our fund, 1 period without · LOSES",
             "Another workplace of our members (site 15151515)",
@@ -290,6 +387,65 @@ fn the_board_opens_where_to_strike_with_the_forecast_at_each_workplace_of_our_me
             && !body.contains("Household group"),
         "the known view keeps to the figures behind the cards: {body}"
     );
+}
+
+#[test]
+fn the_board_separates_the_last_walkout_from_the_forecast_and_keeps_to_our_workplaces() {
+    let mut app = as_player(both());
+    let row = |workplace, began, hours, end| WorkplaceWalkout {
+        workplace,
+        walkout: Walkout {
+            began,
+            turns: 2,
+            hours,
+            end,
+        },
+    };
+    app.world_mut().resource_mut::<OrganizerClient>().walkouts = vec![
+        row(None, 1, 412_160, StrikeEnd::WentBack),
+        row(Some(ELSEWHERE), 2, 800, StrikeEnd::Standing),
+        row(Some(NOWHERE), 1, 99_999, StrikeEnd::Won),
+    ];
+    act(&mut app, SITES);
+    let body = painted(&mut app, |part| matches!(part, TextPart::InspectorBody));
+    assert_eq!(body, known(&app));
+    assert_lines(&body, &[
+        "Last walkout at Fixture workplace · Workers returned to work",
+        "412,160 hours withheld over 2 periods starting in period 1",
+        "Last walkout at Another workplace of our members (site 15151515) · Workers were out last period",
+        "800 hours withheld over 2 periods starting in period 2",
+        "The figures behind the cards, for a call put in period 3",
+    ]);
+    assert!(!body.contains("Household group"));
+    for text in [body, reading(&app, Perspective::FullObserver, GodMode::On)] {
+        assert!(!text.contains("99,999"));
+        assert_eq!(text.matches("Last walkout at").count(), 2);
+    }
+}
+
+/// Each ending of a walkout has its own words: a call we withdrew must not read as one that won.
+#[test]
+fn the_last_walkout_says_how_it_ended() {
+    for (end, words) in [
+        (StrikeEnd::Standing, "Workers were out last period"),
+        (StrikeEnd::Won, "The employer gave way"),
+        (StrikeEnd::CalledOff, "We withdrew the call"),
+        (StrikeEnd::WentBack, "Workers returned to work"),
+    ] {
+        let mut app = as_player(both());
+        app.world_mut().resource_mut::<OrganizerClient>().walkouts = vec![WorkplaceWalkout {
+            workplace: None,
+            walkout: Walkout {
+                began: 1,
+                turns: 2,
+                hours: 412_160,
+                end,
+            },
+        }];
+        let line = format!("Last walkout at Fixture workplace · {words}\n");
+        let body = known(&app);
+        assert!(body.contains(&line), "{line} is in:\n{body}");
+    }
 }
 
 /// The words of the board's cards, a card to a string.
@@ -361,6 +517,257 @@ fn a_win_people_are_not_ready_to_ask_for_sends_us_to_agitate() {
     let (lead, card) = ready(4);
     assert!(lead.contains("winning 10% more pay"), "{lead}");
     assert!(!card.contains("ready to ask"), "{card}");
+}
+
+/// Read the dispatch with the next order still to be chosen.
+fn dispatch_at(app: &mut App, period: u64) -> String {
+    {
+        let mut session = app.world_mut().resource_mut::<ObserverSession>();
+        session.durable_tick = period;
+        session.viewed_tick = period;
+    }
+    app.world_mut()
+        .resource_mut::<OrganizerClient>()
+        .view
+        .as_mut()
+        .expect("the campaign")
+        .period = period;
+    app.update();
+    app.update();
+    painted(app, |part| matches!(part, TextPart::Aftermath))
+}
+
+fn fund(view: &mut OrganizerView, dues_share_bps: Option<u16>) {
+    view.strike.as_mut().expect("strike").fund =
+        Some(babylon_practice_contract::OrganizerStrikeFund {
+            dues_share_bps,
+            ..Default::default()
+        });
+}
+
+fn dispatch_link(app: &App, inspector: OrganizerInspector) -> OrganizerAction {
+    use crate::organizer::workspace_copy::{DatedLink, Destination};
+    let session = app.world().resource::<ObserverSession>();
+    OrganizerAction::Follow(DatedLink::new(
+        session,
+        session.viewed_tick,
+        Destination::Detail(DispatchDestination::Inspector(inspector)),
+    ))
+}
+
+/// PF11's example: the contract holds through 121. An order for 120 is chosen at 119.
+#[test]
+fn bargaining_opens_in_time_to_investigate_then_make_contact() {
+    let mut app = both();
+    let contract = OrganizationContract::won(ELSEWHERE.site_id, ELSEWHERE.unit_id, 64, 1_250_000)
+        .expect("one term");
+    {
+        let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+        let view = client.view.as_mut().expect("the campaign");
+        view.county_workplaces = vec![OrganizerCountyWorkplace {
+            workplace: ELSEWHERE,
+            label: "Wayne County Mills".into(),
+        }];
+        view.won_contracts = vec![contract];
+        fund(view, Some(200));
+    }
+    assert!(!dispatch_at(&mut app, 118).contains("BARGAINING"));
+    let news = dispatch_at(&mut app, 119);
+    assert_lines(
+        &news,
+        &[
+            "BARGAINING OPENS at Wayne County Mills in period 120. We won $1.25 more an hour through period 121. Choose Investigate now, then Organize here. A successful contact puts our demand on record. Without a new demand or a strike call for period 122, the contract renews.",
+        ],
+    );
+    assert_eq!(news.matches("BARGAINING OPENS").count(), 1);
+    let link = dispatch_link(&app, OrganizerInspector::OrganizeSites);
+    assert_eq!(button_display(&mut app, link), Some(Display::Flex));
+    act(&mut app, link);
+    assert_eq!(
+        support::inspector_in(app.world()),
+        OrganizerInspector::OrganizeSites
+    );
+    let board = organize_cards::shown(
+        app.world().resource::<OrganizerClient>(),
+        app.world().resource::<ObserverSession>(),
+    )
+    .expect("the link leads to the county board");
+    assert!(board.words().starts_with(
+        "Bargaining at Wayne County Mills runs through period 121. Choose Investigate now"
+    ));
+    let words = board.words();
+    for told in [
+        "Unless we ask again, the raise we have renews.",
+        "We won $1.25 more an hour there, through period 121.",
+    ] {
+        assert!(words.contains(told), "{words}");
+    }
+    assert!(!words.contains("Already won"), "{words}");
+    let acts = organize_cards::shown_acts(app.world_mut());
+    assert!(acts.contains(&OrganizerChoice::OrganizeAt {
+        workplace: ELSEWHERE
+    }));
+    act(&mut app, OrganizerAction::CloseInspector);
+    app.world_mut()
+        .resource_mut::<OrganizerClient>()
+        .view
+        .as_mut()
+        .expect("the campaign")
+        .investigated_workplaces =
+        vec![babylon_practice_contract::OrganizerInvestigatedWorkplace {
+            workplace: ELSEWHERE,
+            period: 120,
+        }];
+    assert!(!dispatch_at(&mut app, 120).contains("BARGAINING OPENS"));
+    assert!(known(&app).contains("Bargaining through period 121. Choose Organize here"));
+    assert!(!dispatch_at(&mut app, 121).contains("BARGAINING OPENS"));
+    assert!(cards(&app)
+        .1
+        .iter()
+        .any(|card| card.contains("Can win 10%")));
+}
+
+#[test]
+fn bargaining_prioritizes_the_last_contact_and_only_counts_a_fresh_demand() {
+    use babylon_practice_contract::{OrganizerInvestigatedWorkplace, OrganizerOrganizingDemand};
+    let mut app = both();
+    let foundry = county_place(0x31);
+    {
+        let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+        let view = client.view.as_mut().expect("the campaign");
+        fund(view, Some(200));
+        view.county_workplaces = vec![
+            OrganizerCountyWorkplace {
+                workplace: ELSEWHERE,
+                label: "Mills".into(),
+            },
+            OrganizerCountyWorkplace {
+                workplace: foundry,
+                label: "Foundry".into(),
+            },
+        ];
+        view.won_contracts = vec![
+            OrganizationContract::won(ELSEWHERE.site_id, ELSEWHERE.unit_id, 64, 1_250_000)
+                .expect("later"),
+            OrganizationContract::won(foundry.site_id, foundry.unit_id, 63, 750_000)
+                .expect("sooner"),
+        ];
+        view.investigated_workplaces = vec![OrganizerInvestigatedWorkplace {
+            workplace: foundry,
+            period: 115,
+        }];
+        view.organizing_demands = vec![OrganizerOrganizingDemand {
+            workplace: foundry,
+            period: 118,
+        }];
+    }
+    let board = |app: &App| {
+        organize_cards::shown(
+            app.world().resource::<OrganizerClient>(),
+            app.world().resource::<ObserverSession>(),
+        )
+        .expect("county workplaces")
+        .words()
+    };
+    dispatch_at(&mut app, 119);
+    let earlier = board(&app);
+    assert!(
+        earlier.starts_with("Bargaining at Foundry runs through period 120."),
+        "{earlier}"
+    );
+    assert!(earlier.contains("earlier demand"), "{earlier}");
+    assert!(!earlier.contains("We're asking"));
+    assert!(earlier.contains("There's no forecast for this period. A forecast needs wage records and hours from a period without a strike."), "{earlier}");
+    assert!(!earlier.contains("Nobody there was paid"), "{earlier}");
+    app.world_mut()
+        .resource_mut::<OrganizerClient>()
+        .view
+        .as_mut()
+        .expect("the campaign")
+        .organizing_demands[0]
+        .period = 119;
+    let fresh = board(&app);
+    assert!(
+        fresh.starts_with("Bargaining at Mills runs through period 121."),
+        "{fresh}"
+    );
+    assert!(fresh.contains("Our demand is on record."), "{fresh}");
+}
+
+#[test]
+fn bargaining_without_dues_cannot_recommend_a_county_contact() {
+    let mut app = both();
+    {
+        let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+        let view = client.view.as_mut().expect("the campaign");
+        fund(view, None);
+        view.county_workplaces = vec![OrganizerCountyWorkplace {
+            workplace: ELSEWHERE,
+            label: "Mills".into(),
+        }];
+        view.won_contracts =
+            vec![
+                OrganizationContract::won(ELSEWHERE.site_id, ELSEWHERE.unit_id, 64, 1_250_000)
+                    .expect("term"),
+            ];
+    }
+    let news = dispatch_at(&mut app, 119);
+    assert!(news.contains("BARGAINING OPENS at Mills"));
+    assert!(!news.contains("Organize here"), "{news}");
+    let link = dispatch_link(&app, OrganizerInspector::OrganizeSites);
+    assert_eq!(button_display(&mut app, link), None);
+}
+
+#[test]
+fn bargaining_at_home_never_offers_a_county_contact_or_an_early_call() {
+    let mut app = fixture(Some(notice(None)), Vec::new(), Vec::new());
+    let contract = OrganizationContract::won(OWN.site_id, OWN.unit_id, 4, 1_250_000).expect("term");
+    app.world_mut()
+        .resource_mut::<OrganizerClient>()
+        .view
+        .as_mut()
+        .expect("the campaign")
+        .won_contracts = vec![contract];
+    let news = dispatch_at(&mut app, contract.bargaining_opens() - 1);
+    assert!(
+        news.contains("BARGAINING OPENS at Fixture workplace"),
+        "{news}"
+    );
+    assert!(!news.contains("Organize here"));
+    let link = dispatch_link(&app, OrganizerInspector::StrikeSites);
+    assert_eq!(button_display(&mut app, link), Some(Display::Flex));
+    act(&mut app, link);
+    assert_eq!(
+        support::inspector_in(app.world()),
+        OrganizerInspector::StrikeSites
+    );
+    assert_eq!(strike_cards::shown_calls(app.world_mut()), Vec::new());
+    assert!(cards(&app).1[0].contains(
+        "A new strike call must wait until the contract ends. Unless we ask again, the raise we have renews."
+    ));
+}
+
+#[test]
+fn a_missing_forecast_does_not_cancel_the_contract() {
+    let mut app = fixture(Some(notice(None)), vec![ELSEWHERE], vec![losing()]);
+    let contract = OrganizationContract::won(ELSEWHERE.site_id, ELSEWHERE.unit_id, 4, 1_250_000)
+        .expect("term");
+    app.world_mut()
+        .resource_mut::<OrganizerClient>()
+        .view
+        .as_mut()
+        .expect("the campaign")
+        .won_contracts = vec![contract];
+    act(&mut app, SITES);
+    let calls = strike_cards::shown_calls(app.world_mut());
+    assert!(!calls.is_empty(), "our own workplace is still available");
+    assert!(
+        !calls.iter().any(|choice| matches!(choice,
+            OrganizerChoice::CallStrike { workplace: Some(at), .. } if *at == ELSEWHERE
+        )),
+        "the covered workplace cannot be called even without a forecast"
+    );
+    assert!(known(&app).contains("Another workplace of our members (site 15151515): $1.25"));
 }
 
 #[test]
@@ -483,7 +890,7 @@ fn a_workplace_with_no_forecast_comes_last_and_says_why() {
     let (_, told) = cards(&app);
     assert_eq!(
         told[1],
-        "Another workplace of our members (site 15151515)\nNot known\nNobody there was paid a wage last period, so there's no forecast."
+        "Another workplace of our members (site 15151515)\nNot known\nThere's no forecast for this period. A forecast needs wage records and hours from a period without a strike."
     );
     let app = fixture(Some(notice(None)), Vec::new(), Vec::new());
     assert_eq!(
@@ -500,6 +907,12 @@ fn the_dispatch_says_we_won_and_how_a_standing_call_goes() {
     assert!(!news(&mut app).contains("STRIKE") && !news(&mut app).contains("OUR CALL"));
     {
         let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+        // The rule keeps the hours the call was put on, so its price is not the forecast's $4,160 of a new call.
+        client.standing_asks = vec![StruckWorkplace {
+            workplace: ELSEWHERE,
+            year_of_ask_micros: 3_900_000_000,
+            stoppages_micros: 125_000_000,
+        }];
         let view = client.view.as_mut().expect("fixture status");
         view.strike = Some(notice(Some(OrganizerStrikeCall {
             asked_steps: 4,
@@ -524,7 +937,7 @@ fn the_dispatch_says_we_won_and_how_a_standing_call_goes() {
         "{text}"
     );
     assert!(
-        text.contains("OUR CALL STANDS at Another workplace of our members (site 15151515) since period 2: 10% more an hour. Stoppages there have cost the employer $125.00 within the year; it gives way past $4,160."),
+        text.contains("OUR CALL STANDS at Another workplace of our members (site 15151515) since period 2: 10% more an hour. Stoppages there have cost the employer $125.00 within the year; it gives way past $3,900."),
         "{text}"
     );
     assert!(
@@ -687,30 +1100,78 @@ fn a_lost_strike_says_why_the_landlord_could_wait(view: &mut OrganizerView) {
     }
 }
 
+/// The home screen says how a rent strike of ours ended before how another stands, and says one that was just called.
+fn our_rent_strike_leads_the_home_screen(view: &OrganizerView) {
+    let mut view = view.clone();
+    let told = |view: &OrganizerView| tenants::our_strike(view).expect("a strike of ours");
+    assert!(told(&view).starts_with("The rent strike at Linwood was lost"));
+    assert!(tenants::pause_message(&view)
+        .is_some_and(|text| text.starts_with("Play paused: The rent strike at Linwood was lost")));
+    view.landlords[0].strike_end = None;
+    assert!(told(&view).starts_with("RENT STRIKE at Dexter: 40 homes"));
+    assert_eq!(
+        tenants::pause_message(&view),
+        None,
+        "one that stands pauses nothing"
+    );
+    view.landlords[1].striking = 0;
+    assert_eq!(tenants::our_strike(&view), None);
+    view.receipts = vec![tenant_receipt(
+        &view,
+        OrganizerChoice::CallRentStrike { landlord: 8 },
+    )];
+    assert_eq!(
+        told(&view),
+        "We called a rent strike at Dexter. Its homes put their rent aside from this period on."
+    );
+}
+
+/// What the live period's receipt says of an act with tenants.
+pub(crate) fn tenant_receipt(view: &OrganizerView, choice: OrganizerChoice) -> OrganizerReceipt {
+    OrganizerReceipt {
+        receipt_id: [3; 32],
+        commitment_id: Some([4; 32]),
+        actor_id: view.actor_id,
+        period: view.period,
+        choice,
+        standing_work: false,
+        outcome: OrganizerOutcome::TenantsMet,
+        hours_spent: 2,
+        partner_actor_id: None,
+        partner_response: OrganizerPartnerResponse::NotRequested,
+        observation_ids: vec![],
+        contact_product_id: None,
+        time_use: vec![],
+    }
+}
+
 /// How a rent strike went leads the period's news, and the county's evictions are told after our own work. Both
 /// lead to the page of the landlords.
 #[test]
 fn the_dispatch_tells_how_a_rent_strike_went_and_whom_landlords_put_out() {
     let mut app = both();
-    let landlord = |landlord, striking, strike_end| OrganizerLandlord {
-        landlord,
-        homes: 48,
-        let_homes: 45,
-        behind: 3,
-        filed: 700,
-        ordered: 1,
-        evicted: 600,
-        organized: 40,
-        striking,
-        strike_periods: u64::from(striking > 0),
-        strike_end,
-        sitting_rent_micros: 702_000_000,
-        asking_rent_micros: 702_000_000,
-        mortgage_due_micros: 0,
-        homes_to_win: None,
-        withheld_micros: i128::from(striking) * 702_000_000,
-        receiver: false,
-    };
+    let landlord =
+        |landlord, striking, strike_end: Option<OrganizerRentStrikeEnd>| OrganizerLandlord {
+            landlord,
+            homes: 48,
+            let_homes: 45,
+            behind: 3,
+            filed: 700,
+            ordered: 1,
+            evicted: 600,
+            stopped: 0,
+            closed_to_a_record: if strike_end.is_some() { 0 } else { 23 },
+            organized: 40,
+            striking,
+            strike_periods: u64::from(striking > 0),
+            strike_end,
+            sitting_rent_micros: 702_000_000,
+            asking_rent_micros: 702_000_000,
+            mortgage_due_micros: 0,
+            homes_to_win: None,
+            withheld_micros: i128::from(striking) * 702_000_000,
+            receiver: false,
+        };
     {
         let mut client = app.world_mut().resource_mut::<OrganizerClient>();
         let view = client.view.as_mut().expect("fixture status");
@@ -732,7 +1193,7 @@ fn the_dispatch_tells_how_a_rent_strike_went_and_whom_landlords_put_out() {
     assert_lines(
         &text,
         &[
-            "THE TENANTS WON at Linwood: the landlord gave way, and the rent is now $702 a period.",
+            "THE TENANTS WON at Linwood: the landlord gave way. The rent is now $702 a period, and people with an eviction on record can rent there.",
             "RENT STRIKE at Dexter: 40 homes are withholding their rent, $28,080 so far.",
             "EVICTIONS in the county: the court's officers put 1,200 households out, and landlords filed to evict from 1,400 homes.",
         ],
@@ -754,29 +1215,24 @@ fn the_dispatch_tells_how_a_rent_strike_went_and_whom_landlords_put_out() {
         assert_eq!(super::presentation::choice_at(Some(&view), choice), named);
     }
     a_lost_strike_says_why_the_landlord_could_wait(&mut view);
+    our_rent_strike_leads_the_home_screen(&view);
     // The period we met a landlord's tenants says how large their committee is and what makes the landlord give way.
     view.landlords.truncate(1);
     view.landlords[0].strike_end = None;
     view.landlords[0].homes_to_win = Some(22);
-    let period = view.period;
-    view.receipts = vec![OrganizerReceipt {
-        receipt_id: [3; 32],
-        commitment_id: Some([4; 32]),
-        actor_id: view.actor_id,
-        period,
-        choice: OrganizerChoice::MeetTenants { landlord: 7 },
-        standing_work: false,
-        outcome: OrganizerOutcome::TenantsMet,
-        hours_spent: 2,
-        partner_actor_id: None,
-        partner_response: OrganizerPartnerResponse::NotRequested,
-        observation_ids: vec![],
-        contact_product_id: None,
-        time_use: vec![],
-    }];
+    view.receipts = vec![tenant_receipt(
+        &view,
+        OrganizerChoice::MeetTenants { landlord: 7 },
+    )];
     assert_eq!(
         tenants::news(&view).strikes,
         ["THE TENANTS' COMMITTEE at Linwood: 40 of 45 homes are in it, and this meeting's homes join next period. As things stand, the landlord has to give way if 22 homes hold back rent."]
+    );
+    // In the first periods landlords file, and the court hasn't sent anyone yet.
+    view.landlords[0].evicted = 0;
+    assert_eq!(
+        tenants::news(&view).evictions.as_deref(),
+        Some("EVICTIONS in the county: the court's officers put nobody out, and landlords filed to evict from 700 homes.")
     );
     view.landlords.clear();
     assert_eq!(tenants::news(&view), tenants::HomesNews::default());
@@ -971,7 +1427,8 @@ fn a_call_at_a_workplace_where_no_member_works_is_refused() {
     );
     assert_eq!(workspace::strike_refusal(view, call(1, None)), None);
 
-    // One call stands at a time, wherever it stands, and the reading says where it is.
+    // Our strike takes no second call where it stands, a call anywhere else spreads it (ADR506), and the reading says
+    // where it is.
     let app = fixture(
         Some(notice(Some(OrganizerStrikeCall {
             asked_steps: 4,
@@ -985,12 +1442,150 @@ fn a_call_at_a_workplace_where_no_member_works_is_refused() {
     let client = app.world().resource::<OrganizerClient>();
     let view = client.view.as_ref().expect("fixture status");
     assert_eq!(
-        workspace::strike_refusal(view, call(1, None)),
+        workspace::strike_refusal(view, call(1, Some(ELSEWHERE))),
         Some(OrganizerRefusal::StrikeAlreadyCalled)
     );
+    assert_eq!(workspace::strike_refusal(view, call(1, None)), None);
     assert_lines(
         &known(&app),
-        &["A call stands at Another workplace of our members (site 15151515) since period 2. Withdraw it before calling anywhere else: one call stands at a time."],
+        &[
+            "Our strike stands:",
+            "Another workplace of our members (site 15151515) since period 2",
+            "A call at another workplace takes the same strike there. One fund pays everyone out, so each figure above for another workplace is what the fund would do for it alone.",
+        ],
+    );
+}
+
+#[test]
+fn a_strike_at_two_workplaces_names_both_everywhere_it_is_told() {
+    let first = OrganizerStrikeCall {
+        asked_steps: 4,
+        called_period: 2,
+        workplace: Some(ELSEWHERE),
+        line: None,
+    };
+    let mut app = fixture(
+        Some(notice(Some(first))),
+        vec![ELSEWHERE],
+        vec![losing(), winning()],
+    );
+    app.world_mut()
+        .resource_mut::<OrganizerClient>()
+        .view
+        .as_mut()
+        .expect("fixture status")
+        .strike_spread = vec![OrganizerStrikeCall {
+        asked_steps: 1,
+        called_period: 3,
+        workplace: None,
+        line: None,
+    }];
+    app.update();
+    let client = app.world().resource::<OrganizerClient>();
+    let view = client.view.as_ref().expect("fixture status");
+    for workplace in [None, Some(ELSEWHERE)] {
+        assert_eq!(
+            workspace::strike_refusal(view, call(1, workplace)),
+            Some(OrganizerRefusal::StrikeAlreadyCalled)
+        );
+    }
+    let both = format!(
+        "Another workplace of our members (site 15151515) and {}",
+        view.workplace_label
+    );
+    let (lead, _) = cards(&app);
+    assert_eq!(
+        lead,
+        format!("Our strike stands at {both} since period 2. Call people out anywhere else and it spreads there.")
+    );
+    let news = strike_sites::standing_news(view, &[]).expect("the strike is news");
+    assert_eq!(news.lines().count(), 2, "{news}");
+    assert!(news.contains("since period 2: ") && news.contains("since period 3: "));
+    assert_lines(
+        &known(&app),
+        &[&format!("{} since period 3", view.workplace_label)],
+    );
+}
+
+/// The two workplaces with our strike at `ELSEWHERE`, and what members who work elsewhere can do for it.
+fn helped(sent_to: Option<OrganizerStrikeTerms>) -> App {
+    let standing = OrganizerStrikeCall {
+        asked_steps: 4,
+        called_period: 2,
+        workplace: Some(ELSEWHERE),
+        line: None,
+    };
+    let mut app = fixture(
+        Some(notice(Some(standing))),
+        vec![ELSEWHERE],
+        vec![losing(), winning()],
+    );
+    app.world_mut()
+        .resource_mut::<OrganizerClient>()
+        .view
+        .as_mut()
+        .expect("fixture status")
+        .strike_help = Some(OrganizerStrikeHelp {
+        stands_at: vec![ELSEWHERE],
+        someone_to_send: true,
+        sent_to,
+    });
+    app.update();
+    act(&mut app, SITES);
+    app
+}
+
+const fn send(to: OrganizerMemberHours) -> OrganizerChoice {
+    OrganizerChoice::SendMembers { to }
+}
+
+#[test]
+fn members_who_work_elsewhere_are_sent_to_the_strike_from_its_card_and_brought_back_there() {
+    let to_it = send(OrganizerMemberHours::Strike(ELSEWHERE));
+    let back = send(OrganizerMemberHours::Workplaces);
+    let orders = |app: &mut App| -> Vec<OrganizerChoice> {
+        strike_cards::shown_calls(app.world_mut())
+            .into_iter()
+            .filter(|choice| matches!(choice, OrganizerChoice::SendMembers { .. }))
+            .collect()
+    };
+    let mut app = helped(None);
+    assert_eq!(orders(&mut app), [to_it], "one card, where the strike is");
+    assert_eq!(
+        button_display(&mut app, OrganizerAction::Choose(to_it)),
+        Some(Display::Flex)
+    );
+    act(&mut app, OrganizerAction::Choose(to_it));
+    let client = app.world().resource::<OrganizerClient>();
+    assert_eq!(client.choice(), to_it);
+    let view = client.view.as_ref().expect("fixture status");
+    assert_lines(
+        &presentation::approach(view, to_it),
+        &[
+            "A standing order; no organizer-hours",
+            "At Another workplace of our members (site 15151515)",
+            "It ends with the strike there",
+        ],
+    );
+
+    let mut app = helped(Some(ELSEWHERE));
+    assert_eq!(orders(&mut app), [back]);
+    let (_, told) = cards(&app);
+    let sent = "Members from our other workplaces give their hours to this strike.";
+    assert_eq!(
+        told.iter().filter(|card| card.contains(sent)).count(),
+        1,
+        "{told:?}"
+    );
+    let client = app.world().resource::<OrganizerClient>();
+    let view = client.view.as_ref().expect("fixture status");
+    assert_eq!(
+        strike_sites::admits_help(view, OrganizerMemberHours::Workplaces),
+        Some(Ok(()))
+    );
+    assert_lines(
+        &presentation::approach(view, send(OrganizerMemberHours::Doors)),
+        &["This order ends their work for the strike at Another workplace of our members (site 15151515)"],
     );
 }
 
@@ -1014,7 +1609,7 @@ fn a_forecast_the_view_does_not_carry_is_not_known_and_never_zero() {
         &known(&app),
         &[
             "Another workplace of our members (site 15151515)",
-            "There's no forecast here: nobody there was paid a wage in the period that closed.",
+            "There's no forecast for this period. A forecast needs wage records and hours from a period without a strike.",
         ],
     );
 }
@@ -1086,3 +1681,6 @@ fn a_plan_to_call_leaves_when_our_call_stands() {
         assert_eq!(client.choice(), plan, "{call_stands}");
     }
 }
+
+#[path = "strike_over_tests.rs"]
+mod strike_over_tests;

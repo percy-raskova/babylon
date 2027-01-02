@@ -15,6 +15,7 @@ use babylon_persistence::runtime_session::{
     OrganizerAidKind, OrganizerChoice, OrganizerFoodDelivery, OrganizerPreview, PositionEarned,
     PositionKey, PositionView,
 };
+use babylon_practice_contract::{LedgerLine, LedgerLineKind};
 use bevy::a11y::AccessibilityNode;
 use bevy::prelude::*;
 use std::fmt::Write as _;
@@ -167,7 +168,7 @@ fn earned_wage(text: &mut String, earned: &PositionEarned) {
 fn income_lines(text: &mut String, position: &PositionView) {
     let earned = position.earned.as_ref();
     if position.has_wages {
-        text.push_str("\n  Wages");
+        text.push_str("\n  Wages earned");
         if let Some(earned) = earned {
             earned_wage(text, earned);
         }
@@ -426,10 +427,35 @@ fn roster_header(client: &OrganizerClient, view: &CountyReviewProjection, period
     text
 }
 
+/// The county's line is an authorization. The municipal office spends
+/// only what it already holds, up to its own limit.
+pub(super) fn office_funding(text: &mut String, line: &LedgerLine) {
+    let LedgerLineKind::CityOffice {
+        available_micros,
+        limit_micros,
+    } = line.kind
+    else {
+        return;
+    };
+    let spendable = available_micros.min(limit_micros);
+    let _ = write!(
+        text,
+        "\n    The office can spend {}. The county can refill it for next turn.",
+        human_numbers::money(spendable)
+    );
+    if let Some(short) = line.amount_micros.checked_sub(spendable).filter(|v| *v > 0) {
+        let _ = write!(
+            text,
+            " It has {} less than its operating budget.",
+            human_numbers::money(short)
+        );
+    }
+}
+
 fn ledger_lines(text: &mut String, view: &CountyReviewProjection) {
     for (index, line) in view.ledger.iter().enumerate() {
         let class = if line.first_class {
-            "paid before relief"
+            "priority spending"
         } else {
             "relief"
         };
@@ -440,13 +466,14 @@ fn ledger_lines(text: &mut String, view: &CountyReviewProjection) {
             household_names::plain(&line.label),
             human_numbers::money(line.amount_micros)
         );
+        office_funding(text, line);
     }
 }
 
 /// The county's lines in pay order, its cash, the money for relief and the roll.
 pub(super) fn ledger(view: &CountyReviewProjection) -> String {
     let mut text = format!(
-        "COUNTY LEDGER · period {}\n{}\nCash: {} · spending limit: {} · one unit of relief: {}\n\nLines in pay order",
+        "COUNTY LEDGER · period {}\n{}\nCash: {} · spending limit: {} · one unit of relief: {}\n\nBudget lines in pay order",
         view.roster_period,
         view.administration_label,
         human_numbers::money(view.cash_micros),
@@ -454,12 +481,18 @@ pub(super) fn ledger(view: &CountyReviewProjection) -> String {
         human_numbers::money(view.unit_price_micros),
     );
     ledger_lines(&mut text, view);
+    if let Some(vote) = view.next_budget_vote {
+        let _ = write!(
+            text,
+            "\n\nThe county votes the offices' budgets once a year. The next vote is at the end of turn {vote}."
+        );
+    }
     if let Some(debt) = &view.debt {
         let _ = write!(text, "\n\n{}\n", super::county_debt_ledger::lines(debt));
     }
     let _ = write!(
         text,
-        "\nPaid before relief: {}",
+        "\nBudgeted before relief · {}",
         human_numbers::money(view.first_class_micros)
     );
     match view.relief_micros {

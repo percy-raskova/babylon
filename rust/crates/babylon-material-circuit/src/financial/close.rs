@@ -2,14 +2,19 @@ use super::bills::Owing;
 use super::cut;
 use super::debt;
 use super::follow::{self, KeptBack, RowOffer};
+use super::grant_returns::{self, Returns};
 use super::kept::Kept;
 use super::programs;
+use super::set_aside::SetAside;
 use super::CapitalContributionReceipt;
 use super::DebtBook;
 use super::DebtPeriod;
+use super::DistributionPolicy;
 use super::DistributionReceipt;
-use super::FoodAidClaim;
+use super::PreferenceTaking;
+use super::ProgramClaims;
 use super::PublicAllocation;
+use super::PublicBudget;
 use super::PublicBudgetReceipt;
 use super::PublicDebtReceipt;
 use super::PublicDebtTerms;
@@ -19,6 +24,8 @@ use super::PublicTransferTreatment;
 use super::Result;
 use super::TaxReceipt;
 use crate::valuation::CostClose;
+use crate::EquipmentWearReceipt;
+use crate::GrantOpening;
 use crate::ReplenishmentPolicy;
 use crate::SiteId;
 use crate::{
@@ -29,7 +36,7 @@ use crate::{
 use crate::{AdjustmentRule, CompanyDistributionReceipt, MaterialCatalog, MaterialCircuitError};
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_location::EconomicLocation;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The period's book, costs and movements while one public account pays.
 struct FundingRun<'a> {
@@ -43,6 +50,15 @@ struct BookedFunding<'a> {
     terms: &'a PublicDebtTerms,
     book: &'a mut DebtBook,
     lenders: &'a [SiteId],
+    policies: &'a [ReplenishmentPolicy],
+}
+/// One account's offers are sized only after earlier payers have paid.
+struct FundingPlan<'a> {
+    budget: &'a PublicBudget,
+    rows: &'a [PublicAllocation],
+    caps: Option<&'a [Option<Currency>]>,
+    free: Currency,
+    debt: Option<(&'a PublicDebtTerms, &'a mut DebtBook)>,
     policies: &'a [ReplenishmentPolicy],
 }
 /// A claim on a public account: a standing row or a program's due.
@@ -93,28 +109,58 @@ fn kept_back(
     Ok(KeptBack { free, kept })
 }
 
-/// The cap of each row of one account (ADR381): an operating grant to a workplace is capped at what the
-/// workplace's cash lacks of what it keeps, its floor, its need of a period and the price of the machines it
-/// lacks; every other row has no cap. A workplace without a payout policy keeps nothing, so its grant is capped at nothing.
+fn office_balance(
+    office: PublicAccountId,
+    book: &MonetaryBook,
+    budgets: &[PublicBudget],
+) -> Result<Currency> {
+    let index = budgets
+        .binary_search_by_key(&office, |b| b.public_account)
+        .map_err(|_| MaterialCircuitError::FinancialInvariant)?;
+    super::available(
+        book.cash(AccountId::Public(office))?,
+        budgets[index].cash_floor,
+    )
+}
+
+/// In ADR381 a workplace grant covers only what its cash lacks of what it
+/// keeps. A municipal office can always replace at most one operating period
+/// less its unspent balance, including when workplace caps are disabled.
 fn grant_caps(
     rows: &[PublicAllocation],
-    keeps: &BTreeMap<SiteId, Currency>,
+    keeps: Option<&BTreeMap<SiteId, Currency>>,
     book: &MonetaryBook,
-) -> Result<Vec<Option<Currency>>> {
+    budgets: &[PublicBudget],
+) -> Result<Option<Vec<Option<Currency>>>> {
+    if keeps.is_none() && !rows.iter().any(|r| r.municipal_recipient().is_some()) {
+        return Ok(None);
+    }
     rows.iter()
-        .map(|r| match (r.treatment, r.recipient) {
-            (PublicTransferTreatment::ProviderOperatingGrant, AccountId::Site(site)) => {
+        .map(|r| match (r.treatment, r.recipient, keeps) {
+            (
+                PublicTransferTreatment::ProviderOperatingGrant,
+                AccountId::Site(site),
+                Some(keeps),
+            ) => {
                 let kept = keeps.get(&site).copied().unwrap_or_else(super::zero);
                 Ok(Some(follow::shortfall(kept, book.cash(r.recipient)?)?))
             }
+            (PublicTransferTreatment::CityOfficeGrant, AccountId::Public(office), _) => {
+                let left = office_balance(office, book, budgets)?;
+                Ok(Some(follow::shortfall(r.amount_per_period, left)?))
+            }
             _ => Ok(None),
         })
-        .collect()
+        .collect::<Result<Vec<_>>>()
+        .map(Some)
 }
 
 pub(crate) struct FinancialClose {
     pub public_budgets: Vec<PublicBudgetReceipt>,
     pub programs: Vec<PublicProgramReceipt>,
+    pub preference: Vec<PreferenceTaking>,
+    /// The set-aside that waits for the grant it comes out of (ADR484).
+    set_aside: Option<SetAside>,
     pub taxes: Vec<TaxReceipt>,
     pub distributions: Vec<DistributionReceipt>,
     pub company_distributions: Vec<CompanyDistributionReceipt>,
@@ -128,11 +174,14 @@ impl FinancialClose {
         state: &mut MaterialCircuitState,
         costs: &mut CostClose,
         movements: &mut Vec<MoneyTransferReceipt>,
-        food_aid: &[FoodAidClaim],
+        claims: ProgramClaims<'_>,
+        grants: Option<&GrantOpening>,
     ) -> Result<Self> {
         let mut result = Self {
             public_budgets: vec![],
             programs: vec![],
+            preference: vec![],
+            set_aside: None,
             taxes: vec![],
             distributions: vec![],
             company_distributions: vec![],
@@ -140,7 +189,7 @@ impl FinancialClose {
             debt: vec![],
         };
         result.contribute(state, costs, movements)?;
-        result.public_funding(catalog, state, costs, movements, food_aid)?;
+        result.public_funding(catalog, state, costs, movements, claims, grants)?;
         Ok(result)
     }
     fn contribute(
@@ -199,23 +248,22 @@ impl FinancialClose {
         state: &mut MaterialCircuitState,
         costs: &mut CostClose,
         movements: &mut Vec<MoneyTransferReceipt>,
-        food_aid: &[FoodAidClaim],
+        claims: ProgramClaims<'_>,
+        grants: Option<&GrantOpening>,
     ) -> Result<()> {
         // What the programs owe is read from the state as the period opens, before any payment.
-        let dues = match &state.accounting {
+        let (dues, taken) = match &state.accounting {
             CircuitAccounting::Monetary(e) => {
-                programs::program_dues(state, &e.financial.programs, food_aid)?
+                self.set_aside = SetAside::admit(&e.financial.programs, claims.set_aside)?;
+                programs::program_dues(state, &e.financial.programs, claims)?
             }
             CircuitAccounting::PhysicalControl => return Ok(()),
         };
+        self.preference = taken;
         let period = state.period;
         let follows = follow::applies(catalog, period);
         let covers = follows && follow::covers_shortfalls(catalog);
-        let keeps = if covers {
-            follow::keeps(catalog, state)?
-        } else {
-            BTreeMap::new()
-        };
+        let keeps = covers.then(|| follow::keeps(catalog, state)).transpose()?;
         let dues_of = group_by_payer(dues);
         let terms = catalog
             .market_clearing
@@ -231,9 +279,33 @@ impl FinancialClose {
             .recurring
             .as_deref()
             .map_or(&[][..], |r| r.replenishment.as_slice());
+        let mut returns = grants
+            .filter(|_| covers)
+            .map(|opening| {
+                let people = &e
+                    .recurring
+                    .as_ref()
+                    .ok_or(MaterialCircuitError::FinancialInvariant)?
+                    .households;
+                Returns::new(opening, people)
+            })
+            .transpose()?;
         // Allocations are sorted by account, so each account's rows are contiguous and keep that order.
         let allocations = &e.financial.public_allocations;
-        for budget in &e.financial.public_budgets {
+        // The municipal office spends its opening balance first, irrespective
+        // of account IDs. Its county sees only what needs replenishing. All
+        // transfers between budgets still settle after the last offer.
+        let offices: BTreeSet<_> = allocations
+            .iter()
+            .filter_map(PublicAllocation::municipal_recipient)
+            .collect();
+        let budgets = &e.financial.public_budgets;
+        let municipal = |b: &&PublicBudget| offices.contains(&b.public_account);
+        for budget in budgets
+            .iter()
+            .filter(municipal)
+            .chain(budgets.iter().filter(|b| !municipal(b)))
+        {
             let account = budget.public_account;
             let cash = e.book.cash(AccountId::Public(account))?;
             let free = super::available(cash, budget.cash_floor)?;
@@ -241,47 +313,33 @@ impl FinancialClose {
             let end = allocations.partition_point(|r| r.public_account <= account);
             let rows = &allocations[start..end];
             // Each grant's cap, read as this account funds, after the accounts before it have paid (ADR381).
-            let caps = if covers {
-                Some(grant_caps(rows, &keeps, &e.book)?)
-            } else {
-                None
-            };
+            let caps = grant_caps(rows, keeps.as_ref(), &e.book, budgets)?;
             let mut run = FundingRun {
                 period,
                 book: &mut e.book,
                 costs: &mut *costs,
                 movements: &mut *movements,
             };
-            let debt = terms.zip(
-                e.financial
-                    .debt_books
-                    .iter_mut()
-                    .find(|b| b.public_account() == account),
-            );
             match budget.rule {
-                PublicSpendingRule::CappedInOrder if follows && debt.is_some() => {
-                    let (terms, book) = debt.ok_or(MaterialCircuitError::FinancialInvariant)?;
-                    let borrower = terms.borrowers.iter().find(|b| b.account == account);
-                    let passes_on = borrower.is_some_and(|b| b.passes_on);
-                    let kept_back = Some(kept_back(passes_on, book, rows, free)?);
-                    let offers =
-                        follow::row_offers(budget.period_cap, rows, caps.as_deref(), kept_back)?;
-                    let lenders = borrower.map_or(&[][..], |b| b.lenders.as_slice());
-                    let books = BookedFunding {
-                        terms,
-                        book,
-                        lenders,
+                PublicSpendingRule::CappedInOrder if follows => {
+                    let debt = terms.zip(
+                        e.financial
+                            .debt_books
+                            .iter_mut()
+                            .find(|b| b.public_account() == account),
+                    );
+                    let plan = FundingPlan {
+                        budget,
+                        rows,
+                        caps: caps.as_deref(),
+                        free,
+                        debt,
                         policies,
                     };
-                    self.fund_with_book(&mut run, rows, &offers, free, books)?;
-                }
-                PublicSpendingRule::CappedInOrder if follows => {
-                    let offers =
-                        follow::row_offers(budget.period_cap, rows, caps.as_deref(), None)?;
-                    self.fund_from_receipts(&mut run, rows, &offers, free)?;
+                    self.fund_following(&mut run, plan, returns.as_mut())?;
                 }
                 PublicSpendingRule::CappedInOrder => {
-                    self.fund_capped(&mut run, rows, budget.period_cap.min(free))?;
+                    self.fund_capped(&mut run, rows, caps.as_deref(), budget.period_cap.min(free))?;
                 }
                 PublicSpendingRule::CashInProportion => {
                     let owed = dues_of.get(&account).map_or(&[][..], Vec::as_slice);
@@ -289,8 +347,108 @@ impl FinancialClose {
                 }
             }
         }
+        let mut run = FundingRun {
+            period,
+            book: &mut e.book,
+            costs,
+            movements,
+        };
+        self.settle_public_transfers(&mut run, returns)?;
         self.programs
             .sort_by(|a, b| (&a.program, a.recipient).cmp(&(&b.program, b.recipient)));
+        Ok(())
+    }
+    /// Protect the account's bills and the principal repaid out of its excess
+    /// before reserving a return. New credit never contributes to the pool.
+    fn fund_following(
+        &mut self,
+        run: &mut FundingRun<'_>,
+        plan: FundingPlan<'_>,
+        returns: Option<&mut Returns<'_>>,
+    ) -> Result<()> {
+        let FundingPlan {
+            budget,
+            rows,
+            caps,
+            free,
+            debt,
+            policies,
+        } = plan;
+        let reserved = if let (Some(pool), Some(caps)) = (returns, caps) {
+            let protected = match &debt {
+                Some((_, book)) => super::add(book.owed()?, standing_of(rows)?)?,
+                None => super::zero(),
+            };
+            pool.reserve(rows, caps, budget.period_cap, free, protected)?
+        } else {
+            grant_returns::none()
+        };
+        let spendable = super::sub(free, reserved.funded)?;
+        let books = debt.map(|(terms, book)| {
+            let borrower = terms
+                .borrowers
+                .iter()
+                .find(|b| b.account == budget.public_account);
+            let lenders = borrower.map_or(&[][..], |b| b.lenders.as_slice());
+            let passes_on = borrower.is_some_and(|b| b.passes_on);
+            (
+                BookedFunding {
+                    terms,
+                    book,
+                    lenders,
+                    policies,
+                },
+                passes_on,
+            )
+        });
+        let kept = books
+            .as_ref()
+            .map(|(books, passes_on)| kept_back(*passes_on, books.book, rows, free))
+            .transpose()?;
+        let withheld = if kept.is_some() {
+            reserved.funded
+        } else {
+            reserved.nominal
+        };
+        let offers = if withheld == super::zero() {
+            follow::row_offers(budget.period_cap, rows, caps, kept)?
+        } else {
+            follow::row_offers_after_returns(budget.period_cap, rows, caps, kept, withheld)?
+        };
+        match books {
+            Some((books, _)) => self.fund_with_book(run, rows, &offers, spendable, books),
+            None => self.fund_from_receipts(run, rows, &offers, spendable),
+        }
+    }
+
+    /// ADR331 G9. Every body funds its rows before it receives another body's
+    /// grant or return. Otherwise the payer's ID could buy a turn of extra spending.
+    fn settle_public_transfers(
+        &mut self,
+        run: &mut FundingRun<'_>,
+        returns: Option<Returns<'_>>,
+    ) -> Result<()> {
+        if let Some(pool) = returns {
+            self.public_budgets.extend(pool.receipts(run.period)?);
+        }
+        for receipt in &self.public_budgets {
+            if !matches!(receipt.recipient, AccountId::Public(_)) || receipt.paid == super::zero() {
+                continue;
+            }
+            let sender = AccountId::Public(receipt.public_account);
+            run.movements.push(run.book.transfer_cash(
+                sender,
+                receipt.recipient,
+                receipt.paid,
+                CashTransferPurpose::PublicTransfer,
+            )?);
+            run.costs
+                .public_transfer(sender, receipt.recipient, receipt.paid)?;
+        }
+        // Retain the original posting order for grant returns. The public
+        // receipts have their own canonical order on the wire.
+        self.public_budgets
+            .sort_by_key(|r| (r.public_account, r.priority, r.recipient, r.treatment));
         Ok(())
     }
     /// Today's loop: the rows in their order, each paid what is left of the cap and the free cash.
@@ -298,28 +456,31 @@ impl FinancialClose {
         &mut self,
         run: &mut FundingRun<'_>,
         rows: &[PublicAllocation],
+        caps: Option<&[Option<Currency>]>,
         mut remaining: Currency,
     ) -> Result<()> {
-        for r in rows {
-            let amount = r.amount_per_period.min(remaining);
+        for (i, r) in rows.iter().enumerate() {
+            let requested = caps
+                .and_then(|limits| limits[i])
+                .unwrap_or(r.amount_per_period);
+            let amount = requested.min(remaining);
             remaining = super::sub(remaining, amount)?;
-            self.pay_public(run, r, r.amount_per_period, amount)?;
+            self.pay_public(run, r, requested, amount)?;
         }
         Ok(())
     }
     /// Budgets follow receipts (PER-380): the budget is offered whole to the rows, each its share of the rows'
-    /// amounts, and the rows are paid in their order what the free cash still covers. A row's receipt asks for
-    /// its standing amount, or for the offer where that is more.
+    /// amounts, and paid what the free cash still covers (`follow::paid_from_receipts`). A row's receipt asks for its
+    /// standing amount, or for the offer where that is more.
     fn fund_from_receipts(
         &mut self,
         run: &mut FundingRun<'_>,
         rows: &[PublicAllocation],
         offers: &[RowOffer],
-        mut remaining: Currency,
+        free: Currency,
     ) -> Result<()> {
-        for (r, offer) in rows.iter().zip(offers) {
-            let amount = offer.offer.min(remaining);
-            remaining = super::sub(remaining, amount)?;
+        let paid = follow::paid_from_receipts(rows, offers, free)?;
+        for ((r, offer), amount) in rows.iter().zip(offers).zip(paid) {
             self.pay_public(run, r, offer.requested, amount)?;
         }
         Ok(())
@@ -370,11 +531,12 @@ impl FinancialClose {
         let (mut force_asked, mut force_paid) = (0_i128, 0_i128);
         for ((r, offer), amount) in rows.iter().zip(sized).zip(paid) {
             spent += amount;
+            let reached =
+                self.pay_public(run, r, offer.requested, Currency::from_micro_units(amount))?;
             if r.treatment == PublicTransferTreatment::AgencyPayroll {
                 force_asked += offer.requested.micro_units();
-                force_paid += amount;
+                force_paid += reached.micro_units();
             }
-            self.pay_public(run, r, offer.requested, Currency::from_micro_units(amount))?;
         }
         let mut debt_run = debt::DebtRun {
             period: run.period,
@@ -403,6 +565,17 @@ impl FinancialClose {
         };
         debt::charge(&mut debt_run, book)
     }
+    /// The year's vote of the places in the country (ADR331 G8), before the close writes the next budgets, which
+    /// read the rows it sets.
+    pub(crate) fn vote_budgets(
+        &self,
+        catalog: &MaterialCatalog,
+        state: &mut MaterialCircuitState,
+        wear: &[EquipmentWearReceipt],
+        grants: Option<&GrantOpening>,
+    ) -> Result<()> {
+        super::vote::vote(catalog, state, grants, wear, &self.public_budgets)
+    }
     /// Budgets follow receipts (PER-380): under the flag each capped budget's cap becomes what its account
     /// received in the period that closes, which the funding at the next open reads. Runs after the taxes and
     /// the payouts of the close.
@@ -419,7 +592,7 @@ impl FinancialClose {
         let CircuitAccounting::Monetary(e) = &mut state.accounting else {
             return Ok(());
         };
-        let received = follow::received(
+        let mut received = follow::received(
             &self.taxes,
             &self.distributions,
             &self.company_distributions,
@@ -428,6 +601,24 @@ impl FinancialClose {
         for book in &mut e.financial.debt_books {
             let taken = received.get(&book.account).copied();
             book.close_period(taken.unwrap_or_else(super::zero));
+        }
+        // ADR362 R3 limits credit by taxes and payouts. A paid place grant adds
+        // spending money to the next budget, without raising the borrowing limit.
+        for row in &self.public_budgets {
+            if let (PublicTransferTreatment::PlaceGrant, AccountId::Public(account)) =
+                (row.treatment, row.recipient)
+            {
+                let amount = received.entry(account).or_insert_with(super::zero);
+                *amount = super::add(*amount, row.paid)?;
+            }
+        }
+        // A municipal office carries forward what its workplace did not need.
+        // Its own available balance already contains the settled county grant.
+        for row in &e.financial.public_allocations {
+            if let Some(office) = row.municipal_recipient() {
+                let balance = office_balance(office, &e.book, &e.financial.public_budgets)?;
+                received.insert(office, balance.min(row.amount_per_period));
+            }
         }
         if !spends {
             follow::write_budgets(&mut e.financial.public_budgets, &received);
@@ -481,7 +672,9 @@ impl FinancialClose {
         let paid = cut::cut_in_proportion(free, &ranked)?;
         for (claim, amount) in claims.iter().zip(paid) {
             match claim.source {
-                Source::Standing(r) => self.pay_public(run, r, r.amount_per_period, amount)?,
+                Source::Standing(r) => {
+                    self.pay_public(run, r, r.amount_per_period, amount)?;
+                }
                 Source::Program(receipt) => self.pay_program(run, receipt, amount)?,
             }
         }
@@ -514,22 +707,25 @@ impl FinancialClose {
         self.programs.push(receipt);
         Ok(())
     }
+    /// Pay a grant, less what the period's set-aside takes out of it, and say what reached its recipient.
     fn pay_public(
         &mut self,
         run: &mut FundingRun<'_>,
         r: &PublicAllocation,
         requested: Currency,
         paid: Currency,
-    ) -> Result<()> {
+    ) -> Result<Currency> {
         // A grant capped at nothing (ADR381) asks nothing, is paid nothing and writes no receipt.
         if requested == super::zero() {
             return if paid == super::zero() {
-                Ok(())
+                Ok(paid)
             } else {
                 Err(MaterialCircuitError::FinancialInvariant)
             };
         }
-        if paid > super::zero() {
+        let paid = super::sub(paid, self.pay_set_aside(run, r, paid)?)?;
+        // Transfers between budgets settle together after every account has made its offers.
+        if paid > super::zero() && !matches!(r.recipient, AccountId::Public(_)) {
             let sender = AccountId::Public(r.public_account);
             run.movements.push(run.book.transfer_cash(
                 sender,
@@ -549,7 +745,29 @@ impl FinancialClose {
             paid,
             unfunded: super::sub(requested, paid)?,
         });
-        Ok(())
+        Ok(paid)
+    }
+    /// Pay the period's set-aside out of the payroll it comes out of (ADR484), and say how much it took: nothing for
+    /// every other grant.
+    fn pay_set_aside(
+        &mut self,
+        run: &mut FundingRun<'_>,
+        r: &PublicAllocation,
+        paid: Currency,
+    ) -> Result<Currency> {
+        let grant = |aside: &mut SetAside| {
+            r.public_account == aside.program.payer
+                && r.recipient == AccountId::Site(aside.site())
+                && r.treatment == PublicTransferTreatment::AgencyPayroll
+        };
+        let Some(aside) = self.set_aside.take_if(grant) else {
+            return Ok(super::zero());
+        };
+        let (taken, owed) = aside.take(run.period, paid)?;
+        for row in owed {
+            self.pay_program(run, &row, row.due)?;
+        }
+        Ok(taken)
     }
     pub(crate) fn collect_taxes(
         &mut self,
@@ -632,16 +850,8 @@ impl FinancialClose {
             .iter()
             .map(|r| {
                 let issuer = AccountId::Site(r.issuer_site_id);
-                // What the issuer set aside for equipment (PER-370) is neither earnings nor cash of its owners;
-                // it is nothing unless the market policy asks for the fund. Under that policy the owners are
-                // paid of the period's net income alone: what was retained before stays with the workplace.
                 let fund = costs.fund(issuer);
-                let before_fund = if funded {
-                    costs.period_surplus(r.issuer_site_id)?
-                } else {
-                    costs.eligible_earnings(issuer)?
-                };
-                let earnings = super::sub(before_fund, fund)?.max(super::zero());
+                let (earnings, owed) = owed(costs, r, funded)?;
                 let kept = opens_on
                     .get(&r.issuer_site_id)
                     .map_or(r.cash_floor, |&money| r.cash_floor.max(money));
@@ -649,7 +859,6 @@ impl FinancialClose {
                 let kept = super::add(kept, bills)?;
                 let free = super::sub(super::available(e.book.cash(issuer)?, kept)?, fund)?
                     .max(super::zero());
-                let owed = super::fraction(earnings, u64::from(r.earnings_fraction_bps), 10_000)?;
                 let declared = if uncapped {
                     owed
                 } else {
@@ -720,6 +929,32 @@ impl FinancialClose {
         }
         Ok(())
     }
+}
+
+/// What an issuer has earned for its owners at this close, and the part of it that it owes them.
+///
+/// What it set aside for equipment (PER-370) is neither earnings nor cash of its owners; it is nothing unless the market
+/// policy asks for the fund. Under that policy (`funded`) the owners are paid of the period's net income alone: what was
+/// retained before stays with the workplace. The money of machines it let go is its owners' too: no income of the period,
+/// but what its sales paid for their wear (ADR463).
+fn owed(
+    costs: &CostClose,
+    policy: &DistributionPolicy,
+    funded: bool,
+) -> Result<(Currency, Currency)> {
+    let issuer = AccountId::Site(policy.issuer_site_id);
+    let before_fund = if funded {
+        costs.period_surplus(policy.issuer_site_id)?
+    } else {
+        costs.eligible_earnings(issuer)?
+    };
+    let released = costs.released(issuer);
+    let earnings = super::sub(before_fund, costs.fund(issuer))?.max(super::zero());
+    let share = super::fraction(earnings, u64::from(policy.earnings_fraction_bps), 10_000)?;
+    Ok((
+        super::add(earnings, released)?,
+        super::add(share, released)?,
+    ))
 }
 
 #[cfg(test)]

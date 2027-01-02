@@ -65,6 +65,8 @@ pub(crate) trait SessionBackend {
         false
     }
     fn tail(&self) -> RuntimeSessionTail;
+    /// The number the game's dice are rolled from.
+    fn seed(&self) -> i64;
     fn has_organizer(&self) -> bool {
         false
     }

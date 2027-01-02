@@ -11,8 +11,8 @@ const FIELDS: &str =
     include_str!("../../../../../content/scenarios/national/structure-homes-fields.bscn");
 const DOLLAR: i128 = 1_000_000;
 
-/// A property company of 100 homes at $1,000 a period, both asked and paid, that lets every one, owes nothing and
-/// has nobody behind, but for the counts and the dollars given; after one period of its rules.
+/// A property company of 100 homes at $1,000 a period, both asked and paid, with the five empty ones that people
+/// moving leave, that owes nothing and has nobody behind, but for the counts and the dollars given; after one period of its rules.
 fn landlord(counts: &[(&str, u64)], dollars: &[(&str, u64)]) -> HypergraphStore {
     let mut row = String::new();
     let usual = [
@@ -20,10 +20,12 @@ fn landlord(counts: &[(&str, u64)], dollars: &[(&str, u64)]) -> HypergraphStore 
         ("landlord/homes", 100),
         ("landlord/late", 0),
         ("landlord/striking", 0),
-        ("landlord/stood-empty", 0),
+        ("landlord/stood-empty", 5),
         ("landlord/turned-away", 0),
         ("landlord/files", 0),
         ("landlord/gives-way", 0),
+        ("landlord/buys", 0),
+        ("landlord/homes-for-sale", 0),
     ];
     let money = [
         ("landlord/asking-rent", 1_000),
@@ -32,6 +34,8 @@ fn landlord(counts: &[(&str, u64)], dollars: &[(&str, u64)]) -> HypergraphStore 
         ("landlord/mean-owed", 0),
         ("landlord/mortgage-due", 0),
         ("landlord/cash", 0),
+        ("landlord/home-price", 0),
+        ("landlord/home-worth", 0),
     ];
     for (rows, given, unit) in [(&usual[..], counts, ""), (&money[..], dollars, "$")] {
         assert!(given
@@ -46,8 +50,8 @@ fn landlord(counts: &[(&str, u64)], dollars: &[(&str, u64)]) -> HypergraphStore 
         }
     }
     let world = format!(
-        "(scenario homes/one-landlord (defvocabulary NodeType (HOUSEHOLD LANDLORD HOUSING_COURT))
-  (defvocabulary HyperedgeType (TENANCY HOLDERS MORTGAGE))
+        "(scenario homes/one-landlord (defvocabulary NodeType (HOUSEHOLD LANDLORD HOUSING_COURT HOME_MARKET))
+  (defvocabulary HyperedgeType (TENANCY HOLDERS MORTGAGE HOME_LOAN))
   {FIELDS}
   (node landlord NodeType/LANDLORD {row}))"
     );
@@ -72,9 +76,12 @@ fn asking(counts: &[(&str, u64)], dollars: &[(&str, u64)]) -> i128 {
     micros(&landlord(counts, dollars), "landlord/asking-rent")
 }
 
-/// Six of a hundred homes stand empty when tenants move at the usual pace, so the seventh is one too many.
+/// Four to six of a hundred homes stand empty when tenants move at the usual pace, so the seventh is one too many,
+/// and with three the landlord asks more (ADR431).
 #[test]
 fn a_landlord_asks_less_for_homes_that_stay_empty_and_more_after_it_turned_someone_away() {
+    assert_eq!(asking(&[("landlord/stood-empty", 3)], &[]), 1_010 * DOLLAR);
+    assert_eq!(asking(&[("landlord/stood-empty", 4)], &[]), 1_000 * DOLLAR);
     assert_eq!(asking(&[("landlord/stood-empty", 6)], &[]), 1_000 * DOLLAR);
     assert_eq!(asking(&[("landlord/stood-empty", 7)], &[]), 990 * DOLLAR);
     assert_eq!(asking(&[("landlord/turned-away", 1)], &[]), 1_010 * DOLLAR);

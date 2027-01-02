@@ -14,6 +14,8 @@ mod paid_at_delivery;
 
 #[path = "equipment_orders/without_ceiling.rs"]
 mod without_ceiling;
+#[path = "equipment_orders/years.rs"]
+mod years;
 
 #[path = "equipment_orders/from_surplus.rs"]
 mod from_surplus;
@@ -23,6 +25,9 @@ mod advance;
 
 #[path = "equipment_orders/fund.rs"]
 mod fund;
+
+#[path = "equipment_orders/growth.rs"]
+mod growth;
 
 #[path = "equipment_orders/at_opening.rs"]
 mod at_opening;
@@ -35,3 +40,9 @@ mod techniques;
 
 #[path = "equipment_orders/mechanize.rs"]
 mod mechanize;
+
+#[path = "equipment_orders/sites.rs"]
+mod sites;
+
+#[path = "equipment_orders/planned_once.rs"]
+mod planned_once;

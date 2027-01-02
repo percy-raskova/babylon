@@ -533,6 +533,14 @@ fn strike_tip(view: &OrganizerView) -> Composed {
             tooltip::counted(pay.member_hours.into(), "member hour", "member hours")
         ))]));
     }
+    for call in &view.strike_spread {
+        lines.push(line(vec![words(format!(
+            "Spread to {} in period {}, asking {} more pay",
+            strike_sites::workplace_name(view, call.workplace),
+            call.called_period,
+            presentation::asked_percent(call.asked_steps)
+        ))]));
+    }
     Composed {
         heading: "Stoppage".into(),
         lines,
@@ -578,10 +586,10 @@ fn anchor_subject_controls(
     for (entity, button) in &controls {
         match Tip::of_control(button.0) {
             Some(tip) => {
-                commands.entity(entity).insert(TooltipAnchor(tip.key()));
+                commands.entity(entity).try_insert(TooltipAnchor(tip.key()));
             }
             None => {
-                commands.entity(entity).remove::<TooltipAnchor>();
+                commands.entity(entity).try_remove::<TooltipAnchor>();
             }
         }
     }

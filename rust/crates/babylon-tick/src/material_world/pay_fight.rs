@@ -6,19 +6,22 @@
 
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
-    AccountId, CircuitAccounting, FinalDemandPrincipalId, FundPaymentOrder, FundPaymentReceipt,
-    GaveWay, HouseholdDecision, IncomeReceipt, MaterialCatalog, MaterialCircuitState,
-    MaterialCircuitTransition, MemberDues, MemberLaborUseReceipt, MemberShare, OrderReceipt,
-    OrganizationAccountId, OrganizationPaymentOrder, PayFightAsked, PayFightBook, PayFightReading,
-    PayFightWeighings, PeriodOrders, RateOrder, ShareDuesOrder, SiteId, StaffingMemberId,
+    AccountId, CircuitAccounting, CommonHarvestReceipt, FinalDemandPrincipalId, FundPaymentOrder,
+    FundPaymentReceipt, GaveWay, GoodId, HouseholdDecision, HouseholdServiceReceipt, IncomeReceipt,
+    LaborCompensation, MarketMoment, MaterialCatalog, MaterialCircuitState,
+    MaterialCircuitTransition, MemberDues, MemberLaborUseReceipt, MemberShare, MonetaryCircuit,
+    OffTheJobOrder, OffTheJobReceipt, OrderReceipt, OrganizationAccountId,
+    OrganizationPaymentOrder, PayFightAsked, PayFightBook, PayFightReading, PayFightWeighings,
+    PeriodOrders, RateOrder, Refused, ShareDuesOrder, SiteId, StaffingMemberId,
     StaffingMemberReceipt, StockCover, StrikeCall, StrikeFund, UnitId, WageShareOrder,
     WageShareReceipt, WithheldHoursOrder, WithheldOrder, WithheldReceipt,
 };
 use babylon_practice_contract::{
-    OrganizationContract, OrganizerChoice, OrganizerCommitment, OrganizerConfig, OrganizerState,
-    OrganizerStrikeCall, OrganizerStrikeTerms, OrganizerTimeBindingMode,
+    MemberSlice, OffTheJob, OrganizationContract, OrganizerChoice, OrganizerCommitment,
+    OrganizerConfig, OrganizerState, OrganizerStrikeCall, OrganizerStrikeTerms,
+    OrganizerTimeBindingMode,
 };
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::MaterialWorldError;
 
@@ -74,19 +77,25 @@ impl PayFightRegister {
 pub struct PayFightOutcomes {
     /// Each employer that gave way (PF7), in workplace order.
     pub gave_way: Vec<GaveWay>,
+    /// Each employer that refused (PF7), in workplace order.
+    pub refused: Vec<Refused>,
     /// Each household's decision for the next period (PF5), in workplace and household order.
     pub decisions: Vec<HouseholdDecision>,
-    /// The period the organization put the call the close weighed, where one stood.
+    /// The period the organization put the first call of the strike the close weighed, where one stood.
     pub called_period: Option<u64>,
-    /// The call the close ended because its employer gave way (PF11).
-    pub ended: Option<StrikeCall>,
+    /// Each call the close ended because its employer gave way (PF11), in workplace order. A strike that stands at
+    /// several workplaces goes on at the others (ADR506).
+    pub ended: Vec<StrikeCall>,
 }
 
 impl PayFightOutcomes {
     /// Whether the close decided nothing.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.gave_way.is_empty() && self.decisions.is_empty() && self.ended.is_none()
+        self.gave_way.is_empty()
+            && self.refused.is_empty()
+            && self.decisions.is_empty()
+            && self.ended.is_empty()
     }
 }
 
@@ -94,6 +103,7 @@ impl PayFightOutcomes {
 /// there: what a member share's hours are read from (ADR348).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct GroupWorkers {
+    pub(super) member_id: StaffingMemberId,
     pub(super) household: FinalDemandPrincipalId,
     pub(super) site_id: SiteId,
     pub(super) unit_id: UnitId,
@@ -105,6 +115,7 @@ impl GroupWorkers {
     /// A group's workers at a workplace as its staffing receipt shows them as the next period opens.
     pub(super) const fn of(row: &StaffingMemberReceipt) -> Self {
         Self {
+            member_id: row.member.member_id(),
             household: row.member.household_id(),
             site_id: row.site_id,
             unit_id: row.unit_id,
@@ -120,7 +131,9 @@ pub(super) struct PayFightReceipts {
     /// Each workplace's own income of the period, which PF7 reads its profit from.
     income: Vec<IncomeReceipt>,
     pub(super) member_labor_use: Vec<MemberLaborUseReceipt>,
-    withheld: Vec<WithheldReceipt>,
+    pub(super) withheld: Vec<WithheldReceipt>,
+    /// Organizations' people off the job and their keep (ADR505).
+    pub(super) off_the_job: Vec<OffTheJobReceipt>,
     pub(super) fund_payments: Vec<FundPaymentReceipt>,
     /// The shares of wages the close took, each household's dues and each member share's (ADR348).
     pub(super) wage_shares: Vec<WageShareReceipt>,
@@ -129,10 +142,23 @@ pub(super) struct PayFightReceipts {
     pub(super) share_pay: Vec<SharePay>,
     /// Each household group's workers at each workplace as the next period opens.
     pub(super) workers: Vec<GroupWorkers>,
+    /// What each household group needed of each service and went without, what the programs of the members gave them, and
+    /// the price of each service at each provider.
+    pub(super) services: Vec<HouseholdServiceReceipt>,
+    pub(super) harvests: Vec<CommonHarvestReceipt>,
+    pub(super) service_prices: Vec<ServicePrice>,
     /// The wear of each workplace's machines in the period.
     wear: Vec<(SiteId, Currency)>,
     /// What each maker sold from goods made before the period, against what it meant to make in it.
     sold_from_stock: Vec<(SiteId, StockCover)>,
+}
+
+/// What one paid provider asked for a unit of a service in the period.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct ServicePrice {
+    pub(super) good_id: GoodId,
+    pub(super) unit_id: UnitId,
+    pub(super) price: Currency,
 }
 
 /// The pay of one member share's own hours in a closed period, net of the wage tax to come, as the close took its
@@ -236,6 +262,18 @@ impl PayFightReceipts {
                 .iter()
                 .map(GroupWorkers::of)
                 .collect(),
+            services: transition.household_services.clone(),
+            harvests: babylon_material_circuit::common_harvests_of(&transition.orders),
+            service_prices: transition
+                .market_clearings
+                .iter()
+                .filter(|row| row.moment == MarketMoment::LocalService)
+                .map(|row| ServicePrice {
+                    good_id: row.good_id,
+                    unit_id: row.unit_id,
+                    price: row.quote_price,
+                })
+                .collect(),
             income: transition
                 .income
                 .iter()
@@ -243,6 +281,7 @@ impl PayFightReceipts {
                 .cloned()
                 .collect(),
             member_labor_use: transition.member_labor_use.clone(),
+            off_the_job: babylon_material_circuit::off_the_job_of(&transition.orders),
             withheld: transition
                 .orders
                 .iter()
@@ -263,16 +302,17 @@ impl PayFightReceipts {
     }
 }
 
-/// The weighings' calls from the organization's own record (PF10): its call standing at the workplace it names, or
-/// at the workplace captured for its members where it names none (ADR349 R2), asking the steps it wrote. None where
-/// the campaign has no strike terms or no call stands.
+/// The weighings' calls from the organization's own record (PF10): each call of its standing strike (ADR506) at the
+/// workplace it names, or at the workplace captured for its members where it names none (ADR349 R2), asking the steps
+/// it wrote, in workplace and unit order. None where the campaign has no strike terms or no call stands.
 #[must_use]
 pub fn strike_calls(config: &OrganizerConfig, state: &OrganizerState) -> Vec<StrikeCall> {
-    state
-        .strike_call
-        .and_then(|call| weighed_call(config, call))
-        .into_iter()
-        .collect()
+    let mut calls: Vec<StrikeCall> = state
+        .standing_calls()
+        .filter_map(|call| weighed_call(config, call))
+        .collect();
+    calls.sort_by_key(|call| (call.site_id, call.unit_id));
+    calls
 }
 
 /// The organization's call as the weighings read it: at the workplace it names, or its own where it names none.
@@ -330,15 +370,18 @@ pub fn member_households(
     )
 }
 
-/// The fund behind the organization's standing call (PF3, PF10) at the call's workplace (ADR349 R4): the account
-/// its collections fill, paying strike pay to its member households (`member_households`) and to its member shares
-/// there. None where no call stands or the organization has no account of its own.
+/// The fund behind each call of the organization's standing strike (PF3, PF10; ADR506) at the call's workplace
+/// (ADR349 R4), in workplace and unit order: the account its collections fill, paying strike pay to its member
+/// households (`member_households`) and to its member shares there. One account pays them all, so what it pays at the
+/// first is gone for the next. None where no call stands or the organization has no account of its own.
 #[must_use]
 pub fn strike_funds(config: &OrganizerConfig, state: &OrganizerState) -> Vec<StrikeFund> {
-    babylon_practice_contract::standing_call_workplace(config, state)
-        .and_then(|terms| fund_at(config, state, terms))
+    let mut funds: Vec<StrikeFund> = babylon_practice_contract::strike_stands_at(config, state)
         .into_iter()
-        .collect()
+        .filter_map(|terms| fund_at(config, state, terms))
+        .collect();
+    funds.sort_by_key(|fund| (fund.site_id, fund.unit_id));
+    funds
 }
 
 /// The fund that would pay strike pay behind a call at `terms` (PF3): the account the organization's
@@ -427,6 +470,9 @@ pub(super) fn whole_member_workplaces(
 /// one worker a household, as many as the group still employs there, at the group's hours a person. In order of
 /// household, workplace and unit. None where the organization has no account of its own.
 ///
+/// A cadre off the job is in none of these: their hours are not the crew's to withhold and earn no wage, so they pay no
+/// dues (ADR505).
+///
 /// A slice whose member identity `held` names is held by a force in the next period and pays no dues while held
 /// (the Director's ruling of 2026-12-16): the share owes dues on its hours less one worker's hours for each held
 /// household. A held household is one of the share's workers, so it lowers dues even where the group employs fewer
@@ -447,20 +493,35 @@ pub(super) fn member_shares(
     let shares = book.roster.shares().ok_or(MaterialWorldError::Arithmetic)?;
     let mut out = Vec::with_capacity(shares.len());
     for ((household, site, unit), households) in shares {
+        // Homes where nobody is paid have no hours to withhold and owe no dues (ADR190).
+        if site == [0; 32] {
+            continue;
+        }
+        let off = book
+            .roster
+            .slices_of(household, site, unit)
+            .filter(|(member, _)| member.off_the_job.is_some())
+            .try_fold(0_u64, |sum, (_, slice)| sum.checked_add(slice.households))
+            .ok_or(MaterialWorldError::Arithmetic)?;
+        let households = households.saturating_sub(off);
+        if households == 0 {
+            continue;
+        }
         let household = FinalDemandPrincipalId::from_bytes(household);
         let (site_id, unit_id) = (SiteId::from_bytes(site), UnitId::from_bytes(unit));
         let group = workers
             .iter()
             .find(|row| (row.household, row.site_id, row.unit_id) == (household, site_id, unit_id));
-        let (employed, hours_per_worker) =
-            group.map_or((0, 0), |row| (row.workers, row.hours_per_worker));
+        let (employed, hours_per_worker) = group.map_or((0, 0), |row| {
+            (row.workers.saturating_sub(off), row.hours_per_worker)
+        });
         let working = households.min(employed);
         let hours = working
             .checked_mul(hours_per_worker)
             .ok_or(MaterialWorldError::Arithmetic)?;
         let mut held_households = 0_u64;
         for (member, slice) in book.roster.slices_of(household.as_bytes(), site, unit) {
-            if held.contains(&member.id.to_bytes()) {
+            if held.contains(&member.id.to_bytes()) && member.off_the_job.is_none() {
                 held_households = held_households
                     .checked_add(slice.households)
                     .ok_or(MaterialWorldError::Arithmetic)?;
@@ -482,6 +543,108 @@ pub(super) fn member_shares(
         });
     }
     Ok(out)
+}
+
+/// The job one worker of `household`'s group has at the workplace of `slice` as the next period opens, and what its
+/// hours earn at the rate there, in micros; none where the group has nobody on the rolls there or is paid no wage.
+///
+/// # Errors
+/// `Arithmetic` on overflow.
+pub(super) fn job_of<'a>(
+    economy: &MonetaryCircuit,
+    workers: &'a [GroupWorkers],
+    household: [u8; 32],
+    slice: &MemberSlice,
+) -> Result<Option<(&'a GroupWorkers, i128)>, MaterialWorldError> {
+    let Some(group) = workers.iter().find(|row| {
+        (
+            row.household.as_bytes(),
+            row.site_id.as_bytes(),
+            row.unit_id.as_bytes(),
+        ) == (household, slice.site_id, slice.unit_id)
+            && row.workers > 0
+            && row.hours_per_worker > 0
+    }) else {
+        return Ok(None);
+    };
+    let Some(LaborCompensation::Wage(rate)) = economy
+        .employment
+        .iter()
+        .find(|row| row.member_id == group.member_id)
+        .map(|row| row.compensation)
+    else {
+        return Ok(None);
+    };
+    let earns = rate
+        .micro_units()
+        .checked_mul(i128::from(group.hours_per_worker))
+        .ok_or(MaterialWorldError::Arithmetic)?;
+    Ok(Some((group, earns)))
+}
+
+/// The organization's people off the job in the next period (ADR505), in member order: each cadre its roster holds so,
+/// at the hours one of their group has on the rolls at their workplace. One who works for it full time is paid what
+/// those hours earn at the rate there, while its cash after `payments` covers it; one it can't cover, and one who looks
+/// for work, is paid nothing. None for somebody whose group has nobody left on the rolls there.
+///
+/// # Errors
+/// `Arithmetic` on overflow.
+pub(super) fn off_the_job_orders(
+    config: &OrganizerConfig,
+    state: &OrganizerState,
+    material: &MaterialCircuitState,
+    workers: &[GroupWorkers],
+    payments: &[OrganizationPaymentOrder],
+) -> Result<Vec<OffTheJobOrder>, MaterialWorldError> {
+    let (Some(book), Some(collection), CircuitAccounting::Monetary(economy)) = (
+        &state.organization,
+        &config.collection,
+        &material.accounting,
+    ) else {
+        return Ok(Vec::new());
+    };
+    let organization = OrganizationAccountId::from_bytes(collection.organization_account_id);
+    let mut cash = economy
+        .book
+        .cash(AccountId::Organization(organization))
+        .map_or(0, Currency::micro_units);
+    for payment in payments
+        .iter()
+        .filter(|row| row.organization == organization)
+    {
+        cash = cash
+            .checked_sub(payment.amount.micro_units())
+            .ok_or(MaterialWorldError::Arithmetic)?;
+    }
+    let mut places: BTreeMap<StaffingMemberId, u64> = BTreeMap::new();
+    let mut orders = Vec::new();
+    for member in book.roster.members() {
+        let (Some(now), Some(slice)) = (member.off_the_job, member.slice) else {
+            continue;
+        };
+        let Some((group, earns)) = job_of(economy, workers, member.household, &slice)? else {
+            continue;
+        };
+        let taken = places.entry(group.member_id).or_insert(0);
+        if *taken >= group.workers {
+            continue;
+        }
+        *taken += 1;
+        let keep = if matches!(now, OffTheJob::FullTime { .. }) && earns <= cash {
+            earns
+        } else {
+            0
+        };
+        cash -= keep;
+        orders.push(OffTheJobOrder {
+            organization,
+            person: member.id.to_bytes(),
+            member_id: group.member_id,
+            hours: group.hours_per_worker,
+            keep: Currency::from_micro_units(keep),
+        });
+    }
+    Ok(orders)
 }
 
 /// The households of a household group, as its cohort counts them; none where no cohort row holds it.
@@ -593,76 +756,71 @@ pub(super) fn renew_contracts(
     Ok(())
 }
 
-/// End the organization's call where its employer gave way at this close (PF11): what was asked is won, and a call
-/// still standing would put a new ask on the new rate. The organization's book keeps the contract it won, the rise
-/// on the rate the call was first put on, from the period after this close (ADR348 R5), and the line the call was
-/// put under (the Director's ruling of 2026-12-17 on trade-union strikes). Returns the call it ended.
+/// End each of the organization's calls whose employer gave way at this close (PF11): what was asked is won, and a call
+/// still standing would put a new ask on the new rate. The strike goes on wherever else it stands (ADR506). The
+/// organization's book keeps each contract it won, the rise on the rate the call was first put on, from the period
+/// after this close (ADR348 R5), and the line the call was put under (the Director's ruling of 2026-12-17 on
+/// trade-union strikes). Returns the calls it ended, in workplace and unit order.
 ///
-/// The call is the one standing in `state`, or `stood`, the one that stood as the period opened. A call withdrawn
+/// The calls are those standing in `state`, and `stood`, the ones that stood as the period opened. A call withdrawn
 /// in the period still stood through it: the employer's answer at the close reads that period's stoppage, and the
 /// withdrawal is a decision for the next (ADR323, the order inside a period; ADR349 R2, a call stands until
 /// withdrawn or won). So a win at that close ends it as won.
 ///
 /// # Errors
 /// `Arithmetic` on overflow.
-pub(super) fn end_won_call(
+pub(super) fn end_won_calls(
     config: &OrganizerConfig,
     state: &mut OrganizerState,
-    stood: Option<OrganizerStrikeCall>,
+    stood: &[OrganizerStrikeCall],
     opening: &PayFightBook,
     closed_period: u64,
     gave_way: &[GaveWay],
-) -> Result<Option<StrikeCall>, MaterialWorldError> {
-    let won = [state.strike_call, stood]
-        .into_iter()
-        .flatten()
-        .filter_map(|call| weighed_call(config, call).map(|weighed| (weighed, call.line)))
-        .find(|(call, _)| {
-            gave_way
-                .iter()
-                .any(|row| (row.site_id, row.unit_id) == (call.site_id, call.unit_id))
-        });
-    let Some((call, line)) = won else {
-        return Ok(None);
-    };
-    let key = (call.site_id, call.unit_id);
-    if strike_calls(config, state)
-        .iter()
-        .any(|standing| (standing.site_id, standing.unit_id) == key)
-    {
-        state.strike_call = None;
-    }
-    let won_rate = gave_way
-        .iter()
-        .find(|row| (row.site_id, row.unit_id) == key)
-        .map(|row| row.rate);
-    if let (Some(book), Some(ask), Some(rate)) = (
-        state.organization.as_mut(),
-        opening.asks().get(&key),
-        won_rate,
-    ) {
-        let rise = rate
-            .checked_sub(ask.rate_before)
-            .map_err(|_| MaterialWorldError::Arithmetic)?;
-        if rise.micro_units() > 0 {
-            let from_period = closed_period
-                .checked_add(1)
-                .ok_or(MaterialWorldError::Arithmetic)?;
-            book.contracts.push(
-                OrganizationContract::won(
-                    call.site_id.as_bytes(),
-                    call.unit_id.as_bytes(),
-                    from_period,
-                    rise.micro_units(),
-                )
-                .ok_or(MaterialWorldError::Arithmetic)?
-                .with_line(line),
-            );
-            book.contracts
-                .sort_by_key(|row| (row.site_id, row.unit_id, row.from_period));
+) -> Result<Vec<StrikeCall>, MaterialWorldError> {
+    // A call standing now is read before the same one as the period opened.
+    let mut calls = BTreeMap::new();
+    for call in state.standing_calls().chain(stood.iter().copied()) {
+        if let Some(weighed) = weighed_call(config, call) {
+            calls
+                .entry((weighed.site_id, weighed.unit_id))
+                .or_insert((weighed, call));
         }
     }
-    Ok(Some(call))
+    let mut ended = Vec::new();
+    for (key, (weighed, call)) in calls {
+        let Some(won) = gave_way
+            .iter()
+            .find(|row| (row.site_id, row.unit_id) == key)
+        else {
+            continue;
+        };
+        state.end_call(config, call.workplace);
+        if let (Some(book), Some(ask)) = (state.organization.as_mut(), opening.asks().get(&key)) {
+            let rise = won
+                .rate
+                .checked_sub(ask.rate_before)
+                .map_err(|_| MaterialWorldError::Arithmetic)?;
+            if rise.micro_units() > 0 {
+                let from_period = closed_period
+                    .checked_add(1)
+                    .ok_or(MaterialWorldError::Arithmetic)?;
+                book.contracts.push(
+                    OrganizationContract::won(
+                        weighed.site_id.as_bytes(),
+                        weighed.unit_id.as_bytes(),
+                        from_period,
+                        rise.micro_units(),
+                    )
+                    .ok_or(MaterialWorldError::Arithmetic)?
+                    .with_line(call.line),
+                );
+                book.contracts
+                    .sort_by_key(|row| (row.site_id, row.unit_id, row.from_period));
+            }
+        }
+        ended.push(weighed);
+    }
+    Ok(ended)
 }
 
 /// What an organization puts to a close's weighings: its calls, the fund behind each call that has one, the dues
@@ -681,6 +839,9 @@ pub struct PayFightAsks {
     /// The member shares (ADR348 R6), in household, workplace and unit order: the register reads them from the
     /// roster and the close's receipts when it weighs.
     pub shares: Vec<MemberShare>,
+    /// The organization's people off the job in the next period and their keep (ADR505), in organization and person
+    /// order: the register reads them from the roster and the wages when it weighs.
+    pub off_the_job: Vec<OffTheJobOrder>,
 }
 
 impl PayFightAsks {
@@ -693,6 +854,7 @@ impl PayFightAsks {
             dues: strike_dues(config, state),
             payments: Vec::new(),
             shares: Vec::new(),
+            off_the_job: Vec::new(),
         }
     }
 }
@@ -727,6 +889,7 @@ pub(super) fn weigh(
             dues: &asks.dues,
             payments: &asks.payments,
             shares: &asks.shares,
+            off_the_job: &asks.off_the_job,
         },
     )
     .map_err(MaterialWorldError::PayFight)?;
@@ -734,15 +897,16 @@ pub(super) fn weigh(
         PayFightRegister::try_new(weighed.book, weighed.orders)?,
         PayFightOutcomes {
             gave_way: weighed.gave_way,
+            refused: weighed.refused,
             decisions: weighed.decisions,
             called_period: None,
-            ended: None,
+            ended: Vec::new(),
         },
     ))
 }
 
 /// The weighings write rates, hours withheld (as a share of a member's hours or exactly), payments from a fund,
-/// shares of wages and member shares' dues, each list in key order with no key twice.
+/// shares of wages, member shares' dues and people off the job, each list in key order with no key twice.
 fn validate_orders(orders: &PeriodOrders) -> Result<(), MaterialWorldError> {
     let only_ours =
         orders.above_rolls.is_empty() && orders.floors.is_empty() && orders.moves.is_empty();
@@ -771,6 +935,9 @@ fn validate_orders(orders: &PeriodOrders) -> Result<(), MaterialWorldError> {
         && orders.share_dues.windows(2).all(|pair| {
             (pair[0].payer, pair[0].organization, pair[0].member_id)
                 < (pair[1].payer, pair[1].organization, pair[1].member_id)
+        })
+        && orders.off_the_job.windows(2).all(|pair| {
+            (pair[0].organization, pair[0].person) < (pair[1].organization, pair[1].person)
         });
     if only_ours && rates_ordered && withheld_ordered && payments_ordered && shares_ordered {
         Ok(())
@@ -829,7 +996,10 @@ pub(super) fn encode(
     // Written only where an organization pays an account that is not a household's (PER-385), or a member share is
     // ordered (ADR348), so a frame without either keeps the bytes it had before them. The member shares' lists
     // follow the payments' count, which a frame with shares writes even when it is nothing.
-    let shared = !orders.withheld_hours.is_empty() || !orders.share_dues.is_empty();
+    // Those off the job (ADR505) come last, after the shares' lists, which a frame with them writes even when they
+    // are empty.
+    let off_the_job = !orders.off_the_job.is_empty();
+    let shared = off_the_job || !orders.withheld_hours.is_empty() || !orders.share_dues.is_empty();
     if !orders.organization_payments.is_empty() || shared {
         put_count(&mut out, orders.organization_payments.len())?;
         for payment in &orders.organization_payments {
@@ -853,6 +1023,16 @@ pub(super) fn encode(
             out.extend_from_slice(&dues.member_id.as_bytes());
             out.extend_from_slice(&dues.hours.to_be_bytes());
             out.extend_from_slice(&dues.share_bps.to_be_bytes());
+        }
+    }
+    if off_the_job {
+        put_count(&mut out, orders.off_the_job.len())?;
+        for order in &orders.off_the_job {
+            out.extend_from_slice(&order.organization.as_bytes());
+            out.extend_from_slice(&order.person);
+            out.extend_from_slice(&order.member_id.as_bytes());
+            out.extend_from_slice(&order.hours.to_be_bytes());
+            out.extend_from_slice(&order.keep.micro_units().to_be_bytes());
         }
     }
     Ok(out)
@@ -927,6 +1107,11 @@ pub(super) fn decode(
             } else {
                 read_member_shares(&mut reader)?
             };
+            let off_the_job = if reader.rest.is_empty() {
+                Vec::new()
+            } else {
+                read_off_the_job(&mut reader)?
+            };
             Some(PeriodOrders {
                 rates,
                 withheld,
@@ -935,6 +1120,7 @@ pub(super) fn decode(
                 organization_payments,
                 withheld_hours,
                 share_dues,
+                off_the_job,
                 ..PeriodOrders::none(period)
             })
         }
@@ -972,6 +1158,21 @@ fn read_member_shares(
         });
     }
     Ok((withheld_hours, share_dues))
+}
+
+/// Those off the job of a frame (ADR505).
+fn read_off_the_job(reader: &mut Reader<'_>) -> Result<Vec<OffTheJobOrder>, MaterialWorldError> {
+    (0..reader.count(120)?)
+        .map(|_| {
+            Ok(OffTheJobOrder {
+                organization: OrganizationAccountId::from_bytes(reader.id()?),
+                person: reader.id()?,
+                member_id: StaffingMemberId::from_bytes(reader.id()?),
+                hours: reader.u64()?,
+                keep: Currency::from_micro_units(i128::from_be_bytes(reader.take()?)),
+            })
+        })
+        .collect()
 }
 
 fn put_count(out: &mut Vec<u8>, count: usize) -> Result<(), MaterialWorldError> {

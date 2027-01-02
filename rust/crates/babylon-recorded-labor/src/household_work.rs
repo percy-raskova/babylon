@@ -5,7 +5,9 @@ use crate::model::{
     LaborDisposition, LaborNode, LaborReceiptFamily, ReceiptRef, RecordedLaborError,
 };
 use crate::view::PeriodView;
-use babylon_material_circuit::{CircuitAccounting, HouseholdTimeAccounting};
+use babylon_material_circuit::{
+    CircuitAccounting, HouseholdServiceReceipt, HouseholdTimeAccounting,
+};
 
 /// Hours a household gave to an agency leave the book.
 ///
@@ -65,7 +67,8 @@ pub fn collections(frame: &mut Frame, view: &PeriodView<'_>) -> Result<()> {
     frame.release_basis(basis)
 }
 
-/// The members' work on common land is in the food it grew, which each household takes into its stock (ADR441).
+/// The members' work on common land is in the food it grew, which each household takes into its stock (ADR441). Their
+/// work at a service, like care, is used as it is given.
 ///
 /// # Errors
 /// A harvest of another period, or an arithmetic overflow: `RecordedLaborError`.
@@ -73,6 +76,20 @@ pub fn common_harvests(frame: &mut Frame, view: &PeriodView<'_>) -> Result<()> {
     for (ordinal, row) in view.receipts.common_harvests.iter().enumerate() {
         if row.period != view.period {
             return Err(RecordedLaborError::ReceiptMismatch("common harvests"));
+        }
+        let is_row = |service: &HouseholdServiceReceipt| {
+            (service.principal_id, service.good_id, service.unit_id)
+                == (row.household, row.good_id, row.unit_id)
+        };
+        if view.receipts.household_services.iter().any(is_row) {
+            let basis = frame.direct(
+                LaborNode::common_land(row.good_id, row.unit_id),
+                LaborNode::sink(LaborDisposition::HouseholdServiceUse),
+                row.hours,
+                ReceiptRef::new(LaborReceiptFamily::CommonHarvests, ordinal),
+            )?;
+            frame.release_basis(basis)?;
+            continue;
         }
         let stock = LaborNode::household(row.household, row.good_id, row.unit_id);
         let basis = frame.direct(

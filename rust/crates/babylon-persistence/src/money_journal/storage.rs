@@ -14,7 +14,7 @@ use crate::observer_reader::{
 use crate::production_projection::diagnostics::{Stage, Timing};
 use babylon_material_circuit::SiteId;
 use babylon_tick::material_replay::IdentifiedMaterialTick;
-use postgres::{Client, Config, GenericClient, IsolationLevel, NoTls, Row, Transaction};
+use postgres::{Client, Config, Error, GenericClient, IsolationLevel, NoTls, Row, Transaction};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::ops::RangeInclusive;
@@ -26,7 +26,7 @@ pub struct MoneyJournalWriter {
     config: Config,
 }
 
-pub(crate) const VIEWS: [&str; 25] = [
+pub(crate) const VIEWS: [&str; 28] = [
     "public.v_observer_money_journal_period_v1",
     "public.v_observer_money_movement_v1",
     "public.v_observer_money_movement_total_v1",
@@ -52,6 +52,9 @@ pub(crate) const VIEWS: [&str; 25] = [
     "public.v_observer_labor_node_v1",
     "public.v_observer_labor_movement_v1",
     "public.v_observer_labor_position_v1",
+    "public.v_share_market_period_v1",
+    "public.v_share_line_v1",
+    "public.v_observer_share_place_v1",
 ];
 const COLUMNS: &str = "ordinal, purpose, reference_kind, reference_id, debit_kind, debit_id, credit_kind, credit_id, amount_micros::text";
 const KEEP_PERIODS: i64 = 13;
@@ -508,6 +511,18 @@ fn insert_totals(
     Ok(())
 }
 
+/// The last period of the campaign that has its records; zero where none has.
+pub(crate) fn newest_recorded(client: &mut Client, campaign: CampaignId) -> Result<u64, Error> {
+    let newest: i64 = client
+        .query_one(
+            "SELECT COALESCE(max(resolve_tick),0) FROM babylon_state.money_journal_period_v1 WHERE campaign_id=$1",
+            &[campaign.as_uuid()],
+        )?
+        .try_get(0)?;
+    // The table holds no period before the first.
+    Ok(u64::try_from(newest).unwrap_or(0))
+}
+
 /// What the stored records of `tail` leave the next period to go on from; none while they aren't stored.
 pub(super) fn stored_carry(
     config: &Config,
@@ -638,6 +653,7 @@ fn store_statements_and_labor(
         let _timing = Timing::start(Stage::JournalCompanyStatements, period);
         super::company_books::publish(tx, source, records.company.as_ref(), mode, detail)?;
     }
+    super::share_prices::publish(tx, source, records.shares.as_ref(), mode)?;
     {
         let _timing = Timing::start(Stage::JournalLabor, period);
         labor_storage::publish(tx, source, &records.labor, mode, detail)?;
@@ -682,13 +698,15 @@ fn pin_after_pruning(
     let mut cutoff = retention_cutoff(tx, campaign)?;
     loop {
         prune_money_journal_detail(tx, campaign, cutoff)?;
-        // The runtime locks the foundation to publish a tick. Pin its row only after
-        // bulk writes and pruning. A savepoint releases these locks if the tail moved.
+        // The period's own rows stay as they are until the commit. The campaign's row is left to the runtime, which
+        // locks it to save a turn or an order: the checks at this commit read every period that keeps its detail and
+        // can take longer than a save waits. A turn saved meanwhile only means that the oldest detail goes with the
+        // next publication. A savepoint releases these locks if the tail moved before them.
         let mut pin = tx.transaction().map_err(|_| JournalError::Database)?;
         let binding = pin.query_opt("SELECT f.foundation_sha256,f.content_sha256,m.identity_bytes,t.tick_content_hash,t.envelope_digest \
             FROM babylon_state.material_campaign_foundation_v3 f JOIN babylon_state.material_tick_v3 m USING(campaign_id) \
             JOIN babylon_state.tick_commit t USING(campaign_id,resolve_tick) WHERE f.campaign_id=$1 AND m.resolve_tick=$2 \
-            FOR SHARE OF f,m,t", &[source.campaign_id.as_uuid(), &tick]).map_err(|_| JournalError::Database)?.ok_or(JournalError::SourceChanged)?;
+            FOR SHARE OF m,t FOR KEY SHARE OF f", &[source.campaign_id.as_uuid(), &tick]).map_err(|_| JournalError::Database)?.ok_or(JournalError::SourceChanged)?;
         if bytes(&binding, "foundation_sha256")? != source.identity.foundation_digest()
             || binding
                 .try_get::<_, Vec<u8>>("identity_bytes")
@@ -733,10 +751,15 @@ pub(super) fn open_observer(observer: &ObserverEconomyReader) -> Result<Client, 
     if observer.visibility != ObserverVisibility::FullObserver {
         return Err(JournalError::Authority);
     }
-    let mut client = crate::current_schema::bounded_config(&observer.config)
+    open_reader(observer)
+}
+
+/// Open what either reader may see, under the reader's own authority.
+pub(super) fn open_reader(reader: &ObserverEconomyReader) -> Result<Client, JournalError> {
+    let mut client = crate::current_schema::bounded_config(&reader.config)
         .connect(NoTls)
         .map_err(|_| JournalError::Database)?;
-    crate::observer_reader::confine_authority(&mut client, ObserverVisibility::FullObserver)
+    crate::observer_reader::confine_authority(&mut client, reader.visibility)
         .map_err(JournalError::Observer)?;
     Ok(client)
 }
@@ -798,6 +821,9 @@ impl ObserverEconomyReader {
             .isolation_level(IsolationLevel::RepeatableRead)
             .read_only(true)
             .start()
+            .map_err(|_| JournalError::Database)?;
+        // A period whose detail is gone is rebuilt from its receipts while this transaction waits.
+        tx.batch_execute(crate::observer_reader::MATERIAL_READ_TRANSACTION_OPTIONS)
             .map_err(|_| JournalError::Database)?;
         let marker = tx.query_opt("SELECT movement_sha256,movement_count,detail_retained,source_identity_bytes,receipt_sha256 FROM public.v_observer_money_journal_period_v1 WHERE campaign_id=$1 AND resolve_tick=$2", &[campaign.as_uuid(), &tick]).map_err(|_| JournalError::Database)?.ok_or(JournalError::CoverageAbsent)?;
         let retained: bool = marker

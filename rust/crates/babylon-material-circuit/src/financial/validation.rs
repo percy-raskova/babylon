@@ -1,14 +1,17 @@
 use super::FinancialInstitutions;
+use super::PublicAllocation;
 use super::PublicProgramTerms;
 use super::PublicSpendingRule;
 use super::PublicTransferTreatment;
 use super::Result;
 use super::{MAX_LAYOFF_HALF_PERIODS, MAX_LAYOFF_PERIODS, MAX_PROGRAM_SHARE_BPS};
 use crate::MonetaryBook;
+use crate::PublicAccountId;
 use crate::{
     AccountId, CircuitAccounting, LaborCompensation, MaterialCircuitError, MaterialCircuitState,
     MonetaryCircuit, MAX_MATERIAL_CIRCUIT_ROWS, MAX_PUBLIC_PROGRAMS, MAX_STAFFING_MEMBERS,
 };
+use babylon_kernel::economic_location::EconomicLocation;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) fn canonicalize(f: &mut FinancialInstitutions) {
@@ -158,8 +161,57 @@ pub(crate) fn validate(state: &MaterialCircuitState) -> Result<()> {
     }
     Ok(())
 }
+/// A county may finance its own municipal office, never a second payroll,
+/// a chain of budgets, or a transfer to another jurisdiction.
+fn validate_city_office(
+    f: &FinancialInstitutions,
+    office: PublicAccountId,
+    grant: &PublicAllocation,
+) -> Result<()> {
+    let invalid = MaterialCircuitError::FinancialInvariant;
+    let county = grant.public_account;
+    let location = |id| {
+        f.locations
+            .iter()
+            .find(|l| l.account == AccountId::Public(id))
+            .map(|l| l.location)
+    };
+    let mut lines = f
+        .public_allocations
+        .iter()
+        .filter(|r| r.public_account == office);
+    let line = lines.next().ok_or(invalid)?;
+    let mut payroll = f.public_allocations.iter().filter(|r| {
+        r.public_account == county && r.treatment == PublicTransferTreatment::AgencyPayroll
+    });
+    let force = payroll.next().ok_or(invalid)?;
+    if !matches!(location(office), Some(EconomicLocation::County(_)))
+        || location(office) != location(county)
+        || lines.next().is_some()
+        || line.treatment != PublicTransferTreatment::ProviderOperatingGrant
+        || line.priority != grant.priority
+        || line.amount_per_period != grant.amount_per_period
+        || payroll.next().is_some()
+        || force.priority != 0
+        || force.recipient != line.recipient
+        || f.public_allocations.iter().any(|r| {
+            (r.recipient == grant.recipient
+                && r.treatment != PublicTransferTreatment::CityOfficeGrant)
+                || (r.public_account != office
+                    && r.recipient == line.recipient
+                    && r.treatment == PublicTransferTreatment::ProviderOperatingGrant)
+        })
+        || f.debt_books.iter().any(|b| b.account == office)
+        || !f.debt_books.iter().any(|b| b.account == county)
+        || f.taxes.iter().any(|t| t.public_recipient == office)
+    {
+        return Err(invalid);
+    }
+    Ok(())
+}
+
 fn validate_public(f: &FinancialInstitutions, book: &MonetaryBook) -> Result<()> {
-    let mut budgets = BTreeSet::new();
+    let mut budgets = BTreeMap::new();
     for r in &f.public_budgets {
         book.cash(AccountId::Public(r.public_account))?;
         // A budget in proportion does not read its cap, so a cap is refused, never ignored.
@@ -169,28 +221,45 @@ fn validate_public(f: &FinancialInstitutions, book: &MonetaryBook) -> Result<()>
         {
             return Err(MaterialCircuitError::FinancialInvariant);
         }
-        budgets.insert(r.public_account);
+        budgets.insert(r.public_account, r.rule);
     }
+    let mut offices = BTreeMap::new();
+    let mut counties = BTreeSet::new();
     for r in &f.public_allocations {
         book.cash(r.recipient)?;
-        let valid = matches!(
-            (r.treatment, r.recipient),
-            (
-                PublicTransferTreatment::HouseholdIncomeSupport,
-                AccountId::Household(_)
-            ) | (
-                PublicTransferTreatment::ProviderOperatingGrant
-                    | PublicTransferTreatment::AgencyPayroll,
-                AccountId::Site(_)
-            ) | (
-                PublicTransferTreatment::AgencyAppropriation,
-                AccountId::Organization(_)
-            )
-        );
-        if !valid || !budgets.contains(&r.public_account) || r.amount_per_period.micro_units() <= 0
+        let Some(rule) = budgets.get(&r.public_account) else {
+            return Err(MaterialCircuitError::FinancialInvariant);
+        };
+        if !r
+            .treatment
+            .allows_row(r.public_account, r.recipient, r.priority)
+            || r.amount_per_period.micro_units() <= 0
         {
             return Err(MaterialCircuitError::FinancialInvariant);
         }
+        if let (PublicTransferTreatment::CityOfficeGrant, AccountId::Public(office)) =
+            (r.treatment, r.recipient)
+        {
+            if *rule != PublicSpendingRule::CappedInOrder
+                || budgets.get(&office) != Some(&PublicSpendingRule::CappedInOrder)
+                || !counties.insert(r.public_account)
+                || offices.insert(office, r).is_some()
+            {
+                return Err(MaterialCircuitError::FinancialInvariant);
+            }
+        }
+        if let (PublicTransferTreatment::PlaceGrant, AccountId::Public(place)) =
+            (r.treatment, r.recipient)
+        {
+            if *rule != PublicSpendingRule::CashInProportion
+                || budgets.get(&place) != Some(&PublicSpendingRule::CappedInOrder)
+            {
+                return Err(MaterialCircuitError::FinancialInvariant);
+            }
+        }
+    }
+    for (office, grant) in offices {
+        validate_city_office(f, office, grant)?;
     }
     for r in &f.taxes {
         book.cash(r.payer)?;
@@ -203,6 +272,12 @@ fn validate_public(f: &FinancialInstitutions, book: &MonetaryBook) -> Result<()>
         }
     }
     Ok(())
+}
+/// Whether `account` pays a force on a row of its own, which a set-aside comes out of (ADR484).
+fn pays_a_force(f: &FinancialInstitutions, account: PublicAccountId) -> bool {
+    f.public_allocations.iter().any(|row| {
+        row.public_account == account && row.treatment == PublicTransferTreatment::AgencyPayroll
+    })
 }
 /// Keys unique, payer in proportion, recipients household accounts; per person, each with a cohort. One program
 /// of food aid at most, since a close is given one set of claims.
@@ -222,17 +297,25 @@ fn validate_programs(state: &MaterialCircuitState, f: &FinancialInstitutions) ->
     let mut keys = BTreeSet::new();
     let mut after_layoff = BTreeSet::new();
     let mut recipients = 0_usize;
-    let mut food_aid = false;
+    let (mut food_aid, mut preference, mut set_aside) = (false, false, false);
     for program in &f.programs {
-        let in_proportion = f.public_budgets.iter().any(|b| {
-            b.public_account == program.payer && b.rule == PublicSpendingRule::CashInProportion
+        // A set-aside is paid out of one of its account's grants, whatever the rule its budget pays by.
+        let has_budget = f.public_budgets.iter().any(|b| {
+            b.public_account == program.payer
+                && (b.rule == PublicSpendingRule::CashInProportion
+                    || program.terms == PublicProgramTerms::SetAside)
         });
         let mut seen = BTreeSet::new();
         recipients = recipients.saturating_add(program.recipients.len());
         if !keys.insert(&program.key)
-            || !in_proportion
+            || !has_budget
             || program.recipients.is_empty()
-                != matches!(program.terms, PublicProgramTerms::FoodAid { .. })
+                != matches!(
+                    program.terms,
+                    PublicProgramTerms::FoodAid { .. }
+                        | PublicProgramTerms::Preference
+                        | PublicProgramTerms::SetAside
+                )
             || program.recipients.iter().any(|r| !seen.insert(*r))
             || program
                 .recipients
@@ -271,6 +354,16 @@ fn validate_programs(state: &MaterialCircuitState, f: &FinancialInstitutions) ->
                     return Err(invalid);
                 }
                 food_aid = true;
+            }
+            PublicProgramTerms::Preference => {
+                if std::mem::replace(&mut preference, true) {
+                    return Err(invalid);
+                }
+            }
+            PublicProgramTerms::SetAside => {
+                if std::mem::replace(&mut set_aside, true) || !pays_a_force(f, program.payer) {
+                    return Err(invalid);
+                }
             }
             PublicProgramTerms::AfterLayoff {
                 wage_share_bps,

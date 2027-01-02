@@ -7,8 +7,9 @@ use bevy::prelude::*;
 use controls::{ButtonPressed, ModalAdmission};
 
 use crate::atlas::CountyAtlas;
-use crate::map::SelectedCounty;
-use crate::navigation::{MapLevel, Navigate, Navigation, Place, PopoverKind, Reach};
+use crate::circulation::Near;
+use crate::classes::day::Level;
+use crate::navigation::{MapLevel, MarketPlate, Navigate, Navigation, Place, PopoverKind, Reach};
 use crate::observer::{ObserverSession, SessionPhase};
 use crate::observer_focus::ObserverFocusSystems;
 use crate::observer_io::ObserverSet;
@@ -16,6 +17,7 @@ use crate::observer_map3d::MapOrbit;
 use crate::observer_ui::{ObserverFeedback, ObserverFrame, ObserverUiState};
 use crate::organizer::{OrganizerClient, OrganizerInspector};
 use crate::production::ProductionNavigation;
+use crate::selection::Selection;
 use crate::ui::dossier_card::DossierRefresh;
 use crate::ui::dossier_navigation::{ArchiveCapture, ArchiveDetails, ArchiveNavigation};
 
@@ -28,11 +30,12 @@ use super::NavigationAction;
 struct Capture<'w, 's> {
     session: Res<'w, ObserverSession>,
     ui: Res<'w, ObserverUiState>,
-    atlas: Res<'w, CountyAtlas>,
-    selected: Res<'w, SelectedCounty>,
+    selected: Res<'w, Selection>,
     organizer: Res<'w, OrganizerClient>,
     production: Option<Res<'w, ProductionNavigation>>,
     orbit: Option<Res<'w, MapOrbit>>,
+    day: Option<Res<'w, Level>>,
+    near: Option<Res<'w, Near>>,
     archive: ArchiveCapture<'w>,
     position: PositionCapture<'w, 's>,
     at: Navigation<'w>,
@@ -44,12 +47,10 @@ impl Capture<'_, '_> {
             route: Route {
                 period: ViewedPeriod::for_session(&self.session),
                 primary: self.at.workspace(),
+                classes: self.at.classes_plate(),
+                market: self.at.market_plate(),
                 map_level: self.at.map_level(),
-                county: self
-                    .selected
-                    .0
-                    .and_then(|index| self.atlas.county(index))
-                    .map(|county| county.fips.into()),
+                county: self.selected.county().map(|county| county.to_string()),
                 organizer: (self.at.workspace() == Some(Workspace::Organizer)).then(|| {
                     // History is the route's own panel, not a reading of the organizer's route.
                     self.organizer
@@ -58,12 +59,14 @@ impl Capture<'_, '_> {
                 production: self
                     .production
                     .as_ref()
-                    .filter(|navigation| {
+                    .filter(|_| {
                         self.at.workspace() == Some(Workspace::Production)
                             || (self.at.workspace() == Some(Workspace::Map)
-                                && navigation.selected_site.is_some())
+                                && self.selected.site().is_some())
                     })
-                    .map(|navigation| navigation.navigation_route(self.at.shows_readings())),
+                    .map(|navigation| {
+                        navigation.navigation_route(&self.selected, self.at.shows_readings())
+                    }),
                 archive: if self.at.shows_dossier() {
                     ArchiveVisit::Open(self.archive.capture())
                 } else {
@@ -74,6 +77,9 @@ impl Capture<'_, '_> {
                 evidence: Panel::showing(self.ui.evidence_open),
                 economic_details: Panel::showing(self.ui.economic_details_open),
             },
+            picked: self.selected.clone(),
+            day: self.day.as_deref().copied(),
+            near: self.near.as_deref().copied(),
             lens: self.ui.lens.clone(),
             roads: self.ui.road_layer,
             sector: self.ui.network_sector,
@@ -126,10 +132,12 @@ struct Owners<'w> {
     client: ResMut<'w, OrganizerClient>,
     production: Option<ResMut<'w, ProductionNavigation>>,
     atlas: Res<'w, CountyAtlas>,
-    selected: ResMut<'w, SelectedCounty>,
+    selected: ResMut<'w, Selection>,
     frame: Option<Res<'w, ObserverFrame>>,
     refresh: Option<ResMut<'w, DossierRefresh>>,
     orbit: Option<ResMut<'w, MapOrbit>>,
+    day: Option<ResMut<'w, Level>>,
+    near: Option<ResMut<'w, Near>>,
     archive: Option<ResMut<'w, ArchiveNavigation>>,
     details: ArchiveDetails<'w>,
     feedback: Option<ResMut<'w, ObserverFeedback>>,
@@ -160,6 +168,22 @@ impl Tree<'_> {
             MapLevel::State(state) => Navigate::OpenState(state),
             MapLevel::Country => Navigate::CloseState,
         });
+    }
+
+    /// Asks the reducer for the side of the plate that showed. The share market opens on every company by itself.
+    fn restore_plate(&mut self, route: &Route) {
+        if let Some(side) = route.classes {
+            self.navigate.write(Navigate::ShowPlate(side));
+        }
+        match route.market {
+            Some(MarketPlate::Company) => {
+                self.navigate.write(Navigate::ShowCompany);
+            }
+            Some(MarketPlate::Everybody) if self.position.market_plate().is_some() => {
+                self.navigate.write(Navigate::ShowEveryCompany);
+            }
+            Some(MarketPlate::Everybody) | None => {}
+        }
     }
 
     /// Asks the reducer for `target`. It applies the intent at its next point of this frame.
@@ -237,6 +261,7 @@ impl Owners<'_> {
             reach.open_dossier();
         }
         self.tree.restore_popover(visit.route.popover);
+        self.tree.restore_plate(&visit.route);
         self.tree.restore_map_level(visit.route.map_level);
         if visit.route.history.is_open() {
             reach.open_history();
@@ -246,12 +271,21 @@ impl Owners<'_> {
         self.ui.lens.clone_from(&visit.lens);
         self.ui.road_layer = visit.roads;
         self.ui.network_sector = visit.sector;
-        self.selected.0 = visit
+        let drawn = visit
             .route
             .county
             .as_deref()
-            .and_then(|county| self.atlas.index_of_fips(county));
-        if visit.route.county.is_some() && self.selected.0.is_none() {
+            .filter(|county| self.atlas.index_of_fips(county).is_some());
+        let county = drawn.and_then(|county| county.parse().ok());
+        self.selected.clone_from(&visit.picked);
+        self.selected.stand_in(county);
+        if let (Some(level), Some(day)) = (self.day.as_deref_mut(), visit.day) {
+            *level = day;
+        }
+        if let (Some(near), Some(stood)) = (self.near.as_deref_mut(), visit.near) {
+            *near = stood;
+        }
+        if visit.route.county.is_some() && self.selected.county().is_none() {
             reach.show(fallback(Place::MAP, visit));
             self.status(
                 Some(Workspace::Map),
@@ -301,6 +335,22 @@ impl Owners<'_> {
         } else if visit.route.primary == Some(Workspace::Organizer) {
             self.client.organizing_home(reach);
         }
+        if !self.restore_production(visit, reach) {
+            return false;
+        }
+        if let (Some(orbit), Some(saved)) = (self.orbit.as_deref_mut(), &visit.orbit) {
+            orbit.clone_from(saved);
+        }
+        if let (Some(archive), ArchiveVisit::Open(Some(route))) =
+            (self.archive.as_deref_mut(), &visit.route.archive)
+        {
+            archive.begin(route.clone());
+        }
+        true
+    }
+
+    /// Restores what a visit had open in Production. Says no while its observation still loads.
+    fn restore_production(&mut self, visit: &Visit, reach: &mut Reach) -> bool {
         if let (Some(navigation), Some(route)) =
             (self.production.as_deref_mut(), &visit.route.production)
         {
@@ -312,19 +362,15 @@ impl Owners<'_> {
             if snapshot.is_none() && self.session.phase == SessionPhase::Loading {
                 return false;
             }
-            if let Some(message) =
-                navigation.restore_navigation(route, snapshot, &self.session, reach)
-            {
+            if let Some(message) = navigation.restore_navigation(
+                route,
+                &mut self.selected,
+                snapshot,
+                &self.session,
+                reach,
+            ) {
                 self.status(visit.route.primary, message);
             }
-        }
-        if let (Some(orbit), Some(saved)) = (self.orbit.as_deref_mut(), &visit.orbit) {
-            orbit.clone_from(saved);
-        }
-        if let (Some(archive), ArchiveVisit::Open(Some(route))) =
-            (self.archive.as_deref_mut(), &visit.route.archive)
-        {
-            archive.begin(route.clone());
         }
         true
     }
@@ -374,6 +420,8 @@ fn actions(
                 visit.route = Route {
                     period: ViewedPeriod::Live,
                     primary: Some(Workspace::Organizer),
+                    classes: None,
+                    market: None,
                     map_level: None,
                     county: Some("26163".into()),
                     organizer: None,
@@ -403,6 +451,7 @@ fn resume(
     let Some(visit) = history.restore.take() else {
         return;
     };
+    history.restoring();
     if owners.restore(&visit, reach) {
         position.begin(visit.position);
     } else {

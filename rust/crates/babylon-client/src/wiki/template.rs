@@ -349,7 +349,7 @@ mod tests {
         let mut seen = Vec::new();
         for relation in ClassRelation::ALL {
             let tagged = PageContext {
-                title: "Labour aristocracy of Wayne County".into(),
+                title: "Labor aristocracy of Wayne County".into(),
                 subject_id: format!("26163-{}", relation.tag()),
                 ..page()
             };

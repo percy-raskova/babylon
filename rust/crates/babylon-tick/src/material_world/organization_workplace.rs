@@ -12,14 +12,16 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use babylon_kernel::content_digest;
 use babylon_kernel::currency::Currency;
+use babylon_kernel::economic_location::EconomicLocation;
 use babylon_kernel::shares;
 use babylon_material_circuit::{
-    AccountId, CircuitAccounting, FinalDemandPrincipalId, GoesWithout, HouseholdTimeAccounting,
-    HouseholdWeighing, LaborCompensation, MaterialCircuitState, MonetaryCircuit,
-    OrganizationAccountId, PayFightBook, SiteId, Stoppage, UnitId,
+    AccountId, CircuitAccounting, FinalDemandPrincipalId, GoesWithout, GoodId,
+    HouseholdTimeAccounting, HouseholdWeighing, LaborCompensation, MaterialCircuitState,
+    MonetaryCircuit, OrganizationAccountId, PayFightBook, SiteId, Stoppage, UnitId,
 };
 use babylon_practice_contract::{
-    BenefitKind, MemberSlice, MembershipBenefit, OrganizationBrought, OrganizationMemberId,
+    BenefitKind, MemberSlice, MembershipBenefit, OrganizationBook, OrganizationBrought,
+    OrganizationCareFacts, OrganizationMember, OrganizationMemberId, OrganizationOffTheJobFacts,
     OrganizationPoolFacts, OrganizationSliceFacts, OrganizationWorkplace, OrganizerConfig,
     OrganizerState, OrganizerStrikeCall, OrganizerStrikeTerms,
 };
@@ -36,6 +38,8 @@ pub(super) struct WorkplaceFacts {
     pools: Vec<OrganizationPoolFacts>,
     slices: Vec<OrganizationSliceFacts>,
     strike_pay: Vec<OrganizationBrought>,
+    walked_out: Vec<OrganizationMemberId>,
+    care: Vec<OrganizationCareFacts>,
 }
 
 impl WorkplaceFacts {
@@ -45,6 +49,8 @@ impl WorkplaceFacts {
             pools: &self.pools,
             slices: &self.slices,
             strike_pay: &self.strike_pay,
+            walked_out: &self.walked_out,
+            care: &self.care,
         }
     }
 }
@@ -58,8 +64,8 @@ pub(super) struct Reading<'a> {
     pub(super) config: &'a OrganizerConfig,
     /// The organizer's state as the period opened: its roster and invitations.
     pub(super) opening: &'a OrganizerState,
-    /// The call standing after the period's practice, if any.
-    pub(super) call: Option<OrganizerStrikeCall>,
+    /// The calls of the strike standing after the period's practice, if any.
+    pub(super) calls: &'a [OrganizerStrikeCall],
     pub(super) receipts: &'a PayFightReceipts,
     /// The weighings' book as the period opened: what is asked where a call stands.
     pub(super) book: &'a PayFightBook,
@@ -96,11 +102,11 @@ impl Place {
     }
 }
 
-/// The organization's account, and the workplace where the call standing after the period's
-/// practice stands, if one does.
+/// The organization's account, and the call standing after the period's practice at each workplace
+/// where one stands (ADR506).
 struct Terms {
     organization: OrganizationAccountId,
-    called: Option<Place>,
+    called: BTreeMap<Place, OrganizerStrikeCall>,
 }
 
 /// The workplaces' facts for the meeting of `reading.period`. A campaign without a book, strike
@@ -122,23 +128,103 @@ pub(super) fn facts(reading: &Reading<'_>) -> Result<WorkplaceFacts, MaterialWor
     let terms = Terms {
         organization: OrganizationAccountId::from_bytes(collection.organization_account_id),
         called: reading
-            .call
-            .map(|call| call.workplace.map_or(own, Place::of)),
+            .calls
+            .iter()
+            .map(|call| (call.workplace.map_or(own, Place::of), *call))
+            .collect(),
     };
     let reached = reading.organized_at.map_or(own, Place::of);
-    let pools = pools(
-        economy,
-        &places(reading, reached),
-        &reading.receipts.workers,
-    )?;
+    let care = care(reading, economy)?;
+    let mut places = places(reading, reached);
+    // The worker of a home the program carried is asked wherever in the county they work.
+    if care.iter().any(|row| row.given > 0) {
+        let county = &reading.config.county_workplaces;
+        places.extend(county.iter().map(|row| Place::of(row.workplace)));
+    }
+    let pools = pools(economy, &places, &reading.receipts.workers)?;
     let mut slices = member_slices(reading, economy, &terms)?;
     slices.extend(invited_slices(reading, economy, &terms)?);
     slices.sort_by_key(|row| row.member);
     Ok(WorkplaceFacts {
         strike_pay: strike_pay(reading, &terms)?,
+        walked_out: walked_out(reading),
+        care,
         pools,
         slices,
     })
+}
+
+/// The care of each household group of the organization's county in the period (ADR190): what its people needed, what they
+/// went without once the paid providers and the members' program had come, and what the program gave. None where the
+/// members have no program, or where no provider asks a price.
+///
+/// A group's homes where nobody is paid are those it has beyond its workers on the rolls anywhere.
+fn care(
+    reading: &Reading<'_>,
+    economy: &MonetaryCircuit,
+) -> Result<Vec<OrganizationCareFacts>, MaterialWorldError> {
+    let bad = MaterialWorldError::Arithmetic;
+    let care = reading.config.organization.and_then(|terms| terms.care);
+    let (Some(care), Some(election), Some(recurring)) =
+        (care, &reading.config.election, &economy.recurring)
+    else {
+        return Ok(Vec::new());
+    };
+    let is_care = |good: GoodId, unit: UnitId| {
+        (good.as_bytes(), unit.as_bytes()) == (care.good_id, care.unit_id)
+    };
+    let prices = reading.receipts.service_prices.iter();
+    let price = prices
+        .filter(|row| is_care(row.good_id, row.unit_id))
+        .map(|row| row.price.micro_units())
+        .min();
+    let county = election.county().and_then(|county| {
+        let county = std::str::from_utf8(&county).ok()?;
+        format!("county:{county}").parse::<EconomicLocation>().ok()
+    });
+    let (Some(price), Some(county)) = (price, county) else {
+        return Ok(Vec::new());
+    };
+    let mut workers: BTreeMap<FinalDemandPrincipalId, u64> = BTreeMap::new();
+    for row in &reading.receipts.workers {
+        let all = workers.entry(row.household).or_default();
+        *all = all.checked_add(row.workers).ok_or(bad)?;
+    }
+    let mut facts = Vec::new();
+    let here = reading.state.final_demand_principals.iter();
+    for principal in here.filter(|row| row.location == county) {
+        let homes = recurring.households.iter();
+        let homes = homes
+            .filter(|row| row.principal_id == principal.id)
+            .map(|row| row.households)
+            .sum();
+        let service = reading
+            .receipts
+            .services
+            .iter()
+            .find(|row| row.principal_id == principal.id && is_care(row.good_id, row.unit_id));
+        let Some(service) = service.filter(|row| row.required_quantity > 0 && homes > 0) else {
+            continue;
+        };
+        let given = reading.receipts.harvests.iter();
+        let given: u64 = given
+            .filter(|row| row.household == principal.id && is_care(row.good_id, row.unit_id))
+            .map(|row| row.quantity)
+            .sum();
+        let paid = workers.get(&principal.id).copied().unwrap_or(0);
+        facts.push(OrganizationCareFacts {
+            household: principal.id.as_bytes(),
+            homes,
+            unpaid_homes: homes.saturating_sub(paid),
+            needed: service.required_quantity,
+            // The members come after the paid providers, so what they gave is in what those left unmet.
+            short: service.unmet_quantity.saturating_sub(given),
+            given,
+            price_micros: price,
+        });
+    }
+    facts.sort_by_key(|row| row.household);
+    Ok(facts)
 }
 
 /// Whether a group's row of workers is one of the groups paid a wage at `place` with workers there
@@ -245,11 +331,18 @@ fn split_over(
         .collect()
 }
 
-/// The member slices on the opening roster of each group at each workplace, in member order.
+/// The members of `book` on the job: a cadre off it has no part in the crew's pay or its strike pay (ADR505).
+fn on_the_job(book: &OrganizationBook) -> impl Iterator<Item = &OrganizationMember> {
+    book.roster
+        .members()
+        .filter(|member| member.off_the_job.is_none())
+}
+
+/// The slices on the job of each group at each workplace, on the opening roster, in member order.
 fn slices_by_share(reading: &Reading<'_>) -> BTreeMap<([u8; 32], Place), GroupSlices> {
     let mut shares: BTreeMap<([u8; 32], Place), GroupSlices> = BTreeMap::new();
     if let Some(book) = &reading.opening.organization {
-        for member in book.roster.members() {
+        for member in on_the_job(book) {
             if let Some(slice) = member.slice {
                 shares
                     .entry((member.household, Place::of_slice(&slice)))
@@ -261,7 +354,7 @@ fn slices_by_share(reading: &Reading<'_>) -> BTreeMap<([u8; 32], Place), GroupSl
     shares
 }
 
-/// The member slices of each group at the workplaces `at` holds, on the opening roster, in member
+/// The slices on the job of each group at the workplaces `at` holds, on the opening roster, in member
 /// order.
 fn slices_at(
     reading: &Reading<'_>,
@@ -269,7 +362,7 @@ fn slices_at(
 ) -> BTreeMap<[u8; 32], GroupSlices> {
     let mut groups: BTreeMap<[u8; 32], GroupSlices> = BTreeMap::new();
     if let Some(book) = &reading.opening.organization {
-        for member in book.roster.members() {
+        for member in on_the_job(book) {
             if let Some(slice) = member.slice.filter(|slice| {
                 at(
                     SiteId::from_bytes(slice.site_id),
@@ -322,10 +415,47 @@ fn member_slices(
                 asked_rise_micros_per_hour: asked,
                 demand_step_micros_per_hour: step,
                 contact_free_hours: free.get(member).copied().unwrap_or(0),
+                off_the_job: None,
             });
         }
     }
+    // A cadre off the job is paid no wage and weighs nothing (ADR503 R7, ADR505).
+    let off = reading.opening.organization.iter().flat_map(|book| {
+        book.roster
+            .members()
+            .filter(|member| member.off_the_job.is_some())
+    });
+    for member in off {
+        facts.push(OrganizationSliceFacts {
+            member: member.id,
+            pay_per_period_micros: 0,
+            offered: None,
+            asked_rise_micros_per_hour: None,
+            demand_step_micros_per_hour: None,
+            contact_free_hours: free.get(&member.id).copied().unwrap_or(0),
+            off_the_job: off_the_job(reading, terms, member.id),
+        });
+    }
     Ok(facts)
+}
+
+/// What the period's receipts show of `member` off the job; none where they had no place on the rolls.
+fn off_the_job(
+    reading: &Reading<'_>,
+    terms: &Terms,
+    member: OrganizationMemberId,
+) -> Option<OrganizationOffTheJobFacts> {
+    reading
+        .receipts
+        .off_the_job
+        .iter()
+        .find(|row| {
+            row.order.organization == terms.organization && row.order.person == member.to_bytes()
+        })
+        .map(|row| OrganizationOffTheJobFacts {
+            hours: row.hours,
+            keep_micros: row.order.keep.micro_units(),
+        })
 }
 
 /// One step of pay an hour on the rate of `household`'s people at `place`, in micros: what an
@@ -351,7 +481,7 @@ fn demand_step(
 /// hours its group's time receipt of the period left free for contribution, less the
 /// contributions already debited from them, split over the group's member slices at every
 /// workplace by their households, cumulative floors in member order (ADR348 R2), the rest of the
-/// group keeping the remainder. A world that models no household time, or a group with no receipt
+/// group keeping the remainder. A cadre off the job has the job's hours besides (ADR505). A world that models no household time, or a group with no receipt
 /// of the period, has none.
 ///
 /// # Errors
@@ -390,6 +520,21 @@ fn contact_free_hours(
                 left = left.saturating_sub(row.contribution.hours);
             }
         }
+        // The hours of those off the job are theirs alone: they are no part of what the group's households share. One
+        // the organization fed has them free for its work; one who looked for work spent them on that (ADR505).
+        let mut own = BTreeMap::new();
+        for row in reading
+            .receipts
+            .off_the_job
+            .iter()
+            .filter(|row| row.household == principal)
+        {
+            let hours = row.hours.min(left);
+            left -= hours;
+            if row.order.keep.micro_units() > 0 {
+                own.insert(OrganizationMemberId::from_bytes(row.order.person), hours);
+            }
+        }
         let parts: Vec<u64> = slices.iter().map(|(_, households)| *households).collect();
         let held = parts
             .iter()
@@ -399,9 +544,12 @@ fn contact_free_hours(
         let split = shares::cumulative_floor_shares(u128::from(left), &parts, held.max(group))
             .ok_or(MaterialWorldError::Arithmetic)?;
         for ((member, _), hours) in slices.iter().zip(split.parts) {
+            let shared = u64::try_from(hours).map_err(|_| MaterialWorldError::Arithmetic)?;
             free.insert(
                 *member,
-                u64::try_from(hours).map_err(|_| MaterialWorldError::Arithmetic)?,
+                shared
+                    .checked_add(own.get(member).copied().unwrap_or(0))
+                    .ok_or(MaterialWorldError::Arithmetic)?,
             );
         }
     }
@@ -465,6 +613,7 @@ fn invited_slices(
             demand_step_micros_per_hour: demand_step(economy, place, household)?,
             // An invited slice is not yet a member: it gives no contact hours.
             contact_free_hours: 0,
+            off_the_job: None,
         });
     }
     Ok(facts)
@@ -590,10 +739,9 @@ fn asked_rise(
     place: Place,
     household: FinalDemandPrincipalId,
 ) -> Result<Option<(Currency, Currency)>, MaterialWorldError> {
-    let (Some(call), LaborCompensation::Wage(rate)) = (
-        reading.call.filter(|_| terms.called == Some(place)),
-        rate_of(economy, place, household),
-    ) else {
+    let (Some(call), LaborCompensation::Wage(rate)) =
+        (terms.called.get(&place), rate_of(economy, place, household))
+    else {
         return Ok(None);
     };
     let rise = if let Some(ask) = reading.book.asks().get(&(place.site_id, place.unit_id)) {
@@ -668,6 +816,39 @@ fn offer_receipt(period: u64, member: OrganizationMemberId, money: i128) -> [u8;
     bytes.extend_from_slice(&member.to_bytes());
     bytes.extend_from_slice(&money.to_be_bytes());
     content_digest::sha256_of(&bytes)
+}
+
+/// The members whose hours the close shows withheld where a call stood as the period opened, in member order
+/// (ADR509): a household that is a member whole where its people there stopped, and each slice on the job of a share
+/// the last weighings sent out. The rest of a group stopping beside a share that works says nothing of the share.
+fn walked_out(reading: &Reading<'_>) -> Vec<OrganizationMemberId> {
+    let Some(book) = &reading.opening.organization else {
+        return Vec::new();
+    };
+    let organization = reading.config.controlled_actor_id;
+    let mut out = BTreeSet::new();
+    for (site_id, unit_id) in reading.book.asks().keys().copied() {
+        let place = Place { site_id, unit_id };
+        let slices = slices_at(reading, |site, unit| place.holds(site, unit));
+        for row in &reading.receipts.withheld {
+            if row.site_id != site_id || row.withheld_hours == 0 {
+                continue;
+            }
+            let whole = OrganizationMemberId::derive(organization, row.payee.as_bytes());
+            if book.roster.member(whole).is_some() {
+                out.insert(whole);
+            } else if reading.book.share_is_out(row.payee, site_id, unit_id) {
+                out.extend(
+                    slices
+                        .get(&row.payee.as_bytes())
+                        .into_iter()
+                        .flatten()
+                        .map(|(member, _)| *member),
+                );
+            }
+        }
+    }
+    out.into_iter().collect()
 }
 
 /// What the fund paid each member at the period's opening (PF3): a payment to a household that is

@@ -84,6 +84,7 @@
   "remove-hyperedge"
   "emit"
   "members"
+  "members-where"
   "member"
 ] @function.method
 

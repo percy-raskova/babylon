@@ -128,7 +128,7 @@ PER_RULE_FIELDS: Final = frozenset({"rule_id", "considered", "fired"})
 SCOPE_FIELDS: Final = frozenset(EXPECTED_SCOPE) | {
     "scenario",
     "fixed_replay_seed",
-    "horizon_periods",
+    "duration",
 }
 EVENT_FIELDS: Final = frozenset({"count", "digest_sha256", "per_type"})
 EVENT_TYPE_FIELDS: Final = frozenset({"event_type", "count"})
@@ -591,7 +591,8 @@ def _require_digest(
     return value
 
 
-def _validate_scope(value: object, *, line_number: int) -> None:
+def _validate_scope(value: object, *, line_number: int) -> int | None:
+    """Return the final period, or None for a continuous campaign."""
     scope = _require_fields(
         value,
         SCOPE_FIELDS,
@@ -610,9 +611,23 @@ def _validate_scope(value: object, *, line_number: int) -> None:
     seed = scope["fixed_replay_seed"]
     if type(seed) is not int or not -(2**63) <= seed < 2**63:
         raise JsonlValidationError("scope.fixed_replay_seed must be an i64")
-    _require_positive_integer(
-        scope["horizon_periods"], line_number=line_number, location="scope.horizon_periods"
+    duration = scope["duration"]
+    if duration == {"kind": "continuous"}:
+        return None
+    finite = _require_fields(
+        duration,
+        frozenset({"kind", "final_period"}),
+        line_number=line_number,
+        location="scope.duration",
     )
+    if finite["kind"] != "finite":
+        raise JsonlValidationError(f"line {line_number} scope.duration.kind must be finite")
+    end = _require_positive_integer(
+        finite["final_period"], line_number=line_number, location="scope.duration.final_period"
+    )
+    if end >= 2**63:
+        raise JsonlValidationError(f"line {line_number} scope.duration exceeds the signed clock")
+    return end
 
 
 def _observable_inventory(value: object, *, scenario: str) -> list[dict[str, object]]:
@@ -647,11 +662,10 @@ def validate_content_descriptor(candidate: object, *, ticks: int) -> dict[str, o
     )
     if value["schema"] != "babylon.simulation.content.v1":
         raise ReportError("unsupported captured-content descriptor")
-    _validate_scope(value["scope"], line_number=0)
+    horizon = _validate_scope(value["scope"], line_number=0)
     _validate_foundation(value["foundation"], line_number=0)
     scope = cast("dict[str, object]", value["scope"])
-    horizon = cast("int", scope["horizon_periods"])
-    if ticks > horizon:
+    if horizon is not None and ticks > horizon:
         raise ReportError(f"requested {ticks} periods exceeds authored horizon {horizon}")
     inventory = _observable_inventory(value["observables"], scenario=cast("str", scope["scenario"]))
     if value["observables"] != inventory:

@@ -243,6 +243,18 @@ impl LawJurisdiction {
     }
 }
 
+/// How a county's police go after the street (ADR492): a policy with a name, one at a time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StreetPolicing {
+    /// Street sweeps: people are jailed for selling and for taking, as at the opening.
+    Sweeps,
+    /// The police answer reported thefts, and nobody is jailed for selling.
+    ReportedThefts,
+    /// Nobody is jailed for selling or for taking.
+    NoJail,
+}
+
 /// What a row of law moves. The list is closed: a lever that is not here cannot be written
 /// (design D.2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -264,11 +276,13 @@ pub enum Lever {
     /// Review's session pays the households on its relief roll (the Director's ruling of 19
     /// December 2026, that a county race is winnable through county relief).
     CountyRelief,
+    /// How a place's police go after the street (ADR492).
+    StreetPolicing,
 }
 
 impl Lever {
     /// Every lever, in the list's order.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::CountyPayFloor,
         Self::OrderWhenShort,
         Self::PrivatePayFloor,
@@ -276,6 +290,7 @@ impl Lever {
         Self::LocalLabourPreemption,
         Self::PublicStrikeBan,
         Self::CountyRelief,
+        Self::StreetPolicing,
     ];
 
     /// The lever's one name in bytes.
@@ -289,6 +304,7 @@ impl Lever {
             Self::LocalLabourPreemption => "local_labour_preemption",
             Self::PublicStrikeBan => "public_strike_ban",
             Self::CountyRelief => "county_relief",
+            Self::StreetPolicing => "street_policing",
         }
     }
 
@@ -302,6 +318,7 @@ impl Lever {
             Self::LocalLabourPreemption => LawScope::LocalGovernmentalBodies,
             Self::PublicStrikeBan => LawScope::PublicEmployees,
             Self::CountyRelief => LawScope::ReliefRoll,
+            Self::StreetPolicing => LawScope::PlacePolice,
         }
     }
 
@@ -312,7 +329,8 @@ impl Lever {
             Self::CountyPayFloor
             | Self::OrderWhenShort
             | Self::PrivatePayFloor
-            | Self::CountyRelief => matches!(jurisdiction, LawJurisdiction::Place(_)),
+            | Self::CountyRelief
+            | Self::StreetPolicing => matches!(jurisdiction, LawJurisdiction::Place(_)),
             Self::MinimumWage => matches!(
                 jurisdiction,
                 LawJurisdiction::Nation | LawJurisdiction::State(_)
@@ -337,7 +355,8 @@ impl Lever {
             | Self::MinimumWage
             | Self::LocalLabourPreemption
             | Self::PublicStrikeBan
-            | Self::CountyRelief => false,
+            | Self::CountyRelief
+            | Self::StreetPolicing => false,
         }
     }
 
@@ -351,6 +370,7 @@ impl Lever {
             Self::LocalLabourPreemption => matches!(value, LawValue::Preempts(_)),
             Self::PublicStrikeBan => matches!(value, LawValue::Prohibition),
             Self::CountyRelief => matches!(value, LawValue::ReliefUnit(_)),
+            Self::StreetPolicing => matches!(value, LawValue::Policing(_)),
         }
     }
 }
@@ -402,6 +422,8 @@ pub enum LawScope {
     PublicEmployees,
     /// The households on the relief roll of the jurisdiction's own account.
     ReliefRoll,
+    /// The police in the jurisdiction.
+    PlacePolice,
 }
 
 /// One step of a pay floor: the hourly rate from a period on.
@@ -441,6 +463,8 @@ pub enum LawValue {
     /// What one unit of relief pays a period: its steps in order of period, the first at the row's
     /// first period.
     ReliefUnit(Vec<ReliefStep>),
+    /// How the police go after the street.
+    Policing(StreetPolicing),
 }
 
 /// The range a body may move a rate in, set by a row above it (ADR331 G5).
@@ -553,7 +577,7 @@ impl LawRow {
                     .map(|step| (step.from_period, step.unit_micros)),
             )?,
             LawValue::Preempts(levers) => validate_preempted(levers)?,
-            LawValue::DebtOrder(_) | LawValue::Prohibition => {}
+            LawValue::DebtOrder(_) | LawValue::Prohibition | LawValue::Policing(_) => {}
         }
         self.validate_band()?;
         self.enacting_act.validate()

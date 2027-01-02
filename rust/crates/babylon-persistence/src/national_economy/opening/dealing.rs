@@ -11,7 +11,7 @@ use crate::national_transport::CargoClass;
 
 use crate::economic_catalog::EconomicOpening;
 use babylon_kernel::economic_identity::{EconomicFunction, TradeSet};
-use babylon_kernel::economic_location::EconomicLocation;
+use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
 use babylon_material_circuit::{
     AccountId, CommodityKind, FinalDemandPrincipalId, GoodId, ReplenishmentPolicy, SiteId, UnitId,
 };
@@ -205,6 +205,21 @@ pub(super) fn deal_at_home_first(
     Ok(map)
 }
 
+/// Deals a service of the country: the households by their persons, and the workplaces of every trade together by
+/// the units each asks for, the biggest first. Each of the two is dealt by `deal_at_home_first` from nothing, so that
+/// each is in proportion to the providers' persons at work. Dealt trade by trade, each trade's custom counted as much
+/// as any other's, and a provider given all of a small trade's stood without orders
+/// (D261231-orders-follow-what-a-workplace-asks).
+fn deal_country(
+    households: &[Custom],
+    workplaces: Vec<Custom>,
+    stalls: &[Stall],
+) -> Result<BTreeMap<AccountId, SiteId>> {
+    let mut map = deal_at_home_first(&[households.to_vec()], stalls)?;
+    map.extend(deal_at_home_first(&[workplaces], stalls)?);
+    Ok(map)
+}
+
 /// A buyer's share at one maker: `part` of `whole`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Share {
@@ -376,17 +391,60 @@ fn pick(
     Ok(Some((index, room(index)?)))
 }
 
+/// Which maker a buyer at its limit of makers takes the rest from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Last {
+    /// The next as any other, past its room if it must.
+    Next,
+    /// The nearest with room for all of the rest, else the one with the most room left.
+    WithRoom,
+}
+
+/// The maker with room for `units` at the nearest location that has one, the lowest site id inside it; where no
+/// maker has, the maker with the most room left that `nearest` reaches (ties to the lower site id).
+fn pick_with_room(
+    open: &BTreeMap<EconomicLocation, Vec<usize>>,
+    room: &dyn Fn(usize) -> Result<i128>,
+    (buyer_at, units): (EconomicLocation, i128),
+    nearest: &mut Nearest<'_>,
+) -> Result<Option<(usize, i128)>> {
+    let mut fitting = BTreeMap::<EconomicLocation, (usize, i128)>::new();
+    let mut by_room = Vec::new();
+    for (location, indices) in open {
+        for &index in indices {
+            let left = room(index)?;
+            if left >= units {
+                fitting.entry(*location).or_insert((index, left));
+            }
+            by_room.push((Reverse(left), by_room.len(), *location, index));
+        }
+    }
+    if !fitting.is_empty() {
+        let offered: BTreeSet<_> = fitting.keys().copied().collect();
+        if let Some(found) = nearest(buyer_at, &offered)? {
+            return Ok(fitting.get(&found).copied());
+        }
+    }
+    by_room.sort_unstable();
+    for (Reverse(left), _, location, index) in by_room {
+        if nearest(buyer_at, &BTreeSet::from([location]))?.is_some() {
+            return Ok(Some((index, left)));
+        }
+    }
+    Ok(None)
+}
+
 /// Deals buyers' weights over makers by nearness and room. A maker's room is its persons at work over all
 /// makers' times the buyers' whole weight, kept exact as `employed x whole weight` against `weight x all
 /// makers' employed`. Buyers in order of weight, largest first, then by account; each takes room from the
 /// makers of the nearest location (`nearest` gives it, among the locations offered) that has room left, inside
-/// a location the makers by site id, then the next nearest, up to `most` makers; the last takes whatever is
-/// left, past its room if it must. A buyer is never dealt itself. A buyer that `nearest` gives no location
+/// a location the makers by site id, then the next nearest, up to `most` makers; the last, chosen as `last` says,
+/// takes whatever is left, past its room if it must. A buyer is never dealt itself. A buyer that `nearest` gives no location
 /// gets no entry. A maker with nobody at work is `Policy`; no maker gives an empty map.
 pub(super) fn deal_by_room(
     custom: &[Custom],
     stalls: &[Stall],
-    most: usize,
+    (most, last_maker): (usize, Last),
     nearest: &mut Nearest<'_>,
 ) -> Result<BTreeMap<AccountId, Vec<Share>>> {
     if stalls.iter().any(|stall| stall.employed == 0) {
@@ -417,10 +475,19 @@ pub(super) fn deal_by_room(
         while turn.remaining > 0 && turn.shares.len() < most.max(1) {
             let open = open_locations(stalls, &by_location, &turn, buyer.buyer);
             let room = |index: usize| room_of(&stalls[index], taken[index], weight, all);
-            let Some((index, left)) = pick(&open, &room, buyer.location, nearest)? else {
+            let last = turn.shares.len() + 1 >= most.max(1);
+            let found = if last && last_maker == Last::WithRoom {
+                let rest = turn
+                    .remaining
+                    .checked_mul(all)
+                    .ok_or(NationalOpeningError::Arithmetic)?;
+                pick_with_room(&open, &room, (buyer.location, rest), nearest)?
+            } else {
+                pick(&open, &room, buyer.location, nearest)?
+            };
+            let Some((index, left)) = found else {
                 break;
             };
-            let last = turn.shares.len() + 1 >= most.max(1);
             let part = if last || left <= 0 {
                 turn.remaining
             } else {
@@ -659,7 +726,8 @@ struct Buyers {
 }
 
 /// Who buys which period service: a household account that is not carved from another buys each service its
-/// needs or wants name, a site buys each service its trade's recipe names.
+/// needs or wants name, a site buys each service its trade's recipe names. A site counts as its persons at work,
+/// and for a service of the country as the units it asks for in period 1, whatever its trade.
 fn buyers(
     builder: &Builder<'_>,
     services: &BTreeSet<String>,
@@ -690,6 +758,11 @@ fn buyers(
             .get(&actor.function)
             .ok_or(NationalOpeningError::Policy)?;
         for key in recipe.inputs.keys().filter(|key| services.contains(*key)) {
+            let weight = if builder.policy.country_services.contains(key) {
+                super::quantity(actor.planned_batches, recipe.inputs[key])?
+            } else {
+                actor.force
+            };
             found
                 .sites
                 .entry(key.clone())
@@ -699,7 +772,7 @@ fn buyers(
                 .push(Custom {
                     buyer: AccountId::Site(actor.site_id),
                     location: actor.location,
-                    weight: actor.force,
+                    weight,
                 });
         }
     }
@@ -864,21 +937,25 @@ pub(super) fn deal_services(
     let mut found = buyers(builder, &names, &carved)?;
     for (key, (good, unit)) in &services {
         let locations = &providers[&(*good, *unit)];
-        let mut kinds = vec![found.households.remove(key).unwrap_or_default()];
-        kinds.extend(found.sites.remove(key).unwrap_or_default().into_values());
+        let households = found.households.remove(key).unwrap_or_default();
+        let sites = found.sites.remove(key).unwrap_or_default().into_values();
+        if builder.policy.country_services.contains(key) {
+            let stalls = stalls(builder, &members(locations, Group::Country))?;
+            for (buyer, site) in deal_country(&households, sites.flatten().collect(), &stalls)? {
+                dealt.insert((*good, *unit, buyer), site);
+            }
+            continue;
+        }
+        let mut kinds = vec![households];
+        kinds.extend(sites);
         kinds.retain(|kind| !kind.is_empty());
-        for (kind, (representative, group_kinds)) in
-            grouped(builder, locations, network, key, kinds)?
+        for (_, (representative, group_kinds)) in grouped(builder, locations, network, key, kinds)?
         {
             let sites = reach(builder.policy, locations, network, key, representative)?;
             let stalls = stalls(builder, &sites)?;
-            let map = if kind == Group::Country {
-                deal_at_home_first(&group_kinds, &stalls)?
-            } else {
-                deal(&group_kinds, &stalls)?
-            };
             dealt.extend(
-                map.into_iter()
+                deal(&group_kinds, &stalls)?
+                    .into_iter()
                     .map(|(buyer, site)| ((*good, *unit, buyer), site)),
             );
         }
@@ -907,7 +984,10 @@ pub(super) struct Need {
     pub buyer: SiteId,
     pub key: String,
     pub required: u64,
-    pub buffer_periods: u64,
+    /// What it asks for in period 1, of `required`: what the dealing weighs it by.
+    pub on_day_one: u64,
+    /// What the buyer holds and has on its way, in basis points of a period's use.
+    pub target_bps: u64,
 }
 
 /// The domestic makers of a good as stalls: every county site with persons at work.
@@ -931,7 +1011,7 @@ pub(super) fn deal_makers(
     cargo: CargoClass,
     custom: &[Custom],
     stalls: &[Stall],
-    most: usize,
+    most: (usize, Last),
 ) -> Result<BTreeMap<AccountId, Vec<Share>>> {
     let mut memo = BTreeMap::<(EconomicLocation, EconomicLocation), bool>::new();
     let mut nearest = |at: EconomicLocation, offered: &BTreeSet<EconomicLocation>| {
@@ -1021,6 +1101,40 @@ pub(super) fn customs(
         .collect()
 }
 
+/// Deals the needs' buyers their makers by what each asks for on day one: `rows` holds each need's buyer, the cap of
+/// its rows and what of that it asks for in period 1. A buyer that asks for nothing on day one is dealt by its cap,
+/// apart, so that it takes no room from the others.
+fn deal_day_one(
+    builder: &Builder<'_>,
+    network: &mut Network<'_>,
+    cargo: CargoClass,
+    rows: &[(SiteId, u64, u64)],
+    (makers, most): (&[Stall], usize),
+) -> Result<BTreeMap<AccountId, Vec<Share>>> {
+    let asking = customs(builder, rows.iter().map(|row| (row.0, row.2)))?;
+    let silent: BTreeSet<AccountId> = asking
+        .iter()
+        .filter(|custom| custom.weight == 0)
+        .map(|custom| custom.buyer)
+        .collect();
+    let mut by_cap = customs(builder, rows.iter().map(|row| (row.0, row.1)))?;
+    by_cap.retain(|custom| silent.contains(&custom.buyer));
+    let limit = (most, Last::WithRoom);
+    let mut dealt = deal_makers(builder, network, cargo, &asking, makers, limit)?;
+    dealt.extend(deal_makers(
+        builder, network, cargo, &by_cap, makers, limit,
+    )?);
+    Ok(dealt)
+}
+
+/// The part of a need's day one that falls on `cap` of its `required`, rounded down.
+fn day_one_of(need: &Need, cap: u64) -> Result<u64> {
+    let part = (u128::from(need.on_day_one) * u128::from(cap))
+        .checked_div(u128::from(need.required))
+        .unwrap_or(0);
+    u64::try_from(part).map_err(|_| NationalOpeningError::Arithmetic)
+}
+
 /// The restocking rows of one need over the makers its buyer was dealt: `cap` over the shares.
 fn restock_rows(
     builder: &mut Builder<'_>,
@@ -1032,7 +1146,7 @@ fn restock_rows(
     let Some(shares) = shares else {
         return Ok(());
     };
-    let target = super::quantity(need.required, need.buffer_periods)?;
+    let target = super::stock_for(need.required, need.target_bps)?;
     let floor = markets::payroll(builder, need.buyer)?;
     for (maker, part) in caps(cap, shares)? {
         builder.add_procurement(ReplenishmentPolicy {
@@ -1059,9 +1173,72 @@ struct Split {
     own: Option<SiteId>,
 }
 
-/// Splits a need as `markets::procure` does: a home buyer takes its import share from the region its
-/// rotation gives and the rest from home; a buyer abroad takes its export share from the country and the rest
-/// from its own region.
+/// The sellers abroad of a home buyer's need, each with the units it is asked for. A good whose real sellers are
+/// named (`[markets.import_origins]`) comes from each of those regions at its part, the units a division leaves over
+/// going to the largest remainders; any other from the one region the buyer's rotation gives. A region with no maker
+/// or no route to the buyer sells nothing, and the buyer takes its part from home.
+fn sellers_abroad(
+    builder: &Builder<'_>,
+    providers: &ProviderLocations,
+    network: &mut Network<'_>,
+    (need, location, cargo): (&Need, EconomicLocation, CargoClass),
+) -> Result<Vec<(SiteId, u64)>> {
+    let share = markets::foreign_share_bps(builder.policy, location, &need.key)?;
+    let abroad = u64::try_from(u128::from(need.required) * u128::from(share) / 10_000)
+        .map_err(|_| NationalOpeningError::Arithmetic)?;
+    let Some(origins) = builder.policy.import_origins(&need.key) else {
+        let supplier = markets::secondary_supplier(builder, providers, network, need.buyer, cargo)?;
+        return Ok(supplier
+            .into_iter()
+            .map(|site| (site, abroad))
+            .filter(|(_, units)| *units > 0)
+            .collect());
+    };
+    let mut sellers = Vec::new();
+    for (region, units) in parts_of(abroad, origins)? {
+        let at = EconomicLocation::Foreign(region);
+        let Some(&maker) = providers.at(at).first() else {
+            continue;
+        };
+        if units > 0 && routable(builder, network, at, location, cargo)? {
+            sellers.push((maker, units));
+        }
+    }
+    Ok(sellers)
+}
+
+/// `units` over the regions of a good by their parts in ten thousand: the floors, then one more each to the largest
+/// remainders, the first region in order on a tie.
+fn parts_of(
+    units: u64,
+    origins: &BTreeMap<ForeignCounterpart, u16>,
+) -> Result<Vec<(ForeignCounterpart, u64)>> {
+    let mut parts = Vec::with_capacity(origins.len());
+    let mut remainders = Vec::with_capacity(origins.len());
+    let mut left = units;
+    for (at, (region, bps)) in origins.iter().enumerate() {
+        let product = u128::from(units) * u128::from(*bps);
+        let whole =
+            u64::try_from(product / 10_000).map_err(|_| NationalOpeningError::Arithmetic)?;
+        left = left
+            .checked_sub(whole)
+            .ok_or(NationalOpeningError::Arithmetic)?;
+        parts.push((*region, whole));
+        remainders.push((Reverse(product % 10_000), at));
+    }
+    remainders.sort_unstable();
+    for (_, at) in remainders {
+        if left == 0 {
+            break;
+        }
+        parts[at].1 += 1;
+        left -= 1;
+    }
+    Ok(parts)
+}
+
+/// Splits a need as `markets::procure` does: a home buyer takes its import share from `sellers_abroad` and the
+/// rest from home; a buyer abroad takes its export share from the country and the rest from its own region.
 fn split(
     builder: &mut Builder<'_>,
     providers: &ProviderLocations,
@@ -1076,29 +1253,20 @@ fn split(
         .ok_or(NationalOpeningError::Identity)?
         .location;
     let cargo = good.cargo.ok_or(NationalOpeningError::Policy)?;
-    let part = |builder: &Builder<'_>| -> Result<u64> {
-        let share = markets::foreign_share_bps(builder.policy, location, &need.key)?;
-        u64::try_from(u128::from(need.required) * u128::from(share) / 10_000)
-            .map_err(|_| NationalOpeningError::Arithmetic)
-    };
     if state(location).is_some() {
-        let secondary =
-            markets::secondary_supplier(builder, providers, network, need.buyer, cargo)?;
-        let abroad = if secondary.is_some() {
-            part(builder)?
-        } else {
-            0
-        };
-        if let Some(supplier) = secondary.filter(|_| abroad > 0) {
+        let sellers = sellers_abroad(builder, providers, network, (&need, location, cargo))?;
+        let mut abroad = 0;
+        for (supplier, units) in sellers {
             builder.add_procurement(ReplenishmentPolicy {
                 buyer_site_id: need.buyer,
                 supplier_site_id: supplier,
                 good_id: good.good_id,
                 unit_id: good.unit_id,
-                target_stock: super::quantity(need.required, need.buffer_periods)?,
-                maximum_purchase: abroad,
+                target_stock: super::stock_for(need.required, need.target_bps)?,
+                maximum_purchase: units,
                 cash_floor: markets::payroll(builder, need.buyer)?,
             })?;
+            abroad += units;
         }
         return Ok(Split {
             home: need.required - abroad,
@@ -1109,9 +1277,12 @@ fn split(
     }
     let own =
         markets::primary_supplier(providers, network, preferences, location, need.buyer, good)?;
+    let share = markets::foreign_share_bps(builder.policy, location, &need.key)?;
+    let country = u64::try_from(u128::from(need.required) * u128::from(share) / 10_000)
+        .map_err(|_| NationalOpeningError::Arithmetic)?;
     Ok(Split {
         home: need.required,
-        country: part(builder)?,
+        country,
         own,
         need,
     })
@@ -1119,8 +1290,9 @@ fn split(
 
 /// Deals the stored goods that the compiler has gathered the needs of (`markets::procure` under the twelve
 /// trades): one dealing for each good, the home buyers of it together and the buyers abroad together, each
-/// against the makers' people afresh. A home buyer's weight is its home cap summed over everything it buys the
-/// good for, a buyer abroad's its cap from the country. The rows are each need's cap dealt over the buyer's
+/// against the makers' people afresh. A buyer's weight is what it asks for on day one of its home cap, or of its cap
+/// from the country, summed over everything it buys the good for; the cap is the most it may ever buy, and the
+/// biggest of those are not the ones that ask (D261231-orders-follow-what-a-workplace-asks). The rows are each need's cap dealt over the buyer's
 /// shares by `caps`; each keeps its need's target stock and the buyer's cash floor.
 pub(super) fn deal_goods(
     builder: &mut Builder<'_>,
@@ -1149,8 +1321,11 @@ pub(super) fn deal_goods(
             }
         }
         let makers = domestic_makers(builder, locations)?;
-        let at_home = customs(builder, home.iter().map(|row| (row.need.buyer, row.home)))?;
-        let dealt = deal_makers(builder, network, cargo, &at_home, &makers, MOST_AT_HOME)?;
+        let at_home = home
+            .iter()
+            .map(|row| Ok((row.need.buyer, row.home, day_one_of(&row.need, row.home)?)))
+            .collect::<Result<Vec<_>>>()?;
+        let dealt = deal_day_one(builder, network, cargo, &at_home, (&makers, MOST_AT_HOME))?;
         for row in &home {
             restock_rows(
                 builder,
@@ -1166,7 +1341,14 @@ pub(super) fn deal_goods(
             abroad.iter().map(|row| (row.need.buyer, row.country)),
         )?;
         let reached = reachable_makers(builder, network, cargo, &makers, &beyond)?;
-        let dealt = deal_makers(builder, network, cargo, &beyond, &reached, reached.len())?;
+        let beyond = abroad
+            .iter()
+            .map(|row| {
+                let on_day_one = day_one_of(&row.need, row.country)?;
+                Ok((row.need.buyer, row.country, on_day_one))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let dealt = deal_day_one(builder, network, cargo, &beyond, (&reached, reached.len()))?;
         let partners = partners(builder, locations, &makers)?;
         for row in &abroad {
             let shares = dealt.get(&AccountId::Site(row.need.buyer));
@@ -1189,7 +1371,7 @@ pub(super) fn deal_goods(
                     supplier_site_id: supplier,
                     good_id: good.good_id,
                     unit_id: good.unit_id,
-                    target_stock: super::quantity(row.need.required, row.need.buffer_periods)?,
+                    target_stock: super::stock_for(row.need.required, row.need.target_bps)?,
                     maximum_purchase: own_cap - beside,
                     cash_floor: markets::payroll(builder, row.need.buyer)?,
                 })?;
@@ -1304,7 +1486,7 @@ fn partner_rows(
             chosen.push(maker);
         }
     }
-    let target = super::quantity(need.required, need.buffer_periods)?;
+    let target = super::stock_for(need.required, need.target_bps)?;
     let floor = markets::payroll(builder, need.buyer)?;
     let mut written = 0;
     for partner in chosen {
@@ -1583,6 +1765,45 @@ mod tests {
     }
 
     #[test]
+    fn a_country_service_counts_the_units_and_not_the_trades() {
+        // One trade asks for 90 units and three for 2 to 4 each. Counted trade by trade, each of the four is as much
+        // as any other, and the provider dealt the small trades stands without orders.
+        let stalls = [stall(1, "26163", 50), stall(2, "26163", 50)];
+        let big: Vec<Custom> = (10..19).map(|byte| custom(byte, "26163", 10)).collect();
+        let small = [
+            vec![custom(30, "26163", 4)],
+            vec![custom(31, "26163", 4)],
+            vec![custom(32, "26163", 2)],
+        ];
+        let units = |map: &BTreeMap<AccountId, SiteId>, at: u8| -> u64 {
+            big.iter()
+                .chain(small.iter().flatten())
+                .filter(|c| map[&c.buyer] == site(at))
+                .map(|c| c.weight)
+                .sum()
+        };
+        let together: Vec<Custom> = big.iter().chain(small.iter().flatten()).copied().collect();
+        let map = deal_country(&[], together, &stalls).expect("deals");
+        assert_eq!((units(&map, 1), units(&map, 2)), (50, 50));
+        let mut kinds = vec![big.clone()];
+        kinds.extend(small.iter().cloned());
+        let map = deal_at_home_first(&kinds, &stalls).expect("deals");
+        assert_ne!((units(&map, 1), units(&map, 2)), (50, 50));
+    }
+
+    #[test]
+    fn households_and_workplaces_are_each_dealt_in_proportion() {
+        let stalls = [stall(1, "26163", 60), stall(2, "26163", 30)];
+        let households = [custom(10, "26163", 20), custom(11, "26163", 10)];
+        let workplaces = vec![custom(20, "26163", 4_000), custom(21, "26163", 2_000)];
+        let map = deal_country(&households, workplaces, &stalls).expect("deals");
+        assert_eq!(map[&account(10)], site(1));
+        assert_eq!(map[&account(11)], site(2));
+        assert_eq!(map[&account(20)], site(1));
+        assert_eq!(map[&account(21)], site(2));
+    }
+
+    #[test]
     fn the_dealing_is_the_same_in_any_order() {
         let stalls = [
             stall(1, "26163", 60),
@@ -1606,6 +1827,22 @@ mod tests {
             let stalls = rotated(&stalls, turn);
             assert_eq!(deal_at_home_first(&kinds, &stalls).expect("deals"), home);
             assert_eq!(deal(&kinds, &stalls).expect("deals"), plain);
+        }
+        let country = deal_country(&second, first.clone(), &stalls).expect("deals");
+        let mut nearest = walk(&[("26163", 0), ("22033", 3)]);
+        let limit = (2, Last::WithRoom);
+        let makers = deal_by_room(&first, &stalls, limit, &mut nearest).expect("deals");
+        for turn in 1..5 {
+            let (first, second) = (rotated(&first, turn), rotated(&second, turn));
+            let stalls = rotated(&stalls, turn);
+            assert_eq!(
+                deal_country(&second, first.clone(), &stalls).expect("deals"),
+                country
+            );
+            assert_eq!(
+                deal_by_room(&first, &stalls, limit, &mut nearest).expect("deals"),
+                makers
+            );
         }
     }
 
@@ -1766,25 +2003,66 @@ mod tests {
         let stalls = [stall(1, "26163", 40), stall(2, "26125", 60)];
         let buyers = [custom(10, "26163", 50), custom(11, "26163", 50)];
         let mut nearest = walk(&[("26163", 0), ("26125", 3)]);
-        let map = deal_by_room(&buyers, &stalls, 3, &mut nearest).expect("deals");
+        let map = deal_by_room(&buyers, &stalls, (3, Last::Next), &mut nearest).expect("deals");
         assert_eq!(map[&account(10)], vec![share(1, 40, 50), share(2, 10, 50)]);
         assert_eq!(map[&account(11)], vec![share(2, 50, 50)]);
         // With one maker at most each takes one maker, the first the near one.
-        let map = deal_by_room(&buyers, &stalls, 1, &mut nearest).expect("deals");
+        let map = deal_by_room(&buyers, &stalls, (1, Last::Next), &mut nearest).expect("deals");
         assert_eq!(map[&account(10)], vec![share(1, 50, 50)]);
         assert_eq!(map[&account(11)], vec![share(2, 50, 50)]);
         // A buyer that no location is offered for gets no share; a maker is never dealt itself.
         let mut none = |_: EconomicLocation, _: &BTreeSet<EconomicLocation>| Ok(None);
         assert_eq!(
-            deal_by_room(&buyers, &stalls, 3, &mut none),
+            deal_by_room(&buyers, &stalls, (3, Last::Next), &mut none),
             Ok(BTreeMap::new())
         );
         let itself = [custom(1, "26163", 20), custom(10, "26163", 20)];
-        let map = deal_by_room(&itself, &stalls, 3, &mut nearest).expect("deals");
+        let map = deal_by_room(&itself, &stalls, (3, Last::Next), &mut nearest).expect("deals");
         assert!(map[&account(1)].iter().all(|s| s.maker != site(1)));
         assert_eq!(
-            deal_by_room(&buyers, &[stall(1, "26163", 0)], 3, &mut nearest),
+            deal_by_room(
+                &buyers,
+                &[stall(1, "26163", 0)],
+                (3, Last::Next),
+                &mut nearest
+            ),
             Err(NationalOpeningError::Policy)
+        );
+    }
+
+    #[test]
+    fn the_last_maker_is_one_with_room_for_the_rest() {
+        // The near maker is full after 40 and the next has room for 10 of the 60 left: the third has it all.
+        let stalls = [
+            stall(1, "26163", 40),
+            stall(2, "26125", 10),
+            stall(3, "22033", 100),
+        ];
+        let buyers = [custom(10, "26163", 100), custom(11, "22033", 50)];
+        let mut nearest = walk(&[("26163", 0), ("26125", 3), ("22033", 9)]);
+        let map = deal_by_room(&buyers, &stalls, (2, Last::Next), &mut nearest).expect("deals");
+        assert_eq!(
+            map[&account(10)],
+            vec![share(1, 40, 100), share(2, 60, 100)]
+        );
+        let with_room = (2, Last::WithRoom);
+        let map = deal_by_room(&buyers, &stalls, with_room, &mut nearest).expect("deals");
+        assert_eq!(
+            map[&account(10)],
+            vec![share(1, 40, 100), share(3, 60, 100)]
+        );
+        // Where no maker has room for all of it, the one with the most room takes it.
+        let stalls = [
+            stall(1, "26163", 40),
+            stall(2, "26125", 10),
+            stall(3, "22033", 30),
+            stall(4, "22033", 20),
+        ];
+        let one = [custom(10, "26163", 100)];
+        let map = deal_by_room(&one, &stalls, with_room, &mut nearest).expect("deals");
+        assert_eq!(
+            map[&account(10)],
+            vec![share(1, 40, 100), share(3, 60, 100)]
         );
     }
 
@@ -1829,6 +2107,32 @@ mod tests {
         let mut bytes = [0_u8; 32];
         bytes[..4].copy_from_slice(&first.to_be_bytes());
         SiteId::from_bytes(bytes)
+    }
+
+    #[test]
+    fn a_named_goods_units_are_dealt_whole_over_its_regions() {
+        use ForeignCounterpart::{Canada, LatinAmericaCaribbean, Mexico, SubSaharanAfrica};
+        let origins = BTreeMap::from([
+            (Canada, 1_951),
+            (Mexico, 539),
+            (LatinAmericaCaribbean, 7_154),
+            (SubSaharanAfrica, 356),
+        ]);
+        let of = |units| -> BTreeMap<ForeignCounterpart, u64> {
+            parts_of(units, &origins)
+                .expect("a division")
+                .into_iter()
+                .collect()
+        };
+        let hundred = of(100);
+        assert_eq!(hundred[&LatinAmericaCaribbean], 72);
+        assert_eq!(hundred[&Canada], 19);
+        assert_eq!(hundred[&Mexico], 5);
+        assert_eq!(hundred[&SubSaharanAfrica], 4);
+        for units in [0, 1, 2, 3, 7, 99, 10_000, 123_457] {
+            assert_eq!(of(units).values().sum::<u64>(), units);
+        }
+        assert_eq!(of(1)[&LatinAmericaCaribbean], 1);
     }
 
     #[test]

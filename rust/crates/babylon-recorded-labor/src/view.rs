@@ -2,8 +2,8 @@
 //! receipts the fold needs, borrowed and in the order of their source.
 use crate::model::RecordedLaborError;
 use babylon_material_circuit::{
-    AidReceipt, ArrivalReceipt, CollectionReceipt, CommonHarvestReceipt, EquipmentWearReceipt,
-    FinalDemandPrincipalId, FreightLossReceipt, HouseholdConsumptionReceipt,
+    AdjustmentReceipt, AidReceipt, ArrivalReceipt, CollectionReceipt, CommonHarvestReceipt,
+    EquipmentWearReceipt, FinalDemandPrincipalId, FreightLossReceipt, HouseholdConsumptionReceipt,
     HouseholdServiceReceipt, HouseholdWantReceipt, InstallationReceipt,
     LocalRetailFulfillmentReceipt, LocalTransferReceipt, MaintenanceReceipt, MaterialCircuitState,
     MerchantHandlingReceipt, OrderId, ProcurementReceipt, ProductionReceipt, RoutedDispatchReceipt,
@@ -28,6 +28,8 @@ pub struct ReceiptView<'a> {
     pub equipment_wear: &'a [EquipmentWearReceipt],
     pub maintenance: Option<&'a MaintenanceReceipt>,
     pub production: &'a [ProductionReceipt],
+    /// What held each workplace back; the fold reads the goods its batches were made without.
+    pub adjustments: &'a [AdjustmentReceipt],
     pub dispatches: &'a [RoutedDispatchReceipt],
     pub losses: &'a [FreightLossReceipt],
     pub arrivals: &'a [ArrivalReceipt],

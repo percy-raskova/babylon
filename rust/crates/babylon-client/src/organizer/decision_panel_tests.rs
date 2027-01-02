@@ -35,12 +35,14 @@ fn act(ordinal: u32, digest: [u8; 32]) -> CausalEvent {
     }
 }
 
-fn ranked(byte: u8, documented_ties: u64, recent_records: u64) -> RankedParticipant {
+fn ranked(byte: u8, documented_ties: u64, new_acts: u64) -> RankedParticipant {
     RankedParticipant {
         participant_id: [byte; 32],
         organization_id: 90,
         documented_ties,
-        recent_records,
+        recent_records: new_acts,
+        new_ties: 1,
+        new_acts,
         former_member: false,
     }
 }
@@ -71,7 +73,7 @@ fn pending(chosen: u8) -> PendingDetention {
             }),
             roll: None,
         },
-        ranking: vec![ranked(0xa1, 5, 0), ranked(0xb2, 3, 1), ranked(0xc3, 3, 0)],
+        ranking: vec![ranked(0xa1, 5, 2), ranked(0xb2, 3, 1), ranked(0xc3, 3, 0)],
         available: EventCost {
             hours: 120,
             money_micros: 2_880_000_000,
@@ -150,10 +152,10 @@ fn a_detention_shows_who_was_chosen_from_the_ranking_in_order() {
         &text,
         &[
             "WHO WAS CHOSEN",
-            "City PD ranks the members its file documents by their documented ties, most first, and takes the first. A tie breaks to the lower member id.",
-            "1 · Leslie Anvil · organization 90 · 5 documented ties · 0 records in the last 3 periods · CHOSEN",
-            "2 · Rowan Kiln · organization 90 · 3 documented ties · 1 record in the last 3 periods",
-            "3 · Avery Arrow · organization 90 · 3 documented ties · 0 records in the last 3 periods",
+            "City PD ranks the members its file documents by their documented ties, most first, and a tie breaks to the lower member id. It takes the first whose public acts outrun the new ties that watching them brings.",
+            "1 · Leslie Anvil · organization 90 · 5 documented ties · in the last 3 periods 1 new tie and 2 public acts · CHOSEN",
+            "2 · Rowan Kiln · organization 90 · 3 documented ties · in the last 3 periods 1 new tie and 1 public act",
+            "3 · Avery Arrow · organization 90 · 3 documented ties · in the last 3 periods 1 new tie and 0 public acts",
             "Decided at the close of period 14 · the detention begins in period 15",
             "Price · 24 hours and $576.00 · the force had 120 hours and $2,880",
         ],
@@ -259,7 +261,7 @@ fn a_detention_shows_the_odds_of_its_length_and_the_length_drawn() {
         &text,
         &[
             "WHO WAS CHOSEN",
-            "1 · Leslie Anvil · organization 90 · 5 documented ties · 0 records in the last 3 periods · CHOSEN",
+            "1 · Leslie Anvil · organization 90 · 5 documented ties · in the last 3 periods 1 new tie and 2 public acts · CHOSEN",
             "ODDS",
             "Length of the detention · drawn from the campaign's seed, keyed by the session, the period and the member · draw detention-length",
             "1 period · 1 in 3 · 33.33%",

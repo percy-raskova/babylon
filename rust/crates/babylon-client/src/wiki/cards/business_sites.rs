@@ -14,7 +14,8 @@ use std::cmp::Reverse;
 
 use super::access;
 use crate::human_numbers;
-use crate::ui::dossier_compose::{DossierSegment, DossierTone};
+use crate::production;
+use crate::ui::dossier_compose::{DossierSegment, DossierTone, Named};
 use crate::wiki::card::{CardKindId, CardOutcome, CardRequest, CardSpec};
 
 /// The one decision question this card answers.
@@ -115,7 +116,7 @@ pub(crate) fn compose(company: &CompanyOpening, bound_site: SiteId) -> Vec<Vec<D
         },
         DossierSegment {
             text: company_label(company),
-            tone: DossierTone::Gold,
+            tone: DossierTone::Name(Named::Company(company.company)),
         },
     ]];
     rows.extend(
@@ -149,11 +150,11 @@ fn company_label(company: &CompanyOpening) -> String {
 fn member_row(member: &EliminatedMember, bound_site: SiteId) -> Vec<DossierSegment> {
     let mut row = vec![
         DossierSegment {
-            text: format!("{}  ", member.name),
-            tone: DossierTone::Bone,
+            text: production::business_name(&member.name),
+            tone: DossierTone::Name(Named::Workplace(member.site)),
         },
         DossierSegment {
-            text: "opening cash  ".to_owned(),
+            text: "  opening cash  ".to_owned(),
             tone: DossierTone::BoneDim,
         },
         DossierSegment {

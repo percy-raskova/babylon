@@ -29,8 +29,10 @@ use babylon_material_circuit::{
 };
 use babylon_persistence::economic_catalog::{self, CapturedEconomicCatalog};
 use babylon_persistence::identity::CampaignId;
-use babylon_persistence::national_economy::government::{
-    self, ContestPage, CountyGovernmentPage, CountyLedgerPage, GovernmentReader, GovernmentSources,
+use babylon_persistence::national_economy::government::{ContestPage, CountyGovernmentPage};
+use babylon_persistence::qualification_audit::aid;
+use babylon_persistence::runtime_session::{
+    RuntimeSessionResponse, RuntimeSessionScope, RUNTIME_SESSION_MAX_LINE_BYTES,
 };
 use babylon_practice_contract::{
     OrganizerAllocation, OrganizerBill, OrganizerChoice, OrganizerCommand, OrganizerCommitment,
@@ -41,13 +43,18 @@ use babylon_practice_contract::{
 };
 use babylon_tick::farmland;
 use babylon_tick::material_replay::MaterialReplaySession;
+use babylon_tick::material_world::MaterialWorldRegister;
 use babylon_tick::replay_session::ReplayCommitDisposition;
 use uuid::Uuid;
 
+#[path = "support/county_page.rs"]
+mod county_page;
 #[path = "support/region_politics.rs"]
 mod region_politics;
 
 type Live = MaterialReplaySession<HypergraphStore>;
+
+const CAMPAIGN: Uuid = Uuid::from_u128(0x0026_1631_7036);
 
 fn env<T: std::str::FromStr>(name: &str) -> Option<T> {
     std::env::var(name).ok().and_then(|text| text.parse().ok())
@@ -425,6 +432,7 @@ fn wishes(
                         }),
                         order_when_short: None,
                         private_pay_floor: None,
+                        street_policing: None,
                         county_relief: relief,
                     },
                 },
@@ -532,35 +540,6 @@ fn short(choice: &OrganizerChoice) -> String {
         OrganizerChoice::DeclareCampaign { .. } => "declare_campaign".to_owned(),
         other => serde_json::to_string(other).unwrap_or_else(|_| format!("{other:?}")),
     }
-}
-
-/// The page of the county's government as the full reader holds it at the session's close. The
-/// county's ledger is not read here (the reader that reads it is the crate's own); the debt line
-/// reads the county's debt book instead.
-fn page(live: &Live) -> Option<CountyGovernmentPage> {
-    let terms = live.county_government()?;
-    let county = live.material().county_review()?;
-    government::county_government_page(
-        &GovernmentSources {
-            terms,
-            government: county.state().government.as_ref(),
-            crews: &county.config().crews,
-            period: live.material().completed_tick(),
-            ledger: CountyLedgerPage {
-                cash_micros: 0,
-                spending_limit_micros: 0,
-                lines: Vec::new(),
-                debt: None,
-            },
-            book: live
-                .material()
-                .organizer_state()
-                .and_then(|state| state.election.clone()),
-        },
-        &GovernmentReader::Full,
-    )
-    .map_err(|error| say(&format!("ELECTION PAGE REFUSED: {error}")))
-    .ok()
 }
 
 /// One contest: each slate's votes and the winner, and the rows summed.
@@ -1017,7 +996,7 @@ fn the_county_election_over_the_periods() {
     let started = Instant::now();
     let captured = CapturedEconomicCatalog::capture_national_campaign(
         economic_catalog::national_game_catalog_input(),
-        CampaignId::from_uuid(Uuid::from_u128(0x0026_1631_7036)),
+        CampaignId::from_uuid(CAMPAIGN),
     )
     .expect("the national campaign");
     let public = PublicAccountId::from_bytes(
@@ -1072,7 +1051,7 @@ fn the_county_election_over_the_periods() {
         };
         let exact = money(live.material().state()) == opening;
         faults += u64::from(!exact);
-        let page = page(&live);
+        let page = county_page::page(&live);
         say(&format!(
             "ELECTION {period}: order {order} | outcome [{outcomes}] | {}{} | DEBT {} | money exact {} | world {} | {:.0} s",
             organization_line(&live),
@@ -1095,4 +1074,42 @@ fn the_county_election_over_the_periods() {
         }
     }
     assert_eq!(faults, 0, "money is the opening's at every close");
+    check_election_close(&live);
+}
+
+/// Read back the register and check the size of its material disclosure.
+/// The full runtime adds the government, payment receipts and other projections.
+fn check_election_close(live: &Live) {
+    let reopened = MaterialWorldRegister::decode_external_with_resolver(
+        live.catalog(),
+        live.material().canonical_bytes().to_vec(),
+        live.graph_session().stable_resolver(),
+    )
+    .expect("read back the election close");
+    assert!(
+        &reopened == live.material(),
+        "the register changed on readback at turn {}",
+        live.material().completed_tick()
+    );
+    let snapshot =
+        aid::material_disclosure(live.catalog(), &reopened, live.duration(), live.continued())
+            .expect("the election close has a material disclosure");
+    let response = serde_json::to_vec(&RuntimeSessionResponse::OrganizerStatus {
+        request_id: 1,
+        scope: RuntimeSessionScope {
+            epoch: 1,
+            campaign_id: Some(CAMPAIGN.to_string()),
+        },
+        snapshot: Box::new(snapshot),
+    })
+    .expect("serialize the material disclosure");
+    let names = reopened
+        .city_pd()
+        .and_then(|pd| pd.detention.as_ref())
+        .map_or(0, |record| record.records.len());
+    say(&format!(
+        "ELECTION REOPENED: {names} public record names, {} register bytes, {} of {RUNTIME_SESSION_MAX_LINE_BYTES} status bytes for the material disclosure alone",
+        reopened.canonical_bytes().len(), response.len()
+    ));
+    assert!(response.len() < RUNTIME_SESSION_MAX_LINE_BYTES);
 }

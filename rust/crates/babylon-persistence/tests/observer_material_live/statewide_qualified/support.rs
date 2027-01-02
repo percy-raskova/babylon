@@ -15,7 +15,8 @@ use babylon_persistence::material_runtime::{
 };
 use babylon_persistence::michigan_material::{MichiganMaterialCatalog, MAX_MICHIGAN_SOURCE_BYTES};
 use babylon_persistence::production_observation::{
-    ProductionCapacityKind, ProductionOutboundKind, ProductionSnapshot,
+    ProductionCapacityKind, ProductionFreightReservation, ProductionOutboundKind,
+    ProductionSnapshot,
 };
 use babylon_persistence::ProductionEvidenceDigest;
 
@@ -525,6 +526,45 @@ pub(crate) fn witnessed_output(
         .expect("the fixture arithmetic stays in range")
 }
 
+fn assert_constrained_bridge(
+    rows: &ProductionSnapshot,
+    catalog: &MichiganMaterialCatalog,
+    crossing: &ProductionFreightReservation,
+) {
+    // The sixteen orders ask for 40,320 kg. Their stock and bridge shares
+    // grant 709 kg before ADR285 assigns feasible residuals in native ID order.
+    const BASE_KG: u64 = 709;
+    const ORE_SHARE_KG: u64 = 1_000 * 6_400 / 40_320;
+    let index = FreightOrderIndex::try_new(rows).expect("the freight definitions agree");
+    let orders: Vec<_> = crossing
+        .orders
+        .iter()
+        .map(|id| index.get(id).expect("the bridge order has a definition"))
+        .collect();
+    assert_eq!(orders.len(), 16);
+    let requested: u128 = orders.iter().map(|order| order.requested_grams).sum();
+    assert_eq!(requested, 40_320_000);
+    let first = orders
+        .into_iter()
+        .min_by_key(|order| &order.order_id)
+        .expect("the bridge carries ore");
+    let ore = catalog
+        .routes()
+        .iter()
+        .find(|route| route.key == "owner-26103-21:owner-26045-31-33:metal_ore")
+        .expect("the Marquette to Eaton ore route crosses the bridge");
+    assert_eq!(
+        first.order_id,
+        super::super::identity_hex(ore.order_id().as_bytes())
+    );
+    assert_eq!((first.requested, first.grams_per_unit), (6_400, 1_000));
+    assert_eq!(first.dispatched, ORE_SHARE_KG + (1_000 - BASE_KG));
+    assert_eq!(
+        crossing.newly_reserved_grams,
+        crossing.opening_available_grams
+    );
+}
+
 pub(crate) fn assert_qualified_witness(
     rows: &ProductionSnapshot,
     catalog: &MichiganMaterialCatalog,
@@ -561,10 +601,11 @@ pub(crate) fn assert_qualified_witness(
             reservations[0].opening_available_grams,
             if freight { 1_000_000 } else { 100_000_000 }
         );
-        assert_eq!(
-            reservations[0].newly_reserved_grams,
-            if freight { 709_000 } else { 2_207_000 }
-        );
+        if freight {
+            assert_constrained_bridge(rows, catalog, &reservations[0]);
+        } else {
+            assert_eq!(reservations[0].newly_reserved_grams, 2_207_000);
+        }
         assert_eq!(
             witnessed_output(rows, catalog, "26097-31-33-prepared_food", "kg"),
             if packaging { 800 } else { 1_600 }
@@ -808,7 +849,7 @@ pub(crate) fn assert_capacity(
             );
             assert_eq!(
                 reservation.opening_available_grams,
-                opening[&account.corridor_id]
+                opening[account.corridor_id.as_str()]
             );
             assert_eq!(
                 u128::from(reservation.newly_reserved_grams)

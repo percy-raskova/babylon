@@ -8,17 +8,23 @@ use super::country_bench::BenchPeriod;
 use super::equipment_count::EquipmentFacts;
 use super::first_periods::Facts;
 use super::household_accounts::Session;
+use super::machine_orders::{self, Busy};
 use super::money_by_holder::{self, HolderCarried, HolderFacts, HolderOpen};
 use super::money_circuit::{self, Carried, CircuitFacts, CircuitOpen};
 use super::plan_terms::{self, PlanFacts, PlanOpen, PriceBase};
 use super::provider_plans::ProviderFacts;
 use super::public_accounts;
+use super::region_politics;
+use super::region_trades::RegionFacts;
 use super::site_money;
+use super::value_basket::{Basket, BasketOpen};
+use super::value_lines::{ValueCarried, ValueFacts};
 use super::where_it_stops::{self, StopsCarried, StopsOpen};
 use super::work_limits::{self, Customers, LimitFacts, RunOpen};
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_material_circuit::{
-    AdjustmentReceipt, HiringLimit, MaterialCatalog, PeriodOrders, ProcessId, RestartTest, StopHold,
+    AccountId, AdjustmentReceipt, HiringLimit, MaterialCatalog, OutboundOrderId, PeriodOrders,
+    ProcessId, RestartTest, StopHold,
 };
 use babylon_persistence::economic_catalog::EconomicOpening;
 use babylon_tick::material_world::{self, MaterialTickReceipts};
@@ -63,6 +69,36 @@ pub fn first_period(live: &Session) -> Result<BenchPeriod, String> {
     Ok(stepped(1, receipts, started.elapsed()))
 }
 
+/// Period `period` of a session, played from its opening: every period before it is committed.
+pub fn later_period(mut live: Session, period: u64) -> Result<BenchPeriod, String> {
+    for played in 1..=period {
+        let started = Instant::now();
+        let actions = babylon_practice_contract::organizer_action_batch(
+            live.material().organizer_config().expect("the organizer"),
+            live.material()
+                .organizer_state()
+                .expect("current organizer"),
+            None,
+            live.graph_session().session_identity().clone(),
+        )
+        .map_err(|error| format!("at the organizer's actions: {error:?}"))?;
+        let tick = live
+            .prepare_advance(&actions)
+            .map_err(|error| format!("at prepare_advance: {error:?}"))?;
+        if played == period {
+            let receipts =
+                material_world::decode_material_receipts(tick.material().receipt_bytes())
+                    .map_err(|error| format!("at the receipts' decode: {error:?}"))?;
+            return Ok(stepped(period, receipts, started.elapsed()));
+        }
+        live.commit_prepared_and_publish(&mut CollectingSink::default(), tick, |_, _| {
+            Ok::<_, &str>(ReplayCommitDisposition::Committed)
+        })
+        .map_err(|error| format!("at the close of period {played}: {error:?}"))?;
+    }
+    Err("there is no period 0".to_owned())
+}
+
 /// What the readers know of the opening and carry from close to close.
 pub struct TickReaders {
     facts: Facts,
@@ -72,12 +108,18 @@ pub struct TickReaders {
     plans: PlanFacts,
     equipment: EquipmentFacts,
     providers: ProviderFacts,
+    /// Value against price (ADR461), where the game keeps accounts of it.
+    value: Option<ValueFacts>,
+    value_carried: ValueCarried,
+    basket: Option<Basket>,
     carried: Carried,
     holders_carried: HolderCarried,
+    busy: Busy,
     stops_carried: StopsCarried,
     price_base: PriceBase,
     nameplates: BTreeMap<ProcessId, u64>,
     customers: Customers,
+    regions: RegionFacts,
 }
 
 /// The state at the open of a period, as each reader keeps it.
@@ -87,6 +129,7 @@ struct Opens {
     plan: PlanOpen,
     holders: HolderOpen,
     stops: StopsOpen,
+    buyers: BTreeMap<OutboundOrderId, AccountId>,
 }
 
 /// One kind of workplace in one period.
@@ -149,13 +192,25 @@ impl TickReaders {
             holders,
             plans: PlanFacts::read(catalog),
             equipment: EquipmentFacts::read(catalog),
+            value: None,
+            value_carried: ValueCarried::default(),
+            basket: None,
             carried: Carried::default(),
             holders_carried: HolderCarried::default(),
+            busy: Busy::default(),
             stops_carried: StopsCarried::default(),
             price_base: PriceBase::default(),
             nameplates: BTreeMap::new(),
             customers: Customers::default(),
+            regions: RegionFacts::read(opening),
         }
+    }
+
+    /// Also print value against price as each period closes.
+    pub fn with_value(mut self, value: Option<ValueFacts>, basket: Option<Basket>) -> Self {
+        self.value = value;
+        self.basket = basket;
+        self
     }
 
     /// The tables of the opening.
@@ -180,13 +235,8 @@ impl TickReaders {
         ));
     }
 
-    /// Advances the tick one period and prints every reader's tables of it. A refusal is the error's text.
-    pub fn close(&mut self, live: &mut Session, period: u64) -> Result<(), String> {
-        self.close_with_orders(live, period, None, |_| {})
-    }
-
-    /// `close` with the orders of the period (ADR323), and `observe` shown the period's receipts before the
-    /// readers take them.
+    /// Advances the tick one period and prints every reader's tables of it. A refusal is the error's text. `orders` are
+    /// the period's (ADR323), and `observe` is shown the period's receipts before the readers take them.
     pub fn close_with_orders(
         &mut self,
         live: &mut Session,
@@ -195,6 +245,7 @@ impl TickReaders {
         observe: impl FnOnce(&MaterialTickReceipts),
     ) -> Result<(), String> {
         let started = Instant::now();
+        let basket_open = self.basket.as_ref().and_then(|_| BasketOpen::read(live));
         let state = live.material().state();
         let opens = Opens {
             run: RunOpen::read(state),
@@ -202,6 +253,7 @@ impl TickReaders {
             plan: PlanOpen::read(state),
             holders: HolderOpen::read(&self.holders, &mut self.holders_carried, state),
             stops: StopsOpen::read(state),
+            buyers: RegionFacts::buyers(state),
         };
         let actions = babylon_practice_contract::organizer_action_batch(
             live.material().organizer_config().expect("the organizer"),
@@ -225,6 +277,11 @@ impl TickReaders {
         say(&self.cause_lines(period, &receipts));
         say(&[people_line(period, &receipts)]);
         let stepped = stepped(period, receipts, started.elapsed());
+        if let Some(basket) = &mut self.basket {
+            let (lines, crossed) = basket.close(basket_open, period, &stepped.receipts, live);
+            say(&lines);
+            self.value_carried.trade = crossed;
+        }
         self.tables(period, &opens, &stepped, live);
         Ok(())
     }
@@ -257,8 +314,22 @@ impl TickReaders {
                 .collect::<Vec<_>>()
                 .join("; ")
         )]);
+        say(&[region_politics::rent_line(live)]);
+        reader(|| region_politics::lines(live));
+        if let Some(value) = &self.value {
+            say(&value.close(stepped, state, &mut self.value_carried, live));
+        }
         reader(|| self.providers.close(&self.holders, stepped, state));
         reader(|| site_money::close(stepped, state));
+        reader(|| machine_orders::close(&self.facts, stepped));
+        reader(|| machine_orders::restarts(&self.facts, stepped));
+        if let Some(content) = live.catalog().equipment_content() {
+            let equipment = &state.capacity_reservations.equipment;
+            reader(|| machine_orders::short(&self.facts, stepped, content));
+            reader(|| machine_orders::sites(&self.facts, equipment, content, period));
+            reader(|| self.busy.close(&self.facts, stepped, content));
+        }
+        reader(|| self.regions.close(stepped, opens.buyers.clone()));
         reader(|| bills_reading::close(&self.holders, stepped, state));
         reader(|| {
             money_by_holder::close(

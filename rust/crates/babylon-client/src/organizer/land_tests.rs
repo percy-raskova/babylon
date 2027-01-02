@@ -117,6 +117,7 @@ fn the_board_opens_the_reading_where_farms_stand_on_land() {
     assert_eq!(
         words[1..],
         [
+            "This country: The same food takes 4.9% more work than on the day we began. The food it bought abroad cost other people 10 million tons of their soil.",
             "Michigan, where we are: 98.0% of its soil is left. Its fields lost 270,000 tons in the period. The same food takes 0.7% more work.",
             "New Mexico: 75.0% of its soil is left. Its fields lost 2.3 million tons in the period. The same food takes 9.1% more work.",
             "Latin America and the Caribbean: 90.0% of its soil is left. Its fields lost 40 million tons in the period. That takes 6 years to form. 25.0% of that was lost to feed this country. The same food takes 3.6% more work.",
@@ -126,12 +127,7 @@ fn the_board_opens_the_reading_where_farms_stand_on_land() {
         app.world().resource::<OrganizerClient>(),
         app.world().resource::<ObserverSession>(),
     );
-    assert!(
-        text.contains(
-            "The food this country bought abroad cost other people 10 million tons of their soil."
-        ),
-        "{text}"
-    );
+    assert_eq!(text, "", "the cards hold all that the reading said");
 }
 
 #[test]
@@ -148,6 +144,7 @@ fn land_that_has_not_worn_is_not_called_the_most_worn() {
         words,
         [
             "This country's fields lost no soil in the period.",
+            "This country: The same food takes the work it took on the day we began. The food it bought abroad cost other people none of their soil.",
             "Michigan, where we are: All of its soil is left. Its fields lost no soil in the period.",
         ]
     );
@@ -271,7 +268,25 @@ fn soil_that_has_worn_a_little_is_not_called_whole() {
     worn.places[0].soil_ppb = 999_990_000;
     let (words, _) = told(&fixture(Some(worn)));
     assert!(
-        words[1].starts_with("Michigan, where we are: Nearly all of its soil is left."),
+        words[2].starts_with("Michigan, where we are: Nearly all of its soil is left."),
         "{words:#?}"
     );
+}
+
+/// A region abroad that no longer sells us its food is said to lose nothing for us, and a trace is no nought.
+#[test]
+fn soil_that_no_one_lost_for_us_is_told_in_words() {
+    let told_of = |others| {
+        let mut left = page(3);
+        let abroad = left
+            .places
+            .iter_mut()
+            .find(|place| place.abroad())
+            .expect("a place abroad");
+        (abroad.tons_lost, abroad.tons_lost_for_others) = (40_000_000, others);
+        told(&fixture(Some(left))).0.join("\n")
+    };
+    assert!(told_of(0).contains("None of that was lost to feed this country."));
+    assert!(told_of(1_000).contains("Almost none of that was lost to feed this country."));
+    assert!(told_of(10_000_000).contains("25.0% of that was lost to feed this country."));
 }

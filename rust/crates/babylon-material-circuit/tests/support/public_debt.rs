@@ -2,11 +2,13 @@
 //! account's four standing rows: City PD's visit, City PD's force, a grant and relief.
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
-    AccountClaim, AccountClaimKind, AccountId, AdjustmentReceipt, CommodityDefinition,
-    CommodityKind, DebtBook, DebtClaim, DebtOrder, DistributionPolicy, EquityCarryingValue, GoodId,
-    HistoricalCostBook, MarketClearingPolicy, MaterialCatalog, MaterialCircuitState,
-    MaterialCircuitTransition, OwnershipClaim, PublicAllocation, PublicBudget, PublicDebtBorrower,
-    PublicDebtEvent, PublicDebtTerms, PublicSpendingRule, PublicTransferTreatment, UnitId,
+    self as engine, AccountClaim, AccountClaimKind, AccountId, AdjustmentReceipt,
+    CommodityDefinition, CommodityKind, DebtBook, DebtClaim, DebtOrder, DistributionPolicy,
+    EquityCarryingValue, GoodId, HistoricalCostBook, MarketClearingPolicy, MaterialCatalog,
+    MaterialCircuitError, MaterialCircuitState, MaterialCircuitTransition, OwnershipClaim,
+    PeriodCloseInputs, PublicAllocation, PublicBudget, PublicDebtBorrower, PublicDebtEvent,
+    PublicDebtTerms, PublicProgram, PublicProgramKey, PublicProgramTerms, PublicSpendingRule,
+    PublicTransferTreatment, SetAsideClaim, UnitId,
 };
 
 /// Dollars as micro-units.
@@ -92,10 +94,12 @@ fn policy(good: GoodId, unit: UnitId, debt: bool) -> MarketClearingPolicy {
         households_limit_each_unit: false,
         hands_go_where_they_pay: false,
         equipment_soonest_maker_first: false,
+        growth_out_of_surplus: None,
         public_debt: debt.then(terms),
         household_shares: Vec::new(),
         seller_reaches: Vec::new(),
         adjustments: Vec::new(),
+        share_market: None,
     }
 }
 
@@ -289,11 +293,11 @@ fn a_debt_claim_is_listed_as_its_holder_s_claim_on_the_public_account() {
 fn a_short_county_that_protects_its_creditors_pays_them_before_city_pd_s_force() {
     let (catalog, state) = world(&short(DebtOrder::Creditors), true);
     let t = advance(&catalog, &state);
-    // 33: the visit 5, the service 3, the grant 10, the force the 15 left, relief nothing.
+    // Of 33 the visit takes 5, service 3, leaving 25 shared 1 to 2. The grant gets the last micro-unit.
     assert_eq!(
         paid(&t),
-        [dollars(5), dollars(10), dollars(15), 0],
-        "the force takes the cut"
+        [dollars(5), 8_333_334, 16_666_666, 0],
+        "the force and the office take the same proportionate cut"
     );
     assert_eq!(
         events(&t),
@@ -305,7 +309,79 @@ fn a_short_county_that_protects_its_creditors_pays_them_before_city_pd_s_force()
     );
     let after = book(&t.state);
     assert_eq!((after.rate_bps, after.skips), (400, 0));
+    assert_eq!(after.force_share(), Some((16_666_666, dollars(20))));
+    assert_eq!(after.last.service_paid, money(dollars(3)));
     assert_eq!(total(&t.state), total(&state), "money is exact");
+}
+
+/// ADR484: contracts come out of the force's payroll and out of nothing else. The county spends what it did, the force
+/// has that much less, and its paid share says so. A county with no payroll for a force cannot set any of it aside.
+#[test]
+fn a_set_aside_pays_a_household_what_the_force_goes_without() {
+    let given = World {
+        public_cash: 100,
+        receipts: 100,
+        ..short(DebtOrder::Force)
+    };
+    let (catalog, mut state) = world(&given, true);
+    let plain = advance(&catalog, &state);
+    assert_eq!(
+        paid(&plain),
+        [dollars(5), dollars(10), dollars(20), dollars(5)]
+    );
+    super::economy_mut(&mut state).financial.programs = vec![PublicProgram {
+        key: PublicProgramKey::new("contracts").expect("a key"),
+        payer: super::treasury(),
+        rank: 0,
+        terms: PublicProgramTerms::SetAside,
+        recipients: vec![],
+        own_amounts: vec![],
+    }];
+    let claim = SetAsideClaim {
+        site: super::site(),
+        asked: money(dollars(2)),
+        to: vec![(super::household(), 7)],
+    };
+    let bought = engine::close_material_period_with_inputs(
+        &catalog,
+        &state,
+        &PeriodCloseInputs {
+            set_aside: Some(&claim),
+            ..PeriodCloseInputs::none()
+        },
+    )
+    .and_then(|closed| closed.finish_with_labor(&catalog, plain.state.labor.clone()))
+    .expect("the period closes");
+    assert_eq!(
+        paid(&bought),
+        [dollars(5), dollars(10), dollars(18), dollars(5)]
+    );
+    let contracts: Vec<_> = bought
+        .public_programs
+        .iter()
+        .map(|row| (row.recipient, row.paid.micro_units()))
+        .collect();
+    assert_eq!(contracts, [(super::household(), dollars(2))]);
+    assert_eq!(
+        book(&bought.state).force_share(),
+        Some((dollars(18), dollars(20)))
+    );
+    let cash = |t: &MaterialCircuitTransition| {
+        super::economy(&t.state)
+            .book
+            .cash(AccountId::Public(super::treasury()))
+    };
+    assert_eq!(cash(&bought), cash(&plain), "the county spends no more");
+    assert_eq!(total(&bought.state), total(&state), "money is exact");
+    super::economy_mut(&mut state)
+        .financial
+        .public_allocations
+        .retain(|row| row.treatment != PublicTransferTreatment::AgencyPayroll);
+    assert_eq!(
+        engine::close_material_period_with_inputs(&catalog, &state, &PeriodCloseInputs::none())
+            .err(),
+        Some(MaterialCircuitError::PublicProgramInvariant)
+    );
 }
 
 #[test]
@@ -370,7 +446,8 @@ fn a_short_county_borrows_its_lenders_idle_cash_as_far_as_its_room() {
     );
     let t = advance(&catalog, &state);
     assert_eq!(events(&t)[0], (PublicDebtEvent::Sold, dollars(10)));
-    assert_eq!(paid(&t), [dollars(5), dollars(10), dollars(5), 0]);
+    assert_eq!(paid(&t), [dollars(5), dollars(5), dollars(10), 0]);
+    assert_eq!(total(&t.state), total(&state));
 }
 
 #[test]

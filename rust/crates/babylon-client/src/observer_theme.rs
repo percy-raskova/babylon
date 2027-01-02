@@ -52,6 +52,13 @@ pub const READINESS_BANDS: [Color; 5] = [
     Color::srgb_u8(243, 154, 16),
     Color::srgb_u8(255, 215, 0),
 ];
+/// Designed: the five families of trades, each always paired with the trade's name. They were picked together: any
+/// two stay apart for people who see no red or no green, and each reads as text on a plate.
+pub const TRADE_MATERIALS: Color = Color::srgb_u8(219, 173, 118);
+pub const TRADE_FACTORIES: Color = Color::srgb_u8(90, 153, 211);
+pub const TRADE_FOOD: Color = Color::srgb_u8(114, 143, 70);
+pub const TRADE_SERVICES: Color = Color::srgb_u8(110, 215, 225);
+pub const TRADE_CARE: Color = Color::srgb_u8(191, 115, 154);
 /// Outline of the county the organizer works in.
 pub const COUNTY_FOCUS_OUTLINE: Color = YELLOW;
 /// Shade laid over the interface behind a guided step.
@@ -76,4 +83,12 @@ pub const CLASS_WORKFORCE_GROUP: Color = Color::srgb_u8(146, 120, 84);
 /// deep cyan, apart from every class.
 pub const FLOW_HOURS: Color = Color::srgb_u8(184, 14, 42);
 pub const FLOW_MONEY: Color = CLASS_OWNER;
+/// The hours that people give at work, and the unpaid ones at home. Those given to the organization or held back by a
+/// strike are printed in red.
+pub const HOURS_AT_WORK: Color = Color::srgb(0.30, 0.22, 0.15);
+pub const HOURS_AT_HOME: Color = Color::srgb(0.80, 0.45, 0.42);
+/// The hours that people keep for those they look after, the ones they have left, and the ones that nobody counts.
+pub const HOURS_KEPT: Color = Color::srgb(0.55, 0.47, 0.60);
+pub const HOURS_LEFT: Color = Color::srgb(0.32, 0.52, 0.45);
+pub const HOURS_UNCOUNTED: Color = Color::srgba(0.20, 0.17, 0.12, 0.10);
 pub const FLOW_COMMODITIES: Color = Color::srgb_u8(0, 138, 160);

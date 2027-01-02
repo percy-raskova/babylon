@@ -23,7 +23,7 @@ SCOPE = {
     "slice_id": "michigan-persistence-slice",
     "scenario": "production/michigan-observer-v2",
     "fixed_replay_seed": 319,
-    "horizon_periods": 16,
+    "duration": {"kind": "finite", "final_period": 16},
     "tick_duration_days": 28,
     "parameter_overrides": False,
     "stochastic_draws": False,
@@ -59,7 +59,7 @@ def _digest(value: int) -> str:
 def test_diagnostic_preflight_refuses_unsupported_horizon_before_run() -> None:
     descriptor = {
         "schema": "babylon.simulation.content.v1",
-        "scope": {**SCOPE, "scenario": "production/michigan-observer-v2", "horizon_periods": 16},
+        "scope": SCOPE,
         "foundation": FOUNDATION,
         "observables": _inventory(),
     }
@@ -70,11 +70,34 @@ def test_diagnostic_preflight_refuses_unsupported_horizon_before_run() -> None:
 def test_diagnostic_preflight_admits_current_captured_content() -> None:
     descriptor = {
         "schema": "babylon.simulation.content.v1",
-        "scope": {**SCOPE, "scenario": "production/michigan-observer-v2", "horizon_periods": 16},
+        "scope": SCOPE,
         "foundation": FOUNDATION,
         "observables": _inventory(),
     }
     assert sim_report.validate_content_descriptor(descriptor, ticks=16) == descriptor
+
+
+def test_diagnostic_continuous_duration_has_no_authored_end() -> None:
+    descriptor = {**_descriptor(), "scope": {**SCOPE, "duration": {"kind": "continuous"}}}
+    assert sim_report.validate_content_descriptor(descriptor, ticks=130) == descriptor
+
+
+@pytest.mark.parametrize(
+    "duration",
+    [
+        {"kind": "continuous", "final_period": 16},
+        {"kind": "finite"},
+        {"kind": "finite", "final_period": True},
+        {"kind": "finite", "final_period": 0},
+        {"kind": "finite", "final_period": 2**63},
+        {"kind": "unbounded"},
+        16,
+    ],
+)
+def test_diagnostic_duration_follows_the_signed_campaign_clock(duration: object) -> None:
+    descriptor = {**_descriptor(), "scope": {**SCOPE, "duration": duration}}
+    with pytest.raises(sim_report.JsonlValidationError, match="scope.duration"):
+        sim_report.validate_content_descriptor(descriptor, ticks=1)
 
 
 def _bits_hex(value: float) -> str:

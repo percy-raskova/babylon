@@ -284,6 +284,7 @@ pub(super) mod tests {
             payroll_site_account_id: [18; 32],
             payroll_positions: positions,
             payroll_hours_per_position: 160,
+            payroll_site_hours: None,
             payroll_micros: i128::from(positions) * 160 * 24_000_000,
             visits_per_period: 1,
             content_digest: [8; 32],

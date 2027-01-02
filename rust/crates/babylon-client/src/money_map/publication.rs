@@ -24,9 +24,9 @@ impl Publication {
     pub(super) fn poll(&mut self, scope: &Scope) -> Poll<bool> {
         if matches!(self, Self::Idle) {
             let (interest, receiver) = mpsc::channel();
-            let campaign = scope.context.campaign;
-            let last = scope.context.tick;
-            let generation = scope.context.generation;
+            let campaign = scope.turn.context.campaign;
+            let last = scope.turn.context.tick;
+            let generation = scope.turn.context.generation;
             let first = scope.periods.window(last).map_or(last, |prior| prior.first);
             let task = IoTaskPool::get().spawn(async move {
                 let reader =

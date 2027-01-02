@@ -322,6 +322,9 @@ repos:
     hooks:
       - id: markdownlint
         name: markdownlint (md lint)
+        # Use the Node version on mise's PATH. Automatic discovery skips a
+        # home-directory installation and tries to download a moving release.
+        language_version: system
         args: [--config, .markdownlint.yaml]
         exclude: |
           (?x)^(

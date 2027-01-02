@@ -55,6 +55,8 @@ fn ranking() -> Vec<RankedParticipant> {
             organization_id: ORGANIZATION,
             documented_ties: 2,
             recent_records: 0,
+            new_ties: 0,
+            new_acts: 1,
             former_member: false,
         },
         RankedParticipant {
@@ -62,6 +64,8 @@ fn ranking() -> Vec<RankedParticipant> {
             organization_id: ORGANIZATION,
             documented_ties: 1,
             recent_records: 0,
+            new_ties: 0,
+            new_acts: 1,
             former_member: false,
         },
     ]
@@ -388,6 +392,85 @@ const fn named(tail: u8, record: u8, acquired_period: u64) -> DocumentedRecord {
     }
 }
 
+// At the Wayne count one public record could name 188 different members.
+// Dense identities put even 18 such records over one MiB in canonical JSON.
+fn election_file(periods: u8) -> CityPdDetentionRecord {
+    let mut file = CityPdDetentionRecord::opening(terms());
+    for member_id in 1..=188 {
+        let mut id = [255; 32];
+        id[31] = member_id;
+        for event in 1..=periods {
+            let mut digest = [255; 32];
+            digest[31] = event;
+            file.records.push(DocumentedRecord {
+                member: OrganizationMemberId::from_bytes(id),
+                record: digest,
+                organization_id: ORGANIZATION,
+                acquired_period: 34 + u64::from(event),
+            });
+        }
+    }
+    file
+}
+
+#[test]
+fn the_election_file_keeps_every_name_past_the_count_and_the_vote() {
+    for periods in [18, 24] {
+        let file = election_file(periods);
+        let bytes = practice_contract::encode_city_pd_detention_record(&file)
+            .expect("every public record fits alongside the current decisions");
+        assert!(bytes.len() > 1024 * 1024);
+        let reopened = practice_contract::decode_city_pd_detention_record(&bytes)
+            .expect("read all names after restart");
+        assert_eq!(reopened, file);
+        let members = practice_contract::documented_participants(
+            &[],
+            &reopened.records,
+            None,
+            None,
+            34 + u64::from(periods),
+        )
+        .expect("weigh the full history");
+        assert_eq!(members.len(), 188);
+        for row in members {
+            assert_eq!(row.public_activities, u64::from(periods));
+            assert_eq!(row.recent_records, DETENTION_WATCH_PERIODS);
+            assert_eq!(row.new_ties, 0, "old ties do not become new again");
+        }
+    }
+}
+
+#[test]
+fn the_history_allowance_does_not_expand_one_public_record() {
+    let mut file = CityPdDetentionRecord::opening(terms());
+    for i in 1..=practice_contract::CITY_PD_MAX_ROWS + 1 {
+        let mut id = [255; 32];
+        id[..size_of::<usize>()].copy_from_slice(&i.to_be_bytes());
+        file.records.push(DocumentedRecord {
+            member: OrganizationMemberId::from_bytes(id),
+            ..named(1, 21, 4)
+        });
+    }
+    assert_eq!(
+        practice_contract::encode_city_pd_detention_record(&file),
+        Err(DetentionRecordError::SizeLimit)
+    );
+}
+
+#[test]
+fn the_extra_space_for_names_cannot_be_spent_on_meeting_leads() {
+    let mut file = election_file(18);
+    for i in 1..=practice_contract::CITY_PD_MAX_ROWS {
+        let mut row = lead(1, LiberalActKind::LooseTalk, 255);
+        row.lead.evidence[..size_of::<usize>()].copy_from_slice(&i.to_be_bytes());
+        file.file.push(row);
+    }
+    assert_eq!(
+        practice_contract::encode_city_pd_detention_record(&file),
+        Err(DetentionRecordError::SizeLimit)
+    );
+}
+
 #[test]
 fn a_captured_record_documents_the_member_it_names_and_counts_as_yield_for_three_periods() {
     let records = [named(5, 21, 4), named(5, 22, 6), named(9, 23, 6)];
@@ -436,13 +519,63 @@ fn a_captured_record_documents_the_member_it_names_and_counts_as_yield_for_three
     assert_eq!(with_lead[1].standing, ParticipantStanding::Organizer);
 }
 
+/// ADR361 R1.1: the two sides City PD weighs, from its own file.
+#[test]
+fn a_member_s_new_ties_are_the_people_first_named_beside_them_and_new_acts_are_theirs() {
+    // Record 21 names members 5, 7 and 9 in period 4; record 22 names 5 and 7 again in period 6, and record 23
+    // names 5 alone.
+    let records = [
+        named(5, 21, 4),
+        named(5, 22, 6),
+        named(5, 23, 6),
+        named(7, 21, 4),
+        named(7, 22, 6),
+        named(9, 21, 4),
+    ];
+    let leads = [
+        lead(5, LiberalActKind::LooseTalk, 2),
+        lead(9, LiberalActKind::ActedWithoutDecision, 3),
+    ];
+    let sides = |leads: &[DocumentedLead], period| {
+        practice_contract::documented_participants(leads, &records, None, None, period)
+            .expect("the counts fit")
+            .iter()
+            .map(|row| (row.participant_id, row.new_ties, row.new_acts))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        sides(&[], 6),
+        [(member(5), 2, 3), (member(7), 2, 2), (member(9), 2, 1)],
+        "a person met twice is one tie"
+    );
+    assert_eq!(
+        sides(&[], 4 + DETENTION_WATCH_PERIODS),
+        [(member(5), 0, 2), (member(7), 0, 1), (member(9), 0, 0)],
+        "a tie first linked before the window is no longer yield, though a later record repeats it"
+    );
+    let first_leads = leads[0].acquired_period;
+    let with_leads =
+        practice_contract::documented_participants(&leads, &[], None, None, first_leads)
+            .expect("the counts fit");
+    assert_eq!(
+        with_leads
+            .iter()
+            .map(|row| (row.participant_id, row.new_ties, row.new_acts))
+            .collect::<Vec<_>>(),
+        [(member(5), 1, 0), (member(9), 0, 1)],
+        "loose talk is a contact, and an act nobody decided is a public activity"
+    );
+}
+
 #[test]
 fn the_record_keeps_named_records_and_a_watch_and_refuses_a_watch_it_cannot_have() {
     let mut watching = record();
     watching.pending = None;
     watching.records = vec![named(5, 21, 4), named(5, 22, 4), named(9, 23, 3)];
     let mut ranking = ranking();
-    ranking[0].recent_records = 2;
+    for row in &mut ranking {
+        row.new_ties = 1;
+    }
     watching.watch = Some(DetentionWatch { period: 4, ranking });
     let bytes = practice_contract::encode_city_pd_detention_record(&watching).expect("it encodes");
     assert_eq!(
@@ -463,11 +596,11 @@ fn the_record_keeps_named_records_and_a_watch_and_refuses_a_watch_it_cannot_have
         "City PD watches or detains at one close, never both"
     );
     let mut dry = watching.clone();
-    dry.watch.as_mut().expect("the watch").ranking[0].recent_records = 0;
+    dry.watch.as_mut().expect("the watch").ranking[1].new_ties = 0;
     assert_eq!(
         practice_contract::validate_city_pd_detention_record(&dry),
         Err(DetentionRecordError::Watch),
-        "a watch needs a record that still names the best-documented member"
+        "City PD does not watch a member whose acts outrun the yield"
     );
     let mut misordered = watching.clone();
     misordered.records.swap(0, 1);
@@ -477,11 +610,11 @@ fn the_record_keeps_named_records_and_a_watch_and_refuses_a_watch_it_cannot_have
     );
     let mut yielding = record();
     let mut pending_row = pending();
-    pending_row.ranking[0].recent_records = 1;
+    pending_row.ranking[0].new_ties = 1;
     yielding.pending = Some(pending_row);
     assert_eq!(
         practice_contract::validate_city_pd_detention_record(&yielding),
         Err(DetentionRecordError::Pending),
-        "City PD does not detain a member whose records still come in"
+        "City PD does not detain a member who still leads it to somebody new"
     );
 }

@@ -1,0 +1,59 @@
+ADR483_whom_the_fascist_offer_reaches_by_nation:
+  status: accepted
+  date: '2026-12-29'
+  title: The class rules read the fascist offer by nation and by who draws a police wage, and what an oppressed nation's owners gain holds them to the order
+  issue: PER-371
+  evidence_class: Designed (it carries out rulings; it adds no number of its own)
+  authority:
+    - >-
+      ADR367, "Take both picks" (Director, 2026-12-17 22:27Z): the guard's three
+      clauses (R1.1 to R1.3) and the fascist offer that pays the Settler nation and
+      the repression payroll (R2).
+    - >-
+      Director, 2026-12-24 14:12Z, "Build it as designed" (ADR480).
+    - >-
+      ADR425 C8 leaves one named step for it: whom the fascist program is made to,
+      "a part of each group, which is all of it until nations are counted".
+  decision: |
+    P1. WHOM THE OFFER REACHES. Where a county's nations are counted, someone who
+    lost ground and whom the movement never met takes the fascist offer if they
+    belong to the Settler nation, or if they are paid to keep the order, whatever
+    their nation. Anyone else finds nothing in it and is stranded until somebody
+    who can help reaches them. "Never fascist" is what the program pays and not
+    what someone is (R2 of ADR367). It is counted in whole people inside each
+    household group, which is not split. In the rest of the country nobody's nation
+    is counted, so it stays everyone who lived off the transfer.
+
+    P2. THE REPRESSION PAYROLL is the wages of the workplace that City PD is paid
+    at. The State police and the federal force have positions in the game and no
+    household of the county that holds them, and a jail's officers are a count on
+    the jail. Neither can be found in a household group, so neither is in it.
+
+    P3. THE MILITIA SIGNS UP SETTLERS ONLY. A police officer who took the offer
+    keeps their own pay for it. The militia is recruited from the settlers' part of
+    those who took it (ADR481 M2).
+
+    P4. AN OPPRESSED NATION'S OWNERS (R1.2). What a group's owners take as profit
+    is part of what going along pays (ADR425 C5) and no rule asks their nation. So
+    a gain of theirs holds them to the order, and losing it strands them; it never
+    counts for national liberation. Their hours against the police, a landlord or
+    an employer count as anyone's of their nation do (R1.1, ADR480 N4). What the county
+    pays them for contracts, and their organization (R1.3), are ADR484's.
+  alternatives_rejected:
+    - >-
+      Reading a household group as fascist or not as a whole. Each group holds
+      people of every nation, so a group's landing would turn on its majority.
+    - >-
+      Letting nobody of an oppressed nation take the offer. That is the block by
+      identity that R2 rules out.
+  verification: |
+    `class_orientation_tests.rs`: with every payment equal, a group of settlers who
+    lost everything takes the offer whole, one of an oppressed nation not at all,
+    and one with a fifth of its people in the police by that fifth; and what owners
+    gain holds them to the order whatever the group's nations.
+  related:
+    - ADR367_the_nationalism_guard_and_the_fascist_offer
+    - ADR425_class_from_the_transfer_read_person_by_person
+    - ADR480_waynes_people_have_nations_and_the_fascist_program_takes
+    - ADR481_a_settler_militia_comes_for_the_programs
+    - ADR484_a_pressed_county_buys_an_oppressed_nations_owners

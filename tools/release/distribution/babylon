@@ -5,8 +5,45 @@ from __future__ import annotations
 
 import os
 import platform
+import subprocess
 import sys
 from pathlib import Path
+
+
+def setup(root: Path) -> int:
+    return subprocess.call(
+        [sys.executable, "-I", "-B", str(root / "tools/babylon_setup.py"), "--configure"]
+    )
+
+
+def model_choices(root: Path, *, from_menu: bool) -> bool:
+    """Only explicit per-user choices can start a download during play."""
+    os.environ["BABYLON_LOCAL_NARRATION"] = "0"
+    os.environ["BABYLON_DECISION_MODEL"] = "0"
+    if os.environ.get("BABYLON_NO_MODELS") == "1":
+        return True
+    if "--smoke" in sys.argv or "--stop-database" in sys.argv:
+        if "--decision-model" in sys.argv:
+            os.environ["BABYLON_DECISION_MODEL"] = "1"
+        return True
+    try:
+        from setup_preferences import load
+
+        choices = load(os.environ)
+        if choices is None and from_menu:
+            result = setup(root)
+            if result == 2:
+                print("Setup unavailable. Playing with factual reports.", file=sys.stderr)
+                return True
+            if result:
+                return False
+            choices = load(os.environ)
+        if choices:
+            os.environ["BABYLON_LOCAL_NARRATION"] = "1" if choices.narration else "0"
+            os.environ["BABYLON_DECISION_MODEL"] = "1" if choices.city_pd else "0"
+    except (ImportError, OSError, ValueError) as error:
+        print(f"Playing without models. Check Babylon Setup ({error}).", file=sys.stderr)
+    return True
 
 
 def launch() -> int:
@@ -22,7 +59,11 @@ def launch() -> int:
     except ImportError:
         print("Cannot load the preview launcher. Install libpq5; see README.md.", file=sys.stderr)
         return 1
+    if sys.argv[1:] == ["--setup"]:
+        return setup(root)
     from_menu = sys.argv[1:] == ["--from-menu"]
+    if not model_choices(root, from_menu=from_menu):
+        return 0
     status = int(main(["--distribution", *([] if from_menu else sys.argv[1:])]))
     if from_menu and status != 0:
         # The menu's terminal window closes with the game, and would take the reason with it.

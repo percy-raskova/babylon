@@ -208,7 +208,7 @@ fn owners(
             .find(|pool| pool.site_key == site.key)
             .ok_or_else(|| super::refused("owner has no workforce pool"))?;
         let staffing = workforce
-            .remove(&seed.local_name())
+            .remove(&seed.workplace_local_name())
             .ok_or_else(|| super::refused("owner staffing event missing"))?;
         let mut inventory = BTreeMap::new();
         for row in closing

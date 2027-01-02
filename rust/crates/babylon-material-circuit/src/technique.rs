@@ -238,6 +238,42 @@ pub fn step_pays(
     Ok(saving > wear)
 }
 
+/// What the money a step ties up earns a year, in basis points, rounded down (ADR463). A batch saves
+/// `w × (h_k − h_{k+1})` of wages and wears `p × (1 / S_{k+1} − 1 / S_k)` more of machines; it ties up that wear over
+/// the machine's life of `life` turns, less the wages saved over the `turnover` turns, in ten-thousandths, that the
+/// money of a batch is out. The most an `i128` holds where the step ties up nothing and saves something.
+///
+/// # Errors
+/// Refuses an overflow.
+pub fn step_yearly_return_bps(
+    wage: Currency,
+    price: Currency,
+    hours: [u64; 2],
+    service: [u64; 2],
+    (life, turnover): (i128, i128),
+) -> Result<i128> {
+    const YEAR_BPS: i128 = 13 * 10_000;
+    let worked = || -> Option<i128> {
+        let less = i128::from(hours[0]).checked_sub(i128::from(hours[1]))?;
+        let saved = wage
+            .micro_units()
+            .checked_mul(less)?
+            .checked_mul(i128::from(service[0]))?
+            .checked_mul(i128::from(service[1]))?;
+        let wear = price
+            .micro_units()
+            .checked_mul(i128::from(service[0]).checked_sub(i128::from(service[1]))?)?;
+        let freed = (saved / 10_000).checked_mul(turnover)?;
+        let tied = wear.checked_mul(life)?.checked_sub(freed)?;
+        let earned = saved.checked_sub(wear)?;
+        if tied <= 0 {
+            return Some(if earned > 0 { i128::MAX } else { i128::MIN });
+        }
+        Some(earned.checked_mul(YEAR_BPS)?.div_euclid(tied))
+    };
+    worked().ok_or(MaterialCircuitError::Arithmetic)
+}
+
 /// The machines an industry must build to open its next step: `ceil(unlock_share_bps × opening_units / 10^4)`,
 /// at least one.
 ///
@@ -884,6 +920,25 @@ mod tests {
 
     fn rate(batches: u64, service: u64, factor: u64) -> MachineRate {
         MachineRate::new(&machine(batches, service), factor).expect("a rate")
+    }
+
+    #[test]
+    fn a_step_earns_what_it_saves_beyond_its_wear_on_the_machines_it_adds() {
+        let yearly = |turnover| {
+            super::step_yearly_return_bps(
+                Currency::from_micro_units(10),
+                Currency::from_micro_units(1_000),
+                [10, 9],
+                [1_000, 800],
+                (100, turnover),
+            )
+        };
+        // A batch saves 10 of wages and wears a quarter more: 9.75 on 25 of machines, thirteen times a year.
+        assert_eq!(yearly(0), Ok(50_700));
+        // The wages of one turn it no longer lays out leave 15 tied up.
+        assert_eq!(yearly(10_000), Ok(84_500));
+        // Where they are more than the machines it adds, it ties up nothing.
+        assert_eq!(yearly(30_000), Ok(i128::MAX));
     }
 
     #[test]

@@ -7,12 +7,15 @@
 //! committed or restored, and the register cannot answer for those figures: the receipts do.
 
 use super::holding::HoldingReceipts;
+use super::levels::{self, Buyers, StrikeLevels};
+use super::{county_debt, county_review};
+use crate::national_economy::government::CountySpending;
 use babylon_material_circuit::{
     AccountId, CircuitAccounting, FundPaymentReceipt, MaterialCircuitState, OrganizationAccountId,
-    WageShareReceipt,
+    SiteId, WageShareReceipt,
 };
 use babylon_practice_contract::{
-    MembershipDecision, OrganizerConfig, OrganizerPeriodJournal, OrganizerState,
+    CountyPayments, MembershipDecision, OrganizerConfig, OrganizerPeriodJournal, OrganizerState,
     OrganizerStrikeFundClosed, OrganizerStrikeFundFlows, OrganizerStrikeNotice, OrganizerView,
 };
 use babylon_tick::material_world::{
@@ -53,7 +56,7 @@ fn share_households(
         Some(())
     };
     for member in book.roster.members() {
-        let Some(slice) = member.slice.as_ref() else {
+        let Some(slice) = member.slice.as_ref().filter(|slice| !slice.is_at_home()) else {
             continue;
         };
         if closed.is_none_or(|period| member.joined_period < period) {
@@ -70,7 +73,7 @@ fn share_households(
         .filter_map(|entries| entries.meeting.as_ref())
         .filter(|meeting| meeting.period == period);
     for row in meeting.flat_map(|meeting| &meeting.membership) {
-        if let Some(slice) = row.slice.as_ref() {
+        if let Some(slice) = row.slice.as_ref().filter(|slice| !slice.is_at_home()) {
             if row.decision == MembershipDecision::Leave {
                 add(row.household, slice)?;
             }
@@ -83,16 +86,16 @@ fn share_households(
 /// group (a share of wages names no workplace, ADR360 R5), or one for a whole group. `None` when the sum leaves
 /// `u64`.
 fn households_of(shares: &BTreeMap<ShareKey, u64>, household: [u8; 32]) -> Option<u64> {
-    households_at(shares, household, None)
+    households_at(shares, household, &BTreeSet::new())
 }
 
-/// The households a payment of strike pay to `household` names: its member shares' at `called`, the workplace
-/// where the call stands, which is where the fund pays shares (ADR349 R4); its shares' at every workplace where it
+/// The households a payment of strike pay to `household` names: its member shares' at `called`, the workplaces
+/// where the strike stands, which is where the fund pays shares (ADR349 R4); its shares' at every workplace where it
 /// has none there or no call stands; one for a whole group. `None` when the sum leaves `u64`.
 fn households_at(
     shares: &BTreeMap<ShareKey, u64>,
     household: [u8; 32],
-    called: Option<Place>,
+    called: &BTreeSet<Place>,
 ) -> Option<u64> {
     let group: Vec<(Place, u64)> = shares
         .range((household, [0; 32], [0; 32])..=(household, [0xff; 32], [0xff; 32]))
@@ -101,18 +104,23 @@ fn households_at(
     if group.is_empty() {
         return Some(1);
     }
-    let there = group.iter().any(|(place, _)| Some(*place) == called);
+    let there = group.iter().any(|(place, _)| called.contains(place));
     group
         .iter()
-        .filter(|(place, _)| !there || Some(*place) == called)
+        .filter(|(place, _)| !there || called.contains(place))
         .try_fold(0_u64, |sum, (_, households)| sum.checked_add(*households))
 }
 
-/// The workplace where the organizer's call stands, if one does: the one it names, or its own.
-fn called_workplace(config: &OrganizerConfig, organizer: Option<&OrganizerState>) -> Option<Place> {
-    let call = organizer?.strike_call?;
-    let place = call.workplace.or(config.strike)?;
-    Some((place.site_id, place.unit_id))
+/// The workplaces where the organizer's strike stands (ADR506).
+fn called_workplaces(
+    config: &OrganizerConfig,
+    organizer: Option<&OrganizerState>,
+) -> BTreeSet<Place> {
+    organizer
+        .into_iter()
+        .flat_map(|state| babylon_practice_contract::strike_stands_at(config, state))
+        .map(|place| (place.site_id, place.unit_id))
+        .collect()
 }
 
 /// The receipts of one committed period that name a fund (PF3): the shares of wages taken as dues and the
@@ -127,6 +135,12 @@ pub(crate) struct ClosedFundReceipts {
     pay: PayCutReceipts,
     /// What the counts of who holds the county read of the period (ADR521).
     holding: Option<HoldingReceipts>,
+    /// The county's payments at this close (ADR362 R8).
+    pub(super) county: Option<CountyPayments>,
+    /// Requests behind the public totals. Only a held government ledger can show them.
+    pub(super) spending: Option<CountySpending>,
+    /// Who bought from each workplace of the county (ADR426).
+    buyers: Option<BTreeMap<SiteId, Buyers>>,
 }
 
 impl ClosedFundReceipts {
@@ -139,18 +153,27 @@ impl ClosedFundReceipts {
             forecast: StrikeForecastReceipts::of(receipts),
             pay: PayCutReceipts::of(receipts),
             holding: None,
+            county: None,
+            spending: None,
+            buyers: None,
         }
     }
 
-    /// The same with what the counts of who holds the county read of the period `register` closed.
+    /// Include the holdings and public payments for the period `register` closed.
+    ///
+    /// # Errors
+    /// Refuses a different period, an overflowing total or inconsistent force payments.
     pub(crate) fn of_register(
         register: &MaterialWorldRegister,
         receipts: &MaterialTickReceipts,
-    ) -> Self {
-        Self {
+    ) -> Result<Self, MaterialWorldError> {
+        Ok(Self {
             holding: HoldingReceipts::of(register, receipts),
+            county: county_debt::payments(register, receipts)?,
+            spending: county_review::spending(register, receipts)?,
+            buyers: levels::buyers(register, receipts),
             ..Self::of(receipts)
-        }
+        })
     }
 
     /// The figures of the counts of who holds the county, where the receipts are of `period`.
@@ -158,14 +181,31 @@ impl ClosedFundReceipts {
         self.holding.as_ref().filter(|_| self.period == period)
     }
 
-    /// Whether the runtime keeps the receipts of a close of `register`: its campaign offers a call in a world
-    /// that weighs the pay fight. A close as it is played and the close a reopened save restores both answer to
-    /// this, so a save reopens to the view it was left at.
+    /// Where a strike at each workplace of the county stands and would be decided, where the receipts are of the period
+    /// `register` closed.
+    pub(super) fn strike_levels(&self, register: &MaterialWorldRegister) -> Vec<StrikeLevels> {
+        self.buyers
+            .as_ref()
+            .filter(|_| self.period == register.completed_tick())
+            .map_or_else(Vec::new, |buyers| {
+                levels::strikes(register, &self.forecast, buyers)
+            })
+    }
+
+    /// Who bought from each workplace of the county.
+    #[cfg(test)]
+    pub(super) const fn buyers(&self) -> Option<&BTreeMap<SiteId, Buyers>> {
+        self.buyers.as_ref()
+    }
+
+    /// A campaign that keeps the county's ledger or offers a strike
+    /// needs the same receipts both while playing and when reopened.
     pub(crate) fn kept_by(register: &MaterialWorldRegister) -> bool {
-        register.pay_fight().is_some()
-            && register
-                .organizer_config()
-                .is_some_and(|config| config.strike.is_some())
+        register.county_review().is_some()
+            || (register.pay_fight().is_some()
+                && register
+                    .organizer_config()
+                    .is_some_and(|config| config.strike.is_some()))
     }
 
     /// The receipts of the period `prepared` closed, where the runtime keeps them ([`Self::kept_by`]). Any
@@ -179,8 +219,21 @@ impl ClosedFundReceipts {
         if !Self::kept_by(prepared.register()) {
             return Ok(None);
         }
-        material_world::decode_material_receipts(prepared.receipt_bytes())
-            .map(|receipts| Some(Self::of_register(prepared.register(), &receipts)))
+        let receipts = material_world::decode_material_receipts(prepared.receipt_bytes())?;
+        Self::of_register(prepared.register(), &receipts).map(Some)
+    }
+
+    /// As [`Self::of_close`], from the receipts that the caller has decoded already.
+    ///
+    /// # Errors
+    /// As [`Self::of_register`].
+    pub(crate) fn of_decoded(
+        register: &MaterialWorldRegister,
+        receipts: &MaterialTickReceipts,
+    ) -> Result<Option<Self>, MaterialWorldError> {
+        Self::kept_by(register)
+            .then(|| Self::of_register(register, receipts))
+            .transpose()
     }
 }
 
@@ -205,7 +258,7 @@ pub(super) fn closed(
         }
         None => BTreeMap::new(),
     };
-    let called = called_workplace(config, organizer.map(|(state, _)| state));
+    let called = called_workplaces(config, organizer.map(|(state, _)| state));
     let mut paid_dues = BTreeSet::new();
     let mut figures = OrganizerStrikeFundClosed {
         period: receipts.period,
@@ -245,7 +298,7 @@ pub(super) fn closed(
         let households = u32::try_from(households_at(
             &shares,
             row.order.household.as_bytes(),
-            called,
+            &called,
         )?)
         .ok()?;
         figures.strike_pay_households = figures.strike_pay_households.checked_add(households)?;
@@ -300,7 +353,8 @@ pub(super) fn carry_closed(
 /// and at each other workplace of its county the campaign captured (ADR360 R7), read from `register` and
 /// `receipts`, where they are of the period the view is of. Receipts of another period, or none, disclose
 /// nothing, and so does a forecast the weighings' code refuses. The view carries every county workplace's; the
-/// player's known view shows one only once the organization has investigated it.
+/// player's known view shows one only once the organization has investigated it. What each cadre's job gives them, the
+/// price of having them full time (ADR505), is read the same way.
 pub(super) fn disclose_forecast(
     view: &mut OrganizerView,
     register: &MaterialWorldRegister,
@@ -314,6 +368,9 @@ pub(super) fn disclose_forecast(
     }
     if let Ok(rows) = material_world::county_forecasts(register, &receipts.forecast) {
         view.county_forecast = rows;
+    }
+    if let Ok(rows) = material_world::cadre_jobs(register, &receipts.forecast) {
+        view.cadre_jobs = rows;
     }
 }
 
@@ -367,6 +424,9 @@ pub(super) fn carry_forecast(expected: &mut OrganizerView, disclosed: &Organizer
             .county_forecast
             .clone_from(&disclosed.county_forecast);
     }
+    if expected.cadre_jobs.is_empty() {
+        expected.cadre_jobs.clone_from(&disclosed.cadre_jobs);
+    }
 }
 
 /// Whether the forecasts on a disclosed view are the ones `register` and `receipts` give. A view that carries
@@ -382,6 +442,9 @@ pub(super) fn forecast_answers(
         && (disclosed.county_forecast.is_empty()
             || material_world::county_forecasts(register, &receipts.forecast)
                 .is_ok_and(|rows| rows == disclosed.county_forecast))
+        && (disclosed.cadre_jobs.is_empty()
+            || material_world::cadre_jobs(register, &receipts.forecast)
+                .is_ok_and(|rows| rows == disclosed.cadre_jobs))
 }
 
 /// Whether the closed period's figures on a disclosed notice are those of `receipts`. A notice that carries
@@ -433,7 +496,7 @@ pub(super) fn disclosed(
         None => BTreeMap::new(),
     };
     let orders = section.orders();
-    let called = called_workplace(config, organizer);
+    let called = called_workplaces(config, organizer);
     let mut dues_households: u32 = 0;
     let mut payers = BTreeSet::new();
     for payer in orders
@@ -467,7 +530,7 @@ pub(super) fn disclosed(
         .filter(|order| order.organization == organization)
     {
         let households =
-            u32::try_from(households_at(&shares, order.household.as_bytes(), called)?).ok()?;
+            u32::try_from(households_at(&shares, order.household.as_bytes(), &called)?).ok()?;
         strike_pay_households = strike_pay_households.checked_add(households)?;
         strike_pay_micros = strike_pay_micros.checked_add(order.amount.micro_units())?;
     }
@@ -922,6 +985,7 @@ mod tests {
             unit_id: strike.unit_id,
             households,
             invited_period,
+            apart: None,
         };
         let organizer = OrganizationMember::new(1, [9; 32], 0, MemberRole::Organizer, 4);
         let members = [
@@ -948,6 +1012,10 @@ mod tests {
             organizing_demands: vec![],
         });
         let row = |households, invited_period, decision| OrganizerMembershipRow {
+            would_bring_micros: 0,
+            hour_micros: 0,
+            hours_given: 0,
+            let_down: 0,
             household: group,
             slice: Some(slice(households, invited_period)),
             decision,
@@ -958,6 +1026,8 @@ mod tests {
         };
         let mut entries = OrganizerPeriodJournalEntries::new(4);
         entries.meeting = Some(OrganizerMeetingReceipt {
+            members_give: Vec::new(),
+            hours_left_over: 0,
             receipt_id: [5; 32],
             period: 4,
             decision_digest: [6; 32],
@@ -977,6 +1047,8 @@ mod tests {
             acts: vec![],
             detentions: vec![],
             member_contacts: vec![],
+            learners: vec![],
+            full_time: vec![],
         });
         let mut journal = OrganizerPeriodJournal::empty();
         journal.append(entries).expect("the journal");

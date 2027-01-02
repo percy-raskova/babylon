@@ -2,7 +2,7 @@
 //!
 //! The organization may call at its own workplace, the strike terms the campaign captured where
 //! the organizer's own household works, and at each other workplace and unit where it has
-//! members: where its roster holds a member slice, and where a household group on its roster
+//! members: where a member slice works, and where a household group on its roster
 //! whole is paid a wage with hours on the rolls as the period opens, which the book keeps from
 //! each close (ADR349 R10). A call names another workplace explicitly and its own by naming none,
 //! so a call at its own workplace keeps its bytes.
@@ -17,7 +17,7 @@ use super::{
 };
 
 /// The workplaces besides its own where the organization may call: each workplace and unit where
-/// its roster holds a member slice or a whole member group is paid a wage as the period opens
+/// a member slice works or a whole member group is paid a wage as the period opens
 /// (ADR349 R10), in site and unit order, once each. None where the campaign offers no call or
 /// keeps no book.
 #[must_use]
@@ -31,7 +31,11 @@ pub fn other_strike_workplaces(
     let places: BTreeSet<([u8; 32], [u8; 32])> = book
         .roster
         .members()
-        .filter_map(|member| member.slice.map(|slice| (slice.site_id, slice.unit_id)))
+        .filter_map(|member| {
+            member
+                .working_slice()
+                .map(|slice| (slice.site_id, slice.unit_id))
+        })
         .chain(
             book.whole_member_workplaces
                 .iter()
@@ -79,6 +83,101 @@ pub fn standing_call_workplace(
     state
         .strike_call
         .and_then(|call| workplace_of(config, call.workplace))
+}
+
+/// Every workplace the standing strike is at, the first call's first (ADR506).
+#[must_use]
+pub fn strike_stands_at(
+    config: &OrganizerConfig,
+    state: &OrganizerState,
+) -> Vec<OrganizerStrikeTerms> {
+    state
+        .standing_calls()
+        .filter_map(|call| workplace_of(config, call.workplace))
+        .collect()
+}
+
+impl OrganizerState {
+    /// The calls of the standing strike: the first, then each workplace it spread to in the order they were put
+    /// (ADR506).
+    pub fn standing_calls(&self) -> impl Iterator<Item = OrganizerStrikeCall> + '_ {
+        self.strike_call
+            .into_iter()
+            .chain(self.strike_spread.iter().copied())
+    }
+
+    /// The period the standing strike began: that of its first call, though that call was won since (ADR506).
+    #[must_use]
+    pub fn standing_strike_began(&self) -> Option<u64> {
+        self.strike_began
+            .or_else(|| self.strike_call.map(|call| call.called_period))
+    }
+
+    /// `call` begins a strike, or takes the standing one to its workplace (ADR506).
+    pub fn put_call(&mut self, call: OrganizerStrikeCall) {
+        if self.strike_call.is_none() {
+            self.strike_call = Some(call);
+        } else {
+            self.strike_spread.push(call);
+        }
+    }
+
+    /// The call at `workplace` ends, and the strike goes on wherever else it stands (ADR506). Members whose hours went
+    /// to the strike there go back to their own workplaces. Returns the call.
+    pub fn end_call(
+        &mut self,
+        config: &OrganizerConfig,
+        workplace: Option<OrganizerStrikeTerms>,
+    ) -> Option<OrganizerStrikeCall> {
+        let began = self.standing_strike_began();
+        let mut standing: Vec<OrganizerStrikeCall> = self.standing_calls().collect();
+        let index = standing
+            .iter()
+            .position(|call| call.workplace == workplace)?;
+        let ended = standing.remove(index);
+        let sent_to = self
+            .members_at_strike
+            .filter(|place| Some(*place) != workplace_of(config, workplace));
+        self.end_strike();
+        self.members_at_strike = sent_to;
+        for call in standing {
+            self.put_call(call);
+        }
+        self.strike_began = began.filter(|began| {
+            self.strike_call
+                .is_some_and(|call| call.called_period != *began)
+        });
+        Some(ended)
+    }
+
+    /// Every call of the strike ends.
+    pub fn end_strike(&mut self) {
+        self.strike_call = None;
+        self.strike_spread.clear();
+        self.strike_began = None;
+        self.members_at_strike = None;
+    }
+}
+
+/// Whether the standing calls are one strike: it spreads only from a first call, its calls are in the order they were
+/// put and at different workplaces, and a beginning is kept only for one older than its first call (ADR506).
+pub(super) fn strike_is_one(state: &OrganizerState) -> bool {
+    let calls: Vec<OrganizerStrikeCall> = state.standing_calls().collect();
+    let places: BTreeSet<_> = calls
+        .iter()
+        .map(|call| call.workplace.map(|terms| (terms.site_id, terms.unit_id)))
+        .collect();
+    (state.strike_call.is_some() || state.strike_spread.is_empty())
+        && places.len() == calls.len()
+        && calls
+            .windows(2)
+            .all(|pair| pair[0].called_period < pair[1].called_period)
+        && state.strike_began.is_none_or(|began| {
+            began > 0
+                && calls
+                    .first()
+                    .is_some_and(|first| began < first.called_period)
+        })
 }
 
 /// Whether a standing call names its workplace canonically: none for the organization's own, and

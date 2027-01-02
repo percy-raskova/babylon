@@ -26,7 +26,7 @@ BEGIN {
         setup_count++
         setup_line = NR
         print "\t\tlocal babylon_lineage_marker=\"$PGDATA/.babylon-postgres-lineage-v1\""
-        print "\t\tlocal babylon_lineage=\"babylon-postgres-lineage-v1|postgres=17|locale-provider=builtin|locale=C.UTF-8|encoding=UTF8|postgis=3.5.7|h3=4.5.0|h3_postgis=4.5.0|vector=0.8.5\""
+        print "\t\tlocal babylon_lineage=\"babylon-postgres-lineage-v1|postgres=17|locale-provider=builtin|locale=C.UTF-8|encoding=UTF8|postgis=3.7.0|h3=4.5.0|h3_postgis=4.5.0|vector=0.8.5\""
         print "\t\tlocal babylon_lineage_state=\"empty\""
         print "\t\tlocal babylon_first_entry"
         print "\t\tif [ -e \"$PGDATA\" ] && [ ! -d \"$PGDATA\" ]; then"
@@ -55,7 +55,7 @@ BEGIN {
         print "\t\t\tprintf >&2 \"Error: refusing unrecognized PostgreSQL data directory at %s.\\n\" \"$PGDATA\""
         print "\t\t\tprintf >&2 \"This image accepts only an empty directory or the exact %s marker.\\n\" \"$babylon_lineage_marker\""
         print "\t\t\tprintf >&2 \"No PGDATA ownership, mode, or content mutation was attempted.\\n\""
-        print "\t\t\tprintf >&2 \"Keep the old volume unchanged; use its original image for a separately planned offline logical dump/restore into babylon-pg-alpine-c-utf8-v1.\\n\""
+        print "\t\t\tprintf >&2 \"Keep the old volume unchanged; use its original image for a separately planned offline logical dump/restore into babylon-pg-alpine-c-utf8-v2.\\n\""
         print "\t\t\texit 1"
         print "\t\tfi"
     }

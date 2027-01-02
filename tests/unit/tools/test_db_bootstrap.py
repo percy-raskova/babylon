@@ -424,7 +424,8 @@ def test_disposable_pg_runner_proves_fresh_schema_and_michigan_smoke() -> None:
     assert "FROM babylon_meta.current_schema" in runner
     assert "pg_catalog.count(*) = 1" in runner
     assert (
-        "pg_catalog.bool_and(singleton AND pg_catalog.octet_length(schema_sha256) = 32)" in runner
+        "pg_catalog.bool_and(singleton AND pg_catalog.octet_length(schema_sha256) = 32 "
+        "AND pg_catalog.octet_length(raw_attributes_sha256) = 32)" in runner
     )
     assert "pg_catalog.to_regclass('public.hex_spatial_map') IS NULL" in runner
     assert "pg_catalog.to_regclass('babylon_state.campaign_foundation') IS NOT NULL" in runner

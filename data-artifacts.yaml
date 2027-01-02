@@ -134,7 +134,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 3148
-    sha256: 9953996e1729884267c6d81ef1b056d8df0c195f2717a356ab659307433d9e06
+    sha256: 4d89eb1aa540a7e6da6d9e4405715f0fc0b2dbbb106468774ace0b7fc86fc062
     home: dist/data-artifacts/bridge_cfs_county.parquet
     material_relation: >-
       county-to-CFS-area allocation crosswalk — the geographic key needed to scope FAF/CFS
@@ -146,7 +146,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 48764
-    sha256: e60d93a43d6c66e84f1e53ecaf633af5911bd5b48b0ef0ad6a012f6d9f5b13a9
+    sha256: c39c44be48662af13846de35b58724ce1dc8ae0fbcfa69439358c0d1a612fc99
     home: dist/data-artifacts/bridge_county_h3.parquet
     material_relation: >-
       county-to-H3-hex spatial index — the hex-grid substrate join enabling territory/hex
@@ -157,7 +157,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 3256
-    sha256: d520318a0b7ae11a44c289a5338bdb032b69bdca08eb028debc6cc7e8c3ce612
+    sha256: 4ee0f71add7190d27e4f74492b077dde785c60c4572cfe3e3c09e35f4d5f3fbb
     home: dist/data-artifacts/bridge_county_metro.parquet
     material_relation: >-
       county-to-Metropolitan-Statistical-Area membership — the urban-agglomeration key for the
@@ -168,7 +168,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 462
-    sha256: d630fa3fc90b1e407306aa8513c7109b8d3bc5c9873ed7897a9c2bc4b9e1c563
+    sha256: 79a572edb22a2f79752924ef485e4f260aa37f7d4176a108bc0c0effd639a639
     home: dist/data-artifacts/bridge_naics_bea.parquet
     material_relation: >-
       NAICS-to-BEA-industry concordance — the crosswalk letting county QCEW industry employment
@@ -180,7 +180,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 3
-    sha256: 697633289d17e09bac93adfaabffe82e346cbb9bf12f1bf414cc79287b7a01b7
+    sha256: e22f8c8bfa264c8c157f2ca74717f7b304085cf0b7a04fbdda6ad4227a87cf0b
     home: dist/data-artifacts/dim_asset_category.parquet
     material_relation: >-
       asset-class taxonomy (real estate, equities, deposits...) for wealth-concentration
@@ -191,7 +191,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 107
-    sha256: 21be93068ec272b415780a077a4c9ad25c82915d4eafc00a208b55c2deb79b49
+    sha256: 541096392b4df0b7597dcb206da6b405c7b888c2b0b9946f33403cdba5c54b04
     home: dist/data-artifacts/dim_bea_industry.parquet
     material_relation: >-
       BEA Summary industry classification (~70 sectors) — the fixed industry taxonomy every
@@ -202,7 +202,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 3
-    sha256: f57c620e822f87fce8a5a5dfe272d4eee1694ec4adb8d4d602621b0c1125293f
+    sha256: c1c25e1d444b85df54088731f611baaa2e24f8766e18eeff05b1c954e3643b38
     home: dist/data-artifacts/dim_bea_io_table_type.parquet
     material_relation: >-
       IO-ingest pipeline's table-type enum (USE/TOTAL_REQ/IMPORT_USE) distinguishing which
@@ -213,7 +213,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 132
-    sha256: 9a733b95c6c3cdc8534aa773030bcbdfc91f30bca4ba0ac5c06faeb3dd7a7bfa
+    sha256: 9fa46398da2853fefccb48ebe892303eb981ea13f801e79c23df0266b79d8d59
     home: dist/data-artifacts/dim_cfs_area.parquet
     material_relation: >-
       Commodity Flow Survey area geography — the freight origin/destination zone key for
@@ -224,7 +224,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 15
-    sha256: bc3301f4037e23459a43629e8b8e3c1bd7ffad05e0abd277b19214555da29ecd
+    sha256: a20fb3c60c4db7276da6b1a0abb8f9137e4c3d9c7cfdf41f5a290961047b3c81
     home: dist/data-artifacts/dim_coercive_type.parquet
     material_relation: >-
       carceral/coercive-facility type taxonomy (prison, jail, detention...) — classifies the
@@ -235,7 +235,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 85
-    sha256: de3443afa3f63b2b2b93db01519957a85bc365a450a55db0f51634662667aea7
+    sha256: 2e21919423d9526db4c139ab3a22119404293a15adb9de366dfc6e0000de40a8
     home: dist/data-artifacts/dim_commodity.parquet
     material_relation: >-
       USGS Mineral Commodity Summaries commodity list (85 strategic materials) — anchors the
@@ -246,7 +246,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 593
-    sha256: efbcc0dbe8dcd0717b53c186a17094f29cecf085ed1be83ec3676c9a150613ad
+    sha256: b3e503905a128ab3c1209f1e3cc0302b9daf445c2d5031ee01bda0796b388bd7
     home: dist/data-artifacts/dim_commodity_metric.parquet
     material_relation: >-
       USGS MCS per-commodity metric taxonomy (imports/exports/price/production) — the
@@ -257,7 +257,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 273
-    sha256: 0d9f8d56ea44a04e0957b12cbd1a4d3121ed197e326a15695c2192e5c646bb82
+    sha256: 6bd43dc5d97b3373dd6cef4371564e6598e264b06a6dd1d28344b93cc6ee010a
     home: dist/data-artifacts/dim_country.parquet
     material_relation: >-
       country/bloc registry with world-system-tier classification (core, semi-periphery,
@@ -269,7 +269,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 3285
-    sha256: 130b7679d0441d5c3c2183a2bef858073d3011039550bfbf015b380566c72032
+    sha256: bc0c5380a38276efdcd32a260bb53e7fa1714b3f880860280352c228c9d4a77a
     home: dist/data-artifacts/dim_county.parquet
     material_relation: >-
       the county dimension — the universal geographic join key underlying nearly every
@@ -280,7 +280,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 3222
-    sha256: b838852e16175628e397a8f23fa178fd769f1aaf565f144cda63fbd6fe0d16ee
+    sha256: 109f4b14912b5277889cc581cf293d53dc3322a8ae0c65811ee50dd847691c35
     home: dist/data-artifacts/dim_county_geometry.parquet
     material_relation: >-
       county polygon geometry (WKT + area) from TIGER/Line — the spatial substrate hex_hydrator
@@ -291,7 +291,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 26
-    sha256: 43e5758a26640b9353c4048c9ac22ec92b149857680a6e09e3a25b880efb792c
+    sha256: 05bba9c89d8c4ae9d89bd5be418f81003f2d9fc375c6b19a626cc8b22a50ac25
     home: dist/data-artifacts/dim_data_source.parquet
     material_relation: >-
       provenance registry (agency/dataset per fact table) — the traceability backbone every
@@ -302,7 +302,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 26
-    sha256: b26b33e9193914c39904fb8cb54ed95721670bb9521513aa88443361d94cd7e5
+    sha256: 6b3313483a5bba9c4f837daba665756274e402a280b1c37f4870df359277a5db
     home: dist/data-artifacts/dim_education_level.parquet
     material_relation: >-
       ACS educational-attainment taxonomy — classifies fact_census_education's degree-level
@@ -313,7 +313,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 1607
-    sha256: 1913be20e9db76f815023f4506bff20717ff035b14bd032e6191425076fbfdf4
+    sha256: d01d1a10dfc4f6e49411041a12a250d3fdb523225b618f09e11db5de06dcda8e
     home: dist/data-artifacts/dim_employment_area.parquet
     material_relation: >-
       BLS QCEW employment-area geographic definitions — the area-code dimension underlying
@@ -324,7 +324,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 8
-    sha256: f1091e804b776d100ccef4d3568ea654b34249db88f92aa296bdfcb28d76f37e
+    sha256: 4854a81b925c3f8f5affa3245b3ea25711e77261add9efcc6d2446411e1fcdb6
     home: dist/data-artifacts/dim_employment_status.parquet
     material_relation: >-
       ACS employment-status taxonomy (employed/unemployed/not-in-labor-force) — the
@@ -336,7 +336,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 41
-    sha256: 3904812a086ebefb966cb8feb8fa417874ba6407820c8dde633f40710e4433ad
+    sha256: 17e358f3b98a65ebbc596dfb0c2e509f71e5c448e2358b3ce921f2f27ea61336
     home: dist/data-artifacts/dim_fred_series.parquet
     material_relation: >-
       FRED series registry (CPI, macro indicators) — the series-code dimension every
@@ -347,7 +347,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 6
-    sha256: 3eb9462b9cae5afdbe0f2108690c889fab972c8de0420b76033f7373e9bd76a5
+    sha256: 50c73d47d3e7f2882dd16af8111acd8889823eb6d6620031ed09d262cc3ea190
     home: dist/data-artifacts/dim_gender.parquet
     material_relation: >-
       gender classification dimension shared by Census worker-class and ATUS time-use
@@ -358,7 +358,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 6468
-    sha256: 60509c3d7662821baf2dc560967e8951ef85cbeda7d1649d188b36c777d1d7d3
+    sha256: 8a986b094aa71a03f5c58c99a7778be01391ecd932eb07c73153ee1e10a36f08
     home: dist/data-artifacts/dim_geographic_hierarchy.parquet
     material_relation: >-
       county population-weight hierarchy derived from Census/QCEW totals — a geographic
@@ -369,7 +369,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 3
-    sha256: f8afedd901c152680f405984c778f97d5c926c6ceeacd152d825ecc06bf28085
+    sha256: 219160cdfa06021b3db075938749d16879a728f53cbfc52b7c5c4bfe563dee6c
     home: dist/data-artifacts/dim_housing_tenure.parquet
     material_relation: >-
       owner/renter housing-tenure taxonomy — the classification behind fact_census_housing's
@@ -380,7 +380,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 99
-    sha256: 4959bd9baf0dee7b4f1922d7f8da909392ad71e92fa8980d4e82b59b91190020
+    sha256: 6943d91eaaed91a25e128d822d8b9b406ce7b3ded6b79a983c08bc23999e45e9
     home: dist/data-artifacts/dim_hs2_commodity.parquet
     material_relation: >-
       Harmonized System 2-digit commodity chapters — the classification axis of
@@ -392,7 +392,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 43
-    sha256: 03e2e357c2bbd7d5c027009dbf42bf45de0b2b8fc6d432b3b86f6082b222cc28
+    sha256: 0268ec7950b1a437077de561cf979399a0954c45b8f8a479bbe70aebd7c78117
     home: dist/data-artifacts/dim_import_source.parquet
     material_relation: >-
       import-source-country dimension for critical-materials analysis — names which countries
@@ -403,7 +403,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 17
-    sha256: 5cb3e0949da883cda632180ceaf3ba4513da18477d8169a8da4832afa47c01d5
+    sha256: 6c6701f9c267f125e754c78f066223b38965027c2ffbf75e78d672ee774f8010
     home: dist/data-artifacts/dim_income_bracket.parquet
     material_relation: >-
       household-income-bracket taxonomy (17 brackets) — the classification behind the
@@ -414,7 +414,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 2660
-    sha256: 35d44434de50c30596c8fb4d6579d9b3f15988e9a523c98d75b6b5b65d82cd78
+    sha256: 055cd684a8996c678c8474674389d9d375fb0213e4be70b36a2e03068247d3a2
     home: dist/data-artifacts/dim_industry.parquet
     material_relation: >-
       NAICS industry hierarchy annotated with Marxian class_composition — the industry
@@ -425,7 +425,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 1119
-    sha256: 1568b8f9f5ef1b56fd2625dd04106e48725cb124701be91a41a983dfedbb9ac1
+    sha256: 8333efaa880620522dbea5e85d836c48b0db86aa8f2ae88777bc091a50b8c07c
     home: dist/data-artifacts/dim_metro_area.parquet
     material_relation: >-
       Metropolitan Statistical Area definitions — the MSA-tier geographic zoom level (Detroit
@@ -436,7 +436,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 74
-    sha256: e3b9321a1fd29beecc5c7ca68cb9d317fb2fa387132be4b2529ea7cfe0c803e7
+    sha256: 54c6639ff3b2b4dae36f6bd9703ea28732cc49ac2daf00f634e7bfc5a8ea0bc0
     home: dist/data-artifacts/dim_occupation.parquet
     material_relation: >-
       occupation taxonomy (74 codes) with an unfinished Marxian productive, unproductive,
@@ -447,7 +447,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 7
-    sha256: d8a50b0d2f293b7daab6771b1fd718faaf2a4fc137da1976b9cac587bc97c54e
+    sha256: 76aeb9db7ee94beb2da24dbd284d8d90d7ecb9c38c1553c5519056b50592b286
     home: dist/data-artifacts/dim_ownership.parquet
     material_relation: >-
       QCEW ownership-sector codes (private/federal/state/local, own_code) — resolves the
@@ -458,7 +458,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 60
-    sha256: 9849ea803928b2cb3ac8e8b51aab2eab0e93ce0e2d4dd169ede26bb604812506
+    sha256: ed9bf7a94a2c80457c04ce0f0b2d6841b03cb0737c860f6dc6df67addd923147
     home: dist/data-artifacts/dim_poverty_category.parquet
     material_relation: >-
       ACS poverty-status taxonomy (B17001) — the classification the owner-ratified
@@ -469,7 +469,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 10
-    sha256: e7fe6e44956d3e3fbdab9aa1099cdd1d402e2ea4d3c1a9e448620ca1d227a02d
+    sha256: 4ac1e2d81552c7afb5a84ede94e2d3b38fb952bd24cabd2101be2b399d6abd9f
     home: dist/data-artifacts/dim_race.parquet
     material_relation: >-
       race/ethnicity classification — resolves the race_code='T' (Total) rows the throughput
@@ -480,7 +480,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 11
-    sha256: 9f9c850c4c66cbe45faac638a77d65e13ddac693a34ea8990393743b37a558bc
+    sha256: 71193016ad3c7c6ddeea7905b58e7cb8044af41bf65af4eb7f2b0f14dae38fae
     home: dist/data-artifacts/dim_rent_burden.parquet
     material_relation: >-
       rent-burden severity taxonomy (cost-burdened/severely-burdened) — the classification
@@ -491,7 +491,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 42
-    sha256: 54b2f15d5be3fa11263257406cbd0486a6522e83e22aa3cdb9777a238ba01554
+    sha256: 30cb23250f59934481ac57fec650ed02c97bcfcc6e9971503b93eeaa70f8d45c
     home: dist/data-artifacts/dim_sctg_commodity.parquet
     material_relation: >-
       Standard Classification of Transported Goods commodity codes — the freight-commodity
@@ -502,7 +502,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 52
-    sha256: 22245af6240648b4f3c50b748ad142204c2c985017db80b2451c5140b8898398
+    sha256: 2c3b5867cd48826793a0efff2b766ad8c72f591d26c1e9a43b33c5fd2421b80c
     home: dist/data-artifacts/dim_state.parquet
     material_relation: >-
       state gazetteer/FIPS dimension — resolves michigan_state_id and every state-level
@@ -513,7 +513,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 710
-    sha256: 3bb6f2311761302049ce683590c3a7ed3ac6d8874ae7212e10b9bf740bf03c56
+    sha256: 217e63d2a61d44710707c115e32838e1e2485f9275fd3e2387fbdc70e267f1f2
     home: dist/data-artifacts/dim_time.parquet
     material_relation: >-
       the universal year/granularity time dimension every ingest pipeline
@@ -524,7 +524,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 4
-    sha256: 6fbcd36d709dbec4260d2037bc2b5f014c2923c9bd2e2910fa544f096a029d53
+    sha256: 4cd4db2308f43812aaaec743094c33c079ae48e484c1d65a8da05615a16a4338
     home: dist/data-artifacts/dim_wealth_class.parquet
     material_relation: >-
       wealth-percentile-to-MLM-TW-class mapping (proletariat/labor-aristocracy/bourgeoisie
@@ -536,7 +536,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 22
-    sha256: 5b2387324a0aa63ab1b294a26e8a975876ab3e1134edce6fa3368f069978d0f7
+    sha256: 38d0f84055cf7acfab461f9b22b7198753c91dc6bd7576f7210eb0269aaed7af
     home: dist/data-artifacts/dim_worker_class.parquet
     material_relation: >-
       ACS class-of-worker taxonomy annotated with marxian_class — the classification behind
@@ -547,7 +547,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 2592
-    sha256: 4126d61d03c83065c72d49bad36940035e3368c749b870670f98725199c3a659
+    sha256: 37c8728442a3f963c2fad2812e5bffc84c313783a4b7fde4f878315bbcd90336
     home: dist/data-artifacts/fact_asm_manufacturing_annual.parquet
     material_relation: >-
       ASM manufacturing general statistics — inventory STOCKS by stage of fabrication
@@ -560,7 +560,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 1995283
-    sha256: 5706ee36478f3bd1d324511b1c2901f70148ca92e1bec6835964c3608a9a7422
+    sha256: f9a3cb20bf9ab2249238389eb2f178ab5251a3a4a5540863d99c86a1649c3ac0
     home: dist/data-artifacts/fact_bea_county_gdp.parquet
     material_relation: >-
       per-county GDP by industry — the primary county-level Value Produced (V) term feeding hex
@@ -571,7 +571,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 2044
-    sha256: 2bd5e4c850bd259a4d2aca303dd3bfc29e8ecae7d47d3975d299ca0516624c98
+    sha256: d28ebce0fe97a343c4674d54f5e1d057777ce1faaf408f66642bb2ed1612c31f
     home: dist/data-artifacts/fact_bea_final_demand_annual.parquet
     material_relation: >-
       national final-demand totals by industry — the denominator ImperialRentSystem's
@@ -582,7 +582,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 162927
-    sha256: 750166543a34ca3cb1b8693b20f54927dd66a34610b0181d29037a445bfe2e2f
+    sha256: 97030e4577fc54ef7688e1b324fc17c85d0cec86dcf75100a2e15271a87dcc4b
     home: dist/data-artifacts/fact_bea_io_coefficient.parquet
     material_relation: >-
       national Leontief input-output coefficients (direct + total requirements) — the
@@ -593,7 +593,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 1065
-    sha256: 7e32a0bd2f61eb3ca2f222851c2111f0a51ecf5f9f24c52791bc1b37c3fd0b54
+    sha256: 300d00fdc61baa6aa45d4a786454153f858d26b81e4a8561dad5e9999c82fe6b
     home: dist/data-artifacts/fact_bea_national_industry.parquet
     material_relation: >-
       national industry gross-output/value-added — the fallback national GDP source and
@@ -604,7 +604,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 540
-    sha256: 3c018a5dea31013af31e5da46e3094609d740620b6e522f86082c9281ae2c5ed
+    sha256: 9399fe34f2db107580c7e193b8dfe88f83b0fb2fd4819578ec50aef503cec7e0
     home: dist/data-artifacts/fact_bilateral_trade_annual.parquet
     material_relation: >-
       bloc-to-bloc annual bilateral trade totals — the trade-flow input to D3 Phi-attribution
@@ -615,7 +615,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 51404
-    sha256: b09eed8fcb4b38f687cffd243514337ef9c79404fff24c8db1e1e6a221f4d442
+    sha256: 23d6ec49e6ece71ff2929af9a0cbb87157c6ae13c8e02dd8a08b8d598b1888b0
     home: dist/data-artifacts/fact_bls_unemployment_decomposition.parquet
     material_relation: >-
       county-level BLS LAUS U-3 unemployment decomposition — wired into the tick pipeline's
@@ -626,7 +626,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 275901
-    sha256: 822e3d41865754b57407bbc18f42d39a3874d587962df4c3a16521664faa623e
+    sha256: b45a17a22be6426316eb9c424173baad536a6cd441b0c47a5755f140f972c4fd
     home: dist/data-artifacts/fact_border_crossing_throughput.parquet
     material_relation: >-
       BTS Border Crossing Entry Data — conveyance/person counts by port x measure x month (both
@@ -638,7 +638,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 3221
-    sha256: 5cdf214c24d9f2eb307dbe678199d833fd45d5f31d5772e656289305a4b69e2c
+    sha256: c900662e4453dde7eebf31dd4fdf3b8fc38489d740425d8b809b9ff9627490ce
     home: dist/data-artifacts/fact_broadband_coverage.parquet
     material_relation: >-
       per-county FCC broadband-coverage percentages — the material basis for hex-level
@@ -649,7 +649,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 80525
-    sha256: 2184120615a21f23aaf0ab0004a785a6d42585df39565b3680b53ef882dd59a3
+    sha256: 45bb59aa00586da1a9ada07dd80453f1f7b109e49fd57914423ae1830aede78d
     home: dist/data-artifacts/fact_census_education.parquet
     material_relation: >-
       ACS educational-attainment-by-county rows (single-year 2021 run) — a stalled
@@ -660,7 +660,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 22547
-    sha256: 8ed86ce38067f5a6ed70964051d0af547059ed410f215962b605f51e39ce358b
+    sha256: 43105566f0b234eeb843dd024b05c4615b7d1a3a48545be4e8df112b5a65fd14
     home: dist/data-artifacts/fact_census_employment.parquet
     material_relation: >-
       ACS employment/labor-force-status-by-county rows (single-year 2021) — the planned join
@@ -671,7 +671,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 16062
-    sha256: fd1c562b4c389f32346954c4bd6e0182b6769c7775fce5a2bc1b6ca3d19bc4c2
+    sha256: 1118b1630ede9bd0c5103770be167a59b1e928a865a08e4a0a6809d40e528b66
     home: dist/data-artifacts/fact_census_hours.parquet
     material_relation: >-
       ACS mean-hours-worked-by-gender rows — aggregate_hours column 100% NULL from a silent
@@ -682,7 +682,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 1351380
-    sha256: 09ff2d9666b3f5ef267b65cbc77c14e99384f0157b6a4c898ac37df2e67ca59f
+    sha256: b14f9697f2b0c23227d9e7d2f282e9ef3d9b1cba913f2ef7df9bfddbefe73142
     home: dist/data-artifacts/fact_census_housing.parquet
     material_relation: >-
       ACS housing-tenure-by-county rows — the renter_share source wired into the tick
@@ -693,7 +693,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 7207200
-    sha256: aa5155864166c309594f983cb52a44218f5f9ada3c020d1698a97bbe1065faad
+    sha256: 20c0de4c1b39d7b309770590709a642713c70baa18a6215a00e8c89ec630e66b
     home: dist/data-artifacts/fact_census_income.parquet
     material_relation: >-
       ACS household-income-bracket-by-county rows — the nationwide bracket-ratio source for the
@@ -704,7 +704,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 45046
-    sha256: 6b2a7c8dbd9ff8c7576c1055f733ba2ee3cc3c04f53a7a75a7c0921f60e7216d
+    sha256: 62fb0bc06e4966dddc8978c0e7b3e4f56097f28b9c104aac079777483282b662
     home: dist/data-artifacts/fact_census_income_sources.parquet
     material_relation: >-
       ACS income-source-type-by-county rows (wages/self-employment/transfer) — Wave-6/Prog-098
@@ -715,7 +715,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 6570
-    sha256: 8564ef4357e33c6691befe0cc5d4e181f03d136146171321c00dce5d5d78de8c
+    sha256: d6a382d9046a5cfbf482e5c078993e75a0c2048443c1564bec778800d87a1eca
     home: dist/data-artifacts/fact_census_institutional_ownership.parquet
     material_relation: >-
       county institutional (absentee) housing-ownership rows — all-zero Feature-021 scaffold
@@ -726,7 +726,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 314704
-    sha256: 2b0365c4d53319f50b6731d461e169cdbb36bf5d33c792f1f80319dbbf773055
+    sha256: a10e4542b1a97f312f0ac9e79ba0157fff8f885b963ef0c6f4fef122face5e28
     home: dist/data-artifacts/fact_census_median_income.parquet
     material_relation: >-
       ACS median-household-income-by-county rows — the rent-to-income denominator in the
@@ -738,7 +738,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 26576550
-    sha256: 6ec12391668d2f59533819db7b73a4efc02c6c62a2613ad22d6f228dbb31ab4e
+    sha256: 4174992cf9e488c338ad791417e6b54e60eaa0cf9b5d36b1ababc84796528ee8
     home: dist/data-artifacts/fact_census_poverty.parquet
     material_relation: >-
       ACS poverty-status-by-county rows (26.5M, largest poverty table) — the owner-ratified
@@ -749,7 +749,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 44997
-    sha256: 4c8cc134ec490ca75961d83485fc97c6bf240b32128e9d0517e00e62d578a99e
+    sha256: bc01a7e60ea9fd7fb8d29276b403c734eddd11432f9489b1c99a7f8d460091d9
     home: dist/data-artifacts/fact_census_rent.parquet
     material_relation: >-
       ACS median-gross-rent-by-county rows (BEA REIS proxy) — the rent input to the repaired
@@ -760,7 +760,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 450450
-    sha256: 8a42a51c17bf3ebee09f0b0b5145d5c8253c7e3446eec8c75714f9951b20df12
+    sha256: 2703fecd5e5ad954bbbea84e8224ca72cdcadefc9202908fb29fc42ad31b39f3
     home: dist/data-artifacts/fact_census_rent_burden.parquet
     material_relation: >-
       ACS rent-burden-severity-by-county rows — the cost-burdened household counts in the
@@ -772,7 +772,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 900900
-    sha256: 6e2a80a2fa2fba1d927b10c503253f83a9bf05d3ed862bbed148d72f2ff31e7f
+    sha256: 42748eb291b5a8d20a1be7880b3801988654336d4e449b5d2b6e1a7c8db5e2a6
     home: dist/data-artifacts/fact_census_worker_class.parquet
     material_relation: >-
       ACS class-of-worker-by-county rows (900K, marxian_class populated) — the fact volume
@@ -783,7 +783,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 3867
-    sha256: 33e6558d2b438e7aea672021f0e15f743f1ea331ab82407c0805a428b29cf808
+    sha256: 241582aed600442385c73f2a763209273806b7e78e12bece64a480994956f4d8
     home: dist/data-artifacts/fact_coercive_infrastructure.parquet
     material_relation: >-
       per-county carceral/repressive-facility counts — the material basis of the state's
@@ -794,7 +794,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 0
-    sha256: d1f3f3a9f9793745f74d7424dd3e8012205fca79cbdda970e4c849dfa95727f2
+    sha256: d9bca772c2d48969d2c5031498cca52e931b0bb3372ff0b832ff03dba8893144
     home: dist/data-artifacts/fact_commodity_flow.parquet
     material_relation: >-
       county-level Commodity Flow Survey tonnage/value rows — never populated at county
@@ -805,7 +805,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 4735
-    sha256: ced32578d048d304f19aa0b8b53edf4707d5c4b045f175abed08e574735a3b14
+    sha256: 3904510479b3d9576673dc39ef9a74cef8aa3fa0b51d5d10c53fbaed24e4d77b
     home: dist/data-artifacts/fact_commodity_observation.parquet
     material_relation: >-
       per-commodity USGS MCS observations (imports/exports/price/production) — the
@@ -816,7 +816,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 384200
-    sha256: 6aedae2e7f920b261370178c87100b39d94a9f9ab4c26f58f247de8ec23c6139
+    sha256: 23f43ea23ce2b9916ccb394a0d4aec1c8045ba84b8551fd8d9851a72ef5f072d
     home: dist/data-artifacts/fact_county_exposure_by_external.parquet
     material_relation: >-
       per-county exposure-weight to external trade blocs — the derived product routing
@@ -827,7 +827,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 6570
-    sha256: cea271e9b5ca13d660ea95a66e7895dfc7c0c3897730500197f34b2745969a9e
+    sha256: b2a1ce43449cf69a9f63a4fef5a1a83e3255617f76c09c847f6222e27470b1f9
     home: dist/data-artifacts/fact_eviction_lab_filing.parquet
     material_relation: >-
       county-level eviction-filing/execution rates — an all-zero hardcoded stub;
@@ -838,7 +838,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 2494901
-    sha256: 6c49666e28cef02ad6bc9afb2ed5d6a969626beefa712d2a2d9e65d04b09fc7a
+    sha256: ce3339d0530efc32d91e7e84c74d6e499335d3470199abba0cfe290a17c8e0b5
     home: dist/data-artifacts/fact_faf_commodity_flow.parquet
     material_relation: >-
       Freight Analysis Framework county-to-county commodity tonnage/value flows — the
@@ -849,7 +849,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 6570
-    sha256: 08970242e2d07208ceee4f3553139850645d41cbae4248f598e90553ba8c225e
+    sha256: d802dcb29163119c4a81c44adf95eeee332da907ae489e786344d9dab1d42e37
     home: dist/data-artifacts/fact_foreclosure_rate.parquet
     material_relation: >-
       county-level foreclosure filing/completion rates — an all-zero hardcoded stub against a
@@ -860,7 +860,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 1395
-    sha256: 5251b51fb8c185bb7783b60a137a87ef131fbc9f3d4310ea8314a88d139937d2
+    sha256: 82e11885cfec63b84482d26cba9a2be63da1a4080133b7ca0fdc8835df2c80e0
     home: dist/data-artifacts/fact_fred_national.parquet
     material_relation: >-
       national FRED macro series (CPI, etc.) — the CPI deflator read every tick for
@@ -871,7 +871,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 720
-    sha256: 77035a8d8cc981295ed36a9a1bc62508509d9d889dd0ca51199290e9dfa11f95
+    sha256: 7357ba73e0a3ff4461c224e24e9d82a527fac0c567065747c54a164d768d96f0
     home: dist/data-artifacts/fact_fred_wealth_levels.parquet
     material_relation: >-
       Federal Reserve Distributional Financial Accounts net-worth-by-class-and-quarter levels —
@@ -882,7 +882,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 480
-    sha256: 87123cf968c216afa60148f3bff20b1bee6d8d1a1d9387ea99ba8436593a988e
+    sha256: 8b5d8ac04cae6c6f07c082feb601df431376310f2f0dcc35f14a2c0394429dea
     home: dist/data-artifacts/fact_fred_wealth_shares.parquet
     material_relation: >-
       Federal Reserve DFA net-worth percentage shares — the SCF-benchmarked corroboration
@@ -893,7 +893,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 58
-    sha256: c7311e13c6cbddbcfaefde3b7803da866117fd795862161855b7b33b1e141125
+    sha256: 5b0f4f75156a10a7c2a657f041bd3755cd37eb51c0e2cc8914e03dfb5e3a3e1b
     home: dist/data-artifacts/fact_hickel_erdi_annual.parquet
     material_relation: >-
       Ecologically-adjusted Raw-material Drain Index (ERDI) by bloc/year — the Phi
@@ -904,7 +904,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 352814
-    sha256: fafd085a9f1729705ead42ea5c9f229296edc02d6759cba3296965017384085e
+    sha256: 4dfc40ce515c3561a6a9b898717d353cc46d9ae791205458c3758a6e22bb61b6
     home: dist/data-artifacts/fact_hpms_road_segment.parquet
     material_relation: >-
       FHWA Highway Performance Monitoring System road-segment rows — the Transport Substrate
@@ -915,7 +915,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 2645347
-    sha256: d3745f8def09cd8c7a38e1870e6ec2c1853e210b777d8e8358cfce36665bd64d
+    sha256: a3e1ce4cbbb5d125adc868792f708e20996b600b579fb2dc0734a352e27ce4b1
     home: dist/data-artifacts/fact_lodes_commuter_flow.parquet
     material_relation: >-
       county-to-county commuter origin-destination flows (LEHD LODES) — the labor-mobility
@@ -927,7 +927,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 25
-    sha256: cf7909beb884af8641804179a4f67102682c8fc4d0700c429f0be6980e3f59de
+    sha256: 4881d9a4ea713fc4db9feab6628a934426e3ac03ef940171460a6f87bca69782
     home: dist/data-artifacts/fact_mineral_employment.parquet
     material_relation: >-
       mining-sector employment and weekly earnings by sector (annual, T1 trends) — the
@@ -938,7 +938,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 15
-    sha256: e9790033130fc1ca75300b309751c41f86dd704eca384af4cc02795c4cba89a7
+    sha256: f14810e0b6d7552cae16cbbb1759b6052cde4777e5161ef28e537e8c611a342e
     home: dist/data-artifacts/fact_mineral_production.parquet
     material_relation: >-
       national mineral-production-by-type volumes (metals/industrial/coal, annual, USD
@@ -949,7 +949,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 17336
-    sha256: 8983644c0aba732d6e4494096c9040c023d6b56bfb342a2f6d1de892a506f99f
+    sha256: 6c7b6bdebf7b4fc66e409fdbd945ed68a22780a6d2f8ee17a10074344ea8f9cd
     home: dist/data-artifacts/fact_productivity_annual.parquet
     material_relation: >-
       labor-productivity-by-detailed-industry rows (labor compensation vs. sectoral output) —
@@ -961,7 +961,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 14670249
-    sha256: ca3825a3d60831479313632073b7fc9a941d57dcf9b8940181c4713b6d442248
+    sha256: 85b39ac3d9854c580d29a4a9913c83433a1eef6059d98db729a511a75c48d661
     home: dist/data-artifacts/fact_qcew_annual.parquet
     material_relation: >-
       per-county-industry QCEW employment and wages — the variable-capital (V) base for county
@@ -972,7 +972,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 240488
-    sha256: 34c2bbb935f79b3c8076a97092b004b14cca120e8272b93c35b3ac9dc2721d13
+    sha256: 7c2362bba1024537f3a3200d307320e4515d9336c2f3710ac28385391bcb259a
     home: dist/data-artifacts/fact_qcew_county_rollup.parquet
     material_relation: >-
       own_code='0' Total-Covered per-county employment rollup — the national employment total
@@ -983,7 +983,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 1615751
-    sha256: e23ae015dddf9f9f928020ba800a1a121592c9fe2a6006bf8d8bc957017ed80e
+    sha256: 3ff6ce3b7d9f82949578ab2f712d695e2d9b604a3ce825e462256e2294bb66fd
     home: dist/data-artifacts/fact_qwi_county_flow.parquet
     material_relation: >-
       LEHD Quarterly Workforce Indicators labor-flow rows — hires, separations, employment
@@ -996,7 +996,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 51
-    sha256: 79f8105a84111a0aa91ec094286675e764464edf6d4e43c464236eb82ec35f4d
+    sha256: 32d6b9109c42a51a8fc3b138b27ea331c68a1dfd56920d672584fc8af23e51c0
     home: dist/data-artifacts/fact_ricci_unequal_exchange_gvc.parquet
     material_relation: >-
       Ricci (2019) global-value-chain unequal-exchange transfer series by world-system tier
@@ -1009,7 +1009,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 50
-    sha256: ab4b4554047d8fc0125ed6fd7056ce22501788296808805923022b8a16639b42
+    sha256: 00d77d5cc27ee7adfc93341adfdc1bfd0b48470e9dc0a6eb5abb7087751eca11
     home: dist/data-artifacts/fact_state_minerals.parquet
     material_relation: >-
       state-by-state mineral production values — the county-territory artifact builder
@@ -1020,7 +1020,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 44808
-    sha256: 00e3b4b6464575b00cd250f54bc176dcf0807e781b57937171c22085a39a0ea9
+    sha256: 4834483ec6013b7a7164a976f5d7dd2150ed8148b77b861abcecd5d17f57325f
     home: dist/data-artifacts/fact_trade_monthly.parquet
     material_relation: >-
       monthly bilateral country import/export values — the trade-balance data behind the
@@ -1031,7 +1031,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 1242684
-    sha256: a60fa749b2b151cca18cba08d74ca18f0162942d006ec761eac96666b5781093
+    sha256: c43e19d07d980884b4c0a72c22a96e87c6bbc105bb7221dd4de6ed2af15c45fd
     home: dist/data-artifacts/fact_transborder_port_commodity.parquet
     material_relation: >-
       BTS TransBorder port x HS2 commodity chapter x mode x month freight
@@ -1043,7 +1043,7 @@ artifacts:
     generator: tools/make_data_artifacts.py
     mode: generate
     rows: 1977346
-    sha256: 25ed337f72962947409b5efa55dfb2befecb2679c7063c7dc9f9025f66d0e40d
+    sha256: 16dbd5efc6b5b68d56fac211ed24667ee8232a188e0722cf5b9e8010d61d8ab4
     home: dist/data-artifacts/fact_transborder_state_port.parquet
     material_relation: >-
       BTS TransBorder state x port x mode x month freight value/weight/freight-charges —

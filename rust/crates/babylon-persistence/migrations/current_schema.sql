@@ -1094,7 +1094,8 @@ REVOKE ALL ON TABLE babylon_meta.territory_county_map_v1 FROM PUBLIC;
 
 CREATE TABLE babylon_meta.current_schema (
     singleton BOOLEAN PRIMARY KEY CHECK (singleton),
-    schema_sha256 BYTEA NOT NULL CHECK (octet_length(schema_sha256) = 32)
+    schema_sha256 BYTEA NOT NULL CHECK (octet_length(schema_sha256) = 32),
+    raw_attributes_sha256 BYTEA NOT NULL CHECK (octet_length(raw_attributes_sha256) = 32)
 );
 REVOKE ALL ON babylon_meta.current_schema FROM PUBLIC;
 

@@ -3,6 +3,7 @@
 from pathlib import Path
 
 import pytest
+from tools.devtools import postgres_provenance as pg
 from tools.devtools import wayne_qualification_storage as storage
 
 
@@ -403,17 +404,17 @@ def test_physical_observation_binds_process_account_and_private_directory(
         "template1",
         canary,
         storage.PGDATA,
-        "170011",
+        pg.SERVER,
         "501",
         "UTF8",
         "b",
         "C.UTF-8",
     )
     conn.execute.return_value.fetchall.return_value = [
-        ("postgis", "3.5.7", "3.5.7"),
-        ("vector", "0.8.5", "0.8.5"),
-        ("h3", "4.5.0", None),
-        ("h3_postgis", "4.5.0", None),
+        ("postgis", pg.POSTGIS, pg.POSTGIS),
+        ("vector", pg.VECTOR, pg.VECTOR),
+        ("h3", pg.H3, None),
+        ("h3_postgis", pg.H3, None),
     ]
     monkeypatch.setattr(storage, "physical_session", lambda *_: nullcontext(conn))
 

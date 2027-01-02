@@ -92,9 +92,8 @@ Dependabot cannot see these. Do them in one pull request, or say in it why one w
   too, and has its own release rules.
 - **Database add-ons:** the three archives in `docker/postgres/Dockerfile`, and
   `docker/postgres/SOURCES.md`.
-- **A new database base image:** Dependabot changes the digest. The server's exact version is also in
-  the Dockerfile, both compose files, `docker/postgres/SOURCES.md` and the tests that
-  `git grep -E '17\.11|170011'` finds.
+- **Database image:** Check `docker/postgres/Dockerfile`, both Compose files,
+  the entrypoint, `docker/postgres/SOURCES.md` and [the census procedure](gotchas.md).
 - **The Debian 13 test image:** `DEBIAN_IMAGE` in `main.yml` and `debian-package.yml`.
 
 `tools/decision_model.py` pins the City PD weights. A change to those

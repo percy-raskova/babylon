@@ -20,6 +20,9 @@ mod h3_pg_oracle;
 #[path = "support/h3_reference_installer_postgres.rs"]
 mod h3_reference_installer_postgres;
 
+#[path = "support/postgres_provenance.rs"]
+mod postgres_provenance;
+
 const DSN_ENV: &str = "BABYLON_POSTGRES_TEST_DSN";
 const DISPOSABLE_ACK_ENV: &str = "BABYLON_POSTGRES_DISPOSABLE_ACK";
 const DISPOSABLE_ACK_VALUE: &str =
@@ -499,14 +502,18 @@ fn preflight_disposable_harness(config: &Config) {
     assert_eq!(
         runtime,
         (
-            Ok("170011".into()),
+            Ok(postgres_provenance::observed("postgres_server_version_num").into()),
             Ok(Some(canary)),
             Ok("test".into()),
             Ok("postgres".into()),
             Ok(true),
-            Ok(Some("3.5.7".into())),
-            Ok(Some("0.8.5".into())),
-            Ok(Some("4.5.0".into())),
+            Ok(Some(
+                postgres_provenance::observed("postgis_version").into()
+            )),
+            Ok(Some(
+                postgres_provenance::observed("pgvector_version").into()
+            )),
+            Ok(Some(postgres_provenance::observed("h3_version").into())),
             Ok("on".into()),
         ),
         "disposable harness runtime profile must match the pinned oracle"

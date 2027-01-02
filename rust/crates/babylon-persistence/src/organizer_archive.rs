@@ -7,9 +7,9 @@ use crate::material_runtime::MaterialRuntimeError;
 use crate::organizer_runtime::CityPdEncounter;
 use crate::organizer_runtime::OrganizerFoodDelivery;
 use crate::{
-    ArchiveCitation, ArchiveDirtyBatch, ArchiveDossierProducer, ArchiveKnowledge, ArchivePageInput,
-    ArchiveProducerOutcome, ArchiveSignal, ArchiveSubject, ArchiveSubjectKind,
-    PendingArchiveReceipt, SemanticArchiveError,
+    ArchiveCitation, ArchiveDirtyBatch, ArchiveDossierProducer, ArchiveKnowledge, ArchiveLink,
+    ArchivePageInput, ArchivePageRef, ArchiveProducerOutcome, ArchiveSignal, ArchiveSubject,
+    ArchiveSubjectKind, PendingArchiveReceipt, SemanticArchiveError,
 };
 use babylon_practice_contract::OrganizerPeriodJournalEntries;
 use babylon_practice_contract::{CountyReviewConfig, SessionRecord};
@@ -1101,11 +1101,9 @@ impl CapturedOrganizerPages {
                 }
             }
             let kind = crate::archive::decode_subject_kind(&kind)?;
-            pages.push(organizer_page(
-                ArchiveSubject::try_new(kind, id, title)?,
-                &receipt,
-                signals,
-            )?);
+            let subject = ArchiveSubject::try_new(kind, id, title)?;
+            let links = home_links(config, subject.page_ref())?;
+            pages.push(organizer_page(subject, &receipt, signals, links)?);
         }
         let remaining = total.saturating_sub(pages.len());
         Ok(ArchiveProducerOutcome::new(
@@ -1240,10 +1238,37 @@ impl PageEvidence<'_> {
     }
 }
 
+/// Link only the two founding subjects, independently of where any strike was called.
+fn home_links(
+    config: &OrganizerConfig,
+    subject: &ArchivePageRef,
+) -> Result<Vec<ArchiveLink>, SemanticArchiveError> {
+    let (kind, id, label) = match subject.kind() {
+        ArchiveSubjectKind::Organization
+            if subject.id() == config.controlled_actor_id.to_string() =>
+        {
+            (
+                ArchiveSubjectKind::Workplace,
+                config.workplace_id,
+                format!("Home workplace · {}", config.workplace_label),
+            )
+        }
+        ArchiveSubjectKind::Workplace if subject.id() == config.workplace_id.to_string() => (
+            ArchiveSubjectKind::Organization,
+            config.controlled_actor_id,
+            format!("Organizing group · {}", config.organization_label),
+        ),
+        _ => return Ok(Vec::new()),
+    };
+    let target = ArchivePageRef::try_new(kind, id.to_string())?;
+    Ok(vec![ArchiveLink::try_new(target, label)?])
+}
+
 fn organizer_page(
     subject: ArchiveSubject,
     receipt: &PendingArchiveReceipt,
     mut evidence: Vec<PageEvidence<'_>>,
+    links: Vec<ArchiveLink>,
 ) -> Result<ArchivePageInput, SemanticArchiveError> {
     evidence.retain(|e| e.period() <= receipt.resolve_tick());
     // Each earlier receipt keeps its own revision. Select this receipt's newest
@@ -1257,7 +1282,16 @@ fn organizer_page(
         .skip(skip)
         .map(PageEvidence::signal)
         .collect::<Result<Vec<_>, _>>()?;
-    ArchivePageInput::try_new(subject,receipt.resolve_tick(),*receipt.tick_content_hash(),"What have we learned and done here, and what do we look at next? The game made up these organizations and this workplace.".into(),signals,Vec::new())
+    ArchivePageInput::try_new(
+        subject,
+        receipt.resolve_tick(),
+        *receipt.tick_content_hash(),
+        "What have we learned and done here, and what do we look at next? The game made up these \
+         organizations and this workplace."
+            .into(),
+        signals,
+        links,
+    )
 }
 
 fn observation_signal(
@@ -1923,6 +1957,7 @@ mod projection_tests {
                 hearing_evidence(&journal, period)
                     .map(|evidence| PageEvidence::Hearing(actor, evidence))
                     .collect(),
+                Vec::new(),
             )
             .expect("valid Archive page")
         };
@@ -2002,6 +2037,7 @@ mod projection_tests {
             .expect("known organization"),
             &PendingArchiveReceipt::try_new(4, [1; 32]).expect("committed period"),
             vec![PageEvidence::CountySession(actor, &config, &record)],
+            Vec::new(),
         )
         .expect("valid Archive page");
         let [signal] = page.signals() else {
@@ -2091,6 +2127,7 @@ mod projection_tests {
                 subject,
                 &receipt,
                 rows.iter().map(PageEvidence::Report).collect(),
+                Vec::new(),
             )
             .expect("bounded partner publication")
         };

@@ -422,6 +422,8 @@ def test_weekly_rust_coverage_is_advisory_and_single_run() -> None:
     assert "workflow_dispatch" in triggers
 
     job = workflow["jobs"]["rust-coverage"]
+    ci = yaml.safe_load((WORKFLOWS_DIR / "ci.yml").read_text())
+    assert job["timeout-minutes"] >= ci["jobs"]["rust-gate"]["timeout-minutes"]
     steps = job["steps"]
     checkout = next(
         step for step in steps if str(step.get("uses", "")).startswith("actions/checkout@")
